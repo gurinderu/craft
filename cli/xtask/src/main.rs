@@ -1,8 +1,10 @@
 //! `cargo xtask <command>` (run from cli/): the repository's own checks.
 //! - `gate [--base <ref>]` — runs the justfile's gate, every step, and exits 1 when any failed;
-//! - `gate-steps` — fails when a check the repository names is neither a gate step nor excluded with its reason.
+//! - `gate-steps` — fails when a check the repository names is neither a gate step nor excluded with its reason;
+//! - `<check> [args]` — one of the repository checks in [`checks::CHECKS`].
 
 mod allowlist;
+mod checks;
 mod cli;
 mod coverage;
 mod exclusions;
@@ -12,10 +14,13 @@ mod exclusions;
 mod exe;
 mod gate;
 mod gate_steps;
+mod js_boundary;
 mod justfile;
 mod keys;
 #[cfg(test)]
 mod repo_justfile;
+#[cfg(test)]
+mod scratch;
 mod sources;
 
 use std::ffi::OsStr;
@@ -28,6 +33,7 @@ use std::process::ExitCode;
 enum Command<'a> {
     Gate(&'a [String]),
     GateSteps,
+    Check(&'a str, &'a [String]),
     Usage,
 }
 
@@ -35,7 +41,8 @@ fn command(args: &[String]) -> Command<'_> {
     match args.split_first() {
         Some((cmd, rest)) if cmd == "gate" => Command::Gate(rest),
         Some((cmd, rest)) if cmd == "gate-steps" && rest.is_empty() => Command::GateSteps,
-        _ => Command::Usage,
+        Some((cmd, rest)) if checks::find(cmd).is_some() => Command::Check(cmd, rest),
+        Some(_) | None => Command::Usage,
     }
 }
 
@@ -53,9 +60,17 @@ fn main() -> ExitCode {
         Command::GateSteps => {
             cli::gate_steps(&root(), just, exclusions::EXCLUDED, &mut out, &mut err)
         }
+        Command::Check(name, rest) => {
+            checks::find(name).map_or(Ok(cli::USAGE), |run| run(&root(), rest, &mut out, &mut err))
+        }
         Command::Usage => writeln!(
             err,
-            "usage: cargo xtask gate [--base <ref>] | cargo xtask gate-steps"
+            "usage: cargo xtask gate [--base <ref>] | cargo xtask gate-steps | cargo xtask <{}>",
+            checks::CHECKS
+                .iter()
+                .map(|(n, _)| *n)
+                .collect::<Vec<_>>()
+                .join("|")
         )
         .map(|()| cli::USAGE),
     };

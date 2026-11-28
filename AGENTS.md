@@ -142,7 +142,7 @@ The gate is one call: `just gate` (the `justfile` at the root; its runner is `ca
 | Typecheck the engines' own code `integrations/claude-code/src/*.js` at the same strictness (sandbox globals in `integrations/shared/workflow-sandbox.d.ts`), plus typescript-eslint's `no-unsafe-*` rules at zero on the same program and each engine's `any` count (spelled and implicit) held to `integrations/shared/engine-any-ceiling.json` | `just check-types-workflows` (same prerequisites) |
 | Syntax-check the shipped workflow scripts (`integrations/claude-code/workflows/`), their `CRAFT_VERSION` stamps, sandbox names and launch names; the `integrations/shared/` modules the engines bundle are strictly typed | `just check-workflows` (needs `npm ci --prefix integrations/opencode/plugin` for tsc) |
 | Every workflow script is at most 500 KiB (512000 bytes), under the 512 KiB the harness registers | `just check-workflow-size` |
-| Tracked JavaScript/TypeScript stays under `integrations/` | `just check-js-boundary` |
+| Tracked JavaScript/TypeScript stays under `integrations/` (git's index, a deleted file still tracked until its deletion is staged; `cli/xtask/src/js_boundary.rs`) | `just check-js-boundary` (`cargo xtask check-js-boundary`, run in `cli/`) |
 | Skills and agents (frontmatter + `craft:<slug>` refs) | `just check-skills` |
 | Delivery parity of review agents | `just check-delivery-parity` |
 | OpenCode agent/command frontmatter | `just check-opencode-frontmatter` |

@@ -66,7 +66,7 @@ check-skills:
 
 [group('gate')]
 check-js-boundary:
-    npm run --silent check:js-boundary
+    cd cli && cargo xtask check-js-boundary
 
 [group('gate')]
 check-delivery-parity:

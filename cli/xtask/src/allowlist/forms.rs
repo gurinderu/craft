@@ -19,7 +19,7 @@ pub enum Form<'a> {
 pub const ENTRY: &str = "gate";
 
 /// xtask's own checks a gate step may run.
-pub const XTASK_CHECKS: [&str; 1] = ["gate-steps"];
+pub const XTASK_CHECKS: [&str; 2] = ["gate-steps", "check-js-boundary"];
 
 const SCRIPT: &str = "npm run --silent ";
 const XTASK: &str = "cd cli && cargo xtask ";

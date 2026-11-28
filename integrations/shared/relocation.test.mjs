@@ -10,7 +10,6 @@ import { binaryName } from './craft-bin.mjs'
 import { layPackage } from './opencode-package.mjs'
 import { checkMutationFloor, floorProblems } from './check-mutation-floor.mjs'
 import { historicalIdentity, layoutPath } from './layout-paths.mjs'
-import { run as boundary } from './check-js-boundary.mjs'
 import { functionsFromMessages, isEngineFile, COMPLEXITY, VALUE } from './quality-tally.mjs'
 
 function temporary() {
@@ -144,14 +143,4 @@ test('old and new checkouts select their own layout and known relocation identit
     ).functions[0]?.key
   })
   assert.equal(keys[0], keys[1])
-})
-
-test('a tracked JavaScript file outside integrations fails the boundary assertion', () => {
-  const root = temporary()
-  execFileSync('git', ['init', '-q'], { cwd: root })
-  fs.writeFileSync(path.join(root, 'outside.js'), '')
-  execFileSync('git', ['add', 'outside.js'], { cwd: root })
-  assert.equal(boundary([], {}, root).exitCode, 1)
-  fs.rmSync(path.join(root, 'outside.js'))
-  assert.equal(boundary([], {}, root).exitCode, 1, 'a missing working file is still tracked until its deletion is staged')
 })
