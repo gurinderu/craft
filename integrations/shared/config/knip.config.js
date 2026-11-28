@@ -33,6 +33,9 @@ export default {
         'integrations/shared/mutation-issue.mjs!',
         // The gate's own checkers (CI workflow, package.json scripts).
         'integrations/shared/check-*.mjs!',
+        // The floor file's form, imported by integrations/shared/config/stryker.config.mjs — a file knip's Stryker plugin
+        // reads only outside production mode, so its import is not followed there.
+        'integrations/shared/mutation-floor.mjs!',
         // The engine build (`npm run build:engines`, the gate's check:engines): run, not imported.
         'integrations/shared/build-engines.mjs!',
         // The Claude Code plugin manifest validated on a materialized copy (`npm run check:plugin`): run, not imported.

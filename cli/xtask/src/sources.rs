@@ -1,5 +1,6 @@
 //! Where the repository names its checks: package.json's scripts, integrations/shared/check-*.mjs, the `run:`
-//! commands of CI's `test` job, the command cells of AGENTS.md "Commands" and the justfile's recipes.
+//! commands of CI's `test` job, the command cells of AGENTS.md "Commands", the justfile's recipes and xtask's own
+//! repository checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -20,10 +21,13 @@ pub struct Repo {
     pub recipes: Vec<Recipe>,
     /// The justfile's top-level `set`, `import` and `mod` lines.
     pub directives: Vec<String>,
+    /// xtask's repository checks (`crate::checks::CHECKS`): each one required as itself, so a recipe and the
+    /// AGENTS.md row naming it cannot drop it together.
+    pub checks: Vec<String>,
 }
 
 impl Repo {
-    pub fn read(root: &Path) -> Result<Self, String> {
+    pub fn read(root: &Path, checks: &[&str]) -> Result<Self, String> {
         let read =
             |rel: &str| fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
         let shared = root.join("integrations/shared");
@@ -39,6 +43,7 @@ impl Repo {
             agents_cells: agents_commands(&read("AGENTS.md")?),
             recipes: justfile::recipes(&justfile),
             directives: justfile::directives(&justfile),
+            checks: checks.iter().map(|c| (*c).to_owned()).collect(),
         })
     }
 
@@ -48,6 +53,7 @@ impl Repo {
             self.scripts.keys().map(|s| format!("script:{s}")).collect();
         out.extend(self.check_files.iter().map(|f| format!("file:{f}")));
         out.extend(self.recipes.iter().map(|r| format!("recipe:{}", r.name)));
+        out.extend(self.checks.iter().map(|c| format!("xtask:{c}")));
         for block in &self.ci_runs {
             let found = keys.of(block);
             if found.is_empty() {
