@@ -13,14 +13,16 @@ const PLUGIN = 'integrations/opencode/plugin/'
 export default {
   // An export also used in its own module is surplus `export`, not dead code: not worth a red gate.
   ignoreExportsUsedInFile: true,
+  // `npm run gate` calls just, the gate's runner: a system tool (the dev shell, CI's setup-just), never an npm package.
+  ignoreBinaries: ['just'],
   eslint: { config: ['integrations/shared/config/eslint.config.mjs'] },
   vitest: { config: ['integrations/shared/config/vitest.config.mjs'] },
   workspaces: {
     '.': {
       entry: [
         'integrations/claude-code/src/*.js!',
-        // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime) and
-        // integrations/shared/analyze-runs.mjs (run by hand): not imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.
+        // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime): not
+        // imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.
         ...SHIPPED_NODE_ENTRIES.filter(p => !p.startsWith(PLUGIN)).map(p => `${p}!`),
         // Run by CI's quality-delta job and by hand (AGENTS.md, "Commands"): a signal, not a gate. CI-only
         // with every devDependency installed, so not a consumer-side entry (integrations/shared/shipped-entries.mjs).
@@ -31,8 +33,6 @@ export default {
         'integrations/shared/mutation-issue.mjs!',
         // The gate's own checkers (CI workflow, package.json scripts).
         'integrations/shared/check-*.mjs!',
-        // The gate as one call (`npm run gate`, CI's test job): run, not imported.
-        'integrations/shared/gate.mjs!',
         // The engine build (`npm run build:engines`, the gate's check:engines): run, not imported.
         'integrations/shared/build-engines.mjs!',
         // The Claude Code plugin manifest validated on a materialized copy (`npm run check:plugin`): run, not imported.
