@@ -15,6 +15,7 @@ fn state() -> AuditState {
                 root: "/plugins/craft".into(),
                 session: "s-1".into(),
             }),
+            runtime: Some("codex".into()),
         },
         scout: Scouted::default(),
         phase: Phase::Lens,

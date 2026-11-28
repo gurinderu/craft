@@ -116,7 +116,9 @@ Native `craft triage run` keeps this record shape and uses `runtime` to name the
 `codex`, `pi` or `opencode`. Continuing a run keeps its recorded runtime, even with a different
 backend; the step commands and older state without that field keep `claude-code`.
 `craft audit` (with `start --record`) files one record named `audit` per finished pass, `kind:
-"workflow"`, `runtime: "claude-code"`: its `verdict` (Approve / Warning / Block, `INCOMPLETE` when a
+"workflow"`, `runtime: "claude-code"` (native `craft audit run` names its starting host instead —
+`codex`, `pi` or `opencode` —, which a continuation keeps even on another backend; older state
+without the field keeps `claude-code`): its `verdict` (Approve / Warning / Block, `INCOMPLETE` when a
 file went unread or a finding at Medium or above went unjudged), `findings` (total and severity mix
 of the settled findings, refuted ones aside), `audit {pass, paths, tracked, audited, outside, unread,
 batches, jobs, answered, tiers, heldUnverified}` and `notRun[]` (`audit:unread-files:<n>`,

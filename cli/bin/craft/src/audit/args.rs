@@ -26,7 +26,8 @@ pub struct StartArgs {
     #[arg(long, env = "CRAFT_ROOT")]
     pub craft_root: Option<PathBuf>,
     /// File the audit's record under this craft version: written into the run store
-    /// (`~/.craft/runs`) by the binary itself when a pass ends. Absent, nothing is filed.
+    /// (`~/.craft/runs`) by the binary itself when a pass ends. Absent, `audit start` files
+    /// nothing; `audit run` uses the binary's own version.
     #[arg(long, value_name = "CRAFT_VERSION")]
     pub record: Option<String>,
     /// The craft plugin root the record is stamped with (`craftCommit`), when it is not the one

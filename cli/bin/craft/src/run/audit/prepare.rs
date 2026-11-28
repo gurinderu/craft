@@ -1,0 +1,60 @@
+//! Refuse a start-only argument on resume and a start the audit would refuse before asking the
+//! host; run agents in the recorded repository.
+use std::num::NonZeroUsize;
+use std::path::PathBuf;
+
+use anyhow::Result;
+use clap::ValueEnum;
+use craft_audit::step::StartOptions;
+
+use super::RunArgs;
+use crate::run::events::Sink;
+use crate::run::host::Host;
+
+pub(super) struct Prepared {
+    pub(super) start: Option<StartOptions>,
+    pub(super) resume: Option<PathBuf>,
+    pub(super) repo: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) host: Host,
+    pub(super) concurrency: NonZeroUsize,
+}
+
+pub(super) fn prepare(mut a: RunArgs, sink: Sink) -> Result<Prepared> {
+    let resume = a.run.as_deref().map(std::path::absolute).transpose()?;
+    let (mut start, repo) = if let Some(dir) = &resume {
+        (None, craft_audit::state::load(dir)?.cwd)
+    } else {
+        a.start
+            .record
+            .get_or_insert_with(|| env!("CARGO_PKG_VERSION").to_owned());
+        let mut opts = crate::audit::options(&a.start)?;
+        opts.args.runtime = a
+            .host
+            .backend
+            .to_possible_value()
+            .map(|v| v.get_name().to_owned());
+        let repo = craft_audit::step::check_start(&opts)?;
+        (Some(opts), repo)
+    };
+    let (concurrency, host, root) =
+        crate::run::ready(&a.host, a.start.craft_root.as_deref(), &repo, sink)
+            .map_err(anyhow::Error::msg)?;
+    if let Some(s) = start.as_mut() {
+        // The prompts name the skills under the root the host's tasks are told.
+        s.args.craft_root = Some(root.display().to_string());
+        if let Some(record) = s.args.record.as_mut()
+            && a.start.record_root.is_none()
+        {
+            record.root = root.display().to_string();
+        }
+    }
+    Ok(Prepared {
+        start,
+        resume,
+        repo,
+        root,
+        host,
+        concurrency,
+    })
+}

@@ -186,7 +186,7 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Memory(cmd) => memory::memory(&cmd),
         Command::Pr(cmd) => pr::pr(&cmd),
         Command::Triage(cmd) => triage::triage(cmd).await,
-        Command::Audit(cmd) => audit::audit(&cmd),
+        Command::Audit(cmd) => audit::audit(cmd).await,
         Command::FileRun => filing_worker::worker(),
         Command::ProcessIdentity(args) => process_identity::run(&args),
         Command::Mutants { dir } => {

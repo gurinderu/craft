@@ -101,6 +101,8 @@ impl Fake {
 }
 
 impl Protocol for Fake {
+    type Life = super::protocol::Review;
+
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         if let Some(stopped) = &self.slow_start {
             let began = std::time::Instant::now();
@@ -620,6 +622,9 @@ async fn a_stopping_signal_stops_the_round_s_tasks_and_files_the_run_incomplete(
         assert!(!alive, "the group of task process {pid} is left behind");
     }
 }
+
+#[path = "audit/ending_tests.rs"]
+mod audit;
 
 #[path = "exit_drive_tests.rs"]
 mod exit;

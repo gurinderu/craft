@@ -50,7 +50,7 @@ pub fn run_record(s: &AuditState, sum: &Summary) -> Value {
     let batches: usize = s.scout.parts.iter().map(|p| p.batches.len()).sum();
     json!({
         "schemaVersion": 1,
-        "runtime": "claude-code",
+        "runtime": s.args.runtime.as_deref().unwrap_or("claude-code"),
         "craftVersion": s.args.craft_version,
         "kind": "workflow",
         "name": NAME,
@@ -137,5 +137,33 @@ mod tests {
             ..sum
         };
         assert_eq!(run_record(&s, &whole)["notRun"], json!([]));
+    }
+
+    #[test]
+    fn the_record_names_the_native_host_that_started_it_and_claude_code_otherwise() {
+        let mut s = AuditState {
+            version: STATE_VERSION,
+            cwd: "/r".into(),
+            args: Args::default(),
+            scout: crate::scout::Scouted::default(),
+            phase: Phase::Done,
+            pass: 1,
+            tasks: Vec::new(),
+            degraded: Vec::new(),
+            notes: Vec::new(),
+            stopped: None,
+        };
+        let sum = Summary {
+            verdict: "Approve".into(),
+            unread: Vec::new(),
+            jobs: 0,
+            answered: 0,
+            settled: Vec::new(),
+            unjudged: Vec::new(),
+            left: Vec::new(),
+        };
+        assert_eq!(run_record(&s, &sum)["runtime"], "claude-code");
+        s.args.runtime = Some("pi".into());
+        assert_eq!(run_record(&s, &sum)["runtime"], "pi");
     }
 }

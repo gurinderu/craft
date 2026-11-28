@@ -27,6 +27,10 @@ use serde_json::Value;
 /// - `{"type":"result","verdict":…,"report":…|null,"run":…|null,"findings":n,"exit_code":n}` —
 ///   the last event: the verdict line, the report file and run directory when there are, how many
 ///   findings the answer lists, and the exit code.
+/// - `{"type":"audit_result","verdict":…|null,"report":…|null,"unread":{"count":n,"file":…}|null,
+///   "unjudged":n|null,"run":…|null,"stopped":{…}|null,"exit_code":n}` — `craft audit run`'s last
+///   event: the finished pass's verdict and report when it established them, what it left unread
+///   and unjudged, the binary's stop, and the exit code.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Event {
@@ -85,6 +89,15 @@ pub(crate) enum Event {
     TriageResult {
         plan_file: Option<String>,
         summary: Option<String>,
+        run: Option<String>,
+        stopped: Option<Value>,
+        exit_code: u8,
+    },
+    AuditResult {
+        verdict: Option<String>,
+        report: Option<String>,
+        unread: Option<Value>,
+        unjudged: Option<u64>,
         run: Option<String>,
         stopped: Option<Value>,
         exit_code: u8,
