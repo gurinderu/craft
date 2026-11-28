@@ -496,8 +496,9 @@ when any failed (`npm run gate` is its alias for one release). Its runner is `ca
 workspace member the release never builds: it builds `-p craft`); `cargo xtask gate-steps`, a step of its own, fails
 when a check `package.json`, `integrations/shared/check-*.mjs`, CI's `test` job, AGENTS.md "Commands" or the justfile
 names is neither a step nor excluded with its reason. Each step is `npm run --silent <package.json script>` or
-`cd cli && cargo xtask <check>`, nothing else; craft's own checkers are still `integrations/shared/check-*.mjs`,
-reached through their scripts, moving into `cli/xtask` one by one.
+`cd cli && cargo xtask <check>`, nothing else. The repository's own checks of the JavaScript boundary, workflow size,
+eval corpus, mutation floor and skills are xtask's (`cli/xtask/src/checks.rs`); the rest of craft's checkers are still
+`integrations/shared/check-*.mjs`, reached through their scripts, moving into `cli/xtask` one by one.
 
 ## Dev shell
 
