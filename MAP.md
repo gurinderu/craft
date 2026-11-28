@@ -540,7 +540,7 @@ craft/
 
 `integrations/` holds all tracked JavaScript and TypeScript: one directory per harness and `shared/` for cross-host modules.
 `integrations/shared/config/` holds the five JS tool configs, `fixtures/semgrep/` the rule examples;
-`layout-paths.mjs` reconciles known historical paths for floor and quality comparisons, `cargo xtask check-js-boundary`
+`layout-paths.mjs` reconciles known historical paths for quality comparisons, `cargo xtask check-js-boundary`
 (`cli/xtask/src/js_boundary.rs`) holds the tracked-file boundary, and `audit-count.mjs` summarizes CI's development-dependency audit. `integrations/claude-code/` is the Claude Code plugin: its
 manifest, `agents/`, `hooks/` and the built `workflows/`, with `skills`, `content` and `README.md` as
 symlinks to the shared ones at the root; nested `integrations/shared` and `integrations/claude-code/src`

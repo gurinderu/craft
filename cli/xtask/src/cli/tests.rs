@@ -22,7 +22,11 @@ fn run(root: &Path, just: &Path, command: &[&str]) -> Ran {
         let args: Vec<String> = rest.iter().map(|s| (*s).to_owned()).collect();
         gate(&args, root, just.as_os_str(), &mut out, &mut err).unwrap()
     } else {
-        let excluded = [("recipe:gate", "the gate"), ("cmd:npm ci", "installs")];
+        let excluded = [
+            ("recipe:gate", "the gate"),
+            ("cmd:npm ci", "installs"),
+            ("cmd:cargo", "the Rust job"),
+        ];
         gate_steps(root, just.as_os_str(), &excluded, &mut out, &mut err).unwrap()
     };
     let log = fs::read_to_string(root.join("log")).unwrap_or_default();
@@ -73,7 +77,7 @@ fn gate_steps_passes_a_complete_gate_and_fails_a_gap() {
     let r = run(dir.path(), &just, &["gate-steps"]);
     assert_eq!(r.code, PASSED, "{}", r.err);
     assert!(r.out.starts_with("gate-steps: "), "{}", r.out);
-    let gap = repo(&JUSTFILE.replace("npm run --silent test -- ", "npm run --silent missing -- "));
+    let gap = repo(&JUSTFILE.replace("npm run --silent lint", "npm run --silent missing"));
     let r = run(
         gap.path(),
         &fake_just(gap.path(), "gate ok red last", 0),
@@ -82,7 +86,7 @@ fn gate_steps_passes_a_complete_gate_and_fails_a_gap() {
     assert_eq!(r.code, FAILED);
     assert!(
         r.err
-            .contains("gate-steps: not a gate step and not excluded: script:test\n"),
+            .contains("gate-steps: not a gate step and not excluded: script:lint\n"),
         "{}",
         r.err
     );

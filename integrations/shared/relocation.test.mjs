@@ -3,12 +3,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { ROOT } from './repo-root.mjs'
 import { materialize } from './materialize-claude-code.mjs'
 import { binaryName } from './craft-bin.mjs'
 import { layPackage } from './opencode-package.mjs'
-import { checkMutationFloor, floorProblems } from './check-mutation-floor.mjs'
 import { historicalIdentity, layoutPath } from './layout-paths.mjs'
 import { functionsFromMessages, isEngineFile, COMPLEXITY, VALUE } from './quality-tally.mjs'
 
@@ -90,38 +89,6 @@ test('the isolated OpenCode package includes the dynamically loaded writer lock 
   })
   assert.equal(r.status, 0, r.stderr)
   for (const f of ['craft-fetch.sh', 'craft-fetch-http.sh']) assert.ok(fs.existsSync(path.join(root, 'integrations/shared', f)))
-})
-
-test('the historical floor is read from lib and still refuses a lower floor, missing pi or a new exclusion', async () => {
-  const root = temporary()
-  /** @param {string[]} args */
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-  git('init', '-q')
-  fs.mkdirSync(path.join(root, 'lib'))
-  const old = { break: 70, mutate: ['lib/**/*.mjs', '!lib/**/*.test.mjs'] }
-  fs.writeFileSync(path.join(root, 'lib/mutation-floor.json'), JSON.stringify(old))
-  git('add', '.')
-  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
-  fs.mkdirSync(path.join(root, 'integrations/shared/config'), { recursive: true })
-  const floor = {
-    break: 70,
-    mutate: [
-      'integrations/shared/**/*.mjs',
-      'integrations/pi/pi-extension.mjs',
-      '!integrations/shared/config/**',
-      '!integrations/shared/fixtures/**',
-      '!integrations/shared/**/*.test.mjs',
-    ],
-  }
-  fs.writeFileSync(path.join(root, 'integrations/shared/mutation-floor.json'), JSON.stringify(floor))
-  fs.writeFileSync(
-    path.join(root, 'integrations/shared/config/stryker.config.mjs'),
-    "import fs from 'node:fs'; const f = JSON.parse(fs.readFileSync(new URL('../mutation-floor.json', import.meta.url))); export default {mutate:f.mutate, thresholds:{break:f.break}}",
-  )
-  assert.deepEqual(await checkMutationFloor(root, 'HEAD'), [])
-  assert.ok(floorProblems({ ...floor, break: 69 }, old).length)
-  assert.ok(floorProblems({ ...floor, mutate: floor.mutate.filter(g => !g.includes('pi-extension')) }, old).length)
-  assert.ok(floorProblems({ ...floor, mutate: [...floor.mutate, '!integrations/shared/review-*.mjs'] }, old).length)
 })
 
 test('old and new checkouts select their own layout and known relocation identities compare alike', () => {

@@ -4,8 +4,9 @@
 # `cargo xtask gate-steps` (the `gate-steps` step) fails when a check package.json, integrations/shared/check-*.mjs,
 # CI's `test` job, AGENTS.md "Commands" or this file names is neither a step here nor excluded with its reason.
 # A gate step's line is exactly one of two forms, nothing else (cli/xtask/src/allowlist.rs):
-#   npm run --silent <package.json script>      (` -- ${1:+--base "$1"}` appended only where the recipe takes `base`)
-#   cd cli && cargo xtask <check>               (one of xtask's own checks)
+#   npm run --silent <package.json script>
+#   cd cli && cargo xtask <check>               (one of xtask's own checks; ` ${1:+--base "$1"}` appended for the
+#                                                one that takes the base, in the recipe that takes `base`, and only there)
 # and `gate` is exactly `cd cli && cargo xtask gate "$@"`. A gate recipe is one line, with no dependency, no
 # attribute but [group('gate')] and [doc(...)], and parameters only a name, *name/+name or a literal default;
 # besides its recipes this file holds only `set positional-arguments`. gate-steps counts a step by the script or
@@ -99,7 +100,7 @@ check-dup:
 # The gate hands this step its base (a recipe parameter named `base`); empty, only the file's form is checked.
 [group('gate')]
 check-mutation-floor base="":
-    npm run --silent check:mutation-floor -- ${1:+--base "$1"}
+    cd cli && cargo xtask check-mutation-floor ${1:+--base "$1"}
 
 # `validate .` reads only the marketplace manifest; check-plugin validates the plugin manifest with its hooks on a
 # copy of integrations/claude-code with its symlinks dereferenced, as an install lays it out.

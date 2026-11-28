@@ -51,10 +51,26 @@ test('runIfMain: the script Node was given runs on the arguments after it, print
   assert.equal(code, 3)
 })
 
-test("runIfMain: from the command line, a script exits with its run's code", () => {
-  const r = spawnSync(process.execPath, [path.resolve('integrations/shared', 'check-mutation-floor.mjs'), '--base', 'no-such-ref'], { encoding: 'utf8' })
+/**
+ * A script launched through runIfMain, in a directory of its own: its run exits 1, saying its arguments on stderr.
+ * @param {string} dir @returns {string} the script's path
+ */
+function launched(dir) {
+  const script = path.join(dir, 'launched.mjs')
+  const main = pathToFileURL(path.resolve('integrations/shared', 'script-main.mjs')).href
+  fs.writeFileSync(
+    script,
+    `import { runIfMain } from ${JSON.stringify(main)}\nawait runIfMain(import.meta.url, argv => ({ exitCode: 1, stdout: [], stderr: ['FAIL ' + argv.join(' ')] }))\n`,
+  )
+  return script
+}
+
+test("runIfMain: from the command line, a script exits with its run's code", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-script-main-'))
+  t.onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const r = spawnSync(process.execPath, [launched(dir), '--base', 'no-such-ref'], { encoding: 'utf8' })
   assert.equal(r.status, 1)
-  assert.match(r.stderr, /^FAIL the base no-such-ref is not a commit/m)
+  assert.match(r.stderr, /^FAIL --base no-such-ref$/m)
   assert.equal(r.stdout, '')
 })
 
@@ -66,9 +82,12 @@ test('runIfMain: a script path that does not exist is not run, and does not thro
 test('runIfMain: a script reached through a symlinked directory still runs and exits with its code', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-script-main-'))
   t.onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const real = path.join(dir, 'real')
+  fs.mkdirSync(real)
+  const script = launched(real)
   const link = path.join(dir, 'checkout')
-  fs.symlinkSync(process.cwd(), link, 'dir')
-  const r = spawnSync(process.execPath, [path.join(link, 'integrations/shared', 'check-mutation-floor.mjs'), '--base', 'no-such-ref'], { encoding: 'utf8' })
+  fs.symlinkSync(real, link, 'dir')
+  const r = spawnSync(process.execPath, [path.join(link, path.basename(script)), '--base', 'no-such-ref'], { encoding: 'utf8' })
   assert.equal(r.status, 1)
   assert.equal(r.stdout, '')
   assert.notEqual(r.stderr, '')

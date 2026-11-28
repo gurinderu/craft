@@ -96,8 +96,10 @@ fn the_justfile_holds_only_its_one_setting_besides_recipes() {
 
 #[test]
 fn a_parameter_is_a_name_or_a_literal_default() {
+    let floor = "cd cli && cargo xtask check-mutation-floor ${1:+--base \"$1\"}";
+    assert!(refused(&format!("a base=\"\":\n    {floor}\n")).is_empty());
     for header in [
-        "a base=\"\":",
+        "a since=\"\":",
         "a *args:",
         "a +args:",
         "a x='lit':",
