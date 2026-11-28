@@ -62,6 +62,9 @@ pub(crate) struct Running {
     pub(crate) all_died: bool,
     pub(crate) lost: Lost,
     pub(crate) limit: Option<String>,
+    /// The error of a step that failed while the run still had work it would have handed out: the
+    /// answer says why that work was not done.
+    pub(crate) failed_step: Option<String>,
 }
 
 pub(crate) fn is_done(step: &Value) -> bool {

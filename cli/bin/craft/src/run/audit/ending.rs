@@ -40,6 +40,11 @@ fn finished<P: Protocol>(
                     "\n\nTo read what it left: {}.",
                     (d.again)(text(&step, "run"))
                 ));
+                if let Some(error) = &r.failed_step {
+                    body.push_str(&format!(
+                        "\n\nIts last step, which would have gone on with it, failed: {error}."
+                    ));
+                }
                 let said = said_section(&r.said);
                 if !said.is_empty() {
                     body.push_str(&format!("\n\n{said}"));

@@ -59,9 +59,10 @@ pub(crate) fn recovered<P: Protocol>(
             r,
         );
     }
-    // A finished run that still leaves work did not take the step that would have handed it out.
+    // A finished run that still leaves work did not take the step that would have handed it out:
+    // the answer says why, beside what is left — no write was lost.
     if (kind.leaves_work)(&status) {
-        r.lost.note(LOST, error, &log);
+        r.failed_step = Some(error.to_owned());
     }
     // A refile that lands answers for the lost step; one that does not names both failures, and
     // one that hands out work instead leaves the run unfinished.
@@ -74,8 +75,8 @@ pub(crate) fn recovered<P: Protocol>(
             Ok(s) if P::Life::terminal(&s) => Some(s),
             Ok(_) => {
                 return Ending::Unrecorded(format!(
-                    "{error}; filing the finished run's record again handed out new work instead, so the run is not finished. The run is in {}",
-                    run.display()
+                    "{}; filing the finished run's record again handed out new work instead, so the run is not finished",
+                    reason(error, r)
                 ));
             }
             Err(e) => {
@@ -146,13 +147,18 @@ pub(crate) fn unfiled(status: &Value) -> bool {
         .is_some_and(|f| text(f, "record") != "filed")
 }
 
-fn unavailable<P: Protocol>(error: &str, state: &str, r: &Running) -> Ending {
-    let reason = r.limit.as_ref().map_or_else(
+/// `error`, after the account's usage limit when a round met it.
+fn reason(error: &str, r: &Running) -> String {
+    r.limit.as_ref().map_or_else(
         || error.to_owned(),
         |l| format!("usage limit reached: {l}; {error}"),
-    );
+    )
+}
+
+fn unavailable<P: Protocol>(error: &str, state: &str, r: &Running) -> Ending {
     Ending::Unrecorded(format!(
-        "{reason}; {state}. The {}'s completion could not be established; no fallback record was filed",
+        "{}; {state}. The {}'s completion could not be established; no fallback record was filed",
+        reason(error, r),
         P::Life::NAME
     ))
 }

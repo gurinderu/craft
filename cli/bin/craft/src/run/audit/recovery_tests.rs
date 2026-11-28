@@ -69,27 +69,40 @@ async fn an_unreadable_status_after_a_lost_submit_establishes_nothing() {
 
 #[tokio::test]
 async fn a_refiling_that_hands_out_work_leaves_the_audit_unfinished_and_names_the_lost_step() {
-    let b = Bench::new(HostKind::Codex);
-    let mut f = audit(&b);
-    let mut status = pass(&b, &json!({}));
-    status["filing"] = json!({"record": "failed", "lost": []});
-    f.status = Some(status);
-    f.refile = Some(json!({"run": b.path("run"), "done": false, "phase": "lens", "tasks": []}));
-    let a = b.drive(&f).await;
-    assert_eq!(f.calls.borrow().len(), 2);
-    assert!(!a.finished, "{}", a.text);
-    for said in [
-        "Audit incomplete: lost submit response; filing the finished run's record again handed out new work instead",
-        "To resume it: this command again",
-    ] {
-        assert!(a.text.contains(said), "{said}: {}", a.text);
+    for (task, limited) in [("do a", false), ("LIMIT", true)] {
+        let b = Bench::new(HostKind::Codex);
+        let mut f = audit(&b);
+        f.inner = b.fake(vec![Spec("a", task, None)]);
+        let mut status = pass(&b, &json!({}));
+        status["filing"] = json!({"record": "failed", "lost": []});
+        f.status = Some(status);
+        f.refile = Some(json!({"run": b.path("run"), "done": false, "phase": "lens", "tasks": []}));
+        let a = b.drive(&f).await;
+        assert_eq!(f.calls.borrow().len(), 2);
+        assert!(!a.finished, "{}", a.text);
+        let limit = if limited {
+            "usage limit reached: ERROR: You've hit your usage limit. Try again in 3 hours.; "
+        } else {
+            ""
+        };
+        let said = format!(
+            "Audit incomplete: {limit}lost submit response; filing the finished run's record again handed out new work instead, so the run is not finished.\n\nTo resume it: this command again"
+        );
+        assert!(a.text.contains(&said), "{said}: {}", a.text);
+        let run = b.path("run").display().to_string();
+        assert_eq!(
+            a.text.matches(&run).count(),
+            1,
+            "the run named once: {}",
+            a.text
+        );
+        assert!(!a.text.contains("The audit is complete"), "{}", a.text);
+        assert!(a.step.is_none());
     }
-    assert!(!a.text.contains("The audit is complete"), "{}", a.text);
-    assert!(a.step.is_none());
 }
 
 #[tokio::test]
-async fn a_refused_resume_of_an_audit_with_work_left_names_the_refusal_and_is_not_finished() {
+async fn a_refused_resume_of_an_audit_with_work_left_says_why_in_its_answer_not_as_a_lost_write() {
     for (extra, left) in [
         (json!({"unread": {"count": 1, "file": "/u"}}), true),
         (json!({"unjudged": 1}), true),
@@ -103,11 +116,13 @@ async fn a_refused_resume_of_an_audit_with_work_left_names_the_refusal_and_is_no
         assert_eq!(f.calls.borrow().len(), 1, "{extra}");
         assert_eq!(a.finished, !left, "{extra}: {}", a.text);
         assert_eq!(
-            a.text
-                .contains("the step whose response was lost — lost submit response"),
+            a.text.contains(
+                "Its last step, which would have gone on with it, failed: lost submit response."
+            ),
             left,
             "{extra}: {}",
             a.text
         );
+        assert!(!a.text.contains("Telemetry"), "{extra}: {}", a.text);
     }
 }

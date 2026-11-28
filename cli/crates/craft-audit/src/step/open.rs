@@ -93,12 +93,16 @@ fn every_path_holds_files(args: &Args, files: &[Tracked]) -> Result<(), AuditErr
 /// # Errors
 /// When the arguments, the repository or the run directory are refused.
 pub fn check_start(opts: &StartOptions) -> Result<PathBuf, AuditError> {
-    checked(opts).map(|(root, _)| root)
+    let root = opened(opts)?;
+    // A whole-project audit names no path to check: its one listing is the scout's, at the start.
+    if !opts.args.paths.is_empty() {
+        every_path_holds_files(&opts.args, &scout::tracked(&root, &opts.args.paths)?)?;
+    }
+    Ok(root)
 }
 
-/// The repository's root and its tracked files under the paths named, the run refused first: the
-/// one listing both the paths' check and the scout read.
-fn checked(opts: &StartOptions) -> Result<(PathBuf, Vec<Tracked>), AuditError> {
+/// The repository's root, the run's arguments, repository and directory refused first.
+fn opened(opts: &StartOptions) -> Result<PathBuf, AuditError> {
     refuse(&opts.args)?;
     let cwd = opts
         .cwd
@@ -120,9 +124,7 @@ fn checked(opts: &StartOptions) -> Result<(PathBuf, Vec<Tracked>), AuditError> {
     {
         return Err(AuditError::RunExists(dir.clone()));
     }
-    let files = scout::tracked(&root, &opts.args.paths)?;
-    every_path_holds_files(&opts.args, &files)?;
-    Ok((root, files))
+    Ok(root)
 }
 
 /// Opens a run in `opts.run_dir` and hands out its first lens agents; `w` files its record when
@@ -131,7 +133,10 @@ fn checked(opts: &StartOptions) -> Result<(PathBuf, Vec<Tracked>), AuditError> {
 /// # Errors
 /// When the run is refused, the project cannot be listed, or a file cannot be written.
 pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
-    let (root, files) = checked(opts)?;
+    let root = opened(opts)?;
+    // The one listing both the paths' check and the scout read.
+    let files = scout::tracked(&root, &opts.args.paths)?;
+    every_path_holds_files(&opts.args, &files)?;
     let profiles = scout::profiles()?;
     let dir = &opts.run_dir;
     std::fs::create_dir_all(dir).map_err(|source| AuditError::NoDir {
