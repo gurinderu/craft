@@ -14,6 +14,9 @@ mod host;
 #[cfg(target_os = "linux")]
 #[path = "audit_run/interrupt.rs"]
 mod interrupt;
+#[cfg(unix)]
+#[path = "audit_run/listing.rs"]
+mod listing;
 #[path = "audit_run/output.rs"]
 mod output;
 #[path = "audit_run/passes.rs"]

@@ -102,22 +102,34 @@ fn a_relative_run_dir_and_run_name_the_callers_directory_wherever_the_resume_run
 }
 
 #[test]
-fn a_resume_the_binary_refused_on_an_audit_with_work_left_names_why_and_exits_1() {
+fn a_resume_the_binary_refused_says_why_and_exits_1_then_converges_once_it_can_save() {
     let b = Bench::new();
-    b.expect(&b.start_with("codex", "ok", &["--lens-agents", "1"]), 1);
+    b.expect(&b.start("codex", "unjudged"), 1);
     let calls = b.calls().len();
+    assert_eq!(b.index().len(), 1);
     // The state's temporary file a directory: the resume that would open the next pass cannot save.
     let blocker = b.path("run/state.json.tmp");
     std::fs::create_dir(&blocker).unwrap();
-    let out = b.resume("codex", "ok");
+    let out = b.resume("codex", "medium");
     std::fs::remove_dir(&blocker).unwrap();
     b.expect(&out, 1);
     let said = stdout(&out);
     assert!(said.contains("The audit is INCOMPLETE."), "{said}");
     assert!(
-        said.contains("the step whose response was lost — writing "),
+        said.contains("Its last step, which would have gone on with it, failed: writing "),
         "{said}"
     );
     assert!(said.contains("state.json.tmp"), "{said}");
+    assert!(!said.contains("Telemetry"), "{said}");
     assert_eq!(b.calls().len(), calls, "no agent ran");
+    assert_eq!(b.index().len(), 1, "the refused resume filed no record");
+    let out = b.resume("codex", "medium");
+    b.expect(&out, 0);
+    assert!(
+        stdout(&out).contains("The audit is complete."),
+        "{}",
+        stdout(&out)
+    );
+    assert_eq!(read(&b.path("run/record.json"))["audit"]["pass"], 2);
+    assert_eq!(b.index().len(), 2, "one record for the pass that converged");
 }
