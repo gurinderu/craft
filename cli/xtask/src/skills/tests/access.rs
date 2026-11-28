@@ -46,6 +46,10 @@ fn a_skill_is_named_by_craft_or_by_skill_after_it_and_a_longer_name_does_not_cou
     assert!(named_skills("the rust-review workflow", &s).is_empty());
     assert!(named_skills("see craft:reviewer and the x-review skill", &s).is_empty());
     assert_eq!(named_skills("the review's skill", &s), ["review"]);
+    assert_eq!(
+        named_skills("rust-navigation skill first", &s),
+        ["rust-navigation"]
+    );
     assert_eq!(named_skills("the review` skill", &s), ["review"]);
 }
 

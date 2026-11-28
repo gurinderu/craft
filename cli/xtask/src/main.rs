@@ -98,6 +98,8 @@ mod tests {
         assert_eq!(command(&args(&["gate-steps"])), Command::GateSteps);
         assert_eq!(command(&args(&["gate-steps", "x"])), Command::Usage);
         assert_eq!(command(&args(&["gates"])), Command::Usage);
+        let check = args(&["check-evals", "x"]);
+        assert_eq!(command(&check), Command::Check("check-evals", &check[1..]));
         assert_eq!(command(&args(&[])), Command::Usage);
     }
 

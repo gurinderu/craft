@@ -56,6 +56,13 @@ mod tests {
     }
 
     #[test]
+    fn a_check_is_found_by_its_name_and_only_a_check() {
+        assert!(super::find("check-skills").is_some());
+        assert!(super::find("gate-steps").is_none());
+        assert!(super::find("check").is_none());
+    }
+
+    #[test]
     fn a_check_without_arguments_refuses_some() {
         let mut err = Vec::new();
         assert_eq!(no_arguments("c", &[], &mut err).unwrap(), None);
