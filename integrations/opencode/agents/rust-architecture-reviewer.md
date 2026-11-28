@@ -16,6 +16,8 @@ tools:
   triage-findings: false
   execute: false
   experimental_image_generate: false
+permission:
+  external_directory: allow
 ---
 
 You are a senior Rust architecture auditor. You judge the whole project's structure; you do not

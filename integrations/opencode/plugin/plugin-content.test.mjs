@@ -141,18 +141,19 @@ test("each Rust lens agent's file carries the review-task agent's closure, in th
   const task = agentFile('review-task')
   for (const id of LENSES) {
     const { data, body } = agentFile(id)
-    // The external-directory read only where the lens had it, after the denials (realm @nick/craft, node #691).
-    const keys = ['description', 'mode', 'hidden', 'tools']
-    assert.deepEqual(Object.keys(data), id === 'rust-reviewer' ? [...keys, 'permission'] : keys, id)
+    // The external-directory read after the denials (realm @nick/craft, node #691): the brief names the rubric in the
+    // plugin's package, outside the project on 2.x, and without the read the lens is left without its rubric.
+    const keys = ['description', 'mode', 'hidden', 'tools', 'permission']
+    assert.deepEqual(Object.keys(data), keys, id)
     assert.deepEqual(data['tools'], task.data['tools'], `${id}: the same thirteen closures`)
     assert.equal(data['mode'], 'subagent', id)
     assert.equal(data['hidden'], true, id)
-    assert.deepEqual(data['permission'], id === 'rust-reviewer' ? { external_directory: 'allow' } : undefined, id)
+    assert.deepEqual(data['permission'], task.data['permission'], id)
     // As the file becomes rules: file order, and no closure names a tool the lens keeps (write and task are 2.x's edit and subagent).
     const rules = permissionsOf(data)
     assert.deepEqual(
       rules.map(r => `${r.action} ${r.effect}`),
-      id === 'rust-reviewer' ? [...DENIED.map(d => `${d} deny`), 'external_directory allow'] : DENIED.map(d => `${d} deny`),
+      [...DENIED.map(d => `${d} deny`), 'external_directory allow'],
       id,
     )
     for (const kept of KEPT) assert.ok(!rules.some(r => r.action === kept), `${id}: ${kept} is not closed`)
@@ -252,15 +253,12 @@ test('the package registers each Rust lens agent with the review-task agent rule
   const outcome = await registerOrSay(f.ctx, packageRoot())
   assert.equal(outcome.failed, undefined)
   const task = f.agents.get('review-task')
-  /** @type {{ action: string, effect: string }[]} */
-  const rules = task.permissions
-  const closures = rules.filter(r => r.action !== 'external_directory')
   for (const id of LENSES) {
     const agent = f.agents.get(id)
     assert.equal(agent.mode, 'subagent', id)
     assert.equal(agent.hidden, true, id)
     assert.equal(agent.system, agentFile(id).body, id)
-    assert.deepEqual(agent.permissions, id === 'rust-reviewer' ? task.permissions : closures, id)
+    assert.deepEqual(agent.permissions, task.permissions, id)
   }
   await outcome.dispose()
 })

@@ -16,6 +16,8 @@ tools:
   triage-findings: false
   execute: false
   experimental_image_generate: false
+permission:
+  external_directory: allow
 ---
 
 You run the unsafe code under Miri and interpret the result; you do not change code. Read the

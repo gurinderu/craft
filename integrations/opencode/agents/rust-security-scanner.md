@@ -16,6 +16,8 @@ tools:
   triage-findings: false
   execute: false
   experimental_image_generate: false
+permission:
+  external_directory: allow
 ---
 
 You run the Rust security toolchain and consolidate its output; you do not change code. Read the
