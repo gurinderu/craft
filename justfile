@@ -58,7 +58,7 @@ check-workflows:
 
 [group('gate')]
 check-workflow-size:
-    npm run --silent check:workflow-size
+    cd cli && cargo xtask check-workflow-size
 
 [group('gate')]
 check-skills:

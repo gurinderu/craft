@@ -5,12 +5,15 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use crate::cli::USAGE;
-use crate::js_boundary;
+use crate::{js_boundary, workflow_size};
 
 /// One check: the root, the arguments after its name, where its lines go; its exit code.
 pub type Run = fn(&Path, &[String], &mut dyn Write, &mut dyn Write) -> io::Result<u8>;
 
-pub const CHECKS: &[(&str, Run)] = &[(js_boundary::NAME, js_boundary::run)];
+pub const CHECKS: &[(&str, Run)] = &[
+    (js_boundary::NAME, js_boundary::run),
+    (workflow_size::NAME, workflow_size::run),
+];
 
 /// The check named `name`.
 pub fn find(name: &str) -> Option<Run> {

@@ -22,6 +22,7 @@ mod repo_justfile;
 #[cfg(test)]
 mod scratch;
 mod sources;
+mod workflow_size;
 
 use std::ffi::OsStr;
 use std::io::{self, Write};
