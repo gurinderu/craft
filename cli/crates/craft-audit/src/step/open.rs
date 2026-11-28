@@ -93,6 +93,12 @@ fn every_path_holds_files(args: &Args, files: &[Tracked]) -> Result<(), AuditErr
 /// # Errors
 /// When the arguments, the repository or the run directory are refused.
 pub fn check_start(opts: &StartOptions) -> Result<PathBuf, AuditError> {
+    checked(opts).map(|(root, _)| root)
+}
+
+/// The repository's root and its tracked files under the paths named, the run refused first: the
+/// one listing both the paths' check and the scout read.
+fn checked(opts: &StartOptions) -> Result<(PathBuf, Vec<Tracked>), AuditError> {
     refuse(&opts.args)?;
     let cwd = opts
         .cwd
@@ -114,10 +120,9 @@ pub fn check_start(opts: &StartOptions) -> Result<PathBuf, AuditError> {
     {
         return Err(AuditError::RunExists(dir.clone()));
     }
-    if !opts.args.paths.is_empty() {
-        every_path_holds_files(&opts.args, &scout::tracked(&root, &opts.args.paths)?)?;
-    }
-    Ok(root)
+    let files = scout::tracked(&root, &opts.args.paths)?;
+    every_path_holds_files(&opts.args, &files)?;
+    Ok((root, files))
 }
 
 /// Opens a run in `opts.run_dir` and hands out its first lens agents; `w` files its record when
@@ -126,9 +131,8 @@ pub fn check_start(opts: &StartOptions) -> Result<PathBuf, AuditError> {
 /// # Errors
 /// When the run is refused, the project cannot be listed, or a file cannot be written.
 pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
-    let root = check_start(opts)?;
+    let (root, files) = checked(opts)?;
     let profiles = scout::profiles()?;
-    let files = scout::tracked(&root, &opts.args.paths)?;
     let dir = &opts.run_dir;
     std::fs::create_dir_all(dir).map_err(|source| AuditError::NoDir {
         path: dir.clone(),
