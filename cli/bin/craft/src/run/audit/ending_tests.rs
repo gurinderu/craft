@@ -102,6 +102,37 @@ async fn an_incomplete_pass_unread_or_unjudged_is_never_answered_as_complete() {
 }
 
 #[tokio::test]
+async fn an_unjudged_pass_counts_its_unjudged_findings_and_a_whole_one_names_none() {
+    for (unjudged, said) in [(1, true), (0, false)] {
+        let b = Bench::new(HostKind::Codex);
+        let mut f = audit(&b);
+        f.first = Some(pass(&b, &json!({"unjudged": unjudged})));
+        let a = b.drive(&f).await;
+        assert_eq!(!a.finished, said, "{}", a.text);
+        assert_eq!(
+            a.text
+                .contains("1 finding(s) at Medium or above were left unjudged."),
+            said,
+            "{}",
+            a.text
+        );
+        assert_eq!(a.text.contains("left unjudged"), said, "{}", a.text);
+    }
+}
+
+#[tokio::test]
+async fn an_incomplete_pass_says_what_the_agents_that_gave_no_answer_wrote() {
+    let b = Bench::new(HostKind::Codex);
+    let mut f = audit(&b);
+    f.inner = b.fake(vec![Spec("a", "FAIL", None)]);
+    f.first = Some(pass(&b, &json!({"unread": {"count": 1, "file": "/u"}})));
+    let a = b.drive(&f).await;
+    assert!(!a.finished);
+    assert!(a.text.contains("## What the agents said"), "{}", a.text);
+    assert!(a.text.contains("`boom`"), "{}", a.text);
+}
+
+#[tokio::test]
 async fn a_pass_whose_report_or_verdict_is_missing_advertises_neither() {
     for broken in ["no report file", "no verdict"] {
         let b = Bench::new(HostKind::Codex);
