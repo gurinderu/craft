@@ -4,11 +4,12 @@
 //!
 //! A gate step's line is exactly one of two forms: `npm run --silent <script>`, a `package.json` script, or
 //! `cd cli && cargo xtask <check>`, one of xtask's own checks (`forms::XTASK_CHECKS`), with ` ${1:+--base "$1"}`
-//! appended for the one that takes the base (`forms::BASE_CHECKS`), in the recipe that takes `base`, and only there; `gate` is exactly `cd cli && cargo xtask gate "$@"`. No other word,
-//! flag or quoting. A gate recipe is one line, continued lines joined as just joins them; it depends on no recipe,
-//! carries no attribute but `[group('gate')]` and `[doc(…)]`, and takes only parameters that are a bare name,
-//! `*name`/`+name` or a name with a literal string default. Besides its recipes the justfile holds only
-//! `set positional-arguments` (`TOP_LEVEL`): no other setting, export, assignment, alias, import or module.
+//! appended for the one that takes the base (`forms::BASE_CHECKS`), in the recipe that takes `base`, and only
+//! there; `gate` is exactly `cd cli && cargo xtask gate "$@"`. No other word, flag or quoting. A gate recipe is one
+//! line, continued lines joined as just joins them; it depends on no recipe, carries no attribute but
+//! `[group('gate')]` and `[doc(…)]`, and takes only parameters that are a bare name, `*name`/`+name` or a name with
+//! a literal string default. Besides its recipes the justfile holds only `set positional-arguments` (`TOP_LEVEL`):
+//! no other setting, export, assignment, alias, import or module.
 //!
 //! What a `package.json` script itself runs is outside this check, as it was when the gate ran its steps through
 //! npm: a script is judged by its name and by `gate-steps`'s coverage of the checks it names, not by its command.
