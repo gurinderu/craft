@@ -73,7 +73,7 @@ fn markdown_files_are_walked_into_subdirectories_so_a_nested_foreign_ref_is_caug
         "see superpowers:executing-plans\n",
     );
     put(d.path(), "reference/notes.txt", "superpowers:x\n");
-    let files = md_files(d.path());
+    let files = md_files(d.path()).unwrap();
     assert_eq!(files, ["SKILL.md", "reference/deep.md"]);
     let hits: Vec<String> = files
         .iter()
@@ -88,7 +88,10 @@ fn markdown_files_are_walked_breadth_first_by_name() {
     for f in ["b.md", "a/z.md", "a/b/c.md", "c.md"] {
         put(d.path(), f, "");
     }
-    assert_eq!(md_files(d.path()), ["b.md", "c.md", "a/z.md", "a/b/c.md"]);
+    assert_eq!(
+        md_files(d.path()).unwrap(),
+        ["b.md", "c.md", "a/z.md", "a/b/c.md"]
+    );
 }
 
 #[test]

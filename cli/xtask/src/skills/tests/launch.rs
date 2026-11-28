@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::Path;
 
+use super::super::inventory::{names, plugin_name, workflow_names};
 use super::super::launch::{Known, prose_pattern, prose_sites};
 use super::super::scan::md_files;
-use super::super::{AGENTS, Patterns, SKILLS, WORKFLOWS, names, plugin_name, workflow_names};
+use super::super::{AGENTS, Patterns, SKILLS, WORKFLOWS};
 
 /// What this checkout ships, as the check reads it.
 fn known() -> Known {
@@ -24,11 +25,13 @@ fn known() -> Known {
 fn prose_files() -> Vec<(String, String)> {
     let root = crate::root();
     let mut files: Vec<String> = md_files(&root.join(SKILLS))
+        .unwrap()
         .into_iter()
         .map(|f| format!("{SKILLS}/{f}"))
         .collect();
     files.extend(
         md_files(&root.join(AGENTS))
+            .unwrap()
             .into_iter()
             .map(|f| format!("{AGENTS}/{f}")),
     );

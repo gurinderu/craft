@@ -2,28 +2,16 @@
 //! docs and manifests the decoupling from other plugins covers.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use super::frontmatter::{BODY_MAX_LINES, lint_agent, lint_skill};
+use super::inventory::names;
 use super::launch::{Known, prose_sites};
-use super::refs::{FOREIGN, foreign_dependencies, unresolved};
-use super::{AGENTS, Patterns, Report, SKILLS, names};
+use super::refs::{FOREIGN, unresolved};
+use super::{AGENTS, Patterns, Report, SKILLS};
 use crate::js;
 
-/// Prose docs the decoupling touched; not integrations/shared/, whose tests carry the foreign prefix on purpose, nor
-/// docs/, a historical design archive.
-const DOCS: [&str; 5] = [
-    "README.md",
-    "MAP.md",
-    "CLAUDE.md",
-    "integrations/opencode/README.md",
-    "integrations/opencode/install.sh",
-];
-/// Manifests that must not declare a dependency on a foreign plugin.
-const MANIFESTS: [&str; 2] = [
-    "integrations/claude-code/.claude-plugin/plugin.json",
-    ".claude-plugin/marketplace.json",
-];
 const ENGINES: &str = "integrations/claude-code/src";
 
 pub struct Scan<'a> {
@@ -36,11 +24,11 @@ pub struct Scan<'a> {
 
 /// Every `.md` path under `dir`, relative to it, as Node's recursive `readdirSync` walks: breadth first, each
 /// directory's entries by name, a symlinked directory followed.
-pub fn md_files(dir: &Path) -> Vec<String> {
+pub fn md_files(dir: &Path) -> io::Result<Vec<String>> {
     let mut out = Vec::new();
     let mut queue = VecDeque::from([PathBuf::new()]);
     while let Some(rel) = queue.pop_front() {
-        for name in names(&dir.join(&rel), "", false).unwrap_or_default() {
+        for name in names(&dir.join(&rel), "", false)? {
             let child = rel.join(&name);
             if name.ends_with(".md") {
                 out.push(child.to_string_lossy().into_owned());
@@ -50,7 +38,7 @@ pub fn md_files(dir: &Path) -> Vec<String> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 impl Scan<'_> {
@@ -62,11 +50,11 @@ impl Scan<'_> {
             self.agent(a, report);
         }
         self.engines(report);
-        self.docs(report);
+        super::docs::check(self, report);
     }
 
     /// `rel`'s text, or `None` with the reason it could not be read reported at `place`.
-    fn read(&self, rel: &Path, place: &str, report: &mut Report) -> Option<String> {
+    pub fn read(&self, rel: &Path, place: &str, report: &mut Report) -> Option<String> {
         js::read(&self.root.join(rel))
             .map_err(|e| report.fail(place, [format!("cannot be read: {e}")]))
             .ok()
@@ -80,7 +68,7 @@ impl Scan<'_> {
             .collect()
     }
 
-    fn foreign(&self, src: &str) -> Vec<String> {
+    pub fn foreign(&self, src: &str) -> Vec<String> {
         let found = self.patterns.refs.foreign(src, &FOREIGN);
         found
             .into_iter()
@@ -111,7 +99,9 @@ impl Scan<'_> {
         }
         report.fail(&place, self.dangling(&src));
         // Every Markdown file of the skill, nested ones included: no foreign ref, no bare launch, no dead link.
-        for md in md_files(&self.root.join(&dir)) {
+        let mds = md_files(&self.root.join(&dir));
+        let mds = mds.map_err(|e| report.fail(&place, [format!("cannot be walked: {e}")]));
+        for md in mds.unwrap_or_default() {
             let place = format!("{place}/{md}");
             let file = dir.join(&md);
             let Some(body) = self.read(&file, &place, report) else {
@@ -153,36 +143,20 @@ impl Scan<'_> {
 
     /// The engines as authored: their comments are read too, which the shipped workflows no longer carry.
     fn engines(&self, report: &mut Report) {
-        let engines = names(&self.root.join(ENGINES), ".js", false).unwrap_or_default();
-        for f in engines {
+        let dir = self.root.join(ENGINES);
+        if !dir.exists() {
+            return;
+        }
+        let engines = names(&dir, ".js", false);
+        let engines = engines
+            .map_err(|e| report.fail(&format!("{ENGINES}/"), [format!("cannot be read: {e}")]));
+        for f in engines.unwrap_or_default() {
             let place = format!("{ENGINES}/{f}");
             let Some(src) = self.read(&Path::new(ENGINES).join(&f), &place, report) else {
                 continue;
             };
             report.fail(&place, self.dangling(&src));
             report.fail(&place, self.foreign(&src));
-        }
-    }
-
-    fn docs(&self, report: &mut Report) {
-        for rel in DOCS.into_iter().filter(|r| self.root.join(r).exists()) {
-            if let Some(src) = self.read(Path::new(rel), rel, report) {
-                report.fail(rel, self.foreign(&src));
-            }
-        }
-        for rel in MANIFESTS.into_iter().filter(|r| self.root.join(r).exists()) {
-            let Some(src) = self.read(Path::new(rel), rel, report) else {
-                continue;
-            };
-            match serde_json::from_str(&src) {
-                Ok(manifest) => report.fail(
-                    rel,
-                    foreign_dependencies(&manifest, &FOREIGN)
-                        .into_iter()
-                        .map(|d| format!("forbidden dependency {d} (craft is self-contained)")),
-                ),
-                Err(e) => report.fail(rel, [format!("not JSON: {e}")]),
-            }
         }
     }
 }
