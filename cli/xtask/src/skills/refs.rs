@@ -85,14 +85,25 @@ fn text_of(d: &Value) -> String {
     }
 }
 
+/// A `dependencies` value's entries: an array's items, or any other set value as the one dependency it names — a
+/// bare string is one dependency, as JavaScript's `flatMap` took a marketplace entry's.
+fn entries(v: Option<&Value>) -> Vec<Value> {
+    match v {
+        Some(Value::Array(items)) => items.clone(),
+        None | Some(Value::Null | Value::Bool(false)) => Vec::new(),
+        Some(Value::String(s)) if s.is_empty() => Vec::new(),
+        Some(other) => vec![other.clone()],
+    }
+}
+
 /// The entries of a manifest's `dependencies` and of each of its `plugins`' `dependencies` whose plugin — the name
 /// before any `@marketplace` — is in `foreign`, sorted. A dependency is `name` or `name@marketplace`, not the body's
 /// `name:slug`, so this is a check of its own.
 pub fn foreign_dependencies(manifest: &Value, foreign: &[&str]) -> Vec<String> {
-    let list = |v: Option<&Value>| v.and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut deps = list(manifest.get("dependencies"));
-    for plugin in list(manifest.get("plugins")) {
-        deps.extend(list(plugin.get("dependencies")));
+    let plugins = manifest.get("plugins").and_then(Value::as_array);
+    let mut deps = entries(manifest.get("dependencies"));
+    for plugin in plugins.into_iter().flatten() {
+        deps.extend(entries(plugin.get("dependencies")));
     }
     let mut out: Vec<String> = deps
         .iter()

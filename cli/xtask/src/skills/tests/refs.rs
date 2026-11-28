@@ -127,4 +127,14 @@ fn a_foreign_dependency_in_the_plugin_or_a_marketplace_entry_is_flagged_sorted()
         deps(json!({ "dependencies": [["superpowers"], 5, null] })),
         ["superpowers"]
     );
+    // A bare string is one dependency, in a marketplace entry and at the top alike.
+    assert_eq!(
+        deps(json!({ "plugins": [{ "dependencies": "superpowers@x" }] })),
+        ["superpowers@x"]
+    );
+    assert_eq!(
+        deps(json!({ "dependencies": "superpowers" })),
+        ["superpowers"]
+    );
+    assert!(deps(json!({ "dependencies": "", "plugins": [{ "dependencies": null }, { "dependencies": false }] })).is_empty());
 }
