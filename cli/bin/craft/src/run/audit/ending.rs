@@ -4,36 +4,20 @@
 use serde_json::Value;
 
 use crate::run::drive::{Driver, Running, is_done};
-use crate::run::ending::{Answer, Caught, Ending};
+use crate::run::ending::{Answer, Ending};
 use crate::run::protocol::Protocol;
 use crate::run::report::{said_section, text};
+use crate::run::stepped;
 
 use super::outcome::{Outcome, outcome};
 
 pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
-    let run = r.run.as_ref().map(|p| p.display().to_string());
-    let why = match ending {
-        Ending::Stopped(why, _) | Ending::Unrecorded(why) => why,
-        Ending::Signalled(code, caught) => {
-            let where_at = if matches!(caught, Caught::Starting(_)) {
-                " while it started"
-            } else {
-                ""
-            };
-            format!("audit run was stopped by a signal (exit {code}){where_at}")
+    match stepped::finished_step::<P>(ending) {
+        Ok(step) => {
+            let run = r.run.as_ref().map(|p| p.display().to_string());
+            finished(d, step, r, run)
         }
-        Ending::Finished(step) => return finished(d, step, r, run),
-    };
-    let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
-    Answer {
-        text: format!(
-            "Audit incomplete: {why}.\n\n{hint}\n\nNo finished pass was established.\n{}{}",
-            said_section(&r.said),
-            r.lost.section()
-        ),
-        finished: false,
-        step: None,
-        run,
+        Err(why) => stepped::incomplete(d, &why, r, "No finished pass was established."),
     }
 }
 

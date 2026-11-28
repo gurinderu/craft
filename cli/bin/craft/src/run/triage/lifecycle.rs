@@ -35,6 +35,16 @@ impl Lifecycle for Triage {
         error: &str,
         r: &mut Running,
     ) -> Ending {
-        stepped::recovered(d, run, error, stepped::unfiled, r)
+        stepped::recovered(
+            d,
+            run,
+            error,
+            &stepped::Recovery {
+                refiles: stepped::unfiled,
+                // A finished triage has its plan: nothing is left for a resume to hand out.
+                leaves_work: |_| false,
+            },
+            r,
+        )
     }
 }

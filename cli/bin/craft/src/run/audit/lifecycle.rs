@@ -36,12 +36,26 @@ impl Lifecycle for Audit {
         error: &str,
         r: &mut Running,
     ) -> Ending {
-        stepped::recovered(d, run, error, refiles, r)
+        stepped::recovered(
+            d,
+            run,
+            error,
+            &stepped::Recovery {
+                refiles,
+                leaves_work,
+            },
+            r,
+        )
     }
 }
 
 /// A finished audit's `--resume` files again a record that did not land only when it left nothing
 /// unread or unjudged; otherwise it opens a pass, which no recovery may do unasked.
 fn refiles(status: &Value) -> bool {
-    stepped::unfiled(status) && status.get("unread").is_none() && status.get("unjudged").is_none()
+    stepped::unfiled(status) && !leaves_work(status)
+}
+
+/// Whether a finished audit left files unread or findings unjudged, which a resume reads.
+fn leaves_work(status: &Value) -> bool {
+    status.get("unread").is_some() || status.get("unjudged").is_some()
 }

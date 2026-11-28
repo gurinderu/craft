@@ -68,7 +68,7 @@ async fn an_unreadable_status_after_a_lost_submit_establishes_nothing() {
 }
 
 #[tokio::test]
-async fn a_refiling_that_hands_out_work_is_not_taken_as_the_end_and_names_the_lost_step() {
+async fn a_refiling_that_hands_out_work_leaves_the_audit_unfinished_and_names_the_lost_step() {
     let b = Bench::new(HostKind::Codex);
     let mut f = audit(&b);
     let mut status = pass(&b, &json!({}));
@@ -77,16 +77,37 @@ async fn a_refiling_that_hands_out_work_is_not_taken_as_the_end_and_names_the_lo
     f.refile = Some(json!({"run": b.path("run"), "done": false, "phase": "lens", "tasks": []}));
     let a = b.drive(&f).await;
     assert_eq!(f.calls.borrow().len(), 2);
-    assert!(
-        a.text
-            .contains("the step whose response was lost — lost submit response"),
-        "{}",
-        a.text
-    );
-    let step = a.step.unwrap();
-    assert_eq!(
-        step["verdict"], "Approve",
-        "the status answers, not the refiling"
-    );
-    assert_eq!(step["filing"]["record"], "failed");
+    assert!(!a.finished, "{}", a.text);
+    for said in [
+        "Audit incomplete: lost submit response; filing the finished run's record again handed out new work instead",
+        "To resume it: this command again",
+    ] {
+        assert!(a.text.contains(said), "{said}: {}", a.text);
+    }
+    assert!(!a.text.contains("The audit is complete"), "{}", a.text);
+    assert!(a.step.is_none());
+}
+
+#[tokio::test]
+async fn a_refused_resume_of_an_audit_with_work_left_names_the_refusal_and_is_not_finished() {
+    for (extra, left) in [
+        (json!({"unread": {"count": 1, "file": "/u"}}), true),
+        (json!({"unjudged": 1}), true),
+        (json!({}), false),
+    ] {
+        let b = Bench::new(HostKind::Codex);
+        let mut f = audit(&b);
+        f.status = Some(pass(&b, &extra));
+        let run = b.path("run");
+        let a = b.drive_from(&f, Some(&run)).await;
+        assert_eq!(f.calls.borrow().len(), 1, "{extra}");
+        assert_eq!(a.finished, !left, "{extra}: {}", a.text);
+        assert_eq!(
+            a.text
+                .contains("the step whose response was lost — lost submit response"),
+            left,
+            "{extra}: {}",
+            a.text
+        );
+    }
 }

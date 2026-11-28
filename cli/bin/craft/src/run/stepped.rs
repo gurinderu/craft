@@ -7,9 +7,9 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done};
-use super::ending::Ending;
+use super::ending::{Answer, Caught, Ending};
 use super::protocol::{Lifecycle, Protocol, Said};
-use super::report::text;
+use super::report::{said_section, text};
 
 const LOST: &str = "the step whose response was lost";
 
@@ -24,24 +24,32 @@ pub(crate) fn hint(again: &str) -> String {
     format!("To resume it: {again}.")
 }
 
+/// What a kind says of its finished `status` when a step's response was lost: whether a
+/// `--resume` files again a record that did not land, and nothing more; and whether the run still
+/// leaves work a resume would hand out — the lost step's error then explains why it was not done.
+pub(crate) struct Recovery {
+    pub(crate) refiles: fn(&Value) -> bool,
+    pub(crate) leaves_work: fn(&Value) -> bool,
+}
+
 /// Recovers the authoritative terminal state of the run in `run` after a lost in-process response
-/// for `error`; `refiles` says of a finished `status` whether a `--resume` files again a record
-/// that did not land, and nothing more.
+/// for `error`, as `kind` reads its finished status.
 pub(crate) fn recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
     error: &str,
-    refiles: fn(&Value) -> bool,
+    kind: &Recovery,
     r: &mut Running,
 ) -> Ending {
     let status = match d.proto.status(run) {
         Ok(s) => s,
         Err(e) => return unavailable::<P>(error, &format!("status unavailable: {e:#}"), r),
     };
+    let log = |l: &str| d.log(l);
     // status of a held run says done=false: the stop still wins over every file. The stop on
     // disk need not explain the step that failed, so that failure is named beside it.
     if status.get("stopped").is_some_and(Value::is_object) {
-        r.lost.note(LOST, error, &|l| d.log(l));
+        r.lost.note(LOST, error, &log);
         return Ending::Finished(status);
     }
     if !is_done(&status) {
@@ -51,18 +59,24 @@ pub(crate) fn recovered<P: Protocol>(
             r,
         );
     }
-    // A refile that lands answers for the lost step; one that does not names both failures.
-    let again = if refiles(&status) {
+    // A finished run that still leaves work did not take the step that would have handed it out.
+    if (kind.leaves_work)(&status) {
+        r.lost.note(LOST, error, &log);
+    }
+    // A refile that lands answers for the lost step; one that does not names both failures, and
+    // one that hands out work instead leaves the run unfinished.
+    let again = if (kind.refiles)(&status) {
         let said = Said {
             resume: true,
             ..Said::default()
         };
-        let log = |l: &str| d.log(l);
         match d.proto.submit(run, &said) {
             Ok(s) if P::Life::terminal(&s) => Some(s),
             Ok(_) => {
-                r.lost.note(LOST, error, &log);
-                None
+                return Ending::Unrecorded(format!(
+                    "{error}; filing the finished run's record again handed out new work instead, so the run is not finished. The run is in {}",
+                    run.display()
+                ));
             }
             Err(e) => {
                 r.lost.note(LOST, error, &log);
@@ -75,8 +89,54 @@ pub(crate) fn recovered<P: Protocol>(
         None
     };
     let last = again.unwrap_or(status);
-    r.lost.heard(&last, &|l| d.log(l));
+    r.lost.heard(&last, &log);
     Ending::Finished(last)
+}
+
+/// A finished run's step, or why the loop ended short of it — a stop, a lost step, a signal.
+pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, String> {
+    match ending {
+        Ending::Finished(step) => Ok(step),
+        Ending::Stopped(why, _) | Ending::Unrecorded(why) => Err(why),
+        Ending::Signalled(code, caught) => {
+            let where_at = if matches!(caught, Caught::Starting(_)) {
+                " while it started"
+            } else {
+                ""
+            };
+            Err(format!(
+                "{} run was stopped by a signal (exit {code}){where_at}",
+                P::Life::NAME
+            ))
+        }
+    }
+}
+
+/// The answer to a run that ended short of its finished step for `why`: how to resume it, that
+/// `none` was established, what the dead agents said and what was lost.
+pub(crate) fn incomplete<P: Protocol>(
+    d: &Driver<'_, P>,
+    why: &str,
+    r: &Running,
+    none: &str,
+) -> Answer {
+    let run = r.run.as_ref().map(|p| p.display().to_string());
+    let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
+    let mut name = P::Life::NAME.chars();
+    let title: String = name
+        .next()
+        .map(|c| c.to_uppercase().chain(name).collect())
+        .unwrap_or_default();
+    Answer {
+        text: format!(
+            "{title} incomplete: {why}.\n\n{hint}\n\n{none}\n{}{}",
+            said_section(&r.said),
+            r.lost.section()
+        ),
+        finished: false,
+        step: None,
+        run,
+    }
 }
 
 /// Whether a finished run's record did not land.
