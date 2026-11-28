@@ -27,7 +27,16 @@ fn run(root: &Path, just: &Path, command: &[&str]) -> Ran {
             ("cmd:npm ci", "installs"),
             ("cmd:cargo", "the Rust job"),
         ];
-        gate_steps(root, just.as_os_str(), &excluded, &mut out, &mut err).unwrap()
+        let checks = ["check-mutation-floor"];
+        gate_steps(
+            root,
+            just.as_os_str(),
+            &excluded,
+            &checks,
+            &mut out,
+            &mut err,
+        )
+        .unwrap()
     };
     let log = fs::read_to_string(root.join("log")).unwrap_or_default();
     Ran {
@@ -120,4 +129,34 @@ fn gate_steps_fails_when_just_cannot_list_the_recipes() {
     );
     assert_eq!(r.code, FAILED);
     assert!(r.err.starts_with("gate-steps: AGENTS.md: "), "{}", r.err);
+}
+
+#[test]
+fn a_check_of_xtask_s_own_dropped_with_its_recipe_and_its_row_still_fails_gate_steps() {
+    let justfile = JUSTFILE.replace(
+        "\n[group('gate')]\nlast base=\"\":\n    cd cli && cargo xtask check-mutation-floor ${1:+--base \"$1\"}\n",
+        "",
+    );
+    assert_ne!(justfile, JUSTFILE);
+    let dir = repo(&justfile);
+    let agents = dir.path().join("AGENTS.md");
+    let rows = fs::read_to_string(&agents).unwrap();
+    fs::write(
+        &agents,
+        rows.replace(
+            "| Floor | `cargo xtask check-mutation-floor` |",
+            "| Rust | `cargo test` |",
+        ),
+    )
+    .unwrap();
+    let r = run(
+        dir.path(),
+        &fake_just(dir.path(), "gate ok red", 0),
+        &["gate-steps"],
+    );
+    assert_eq!(r.code, FAILED);
+    assert_eq!(
+        r.err,
+        "gate-steps: not a gate step and not excluded: xtask:check-mutation-floor\n"
+    );
 }

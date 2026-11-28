@@ -90,15 +90,16 @@ pub fn gate(
     Ok(if passed { PASSED } else { FAILED })
 }
 
-/// `cargo xtask gate-steps`, against `excluded`.
+/// `cargo xtask gate-steps`, against `excluded`, each of xtask's repository `checks` required as itself.
 pub fn gate_steps(
     root: &Path,
     just: &OsStr,
     excluded: &[(&str, &str)],
+    checks: &[&str],
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<u8> {
-    let repo = match sources::Repo::read(root) {
+    let repo = match sources::Repo::read(root, checks) {
         Ok(repo) => repo,
         Err(e) => {
             writeln!(err, "gate-steps: {e}")?;

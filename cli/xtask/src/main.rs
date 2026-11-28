@@ -63,7 +63,9 @@ fn main() -> ExitCode {
     let ran = match command(&args) {
         Command::Gate(rest) => cli::gate(rest, &root(), just, &mut out, &mut err),
         Command::GateSteps => {
-            cli::gate_steps(&root(), just, exclusions::EXCLUDED, &mut out, &mut err)
+            let checks: Vec<&str> = checks::CHECKS.iter().map(|(n, _)| *n).collect();
+            let excluded = exclusions::EXCLUDED;
+            cli::gate_steps(&root(), just, excluded, &checks, &mut out, &mut err)
         }
         Command::Check(name, rest) => {
             checks::find(name).map_or(Ok(cli::USAGE), |run| run(&root(), rest, &mut out, &mut err))
