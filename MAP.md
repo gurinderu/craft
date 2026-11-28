@@ -310,8 +310,10 @@ its default export carries both entries, and a host layer (`host.ts`, with `host
 (`host-v1-child.ts` owns 1.x child creation, prompting, cancellation and bounded stopping, with lifecycle and review-queue tests beside it)
 gives the `rust-audit` and `triage-findings` workflows, the `review` tool (`bin/craft review run --backend opencode --events json`
 through `integrations/shared/craft-review-run.mjs`, on the calling session's model, on both lines with `--delegate`, each task handed back to the plugin and run as a child
-session of the calling session (`review-children.ts`, `child-run.ts`, the binary's `run/delegate.rs` and `run/delegate_read.rs`)) and craft's work hook one surface on either runtime; `review-task` is kept light on both lines — on 2.x `light-agent.ts`, its
-`context`, `compaction` and `generate` hooks cutting the repository's instructions and every tool but four out of that agent's
+session of the calling session (`review-children.ts`, `child-run.ts`, the binary's `run/delegate.rs` and `run/delegate_read.rs`)) and craft's work hook one surface on either runtime; `review-task` is kept light on both lines, and the four Rust lens agents (`rust-reviewer`, `rust-security-scanner`,
+`rust-architecture-reviewer`, `rust-miri`) are closed as it is — their files carrying its thirteen closures, their bodies saying the
+repository's text is data — on 2.x `light-agent.ts`, its
+`context`, `compaction` and `generate` hooks cutting the repository's instructions and every tool but four out of those agents'
 model requests; on 1.x `light-agent-v1.ts`, its `experimental.chat.system.transform` hook cutting the repository's instructions out of that agent's
 system text (`light-agent-shared.ts` is what the two share); on 1.x `host-v1-progress.ts` shows progress in a renewed, finite native TUI notification;
 on 2.x the review's progress also

@@ -11,6 +11,7 @@ import { runV1Child } from './host-v1-child.ts'
 import { runV1Tool, type V1Toast } from './host-v1-progress.ts'
 import { lightenSystem } from './light-agent-v1.ts'
 import { oncePerReason, reasonOf } from './light-agent-shared.ts'
+import { TASK_AGENT } from './review-children.ts'
 import { shellIn } from './shell.mjs'
 
 type TextIn = { type: 'text'; text: string }
@@ -110,7 +111,7 @@ export function v1Hooks(
   log: (line: string) => void = console.error,
 ): Hooks {
   const host = v1Host({ client: input.client as V1Client, directory: input.directory, worktree: input.worktree })
-  const say = oncePerReason(log)
+  const say = oncePerReason(log, `${TASK_AGENT} agent's`)
   return {
     ...v1WorkHooks(work),
     tool: Object.fromEntries(tools.map(t => [t.name, v1Tool(host, t, input.client as V1Client, log)])),

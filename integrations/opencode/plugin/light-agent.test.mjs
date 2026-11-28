@@ -1,8 +1,13 @@
-// The light review-task agent's context on OpenCode 2.x (light-agent.ts), over model requests shaped as opencode 2.2.7
-// handed them to a probe plugin's `context`, `compaction` and `generate` hooks (realm @nick/craft, node #697): four
-// system parts, the messages, and `tools` as a record — changed in place, the one change the host keeps.
+// The light agents' context on OpenCode 2.x (light-agent.ts) — the review-task agent's and the four Rust lens agents'
+// (realm @nick/craft, nodes #694, #695, #714) — over model requests shaped as opencode 2.2.7 handed them to a probe
+// plugin's `context`, `compaction` and `generate` hooks (node #697): four system parts, the messages, and `tools` as a
+// record — changed in place, the one change the host keeps.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseMarkdown } from './frontmatter.ts'
 import { hookLightAgent, lighten } from './light-agent.ts'
 import { TASK_AGENT } from './review-children.ts'
 
@@ -21,6 +26,13 @@ const OWN = `${DATE}\n\n${ENV}`
 const KEYS = ['core/instructions', 'core/date', 'core/environment']
 const TOOL = { description: 'a tool', input: { type: 'object' } }
 const RULES_OF_THE_REPOSITORY = /PROBE-PROJECT-RULES-MARKER|PROBE-SUB-RULES-MARKER|Instructions from:|PINEAPPLE/
+/** The four Rust lens agents, closed as the review-task agent is (realm @nick/craft, node #714), by agent name. */
+const LENSES = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
+const FOUR = ['glob', 'grep', 'read', 'shell']
+/** What the hooks say of a request they could not lighten: once per reason, for the review-task agent and the lenses alike. */
+const SAID = "craft: could not lighten the review-task and Rust lens agents' context on this OpenCode: "
+/** A rule file the host loaded on the way, from a subdirectory with rules of its own. */
+const RULES_OF_SUB = 'Instructions from: /probe/proj/sub/AGENTS.md\n# Sub project rules\n\nPROBE-SUB-RULES-MARKER-9c1d'
 
 /**
  * The system part that carries the repository's instructions: the section texts joined by blank lines, each named
@@ -61,6 +73,52 @@ function instructionsPart(input) {
 function textsOf(input) {
   const ofMessage = (/** @type {Message} */ m) => (typeof m.content === 'string' ? m.content : m.content.map(c => c.text ?? '').join('\n'))
   return [...(input.system ?? []).map(p => p.text), ...(input.messages ?? []).map(ofMessage)]
+}
+
+/** A request after the lightening: the instructions part is the host's own, four tools are offered by the same record, and no text of the repository's rules is left. @param {Request} input */
+function assertCut(input) {
+  assert.equal(instructionsPart(input).text, OWN)
+  assert.equal(input.system?.length, 4)
+  assert.deepEqual(Object.keys(input.tools ?? {}).sort(), FOUR)
+  for (const text of textsOf(input)) assert.doesNotMatch(text, RULES_OF_THE_REPOSITORY)
+}
+
+/** Whether the lightening changed the request at all. @param {Request} input */
+function changedByLighten(input) {
+  const before = JSON.stringify(input)
+  lighten(input)
+  return JSON.stringify(input) !== before
+}
+
+/**
+ * A request outside the steps, as the probe recorded it (node #697): `compaction` — the conversation as the host stored
+ * it, the three craft tools offered, an instruction-change notice; `generate` — no token limit, the request's own prompt
+ * last, a user message without an id. Both carry a rule file the host loaded from a subdirectory.
+ * @param {string} agent @param {'compaction' | 'generate'} kind @returns {Request}
+ */
+function offStep(agent, kind) {
+  const input = request(agent)
+  input.options = kind === 'compaction' ? { maxTokens: 30000 } : {}
+  input.tools = { ...input.tools, review: TOOL, 'rust-audit': TOOL, 'triage-findings': TOOL }
+  const answer = textMessage('assistant', 'DONE-SUB', { id: 'msg_3' })
+  const last =
+    kind === 'compaction'
+      ? textMessage('system', `The instructions changed:\n${RULES}`)
+      : { role: 'user', content: [{ type: 'text', text: 'This is a keep-alive request. Reply with exactly: OK' }] }
+  input.messages = [
+    textMessage('user', 'Read the note in sub/ and report it.', { id: 'msg_1' }),
+    textMessage('user', RULES_OF_SUB, { id: 'msg_2' }),
+    answer,
+    last,
+  ]
+  return input
+}
+
+/** The shipped agent files by id, read as the plugin reads them. @returns {Record<string, import('./frontmatter.ts').Markdown>} */
+function agentFiles() {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'agents')
+  const ids = fs.readdirSync(dir).filter(f => f.endsWith('.md'))
+  return Object.fromEntries(ids.map(f => [f.slice(0, -3), parseMarkdown(fs.readFileSync(path.join(dir, f), 'utf8'))]))
 }
 
 /** A 2.x context's `session.hook` alone: the callbacks it was given, by name. `refuse` names the one it refuses, or `true` for every.
@@ -249,6 +307,14 @@ test('only a user message that begins as a rule file goes: one that quotes the m
   assert.deepEqual(input.messages, [task, quoting, reply])
 })
 
+test("each Rust lens agent's request is lightened as the review-task agent's: the host's date and environment, four tools, nothing of the repository's rules", () => {
+  for (const agent of LENSES) {
+    const input = request(agent)
+    lighten(input)
+    assertCut(input)
+  }
+})
+
 test("another agent's request passes as it came", () => {
   const input = request('general')
   const before = structuredClone(input)
@@ -256,6 +322,17 @@ test("another agent's request passes as it came", () => {
   lighten(input)
   assert.deepEqual(input, before)
   assert.ok(input.system === system && input.messages === messages && input.tools === tools)
+})
+
+test("a request of any other agent passes as it came: a name that only begins or ends like a light agent's, an object for an agent, no agent", () => {
+  const near = ['general', 'build', 'rust-reviewer-2', 'rust-reviewerX', 'xrust-reviewer', 'review-task-2', 'Rust-Reviewer', 'rust-miri ', '']
+  for (const agent of near) assert.equal(changedByLighten(request(agent)), false, agent)
+  const object = request()
+  Object.assign(object, { agent: { name: TASK_AGENT } })
+  assert.equal(changedByLighten(object), false)
+  const none = request()
+  Object.assign(none, { agent: undefined })
+  assert.equal(changedByLighten(none), false)
 })
 
 test('four tools are offered by the same record; a list of tools is not read as one', () => {
@@ -354,13 +431,47 @@ test('a `generate` request is lightened the same way: the rule file the host sto
   await dispose()
 })
 
+test('a compaction or `generate` request of each Rust lens agent is lightened the same way', async () => {
+  const f = fakeHooks()
+  const dispose = await hookLightAgent(f.ctx, () => {})
+  for (const agent of LENSES) {
+    const compaction = offStep(agent, 'compaction')
+    f.callbacks['compaction']?.(compaction)
+    assertCut(compaction)
+    assert.deepEqual(
+      compaction.messages?.map(m => m.id),
+      ['msg_1', 'msg_3'],
+      `${agent}: the notice goes, the conversation stays`,
+    )
+    const generate = offStep(agent, 'generate')
+    f.callbacks['generate']?.(generate)
+    assertCut(generate)
+    assert.deepEqual(
+      generate.messages?.map(m => m.id),
+      ['msg_1', 'msg_3', undefined],
+      `${agent}: the request's own prompt stays`,
+    )
+  }
+  await dispose()
+})
+
+test('the agents the hooks lighten are the review-task agent and exactly the files that carry its closure', () => {
+  const files = agentFiles()
+  const closure = JSON.stringify(files[TASK_AGENT]?.data['tools'])
+  const closed = Object.keys(files)
+    .filter(id => JSON.stringify(files[id]?.data['tools']) === closure)
+    .sort()
+  assert.deepEqual(closed, [...LENSES, TASK_AGENT].sort())
+  for (const id of Object.keys(files)) assert.equal(changedByLighten(request(id)), closed.includes(id), id)
+})
+
 test('a 2.x that refuses one of the hooks keeps the other two, and says the refusal once', async () => {
   /** @type {string[]} */
   const logged = []
   const f = fakeHooks('compaction')
   const dispose = await hookLightAgent(f.ctx, line => logged.push(line))
   assert.deepEqual(Object.keys(f.callbacks), ['context', 'generate'])
-  assert.deepEqual(logged, ["craft: could not lighten the review-task agent's context on this OpenCode: compaction hook: session.hook is not a function"])
+  assert.deepEqual(logged, [`${SAID}compaction hook: session.hook is not a function`])
   for (const name of ['context', 'generate']) {
     const light = request()
     f.callbacks[name]?.(light)
@@ -370,38 +481,53 @@ test('a 2.x that refuses one of the hooks keeps the other two, and says the refu
   assert.equal(f.disposed(), 2)
 })
 
-test('a request that cannot be read costs the host nothing, and each reason is logged once', async () => {
+/**
+ * Requests of `agent` the hook cannot read: not a record, no agent named, and parts, messages and tools of shapes
+ * 2.2.7 never hands over. Only the last throws, and its reason names the agent, so that one agent's is told from
+ * another's. @param {string} agent
+ */
+function unreadable(agent) {
+  const sealed = {
+    type: 'text',
+    text: 'x',
+    metadata: {
+      get experimental() {
+        throw new Error(`metadata is sealed: ${agent}`)
+      },
+    },
+  }
+  return [
+    null,
+    undefined,
+    7,
+    {},
+    { agent },
+    { agent, system: [null, 5, { type: 'text' }, { type: 'text', text: 'x', metadata: 7 }] },
+    { agent, messages: [null, 3, {}, { role: 5, content: 'Instructions from: /x' }] },
+    { agent, tools: ['glob'], system: 'not a list', messages: 'not a list' },
+    { agent, system: [{ type: 'text', text: 5 }] },
+    { agent, system: [sealed, sealed] },
+  ]
+}
+
+test('a request that cannot be read costs the host nothing, and each reason is logged once — for a Rust lens agent as for review-task', async () => {
   /** @type {string[]} */
   const logged = []
   const f = fakeHooks()
   const dispose = await hookLightAgent(f.ctx, line => logged.push(line))
   const fire = /** @type {(input: unknown) => void} */ (f.callbacks['context'])
-  const unreadable = {
-    type: 'text',
-    text: 'x',
-    metadata: {
-      get experimental() {
-        throw new Error('metadata is sealed')
-      },
-    },
+  const agents = [TASK_AGENT, ...LENSES]
+  for (const agent of agents) {
+    for (const bad of unreadable(agent)) {
+      assert.doesNotThrow(() => fire(bad))
+      assert.doesNotThrow(() => fire(bad))
+    }
   }
-  const requests = [
-    null,
-    undefined,
-    7,
-    {},
-    { agent: 'review-task' },
-    { agent: 'review-task', system: [null, 5, { type: 'text' }, { type: 'text', text: 'x', metadata: 7 }] },
-    { agent: 'review-task', messages: [null, 3, {}, { role: 5, content: 'Instructions from: /x' }] },
-    { agent: 'review-task', tools: ['glob'], system: 'not a list', messages: 'not a list' },
-    { agent: 'review-task', system: [{ type: 'text', text: 5 }] },
-    { agent: 'review-task', system: [unreadable, unreadable] },
-  ]
-  for (const bad of requests) {
-    assert.doesNotThrow(() => fire(bad))
-    assert.doesNotThrow(() => fire(bad))
-  }
-  assert.deepEqual(logged, ["craft: could not lighten the review-task agent's context on this OpenCode: metadata is sealed"])
+  assert.deepEqual(
+    logged,
+    agents.map(agent => `${SAID}metadata is sealed: ${agent}`),
+    'one line per agent: each had its reason thrown twice, each reason is said once',
+  )
   await dispose()
 })
 
@@ -410,7 +536,7 @@ test('a refusal to register a hook is logged once per hook and leaves a disposer
   const logged = []
   const f = fakeHooks(true)
   const dispose = await hookLightAgent(f.ctx, line => logged.push(line))
-  const line = "craft: could not lighten the review-task agent's context on this OpenCode: "
+  const line = SAID
   assert.deepEqual(logged, [
     `${line}context hook: session.hook is not a function`,
     `${line}compaction hook: session.hook is not a function`,
