@@ -40,11 +40,6 @@ fn finished<P: Protocol>(
                     "\n\nTo read what it left: {}.",
                     (d.again)(text(&step, "run"))
                 ));
-                if let Some(error) = &r.failed_step {
-                    body.push_str(&format!(
-                        "\n\nIts last step, which would have gone on with it, failed: {error}."
-                    ));
-                }
                 let said = said_section(&r.said);
                 if !said.is_empty() {
                     body.push_str(&format!("\n\n{said}"));
@@ -56,6 +51,13 @@ fn finished<P: Protocol>(
             clear(&mut step);
             (false, format!("Audit incomplete: {e}.\n\n{}", hint()))
         }
+    };
+    // Whatever the step says, a failed step that left the work undone is said beside it.
+    let body = match &r.failed_step {
+        Some(error) => {
+            format!("{body}\n\nIts last step, which would have gone on with it, failed: {error}.")
+        }
+        None => body,
     };
     let refile = if is_done(&step)
         && complete

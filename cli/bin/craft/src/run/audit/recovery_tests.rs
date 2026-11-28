@@ -100,29 +100,3 @@ async fn a_refiling_that_hands_out_work_leaves_the_audit_unfinished_and_names_th
         assert!(a.step.is_none());
     }
 }
-
-#[tokio::test]
-async fn a_refused_resume_of_an_audit_with_work_left_says_why_in_its_answer_not_as_a_lost_write() {
-    for (extra, left) in [
-        (json!({"unread": {"count": 1, "file": "/u"}}), true),
-        (json!({"unjudged": 1}), true),
-        (json!({}), false),
-    ] {
-        let b = Bench::new(HostKind::Codex);
-        let mut f = audit(&b);
-        f.status = Some(pass(&b, &extra));
-        let run = b.path("run");
-        let a = b.drive_from(&f, Some(&run)).await;
-        assert_eq!(f.calls.borrow().len(), 1, "{extra}");
-        assert_eq!(a.finished, !left, "{extra}: {}", a.text);
-        assert_eq!(
-            a.text.contains(
-                "Its last step, which would have gone on with it, failed: lost submit response."
-            ),
-            left,
-            "{extra}: {}",
-            a.text
-        );
-        assert!(!a.text.contains("Telemetry"), "{extra}: {}", a.text);
-    }
-}

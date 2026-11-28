@@ -28,8 +28,8 @@ pub(super) fn outcome(step: &Value) -> Result<Outcome, String> {
     }
     std::fs::read_to_string(report).map_err(|e| format!("cannot read the report {report}: {e}"))?;
     let unread = step.get("unread");
-    let unjudged = step.get("unjudged").and_then(Value::as_u64).unwrap_or(0);
-    let complete = !verdict.contains("INCOMPLETE") && unread.is_none() && unjudged == 0;
+    let unjudged = unjudged(step);
+    let complete = !verdict.contains("INCOMPLETE") && !leaves_work(step);
     let mut lines = vec![format!(
         "The audit is {}. Its verdict: {verdict}.\nIts report is {report}.",
         if complete { "complete" } else { "INCOMPLETE" }
@@ -69,4 +69,14 @@ pub(super) fn outcome(step: &Value) -> Result<Outcome, String> {
         }
     }
     Ok(Outcome::Pass { complete, lines })
+}
+
+/// How many findings at Medium or above a finished pass left unjudged.
+fn unjudged(step: &Value) -> u64 {
+    step.get("unjudged").and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// Whether a finished audit left files unread or findings unjudged, which a resume reads.
+pub(super) fn leaves_work(step: &Value) -> bool {
+    step.get("unread").is_some() || unjudged(step) > 0
 }

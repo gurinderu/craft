@@ -102,6 +102,9 @@ async fn a_complete_pass_whose_record_did_not_land_says_how_to_file_it_again() {
     );
 }
 
+#[path = "failed_tests.rs"]
+mod failed;
+
 #[path = "incomplete_tests.rs"]
 mod incomplete;
 
