@@ -90,6 +90,18 @@ pub fn gate(
     Ok(if passed { PASSED } else { FAILED })
 }
 
+/// `cargo xtask gate-steps` as the repository runs it: against its exclusions (`crate::exclusions::EXCLUDED`), each of
+/// xtask's repository checks (`crate::checks::CHECKS`) required as itself.
+pub fn repo_gate_steps(
+    root: &Path,
+    just: &OsStr,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<u8> {
+    let checks: Vec<&str> = crate::checks::CHECKS.iter().map(|(n, _)| *n).collect();
+    gate_steps(root, just, crate::exclusions::EXCLUDED, &checks, out, err)
+}
+
 /// `cargo xtask gate-steps`, against `excluded`, each of xtask's repository `checks` required as itself.
 pub fn gate_steps(
     root: &Path,

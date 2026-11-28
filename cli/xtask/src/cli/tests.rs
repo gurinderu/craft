@@ -7,6 +7,7 @@ use std::path::Path;
 use super::{FAILED, PASSED, USAGE, gate, gate_steps};
 
 mod fixture;
+mod repo;
 use fixture::{JUSTFILE, fake_just, repo};
 
 struct Ran {
