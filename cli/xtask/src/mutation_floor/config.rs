@@ -12,9 +12,13 @@ use super::floor::{FILE, Floor};
 
 pub const CONFIG: &str = "integrations/shared/config/stryker.config.mjs";
 
-/// Imports the config named by its one argument and prints `{"config": {mutate, break, ignorePatterns, files}}`, a
-/// key left out where the config leaves it undefined, a function, symbol or bigint written as `"[<type>]"` so that it
-/// is not dropped as JSON would drop it; or `{"problem": <the import's error>}`.
+/// What opens the line [`SHIM`] prints its JSON on: whatever the config itself writes to stdout stays on other lines.
+const MARK: &str = "craft-xtask-stryker-config: ";
+
+/// Imports the config named by its one argument and prints, on a line of its own opening with [`MARK`],
+/// `{"config": {mutate, break, ignorePatterns, files}}`, a key left out where the config leaves it undefined, a
+/// function, symbol or bigint written as `"[<type>]"` so that it is not dropped as JSON would drop it; or
+/// `{"problem": <the import's error>}`.
 const SHIM: &str = r"
 import { pathToFileURL } from 'node:url'
 const keep = (_k, v) => (['function', 'symbol', 'bigint'].includes(typeof v) ? `[${typeof v}]` : v)
@@ -22,40 +26,52 @@ let mod
 try {
   mod = await import(pathToFileURL(process.argv[1]).href)
 } catch (e) {
-  process.stdout.write(JSON.stringify({ problem: e instanceof Error ? e.message : String(e) }))
+  process.stdout.write('\n' + process.argv[2] + JSON.stringify({ problem: e instanceof Error ? e.message : String(e) }) + '\n')
   process.exit(0)
 }
 const c = mod && typeof mod === 'object' && 'default' in mod ? mod.default : undefined
 const o = c ?? {}
 const t = o.thresholds == null ? undefined : o.thresholds.break
-process.stdout.write(JSON.stringify({ config: { mutate: o.mutate, break: t, ignorePatterns: o.ignorePatterns, files: o.files } }, keep))
+const values = { config: { mutate: o.mutate, break: t, ignorePatterns: o.ignorePatterns, files: o.files } }
+process.stdout.write('\n' + process.argv[2] + JSON.stringify(values, keep) + '\n')
 ";
 
-/// The config's values as [`SHIM`] prints them, or why they could not be read.
+/// The config's values as [`SHIM`] prints them, or why they could not be read: the import failing, or node not
+/// printing them.
 pub fn load(root: &Path) -> Result<Value, String> {
     let failed = |why: String| format!("{CONFIG} could not be imported: {why}");
     let ran = Command::new("node")
         .args(["--input-type=module", "-e", SHIM])
         .arg(root.join(CONFIG))
+        .arg(MARK)
         .current_dir(root)
         .output()
         .map_err(|e| failed(format!("node did not start: {e}")))?;
-    let said: Value = serde_json::from_slice(&ran.stdout)
-        .ok()
-        .filter(|_| ran.status.success())
-        .ok_or_else(|| {
-            failed(format!(
-                "node {}: {}",
-                ran.status,
-                String::from_utf8_lossy(&ran.stderr).trim()
-            ))
-        })?;
+    let stderr = String::from_utf8_lossy(&ran.stderr);
+    if !ran.status.success() {
+        return Err(failed(format!("node {}: {}", ran.status, stderr.trim())));
+    }
+    let stdout = String::from_utf8_lossy(&ran.stdout);
+    let said = stdout
+        .lines()
+        .filter_map(|l| l.strip_prefix(MARK))
+        .next_back();
+    let unread = |why: String| format!("{CONFIG}'s values could not be read: {why}");
+    let said: Value = serde_json::from_str(
+        said.ok_or_else(|| unread(format!("node printed no `{}` line", MARK.trim_end())))?,
+    )
+    .map_err(|e| {
+        unread(format!(
+            "node's `{}` line is not JSON: {e}",
+            MARK.trim_end()
+        ))
+    })?;
     if let Some(problem) = said.get("problem") {
         return Err(failed(problem.as_str().unwrap_or_default().to_owned()));
     }
     said.get("config")
         .cloned()
-        .ok_or_else(|| failed("no config read".to_owned()))
+        .ok_or_else(|| unread("no config in node's line".to_owned()))
 }
 
 /// Whether the config applies `floor`: its `mutate` and `thresholds.break` are the file's, and it drops no file

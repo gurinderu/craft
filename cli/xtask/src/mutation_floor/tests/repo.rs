@@ -166,6 +166,36 @@ fn a_config_is_read_as_node_evaluates_it() {
     }
 }
 
+/// What the config prints itself never reaches the values read, and node printing none is said as such.
+#[test]
+fn a_config_that_prints_to_stdout_is_still_read_and_no_values_printed_is_said() {
+    let floor = floor_text(70.0, &MUTATE);
+    let derived = DERIVED.replace("import fs from 'node:fs'\n", "");
+    for prelude in [
+        "console.log('hello from the config')\n",
+        "process.stdout.write('no newline {')\n",
+        "console.log('craft-xtask-stryker-config: {\"config\": {}}')\n",
+    ] {
+        let config = format!("import fs from 'node:fs'\n{prelude}{derived}");
+        let (root, _) = repo(&[], &[(FILE, &floor), (CONFIG, &config)]);
+        assert!(check(root.path(), None).is_empty(), "{prelude}");
+    }
+    let (root, _) = repo(&[], &[(FILE, &floor), (CONFIG, "process.exit(0)\n")]);
+    assert_eq!(
+        check(root.path(), None),
+        [
+            "integrations/shared/config/stryker.config.mjs's values could not be read: node printed no `craft-xtask-stryker-config:` line"
+        ]
+    );
+    let (root, _) = repo(&[], &[(FILE, &floor), (CONFIG, "process.exit(3)\n")]);
+    let found = check(root.path(), None);
+    assert_eq!(found.len(), 1);
+    assert!(
+        found[0].starts_with("integrations/shared/config/stryker.config.mjs could not be imported: node exit status: 3"),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn the_historical_floor_is_read_from_lib_and_still_refuses_a_lower_floor_missing_pi_or_a_new_exclusion()
  {
