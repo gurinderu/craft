@@ -2,13 +2,12 @@
 
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
 
 use serde_json::json;
 use tempfile::TempDir;
 
 use super::super::check;
-use super::super::config::{CONFIG, load_within};
+use super::super::config::CONFIG;
 use super::super::floor::FILE;
 use super::MUTATE;
 use crate::scratch::{commit_all, dir, put};
@@ -195,36 +194,6 @@ fn a_config_that_prints_to_stdout_is_still_read_and_no_values_printed_is_said() 
         found[0].starts_with("integrations/shared/config/stryker.config.mjs could not be imported: node exit status: 3"),
         "{found:?}"
     );
-}
-
-/// A config that keeps node alive is stopped at the bound and said as such, not waited for, and node is gone after.
-#[cfg(unix)]
-#[test]
-fn a_config_that_never_lets_node_exit_is_stopped_at_the_bound() {
-    let floor = floor_text(70.0, &MUTATE);
-    let alive = "fs.writeFileSync(new URL('../../../node.pid', import.meta.url), String(process.pid))\nsetInterval(() => {}, 1000)\n";
-    let config = DERIVED.replacen('\n', &format!("\n{alive}"), 1);
-    let (root, _) = repo(&[], &[(FILE, &floor), (CONFIG, &config)]);
-    let started = std::time::Instant::now();
-    let found = load_within(root.path(), Duration::from_millis(500));
-    assert_eq!(
-        found,
-        Err("integrations/shared/config/stryker.config.mjs could not be imported: node did not finish within 500ms and was stopped".to_owned())
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "{:?}",
-        started.elapsed()
-    );
-    let pid = fs::read_to_string(root.path().join("node.pid")).unwrap();
-    let alive = std::process::Command::new("kill")
-        .args(["-0", pid.trim()])
-        .status()
-        .unwrap();
-    assert!(!alive.success(), "node {pid} still runs after the bound");
-    let (root, _) = repo(&[], &[(FILE, &floor), (CONFIG, DERIVED)]);
-    let values = load_within(root.path(), Duration::from_secs(30)).unwrap();
-    assert_eq!(values["break"], 70.0);
 }
 
 #[test]

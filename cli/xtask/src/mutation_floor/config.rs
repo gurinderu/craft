@@ -5,12 +5,10 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::floor::{FILE, Floor};
-use super::node;
 
 pub const CONFIG: &str = "integrations/shared/config/stryker.config.mjs";
 
@@ -38,25 +36,17 @@ const values = { config: { mutate: o.mutate, break: t, ignorePatterns: o.ignoreP
 process.stdout.write('\n' + process.argv[2] + JSON.stringify(values, keep) + '\n')
 ";
 
-/// How long node may take to import the config and print its values: generous, since an import does no work beyond
-/// reading the floor file; a config that keeps node alive is stopped once it is reached.
-pub const LIMIT: Duration = Duration::from_secs(60);
-
-/// The config's values as [`SHIM`] prints them, or why they could not be read: the import failing, node outlasting
-/// [`LIMIT`], or node not printing them.
+/// The config's values as [`SHIM`] prints them, or why they could not be read: the import failing, or node not
+/// printing them.
 pub fn load(root: &Path) -> Result<Value, String> {
-    load_within(root, LIMIT)
-}
-
-/// [`load`], node given at most `within`.
-pub fn load_within(root: &Path, within: Duration) -> Result<Value, String> {
     let failed = |why: String| format!("{CONFIG} could not be imported: {why}");
-    let mut cmd = Command::new("node");
-    cmd.args(["--input-type=module", "-e", SHIM])
+    let ran = Command::new("node")
+        .args(["--input-type=module", "-e", SHIM])
         .arg(root.join(CONFIG))
         .arg(MARK)
-        .current_dir(root);
-    let ran = node::run(&mut cmd, within).map_err(failed)?;
+        .current_dir(root)
+        .output()
+        .map_err(|e| failed(format!("node did not start: {e}")))?;
     let stderr = String::from_utf8_lossy(&ran.stderr);
     if !ran.status.success() {
         return Err(failed(format!("node {}: {}", ran.status, stderr.trim())));

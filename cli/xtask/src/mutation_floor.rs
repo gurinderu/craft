@@ -17,7 +17,6 @@ use crate::js;
 
 mod config;
 mod floor;
-mod node;
 
 pub const NAME: &str = "check-mutation-floor";
 
