@@ -1,6 +1,5 @@
 //! Lost step responses must recover triage state without review's fallback writer.
 use super::*;
-use crate::run::protocol::Lifecycle;
 
 struct Triage {
     inner: Fake,
@@ -12,9 +11,7 @@ struct Triage {
 }
 
 impl Protocol for Triage {
-    fn lifecycle(&self) -> Lifecycle {
-        Lifecycle::Triage
-    }
+    type Life = crate::run::triage::Triage;
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.first
             .clone()

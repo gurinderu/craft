@@ -30,4 +30,9 @@ pub struct Args {
     /// Where the binary files its record (`start --record`); none, and nothing is filed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record: Option<Recording>,
+    /// The host that started it natively (`craft audit run`): its record's `runtime`; none, and
+    /// the record names `claude-code`, as a state written before it did (realm @nick/craft,
+    /// node #513).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<String>,
 }

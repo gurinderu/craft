@@ -143,6 +143,29 @@ nonzero. Host tool permissions stay the same as for review; unavailable project 
 reported as degraded. This command is separate from the workflow tools in the table above;
 installed-host behavior has not yet been observed.
 
+### Audit with the binary
+
+`craft audit run` audits a whole project as it stands — every tracked file, not a diff — using
+Codex, pi or OpenCode's agents:
+
+```sh
+craft audit run --backend codex
+craft audit run --backend pi --cwd /path/to/repo --path src
+```
+
+`--path` (repeatable), `--batch-bytes` and `--lens-agents` scope the audit; `--models`,
+`--concurrency` and the other host options are those of `craft review run`. Progress goes to
+stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
+findings left unjudged and unverified Low and Info findings. The command writes the report and
+its run record; it posts nothing. It exits 0 only when the audit read every file and judged
+every finding at Medium or above; an INCOMPLETE, stopped or unfinished audit exits nonzero, and
+a refused argument exits 2 before anything runs.
+
+Continue with `craft audit run --backend codex --run /path/to/run`: a stopped audit goes on, and
+a finished one reads what it left unread or unjudged. A continuation keeps the recorded repository
+and scope; new `--path`, `--batch-bytes`, `--lens-agents`, `--run-dir`, `--record` and
+`--record-root` arguments are refused. Installed-host behavior has not yet been observed.
+
 ## Before the first review
 
 The review's mechanical gate **builds and runs the reviewed branch's code on your machine**: clippy runs its build

@@ -6,15 +6,12 @@
 use craft_step::noted;
 
 use super::*;
-use crate::run::protocol::Lifecycle;
 
 /// [`Fake`] as a triage: the same steps, the triage's lifecycle.
 struct Triage(Fake);
 
 impl Protocol for Triage {
-    fn lifecycle(&self) -> Lifecycle {
-        Lifecycle::Triage
-    }
+    type Life = crate::run::triage::Triage;
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.0.start(cancel)
     }

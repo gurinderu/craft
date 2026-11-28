@@ -1,0 +1,52 @@
+//! The controlled host CLI: which pending task a call is for — the one whose prompt lines (those
+//! naming no plugin root, which the host spells) the prompt holds, the most of them winning — and
+//! its answer as `MODE` says.
+
+pub const HOST: &str = r#"
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+const at = process.env.FIXTURE;
+const mode = process.env.MODE;
+const codex = args.includes('exec');
+const opencode = args[0] === 'run';
+if (args[0] === '--version') { console.log('opencode v2.2.7'); process.exit(0); }
+if (args[0] === 'debug') { console.log('[{"id":"review-task"}]'); process.exit(0); }
+if (args[0] === 'agent' && args[1] === 'list') { console.log('review-task (primary)'); process.exit(0); }
+if (args[0] === 'run' && args[1] === '--help') { console.log('--agent --format --title --model --variant'); process.exit(0); }
+const message = codex || opencode ? fs.readFileSync(0, 'utf8') : args.at(-1);
+const state = JSON.parse(fs.readFileSync(process.env.RUN_DIR + '/state.json', 'utf8'));
+const file = /^Read the file (.+?) and do/ms.exec(message);
+const prompt = codex ? message : fs.readFileSync(file[1], 'utf8');
+// The pending task whose prompt lines (those naming no plugin root, which the host spells) the
+// prompt holds, the most of them winning.
+const lines = t => t.prompt.split('\n').filter(l => l.trim() && !l.includes('${'));
+const task = state.tasks.filter(t => t.state === 'pending' && lines(t).every(l => prompt.includes(l)))
+  .sort((a, b) => lines(b).length - lines(a).length)[0];
+// A task's kind is flattened into it.
+const kind = typeof task.kind === 'string' ? task : task.kind;
+fs.appendFileSync(at + '/calls', JSON.stringify({cwd: process.cwd(), args, id: task.id, kind: kind.kind}) + '\n');
+if (mode === 'limit') { console.error("You've hit your usage limit. Try again in 3 hours."); process.exit(1); }
+if (mode === 'hang') {
+  fs.writeFileSync(at + '/pid.tmp', String(process.pid));
+  fs.renameSync(at + '/pid.tmp', at + '/pid');
+  setTimeout(() => {}, 300000);
+} else {
+  const finding = {severity: 'Medium', title: 'a wrong condition', file: 'tool.py', line: 1, why: 'w', fix: 'f',
+    blastRadius: '', source: '', ruleId: '', whereChecked: '', harmLevel: 'outage', harm: 'h'};
+  let value;
+  if (kind.kind === 'lens') {
+    const found = mode === 'medium' || mode === 'unjudged';
+    value = {lens: kind.lens, findings: found && !fs.existsSync(at + '/found') ? [finding] : []};
+    if (found) fs.writeFileSync(at + '/found', '');
+  } else {
+    if (mode === 'unjudged') process.exit(1);
+    value = {verdicts: kind.findings.map((_, index) => ({index, refuted: false, citedLineMatches: true,
+      reachable: true, premiseSupported: true, behaviourIntended: false, harmSupported: true,
+      confirmedHarmLevel: 'outage', reason: 'observed'}))};
+  }
+  const answer = JSON.stringify(value);
+  if (codex) fs.writeFileSync(args[args.indexOf('-o') + 1], answer);
+  else if (opencode) console.log(JSON.stringify({type: 'text', part: {id: 'p', text: '```craft-answer\n' + answer + '\n```'}}));
+  else console.log('```craft-answer\n' + answer + '\n```');
+}
+"#;

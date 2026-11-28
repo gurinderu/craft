@@ -1,0 +1,40 @@
+//! Triage's lifecycle around the shared loop (realm @nick/craft, node #616).
+use std::path::Path;
+
+use serde_json::Value;
+
+use crate::run::drive::{Driver, Running};
+use crate::run::ending::{Answer, Ending};
+use crate::run::protocol::{Lifecycle, Protocol};
+use crate::run::stepped;
+
+use super::ending;
+
+/// Triage's lifecycle: a plan, never a review verdict or a substitute review record.
+pub(crate) struct Triage;
+
+impl Lifecycle for Triage {
+    const NAME: &'static str = "triage";
+    const RECOVERS_RESUME: bool = true;
+
+    fn terminal(step: &Value) -> bool {
+        stepped::terminal(step)
+    }
+
+    fn hint(_run: &str, again: &str) -> String {
+        stepped::hint(again)
+    }
+
+    fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
+        ending::ended(d, ending, r)
+    }
+
+    fn recovered<P: Protocol>(
+        d: &Driver<'_, P>,
+        run: &Path,
+        error: &str,
+        r: &mut Running,
+    ) -> Ending {
+        stepped::recovered(d, run, error, stepped::unfiled, r)
+    }
+}

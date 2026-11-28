@@ -87,7 +87,8 @@ fn every_path_holds_files(args: &Args, files: &[Tracked]) -> Result<(), AuditErr
     Ok(())
 }
 
-/// Checks a new run before its host is asked anything; returns the repository's root.
+/// Checks a new run before its host is asked anything — a path it names must hold a tracked file
+/// — and returns the repository's root.
 ///
 /// # Errors
 /// When the arguments, the repository or the run directory are refused.
@@ -105,9 +106,16 @@ pub fn check_start(opts: &StartOptions) -> Result<PathBuf, AuditError> {
         why: craft_step::left::chain(&e),
     })?;
     let dir = &opts.run_dir;
-    // A directory a run filed from is not a new run's: its kept filing would answer for this one.
-    if state::state_path(dir).exists() || filing::filing_path(dir).exists() {
+    // A directory a run filed from is not a new run's: its kept filing would answer for this one,
+    // and the degraded notes a host kept there would be read as this run's.
+    if state::state_path(dir).exists()
+        || filing::filing_path(dir).exists()
+        || craft_step::noted::file(dir).exists()
+    {
         return Err(AuditError::RunExists(dir.clone()));
+    }
+    if !opts.args.paths.is_empty() {
+        every_path_holds_files(&opts.args, &scout::tracked(&root, &opts.args.paths)?)?;
     }
     Ok(root)
 }
@@ -121,7 +129,6 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
     let root = check_start(opts)?;
     let profiles = scout::profiles()?;
     let files = scout::tracked(&root, &opts.args.paths)?;
-    every_path_holds_files(&opts.args, &files)?;
     let dir = &opts.run_dir;
     std::fs::create_dir_all(dir).map_err(|source| AuditError::NoDir {
         path: dir.clone(),
