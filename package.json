@@ -23,7 +23,6 @@
     "build:engines": "node integrations/shared/build-engines.mjs",
     "check:engines": "node integrations/shared/build-engines.mjs --check",
     "check:workflows": "node integrations/shared/check-workflows.mjs",
-    "check:skills": "node integrations/shared/check-skills.mjs",
     "check:delivery-parity": "node integrations/shared/check-delivery-parity.mjs",
     "check:plugin": "node integrations/shared/validate-plugin.mjs",
     "check:marketplace": "npx --yes @anthropic-ai/claude-code plugin validate . --strict",

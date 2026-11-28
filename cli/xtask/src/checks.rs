@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use crate::cli::USAGE;
-use crate::{evals, js_boundary, mutation_floor, workflow_size};
+use crate::{evals, js_boundary, mutation_floor, skills, workflow_size};
 
 /// One check: the root, the arguments after its name, where its lines go; its exit code.
 pub type Run = fn(&Path, &[String], &mut dyn Write, &mut dyn Write) -> io::Result<u8>;
@@ -15,6 +15,7 @@ pub const CHECKS: &[(&str, Run)] = &[
     (workflow_size::NAME, workflow_size::run),
     (evals::NAME, evals::run),
     (mutation_floor::NAME, mutation_floor::run),
+    (skills::NAME, skills::run),
 ];
 
 /// The check named `name`.

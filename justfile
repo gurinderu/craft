@@ -63,7 +63,7 @@ check-workflow-size:
 
 [group('gate')]
 check-skills:
-    npm run --silent check:skills
+    cd cli && cargo xtask check-skills
 
 [group('gate')]
 check-js-boundary:

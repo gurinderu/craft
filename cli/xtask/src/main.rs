@@ -24,6 +24,7 @@ mod mutation_floor;
 mod repo_justfile;
 #[cfg(test)]
 mod scratch;
+mod skills;
 mod sources;
 mod workflow_size;
 

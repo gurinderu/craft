@@ -143,7 +143,7 @@ The gate is one call: `just gate` (the `justfile` at the root; its runner is `ca
 | Syntax-check the shipped workflow scripts (`integrations/claude-code/workflows/`), their `CRAFT_VERSION` stamps, sandbox names and launch names; the `integrations/shared/` modules the engines bundle are strictly typed | `just check-workflows` (needs `npm ci --prefix integrations/opencode/plugin` for tsc) |
 | Every workflow script is at most 500 KiB (512000 bytes), under the 512 KiB the harness registers (`cli/xtask/src/workflow_size.rs`) | `just check-workflow-size` (`cargo xtask check-workflow-size`, run in `cli/`) |
 | Tracked JavaScript/TypeScript stays under `integrations/` (git's index, a deleted file still tracked until its deletion is staged; `cli/xtask/src/js_boundary.rs`) | `just check-js-boundary` (`cargo xtask check-js-boundary`, run in `cli/`) |
-| Skills and agents (frontmatter + `craft:<slug>` refs) | `just check-skills` |
+| Skills and agents (frontmatter + `craft:<slug>` refs, prefixed launch names in prose, an agent's reach to the skills it names; `cli/xtask/src/skills.rs`) | `just check-skills` (`cargo xtask check-skills`, run in `cli/`) |
 | Delivery parity of review agents | `just check-delivery-parity` |
 | OpenCode agent/command frontmatter | `just check-opencode-frontmatter` |
 | Eval corpus shape (`cli/xtask/src/evals.rs`) | `just check-evals` (`cargo xtask check-evals`, run in `cli/`) |
