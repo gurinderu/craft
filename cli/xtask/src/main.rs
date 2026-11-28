@@ -7,6 +7,7 @@ mod allowlist;
 mod checks;
 mod cli;
 mod coverage;
+mod evals;
 mod exclusions;
 // The workspace's one way to write an executable a test then runs.
 #[cfg(test)]
@@ -14,6 +15,7 @@ mod exclusions;
 mod exe;
 mod gate;
 mod gate_steps;
+mod js;
 mod js_boundary;
 mod justfile;
 mod keys;

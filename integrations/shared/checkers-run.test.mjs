@@ -1,4 +1,4 @@
-// The skill, eval and delivery-parity gates as commands, run in-process (realm @nick/craft, #172): each
+// The skill and delivery-parity gates as commands, run in-process (realm @nick/craft, #172): each
 // passes a clean copy of this repository's inputs and fails the same copy with one defect planted.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
@@ -6,7 +6,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { run as checkSkills } from './check-skills.mjs'
-import { run as checkEvals } from './check-evals.mjs'
 import { run as checkParity } from './check-delivery-parity.mjs'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -71,37 +70,6 @@ test('check-skills: directories that yield nothing fail as a misconfiguration', 
       r.stderr.join('\n'),
     )
   }))
-
-/** @param {unknown} corpus @returns {string} */
-function evalsRoot(corpus) {
-  const root = copyOf([])
-  fs.mkdirSync(path.join(root, 'skills', 'a'), { recursive: true })
-  fs.writeFileSync(path.join(root, 'skills', 'a', 'SKILL.md'), '')
-  fs.mkdirSync(path.join(root, 'evals'))
-  fs.writeFileSync(path.join(root, 'evals', 'evals.json'), typeof corpus === 'string' ? corpus : JSON.stringify(corpus))
-  return root
-}
-const CASE = { skills: ['a'], query: 'q', expected_behavior: ['x'] }
-
-test('check-evals: a well-formed corpus passes', () =>
-  inside(evalsRoot([CASE]), async root => {
-    const r = checkEvals([], process.env, root)
-    assert.equal(r.exitCode, 0)
-    assert.deepEqual(r.stderr, [])
-  }))
-
-test('check-evals: an unknown skill and unreadable JSON each fail', async () => {
-  await inside(evalsRoot([{ ...CASE, skills: ['nope'] }]), async root => {
-    const r = checkEvals([], process.env, root)
-    assert.equal(r.exitCode, 1)
-    assert.equal(r.stderr.length, 1)
-  })
-  await inside(evalsRoot('{'), async root => {
-    const r = checkEvals([], process.env, root)
-    assert.equal(r.exitCode, 1)
-    assert.deepEqual(r.stdout, [], 'nothing is counted when the corpus cannot be read')
-  })
-})
 
 test('check-delivery-parity: paired agents pass; an agent shipped for one delivery only fails', () =>
   inside(copyOf(['integrations/claude-code/agents', 'integrations/opencode/agents']), async root => {

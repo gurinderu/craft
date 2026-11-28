@@ -78,7 +78,7 @@ check-opencode-frontmatter:
 
 [group('gate')]
 check-evals:
-    npm run --silent check:evals
+    cd cli && cargo xtask check-evals
 
 [group('gate')]
 check-deps:
