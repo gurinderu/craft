@@ -55,6 +55,25 @@ mod tests {
         assert_eq!(run, allowed);
     }
 
+    /// Each name runs its own check: every check names itself when it refuses arguments it does not take, so a
+    /// table pairing a name with another check's run says the other name.
+    #[test]
+    fn each_name_dispatches_to_the_check_of_that_name() {
+        let root = tempfile::tempdir().unwrap();
+        let args = ["--no-such".to_owned(), "x".to_owned(), "y".to_owned()];
+        for (name, _) in CHECKS {
+            let run = super::find(name).unwrap();
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = run(root.path(), &args, &mut out, &mut err).unwrap();
+            let said = String::from_utf8(err).unwrap();
+            assert_eq!(code, USAGE, "{name}: {said}");
+            assert!(
+                said.starts_with(&format!("{name}: ")),
+                "{name} ran another check: {said}"
+            );
+        }
+    }
+
     #[test]
     fn a_check_is_found_by_its_name_and_only_a_check() {
         assert!(super::find("check-skills").is_some());
