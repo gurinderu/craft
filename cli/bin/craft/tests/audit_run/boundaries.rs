@@ -31,7 +31,6 @@ fn start_only_arguments_beside_run_are_refused_before_the_host() {
 #[test]
 fn a_start_the_audit_refuses_exits_2_with_nothing_run_or_written() {
     let b = Bench::new();
-    std::fs::create_dir_all(b.path("plain")).unwrap();
     let no_root = || {
         let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_craft"));
         c.args([
@@ -71,24 +70,47 @@ fn a_start_the_audit_refuses_exits_2_with_nothing_run_or_written() {
         assert_eq!(result(&out)["exit_code"], 2);
         assert!(!b.path("run").exists(), "{said}");
     }
+    assert!(b.calls().is_empty());
+}
+
+#[test]
+fn a_cwd_outside_git_and_an_absent_run_are_refused_in_their_own_words() {
+    let b = Bench::new();
+    std::fs::create_dir_all(b.path("plain")).unwrap();
+    let plain = b.path("plain").canonicalize().unwrap();
     let out = b
         .command("codex", "ok")
         .arg("--cwd")
-        .arg(b.path("plain"))
+        .arg(&plain)
         .arg("--run-dir")
         .arg(b.path("run"))
         .output()
         .unwrap();
     b.expect(&out, 2);
+    let said = stdout(&out);
+    let words = format!(
+        "Audit refused: listing the tracked files of {}",
+        plain.display()
+    );
+    assert!(said.starts_with(&words), "{said}");
+    assert!(!b.path("run").exists());
+    let absent = b.path("absent-run");
     let out = b
         .command("codex", "ok")
         .arg("--run")
-        .arg(b.path("absent-run"))
+        .arg(&absent)
         .output()
         .unwrap();
     b.expect(&out, 2);
+    let said = stdout(&out);
+    let words = format!(
+        "Audit refused: reading the audit state {}",
+        absent.join("state.json").display()
+    );
+    assert!(said.starts_with(&words), "{said}");
+    assert_eq!(result(&out)["exit_code"], 2);
+    assert!(!absent.exists(), "a refused resume creates no run");
     assert!(b.calls().is_empty());
-    assert!(!b.path("run").exists());
 }
 
 #[test]

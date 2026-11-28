@@ -11,12 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use super::host::HOST;
+pub use super::output::{read, result, stdout};
 
 pub struct Bench(tempfile::TempDir);
-
-pub fn read(path: &Path) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-}
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -138,17 +135,4 @@ impl Bench {
             .map(str::to_owned)
             .collect()
     }
-}
-
-/// The last event: `audit_result`.
-pub fn result(out: &Output) -> Value {
-    String::from_utf8_lossy(&out.stderr)
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .rfind(|v| v["type"] == "audit_result")
-        .unwrap()
-}
-
-pub fn stdout(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stdout).into_owned()
 }

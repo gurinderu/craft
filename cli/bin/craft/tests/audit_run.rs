@@ -3,6 +3,8 @@
 #[path = "audit_run/boundaries.rs"]
 mod boundaries;
 mod common;
+#[path = "audit_run/degraded.rs"]
+mod degraded;
 #[path = "audit_run/delegate.rs"]
 mod delegate;
 #[path = "audit_run/fixture.rs"]
@@ -12,6 +14,8 @@ mod host;
 #[cfg(target_os = "linux")]
 #[path = "audit_run/interrupt.rs"]
 mod interrupt;
+#[path = "audit_run/output.rs"]
+mod output;
 #[path = "audit_run/passes.rs"]
 mod passes;
 
@@ -91,7 +95,9 @@ fn a_budget_cut_pass_is_incomplete_until_resumes_read_every_file() {
     b.expect(&out, 1);
     let event = result(&out);
     assert_eq!(event["unread"]["count"], 1, "{event}");
-    assert!(stdout(&out).contains("1 file(s) were left unread"));
+    let unread = event["unread"]["file"].as_str().unwrap();
+    assert_eq!(std::fs::read_to_string(unread).unwrap(), "tool.py\n");
+    assert!(stdout(&out).contains(&format!("1 file(s) were left unread, listed in {unread}.")));
     for pass in 2.. {
         assert!(pass < 20, "the resumes never read every file");
         let out = b.resume("codex", "ok");

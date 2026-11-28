@@ -100,3 +100,24 @@ fn a_relative_run_dir_and_run_name_the_callers_directory_wherever_the_resume_run
     assert_eq!(result(&out)["run"], json!(run));
     assert_eq!(read(&run.join("record.json"))["verdict"], "Approve");
 }
+
+#[test]
+fn a_resume_the_binary_refused_on_an_audit_with_work_left_names_why_and_exits_1() {
+    let b = Bench::new();
+    b.expect(&b.start_with("codex", "ok", &["--lens-agents", "1"]), 1);
+    let calls = b.calls().len();
+    // The state's temporary file a directory: the resume that would open the next pass cannot save.
+    let blocker = b.path("run/state.json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let out = b.resume("codex", "ok");
+    std::fs::remove_dir(&blocker).unwrap();
+    b.expect(&out, 1);
+    let said = stdout(&out);
+    assert!(said.contains("The audit is INCOMPLETE."), "{said}");
+    assert!(
+        said.contains("the step whose response was lost — writing "),
+        "{said}"
+    );
+    assert!(said.contains("state.json.tmp"), "{said}");
+    assert_eq!(b.calls().len(), calls, "no agent ran");
+}
