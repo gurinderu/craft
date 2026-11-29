@@ -31,7 +31,7 @@ pub(crate) struct RunArgs {
     pub(crate) start: crate::audit::StartArgs,
     /// Resume this audit: a stopped one goes on, a finished one reads what it left unread or
     /// unjudged; what it reads belongs to its start and cannot be replaced.
-    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root", "no_gate"])]
+    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root", "no_gate", "gate_budget"])]
     pub(crate) run: Option<PathBuf>,
 }
 

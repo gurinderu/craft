@@ -153,6 +153,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         args: opts.args.clone(),
         gate: Gate::default(),
         seeds: Vec::new(),
+        gate_cut: false,
         phase: Phase::Lens,
         pass: 1,
         tasks: Vec::new(),
@@ -161,6 +162,11 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         stopped: None,
     };
     super::gate::gate(&mut s, opts.gate.as_ref(), dir);
+    // A stop during the gate leaves no gate a lens could stand on: the run ends here, kept.
+    if s.gate_cut {
+        state::save(dir, &s)?;
+        return Err(AuditError::GateCut(dir.clone()));
+    }
     // A red gate blocks before any lens, as the review's does.
     if s.gate.exit().is_none() {
         advance::open_pass(&mut s, &profiles)?;

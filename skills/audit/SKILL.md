@@ -20,20 +20,26 @@ Before any lens, the binary runs the gate of each profile that has one, once ove
 audited scope — the review's own gate: for Rust, clippy with the project's lint levels, a
 pedantic and nursery pass, and semgrep with the repository's own rules (`semgrep/` or
 `.semgrep/`); for Nix, `nix flake check`, statix and deadnix. There is no change to measure
-against, so every line of every audited file counts as changed:
+against, so every line of every audited file counts as changed, and clippy lints every package
+holding an audited file — one run per workspace (`--workspace` for a whole project's top-level
+workspace), with no cap on how many packages:
 
-- **Red** — a compile error, a lint the project denies, or a red flake check anywhere in scope:
-  the verdict is Block and no lens runs. The report names the gate's failed checks and each lens
+- **Red** — a compile error, a lint the project denies, or a red flake check in any of them: the
+  verdict is Block and no lens runs. The report names the gate's failed checks and each lens
   NOT RUN (gate red). Fix the gate and start a new audit; a `run=` resume runs no lens over it.
-- **Unknown** — a seed tool missing, past the budget or silent, or a build this machine could not
-  make: a clean verdict is held at Warning, and the report says why. A green CI check is reported
+- **Unknown** — a seed tool missing, past the budget or silent, a package clippy did not lint
+  (named in the verdict's line), a stale `Cargo.lock` (the gate runs `--locked`: the audit writes
+  no file of the checkout), or a build this machine could not make: a clean verdict is held at
+  Warning, and the report says why. A green CI check is reported
   beside it, never counted for it.
 - **Pass** or **nothing to gate** caps nothing.
 
 Each tool diagnostic is a finding of its profile: the lenses of its files are told it is already
 found, and one at Medium and above (semgrep's WARNING or ERROR) goes to a verifier told how the
-gate ran the tool, which repeats it. The gate's 300-second budget runs inside the start. A resume
-never runs the gate again.
+gate ran the tool, which repeats it. The gate runs inside the start, within 540 seconds in the
+workflow (what one Bash call leaves it; the binary's own `craft audit run` gives it 900). A resume
+never runs the gate again; a start stopped during the gate opens no lens, and is gone on with only
+by a new audit.
 
 ## When to use
 

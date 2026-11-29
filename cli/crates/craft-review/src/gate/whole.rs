@@ -1,23 +1,26 @@
 //! The gate over a whole scope rather than a change, as the audit of a whole project runs it
 //! (realm @nick/craft, nodes #588, #759): the same tools, run once over the tracked files each
-//! profile took, every line of them counted as changed — a lint the project forbids anywhere in
-//! scope makes the track red, and each tool diagnostic on any of their lines is a seed. A review's
-//! gate ([`super::run`]) reads only the lines its change added.
+//! profile took, every line of them counted as changed, so each tool diagnostic on any of their
+//! lines is a seed. Every package holding one of those files is linted, with no cap on how many
+//! (`gate/whole_rust.rs`): a lint the project forbids in any of them makes the track red, and one
+//! no clippy run reported on leaves it unknown, named. A review's gate ([`super::run`]) reads only
+//! the lines its change added and lints at most six packages.
 
 use std::path::Path;
 
 use serde_json::Value;
 
+use super::check::Over;
 use super::lines::Lines;
 use super::{Gate, GateSetup, gated, over};
 
-/// The gate of each track of `tracks` whose profile has one, over its files whole in `cwd`; the
-/// tools' output kept under `dir`. Returns it and its seed findings, each a round-0 finding of
-/// its profile.
+/// The gate of each track of `tracks` whose profile has one, over its files whole in `cwd` —
+/// the whole project's when `project`, none of its paths given —; the tools' output kept under
+/// `dir`. Returns it and its seed findings, each a round-0 finding of its profile.
 #[must_use]
 pub fn run_whole(
     cwd: &Path,
-    tracks: &[crate::state::Track],
+    (tracks, project): (&[crate::state::Track], bool),
     setup: &GateSetup,
     dir: &Path,
 ) -> (Gate, Vec<Value>) {
@@ -28,7 +31,7 @@ pub fn run_whole(
     let files: Vec<String> = gated.iter().flat_map(|t| t.files.clone()).collect();
     let (gate, seeds) = over(
         cwd,
-        &gated,
+        (&gated, Over::Whole { project }),
         (&Lines::whole(&files), String::new()),
         setup,
         dir,

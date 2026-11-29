@@ -36,6 +36,7 @@ fn run(phase: Phase) -> AuditState {
         scout: crate::scout::Scouted::default(),
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
+        gate_cut: false,
         phase,
         pass: 1,
         tasks: vec![done, live],

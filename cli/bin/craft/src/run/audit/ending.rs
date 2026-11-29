@@ -4,14 +4,29 @@
 use serde_json::Value;
 
 use crate::run::drive::{Driver, Running, is_done};
-use crate::run::ending::{Answer, Ending};
+use crate::run::ending::{Answer, Caught, Ending};
 use crate::run::protocol::Protocol;
 use crate::run::report::{said_section, text};
 use crate::run::stepped;
 
 use super::outcome::{Outcome, outcome};
 
+/// A start a stopping signal cut short and that failed — its gate stopped, so no lens opened —
+/// is gone on with by no resume: a new audit runs the gate again (realm @nick/craft, node #759).
+const START_AGAIN: &str = "No finished pass was established. Start a new audit: this command again, without `--run`; a resume does not run the gate again.";
+
 pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
+    if let Ending::Signalled(code, Caught::Starting(Some(error))) = &ending {
+        return Answer {
+            text: format!(
+                "Audit stopped: a signal (exit {code}) came while it started, and the start ended: {error}.\n\n{START_AGAIN}\n\n{}",
+                r.lost.section()
+            ),
+            finished: false,
+            step: None,
+            run: r.run.as_ref().map(|p| p.display().to_string()),
+        };
+    }
     match stepped::finished_step::<P>(ending) {
         Ok(step) => {
             let run = r.run.as_ref().map(|p| p.display().to_string());

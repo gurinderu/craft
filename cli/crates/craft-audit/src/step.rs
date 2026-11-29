@@ -25,6 +25,7 @@ use crate::AuditError;
 use crate::state::{self, AuditState, Phase, Task};
 
 pub use finish::{finished_path, record_path, report_path, unread_path, unverified_path};
+pub use gate::GATE_BUDGET;
 pub use halt::Said;
 pub use open::{StartOptions, check_start, start};
 pub use status::status;
@@ -43,6 +44,9 @@ pub fn submit(
     w: &dyn Writer,
 ) -> Result<Value, AuditError> {
     let mut s = state::load(dir)?;
+    if s.gate_cut {
+        return Err(AuditError::GateCut(dir.to_owned()));
+    }
     if s.phase == Phase::Done {
         return halt::finished_again(dir, &mut s, said, w);
     }

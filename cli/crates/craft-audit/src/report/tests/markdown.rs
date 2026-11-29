@@ -6,6 +6,7 @@ use crate::report::{markdown, summary};
 use crate::scout::profiles;
 
 mod capped;
+mod gate;
 
 #[test]
 fn the_report_opens_with_its_verdict_and_says_what_it_did_not_read() {

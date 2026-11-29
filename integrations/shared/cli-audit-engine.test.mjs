@@ -34,7 +34,7 @@ test('a run gets the binary, starts with the engine’s arguments, runs the lens
   })
   assert.equal(
     command(run, 'step:start'),
-    `/b/craft audit start --cwd '/work/repo' --path='src' --path='lib dir' --batch-bytes '5000' --lens-agents '3' --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`,
+    `/b/craft audit start --cwd '/work/repo' --path='src' --path='lib dir' --batch-bytes '5000' --lens-agents '3' --gate-budget '540' --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`,
   )
   assert.equal(command(run, 'step:submit:2'), `/b/craft audit submit --run '${RUN}'`)
   assert.equal(run.calls.find(c => c.label === LENS_LABEL)?.opts.model, 'sonnet', 'the lens task runs on the model the binary named')
@@ -48,18 +48,18 @@ test('a run gets the binary, starts with the engine’s arguments, runs the lens
 })
 
 for (const [name, args, script, tail] of /** @type {[string, Record<string, unknown>, Record<string, unknown>, string][]} */ ([
-  ['nothing given, the released binary', {}, {}, ` --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`],
+  ['nothing given, the released binary', {}, {}, ` --gate-budget '540' --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`],
   [
     'a local build with its plugin root, checked',
     { craftBin: '/b/craft', craftRoot: '/r/craft' },
     { 'step:root': ran('root=/r/craft\n') },
-    ` --craft-root '/r/craft' --record '${VERSION}' --record-root '/r/craft'`,
+    ` --gate-budget '540' --craft-root '/r/craft' --record '${VERSION}' --record-root '/r/craft'`,
   ],
   [
     'a local build alone: its prompts name the root above it, the record the one located',
     { craftBin: '/b/craft' },
     { 'step:locate': ran('root=/l/craft\n') },
-    ` --record '${VERSION}' --record-root '/l/craft'`,
+    ` --gate-budget '540' --record '${VERSION}' --record-root '/l/craft'`,
   ],
 ]))
   test(`the start names the plugin root its prompts read the skills under — ${name}`, async () => {

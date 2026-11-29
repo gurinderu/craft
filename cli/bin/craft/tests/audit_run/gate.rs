@@ -11,13 +11,13 @@ use std::process::{Command, Output};
 
 use super::fixture::{Bench, read, result, stdout};
 
-fn tool(dir: &Path, name: &str, script: &str) {
+pub fn tool(dir: &Path, name: &str, script: &str) {
     crate::common::write_executable(&dir.join(name), &format!("#!/bin/sh\n{script}\n")).unwrap();
 }
 
 /// The bench's repository with a flake and a Nix file beside its Python one, and stand-ins for
 /// the Nix tools under `tools/`: `nix` runs `flake` and logs each call, the linters answer clean.
-fn nix(b: &Bench, flake: &str) {
+pub fn nix(b: &Bench, flake: &str) {
     let repo = b.path("repo");
     std::fs::write(repo.join("flake.nix"), "{ }\n").unwrap();
     std::fs::write(repo.join("a.nix"), "{ }\n").unwrap();
@@ -124,16 +124,21 @@ fn no_gate_runs_no_tool_and_the_report_names_it_skipped() {
 }
 
 #[test]
-fn a_resume_refuses_no_gate_before_the_host() {
-    let b = Bench::new();
-    let out = b
-        .command("codex", "ok")
-        .arg("--run")
-        .arg(b.path("absent-run"))
-        .arg("--no-gate")
-        .output()
-        .unwrap();
-    b.expect(&out, 2);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("--no-gate"));
-    assert!(b.calls().is_empty());
+fn a_resume_refuses_the_gate_options_before_the_host() {
+    for given in [&["--no-gate"][..], &["--gate-budget", "5"]] {
+        let b = Bench::new();
+        let out = b
+            .command("codex", "ok")
+            .arg("--run")
+            .arg(b.path("absent-run"))
+            .args(given)
+            .output()
+            .unwrap();
+        b.expect(&out, 2);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(given[0]),
+            "{given:?}"
+        );
+        assert!(b.calls().is_empty());
+    }
 }

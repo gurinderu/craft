@@ -9,23 +9,37 @@ use serde_json::Value;
 
 use super::Status;
 use super::cause::cargo_why;
-use super::check::{Acc, Cx, Seed};
+use super::check::{Acc, Cx, Over, Seed};
 use super::devshell::Shell;
 use super::lock::Lockfiles;
 
-/// A package clippy lints: its manifest, repository-relative, and its name when it is linted alone
-/// (`-p`, a run scoped to it).
+/// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
+/// it names (`-p`, each), or its whole workspace (`--workspace`); naming none, the manifest's own
+/// package.
 pub(super) struct Package {
     pub manifest: String,
-    pub name: Option<String>,
+    pub names: Vec<String>,
+    pub workspace: bool,
 }
 
 impl Package {
-    /// How clippy is pointed at it: `--manifest-path`, and `-p` with its name.
+    /// The manifest's own package, or the one package `name` of its workspace.
+    pub(super) fn one(manifest: String, name: Option<String>) -> Self {
+        Self {
+            manifest,
+            names: name.into_iter().collect(),
+            workspace: false,
+        }
+    }
+
+    /// How clippy is pointed at it: `--manifest-path`, and `-p` with each name or `--workspace`.
     fn args(&self) -> Vec<&str> {
         let mut args = vec!["--manifest-path", self.manifest.as_str()];
-        if let Some(n) = &self.name {
+        for n in &self.names {
             args.extend(["-p", n.as_str()]);
+        }
+        if self.workspace {
+            args.push("--workspace");
         }
         args
     }
@@ -33,6 +47,16 @@ impl Package {
 
 /// Why a lockfile cargo would update leaves the build unknown in craft's own worktree of a PR.
 const LOCKED: &str = "the review ran in craft's own worktree of the PR, shared by every run on its head, so clippy ran `--locked` and wrote no tracked file there: the PR's Cargo.lock is not up to date with its manifests";
+
+/// Why it leaves an audit's build unknown: the audit writes no file of the checkout it reads.
+const AUDIT_LOCKED: &str = "the audit reads the checkout as it stands and writes none of its files, so clippy ran `--locked`: its Cargo.lock is not up to date with its manifests — the build signal is unknown, not a failure";
+
+/// The manifest of each package a line of clippy's JSON output `out` reports on.
+fn manifests_in(out: &str) -> impl Iterator<Item = String> + '_ {
+    out.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|v| v.get("manifest_path")?.as_str().map(str::to_owned))
+}
 
 /// The error of a crate built by another rustc than the one reading it: a clippy-driver of another
 /// toolchain than the build's, never the change's.
@@ -148,6 +172,7 @@ fn clippy(
         return None;
     }
     let all = diags(&out);
+    acc.linted.extend(manifests_in(&out));
     let tool = if pedantic {
         "clippy-pedantic"
     } else {
@@ -217,7 +242,12 @@ pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: S
             cargo_why(&err)
         ));
         if err.contains("--locked was passed") {
-            acc.notes.push(LOCKED.into());
+            let why = if cx.over == Over::Change {
+                LOCKED
+            } else {
+                AUDIT_LOCKED
+            };
+            acc.notes.push(why.into());
         }
         return Status::Unknown;
     }

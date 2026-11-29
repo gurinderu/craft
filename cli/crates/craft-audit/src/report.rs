@@ -91,10 +91,12 @@ fn lenses_of(jobs: &[plan::Job]) -> Vec<(String, Vec<String>)> {
 fn gate_said(s: &AuditState, all: &[plan::Job]) -> GateSaid {
     match s.gate.exit() {
         Some(exit) => GateSaid {
+            red: true,
             line: Some(exit.line),
             not_run: lenses_of(all),
         },
         None => GateSaid {
+            red: false,
             line: craft_review::gate::unknown::reason(&s.gate)
                 .map(|why| format!("⚠️ At most Warning — {why}")),
             not_run: Vec::new(),

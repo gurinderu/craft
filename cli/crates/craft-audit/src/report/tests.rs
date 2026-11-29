@@ -7,6 +7,7 @@ use crate::plan::{Job, jobs};
 use crate::scout::{profiles, scout};
 use crate::state::{Args, AuditState, Phase, STATE_VERSION, Task};
 
+mod held;
 mod markdown;
 
 pub(super) fn settled(sev: &str, tier: &str) -> Value {
@@ -66,6 +67,7 @@ pub(super) fn state(files: &[&str]) -> AuditState {
         scout: scout(&tracked, &profiles().unwrap(), 10),
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
+        gate_cut: false,
         phase: Phase::Done,
         pass: 1,
         tasks: Vec::new(),

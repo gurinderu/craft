@@ -31,6 +31,7 @@ fn the_prompts_are_rendered_for_the_runs_repository_and_craft_release() {
         scout: crate::scout::Scouted::default(),
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
+        gate_cut: false,
         phase: crate::state::Phase::Lens,
         pass: 1,
         tasks: Vec::new(),

@@ -1,6 +1,6 @@
-//! The audit's findings: its gate's tool seeds, then those of its answered lens tasks in their order, so a later pass's
-//! findings join after the earlier ones' and a verifier's indices stay put; only those at Medium
-//! and above are verified, as the light review verifies (realm @nick/craft, node #636) — Critical
+//! The audit's findings: its gate's tool seeds, then those of its answered lens tasks in their
+//! order, so a later pass's findings join after the earlier ones' and a verifier's indices stay
+//! put; only those at Medium and above are verified, as the light review verifies (realm @nick/craft, node #636) — Critical
 //! and High each alone, Medium in batches of one profile —; each settled by its verifier's vote
 //! ([`craft_review::settle::tier_from_votes`]) and finalized by its harm, the only ground of its
 //! severity with no changed lines ([`craft_review::settle::finalize`]).

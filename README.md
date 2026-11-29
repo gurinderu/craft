@@ -158,7 +158,9 @@ craft audit run --backend pi --cwd /path/to/repo --path src
 audit runs the review's mechanical gate once over the audited files, every line counted as changed:
 clippy and semgrep with the repository's rules for Rust, `nix flake check`, statix and deadnix for Nix.
 Like the review's, it **builds and runs the project's code on your machine**; `--no-gate` skips it and
-the report says so. A red gate is the verdict, Block, and no lens runs — the report names the lenses
+the report says so, and `--gate-budget <seconds>` bounds it (900 by default). clippy lints every
+package holding an audited file — a package it did not lint leaves the gate unknown, never a pass —
+and runs `--locked`, writing no file of your checkout. A red gate is the verdict, Block, and no lens runs — the report names the lenses
 not run; a gate that could not be established holds a clean verdict at Warning. Progress goes to
 stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
 findings left unjudged and unverified Low and Info findings. The command writes the report and
@@ -169,8 +171,9 @@ stopped or unfinished audit exits nonzero, and a refused argument exits 2 before
 Continue with `craft audit run --backend codex --run /path/to/run`: a stopped audit goes on, and
 a finished one reads what it left unread or unjudged. A continuation keeps the recorded repository
 and scope, and never runs the gate again; new `--path`, `--batch-bytes`, `--lens-agents`,
-`--no-gate`, `--run-dir`, `--record` and `--record-root` arguments are refused, and a resume of an
-audit its red gate ended runs no lens. Installed-host behavior has not yet been observed.
+`--no-gate`, `--gate-budget`, `--run-dir`, `--record` and `--record-root` arguments are refused, a
+resume of an audit its red gate ended runs no lens, and an audit a signal stopped during its gate
+is gone on with only by a new one. Installed-host behavior has not yet been observed.
 
 ## Before the first review
 

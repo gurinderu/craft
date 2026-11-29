@@ -13,6 +13,9 @@ mod events;
 mod fixture;
 #[path = "audit_run/gate.rs"]
 mod gate;
+#[cfg(target_os = "linux")]
+#[path = "audit_run/gate_stop.rs"]
+mod gate_stop;
 #[path = "audit_run/host.rs"]
 mod host;
 #[cfg(target_os = "linux")]

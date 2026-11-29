@@ -104,6 +104,7 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         run_dir: absolute(&run_dir)?,
         args,
         gate: (!a.no_gate).then(|| craft_review::gate::GateSetup {
+            budget: std::time::Duration::from_secs(a.gate_budget.get()),
             projects: crate::init::projects_dir(),
             ..craft_review::gate::GateSetup::default()
         }),

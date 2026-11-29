@@ -1,6 +1,12 @@
 //! The arguments of `craft audit start | submit | status`.
 
 use std::num::{NonZeroU64, NonZeroUsize};
+
+/// The gate's budget when none is given: [`craft_audit::step::GATE_BUDGET`].
+const GATE_SECONDS: NonZeroU64 = match NonZeroU64::new(craft_audit::step::GATE_BUDGET.as_secs()) {
+    Some(n) => n,
+    None => NonZeroU64::MIN,
+};
 use std::path::PathBuf;
 
 #[derive(Debug, clap::Args)]
@@ -39,6 +45,10 @@ pub struct StartArgs {
     /// them for a checkout you do not trust; the report names the gate as skipped.
     #[arg(long)]
     pub no_gate: bool,
+    /// How many seconds the mechanical gate may run in all; a tool it cuts short leaves its track
+    /// unknown, never red.
+    #[arg(long, value_name = "SECONDS", default_value_t = GATE_SECONDS, conflicts_with = "no_gate")]
+    pub gate_budget: NonZeroU64,
 }
 
 #[derive(Debug, clap::Args)]

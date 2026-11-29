@@ -4,15 +4,21 @@
 //! its files counted as changed. A red track blocks the audit and no lens runs; its tool seeds
 //! otherwise join the pool before any lens's finding. A start told to run none (`--no-gate`)
 //! names it as skipped when a gated profile took part. A resume never runs it again: what the
-//! start found is kept in the state.
+//! start found is kept in the state; so a start a stop cut short during the gate opens no lens
+//! pass and no resume goes on with it. The gate runs `--locked` where a lockfile is: the audit
+//! reads the checkout as it stands and rewrites none of its files.
 
 use std::path::Path;
+use std::time::Duration;
 
 use craft_review::gate::{Gate, GateSetup};
 use craft_review::state::Track;
 
 use crate::batch::Batch;
 use crate::state::AuditState;
+
+/// How long an audit's gate may run, larger than a review's: it lints every package of its scope.
+pub const GATE_BUDGET: Duration = Duration::from_mins(15);
 
 /// The scout's parts as the gate's tracks: each profile with every file it took.
 fn tracks(s: &AuditState) -> Vec<Track> {
@@ -46,15 +52,18 @@ pub(super) fn gate(s: &mut AuditState, setup: Option<&GateSetup>, dir: &Path) {
             .iter()
             .any(|t| craft_review::gate::gated_profile(&t.profile))
         {
-            s.gate = Gate::not_asked();
+            s.gate = Gate::not_asked_whole();
         }
         return;
     };
     let setup = GateSetup {
         scope: scope(&s.args.paths),
+        locked: true,
         ..setup.clone()
     };
-    let (gate, seeds) = craft_review::gate::run_whole(&s.cwd, &tracks, &setup, dir);
+    let project = s.args.paths.is_empty();
+    let (gate, seeds) = craft_review::gate::run_whole(&s.cwd, (&tracks, project), &setup, dir);
+    s.gate_cut = setup.cancel.is_cancelled();
     // A red gate ends the audit before any lens: its seeds are no one's to read.
     if gate.exit().is_none() {
         s.seeds = seeds;

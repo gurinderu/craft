@@ -11,24 +11,31 @@
 use std::path::Path;
 
 use super::Status;
-use super::check::{Acc, Cx};
+use super::check::{Acc, Cx, Over};
 use super::ci;
 use super::clippy::{Package, gate_check, pedantic};
 use super::devshell::{Shell, shell};
 use super::semgrep::semgrep;
+use super::whole_rust;
 
 /// At most this many packages are linted; the rest are named.
 const PACKAGES_MAX: usize = 6;
 
 /// The Rust gate over `cx`.
 pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
-    let manifests = packages(cx);
+    let manifests = match cx.over {
+        Over::Change => packages(cx),
+        Over::Whole { project } => whole_rust::packages(cx, project),
+    };
     if manifests.is_empty() {
-        acc.parts
-            .push("clippy: no Cargo package holds the changed files".into());
+        acc.parts.push(format!(
+            "clippy: no Cargo package holds the {} files",
+            cx.files_are()
+        ));
         acc.check(Status::Nothing);
     }
-    if manifests.len() > PACKAGES_MAX {
+    // A whole scope lints every package it took: none is left out by a cap.
+    if cx.over == Over::Change && manifests.len() > PACKAGES_MAX {
         let rest: Vec<&str> = manifests
             .iter()
             .skip(PACKAGES_MAX)
@@ -40,7 +47,12 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
             rest.join(", ")
         ));
     }
-    let manifests: Vec<&Package> = manifests.iter().take(PACKAGES_MAX).collect();
+    let cap = if cx.over == Over::Change {
+        PACKAGES_MAX
+    } else {
+        usize::MAX
+    };
+    let manifests: Vec<&Package> = manifests.iter().take(cap).collect();
     let shell = if manifests.is_empty() {
         Shell::Outside
     } else {
@@ -69,6 +81,10 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
             acc.seeds.len() - before
         ));
     }
+    // A package of a whole scope no clippy run reported on was not linted: no pass for it.
+    if cx.over != Over::Change && acc.status == Some(Status::Pass) {
+        whole_rust::unlinted(cx, acc);
+    }
     // After the pedantic pass, which a build CI stands for does not run (realm @nick/craft,
     // node #482).
     if acc.unbuilt && acc.status == Some(Status::Unknown) {
@@ -88,10 +104,7 @@ fn packages(cx: &Cx<'_>) -> Vec<Package> {
     }
     manifests(cx)
         .into_iter()
-        .map(|manifest| Package {
-            manifest,
-            name: None,
-        })
+        .map(|manifest| Package::one(manifest, None))
         .collect()
 }
 
@@ -99,7 +112,7 @@ fn packages(cx: &Cx<'_>) -> Vec<Package> {
 /// declares a package; `None` when there is none, or when that manifest is a workspace's root
 /// (virtual or a package too): the scope may then hold member crates its `-p` would leave unlinted,
 /// so each changed package is linted by its manifest instead.
-fn scoped(top: &Path, scope: &str) -> Option<Package> {
+pub(super) fn scoped(top: &Path, scope: &str) -> Option<Package> {
     let at = top.join(scope);
     let start = if at.is_file() { at.parent()? } else { &at };
     let dir = start
@@ -112,14 +125,14 @@ fn scoped(top: &Path, scope: &str) -> Option<Package> {
         return None;
     }
     let name = table.get("package")?.get("name")?.as_str()?.to_owned();
-    Some(Package {
-        manifest: manifest.strip_prefix(top).ok()?.display().to_string(),
-        name: Some(name),
-    })
+    Some(Package::one(
+        manifest.strip_prefix(top).ok()?.display().to_string(),
+        Some(name),
+    ))
 }
 
 /// The manifest of each package holding a changed file: its nearest `Cargo.toml` below the top.
-fn manifests(cx: &Cx<'_>) -> Vec<String> {
+pub(super) fn manifests(cx: &Cx<'_>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for f in cx.files {
         let found = Path::new(f).ancestors().skip(1).find_map(|d| {

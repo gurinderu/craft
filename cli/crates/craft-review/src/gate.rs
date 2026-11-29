@@ -84,10 +84,15 @@ pub mod unknown;
 #[cfg(unix)]
 mod unread_tests;
 mod whole;
+mod whole_rust;
+#[cfg(test)]
+mod whole_rust_cap_tests;
+#[cfg(test)]
+mod whole_rust_tests;
 #[cfg(test)]
 mod whole_tests;
 
-use check::{Acc, Cx};
+use check::{Acc, Cx, Over};
 pub use section::section;
 pub use whole::run_whole;
 
@@ -201,6 +206,10 @@ pub struct Gate {
     /// none were launched.
     #[serde(skip_serializing_if = "mutants::Mutants::is_none")]
     pub mutants: mutants::Mutants,
+    /// Whether it judged a whole scope rather than a change ([`run_whole`]): what its report and
+    /// exit say of what it did not do. Optional, so a review's gate reads as one of a change.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 impl Track {
@@ -229,6 +238,19 @@ impl Gate {
             from: String::new(),
             unread_lines: String::new(),
             mutants: mutants::Mutants::default(),
+            whole: false,
+        }
+    }
+
+    /// An audit of a whole scope started without a gate (`--no-gate`).
+    #[must_use]
+    pub fn not_asked_whole() -> Self {
+        Self {
+            skipped:
+                "skipped on request (`--no-gate`): no tool built, linted or ran the project's code"
+                    .into(),
+            whole: true,
+            ..Self::not_asked()
         }
     }
 
@@ -262,10 +284,15 @@ impl Gate {
             .filter(|t| t.status == Status::Fail)
             .map(|t| t.profile.as_str())
             .collect();
+        let then = if self.whole {
+            "Fix the gate and start a new audit: no lens ran over it."
+        } else {
+            "Fix the gate before a semantic review is worthwhile."
+        };
         (!red.is_empty()).then(|| Exit {
             verdict: "Block".into(),
             line: format!(
-                "⛔ Block — mechanical gate is red ({}). Fix the gate before a semantic review is worthwhile.",
+                "⛔ Block — mechanical gate is red ({}). {then}",
                 red.join(", ")
             ),
             not_run: None,
@@ -307,14 +334,20 @@ pub fn run(
         Ok(d) => (lines::Lines::parse(&d), String::new()),
         Err(e) => (lines::Lines::default(), e.to_string()),
     };
-    over(cwd, &gated, (&lines, unread_lines), setup, dir)
+    over(
+        cwd,
+        (&gated, Over::Change),
+        (&lines, unread_lines),
+        setup,
+        dir,
+    )
 }
 
 /// The gate of each of `gated` over `lines`, the lines counted as changed (`unread_lines` why
 /// none could be read, '' when they were): what [`run`] and [`whole::run_whole`] share.
 fn over(
     cwd: &Path,
-    gated: &[&crate::state::Track],
+    (gated, judged): (&[&crate::state::Track], Over),
     (lines, unread_lines): (&lines::Lines, String),
     setup: &GateSetup,
     dir: &Path,
@@ -324,6 +357,7 @@ fn over(
         .stopped_by(setup.cancel.clone());
     let mut gate = Gate {
         unread_lines,
+        whole: judged != Over::Change,
         ..Gate::default()
     };
     let mut seeds = Vec::new();
@@ -337,6 +371,7 @@ fn over(
             scope: setup.scope.as_deref(),
             projects: setup.projects.as_deref(),
             locked: setup.locked,
+            over: judged,
         };
         let mut acc = Acc::default();
         if t.profile == "rust" {
