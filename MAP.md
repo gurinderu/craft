@@ -346,6 +346,13 @@ the manifests read in place of the walk) calls that library. Library coverage is
 `externals/tests/`; binary-boundary coverage is in `cli/bin/craft/tests/externals.rs`
 and `externals/`. The embedded regex engine is pinned through `cli/Cargo.lock`.
 
+`craft engine-map <engine> workflow.js:<line>:<column>` (`cli/bin/craft/src/engine_map.rs`, the map's segments in
+`engine_map/vlq.rs`, the harness's line numbering in `engine_map/harness.rs`) reads a position the Workflow tool reports in
+a built engine back to its source line, the plugin root named by `CRAFT_ROOT` as `integrations/shared/craft-cli.sh` sets
+it; the skills that run engines tell the agent to run it on a failure. `integrations/shared/engine-source-map.mjs` is a
+one-release stub naming the command, and `integrations/shared/engine-locate.mjs` the gate's own reader of the same maps,
+held to the binary's by `engine_map/tests.rs`.
+
 `craft memory reindex --dir <memory dir>` (`cli/bin/craft/src/memory.rs`, its pure text work in
 `memory/index.rs`, tests in `memory/tests.rs`) rebuilds `craft-memory.md`, craft's own index of
 its records in the harness's project memory directory, and moves the per-record lines earlier
@@ -506,7 +513,9 @@ names is neither a step nor excluded with its reason. Each step is `npm run --si
 eval corpus, mutation floor, skills, delivery parity and workflow scripts are xtask's (`cli/xtask/src/checks.rs`); the
 checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jscpd (`check-dup`), tsc and ESLint
 (`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`; gate-steps
-refuses any other (`cli/xtask/src/wrappers.rs`).
+refuses any other (`cli/xtask/src/wrappers.rs`). xtask also carries the project's own release and maintenance tools,
+which no gate step runs (`cli/xtask/src/tools.rs`): the two deliveries' materializers and `match-external-findings`
+(`cli/xtask/src/external/`), which compares an external reviewer's PR findings with the run store's ledgers.
 
 ## Dev shell
 
@@ -557,7 +566,7 @@ project the shared modules and authored engines at their canonical paths. The pa
 top-level `src`, so each engine source has one packaged home; a load in place (`--plugin-dir`) follows them into the checkout. The root
 marketplace (`.claude-plugin/marketplace.json`) installs it from the `claude-code-plugin` branch (a `url` source over
 HTTPS), which each release rebuilds from this directory with the links dereferenced into real files
-(`integrations/shared/materialize-claude-code.mjs`, run by `.github/workflows/claude-code-plugin.yml`, which release-please calls),
+(`cargo xtask materialize-claude-code`, `cli/xtask/src/materialize.rs`, run by `.github/workflows/claude-code-plugin.yml`, which release-please calls),
 so a clone without symlinks (Windows) installs it whole: on Linux with `core.symlinks=false` (the Windows default)
 the plugin installs with all its files. It has not been observed on Windows, where the hooks are POSIX shell
 commands run by Claude Code's shell; the released binary covers x86_64 Windows too
@@ -565,9 +574,11 @@ commands run by Claude Code's shell; the released binary covers x86_64 Windows t
 run there. Working from a checkout, `claude --plugin-dir integrations/claude-code` loads the delivery in place
 through its symlinks (Linux, macOS). `integrations/opencode/` is the OpenCode adapter; on 2.x it
 installs as a package from the `opencode-plugin` branch, each release's commit tagged `opencode-v<version>`
-(`integrations/shared/opencode-package.mjs` lays it out with its own `package.json`, no scripts and no dependencies — it refuses a
-shipped module that imports an npm package at run time —, `integrations/shared/materialize-opencode.mjs` commits
-and tags it, run by `.github/workflows/opencode-plugin.yml`, which release-please calls); `integrations/codex/` explains the
+(`cargo xtask materialize-opencode`, `cli/xtask/src/materialize/opencode.rs`, lays it out with its own `package.json`, no
+scripts and no dependencies — it refuses a shipped module that imports an npm package at run time, the imports read from
+each module's syntax tree —, commits and tags it, run by `.github/workflows/opencode-plugin.yml`, which release-please
+calls; `integrations/shared/laid-out.mjs` asks the same tool, `--lay`, for the copy the plugin validator and the package
+tests read); `integrations/codex/` explains the
 Codex delivery's place at the root, and `integrations/pi/` holds the pi package's `craft-review` skill: the repository is a pi
 package whose manifest, the root `package.json`'s `pi` key, loads that
 skill and one extension, `integrations/pi/pi-extension.mjs`, whose `craft_review` tool runs `bin/craft review run --backend pi

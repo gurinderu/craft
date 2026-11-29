@@ -103,6 +103,10 @@ Once per repository, `craft:review-init` (`craft init`) can record the external 
 which check of your CI runs what. The review then reads those systems' source at the version you deploy. It is
 optional.
 
+When a craft workflow fails in Claude Code with `at workflow.js:<line>:<column>`, that place is in the bundled
+engine; `craft engine-map <engine> workflow.js:<line>:<column>` gives it in craft's own source, and the skills that
+run the workflows tell the agent to run it.
+
 After a while of reviews, `craft:retro` reads your runs in that repository — where the minutes and tokens went,
 which lenses found nothing, what did not run — and proposes changes to that profile, written only on your word,
 and a draft issue about craft itself, sent only if you choose.
