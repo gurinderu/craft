@@ -21,6 +21,7 @@ mod query;
 mod reindex;
 mod rows;
 mod run;
+mod whole;
 
 use run::{bounded, payload};
 
@@ -31,6 +32,7 @@ pub use index::Index;
 pub use lock::scratch_locks;
 
 pub use probe::{RECORD, answers, look, probe, roots_of, said};
+pub use whole::{Call, Defined, Rows, WHOLE_ROWS};
 
 /// The program `craft init` asks.
 pub const TOOL: &str = "codebase-memory-mcp";
