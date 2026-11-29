@@ -58,6 +58,25 @@ const isControl = code => code < 0x20 || (code >= 0x7f && code <= 0x9f)
  */
 export const failedWhy = (why, q, found) => `${why}; ${found ? 'recall partly failed' : 'recall found nothing'} — backend query may have failed: ${q}`
 
+/** How a recall agent's `why` opens when the pinned backend or store was unavailable to it (content/prompts/memory-recall.md). */
+const PINNED_UNAVAILABLE = 'pinned backend unavailable'
+
+/**
+ * The agent's `why` as a note when it says the pinned backend was unavailable to it — on OpenCode the read-only recall
+ * agent has no MCP tools — '' otherwise, as the binary reads it (`pinned_unavailable`).
+ * @param {string} why @returns {string}
+ */
+export const pinnedUnavailableNote = why => (why.startsWith(PINNED_UNAVAILABLE) ? recallNote(why) : '')
+
+/**
+ * What the launcher gave in place of a recall that could not reach the store: its records (prior decisions) counted.
+ * @param {{ passed?: number }} m @returns {string}
+ */
+const launcherGave = m =>
+  m.passed
+    ? `only the ${String(m.passed)} record(s) the launcher passed (prior decisions) were applied, less any the store's inactive records held back`
+    : "the launcher passed no records (prior decisions: 0), so none of the project's decisions or rules were applied"
+
 /**
  * What applied in place of a recall that read nothing. @param {{ passed?: number }} m @returns {string}
  */
@@ -72,7 +91,7 @@ const returned = m =>
     ? `the ${String(m.externals)} external system(s) it returned were read`
     : `the ${String(m.count ?? 0)} record(s) it returned were applied`
 
-/** @typedef {{ source?: string, count?: number, externals?: number, queryError?: string, recallDied?: string, truncated?: string, recallDegraded?: string, passed?: number }} DegradedSource */
+/** @typedef {{ source?: string, count?: number, externals?: number, queryError?: string, recallDied?: string, truncated?: string, recallDegraded?: string, pinnedUnavailable?: string, passed?: number }} DegradedSource */
 
 /**
  * A failed query's note: partly, beside the records it returned, or not read at all. @param {DegradedSource} m @param {string} q
@@ -92,6 +111,7 @@ function degradedCauses(m) {
   return [
     ...(m.queryError ? [failedNote(m, m.queryError)] : []),
     ...(m.recallDied ? [`not read — ${m.recallDied}; ${appliedInstead(m)}`] : []),
+    ...(m.pinnedUnavailable ? [`not read — the recall agent could not reach the pinned backend (${m.pinnedUnavailable}); ${launcherGave(m)}`] : []),
     ...(m.truncated ? [`recall read only part of the backend's answer (${m.truncated}): the records past it were not applied`] : []),
     ...(m.recallDegraded ? [`the launcher's recall may not have read the whole store (${m.recallDegraded}): only the records it handed on were applied`] : []),
   ]
@@ -102,11 +122,12 @@ export const memoryDegradedNotes = m => degradedCauses(m).map(n => `memory: ${n}
 
 /**
  * Whether a source that recalled nothing read none of the store it meant to: its query failed, its answer was truncated
- * (nothing of what the backend held was read), its agent died, or its launcher's recall was degraded. Its memory line then
+ * (nothing of what the backend held was read), its agent died or could not reach the pinned backend, or its launcher's
+ * recall was degraded. Its memory line then
  * leads `not read`; a recall that returned records leads with what it recalled, its degraded notes saying what was missed.
  * @param {DegradedSource} m @returns {boolean}
  */
-export const notRead = m => Boolean(m.queryError || m.truncated || m.recallDied || m.recallDegraded)
+export const notRead = m => Boolean(m.queryError || m.truncated || m.recallDied || m.recallDegraded || m.pinnedUnavailable)
 
 /**
  * What a launching engine tells the reviews it starts of its own recall's degradation (`_recallDegraded`): each cause

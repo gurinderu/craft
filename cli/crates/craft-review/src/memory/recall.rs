@@ -4,7 +4,7 @@
 //! each record given the skill's id where the store keeps its own, and the source it came from is
 //! named in one line of the report.
 
-use super::degraded::{bounded, failed_why};
+use super::degraded::{bounded, failed_why, pinned_unavailable};
 use super::{MemorySource, oppose};
 use craft_store::js::JsStr;
 use serde_json::{Map, Value};
@@ -209,6 +209,11 @@ pub(super) fn read(raw: Option<&Value>, cut: usize, grouped: usize) -> Recalled 
         .map(with_skill_id)
         .collect();
     let found = !records.is_empty() || externals > 0;
+    let unreachable = if found {
+        None
+    } else {
+        pinned_unavailable(&why)
+    };
     let why = failed
         .as_ref()
         .map_or_else(|| why.clone(), |q| failed_why(&why, q, found));
@@ -224,6 +229,7 @@ pub(super) fn read(raw: Option<&Value>, cut: usize, grouped: usize) -> Recalled 
     source.backend = Some(backend);
     source.query_error = failed;
     source.truncated = truncated;
+    source.pinned_unavailable = unreachable;
     Recalled {
         records,
         source,

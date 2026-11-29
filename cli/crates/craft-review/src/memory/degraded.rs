@@ -26,6 +26,17 @@ pub(super) fn bounded(note: &str) -> Option<String> {
     Some(kept).filter(|n| !n.is_empty())
 }
 
+/// How a recall agent's `why` opens when the pinned backend or store was unavailable to it, as
+/// the recall prompt asks it to say (`content/prompts/memory-recall.md`).
+const PINNED_UNAVAILABLE: &str = "pinned backend unavailable";
+
+/// The agent's `why` as a note when it says the pinned backend was unavailable to it.
+pub(super) fn pinned_unavailable(why: &str) -> Option<String> {
+    why.starts_with(PINNED_UNAVAILABLE)
+        .then(|| bounded(why))
+        .flatten()
+}
+
 /// The `why` of a recall whose backend query `q` may have failed; `found` when it still returned
 /// records.
 pub(super) fn failed_why(why: &str, q: &str, found: bool) -> String {
@@ -40,13 +51,14 @@ pub(super) fn failed_why(why: &str, q: &str, found: bool) -> String {
 impl MemorySource {
     /// Whether a recall that found nothing read none of the store it meant to: its query failed,
     /// its answer was truncated (nothing of what the backend held was read), its agent gave none,
-    /// or its launcher's recall was degraded. Its memory line then leads `not read`; a recall that
+    /// could not reach the pinned backend, or its launcher's recall was degraded. Its memory line then leads `not read`; a recall that
     /// returned records leads with what it recalled, its degraded notes saying what was missed.
     pub(super) fn not_read(&self) -> bool {
         self.query_error.is_some()
             || self.truncated.is_some()
             || self.recall_died.is_some()
             || self.recall_degraded.is_some()
+            || self.pinned_unavailable.is_some()
     }
 
     /// The degraded notes of a recall that may not have read the store: whose backend query may
@@ -75,12 +87,19 @@ impl MemorySource {
         let truncated = self.truncated.as_ref().map(|t| {
             format!("memory: recall read only part of the backend's answer ({t}): the records past it were not applied")
         });
+        let unreachable = self.pinned_unavailable.as_ref().map(|p| {
+            format!(
+                "memory: not read — the recall agent could not reach the pinned backend ({p}); {}",
+                self.given()
+            )
+        });
         let upstream = self.recall_degraded.as_ref().map(|d| {
             format!("memory: the launcher's recall may not have read the whole store ({d}): only the records it handed on were applied")
         });
         failed
             .into_iter()
             .chain(died)
+            .chain(unreachable)
             .chain(truncated)
             .chain(upstream)
             .collect()
@@ -91,6 +110,17 @@ impl MemorySource {
         match (self.count, self.externals.unwrap_or(0)) {
             (0, e) if e > 0 => format!("the {e} external system(s) it returned were read"),
             (n, _) => format!("the {n} record(s) it returned were applied"),
+        }
+    }
+
+    /// What the launcher gave in place of a recall that could not reach the store: its records
+    /// (`prior-decisions`) counted, none named as none (`passed` is set only when it gave some).
+    fn given(&self) -> String {
+        match self.passed {
+            Some(p) => format!(
+                "only the {p} record(s) the launcher passed (prior decisions) were applied, less any the store's inactive records held back"
+            ),
+            None => "the launcher passed no records (prior decisions: 0), so none of the project's decisions or rules were applied".into(),
         }
     }
 
