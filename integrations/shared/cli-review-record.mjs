@@ -246,7 +246,8 @@ export function settledNotes(finished, lost, noteLoss, driver) {
 /**
  * The driver's side of a run's telemetry: `at(root)` names the plugin root the logger is located in once the run has
  * one; `heard(step)` takes what the binary's own write after that step did — its run directory and every write that
- * did not land; `told(lines)` writes said lost where no step was read (a brief status); `settled(finished)` the notes a finished run's answer carries, saying aloud a record the binary did
+ * did not land; `named(run)` the run directory a first step's unread output named, kept only when no run is known
+ * yet (a resume keeps its `run=`); `told(lines)` writes said lost where no step was read (a brief status); `settled(finished)` the notes a finished run's answer carries, saying aloud a record the binary did
  * not file; `missing(why)` those of a run whose record no one can file; `file(outcome)` files the record of a run the binary never finished into the directory its checkpoints
  * went to, `refusal(record)` a refused argument's record as it stands, and `notes()` the telemetry section the answer
  * carries when a write did not land. A lost write never fails the run.

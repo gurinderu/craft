@@ -148,3 +148,16 @@ test('a start whose named run could not be recovered, its status refused, files 
   assert.ok(!labels(run).includes('log-run'), String(labels(run)))
   assert.match(run.report, /whether the binary finished the run is unknown/)
 })
+
+test('a resume keeps the run it was given in its record, whatever directory its unread first page named', async () => {
+  const other = '/tmp/run-other'
+  const step = JSON.stringify({ run: other, done: false, tasks: [] })
+  const run = await lostResume({
+    'step:resume': { exitCode: 0, stderr: '', stdout: `craft-out ${other} ${String(step.length)} 0 5\n${step.slice(0, 5)}\ncraft-page 5\n` },
+    'step:resume:page': { exitCode: 1, stdout: '', stderr: REFUSED },
+    'step:status': statusSays(false),
+  })
+  /** @type {{ cliRun?: unknown } | null} */
+  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
+  assert.equal(rec?.cliRun, RUN, 'the run= given, not the name an unread page carried')
+})
