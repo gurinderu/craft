@@ -315,7 +315,8 @@ session of the calling session (`review-children.ts`, `child-run.ts`, the binary
 repository's text is data — on 2.x `light-agent.ts`, its
 `context`, `compaction` and `generate` hooks cutting the repository's instructions and every tool but four out of those agents'
 model requests; on 1.x `light-agent-v1.ts`, its `experimental.chat.system.transform` hook cutting the repository's instructions out of that agent's
-system text (`light-agent-shared.ts` is what the two share); on 1.x `host-v1-progress.ts` shows progress in a renewed, finite native TUI notification;
+system text (`light-agent-shared.ts` is what the two share; on 1.x `rubric.ts` precedes the briefs `/rust-audit` and
+`triage-findings` write the lens agents with the path of each rubric skill file); on 1.x `host-v1-progress.ts` shows progress in a renewed, finite native TUI notification;
 on 2.x the review's progress also
 reaches the TUI's prompt footer through the `craft.review` RPC — `progress-rpc.ts` emits it, `review-footer.mjs` draws it, loaded by the TUI
 from `plugin/tui/`, the directory `install.sh` links as `plugins/craft-review-footer`;

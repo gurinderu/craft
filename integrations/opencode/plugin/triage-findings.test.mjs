@@ -149,12 +149,12 @@ test('an empty blob yields nothing rather than a phantom finding', () => {
 // a planner predicate satisfied by a refusal, and a record that could not say the plan never came —
 // were invisible to a suite that covered the splitter thoroughly.
 
-/** @param {(q: { isPlan: boolean }) => string} answerFor @param {string[]} [prompts] */
-function fakeCtx(answerFor, prompts = []) {
+/** @param {(q: { isPlan: boolean }) => string} answerFor @param {string[]} [prompts] @param {(cmd: string) => Promise<string>} [sh] */
+function fakeCtx(answerFor, prompts = [], sh = () => Promise.resolve('')) {
   return {
     directory: '/repo',
     worktree: '/repo',
-    sh: () => Promise.resolve(''),
+    sh,
     callerModel: () => Promise.resolve(undefined),
     runChild: (/** @type {import('./host.ts').ChildRequest} */ { prompt }) => {
       prompts.push(prompt)
@@ -530,5 +530,60 @@ test('a validation answering in the wrong case is still an answer', async () => 
     const ctx = fakeCtx(({ isPlan }) => (isPlan ? 'plan\n\nPLAN: READY' : 'looks right\n\nOUTCOME: Accept'))
     await runTriageFindings(ctx, { locator: '- Critical: src/a.rs:10 growth' })
     assert.deepEqual(record(dir).notRun, [], 'nothing is filed as not-run')
+  })
+})
+
+/** Where a rubric probe's skill is linked, by the file it asks about; "" for any other probe. @param {string} cmd */
+const linked = cmd => {
+  const name = /rust-[a-z-]+(?=\/SKILL\.md)/.exec(cmd)?.[0]
+  return name ? `__craft_skill__ /links/${name}/SKILL.md` : ''
+}
+
+const RUBRIC =
+  'The `rust-review` skill is the file /links/rust-review/SKILL.md: read it from there.\nThe `rust-testing` skill is the file /links/rust-testing/SKILL.md: read it from there.'
+
+test("each validation's brief names the validator's rubric files; the plan's brief names none", async () => {
+  // A validation is one finding read against the code by the reviewer's rubric, and under `install.sh --global`
+  // that rubric is not in the project: every validation was `rubric not read`, and still carried an OUTCOME line.
+  await withStore(async dir => {
+    /** @type {string[]} */
+    const prompts = []
+    const ctx = fakeCtx(
+      ({ isPlan }) => (isPlan ? 'plan\n\nPLAN: READY' : 'looks right\n\nOUTCOME: accept'),
+      prompts,
+      cmd => Promise.resolve(linked(cmd)),
+    )
+    await runTriageFindings(ctx, { locator: '- Critical: src/a.rs:10 growth\n- High: src/b.rs:3 a lock held across an await' })
+    const validations = prompts.filter(p => !/ordered fix plan/i.test(p))
+    assert.equal(validations.length, 2, 'one validation per finding')
+    assert.deepEqual(
+      validations.map(p => p.split('\n\n')[0]),
+      [RUBRIC, RUBRIC],
+      'each begins with the files of the two skills the validator reads',
+    )
+    assert.ok(
+      validations.every(p => p.split('\n\n')[1].startsWith('Validate this single review finding against the actual code.')),
+      'and keeps its own text after them',
+    )
+    assert.match(
+      prompts.find(p => /ordered fix plan/i.test(p)) ?? '',
+      /^You are turning validated review findings/,
+      'the plan is sent with no agent, and to no file',
+    )
+    assert.deepEqual(record(dir).notRun, [], 'and the validations stand')
+  })
+})
+
+test('where no skill file is linked the briefs are as written', async () => {
+  // A project with none of craft's skills in either place: nothing is invented, and the validator's own body
+  // still says where it reads its rubric from.
+  await withStore(async () => {
+    /** @type {string[]} */
+    const prompts = []
+    const ctx = fakeCtx(({ isPlan }) => (isPlan ? 'plan\n\nPLAN: READY' : 'looks right\n\nOUTCOME: accept'), prompts)
+    await runTriageFindings(ctx, { locator: '- Critical: src/a.rs:10 growth' })
+    assert.equal(prompts.length, 2, 'a validation and the plan')
+    assert.ok(prompts.every(p => !p.includes('skill is the file')))
+    assert.match(prompts[0] ?? '', /^Validate this single review finding/)
   })
 })

@@ -5,6 +5,7 @@
 // rust-reviewer (no per-crate / inter-crate-contract fan-out); see integrations/opencode/README.md parity caveats.
 import type { Host } from './host.ts'
 import { fanOut, runAnswering, type Job } from './orchestrator.ts'
+import { withRubrics } from './rubric.ts'
 import { auditSynthesisInput, buildAuditRecord, hasVerdictLine, writeRecord, EVIDENCE_MARKER } from './run-record.mjs'
 
 // Every dimension — and the synthesis — ends with ONE machine-readable line from a closed
@@ -124,9 +125,12 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
   // it per job would be ten chances to forget one, and the one forgotten is the one that reports
   // Approve on a dead session. The predicate comes FROM the parser that will later read the same
   // line, so the gate and the reader cannot disagree about what an answer looks like.
+  // The four lens agents read their rubric from the file their brief names (rubric.ts); the tool dimensions run on
+  // the session's model, which has its own skill tool.
+  const briefs = await withRubrics(ctx, jobs)
   const results = await fanOut(
     ctx,
-    jobs.map(j => ({ ...j, answered: hasVerdictLine, requires: 'VERDICT: line' })),
+    briefs.map(j => ({ ...j, answered: hasVerdictLine, requires: 'VERDICT: line' })),
   )
 
   // Synthesize through a fresh child session (no agent → the session's default model/persona).

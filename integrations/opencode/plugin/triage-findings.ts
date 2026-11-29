@@ -3,6 +3,7 @@
 // the hidden rust-reviewer agent; the final plan is synthesized on the session's default model.
 import type { Host } from './host.ts'
 import { fanOut, runAnswering, type Job } from './orchestrator.ts'
+import { withRubrics } from './rubric.ts'
 import { buildTriageRecord, hasPlanMarkerLine, hasOutcomeLine, writeRecord } from './run-record.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 
@@ -189,11 +190,14 @@ REASON: <grounded reasoning>
 OUTCOME: <exactly one of the five, lowercase>`,
   }))
 
+  // Each validation's brief names the validator's rubric file, once for them all (rubric.ts): a validator held to
+  // `rubric not read` judges by nothing.
+  const briefs = await withRubrics(ctx, jobs)
   // Same discriminator as the audit: these prompts demand an OUTCOME line, so carrying one is what
   // it means to have answered. Without it a refusal counted as a validation.
   const validated = await fanOut(
     ctx,
-    jobs.map(j => ({ ...j, answered: hasOutcomeLine, requires: 'OUTCOME: line' })),
+    briefs.map(j => ({ ...j, answered: hasOutcomeLine, requires: 'OUTCOME: line' })),
   )
   const ledger = validated
     .map((r, i) => `- **${r.label}** (${r.ok ? 'validated' : 'INCOMPLETE (not run)'}): ${findings[i]}\n  ${r.text.replace(/\n/g, '\n  ')}`)

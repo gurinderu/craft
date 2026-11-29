@@ -17,15 +17,15 @@ import { runRustAudit } from './rust-audit.ts'
 /** @typedef {import('./host.ts').ChildRequest} ChildRequest */
 
 // Every probe in the audit is read-only and its failure is already tolerated, so "" for all of them is faithful.
-/** @param {(q: { agent: string, isSynthesis: boolean }) => string | null} answerFor */
-function fakeCtx(answerFor) {
+/** @param {(q: { agent: string, isSynthesis: boolean }) => string | null} answerFor @param {(cmd: string) => Promise<string>} [sh] */
+function fakeCtx(answerFor, sh = () => Promise.resolve('')) {
   /** @type {string[]} */
   const seen = []
   return {
     seen,
     directory: '/repo',
     worktree: '/repo',
-    sh: () => Promise.resolve(''),
+    sh,
     callerModel: () => Promise.resolve(undefined),
     runChild: (/** @type {ChildRequest} */ { agent, prompt }) => {
       const isSynthesis = /consolidating a Rust audit/.test(prompt)
@@ -193,5 +193,75 @@ test('a dimension that answers without a verdict is not counted as having run', 
     assert.ok(security, 'the dimension is present in the record')
     assert.equal(security.ran, false, 'and is marked as not having run')
     assert.match(r.verdict, /INCOMPLETE/, 'so the audit as a whole is incomplete, not approved')
+  })
+})
+
+/** Where a rubric probe's skill is linked, by the file it asks about; "" for any other probe. @param {string} cmd */
+const linked = cmd => {
+  const name = /rust-[a-z-]+(?=\/SKILL\.md)/.exec(cmd)?.[0]
+  return name ? `__craft_skill__ /links/${name}/SKILL.md` : ''
+}
+
+/** The briefs one audit sends: the lenses', by agent, and every one sent with no agent. @param {ReturnType<typeof fakeCtx>} ctx */
+async function briefsOf(ctx) {
+  /** @type {Map<string, string>} */
+  const lenses = new Map()
+  /** @type {string[]} */
+  const tools = []
+  const inner = ctx.runChild
+  ctx.runChild = async (/** @type {ChildRequest} */ req) => {
+    if (req.agent === '') tools.push(req.prompt)
+    else lenses.set(req.agent, req.prompt)
+    return inner(req)
+  }
+  await runRustAudit(ctx, {})
+  return { lenses, tools }
+}
+
+test("each lens's brief names its rubric files; no brief sent without an agent does", async () => {
+  // `install.sh --global` links craft's skills into the config directory and none into the project. A lens
+  // agent read its rubric from the project path its body names — found nothing — and judged by nothing, on
+  // verdict lines that still parsed. The brief names the files itself now (rubric.ts). The six tool dimensions
+  // and the synthesis run on the session's model, which reads skills with its own tool: they name none.
+  await withStore(async () => {
+    const ctx = fakeCtx(
+      ({ isSynthesis }) => (isSynthesis ? null : 'checked\nEvidence: ran the checks and read the changed files.\n\nVERDICT: APPROVE'),
+      cmd => Promise.resolve(cmd.includes('__scout_ok__') ? 'src/x.rs\n__scout_ok__' : linked(cmd)),
+    )
+    const { lenses, tools } = await briefsOf(ctx)
+    assert.deepEqual(
+      [...lenses].map(([agent, prompt]) => [agent, prompt.split('\n\n')[0]]).sort(),
+      [
+        ['rust-architecture-reviewer', 'The `rust-architecture-review` skill is the file /links/rust-architecture-review/SKILL.md: read it from there.'],
+        ['rust-miri', 'The `rust-unsafe` skill is the file /links/rust-unsafe/SKILL.md: read it from there.'],
+        [
+          'rust-reviewer',
+          'The `rust-review` skill is the file /links/rust-review/SKILL.md: read it from there.\nThe `rust-testing` skill is the file /links/rust-testing/SKILL.md: read it from there.',
+        ],
+        ['rust-security-scanner', 'The `rust-security` skill is the file /links/rust-security/SKILL.md: read it from there.'],
+      ],
+      'unsafe code was found, so all four lenses ran, each sent to the files of the skills its body names',
+    )
+    assert.match(lenses.get('rust-reviewer')?.split('\n\n')[1] ?? '', /^Review the Rust diff for mergeability/, 'and its brief keeps its own text after them')
+    assert.equal(tools.length, 7, 'six tool dimensions and the synthesis')
+    assert.ok(
+      tools.every(p => !p.includes('skill is the file')),
+      'none of them is sent to a file',
+    )
+  })
+})
+
+test('where no skill file is linked the briefs are as written, and the audit still ends in a verdict', async () => {
+  // A project with none of craft's skills in either place — nothing is invented for it. The agent's own body
+  // still says where it reads its rubric from, and holds it to `rubric not read` when it is not there.
+  await withStore(async dir => {
+    const { lenses, tools } = await briefsOf(
+      fakeCtx(({ isSynthesis }) => (isSynthesis ? 'consolidated\n\nVERDICT: APPROVE' : 'checked\nEvidence: read the files.\n\nVERDICT: APPROVE')),
+    )
+    assert.deepEqual(
+      [...lenses.values(), ...tools].filter(p => p.includes('skill is the file')),
+      [],
+    )
+    assert.equal(record(dir).verdict, 'Approve')
   })
 })
