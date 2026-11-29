@@ -118,13 +118,16 @@ baseline and CI options.
   Arguments after `--` go to every mutant's `cargo test`, so `-- -p app -p lib` runs both
   packages' tests for each mutant, and a slow binary suite multiplies the run (observed: a 4-hour
   run whose mutants mostly sat in a crate whose own tests take a second). When another package's
-  tests really must judge the mutants, name it with `--test-package <pkg>`, or `--test-workspace
-  true` for all of them.
+  tests really must judge the mutants, use `--test-package <own>,<other>`, naming the mutated
+  package too (`--test-package` replaces its tests, it does not add to them: a mutant only the own
+  package catches then reads as missed), or `--test-workspace true` for all of them.
 - **Waiting for a run.** It takes minutes to hours: wait for it without ending your turn. Run it
-  in the foreground where the shell allows no time limit; otherwise start it in the background and
-  wait on its PID (`while kill -0 "$pid" 2>/dev/null; do sleep 30; done`) or on its exact process
-  name (`pgrep -x cargo-mutants`). Never wait on `pgrep -f <pattern>` from a shell whose own
-  command line holds the pattern: it finds itself and never ends.
+  in the foreground where the shell allows no time limit. Otherwise start it in the background,
+  keep its PID and wait on it (`while kill -0 "$pid" 2>/dev/null; do sleep 30; done`), each wait
+  shorter than the shell's limit and issued again until the PID is gone: a wait the limit cut off
+  is not the end of the run. `pgrep -x cargo-mutants` only when the PID is lost: it also finds
+  other runs on the machine. Never wait on `pgrep -f <pattern>` from a shell whose own command
+  line holds the pattern: it finds itself and never ends.
 
 ### Mutants on a change's diff
 
