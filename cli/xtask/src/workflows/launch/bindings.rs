@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tree_sitter::Node;
 
-use super::tree::{field, literal, named, text};
+use super::literal::literal;
+use super::tree::{field, named, text};
 
 /// Each declared name with the literal of every declaration of it; `None` for one with no string literal, or a
 /// `let`/`var` the script assigns anywhere.

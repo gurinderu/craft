@@ -13,14 +13,20 @@ use crate::js;
 use crate::skills::inventory;
 pub use crate::skills::launch::Known;
 
+mod agents;
 mod bindings;
+mod handed;
+mod literal;
+mod pattern;
 mod sites;
 mod tree;
 
 #[cfg(test)]
-pub use sites::AGENT_KEYS;
+pub use agents::AGENT_KEYS;
 #[cfg(test)]
-pub use tree::{literal, named};
+pub use literal::literal;
+#[cfg(test)]
+pub use tree::named;
 
 /// The sandbox's wrapper, as the syntax check compiles a script; `export const meta` loses only its keyword (same
 /// length), so offsets past the head are offsets in the script, and the head line makes its lines 1-based.

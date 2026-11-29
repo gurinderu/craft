@@ -14,13 +14,13 @@ use crate::js;
 use crate::skills::inventory;
 
 mod launch;
+mod steps;
 mod syntax;
 mod version;
 
 pub const NAME: &str = "check-workflows";
 
 const DIR: &str = "integrations/claude-code/workflows";
-const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 
 /// `src.replace(/^export const meta/m, with)`: the first `export const meta` at a line start loses its keyword.
 fn unexport_meta(src: &str, with: &str) -> String {
@@ -59,92 +59,6 @@ fn engines(root: &Path) -> io::Result<Vec<(String, String)>> {
         .collect()
 }
 
-/// What the run said, each line to its stream, and how many checks failed.
-#[derive(Default)]
-struct Said {
-    out: Vec<String>,
-    err: Vec<String>,
-    failed: usize,
-}
-
-impl Said {
-    fn fail(&mut self, line: impl std::fmt::Display) {
-        self.err.push(format!("FAIL  {line}"));
-        self.failed += 1;
-    }
-}
-
-fn parse(engines: &[(String, String)], said: &mut Said) {
-    let sources: Vec<String> = engines.iter().map(|(_, s)| s.clone()).collect();
-    let compiled = syntax::check(&sources).unwrap_or_else(|why| {
-        said.fail(format!(
-            "{DIR}/ :: the scripts could not be compiled: {why}"
-        ));
-        Vec::new()
-    });
-    let mut ok = 0;
-    for ((f, _), result) in engines.iter().zip(&compiled) {
-        match result {
-            None => {
-                ok += 1;
-                said.out.push(format!("ok    {f}"));
-            }
-            Some(why) => said.fail(format!("{f} :: {why}")),
-        }
-    }
-    said.out
-        .push(format!("\n{ok}/{} workflow scripts parse", engines.len()));
-    if engines.is_empty() {
-        said.fail(format!("{DIR}/ :: no .js scripts found — nothing was checked (this is a misconfiguration, not a pass)"));
-    }
-}
-
-fn stamps(root: &Path, engines: &[(String, String)], said: &mut Said) {
-    let manifest = js::read(&root.join(MANIFEST))
-        .map_err(|e| e.to_string())
-        .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).map_err(|e| e.to_string()));
-    let version =
-        match manifest.map(|m| m.get("version").and_then(|v| v.as_str()).map(str::to_owned)) {
-            Ok(Some(version)) => version,
-            Ok(None) => {
-                return said.fail(format!(
-                    "{MANIFEST} :: has no version — the CRAFT_VERSION stamps cannot be checked"
-                ));
-            }
-            Err(e) => return said.fail(format!("{MANIFEST} :: {e}")),
-        };
-    match version::check(engines, &version) {
-        Ok(stamps) => {
-            said.out
-                .extend(stamps.oks.into_iter().map(|l| format!("ok    {l}")));
-            for l in stamps.failures {
-                said.fail(l);
-            }
-        }
-        Err(e) => said.fail(format!("{NAME}: {e}")),
-    }
-}
-
-fn launches(root: &Path, engines: &[(String, String)], said: &mut Said) {
-    let known = match launch::known(root) {
-        Ok(known) => known,
-        Err(e) => {
-            return said.fail(format!(
-                "{DIR}/ :: cannot be read for the launch names: {e}"
-            ));
-        }
-    };
-    let (seen, problems) = launch::problems(engines, &known);
-    if problems.is_empty() {
-        said.out.push(format!(
-            "ok    {seen} launch site(s) name the harness's prefixed id"
-        ));
-    }
-    for p in problems {
-        said.fail(p);
-    }
-}
-
 pub fn run(
     root: &Path,
     args: &[String],
@@ -154,12 +68,12 @@ pub fn run(
     if let Some(code) = no_arguments(NAME, args, err)? {
         return Ok(code);
     }
-    let mut said = Said::default();
+    let mut said = steps::Said::default();
     match engines(root) {
         Ok(engines) => {
-            parse(&engines, &mut said);
-            stamps(root, &engines, &mut said);
-            launches(root, &engines, &mut said);
+            steps::parse(&engines, &mut said);
+            steps::stamps(root, &engines, &mut said);
+            steps::launches(root, &engines, &mut said);
         }
         Err(e) => said.fail(format!("{DIR}/ :: cannot be read: {e}")),
     }

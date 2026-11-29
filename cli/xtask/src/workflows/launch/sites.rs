@@ -5,17 +5,11 @@ use std::collections::BTreeMap;
 
 use tree_sitter::Node;
 
-use super::tree::{
-    Ctx, args, calls, context, field, is_call, is_function_like, is_ident, literal, named, same,
-    text, written,
-};
+use super::handed::{handed_on, line_of};
+use super::literal::{literal, written};
+use super::tree::{args, calls, field, is_call, is_function_like, is_ident, named, text};
 use super::{Known, Site, SiteKind};
 
-/// The keys that carry an agent type in the engines: the sandbox's `agentType`. A set, not a `…Agent` pattern, so
-/// `userAgent` is no launch; a test holds it equal to the keys the shipped engines use.
-pub const AGENT_KEYS: [&str; 1] = ["agentType"];
-/// The one function an engine wraps a consumer repository's own agent type in (realm @nick/craft, node #295).
-const CONSUMER_AGENT_MARK: &str = "consumerAgentType";
 const WORKFLOW: &str = "workflow";
 
 pub struct Walk<'a> {
@@ -28,7 +22,7 @@ pub struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    fn add(&mut self, kind: SiteKind, at: Node<'_>, problem: Option<String>) {
+    pub fn add(&mut self, kind: SiteKind, at: Node<'_>, problem: Option<String>) {
         self.sites.push(Site {
             kind,
             line: line_of(self.src, at.start_byte()),
@@ -138,121 +132,4 @@ impl Walk<'_> {
         }
         false
     }
-
-    /// The agent-type key a property sets and the value it sets it to, `None` for a shorthand.
-    fn agent_prop<'t>(&self, n: Node<'t>) -> Option<(String, Option<Node<'t>>)> {
-        let assigns = || context(n) != Ctx::Binding;
-        let (key, value) = match n.kind() {
-            "pair" => (field(n, "key")?, field(n, "value")),
-            "pair_pattern" if assigns() => (field(n, "key")?, field(n, "value")),
-            "shorthand_property_identifier" => (n, None),
-            "shorthand_property_identifier_pattern"
-                if assigns()
-                    && n.parent()
-                        .is_none_or(|p| p.kind() != "object_assignment_pattern") =>
-            {
-                (n, None)
-            }
-            "object_assignment_pattern" if assigns() => (field(n, "left")?, None),
-            _ => return None,
-        };
-        let name = match key.kind() {
-            "string" => literal(key, self.src)?,
-            "property_identifier"
-            | "shorthand_property_identifier"
-            | "shorthand_property_identifier_pattern" => text(key, self.src).to_owned(),
-            _ => return None,
-        };
-        AGENT_KEYS.contains(&name.as_str()).then_some((name, value))
-    }
-
-    fn agent_site(&mut self, key: &str, prop: Node<'_>, value: Option<Node<'_>>) {
-        let Some(v) = value else {
-            return self.add(
-                SiteKind::Agent,
-                prop,
-                Some(format!(
-                    "agent type '{key}' given in shorthand — write the agent's name where it is set"
-                )),
-            );
-        };
-        let read_of_another = v.kind() == "member_expression"
-            && field(v, "property").is_some_and(|p| AGENT_KEYS.contains(&text(p, self.src)));
-        if read_of_another || calls(v, self.src, CONSUMER_AGENT_MARK) {
-            return;
-        }
-        let plugin = self.known.plugin.clone();
-        let Some(named) = self.literal_of(v) else {
-            let why = if v.kind() == "identifier" {
-                format!(
-                    "agent type '{key}' set by '{}', which is not bound once to a literal — bind it once to '{plugin}:<agent>'",
-                    text(v, self.src)
-                )
-            } else {
-                format!(
-                    "agent type '{key}' set by an expression — write '{plugin}:<agent>' as a literal"
-                )
-            };
-            return self.add(SiteKind::Agent, v, Some(why));
-        };
-        let agent = named
-            .strip_prefix(&format!("{plugin}:"))
-            .filter(|_| !plugin.is_empty());
-        let problem = (!agent.is_some_and(|a| self.known.agents.contains(a))).then(|| {
-            format!("agent type '{named}' is not '{plugin}:<agent>' for an agent this plugin ships — the installed plugin registers agents only under its prefix")
-        });
-        self.add(SiteKind::Agent, v, problem);
-    }
-
-    /// The text an agent type names: a literal's own, or the literal a name is bound to once in the script.
-    fn literal_of(&self, v: Node<'_>) -> Option<String> {
-        if let Some(text) = literal(v, self.src) {
-            return Some(text);
-        }
-        let bound = (v.kind() == "identifier")
-            .then(|| self.consts.get(text(v, self.src)))
-            .flatten()?;
-        match bound.as_slice() {
-            [only] => only.clone(),
-            _ => None,
-        }
-    }
-}
-
-/// `workflow` used as a value other than a call's callee or argument is a launch this reader cannot follow; a
-/// declaration or property name that merely spells the word is no use.
-fn handed_on(n: Node<'_>) -> bool {
-    let parent = n.parent();
-    let kind = parent.map(|p| p.kind());
-    match n.kind() {
-        "identifier" => {
-            let Some(p) = parent else { return true };
-            let callee = is_call(p) && same(n, field(p, "function"));
-            let argument = p.kind() == "arguments" && p.parent().is_some_and(is_call);
-            let declared = matches!(
-                p.kind(),
-                "function_declaration" | "generator_function_declaration"
-            ) && same(n, field(p, "name"));
-            !(callee || argument || declared || context(n) == Ctx::Binding)
-        }
-        "shorthand_property_identifier" | "statement_identifier" => true,
-        "shorthand_property_identifier_pattern" => context(n) != Ctx::Binding,
-        "property_identifier" => match kind {
-            Some("member_expression" | "pair") => false,
-            Some("pair_pattern") => parent.is_some_and(|p| context(p) == Ctx::Binding),
-            _ => true,
-        },
-        _ => false,
-    }
-}
-
-/// The 1-based line of `at` past the wrapper's head line: line breaks counted as TypeScript counts them.
-fn line_of(src: &str, at: usize) -> usize {
-    let before = src.get(..at).unwrap_or_default();
-    let crlf = before.matches("\r\n").count();
-    before
-        .chars()
-        .filter(|c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
-        .count()
-        - crlf
 }

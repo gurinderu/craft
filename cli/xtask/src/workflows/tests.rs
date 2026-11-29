@@ -3,10 +3,13 @@
 
 use std::path::Path;
 
-use super::{NAME, run, unexport_meta};
+use super::{NAME, run};
 use crate::scratch::{self, dir, put};
 
+mod agents;
+mod edges;
 mod launch;
+mod manifest;
 mod shapes;
 mod syntax;
 mod version;
@@ -127,22 +130,6 @@ fn each_check_fails_the_run_alone_and_beside_a_script_that_does_not_parse() {
 }
 
 #[test]
-fn a_manifest_without_a_version_or_unreadable_fails_the_stamps() {
-    for (manifest, said) in [
-        (r#"{"name": "craft"}"#, "has no version"),
-        ("{", "EOF while parsing"),
-    ] {
-        let r = check(tree(&[(MANIFEST, Some(manifest))]).path());
-        assert_eq!(r.code, 1);
-        assert!(
-            r.err.starts_with(&format!("FAIL  {MANIFEST} :: ")) && r.err.contains(said),
-            "{}",
-            r.err
-        );
-    }
-}
-
-#[test]
 fn the_real_checkout_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let r = check(&root);
@@ -152,29 +139,4 @@ fn the_real_checkout_passes() {
             .err
             .starts_with(&format!("{NAME}: "))
     );
-}
-
-#[test]
-fn only_the_first_line_leading_export_of_meta_loses_its_keyword() {
-    assert_eq!(
-        unexport_meta("export const meta = 1", "const meta"),
-        "const meta = 1"
-    );
-    assert_eq!(
-        unexport_meta(
-            "'export const meta'\nexport const meta = 1\nexport const meta",
-            "const meta"
-        ),
-        "'export const meta'\nconst meta = 1\nexport const meta"
-    );
-    assert_eq!(unexport_meta("a\rexport const meta", "X"), "a\rX");
-    assert_eq!(
-        unexport_meta("a\u{2028}export const meta", "X"),
-        "a\u{2028}X"
-    );
-    assert_eq!(
-        unexport_meta(" export const meta", "X"),
-        " export const meta"
-    );
-    assert_eq!(unexport_meta("none", "X"), "none");
 }
