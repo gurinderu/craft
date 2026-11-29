@@ -38,6 +38,9 @@ use serde_json::Value;
 /// - `{"type":"result","verdict":…,"report":…|null,"run":…|null,"findings":n,"exit_code":n}` —
 ///   the last event: the verdict line, the report file and run directory when there are, how many
 ///   findings the answer lists, and the exit code.
+/// - `{"type":"triage_result","plan_file":…|null,"summary":…|null,"run":…|null,"stopped":{…}|null,
+///   "exit_code":n}` — `craft triage run`'s last event: the plan file and the summary the pass made
+///   when there are, the run directory when there is one, the binary's stop, and the exit code.
 /// - `{"type":"audit_result","verdict":…|null,"report":…|null,"unread":{"count":n,"file":…}|null,
 ///   "unjudged":n|null,"run":…|null,"stopped":{…}|null,"exit_code":n}` — `craft audit run`'s last
 ///   event: the finished pass's verdict and report when it established them, what it left unread

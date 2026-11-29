@@ -85,6 +85,38 @@ fn every_event_has_the_shape_its_doc_names() {
         &Event::TaskCancelled { key: 7 },
         &json!({"type": "task_cancelled", "key": 7}),
     );
+    round_trip(
+        &Event::Result {
+            verdict: s("INCOMPLETE"),
+            report: None,
+            run: Some(s("/r")),
+            findings: 0,
+            exit_code: 1,
+        },
+        &json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": "/r", "findings": 0, "exit_code": 1}),
+    );
+    round_trip(
+        &Event::TriageResult {
+            plan_file: Some(s("/r/plan.json")),
+            summary: Some(s("SUM")),
+            run: Some(s("/r")),
+            stopped: Some(json!({"cause": "limit", "text": "the limit"})),
+            exit_code: 0,
+        },
+        &json!({"type": "triage_result", "plan_file": "/r/plan.json", "summary": "SUM", "run": "/r", "stopped": {"cause": "limit", "text": "the limit"}, "exit_code": 0}),
+    );
+    round_trip(
+        &Event::AuditResult {
+            verdict: Some(s("Approve")),
+            report: Some(s("/r/report.md")),
+            unread: Some(json!({"count": 1, "file": "/r/unread.txt"})),
+            unjudged: Some(1),
+            run: Some(s("/r")),
+            stopped: None,
+            exit_code: 1,
+        },
+        &json!({"type": "audit_result", "verdict": "Approve", "report": "/r/report.md", "unread": {"count": 1, "file": "/r/unread.txt"}, "unjudged": 1, "run": "/r", "stopped": null, "exit_code": 1}),
+    );
 }
 
 /// A `task_cancelled` event of `key`.
