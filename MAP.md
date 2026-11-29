@@ -435,7 +435,7 @@ its schema and asked for again, the notes on a refused answer file left in place
 memory and verification its own), `crates/craft-store` (the run store's writer and its streaming reader — a record filed as its
 run built it, a triage's (`src/ready.rs`), and the section a run's answer leads with when a telemetry write did not land
 (`src/lost.rs`) among them — its output held to the JavaScript writer's by `content/parity/store-cases.json`), `crates/craft-triage` (the triage of findings as the binary
-runs it — `craft triage start | submit | status` on the step protocol (`src/step.rs`, `src/state.rs`; a submit's `--limit`, `--resume` and `--abandoned` in `src/step/halt.rs`), its run derived
+runs it — `craft triage start | submit | status | note` on the step protocol (`src/step.rs`, `src/state.rs`; a submit's `--limit`, `--resume` and `--abandoned` in `src/step/halt.rs`), its run derived
 at every step from its arguments and its agents' answers (`src/run.rs`, `run/`): the gatherers, repeats collapsed, the
 batch sifted by the review's memory, the validators, the plan agent, their prompts (`src/prompts.rs`), a prior ledger's
 settled verdicts carried, the noise classes and the issue class 1 files, the plan's ledger pinned, the plan's banners and

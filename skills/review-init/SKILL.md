@@ -270,7 +270,7 @@ and `codeGraphSays` in one line.
 ## Allowing the review's commands
 
 In Claude Code the review engine runs the binary through its service agent (`craft:engine-service`)
-in the harness's Bash: `<binary> review start | submit | status | gate | comment`, `<binary>` the
+in the harness's Bash: `<binary> review start | submit | status | note | gate | comment`, `<binary>` the
 path step 2 printed (`~/.craft/bin/<version>/craft`). Under auto mode or a strict permission set
 the harness may refuse one mid-run; the review then stops `INCOMPLETE`, names the refused command
 and the rule meant to allow it, `Bash(<binary> review:*)`, and keeps the run's steps. A plugin cannot
