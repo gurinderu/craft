@@ -12,6 +12,7 @@ use std::process::{Command, Output};
 
 use super::host::HOST;
 pub use super::output::{read, result, stdout};
+use super::stream::no_event;
 
 pub struct Bench(tempfile::TempDir);
 
@@ -101,6 +102,8 @@ impl Bench {
             .unwrap()
     }
 
+    /// The run ended with `code`, and nothing of the event stream reached its stdout: the answer's
+    /// alone (realm @nick/craft, node #690).
     pub fn expect(&self, out: &Output, code: i32) {
         assert_eq!(
             out.status.code(),
@@ -110,6 +113,7 @@ impl Bench {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
+        no_event("stdout", &String::from_utf8_lossy(&out.stdout));
     }
 
     /// The resume hint the answer gives for the bench's run on `backend`.

@@ -1,10 +1,13 @@
 //! `cargo xtask <command>` (run from cli/): the repository's own checks.
 //! - `gate [--base <ref>]` — runs the justfile's gate, every step, and exits 1 when any failed;
-//! - `gate-steps` — fails when a check the repository names is neither a gate step nor excluded with its reason.
+//! - `gate-steps` — fails when a check the repository names is neither a gate step nor excluded with its reason;
+//! - `<check> [args]` — one of the repository checks in [`checks::CHECKS`].
 
 mod allowlist;
+mod checks;
 mod cli;
 mod coverage;
+mod evals;
 mod exclusions;
 // The workspace's one way to write an executable a test then runs.
 #[cfg(test)]
@@ -12,11 +15,18 @@ mod exclusions;
 mod exe;
 mod gate;
 mod gate_steps;
+mod js;
+mod js_boundary;
 mod justfile;
 mod keys;
+mod mutation_floor;
 #[cfg(test)]
 mod repo_justfile;
+#[cfg(test)]
+mod scratch;
+mod skills;
 mod sources;
+mod workflow_size;
 
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -28,6 +38,7 @@ use std::process::ExitCode;
 enum Command<'a> {
     Gate(&'a [String]),
     GateSteps,
+    Check(&'a str, &'a [String]),
     Usage,
 }
 
@@ -35,7 +46,8 @@ fn command(args: &[String]) -> Command<'_> {
     match args.split_first() {
         Some((cmd, rest)) if cmd == "gate" => Command::Gate(rest),
         Some((cmd, rest)) if cmd == "gate-steps" && rest.is_empty() => Command::GateSteps,
-        _ => Command::Usage,
+        Some((cmd, rest)) if checks::find(cmd).is_some() => Command::Check(cmd, rest),
+        Some(_) | None => Command::Usage,
     }
 }
 
@@ -50,12 +62,18 @@ fn main() -> ExitCode {
     let just = OsStr::new("just");
     let ran = match command(&args) {
         Command::Gate(rest) => cli::gate(rest, &root(), just, &mut out, &mut err),
-        Command::GateSteps => {
-            cli::gate_steps(&root(), just, exclusions::EXCLUDED, &mut out, &mut err)
+        Command::GateSteps => cli::repo_gate_steps(&root(), just, &mut out, &mut err),
+        Command::Check(name, rest) => {
+            checks::find(name).map_or(Ok(cli::USAGE), |run| run(&root(), rest, &mut out, &mut err))
         }
         Command::Usage => writeln!(
             err,
-            "usage: cargo xtask gate [--base <ref>] | cargo xtask gate-steps"
+            "usage: cargo xtask gate [--base <ref>] | cargo xtask gate-steps | cargo xtask <{}>",
+            checks::CHECKS
+                .iter()
+                .map(|(n, _)| *n)
+                .collect::<Vec<_>>()
+                .join("|")
         )
         .map(|()| cli::USAGE),
     };
@@ -78,6 +96,8 @@ mod tests {
         assert_eq!(command(&args(&["gate-steps"])), Command::GateSteps);
         assert_eq!(command(&args(&["gate-steps", "x"])), Command::Usage);
         assert_eq!(command(&args(&["gates"])), Command::Usage);
+        let check = args(&["check-evals", "x"]);
+        assert_eq!(command(&check), Command::Check("check-evals", &check[1..]));
         assert_eq!(command(&args(&[])), Command::Usage);
     }
 

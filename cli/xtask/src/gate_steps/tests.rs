@@ -21,6 +21,7 @@ fn repo(justfile: &str, cells: &[&str]) -> Repo {
         agents_cells: cells.iter().map(|c| (*c).to_owned()).collect(),
         recipes: recipes(justfile),
         directives: justfile::directives(justfile),
+        checks: Vec::new(),
     }
 }
 

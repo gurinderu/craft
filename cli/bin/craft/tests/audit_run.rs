@@ -7,6 +7,8 @@ mod common;
 mod degraded;
 #[path = "audit_run/delegate.rs"]
 mod delegate;
+#[path = "audit_run/events.rs"]
+mod events;
 #[path = "audit_run/fixture.rs"]
 mod fixture;
 #[path = "audit_run/gate.rs"]
@@ -16,6 +18,9 @@ mod host;
 #[cfg(target_os = "linux")]
 #[path = "audit_run/interrupt.rs"]
 mod interrupt;
+#[cfg(target_os = "linux")]
+#[path = "audit_run/late.rs"]
+mod late;
 #[cfg(unix)]
 #[path = "audit_run/listing.rs"]
 mod listing;
@@ -23,6 +28,14 @@ mod listing;
 mod output;
 #[path = "audit_run/passes.rs"]
 mod passes;
+#[cfg(target_os = "linux")]
+#[path = "../../../test-support/pipes.rs"]
+mod pipes;
+#[path = "../../../test-support/stream.rs"]
+mod stream;
+#[cfg(target_os = "linux")]
+#[path = "audit_run/unread.rs"]
+mod unread;
 
 use fixture::{Bench, read, result, stdout};
 use serde_json::json;
