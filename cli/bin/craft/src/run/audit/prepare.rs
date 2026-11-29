@@ -20,7 +20,7 @@ pub(super) struct Prepared {
     pub(super) concurrency: NonZeroUsize,
 }
 
-pub(super) fn prepare(mut a: RunArgs, sink: Sink) -> Result<Prepared> {
+pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     let resume = a.run.as_deref().map(std::path::absolute).transpose()?;
     let (mut start, repo) = if let Some(dir) = &resume {
         (None, craft_audit::state::load(dir)?.cwd)

@@ -26,6 +26,10 @@ fn delegated_tasks_use_the_same_answer_loop_and_never_spawn_the_host() {
     let repo = b.path("repo").canonicalize().unwrap();
     for line in events.lines() {
         let event: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        assert!(
+            result.is_null(),
+            "the result is the last event: after it came {event}"
+        );
         if event["type"] == "audit_result" {
             result = event.clone();
         }
