@@ -166,8 +166,8 @@ export function lighten(input: V2ContextHookInput): void {
 }
 
 /**
- * The 2.x hooks that carry the review-task agent's model requests: a step's own, the compaction's and a `generate`
- * request's (node #697).
+ * The 2.x hooks that carry a light agent's model requests — `review-task`'s, and the four Rust lens agents': a
+ * step's own, the compaction's and a `generate` request's (node #697).
  */
 const REQUEST_HOOKS: readonly ['context', 'compaction', 'generate'] = ['context', 'compaction', 'generate']
 

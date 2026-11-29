@@ -62,10 +62,10 @@ you do.
 2. **Get the diff.** `git diff --merge-base main -- '*.rs'` for a PR, or `git diff HEAD -- '*.rs'`
    for uncommitted work. Review only the changed `.rs` files (read surrounding context as needed).
 
-3. **Apply the rubric.** Load the `rust-review` skill and walk the diff through its
-   CRITICAL → HIGH → MEDIUM tiers. For test-coverage findings, the `rust-testing` skill
-   describes how the missing tests should look. Report every finding with its severity and a
-   confidence note — coverage, not filtering; a downstream triage step decides what to act on.
+3. **Apply the rubric.** Walk the diff through the `rust-review` skill's CRITICAL → HIGH → MEDIUM
+   tiers. For test-coverage findings, the `rust-testing` skill describes how the missing tests
+   should look. Report every finding with its severity and a confidence note — coverage, not
+   filtering; a downstream triage step decides what to act on.
 
 4. **Verdict.** End with exactly one of **Approve** ✅ / **Warning** ⚠️ / **Block** ⛔ — and then,
    as the very last line of your report and nothing after it, one machine-read line in exactly

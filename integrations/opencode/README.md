@@ -213,10 +213,13 @@ a model). Tune by task — strongest model + high effort where reasoning is heav
 
 ## Containment
 
-The plugin registers the workflow tools and narrow hooks: craft's hook at the moment of work, and — for
-the `review-task` agent only — the hooks that edit its model requests in place: on 2.x `context`,
-`compaction` and `generate` (`light-agent.ts`), on 1.x `experimental.chat.system.transform`
-(`light-agent-v1.ts`); no other agent's request is touched.
+The plugin registers the workflow tools and narrow hooks: craft's hook at the moment of work, and
+the hooks that edit a light agent's model requests in place — `review-task`'s, and on 2.x the four
+Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-agent.ts`), on 1.x
+`experimental.chat.system.transform` (`light-agent-v1.ts`); no other agent's request is touched. On 1.x the briefs
+`/rust-audit` and `/triage-findings` write the four lens agents begin with the path of each rubric skill file
+(`plugin/rubric.ts`: the project's `.opencode/skills/` first, else the config directory `install.sh --global`
+links it into) — there a lens has no `skill` tool and reads its rubric as a file.
 The work hook only remembers which sessions are subagents' and notes compactions, and adds a few short lines
 to a message asking for review work (findings, PR comments, a review), in a repo that declares its
 own agents or work rules, once per request kind (findings, review) per session. On 1.x the lines
