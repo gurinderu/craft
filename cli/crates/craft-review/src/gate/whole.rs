@@ -3,7 +3,7 @@
 //! profile took, every line of them counted as changed, so each tool diagnostic on any of their
 //! lines is a seed. Every package holding one of those files is linted, with no cap on how many
 //! (`gate/whole_rust.rs`): a lint the project forbids in any of them makes the track red, and one
-//! no clippy run reported on leaves it unknown, named. A review's gate ([`super::run`]) reads only
+//! no run selecting it finished clean leaves it unknown, named. A review's gate ([`super::run`]) reads only
 //! the lines its change added and lints at most six packages.
 
 use std::path::Path;

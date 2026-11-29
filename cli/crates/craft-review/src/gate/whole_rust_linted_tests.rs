@@ -67,10 +67,13 @@ fn a_path_dependency_another_run_built_is_not_linted_when_its_own_run_failed() {
 fn the_packages_of_a_run_that_failed_are_not_linted_whatever_it_built() {
     let t = linted(&["Cargo.toml"]);
     assert_eq!(t.status, Status::Unknown, "{t:?}");
-    let all: Vec<String> = crates(&[]).into_iter().map(|(m, _)| m).collect();
+    let five: Vec<String> = crates(&[]).into_iter().take(5).map(|(m, _)| m).collect();
     assert_eq!(
         t.unanswered,
-        [format!("clippy did not lint {}", all.join(", "))],
+        [format!(
+            "clippy did not lint {} and 3 more",
+            five.join(", ")
+        )],
         "{t:?}"
     );
 }

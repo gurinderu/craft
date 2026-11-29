@@ -90,6 +90,8 @@ mod whole_rust_cap_tests;
 #[cfg(test)]
 mod whole_rust_linted_tests;
 #[cfg(test)]
+mod whole_rust_meta_tests;
+#[cfg(test)]
 mod whole_rust_roots_tests;
 #[cfg(test)]
 mod whole_rust_tests;

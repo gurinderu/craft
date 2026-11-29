@@ -15,7 +15,9 @@ pub(super) const PACKAGES: usize = 8;
 /// A cargo stand-in in `tools` that checks what it is asked, each call logged to `cargo.log`:
 /// `metadata` answers from `meta/<manifest path, / as _>.json` and fails without one; a clippy run
 /// refuses a `-p` that `.names` beside it does not list, as cargo refuses a package its workspace
-/// does not hold, fails when its manifest is listed in `fail`, and prints `artifacts`, what it built.
+/// does not hold, prints `artifacts`, what it built, then fails red — printing `red.json` — when its
+/// manifest is listed in `red`, or with no compiler error when it is listed in `fail`. `banner` is
+/// printed before the metadata's JSON, as a dev shell's `shellHook` might.
 pub(super) fn cargo(tools: &Path) -> PathBuf {
     let d = tools.display();
     // The gate's PATH holds the stand-ins alone: the shell's own tools come from the test's.
@@ -32,7 +34,7 @@ for a in "$@"; do [ "$prev" = --manifest-path ] && mp="$a"; prev="$a"; done
 key=$(printf '%s' "$mp" | tr / _)
 if [ "$1" = metadata ]; then
   [ -f "$D/meta/$key.json" ] || {{ echo 'error: failed to parse manifest' >&2; exit 101; }}
-  cat "$D/meta/$key.json"; exit 0
+  cat "$D/banner" 2>/dev/null; cat "$D/meta/$key.json"; exit 0
 fi
 prev=''
 for a in "$@"; do
@@ -42,6 +44,7 @@ for a in "$@"; do
   prev="$a"
 done
 cat "$D/artifacts" 2>/dev/null
+if grep -qx -- "$key" "$D/red" 2>/dev/null; then cat "$D/red.json"; exit 101; fi
 if grep -qx -- "$key" "$D/fail" 2>/dev/null; then echo 'error: failed to get `dep` as a dependency' >&2; exit 101; fi
 exit 0"#
         ),
@@ -52,6 +55,23 @@ exit 0"#
 /// What `cargo metadata --manifest-path <root>` prints for the workspace of `top` whose members are
 /// `members`, each `(manifest, name)`, every path as cargo prints it, resolved.
 pub(super) fn members(tools: &Path, top: &Path, root: &str, members: &[(String, String)]) {
+    members_as(
+        tools,
+        top,
+        root,
+        members,
+        (&|p| p.display().to_string(), false),
+    );
+}
+
+/// [`members`] with each manifest path written by `path` and the JSON pretty-printed when `pretty`.
+pub(super) fn members_as(
+    tools: &Path,
+    top: &Path,
+    root: &str,
+    members: &[(String, String)],
+    (path, pretty): (&dyn Fn(&Path) -> String, bool),
+) {
     let top = top.canonicalize().unwrap();
     let meta = tools.join("meta");
     std::fs::create_dir_all(&meta).unwrap();
@@ -59,13 +79,18 @@ pub(super) fn members(tools: &Path, top: &Path, root: &str, members: &[(String, 
         .iter()
         .map(|(m, n)| {
             serde_json::json!({"id": format!("{n} 0.1.0 (path+file://{})", top.display()),
-                "name": n, "manifest_path": top.join(m)})
+                "name": n, "manifest_path": path(&top.join(m))})
         })
         .collect();
     let ids: Vec<&serde_json::Value> = packages.iter().map(|p| &p["id"]).collect();
     let key = root.replace('/', "_");
     let json = serde_json::json!({"packages": packages, "workspace_members": ids});
-    std::fs::write(meta.join(format!("{key}.json")), json.to_string()).unwrap();
+    let text = if pretty {
+        serde_json::to_string_pretty(&json).unwrap()
+    } else {
+        json.to_string()
+    };
+    std::fs::write(meta.join(format!("{key}.json")), text).unwrap();
     let names: Vec<&str> = members.iter().map(|(_, n)| n.as_str()).collect();
     std::fs::write(
         meta.join(format!("{key}.names")),
@@ -200,26 +225,6 @@ fn a_crate_its_workspace_excludes_is_linted_by_its_own_manifest_with_paths_given
             format!("clippy --manifest-path Cargo.toml --workspace{JSON}"),
             own
         ]
-    );
-}
-
-#[test]
-fn a_workspace_whose_members_cannot_be_read_has_each_package_linted_by_its_own_manifest() {
-    let (gate, runs) = whole(true, &[], |tools| {
-        std::fs::remove_dir_all(tools.join("meta")).unwrap();
-    });
-    let t = &gate.tracks[0];
-    assert_eq!(t.status, Status::Pass, "{t:?}");
-    assert_eq!(runs.len(), PACKAGES, "{runs:?}");
-    assert!(
-        runs.iter()
-            .all(|r| r.starts_with("clippy --manifest-path crates/c") && !r.contains(" -p "))
-    );
-    assert!(
-        t.notes
-            .iter()
-            .any(|n| n.contains("`cargo metadata --manifest-path Cargo.toml` failed")),
-        "{t:?}"
     );
 }
 

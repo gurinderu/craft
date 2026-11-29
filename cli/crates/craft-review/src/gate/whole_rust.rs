@@ -49,17 +49,39 @@ fn table(path: &Path) -> Option<toml::Table> {
     toml::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-/// `path`, absolute as cargo prints it, relative to the top; `None` outside it. The top is git's,
-/// symlinks resolved, and cargo runs in it, so both name a file by the same resolved path.
-fn relative(top: &Path, path: &str) -> Option<String> {
-    let r = Path::new(path).strip_prefix(top).ok()?;
-    Some(r.display().to_string())
+/// At most this many packages of a workspace whose members cargo could not list are linted one by
+/// one, the cap a review's change takes ([`super::rust`]); past it none is, and each is named.
+const ONE_BY_ONE_MAX: usize = 6;
+
+/// At most this many packages not linted are named; the rest are counted.
+const NAMED_MAX: usize = 5;
+
+/// A manifest path with `/` for every separator: git names a path with `/`, a Windows cargo with
+/// `\`, and a path built here from both may hold either, so paths are compared in this form.
+pub(super) fn slashed(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
+/// Whether the manifest paths `a` and `b` name the same file, whatever separators each holds.
+pub(super) fn same(a: &str, b: &str) -> bool {
+    slashed(a) == slashed(b)
+}
+
+/// `path`, absolute as cargo prints it, relative to the top, `/`-separated; `None` outside it. The
+/// top is git's, symlinks resolved, and cargo runs in it, so both name a file by the same path.
+pub(super) fn relative(top: &Path, path: &str) -> Option<String> {
+    let top = slashed(&top.display().to_string());
+    let path = slashed(path);
+    let r = path
+        .strip_prefix(top.trim_end_matches('/'))?
+        .strip_prefix('/')?;
+    Some(r.to_owned())
 }
 
 /// The members of the workspace whose root manifest is `root`, as `cargo metadata --no-deps` lists
-/// them, run where clippy runs and held to the lockfile as clippy is; `None`, noted, when cargo
-/// gave no list to read.
-fn members(cx: &Cx<'_>, acc: &mut Acc, root: &str, shell: Shell) -> Option<Vec<Member>> {
+/// them, run where clippy runs and held to the lockfile as clippy is; why there is no list, when
+/// cargo gave none to read.
+fn members(cx: &Cx<'_>, root: &str, shell: Shell) -> Result<Vec<Member>, &'static str> {
     let kept = Lockfiles::keep(cx.top, root);
     let mut args = vec![
         "metadata",
@@ -75,24 +97,40 @@ fn members(cx: &Cx<'_>, acc: &mut Acc, root: &str, shell: Shell) -> Option<Vec<M
     let (program, args) = shell.command(&args);
     let ran = cx.runner.run(cx.top, program, &args);
     drop(kept);
-    let read = match ran {
+    match ran {
         Ran::Exited { ok: true, out, .. } => listed(cx.top, &out).ok_or("printed no member list"),
         Ran::Exited { .. } => Err("failed"),
         Ran::Missing => Err("cargo is not installed"),
         Ran::TimedOut(_) => Err("hit the gate's time budget"),
         Ran::Broken(_) => Err("could not run"),
-    };
-    read.map_err(|why| {
-        acc.notes.push(format!(
-            "`cargo metadata --manifest-path {root}` {why}: which packages its workspace holds is unknown, so each of them is linted by its own manifest"
-        ));
-    })
-    .ok()
+    }
 }
 
-/// The workspace members `cargo metadata`'s JSON `out` lists, by manifest relative to `top`.
+/// The JSON object `cargo metadata` printed in `out`, a flake dev shell's `shellHook` maybe
+/// printing to stdout before it: its last line that is one, else what follows the first `{`, else
+/// what follows a line that opens one (pretty-printed, after a banner holding a `{` of its own).
+pub(super) fn object(out: &str) -> Option<Value> {
+    let parse = |s: &str| {
+        serde_json::from_str::<Value>(s)
+            .ok()
+            .filter(Value::is_object)
+    };
+    if let Some(v) = out.lines().rev().find_map(parse) {
+        return Some(v);
+    }
+    let starts = out
+        .match_indices('\n')
+        .map(|(i, _)| i + 1)
+        .filter(|&i| out.get(i..).is_some_and(|r| r.starts_with('{')));
+    out.find('{')
+        .into_iter()
+        .chain(starts)
+        .find_map(|i| parse(out.get(i..)?))
+}
+
+/// The workspace members `cargo metadata`'s JSON in `out` lists, by manifest relative to `top`.
 fn listed(top: &Path, out: &str) -> Option<Vec<Member>> {
-    let v: Value = serde_json::from_str(out).ok()?;
+    let v = object(out)?;
     let ids: Vec<&str> = v
         .get("workspace_members")?
         .as_array()?
@@ -137,30 +175,70 @@ pub(super) fn grouped(
     if own.iter().any(|p| !p.names.is_empty()) {
         return own;
     }
+    let roots: Vec<Option<String>> = own.iter().map(|p| root_of(cx.top, &p.manifest)).collect();
     let mut read: Vec<(String, Option<Vec<Member>>)> = Vec::new();
     let mut runs: Vec<Package> = Vec::new();
-    for p in own {
-        let Some(root) = root_of(cx.top, &p.manifest) else {
+    for (p, root) in own.into_iter().zip(&roots) {
+        let Some(root) = root.clone() else {
             runs.push(p);
             continue;
         };
+        let held = held_by(&roots, &root);
         if !read.iter().any(|(r, _)| *r == root) {
-            let listed = members(cx, acc, &root, shell);
+            let listed = unlisted(acc, &root, members(cx, &root, shell), held);
             read.push((root.clone(), listed));
         }
         let of = read
             .iter()
             .find(|(r, _)| *r == root)
             .and_then(|(_, m)| m.as_ref());
-        match of.and_then(|ms| ms.iter().find(|m| m.manifest == p.manifest)) {
+        // Past the bound a workspace of no member list lints none of its packages, each named.
+        let Some(of) = of else {
+            if held <= ONE_BY_ONE_MAX {
+                runs.push(p);
+            }
+            continue;
+        };
+        match of.iter().find(|m| same(&m.manifest, &p.manifest)) {
             Some(member) => {
-                let all = of.map(|ms| ms.iter().map(|m| m.manifest.clone()).collect());
-                join(&mut runs, (root, project), member, all.unwrap_or_default());
+                let all = of.iter().map(|m| m.manifest.clone()).collect();
+                join(&mut runs, (root, project), member, all);
             }
             None => runs.push(p),
         }
     }
     runs
+}
+
+/// How many of the packages whose workspaces are `roots` the workspace `root` holds.
+fn held_by(roots: &[Option<String>], root: &str) -> usize {
+    roots.iter().filter(|r| r.as_deref() == Some(root)).count()
+}
+
+/// The member list `got` of the workspace at `root`, which holds `held` of the run's packages; when
+/// cargo gave none, `None` and a note of why and what follows: each package linted by its own
+/// manifest, or past [`ONE_BY_ONE_MAX`] none of them.
+fn unlisted(
+    acc: &mut Acc,
+    root: &str,
+    got: Result<Vec<Member>, &'static str>,
+    held: usize,
+) -> Option<Vec<Member>> {
+    let why = match got {
+        Ok(m) => return Some(m),
+        Err(why) => why,
+    };
+    let then = if held <= ONE_BY_ONE_MAX {
+        "so each of them is linted by its own manifest".to_owned()
+    } else {
+        format!(
+            "and its {held} packages are past the {ONE_BY_ONE_MAX} the gate lints one by one, so none of them was linted"
+        )
+    };
+    acc.notes.push(format!(
+        "`cargo metadata --manifest-path {root}` {why}: which packages its workspace holds is unknown, {then}"
+    ));
+    None
 }
 
 /// Puts `member` of the workspace at `root` in its run, opening it: over the whole workspace, all
@@ -205,12 +283,23 @@ fn join(
 pub(super) fn unlinted(cx: &Cx<'_>, acc: &mut Acc) {
     let left: Vec<String> = manifests(cx)
         .into_iter()
-        .filter(|m| !virtual_root(cx.top, m) && !acc.linted.contains(m))
+        .filter(|m| !virtual_root(cx.top, m) && !acc.linted.iter().any(|l| same(l, m)))
         .collect();
     if left.is_empty() {
         return;
     }
     acc.parts
         .push(format!("clippy: {} package(s) not linted", left.len()));
-    acc.no_answer("clippy", &format!("did not lint {}", left.join(", ")));
+    acc.no_answer("clippy", &format!("did not lint {}", named(&left)));
+}
+
+/// The first [`NAMED_MAX`] of `left`, then how many more there are.
+pub(super) fn named(left: &[String]) -> String {
+    let shown: Vec<&str> = left.iter().take(NAMED_MAX).map(String::as_str).collect();
+    let more = left.len().saturating_sub(NAMED_MAX);
+    if more == 0 {
+        shown.join(", ")
+    } else {
+        format!("{} and {more} more", shown.join(", "))
+    }
 }
