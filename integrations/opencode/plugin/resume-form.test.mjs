@@ -2,6 +2,7 @@
 // `args`), a run directory holding a quote unquoted; anything else in the answer as it was.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import { flagWords } from '../../shared/craft-run.mjs'
 import { inToolForm } from './resume-form.ts'
 
 test("each kind's resume line becomes its tool called again, and the rest of the answer is kept", () => {
@@ -17,5 +18,11 @@ test("each kind's resume line becomes its tool called again, and the rest of the
     inToolForm("Resume with this command again, `craft review run --backend opencode --run '/r'`."),
     "Resume with the `review` tool again with `args` set to `--run '/r'`.",
   )
+  // The review's args are read back by flagWords: a run directory holding a quote or a space comes back whole.
+  for (const dir of ["/r/it's", '/r/a b', `/r/"x" 'y'`]) {
+    const said = inToolForm(`this command again, \`craft review run --backend opencode --run '${dir.replaceAll("'", "'\\''")}'\``)
+    const args = /`args` set to `(.*)`$/.exec(said)?.[1] ?? ''
+    assert.deepEqual(flagWords(args), ['--run', dir], said)
+  }
   for (const kept of ['The plan is /r/plan.json.', "`craft triage run --backend codex --run '/r'`"]) assert.equal(inToolForm(kept), kept)
 })
