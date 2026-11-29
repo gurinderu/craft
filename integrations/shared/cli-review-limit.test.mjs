@@ -1,6 +1,5 @@
 // The review driver's `path` scope and its stop on the account's usage limit (integrations/shared/cli-review-limit.mjs,
-// integrations/shared/cli-review-steps.mjs), driven with scripted agents as integrations/shared/cli-review-engine.test.mjs drives the loop; and the
-// driver's `## Verdict` answer read back the way rust-audit reads a nested review's (integrations/shared/rust-audit-verdict.mjs).
+// integrations/shared/cli-review-steps.mjs), driven with scripted agents as integrations/shared/cli-review-engine.test.mjs drives the loop.
 import { afterEach, beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -8,9 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runEngine } from './engine-harness.mjs'
 import { limitWatch } from './cli-review-limit.mjs'
-import { limitInReport, deathsInReport } from './limit-report.mjs'
-import { reviewResult } from './rust-audit-verdict.mjs'
-import { finishedAnswer, stoppedAnswer } from './cli-review-verdict.mjs'
+import { usageLimitText } from './usage-limit.mjs'
+
+/** The limit an answer names in its stop line, '' when it names none. @param {string} report */
+const limitInReport = report => usageLimitText(/stopped: usage limit reached \((.+?)\)(?=[.;:,]|\s|$)/m.exec(report)?.[1] ?? '')
 
 let RUN = ''
 beforeEach(() => {
@@ -117,8 +117,7 @@ test('limit text from a task stops the run at once: the submit says --limit, and
     run.logs.some(l => l.startsWith(`⛔ usage limit reached (${LIMIT})`)),
     run.logs.join('\n'),
   )
-  assert.equal(limitInReport(run.report), LIMIT, 'a parent reads the stop back from the answer')
-  assert.equal(reviewResult('review:core', run.report).verdict, 'Warning')
+  assert.equal(limitInReport(run.report), LIMIT, 'the answer names the stop')
 })
 
 test("a sustained rate-limit refusal stops the run the same way: --limit carries the host's line, and the answer reads back", async () => {
@@ -143,7 +142,7 @@ test("a sustained rate-limit refusal stops the run the same way: --limit carries
     run.logs.some(l => l.startsWith(`⛔ usage limit reached (${MAX_RATE_LINE})`)),
     run.logs.join('\n'),
   )
-  assert.equal(limitInReport(run.report), MAX_RATE_LINE, 'a parent reads the stop back from the answer')
+  assert.equal(limitInReport(run.report), MAX_RATE_LINE, 'the answer names the stop')
   assert.ok(!run.calls.some(c => c.label === 'step:submit:2'), 'the run is over: no second submit')
 })
 
@@ -190,7 +189,7 @@ for (const [name, at] of /** @type {const} */ ([
   ['the start step', { 'step:start': () => LIMIT }],
   ['a resume step', { 'step:resume': () => LIMIT }],
 ])) {
-  test(`${name} whose service agent answers the limit's text says the stop once, in the words a parent reads it by`, async () => {
+  test(`${name} whose service agent answers the limit's text says the stop once`, async () => {
     const run = await runEngine('review', { args: 'step:resume' in at ? { ...args, run: RUN } : args, script: at })
     assert.equal(limitInReport(run.report), LIMIT, run.report)
     assert.ok(run.report.includes(`INCOMPLETE — stopped: usage limit reached (${LIMIT})`), run.report)
@@ -279,25 +278,6 @@ test("a start the binary never finished in craft's own worktree of the PR files 
   })
   assert.ok(promptOf(run, 'log-run').includes(worktree), promptOf(run, 'log-run'))
   assert.ok(!promptOf(run, 'log-run').includes('/work/repo'), "not the user's checkout")
-})
-
-test("rust-audit's reviewResult reads every answer the driver gives", () => {
-  const base = { run: RUN, report: `${RUN}/report.md`, degraded: false }
-  const read = (/** @type {string} */ answer) => reviewResult('review:core', answer)
-  assert.equal(read(finishedAnswer({ ...base, verdict: 'Approve', line: 'Approve' })).verdict, 'Approve')
-  assert.equal(read(finishedAnswer({ ...base, verdict: 'Block', line: 'Block' })).verdict, 'Block')
-  assert.equal(read(finishedAnswer({ ...base, verdict: 'Warning', line: 'Warning' })).verdict, 'Warning')
-  const partial = read(finishedAnswer({ ...base, verdict: 'Approve (PARTIAL COVERAGE)', line: 'Approve (PARTIAL COVERAGE) — 1 file(s) …' }))
-  assert.equal(partial.verdict, 'Warning')
-  const dead = finishedAnswer({
-    ...base,
-    verdict: 'INCOMPLETE',
-    line: "INCOMPLETE — stopped: every agent dispatched in lens round 1 died with no answer, most likely the account's usage limit or an outage. Resume once agents answer again: `craft review submit --run '/r' --resume`",
-  })
-  assert.equal(read(dead).verdict, 'Warning')
-  assert.match(read(dead).summary, /uncovered, not clean/)
-  assert.equal(deathsInReport(dead), 'every agent dispatched in lens round 1 died with no answer')
-  assert.equal(read(stoppedAnswer('review stopped at round 1: the step names no run directory.')).verdict, 'Warning')
 })
 
 test('a run stopped on the limit, resumed through the driver with run=, reaches done', async () => {

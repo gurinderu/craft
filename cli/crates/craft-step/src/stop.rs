@@ -37,7 +37,7 @@ pub struct Stop {
 
 impl Stop {
     /// The stop as a parent reads it back from a report (`limitInReport`, `deathsInReport` in
-    /// `integrations/shared/limit-report.mjs`).
+    /// `limit-report.mjs` (the JavaScript the binary replaced)).
     #[must_use]
     pub fn note(&self) -> String {
         match self.cause {

@@ -112,9 +112,3 @@ function release(lock, token) {
     /* already gone */
   }
 }
-
-// One compact line appended to the store's index under its lock.
-/** @param {string} store @param {string} line */
-export function appendIndexLine(store, line) {
-  withIndexLock(store, () => fs.appendFileSync(path.join(store, 'index.jsonl'), `${line}\n`))
-}

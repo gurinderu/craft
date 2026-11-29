@@ -101,7 +101,7 @@ export function engineSource(name) {
 
 /**
  * Every content/ file an engine inlines, repo-relative (`content/prompts/x.md`), sorted: what its integrations/shared/ modules import
- * from content/ (integrations/shared/content.mjs, realm @nick/craft, node #452). An edited template changes the engine as an edited module does.
+ * from content/ (realm @nick/craft, node #452). An edited template changes the engine as an edited module does.
  * @param {string} root @param {string} file  repo-relative engine path, `integrations/claude-code/src/<engine>.js`
  * @param {(abs: string) => string} [read]
  * @returns {string[]}
@@ -408,8 +408,8 @@ export async function runEngine(name, { args = {}, script = {}, budgetTotal = 1e
   // already-started promises would hide an engine that dispatches eagerly.
   //
   // A THROWING thunk becomes `null`, and that is not a convenience: it is the sandbox's documented
-  // behaviour (see the comment at the `ragent` wrapper in review.js, and the `.filter(Boolean)` in
-  // rust-audit that depends on it). A stub that rejected instead would make "the agent threw" — one
+  // behaviour (an engine that filters its parallel answers with `.filter(Boolean)` depends on it). A stub
+  // that rejected instead would make "the agent threw" — one
   // of the two halves of the dead-agent class this harness exists to make executable — unreachable,
   // and would present itself as an engine defect rather than a harness one.
   /** @param {unknown[] | null | undefined} thunks */
@@ -441,7 +441,7 @@ export async function runEngine(name, { args = {}, script = {}, budgetTotal = 1e
     (/** @type {any[]} */ ...a) => logs.push(a.map(String).join(' ')),
     { total: budgetTotal, spent: () => spent, remaining: () => budgetTotal - spent },
     // `workflow()` dispatches a NESTED engine and is awaited/`.then`-ed by its caller, so the stub
-    // must be thenable: returning undefined crashes rust-audit before it reaches anything worth
+    // must be thenable: returning undefined crashes a nesting engine before it reaches anything worth
     // asserting. Nested runs answer null by default — a nested engine that died, the case a caller
     // is most likely to render as clean — and the dispatch is RECORDED, because what gets threaded
     // into a nested run (base, path, languages, craftRoot) is otherwise invisible to every
@@ -452,7 +452,7 @@ export async function runEngine(name, { args = {}, script = {}, budgetTotal = 1e
     // not there.
     // Gated THROUGH the same gate as agent(), not by a copy of it: a nested run is dispatched
     // work, so an exhausted budget refuses it and a dispatched one spends like any other call.
-    // Without the gate, the one dispatch surface rust-audit nests through could never run out, and
+    // Without the gate, the one dispatch surface an engine nests through could never run out, and
     // an exhaustion test over a nesting engine would lean on a stub refusing nothing. The callers'
     // own `.catch(() => null)` turns the throw into a NOT-RUN entry, same as a nested engine that died.
     (/** @type {unknown[]} */ ...argv) =>
@@ -486,7 +486,7 @@ export async function runEngine(name, { args = {}, script = {}, budgetTotal = 1e
     }
     throw err
   })
-  // `review`, `rust-audit` and `triage-findings` return report markdown; an engine returning a structured
+  // `review`, `triage-findings` and `audit` return report markdown; an engine returning a structured
   // object is flattened to text here too, so tests asserting a shared property have one surface to assert on —
   // losing nothing, since every field of such an object is a string or a list of them.
   return { report: reportText(report), reportValue: report, calls, phases, logs }

@@ -226,7 +226,7 @@ function unreadNotes(b, recorder) {
 /**
  * The gate alone (`gateOnly`): the binary got as for a review, then `craft review gate`, its answer the verdict block
  * and the gate's section. It opens no run, so nothing is filed: the parent that asked for it carries the gate in its own
- * record (rust-audit's `gate` dimension; realm @nick/craft, node #150).
+ * record (realm @nick/craft, node #150).
  * @param {Sandbox} sb @param {Options} o @param {string} craftVersion @param {Serve} serve @returns {Promise<string>}
  */
 async function gateAlone(sb, o, craftVersion, serve) {

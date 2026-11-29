@@ -21,7 +21,7 @@ const SENTENCE = (/** @type {string} */ cmd) =>
 const ENGINE_CMD = '`sh "<craft plugin root>/integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`'
 const SKILL_CMD = '`sh "<this skill\'s base directory>/../../integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`'
 
-for (const engine of ['review', 'rust-audit', 'triage-findings']) {
+for (const engine of ['review', 'triage-findings', 'audit']) {
   test(`${engine}: whenToUse teaches enrich-cost after the run`, () => {
     const src = fs.readFileSync(`integrations/claude-code/src/${engine}.js`, 'utf8')
     const whenToUse = String(src.match(/whenToUse: '((?:[^'\\]|\\.)*)'/)?.[1]).replace(/\\'/g, "'")

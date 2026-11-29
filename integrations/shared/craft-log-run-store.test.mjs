@@ -128,7 +128,6 @@ const LOG_RUN_MODULES = [
   'http-download.mjs',
   'craft-log-run.mjs',
   'run-record.mjs',
-  'audit-evidence.mjs',
   'journal-link.mjs',
   'loop-state.mjs',
   'ledger-shards.mjs',

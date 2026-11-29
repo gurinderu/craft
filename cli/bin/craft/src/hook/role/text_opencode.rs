@@ -1,7 +1,7 @@
 //! What the work hook says in OpenCode (realm @nick/craft, node #288): the same shape as the
 //! Claude Code texts per request kind, in OpenCode's words. It has no Workflow tool and no
 //! craft:develop; skills load with its skill tool by directory name, and its review is the
-//! rust-review skill with the review agents it dispatches, or the plugin's rust-audit tool.
+//! rust-review skill with the review agents it dispatches, or the plugin's audit tool for a whole project.
 
 use super::kind::Kind;
 use super::text::{
@@ -14,8 +14,8 @@ use super::text::{
 const MEMORY: &str = "the memory skill (record-decision, record-rule or record-question), and check the `memory backend:` line it prints";
 const RECALL: &str = "load the memory skill with the skill tool and";
 // No Workflow tool here: the re-review is the session's own pass over the fix commits, or for
-// Rust the review this delivery ships.
-const RE_REVIEW: &str = "here in this session over git diff <that commit>..HEAD: for Rust code the rust-review skill or the rust-audit tool, otherwise your own review pass";
+// Rust the rust-review skill.
+const RE_REVIEW: &str = "here in this session over git diff <that commit>..HEAD: for Rust code the rust-review skill, otherwise your own review pass";
 // The plugin's triage-findings tool is the binary's triage, sift included (realm @nick/craft, node #562 B9); its
 // delegated agents cannot read an MCP store, so the session's recall goes in as prior-decisions.
 const TRIAGE: &str = "triage the findings here in this session, never in a subagent, whatever their number: call the triage-findings tool (the /triage-findings command), which runs craft triage run and sifts, validates and plans as addressing-findings (\"Who triages\") says, with report = the findings written to a file in the session's temporary directory whenever they live in a review report, and pr = the PR number whenever there is a PR, at least one of the two, pr-base = git merge-base origin/<trunk> <reviewed head> together with base = the reviewed head's SHA only when the reviewed head is a branch diverging from trunk; its delegated agents cannot read an MCP store, so the records you recalled are its memory: always pass prior-decisions = a JSON file, a list of them in the priorDecisions shape ([{\"kind\":\"decision\",\"title\":\"…\",\"scope\":\"src/a.rs\",\"body\":\"…\",\"date\":\"YYYY-MM-DD\",\"author\":\"…\",\"links\":[]}]), and when your recall failed say so rather than launch it on its own; read the plan file it names, and an answer headed INCOMPLETE is no finished triage; right after it returns, record each disposition and file its issues yourself";
@@ -49,8 +49,8 @@ fn findings() -> String {
 
 fn review() -> String {
     [
-        "craft: before your first tool call on this request, make one call: for Rust code, load the rust-review skill with the skill tool, or call the rust-audit tool (the /rust-audit command) for a whole crate. Reading the PRs with gh first does not replace it.".to_owned(),
-        "craft: why: rust-review runs the cargo gate and a severity-tiered checklist to an Approve/Warning/Block verdict and dispatches craft's review agents with a crafted brief; the rust-audit tool fans those agents out over the crate into one severity-ranked report.".to_owned(),
+        "craft: before your first tool call on this request, make one call: for Rust code, load the rust-review skill with the skill tool, or call the audit tool (the /audit command) for a whole project. Reading the PRs with gh first does not replace it.".to_owned(),
+        "craft: why: rust-review runs the cargo gate and a severity-tiered checklist to an Approve/Warning/Block verdict and dispatches craft's review agents with a crafted brief; the audit tool reads every tracked file of the project as it stands and verifies each Medium-and-above finding into one report with a verdict.".to_owned(),
         memory_launcher(),
         REVIEW_MEMORY.to_owned(),
         format!(
@@ -66,7 +66,7 @@ fn other_language() -> String {
     [
         if_request(
             "load the addressing-findings skill with the skill tool",
-            "for Rust code load the rust-review skill with the skill tool, or call the rust-audit tool (the /rust-audit command) for a whole crate",
+            "for Rust code load the rust-review skill with the skill tool, or call the audit tool (the /audit command) for a whole project",
         ),
         recall_line(RECALL, FOR_FINDINGS),
         re_review_line(RE_REVIEW),
@@ -91,7 +91,7 @@ pub fn prompt(kind: Kind) -> String {
 pub fn reminder() -> String {
     reminder_line(
         "load the addressing-findings skill",
-        "rust-review or the rust-audit tool",
+        "rust-review or the audit tool",
         "the rust-review skill for Rust code, otherwise your own review pass over them in this session",
     )
 }

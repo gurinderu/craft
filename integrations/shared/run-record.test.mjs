@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {
   countBySeverity,
   summarizeFindings,
-  worstVerdict,
   reviewVerdict,
   indexProjection,
   selectPriorRounds,
@@ -64,56 +63,6 @@ test('summarizeFindings totals across severities', () => {
   const got = summarizeFindings([{ severity: 'High' }, { severity: 'Info' }, { severity: 'High' }])
   assert.equal(got.total, 3)
   assert.equal(got.bySeverity.High, 2)
-})
-
-test('worstVerdict picks the worst across mixed vocabularies', () => {
-  assert.equal(worstVerdict(['Approve', 'Concerns', 'At-risk']), 'Block')
-  assert.equal(worstVerdict(['Approve', 'Warning']), 'Warning')
-  assert.equal(worstVerdict(['Approve', 'Healthy', 'Clean']), 'Approve')
-  assert.equal(worstVerdict(['UB-found']), 'Block')
-  // An unrecognised verdict must never aggregate into the most permissive outcome: a persisted
-  // `INCOMPLETE (...)` folded back into `Approve` would rebuild the overclaim one layer up.
-  assert.equal(worstVerdict(['Approve', 'INCOMPLETE (no language profile)']), 'Warning')
-  assert.equal(worstVerdict(['Approve (INCOMPLETE)']), 'Warning')
-  assert.equal(worstVerdict(['Approve', 'wat']), 'Warning')
-  assert.equal(worstVerdict(['Approve', null]), 'Warning')
-})
-
-test('greenness is decided by the ONE authority — a canonical word plus a trailing clause is not green', () => {
-  // worstVerdict once tested greenness with a private SUBSTRING (/Approve|Healthy|Clean|Pass/i) that
-  // was LOOSER than GREEN_VERDICT (whole-string): an off-vocabulary green that leads with a canonical
-  // word but carries extra text — "Approve — all clean", "Clean, no UB detected" — passed the gate's
-  // demote step ungated (GREEN_VERDICT said not-green, so no evidence was required) yet aggregated
-  // here AS green. The two authorities are now one. This is the RED before worstVerdict adopts
-  // GREEN_VERDICT: the old substring returned 'Approve'.
-  assert.equal(worstVerdict(['Approve — all clean']), 'Warning')
-  assert.equal(worstVerdict(['Clean, no UB detected']), 'Warning')
-  assert.equal(worstVerdict(['Approve (with minor nits)']), 'Warning')
-  // ...while the bare canonical greens the whole-string authority DOES recognise still aggregate green.
-  assert.equal(worstVerdict(['Approve', 'Healthy', 'Clean', 'Pass']), 'Approve')
-})
-
-test('a dimension whose tool never ran does not aggregate to green', () => {
-  // `INCOMPLETE (not run)` is the verdict a rust-audit dimension returns when the tool it depends
-  // on is absent — cargo-semver-checks, cargo-hack, cargo-tree, the security toolchain, Miri.
-  // Those prompts used to say "return Approve", so an audit that checked nothing read as clean.
-  assert.equal(worstVerdict(['INCOMPLETE (not run)']), 'Warning')
-  assert.equal(worstVerdict(['Approve', 'Healthy', 'Clean', 'INCOMPLETE (not run)']), 'Warning')
-  // ...and it must not mask a real finding either way round.
-  assert.equal(worstVerdict(['INCOMPLETE (not run)', 'Block']), 'Block')
-  assert.equal(worstVerdict(['INCOMPLETE (not run)', 'UB-found']), 'Block')
-  // The other direction stays intact: a tool that RAN and found nothing is still green.
-  assert.equal(worstVerdict(['Approve', 'Clean', 'Healthy']), 'Approve')
-})
-
-test('worstVerdict over an empty set is INCOMPLETE, never Approve', () => {
-  // Zero verdicts means every dimension died or nothing ran — the absence of evidence, not consensus.
-  // Approve here would render a total outage as a pass.
-  assert.match(worstVerdict([]), /INCOMPLETE/)
-  assert.match(worstVerdict(null), /INCOMPLETE/)
-  assert.match(worstVerdict('not an array'), /INCOMPLETE/)
-  // and it must not fold back into green one layer up
-  assert.equal(worstVerdict([worstVerdict([])]), 'Warning')
 })
 
 test('reviewVerdict is driven by confirmed severities', () => {

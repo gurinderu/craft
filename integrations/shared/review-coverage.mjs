@@ -1,5 +1,5 @@
 // The telemetry section every engine's report leads with when a record write or read could not be confirmed:
-// the review driver (integrations/shared/cli-review-steps.mjs, integrations/shared/cli-review-record.mjs), rust-audit and triage-findings. Pure, so it
+// the review driver (integrations/shared/cli-review-steps.mjs, integrations/shared/cli-review-record.mjs) and the drivers of the triage and the audit (integrations/shared/cli-step-answer.mjs). Pure, so it
 // lives in a real module, bundled into the engines and tested on its own.
 
 // A run record is written by an agent shelling out to integrations/shared/craft-log-run.mjs, so the write can fail
@@ -16,8 +16,8 @@
 // confirmed", not "did not land": two of the three ways an entry gets here — an abandoned deadline
 // (the logger agent is NOT cancelled and may still write) and a malformed reply — are compatible with
 // a write that succeeded. Certainty we do not have is the same defect with the sign flipped.
-// It LEADS the report rather than trailing it: a consumer that truncates (rust-audit clips an
-// embedded review report to 4000 chars) would cut a tail marker off, leaving the silence intact.
+// It LEADS the report rather than trailing it: a consumer that truncates (one that clips an
+// embedded review report to a few thousand chars) would cut a tail marker off, leaving the silence intact.
 // Each line ends up at the head of a human-facing report, and its text is model-authored (a logger
 // agent quotes back what the script printed). Flattened and bounded so a reply cannot forge report
 // structure — a heading, a verdict line — above the verdict the engine actually computed.

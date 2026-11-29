@@ -5,15 +5,7 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { AUDIT_ARGS, runAudit } from './audit.ts'
 import { runOnBinary } from './binary-run.ts'
-import { runRustAudit } from './rust-audit.ts'
 import { runTriageFindings, TRIAGE_ARGS } from './triage-findings.ts'
-
-// The host as a workflow sees it from inside one tool call: every child session it opens nests under the calling
-// session (OpenCode's parentID, observed on 1.19.5 and 2.2.7); a call with no session leaves them top-level.
-export function nestedUnder(host: Host, parent: string | undefined): Host {
-  if (!parent) return host
-  return { ...host, runChild: req => host.runChild({ ...req, parentID: parent }) }
-}
 
 // The review, the triage and the audit are the craft binary's own drivers with its opencode backend (binary-run.ts);
 // the review first checks the repository's review profile (`craft init --propose`).
@@ -81,63 +73,26 @@ function runReview(host: Host, args: string, call: ToolCall): Promise<ToolAnswer
   })
 }
 
-// The tools that run on the craft binary's driver, their tasks child sessions read by the reply reader fixed for #626
-// (host-v2.ts), on both lines.
-const ON_BINARY = new Set(['review', 'triage-findings', 'audit'])
-
-// What the Rust audit answers on OpenCode 2.x, before any child session. Built here, without integrations/shared/, so a
-// plugin copy without it still answers. It is the plugin's own fan-out (orchestrator.ts), whose child sessions never
-// answered on 2.x; it goes with B7's last package (realm @nick/craft, nodes #562, #627).
-export function refusalOnV2(name: string): string {
-  return `⚠️ INCOMPLETE — craft's \`${name}\` is not yet enabled in OpenCode 2.x: its child sessions never answered in testing (craft 0.50.0, OpenCode 2.2.7), and it does not run on the child-session reader \`/craft-review\`, \`/audit\` and \`/triage-findings\` use. Until it is, use OpenCode 1.x, Claude Code, Codex or pi. Nothing ran.`
-}
-
-/**
- * The tools as the 2.x entry (`setup`) registers them: those on the binary as on 1.x; the Rust audit refuses up front
- * and says so in its description; all stay registered, to answer a call with why.
- */
-export const onV2 = (tools: readonly ToolSpec[]): ToolSpec[] =>
-  tools.map(spec =>
-    ON_BINARY.has(spec.name)
-      ? spec
-      : {
-          ...spec,
-          description: `Not available on OpenCode 2.x yet: craft's \`${spec.name}\` answers INCOMPLETE and runs nothing (use OpenCode 1.x, Claude Code, Codex or pi).`,
-          run: () => Promise.resolve(refusalOnV2(spec.name)),
-        },
-  )
-
 /** What a tool on the binary answers when craft's agents, commands and skills could not be registered (plugin-content.ts). */
 export function unregisteredAnswer(reason: string, name = 'review'): string {
   return `⚠️ INCOMPLETE — craft could not register its agents, commands and skills on this OpenCode: ${reason}. The ${name === 'review' ? 'review' : `\`${name}\` tool`} runs every task on craft's \`review-task\` agent, which is not there. Nothing ran.`
 }
 
 /**
- * The tools when the registration failed: each on the binary says why in its description and answer instead of running
- * into the binary's "not installed" refusal, which would send the user to reinstall a package that is installed.
+ * The tools when the registration failed: each says why in its description and answer instead of running into the
+ * binary's "not installed" refusal, which would send the user to reinstall a package that is installed.
  */
 export const withoutContent = (tools: readonly ToolSpec[], reason: string): ToolSpec[] =>
-  tools.map(spec =>
-    ON_BINARY.has(spec.name)
-      ? {
-          ...spec,
-          description: `Not available here: craft could not register its agents, commands and skills on this OpenCode (${reason}); a call answers INCOMPLETE and runs nothing.`,
-          run: () => Promise.resolve(unregisteredAnswer(reason, spec.name)),
-        }
-      : spec,
-  )
+  tools.map(spec => ({
+    ...spec,
+    description: `Not available here: craft could not register its agents, commands and skills on this OpenCode (${reason}); a call answers INCOMPLETE and runs nothing.`,
+    run: () => Promise.resolve(unregisteredAnswer(reason, spec.name)),
+  }))
 
 /** Each named argument optional: the binary refuses a call that names no source, or a source beside `run`. */
 const optional = (names: readonly string[]) => Object.fromEntries(names.map(n => [n, { optional: true }]))
 
 export const TOOLS: readonly ToolSpec[] = [
-  {
-    name: 'rust-audit',
-    description:
-      'Full Rust crate audit: fan out the craft review agents (reviewer, architecture, security, and Miri if unsafe is present) and synthesize one severity-ranked report. Optional arg `base` fixes the diff base ref.',
-    args: { base: { optional: true } },
-    run: (host, args, call) => runRustAudit(nestedUnder(host, call.sessionID), args['base'] === undefined ? {} : { base: args['base'] }),
-  },
   {
     name: 'triage-findings',
     description:

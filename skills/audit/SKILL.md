@@ -1,7 +1,7 @@
 ---
 name: audit
 description: >-
-  Audit a whole project in any language — every git-tracked file of the checkout as it stands, not a diff — through the `craft:audit` workflow: the Rust/Nix gate once over all of it (red: Block), each file to its profile (Rust, Nix, SQL, general), batches of whole files under a byte budget, every Medium-and-above finding verified, one report with a verdict. No sampling: what the budget did not buy or what failed is counted unread (unread.txt), the verdict INCOMPLETE, and run= reads just that. Posts nothing to a PR or issues; findings go to addressing-findings. Claude Code: the main session's Workflow tool, never a subagent; OpenCode: the audit tool (/audit); not in Codex. Use for code no diff review ever read — a release, a repository taken over, a part of a project (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or a PR (the review workflow); Miri, cargo-audit, semver or unused crates of a Rust crate stay with rust-audit for now.
+  Audit a whole project in any language — every git-tracked file of the checkout as it stands, not a diff — through the `craft:audit` workflow: the Rust/Nix gate once over all of it (red: Block), each file to its profile (Rust, Nix, SQL, general), batches of whole files under a byte budget, every Medium-and-above finding verified, one report with a verdict. No sampling: what the budget did not buy or what failed is counted unread (unread.txt), the verdict INCOMPLETE, and run= reads just that. Posts nothing to a PR or issues; findings go to addressing-findings. Claude Code: the main session's Workflow tool, never a subagent; OpenCode: the audit tool (/audit); not in Codex. Use for code no diff review ever read — a release, a repository taken over, a part of a project (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or a PR (the review workflow).
 ---
 
 # audit — the whole project, as it stands
@@ -49,9 +49,6 @@ by a new audit — `run=` on it says so instead of resuming.
 - Any language: one audit covers every profile the project's files fall under, in one run.
 - **Not** for a change: a branch or a PR goes to the `craft:review` workflow, which reads the
   diff and builds on earlier rounds.
-- **Not yet** for the Rust-only dimensions — Miri, cargo-audit/deny/geiger, semver, unused crates,
-  the build matrix, inter-crate contracts: those stay with the `craft:rust-audit` workflow until
-  the audit carries them. Run both when you need both.
 
 ## Launch
 

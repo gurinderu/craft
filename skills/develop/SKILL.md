@@ -222,9 +222,7 @@ Print one line per round: `develop: round <n>/4 (<whole diff | delta since <sha>
 Only after the loop converged, and once. Always, for every diff, the `craft:review` workflow over
 the whole branch diff with `{ base: <trunk>, strict: true, fresh: true }` — no `delta`, no `path`: the
 harsh maintainability bar over every profile (`fresh`: without it the run would chain to the loop and
-scan the last delta only). For a diff that touches Rust, the `craft:rust-audit` workflow,
-`{ base: <trunk> }`, may run beside it (it reviews the Rust crates only); it never replaces the
-`craft:review` run. The project's declared reviewer (or its rule for the last review before a PR),
+scan the last delta only). The project's declared reviewer (or its rule for the last review before a PR),
 when there is one, runs beside it over the same diff — in addition, never instead. Both verdicts
 count: a Medium+ finding from either side stays open.
 
@@ -265,7 +263,7 @@ project's rules on pushing and opening PRs (and on asking first) apply unchanged
 Once `gh pr create` has opened the PR, craft's hook asks GitHub for the PR's head and base and looks in
 the run store for a finished, full `craft:review` run of that head and the PR's whole change (not delta,
 light, path-scoped, dirty, partial, nested, INCOMPLETE or PARTIAL COVERAGE, over the PR's base); a
-`craft:rust-audit` run does not count. It says when there is none, naming the branch's last run, or
+`craft:audit` run does not count. It says when there is none, naming the branch's last run, or
 when it could not check — even when the project's declared reviewer also ran in phase 5. That line goes to the
 human as it is, with the offer to run the review; a declared reviewer's verdict does not answer it.
 

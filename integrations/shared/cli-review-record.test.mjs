@@ -14,9 +14,9 @@ import { asBinaryFiling } from './logger-replay.mjs'
 import { repoKey } from './repo-key.mjs'
 import { fingerprint } from './run-record.mjs'
 import { branchRuns } from './match-external-runs.mjs'
-import { reviewResult, verdictLine } from './rust-audit-verdict.mjs'
-import { cliDegraded } from './rust-audit-nested.mjs'
-import { limitInReport } from './limit-report.mjs'
+
+/** The first line under an answer's `## Verdict` heading, null when it has none. @param {unknown} report */
+const verdictLine = report => /^## Verdict[ \t]*\n+[ \t]*(\S.*)$/m.exec(String(report ?? ''))?.[1]?.trim() ?? null
 
 /** @type {string[]} */
 const made = []
@@ -132,7 +132,6 @@ test('the record carries the findings by severity, a ledger row each and the unc
 test('the answer opens with a verdict block the report readers parse, naming why when nothing was reviewed', async () => {
   const red = await cliRun()
   assert.equal(verdictLine(red.engine.report), '⛔ Block')
-  assert.equal(reviewResult('d', red.engine.report).verdict, 'Block')
   const why = '⚠️ INCOMPLETE — NOTHING WAS REVIEWED — none of the 1 changed file(s) match a supported language profile (this engine reviews Rust only)'
   const none = await cliRun({ over: { verdict: 'INCOMPLETE (no language profile)', line: why, findings: [], uncovered: ['main.py'] } })
   assert.equal(verdictLine(none.engine.report), why, "the binary's own line, not a bare INCOMPLETE")
@@ -141,7 +140,6 @@ test('the answer opens with a verdict block the report readers parse, naming why
     'Approve (PARTIAL COVERAGE) — 1 changed file(s) matched no language profile and were NOT reviewed (app.py): this verdict covers only the files the Rust profile reviewed'
   const some = await cliRun({ over: { verdict: 'Approve (PARTIAL COVERAGE)', line: partial, findings: [] } })
   assert.equal(verdictLine(some.engine.report), `⚠️ ${partial}`)
-  assert.equal(reviewResult('d', some.engine.report).verdict, 'Warning', 'a partial coverage voids a green verdict')
 })
 
 test("the caller's depth reaches `craft review start`; without one the binary's default stands", async () => {
@@ -656,7 +654,7 @@ test('a lost submit whose status the service agent returned empty or not at all 
   }
 })
 
-test('a run read only briefly keeps what a parent reads a weaker run by: degraded notes, the stop and the worktree', async () => {
+test('a run read only briefly keeps what says it ran weaker: degraded notes, the stop and the worktree', async () => {
   const note = 'round 1: 2 task(s) on `rust-reviewer` ran on the default agent type instead, without its rubric (no type) — the report says so'
   const run = await lostSubmit({
     'step:status': cutStatus(),
@@ -670,8 +668,8 @@ test('a run read only briefly keeps what a parent reads a weaker run by: degrade
     }),
   })
   assert.match(run.report, /⚠️ Degraded: /)
-  assert.deepEqual(cliDegraded(run.report), [{ agent: 'rust-reviewer', count: 2, error: 'no type' }])
-  assert.match(limitInReport(run.report), /limit/i)
+  assert.ok(run.report.includes(`- ${note}`), run.report)
+  assert.match(run.report, /stopped: usage limit reached \(You've hit your session limit · resets 5pm\)/)
   assert.match(run.report, /reviewed in craft's own worktree \/w\./)
   assert.match(run.report, /⚠️ PR comments: 1 of 2 defect\(s\) posted/)
   assert.match(run.report, /Doubtful: 1 finding\(s\) held back/)

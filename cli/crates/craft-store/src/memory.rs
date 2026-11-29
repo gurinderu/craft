@@ -6,7 +6,7 @@ use crate::js::{Js, Obj};
 
 /// The order the engines' memory source holds its keys in, as `readMemoryRecall` sets them and
 /// `acceptedMemory`, `withPassed` and `withDerived` add theirs after (the kinds re-added last),
-/// then a launcher's degraded recall as `rust-audit` notes it.
+/// then a launcher's degraded recall.
 const ORDER: [&str; 14] = [
     "source",
     "count",

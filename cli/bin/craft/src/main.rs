@@ -114,7 +114,7 @@ enum ReviewCommand {
     /// craft-finding marker, and record the choice in that record.
     Post(post::PostArgs),
     /// Run only the mechanical gate over the change and print how it came out: no run, no lens,
-    /// no record (rust-audit's one gate for a workspace whose crates it reviews with `--no-gate`).
+    /// no record (a launcher's one gate for a workspace whose parts it reviews with `--no-gate`).
     Gate(steps::GateArgs),
     /// Run one probe agent end to end through a backend, with the progress view.
     Probe(ReviewArgs),

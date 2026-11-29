@@ -95,7 +95,7 @@ function unitOption(a) {
 }
 
 /**
- * The directory of the change to review (`path`, as rust-audit scopes a crate's review), passed through as `--path`;
+ * The directory of the change to review (`path`, as a parent scopes a crate's review), passed through as `--path`;
  * the binary reads it repository-relative, or absolute inside the repository, and refuses one outside it.
  * @param {Record<string, unknown>} a @returns {{ path: string } | { refused: string }}
  */

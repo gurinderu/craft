@@ -94,7 +94,7 @@ function output(cmd: string, args: string[], input: object | null, env: Env): Pr
 }
 
 /**
- * The hook's core. `engineSessions` are the sessions the plugin's own workflows opened (orchestrator.ts): their
+ * The hook's core. `engineSessions` are the sessions the plugin's own workflows opened (child-run.ts): their
  * agents are the loop and hear nothing, as the Workflow tool's do in Claude Code.
  */
 export function workHook(directory: string, engineSessions: ReadonlySet<string>, home: string = homedir(), env: Env = process.env): WorkHook {

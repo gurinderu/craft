@@ -1,6 +1,6 @@
-// Every agent triage-findings and rust-audit spawn names its model (realm `@nick/craft`, node #553). An agent with
+// Every agent triage-findings spawns names its model (realm `@nick/craft`, node #553). An agent with
 // no `model` runs on the launching session's model, so a triage started from a session on another model ran on that
-// model throughout, its cost and judgement set by whoever launched it. These run both engines through the engine
+// model throughout, its cost and judgement set by whoever launched it. These run the engine through the engine
 // harness on paths that reach every dispatch they make and hold each dispatched agent — not a list of labels — to an
 // explicit model, so a call added later without one fails here, then pin each step's own model. The review engine's
 // pins (the model the binary names per task, the service steps' haiku) are covered by the `cli-review-*` tests.
@@ -66,59 +66,4 @@ test('triage-findings: every agent it spawns — service steps, the binary’s t
   for (const l of ['gather-report', 'recall']) assert.equal(modelOf(r, l), 'sonnet', l)
   for (const l of ['validate-0', 'plan']) assert.equal(modelOf(r, l), 'opus', l)
   for (const l of ['step:start', 'step:submit', 'step:status']) assert.equal(modelOf(r, l), 'haiku', l)
-})
-
-test('rust-audit: every agent it spawns, every dimension dispatched, names its model', async () => {
-  const green = { verdict: 'Approve', summary: 'ok', findings: [], evidence: 'Evidence: ran it' }
-  const crate = { name: 'a', path: 'crates/a' }
-  const r = await runEngine('rust-audit', {
-    args: {},
-    script: {
-      scout: {
-        baseRef: '',
-        hasUnsafe: true,
-        crates: [crate, { name: 'b', path: 'crates/b' }],
-        changedCrates: [],
-        edges: [{ from: 'a', to: 'b' }],
-        repoRoot: '/r',
-        notes: 'n',
-      },
-      workflow: () => '## Verdict\n✅ Approve',
-      'unused-crates:find': { ...green, findings: [{ severity: 'Low', title: 'unused-dep: x in a', location: 'crates/a/Cargo.toml:3', detail: 'd' }] },
-      'unused-crates:verify': { confirmedUnused: true, evidence: 'grep found no use', removal: 'drop x' },
-      synthesis: 'the audit body',
-      'memory-recall': { backend: 'repo', why: 'w', decisions: [] },
-      '*': green,
-    },
-  })
-  const labels = new Set(agentCalls(r).map(c => c.label.replace(/[:#].*$/, '')))
-  for (const l of [
-    'scout',
-    'memory-recall',
-    'contract',
-    'crate-decomposition',
-    'architecture',
-    'security',
-    'miri',
-    'semver',
-    'build-matrix',
-    'deps',
-    'unused-crates',
-    'tests-cov',
-    'synthesis',
-  ]) {
-    assert.ok(labels.has(l), `the run reaches ${l}`)
-  }
-  assert.ok(
-    agentCalls(r).some(c => c.label.startsWith('unused-crates:verify')),
-    'the run reaches the unused-crates verifier',
-  )
-  assertPinned(r)
-  // The scout is mechanics on haiku; the recall and the tool-running dimensions on sonnet; the judgement steps,
-  // the verifier and the synthesis that writes the report the human reads on opus.
-  assert.equal(modelOf(r, 'scout'), 'haiku', 'scout')
-  for (const l of ['memory-recall', 'semver', 'build-matrix', 'deps', 'unused-crates:find', 'tests-cov']) assert.equal(modelOf(r, l), 'sonnet', l)
-  for (const l of ['contract', 'architecture', 'security', 'miri', 'crate-decomposition', 'unused-crates:verify', 'synthesis']) {
-    assert.equal(modelOf(r, l), 'opus', l)
-  }
 })

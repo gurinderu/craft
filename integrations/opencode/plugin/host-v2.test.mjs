@@ -2,7 +2,7 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { ChildSessionFailed, finishedReply, v2Host, v2Setup, v2Tool } from './host-v2.ts'
-import { onV2, TOOLS } from './tools.ts'
+import { TOOLS } from './tools.ts'
 
 const assistant = (/** @type {string} */ text) => ({
   type: 'assistant',
@@ -283,13 +283,12 @@ test('a deadline interrupts the session and stops the polling', async () => {
   assert.deepEqual(f.sent.at(-1), ['interrupt', { sessionID: 'ses_1' }])
 })
 
-test('the Rust audit on the 2.x entry refuses up front and says so; the review, the triage and the audit run on the binary', async () => {
+test('the review, the triage and the audit register on the 2.x entry and run on the binary', async () => {
   const f = fakeCtx()
-  await v2Setup(f.ctx, onV2(TOOLS), { childCreated: () => {}, compacted: async () => {}, message: async () => {} })
+  await v2Setup(f.ctx, TOOLS, { childCreated: () => {}, compacted: async () => {}, message: async () => {} })
   assert.deepEqual(
     f.tools.map(t => t.name),
-    ['rust-audit', 'triage-findings', 'audit', 'review'],
-    'all four stay registered',
+    ['triage-findings', 'audit', 'review'],
   )
   for (const name of ['review', 'triage-findings', 'audit'])
     assert.match(
@@ -297,14 +296,6 @@ test('the Rust audit on the 2.x entry refuses up front and says so; the review, 
       /each task runs as a child session of this session/,
       `${name} runs child sessions, not opencode run`,
     )
-  const rustAudit = f.tools.find(t => t.name === 'rust-audit')
-  assert.ok(rustAudit)
-  const out = await rustAudit.execute({}, { sessionID: 'ses_set', messageID: 'm', id: 'c', agent: 'build', signal: new AbortController().signal })
-  assert.match(
-    out.content[0].text,
-    /INCOMPLETE — craft's `rust-audit` is not yet enabled in OpenCode 2\.x: .*use OpenCode 1\.x, Claude Code, Codex or pi\. Nothing ran\./,
-  )
-  assert.match(rustAudit.description, /^Not available on OpenCode 2\.x yet/)
   assert.equal(f.sent.filter(s => /** @type {unknown[]} */ (s)[0] === 'create').length, 0)
 })
 

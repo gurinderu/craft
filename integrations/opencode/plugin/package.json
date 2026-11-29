@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "craft's Rust audit/triage workflows as a contained opencode plugin.",
+  "description": "craft's review, triage and audit workflows as a contained opencode plugin.",
   "scripts": {
     "typecheck": "tsc --noEmit"
   },

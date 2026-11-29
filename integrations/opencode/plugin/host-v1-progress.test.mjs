@@ -167,7 +167,7 @@ test('the triage and the audit, on the binary as the review is, show their notic
 
 test('other tools keep metadata without review notifications', async () => {
   const f = fixture()
-  f.spec.name = 'rust-audit'
+  f.spec.name = 'other-tool'
   const running = f.start()
   f.progress('half')
   f.resolve({ title: 'end', output: 'ok' })

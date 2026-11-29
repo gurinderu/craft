@@ -77,10 +77,9 @@ fn the_shipped_engines_launch_only_under_the_prefix_and_every_engine_that_launch
         }
         kinds.extend(found.iter().map(|s| s.kind));
     }
-    assert!(
-        kinds.contains(&SiteKind::Launcher) && kinds.contains(&SiteKind::Agent),
-        "{kinds:?}"
-    );
+    // No shipped engine nests a workflow since the Rust audit went: the launcher's sites
+    // are held by the fixtures of `shapes.rs` and `edges.rs`.
+    assert!(kinds.contains(&SiteKind::Agent), "{kinds:?}");
     assert_eq!(problems(&engines(), &known).1, Vec::<String>::new());
 }
 

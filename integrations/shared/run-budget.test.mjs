@@ -85,24 +85,6 @@ test("review: each submit tells the binary the run's own tokens, not the session
   )
 })
 
-test("rust-audit: the audit's record carries the pool's growth since its start, exactly", async () => {
-  const green = { verdict: 'Approve', summary: 'ok', findings: [], evidence: 'Evidence: ran it' }
-  const scout = { baseRef: 'main', hasUnsafe: false, crates: [{ name: 'a', path: 'crates/a' }], changedCrates: [], edges: [], repoRoot: '/r', notes: 'n' }
-  const r = await runEngine('rust-audit', {
-    args: { priorDecisions: [], _recalled: true },
-    budgetSpent: BEFORE,
-    script: { workflow: () => '## Verdict\n✅ Approve', '*': green, scout },
-  })
-  const logger = r.calls.findIndex(c => /craft-log-run/.test(c.prompt))
-  assert.ok(logger > 0 && r.calls.slice(0, logger).every(c => !c.threw))
-  const rec = filedRecord(r)
-  assert.deepEqual(
-    [rec.outputTokens, rec.outputTokensScope],
-    [logger * CALL_SPEND, 'turn-delta'],
-    'every dispatch before the record, none of the session before the run, and marked as such',
-  )
-})
-
 test('review: a nested run (_via) tells the binary no tokens', async () => {
   const lens = {
     id: 'lens-intent',
@@ -113,7 +95,7 @@ test('review: a nested run (_via) tells the binary no tokens', async () => {
     answerFile: `${RUN}/answers/lens-intent.json`,
   }
   const run = await runEngine('review', {
-    args: { repo: '/work/repo', base: 'origin/main', craftBin: '/opt/craft', _via: 'rust-audit' },
+    args: { repo: '/work/repo', base: 'origin/main', craftBin: '/opt/craft', _via: 'parent-engine' },
     budgetSpent: BEFORE,
     script: {
       'step:locate': ran('root=/home/u/.claude/plugins/cache/craft/craft/0.40.1\n'),
@@ -143,7 +125,7 @@ test("review: a nested run's resume tells the binary no tokens on any submit", a
     answerFile: `${RUN}/answers/l.json`,
   }
   const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft', run: RUN, _via: 'rust-audit' },
+    args: { craftBin: '/opt/craft', run: RUN, _via: 'parent-engine' },
     budgetSpent: BEFORE,
     script: {
       'step:resume': ran({ run: RUN, tasks: [lens], done: false }),
@@ -163,10 +145,7 @@ test("review: a nested run's resume tells the binary no tokens on any submit", a
   for (const p of submits) assert.doesNotMatch(p, /--output-tokens/, 'a nested resume is no more its own pool than its start')
 })
 
-for (const [engine, args] of /** @type {Array<[string, Record<string, unknown>]>} */ ([
-  ['rust-audit', { repo: '/elsewhere' }],
-  ['triage-findings', { report: '/tmp/r.md', bogus: true }],
-])) {
+for (const [engine, args] of /** @type {Array<[string, Record<string, unknown>]>} */ ([['triage-findings', { report: '/tmp/r.md', bogus: true }]])) {
   test(`${engine}: a refusal's record spends nothing of the session before it`, async () => {
     const r = await runEngine(engine, { args, budgetSpent: BEFORE })
     const rec = filedRecord(r)
@@ -187,12 +166,12 @@ test("review: the record the engine files itself carries the pool's growth and i
   assert.equal(top.verdict, 'INCOMPLETE')
   assert.ok(typeof top.outputTokens === 'number' && top.outputTokens < BEFORE, String(top.outputTokens))
   assert.equal(top.outputTokensScope, 'turn-delta')
-  const nested = filedRecord(await unfinished({ _via: 'rust-audit' }))
+  const nested = filedRecord(await unfinished({ _via: 'parent-engine' }))
   assert.deepEqual([nested.verdict, nested.outputTokens, 'outputTokensScope' in nested], ['INCOMPLETE', null, false])
 })
 
 test("review: a nested review's refusal files no tokens", async () => {
-  const r = await runEngine('review', { args: { bogus: true, _via: 'rust-audit' }, budgetSpent: BEFORE })
+  const r = await runEngine('review', { args: { bogus: true, _via: 'parent-engine' }, budgetSpent: BEFORE })
   const rec = filedRecord(r)
   assert.deepEqual([rec.verdict, rec.outputTokens, 'outputTokensScope' in rec], ['INCOMPLETE (argument refused)', null, false])
 })

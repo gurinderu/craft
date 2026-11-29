@@ -102,7 +102,6 @@ test("the shipped review-task agent's file denies the fourteen entries of its to
       'question',
       '*_*',
       'review',
-      'rust-audit',
       'triage-findings',
       'audit',
       'execute',
@@ -170,7 +169,6 @@ test('the package registers the agents, /craft-review and the other commands, an
       'question deny',
       '*_* deny',
       'review deny',
-      'rust-audit deny',
       'triage-findings deny',
       'audit deny',
       'execute deny',
@@ -179,7 +177,7 @@ test('the package registers the agents, /craft-review and the other commands, an
     ],
   )
   assert.equal(f.agents.get('rust-reviewer').mode, 'subagent')
-  assert.deepEqual([...f.commands.keys()].sort(), ['audit', 'craft-review', 'rust-audit', 'triage-findings'])
+  assert.deepEqual([...f.commands.keys()].sort(), ['audit', 'craft-review', 'triage-findings'])
   await f.commands.get('craft-review').execute({ sessionID: 'ses_1', prompt: { text: ' --base main ' }, delivery: 'queue' })
   const sent = /** @type {any} */ (f.prompts[0])
   assert.equal(sent.sessionID, 'ses_1')

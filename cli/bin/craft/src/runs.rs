@@ -39,7 +39,7 @@ pub struct FilterArgs {
     pub project: Option<String>,
     #[arg(long)]
     pub branch: Option<String>,
-    /// The workflow name: review, triage-findings, rust-audit, …
+    /// The workflow name: review, triage-findings, audit, …
     #[arg(long)]
     pub name: Option<String>,
     /// The craft version.

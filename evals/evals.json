@@ -54,7 +54,7 @@
   },
   {
     "skills": ["addressing-findings"],
-    "query": "The rust-audit report came back with about a dozen findings. Help me triage them and work through the fixes one by one.",
+    "query": "The audit report came back with about a dozen findings. Help me triage them and work through the fixes one by one.",
     "expected_behavior": [
       "Selects addressing-findings (its gather → normalize → triage → fix → verify loop) and triages through the triage-findings workflow in the main session, never in a subagent.",
       "Delegates the how-to-fix of each finding to the relevant topic skill.",

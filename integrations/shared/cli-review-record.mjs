@@ -125,7 +125,7 @@ const changeKept = o => ({ base: o.base ?? '', path: o.path ?? '' })
 const hostOf = r => r || 'claude-code'
 
 // The order the engines set a memory source's keys in (`readMemoryRecall`, `acceptedMemory`, `withPassed`, `withDerived`
-// in integrations/shared/memory-recall.mjs, then a launcher's degraded recall as rust-audit notes it): a record keeps it
+// in memory-recall.mjs, the JavaScript the binary replaced, then a launcher's degraded recall): a record keeps it
 // whatever order the binary's step gave them, as the Rust writer does (cli/crates/craft-store/src/memory.rs; realm
 // @nick/craft, node #250).
 const MEMORY_ORDER = [
@@ -162,7 +162,7 @@ function orderedMemory(m) {
 
 /**
  * The record of a run that ended with `o`. The project and the git identity are the logger script's to stamp, never
- * the record's. A run a parent engine launched (`_via`, as rust-audit launches its per-crate reviews) is filed nested,
+ * the record's. A run a parent engine launched (`_via`) is filed nested,
  * naming the parent. Its `runtime` is the host its tasks ran in: `craft review run`'s backend (codex, pi, opencode),
  * else Claude Code, whose engine drives the binary itself.
  * @param {Outcome} o @param {{ craftVersion: string, depth: string, strict: boolean, via: string | null, outputTokens: number | null, outputTokensScope?: string, runtime?: string }} at

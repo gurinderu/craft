@@ -1,13 +1,13 @@
 // The tools the plugin registers: the review runs the craft binary through bin/craft (here onto a fake binary named
 // by CRAFT_BIN) on the caller's model, its tasks child sessions of the caller on both lines, as the triage's and the
-// audit's do (triage-findings.test.mjs, audit.test.mjs), and the Rust audit nests its children under the caller.
+// audit's do (triage-findings.test.mjs, audit.test.mjs).
 import { afterEach, test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writeExecutable } from '../../shared/write-executable.mjs'
-import { TOOLS, nestedUnder, onV2, withoutContent } from './tools.ts'
+import { TOOLS, withoutContent } from './tools.ts'
 
 /** @param {import('./host.ts').ModelRef} [model] @returns {import('./host.ts').Host & { asked: import('./host.ts').ChildRequest[] }} */
 function fakeHost(model) {
@@ -210,23 +210,14 @@ test('CRAFT_OPENCODE_MODELS keeps the session model off the flags: the binary ma
   assert.equal(fs.readFileSync(argv, 'utf8').trim(), 'review run --backend opencode --events json --delegate --base main --agents review-task')
 })
 
-test('the plugin offers the review beside the Rust audit, the triage and the audit', () => {
+test('the plugin offers the review beside the triage and the audit', () => {
   assert.deepEqual(
     TOOLS.map(t => t.name),
-    ['rust-audit', 'triage-findings', 'audit', 'review'],
+    ['triage-findings', 'audit', 'review'],
   )
 })
 
-test('the Rust audit nests its children under the caller too, and keeps the rest of the host', async () => {
-  const host = fakeHost()
-  const nested = nestedUnder(host, 'ses_caller')
-  await nested.runChild({ title: 't', agent: 'rust-reviewer', prompt: 'x' })
-  assert.equal(host.asked[0]?.parentID, 'ses_caller')
-  assert.equal(nested.directory, os.tmpdir())
-  assert.equal(nestedUnder(host, undefined), host, 'no caller: the host as it is')
-})
-
-test('when the registration failed, each tool on the binary says why and runs nothing; the Rust audit stays', async () => {
+test('when the registration failed, each tool says why and runs nothing', async () => {
   const argv = fakeBinary()
   const tools = withoutContent(TOOLS, 'no skill editor')
   for (const name of ['review', 'triage-findings', 'audit']) {
@@ -240,10 +231,6 @@ test('when the registration failed, each tool on the binary says why and runs no
     assert.doesNotMatch(answer, /plugin add/)
   }
   assert.equal(fs.existsSync(argv), false, 'the binary never ran')
-  assert.deepEqual(
-    tools.filter(t => t.name === 'rust-audit'),
-    TOOLS.filter(t => t.name === 'rust-audit'),
-  )
 })
 
 /** A fake binary that, given --delegate, hands out one task and keeps the reply it reads. @returns {string} its argv file */
@@ -262,43 +249,32 @@ function delegatingBinary() {
 /** A host that lists `agents` and records the caller on `model`. @param {string[]} agents @param {import('./host.ts').ModelRef} [model] */
 const listing = (agents, model) => ({ ...fakeHost(model), agents: () => Promise.resolve(agents) })
 
-test('on both lines the review hands the binary the agents listed and runs each task as a child session of the caller', async () => {
-  /** @type {[string, readonly import('./host.ts').ToolSpec[]][]} */
-  const lines = [
-    ['1.x', TOOLS],
-    ['2.x', onV2(TOOLS)],
-  ]
-  for (const [line, tools] of lines) {
-    const argv = delegatingBinary()
-    const review = tools.find(t => t.name === 'review')
-    assert.ok(review)
-    assert.match(review.description, /each task runs as a child session of this session/, line)
-    assert.doesNotMatch(review.description, /opencode run` on/, line)
-    const host = listing(['build', 'review-task'], { providerID: 'p', modelID: 'm', variant: 'high' })
-    await review.run(host, { args: '--base main' }, { sessionID: 'ses_caller' })
-    assert.equal(
-      fs.readFileSync(argv, 'utf8').trim(),
-      'review run --backend opencode --events json --delegate --base main --models p/m#high --agents build,review-task',
-      `${line}: the caller's model goes to the binary with its variant`,
-    )
-    const [child] = host.asked
-    assert.ok(child, line)
-    assert.equal(child.parentID, 'ses_caller', line)
-    assert.equal(child.agent, 'review-task', line)
-    assert.match(child.prompt, /^WORKING DIRECTORY: this task reviews the repository at the absolute path "\/wt"/, line)
-    assert.deepEqual(child.model, { providerID: 'p', modelID: 'm', variant: 'high' }, `${line}: a task naming no model runs on the caller's`)
-    assert.equal(fs.readFileSync(path.join(path.dirname(argv), 'reply'), 'utf8').trim(), JSON.stringify({ key: 1, text: 'done' }), line)
-  }
+test('the review hands the binary the agents listed and runs each task as a child session of the caller', async () => {
+  const line = 'the review'
+  const argv = delegatingBinary()
+  const review = TOOLS.find(t => t.name === 'review')
+  assert.ok(review)
+  assert.match(review.description, /each task runs as a child session of this session/, line)
+  assert.doesNotMatch(review.description, /opencode run` on/, line)
+  const host = listing(['build', 'review-task'], { providerID: 'p', modelID: 'm', variant: 'high' })
+  await review.run(host, { args: '--base main' }, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(argv, 'utf8').trim(),
+    'review run --backend opencode --events json --delegate --base main --models p/m#high --agents build,review-task',
+    `${line}: the caller's model goes to the binary with its variant`,
+  )
+  const [child] = host.asked
+  assert.ok(child, line)
+  assert.equal(child.parentID, 'ses_caller', line)
+  assert.equal(child.agent, 'review-task', line)
+  assert.match(child.prompt, /^WORKING DIRECTORY: this task reviews the repository at the absolute path "\/wt"/, line)
+  assert.deepEqual(child.model, { providerID: 'p', modelID: 'm', variant: 'high' }, `${line}: a task naming no model runs on the caller's`)
+  assert.equal(fs.readFileSync(path.join(path.dirname(argv), 'reply'), 'utf8').trim(), JSON.stringify({ key: 1, text: 'done' }), line)
 })
 
-test('on both lines the review refuses before anything runs when the agents cannot be listed or lack review-task', async () => {
-  for (const tools of [TOOLS, onV2(TOOLS)]) await refusesWithoutAgents(tools)
-})
-
-/** @param {readonly import('./host.ts').ToolSpec[]} tools */
-async function refusesWithoutAgents(tools) {
+test('the review refuses before anything runs when the agents cannot be listed or lack review-task', async () => {
   const argv = fakeBinary()
-  const review = tools.find(t => t.name === 'review')
+  const review = TOOLS.find(t => t.name === 'review')
   assert.ok(review)
   const refusedBy = async (/** @type {import('./host.ts').Host} */ host) => {
     fs.rmSync(argv, { force: true })
@@ -318,22 +294,6 @@ async function refusesWithoutAgents(tools) {
   assert.match(await refusedBy(unlisting), /cannot list this OpenCode's agents/)
   await review.run(listing(['review-task']), {}, { sessionID: 'ses_caller' })
   assert.equal(fs.existsSync(argv), true, 'with review-task listed, it runs')
-}
-
-test('on 2.x the Rust audit alone says it is not yet enabled, and why; the tools on the binary stay as on 1.x', async () => {
-  const v2 = onV2(TOOLS)
-  const refused = v2.filter(t => t.run !== TOOLS.find(o => o.name === t.name)?.run)
-  assert.deepEqual(
-    refused.map(t => t.name),
-    ['rust-audit'],
-  )
-  const answer = await refused[0]?.run(fakeHost(), {}, {})
-  assert.ok(typeof answer === 'string')
-  assert.match(
-    answer,
-    /`rust-audit` is not yet enabled in OpenCode 2\.x: .*it does not run on the child-session reader `\/craft-review`, `\/audit` and `\/triage-findings` use/,
-  )
-  assert.doesNotMatch(answer, /opencode run/)
 })
 
 test("a caller whose model cannot be read is said in the answer; the review runs on OpenCode's default", async () => {
@@ -350,7 +310,7 @@ test("a caller whose model cannot be read is said in the answer; the review runs
   )
 })
 
-test("on 2.x the review's --concurrency caps its children too", async () => {
+test("the review's --concurrency caps its children", async () => {
   fakeBinary()
   const bin = process.env['CRAFT_BIN']
   assert.ok(bin)
@@ -360,7 +320,7 @@ test("on 2.x the review's --concurrency caps its children too", async () => {
     bin,
     `#!/bin/sh\nif [ "$1" = init ]; then printf '{"exists":true}\\n'; exit 0; fi\necho '${task(1)}' >&2\necho '${task(2)}' >&2\nread -r a; read -r b\nprintf '## Verdict\\n\\nApprove\\n'\n`,
   )
-  const review = onV2(TOOLS).find(t => t.name === 'review')
+  const review = TOOLS.find(t => t.name === 'review')
   assert.ok(review)
   const most = async (/** @type {string} */ args) => {
     let live = 0

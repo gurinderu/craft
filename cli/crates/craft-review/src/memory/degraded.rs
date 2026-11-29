@@ -2,7 +2,7 @@
 //! backend query failed (`queryError`) or its agent gave no answer, it read only part of what the
 //! backend held (`truncated`), or the launcher's own recall was such (`--recall-degraded`). Each is
 //! a bounded one-line note and makes the run's memory degraded, never read as the project having
-//! none, as `integrations/shared/recall-degraded.mjs` words it.
+//! none, as `recall-degraded.mjs` (the JavaScript the binary replaced) words it.
 
 use super::MemorySource;
 use super::judge::clip;

@@ -1,4 +1,4 @@
-//! A review of one directory of the change (`path`), as a rust-audit reviews each crate: only that
+//! A review of one directory of the change (`path`), as a parent engine reviews each crate: only that
 //! crate's files are reviewed, the scout is told the scope, the lenses read only its files, and
 //! its round chain is its own.
 #![expect(

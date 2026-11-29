@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { LOCK, STALE_MS, TIMEOUT_MS, appendIndexLine, withIndexLock } from './index-lock.mjs'
+import { LOCK, STALE_MS, TIMEOUT_MS, withIndexLock } from './index-lock.mjs'
 import { TURNS } from './index-turn.mjs'
 
 /** @type {string[]} */
@@ -42,7 +42,7 @@ test('an append from another process during a rewrite waits for it and is not lo
     const child = spawn(process.execPath, [
       '--input-type=module',
       '-e',
-      `import { appendIndexLine } from ${JSON.stringify(mod)}; appendIndexLine(${JSON.stringify(store)}, '{"n":2}')`,
+      `import fs from 'node:fs'; import { withIndexLock } from ${JSON.stringify(mod)}; withIndexLock(${JSON.stringify(store)}, () => fs.appendFileSync(${JSON.stringify(index)}, '{"n":2}\\n'))`,
     ])
     exited = new Promise(resolve => child.on('exit', resolve))
     busy(1500) // the child is up and trying to append now
@@ -60,7 +60,7 @@ test('a stale lock left by a dead writer is taken over; a live one makes the wri
   fs.writeFileSync(lock, '1\n')
   const old = new Date(Date.now() - 60_000)
   fs.utimesSync(lock, old, old)
-  appendIndexLine(store, '{"n":1}')
+  withIndexLock(store, () => fs.appendFileSync(path.join(store, 'index.jsonl'), '{"n":1}\n'))
   assert.equal(fs.readFileSync(path.join(store, 'index.jsonl'), 'utf8'), '{"n":1}\n')
   fs.writeFileSync(lock, '1\n')
   assert.throws(() => withIndexLock(store, () => 0, { timeoutMs: 100 }), /stays locked: held by another writer/)

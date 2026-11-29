@@ -1,10 +1,6 @@
 // Canonical, tested helpers for building craft run records. The engines import them and esbuild bundles
 // them in (integrations/shared/build-engines.mjs): this file is the only copy.
 
-// Greenness has ONE authority, audit-evidence's GREEN_VERDICT (realm @nick/craft, #53): worstVerdict
-// reads it from there, and an engine that bundles worstVerdict bundles GREEN_VERDICT with it.
-import { GREEN_VERDICT } from './audit-evidence.mjs'
-
 /** @param {unknown} v @returns {unknown[]} */
 const entryList = v => (Array.isArray(v) ? v : [])
 
@@ -122,66 +118,6 @@ export function argumentRefusal({ engine, why, notRun, craftVersion, outputToken
     },
     report: [`## Verdict`, `⚠️ INCOMPLETE — ${why}`].join('\n'),
   }
-}
-
-// The refusal of a `repo` argument by an engine whose agents run git/cargo wherever the session sits:
-// accepting it silently reads THIS checkout and reports a normal-looking verdict for the wrong code.
-// The engine files `record` through its logRun — a repeated wrong dispatch has to reach the `notRun`
-// fragility ranking — and returns `report`, before anything has run. One helper for every engine that
-// refuses, so the record and the advice cannot drift between them.
-/**
- * @param {{ engine: string, repo: string, craftVersion: string, outputTokens: number | null, via?: string }} o
- *   `via`: the parent workflow that dispatched this run, '' when it was not nested
- */
-export function repoRefusal({ engine, repo, craftVersion, outputTokens, via = '' }) {
-  return {
-    record: {
-      schemaVersion: 1,
-      runtime: 'claude-code',
-      craftVersion,
-      kind: 'workflow',
-      name: engine,
-      nested: !!via,
-      via: via || null,
-      verdict: 'INCOMPLETE (repo not supported)',
-      findings: summarizeFindings([]),
-      dimensions: [],
-      verification: null,
-      // The CLASS, not the caller's path: `notRun` is ranked by exact string, so a path here would
-      // make every repetition of this same misuse its own count-1 row.
-      notRun: ["`repo` argument refused — this engine reviews only the session's own checkout"],
-      ...scopedTokens(outputTokens),
-    },
-    report: [
-      `## Verdict`,
-      `⚠️ INCOMPLETE — \`repo=${repo}\` was given, but \`${engine}\` does not support reviewing a repository other than the one this session runs in: its agents would read THIS checkout and report a normal-looking verdict for the wrong code. Nothing ran.`,
-      ``,
-      `Either run \`craft:review\` with \`repo=\` (that engine threads a working-directory directive through its prompts), or start a session inside that repository and run \`${engine}\` there.`,
-    ].join('\n'),
-  }
-}
-
-// An UNRECOGNISED verdict must never default to the most permissive outcome: an aggregate that
-// turns `INCOMPLETE (no language profile)` back into `Approve` re-creates, one layer up, exactly the
-// overclaim the leaf verdicts were fixed to avoid. Anything that is not a verdict we can read as
-// green — INCOMPLETE included — aggregates to Warning.
-/**
- * @param {unknown} verdicts
- * @returns {string}
- */
-export function worstVerdict(verdicts) {
-  const vs = (Array.isArray(verdicts) ? verdicts : []).map(v => String(v || ''))
-  // ZERO verdicts is not unanimous green — it is the ABSENCE of any evidence: every dimension died,
-  // or nothing ran at all. Returning Approve here renders a total outage as a pass, the same
-  // overclaim in its purest form. An empty set aggregates to INCOMPLETE, which no consumer reads
-  // as green.
-  if (!vs.length) return 'INCOMPLETE (no verdicts)'
-  if (vs.some(v => /Block|At-risk|UB-found/i.test(v))) return 'Block'
-  if (vs.some(v => /Warning|Concerns/i.test(v))) return 'Warning'
-  // Greenness is the ONE authority (GREEN_VERDICT), not a private substring: a verdict that is not a
-  // whole-string green — INCOMPLETE, or a canonical word with a trailing clause — aggregates to Warning.
-  if (vs.some(v => /INCOMPLETE/i.test(v) || !GREEN_VERDICT.test(v))) return 'Warning'
-  return 'Approve'
 }
 
 /**

@@ -61,8 +61,6 @@ export default {
         '!integrations/shared/logger-replay.mjs!',
         '!integrations/shared/binary-filing-replay.mjs!',
         '!integrations/shared/write-executable.mjs!',
-        // The launch-side memory reading the triage engine ran, kept for the tests of memory-recall.mjs's rules.
-        '!integrations/shared/memory-recall-launch.mjs!',
         // The scripted `craft audit` the audit engine's tests drive.
         '!integrations/shared/audit-engine-script.mjs!',
         // The record-filing and stamp readers the tests read engines with; the gate's own are cli/xtask's.

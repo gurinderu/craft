@@ -54,7 +54,7 @@ export const STOPPED = 'stopped: '
  * @param {unknown} got @returns {{ stdout: string } | { error: string, harness?: string }}
  */
 export function commandOutput(got) {
-  // The note a parent reads a nested run's stop by (limitInReport, integrations/shared/limit-report.mjs).
+  // The note the answer says a run's stop by.
   if (isObject(got) && typeof got['limit'] === 'string') return { error: `${STOPPED}usage limit reached (${got['limit']})` }
   const refused = harnessRefusal(got)
   if (refused)

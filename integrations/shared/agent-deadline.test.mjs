@@ -122,7 +122,7 @@ test('agent-deadline: NOTHING IN THE ENGINE reaches for a clock', async () => {
   const { readFile } = await import('node:fs/promises')
   const FORBIDDEN = ['Date.now', 'new Date(', 'performance.now', 'process.hrtime', 'process.uptime']
   // An engine is read with every integrations/shared/ module it imports.
-  const engines = ['review', 'rust-audit', 'triage-findings']
+  const engines = ['review', 'triage-findings', 'audit']
   const targets = [
     { name: 'agent-deadline.mjs', src: await readFile(new URL('./agent-deadline.mjs', import.meta.url), 'utf8') },
     ...engines.map(e => ({ name: `${e}.js`, src: engineCode(e) })),

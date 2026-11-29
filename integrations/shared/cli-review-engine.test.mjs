@@ -9,7 +9,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { CALL_SPEND, runEngine } from './engine-harness.mjs'
-import { verdictLine } from './rust-audit-verdict.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -55,7 +54,9 @@ const writes =
   }
 /** The labels of the calls that run the review, the record's bookkeeping left out. @param {{ calls: { label: string }[] }} run */
 const work = run => run.calls.map(c => c.label).filter(l => !/^(checkpoint|log-run)/.test(l))
-/** The verdict line of a run's answer, as every reader of a review report parses it. @param {{ report: string }} run */
+/** The first line under an answer's `## Verdict` heading, null when it has none. @param {unknown} report */
+const verdictLine = report => /^## Verdict[ \t]*\n+[ \t]*(\S.*)$/m.exec(String(report ?? ''))?.[1]?.trim() ?? null
+/** The verdict line of a run's answer. @param {{ report: string }} run */
 const verdictOf = run => verdictLine(run.report) ?? ''
 
 /** The answer file of task `id` as the binary would read it. @param {string} id @returns {unknown} */
