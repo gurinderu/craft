@@ -1,7 +1,7 @@
 // The rounds of a kind of run on the CLI's step protocol that ends in files (integrations/shared/cli-step-driver.mjs;
-// realm @nick/craft, nodes #616, #588): the service step that runs one binary command, a step's tasks dispatched, their
-// answers submitted with what the host saw of them, and a lost step recovered by the binary's status before anything
-// is filed.
+// realm @nick/craft, nodes #616, #588): the service step that runs one binary command, a step's tasks dispatched (their
+// degraded notes kept in the run as they arise, #762), their answers submitted with what the host saw of them, and a
+// lost step recovered by the binary's status before anything is filed.
 import { stepCommands } from './cli-step-commands.mjs'
 import { readStatusWith, readStepWith } from './cli-step-read.mjs'
 import { resumeHint } from './cli-step-answer.mjs'
@@ -13,7 +13,7 @@ import { recoveryFailure, stopCause, stopRead } from './cli-review-stop.mjs'
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox */
 /** @typedef {import('./cli-step-read.mjs').KindPending} KindPending @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
 /** @typedef {import('./cli-step-read.mjs').KindOptions} KindOptions @typedef {import('./cli-step-read.mjs').Unread} Unread */
-/** @typedef {import('./cli-review-task.mjs').taskRunner} TaskRunner */
+/** @typedef {import('./cli-step-noted.mjs').keptTasks} KeptTasks */
 /** @template {KindOptions} O @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<O, F>} StepKind */
 /** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, cause: import('./cli-review-stop.mjs').StopCause } | { unknown: string } | { argument: string }} Ending */
 
@@ -32,20 +32,23 @@ export const failureOf = (kind, read) => (read.harness === undefined ? read.erro
  * a lost step recovered by the binary's status.
  * @template {KindOptions} O @template {KindFinished} F
  * @param {StepKind<O, F>} k @param {Sandbox} sb @param {Serve} serve @param {string} bin @param {string} runDir
- * @param {{ tasks: ReturnType<TaskRunner>, limit: { seen: () => string } }} with_
+ * @param {{ tasks: ReturnType<KeptTasks>, limit: { seen: () => string } }} with_
  * @returns {import('./cli-step-loop.mjs').Rounds<KindPending, F, Ending<F>>}
  */
 export function roundsOf(k, sb, serve, bin, runDir, { tasks, limit }) {
   const { submit } = stepCommands(k.kind)
   return {
     maxRounds: k.maxRounds,
-    dispatch: (step, round) => dispatchTasks(sb, tasks, step, round, step.phase || k.kind),
+    dispatch: (step, round) => {
+      tasks.begin(round)
+      return dispatchTasks(sb, tasks, step, round, step.phase || k.kind)
+    },
     submit: async (step, round) => {
       sb.phase('Submit')
-      const said = { degraded: tasks.degraded(round), abandoned: tasks.abandoned(), limit: limit.seen() }
+      const said = { degraded: await tasks.degraded(round), abandoned: tasks.abandoned(), limit: limit.seen() }
       return readStepWith(await runCommand(serve, `step:submit:${round}`, 'Submit', submit(bin, step.run, said), SUBMIT_TIMEOUT), k.finished)
     },
-    heard: () => {},
+    heard: () => tasks.submitted(),
     lost: async lostRead => recovered(k, serve, bin, runDir, lostRead, limit),
     gaveUp: step => ({
       stopped: `${k.kind} gave up after ${k.maxRounds} rounds; the run is in ${step.run}. ${resumeHint(k.engine, step.run)}`,

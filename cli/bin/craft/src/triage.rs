@@ -1,4 +1,4 @@
-//! `craft triage start | submit | status`: the triage of review findings on the step protocol
+//! `craft triage start | submit | status | note`: the triage of review findings on the step protocol
 //! (`craft_triage::step`; realm @nick/craft, node #616), each step printed as one JSON line; a
 //! run started with `--record` files its record in the run store itself when it ends.
 
@@ -28,6 +28,8 @@ pub enum TriageCommand {
     Submit(SubmitArgs),
     /// Print where a triage stands.
     Status(StatusArgs),
+    /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
+    Note(crate::noted::NoteArgs),
 }
 
 pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
@@ -36,6 +38,7 @@ pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
         TriageCommand::Start(a) => print(&start(&a)?),
         TriageCommand::Submit(a) => print(&submit(&a)?),
         TriageCommand::Status(a) => print(&status(&a.run)?),
+        TriageCommand::Note(a) => crate::noted::note(&a),
     }
 }
 
