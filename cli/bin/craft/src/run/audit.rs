@@ -96,20 +96,21 @@ fn result(step: Option<&Value>, run: Option<String>, exit_code: u8) -> Event {
     }
 }
 
+/// A refusal before anything ran: its answer and the last event, exit 2.
+fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
+    super::ended(
+        sink,
+        &format!("Audit refused: {why:#}. Nothing ran."),
+        result(None, None, 2),
+        2,
+    )
+}
+
 pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
-    let sink = Sink {
-        json: args.host.events == Some(EventFormat::Json),
-    };
-    let p = match prepare::prepare(args, sink) {
+    let sink = Sink::new(args.host.events == Some(EventFormat::Json));
+    let p = match prepare::prepare(args, &sink) {
         Ok(p) => p,
-        Err(e) => {
-            super::say(
-                &mut std::io::stdout().lock(),
-                &format!("Audit refused: {e:#}. Nothing ran."),
-            )?;
-            sink.emit(&result(None, None, 2));
-            return Ok(ExitCode::from(2));
-        }
+        Err(e) => return refused(&sink, &e),
     };
     // No input is read from stdin before the loop: a signal finds the handler in place.
     let stop = super::stopping();
@@ -126,7 +127,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         )
     };
     let log = |line: &str| sink.log(line);
-    let emit = |event: Event| sink.emit(&event);
+    let emit = |event: Event| sink.emit(event);
     let proto = InProcess { start: p.start };
     let driver = Driver {
         proto: &proto,
@@ -143,8 +144,13 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         again: &again,
     };
     let answer = super::ending::drive(&driver, p.resume.as_deref(), false).await;
-    super::say(&mut std::io::stdout().lock(), &answer.text)?;
     let code = (*stop.borrow()).unwrap_or(u8::from(!answer.finished));
-    sink.emit(&result(answer.step.as_ref(), answer.run, code));
-    Ok(ExitCode::from(code))
+    // The audit ends as the review and the triage do: the last event joins the queue with the rest,
+    // and the exit waits for what was offered (realm @nick/craft, node #690).
+    super::ended(
+        &sink,
+        &answer.text,
+        result(answer.step.as_ref(), answer.run, code),
+        code,
+    )
 }

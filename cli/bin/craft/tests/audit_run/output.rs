@@ -12,13 +12,26 @@ pub fn read(path: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// The last event: `audit_result`.
+/// The audit's result: the last event on stderr, itself a whole JSON line and with every line
+/// before it one too — the result is the stream's last event (realm @nick/craft, node #690).
 pub fn result(out: &Output) -> Value {
-    String::from_utf8_lossy(&out.stderr)
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .rfind(|v| v["type"] == "audit_result")
-        .unwrap()
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let mut lines = stderr.lines();
+    let found = loop {
+        let Some(line) = lines.next() else {
+            break None;
+        };
+        let event: Value = serde_json::from_str(line).unwrap();
+        if event.get("type").and_then(Value::as_str) == Some("audit_result") {
+            let rest: Vec<&str> = lines.collect();
+            assert!(
+                rest.is_empty(),
+                "the result is the last event: after it came {rest:?}"
+            );
+            break Some(event);
+        }
+    };
+    found.unwrap()
 }
 
 pub fn stdout(out: &Output) -> String {
