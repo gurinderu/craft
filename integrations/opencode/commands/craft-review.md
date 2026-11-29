@@ -13,7 +13,11 @@ branch — the binary refuses it before anything runs, since that round would re
 
 `$ARGUMENTS`
 
-Otherwise call `review` with no arguments. If the tool says the profile is missing, ask the user whether to
+Recall with the `memory` skill as usual. If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability — the run's own agents cannot reach it, so always pass `--no-recall`, write what you recalled (possibly an empty list, in the `priorDecisions` shape) to a file and pass `--prior-decisions <file>`; if that recall failed or was cut short, also pass `--recall-degraded=<why>`, quoted as one word, e.g. `'--recall-degraded=iskron_search refused'`. If the backend is not MCP (harness, repo files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass no memory flags.
+The records go in a JSON list in the `priorDecisions` shape, for example
+`[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]`.
+
+With no arguments from the user, call `review` with those memory flags alone, or none. If the tool says the profile is missing, ask the user whether to
 set it up or continue without it. On setup, load `review-init` and run its steps against the repository
 path named by the tool, not the session's current directory; complete it with the user, then call `review`
 again with the original arguments. On continuing without setup, call `review` with `--without-profile`

@@ -2,7 +2,8 @@
 # included, prints each one's result and exits non-zero when any failed (`cargo xtask gate`, cli/xtask).
 # Without `--base`, the mutation floor's base is origin/main when it resolves.
 # `cargo xtask gate-steps` (the `gate-steps` step) fails when a check package.json, integrations/shared/check-*.mjs,
-# CI's `test` job, AGENTS.md "Commands" or this file names is neither a step here nor excluded with its reason.
+# CI's `test` job, AGENTS.md "Commands" or this file names is neither a step here nor excluded with its reason,
+# and when an integrations/shared/check-*.mjs is not a wrapper of JavaScript tools listed in cli/xtask/src/wrappers.rs.
 # A gate step's line is exactly one of two forms, nothing else (cli/xtask/src/allowlist.rs):
 #   npm run --silent <package.json script>
 #   cd cli && cargo xtask <check>               (one of xtask's own checks; ` ${1:+--base "$1"}` appended for the
@@ -55,7 +56,11 @@ gate-steps:
 
 [group('gate')]
 check-workflows:
-    npm run --silent check:workflows
+    cd cli && cargo xtask check-workflows
+
+[group('gate')]
+check-workflows-tsc:
+    npm run --silent check:workflows:tsc
 
 [group('gate')]
 check-workflow-size:
@@ -71,7 +76,7 @@ check-js-boundary:
 
 [group('gate')]
 check-delivery-parity:
-    npm run --silent check:delivery-parity
+    cd cli && cargo xtask check-delivery-parity
 
 [group('gate')]
 check-opencode-frontmatter:

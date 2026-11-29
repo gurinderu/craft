@@ -31,6 +31,7 @@ struct Checked {
     err: String,
 }
 
+const WRAPPERS: &[(&str, &str)] = &[];
 const EXCLUDED: &[(&str, &str)] = &[
     ("recipe:gate", "the gate"),
     ("script:gate", "its alias"),
@@ -39,7 +40,7 @@ const EXCLUDED: &[(&str, &str)] = &[
 
 fn run(repo: &Repo, summary: &str) -> Checked {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let passed = check(repo, EXCLUDED, summary, &mut out, &mut err).unwrap();
+    let passed = check(repo, EXCLUDED, WRAPPERS, summary, &mut out, &mut err).unwrap();
     Checked {
         passed,
         out: String::from_utf8(out).unwrap(),
@@ -157,3 +158,5 @@ fn a_justfile_setting_more_than_the_gate_needs_fails_the_check() {
     let allowed = format!("set positional-arguments\n\n{JUSTFILE}");
     assert!(run(&repo(&allowed, &["`just lint`"]), "gate lint").passed);
 }
+
+mod wrappers;

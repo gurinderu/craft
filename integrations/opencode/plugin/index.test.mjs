@@ -6,7 +6,7 @@ import craft from './index.ts'
 
 test("the 1.x entry, called, registers craft's tools through the 1.x host", async () => {
   const hooks = await craft.server(/** @type {any} */ ({ client: {}, directory: '/r', worktree: '/r' }))
-  assert.deepEqual(Object.keys(hooks.tool ?? {}).sort(), ['review', 'rust-audit', 'triage-findings'])
+  assert.deepEqual(Object.keys(hooks.tool ?? {}).sort(), ['audit', 'review', 'rust-audit', 'triage-findings'])
 })
 
 test("the 2.x entry registers the light agent's three hooks beside the work hook, and its disposer disposes all of them", async () => {

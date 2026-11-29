@@ -120,7 +120,17 @@ fn run_recording(
     record: Option<crate::run::Recording>,
     w: &dyn craft_review::filing::Writer,
 ) -> (Js, tempfile::TempDir, Value) {
-    let c = case(name);
+    run_given(case(name), degraded, record, w)
+}
+
+/// [`run_recording`] of a case given whole, as a test edited it.
+fn run_given(
+    c: Js,
+    degraded: &[String],
+    record: Option<crate::run::Recording>,
+    w: &dyn craft_review::filing::Writer,
+) -> (Js, tempfile::TempDir, Value) {
+    let name = c.at("name").as_str().unwrap_or_default().to_owned();
     let (repo, dir) = (git_repo(), tempfile::tempdir().unwrap());
     let a = CaseAnswers::new(&c, None);
     let mut opts = opts_of(&c, repo.path(), dir.path());
@@ -157,6 +167,7 @@ fn plan_of(step: &Value) -> Value {
 mod banners;
 mod halt;
 mod kept;
+mod pinned;
 mod recording;
 mod refile;
 mod repo;

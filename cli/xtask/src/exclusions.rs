@@ -1,6 +1,9 @@
 //! What is deliberately not a gate step, keyed as [`crate::keys`] keys a command, with the reason.
 
-pub const EXCLUDED: &[(&str, &str)] = &[
+/// Names, each with why it is there.
+pub type Reasons<'a> = &'a [(&'a str, &'a str)];
+
+pub const EXCLUDED: Reasons<'static> = &[
     ("recipe:gate", "the gate itself"),
     (
         "script:gate",

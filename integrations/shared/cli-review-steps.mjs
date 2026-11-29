@@ -12,7 +12,7 @@
 import { binAndRoot } from './cli-step-binary.mjs'
 import { servicePrompt, serveWith, serviceOf } from './cli-step-service.mjs'
 import { makeDefaultTypeFallback } from './service-agent.mjs'
-import { taskRunner } from './cli-review-task.mjs'
+import { keptTasks, noteStep } from './cli-step-noted.mjs'
 import { cliRecorder } from './cli-review-record.mjs'
 import { finishedAnswer, resumeHint, stoppedAnswer, unreadAnswer } from './cli-review-verdict.mjs'
 import { runClock } from './cli-review-clock.mjs'
@@ -454,19 +454,26 @@ async function rounds(sb, bin, first, serve, recorder) {
   // Only the task agents are counted for the record's runtimeStats.agents: the work the review dispatched, as the
   // engine's agents are its review agents; the service steps that run the binary are not.
   // Counted inside the limit's watch, so a call it answers without dispatching once the limit is seen is not.
-  const tasks = taskRunner({ ...sb, agent: sb.limit.tasks(sb.clock.counted(sb.agent)) }, () => !!sb.limit.seen())
+  // A round's degraded notes are kept in the run as they arise, so a Workflow cut before its submit still reads as
+  // weaker than asked once resumed (integrations/shared/cli-step-noted.mjs; realm @nick/craft, node #762).
+  const keep = noteStep(serve, sb.log, 'review', bin, first.run)
+  const tasks = keptTasks({ ...sb, agent: sb.limit.tasks(sb.clock.counted(sb.agent)) }, () => !!sb.limit.seen(), keep)
   /** @type {Rounds} */
   const review = {
     maxRounds: MAX_ROUNDS,
-    dispatch: (step, round) => dispatchTasks(sb, tasks, step, round),
+    dispatch: (step, round) => {
+      tasks.begin(round)
+      return dispatchTasks(sb, tasks, step, round)
+    },
     submit: async (step, round) => {
       sb.phase('Submit')
       if (sb.limit.seen())
         sb.log(`\u26d4 usage limit reached (${sb.limit.seen()}) — no further review agents are dispatched; the run reports what it has as INCOMPLETE`)
-      const said = { degraded: tasks.degraded(round), abandoned: tasks.abandoned(), limit: sb.limit.seen() }
+      const said = { degraded: await tasks.degraded(round), abandoned: tasks.abandoned(), limit: sb.limit.seen() }
       return readStep(await submitStep(serve, `step:submit:${round}`, 'Submit', bin, step.run, said, spentSoFar(sb)))
     },
     heard: step => {
+      tasks.submitted()
       sb.clock.observe(step)
       recorder.heard(step)
     },

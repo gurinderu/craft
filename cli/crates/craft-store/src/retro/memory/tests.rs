@@ -66,3 +66,14 @@ fn a_zero_count_and_an_empty_backend_read_as_none() {
     add(&mut m, r#"{"source":"recalled","count":0,"backend":""}"#);
     assert_eq!((m.records, m.by_backend.get("unnamed")), (0.0, Some(&1)));
 }
+
+#[test]
+fn a_pinned_backend_the_recall_could_not_reach_is_counted_not_read() {
+    let mut m = Memory::default();
+    add(
+        &mut m,
+        r#"{"source":"none","why":"pinned backend unavailable: mcp iskron (backend none)","backend":"none","pinnedUnavailable":"pinned backend unavailable: mcp iskron"}"#,
+    );
+    assert_eq!(m.not_read, 1);
+    assert_eq!(m.none_why.get("pinned backend unavailable"), Some(&1));
+}

@@ -114,6 +114,21 @@ test that kills it), **unviable** (didn't compile), or **timeout**. Aim it at cr
 the whole tree — it rebuilds per mutant, so it's much slower than coverage. Run `--help` for
 baseline and CI options.
 
+- **Which tests each mutant runs.** By default only the tests of the mutant's own package.
+  Arguments after `--` go to every mutant's `cargo test`, so `-- -p app -p lib` runs both
+  packages' tests for each mutant, and a slow binary suite multiplies the run (observed: a 4-hour
+  run whose mutants mostly sat in a crate whose own tests take a second). When another package's
+  tests really must judge the mutants, use `--test-package <own>,<other>`, naming the mutated
+  package too (`--test-package` replaces its tests, it does not add to them: a mutant only the own
+  package catches then reads as missed), or `--test-workspace true` for all of them.
+- **Waiting for a run.** It takes minutes to hours: wait for it without ending your turn. Run it in
+  the foreground where the shell allows no time limit. Otherwise start it in the background, keep
+  its PID and wait on it in calls each shorter than the shell's limit (`for _ in $(seq 10); do kill
+  -0 "$pid" 2>/dev/null || break; sleep 30; done`, about five minutes), issued again until the PID
+  is gone: a wait the limit cut off is not the end of the run. `pgrep -x cargo-mutants` only when
+  the PID is lost: it also finds other runs on the machine. Never wait on `pgrep -f <pattern>` from
+  a shell whose own command line holds the pattern: it finds itself and never ends.
+
 ### Mutants on a change's diff
 
 To check a change rather than the crate, mutate only the code its diff touches — `-D, --in-diff

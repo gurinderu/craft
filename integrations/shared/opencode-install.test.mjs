@@ -64,14 +64,14 @@ const pull = () => {
   fs.utimesSync(path.join(at.oc, 'plugin', 'package-lock.json'), later, later)
 }
 
-test('a first install links each file and the plugin entry, leaves out the excluded skills, installs the production closure', () => {
+test('a first install links each file and the plugin entry, leaves out the excluded skills, links the audit skill, installs the production closure', () => {
   install()
   assert.equal(linkOf('agents/review-task.md'), path.join(at.oc, 'agents', 'review-task.md'))
   assert.equal(linkOf('commands/craft-review.md'), path.join(at.oc, 'commands', 'craft-review.md'))
   assert.equal(linkOf('plugins/craft-rust.ts'), path.join(at.oc, 'plugin', 'index.ts'))
   assert.deepEqual(
     [linkOf('skills/tdd'), linkOf('skills/codex-review'), linkOf('skills/develop'), linkOf('skills/audit')],
-    [path.join(at.repo, 'skills', 'tdd'), null, null, null],
+    [path.join(at.repo, 'skills', 'tdd'), null, null, path.join(at.repo, 'skills', 'audit')],
   )
   assert.deepEqual(npmRuns(), [`ci --prefix ${path.join(at.oc, 'plugin')} --omit=dev --no-audit --no-fund`])
 })

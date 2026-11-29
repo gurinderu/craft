@@ -100,17 +100,17 @@ test('realOrResolved: a path that cannot be resolved to a real file is resolved 
 })
 
 // A throw the script does not catch must not take the lines it already said with it: they are written as
-// they arise. A copy of the checker whose plugin manifest is unreadable throws after its parse lines.
+// they arise. A script that says a line and then throws, launched beside a copy of this module.
 test('runIfMain: lines a script said before an uncaught throw still reach the stream', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-script-throw-'))
   t.onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }))
-  for (const sub of ['integrations/shared', 'integrations/claude-code/workflows', 'integrations/claude-code/.claude-plugin'])
-    fs.mkdirSync(path.join(dir, sub), { recursive: true })
-  for (const f of fs.readdirSync('integrations/shared').filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs')))
-    fs.copyFileSync(path.join('integrations/shared', f), path.join(dir, 'integrations/shared', f))
-  fs.writeFileSync(path.join(dir, 'integrations', 'claude-code', 'workflows', 'a.js'), 'export const meta = {}\n')
-  fs.writeFileSync(path.join(dir, 'integrations', 'claude-code', '.claude-plugin', 'plugin.json'), '{')
-  const r = spawnSync(process.execPath, [path.join(dir, 'integrations/shared', 'check-workflows.mjs')], { encoding: 'utf8' })
+  fs.copyFileSync(path.join('integrations/shared', 'script-main.mjs'), path.join(dir, 'script-main.mjs'))
+  const script = path.join(dir, 'throws.mjs')
+  fs.writeFileSync(
+    script,
+    "import { outputLines, runIfMain } from './script-main.mjs'\nawait runIfMain(import.meta.url, () => {\n  const o = outputLines()\n  o.stdout.push('ok    a.js')\n  JSON.parse('{')\n  return { exitCode: 0, ...o }\n})\n",
+  )
+  const r = spawnSync(process.execPath, [script], { encoding: 'utf8' })
   assert.notEqual(r.status, 0)
   assert.match(r.stdout, /^ok {4}a\.js$/m)
   assert.match(r.stderr, /SyntaxError|JSON/)

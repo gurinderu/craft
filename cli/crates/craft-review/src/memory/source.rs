@@ -52,6 +52,11 @@ pub struct MemorySource {
     /// only the records it handed on apply, and the run is degraded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recall_degraded: Option<String>,
+    /// Why the recall agent could not reach the pinned backend (its answer's `why`, opening
+    /// `pinned backend unavailable`): it found nothing because it read nothing — on OpenCode its
+    /// read-only agent has no MCP tools — so the memory was not read, and the run is degraded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_unavailable: Option<String>,
 }
 
 impl Default for MemorySource {
@@ -79,6 +84,7 @@ impl MemorySource {
             truncated: None,
             recall_died: None,
             recall_degraded: None,
+            pinned_unavailable: None,
         }
     }
 

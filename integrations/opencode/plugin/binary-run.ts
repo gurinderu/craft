@@ -1,0 +1,92 @@
+// One run of the craft binary's own driver with its opencode backend, for the `review`, `triage-findings` and `audit`
+// tools, run through the plugin's bin/craft (integrations/shared/craft-run.mjs; realm @nick/craft, nodes #499, #503,
+// #616): the binary hands each task back to the plugin, which runs it as a child session of the calling session on
+// craft's read-only agents, on both lines (review-children.ts; realm @nick/craft, nodes #627, #720), every tier on the
+// calling session's model unless the flags name `--models` or the environment `CRAFT_OPENCODE_MODELS`, which the binary
+// reads itself. The exit and the answer are the binary's (craft-run-answer.mjs answerText), its resume line in the
+// tool's form (resume-form.ts). integrations/shared/ is loaded
+// from the checkout the plugin is linked from when the tool runs, as the work hook loads its modules: a plugin copy
+// without integrations/shared/ keeps its other tools.
+import type { Kind } from '../../shared/craft-run-events.mjs'
+import type { Host, ModelRef, ToolAnswer, ToolCall } from './host.ts'
+import { inToolForm } from './resume-form.ts'
+import { childCap, childTasks, taskAgents } from './review-children.ts'
+
+const hasModels = (words: string[]) => words.some(w => w === '--models' || w.startsWith('--models='))
+
+/** A model as the binary's `--models` names it: `provider/model`, its `#variant` kept. */
+const modelName = (m: ModelRef) => `${m.providerID}/${m.modelID}${m.variant ? `#${m.variant}` : ''}`
+
+/** The flags with the calling session's model added, unless they or the environment name the models. */
+function withCallerModel(forwarded: string[], caller: ModelRef | undefined): string[] {
+  const mapped = hasModels(forwarded) || Boolean(process.env['CRAFT_OPENCODE_MODELS'])
+  return caller && !mapped ? [...forwarded, '--models', modelName(caller)] : forwarded
+}
+
+/** The calling session's model — none when there is no caller or it records none — or why it could not be read. */
+async function callerOf(host: Host, sessionID: string | undefined): Promise<{ model?: ModelRef; note?: string }> {
+  if (!sessionID) return {}
+  try {
+    const model = await host.callerModel(sessionID)
+    return model ? { model } : {}
+  } catch (e) {
+    return {
+      note: `Note: the calling session's model could not be read (${e instanceof Error ? e.message : String(e)}); a task the flags or CRAFT_OPENCODE_MODELS named no model for ran on whatever model OpenCode gives a child session with none.`,
+    }
+  }
+}
+
+/** What a tool reads its arguments with once integrations/shared/ is loaded. */
+export interface Loaded {
+  flagWords: (text: string) => string[]
+  WRAPPER: string
+}
+
+/** The binary's flags for the run, or the answer a check before it gave in its place (the review's profile check). */
+export type Prepared = { flags: string[] } | { answer: ToolAnswer }
+
+/**
+ * `craft <kind> run --backend opencode --events json --delegate <flags> --agents <listed>` to its end, each task a
+ * child session of the caller. Refused before integrations/shared/ is even loaded when the agents cannot be listed or
+ * lack `review-task`; then `prepare` reads the tool's arguments into the flags, or answers in the run's place.
+ */
+export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepare: (loaded: Loaded) => Promise<Prepared>): Promise<ToolAnswer> {
+  const listed = await taskAgents(host)
+  if ('refused' in listed) return { title: `craft ${kind}: INCOMPLETE`, output: listed.refused }
+  const run = await import('../../shared/craft-run.mjs')
+  const { progressLine } = await import('../../shared/craft-run-events.mjs')
+  const { answerText, endOf, summaryOf } = await import('../../shared/craft-run-answer.mjs')
+  const prepared = await prepare(run)
+  if ('answer' in prepared) return prepared.answer
+  const { flags } = prepared
+  const caller = await callerOf(host, call.sessionID)
+  const outcome = await run.runCraft({
+    kind,
+    backend: 'opencode',
+    args: [...withCallerModel(flags, caller.model), '--agents', listed.agents.join(',')],
+    cwd: host.directory,
+    ...(call.signal ? { signal: call.signal } : {}),
+    onProgress: p => call.progress?.(progressLine(p, kind)),
+    onTask: childTasks(host, call.sessionID, caller.model, childCap(flags), kind),
+  })
+  const answer = inToolForm(answerText(outcome, kind))
+  // The word the end is titled by: the review's verdict, the triage's or the audit's end.
+  const end = kind === 'review' ? summaryOf(outcome).verdict : endOf(outcome, kind)
+  return { title: `craft ${kind}: ${end}`, output: caller.note ? `${answer}\n\n${caller.note}` : answer }
+}
+
+export type FlagArgs = Record<string, string | undefined>
+
+/**
+ * A tool's named arguments as the binary's flags: each given, non-blank one `--<name> <value>`, in the order `names`
+ * lists them; a `repeated` one (the audit's `path`) split as a shell splits words (`words`), one flag per word.
+ */
+export function flagsOf(names: readonly string[], args: FlagArgs, words: (text: string) => string[], repeated: readonly string[] = []): string[] {
+  const flags: string[] = []
+  for (const name of names) {
+    const value = args[name]?.trim()
+    if (!value) continue
+    for (const v of repeated.includes(name) ? words(value) : [value]) flags.push(`--${name}`, v)
+  }
+  return flags
+}

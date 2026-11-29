@@ -1,6 +1,6 @@
-// The OpenCode plugin is type-checked by its own tsconfig, which no other gate reads: check-workflows
+// The OpenCode plugin is type-checked by its own tsconfig, which no other gate reads: check-workflows-tsc
 // holds only integrations/shared/tsconfig.json's flags. Both are held here to the same maximum strictness (realm
-// @nick/craft, #131), through the same check check-workflows runs, so dropping a flag from either,
+// @nick/craft, #131), through the same check check-workflows-tsc runs, so dropping a flag from either,
 // or switching a strict-family flag off beside `strict`, fails the tests.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
