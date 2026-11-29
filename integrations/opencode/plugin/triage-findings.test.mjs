@@ -562,7 +562,7 @@ test("each validation's brief names the validator's rubric files; the plan's bri
       'each begins with the files of the two skills the validator reads',
     )
     assert.ok(
-      validations.every(p => p.split('\n\n')[1].startsWith('Validate this single review finding against the actual code.')),
+      validations.every(p => (p.split('\n\n')[1] ?? '').startsWith('Validate this single review finding against the actual code.')),
       'and keeps its own text after them',
     )
     assert.match(

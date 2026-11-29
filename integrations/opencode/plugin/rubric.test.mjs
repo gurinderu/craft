@@ -39,16 +39,16 @@ function withRoot(fn) {
  * @param {() => unknown} fn
  */
 function withEnv(env, fn) {
-  const xdg = process.env.XDG_CONFIG_HOME
-  const home = process.env.HOME
-  if (env.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
-  else process.env.XDG_CONFIG_HOME = env.XDG_CONFIG_HOME
-  if (env.HOME !== undefined) process.env.HOME = env.HOME
+  const xdg = process.env['XDG_CONFIG_HOME']
+  const home = process.env['HOME']
+  if (env.XDG_CONFIG_HOME === undefined) delete process.env['XDG_CONFIG_HOME']
+  else process.env['XDG_CONFIG_HOME'] = env.XDG_CONFIG_HOME
+  if (env.HOME !== undefined) process.env['HOME'] = env.HOME
   return Promise.resolve(fn()).finally(() => {
-    if (xdg === undefined) delete process.env.XDG_CONFIG_HOME
-    else process.env.XDG_CONFIG_HOME = xdg
-    if (home === undefined) delete process.env.HOME
-    else process.env.HOME = home
+    if (xdg === undefined) delete process.env['XDG_CONFIG_HOME']
+    else process.env['XDG_CONFIG_HOME'] = xdg
+    if (home === undefined) delete process.env['HOME']
+    else process.env['HOME'] = home
   })
 }
 
@@ -84,6 +84,7 @@ test('a skill in the project is named by its path; a skill that is not there is 
     skill(root, '.opencode/skills/rust-review')
     await withEnv({ XDG_CONFIG_HOME: join(root, 'none') }, async () => {
       const [job] = await withRubrics(host(root), [REVIEW])
+      assert.ok(job, 'one brief comes back per job')
       // rust-testing is the other skill this agent's body names: no file, so no line.
       assert.equal(job.prompt, `${LINE('rust-review', join(root, '.opencode/skills/rust-review/SKILL.md'))}\n\nReview the diff.`)
     })
@@ -95,6 +96,7 @@ test('a skill linked into the config directory — what `install.sh --global` do
     skill(root, 'xdg/opencode/skills/rust-unsafe')
     await withEnv({ XDG_CONFIG_HOME: join(root, 'xdg') }, async () => {
       const [job] = await withRubrics(host(join(root, 'project')), [{ ...REVIEW, agent: 'rust-miri', prompt: 'Run Miri.' }])
+      assert.ok(job, 'one brief comes back per job')
       assert.equal(job.prompt, `${LINE('rust-unsafe', join(root, 'xdg/opencode/skills/rust-unsafe/SKILL.md'))}\n\nRun Miri.`)
     })
   }))
@@ -105,6 +107,7 @@ test('the config directory is under HOME when XDG_CONFIG_HOME is unset', () =>
     skill(root, 'home/.config/opencode/skills/rust-architecture-review')
     await withEnv({ XDG_CONFIG_HOME: undefined, HOME: join(root, 'home') }, async () => {
       const [job] = await withRubrics(host(join(root, 'project')), [{ ...REVIEW, agent: 'rust-architecture-reviewer', prompt: 'Audit.' }])
+      assert.ok(job, 'one brief comes back per job')
       assert.equal(job.prompt, `${LINE('rust-architecture-review', join(root, 'home/.config/opencode/skills/rust-architecture-review/SKILL.md'))}\n\nAudit.`)
     })
   }))
@@ -115,6 +118,7 @@ test("the project's file is named before the config directory's", () =>
     skill(root, 'xdg/opencode/skills/rust-security')
     await withEnv({ XDG_CONFIG_HOME: join(root, 'xdg') }, async () => {
       const [job] = await withRubrics(host(root), [{ ...REVIEW, agent: 'rust-security-scanner' }])
+      assert.ok(job, 'one brief comes back per job')
       assert.equal(job.prompt, `${LINE('rust-security', join(root, '.opencode/skills/rust-security/SKILL.md'))}\n\nReview the diff.`)
     })
   }))
@@ -127,6 +131,7 @@ test('a login profile that prints before the answer does not turn its line into 
     await withEnv({ XDG_CONFIG_HOME: undefined, HOME: join(root, 'home') }, async () => {
       assert.match(await host(join(root, 'project')).sh('echo answer'), /welcome to the shell/, 'the profile does print')
       const [job] = await withRubrics(host(join(root, 'project')), [REVIEW])
+      assert.ok(job, 'one brief comes back per job')
       assert.equal(job.prompt, `${LINE('rust-review', join(root, 'home/.config/opencode/skills/rust-review/SKILL.md'))}\n\nReview the diff.`)
     })
   }))
@@ -184,6 +189,7 @@ test('a line the probe did not mark is not the file, before or after the marked 
     return ''
   })
   const [review, security] = await withRubrics(ctx, [REVIEW, { ...REVIEW, agent: 'rust-security-scanner' }])
+  assert.ok(review && security, 'one brief comes back per job')
   assert.equal(
     review.prompt,
     `${LINE('rust-review', '/links/rust-review/SKILL.md')}\n${LINE('rust-testing', '/links/rust-testing/SKILL.md')}\n\nReview the diff.`,
