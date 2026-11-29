@@ -5,6 +5,7 @@ mod budget;
 mod ending;
 mod halt;
 mod kept;
+mod late;
 mod lifecycle;
 mod refile;
 mod unjudged;
@@ -100,7 +101,7 @@ pub(super) fn args(lens_agents: Option<usize>) -> Args {
     }
 }
 
-pub(super) fn open(s: &Scratch, args: Args, w: &Fake) -> Value {
+pub(super) fn open(s: &Scratch, args: Args, w: &dyn Writer) -> Value {
     let opts = StartOptions {
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
@@ -151,6 +152,6 @@ pub(super) fn clean(run: &Path, step: &Value) {
     }
 }
 
-pub(super) fn next(run: &Path, w: &Fake, said: &Said<'_>) -> Value {
+pub(super) fn next(run: &Path, w: &dyn Writer, said: &Said<'_>) -> Value {
     submit(run, None, said, w).unwrap()
 }

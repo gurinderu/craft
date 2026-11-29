@@ -303,9 +303,15 @@ fn file_finalized(
     Ok(())
 }
 
-/// Whether a proof shows `raw` filed already — under it, or under the record a re-file's first
-/// filing sent (`asked.first`) — said when it does.
+/// Whether `raw` is filed already — by the identity it carries, found in the index whatever the
+/// proofs' age, or by a proof under it or under the record a re-file's first filing sent
+/// (`asked.first`) — said when it is.
 fn already_filed(raw: &Obj, at: ProofAt<'_>, asked: Asked<'_>, said: &mut Said) -> bool {
+    if let Some(file) = crate::identity::of(raw).and_then(|id| crate::identity::filed(at.store, id))
+    {
+        said.out.push(format!("already filed {}", file.display()));
+        return true;
+    }
     say_proven(raw, at, asked.retry, said)
         || asked
             .first

@@ -2,8 +2,8 @@
 //! node #616): the attempt is marked before the write, and what it did is kept, atomically, once
 //! the plan and record it leads are written ([`keep`]). A run that finishes again files nothing
 //! more once its filing is kept `filed`; any other — an attempt kept alone, or a filing kept
-//! `failed` — goes out again as a retry, which the store answers `already filed` when the first
-//! landed. A write that did not land is one line of `lost`, `<what> — <why>`, as
+//! `failed` — goes out again as a retry under the run's identity, which the store answers
+//! `already filed` when the first landed, however late (realm @nick/craft, node #684). A write that did not land is one line of `lost`, `<what> — <why>`, as
 //! `triage-findings.js` notes it.
 
 use std::path::{Path, PathBuf};
@@ -99,6 +99,7 @@ fn send(
         "session": at.session,
         "record": record,
         "retry": retry,
+        "identity": craft_store::identity::run_identity(&at.id, dir),
     });
     w.write(&Call {
         run: dir,

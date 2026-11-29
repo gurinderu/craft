@@ -117,6 +117,7 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         record: a.record.as_ref().map(|_| Recording {
             root: filing_root(a.record_root.as_deref()).unwrap_or_default(),
             session: session(),
+            id: String::new(),
         }),
         runtime: None,
     };

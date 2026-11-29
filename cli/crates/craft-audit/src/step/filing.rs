@@ -1,8 +1,8 @@
 //! A finished pass's record filed in the store by the binary (`start --record`), as the triage files
 //! its own (`craft_store`'s `record` write): the attempt is kept before the write, and what it did
 //! once the report it leads is written. A pass whose filing is kept `filed` files nothing more; any
-//! other filing of it goes out again as a retry, which the store answers `already filed` when the
-//! first landed. A write that did not land is one line of `lost`, `<what> — <why>`.
+//! other filing of it goes out again as a retry under the pass's identity, which the store answers
+//! `already filed` when the first landed, however late (realm @nick/craft, node #757). A write that did not land is one line of `lost`, `<what> — <why>`.
 
 use std::path::{Path, PathBuf};
 
@@ -81,6 +81,7 @@ pub(super) fn file(
         "session": at.session,
         "record": record,
         "retry": retry,
+        "identity": pass_identity(dir, s),
     });
     let got = w.write(&Call {
         run: dir,
@@ -89,6 +90,16 @@ pub(super) fn file(
         request: &request,
     });
     Ok(Some(answered(&base, got)))
+}
+
+/// What a pass's record files under: the run's identity and the pass.
+fn pass_identity(dir: &Path, s: &AuditState) -> String {
+    let kept = s.args.record.as_ref().map_or("", |r| r.id.as_str());
+    format!(
+        "{}#{}",
+        craft_store::identity::run_identity(kept, dir),
+        s.pass
+    )
 }
 
 /// Keeps what the filing did beside the state.

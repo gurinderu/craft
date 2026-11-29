@@ -38,7 +38,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, TriageError> 
     let mut s = TriageState {
         version: STATE_VERSION,
         cwd,
-        args: opts.args.clone(),
+        args: identified(&opts.args, dir),
         phase: Phase::Gather,
         tasks: Vec::new(),
         seen: state::Seen::default(),
@@ -47,6 +47,15 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, TriageError> 
         stopped: None,
     };
     step(dir, &mut s, Aside::default(), None, w)
+}
+
+/// `args` with the identity its record files under, made for this start when it records.
+fn identified(args: &Args, dir: &std::path::Path) -> Args {
+    let mut args = args.clone();
+    if let Some(r) = args.record.as_mut().filter(|r| r.id.is_empty()) {
+        r.id = craft_store::identity::new_run_id(dir);
+    }
+    args
 }
 
 /// Checks a new run before its host is asked anything; returns its resolved repository.

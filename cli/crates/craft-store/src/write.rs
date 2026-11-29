@@ -159,15 +159,17 @@ pub(crate) fn write_proven(
     with_index_lock(&w.store, || {
         // Retained conflicts are said by `finalize`; a write to one's own detail refuses in `commit`.
         filing::recover(&w.store)?;
-        if let Some(p) = &proof
-            && let Some((file, _)) = crate::proof::filed_for(p.raw, p.at, p.retry)
-        {
-            let text = std::fs::read_to_string(&file).map_err(|e| StoreError::io(&file, &e))?;
-            let record = parse(&text)
-                .ok()
-                .and_then(|v| v.as_obj().cloned())
-                .ok_or_else(|| StoreError::Refused("invalid filed record".into()))?;
-            return Ok((file, record));
+        // Under the lock: another filing of the same identity, or a proven one, filed it already.
+        let by_identity =
+            crate::identity::of(&raw).and_then(|id| crate::identity::filed(&w.store, id));
+        let proven = || {
+            proof
+                .as_ref()
+                .and_then(|p| crate::proof::filed_for(p.raw, p.at, p.retry))
+                .map(|(file, _)| file)
+        };
+        if let Some(file) = by_identity.or_else(proven) {
+            return Ok((file.clone(), read_filed(&file)?));
         }
         let replaced = over.and_then(|o| replace_record_file(&raw, o, w, &seen));
         let (file, record, before) = match replaced {
@@ -182,6 +184,15 @@ pub(crate) fn write_proven(
         ensure_readme(&w.store);
         Ok((file, record))
     })
+}
+
+/// The record already filed in `file`.
+fn read_filed(file: &Path) -> Result<Obj, StoreError> {
+    let text = std::fs::read_to_string(file).map_err(|e| StoreError::io(file, &e))?;
+    parse(&text)
+        .ok()
+        .and_then(|v| v.as_obj().cloned())
+        .ok_or_else(|| StoreError::Refused("invalid filed record".into()))
 }
 
 /// Plans a fresh name under the lock, stepping the stamp on collision, sixty times at most.

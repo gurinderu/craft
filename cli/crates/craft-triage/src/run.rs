@@ -52,12 +52,17 @@ pub struct Args {
 }
 
 /// What the binary files the run's record with: the craft plugin root its `craftCommit` is read
-/// off ("" none) and the host session it names ("" none).
+/// off ("" none), the host session it names ("" none) and the run's identity.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Recording {
     pub root: String,
     pub session: String,
+    /// The run's identity, kept from its start: what its record files under, so a filing of it
+    /// again finds the record already filed (`craft_store::identity`); "" in a run started before
+    /// runs kept one, which its directory names instead.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
 }
 
 /// Where a run stands: the phase whose agents it waits on.
