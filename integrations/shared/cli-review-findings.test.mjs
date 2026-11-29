@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { findingsList } from './cli-review-findings.mjs'
 import { finishedAnswer } from './cli-review-verdict.mjs'
 import { cliFindings } from './rust-audit-nested.mjs'
-import { START, summaryOf } from './craft-review-run.mjs'
+import { START, summaryOf } from './craft-run.mjs'
 import { finishedStep } from './cli-review-step.mjs'
 
 /** @param {string} severity @param {string} file @param {number} line @param {string} title @param {string} tier */

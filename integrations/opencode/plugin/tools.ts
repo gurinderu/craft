@@ -1,11 +1,12 @@
 // The tools craft registers in OpenCode, once for both runtimes: host-v1.ts turns each into a `tool()`,
 // host-v2.ts into a `ctx.tool` definition with a JSON Schema input.
-import type { Host, ModelRef, ToolAnswer, ToolCall, ToolSpec } from './host.ts'
+import type { Host, ToolAnswer, ToolCall, ToolSpec } from './host.ts'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import { childCap, childTasks, taskAgents } from './review-children.ts'
+import { AUDIT_ARGS, runAudit } from './audit.ts'
+import { flagWordsOf, runOnBinary } from './binary-run.ts'
 import { runRustAudit } from './rust-audit.ts'
-import { runTriageFindings } from './triage-findings.ts'
+import { runTriageFindings, TRIAGE_ARGS } from './triage-findings.ts'
 
 // The host as a workflow sees it from inside one tool call: every child session it opens nests under the calling
 // session (OpenCode's parentID, observed on 1.19.5 and 2.2.7); a call with no session leaves them top-level.
@@ -14,15 +15,8 @@ export function nestedUnder(host: Host, parent: string | undefined): Host {
   return { ...host, runChild: req => host.runChild({ ...req, parentID: parent }) }
 }
 
-// The review is the craft binary's own driver with its opencode backend, run through the plugin's bin/craft
-// (integrations/shared/craft-review-run.mjs; realm @nick/craft, nodes #499, #503): the binary hands each task back to
-// the plugin, which runs it as a child session of the calling session on craft's read-only agents, on both lines
-// (review-children.ts; realm @nick/craft, nodes #627, #720), every tier on the calling session's model unless the flags
-// name `--models` or the environment `CRAFT_OPENCODE_MODELS`, which the binary reads itself. integrations/shared/ is
-// loaded from the checkout the plugin is linked from when the tool runs, as the work hook loads its modules: a plugin
-// copy without integrations/shared/ keeps its other tools.
-const hasModels = (words: string[]) => words.some(w => w === '--models' || w.startsWith('--models='))
-
+// The review, the triage and the audit are the craft binary's own drivers with its opencode backend (binary-run.ts);
+// the review first checks the repository's review profile (`craft init --propose`).
 function stopPreflight(pid: number | undefined) {
   if (!pid || process.platform === 'win32') return
   try {
@@ -77,63 +71,34 @@ function profileOptions(words: string[], directory: string) {
   return { forwarded, skip, resumed, cwd: path.resolve(directory, requestedCwd ?? '.') }
 }
 
-/** A model as the binary's `--models` names it: `provider/model`, its `#variant` kept. */
-const modelName = (m: ModelRef) => `${m.providerID}/${m.modelID}${m.variant ? `#${m.variant}` : ''}`
-
-/** The flags with the calling session's model added, unless they or the environment name the models. */
-function withCallerModel(forwarded: string[], caller: ModelRef | undefined): string[] {
-  const mapped = hasModels(forwarded) || Boolean(process.env['CRAFT_OPENCODE_MODELS'])
-  return caller && !mapped ? [...forwarded, '--models', modelName(caller)] : forwarded
-}
-
-/** The calling session's model — none when there is no caller or it records none — or why it could not be read. */
-async function callerOf(host: Host, sessionID: string | undefined): Promise<{ model?: ModelRef; note?: string }> {
-  if (!sessionID) return {}
-  try {
-    const model = await host.callerModel(sessionID)
-    return model ? { model } : {}
-  } catch (e) {
-    return {
-      note: `Note: the calling session's model could not be read (${e instanceof Error ? e.message : String(e)}); a task the flags or CRAFT_OPENCODE_MODELS named no model for ran on whatever model OpenCode gives a child session with none.`,
-    }
-  }
-}
-
 async function runReview(host: Host, args: string, call: ToolCall): Promise<ToolAnswer> {
-  const listed = await taskAgents(host)
-  if ('refused' in listed) return { title: 'craft review: INCOMPLETE', output: listed.refused }
-  const review = await import('../../shared/craft-review-run.mjs')
-  const { forwarded, skip, resumed, cwd } = profileOptions(review.flagWords(args), host.directory)
-  const why = skip || resumed ? undefined : await profilePreflight(review.WRAPPER, cwd, call.signal)
-  if (why) return { title: 'craft review: profile', output: why }
-  const caller = await callerOf(host, call.sessionID)
-  const outcome = await review.runReview({
-    backend: 'opencode',
-    args: [...withCallerModel(forwarded, caller.model), '--agents', listed.agents.join(',')],
-    cwd: host.directory,
-    ...(call.signal ? { signal: call.signal } : {}),
-    onProgress: p => call.progress?.(review.progressLine(p)),
-    onTask: childTasks(host, call.sessionID, caller.model, childCap(forwarded)),
+  const { forwarded, skip, resumed, cwd } = profileOptions(await flagWordsOf(args), host.directory)
+  return runOnBinary(host, 'review', forwarded, call, async () => {
+    if (skip || resumed) return undefined
+    const { WRAPPER } = await import('../../shared/craft-run.mjs')
+    const why = await profilePreflight(WRAPPER, cwd, call.signal)
+    return why ? { title: 'craft review: profile', output: why } : undefined
   })
-  const answer = review.answerText(outcome)
-  return { title: `craft review: ${review.summaryOf(outcome).verdict}`, output: caller.note ? `${answer}\n\n${caller.note}` : answer }
 }
 
-// What the audit and the triage answer on OpenCode 2.x, before any child session. Built here, without
-// integrations/shared/, so a plugin copy without it still answers. The review is not refused: its tasks run as child
-// sessions read by the reply reader fixed for #626 (host-v2.ts), which the audit and the triage share; their own runs on
-// it are not yet observed, so they stay refused (realm @nick/craft, node #627).
+// The tools that run on the craft binary's driver, their tasks child sessions read by the reply reader fixed for #626
+// (host-v2.ts), on both lines.
+const ON_BINARY = new Set(['review', 'triage-findings', 'audit'])
+
+// What the Rust audit answers on OpenCode 2.x, before any child session. Built here, without integrations/shared/, so a
+// plugin copy without it still answers. It is the plugin's own fan-out (orchestrator.ts), whose child sessions never
+// answered on 2.x; it goes with B7's last package (realm @nick/craft, nodes #562, #627).
 export function refusalOnV2(name: string): string {
-  return `⚠️ INCOMPLETE — craft's \`${name}\` is not yet enabled in OpenCode 2.x: its child sessions never answered in testing (craft 0.50.0, OpenCode 2.2.7), and it has not been run on the child-session reader \`/craft-review\` now uses. Until it is, use OpenCode 1.x, Claude Code, Codex or pi. Nothing ran.`
+  return `⚠️ INCOMPLETE — craft's \`${name}\` is not yet enabled in OpenCode 2.x: its child sessions never answered in testing (craft 0.50.0, OpenCode 2.2.7), and it does not run on the child-session reader \`/craft-review\`, \`/audit\` and \`/triage-findings\` use. Until it is, use OpenCode 1.x, Claude Code, Codex or pi. Nothing ran.`
 }
 
 /**
- * The tools as the 2.x entry (`setup`) registers them: the review as on 1.x; the audit and the triage refuse up front
- * and say so in their description; all stay registered, to answer a call with why.
+ * The tools as the 2.x entry (`setup`) registers them: those on the binary as on 1.x; the Rust audit refuses up front
+ * and says so in its description; all stay registered, to answer a call with why.
  */
 export const onV2 = (tools: readonly ToolSpec[]): ToolSpec[] =>
   tools.map(spec =>
-    spec.name === 'review'
+    ON_BINARY.has(spec.name)
       ? spec
       : {
           ...spec,
@@ -142,25 +107,28 @@ export const onV2 = (tools: readonly ToolSpec[]): ToolSpec[] =>
         },
   )
 
-/** What the review answers when craft's agents, commands and skills could not be registered (plugin-content.ts). */
-export function unregisteredAnswer(reason: string): string {
-  return `⚠️ INCOMPLETE — craft could not register its agents, commands and skills on this OpenCode: ${reason}. The review runs every task on craft's \`review-task\` agent, which is not there. Nothing ran.`
+/** What a tool on the binary answers when craft's agents, commands and skills could not be registered (plugin-content.ts). */
+export function unregisteredAnswer(reason: string, name = 'review'): string {
+  return `⚠️ INCOMPLETE — craft could not register its agents, commands and skills on this OpenCode: ${reason}. The ${name === 'review' ? 'review' : `\`${name}\` tool`} runs every task on craft's \`review-task\` agent, which is not there. Nothing ran.`
 }
 
 /**
- * The tools when the registration failed: the review says why in its description and answer instead of running into
- * the binary's "not installed" refusal, which would send the user to reinstall a package that is installed.
+ * The tools when the registration failed: each on the binary says why in its description and answer instead of running
+ * into the binary's "not installed" refusal, which would send the user to reinstall a package that is installed.
  */
 export const withoutContent = (tools: readonly ToolSpec[], reason: string): ToolSpec[] =>
   tools.map(spec =>
-    spec.name === 'review'
+    ON_BINARY.has(spec.name)
       ? {
           ...spec,
           description: `Not available here: craft could not register its agents, commands and skills on this OpenCode (${reason}); a call answers INCOMPLETE and runs nothing.`,
-          run: () => Promise.resolve(unregisteredAnswer(reason)),
+          run: () => Promise.resolve(unregisteredAnswer(reason, spec.name)),
         }
       : spec,
   )
+
+/** Each named argument optional: the binary refuses a call that names no source, or a source beside `run`. */
+const optional = (names: readonly string[]) => Object.fromEntries(names.map(n => [n, { optional: true }]))
 
 export const TOOLS: readonly ToolSpec[] = [
   {
@@ -173,9 +141,16 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'triage-findings',
     description:
-      'Validate review findings against the code and render one ordered fix plan + triage ledger (no edits). Arg `locator` points at the findings source (a report path, PR ref, or pasted findings).',
-    args: { locator: { optional: false } },
-    run: (host, args, call) => runTriageFindings(nestedUnder(host, call.sessionID), { locator: args['locator'] ?? '' }),
+      "craft's triage of review findings by the `craft` binary (`craft triage run --backend opencode`): gathers the findings, sifts out what project memory settled, validates each against the code, and writes one ordered fix plan with its ledger (no edits); each task runs as a child session of this session on craft's read-only agents, on this session's model. It answers with the plan file (`plan.json`: `plan_markdown`, `ledger`, `issues`) to read, or what stopped the run and how to resume it. Arguments, each the binary's flag of that name: `report` (a findings report file; write pasted findings to a file first) and/or `pr` (a PR number, its review threads) — at least one; `base` (the reviewed head's SHA), `pr-base` (the PR's merge-base with trunk, only beside `base`), `repo` (an absolute path when the findings are in another repository), `prior-ledger` and `prior-decisions` (files, never `-`), `run` (a run directory, alone, to resume), `models`, `concurrency`.",
+    args: optional(TRIAGE_ARGS),
+    run: (host, args, call) => runTriageFindings(host, args, call),
+  },
+  {
+    name: 'audit',
+    description:
+      "craft's audit of a whole project by the `craft` binary (`craft audit run --backend opencode`): every git-tracked file as it stands, not a diff, each to its language profile, in batches of whole files; every Medium-and-above finding verified; one report with a verdict; it posts nothing. As in the review, each task runs as a child session of this session on craft's read-only agents, on this session's model. It runs long. It answers with the verdict and the report's path, what it left unread or unjudged (INCOMPLETE until a resume reads it), or what stopped it and how to go on. Arguments, each the binary's flag of that name, all optional: `path` (paths from the repository root, space-separated, quoted when holding a space; absent, the whole project), `batch-bytes`, `lens-agents` (the lens agents one pass buys at most), `cwd` (a directory inside the repository to audit), `run` (a run directory, alone, to go on with it), `models`, `concurrency`.",
+    args: optional(AUDIT_ARGS),
+    run: (host, args, call) => runAudit(host, args, call),
   },
   {
     name: 'review',

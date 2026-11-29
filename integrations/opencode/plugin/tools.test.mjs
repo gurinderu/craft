@@ -1,6 +1,6 @@
 // The tools the plugin registers: the review runs the craft binary through bin/craft (here onto a fake binary named
-// by CRAFT_BIN) on the caller's model, its tasks child sessions of the caller on both lines, and the audit and the
-// triage nest their children under the caller.
+// by CRAFT_BIN) on the caller's model, its tasks child sessions of the caller on both lines, as the triage's and the
+// audit's do (triage-findings.test.mjs, audit.test.mjs), and the Rust audit nests its children under the caller.
 import { afterEach, test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -63,6 +63,20 @@ test('a missing profile asks before review, and the user can continue without on
   assert.equal(fs.existsSync(argv), false)
   await review.run(fakeHost(), { args: '--without-profile --base main' }, {})
   assert.equal(fs.readFileSync(argv, 'utf8').trim(), 'review run --backend opencode --events json --delegate --base main --agents review-task')
+})
+
+test('the agents are checked before the profile: a host without review-task is refused, its profile never asked', async () => {
+  fakeBinary()
+  const bin = process.env['CRAFT_BIN']
+  assert.ok(bin)
+  const asked = path.join(path.dirname(bin), 'asked')
+  writeExecutable(bin, `#!/bin/sh\necho "$1" > '${asked}'\nprintf '{"exists":false}\\n'\n`)
+  const review = TOOLS.find(t => t.name === 'review')
+  assert.ok(review)
+  const answer = await review.run({ ...fakeHost(), agents: () => Promise.resolve(['build']) }, {}, {})
+  assert.ok(typeof answer === 'object')
+  assert.equal(answer.title, 'craft review: INCOMPLETE')
+  assert.equal(fs.existsSync(asked), false, 'craft init never ran')
 })
 
 test('a profile check error does not look like a missing profile', async () => {
@@ -150,14 +164,14 @@ test('CRAFT_OPENCODE_MODELS keeps the session model off the flags: the binary ma
   assert.equal(fs.readFileSync(argv, 'utf8').trim(), 'review run --backend opencode --events json --delegate --base main --agents review-task')
 })
 
-test('the plugin offers the review beside the audit and the triage', () => {
+test('the plugin offers the review beside the Rust audit, the triage and the audit', () => {
   assert.deepEqual(
     TOOLS.map(t => t.name),
-    ['rust-audit', 'triage-findings', 'review'],
+    ['rust-audit', 'triage-findings', 'audit', 'review'],
   )
 })
 
-test('the audit and the triage nest their children under the caller too, and keep the rest of the host', async () => {
+test('the Rust audit nests its children under the caller too, and keeps the rest of the host', async () => {
   const host = fakeHost()
   const nested = nestedUnder(host, 'ses_caller')
   await nested.runChild({ title: 't', agent: 'rust-reviewer', prompt: 'x' })
@@ -166,18 +180,23 @@ test('the audit and the triage nest their children under the caller too, and kee
   assert.equal(nestedUnder(host, undefined), host, 'no caller: the host as it is')
 })
 
-test('when the registration failed, the review says why and runs nothing; the other tools stay', async () => {
+test('when the registration failed, each tool on the binary says why and runs nothing; the Rust audit stays', async () => {
+  const argv = fakeBinary()
   const tools = withoutContent(TOOLS, 'no skill editor')
-  const review = tools.find(t => t.name === 'review')
-  assert.ok(review)
-  assert.match(review.description, /could not register its agents, commands and skills on this OpenCode \(no skill editor\)/)
-  const answer = await review.run(fakeHost(), {}, {})
-  assert.ok(typeof answer === 'string')
-  assert.match(answer, /^⚠️ INCOMPLETE — craft could not register its agents, commands and skills on this OpenCode: no skill editor\./)
-  assert.doesNotMatch(answer, /plugin add/)
+  for (const name of ['review', 'triage-findings', 'audit']) {
+    const spec = tools.find(t => t.name === name)
+    assert.ok(spec)
+    assert.match(spec.description, /could not register its agents, commands and skills on this OpenCode \(no skill editor\)/)
+    const answer = await spec.run(fakeHost(), { report: '/f.md' }, {})
+    assert.ok(typeof answer === 'string')
+    assert.match(answer, /^⚠️ INCOMPLETE — craft could not register its agents, commands and skills on this OpenCode: no skill editor\./)
+    assert.match(answer, /runs every task on craft's `review-task` agent, which is not there\. Nothing ran\.$/)
+    assert.doesNotMatch(answer, /plugin add/)
+  }
+  assert.equal(fs.existsSync(argv), false, 'the binary never ran')
   assert.deepEqual(
-    tools.filter(t => t.name !== 'review'),
-    TOOLS.filter(t => t.name !== 'review'),
+    tools.filter(t => t.name === 'rust-audit'),
+    TOOLS.filter(t => t.name === 'rust-audit'),
   )
 })
 
@@ -255,13 +274,20 @@ async function refusesWithoutAgents(tools) {
   assert.equal(fs.existsSync(argv), true, 'with review-task listed, it runs')
 }
 
-test('the 2.x audit and triage say they are not yet enabled, and why', async () => {
-  for (const spec of onV2(TOOLS).filter(t => t.name !== 'review')) {
-    const answer = await spec.run(fakeHost(), {}, {})
-    assert.ok(typeof answer === 'string')
-    assert.match(answer, /is not yet enabled in OpenCode 2\.x: .*has not been run on the child-session reader `\/craft-review` now uses/)
-    assert.doesNotMatch(answer, /opencode run/)
-  }
+test('on 2.x the Rust audit alone says it is not yet enabled, and why; the tools on the binary stay as on 1.x', async () => {
+  const v2 = onV2(TOOLS)
+  const refused = v2.filter(t => t.run !== TOOLS.find(o => o.name === t.name)?.run)
+  assert.deepEqual(
+    refused.map(t => t.name),
+    ['rust-audit'],
+  )
+  const answer = await refused[0]?.run(fakeHost(), {}, {})
+  assert.ok(typeof answer === 'string')
+  assert.match(
+    answer,
+    /`rust-audit` is not yet enabled in OpenCode 2\.x: .*it does not run on the child-session reader `\/craft-review`, `\/audit` and `\/triage-findings` use/,
+  )
+  assert.doesNotMatch(answer, /opencode run/)
 })
 
 test("a caller whose model cannot be read is said in the answer; the review runs on OpenCode's default", async () => {

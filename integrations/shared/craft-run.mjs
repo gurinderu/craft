@@ -1,9 +1,10 @@
-// One review by the craft binary for a host whose tool runs it — pi's extension (integrations/pi/pi-extension.mjs) and OpenCode's
-// `review` tool (integrations/opencode/plugin/tools.ts): `bin/craft review run --backend <host> --events json` as its
-// own process (realm @nick/craft, nodes #499, #500), its stderr read as the event stream (#506), its stdout as the
-// answer — the `## Verdict` block. What it reports for a view: the progress so far as one line, and the verdict, the
-// report and the findings once it ends. With `onTask` the run delegates its tasks (`--delegate`): each `task` event is
-// run by the host's tool — OpenCode 2.x's child sessions (realm @nick/craft, nodes #496, #626) — and its reply written to
+// One run of the craft binary for a host whose tool runs it — pi's extension (integrations/pi/pi-extension.mjs) and
+// OpenCode's `review`, `triage-findings` and `audit` tools (integrations/opencode/plugin/binary-run.ts):
+// `bin/craft <kind> run --backend <host> --events json` as its own process (realm @nick/craft, nodes #499, #500, #616),
+// its stderr read as the event stream (#506), its stdout as the answer — the review's `## Verdict` block, the triage's
+// plan file, the audit's verdict and report. What it reports for a view: the progress so far as one line, and the
+// kind's last event once it ends. With `onTask` the run delegates its tasks (`--delegate`): each `task` event is run by
+// the host's tool — OpenCode's child sessions (realm @nick/craft, nodes #496, #626, #627) — and its reply written to
 // the binary's stdin under the event's key; a `task_cancelled` event aborts that task.
 import { spawn } from 'node:child_process'
 import path from 'node:path'
@@ -13,12 +14,16 @@ import { HELD_APART } from './cli-review-findings.mjs'
 /** The wrapper beside this plugin's integrations/shared/. */
 export const WRAPPER = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), 'bin', 'craft')
 
+/** @typedef {'review' | 'triage' | 'audit'} Kind  the binary's command whose `run` the host drives */
 /** @typedef {{ type: string } & Record<string, unknown>} ReviewEvent */
 /** @typedef {{ phase: string, round: number, running: number, done: number, failed: number, line: string }} Progress */
 /** @typedef {{ verdict: string, report: string | null, run: string | null, findings: string[] }} Summary */
 /** @typedef {{ key: number, id: string, label: string, agent: string | null, model: string | null, cwd: string, prompt: string }} DelegatedTask  a `task` event of `--delegate`: cwd the repository the task reviews */
 /** @typedef {(task: DelegatedTask, signal: AbortSignal) => Promise<string>} RunTask  the task's reply text; a rejection is its failure, said to the binary */
 /** @typedef {{ code: number, answer: string, result: ReviewEvent | null, said: string[], progress: Progress }} Outcome  said: the stderr lines that were no event (the wrapper's own failure) */
+
+/** The last event of each kind's run (cli/bin/craft/src/run/events.rs). @type {Record<Kind, string>} */
+const RESULT = { review: 'result', triage: 'triage_result', audit: 'audit_result' }
 
 export const START = Object.freeze(/** @type {Progress} */ ({ phase: '', round: 0, running: 0, done: 0, failed: 0, line: '' }))
 
@@ -47,11 +52,11 @@ const STEPS = {
 /** The progress after `event`. @param {Progress} p @param {ReviewEvent} event @returns {Progress} */
 export const advance = (p, event) => STEPS[event.type]?.(p, event) ?? p
 
-/** The progress as one line. @param {Progress} p */
-export function progressLine(p) {
+/** The progress as one line. @param {Progress} p @param {Kind} [kind] */
+export function progressLine(p, kind = 'review') {
   const where = `${p.phase || 'starting'}${p.round ? `, round ${p.round}` : ''}`
   const tasks = `${p.running} running, ${p.done} done${p.failed ? `, ${p.failed} failed` : ''}`
-  return `craft review: ${where} — ${tasks}`
+  return `craft ${kind}: ${where} — ${tasks}`
 }
 
 /** The event a stderr line is, or null for any other line. @param {string} line @returns {ReviewEvent | null} */
@@ -86,16 +91,16 @@ export function taskOf(e) {
 /**
  * The delegated tasks of one run: `heard` takes a `task` or `task_cancelled` event, `reply` writes a reply line to the
  * binary, `warn` hears an event it passes over, and `stop` aborts every task still running once the binary is gone.
- * @param {RunTask} onTask @param {(line: string) => void} reply @param {(line: string) => void} [warn]
+ * @param {RunTask} onTask @param {(line: string) => void} reply @param {(line: string) => void} [warn] @param {Kind} [kind]
  */
-export function delegation(onTask, reply, warn = () => {}) {
+export function delegation(onTask, reply, warn = () => {}, kind = 'review') {
   /** @type {Map<number, AbortController>} */
   const running = new Map()
   /** @param {ReviewEvent} event */
   const heard = event => {
     const key = event['key']
     if (typeof key !== 'number') {
-      if (event.type === 'task' || event.type === 'task_cancelled') warn(`craft review: a ${event.type} event with no number key was passed over`)
+      if (event.type === 'task' || event.type === 'task_cancelled') warn(`craft ${kind}: a ${event.type} event with no number key was passed over`)
       return
     }
     if (event.type === 'task_cancelled') running.get(key)?.abort()
@@ -122,7 +127,7 @@ export function delegation(onTask, reply, warn = () => {}) {
       // A reply that cannot be written is lost with the binary (its stdin's error is handled there): said, never an
       // unhandled rejection in the host.
       .catch((/** @type {unknown} */ e) => {
-        warn(`craft review: the reply to task ${String(key)} could not be written: ${messageOf(e)}`)
+        warn(`craft ${kind}: the reply to task ${String(key)} could not be written: ${messageOf(e)}`)
       })
   }
   const stop = () => {
@@ -132,15 +137,15 @@ export function delegation(onTask, reply, warn = () => {}) {
 }
 
 /**
- * The review run to its end. `onProgress` hears each change; an abort of `signal` stops the process and rejects.
- * `onTask`, when given, runs each task the binary delegates.
- * @param {{ backend: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal, onProgress?: (p: Progress) => void, onTask?: RunTask, wrapper?: string }} o
+ * The run of `kind` (the review unless named) to its end. `onProgress` hears each change; an abort of `signal` stops
+ * the process and rejects. `onTask`, when given, runs each task the binary delegates.
+ * @param {{ kind?: Kind, backend: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal, onProgress?: (p: Progress) => void, onTask?: RunTask, wrapper?: string }} o
  * @returns {Promise<Outcome>}
  */
-export function runReview({ backend, args, cwd, env = process.env, signal, onProgress = () => {}, onTask, wrapper = WRAPPER }) {
+export function runCraft({ kind = 'review', backend, args, cwd, env = process.env, signal, onProgress = () => {}, onTask, wrapper = WRAPPER }) {
   return new Promise((resolve, reject) => {
     const delegated = onTask ? ['--delegate'] : []
-    const child = spawn('sh', [wrapper, 'review', 'run', '--backend', backend, '--events', 'json', ...delegated, ...args], {
+    const child = spawn('sh', [wrapper, kind, 'run', '--backend', backend, '--events', 'json', ...delegated, ...args], {
       cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -159,6 +164,7 @@ export function runReview({ backend, args, cwd, env = process.env, signal, onPro
             if (child.stdin.writable) child.stdin.write(`${line}\n`)
           },
           line => out.said.push(line),
+          kind,
         )
       : null
     const take = (/** @type {string} */ line) => {
@@ -167,7 +173,7 @@ export function runReview({ backend, args, cwd, env = process.env, signal, onPro
         if (line.trim()) out.said.push(line)
         return
       }
-      if (event.type === 'result') out.result = event
+      if (event.type === RESULT[kind]) out.result = event
       tasks?.heard(event)
       const next = advance(out.progress, event)
       if (next !== out.progress) onProgress((out.progress = next))
@@ -211,9 +217,30 @@ export function summaryOf(o) {
   return { verdict: text('verdict') ?? 'INCOMPLETE', report: text('report'), run: text('run'), findings: findingLines(o.answer) }
 }
 
-/** What the host's model is told: the answer, or why there is none. @param {Outcome} o */
-export function answerText(o) {
-  if (o.answer.trim()) return o.answer.trim()
+/**
+ * What the host's model is told: the answer, or why there is none. The review's answer is its `## Verdict` block, which
+ * says itself what did not finish; a triage or an audit that exited non-zero is headed INCOMPLETE, since its answer
+ * (a plan file, a report) may otherwise read as finished.
+ * @param {Outcome} o @param {Kind} [kind]
+ */
+export function answerText(o, kind = 'review') {
+  const answer = o.answer.trim()
   const said = o.said.slice(-5).join('\n')
-  return `## Verdict\n\nINCOMPLETE — the craft review gave no answer (exit ${o.code})${said ? `:\n\n${said}` : ''}`
+  const none = `INCOMPLETE — the craft ${kind} gave no answer (exit ${o.code})${said ? `:\n\n${said}` : ''}`
+  if (kind === 'review') return answer || `## Verdict\n\n${none}`
+  if (!answer) return `⚠️ ${none}`
+  return o.code === 0 ? answer : `⚠️ INCOMPLETE — \`craft ${kind} run\` exited ${o.code}: this ${kind} did not finish.\n\n${answer}`
+}
+
+/**
+ * The one word a triage's or an audit's end is titled by: `stopped` when the binary stopped it, INCOMPLETE when it
+ * exited non-zero or named nothing finished, else the audit's verdict or the triage's `plan ready`.
+ * @param {Outcome} o @param {'triage' | 'audit'} kind
+ */
+export function endOf(o, kind) {
+  const r = o.result
+  if (r?.['stopped'] != null) return 'stopped'
+  if (o.code !== 0 || !r) return 'INCOMPLETE'
+  const named = kind === 'audit' ? r['verdict'] : r['plan_file'] && 'plan ready'
+  return typeof named === 'string' && named ? named : 'INCOMPLETE'
 }

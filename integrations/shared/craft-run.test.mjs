@@ -1,11 +1,11 @@
-// integrations/shared/craft-review-run.mjs against a stand-in for bin/craft: a script that prints the events and the answer a run
-// prints, with the argv it was given as its first event.
+// integrations/shared/craft-run.mjs against a stand-in for bin/craft: a script that prints the events and the answer a run
+// prints, with the argv it was given as its first event. The review's run first, then the triage's and the audit's.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { START, advance, answerText, delegation, flagWords, progressLine, runReview, summaryOf, taskOf } from './craft-review-run.mjs'
+import { START, advance, answerText, delegation, endOf, flagWords, progressLine, runCraft, summaryOf, taskOf } from './craft-run.mjs'
 import { writeExecutable } from './write-executable.mjs'
 
 const ANSWER =
@@ -33,7 +33,7 @@ test('a run is read to its end: the argv, each progress change, the result and t
   const wrapper = fake(`printf '{"type":"argv","argv":"%s"}\\n' "$*" >&2\n${lines}\nprintf '%s' '${ANSWER}'\nexit 1`)
   /** @type {string[]} */
   const seen = []
-  const got = await runReview({ backend: 'pi', args: ['--base', 'main'], cwd: os.tmpdir(), wrapper, onProgress: p => seen.push(progressLine(p)) })
+  const got = await runCraft({ backend: 'pi', args: ['--base', 'main'], cwd: os.tmpdir(), wrapper, onProgress: p => seen.push(progressLine(p)) })
   assert.equal(got.code, 1)
   assert.equal(got.answer, ANSWER)
   assert.deepEqual(got.said, [])
@@ -51,13 +51,13 @@ test('a run is read to its end: the argv, each progress change, the result and t
 
 test('the wrapper is given the backend, the event stream and the flags', async () => {
   const wrapper = fake('echo "$*" >&2')
-  const got = await runReview({ backend: 'opencode', args: ['--models', 'a/b'], cwd: os.tmpdir(), wrapper })
+  const got = await runCraft({ backend: 'opencode', args: ['--models', 'a/b'], cwd: os.tmpdir(), wrapper })
   assert.deepEqual(got.said, ['review run --backend opencode --events json --models a/b'])
 })
 
 test('a wrapper that fails before any event is said in the answer, INCOMPLETE', async () => {
   const wrapper = fake("echo 'craft: neither curl nor wget is on the PATH' >&2; exit 127")
-  const got = await runReview({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper })
+  const got = await runCraft({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper })
   assert.equal(got.code, 127)
   assert.equal(got.result, null)
   assert.deepEqual(summaryOf(got), { verdict: 'INCOMPLETE', report: null, run: null, findings: [] })
@@ -67,7 +67,7 @@ test('a wrapper that fails before any event is said in the answer, INCOMPLETE', 
 test('an abort stops the run', async () => {
   const wrapper = fake('exec sleep 30')
   const stop = new AbortController()
-  const running = runReview({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper, signal: stop.signal })
+  const running = runCraft({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper, signal: stop.signal })
   stop.abort()
   await assert.rejects(running, /abort/i)
 })
@@ -90,7 +90,7 @@ test('a delegated run hands each task to onTask and writes its reply to the bina
   const wrapper = fake(`echo '${JSON.stringify(TASK)}' >&2\nread -r line\necho "argv:$*" >&2\nprintf 'got:%s\\n' "$line" >&2`)
   /** @type {unknown[]} */
   const seen = []
-  const got = await runReview({
+  const got = await runCraft({
     backend: 'opencode',
     args: ['--base', 'main'],
     cwd: os.tmpdir(),
@@ -109,7 +109,7 @@ test('a delegated run hands each task to onTask and writes its reply to the bina
 
 test("a task that fails is said to the binary as its error, by the failure's message", async () => {
   const wrapper = fake(`echo '${JSON.stringify(TASK)}' >&2\nread -r line\nprintf 'got:%s\\n' "$line" >&2`)
-  const got = await runReview({
+  const got = await runCraft({
     backend: 'opencode',
     args: [],
     cwd: os.tmpdir(),
@@ -148,7 +148,7 @@ test('a cancelled task is aborted, and so is every task still running once the b
 
 test('a run that delegates nothing gives the binary no input and no --delegate', async () => {
   const wrapper = fake('echo "$*" >&2; if read -r line; then echo "read:$line" >&2; fi')
-  const got = await runReview({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper })
+  const got = await runCraft({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper })
   assert.deepEqual(got.said, ['review run --backend pi --events json'])
 })
 
@@ -175,7 +175,7 @@ test('a settled task is no longer running: a later cancel or stop leaves it be, 
 
 test('a reply that comes after the binary is gone is lost with it, not thrown', async () => {
   const wrapper = fake(`echo '${JSON.stringify(TASK)}' >&2\nexit 0`)
-  const got = await runReview({
+  const got = await runCraft({
     backend: 'opencode',
     args: [],
     cwd: os.tmpdir(),
@@ -190,7 +190,7 @@ test('a task still running when the binary exits is aborted', async () => {
   const wrapper = fake(`echo '${JSON.stringify(TASK)}' >&2\nsleep 0.2\nexit 1`)
   /** @type {AbortSignal[]} */
   const signals = []
-  await runReview({
+  await runCraft({
     backend: 'opencode',
     args: [],
     cwd: os.tmpdir(),
@@ -277,7 +277,7 @@ test('a runner that throws before returning its promise fails that task, not the
 
 test('a reply written after the binary closed its input, still alive, is lost, not thrown (EPIPE)', async () => {
   const wrapper = fake(`exec 0<&-\necho '${JSON.stringify(TASK)}' >&2\nsleep 0.5\nexit 0`)
-  const got = await runReview({
+  const got = await runCraft({
     backend: 'opencode',
     args: [],
     cwd: os.tmpdir(),
@@ -292,7 +292,7 @@ test("the caller's abort while a task runs stops the run and aborts the task", a
   const stop = new AbortController()
   /** @type {AbortSignal[]} */
   const signals = []
-  const running = runReview({
+  const running = runCraft({
     backend: 'opencode',
     args: [],
     cwd: os.tmpdir(),
@@ -338,4 +338,71 @@ test('a task event with no number key is said and passed over; a reply that cann
   }
   assert.deepEqual(unhandled, [])
   assert.equal(warned[2], 'craft review: the reply to task 3 could not be written: stdin gone', 'the lost reply is said')
+})
+
+/** A stand-in that says its argv, prints `events` on stderr and `answer` on stdout, and exits `code`. */
+const ending = (/** @type {object[]} */ events, /** @type {string} */ answer, code = 0) =>
+  fake(`echo "argv:$*" >&2\n${events.map(e => `echo '${JSON.stringify(e)}' >&2`).join('\n')}\nprintf '%s' '${answer}'\nexit ${code}`)
+
+const PLAN = { type: 'triage_result', plan_file: '/r/plan.json', summary: '2 accepted', run: '/r', stopped: null, exit_code: 0 }
+const AUDIT = { type: 'audit_result', verdict: 'Warning', report: '/r/report.md', unread: null, unjudged: null, run: '/r', stopped: null, exit_code: 0 }
+
+test("a triage runs the binary's triage command and keeps its own last event, not a review's", async () => {
+  const review = { type: 'result', verdict: 'Approve', report: null, run: null, findings: 0, exit_code: 0 }
+  const wrapper = ending([{ type: 'phase', name: 'validate' }, review, PLAN], 'The plan is /r/plan.json.')
+  /** @type {string[]} */
+  const seen = []
+  const got = await runCraft({
+    kind: 'triage',
+    backend: 'opencode',
+    args: ['--report', '/f.md'],
+    cwd: os.tmpdir(),
+    wrapper,
+    onProgress: p => seen.push(progressLine(p, 'triage')),
+  })
+  assert.deepEqual(got.said, ['argv:triage run --backend opencode --events json --report /f.md'])
+  assert.deepEqual(got.result, PLAN)
+  assert.deepEqual(seen, ['craft triage: validate — 0 running, 0 done'])
+  assert.equal(endOf(got, 'triage'), 'plan ready')
+  assert.equal(answerText(got, 'triage'), 'The plan is /r/plan.json.')
+})
+
+test("an audit runs the binary's audit command, delegating, and is titled by its verdict once it exits 0", async () => {
+  const wrapper = ending([AUDIT], 'The audit is complete. Its verdict: Warning.')
+  const got = await runCraft({ kind: 'audit', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper, onTask: () => Promise.resolve('') })
+  assert.deepEqual(got.said, ['argv:audit run --backend opencode --events json --delegate'])
+  assert.deepEqual(got.result, AUDIT)
+  assert.equal(endOf(got, 'audit'), 'Warning')
+})
+
+test('a triage or an audit that did not finish is never titled or answered as finished', async () => {
+  const stopped = { ...PLAN, plan_file: null, stopped: { kind: 'usage_limit', text: 'try at 5' }, exit_code: 1 }
+  const resume = 'Triage stopped: try at 5.\n\nTo resume: `craft triage run --backend opencode --run /r`.'
+  const halted = await runCraft({ kind: 'triage', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: ending([stopped], resume, 1) })
+  assert.equal(endOf(halted, 'triage'), 'stopped')
+  assert.equal(answerText(halted, 'triage'), `⚠️ INCOMPLETE — \`craft triage run\` exited 1: this triage did not finish.\n\n${resume}`)
+  // A pass that left files unread keeps its verdict in the event, and still exits 1.
+  const unread = { ...AUDIT, unread: { count: 3, file: '/r/unread.txt' }, exit_code: 1 }
+  const partial = await runCraft({ kind: 'audit', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: ending([unread], 'The audit is INCOMPLETE.', 1) })
+  assert.equal(endOf(partial, 'audit'), 'INCOMPLETE')
+  assert.match(answerText(partial, 'audit'), /^⚠️ INCOMPLETE — `craft audit run` exited 1: this audit did not finish\.\n\nThe audit is INCOMPLETE\.$/)
+  // Exit 0 with nothing finished named, or no last event at all, is no finished run either.
+  const empty = await runCraft({ kind: 'triage', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: ending([{ ...PLAN, plan_file: null }], 'x') })
+  assert.equal(endOf(empty, 'triage'), 'INCOMPLETE')
+  const silent = await runCraft({ kind: 'audit', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: fake("echo 'craft: no binary' >&2; exit 127") })
+  assert.equal(endOf(silent, 'audit'), 'INCOMPLETE')
+  assert.equal(answerText(silent, 'audit'), '⚠️ INCOMPLETE — the craft audit gave no answer (exit 127):\n\ncraft: no binary')
+})
+
+test("a delegated triage's passed-over events are said under its own name", () => {
+  /** @type {string[]} */
+  const warned = []
+  const d = delegation(
+    () => Promise.resolve('x'),
+    () => {},
+    line => warned.push(line),
+    'triage',
+  )
+  d.heard({ type: 'task', key: 'k' })
+  assert.deepEqual(warned, ['craft triage: a task event with no number key was passed over'])
 })

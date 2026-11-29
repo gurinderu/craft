@@ -12,7 +12,7 @@
 //   • At most the cap of children run at once (`--concurrency`, else `CRAFT_OPENCODE_CONCURRENCY`, else 4), and a child
 //     that gave nothing back, or broke before its loop ended, is tried once more alone — no other child of this review
 //     running beside it: the plugin's own fan-out's mitigation of opencode's concurrent-child bugs (child-run.ts).
-import type { DelegatedTask } from '../../shared/craft-review-run.mjs'
+import type { DelegatedTask, Kind } from '../../shared/craft-run.mjs'
 import { runChildSession } from './child-run.ts'
 import { ChildSessionFailed, type Host, type ModelRef } from './host.ts'
 
@@ -166,15 +166,15 @@ async function retriedAlone(run: () => Promise<string>, turn: Turns, signal: Abo
 
 /**
  * The runner of the binary's delegated tasks: each one child session under `parent`, on the task's model or, when it
- * names none, `fallback` — the calling session's own, its variant kept.
+ * names none, `fallback` — the calling session's own, its variant kept; titled by the run's `kind`.
  */
-export function childTasks(host: Host, parent: string | undefined, fallback?: ModelRef, cap = childCap()) {
+export function childTasks(host: Host, parent: string | undefined, fallback?: ModelRef, cap = childCap(), kind: Kind = 'review') {
   const turn = turns(cap)
   return (task: DelegatedTask, signal: AbortSignal): Promise<string> => {
     const model = modelRef(task.model) ?? fallback
     const run = () =>
       runChildSession(host, {
-        title: `craft review: ${task.label}`,
+        title: `craft ${kind}: ${task.label}`,
         agent: task.agent || TASK_AGENT,
         prompt: inRepository(task.cwd, task.prompt),
         signal,

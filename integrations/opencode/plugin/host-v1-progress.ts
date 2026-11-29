@@ -9,7 +9,10 @@ export interface V1Toast {
 
 type Notice = { message: string; duration: number }
 
-async function deliver(tui: V1Toast, notice: Notice): Promise<void> {
+// The tools on the craft binary's driver (binary-run.ts), each with the title its notices carry.
+const NOTICED: Record<string, string> = { review: 'craft review', 'triage-findings': 'craft triage', audit: 'craft audit' }
+
+async function deliver(tui: V1Toast, title: string, notice: Notice): Promise<void> {
   const stop = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -19,7 +22,7 @@ async function deliver(tui: V1Toast, notice: Notice): Promise<void> {
         reject(new Error('TUI notification timed out'))
       }, 2000)
     })
-    const result = await Promise.race([tui.showToast({ body: { title: 'craft review', variant: 'info', ...notice }, signal: stop.signal }), timeout])
+    const result = await Promise.race([tui.showToast({ body: { title, variant: 'info', ...notice }, signal: stop.signal }), timeout])
     const error = errorOf(result)
     if (error) throw new Error(error)
   } finally {
@@ -27,7 +30,7 @@ async function deliver(tui: V1Toast, notice: Notice): Promise<void> {
   }
 }
 
-function notifier(tui: V1Toast, log: (line: string) => void) {
+function notifier(tui: V1Toast, title: string, name: string, log: (line: string) => void) {
   let pending: Notice | undefined
   let flight: Promise<void> | undefined
   let latest = ''
@@ -39,9 +42,9 @@ function notifier(tui: V1Toast, log: (line: string) => void) {
       const notice = pending
       pending = undefined
       try {
-        await deliver(tui, notice)
+        await deliver(tui, title, notice)
       } catch (error) {
-        if (!warned) log(`craft: review progress could not be shown: ${error instanceof Error ? error.message : String(error)}`)
+        if (!warned) log(`craft: ${name} progress could not be shown: ${error instanceof Error ? error.message : String(error)}`)
         warned = true
       }
     }
@@ -71,11 +74,13 @@ function notifier(tui: V1Toast, log: (line: string) => void) {
   }
 }
 
-/** Metadata stays available to other clients; the review alone also shows a finite, renewed TUI notice. */
+/** Metadata stays available to other clients; the tools on the binary also show a finite, renewed TUI notice. */
 export async function runV1Tool(host: Host, spec: ToolSpec, raw: unknown, context: ToolContext, tui?: V1Toast, log = console.error) {
-  const notice = spec.name === 'review' && tui ? notifier(tui, log) : undefined
-  if (spec.name === 'review' && !tui) log('craft: review progress could not be shown: this host has no TUI notification API')
-  let end = 'craft review: failed'
+  const heading = NOTICED[spec.name]
+  const named = heading ?? `craft ${spec.name}`
+  const notice = heading && tui ? notifier(tui, heading, spec.name, log) : undefined
+  if (heading && !tui) log(`craft: ${spec.name} progress could not be shown: this host has no TUI notification API`)
+  let end = `${named}: failed`
   try {
     const answer = await spec.run(host, stringArgs(spec, raw), {
       sessionID: context.sessionID,
@@ -85,9 +90,9 @@ export async function runV1Tool(host: Host, spec: ToolSpec, raw: unknown, contex
         notice?.update(title)
       },
     })
-    end = typeof answer === 'string' ? 'craft review: finished' : answer.title
+    end = typeof answer === 'string' ? `${named}: finished` : answer.title
     return answer
   } finally {
-    await notice?.finish(context.abort.aborted ? 'craft review: stopped' : end)
+    await notice?.finish(context.abort.aborted ? `${named}: stopped` : end)
   }
 }

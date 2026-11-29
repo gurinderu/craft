@@ -90,7 +90,7 @@ test("the shipped review-task agent's file denies the thirteen entries of its to
   const tools = /** @type {Record<string, import('./frontmatter.ts').FrontValue>} */ (data['tools'])
   assert.deepEqual(
     Object.keys(tools).map(k => [k, tools[k]]),
-    // Craft's own tools are named: 1.x turns the list into denials by name, and "*_*" reaches none of the three (realm
+    // Craft's own tools are named: 1.x turns the list into denials by name, and "*_*" reaches none of the four (realm
     // @nick/craft, node #691).
     [
       'write',
@@ -104,6 +104,7 @@ test("the shipped review-task agent's file denies the thirteen entries of its to
       'review',
       'rust-audit',
       'triage-findings',
+      'audit',
       'execute',
       'experimental_image_generate',
     ].map(k => [k, false]),
@@ -171,19 +172,23 @@ test('the package registers the agents, /craft-review and the other commands, an
       'review deny',
       'rust-audit deny',
       'triage-findings deny',
+      'audit deny',
       'execute deny',
       'experimental_image_generate deny',
       'external_directory allow',
     ],
   )
   assert.equal(f.agents.get('rust-reviewer').mode, 'subagent')
-  assert.deepEqual([...f.commands.keys()].sort(), ['craft-review', 'rust-audit', 'triage-findings'])
+  assert.deepEqual([...f.commands.keys()].sort(), ['audit', 'craft-review', 'rust-audit', 'triage-findings'])
   await f.commands.get('craft-review').execute({ sessionID: 'ses_1', prompt: { text: ' --base main ' }, delivery: 'queue' })
   const sent = /** @type {any} */ (f.prompts[0])
   assert.equal(sent.sessionID, 'ses_1')
   assert.equal(sent.delivery, 'queue')
   assert.match(sent.text, /`--base main`/)
   assert.doesNotMatch(sent.text, /\$ARGUMENTS/)
+  await f.commands.get('audit').execute({ sessionID: 'ses_1', prompt: { text: 'path src' } })
+  assert.match(/** @type {any} */ (f.prompts[1]).text, /^Run craft's audit of the whole project by invoking the `audit` tool\.[\s\S]*`path src`/)
+  assert.ok(f.skills.has('audit'), 'the audit skill is registered beside its tool')
   const review = f.skills.get('rust-review')
   assert.equal(review.name, 'rust-review')
   assert.match(review.description, /^Rust code-review rubric/)

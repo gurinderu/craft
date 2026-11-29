@@ -145,6 +145,26 @@ test('synchronous UI throws and hung final notices never replace the report', as
   assert.equal(vi.getTimerCount(), 0)
 })
 
+test('the triage and the audit, on the binary as the review is, show their notices under their own titles', async () => {
+  for (const [name, title] of [
+    ['triage-findings', 'craft triage'],
+    ['audit', 'craft audit'],
+  ]) {
+    const f = fixture()
+    f.spec.name = /** @type {string} */ (name)
+    const running = f.start()
+    f.progress(`${title}: validate — 1 running, 0 done`)
+    await vi.advanceTimersByTimeAsync(0)
+    assert.deepEqual(f.showToast.mock.calls[0]?.[0].body, { title, message: `${title}: validate — 1 running, 0 done`, variant: 'info', duration: 10000 })
+    f.abort.abort()
+    f.resolve({ title: `${title}: INCOMPLETE`, output: 'x' })
+    await running
+    assert.equal(f.showToast.mock.lastCall?.[0].body.message, `${title}: stopped`)
+    assert.equal(vi.getTimerCount(), 0)
+    vi.useRealTimers()
+  }
+})
+
 test('other tools keep metadata without review notifications', async () => {
   const f = fixture()
   f.spec.name = 'rust-audit'

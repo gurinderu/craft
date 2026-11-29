@@ -1,13 +1,13 @@
 // craft's pi extension (the package's `pi.extensions`): the `craft_review` tool, craft's review by the craft binary
-// with its pi backend (realm @nick/craft, nodes #499, #504) — run through integrations/shared/craft-review-run.mjs, its progress
+// with its pi backend (realm @nick/craft, nodes #499, #504) — run through integrations/shared/craft-run.mjs, its progress
 // streamed through `onUpdate` while it runs, its verdict, findings and report drawn by `renderResult`. In print and
 // JSON mode (no UI) the tool answers in plain text only. pi supplies @earendil-works/pi-tui to the extensions it loads;
 // the surface used here is pinned in integrations/pi/pi-tui.d.ts.
 import { Text } from '@earendil-works/pi-tui'
-import { answerText, flagWords, progressLine, runReview, summaryOf } from '../shared/craft-review-run.mjs'
+import { answerText, flagWords, progressLine, runCraft, summaryOf } from '../shared/craft-run.mjs'
 
-/** @typedef {import('../shared/craft-review-run.mjs').Progress} Progress */
-/** @typedef {import('../shared/craft-review-run.mjs').Summary} Summary */
+/** @typedef {import('../shared/craft-run.mjs').Progress} Progress */
+/** @typedef {import('../shared/craft-run.mjs').Summary} Summary */
 /** @typedef {{ progress: Progress, summary: Summary | null }} Details */
 /** @typedef {{ content: { type: 'text', text: string }[], details: Details, isError?: boolean }} ToolResult */
 /** @typedef {{ cwd: string, hasUI: boolean }} ToolContext */
@@ -60,7 +60,7 @@ export default function craftReview(pi) {
         ctx.hasUI && onUpdate
           ? (/** @type {Progress} */ progress) => onUpdate({ content: [{ type: 'text', text: progressLine(progress) }], details: { progress, summary: null } })
           : undefined
-      const outcome = await runReview({
+      const outcome = await runCraft({
         backend: 'pi',
         args: flagWords(params.args ?? ''),
         cwd: ctx.cwd,
