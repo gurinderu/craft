@@ -540,9 +540,10 @@ const linked = cmd => {
 }
 
 const RUBRIC =
-  'The `rust-review` skill is the file /links/rust-review/SKILL.md: read it from there.\nThe `rust-testing` skill is the file /links/rust-testing/SKILL.md: read it from there.'
+  'The `rust-review` skill is the file /links/rust-review/SKILL.md: read it from there.\nThe `rust-testing` skill is the file /links/rust-testing/SKILL.md: read it from there.\n' +
+  'Every other skill named in this brief or in a skill you read is the file /links/<name>/SKILL.md: read it from there.'
 
-test("each validation's brief names the validator's rubric files; the plan's brief names none", async () => {
+test("each validation's brief names the validator's rubric files and their directory; the plan's brief names none", async () => {
   // A validation is one finding read against the code by the reviewer's rubric, and under `install.sh --global`
   // that rubric is not in the project: every validation was `rubric not read`, and still carried an OUTCOME line.
   await withStore(async dir => {

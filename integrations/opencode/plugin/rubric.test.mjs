@@ -1,6 +1,9 @@
-// The briefs the plugin writes the four Rust lens agents name the files of their rubric skills themselves. A lens
-// agent has no skill tool: it reads its rubric from the file its brief names, else from `.opencode/skills/<name>/SKILL.md`
-// in the project — which `install.sh --global` leaves empty, since it links craft's skills into the config directory.
+// The briefs the plugin writes the four Rust lens agents name the files of their rubric skills themselves, and last
+// their directory, for every other skill the brief or a skill read names. A lens agent has no skill tool: it reads
+// its rubric from the file its brief names, else from `.opencode/skills/<name>/SKILL.md` in the project — which
+// `install.sh --global` leaves empty, since it links craft's skills into the config directory. The file is looked for
+// in the session's directory, then in the worktree's root (opencode 1.19.5 hands the plugin both, a session started in
+// a subdirectory sitting in the first while the host loads the second's `.opencode`), then in the config directory.
 // A lens held to `rubric not read` judges by nothing (realm @nick/craft, node #714).
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
@@ -21,6 +24,12 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 /** The line that sends an agent to a file. @param {string} name @param {string} file */
 const LINE = (name, file) => `The \`${name}\` skill is the file ${file}: read it from there.`
 
+/** The last line of a brief that names files: where every other skill named is. @param {string} dir */
+const REST = dir => `Every other skill named in this brief or in a skill you read is the file ${dir}/<name>/SKILL.md: read it from there.`
+
+/** A brief: the lines that name files, then the brief's own text. @param {string[]} lines @param {string} text */
+const BRIEF = (lines, text) => `${lines.join('\n')}\n\n${text}`
+
 const REVIEW = { label: 'review', agent: 'rust-reviewer', prompt: 'Review the diff.' }
 
 /** A skill file at `dir`, under its skill's name. @param {string} root @param {string} dir */
@@ -29,8 +38,12 @@ function skill(root, dir) {
   writeFileSync(join(root, dir, 'SKILL.md'), '# rubric\n')
 }
 
-/** The workspace `shellIn` reads: the real shell, in `root`. @param {string} root @returns {Workspace} */
-const host = root => ({ directory: root, worktree: root, sh: shellIn(root) })
+/**
+ * The workspace `shellIn` reads: the real shell, in `root` — a session held below the worktree's root when `worktree`
+ * is given and differs.
+ * @param {string} root @param {string} [worktree] @returns {Workspace}
+ */
+const host = (root, worktree = root) => ({ directory: root, worktree, sh: shellIn(root) })
 
 /** A temporary tree, removed afterwards. @param {(root: string) => unknown} fn */
 function withRoot(fn) {
@@ -91,7 +104,10 @@ test('a skill in the project is named by its path; a skill that is not there is 
       const [job] = await withRubrics(host(root), [REVIEW])
       assert.ok(job, 'one brief comes back per job')
       // rust-testing is the other skill this agent's body names: no file, so no line.
-      assert.equal(job.prompt, `${LINE('rust-review', join(root, '.opencode/skills/rust-review/SKILL.md'))}\n\nReview the diff.`)
+      assert.equal(
+        job.prompt,
+        BRIEF([LINE('rust-review', join(root, '.opencode/skills/rust-review/SKILL.md')), REST(join(root, '.opencode/skills'))], 'Review the diff.'),
+      )
     })
   }))
 
@@ -102,7 +118,10 @@ test('a skill linked into the config directory — what `install.sh --global` do
     await withEnv({ XDG_CONFIG_HOME: join(root, 'xdg') }, async () => {
       const [job] = await withRubrics(host(join(root, 'project')), [{ ...REVIEW, agent: 'rust-miri', prompt: 'Run Miri.' }])
       assert.ok(job, 'one brief comes back per job')
-      assert.equal(job.prompt, `${LINE('rust-unsafe', join(root, 'xdg/opencode/skills/rust-unsafe/SKILL.md'))}\n\nRun Miri.`)
+      assert.equal(
+        job.prompt,
+        BRIEF([LINE('rust-unsafe', join(root, 'xdg/opencode/skills/rust-unsafe/SKILL.md')), REST(join(root, 'xdg/opencode/skills'))], 'Run Miri.'),
+      )
     })
   }))
 
@@ -113,18 +132,70 @@ test('the config directory is under HOME when XDG_CONFIG_HOME is unset', () =>
     await withEnv({ XDG_CONFIG_HOME: undefined, HOME: join(root, 'home') }, async () => {
       const [job] = await withRubrics(host(join(root, 'project')), [{ ...REVIEW, agent: 'rust-architecture-reviewer', prompt: 'Audit.' }])
       assert.ok(job, 'one brief comes back per job')
-      assert.equal(job.prompt, `${LINE('rust-architecture-review', join(root, 'home/.config/opencode/skills/rust-architecture-review/SKILL.md'))}\n\nAudit.`)
+      const dir = join(root, 'home/.config/opencode/skills')
+      assert.equal(job.prompt, BRIEF([LINE('rust-architecture-review', join(dir, 'rust-architecture-review/SKILL.md')), REST(dir)], 'Audit.'))
     })
   }))
 
-test("the project's file is named before the config directory's", () =>
+test("the session's file is named before the worktree root's, and the root's before the config directory's", () =>
   withRoot(async root => {
     skill(root, '.opencode/skills/rust-security')
     skill(root, 'xdg/opencode/skills/rust-security')
     await withEnv({ XDG_CONFIG_HOME: join(root, 'xdg') }, async () => {
       const [job] = await withRubrics(host(root), [{ ...REVIEW, agent: 'rust-security-scanner' }])
       assert.ok(job, 'one brief comes back per job')
-      assert.equal(job.prompt, `${LINE('rust-security', join(root, '.opencode/skills/rust-security/SKILL.md'))}\n\nReview the diff.`)
+      const dir = join(root, '.opencode/skills')
+      assert.equal(job.prompt, BRIEF([LINE('rust-security', join(dir, 'rust-security/SKILL.md')), REST(dir)], 'Review the diff.'))
+    })
+  }))
+
+test("a session held below the worktree's root finds the project's skill there, where the 1.x host loads the project from", () =>
+  withRoot(async root => {
+    // opencode 1.19.5, a `serve` started in a subdirectory of a project installed with `install.sh --project`: the host
+    // hands the plugin the subdirectory as `directory` and the root as `worktree`, and loads the root's `.opencode`.
+    const worktree = join(root, 'project')
+    mkdirSync(join(worktree, 'src'), { recursive: true })
+    skill(worktree, '.opencode/skills/rust-review')
+    await withEnv({ XDG_CONFIG_HOME: join(root, 'none') }, async () => {
+      const [job] = await withRubrics(host(join(worktree, 'src'), worktree), [REVIEW])
+      assert.ok(job, 'one brief comes back per job')
+      const dir = join(worktree, '.opencode/skills')
+      assert.equal(job.prompt, BRIEF([LINE('rust-review', join(dir, 'rust-review/SKILL.md')), REST(dir)], 'Review the diff.'))
+    })
+  }))
+
+test("the session's directory is read before the worktree's root, and the root before the config directory", () =>
+  withRoot(async root => {
+    const worktree = join(root, 'project')
+    const session = join(worktree, 'src')
+    skill(session, '.opencode/skills/rust-review')
+    skill(worktree, '.opencode/skills/rust-review')
+    skill(root, 'xdg/opencode/skills/rust-review')
+    /** The first line of the one brief: the file it names, on the ground as it stands. */
+    const named = async () => {
+      const [job] = await withRubrics(host(session, worktree), [REVIEW])
+      assert.ok(job, 'one brief comes back per job')
+      return job.prompt.split('\n')[0] ?? ''
+    }
+    await withEnv({ XDG_CONFIG_HOME: join(root, 'xdg') }, async () => {
+      assert.match(await named(), /the file .*\/project\/src\/\.opencode\/skills\/rust-review\/SKILL\.md: read it from there\.$/, "the session's own")
+      rmSync(join(session, '.opencode'), { recursive: true })
+      assert.match(await named(), /the file .*\/project\/\.opencode\/skills\/rust-review\/SKILL\.md: read it from there\.$/, "the worktree root's")
+      rmSync(join(worktree, '.opencode'), { recursive: true })
+      assert.match(await named(), /the file .*\/xdg\/opencode\/skills\/rust-review\/SKILL\.md: read it from there\.$/, "the config directory's")
+    })
+  }))
+
+test("a worktree's root holding a space and a quote is probed as the one path it is", () =>
+  withRoot(async root => {
+    const worktree = join(root, "pro ject's")
+    mkdirSync(join(worktree, 'src'), { recursive: true })
+    skill(worktree, '.opencode/skills/rust-review')
+    await withEnv({ XDG_CONFIG_HOME: join(root, 'none') }, async () => {
+      const [job] = await withRubrics(host(join(worktree, 'src'), worktree), [REVIEW])
+      assert.ok(job, 'one brief comes back per job')
+      const dir = join(worktree, '.opencode/skills')
+      assert.equal(job.prompt, BRIEF([LINE('rust-review', join(dir, 'rust-review/SKILL.md')), REST(dir)], 'Review the diff.'))
     })
   }))
 
@@ -137,7 +208,8 @@ test('a login profile that prints before the answer does not turn its line into 
       assert.match(await host(join(root, 'project')).sh('echo answer'), /welcome to the shell/, 'the profile does print')
       const [job] = await withRubrics(host(join(root, 'project')), [REVIEW])
       assert.ok(job, 'one brief comes back per job')
-      assert.equal(job.prompt, `${LINE('rust-review', join(root, 'home/.config/opencode/skills/rust-review/SKILL.md'))}\n\nReview the diff.`)
+      const dir = join(root, 'home/.config/opencode/skills')
+      assert.equal(job.prompt, BRIEF([LINE('rust-review', join(dir, 'rust-review/SKILL.md')), REST(dir)], 'Review the diff.'))
     })
   }))
 
@@ -169,14 +241,15 @@ test('each lens is sent to the skills its body names, and its brief follows them
     { label: 'miri', agent: 'rust-miri', prompt: 'D' },
   ]
   const briefs = await withRubrics(ctx, jobs)
-  const file = (/** @type {string} */ name) => `/repo/.opencode/skills/${name}/SKILL.md`
+  const dir = '/repo/.opencode/skills'
+  const file = (/** @type {string} */ name) => `${dir}/${name}/SKILL.md`
   assert.deepEqual(
     briefs.map(b => b.prompt.split('\n\n')[0]),
     [
-      `${LINE('rust-review', file('rust-review'))}\n${LINE('rust-testing', file('rust-testing'))}`,
-      LINE('rust-architecture-review', file('rust-architecture-review')),
-      LINE('rust-security', file('rust-security')),
-      LINE('rust-unsafe', file('rust-unsafe')),
+      [LINE('rust-review', file('rust-review')), LINE('rust-testing', file('rust-testing')), REST(dir)].join('\n'),
+      [LINE('rust-architecture-review', file('rust-architecture-review')), REST(dir)].join('\n'),
+      [LINE('rust-security', file('rust-security')), REST(dir)].join('\n'),
+      [LINE('rust-unsafe', file('rust-unsafe')), REST(dir)].join('\n'),
     ],
   )
   assert.deepEqual(
@@ -197,7 +270,7 @@ test('a line the probe did not mark is not the file, before or after the marked 
   assert.ok(review && security, 'one brief comes back per job')
   assert.equal(
     review.prompt,
-    `${LINE('rust-review', '/links/rust-review/SKILL.md')}\n${LINE('rust-testing', '/links/rust-testing/SKILL.md')}\n\nReview the diff.`,
+    BRIEF([LINE('rust-review', '/links/rust-review/SKILL.md'), LINE('rust-testing', '/links/rust-testing/SKILL.md'), REST('/links')], 'Review the diff.'),
   )
   assert.equal(security.prompt, 'Review the diff.', 'no marked line: no file, so the brief is as written')
 })
@@ -210,7 +283,32 @@ test('an agent with many jobs is asked once per skill, not once per job', async 
   assert.deepEqual(
     briefs.map(b => b.prompt),
     Array(3).fill(
-      `${LINE('rust-review', '/repo/.opencode/skills/rust-review/SKILL.md')}\n${LINE('rust-testing', '/repo/.opencode/skills/rust-testing/SKILL.md')}\n\nReview the diff.`,
+      BRIEF(
+        [
+          LINE('rust-review', '/repo/.opencode/skills/rust-review/SKILL.md'),
+          LINE('rust-testing', '/repo/.opencode/skills/rust-testing/SKILL.md'),
+          REST('/repo/.opencode/skills'),
+        ],
+        'Review the diff.',
+      ),
+    ),
+  )
+})
+
+test('the last line names the directory of the first file found, wherever the other files are', async () => {
+  // Each line is read on its own; only the first file's directory stands for every other skill the brief names.
+  const { host: ctx } = fakeHost(cmd => (askedName(cmd) === 'rust-review' ? '__craft_skill__ /project/.opencode/skills/rust-review/SKILL.md' : linked(cmd)))
+  const [job] = await withRubrics(ctx, [REVIEW])
+  assert.ok(job, 'one brief comes back per job')
+  assert.equal(
+    job.prompt,
+    BRIEF(
+      [
+        LINE('rust-review', '/project/.opencode/skills/rust-review/SKILL.md'),
+        LINE('rust-testing', '/repo/.opencode/skills/rust-testing/SKILL.md'),
+        REST('/project/.opencode/skills'),
+      ],
+      'Review the diff.',
     ),
   )
 })
@@ -234,7 +332,11 @@ test('each lens is sent to the skills its agent file names — all of them, and 
       briefs.forEach((brief, i) => {
         const file = files[i]
         assert.ok(file, 'one brief per agent file')
-        assert.deepEqual(namedSkills(brief.prompt), namedSkills(file.body), `${file.id}: sent to the skills its file names`)
+        const named = namedSkills(file.body)
+        assert.deepEqual(namedSkills(brief.prompt), named, `${file.id}: sent to the skills its file names`)
+        // The lines a brief gained end with their directory; a brief that gained none is the prompt as written.
+        const last = (brief.prompt.split('\n\n')[0] ?? '').split('\n').at(-1)
+        assert.equal(last, named.length === 0 ? REVIEW.prompt : REST(join(root, '.opencode/skills')), `${file.id}: the last line of its head`)
       })
     })
   }))

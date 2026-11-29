@@ -202,6 +202,9 @@ const linked = cmd => {
   return name ? `__craft_skill__ /links/${name}/SKILL.md` : ''
 }
 
+/** The last line of a brief that names files under `/links`: where every other skill it names is read from. */
+const REST = 'Every other skill named in this brief or in a skill you read is the file /links/<name>/SKILL.md: read it from there.'
+
 /** The briefs one audit sends: the lenses', by agent, and every one sent with no agent. @param {ReturnType<typeof fakeCtx>} ctx */
 async function briefsOf(ctx) {
   /** @type {Map<string, string>} */
@@ -232,13 +235,16 @@ test("each lens's brief names its rubric files; no brief sent without an agent d
     assert.deepEqual(
       [...lenses].map(([agent, prompt]) => [agent, prompt.split('\n\n')[0]]).sort(),
       [
-        ['rust-architecture-reviewer', 'The `rust-architecture-review` skill is the file /links/rust-architecture-review/SKILL.md: read it from there.'],
-        ['rust-miri', 'The `rust-unsafe` skill is the file /links/rust-unsafe/SKILL.md: read it from there.'],
+        [
+          'rust-architecture-reviewer',
+          `The \`rust-architecture-review\` skill is the file /links/rust-architecture-review/SKILL.md: read it from there.\n${REST}`,
+        ],
+        ['rust-miri', `The \`rust-unsafe\` skill is the file /links/rust-unsafe/SKILL.md: read it from there.\n${REST}`],
         [
           'rust-reviewer',
-          'The `rust-review` skill is the file /links/rust-review/SKILL.md: read it from there.\nThe `rust-testing` skill is the file /links/rust-testing/SKILL.md: read it from there.',
+          `The \`rust-review\` skill is the file /links/rust-review/SKILL.md: read it from there.\nThe \`rust-testing\` skill is the file /links/rust-testing/SKILL.md: read it from there.\n${REST}`,
         ],
-        ['rust-security-scanner', 'The `rust-security` skill is the file /links/rust-security/SKILL.md: read it from there.'],
+        ['rust-security-scanner', `The \`rust-security\` skill is the file /links/rust-security/SKILL.md: read it from there.\n${REST}`],
       ],
       'unsafe code was found, so all four lenses ran, each sent to the files of the skills its body names',
     )
