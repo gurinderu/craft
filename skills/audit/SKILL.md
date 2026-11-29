@@ -1,7 +1,7 @@
 ---
 name: audit
 description: >-
-  Audit a whole project in any language — every git-tracked file of the checkout as it stands, not a diff — through the `craft:audit` workflow (`craft audit start | submit | status`): each file to its profile (Rust, Nix, SQL, general), batches of whole files under a byte budget, every Medium-and-above finding verified, one report with a verdict. No sampling: what the budget did not buy or what failed is counted unread (unread.txt), the verdict INCOMPLETE, and run= reads just that. Posts nothing to a PR or issues; findings go to addressing-findings. Needs Claude Code's Workflow tool (not in Codex, OpenCode or a subagent): main session only. Use for code no diff review ever read — a release, a repository taken over, a part of a project (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or a PR (the review workflow); Miri, cargo-audit, semver or unused crates of a Rust crate stay with rust-audit for now.
+  Audit a whole project in any language — every git-tracked file of the checkout as it stands, not a diff — through the `craft:audit` workflow (`craft audit start | submit | status`): each file to its profile (Rust, Nix, SQL, general), batches of whole files under a byte budget, every Medium-and-above finding verified, one report with a verdict. No sampling: what the budget did not buy or what failed is counted unread (unread.txt), the verdict INCOMPLETE, and run= reads just that. Posts nothing to a PR or issues; findings go to addressing-findings. Claude Code: the main session's Workflow tool, never a subagent; OpenCode: the audit tool (/audit); not in Codex. Use for code no diff review ever read — a release, a repository taken over, a part of a project (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or a PR (the review workflow); Miri, cargo-audit, semver or unused crates of a Rust crate stay with rust-audit for now.
 ---
 
 # audit — the whole project, as it stands
@@ -27,8 +27,11 @@ Info are held apart, unverified. Severity is held by the finding's harm alone �
 
 ## Launch
 
-The main session launches the `craft:audit` workflow: it needs Claude Code's Workflow tool, which a
-subagent, Codex and OpenCode do not have. Its arguments, all optional:
+In Claude Code the main session launches the `craft:audit` workflow: it needs the Workflow tool, which a
+subagent and Codex do not have. In OpenCode the `audit` tool (`/audit`) runs the same audit through the
+craft binary (`craft audit run --backend opencode`), each task a child session of the calling session;
+its arguments are the binary's flags by name — `path` (space-separated), `batch-bytes`, `lens-agents`,
+`cwd`, `run` — and it answers with the binary's own lines (below). The workflow's arguments, all optional:
 
 | Argument | What it does |
 |---|---|
@@ -46,7 +49,8 @@ pass reads it.
 
 ## Reading the result
 
-The workflow returns an `## Audit` block — the verdict, the absolute path of `report.md`, and the
+The workflow returns an `## Audit` block (the OpenCode tool, the same facts as lines, headed INCOMPLETE
+when the binary exited non-zero) — the verdict, the absolute path of `report.md`, and the
 counts: `unread` (files no answered lens read), `unjudged` (findings whose verifier died) and
 `unverifiedLow` (Low and Info findings held apart). Read the report from its file; never ask the
 workflow to copy it. Beside it, in the run directory:
@@ -62,7 +66,8 @@ unread or any finding unjudged. An INCOMPLETE audit is not a clean one: say so, 
 
 ## Going on with a run
 
-Launch `craft:audit` with `run=<the run directory>` and nothing else. It does what the run needs:
+Launch `craft:audit` with `run=<the run directory>` and nothing else (in OpenCode, the `audit` tool with
+`run` alone). It does what the run needs:
 
 - a run stopped on the account's usage limit, or interrupted, goes on where it stood;
 - a finished pass that left files unread or findings unjudged opens a new pass over just those;
@@ -77,8 +82,8 @@ The audit posts nothing — no PR comment, no issue. To work its findings, load
 leave `pr` and `prBase` out: no audit finding belongs to a PR, and whether each accepted one becomes
 an issue or a fix in a branch of its own is decided there, with you.
 
-Once the workflow run has ended (completed, failed or stopped — not while you may still resume
-it), fold its real cost into the records it filed:
+In Claude Code, once the workflow run has ended (completed, failed or stopped — not while you may still
+resume it), fold its real cost into the records it filed:
 `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`,
 with the run id the Workflow completion names. Best-effort: if it fails, say so in one line and go
 on. If the workflow fails with `at workflow.js:<line>:<column>`, that place is in the bundled

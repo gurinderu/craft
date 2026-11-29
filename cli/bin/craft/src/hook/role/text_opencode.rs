@@ -16,8 +16,8 @@ const RECALL: &str = "load the memory skill with the skill tool and";
 // No Workflow tool here: the re-review is the session's own pass over the fix commits, or for
 // Rust the review this delivery ships.
 const RE_REVIEW: &str = "here in this session over git diff <that commit>..HEAD: for Rust code the rust-review skill or the rust-audit tool, otherwise your own review pass";
-// No sift engine here: the session sifts itself; the plugin's triage-findings tool only validates.
-const TRIAGE: &str = "triage the findings here in this session, never in a subagent, whatever their number: OpenCode has no sift engine, so do the sift steps of addressing-findings (\"Who triages\") yourself (recall; set aside what a recorded decision, deferred question or project rule answers; raise again each Critical one, each High neither a human's decision (decidedBy: human) nor a project rule answers, and each scope-changed one; a finding the PR did not introduce → an issue), then validate the rest inline or with the triage-findings tool, which validates and plans but does not sift; record each disposition and file the issues yourself";
+// The plugin's triage-findings tool is the binary's triage, sift included (realm @nick/craft, node #562 B9).
+const TRIAGE: &str = "triage the findings here in this session, never in a subagent, whatever their number: call the triage-findings tool (the /triage-findings command), which runs craft triage run and sifts, validates and plans as addressing-findings (\"Who triages\") says, with report = the findings written to a file in the session's temporary directory whenever they live in a review report, and pr = the PR number whenever there is a PR, at least one of the two, pr-base = git merge-base origin/<trunk> <reviewed head> together with base = the reviewed head's SHA only when the reviewed head is a branch diverging from trunk, and prior-decisions = a file of the records you recalled; read the plan file it names, and an answer headed INCOMPLETE is no finished triage; right after it returns, record each disposition and file its issues yourself";
 
 fn memory_launcher() -> String {
     launcher("the memory skill", MEMORY)

@@ -1,7 +1,7 @@
 ---
 name: addressing-findings
 description: >-
-  Fix loop for review findings — gather them from craft reviews, rust-audit reports and PR comments of any reviewer; triage always through the triage-findings workflow launched by the main session, never a subagent (it sifts out what project memory settled, files a finding the PR did not introduce as an issue); write each rejection or justification (PR-thread rejections included) as a decision (a project-wide stance, on the human's word, as a project rule) and each deferral as an open question at once, without asking; let the human post or record each doubtful finding a review held back; offer a lesson per finding recurring across branches; subagents only fix the plan's file groups; verify, re-review the fix commits until green before any reply is posted. Without the Workflow tool (Codex, OpenCode) the main session sifts by hand, then validates. Use after a review or audit, on PR comments, or to decide what to fix first. Triggers: address review comments, fix the findings, triage findings, what to fix first.
+  Fix loop for review findings — gather them from craft reviews, rust-audit reports and PR comments of any reviewer; triage always through the triage-findings workflow launched by the main session, never a subagent (it sifts out what project memory settled, files a finding the PR did not introduce as an issue); write each rejection or justification (PR-thread rejections included) as a decision (a project-wide stance, on the human's word, as a project rule) and each deferral as an open question at once, without asking; let the human post or record each doubtful finding a review held back; offer a lesson per finding recurring across branches; subagents only fix the plan's file groups; verify, re-review the fix commits until green before any reply is posted. OpenCode: the triage-findings tool; in Codex the main session sifts and validates by hand. Use after a review or audit, on PR comments, or to decide what to fix first. Triggers: address review comments, fix the findings, triage findings, what to fix first.
 ---
 
 # Addressing Findings
@@ -172,14 +172,14 @@ memory write, since a second sift would see the first's fresh records and set it
 aside — and steps 5–8 run as usual (`develop` stops after step 6). A disposition that changes while
 fixing (a planned fix turns out wrong) is re-decided and recorded then, once.
 
-**Without the Workflow tool** (Codex, OpenCode) there is no sift engine: the main session — still
-never a subagent — does the sift's steps itself from this text first: recall for every touched path
-(step 0); set aside a finding an active decision, deferred question or project rule answers,
-citing it; raise again every Critical one, every High that neither a human's decision nor a project
-rule answers, and every one whose record's code changed since its commit; collapse repeats. Then it validates what is left: inline, or in OpenCode with its
-`triage-findings` tool (which validates and plans but does not sift — never a replacement for the
-steps above); either way it names each noise class and turns a finding the PR did not introduce into
-an issue. Say plainly in one line that the sift ran by hand because there is no Workflow tool.
+**In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool
+(`craft triage run --backend opencode`, each task a child session): the arguments above by the binary's
+flag names (`pr-base`, `prior-decisions` a file), its answer the `plan.json` to read; INCOMPLETE is unfinished.
+**Without either** (Codex) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule
+answers, citing it; raise again every Critical one, every High that neither a human's decision nor a project
+rule answers, and every one whose record's code changed since its commit; collapse repeats. Then it
+validates the rest inline, names each noise class and turns a finding the PR did not introduce into an issue;
+it says in one line that the sift ran by hand because there is no Workflow tool.
 
 ## The sift before triage (step 2b)
 
@@ -445,7 +445,7 @@ After **Triage (step 3)** and again after **Verify (step 6)**, write disposition
 Where craft's fix loop fans out across subagents:
 
 - **Gather (1)** — not a fan-out where the Workflow tool exists: the triage workflow reads `pr` and
-  `report` itself. Only without it (Codex, OpenCode) may independent sources go to one subagent per
+  `report` itself, as OpenCode's `triage-findings` tool does. Only without either (Codex) may independent sources go to one subagent per
   source, whose output the main session then sifts and triages.
 - **Triage (2–4)** — not a fan-out of yours: the main session launches the `craft:triage-findings`
   workflow, which fans its own validators out (→ "Who triages").
