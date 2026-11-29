@@ -79,3 +79,47 @@ fn only_an_empty_answer_whose_why_opens_so_is_unreachable() {
     assert!(r.source.degraded_notes().is_empty());
     assert!(r.source.line().starts_with("memory: none — "));
 }
+
+#[test]
+fn the_unreachable_lead_is_read_trimmed_in_any_case_and_after_a_none_lead() {
+    for why in [
+        "  Pinned Backend Unavailable: mcp iskron ",
+        "none — pinned backend unavailable: mcp iskron",
+        "backend none — pinned backend unavailable: mcp iskron",
+        "None: PINNED BACKEND UNAVAILABLE (mcp iskron)",
+        "none pinned backend unavailable",
+    ] {
+        assert!(super::degraded::pinned_unavailable(why).is_some(), "{why}");
+    }
+    for why in [
+        "pinned backend available: mcp iskron",
+        "nonetheless pinned backend unavailable",
+        "the pinned backend unavailable was not the case",
+    ] {
+        assert!(super::degraded::pinned_unavailable(why).is_none(), "{why}");
+    }
+}
+
+#[test]
+fn the_lead_is_the_one_the_recall_prompt_asks_the_agent_to_write() {
+    let prompt = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/prompts/memory-recall.md"
+    ));
+    let asked = format!("why opens with `{}: `", super::degraded::PINNED_UNAVAILABLE);
+    assert!(
+        prompt.contains(&asked),
+        "the prompt no longer asks for {asked}"
+    );
+}
+
+#[test]
+fn a_failed_query_beside_the_lead_says_not_read_once() {
+    let mut answer = unreachable();
+    answer["queryError"] = json!("iskron_search refused: no such tool");
+    let r = super::recall::read(Some(&answer), 0, 0);
+    assert!(r.source.pinned_unavailable.is_none());
+    let notes = r.source.degraded_notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with("memory: not read — "), "{notes:?}");
+}

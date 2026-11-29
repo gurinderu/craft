@@ -58,15 +58,19 @@ const isControl = code => code < 0x20 || (code >= 0x7f && code <= 0x9f)
  */
 export const failedWhy = (why, q, found) => `${why}; ${found ? 'recall partly failed' : 'recall found nothing'} — backend query may have failed: ${q}`
 
-/** How a recall agent's `why` opens when the pinned backend or store was unavailable to it (content/prompts/memory-recall.md). */
+/** How a recall agent's `why` opens when the pinned backend or store was unavailable to it (content/prompts/memory-recall.md; a test holds the two). */
 const PINNED_UNAVAILABLE = 'pinned backend unavailable'
+
+/** A lead of `none` (or `backend none`) and the dash or colon after it, which an agent may put before it. */
+const NONE_LEAD = /^(?:backend none|none)\s*[—–\-:]?\s*/
 
 /**
  * The agent's `why` as a note when it says the pinned backend was unavailable to it — on OpenCode the read-only recall
- * agent has no MCP tools — '' otherwise, as the binary reads it (`pinned_unavailable`).
+ * agent has no MCP tools — trimmed, in any case, also after a lead of `none —` or `backend none —`; '' otherwise, as the
+ * binary reads it (`pinned_unavailable`).
  * @param {string} why @returns {string}
  */
-export const pinnedUnavailableNote = why => (why.startsWith(PINNED_UNAVAILABLE) ? recallNote(why) : '')
+export const pinnedUnavailableNote = why => (why.trim().toLowerCase().replace(NONE_LEAD, '').startsWith(PINNED_UNAVAILABLE) ? recallNote(why) : '')
 
 /**
  * What the launcher gave in place of a recall that could not reach the store: its records (prior decisions) counted.

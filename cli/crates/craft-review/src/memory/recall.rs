@@ -209,7 +209,8 @@ pub(super) fn read(raw: Option<&Value>, cut: usize, grouped: usize) -> Recalled 
         .map(with_skill_id)
         .collect();
     let found = !records.is_empty() || externals > 0;
-    let unreachable = if found {
+    // A failed query already says the store was not read; one note says so, not two.
+    let unreachable = if found || failed.is_some() {
         None
     } else {
         pinned_unavailable(&why)

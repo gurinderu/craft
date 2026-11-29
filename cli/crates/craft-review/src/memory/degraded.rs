@@ -27,12 +27,28 @@ pub(super) fn bounded(note: &str) -> Option<String> {
 }
 
 /// How a recall agent's `why` opens when the pinned backend or store was unavailable to it, as
-/// the recall prompt asks it to say (`content/prompts/memory-recall.md`).
-const PINNED_UNAVAILABLE: &str = "pinned backend unavailable";
+/// the recall prompt asks it to say (`content/prompts/memory-recall.md`; a test holds the two).
+pub(super) const PINNED_UNAVAILABLE: &str = "pinned backend unavailable";
 
-/// The agent's `why` as a note when it says the pinned backend was unavailable to it.
+/// The leads an agent may put before it, naming the backend it ended with.
+const NONE_LEADS: [&str; 2] = ["backend none", "none"];
+
+/// `s` past a lead of `none` (or `backend none`) and the dash or colon after it, if it has one.
+fn past_none(s: &str) -> &str {
+    let Some(rest) = NONE_LEADS.iter().find_map(|l| s.strip_prefix(l)) else {
+        return s;
+    };
+    let rest = rest.trim_start();
+    rest.strip_prefix(['—', '–', '-', ':'])
+        .map_or(rest, str::trim_start)
+}
+
+/// The agent's `why` as a note when it says the pinned backend was unavailable to it: trimmed,
+/// in any case, also after a lead of `none —` or `backend none —`.
 pub(super) fn pinned_unavailable(why: &str) -> Option<String> {
-    why.starts_with(PINNED_UNAVAILABLE)
+    let said = why.trim().to_lowercase();
+    past_none(&said)
+        .starts_with(PINNED_UNAVAILABLE)
         .then(|| bounded(why))
         .flatten()
 }
@@ -62,8 +78,9 @@ impl MemorySource {
     }
 
     /// The degraded notes of a recall that may not have read the store: whose backend query may
-    /// have failed (all of it, or part, what it returned applied), whose agent gave no answer,
-    /// that read only part of what the backend held, or whose launcher's recall was so.
+    /// have failed (all of it, or part, what it returned applied), whose agent gave no answer or
+    /// could not reach the pinned backend, that read only part of what the backend held, or whose
+    /// launcher's recall was so.
     #[must_use]
     pub fn degraded_notes(&self) -> Vec<String> {
         let recalled = self.source == "recalled";

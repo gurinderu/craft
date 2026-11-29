@@ -83,8 +83,9 @@ export function memoryRecallPrompt(paths, base) {
  * `rules` the project rules among the records, `covered` the findings a rule covered (set by the engine once applied);
  * `externals` the external-system records recalled beside them, never among `count`.
  * `queryError` the backend call the recall named as possibly failed, `recallDied` why its agent gave no answer, `truncated` what
- * the backend held past what was read, `recallDegraded` why a launcher's recall may not have read the whole store: each
- * makes the memory degraded (integrations/shared/recall-degraded.mjs).
+ * the backend held past what was read, `recallDegraded` why a launcher's recall may not have read the whole store,
+ * `pinnedUnavailable` why its agent could not reach the pinned backend: each makes the memory degraded
+ * (integrations/shared/recall-degraded.mjs).
  * @typedef {{ source: 'recalled' | 'launcher' | 'none', count: number, why: string, questions?: number, rules?: number, externals?: number, covered?: number, passed?: number, added?: number, derived?: number, derivedNamed?: string[], backend?: string, queryError?: string, truncated?: string, recallDied?: string, recallDegraded?: string, pinnedUnavailable?: string }} MemorySource
  */
 /** @param {unknown} v @returns {string} */
@@ -233,7 +234,8 @@ function recallNotes(r, found) {
   const why = recallText(r['why']) || 'no reason given'
   const queryError = recallNote(r['queryError'])
   const truncated = recallNote(r['truncated'])
-  const pinnedUnavailable = found ? '' : pinnedUnavailableNote(why)
+  // A failed query already says the store was not read; one note says so, not two.
+  const pinnedUnavailable = found || queryError ? '' : pinnedUnavailableNote(why)
   return {
     why: queryError ? failedWhy(why, queryError, found) : why,
     notes: { ...(queryError ? { queryError } : {}), ...(truncated ? { truncated } : {}), ...(pinnedUnavailable ? { pinnedUnavailable } : {}) },
