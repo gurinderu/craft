@@ -19,6 +19,7 @@ mod scratch;
 mod settle;
 mod steps;
 mod triage;
+mod unfinished;
 
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -106,6 +107,9 @@ enum ReviewCommand {
     Status(steps::StatusArgs),
     /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
     Note(noted::NoteArgs),
+    /// File the INCOMPLETE record of a run the binary never finished, for a driver that runs no
+    /// process of its own.
+    Unfinished(unfinished::UnfinishedArgs),
     /// Publish a finished run's findings on its branch's pull request, as `start --comment` does
     /// when the run finishes: the defects posted with `gh`, the doubtful ones listed in the report.
     Comment(comment::CommentArgs),
@@ -179,6 +183,9 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Review(ReviewCommand::Submit(args)) => steps::submit(&args),
         Command::Review(ReviewCommand::Status(args)) => steps::status(&args),
         Command::Review(ReviewCommand::Note(args)) => noted::note(&args),
+        Command::Review(ReviewCommand::Unfinished(args)) => {
+            unfinished::unfinished(unfinished::Kind::Review, &args)
+        }
         Command::Review(ReviewCommand::Comment(args)) => comment::comment(&args),
         Command::Review(ReviewCommand::Post(args)) => post::post(&args),
         Command::Review(ReviewCommand::Gate(args)) => steps::gate(&args),

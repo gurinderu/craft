@@ -1,0 +1,80 @@
+//! A record sent to the run store's `record` write, and what the write did as the driver reads it:
+//! `{filed, file?, lost, why?}`, a write that did not land one line of `lost`.
+
+use std::path::Path;
+
+use craft_review::filing::{Call, WriteError, Writer};
+use serde_json::{Value, json};
+
+/// What the filing did: `{filed, file?, lost, why?}`.
+pub(crate) fn said(filed: bool, file: &str, lost: &[String], why: &str) -> Value {
+    let mut o = serde_json::Map::new();
+    o.insert("filed".into(), json!(filed));
+    if !file.is_empty() {
+        o.insert("file".into(), json!(file));
+    }
+    o.insert("lost".into(), json!(lost));
+    if !why.is_empty() {
+        o.insert("why".into(), json!(why));
+    }
+    Value::Object(o)
+}
+
+/// Where a record goes: the run it is of (the repository for a run with none), the repository it
+/// is keyed to, the plugin root and session it is stamped with, the identity it files under.
+pub(crate) struct Sending<'a> {
+    pub run: &'a Path,
+    pub repo: &'a Path,
+    pub root: &'a str,
+    pub session: &'a str,
+    pub identity: &'a str,
+}
+
+/// `rec` filed through `w` as `at` says, and what that did.
+pub(crate) fn sent(at: &Sending<'_>, rec: &Value, w: &dyn Writer) -> Value {
+    // An empty identity is none: the store files such a record as it comes.
+    let request = json!({
+        "repo": at.repo.display().to_string(),
+        "session": at.session,
+        "record": rec,
+        "retry": false,
+        "identity": at.identity,
+    });
+    answered(w.write(&Call {
+        run: at.run,
+        root: at.root,
+        command: "record",
+        request: &request,
+    }))
+}
+
+/// What the store's `{ ok, reason, file }` says, or why it gave none.
+fn answered(got: Result<Value, WriteError>) -> Value {
+    let a = match got {
+        Ok(a) => a,
+        Err(e) => return said(false, "", &[format!("the run record — {e}")], ""),
+    };
+    let text = |k: &str| {
+        a.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (reason, file) = (text("reason"), text("file"));
+    if a.get("ok") != Some(&Value::Bool(true)) {
+        let why = if reason.is_empty() {
+            "the writer gave no reason".to_owned()
+        } else {
+            reason
+        };
+        return said(false, &file, &[format!("the run record — {why}")], "");
+    }
+    let lost = if reason.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!(
+            "the run directory (the record itself landed) — {reason}"
+        )]
+    };
+    said(true, &file, &lost, "")
+}

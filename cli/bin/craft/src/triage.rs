@@ -30,6 +30,9 @@ pub enum TriageCommand {
     Status(StatusArgs),
     /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
     Note(crate::noted::NoteArgs),
+    /// File the INCOMPLETE record of a run the binary never finished, for a driver that runs no
+    /// process of its own.
+    Unfinished(crate::unfinished::UnfinishedArgs),
 }
 
 pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
@@ -39,6 +42,9 @@ pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
         TriageCommand::Submit(a) => print(&submit(&a)?),
         TriageCommand::Status(a) => print(&status(&a.run)?),
         TriageCommand::Note(a) => crate::noted::note(&a),
+        TriageCommand::Unfinished(a) => {
+            crate::unfinished::unfinished(crate::unfinished::Kind::Triage, &a)
+        }
     }
 }
 

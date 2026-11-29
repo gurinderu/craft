@@ -3,7 +3,8 @@
 //! step hands out and submits their answers, and the next step reads them. This crate holds what
 //! every kind shares — the task ([`Task`]), its files and how it travels ([`handoff`]), the answer
 //! taken back, checked against its schema and asked for again ([`take`], [`validate`]), the notes
-//! of a round its host could not submit ([`noted`]), and the pending step ([`wire`]) —; a kind (the review, `craft-review`) brings its own phases, its task
+//! of a round its host could not submit ([`noted`]), the record of a run the binary never finished
+//! ([`unfinished`]), and the pending step ([`wire`]) —; a kind (the review, `craft-review`) brings its own phases, its task
 //! kinds, agents and fields ([`Kind`]) and its finished step.
 
 pub mod handoff;
@@ -16,6 +17,7 @@ pub mod take;
 mod task;
 #[cfg(test)]
 mod test_kind;
+pub mod unfinished;
 pub mod validate;
 pub mod wire;
 

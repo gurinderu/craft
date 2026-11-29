@@ -113,7 +113,7 @@ mod tests {
         drop(repo);
         let later = Env {
             now: env.now + 3 * 3_600_000,
-            ..env.clone()
+            ..env
         };
         let again = record(&named(&at, "Warning", "run-1#1"), &later);
         assert_eq!(again.get("ok"), Some(&Js::Bool(true)), "{again:?}");

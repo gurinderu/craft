@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::js::{Js, Obj, parse};
+use crate::js::{Obj, parse};
 use crate::record::filename;
 
 /// The field a record and its index row carry the identity in.
@@ -39,6 +39,16 @@ pub fn run_identity(kept: &str, dir: &Path) -> String {
     }
 }
 
+/// What the INCOMPLETE record of the run `run`, stopped where its state `state` stands, files: one
+/// stop of it, so a stop filed again before the run moves on files no second record, and a later
+/// stop, its state moved on, files its own.
+#[must_use]
+pub fn stop_identity(run: &str, state: &[u8]) -> String {
+    let digest = Sha256::digest(state);
+    let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    format!("{run}#unfinished-{hex}")
+}
+
 /// The identity `record` files, `None` when it carries none.
 #[must_use]
 pub fn of(record: &Obj) -> Option<&str> {
@@ -54,10 +64,7 @@ pub fn filed(store: &Path, id: &str) -> Option<PathBuf> {
         .split(|b| *b == b'\n')
         .filter_map(|l| std::str::from_utf8(l).ok())
         .filter_map(|l| parse(l).ok())
-        .filter_map(|row| match row {
-            Js::Obj(o) => Some(o),
-            _ => None,
-        })
+        .filter_map(|row| row.as_obj().cloned())
         .filter(|row| of(row) == Some(id))
         .map(|row| store.join(filename(&row)))
         .find(|file| file.is_file())
@@ -93,6 +100,17 @@ mod tests {
         assert_eq!(filed(d.path(), "run#2"), Some(file));
         assert_eq!(filed(d.path(), "run#3"), None);
         assert_eq!(filed(&d.path().join("none"), "run#2"), None);
+    }
+
+    #[test]
+    fn a_stop_is_named_by_its_run_and_where_the_run_stands() {
+        let one = stop_identity("r", b"{\"phase\":\"lens\"}");
+        assert!(one.starts_with("r#unfinished-") && one.len() == 29, "{one}");
+        assert_eq!(one, stop_identity("r", b"{\"phase\":\"lens\"}"));
+        assert_ne!(one, stop_identity("r", b"{\"phase\":\"verify\"}"));
+        assert_ne!(one, stop_identity("s", b"{\"phase\":\"lens\"}"));
+        assert_eq!(run_identity("", Path::new("/runs/a")), "/runs/a");
+        assert_eq!(run_identity("k", Path::new("/runs/a")), "k");
     }
 
     #[test]

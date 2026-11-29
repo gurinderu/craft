@@ -14,7 +14,7 @@ use crate::step::{Said, submit};
 
 /// Every proof the store left aged past the hour a retry's proof lives.
 fn age_proofs(store: &Path) {
-    let then = SystemTime::now() - Duration::from_secs(2 * 3600);
+    let then = SystemTime::now() - Duration::from_hours(2);
     for e in std::fs::read_dir(store.join(".finalize-proofs")).unwrap() {
         let f = std::fs::File::options()
             .write(true)

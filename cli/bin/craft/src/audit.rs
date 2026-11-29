@@ -33,6 +33,9 @@ pub enum AuditCommand {
     Status(StatusArgs),
     /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
     Note(crate::noted::NoteArgs),
+    /// File the INCOMPLETE record of a run the binary never finished, for a driver that runs no
+    /// process of its own.
+    Unfinished(crate::unfinished::UnfinishedArgs),
 }
 
 pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
@@ -42,6 +45,9 @@ pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
         AuditCommand::Submit(a) => print(&submit(&a)?),
         AuditCommand::Status(a) => print(&status(&a.run)?),
         AuditCommand::Note(a) => crate::noted::note(&a),
+        AuditCommand::Unfinished(a) => {
+            crate::unfinished::unfinished(crate::unfinished::Kind::Audit, &a)
+        }
     }
 }
 
