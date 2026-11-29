@@ -222,3 +222,25 @@ fn a_workspace_whose_members_cannot_be_read_has_each_package_linted_by_its_own_m
         "{t:?}"
     );
 }
+
+#[test]
+fn cargo_metadata_is_held_to_the_lockfile_only_where_the_gate_is_locked() {
+    for locked in [false, true] {
+        let (repo, tools, run_dir) = (
+            workspace(&[]),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        std::fs::write(repo.path().join("Cargo.lock"), "pinned\n").unwrap();
+        let log = cargo(tools.path());
+        members(tools.path(), repo.path(), "Cargo.toml", &crates(&[]));
+        let mut at = setup(tools.path(), Duration::from_secs(30));
+        at.locked = locked;
+        let tracks = [Track::new("rust", files())];
+        let (gate, _) = run_whole(repo.path(), (&tracks, true), &at, run_dir.path());
+        assert_eq!(gate.tracks[0].status, Status::Pass, "{gate:?}");
+        let calls = std::fs::read_to_string(log).unwrap();
+        let meta = calls.lines().find(|l| l.starts_with("metadata")).unwrap();
+        assert_eq!(meta.contains("--locked"), locked, "{calls}");
+    }
+}
