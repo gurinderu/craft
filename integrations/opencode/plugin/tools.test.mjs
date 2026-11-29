@@ -147,6 +147,18 @@ test("the review runs the binary with the opencode backend on the caller's model
   assert.deepEqual(answer, { title: 'craft review: Approve', output: '## Verdict\n\n✅ Approve' })
 })
 
+test("the session's recalled records reach the binary as --prior-decisions, its own recall off with --no-recall", async () => {
+  const argv = fakeBinary()
+  const review = TOOLS.find(t => t.name === 'review')
+  assert.ok(review)
+  await review.run(fakeHost(), { args: '--prior-decisions /tmp/records.json --no-recall' }, {})
+  assert.equal(
+    fs.readFileSync(argv, 'utf8').trim(),
+    'review run --backend opencode --events json --delegate --prior-decisions /tmp/records.json --no-recall --agents review-task',
+  )
+  assert.match(review.description, /--prior-decisions <file>/)
+})
+
 test("flags that name the models keep them, and a call with no session runs on opencode's own model", async () => {
   const argv = fakeBinary()
   const review = TOOLS.find(t => t.name === 'review')

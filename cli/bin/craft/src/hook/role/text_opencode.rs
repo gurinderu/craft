@@ -20,6 +20,10 @@ const RE_REVIEW: &str = "here in this session over git diff <that commit>..HEAD:
 // delegated agents cannot read an MCP store, so the session's recall goes in as prior-decisions.
 const TRIAGE: &str = "triage the findings here in this session, never in a subagent, whatever their number: call the triage-findings tool (the /triage-findings command), which runs craft triage run and sifts, validates and plans as addressing-findings (\"Who triages\") says, with report = the findings written to a file in the session's temporary directory whenever they live in a review report, and pr = the PR number whenever there is a PR, at least one of the two, pr-base = git merge-base origin/<trunk> <reviewed head> together with base = the reviewed head's SHA only when the reviewed head is a branch diverging from trunk; its delegated agents cannot read an MCP store, so the records you recalled are its memory: always pass prior-decisions = a JSON file, a list of them in the priorDecisions shape ([{\"kind\":\"decision\",\"title\":\"…\",\"scope\":\"src/a.rs\",\"body\":\"…\",\"date\":\"YYYY-MM-DD\",\"author\":\"…\",\"links\":[]}]), and when your recall failed say so rather than launch it on its own; read the plan file it names, and an answer headed INCOMPLETE is no finished triage; right after it returns, record each disposition and file its issues yourself";
 
+// The review tool's tasks run on the same delegated agents, which cannot read an MCP store either: the session's
+// recall goes in as --prior-decisions, and --no-recall keeps the run's own recall from reading as not read.
+const REVIEW_MEMORY: &str = "craft: for craft's review tool (/craft-review), recall first as for findings: its delegated agents cannot read an MCP store, so pass the records you recalled in its args as --prior-decisions <file> (a JSON file, a list of them in the priorDecisions shape: [{\"kind\":\"decision\",\"title\":\"…\",\"scope\":\"src/a.rs\",\"body\":\"…\",\"date\":\"YYYY-MM-DD\",\"author\":\"…\",\"links\":[]}]), with --no-recall beside it when the project's memory is an MCP store; a review whose memory line reads not read settled nothing from memory.";
+
 fn memory_launcher() -> String {
     launcher("the memory skill", MEMORY)
 }
@@ -47,6 +51,7 @@ fn review() -> String {
         "craft: before your first tool call on this request, make one call: for Rust code, load the rust-review skill with the skill tool, or call the rust-audit tool (the /rust-audit command) for a whole crate. Reading the PRs with gh first does not replace it.".to_owned(),
         "craft: why: rust-review runs the cargo gate and a severity-tiered checklist to an Approve/Warning/Block verdict and dispatches craft's review agents with a crafted brief; the rust-audit tool fans those agents out over the crate into one severity-ranked report.".to_owned(),
         memory_launcher(),
+        REVIEW_MEMORY.to_owned(),
         format!(
             "craft: delegating a review to a reviewer agent is fine: paste this line verbatim into its brief: {} Fixing the findings stays here, with addressing-findings.",
             review_brief()
@@ -65,6 +70,7 @@ fn other_language() -> String {
         recall_line(RECALL, FOR_FINDINGS),
         re_review_line(RE_REVIEW),
         memory_launcher(),
+        REVIEW_MEMORY.to_owned(),
         delegate_both(TRIAGE, &findings_brief()),
         off(),
     ]
