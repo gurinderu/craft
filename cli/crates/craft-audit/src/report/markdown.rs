@@ -1,5 +1,5 @@
-//! The audit's report as Markdown: the `## Verdict` block first, what was read, then the findings
-//! that stand, worst first.
+//! The audit's report as Markdown: the `## Verdict` block first, what was read, the mechanical
+//! gate as the review's report states it, then the findings that stand, worst first.
 
 use std::path::Path;
 
@@ -32,8 +32,27 @@ fn section(sum: &Summary, title: &str, tier: Tier) -> String {
     format!("\n## {title}\n\n{body}")
 }
 
+/// What a red gate left unread: every file, by no lens; and each lens it kept from running.
+fn not_run(s: &AuditState, sum: &Summary) -> String {
+    let mut out = format!(
+        "- Files: none of {} read, of {} tracked: no lens ran, as the mechanical gate is red (see Gate below). Fix it and start a new audit; a resume runs no lens over a red gate.\n",
+        s.scout.audited(),
+        s.scout.tracked,
+    );
+    for (profile, lenses) in &sum.gate.not_run {
+        out.push_str(&format!(
+            "- Lenses of {profile} NOT RUN (gate red): {}.\n",
+            lenses.join(", ")
+        ));
+    }
+    out
+}
+
 /// What the audit read and what it did not, one line each.
 fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
+    if sum.gate.red() {
+        return not_run(s, sum);
+    }
     let audited = s.scout.audited();
     let mut out = format!(
         "- Files: {} of {audited} read, of {} tracked; {} outside every profile (project configuration, prose, images).\n",
@@ -103,7 +122,15 @@ pub fn markdown(
         out.push('\n');
     }
     out.push_str(&format!("## Verdict\n\n**{}**\n\n", sum.verdict));
+    if let Some(line) = &sum.gate.line {
+        out.push_str(&format!("{line}\n\n"));
+    }
     out.push_str(&coverage(dir, s, sum));
+    let gate = craft_review::gate::section(&s.gate);
+    if !gate.is_empty() {
+        out.push_str(&format!("\n{}", gate.trim_end_matches('\n')));
+        out.push('\n');
+    }
     out.push_str(&section(sum, "Confirmed", Tier::Confirmed));
     out.push_str(&section(sum, "Suspected", Tier::Suspected));
     out.push_str(&section(

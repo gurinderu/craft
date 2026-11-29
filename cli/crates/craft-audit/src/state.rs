@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+use craft_review::gate::Gate;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::kind::AuditKind;
 use crate::scout::Scouted;
@@ -67,6 +69,14 @@ pub struct AuditState {
     pub cwd: PathBuf,
     pub args: Args,
     pub scout: Scouted,
+    /// The mechanical gate its start ran once over the whole scope, before any lens (realm
+    /// @nick/craft, node #759); a state written before it reads as a run whose profiles had none.
+    #[serde(default, skip_serializing_if = "no_gate")]
+    pub gate: Gate,
+    /// The gate's tool findings, each its profile's, pooled before every lens's; none when the
+    /// gate was red, as no lens reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seeds: Vec<Value>,
     pub phase: Phase,
     /// The pass it is in: the first reads what the budget buys, each resume of a finished run
     /// reads what the passes before left unread.
@@ -82,6 +92,11 @@ pub struct AuditState {
     /// Why the run stopped before its end, its pending tasks held for a resume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<craft_step::stop::Stop>,
+}
+
+/// Whether `gate` is none at all: no profile of the run had one and none was turned off.
+fn no_gate(gate: &Gate) -> bool {
+    *gate == Gate::default()
 }
 
 /// A state's format, read before its shape.

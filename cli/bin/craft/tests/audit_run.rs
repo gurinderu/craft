@@ -9,6 +9,8 @@ mod degraded;
 mod delegate;
 #[path = "audit_run/fixture.rs"]
 mod fixture;
+#[path = "audit_run/gate.rs"]
+mod gate;
 #[path = "audit_run/host.rs"]
 mod host;
 #[cfg(target_os = "linux")]

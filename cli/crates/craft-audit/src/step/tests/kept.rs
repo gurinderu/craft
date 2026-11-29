@@ -90,6 +90,7 @@ fn a_fresh_start_over_notes_a_host_kept_is_refused_and_leaves_them() {
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: args(None),
+        gate: None,
     };
     let refused = start(&opts, &Fake::default());
     assert!(

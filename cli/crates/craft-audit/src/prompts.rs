@@ -1,7 +1,8 @@
 //! The audit's prompts: a lens over a batch of whole files, rendered from
 //! `content/prompts/audit-lens.md` with the review's own parts — the lens's brief and catalogue,
 //! the review rules and harm cap, the rule-id line, the dependency-source note — and the review's
-//! batch verifier ([`craft_review::prompts::batch_verify_prompt`]); each written with the skill
+//! batch verifier ([`craft_review::prompts::batch_verify_prompt`]), the gate's tool seeds named to
+//! both as the review names them; each written with the skill
 //! files it names and the note on saying it could not look, as the review writes its tasks.
 
 use craft_review::content::{self, ContentError, render, vars};
@@ -28,7 +29,21 @@ pub fn context(s: &AuditState) -> PromptContext {
     }
 }
 
-/// The prompt of `profile`'s lens `lens` over `files`, read whole.
+/// What the gate's tools already reported in a lens's files, as the review's lenses are told the
+/// pool so far; '' when they reported nothing there.
+fn already_found(seeds: &[&Value]) -> Result<String, ContentError> {
+    if seeds.is_empty() {
+        return Ok(String::new());
+    }
+    let owned: Vec<Value> = seeds.iter().map(|&f| f.clone()).collect();
+    let summary = prompts::prior_found_summary(&owned);
+    Ok(format!(
+        "\n{}",
+        content::prompt("already-found", &vars([("summary", summary)]))?.trim_end()
+    ))
+}
+
+/// The prompt of `profile`'s lens `lens` over `files`, read whole, told the gate's `seeds` in them.
 ///
 /// # Errors
 /// When a content file is missing or a placeholder has no value.
@@ -37,6 +52,7 @@ pub fn lens_prompt(
     profile: &Profile,
     lens: &Lens,
     files: &[Tracked],
+    seeds: &[&Value],
 ) -> Result<String, ContentError> {
     let nav = !profile.nav_skill.is_empty();
     let listed: Vec<String> = files
@@ -67,6 +83,7 @@ pub fn lens_prompt(
             ("lsp", if nav { " + LSP".into() } else { String::new() }),
             ("dependencySource", content::text("dependency-source")?),
             ("ruleId", prompts::rule_id(profile, &lens.id)?),
+            ("alreadyFound", already_found(seeds)?),
         ]),
     )?;
     Ok(format!(
@@ -83,7 +100,9 @@ pub fn lens_schema() -> Result<Value, ContentError> {
     content::schema("findings")
 }
 
-/// The prompt of the verifier of `profile`'s findings `group`, each judged on its own.
+/// The prompt of the verifier of `profile`'s findings `group`, each judged on its own; told how
+/// the gate invoked its tools (`gate`, its profile's provenance) when the group holds a tool's
+/// seed, which it repeats by running that tool again as the review's verifier does; '' none.
 ///
 /// # Errors
 /// When a content file is missing or a placeholder has no value.
@@ -91,8 +110,14 @@ pub fn verify_prompt(
     ctx: &PromptContext,
     profile: &Profile,
     group: &[&Value],
+    gate: &str,
 ) -> Result<String, ContentError> {
-    prompts::batch_verify_prompt(ctx, profile, group)
+    let body = prompts::batch_verify_prompt(ctx, profile, group)?;
+    if gate.is_empty() {
+        return Ok(body);
+    }
+    let said = content::prompt("verify-gate", &vars([("provenance", gate.to_owned())]))?;
+    Ok(format!("{body}\n{}\n", said.trim_end()))
 }
 
 /// The answer schema of a verifier.

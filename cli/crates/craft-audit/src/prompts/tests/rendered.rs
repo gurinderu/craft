@@ -10,7 +10,7 @@ use crate::prompts::{verify_prompt, verify_schema};
 fn a_verifier_prompt_judges_each_finding_of_its_batch_by_index() {
     let general = Profile::load("general").unwrap();
     let f = json!({"severity": "Medium", "title": "t", "file": "a.py", "line": 3, "why": "w", "source": "errors"});
-    let p = verify_prompt(&ctx(None), &general, &[&f, &f]).unwrap();
+    let p = verify_prompt(&ctx(None), &general, &[&f, &f], "").unwrap();
     assert!(
         p.contains("verifying 2 INDEPENDENT") && p.contains("(0..1)"),
         "{p}"
@@ -29,6 +29,8 @@ fn the_prompts_are_rendered_for_the_runs_repository_and_craft_release() {
             ..crate::state::Args::default()
         },
         scout: crate::scout::Scouted::default(),
+        gate: craft_review::gate::Gate::default(),
+        seeds: Vec::new(),
         phase: crate::state::Phase::Lens,
         pass: 1,
         tasks: Vec::new(),

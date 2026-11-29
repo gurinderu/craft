@@ -4,7 +4,9 @@
 //! file went unread or a finding at Medium or above went unjudged. A file is read only when every
 //! lens job over it answered: one not bought by the budget, or whose agent died, is listed in
 //! `unread.txt` beside the report, and a resume reads it. The unverified Low and Info findings are
-//! counted here and listed in `unverified.md`, as the review holds them apart.
+//! counted here and listed in `unverified.md`, as the review holds them apart. The mechanical
+//! gate the start ran speaks first (realm @nick/craft, nodes #759, #487): red, it is the verdict,
+//! Block, and no lens ran; left unknown, it holds an Approve at Warning and says why.
 
 use craft_review::profile::Profile;
 use craft_review::settle::Tier;
@@ -19,7 +21,7 @@ mod summary;
 pub mod unverified;
 
 pub use markdown::markdown;
-pub use summary::Summary;
+pub use summary::{GateSaid, Summary};
 
 /// The file of the run's unread paths, one a line.
 pub const UNREAD: &str = "unread.txt";
@@ -27,6 +29,8 @@ pub const UNREAD: &str = "unread.txt";
 pub const UNVERIFIED: &str = "unverified.md";
 /// The verdict of an audit whose profiles took no file.
 pub const NOTHING: &str = "Approve (nothing to audit)";
+/// The verdict of an audit its red gate ended before any lens, as the review's red gate words it.
+const BLOCK: &str = "Block";
 
 /// The paths of the jobs of `s` no task answered, each once, in job order.
 fn unread(s: &AuditState, profiles: &[Profile], todo: &[plan::Job]) -> Vec<String> {
@@ -47,9 +51,10 @@ fn unread(s: &AuditState, profiles: &[Profile], todo: &[plan::Job]) -> Vec<Strin
     out
 }
 
-/// The verdict the confirmed findings give, made INCOMPLETE when `incomplete`.
+/// The verdict the confirmed findings give, an Approve held at Warning when `held` (a gate left
+/// unknown, as the review holds it), then made INCOMPLETE when `incomplete`.
 #[must_use]
-pub fn verdict(settled: &[Value], incomplete: bool) -> String {
+pub fn verdict(settled: &[Value], incomplete: bool, held: bool) -> String {
     let mut worst = "Approve";
     for f in settled.iter().filter(|f| Tier::of(f) == Tier::Confirmed) {
         match f.get("severity").and_then(Value::as_str) {
@@ -58,6 +63,9 @@ pub fn verdict(settled: &[Value], incomplete: bool) -> String {
             _ => {}
         }
     }
+    if held && worst == "Approve" {
+        worst = "Warning";
+    }
     match (incomplete, worst) {
         (false, w) => w.to_owned(),
         (true, "Approve") => "INCOMPLETE".to_owned(),
@@ -65,18 +73,54 @@ pub fn verdict(settled: &[Value], incomplete: bool) -> String {
     }
 }
 
-/// The audit in `s` as it stands, its findings settled.
+/// The lenses of each profile `jobs` names, each once, in job order.
+fn lenses_of(jobs: &[plan::Job]) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for j in jobs {
+        match out.iter_mut().find(|(p, _)| *p == j.profile) {
+            Some((_, lenses)) if lenses.contains(&j.lens) => {}
+            Some((_, lenses)) => lenses.push(j.lens.clone()),
+            None => out.push((j.profile.clone(), vec![j.lens.clone()])),
+        }
+    }
+    out
+}
+
+/// What the gate of `s` says of its verdict: a red gate's line and every lens of `all` not run,
+/// or why a gate left unknown holds it ([`craft_review::gate::unknown::reason`]).
+fn gate_said(s: &AuditState, all: &[plan::Job]) -> GateSaid {
+    match s.gate.exit() {
+        Some(exit) => GateSaid {
+            line: Some(exit.line),
+            not_run: lenses_of(all),
+        },
+        None => GateSaid {
+            line: craft_review::gate::unknown::reason(&s.gate)
+                .map(|why| format!("⚠️ At most Warning — {why}")),
+            not_run: Vec::new(),
+        },
+    }
+}
+
+/// The audit in `s` as it stands, its findings settled. A red gate ended it before any lens: its
+/// verdict is the gate's Block and nothing is left for a resume to read.
 #[must_use]
 pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
     let all = plan::jobs(&s.scout, profiles);
     let jobs = all.len();
+    let gate = gate_said(s, &all);
     let todo = plan::unanswered(all, &s.tasks);
-    let pool = crate::pool::pool(&s.tasks);
+    let pool = crate::pool::pool(&s.seeds, &s.tasks);
     let settled = crate::pool::settle(&pool, &s.tasks);
     let unjudged = crate::pool::unjudged(&pool, &s.tasks);
+    let unread = if gate.red() {
+        Vec::new()
+    } else {
+        unread(s, profiles, &todo)
+    };
     let mut sum = Summary {
         verdict: String::new(),
-        unread: unread(s, profiles, &todo),
+        unread,
         jobs,
         answered: jobs - todo.len(),
         settled,
@@ -88,11 +132,15 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
             .filter_map(|part| plan::profile(profiles, &part.profile))
             .map(|p| (p.id.clone(), crate::lenses::left(p)))
             .collect(),
+        gate,
     };
-    sum.verdict = if jobs == 0 {
+    sum.verdict = if sum.gate.red() {
+        BLOCK.to_owned()
+    } else if jobs == 0 {
         NOTHING.to_owned()
     } else {
-        verdict(&sum.settled, sum.incomplete())
+        let held = sum.gate.line.is_some();
+        verdict(&sum.settled, sum.incomplete(), held)
     };
     sum
 }

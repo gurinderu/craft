@@ -18,6 +18,8 @@ fn state() -> AuditState {
             runtime: Some("codex".into()),
         },
         scout: Scouted::default(),
+        gate: craft_review::gate::Gate::default(),
+        seeds: Vec::new(),
         phase: Phase::Lens,
         pass: 1,
         tasks: Vec::new(),
@@ -52,4 +54,21 @@ fn a_state_that_is_not_json_or_not_there_is_refused() {
     assert!(matches!(load(d.path()), Err(StateError::Unreadable { .. })));
     std::fs::write(state_path(d.path()), "{").unwrap();
     assert!(matches!(load(d.path()), Err(StateError::Malformed { .. })));
+}
+
+#[test]
+fn a_state_written_before_the_gate_reads_as_one_whose_profiles_had_none() {
+    let d = tempfile::tempdir().unwrap();
+    save(d.path(), &state()).unwrap();
+    let text = std::fs::read_to_string(state_path(d.path())).unwrap();
+    assert!(
+        !text.contains("\"gate\"") && !text.contains("\"seeds\""),
+        "{text}"
+    );
+    let mut gated = state();
+    gated.gate = craft_review::gate::Gate::not_asked();
+    save(d.path(), &gated).unwrap();
+    let text = std::fs::read_to_string(state_path(d.path())).unwrap();
+    assert!(text.contains("\"gate\""), "{text}");
+    assert_eq!(load(d.path()).unwrap(), gated);
 }

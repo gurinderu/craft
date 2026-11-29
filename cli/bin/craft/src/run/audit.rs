@@ -31,7 +31,7 @@ pub(crate) struct RunArgs {
     pub(crate) start: crate::audit::StartArgs,
     /// Resume this audit: a stopped one goes on, a finished one reads what it left unread or
     /// unjudged; what it reads belongs to its start and cannot be replaced.
-    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root"])]
+    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root", "no_gate"])]
     pub(crate) run: Option<PathBuf>,
 }
 
@@ -42,13 +42,17 @@ struct InProcess {
 impl Protocol for InProcess {
     type Life = Audit;
 
-    fn start(&self, _cancel: &Cancel) -> Result<Value> {
-        let start = self
+    fn start(&self, cancel: &Cancel) -> Result<Value> {
+        let mut start = self
             .start
-            .as_ref()
+            .clone()
             .ok_or_else(|| anyhow::anyhow!("no audit start"))?;
+        // A stop asked during the gate kills the tool running, as it does a review's.
+        if let Some(gate) = start.gate.as_mut() {
+            gate.cancel = cancel.clone();
+        }
         Ok(craft_audit::step::start(
-            start,
+            &start,
             &crate::filing_worker::BoundedWriter,
         )?)
     }

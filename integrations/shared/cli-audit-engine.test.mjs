@@ -96,3 +96,15 @@ test('a record the binary could not land is said, with how to file it again', as
   assert.match(run.report, /Telemetry lost[\s\S]*the run record — the index lock stayed taken/)
   assert.ok(run.report.includes(`craft:audit run=${RUN}`), run.report)
 })
+
+test('the gate’s line follows the verdict: a red gate’s Block, run with no lens, says why', async () => {
+  const line = '⛔ Block — mechanical gate is red (nix). Fix the gate before a semantic review is worthwhile.'
+  const run = await runEngine('audit', { args: {}, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Block', line }) } })
+  assert.ok(run.report.startsWith(`## Audit\n\nVerdict: Block\n\n${line}\n\nThe report is `), run.report)
+  assert.doesNotMatch(run.report, /INCOMPLETE/)
+})
+
+test('gate=false starts the binary with --no-gate', async () => {
+  const run = await runEngine('audit', { args: { gate: false }, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Approve' }) } })
+  assert.equal(command(run, 'step:start'), `/b/craft audit start --no-gate --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`)
+})

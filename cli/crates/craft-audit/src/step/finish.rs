@@ -111,6 +111,10 @@ fn step(dir: &Path, s: &AuditState, sum: &Summary, filed: Option<&filing::Filed>
     let Some(o) = out.as_object_mut() else {
         return out;
     };
+    // What the mechanical gate says of the verdict: red, or unknown and holding it.
+    if let Some(line) = &sum.gate.line {
+        o.insert("line".into(), json!(line));
+    }
     if !sum.unread.is_empty() {
         o.insert(
             "unread".into(),

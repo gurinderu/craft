@@ -32,6 +32,7 @@ pub fn status(dir: &Path) -> Result<Value, AuditError> {
     if let (Some(o), Some(Value::Object(f))) = (out.as_object_mut(), finished) {
         for key in [
             "verdict",
+            "line",
             "report",
             "recordFile",
             "unread",

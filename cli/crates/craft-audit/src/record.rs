@@ -1,7 +1,8 @@
 //! The run record an audit files, one per finished pass, named `audit` among the store's workflow
 //! records: its verdict, its findings' severity mix after verification, what it read and what it
-//! did not, and what did not run.
+//! did not, its mechanical gate, and what did not run.
 
+use craft_review::gate::Status;
 use serde_json::{Map, Value, json};
 
 use crate::report::Summary;
@@ -31,9 +32,61 @@ fn findings(sum: &Summary) -> Value {
     json!({"total": standing.len(), "bySeverity": by})
 }
 
-/// What did not run: the files left unread, the findings at Medium and above left unjudged.
-fn not_run(sum: &Summary) -> Vec<String> {
+/// The gate as the store's records carry it: its worst status — `fail`, `unknown`, `pass`, else
+/// `nothing` —, each profile's track with its seeds, and why none ran when it was turned off;
+/// null when no profile of the audit has one.
+fn gate(s: &AuditState) -> Value {
+    let g = &s.gate;
+    if g.tracks.is_empty() && g.skipped.is_empty() {
+        return Value::Null;
+    }
+    let has = |st: Status| g.tracks.iter().any(|t| t.status == st);
+    let status = [Status::Fail, Status::Unknown, Status::Pass]
+        .into_iter()
+        .find(|st| has(*st))
+        .map_or(
+            if g.skipped.is_empty() {
+                "nothing"
+            } else {
+                "skipped"
+            },
+            status_word,
+        );
+    let tracks: Vec<Value> = g
+        .tracks
+        .iter()
+        .map(|t| json!({"profile": t.profile, "status": status_word(t.status), "seeds": t.seeds}))
+        .collect();
+    let mut out = json!({"status": status, "tracks": tracks});
+    if let (false, Some(o)) = (g.skipped.is_empty(), out.as_object_mut()) {
+        o.insert("skipped".into(), json!(g.skipped));
+    }
+    out
+}
+
+fn status_word(s: Status) -> &'static str {
+    match s {
+        Status::Pass => "pass",
+        Status::Fail => "fail",
+        Status::Unknown => "unknown",
+        Status::Nothing => "nothing",
+    }
+}
+
+/// What did not run: the gate turned off, every lens a red gate kept from running, the files left
+/// unread, the findings at Medium and above left unjudged.
+fn not_run(s: &AuditState, sum: &Summary) -> Vec<String> {
     let mut out = Vec::new();
+    if !s.gate.skipped.is_empty() {
+        out.push("audit:gate-skipped".to_owned());
+    }
+    for (profile, lenses) in &sum.gate.not_run {
+        out.extend(
+            lenses
+                .iter()
+                .map(|l| format!("audit:gate-red:{profile}:{l}")),
+        );
+    }
     if !sum.unread.is_empty() {
         out.push(format!("audit:unread-files:{}", sum.unread.len()));
     }
@@ -71,7 +124,8 @@ pub fn run_record(s: &AuditState, sum: &Summary) -> Value {
             "tiers": {"confirmed": confirmed, "suspected": suspected, "refuted": refuted, "unverified": unverified},
             "heldUnverified": sum.held().len(),
         },
-        "notRun": not_run(sum),
+        "gate": gate(s),
+        "notRun": not_run(s, sum),
     })
 }
 
@@ -93,6 +147,8 @@ mod tests {
                 ..Args::default()
             },
             scout: crate::scout::Scouted::default(),
+            gate: craft_review::gate::Gate::default(),
+            seeds: Vec::new(),
             phase: Phase::Done,
             pass: 2,
             tasks: Vec::new(),
@@ -112,6 +168,7 @@ mod tests {
             ],
             unjudged: vec![1],
             left: Vec::new(),
+            gate: crate::report::GateSaid::default(),
         };
         let r = run_record(&s, &sum);
         assert_eq!(
@@ -146,6 +203,8 @@ mod tests {
             cwd: "/r".into(),
             args: Args::default(),
             scout: crate::scout::Scouted::default(),
+            gate: craft_review::gate::Gate::default(),
+            seeds: Vec::new(),
             phase: Phase::Done,
             pass: 1,
             tasks: Vec::new(),
@@ -161,6 +220,7 @@ mod tests {
             settled: Vec::new(),
             unjudged: Vec::new(),
             left: Vec::new(),
+            gate: crate::report::GateSaid::default(),
         };
         assert_eq!(run_record(&s, &sum)["runtime"], "claude-code");
         s.args.runtime = Some("pi".into());

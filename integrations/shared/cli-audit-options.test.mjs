@@ -76,3 +76,25 @@ test('a start option given as null beside run= is absent, not refused', () => {
     assert.ok('options' in read, JSON.stringify([extra, read]))
   }
 })
+
+test('gate is true when absent or null and false only as given; false starts the binary with --no-gate', () => {
+  assert.deepEqual([options({}).gate, options({ gate: null }).gate, options({ gate: true }).gate, options({ gate: false }).gate], [true, true, true, false])
+  assert.equal(auditStart('/b/craft', options({ gate: false, repo: '/w' }), '9.9.9', '', ''), `/b/craft audit start --cwd '/w' --no-gate --record '9.9.9'`)
+  assert.doesNotMatch(auditStart('/b/craft', options({ repo: '/w' }), '9.9.9', '', ''), /--no-gate/)
+})
+
+for (const value of ['off', 'false', 0, 1, []])
+  test(`gate=${JSON.stringify(value)} is refused with the gate class, never read as a gate asked for`, () => {
+    const read = readAuditOptions({ gate: value })
+    assert.ok('refused' in read, JSON.stringify(read))
+    assert.deepEqual(
+      read.refused.map(([, cls]) => cls),
+      ['`gate` refused — not true or false, nothing ran'],
+    )
+  })
+
+test('gate beside run= is refused as a start option: a resume never runs the gate again', () => {
+  const read = readAuditOptions({ run: '/r/run', gate: false })
+  assert.ok('refused' in read)
+  assert.match(read.refused[0]?.[0] ?? '', /`gate` beside run=/)
+})

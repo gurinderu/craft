@@ -1,14 +1,16 @@
-//! The audit on the step protocol (realm @nick/craft, nodes #453, #588): `start` scouts the project
-//! and hands out the lens agents its first pass buys, `submit` takes their answers and hands out
-//! the verifiers, then ends with the report and the record; `status` says where it stands. A
-//! stopped run goes on by a submit without `--limit`; a finished one by `--resume`, which opens a
-//! pass over the files left unread and the findings whose verifier died, or files again a record
-//! that did not land.
+//! The audit on the step protocol (realm @nick/craft, nodes #453, #588): `start` scouts the project,
+//! runs its mechanical gate once (realm @nick/craft, node #759) and hands out the lens agents its
+//! first pass buys — none over a red gate, which ends it Block —, `submit` takes their answers and
+//! hands out the verifiers, then ends with the report and the record; `status` says where it
+//! stands. A stopped run goes on by a submit without `--limit`; a finished one by `--resume`, which
+//! opens a pass over the files left unread and the findings whose verifier died, or files again a
+//! record that did not land.
 
 mod advance;
 mod aside;
 mod filing;
 mod finish;
+mod gate;
 mod halt;
 mod open;
 mod status;
