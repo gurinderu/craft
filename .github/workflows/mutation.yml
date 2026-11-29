@@ -43,6 +43,11 @@ jobs:
       # inPlace mode runs the tsc-backed tests against the real tree, which read the plugin's tsc.
       - name: Install opencode plugin deps
         run: npm ci --prefix integrations/opencode/plugin
+      # The tests that run a laid-out delivery get it from `cargo xtask materialize-* --lay`
+      # (integrations/shared/laid-out.mjs), so the run needs the CLI's toolchain, pinned as ci.yml's rust job pins it.
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
       # ubuntu-latest has 4 vCPUs; four Vitest workers keep them busy while each test runner idles on
       # the child processes (git, tsc) its tests spawn.
       - name: Stryker over integrations/shared/

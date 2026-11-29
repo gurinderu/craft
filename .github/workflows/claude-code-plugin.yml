@@ -3,7 +3,7 @@ name: claude-code-plugin
 # The Claude Code plugin without symlinks, for consumers whose clone does not make them (core.symlinks=false, the
 # Windows default, turns each of integrations/claude-code's links into a one-line text file the harness then caches
 # as it is). One ref's delivery, every link dereferenced, becomes the next commit of the claude-code-plugin branch,
-# which the marketplace entry's `url` source names (integrations/shared/materialize-claude-code.mjs). Its plugin.json carries that
+# which the marketplace entry's `url` source names (`cargo xtask materialize-claude-code`, cli/xtask/src/materialize.rs). Its plugin.json carries that
 # ref's version, so an install or update moves with release-please.
 #
 # release-please.yml calls this with the tag of each release it cuts; the first release to carry this file (0.42.0)
@@ -46,6 +46,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # The materializer is cli/xtask (`cargo xtask materialize-claude-code`), so the job needs the CLI's toolchain —
+      # the same pin as ci.yml's rust job, which cli/rust-toolchain.toml names, with the components it lists, which
+      # rustup would otherwise have to add itself.
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
       # Only a release tag is published: vX.Y.Z, a tag on the remote at the checked-out commit, and the plugin.json
       # it carries at that version. Anything else fails here, before the branch is touched.
       - name: require a release tag
@@ -74,9 +80,16 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          materializer=integrations/shared/materialize-claude-code.mjs
-          [ -f "$materializer" ] || materializer=lib/materialize-claude-code.mjs
-          node "$materializer" --branch "$BRANCH" --message "craft $REF ($(git rev-parse HEAD)): the Claude Code plugin with its symlinks dereferenced"
+          message="craft $REF ($(git rev-parse HEAD)): the Claude Code plugin with its symlinks dereferenced"
+          # The build goes outside the checkout: the materializer refuses a checkout with an untracked or ignored
+          # file, and cli/target would be one. A tag from before the move re-publishes with its own JavaScript.
+          if [ -f cli/xtask/src/materialize.rs ]; then
+            (cd cli && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo xtask materialize-claude-code --branch "$BRANCH" --message "$message")
+          else
+            materializer=integrations/shared/materialize-claude-code.mjs
+            [ -f "$materializer" ] || materializer=lib/materialize-claude-code.mjs
+            node "$materializer" --branch "$BRANCH" --message "$message"
+          fi
       # What is about to be pushed, read back out of the commit: no symlink in it, and the plugin manifest with its
       # hooks valid as the harness reads them. A failure here pushes nothing.
       - name: validate the committed tree
