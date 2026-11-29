@@ -17,10 +17,14 @@ Recall this project's memory first (the `memory` skill, for every path the chang
 tasks run on delegated agents that cannot read an MCP store, so its own recall reads nothing there. Write
 the records you recalled to a JSON file — a list in the `priorDecisions` shape, for example
 `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]`
-— and add `--prior-decisions <that file>` to the arguments, with `--no-recall` when the project's memory is an
-MCP store. If your recall failed, say so: a review whose memory line reads `not read` settled nothing from memory.
+— and add `--prior-decisions <that file>` to the arguments. Only when `AGENTS.md` or `CLAUDE.md` pins
+`craft-memory: mcp …` (the run's own recall would read nothing) add `--no-recall` too, and only when your
+recall came back whole; when it failed or was cut short, add `--no-recall --recall-degraded=<why>` instead, so
+the run names it and reads as degraded rather than as a clean `memory: none`. On a resume (`--run <dir>`) add
+none of these: the run keeps the memory its start read.
 
-Otherwise call `review` with no arguments beyond those. If the tool says the profile is missing, ask the user whether to
+With no arguments from the user, call `review` with these memory flags alone (or none, when there is nothing
+recalled to pass). If the tool says the profile is missing, ask the user whether to
 set it up or continue without it. On setup, load `review-init` and run its steps against the repository
 path named by the tool, not the session's current directory; complete it with the user, then call `review`
 again with the original arguments. On continuing without setup, call `review` with `--without-profile`

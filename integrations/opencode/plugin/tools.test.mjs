@@ -159,6 +159,24 @@ test("the session's recalled records reach the binary as --prior-decisions, its 
   assert.match(review.description, /--prior-decisions <file>/)
 })
 
+test('a recall that failed is named to the binary whole, as --recall-degraded beside --no-recall', async () => {
+  fakeBinary()
+  const bin = process.env['CRAFT_BIN']
+  assert.ok(bin)
+  const words = path.join(path.dirname(bin), 'words')
+  writeExecutable(
+    bin,
+    `#!/bin/sh\nif [ "$1" = init ]; then printf '{"exists":true}\\n'; exit 0; fi\nfor a in "$@"; do printf '%s\\n' "$a"; done > '${words}'\nprintf '## Verdict\\n\\nApprove\\n'\n`,
+  )
+  const review = TOOLS.find(t => t.name === 'review')
+  assert.ok(review)
+  await review.run(fakeHost(), { args: "--prior-decisions /tmp/records.json --no-recall '--recall-degraded=iskron_search refused: q required'" }, {})
+  const argv = fs.readFileSync(words, 'utf8').trimEnd().split('\n')
+  assert.ok(argv.includes('--recall-degraded=iskron_search refused: q required'), argv.join(' | '))
+  assert.ok(argv.includes('--no-recall'), argv.join(' | '))
+  assert.match(review.description, /--no-recall --recall-degraded=<why>/)
+})
+
 test("flags that name the models keep them, and a call with no session runs on opencode's own model", async () => {
   const argv = fakeBinary()
   const review = TOOLS.find(t => t.name === 'review')
