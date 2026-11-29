@@ -2,7 +2,7 @@
 
 use tree_sitter::Node;
 
-use super::pattern::{Ctx, context};
+use super::pattern::binds;
 use super::tree::{field, is_call, same};
 
 /// `workflow` used as a value other than a call's callee or argument is a launch this reader cannot follow; a
@@ -19,13 +19,13 @@ pub fn handed_on(n: Node<'_>) -> bool {
                 p.kind(),
                 "function_declaration" | "generator_function_declaration"
             ) && same(n, field(p, "name"));
-            !(callee || argument || declared || context(n) == Ctx::Binding)
+            !(callee || argument || declared || binds(n))
         }
         "shorthand_property_identifier" | "statement_identifier" => true,
-        "shorthand_property_identifier_pattern" => context(n) != Ctx::Binding,
+        "shorthand_property_identifier_pattern" => !binds(n),
         "property_identifier" => match kind {
             Some("member_expression" | "pair") => false,
-            Some("pair_pattern") => parent.is_some_and(|p| context(p) == Ctx::Binding),
+            Some("pair_pattern") => parent.is_some_and(binds),
             _ => true,
         },
         _ => false,

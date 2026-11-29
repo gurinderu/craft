@@ -109,7 +109,7 @@ impl Walk<'_> {
         while let Some(p) = at.filter(|p| !is_function_like(*p)) {
             let try_block = p
                 .parent()
-                .filter(|t| p.kind() == "catch_clause" && t.kind() == "try_statement")
+                .filter(|_| p.kind() == "catch_clause")
                 .and_then(|t| field(t, "body"));
             if try_block.is_some_and(|b| self.launches_qualified(b)) {
                 return true;

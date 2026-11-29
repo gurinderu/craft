@@ -5,7 +5,7 @@ use tree_sitter::Node;
 
 use super::SiteKind;
 use super::literal::literal;
-use super::pattern::{Ctx, context};
+use super::pattern::binds;
 use super::sites::Walk;
 use super::tree::{calls, field, text};
 
@@ -18,7 +18,7 @@ const CONSUMER_AGENT_MARK: &str = "consumerAgentType";
 impl Walk<'_> {
     /// The agent-type key a property sets and the value it sets it to, `None` for a shorthand.
     pub fn agent_prop<'t>(&self, n: Node<'t>) -> Option<(String, Option<Node<'t>>)> {
-        let assigns = || context(n) != Ctx::Binding;
+        let assigns = || !binds(n);
         let (key, value) = match n.kind() {
             "pair" => (field(n, "key")?, field(n, "value")),
             "pair_pattern" if assigns() => (field(n, "key")?, field(n, "value")),

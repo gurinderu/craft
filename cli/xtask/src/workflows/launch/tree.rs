@@ -30,10 +30,10 @@ pub fn is_call(n: Node<'_>) -> bool {
     n.kind() == "call_expression" && field(n, "arguments").is_some_and(|a| a.kind() == "arguments")
 }
 
-/// A call's arguments, none for anything else.
+/// A call's arguments; a tagged template has none.
 pub fn args(n: Node<'_>) -> Vec<Node<'_>> {
     field(n, "arguments")
-        .filter(|a| is_call(n) && a.kind() == "arguments")
+        .filter(|a| a.kind() == "arguments")
         .map(named)
         .unwrap_or_default()
 }

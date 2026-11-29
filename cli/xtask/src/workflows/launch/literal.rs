@@ -18,21 +18,20 @@ pub fn written(n: Node<'_>, src: &str) -> Option<String> {
     matches!(n.kind(), "string" | "template_string").then(|| cooked(n, src))
 }
 
-/// The text of a string or template up to its first substitution, its escapes decoded.
+/// The text of a string or template up to its first substitution, its escapes decoded and its line breaks read as
+/// one `\n` each — only a template holds a raw one.
 fn cooked(n: Node<'_>, src: &str) -> String {
-    let template = n.kind() == "template_string";
     let mut units: Vec<u16> = Vec::new();
     for part in named(n) {
         match part.kind() {
             "template_substitution" => break,
             "escape_sequence" => units.extend(escape(text(part, src))),
-            _ if template => units.extend(
+            _ => units.extend(
                 text(part, src)
                     .replace("\r\n", "\n")
                     .replace('\r', "\n")
                     .encode_utf16(),
             ),
-            _ => units.extend(text(part, src).encode_utf16()),
         }
     }
     String::from_utf16_lossy(&units)
@@ -58,5 +57,72 @@ fn escape(seq: &str) -> Vec<u16> {
         Some('x' | 'u') => body.get(1..).and_then(hex).map_or_else(as_written, unit),
         Some('\r' | '\n' | '\u{2028}' | '\u{2029}') => Vec::new(),
         _ => as_written(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tree_sitter::Parser;
+
+    use super::{literal, written};
+
+    /// What `literal` and `written` read of the value in `x = <value>`.
+    fn read(value: &str) -> (Option<String>, Option<String>) {
+        let src = format!("x = {value}");
+        let mut parser = Parser::new();
+        parser
+            .set_language(&tree_sitter_javascript::LANGUAGE.into())
+            .unwrap();
+        let tree = parser.parse(&src, None).unwrap();
+        let assign = tree
+            .root_node()
+            .named_child(0)
+            .unwrap()
+            .named_child(0)
+            .unwrap();
+        let v = assign.child_by_field_name("right").unwrap();
+        (literal(v, &src), written(v, &src))
+    }
+
+    fn cooked(value: &str) -> String {
+        read(value).0.unwrap()
+    }
+
+    #[test]
+    fn a_literal_reads_as_javascript_cooks_it() {
+        assert_eq!(
+            cooked(r"'a\nb\tc\rd\be\ff\vg\0h'"),
+            "a\nb\tc\rd\u{8}e\u{c}f\u{b}g\0h"
+        );
+        assert_eq!(
+            cooked(r"'\x41\u0042\u{43}\u{1F600}\uD83D\uDE00'"),
+            "ABC😀😀"
+        );
+        assert_eq!(
+            cooked("'a\\\nb'"),
+            "ab",
+            "a line continuation stands for nothing"
+        );
+        assert_eq!(cooked(r"'\q\'\\'"), "q'\\");
+        assert_eq!(
+            cooked(r"'\01'"),
+            "01",
+            "a legacy octal escape is read as written"
+        );
+        assert_eq!(cooked(r#""craft:review""#), "craft:review");
+    }
+
+    #[test]
+    fn a_template_is_a_literal_only_without_a_substitution_and_its_line_breaks_are_cooked() {
+        assert_eq!(
+            read("`craft:x`"),
+            (Some("craft:x".to_owned()), Some("craft:x".to_owned()))
+        );
+        assert_eq!(cooked("`a\r\nb\rc`"), "a\nb\nc");
+        assert_eq!(cooked("'a\\\r\nb'"), "ab");
+        let (lit, head) = read("`craft:${n}tail`");
+        assert_eq!((lit, head.as_deref()), (None, Some("craft:")));
+        assert_eq!(read("`${n}`"), (None, Some(String::new())));
+        assert_eq!(read("name"), (None, None));
     }
 }
