@@ -4,11 +4,16 @@
 // A lens held to `rubric not read` judges by nothing (realm @nick/craft, node #714).
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseMarkdown } from './frontmatter.ts'
 import { shellIn } from './shell.mjs'
 import { withRubrics } from './rubric.ts'
+
+/** The repository the plugin ships from: its skills and its agent files are read as they stand in the tree. */
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 /** @typedef {import('./host.ts').Workspace} Workspace */
 /** @typedef {import('./orchestrator.ts').Job} Job */
@@ -209,3 +214,27 @@ test('an agent with many jobs is asked once per skill, not once per job', async 
     ),
   )
 })
+
+/** The skills a text names as "`name` skill" — the form each lens agent's body and each brief line use. @param {string} text */
+const namedSkills = text => [...new Set([...text.matchAll(/`([a-z0-9-]+)` skill/g)].map(m => m[1] ?? ''))].sort()
+
+test('each lens is sent to the skills its agent file names — all of them, and no other', () =>
+  withRoot(async root => {
+    // Every skill craft ships is in the project: a brief names a skill only because the agent's file names it.
+    for (const name of readdirSync(join(REPO, 'skills'))) skill(root, `.opencode/skills/${name}`)
+    const dir = join(REPO, 'integrations/opencode/agents')
+    const files = readdirSync(dir)
+      .filter(file => file.endsWith('.md'))
+      .map(file => ({ id: file.slice(0, -3), body: parseMarkdown(readFileSync(join(dir, file), 'utf8')).body }))
+    await withEnv({ XDG_CONFIG_HOME: join(root, 'none') }, async () => {
+      const briefs = await withRubrics(
+        host(root),
+        files.map(({ id }) => ({ ...REVIEW, agent: id })),
+      )
+      briefs.forEach((brief, i) => {
+        const file = files[i]
+        assert.ok(file, 'one brief per agent file')
+        assert.deepEqual(namedSkills(brief.prompt), namedSkills(file.body), `${file.id}: sent to the skills its file names`)
+      })
+    })
+  }))
