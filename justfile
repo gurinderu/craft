@@ -71,7 +71,7 @@ check-js-boundary:
 
 [group('gate')]
 check-delivery-parity:
-    npm run --silent check:delivery-parity
+    cd cli && cargo xtask check-delivery-parity
 
 [group('gate')]
 check-opencode-frontmatter:
