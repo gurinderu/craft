@@ -9,7 +9,7 @@ import { SHIPPED_NODE_ENTRIES } from './shipped-entries.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-test('the shipped entries are the run-record CLI, the SessionStart hook, the reviewer-dispatch hook, the engine source-map reader, the craft binary fetcher, the run-record adapter that binary runs, the pi extension, the external-findings matcher, the OpenCode plugin and its TUI footer entry, each a real file', () => {
+test('the shipped entries are the run-record CLI, the SessionStart hook, the reviewer-dispatch hook, the engine source-map reader, the craft binary fetcher, the run-record adapter that binary runs, the pi extension, the OpenCode plugin and its TUI footer entry, each a real file', () => {
   assert.deepEqual([...SHIPPED_NODE_ENTRIES].sort(), [
     'integrations/opencode/plugin/index.ts',
     'integrations/opencode/plugin/tui/tui.mjs',
@@ -17,7 +17,6 @@ test('the shipped entries are the run-record CLI, the SessionStart hook, the rev
     'integrations/shared/craft-bin.mjs',
     'integrations/shared/craft-log-run.mjs',
     'integrations/shared/engine-source-map.mjs',
-    'integrations/shared/match-external-findings-cli.mjs',
   ])
   for (const entry of SHIPPED_NODE_ENTRIES) assert.ok(fs.statSync(path.join(root, entry)).isFile(), entry)
 })

@@ -240,6 +240,12 @@ impl Js {
     pub fn pretty(&self) -> String {
         write::pretty(self)
     }
+
+    /// `JSON.stringify(v, null, indent)`, the indent a non-empty string of spaces.
+    #[must_use]
+    pub fn indented(&self, indent: &str) -> String {
+        write::indented(self, indent)
+    }
 }
 
 impl From<&serde_json::Value> for Js {

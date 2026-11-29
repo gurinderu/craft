@@ -11,6 +11,7 @@ mod coverage;
 mod delivery_parity;
 mod evals;
 mod exclusions;
+mod external;
 // The workspace's one way to write an executable a test then runs.
 #[cfg(test)]
 #[path = "../../test-support/exe.rs"]

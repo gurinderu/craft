@@ -2,11 +2,12 @@
 //! repository root: not checks, so no gate step runs them — the release workflows and a maintainer do.
 
 use crate::checks::Run;
-use crate::materialize;
+use crate::{external, materialize};
 
 pub const TOOLS: &[(&str, Run)] = &[
     (materialize::CLAUDE_CODE, materialize::run_claude_code),
     (materialize::OPENCODE, materialize::run_opencode),
+    (external::NAME, external::run),
 ];
 
 /// The tool named `name`.

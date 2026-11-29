@@ -1,4 +1,4 @@
-//! `JSON.stringify`, compact and with an indent of two: a number JSON cannot hold is `null`, a
+//! `JSON.stringify`, compact and with an indent (two spaces, or the one given): a number JSON cannot hold is `null`, a
 //! string escapes `"`, `\` and the control characters as JavaScript escapes them.
 
 use super::{Js, JsString, number_text};
@@ -10,8 +10,12 @@ pub(super) fn compact(v: &Js) -> String {
 }
 
 pub(super) fn pretty(v: &Js) -> String {
+    indented(v, "  ")
+}
+
+pub(super) fn indented(v: &Js, indent: &str) -> String {
     let mut out = String::new();
-    put(&mut out, v, Some("  "), 0);
+    put(&mut out, v, Some(indent), 0);
     out
 }
 
