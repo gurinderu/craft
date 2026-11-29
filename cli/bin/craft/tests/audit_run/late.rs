@@ -44,7 +44,8 @@ fn a_pass_that_ran_whose_stderr_is_full_still_gives_its_result_to_a_late_reader(
     let event = result(&out);
     assert_eq!(event["exit_code"], 1, "{event}");
     assert_eq!(event["unjudged"], 1, "{event}");
-    // The pass ran: its tasks went to the host, and it answered them.
+    // The pass ran: its tasks went to the host. What it answered is the event's: one finding was
+    // left unjudged.
     assert!(!b.calls().is_empty());
 }
 

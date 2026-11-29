@@ -1,8 +1,8 @@
 //! A run's streams for the probes of a stderr nobody reads, on Linux (realm @nick/craft, node
 //! #690): a stderr full before the run starts, a child's stream read to its end on a thread of
 //! its own, and a child's end awaited within a bound — so a run that hangs fails its test there
-//! instead of hanging it. One file for the review's and the triage's tests, each including it by
-//! `#[path]`; its caller keeps it to Linux.
+//! instead of hanging it. One file for the review's, the triage's and the audit's tests, each
+//! including it by `#[path]` and keeping it to Linux.
 #![expect(
     clippy::unwrap_used,
     reason = "the test's helpers fail the test loudly, like the tests they serve"
