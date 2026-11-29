@@ -230,7 +230,7 @@ const task = (id, kind, agentType) => ({
 /** The command a service step's prompt asks run. @param {string} prompt */
 const commandOf = prompt => /\n\n(.+)\n\nReturn \{exitCode/s.exec(prompt)?.[1] ?? ''
 /** The values of each `flag` in `cmd`, unquoted. @param {string} cmd @param {string} flag */
-const values = (cmd, flag) => [...cmd.matchAll(new RegExp(` --${flag} '((?:[^']|'\\\\'')*)'`, 'g'))].map(m => String(m[1]).replaceAll("'\\''", "'"))
+const values = (cmd, flag) => [...cmd.matchAll(/ --([a-z-]+) '((?:[^']|'\\'')*)'/g)].filter(m => m[1] === flag).map(m => String(m[2]).replaceAll("'\\''", "'"))
 /** The binary's answer to a note step: it holds what the step asked to keep. @param {ScriptCall} c */
 const echoed = c => ran({ run: RUN, kept: values(commandOf(c.prompt), 'degraded') })
 /** @param {number} ms */
