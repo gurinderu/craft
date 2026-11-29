@@ -1,13 +1,13 @@
 //! How the gate reads cargo's member list, and what it does without one: a banner a dev shell's
-//! `shellHook` printed before the JSON, a list a Windows cargo wrote with `\`, a workspace whose
-//! list cannot be read linted package by package up to a bound and named past it, and a red run
-//! that stays red beside a package left unlinted.
+//! `shellHook` printed before the JSON, a list a Windows cargo wrote with `\`, and a red run that
+//! stays red beside a package left unlinted (the bound on workspaces with no list:
+//! `whole_rust_bound_tests.rs`).
 
 use std::path::Path;
 use std::time::Duration;
 
 use super::tests::setup;
-use super::whole_rust::{named, object, relative, same, slashed};
+use super::whole_rust::meta::{object, relative, same, slashed};
 use super::whole_rust_tests::{cargo, clippy_runs, crates, files, members_as, workspace};
 use super::{Gate, Status, run_whole};
 use crate::state::Track;
@@ -16,7 +16,7 @@ const WORKSPACE: &str =
     "clippy --manifest-path Cargo.toml --workspace --all-targets --message-format=json";
 
 /// The files of the workspace's crates `0..n`.
-fn first(n: usize) -> Vec<String> {
+pub(super) fn first(n: usize) -> Vec<String> {
     (0..n)
         .flat_map(|i| {
             [
@@ -29,7 +29,7 @@ fn first(n: usize) -> Vec<String> {
 
 /// The whole project's gate over the workspace's `files`, cargo set up by `also` with its tools'
 /// directory and the checkout: the gate and its clippy runs.
-fn gated(files: Vec<String>, also: impl Fn(&Path, &Path)) -> (Gate, Vec<String>) {
+pub(super) fn gated(files: Vec<String>, also: impl Fn(&Path, &Path)) -> (Gate, Vec<String>) {
     let (repo, tools, run_dir) = (
         workspace(&[]),
         tempfile::tempdir().unwrap(),
@@ -99,56 +99,11 @@ fn the_member_list_is_the_last_json_object_or_what_follows_the_first_brace() {
     // A line that opens the object and goes on: only its start reads it.
     let opened = "a banner { of its own\n{ \"a\": 6,\n  \"b\": 1 }\n";
     assert_eq!(object(opened), Some(serde_json::json!({"a": 6, "b": 1})));
+    // The banner and the JSON on one line: only what follows the first `{` reads it.
+    let inline = "dev shell ready {\"a\": 7}\n";
+    assert_eq!(object(inline), Some(serde_json::json!({"a": 7})));
     assert_eq!(object("[1, 2]\n"), None);
     assert_eq!(object("no json at all\n"), None);
-}
-
-#[test]
-fn a_workspace_whose_members_cannot_be_read_is_linted_one_by_one_up_to_six_packages() {
-    let (gate, runs) = gated(first(6), |_, _| {});
-    let t = &gate.tracks[0];
-    assert_eq!(t.status, Status::Pass, "{t:?}");
-    assert_eq!(runs.len(), 6, "{runs:?}");
-    assert!(
-        runs.iter()
-            .all(|r| r.starts_with("clippy --manifest-path crates/c") && !r.contains(" -p ")),
-        "{runs:?}"
-    );
-    assert!(
-        t.notes.iter().any(|n| n.contains(
-            "`cargo metadata --manifest-path Cargo.toml` failed: which packages its workspace holds is unknown, so each of them is linted by its own manifest"
-        )),
-        "{t:?}"
-    );
-}
-
-#[test]
-fn past_six_packages_none_is_linted_one_by_one_and_each_is_named_not_linted() {
-    let (gate, runs) = gated(first(7), |_, _| {});
-    let t = &gate.tracks[0];
-    assert!(runs.is_empty(), "{runs:?}");
-    assert_eq!(t.status, Status::Unknown, "{t:?}");
-    let five: Vec<String> = (0..5).map(|i| format!("crates/c{i}/Cargo.toml")).collect();
-    assert_eq!(
-        t.unanswered,
-        [format!(
-            "clippy did not lint {} and 2 more",
-            five.join(", ")
-        )]
-    );
-    assert!(
-        t.notes.iter().any(|n| n.contains(
-            "and its 7 packages are past the 6 the gate lints one by one, so none of them was linted"
-        )),
-        "{t:?}"
-    );
-}
-
-#[test]
-fn the_names_of_packages_not_linted_are_cut_at_five_and_the_rest_counted() {
-    let of = |n: usize| (0..n).map(|i| format!("p{i}")).collect::<Vec<_>>();
-    assert_eq!(named(&of(5)), "p0, p1, p2, p3, p4");
-    assert_eq!(named(&of(6)), "p0, p1, p2, p3, p4 and 1 more");
 }
 
 #[test]

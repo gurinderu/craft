@@ -86,6 +86,8 @@ mod unread_tests;
 mod whole;
 mod whole_rust;
 #[cfg(test)]
+mod whole_rust_bound_tests;
+#[cfg(test)]
 mod whole_rust_cap_tests;
 #[cfg(test)]
 mod whole_rust_linted_tests;
@@ -95,6 +97,8 @@ mod whole_rust_meta_tests;
 mod whole_rust_roots_tests;
 #[cfg(test)]
 mod whole_rust_tests;
+#[cfg(test)]
+mod whole_rust_windows_tests;
 #[cfg(test)]
 mod whole_tests;
 
