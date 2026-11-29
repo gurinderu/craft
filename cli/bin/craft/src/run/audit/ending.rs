@@ -1,6 +1,8 @@
 //! The audit ends with its verdict and the report the session reads, never a review verdict or a
 //! substitute record; an audit stopped, left INCOMPLETE, or whose report cannot be read is never
 //! answered as a clean one (realm @nick/craft, node #588).
+use std::path::Path;
+
 use serde_json::Value;
 
 use crate::run::drive::{Driver, Running, is_done};
@@ -11,9 +13,30 @@ use crate::run::stepped;
 
 use super::outcome::{Outcome, outcome};
 
-/// A start a stopping signal cut short and that failed — its gate stopped, so no lens opened —
-/// is gone on with by no resume: a new audit runs the gate again (realm @nick/craft, node #759).
-const START_AGAIN: &str = "No finished pass was established. Start a new audit: this command again, without `--run`; a resume does not run the gate again.";
+/// A start a stopping signal cut short and that failed: its error says how to start again — a cut
+/// gate opened no lens, and no resume runs the gate again (realm @nick/craft, node #759).
+const START_AGAIN: &str =
+    "No finished pass was established, and a resume does not run the mechanical gate again.";
+
+/// Whether the run in `run` was cut short while its gate ran: no resume goes on with it.
+fn gate_cut(run: &Path) -> bool {
+    craft_audit::state::load(run).is_ok_and(|s| s.gate_cut)
+}
+
+/// The answer to a resume of a run its start cut short during the gate: a new audit, never a
+/// resume hint.
+fn cut_answer(run: &Path, r: &Running) -> Answer {
+    Answer {
+        text: format!(
+            "Audit stopped: the run in {} was cut short while its mechanical gate ran, so no lens ran, and a resume does not run the gate again.\n\nStart a new audit: this command without `--run`; a `--run-dir` you give must be another directory than {0}.\n\n{}",
+            run.display(),
+            r.lost.section()
+        ),
+        finished: false,
+        step: None,
+        run: Some(run.display().to_string()),
+    }
+}
 
 pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
     if let Ending::Signalled(code, Caught::Starting(Some(error))) = &ending {
@@ -26,6 +49,9 @@ pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Runn
             step: None,
             run: r.run.as_ref().map(|p| p.display().to_string()),
         };
+    }
+    if let Some(run) = r.run.clone().filter(|run| gate_cut(run)) {
+        return cut_answer(&run, r);
     }
     match stepped::finished_step::<P>(ending) {
         Ok(step) => {

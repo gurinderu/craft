@@ -6,7 +6,7 @@
 //! names it as skipped when a gated profile took part. A resume never runs it again: what the
 //! start found is kept in the state; so a start a stop cut short during the gate opens no lens
 //! pass and no resume goes on with it. The gate runs `--locked` where a lockfile is: the audit
-//! reads the checkout as it stands and rewrites none of its files.
+//! reads the checkout as it stands and rewrites none of its tracked files.
 
 use std::path::Path;
 use std::time::Duration;

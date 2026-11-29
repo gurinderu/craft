@@ -23,9 +23,9 @@ const PACKAGES_MAX: usize = 6;
 
 /// The Rust gate over `cx`.
 pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
-    let manifests = match cx.over {
+    let mut manifests = match cx.over {
         Over::Change => packages(cx),
-        Over::Whole { project } => whole_rust::packages(cx, project),
+        Over::Whole { .. } => whole_rust::own(cx),
     };
     if manifests.is_empty() {
         acc.parts.push(format!(
@@ -47,17 +47,18 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
             rest.join(", ")
         ));
     }
-    let cap = if cx.over == Over::Change {
-        PACKAGES_MAX
-    } else {
-        usize::MAX
-    };
-    let manifests: Vec<&Package> = manifests.iter().take(cap).collect();
+    if cx.over == Over::Change {
+        manifests.truncate(PACKAGES_MAX);
+    }
     let shell = if manifests.is_empty() {
         Shell::Outside
     } else {
         shell(cx, acc)
     };
+    // A whole scope's packages go to one run per workspace, as cargo says its members are.
+    if let (Over::Whole { project }, false) = (cx.over, shell == Shell::Broken) {
+        manifests = whole_rust::grouped(cx, acc, manifests, (project, shell));
+    }
     acc.dev_shell = shell == Shell::Inside;
     if shell == Shell::Broken {
         // No build ran: CI may stand for it, as for any build this machine could not make.
@@ -66,6 +67,9 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
     } else {
         for m in &manifests {
             let s = gate_check(cx, acc, m, shell);
+            if s == Status::Pass {
+                acc.linted.extend(m.selects.iter().cloned());
+            }
             acc.check(s);
         }
     }
@@ -81,8 +85,8 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
             acc.seeds.len() - before
         ));
     }
-    // A package of a whole scope no clippy run reported on was not linted: no pass for it.
-    if cx.over != Over::Change && acc.status == Some(Status::Pass) {
+    // A package of a whole scope no clippy run linted to its end leaves no pass, and is named.
+    if cx.over != Over::Change && acc.status != Some(Status::Fail) {
         whole_rust::unlinted(cx, acc);
     }
     // After the pedantic pass, which a build CI stands for does not run (realm @nick/craft,

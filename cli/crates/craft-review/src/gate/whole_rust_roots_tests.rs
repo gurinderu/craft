@@ -1,12 +1,16 @@
-//! Which clippy runs a whole scope's packages take by the workspace each belongs to: a root that
-//! is a package and a workspace both is linted, and two workspaces each get a run of their own.
+//! Which clippy runs a whole scope's packages take by the workspace cargo says each belongs to: a
+//! root that is a package and a workspace both is linted as the workspace, two workspaces each get
+//! a run of their own, and a top reached through a symlink, as macOS's `/var` is, reads cargo's
+//! resolved paths as its own.
 
-use std::path::Path;
 use std::time::Duration;
 
-use super::tests::{git, setup, tool};
+use super::tests::{git, setup};
+use super::whole_rust_tests::{cargo, clippy_runs, crates, files, members, workspace};
 use super::{Status, run_whole};
 use crate::state::Track;
+
+const JSON: &str = " --all-targets --message-format=json";
 
 /// A repository holding `files`, each `(path, text)`, in one commit.
 fn repo(files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -23,24 +27,8 @@ fn repo(files: &[(&str, &str)]) -> tempfile::TempDir {
     dir
 }
 
-/// A `cargo` that logs each call and reports each of `manifests` of `top` checked.
-fn cargo(tools: &Path, top: &Path, manifests: &[&str]) -> std::path::PathBuf {
-    let log = tools.join("cargo.log");
-    let lines: String = manifests
-        .iter()
-        .map(|m| {
-            format!(
-                "printf '%s\\n' '{{\"reason\":\"compiler-artifact\",\"manifest_path\":\"{}\"}}'\n",
-                top.join(m).display()
-            )
-        })
-        .collect();
-    tool(
-        tools,
-        "cargo",
-        &format!("echo \"$*\" >> '{}'\n{lines}", log.display()),
-    );
-    log
+fn pair(m: &str, n: &str) -> (String, String) {
+    (m.to_owned(), n.to_owned())
 }
 
 #[test]
@@ -50,21 +38,28 @@ fn a_root_that_is_a_package_and_a_workspace_both_is_linted_as_the_workspace() {
         ("src/lib.rs", "pub fn f() {}\n"),
     ]);
     let tools = tempfile::tempdir().unwrap();
-    let log = cargo(tools.path(), r.path(), &["Cargo.toml"]);
+    let log = cargo(tools.path());
+    members(
+        tools.path(),
+        r.path(),
+        "Cargo.toml",
+        &[pair("Cargo.toml", "top")],
+    );
     let tracks = [Track::new("rust", vec!["src/lib.rs".into()])];
     let at = setup(tools.path(), Duration::from_secs(30));
     let run_dir = tempfile::tempdir().unwrap();
     let (gate, _) = run_whole(r.path(), (&tracks, true), &at, run_dir.path());
     assert_eq!(gate.tracks[0].status, Status::Pass, "{gate:?}");
-    let calls = std::fs::read_to_string(log).unwrap();
-    assert!(
-        calls.starts_with("clippy --manifest-path Cargo.toml --workspace "),
-        "{calls}"
+    assert_eq!(
+        clippy_runs(&log),
+        [format!(
+            "clippy --manifest-path Cargo.toml --workspace{JSON}"
+        )]
     );
 }
 
 #[test]
-fn two_workspaces_each_get_a_clippy_run_naming_their_own_packages() {
+fn two_workspaces_each_get_a_clippy_run_naming_their_own_members() {
     let ws = "[workspace]\nmembers = [\"*\"]\n";
     let r = repo(&[
         ("one/Cargo.toml", ws),
@@ -75,29 +70,57 @@ fn two_workspaces_each_get_a_clippy_run_naming_their_own_packages() {
         ("two/b/src/lib.rs", "pub fn f() {}\n"),
     ]);
     let tools = tempfile::tempdir().unwrap();
-    let log = cargo(
+    let log = cargo(tools.path());
+    members(
         tools.path(),
         r.path(),
-        &["one/a/Cargo.toml", "two/b/Cargo.toml"],
+        "one/Cargo.toml",
+        &[pair("one/a/Cargo.toml", "a")],
+    );
+    members(
+        tools.path(),
+        r.path(),
+        "two/Cargo.toml",
+        &[pair("two/b/Cargo.toml", "b")],
     );
     let files = vec!["one/a/src/lib.rs".into(), "two/b/src/lib.rs".into()];
     let at = setup(tools.path(), Duration::from_secs(30));
     let run_dir = tempfile::tempdir().unwrap();
-    let (gate, _) = run_whole(
-        r.path(),
-        (&[Track::new("rust", files)], false),
-        &at,
-        run_dir.path(),
-    );
+    let tracks = [Track::new("rust", files)];
+    let (gate, _) = run_whole(r.path(), (&tracks, false), &at, run_dir.path());
     assert_eq!(gate.tracks[0].status, Status::Pass, "{gate:?}");
-    let calls = std::fs::read_to_string(log).unwrap();
-    let gated: Vec<&str> = calls.lines().filter(|l| !l.contains("pedantic")).collect();
     assert_eq!(
-        gated,
+        clippy_runs(&log),
         [
-            "clippy --manifest-path one/Cargo.toml -p a --all-targets --message-format=json",
-            "clippy --manifest-path two/Cargo.toml -p b --all-targets --message-format=json",
-        ],
-        "{calls}"
+            format!("clippy --manifest-path one/Cargo.toml -p a{JSON}"),
+            format!("clippy --manifest-path two/Cargo.toml -p b{JSON}"),
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_top_reached_through_a_symlink_reads_cargos_resolved_paths_as_its_own() {
+    let (repo, tools, run_dir) = (
+        workspace(&[]),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let link = tempfile::tempdir().unwrap();
+    let via = link.path().join("checkout");
+    std::os::unix::fs::symlink(repo.path(), &via).unwrap();
+    let log = cargo(tools.path());
+    members(tools.path(), repo.path(), "Cargo.toml", &crates(&[]));
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let tracks = [Track::new("rust", files())];
+    let (gate, _) = run_whole(&via, (&tracks, true), &at, run_dir.path());
+    let t = &gate.tracks[0];
+    assert_eq!(t.status, Status::Pass, "{t:?}");
+    assert!(t.unanswered.is_empty(), "{t:?}");
+    assert_eq!(
+        clippy_runs(&log),
+        [format!(
+            "clippy --manifest-path Cargo.toml --workspace{JSON}"
+        )]
     );
 }

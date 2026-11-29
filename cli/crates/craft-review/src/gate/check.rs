@@ -112,8 +112,9 @@ pub(super) struct Acc {
     pub unbuilt: bool,
     /// cargo ran inside the flake's dev shell.
     pub dev_shell: bool,
-    /// The manifest of each package clippy reported on, as its JSON names it: what a whole scope's
-    /// gate checks every package it took was linted by ([`super::whole_rust`]).
+    /// The manifest of each package a clippy run selected and that finished clean, repository-
+    /// relative: what a whole scope's gate checks every package it took was linted by
+    /// ([`super::whole_rust`]).
     pub linted: Vec<String>,
 }
 

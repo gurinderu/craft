@@ -15,17 +15,20 @@ use super::lock::Lockfiles;
 
 /// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
 /// it names (`-p`, each), or its whole workspace (`--workspace`); naming none, the manifest's own
-/// package.
+/// package. `selects` is the manifest of each package it lints, what a run that finished clean
+/// counts as linted.
 pub(super) struct Package {
     pub manifest: String,
     pub names: Vec<String>,
     pub workspace: bool,
+    pub selects: Vec<String>,
 }
 
 impl Package {
     /// The manifest's own package, or the one package `name` of its workspace.
     pub(super) fn one(manifest: String, name: Option<String>) -> Self {
         Self {
+            selects: vec![manifest.clone()],
             manifest,
             names: name.into_iter().collect(),
             workspace: false,
@@ -48,15 +51,8 @@ impl Package {
 /// Why a lockfile cargo would update leaves the build unknown in craft's own worktree of a PR.
 const LOCKED: &str = "the review ran in craft's own worktree of the PR, shared by every run on its head, so clippy ran `--locked` and wrote no tracked file there: the PR's Cargo.lock is not up to date with its manifests";
 
-/// Why it leaves an audit's build unknown: the audit writes no file of the checkout it reads.
-const AUDIT_LOCKED: &str = "the audit reads the checkout as it stands and writes none of its files, so clippy ran `--locked`: its Cargo.lock is not up to date with its manifests — the build signal is unknown, not a failure";
-
-/// The manifest of each package a line of clippy's JSON output `out` reports on.
-fn manifests_in(out: &str) -> impl Iterator<Item = String> + '_ {
-    out.lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter_map(|v| v.get("manifest_path")?.as_str().map(str::to_owned))
-}
+/// Why it leaves an audit's build unknown: the audit writes no tracked file of the checkout it reads.
+const AUDIT_LOCKED: &str = "the audit reads the checkout as it stands and writes none of its tracked files, so clippy ran `--locked`: its Cargo.lock is not up to date with its manifests — the build signal is unknown, not a failure";
 
 /// The error of a crate built by another rustc than the one reading it: a clippy-driver of another
 /// toolchain than the build's, never the change's.
@@ -172,7 +168,6 @@ fn clippy(
         return None;
     }
     let all = diags(&out);
-    acc.linted.extend(manifests_in(&out));
     let tool = if pedantic {
         "clippy-pedantic"
     } else {

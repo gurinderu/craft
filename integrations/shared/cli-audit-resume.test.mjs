@@ -96,3 +96,13 @@ test('a resumed run with no repository named that stops files no record, and say
   assert.ok(run.report.includes("No run record was filed: the resumed run's repository is unknown"), run.report)
   assert.deepEqual(logged(run), [])
 })
+
+test('run= on an audit its start cut short during the gate says to start a new one, and offers no resume', async () => {
+  const run = await runEngine('audit', {
+    args: { run: RUN },
+    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:status': goingStatus(RUN, { gateCut: true, tasks: [] }), 'log-run': { ok: true } },
+  })
+  assert.ok(run.report.includes('its start was cut short while the mechanical gate ran, so no lens ran'), run.report)
+  assert.ok(run.report.includes('Start a new audit: launch `craft:audit` again without run=.'), run.report)
+  assert.doesNotMatch(run.report, /craft:audit run=/, run.report)
+})

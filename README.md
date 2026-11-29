@@ -160,7 +160,7 @@ clippy and semgrep with the repository's rules for Rust, `nix flake check`, stat
 Like the review's, it **builds and runs the project's code on your machine**; `--no-gate` skips it and
 the report says so, and `--gate-budget <seconds>` bounds it (900 by default). clippy lints every
 package holding an audited file — a package it did not lint leaves the gate unknown, never a pass —
-and runs `--locked`, writing no file of your checkout. A red gate is the verdict, Block, and no lens runs — the report names the lenses
+and runs `--locked`, writing no tracked file of your checkout (its build output still goes to `target/`). A red gate is the verdict, Block, and no lens runs — the report names the lenses
 not run; a gate that could not be established holds a clean verdict at Warning. Progress goes to
 stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
 findings left unjudged and unverified Low and Info findings. The command writes the report and

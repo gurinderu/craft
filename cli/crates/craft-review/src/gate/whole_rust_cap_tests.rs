@@ -11,11 +11,11 @@ use crate::state::Track;
 #[test]
 fn a_reviews_change_still_lints_at_most_six_packages_one_run_each_and_names_the_rest() {
     let (repo, tools, run_dir) = (
-        workspace(),
+        workspace(&[]),
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    let log = cargo(tools.path(), repo.path(), &[]);
+    let log = cargo(tools.path());
     // The change: the crates the second commit added, the workspace's root unchanged.
     let tracks = [Track::new("rust", files().split_off(1))];
     let at = setup(tools.path(), Duration::from_secs(30));
@@ -33,11 +33,7 @@ fn a_reviews_change_still_lints_at_most_six_packages_one_run_each_and_names_the_
         "{calls}"
     );
     let t = &gate.tracks[0];
-    assert_eq!(
-        t.status,
-        Status::Pass,
-        "a review's gate checks no artifact: {t:?}"
-    );
+    assert_eq!(t.status, Status::Pass, "{t:?}");
     assert!(
         t.notes.contains(&"clippy ran on the first 6 of 8 changed packages; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
         "{t:?}"
@@ -48,14 +44,13 @@ fn a_reviews_change_still_lints_at_most_six_packages_one_run_each_and_names_the_
 #[test]
 fn packages_of_no_workspace_are_each_linted_however_many_there_are() {
     let (repo, tools, run_dir) = (
-        workspace(),
+        workspace(&[]),
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
     // No workspace above them: each package is its own, linted by its own manifest.
     std::fs::remove_file(repo.path().join("Cargo.toml")).unwrap();
-    let every: Vec<usize> = (0..PACKAGES).collect();
-    let log = cargo(tools.path(), repo.path(), &every);
+    let log = cargo(tools.path());
     let tracks = [Track::new("rust", files().split_off(1))];
     let at = setup(tools.path(), Duration::from_secs(30));
     let (gate, _) = run_whole(repo.path(), (&tracks, true), &at, run_dir.path());
@@ -71,11 +66,11 @@ fn packages_of_no_workspace_are_each_linted_however_many_there_are() {
 #[test]
 fn a_reviews_change_of_exactly_six_packages_lints_them_all_and_names_none_left_out() {
     let (repo, tools, run_dir) = (
-        workspace(),
+        workspace(&[]),
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    let log = cargo(tools.path(), repo.path(), &[]);
+    let log = cargo(tools.path());
     let six: Vec<String> = (0..6).map(|i| format!("crates/c{i}/src/lib.rs")).collect();
     let at = setup(tools.path(), Duration::from_secs(30));
     let (gate, _) = run(

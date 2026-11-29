@@ -60,3 +60,21 @@ fn a_summary_over_an_unknown_gate_holds_its_verdict_and_one_that_passed_does_not
         assert_eq!((sum.verdict.as_str(), sum.gate.line), ("INCOMPLETE", None));
     }
 }
+
+#[test]
+fn a_red_gate_over_a_scope_no_lens_reads_is_block_not_nothing_to_audit() {
+    // No profile took a file a lens reads: no job, so nothing a red gate kept from running.
+    let mut s = state(&[]);
+    s.gate = Gate {
+        tracks: vec![Track {
+            profile: "nix".into(),
+            status: Status::Fail,
+            ..Track::default()
+        }],
+        ..Gate::default()
+    };
+    let sum = summary(&s, &profiles().unwrap());
+    assert!(sum.gate.not_run.is_empty(), "{sum:?}");
+    assert!(sum.gate.red(), "{sum:?}");
+    assert_eq!(sum.verdict, "Block", "{sum:?}");
+}

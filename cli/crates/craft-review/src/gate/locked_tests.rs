@@ -67,6 +67,12 @@ fn a_lockfile_cargo_would_update_leaves_the_build_unknown_and_named() {
         notes.contains("cannot update the lock file") && notes.contains("not up to date"),
         "{notes}"
     );
+    // The review's own words, told apart from the audit's.
+    assert!(
+        t.notes.iter().any(|n| n == "the review ran in craft's own worktree of the PR, shared by every run on its head, so clippy ran `--locked` and wrote no tracked file there: the PR's Cargo.lock is not up to date with its manifests"),
+        "{notes}"
+    );
+    assert!(!notes.contains("the audit reads"), "{notes}");
 }
 
 #[test]
@@ -95,7 +101,9 @@ fn a_locked_audit_over_a_stale_lockfile_is_unknown_with_its_reason_never_red() {
     assert!(std::fs::read_to_string(log).unwrap().contains("--locked"));
     let notes = t.notes.join("\n");
     assert!(
-        notes.contains("the audit reads the checkout as it stands and writes none of its files"),
+        notes.contains(
+            "the audit reads the checkout as it stands and writes none of its tracked files"
+        ),
         "{notes}"
     );
     assert!(!notes.contains("worktree of the PR"), "{notes}");

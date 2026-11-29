@@ -1,35 +1,41 @@
 //! The Rust gate over a whole scope ([`super::run_whole`]): every package holding an audited file is
-//! linted, none left out by the cap a review's change takes. The packages of one workspace go to one
-//! clippy run, which names each (`-p`), or lints the whole workspace (`--workspace`) when the audit
-//! is of the whole project and the top level is the workspace's root; a package of no workspace is
-//! linted by its own manifest. clippy reports every package it checked by its manifest, fresh or
-//! not, so a package none of its runs reported on — excluded from its workspace, cut by the budget,
-//! a run that died before it — was not linted, and the track is unknown, naming it, never a pass.
+//! linted, none left out by the cap a review's change takes. Which packages one workspace holds is
+//! cargo's to say (`cargo metadata --no-deps`, its `members` and `exclude` as cargo reads them): its
+//! members go to one clippy run, which names each (`-p`), or lints the whole workspace
+//! (`--workspace`) when the audit is of the whole project and the top level is the workspace's
+//! root; a package of no workspace, one its workspace does not hold (excluded), and every package of
+//! a workspace whose members could not be read, is linted by its own manifest. A package counts as
+//! linted only when a run that selected it finished clean — never by what clippy built on the way,
+//! as a path dependency — and one no such run linted leaves the track unknown, named.
 
 use std::path::Path;
 
+use serde_json::Value;
+
 use super::check::{Acc, Cx};
 use super::clippy::Package;
+use super::devshell::Shell;
+use super::lock::Lockfiles;
+use super::runner::Ran;
 use super::rust::{manifests, scoped};
 
-/// The manifest of the workspace a package's `manifest` belongs to, and the package's name: its own
-/// when it declares `[workspace]`, else the nearest one above it below the top that does; `None`
-/// for a package of no workspace, or one whose manifest names no package.
-fn member_of(top: &Path, manifest: &str) -> Option<(String, String)> {
-    let name = table(&top.join(manifest))?
-        .get("package")?
-        .get("name")?
-        .as_str()?
-        .to_owned();
-    let dir = top.join(manifest);
-    let root = dir
+/// A member of a workspace as cargo lists it: its manifest, repository-relative, and its name.
+struct Member {
+    manifest: String,
+    name: String,
+}
+
+/// The manifest of the workspace above `manifest`, itself included: the nearest `Cargo.toml` below
+/// the top that declares `[workspace]`; `None` for none.
+fn root_of(top: &Path, manifest: &str) -> Option<String> {
+    let root = top
+        .join(manifest)
         .ancestors()
         .skip(1)
         .take_while(|d| d.starts_with(top))
         .map(|d| d.join("Cargo.toml"))
         .find(|m| table(m).is_some_and(|t| t.contains_key("workspace")))?;
-    let root = root.strip_prefix(top).ok()?.display().to_string();
-    Some((root, name))
+    Some(root.strip_prefix(top).ok()?.display().to_string())
 }
 
 /// Whether `manifest` is a workspace's virtual root: a `[workspace]` with no `[package]`.
@@ -43,61 +49,163 @@ fn table(path: &Path) -> Option<toml::Table> {
     toml::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-/// The clippy runs that lint every package holding one of `cx`'s files: the one package of the
-/// directory it is scoped to, else one run per workspace — over the whole of it for a whole
-/// project's top-level workspace (`project`) — and one per package of no workspace.
-pub(super) fn packages(cx: &Cx<'_>, project: bool) -> Vec<Package> {
+/// `path`, absolute as cargo prints it, relative to the top; `None` outside it. The top is git's,
+/// symlinks resolved, and cargo runs in it, so both name a file by the same resolved path.
+fn relative(top: &Path, path: &str) -> Option<String> {
+    let r = Path::new(path).strip_prefix(top).ok()?;
+    Some(r.display().to_string())
+}
+
+/// The members of the workspace whose root manifest is `root`, as `cargo metadata --no-deps` lists
+/// them, run where clippy runs and held to the lockfile as clippy is; `None`, noted, when cargo
+/// gave no list to read.
+fn members(cx: &Cx<'_>, acc: &mut Acc, root: &str, shell: Shell) -> Option<Vec<Member>> {
+    let kept = Lockfiles::keep(cx.top, root);
+    let mut args = vec![
+        "metadata",
+        "--no-deps",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        root,
+    ];
+    if cx.locked && kept.held() {
+        args.push("--locked");
+    }
+    let (program, args) = shell.command(&args);
+    let ran = cx.runner.run(cx.top, program, &args);
+    drop(kept);
+    let read = match ran {
+        Ran::Exited { ok: true, out, .. } => listed(cx.top, &out).ok_or("printed no member list"),
+        Ran::Exited { .. } => Err("failed"),
+        Ran::Missing => Err("cargo is not installed"),
+        Ran::TimedOut(_) => Err("hit the gate's time budget"),
+        Ran::Broken(_) => Err("could not run"),
+    };
+    read.map_err(|why| {
+        acc.notes.push(format!(
+            "`cargo metadata --manifest-path {root}` {why}: which packages its workspace holds is unknown, so each of them is linted by its own manifest"
+        ));
+    })
+    .ok()
+}
+
+/// The workspace members `cargo metadata`'s JSON `out` lists, by manifest relative to `top`.
+fn listed(top: &Path, out: &str) -> Option<Vec<Member>> {
+    let v: Value = serde_json::from_str(out).ok()?;
+    let ids: Vec<&str> = v
+        .get("workspace_members")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let found = v.get("packages")?.as_array()?.iter().filter_map(|p| {
+        let s = |k: &str| p.get(k).and_then(Value::as_str);
+        if !ids.contains(&s("id")?) {
+            return None;
+        }
+        Some(Member {
+            manifest: relative(top, s("manifest_path")?)?,
+            name: s("name")?.to_owned(),
+        })
+    });
+    Some(found.collect())
+}
+
+/// One clippy run per package holding one of `cx`'s files, by its own manifest: the one package
+/// of the directory the run is scoped to, else each package but a workspace's virtual root.
+pub(super) fn own(cx: &Cx<'_>) -> Vec<Package> {
     if let Some(p) = cx.scope.and_then(|s| scoped(cx.top, s)) {
         return vec![p];
     }
+    manifests(cx)
+        .into_iter()
+        .filter(|m| !virtual_root(cx.top, m))
+        .map(|m| Package::one(m, None))
+        .collect()
+}
+
+/// The runs of [`own`] gathered by workspace: the members cargo lists for a workspace go to one run
+/// over its root — the whole workspace when `project` and it is the top level's —, every other
+/// package keeps its own. A run scoped to one package by name stays as it is.
+pub(super) fn grouped(
+    cx: &Cx<'_>,
+    acc: &mut Acc,
+    own: Vec<Package>,
+    (project, shell): (bool, Shell),
+) -> Vec<Package> {
+    if own.iter().any(|p| !p.names.is_empty()) {
+        return own;
+    }
+    let mut read: Vec<(String, Option<Vec<Member>>)> = Vec::new();
     let mut runs: Vec<Package> = Vec::new();
-    for m in manifests(cx) {
-        // A workspace's virtual root holds no package of its own to lint.
-        if virtual_root(cx.top, &m) {
-            continue;
-        }
-        let Some((root, name)) = member_of(cx.top, &m) else {
-            runs.push(Package::one(m, None));
+    for p in own {
+        let Some(root) = root_of(cx.top, &p.manifest) else {
+            runs.push(p);
             continue;
         };
-        let whole = project && root == "Cargo.toml";
-        match runs
-            .iter_mut()
-            .find(|r| r.manifest == root && r.workspace == whole)
-        {
-            Some(r) if !whole => r.names.push(name),
-            Some(_) => {}
-            None => runs.push(Package {
-                manifest: root,
-                names: if whole { Vec::new() } else { vec![name] },
-                workspace: whole,
-            }),
+        if !read.iter().any(|(r, _)| *r == root) {
+            let listed = members(cx, acc, &root, shell);
+            read.push((root.clone(), listed));
+        }
+        let of = read
+            .iter()
+            .find(|(r, _)| *r == root)
+            .and_then(|(_, m)| m.as_ref());
+        match of.and_then(|ms| ms.iter().find(|m| m.manifest == p.manifest)) {
+            Some(member) => {
+                let all = of.map(|ms| ms.iter().map(|m| m.manifest.clone()).collect());
+                join(&mut runs, (root, project), member, all.unwrap_or_default());
+            }
+            None => runs.push(p),
         }
     }
     runs
 }
 
-/// Names each package holding one of `cx`'s files that no clippy run reported on as not linted, which
-/// leaves the track unknown (realm @nick/craft, node #743). A workspace's virtual root has nothing
-/// of its own to lint.
+/// Puts `member` of the workspace at `root` in its run, opening it: over the whole workspace, all
+/// of whose members (`all`) it lints, when `project` and the root is the top level's; else naming
+/// each member it takes.
+fn join(
+    runs: &mut Vec<Package>,
+    (root, project): (String, bool),
+    member: &Member,
+    all: Vec<String>,
+) {
+    let whole = project && root == "Cargo.toml";
+    let run = runs
+        .iter_mut()
+        .find(|r| r.manifest == root && (r.workspace || !r.names.is_empty()));
+    match run {
+        Some(r) if !whole => {
+            r.names.push(member.name.clone());
+            r.selects.push(member.manifest.clone());
+        }
+        Some(_) => {}
+        None => runs.push(Package {
+            manifest: root,
+            names: if whole {
+                Vec::new()
+            } else {
+                vec![member.name.clone()]
+            },
+            workspace: whole,
+            selects: if whole {
+                all
+            } else {
+                vec![member.manifest.clone()]
+            },
+        }),
+    }
+}
+
+/// Names each package holding one of `cx`'s files that no clippy run selecting it finished clean
+/// as not linted, which leaves the track unknown (realm @nick/craft, node #743). A workspace's
+/// virtual root has nothing of its own to lint.
 pub(super) fn unlinted(cx: &Cx<'_>, acc: &mut Acc) {
-    // cargo names a manifest by its absolute path, from the top as it is or as it resolves.
-    let tops = [
-        cx.top.to_path_buf(),
-        cx.top.canonicalize().unwrap_or_default(),
-    ];
-    let seen = |m: &str| {
-        acc.linted.iter().any(|l| {
-            tops.iter().any(|t| {
-                Path::new(l)
-                    .strip_prefix(t)
-                    .is_ok_and(|r| r == Path::new(m))
-            })
-        })
-    };
     let left: Vec<String> = manifests(cx)
         .into_iter()
-        .filter(|m| !virtual_root(cx.top, m) && !seen(m))
+        .filter(|m| !virtual_root(cx.top, m) && !acc.linted.contains(m))
         .collect();
     if left.is_empty() {
         return;

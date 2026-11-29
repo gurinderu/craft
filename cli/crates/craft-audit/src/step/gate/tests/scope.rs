@@ -20,7 +20,7 @@ fn an_audit_of_one_packages_path_lints_that_package_alone_by_name_held_to_its_lo
         "[package]\nname = \"a\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
-    // The audit writes no file of the checkout: cargo is held to the lockfile there is.
+    // The audit writes no tracked file of the checkout: cargo is held to the lockfile there is.
     std::fs::write(s.repo.join("crates/a/Cargo.lock"), "pinned\n").unwrap();
     let log = tools.path().join("cargo.log");
     tool(
@@ -63,10 +63,20 @@ fn first_run(paths: &[&str]) -> String {
         std::fs::write(at, format!("[package]\nname = \"{c}\"\n")).unwrap();
     }
     let log = tools.path().join("cargo.log");
+    // cargo lists the workspace's two members as `cargo metadata --no-deps` does.
+    let top = s.repo.canonicalize().unwrap();
+    let packages: Vec<serde_json::Value> = ["a", "b"]
+        .iter()
+        .map(|c| serde_json::json!({"id": c, "name": c, "manifest_path": top.join(format!("crates/{c}/Cargo.toml"))}))
+        .collect();
+    let meta = serde_json::json!({"packages": packages, "workspace_members": ["a", "b"]});
     tool(
         tools.path(),
         "cargo",
-        &format!("echo \"$*\" >> '{}'", log.display()),
+        &format!(
+            "echo \"$*\" >> '{}'\n[ \"$1\" = metadata ] && printf '%s' '{meta}'\nexit 0",
+            log.display()
+        ),
     );
     let opts = StartOptions {
         cwd: s.repo.clone(),
@@ -78,7 +88,9 @@ fn first_run(paths: &[&str]) -> String {
         gate: Some(setup(tools.path())),
     };
     start(&opts, &Fake::default()).unwrap();
-    read(&log).lines().next().unwrap_or_default().to_owned()
+    let ran = read(&log);
+    let clippy = ran.lines().find(|l| l.starts_with("clippy"));
+    clippy.unwrap_or_default().to_owned()
 }
 
 #[test]
@@ -130,4 +142,7 @@ fn a_stop_during_the_gate_opens_no_lens_pass_and_no_resume_goes_on_with_the_run(
     assert!(!report_path(&s.run).exists());
     let again = submit(&s.run, None, &RESUME, &Fake::default()).unwrap_err();
     assert!(matches!(again, AuditError::GateCut(_)), "{again}");
+    let st = crate::step::status(&s.run).unwrap();
+    assert_eq!(st["gateCut"], true, "{st}");
+    assert!(st.get("resume").is_none(), "{st}");
 }

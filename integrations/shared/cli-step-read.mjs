@@ -91,17 +91,18 @@ function pending(v) {
 /**
  * Where a run stands by its status, for a driver that lost the step that said it: its phase, and whether it is done —
  * its finished step read when it is. A run the binary stopped on the usage limit is not done, but stopped: it ends as
- * its finished step would, the stop's note as its line.
+ * its finished step would, the stop's note as its line. `gateCut`: its start was cut short while the mechanical gate
+ * ran, so no resume goes on with it (an audit's).
  * @template {KindFinished} F
  * @param {unknown} got @param {(v: Record<string, unknown>) => { step: F } | { error: string }} finished
- * @returns {{ done: true, step: F } | { done: false, phase: string } | Unread}
+ * @returns {{ done: true, step: F } | { done: false, phase: string, gateCut: boolean } | Unread}
  */
 export function readStatusWith(got, finished) {
   const read = printed(got, 'status')
   if ('error' in read) return read
   const { v } = read
   const stopped = isObject(v['stopped']) && v['done'] !== true
-  if (!stopped && v['done'] !== true) return { done: false, phase: stepText(v['phase']) }
+  if (!stopped && v['done'] !== true) return { done: false, phase: stepText(v['phase']), gateCut: v['gateCut'] === true }
   const ended = finished(stopped ? { ...v, run: String(v['run'] ?? ''), done: true, line: stopNoteOf(v['stopped']), resume: '' } : v)
   return 'error' in ended ? ended : { done: true, step: ended.step }
 }
