@@ -96,6 +96,9 @@ fn the_member_list_is_the_last_json_object_or_what_follows_the_first_brace() {
     assert_eq!(object(after), Some(serde_json::json!({"a": 5})));
     let braced = "a banner { of its own\n{\n  \"a\": 3\n}\n";
     assert_eq!(object(braced), Some(serde_json::json!({"a": 3})));
+    // A line that opens the object and goes on: only its start reads it.
+    let opened = "a banner { of its own\n{ \"a\": 6,\n  \"b\": 1 }\n";
+    assert_eq!(object(opened), Some(serde_json::json!({"a": 6, "b": 1})));
     assert_eq!(object("[1, 2]\n"), None);
     assert_eq!(object("no json at all\n"), None);
 }
