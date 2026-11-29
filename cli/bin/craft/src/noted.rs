@@ -25,20 +25,33 @@ pub struct NoteArgs {
 }
 
 /// Keeps the notes in the run and prints what it holds then: `{run, kept}`. A directory with no
-/// run's state is refused, so a mistyped path keeps nothing a submit would never take.
+/// run's state, or a run whose state says it is done, is refused: a note is kept only for a round still to be submitted.
 ///
 /// # Errors
-/// When the directory holds no run or the notes cannot be written.
+/// When the directory holds no run, the run is done, or the notes cannot be written.
 pub fn note(a: &NoteArgs) -> Result<ExitCode> {
     let run =
         std::path::absolute(&a.run).with_context(|| format!("resolving {}", a.run.display()))?;
-    if !run.join("state.json").is_file() {
+    let state = run.join("state.json");
+    if !state.is_file() {
         bail!(
             "{} holds no run (no state.json): no note was kept",
             run.display()
         );
     }
+    if finished(&state) {
+        bail!("the run in {} is done: no note was kept", run.display());
+    }
     let kept = craft_step::noted::replace(&run, &a.degraded, &a.replaces)
         .with_context(|| format!("keeping the degraded notes in {}", run.display()))?;
     print(&json!({"run": run.display().to_string(), "kept": kept}))
+}
+
+/// Whether the run's state says it is done: every kind keeps its phase in `state.json` and names
+/// the last one `done`. A state that cannot be read is not judged here; its submit says why.
+fn finished(state: &std::path::Path) -> bool {
+    std::fs::read_to_string(state)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .is_some_and(|v| v.get("phase").and_then(serde_json::Value::as_str) == Some("done"))
 }

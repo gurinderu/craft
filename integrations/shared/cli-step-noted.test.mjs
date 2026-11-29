@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { runEngine } from './engine-harness.mjs'
-import { noteKeeper } from './cli-step-noted.mjs'
+import { keptTasks, noteKeeper, noteStep } from './cli-step-noted.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -25,7 +25,7 @@ test('the writer keeps notes one step at a time, the latest asked for meanwhile 
   const keeper = noteKeeper(async (notes, replaces) => {
     steps.push([notes, replaces])
     if (steps.length === 1) await new Promise(r => (release = () => r(undefined)))
-    return true
+    return notes
   })
   keeper.want(['round 1: 1 task(s)'])
   keeper.want(['round 1: 2 task(s)'])
@@ -45,26 +45,171 @@ test('the writer keeps notes one step at a time, the latest asked for meanwhile 
   assert.deepEqual(steps.at(-1), [['round 2: 1 task(s)'], []], 'a submit took what the run held: nothing to replace')
 })
 
-test('a step that did not land replaces nothing it did not keep; a throw is raised by drained', async () => {
+test('what the run holds is what the binary said: a step that did not land replaces nothing it did not keep', async () => {
   /** @type {Array<[string[], string[]]>} */
   const steps = []
-  let landed = false
+  /** @type {Array<string[] | null>} */
+  const answers = [null, ['b'], ['c']]
   const keeper = noteKeeper(async (notes, replaces) => {
     steps.push([notes, replaces])
-    return landed
+    return answers.shift() ?? null
   })
   keeper.want(['a'])
   await keeper.drained()
-  landed = true
-  keeper.want(['b'])
+  // The binary holds only `b` of the two asked for: the next step replaces `b`, never `x`.
+  keeper.want(['b', 'x'])
+  await keeper.drained()
+  keeper.want(['c'])
   await keeper.drained()
   assert.deepEqual(steps, [
     [['a'], []],
-    [['b'], []],
+    [['b', 'x'], []],
+    [['c'], ['b']],
   ])
-  const thrown = noteKeeper(() => Promise.reject(new Error('budget exhausted')))
-  thrown.want(['a'])
-  await assert.rejects(thrown.drained(), /budget exhausted/)
+})
+
+test('once the run is stopped no note step is asked for', async () => {
+  let calls = 0
+  let stopped = false
+  const keeper = noteKeeper(
+    async notes => {
+      calls++
+      stopped = true
+      return notes
+    },
+    () => stopped,
+  )
+  keeper.want(['a'])
+  keeper.want(['b'])
+  await keeper.drained()
+  keeper.want(['c'])
+  await keeper.drained()
+  assert.equal(calls, 1, 'the step asked for while one ran, and the one after, are never sent')
+})
+
+test('a run stopped while a note step ran sends none of the notes asked for meanwhile', async () => {
+  let calls = 0
+  let stopped = false
+  /** @type {() => void} */
+  let release = () => {}
+  const open = new Promise(r => (release = () => r(undefined)))
+  const keeper = noteKeeper(
+    async notes => {
+      calls++
+      await open
+      return notes
+    },
+    () => stopped,
+  )
+  keeper.want(['a'])
+  keeper.want(['b'])
+  stopped = true
+  release()
+  await keeper.drained()
+  assert.equal(calls, 1)
+})
+
+/** A `serve` answering `got`, its prompts kept in `sent`. @param {unknown} got @param {string[]} sent @returns {import('./cli-step-service.mjs').Serve} */
+const serving = (got, sent) => async (_label, _title, prompt) => {
+  sent.push(prompt)
+  if (got instanceof Error) throw got
+  return got
+}
+
+test('a note step that throws is a dead step: logged, nothing landed, and the submit is never held', async () => {
+  /** @type {string[]} */
+  const logs = []
+  const keep = noteStep(serving(new Error('agent budget exhausted (spent 3 of 3)'), []), l => logs.push(l), 'review', '/b/craft', '/r')
+  assert.equal(await keep(['a'], []), null)
+  assert.match(String(logs[0]), /^⚠️ the round's degraded notes could not be kept in the run \(its agent threw: agent budget exhausted/)
+  const keeper = noteKeeper(keep)
+  keeper.want(['a'])
+  await keeper.drained()
+})
+
+test("the notes the run holds are read from the binary's {run, kept}; an answer off that schema keeps none", async () => {
+  /** @type {string[]} */
+  const logs = []
+  /** @type {string[]} */
+  const sent = []
+  const say = (/** @type {string} */ l) => logs.push(l)
+  const held = noteStep(serving(ran({ run: '/r', kept: ['older', 'a'] }), sent), say, 'audit', '/b/craft', '/r')
+  assert.deepEqual(await held(['a', 'b'], ['z']), ['a'], 'only those of the notes asked that the binary says it holds')
+  assert.equal(commandOf(String(sent[0])), "/b/craft audit note --run '/r' --degraded 'a' --degraded 'b' --replaces 'z'")
+  for (const off of [{ exitCode: 0, stdout: 'done', stderr: '' }, ran({ run: '/r', kept: 'a' }), ran({ run: '/r', kept: [1] })]) {
+    logs.length = 0
+    assert.equal(await noteStep(serving(off, []), say, 'audit', '/b/craft', '/r')(['a'], []), null, JSON.stringify(off))
+    assert.match(String(logs[0]), /its answer was not the binary's \{run, kept\}/)
+  }
+})
+
+test('a note step the usage limit stopped is said as the limit, not as a death', async () => {
+  /** @type {string[]} */
+  const logs = []
+  const keep = noteStep(serving({ limit: 'weekly limit' }, []), l => logs.push(l), 'triage', '/b/craft', '/r')
+  assert.equal(await keep(['a'], []), null)
+  assert.deepEqual(logs, [
+    "⛔ usage limit reached (weekly limit) before the round's degraded notes were kept in the run; the submit still carries them, but a Workflow cut before it loses them",
+  ])
+})
+
+/** A task naming `agentType`, an agent this plugin does not ship. @param {string} id */
+const unshipped = id => ({
+  id,
+  label: `lens:${id}`,
+  model: 'sonnet',
+  kind: 'lens',
+  agentType: 'their-own',
+  promptFile: '/t/p.md',
+  schemaFile: '/t/s.json',
+  answerFile: '/t/a.json',
+})
+/** A sandbox whose agents answer done. @param {string[]} logs */
+const quiet = logs => ({ args: {}, agent: async () => 'done', parallel: async () => [], phase() {}, log: (/** @type {string} */ l) => logs.push(l) })
+
+test("the submit's wait for a note step is bounded: past it the round's notes go with the submit", async () => {
+  /** @type {string[]} */
+  const logs = []
+  let asked = 0
+  const tasks = keptTasks(
+    quiet(logs),
+    () => false,
+    () => {
+      asked++
+      return new Promise(() => {})
+    },
+    { waitMs: 30 },
+  )
+  tasks.begin(1)
+  await tasks.run(/** @type {any} */ (unshipped('a')))
+  const notes = await Promise.race([
+    tasks.degraded(1),
+    sleep(5000).then(() => {
+      throw new Error('the submit waited on a note step that never answered')
+    }),
+  ])
+  assert.equal(asked, 1)
+  assert.match(String(notes[0]), /^round 1: 1 task\(s\) named `their-own`/)
+  assert.ok(
+    logs.some(l => l.includes('round 1: a degraded note step had not answered in 0s — the submit goes on')),
+    logs.join('\n'),
+  )
+})
+
+test('a run already stopped sends no note step for a task that ran weaker', async () => {
+  let asked = 0
+  const tasks = keptTasks(
+    quiet([]),
+    () => true,
+    async notes => {
+      asked++
+      return notes
+    },
+  )
+  tasks.begin(1)
+  await tasks.run(/** @type {any} */ (unshipped('a')))
+  assert.equal((await tasks.degraded(1)).length, 1, 'the submit still says it')
+  assert.equal(asked, 0)
 })
 
 /** A service agent's answer carrying `value` as stdout. @param {unknown} value */
@@ -86,6 +231,8 @@ const task = (id, kind, agentType) => ({
 const commandOf = prompt => /\n\n(.+)\n\nReturn \{exitCode/s.exec(prompt)?.[1] ?? ''
 /** The values of each `flag` in `cmd`, unquoted. @param {string} cmd @param {string} flag */
 const values = (cmd, flag) => [...cmd.matchAll(new RegExp(` --${flag} '((?:[^']|'\\\\'')*)'`, 'g'))].map(m => String(m[1]).replaceAll("'\\''", "'"))
+/** The binary's answer to a note step: it holds what the step asked to keep. @param {ScriptCall} c */
+const echoed = c => ran({ run: RUN, kept: values(commandOf(c.prompt), 'degraded') })
 /** @param {number} ms */
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -129,7 +276,7 @@ async function cutAtSubmit(engine, args, script, tasks) {
         running++
         await sleep(20)
         running--
-        return ran({ run: RUN, kept: [] })
+        return echoed(c)
       },
       'step:submit:1': (/** @type {ScriptCall} */ c) => {
         runningAtSubmit = running
@@ -239,7 +386,7 @@ test('a task naming an agent this plugin does not ship keeps its note as it is d
     args: { craftBin: '/opt/craft' },
     script: {
       'step:start': ran({ run: RUN, tasks, done: false }),
-      'step:note': ran({ run: RUN, kept: [] }),
+      'step:note': echoed,
       'step:submit:1': ran({ run: RUN, done: true, report: `${RUN}/report.md`, verdict: 'Approve' }),
     },
   })
@@ -273,7 +420,7 @@ for (const [engine, args, script, bin] of /** @type {const} */ ([
         'lens:a': fallsBack,
         'step:submit:1': step('b'),
         'lens:b': fallsBack,
-        'step:note': ran({ run: RUN, kept: [] }),
+        'step:note': echoed,
         'step:submit:2': ran({ run: RUN, done: true, report: `${RUN}/report.md`, verdict: 'Approve' }),
       },
     })
