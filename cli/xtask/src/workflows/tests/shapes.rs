@@ -120,3 +120,10 @@ fn each_shape_is_refused_or_passes_as_the_typescript_reader_decided() {
         assert_eq!(sound(body, &known), *ok, "{body}");
     }
 }
+
+#[test]
+fn a_shorthand_with_a_default_in_an_assignment_is_one_agent_site() {
+    let found = sites(&wrap("({ agentType = 'x' } = o)"), &real()).unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].text, "agentType = 'x'");
+}

@@ -148,10 +148,3 @@ fn a_site_says_where_its_name_is_written_in_the_script() {
     let crlf = sites(&wrap("a\r\nreturn workflow('review')"), &known).unwrap();
     assert_eq!(crlf[0].line, 3, "a CRLF is one line break");
 }
-
-#[test]
-fn a_shorthand_with_a_default_in_an_assignment_is_one_agent_site() {
-    let found = sites(&wrap("({ agentType = 'x' } = o)"), &real()).unwrap();
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].text, "agentType = 'x'");
-}
