@@ -8,7 +8,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseMarkdown } from './frontmatter.ts'
 import { isPackage, PACKAGE_NAME, permissionsOf, registerOrSay } from './plugin-content.ts'
-import { PACKAGE_NAME as LAID_OUT_AS } from '../../shared/opencode-package.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 /** @type {string[]} */
@@ -206,7 +205,9 @@ test('a checkout (install.sh) registers nothing: 2.x reads its linked files itse
 })
 
 test('the plugin knows the package by the name the release lays it out under', () => {
-  assert.equal(PACKAGE_NAME, LAID_OUT_AS)
+  // The release's layout is cargo xtask materialize-opencode's (cli/xtask/src/materialize/opencode.rs).
+  const rust = fs.readFileSync(path.join(REPO, 'cli', 'xtask', 'src', 'materialize', 'opencode.rs'), 'utf8')
+  assert.equal(PACKAGE_NAME, /pub const PACKAGE_NAME: &str = "([^"]+)";/.exec(rust)?.[1])
 })
 
 test('an editor that refuses leaves nothing registered, and its reason is logged and handed back', async () => {

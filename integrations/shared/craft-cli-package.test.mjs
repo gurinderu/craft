@@ -5,20 +5,19 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { materialize } from './materialize-claude-code.mjs'
-import { layPackage } from './opencode-package.mjs'
+import { layOut } from './laid-out.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, '.release-please-manifest.json'), 'utf8'))['.']
 
-for (const [name, lay] of /** @type {const} */ ([
-  ['Claude Code', materialize],
-  ['OpenCode', layPackage],
+for (const [name, kind] of /** @type {const} */ ([
+  ['Claude Code', 'claude-code'],
+  ['OpenCode', 'opencode'],
 ])) {
   test(`${name}: shared acquisition resolves the cache and override without bin/ or Node`, () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-cli-package-'))
     try {
-      const pkg = lay(ROOT, tmp)
+      const pkg = layOut(kind, tmp)
       fs.rmSync(path.join(pkg, 'bin'), { recursive: true, force: true })
       const tools = path.join(tmp, 'tools')
       fs.mkdirSync(tools)

@@ -2201,6 +2201,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-typescript"
+version = "0.23.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c5f76ed8d947a75cc446d5fccd8b602ebf0cde64ccf2ffa434d873d7a575eff"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2493,10 +2503,12 @@ name = "xtask"
 version = "0.61.0"
 dependencies = [
  "regex",
+ "serde",
  "serde_json",
  "tempfile",
  "tree-sitter",
  "tree-sitter-javascript",
+ "tree-sitter-typescript",
 ]
 
 [[package]]

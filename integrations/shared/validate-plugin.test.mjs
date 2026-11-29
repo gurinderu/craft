@@ -1,34 +1,20 @@
-import { afterEach, test } from 'vitest'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { DELIVERY } from './materialize-claude-code.mjs'
 import { run } from './validate-plugin.mjs'
 
-/** @type {string[]} */
-const dirs = []
-const tmp = () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-vp-'))
-  dirs.push(d)
-  return d
-}
-afterEach(() => {
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true })
-})
-
-/** A repo whose delivery reaches a shared skills/ through a symlink, as integrations/claude-code does. */
-function repo() {
-  const root = tmp()
-  fs.mkdirSync(path.join(root, 'skills', 'a'), { recursive: true })
-  fs.writeFileSync(path.join(root, 'skills', 'a', 'SKILL.md'), 'body')
-  fs.mkdirSync(path.join(root, DELIVERY, '.claude-plugin'), { recursive: true })
-  fs.writeFileSync(path.join(root, DELIVERY, '.claude-plugin', 'plugin.json'), '{}')
-  fs.symlinkSync('../../skills', path.join(root, DELIVERY, 'skills'))
-  return root
+/** A stand-in for the release's layout: a copy with a manifest and one skill, under the directory it is given. */
+const lay = (/** @type {string} */ into) => {
+  const copy = path.join(into, 'claude-code')
+  fs.mkdirSync(path.join(copy, '.claude-plugin'), { recursive: true })
+  fs.writeFileSync(path.join(copy, '.claude-plugin', 'plugin.json'), '{}')
+  fs.mkdirSync(path.join(copy, 'skills', 'a'), { recursive: true })
+  fs.writeFileSync(path.join(copy, 'skills', 'a', 'SKILL.md'), 'body')
+  return copy
 }
 
-test("the validator reads the copy's manifest; its exit decides, and the copy is removed", () => {
+test("the validator reads the laid-out copy's manifest; its exit decides, and the copy is removed", () => {
   /** @type {string[][]} */
   const calls = []
   const seen = { manifest: '', existed: false }
@@ -38,20 +24,42 @@ test("the validator reads the copy's manifest; its exit decides, and the copy is
     seen.existed = fs.existsSync(path.join(path.dirname(path.dirname(seen.manifest)), 'skills', 'a', 'SKILL.md'))
     return 0
   }
-  const ok = run([], {}, { root: repo(), exec })
+  const ok = run([], {}, { exec, lay })
   assert.equal(ok.exitCode, 0)
   assert.deepEqual(calls[0]?.slice(0, 5), ['npx', '--yes', '@anthropic-ai/claude-code', 'plugin', 'validate'])
   assert.deepEqual(calls[0].slice(6), ['--strict'])
   assert.match(seen.manifest, /claude-code\/\.claude-plugin\/plugin\.json$/)
-  assert.ok(seen.existed, 'the skills reached through the symlink are in the copy')
+  assert.ok(seen.existed, 'the validator reads the laid-out copy')
   assert.equal(fs.existsSync(seen.manifest), false, 'the temporary copy is removed')
-  const bad = run([], {}, { root: repo(), exec: () => 1 })
+  const bad = run([], {}, { exec: () => 1, lay })
   assert.equal(bad.exitCode, 1)
   assert.match(bad.stderr.join('\n'), /the validator failed .* \(exit 1\)/)
 })
 
-test('a missing delivery fails with one line', () => {
-  const r = run([], {}, { root: tmp(), exec: () => 0 })
+test('a layout that fails fails with one line, and the validator never runs', () => {
+  const r = run(
+    [],
+    {},
+    {
+      exec: () => assert.fail('no validator without a copy'),
+      lay: () => {
+        throw new Error('cargo xtask materialize-claude-code --lay: no such file')
+      },
+    },
+  )
   assert.equal(r.exitCode, 1)
-  assert.match(r.stderr.join('\n'), /^validate-plugin: /)
+  assert.match(r.stderr.join('\n'), /^validate-plugin: cargo xtask materialize-claude-code --lay: /)
+})
+
+test("the default layout is the release's own: the checkout's delivery with no symlink left", () => {
+  /** @type {string[]} */
+  const links = []
+  const exec = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
+    const copy = path.dirname(path.dirname(args[4] ?? ''))
+    for (const e of fs.readdirSync(copy, { recursive: true, withFileTypes: true })) if (e.isSymbolicLink()) links.push(e.name)
+    assert.ok(fs.existsSync(path.join(copy, 'skills', 'rust-review', 'SKILL.md')), 'the skills reached through the symlink are in the copy')
+    return 0
+  }
+  assert.equal(run([], {}, { exec }).exitCode, 0)
+  assert.deepEqual(links, [])
 })

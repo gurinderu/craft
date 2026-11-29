@@ -1,0 +1,146 @@
+//! The two symlink-free deliveries a release commits on branches of their own (realm @nick/craft, node #515):
+//! - `cargo xtask materialize-claude-code --branch <name> --message <text>` — integrations/claude-code with every
+//!   link dereferenced, as the whole tree of the next commit of `<name>` (.github/workflows/claude-code-plugin.yml);
+//! - `cargo xtask materialize-opencode --branch <name> --message <text>` — the OpenCode 2.x package, committed the
+//!   same way and tagged `opencode-v<version>` (.github/workflows/opencode-plugin.yml).
+//!
+//! Each runs in a clean checkout of a ref and prints the commit; a tree equal to the branch head's commits nothing.
+//! Pushing is the caller's. `--lay <dir>` only lays the tree out under `<dir>` and prints its root: what the plugin
+//! validator and the tests that run the packages read.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+mod claude_code;
+mod commit;
+mod opencode;
+
+pub const CLAUDE_CODE: &str = "materialize-claude-code";
+pub const OPENCODE: &str = "materialize-opencode";
+
+/// What the command line asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Ask {
+    Commit { branch: String, message: String },
+    Lay(PathBuf),
+}
+
+/// `--branch <name> --message <text>`, both given and not empty, or `--lay <dir>` alone.
+fn ask(argv: &[String], name: &str) -> Result<Ask, String> {
+    let usage =
+        || format!("usage: {name} --branch <name> --message <text>   (or {name} --lay <dir>)");
+    let (mut branch, mut message, mut lay) = (None, None, None);
+    for pair in argv.chunks(2) {
+        let [k, v] = pair else { return Err(usage()) };
+        if v.is_empty() {
+            return Err(usage());
+        }
+        match k.as_str() {
+            "--branch" => branch = Some(v.clone()),
+            "--message" => message = Some(v.clone()),
+            "--lay" => lay = Some(PathBuf::from(v)),
+            _ => return Err(usage()),
+        }
+    }
+    match (branch, message, lay) {
+        (Some(branch), Some(message), None) => Ok(Ask::Commit { branch, message }),
+        (None, None, Some(dir)) => Ok(Ask::Lay(dir)),
+        _ => Err(usage()),
+    }
+}
+
+/// `cargo xtask materialize-claude-code`.
+pub fn run_claude_code(
+    root: &Path,
+    argv: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<u8> {
+    let done = ask(argv, CLAUDE_CODE).and_then(|ask| match ask {
+        Ask::Lay(dir) => claude_code::lay(root, &dir).map(|copy| copy.display().to_string()),
+        Ask::Commit { branch, message } => {
+            let made = commit::commit_branch(root, &branch, &message, &claude_code::lay)?;
+            let at = if made.changed { "at" } else { "unchanged at" };
+            Ok(format!("{CLAUDE_CODE}: {branch} {at} {}", made.commit))
+        }
+    });
+    said(CLAUDE_CODE, done, out, err)
+}
+
+/// `cargo xtask materialize-opencode`.
+pub fn run_opencode(
+    root: &Path,
+    argv: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<u8> {
+    let done = ask(argv, OPENCODE).and_then(|ask| match ask {
+        Ask::Lay(dir) => opencode::lay(root, &dir).map(|copy| copy.display().to_string()),
+        Ask::Commit { branch, message } => {
+            let tag = format!(
+                "{}{}",
+                opencode::TAG_PREFIX,
+                opencode::release_version(root)?
+            );
+            let made = commit::commit_branch(root, &branch, &message, &opencode::lay)?;
+            commit::tag_at(root, &tag, &made.commit)?;
+            let at = if made.changed { "at" } else { "unchanged at" };
+            Ok(format!(
+                "{OPENCODE}: {branch} {at} {}, tagged {tag}",
+                made.commit
+            ))
+        }
+    });
+    said(OPENCODE, done, out, err)
+}
+
+/// The line on `out` and 0, or the failure on `err` and 1, as the JavaScript scripts said them.
+fn said(
+    name: &str,
+    done: Result<String, String>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<u8> {
+    match done {
+        Ok(line) => writeln!(out, "{line}").map(|()| 0),
+        Err(why) => writeln!(err, "{name}: {why}").map(|()| 1),
+    }
+}
+
+/// `src` copied to `dst` through every symlink; a file keeps its mode, so an executable stays one in the commit.
+pub fn copy_dereferenced(src: &Path, dst: &Path) -> Result<(), String> {
+    let meta = fs::metadata(src).map_err(|e| format!("{}: {e}", src.display()))?;
+    if !meta.is_dir() {
+        return fs::copy(src, dst)
+            .map(|_| ())
+            .map_err(|e| format!("copying {} to {}: {e}", src.display(), dst.display()));
+    }
+    fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    for name in names(src)? {
+        copy_dereferenced(&src.join(&name), &dst.join(&name))?;
+    }
+    Ok(())
+}
+
+/// The entries of the directory `dir`, by name.
+fn names(dir: &Path) -> Result<Vec<String>, String> {
+    let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut out = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let name = entry.file_name().into_string();
+        out.push(name.map_err(|n| {
+            format!(
+                "{}: a name that is not UTF-8: {}",
+                dir.display(),
+                n.display()
+            )
+        })?);
+    }
+    out.sort();
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests;
