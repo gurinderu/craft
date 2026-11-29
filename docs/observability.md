@@ -33,7 +33,7 @@ checkout so the two share one round chain, and reading the branch from the colla
 a worktree's run under the main checkout's branch.
 
 **Engine identity** — `craftVersion` (the plugin release, stamped from a `CRAFT_VERSION` const that
-`integrations/shared/check-workflows.mjs` keeps in sync with `integrations/claude-code/.claude-plugin/plugin.json`) and `craftCommit`
+`cargo xtask check-workflows` keeps in sync with `integrations/claude-code/.claude-plugin/plugin.json`) and `craftCommit`
 (craft's own git HEAD, best-effort via `$CLAUDE_PLUGIN_ROOT`). Distinct from `commit`, which is the
 **reviewed project's** HEAD, and from `schemaVersion`, which versions this record format.
 
