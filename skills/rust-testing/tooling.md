@@ -138,6 +138,13 @@ cargo mutants --in-diff /tmp/change.diff                    # run them
   before reading a run as covered.
 - The argument is a file: in 27.1.0 `--in-diff -` is read as a file named `-`, not stdin.
 - Write the diff at the commit you test: its lines must match the tree.
+- By default each mutant runs only the tests of its own package. Arguments after `--` go to every
+  mutant's `cargo test`, so `-- -p app -p lib` runs both packages' tests for each mutant: a slow
+  binary suite then multiplies the run (observed: a 4-hour run whose mutants mostly sat in a crate
+  whose own tests take a second).
+- A run takes minutes to hours: run it in the foreground and wait for it, rather than starting it
+  in the background and polling for it (`pgrep -f <pattern>` from a shell whose own command line
+  holds the pattern finds itself and never ends).
 - The selection is by touched lines, so a one-line function next to a changed line can come along.
 - Each **missed** mutant is a test the change lacks: write the test that fails on it, or name the
   mutant as equivalent (it changes no observable behaviour) with why. The report of the check names
