@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
+use crate::exclusions::Reasons;
 use crate::gate::{self, Exec, Io, Status};
 use crate::{gate_steps, justfile, sources};
 
@@ -90,8 +91,9 @@ pub fn gate(
     Ok(if passed { PASSED } else { FAILED })
 }
 
-/// `cargo xtask gate-steps` as the repository runs it: against its exclusions (`crate::exclusions::EXCLUDED`), each of
-/// xtask's repository checks (`crate::checks::CHECKS`) required as itself.
+/// `cargo xtask gate-steps` as the repository runs it: against its exclusions (`crate::exclusions::EXCLUDED`) and its
+/// wrappers of JavaScript tools (`crate::wrappers::WRAPPERS`), each of xtask's repository checks
+/// (`crate::checks::CHECKS`) required as itself.
 pub fn repo_gate_steps(
     root: &Path,
     just: &OsStr,
@@ -99,14 +101,16 @@ pub fn repo_gate_steps(
     err: &mut dyn Write,
 ) -> io::Result<u8> {
     let checks: Vec<&str> = crate::checks::CHECKS.iter().map(|(n, _)| *n).collect();
-    gate_steps(root, just, crate::exclusions::EXCLUDED, &checks, out, err)
+    let tables = (crate::exclusions::EXCLUDED, crate::wrappers::WRAPPERS);
+    gate_steps(root, just, tables, &checks, out, err)
 }
 
-/// `cargo xtask gate-steps`, against `excluded`, each of xtask's repository `checks` required as itself.
+/// `cargo xtask gate-steps`, against `excluded` and `wrappers` (`crate::wrappers`), each of xtask's repository
+/// `checks` required as itself.
 pub fn gate_steps(
     root: &Path,
     just: &OsStr,
-    excluded: &[(&str, &str)],
+    (excluded, wrappers): (Reasons<'_>, Reasons<'_>),
     checks: &[&str],
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -137,7 +141,7 @@ pub fn gate_steps(
             return Ok(FAILED);
         }
     };
-    let passed = gate_steps::check(&repo, excluded, &summary, out, err)?;
+    let passed = gate_steps::check(&repo, excluded, wrappers, &summary, out, err)?;
     Ok(if passed { PASSED } else { FAILED })
 }
 

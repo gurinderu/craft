@@ -29,10 +29,11 @@ fn run(root: &Path, just: &Path, command: &[&str]) -> Ran {
             ("cmd:cargo", "the Rust job"),
         ];
         let checks = ["check-mutation-floor"];
+        let wrappers = [("integrations/shared/check-a.mjs", "a tool")];
         gate_steps(
             root,
             just.as_os_str(),
-            &excluded,
+            (&excluded, &wrappers),
             &checks,
             &mut out,
             &mut err,

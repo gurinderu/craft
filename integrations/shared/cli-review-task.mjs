@@ -9,7 +9,7 @@ import { shq } from './plugin-script.mjs'
 
 // A task names its agent and model in host-neutral tokens (the binary's `AgentKind` and `Model`,
 // cli/crates/craft-review/src/agent.rs); this driver maps each to Claude Code's name. The plugin registers its agents
-// only under its prefix (integrations/shared/launch-names.mjs), so `rust-reviewer` is `craft:rust-reviewer` and `nix-reviewer` is
+// only under its prefix (`cargo xtask check-workflows`, cli/xtask/src/workflows/launch.rs), so `rust-reviewer` is `craft:rust-reviewer` and `nix-reviewer` is
 // `craft:nix-reviewer`, for a profile that names a lens agent (realm @nick/craft, node #465); no shipped profile names
 // one now: their lenses run on the lean task agent below, so they start without the consumer's CLAUDE.md; the model
 // tokens are Claude Code's own names.
@@ -36,7 +36,7 @@ const TASK_MODELS = new Map([
 ])
 
 // A consumer repository's own agent type, launched by the name its repository gives it: the one launch not under
-// craft's prefix, marked for integrations/shared/launch-names.mjs (realm @nick/craft, node #295), as integrations/shared/review-extra-lens-run.mjs
+// craft's prefix, marked for the launch-name check, cli/xtask/src/workflows/launch.rs (realm @nick/craft, node #295), as integrations/shared/review-extra-lens-run.mjs
 // marks it. Not the bare `return name`, which esbuild's syntax minifier would inline and the mark with it.
 /** @param {unknown} name  the task's agent name, as the binary's JSON gave it @returns {string} */
 function consumerAgentType(name) {
