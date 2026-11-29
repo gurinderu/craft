@@ -394,15 +394,8 @@ test('a triage or an audit that did not finish is never titled or answered as fi
   assert.equal(answerText(silent, 'audit'), '⚠️ INCOMPLETE — the craft audit gave no answer (exit 127):\n\ncraft: no binary')
 })
 
-test("a delegated triage's passed-over events are said under its own name", () => {
-  /** @type {string[]} */
-  const warned = []
-  const d = delegation(
-    () => Promise.resolve('x'),
-    () => {},
-    line => warned.push(line),
-    'triage',
-  )
-  d.heard({ type: 'task', key: 'k' })
-  assert.deepEqual(warned, ['craft triage: a task event with no number key was passed over'])
+test("a delegated triage's passed-over events are said under its own name", async () => {
+  const wrapper = fake(`echo '${JSON.stringify({ type: 'task', key: 'k' })}' >&2`)
+  const got = await runCraft({ kind: 'triage', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper, onTask: () => Promise.resolve('x') })
+  assert.deepEqual(got.said, ['craft triage: a task event with no number key was passed over'])
 })
