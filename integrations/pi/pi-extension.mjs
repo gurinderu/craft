@@ -4,10 +4,12 @@
 // JSON mode (no UI) the tool answers in plain text only. pi supplies @earendil-works/pi-tui to the extensions it loads;
 // the surface used here is pinned in integrations/pi/pi-tui.d.ts.
 import { Text } from '@earendil-works/pi-tui'
-import { answerText, flagWords, progressLine, runCraft, summaryOf } from '../shared/craft-run.mjs'
+import { flagWords, runCraft } from '../shared/craft-run.mjs'
+import { answerText, summaryOf } from '../shared/craft-run-answer.mjs'
+import { progressLine } from '../shared/craft-run-events.mjs'
 
-/** @typedef {import('../shared/craft-run.mjs').Progress} Progress */
-/** @typedef {import('../shared/craft-run.mjs').Summary} Summary */
+/** @typedef {import('../shared/craft-run-events.mjs').Progress} Progress */
+/** @typedef {import('../shared/craft-run-answer.mjs').Summary} Summary */
 /** @typedef {{ progress: Progress, summary: Summary | null }} Details */
 /** @typedef {{ content: { type: 'text', text: string }[], details: Details, isError?: boolean }} ToolResult */
 /** @typedef {{ cwd: string, hasUI: boolean }} ToolContext */

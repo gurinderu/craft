@@ -8,6 +8,6 @@ import type { Host, ToolAnswer, ToolCall } from './host.ts'
 /** The tool's arguments, each the `craft audit run` flag of its name. */
 export const AUDIT_ARGS = ['path', 'batch-bytes', 'lens-agents', 'cwd', 'run', 'models', 'concurrency'] as const
 
-export async function runAudit(host: Host, args: FlagArgs, call: ToolCall): Promise<ToolAnswer> {
-  return runOnBinary(host, 'audit', await flagsOf(AUDIT_ARGS, args, ['path']), call)
+export function runAudit(host: Host, args: FlagArgs, call: ToolCall): Promise<ToolAnswer> {
+  return runOnBinary(host, 'audit', call, ({ flagWords }) => Promise.resolve({ flags: flagsOf(AUDIT_ARGS, args, flagWords, ['path']) }))
 }

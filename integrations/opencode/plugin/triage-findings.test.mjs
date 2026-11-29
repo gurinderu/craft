@@ -38,19 +38,22 @@ function fakeHost(agents = ['review-task']) {
   }
 }
 
+const PHASE = { type: 'phase', name: 'validate' }
 const TASK = { type: 'task', key: 1, id: 'v1', label: 'validate f1', agent: 'review-task', model: null, cwd: '/wt', prompt: 'judge f1' }
 const PLAN = { type: 'triage_result', plan_file: '/r/plan.json', summary: '1 accepted', run: '/r', stopped: null, exit_code: 0 }
 
 /**
- * A stand-in binary that keeps its argv, hands out one task, keeps the reply it reads, then ends with `last` and
- * `answer` and exits `code`. @param {Record<string, unknown>} [last] @returns {string} the directory it keeps them in
+ * A stand-in binary that keeps its argv, says its phase, hands out one task, keeps the reply it reads, then ends with
+ * `last` and `answer` (kept in a file, its quotes as the binary prints them) and exits `code`.
+ * @param {Record<string, unknown>} [last] @returns {string} the directory it keeps them in
  */
 function binary(last = PLAN, answer = 'The plan is /r/plan.json.', code = 0) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-triage-'))
   const bin = path.join(dir, 'craft')
+  fs.writeFileSync(path.join(dir, 'answer'), answer)
   writeExecutable(
     bin,
-    `#!/bin/sh\necho "$*" > "${dir}/argv"\necho '${JSON.stringify(TASK)}' >&2\nread -r line\nprintf '%s\\n' "$line" > "${dir}/reply"\necho '${JSON.stringify(last)}' >&2\nprintf '%s' '${answer}'\nexit ${code}\n`,
+    `#!/bin/sh\necho "$*" > "${dir}/argv"\necho '${JSON.stringify(PHASE)}' >&2\necho '${JSON.stringify(TASK)}' >&2\nread -r line\nprintf '%s\\n' "$line" > "${dir}/reply"\necho '${JSON.stringify(last)}' >&2\ncat "${dir}/answer"\nexit ${code}\n`,
   )
   process.env['CRAFT_BIN'] = bin
   return dir
@@ -87,17 +90,19 @@ test('on both lines each delegated task is a child session of the caller, its re
     assert.match(child.prompt, /^WORKING DIRECTORY: this task reviews the repository at the absolute path "\/wt"/)
     assert.equal(fs.readFileSync(path.join(dir, 'reply'), 'utf8').trim(), JSON.stringify({ key: 1, text: 'validated' }))
     assert.deepEqual(answer, { title: 'craft triage: plan ready', output: 'The plan is /r/plan.json.' })
+    assert.deepEqual(titles, ['craft triage: validate — 0 running, 0 done'], "the triage's own progress title")
   }
 })
 
 test('a stopped triage is titled stopped, headed INCOMPLETE, and keeps the resume hint the binary gave', async () => {
   const stopped = { ...PLAN, plan_file: null, summary: null, stopped: { kind: 'usage_limit', text: 'resets at 5' }, exit_code: 1 }
-  binary(stopped, 'Triage stopped: resets at 5.\n\nResume: `craft triage run --backend opencode --run /r`.', 1)
+  binary(stopped, "Triage stopped: resets at 5.\n\nResume: `craft triage run --backend opencode --run '/r/it'\\''s'`.", 1)
   const answer = await triage().run(fakeHost(), { report: '/f.md' }, { sessionID: 'ses_caller' })
   assert.ok(typeof answer === 'object')
   assert.equal(answer.title, 'craft triage: stopped')
   assert.match(answer.output, /^⚠️ INCOMPLETE — `craft triage run` exited 1: this triage did not finish\.\n\nTriage stopped: resets at 5\./)
-  assert.match(answer.output, /--run \/r`\.$/)
+  assert.match(answer.output, /Resume: the `triage-findings` tool again with `run` set to `\/r\/it's` alone\.$/)
+  assert.doesNotMatch(answer.output, /craft triage run --backend/, 'no shell command the tool cannot take')
 })
 
 test('a plan the binary did not call complete (exit 1) is titled INCOMPLETE, not plan ready', async () => {

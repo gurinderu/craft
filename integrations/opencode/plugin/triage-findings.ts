@@ -7,6 +7,6 @@ import type { Host, ToolAnswer, ToolCall } from './host.ts'
 /** The tool's arguments, each the `craft triage run` flag of its name. */
 export const TRIAGE_ARGS = ['report', 'pr', 'base', 'pr-base', 'repo', 'prior-ledger', 'prior-decisions', 'run', 'models', 'concurrency'] as const
 
-export async function runTriageFindings(host: Host, args: FlagArgs, call: ToolCall): Promise<ToolAnswer> {
-  return runOnBinary(host, 'triage', await flagsOf(TRIAGE_ARGS, args), call)
+export function runTriageFindings(host: Host, args: FlagArgs, call: ToolCall): Promise<ToolAnswer> {
+  return runOnBinary(host, 'triage', call, ({ flagWords }) => Promise.resolve({ flags: flagsOf(TRIAGE_ARGS, args, flagWords) }))
 }

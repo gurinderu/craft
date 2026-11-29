@@ -25,7 +25,7 @@ function fakeHost(runChild = () => Promise.resolve('reply')) {
   }
 }
 
-/** @param {Partial<import('../../shared/craft-run.mjs').DelegatedTask>} [over] @returns {import('../../shared/craft-run.mjs').DelegatedTask} */
+/** @param {Partial<import('../../shared/craft-run-delegation.mjs').DelegatedTask>} [over] @returns {import('../../shared/craft-run-delegation.mjs').DelegatedTask} */
 const task = over => ({ key: 1, id: 't1', label: 'lens a', agent: 'review-task', model: null, cwd: '/wt', prompt: 'read p.md', ...over })
 
 test("a model the binary names is read as provider, model and variant; none, no provider or no model is the caller's", () => {

@@ -5,7 +5,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { START, advance, answerText, delegation, endOf, flagWords, progressLine, runCraft, summaryOf, taskOf } from './craft-run.mjs'
+import { flagWords, runCraft } from './craft-run.mjs'
+import { answerText, endOf, summaryOf } from './craft-run-answer.mjs'
+import { delegation, taskOf } from './craft-run-delegation.mjs'
+import { START, advance, progressLine } from './craft-run-events.mjs'
 import { writeExecutable } from './write-executable.mjs'
 
 const ANSWER =

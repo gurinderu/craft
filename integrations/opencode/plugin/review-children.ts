@@ -12,7 +12,8 @@
 //   • At most the cap of children run at once (`--concurrency`, else `CRAFT_OPENCODE_CONCURRENCY`, else 4), and a child
 //     that gave nothing back, or broke before its loop ended, is tried once more alone — no other child of this review
 //     running beside it: the plugin's own fan-out's mitigation of opencode's concurrent-child bugs (child-run.ts).
-import type { DelegatedTask, Kind } from '../../shared/craft-run.mjs'
+import type { DelegatedTask } from '../../shared/craft-run-delegation.mjs'
+import type { Kind } from '../../shared/craft-run-events.mjs'
 import { runChildSession } from './child-run.ts'
 import { ChildSessionFailed, type Host, type ModelRef } from './host.ts'
 

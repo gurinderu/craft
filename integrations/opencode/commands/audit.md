@@ -13,6 +13,7 @@ go on with an audit), `models`, `concurrency` — exactly as written:
 
 Otherwise call `audit` with no arguments: the whole project.
 Return the tool's answer verbatim — the verdict and the absolute path of `report.md`, what it left unread
-or unjudged, or what stopped it and how to go on. An answer headed INCOMPLETE is not a clean audit: say so.
+or unjudged, or what stopped it and how to go on: the `audit` tool called again with `run` alone, as the
+answer says. An answer headed INCOMPLETE is not a clean audit: say so.
 Read the report from its file. Do not edit any code yourself and post nothing: the audit reports, it does
 not fix. To work its findings, load `addressing-findings` and hand it `report.md` as the triage's `report`.

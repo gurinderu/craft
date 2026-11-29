@@ -33,19 +33,22 @@ function fakeHost() {
   }
 }
 
+const ROUND = { type: 'round', round: 1, phase: 'lenses', tasks: 1 }
 const TASK = { type: 'task', key: 2, id: 'l1', label: 'lens a #1', agent: 'rust-reviewer', model: 'q/n', cwd: '/repo', prompt: 'read batch 1' }
 const DONE = { type: 'audit_result', verdict: 'Block', report: '/r/report.md', unread: null, unjudged: null, run: '/r', stopped: null, exit_code: 0 }
 
 /**
- * A stand-in binary like the triage's: argv kept, one task handed out, its reply kept, then `last` and `answer`.
+ * A stand-in binary like the triage's: argv kept, its round said, one task handed out, its reply kept, then `last` and
+ * `answer` (kept in a file, its quotes as the binary prints them).
  * @param {Record<string, unknown>} [last]
  */
 function binary(last = DONE, answer = 'The audit is complete. Its verdict: Block.', code = 0) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-audit-'))
   const bin = path.join(dir, 'craft')
+  fs.writeFileSync(path.join(dir, 'answer'), answer)
   writeExecutable(
     bin,
-    `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > "${dir}/argv"\necho '${JSON.stringify(TASK)}' >&2\nread -r line\nprintf '%s\\n' "$line" > "${dir}/reply"\necho '${JSON.stringify(last)}' >&2\nprintf '%s' '${answer}'\nexit ${code}\n`,
+    `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > "${dir}/argv"\necho '${JSON.stringify(ROUND)}' >&2\necho '${JSON.stringify(TASK)}' >&2\nread -r line\nprintf '%s\\n' "$line" > "${dir}/reply"\necho '${JSON.stringify(last)}' >&2\ncat "${dir}/answer"\nexit ${code}\n`,
   )
   process.env['CRAFT_BIN'] = bin
   return dir
@@ -84,17 +87,18 @@ test('on both lines each task runs as a child of the caller on the agent and mod
     assert.deepEqual(child.model, { providerID: 'q', modelID: 'n' })
     assert.equal(fs.readFileSync(path.join(dir, 'reply'), 'utf8').trim(), JSON.stringify({ key: 2, text: 'judged' }))
     assert.deepEqual(answer, { title: 'craft audit: Block', output: 'The audit is complete. Its verdict: Block.' })
+    assert.deepEqual(titles, ['craft audit: lenses, round 1 — 0 running, 0 done'], "the audit's own progress title")
   }
 })
 
 test('an audit that left files unread keeps its verdict out of the title and is headed INCOMPLETE with how to go on', async () => {
   const left = { ...DONE, verdict: 'Warning', unread: { count: 4, file: '/r/unread.txt' }, exit_code: 1 }
-  binary(left, 'The audit is INCOMPLETE. Its verdict: Warning.\n\nTo read what it left: `craft audit run --backend opencode --run /r`.', 1)
+  binary(left, "The audit is INCOMPLETE. Its verdict: Warning.\n\nTo read what it left: `craft audit run --backend opencode --run '/r'`.", 1)
   const answer = await audit().run(fakeHost(), {}, {})
   assert.ok(typeof answer === 'object')
   assert.equal(answer.title, 'craft audit: INCOMPLETE')
   assert.match(answer.output, /^⚠️ INCOMPLETE — `craft audit run` exited 1: this audit did not finish\.\n\nThe audit is INCOMPLETE\./)
-  assert.match(answer.output, /--run \/r`\.$/)
+  assert.match(answer.output, /To read what it left: the `audit` tool again with `run` set to `\/r` alone\.$/)
 })
 
 test('a stopped audit is titled stopped, and a resume passes only its run directory', async () => {

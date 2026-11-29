@@ -4,7 +4,7 @@ import type { Host, ToolAnswer, ToolCall, ToolSpec } from './host.ts'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { AUDIT_ARGS, runAudit } from './audit.ts'
-import { flagWordsOf, runOnBinary } from './binary-run.ts'
+import { runOnBinary } from './binary-run.ts'
 import { runRustAudit } from './rust-audit.ts'
 import { runTriageFindings, TRIAGE_ARGS } from './triage-findings.ts'
 
@@ -71,13 +71,13 @@ function profileOptions(words: string[], directory: string) {
   return { forwarded, skip, resumed, cwd: path.resolve(directory, requestedCwd ?? '.') }
 }
 
-async function runReview(host: Host, args: string, call: ToolCall): Promise<ToolAnswer> {
-  const { forwarded, skip, resumed, cwd } = profileOptions(await flagWordsOf(args), host.directory)
-  return runOnBinary(host, 'review', forwarded, call, async () => {
-    if (skip || resumed) return undefined
-    const { WRAPPER } = await import('../../shared/craft-run.mjs')
-    const why = await profilePreflight(WRAPPER, cwd, call.signal)
-    return why ? { title: 'craft review: profile', output: why } : undefined
+// As before the triage and the audit shared it: the agents first, then integrations/shared/ loaded, the flags read
+// and the profile checked.
+function runReview(host: Host, args: string, call: ToolCall): Promise<ToolAnswer> {
+  return runOnBinary(host, 'review', call, async ({ flagWords, WRAPPER }) => {
+    const { forwarded, skip, resumed, cwd } = profileOptions(flagWords(args), host.directory)
+    const why = skip || resumed ? undefined : await profilePreflight(WRAPPER, cwd, call.signal)
+    return why ? { answer: { title: 'craft review: profile', output: why } } : { flags: forwarded }
   })
 }
 
@@ -141,21 +141,21 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'triage-findings',
     description:
-      "craft's triage of review findings by the `craft` binary (`craft triage run --backend opencode`): gathers the findings, sifts out what project memory settled, validates each against the code, and writes one ordered fix plan with its ledger (no edits); each task runs as a child session of this session on craft's read-only agents, on this session's model. It answers with the plan file (`plan.json`: `plan_markdown`, `ledger`, `issues`) to read, or what stopped the run and how to resume it. Arguments, each the binary's flag of that name: `report` (a findings report file; write pasted findings to a file first) and/or `pr` (a PR number, its review threads) — at least one; `base` (the reviewed head's SHA), `pr-base` (the PR's merge-base with trunk, only beside `base`), `repo` (an absolute path when the findings are in another repository), `prior-ledger` and `prior-decisions` (files, never `-`), `run` (a run directory, alone, to resume), `models`, `concurrency`.",
+      "craft's triage of review findings by the `craft` binary (`craft triage run --backend opencode`): gathers the findings, sifts out what project memory settled, validates each against the code, and writes one ordered fix plan with its ledger (no edits); each task runs as a child session of this session on craft's read-only agents, on this session's model. It answers with the plan file (`plan.json`: `plan_markdown`, `ledger`, `issues`) to read, or what stopped the run and how to resume it: this tool called again with `run` alone. Its agents cannot read an MCP store: recall first and pass the records as `prior-decisions`. Arguments, each the binary's flag of that name: `report` (a findings report file; write pasted findings to a file first) and/or `pr` (a PR number, its review threads) — at least one; `base` (the reviewed head's SHA), `pr-base` (the PR's merge-base with trunk, only beside `base`), `repo` (an absolute path when the findings are in another repository), `prior-ledger` and `prior-decisions` (JSON files, never `-`; `prior-decisions` a list of records in the priorDecisions shape), `run` (a run directory, alone, to resume), `models`, `concurrency`.",
     args: optional(TRIAGE_ARGS),
     run: (host, args, call) => runTriageFindings(host, args, call),
   },
   {
     name: 'audit',
     description:
-      "craft's audit of a whole project by the `craft` binary (`craft audit run --backend opencode`): every git-tracked file as it stands, not a diff, each to its language profile, in batches of whole files; every Medium-and-above finding verified; one report with a verdict; it posts nothing. As in the review, each task runs as a child session of this session on craft's read-only agents, on this session's model. It runs long. It answers with the verdict and the report's path, what it left unread or unjudged (INCOMPLETE until a resume reads it), or what stopped it and how to go on. Arguments, each the binary's flag of that name, all optional: `path` (paths from the repository root, space-separated, quoted when holding a space; absent, the whole project), `batch-bytes`, `lens-agents` (the lens agents one pass buys at most), `cwd` (a directory inside the repository to audit), `run` (a run directory, alone, to go on with it), `models`, `concurrency`.",
+      "craft's audit of a whole project by the `craft` binary (`craft audit run --backend opencode`): every git-tracked file as it stands, not a diff, each to its language profile, in batches of whole files; every Medium-and-above finding verified; one report with a verdict; it posts nothing. As in the review, each task runs as a child session of this session on craft's read-only agents, on this session's model. It runs long. It answers with the verdict and the report's path, what it left unread or unjudged (INCOMPLETE until a resume reads it), or what stopped it and how to go on: this tool called again with `run` alone. Arguments, each the binary's flag of that name, all optional: `path` (paths from the repository root, space-separated, quoted when holding a space; absent, the whole project), `batch-bytes`, `lens-agents` (the lens agents one pass buys at most), `cwd` (a directory inside the repository to audit), `run` (a run directory, alone, to go on with it), `models`, `concurrency`.",
     args: optional(AUDIT_ARGS),
     run: (host, args, call) => runAudit(host, args, call),
   },
   {
     name: 'review',
     description:
-      "craft's review of the current change by the `craft` binary (`craft review run --backend opencode`): the mechanical gate, review lenses per language profile, verification, one report and the `## Verdict` block; each task runs as a child session of this session on craft's read-only agents, on this session's model. It runs long. When the profile is missing, ask the user to set it up with review-init or continue without it; pass --without-profile only on their choice. Arg `args` takes the review's flags as one string (for example `--base main`, `--depth light`, `--pr 123 --comment`, `--run <dir>` to resume, `--models <provider/model>`), or none.",
+      "craft's review of the current change by the `craft` binary (`craft review run --backend opencode`): the mechanical gate, review lenses per language profile, verification, one report and the `## Verdict` block; each task runs as a child session of this session on craft's read-only agents, on this session's model. It runs long. When the profile is missing, ask the user to set it up with review-init or continue without it; pass --without-profile only on their choice. Arg `args` takes the review's flags as one string (for example `--base main`, `--depth light`, `--pr 123 --comment`, `--run <dir>` to resume — the answer names it so —, `--models <provider/model>`), or none.",
     args: { args: { optional: true } },
     run: (host, args, call) => runReview(host, args['args'] ?? '', call),
   },
