@@ -215,10 +215,7 @@ headed INCOMPLETE; the binary's line for going on (`craft … run --backend open
 rewritten into the call that does it, the tool again with `run` alone (the review's: `args` = `--run '<dir>'`).
 The delegated agents cannot read an MCP store, so a triage's or a review's own memory recall reads nothing
 there and says `memory: not read`, degraded: the session recalls itself and passes the records as
-`prior-decisions` (the review: `--prior-decisions <file>`), a JSON list in the `priorDecisions` shape. The
-review's `--no-recall` goes beside it only where `AGENTS.md` or `CLAUDE.md` pins `craft-memory: mcp …` and the
-session's recall came back whole; a recall that failed or was cut short is named with
-`--no-recall --recall-degraded=<why>`, so the run reads degraded rather than as a clean `memory: none`.
+`prior-decisions`, a JSON list in the `priorDecisions` shape. For the review: Recall with the `memory` skill as usual. If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability — the run's own agents cannot reach it, so always pass `--no-recall`, write what you recalled (possibly an empty list, in the `priorDecisions` shape) to a file and pass `--prior-decisions <file>`; if that recall failed or was cut short, also pass `--recall-degraded=<why>`, quoted as one word, e.g. `'--recall-degraded=iskron_search refused'`. If the backend is not MCP (harness, repo files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass no memory flags.
 Neither has been seen in a real OpenCode session yet.
 
 ## Model strategy

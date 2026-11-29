@@ -174,7 +174,23 @@ test('a recall that failed is named to the binary whole, as --recall-degraded be
   const argv = fs.readFileSync(words, 'utf8').trimEnd().split('\n')
   assert.ok(argv.includes('--recall-degraded=iskron_search refused: q required'), argv.join(' | '))
   assert.ok(argv.includes('--no-recall'), argv.join(' | '))
-  assert.match(review.description, /--no-recall --recall-degraded=<why>/)
+})
+
+test("the review's description carries each branch of the memory rule", () => {
+  const review = TOOLS.find(t => t.name === 'review')
+  assert.ok(review)
+  const d = review.description
+  assert.match(d, /If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability —/)
+  assert.match(
+    d,
+    /so always pass `--no-recall`, write what you recalled \(possibly an empty list, in the `priorDecisions` shape\) to a file and pass `--prior-decisions <file>`/,
+  )
+  assert.match(
+    d,
+    /if that recall failed or was cut short, also pass `--recall-degraded=<why>`, quoted as one word, e\.g\. `'--recall-degraded=iskron_search refused'`/,
+  )
+  assert.match(d, /If the backend is not MCP \(harness, repo files or none\), pass no memory flags: the run recalls for itself\./)
+  assert.match(d, /On a resume \(`--run <dir>`\) pass no memory flags\./)
 })
 
 test("flags that name the models keep them, and a call with no session runs on opencode's own model", async () => {
