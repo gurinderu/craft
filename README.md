@@ -111,10 +111,11 @@ and a draft issue about craft itself, sent only if you choose.
 
 | | Claude Code | OpenCode | Codex | pi |
 |---|---|---|---|---|
-| Skills | all | all but `develop`, `codex-review` and `audit` | all | `craft-review` only |
+| Skills | all | all but `develop` and `codex-review` | all | `craft-review` only |
 | Diff review | yes | yes | yes — new, not yet observed in a real session | yes — observed from a checkout, not yet as an installed package |
-| `rust-audit` and `triage-findings` workflows | yes | 1.x only; on 2.x they refuse to run | no | no |
-| `audit` workflow (the whole project) | yes — new, not yet observed in a real session | no | no | no |
+| `triage-findings` workflow | yes | yes (`/triage-findings`, the binary's) — new, not yet observed in a real session | no | no |
+| `rust-audit` workflow | yes | 1.x only; on 2.x it refuses to run | no | no |
+| `audit` workflow (the whole project) | yes — new, not yet observed in a real session | yes (`/audit`, the binary's) — new, not yet observed in a real session | no | no |
 | The `craft:develop` cycle up to a PR | yes | no | no | no |
 
 Linux and macOS. On Windows the binary is built for x86_64, but craft has not been run there.
@@ -140,8 +141,8 @@ Continue a stopped run with `craft triage run --backend codex --run /path/to/run
 keeps the recorded repository and sources; new `--report`, `--pr`, `--base`, `--pr-base`,
 `--prior-ledger` and `--prior-decisions` arguments are refused. An unfinished or stopped run exits
 nonzero. Host tool permissions stay the same as for review; unavailable project memory is
-reported as degraded. This command is separate from the workflow tools in the table above;
-installed-host behavior has not yet been observed.
+reported as degraded. OpenCode's `/triage-findings` runs this command with `--delegate`, each task a
+child session of the calling session; installed-host behavior has not yet been observed.
 
 ### Audit with the binary
 
@@ -164,7 +165,8 @@ a refused argument exits 2 before anything runs.
 Continue with `craft audit run --backend codex --run /path/to/run`: a stopped audit goes on, and
 a finished one reads what it left unread or unjudged. A continuation keeps the recorded repository
 and scope; new `--path`, `--batch-bytes`, `--lens-agents`, `--run-dir`, `--record` and
-`--record-root` arguments are refused. Installed-host behavior has not yet been observed.
+`--record-root` arguments are refused. OpenCode's `/audit` runs this command with `--delegate`, each
+task a child session of the calling session. Installed-host behavior has not yet been observed.
 
 ## Before the first review
 

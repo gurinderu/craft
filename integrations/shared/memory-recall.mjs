@@ -44,7 +44,7 @@ import { render } from './content.mjs'
 import { pathEntries } from './memory-bounds.mjs'
 import memoryRecallTpl from '../../content/prompts/memory-recall.md'
 import memoryRecallSchema from '../../content/schemas/memory-recall.schema.json' with { type: 'json' }
-import { failedWhy, memoryDegradedNotes, notRead, recallNote } from './recall-degraded.mjs'
+import { failedWhy, memoryDegradedNotes, notRead, pinnedUnavailableNote, recallNote } from './recall-degraded.mjs'
 
 // The most changed paths one recall prompt lists; past it they are listed by directory (pathEntries), and
 // the report says so. It keeps the read-only recall agent's prompt and its searches bounded.
@@ -83,9 +83,10 @@ export function memoryRecallPrompt(paths, base) {
  * `rules` the project rules among the records, `covered` the findings a rule covered (set by the engine once applied);
  * `externals` the external-system records recalled beside them, never among `count`.
  * `queryError` the backend call the recall named as possibly failed, `recallDied` why its agent gave no answer, `truncated` what
- * the backend held past what was read, `recallDegraded` why a launcher's recall may not have read the whole store: each
- * makes the memory degraded (integrations/shared/recall-degraded.mjs).
- * @typedef {{ source: 'recalled' | 'launcher' | 'none', count: number, why: string, questions?: number, rules?: number, externals?: number, covered?: number, passed?: number, added?: number, derived?: number, derivedNamed?: string[], backend?: string, queryError?: string, truncated?: string, recallDied?: string, recallDegraded?: string }} MemorySource
+ * the backend held past what was read, `recallDegraded` why a launcher's recall may not have read the whole store,
+ * `pinnedUnavailable` why its agent could not reach the pinned backend: each makes the memory degraded
+ * (integrations/shared/recall-degraded.mjs).
+ * @typedef {{ source: 'recalled' | 'launcher' | 'none', count: number, why: string, questions?: number, rules?: number, externals?: number, covered?: number, passed?: number, added?: number, derived?: number, derivedNamed?: string[], backend?: string, queryError?: string, truncated?: string, recallDied?: string, recallDegraded?: string, pinnedUnavailable?: string }} MemorySource
  */
 /** @param {unknown} v @returns {string} */
 export const recallText = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
@@ -227,15 +228,17 @@ const truncatedTail = t => (t ? `; truncated — the backend held more than was 
 /**
  * The agent's `why`, its failed query appended, and the answer's degraded notes as the source keeps them.
  * @param {Record<string, unknown>} r @param {boolean} found
- * @returns {{ why: string, notes: { queryError?: string, truncated?: string } }}
+ * @returns {{ why: string, notes: { queryError?: string, truncated?: string, pinnedUnavailable?: string } }}
  */
 function recallNotes(r, found) {
   const why = recallText(r['why']) || 'no reason given'
   const queryError = recallNote(r['queryError'])
   const truncated = recallNote(r['truncated'])
+  // A failed query already says the store was not read; one note says so, not two.
+  const pinnedUnavailable = found || queryError ? '' : pinnedUnavailableNote(why)
   return {
     why: queryError ? failedWhy(why, queryError, found) : why,
-    notes: { ...(queryError ? { queryError } : {}), ...(truncated ? { truncated } : {}) },
+    notes: { ...(queryError ? { queryError } : {}), ...(truncated ? { truncated } : {}), ...(pinnedUnavailable ? { pinnedUnavailable } : {}) },
   }
 }
 

@@ -96,7 +96,12 @@ impl Memory {
             self.launcher_degraded += 1;
         } else if recalled && (has("queryError") || has("truncated")) {
             self.partly_read += 1;
-        } else if !recalled && (has("queryError") || has("recallDied") || has("truncated")) {
+        } else if !recalled
+            && (has("queryError")
+                || has("recallDied")
+                || has("truncated")
+                || has("pinnedUnavailable"))
+        {
             self.not_read += 1;
         }
         if source == "launcher" {

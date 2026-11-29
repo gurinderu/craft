@@ -5,7 +5,7 @@
 // `ctx.event`; each says how the lines reach the message (`deliver`) and whether they can (`placeable`). It runs the
 // cached binary of this plugin version (integrations/shared/craft-bin.mjs) and never waits for a download: while it is absent the
 // hook is silent and, where the repo has role signs and the switch is on (integrations/shared/craft-hook-repo.sh), starts
-// `bin/craft --ensure --background` at most once an hour and says a failed try once (integrations/shared/craft-review-run.mjs's wrapper). Any failure
+// `bin/craft --ensure --background` at most once an hour and says a failed try once (integrations/shared/craft-run.mjs's wrapper). Any failure
 // is silence: the hook must never cost the plugin its tools (realm @nick/craft, #276).
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -19,10 +19,10 @@ type Subagent = { parent: string; agent: string }
 // Within OpenCode's own message handling: past it the hook gives up and says nothing.
 const LIMIT_MS = 10_000
 
-type Modules = [typeof import('../../shared/craft-bin.mjs'), typeof import('../../shared/craft-review-run.mjs')]
+type Modules = [typeof import('../../shared/craft-bin.mjs'), typeof import('../../shared/craft-run.mjs')]
 let modules: Promise<Modules | null> | undefined
 const load = (): Promise<Modules | null> =>
-  (modules ??= Promise.all([import('../../shared/craft-bin.mjs'), import('../../shared/craft-review-run.mjs')]).catch(() => null))
+  (modules ??= Promise.all([import('../../shared/craft-bin.mjs'), import('../../shared/craft-run.mjs')]).catch(() => null))
 
 // The background try's own gate is integrations/shared/craft-fetch.sh's hour; the hook asks again no sooner either.
 const HOUR_MS = 60 * 60 * 1000
