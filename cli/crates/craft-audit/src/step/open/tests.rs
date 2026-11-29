@@ -58,6 +58,13 @@ fn a_path_under_which_git_tracks_nothing_is_refused_not_read_as_a_clean_audit() 
         ..args(None)
     };
     assert!(refused(start(&opts(&s, typo), &w)).contains("\"scr\" holds no file"));
+    // Before its host is asked anything, and with nothing written.
+    let typo = crate::state::Args {
+        paths: vec!["scr".into()],
+        ..args(None)
+    };
+    assert!(refused(check_start(&opts(&s, typo))).contains("\"scr\" holds no file"));
+    assert!(!s.run.exists(), "nothing is written for a refused run");
     let prefix = crate::state::Args {
         paths: vec!["src/a".into()],
         ..args(None)

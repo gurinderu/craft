@@ -111,9 +111,10 @@ and a draft issue about craft itself, sent only if you choose.
 
 | | Claude Code | OpenCode | Codex | pi |
 |---|---|---|---|---|
-| Skills | all | all but `develop` and `codex-review` | all | `craft-review` only |
+| Skills | all | all but `develop`, `codex-review` and `audit` | all | `craft-review` only |
 | Diff review | yes | yes | yes — new, not yet observed in a real session | yes — observed from a checkout, not yet as an installed package |
 | `rust-audit` and `triage-findings` workflows | yes | 1.x only; on 2.x they refuse to run | no | no |
+| `audit` workflow (the whole project) | yes — new, not yet observed in a real session | no | no | no |
 | The `craft:develop` cycle up to a PR | yes | no | no | no |
 
 Linux and macOS. On Windows the binary is built for x86_64, but craft has not been run there.
@@ -142,6 +143,29 @@ nonzero. Host tool permissions stay the same as for review; unavailable project 
 reported as degraded. This command is separate from the workflow tools in the table above;
 installed-host behavior has not yet been observed.
 
+### Audit with the binary
+
+`craft audit run` audits a whole project as it stands — every tracked file, not a diff — using
+Codex, pi or OpenCode's agents:
+
+```sh
+craft audit run --backend codex
+craft audit run --backend pi --cwd /path/to/repo --path src
+```
+
+`--path` (repeatable), `--batch-bytes` and `--lens-agents` scope the audit; `--models`,
+`--concurrency` and the other host options are those of `craft review run`. Progress goes to
+stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
+findings left unjudged and unverified Low and Info findings. The command writes the report and
+its run record; it posts nothing. It exits 0 only when the audit read every file and judged
+every finding at Medium or above; an INCOMPLETE, stopped or unfinished audit exits nonzero, and
+a refused argument exits 2 before anything runs.
+
+Continue with `craft audit run --backend codex --run /path/to/run`: a stopped audit goes on, and
+a finished one reads what it left unread or unjudged. A continuation keeps the recorded repository
+and scope; new `--path`, `--batch-bytes`, `--lens-agents`, `--run-dir`, `--record` and
+`--record-root` arguments are refused. Installed-host behavior has not yet been observed.
+
 ## Before the first review
 
 The review's mechanical gate **builds and runs the reviewed branch's code on your machine**: clippy runs its build
@@ -164,7 +188,8 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
 
 ## What is inside
 
-- **The review** — `review`, the diff review; beside it `rust-audit`, a whole-crate audit before a release, and
+- **The review** — `review`, the diff review; beside it `audit`, the audit of a whole project in any language — every
+  tracked file as it stands, not a diff —, `rust-audit`, a whole-crate audit before a release, and
   `triage-findings`, which turns review findings and PR comments into one ordered fix plan.
 - **Skills** — Rust (testing, errors, ownership, concurrency, traits, performance, unsafe, architecture, security
   and the domains: web, CLI, fintech, cloud-native, embedded, ML), Nix (flakes, packaging, dev shells, NixOS), the
@@ -172,7 +197,9 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
 - **Hooks** — in a repository that declares its own agent roles or review rules, craft tells the session how those
   run with craft's tools; these are silent elsewhere and off with `CRAFT_ROLE_HOOK=0`. One more hook speaks in any
   repository and has no switch: after `gh pr create` in Claude Code it warns when the new PR has no finished full
-  craft review.
+  craft review. And in any repository where your reviews have piled up — 20 runs, the last 3 without a clean
+  verdict, or two weeks and 5 runs since the last retro — the session start offers `craft:retro`, at most once a
+  day; it never runs it for you, and `CRAFT_RETRO_HOOK=0` turns the offer off.
 
 The full catalogue, what each hook says and when, how the workflows run and how the repository is laid out:
 [MAP.md](https://github.com/gurinderu/craft/blob/main/MAP.md). The run records the workflows write: [docs/observability.md](https://github.com/gurinderu/craft/blob/main/docs/observability.md). Working on

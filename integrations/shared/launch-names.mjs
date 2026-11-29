@@ -3,7 +3,8 @@
 // and the Workflow tool resolves a name by exact match over that list, so a launch by the bare name is
 // refused. Two readers: an engine's launch sites, found by structure in the parsed script (any `workflow(…)`
 // call, any call handed `workflow` to launch through, whatever it is named, and any agent-type property),
-// and the prose in skills and agents that names the workflow or agent a model should launch (prose-launch-names.mjs).
+// and the prose in skills and agents that names the workflow or agent a model should launch (`cargo xtask check-skills`,
+// cli/xtask/src/skills/launch.rs).
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseJson } from './json-object.mjs'

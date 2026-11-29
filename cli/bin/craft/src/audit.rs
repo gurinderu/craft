@@ -19,6 +19,8 @@ pub use args::{StartArgs, StatusArgs, SubmitArgs};
 
 #[derive(Subcommand)]
 pub enum AuditCommand {
+    /// Run the whole audit with a host's read-only agents and print its verdict and report path.
+    Run(Box<crate::run::audit::RunArgs>),
     /// Open an audit: list the project's tracked files and print the lens agents its first pass
     /// buys.
     Start(StartArgs),
@@ -29,15 +31,20 @@ pub enum AuditCommand {
     Status(StatusArgs),
 }
 
-pub fn audit(cmd: &AuditCommand) -> Result<ExitCode> {
+pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
     match cmd {
-        AuditCommand::Start(a) => print(&step::start(&options(a)?, &BoundedWriter)?),
-        AuditCommand::Submit(a) => print(&submit(a)?),
-        AuditCommand::Status(a) => print(&step::status(&absolute(&a.run)?)?),
+        AuditCommand::Run(a) => crate::run::audit::run(*a).await,
+        AuditCommand::Start(a) => print(&step::start(&options(&a)?, &BoundedWriter)?),
+        AuditCommand::Submit(a) => print(&submit(&a)?),
+        AuditCommand::Status(a) => print(&status(&a.run)?),
     }
 }
 
-fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
+pub(crate) fn status(run: &Path) -> Result<serde_json::Value> {
+    Ok(step::status(&absolute(run)?)?)
+}
+
+pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
     let given = a.answers.as_deref().map(given_answers).transpose()?;
     let said = step::Said {
         degraded: &a.degraded,
@@ -70,7 +77,7 @@ fn craft_root(given: Option<&Path>) -> Option<String> {
     })
 }
 
-fn options(a: &StartArgs) -> Result<StartOptions> {
+pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
     let run_dir = match &a.run_dir {
         Some(d) => d.clone(),
         None => default_run_dir()?,
@@ -88,6 +95,7 @@ fn options(a: &StartArgs) -> Result<StartOptions> {
             root: filing_root(a.record_root.as_deref()).unwrap_or_default(),
             session: session(),
         }),
+        runtime: None,
     };
     Ok(StartOptions {
         cwd: a.cwd.clone(),

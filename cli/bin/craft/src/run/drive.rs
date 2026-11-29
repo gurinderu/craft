@@ -18,7 +18,6 @@ use super::HostKind;
 use super::ending::{Caught, Ending, recovered};
 use super::events::Event;
 use super::protocol::{Lifecycle, Protocol, Said};
-use super::report::resume_hint;
 use super::round::{RoundCtx, RoundResult, run_round};
 use super::task::{Task, tasks_of};
 use super::telemetry::Lost;
@@ -48,10 +47,7 @@ impl<P> Driver<'_, P> {
 impl<P: Protocol> Driver<'_, P> {
     pub(crate) fn hint(&self, run: &Path) -> String {
         let run = run.display().to_string();
-        match self.proto.lifecycle() {
-            Lifecycle::Review => resume_hint(&run, &(self.again)(&run)),
-            Lifecycle::Triage => format!("To resume it: {}.", (self.again)(&run)),
-        }
+        P::Life::hint(&run, &(self.again)(&run))
     }
 }
 
@@ -66,6 +62,9 @@ pub(crate) struct Running {
     pub(crate) all_died: bool,
     pub(crate) lost: Lost,
     pub(crate) limit: Option<String>,
+    /// The error of a step that failed while the run still had work it would have handed out: the
+    /// answer says why that work was not done.
+    pub(crate) failed_step: Option<String>,
 }
 
 pub(crate) fn is_done(step: &Value) -> bool {
@@ -78,7 +77,7 @@ pub(crate) async fn steps<P: Protocol>(
     resume: Option<&Path>,
     r: &mut Running,
 ) -> Ending {
-    let name = d.proto.lifecycle().name();
+    let name = P::Life::NAME;
     let first = match resume {
         Some(run) => d.proto.submit(
             run,
@@ -101,7 +100,7 @@ pub(crate) async fn steps<P: Protocol>(
         (Ok(s), _) => s,
         (Err(e), Some(code)) => return ending(code, Some(format!("{e:#}"))),
         (Err(e), None) => {
-            if let Some(run) = resume.filter(|_| d.proto.lifecycle() == Lifecycle::Triage) {
+            if let Some(run) = resume.filter(|_| P::Life::RECOVERS_RESUME) {
                 r.run = Some(run.to_owned());
                 return recovered(d, run, &format!("{e:#}"), r);
             }
@@ -196,9 +195,9 @@ async fn rounds<P: Protocol>(
     r: &mut Running,
 ) -> Ending {
     let mut last_phase = String::new();
-    let name = d.proto.lifecycle().name();
+    let name = P::Life::NAME;
     for round in 1.. {
-        if d.proto.lifecycle().terminal(&at) {
+        if P::Life::terminal(&at) {
             return Ending::Finished(at);
         }
         if round > MAX_ROUNDS {
@@ -218,14 +217,17 @@ async fn rounds<P: Protocol>(
         let phase = at.get("phase").and_then(Value::as_str).unwrap_or_default();
         announce(d, (round, phase), &tasks, &mut last_phase);
         let res = round_of(&d.round, &tasks, round).await;
-        // A stopping signal cut the round short (its tasks' groups stopped): nothing is submitted.
+        // A stopping signal cut the round short (its tasks' groups stopped): nothing is submitted,
+        // and the round's degraded notes wait in the run beside the answers that landed.
         if let Some(code) = *d.round.stop.borrow() {
+            keep(d, run, &res.degraded);
             return Ending::Signalled(code, Caught::Running);
         }
         let said = heard(r, res);
         // Not logged in: no task can answer, so nothing is submitted; a resume hands the step's
         // missing answers out again.
         if let Some(login) = said.1 {
+            keep(d, run, &said.0.degraded);
             let hint = d.hint(run);
             return Ending::Stopped(
                 format!("{login}. The run is in {}. {hint}", run.display()),
@@ -237,10 +239,27 @@ async fn rounds<P: Protocol>(
                 r.lost.heard(&step, &|l| d.log(l));
                 at = step;
             }
-            Err(e) => return recovered(d, run, &format!("{e:#}"), r),
+            Err(e) => {
+                // The submit may have failed before its state held the notes: they wait in the
+                // run, taken once by the resume (or the recovery's refiling) that comes next.
+                keep(d, run, &said.0.degraded);
+                return recovered(d, run, &format!("{e:#}"), r);
+            }
         }
     }
     Ending::Stopped(format!("{name} ran out of rounds"), StopCause::Rounds)
+}
+
+/// The degraded notes of a round no submit carries, kept in the run for the next submit to take
+/// (realm @nick/craft, node #752); notes that cannot be kept are said, so they are not lost unseen.
+fn keep<P>(d: &Driver<'_, P>, run: &Path, notes: &[String]) {
+    if let Err(e) = craft_step::noted::keep(run, notes) {
+        let why = craft_step::left::chain(&e);
+        d.log(&format!(
+            "⚠️ the round's degraded notes could not be kept for the resume ({why}); a resumed run will not say them: {}",
+            notes.join(" | ")
+        ));
+    }
 }
 
 /// A round's start, said: the phase when it moved, then the round and its tasks.
