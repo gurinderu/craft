@@ -88,6 +88,8 @@ mod whole_rust;
 #[cfg(test)]
 mod whole_rust_cap_tests;
 #[cfg(test)]
+mod whole_rust_roots_tests;
+#[cfg(test)]
 mod whole_rust_tests;
 #[cfg(test)]
 mod whole_tests;

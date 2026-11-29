@@ -67,3 +67,35 @@ fn packages_of_no_workspace_are_each_linted_however_many_there_are() {
     assert_eq!(gated.len(), PACKAGES, "{calls}");
     assert_eq!(gate.tracks[0].status, Status::Pass, "{gate:?}");
 }
+
+#[test]
+fn a_reviews_change_of_exactly_six_packages_lints_them_all_and_names_none_left_out() {
+    let (repo, tools, run_dir) = (
+        workspace(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let log = cargo(tools.path(), repo.path(), &[]);
+    let six: Vec<String> = (0..6).map(|i| format!("crates/c{i}/src/lib.rs")).collect();
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let (gate, _) = run(
+        repo.path(),
+        "HEAD~1",
+        &[Track::new("rust", six)],
+        &at,
+        run_dir.path(),
+    );
+    let calls = std::fs::read_to_string(log).unwrap();
+    assert_eq!(
+        calls.lines().filter(|l| !l.contains("pedantic")).count(),
+        6,
+        "{calls}"
+    );
+    let t = &gate.tracks[0];
+    assert!(
+        !t.notes
+            .iter()
+            .any(|n| n.contains("clippy ran on the first")),
+        "{t:?}"
+    );
+}

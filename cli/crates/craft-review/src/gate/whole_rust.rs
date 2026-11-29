@@ -81,10 +81,19 @@ pub(super) fn packages(cx: &Cx<'_>, project: bool) -> Vec<Package> {
 /// leaves the track unknown (realm @nick/craft, node #743). A workspace's virtual root has nothing
 /// of its own to lint.
 pub(super) fn unlinted(cx: &Cx<'_>, acc: &mut Acc) {
+    // cargo names a manifest by its absolute path, from the top as it is or as it resolves.
+    let tops = [
+        cx.top.to_path_buf(),
+        cx.top.canonicalize().unwrap_or_default(),
+    ];
     let seen = |m: &str| {
-        acc.linted
-            .iter()
-            .any(|l| Path::new(l).ends_with(m) || Path::new(l) == cx.top.join(m))
+        acc.linted.iter().any(|l| {
+            tops.iter().any(|t| {
+                Path::new(l)
+                    .strip_prefix(t)
+                    .is_ok_and(|r| r == Path::new(m))
+            })
+        })
     };
     let left: Vec<String> = manifests(cx)
         .into_iter()

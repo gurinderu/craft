@@ -133,3 +133,33 @@ fn a_package_no_clippy_run_reported_on_leaves_the_whole_track_unknown_and_named(
         "{why}"
     );
 }
+
+#[test]
+fn a_manifest_reported_from_another_directory_is_no_package_of_the_scope_linted() {
+    let (repo, tools, run_dir) = (
+        workspace(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let elsewhere = tempfile::tempdir().unwrap();
+    // c6 is reported only under another directory, with the same tail.
+    let every: Vec<usize> = (0..PACKAGES).filter(|&i| i != 6).collect();
+    cargo(tools.path(), repo.path(), &every);
+    let other = elsewhere.path().join("crates/c6/Cargo.toml");
+    let script = std::fs::read_to_string(tools.path().join("cargo")).unwrap();
+    let more = format!(
+        "printf '%s\\n' '{{\"reason\":\"compiler-artifact\",\"manifest_path\":\"{}\"}}'\n",
+        other.display()
+    );
+    tool(
+        tools.path(),
+        "cargo",
+        &format!("{}{more}", script.trim_start_matches("#!/bin/sh\n")),
+    );
+    let tracks = [Track::new("rust", files())];
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let (gate, _) = run_whole(repo.path(), (&tracks, true), &at, run_dir.path());
+    let t = &gate.tracks[0];
+    assert_eq!(t.status, Status::Unknown, "{t:?}");
+    assert_eq!(t.unanswered, ["clippy did not lint crates/c6/Cargo.toml"]);
+}
