@@ -121,13 +121,13 @@ baseline and CI options.
   tests really must judge the mutants, use `--test-package <own>,<other>`, naming the mutated
   package too (`--test-package` replaces its tests, it does not add to them: a mutant only the own
   package catches then reads as missed), or `--test-workspace true` for all of them.
-- **Waiting for a run.** It takes minutes to hours: wait for it without ending your turn. Run it
-  in the foreground where the shell allows no time limit. Otherwise start it in the background,
-  keep its PID and wait on it (`while kill -0 "$pid" 2>/dev/null; do sleep 30; done`), each wait
-  shorter than the shell's limit and issued again until the PID is gone: a wait the limit cut off
-  is not the end of the run. `pgrep -x cargo-mutants` only when the PID is lost: it also finds
-  other runs on the machine. Never wait on `pgrep -f <pattern>` from a shell whose own command
-  line holds the pattern: it finds itself and never ends.
+- **Waiting for a run.** It takes minutes to hours: wait for it without ending your turn. Run it in
+  the foreground where the shell allows no time limit. Otherwise start it in the background, keep
+  its PID and wait on it in calls each shorter than the shell's limit (`for _ in $(seq 10); do kill
+  -0 "$pid" 2>/dev/null || break; sleep 30; done`, about five minutes), issued again until the PID
+  is gone: a wait the limit cut off is not the end of the run. `pgrep -x cargo-mutants` only when
+  the PID is lost: it also finds other runs on the machine. Never wait on `pgrep -f <pattern>` from
+  a shell whose own command line holds the pattern: it finds itself and never ends.
 
 ### Mutants on a change's diff
 
