@@ -28,6 +28,7 @@ mod scratch;
 mod skills;
 mod sources;
 mod workflow_size;
+mod workflows;
 
 use std::ffi::OsStr;
 use std::io::{self, Write};

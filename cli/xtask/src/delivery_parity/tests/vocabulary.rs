@@ -2,37 +2,10 @@
 //! pinned by recognition, since `parseVerdict` falls through to `Approve` for any word; the other rows by the token
 //! `parseVerdict` returns. Only the table → engine direction, and only OpenCode's engine (node #57's ceiling).
 
-use std::path::Path;
-use std::process::Command;
-
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::super::tables::{EVIDENCE, OUTCOMES};
-
-/// Imports the module named by the first argument and prints what the expression in the second makes of it, as JSON.
-const SHIM: &str = r"
-import { pathToFileURL } from 'node:url'
-const m = await import(pathToFileURL(process.argv[1]).href)
-const words = JSON.parse(process.argv[3])
-process.stdout.write(JSON.stringify(new Function('m', 'words', process.argv[2])(m, words)))
-";
-
-fn node(module: &str, expr: &str, words: &Value) -> Value {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let ran = Command::new("node")
-        .args(["--input-type=module", "-e", SHIM])
-        .arg(root.join(module))
-        .arg(expr)
-        .arg(words.to_string())
-        .output()
-        .expect("node runs");
-    assert!(
-        ran.status.success(),
-        "{}",
-        String::from_utf8_lossy(&ran.stderr)
-    );
-    serde_json::from_slice(&ran.stdout).unwrap()
-}
+use crate::scratch::node;
 
 fn words(key: &str) -> Vec<&'static str> {
     OUTCOMES.iter().find(|(k, _)| *k == key).unwrap().1.to_vec()

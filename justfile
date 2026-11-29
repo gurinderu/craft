@@ -55,7 +55,11 @@ gate-steps:
 
 [group('gate')]
 check-workflows:
-    npm run --silent check:workflows
+    cd cli && cargo xtask check-workflows
+
+[group('gate')]
+check-workflows-tsc:
+    npm run --silent check:workflows:tsc
 
 [group('gate')]
 check-workflow-size:

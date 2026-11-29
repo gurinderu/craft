@@ -13,7 +13,7 @@ import { presetRules } from '../eslint-preset.mjs'
 // first, integrations/shared/tsconfig.json names the second, which a wildcard would skip as a dot-file).
 //   - the engines (integrations/claude-code/src/*.js, generated into integrations/claude-code/workflows/*.js) are NOT linted as files and cannot be: they
 //     carry top-level export + await + return and only parse inside the Workflow sandbox wrapper — the same reason `node --check` cannot
-//     read them. `node integrations/shared/check-workflows.mjs` compiles them, and `npm run check:types:workflows`
+//     read them. `cargo xtask check-workflows` compiles them, and `npm run check:types:workflows`
 //     type-checks them wrapped as the sandbox runs them; those are their gates.
 //   - integrations/opencode/plugin/*.ts are type-checked by `npm run check:types` (tsc, integrations/opencode/plugin/tsconfig.json);
 //     here they get the TypeScript parser and the type-aware rules below.
@@ -150,8 +150,6 @@ export default [
     files: ['integrations/shared/*.test.mjs', 'integrations/pi/*.test.mjs', 'integrations/opencode/plugin/*.test.mjs'],
     rules: { '@typescript-eslint/require-await': 'off' },
   },
-  // This check compiles each shipped engine with `new Function` without running it: that is its job.
-  { files: ['integrations/shared/check-workflows.mjs'], rules: { '@typescript-eslint/no-implied-eval': 'off' } },
   // Every linted function, tests included; the engines get the same rules through integrations/shared/engine-lint.mjs.
   {
     files: [

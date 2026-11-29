@@ -19,8 +19,8 @@ use crate::js;
 mod access;
 mod docs;
 mod frontmatter;
-mod inventory;
-mod launch;
+pub mod inventory;
+pub mod launch;
 mod refs;
 mod scan;
 

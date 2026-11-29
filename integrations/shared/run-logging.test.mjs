@@ -329,7 +329,7 @@ test('the shell-expanded session flag actually behaves correctly when executed, 
 })
 
 // ---- the tripwire: no engine may fall out of the unified path -------------------------------
-// The engines as they ship, which is what integrations/shared/check-workflows.mjs hands the CRAFT_VERSION gate: a bundled engine
+// The engines as they ship, which is what `cargo xtask check-workflows` hands the CRAFT_VERSION gate: a bundled engine
 // files its record from the integrations/shared/ modules it carries, so its own source in integrations/claude-code/src/ need not spell `logRun(`.
 const WORKFLOW_DIR = path.join(ROOT, 'integrations', 'claude-code', 'workflows')
 const workflowSources = fs
@@ -339,8 +339,8 @@ const workflowSources = fs
 const RECORD_FILING = RECORD_FILING_FILES
 
 test('every record-filing engine is still visible to the CRAFT_VERSION gate', () => {
-  // TWO INDEPENDENT SIGNALS, and that independence is the whole value of this test. The gate in
-  // workflow-version.mjs derives its set by matching `logRun(` — a NAME. The roster derives its set
+  // TWO INDEPENDENT SIGNALS, and that independence is the whole value of this test. The gate
+  // (cli/xtask/src/workflows/version.rs, held to workflow-version.mjs by its test) derives its set by matching `logRun(` — a NAME. The roster derives its set
   // by which shared source an engine imports — a STRUCTURE. Comparing a name-derived set against a
   // literal list was the old shape; comparing it against another name-derived set would be a
   // tautology that moves with any rename. Against the structural one it bites: rename `logRun` to
