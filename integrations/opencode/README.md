@@ -211,8 +211,12 @@ tools' arguments are the binary's flags by name: the audit's `path` (space-separ
 `prior-ledger`, `prior-decisions` (files: `-` is refused, the binary's stdin carries the replies) and
 `run`. The binary files each run's record. The answer is the binary's — the audit's verdict and report
 path, the triage's plan file — and a run that did not finish is titled `stopped` or `INCOMPLETE` and
-headed INCOMPLETE, with the binary's line for going on (`craft … run --run <dir>`: call the tool with
-`run` alone). Neither has been seen in a real OpenCode session yet.
+headed INCOMPLETE; the binary's line for going on (`craft … run --backend opencode --run '<dir>'`) is
+rewritten into the call that does it, the tool again with `run` alone (the review's: `args` = `--run '<dir>'`).
+The delegated agents cannot read an MCP store, so a triage's or a review's own memory recall reads nothing
+there and says `memory: not read`, degraded: the session recalls itself and passes the records as
+`prior-decisions` (the review: `--prior-decisions <file>`), a JSON list in the `priorDecisions` shape.
+Neither has been seen in a real OpenCode session yet.
 
 ## Model strategy
 
