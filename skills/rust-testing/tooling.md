@@ -114,6 +114,18 @@ test that kills it), **unviable** (didn't compile), or **timeout**. Aim it at cr
 the whole tree — it rebuilds per mutant, so it's much slower than coverage. Run `--help` for
 baseline and CI options.
 
+- **Which tests each mutant runs.** By default only the tests of the mutant's own package.
+  Arguments after `--` go to every mutant's `cargo test`, so `-- -p app -p lib` runs both
+  packages' tests for each mutant, and a slow binary suite multiplies the run (observed: a 4-hour
+  run whose mutants mostly sat in a crate whose own tests take a second). When another package's
+  tests really must judge the mutants, name it with `--test-package <pkg>`, or `--test-workspace
+  true` for all of them.
+- **Waiting for a run.** It takes minutes to hours: wait for it without ending your turn. Run it
+  in the foreground where the shell allows no time limit; otherwise start it in the background and
+  wait on its PID (`while kill -0 "$pid" 2>/dev/null; do sleep 30; done`) or on its exact process
+  name (`pgrep -x cargo-mutants`). Never wait on `pgrep -f <pattern>` from a shell whose own
+  command line holds the pattern: it finds itself and never ends.
+
 ### Mutants on a change's diff
 
 To check a change rather than the crate, mutate only the code its diff touches — `-D, --in-diff
@@ -138,13 +150,6 @@ cargo mutants --in-diff /tmp/change.diff                    # run them
   before reading a run as covered.
 - The argument is a file: in 27.1.0 `--in-diff -` is read as a file named `-`, not stdin.
 - Write the diff at the commit you test: its lines must match the tree.
-- By default each mutant runs only the tests of its own package. Arguments after `--` go to every
-  mutant's `cargo test`, so `-- -p app -p lib` runs both packages' tests for each mutant: a slow
-  binary suite then multiplies the run (observed: a 4-hour run whose mutants mostly sat in a crate
-  whose own tests take a second).
-- A run takes minutes to hours: run it in the foreground and wait for it, rather than starting it
-  in the background and polling for it (`pgrep -f <pattern>` from a shell whose own command line
-  holds the pattern finds itself and never ends).
 - The selection is by touched lines, so a one-line function next to a changed line can come along.
 - Each **missed** mutant is a test the change lacks: write the test that fails on it, or name the
   mutant as equivalent (it changes no observable behaviour) with why. The report of the check names
