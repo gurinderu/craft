@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use super::host::HOST;
-use super::output::no_event;
 pub use super::output::{read, result, stdout};
+use super::stream::no_event;
 
 pub struct Bench(tempfile::TempDir);
 

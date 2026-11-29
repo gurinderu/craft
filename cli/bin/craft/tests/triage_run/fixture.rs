@@ -2,6 +2,7 @@
     clippy::unwrap_used,
     reason = "fixture failures must fail the owning test"
 )]
+use crate::stream::no_event;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -27,16 +28,6 @@ pub fn result(out: &Output) -> Value {
         }
     };
     found.unwrap()
-}
-
-/// Fails on the first line of `text` that parses as an event: the stream's lines are stderr's, so
-/// a run's stdout is the answer's alone (realm @nick/craft, node #690).
-pub fn no_event(what: &str, text: &str) {
-    let event = text.lines().find(|line| {
-        serde_json::from_str::<Value>(line)
-            .is_ok_and(|event| event.get("type").is_some_and(|kind| !kind.is_null()))
-    });
-    assert!(event.is_none(), "an event on {what}: {event:?}");
 }
 
 pub struct Bench(tempfile::TempDir);

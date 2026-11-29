@@ -11,11 +11,14 @@
 mod fixture;
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[path = "../../../test-support/stream.rs"]
+mod stream;
 
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use crate::stream::no_event;
 use fixture::Bench;
 use pipes::{drained, full_stderr, settled};
 use serde_json::Value;
@@ -101,8 +104,5 @@ fn a_reading_host_sees_every_event_whole_up_to_the_result() {
     assert!(answer.contains("INCOMPLETE"), "{answer}");
     // The stream has the one writer: nothing of it reaches the answer (realm @nick/craft, node
     // #690).
-    let event = answer.lines().find(|line| {
-        serde_json::from_str::<Value>(line).is_ok_and(|event| !event["type"].is_null())
-    });
-    assert!(event.is_none(), "an event on stdout: {event:?}");
+    no_event("stdout", &answer);
 }

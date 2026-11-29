@@ -19,11 +19,14 @@ mod nonempty;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[path = "../../../test-support/stream.rs"]
+mod stream;
 #[cfg(target_os = "linux")]
 #[path = "triage_run/unread.rs"]
 mod unread;
 
-use fixture::{Bench, no_event, read};
+use crate::stream::no_event;
+use fixture::{Bench, read};
 use serde_json::json;
 
 #[test]

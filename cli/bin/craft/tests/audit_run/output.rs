@@ -34,16 +34,6 @@ pub fn result(out: &Output) -> Value {
     found.unwrap()
 }
 
-/// Fails on the first line of `text` that parses as an event: the stream's lines are stderr's, so
-/// a run's stdout is the answer's alone (realm @nick/craft, node #690).
-pub fn no_event(what: &str, text: &str) {
-    let event = text.lines().find(|line| {
-        serde_json::from_str::<Value>(line)
-            .is_ok_and(|event| event.get("type").is_some_and(|kind| !kind.is_null()))
-    });
-    assert!(event.is_none(), "an event on {what}: {event:?}");
-}
-
 pub fn stdout(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }

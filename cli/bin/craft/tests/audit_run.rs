@@ -29,6 +29,8 @@ mod passes;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[path = "../../../test-support/stream.rs"]
+mod stream;
 #[cfg(target_os = "linux")]
 #[path = "audit_run/unread.rs"]
 mod unread;

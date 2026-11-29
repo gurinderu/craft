@@ -4,8 +4,9 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use super::fixture::{Bench, no_event};
+use super::fixture::Bench;
 use super::pipes::{drained, full_stderr, settled};
+use super::stream::no_event;
 
 #[test]
 fn an_unread_stderr_does_not_hang_the_triage() {
