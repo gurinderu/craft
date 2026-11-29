@@ -1,8 +1,9 @@
 use std::path::Path;
 
-use super::harness::{Span, file_line, meta_span};
-use super::vlq::{SourceMap, decode_mappings, decode_vlq, original_position};
-use super::{locate, position, report};
+use crate::harness::{Span, file_line, meta_span};
+use crate::place::report;
+use crate::vlq::{SourceMap, decode_mappings, decode_vlq, original_position};
+use crate::{locate, position, read};
 
 /// The checkout: its engines ship in integrations/claude-code/workflows/ beside the sources their maps name.
 fn checkout() -> &'static Path {
@@ -101,6 +102,9 @@ fn the_command_says_plainly_what_it_cannot_read() {
         none.starts_with("integrations/claude-code/workflows/no-such-engine.js.map is absent"),
         "{none}"
     );
+    assert_eq!(read(checkout(), "", "1:1"), Err(None), "no engine");
+    assert_eq!(read(checkout(), "review", "twelve"), Err(None));
+    assert!(matches!(read(checkout(), "review", "1:1"), Err(Some(why)) if why.contains("banner")));
     assert_eq!(position("workflow.js:12:3"), Some((true, 12, 3)));
     assert_eq!(position("12:3"), Some((false, 12, 3)));
     for bad in [

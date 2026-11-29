@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::{harness, vlq};
+use crate::{harness, vlq};
 
 /// Where the engines ship under `root`, relative to it: workflows/ in an installed copy, the delivery's in a checkout.
 fn workflows_dir(root: &Path) -> &'static str {
@@ -42,6 +42,9 @@ pub struct Place {
 
 /// A position of `workflows/<engine>.js` as a repo-relative place in integrations/claude-code/src/ or
 /// integrations/shared/, with that line's text when readable; why not, when there is no map or no mapping.
+///
+/// # Errors
+/// When the engine ships no map, the map does not read, or the position maps to no source.
 pub fn locate(root: &Path, engine: &str, line: usize, column: usize) -> Result<Place, String> {
     let (name, dir) = (engine_name(engine), workflows_dir(root));
     let map_file = root.join(dir).join(format!("{name}.js.map"));

@@ -4,6 +4,7 @@ members = [
     "bin/craft",
     "crates/craft-agent",
     "crates/craft-audit",
+    "crates/craft-engine-map",
     "crates/craft-review",
     "crates/craft-step",
     "crates/craft-store",
@@ -49,6 +50,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 craft-agent = { path = "crates/craft-agent" }
 craft-audit = { path = "crates/craft-audit" }
+craft-engine-map = { path = "crates/craft-engine-map" }
 craft-review = { path = "crates/craft-review" }
 craft-step = { path = "crates/craft-step" }
 craft-store = { path = "crates/craft-store" }

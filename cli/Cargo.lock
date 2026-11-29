@@ -330,6 +330,7 @@ dependencies = [
  "clap",
  "craft-agent",
  "craft-audit",
+ "craft-engine-map",
  "craft-review",
  "craft-step",
  "craft-store",
@@ -367,6 +368,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-engine-map"
+version = "0.61.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

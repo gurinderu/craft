@@ -1,7 +1,7 @@
 // A position in a built engine read back to its source through the map beside it, for the gate's own messages:
 // integrations/shared/built-sandbox-names.mjs names a refused name's source place this way. The reader a consumer runs
-// is the craft binary's `craft engine-map` (cli/bin/craft/src/engine_map.rs; realm @nick/craft, #562 B12), which
-// cli/bin/craft/src/engine_map/tests.rs holds to this one over every shipped map. Node's standard library only.
+// is the craft binary's `craft engine-map` (cli/crates/craft-engine-map; realm @nick/craft, #562 B12), whose
+// tests (cli/crates/craft-engine-map/src/tests.rs) hold it to this one over every shipped map. Node's standard library only.
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseJson } from './json-object.mjs'

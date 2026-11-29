@@ -1,6 +1,6 @@
 // The gate's reader of a built engine's position (integrations/shared/engine-locate.mjs) over the real bundled review
 // engine: its positions land on the very token in integrations/claude-code/src/ or integrations/shared/, and agree with
-// Node's own source-map reader. The VLQ decoding by hand is the craft binary's tests' (cli/bin/craft/src/engine_map/tests.rs).
+// Node's own source-map reader. The VLQ decoding by hand is the craft binary's tests' (cli/crates/craft-engine-map/src/tests.rs).
 import { afterAll, test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
