@@ -1,6 +1,6 @@
 //! The repository's own justfile, run by just itself with `npm` and `cargo` replaced by stand-ins that print
-//! their arguments: the gate's base reaches the mutation floor's checker, and `just gate`'s arguments reach
-//! `cargo xtask gate`. Needs just on the path (the dev shell and CI's rust job have it).
+//! their arguments: the gate's base reaches `cargo xtask check-mutation-floor` as one argument, and `just gate`'s
+//! arguments reach `cargo xtask gate`. Needs just on the path (the dev shell and CI's rust job have it).
 #![cfg(unix)]
 
 use std::fs;
@@ -10,7 +10,7 @@ use std::process::{Command, Output};
 use crate::gate::takes_base;
 use crate::justfile::{self, Recipe};
 
-const FLOOR: &str = "check:mutation-floor";
+const FLOOR: &str = "check-mutation-floor";
 
 fn repo_recipes() -> Vec<Recipe> {
     justfile::recipes(&fs::read_to_string(crate::root().join("justfile")).unwrap())
@@ -73,13 +73,13 @@ fn the_base_reaches_the_mutation_floor_checker_as_one_argument() {
     let name = floor_recipe().name;
     assert_eq!(
         just(&[&name, "abc"]),
-        format!("npm\nrun\n--silent\n{FLOOR}\n--\n--base\nabc\n")
+        format!("cargo\nxtask\n{FLOOR}\n--base\nabc\n")
     );
     assert_eq!(
         just(&[&name, "a b"]),
-        format!("npm\nrun\n--silent\n{FLOOR}\n--\n--base\na b\n")
+        format!("cargo\nxtask\n{FLOOR}\n--base\na b\n")
     );
-    assert_eq!(just(&[&name]), format!("npm\nrun\n--silent\n{FLOOR}\n--\n"));
+    assert_eq!(just(&[&name]), format!("cargo\nxtask\n{FLOOR}\n"));
 }
 
 #[test]

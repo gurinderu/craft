@@ -4,6 +4,7 @@
 mod budget;
 mod ending;
 mod halt;
+mod kept;
 mod lifecycle;
 mod refile;
 mod unjudged;

@@ -4,13 +4,10 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadTypescript } from './run-tsc.mjs'
 import { launchKnown, engineLaunchSites, launchProblems, AGENT_KEYS } from './launch-names.mjs'
-import { proseLaunchSites } from './prose-launch-names.mjs'
-import { run as checkSkills } from './check-skills.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const ts = loadTypescript(ROOT)
@@ -26,17 +23,6 @@ const engines = fs
   .filter(f => f.endsWith('.js'))
   .sort()
   .map(f => ({ f, src: fs.readFileSync(path.join(ROOT, 'integrations', 'claude-code', 'workflows', f), 'utf8') }))
-const proseFiles = [
-  ...fs
-    .readdirSync(path.join(ROOT, 'skills'), { recursive: true, encoding: 'utf8' })
-    .filter(f => f.endsWith('.md'))
-    .map(f => `skills/${f}`),
-  ...fs
-    .readdirSync(path.join(ROOT, 'integrations', 'claude-code', 'agents'))
-    .filter(f => f.endsWith('.md'))
-    .map(f => `integrations/claude-code/agents/${f}`),
-].map(f => ({ f, src: fs.readFileSync(path.join(ROOT, f), 'utf8') }))
-
 /** @param {string} src @param {number} start @param {number} end @param {string} text */
 const splice = (src, start, end, text) => src.slice(0, start) + text + src.slice(end)
 
@@ -88,27 +74,6 @@ test('each engine launch site, broken alone, is red at its own line', () => {
     }
   }
   assert.ok(n >= 10, `only ${n} engine sites falsified`)
-})
-
-test('each prose launch name, unprefixed alone, is red at its own line', () => {
-  let n = 0
-  for (const { f, src } of proseFiles) {
-    assert.deepEqual(
-      proseLaunchSites(src, KNOWN)
-        .filter(s => s.problem)
-        .map(s => `${f}:${s.line}`),
-      [],
-    )
-    for (const s of proseLaunchSites(src, KNOWN)) {
-      const broken = splice(src, s.start, s.end, s.text.replace(`${KNOWN.plugin}:`, ''))
-      assert.ok(
-        proseLaunchSites(broken, KNOWN).some(r => r.problem && r.line === s.line),
-        `${f}:${s.line} ${s.text} broken stays green`,
-      )
-      n++
-    }
-  }
-  assert.ok(n >= 22, `only ${n} prose sites falsified`)
 })
 
 /** @param {string} body */
@@ -168,53 +133,6 @@ test('engine shapes: each way to launch by an unresolvable name is refused, each
     ["const o = { workflow: 1 }; o.workflow = 2; function f(workflow) { return workflow('craft:review') }", true],
   ]
   for (const [body, ok] of cases) assert.equal(problems(wrap(body)).length === 0, ok, body)
-})
-
-test("prose: only this plugin's ids followed by workflow/agent count, and another plugin's prefix is not ours", () => {
-  const lines = [
-    'run the `review` workflow',
-    'the `rust-miri` agent',
-    'the `craft:review` workflow',
-    'the `other:review` workflow',
-    'the `review` lens',
-    'the `rust-testing` workflow',
-    '`triage-findings`) workflows',
-  ]
-  assert.deepEqual(
-    lines.map(l => proseLaunchSites(l, KNOWN).filter(s => s.problem).length),
-    [1, 1, 0, 0, 0, 0, 1],
-  )
-})
-
-test('check-skills fails on a bare launch name in a skill body and in an agent, and passes once prefixed', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-ln-'))
-  /** @param {string} rel @param {string} body */
-  const put = (rel, body) => {
-    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
-    fs.writeFileSync(path.join(root, rel), body)
-  }
-  try {
-    put('integrations/claude-code/.claude-plugin/plugin.json', JSON.stringify({ name: 'craft', version: '1.0.0' }))
-    put('integrations/claude-code/workflows/review.js', "export const meta = { name: 'review' }\n")
-    put('skills/s/SKILL.md', '---\nname: s\ndescription: d\n---\nRun the `review` workflow.\n')
-    put('integrations/claude-code/agents/a.md', '---\nname: a\ndescription: d\ntools: ["Read"]\nmodel: opus\n---\nThe `a` agent.\n')
-    const red = checkSkills([], process.env, root)
-    assert.equal(red.exitCode, 1)
-    assert.ok(
-      red.stderr.some(l => l.includes('skills/s/SKILL.md') && l.includes('craft:review')),
-      red.stderr.join('\n'),
-    )
-    assert.ok(
-      red.stderr.some(l => l.includes('integrations/claude-code/agents/a') && l.includes('craft:a')),
-      red.stderr.join('\n'),
-    )
-    put('skills/s/SKILL.md', '---\nname: s\ndescription: d\n---\nRun the `craft:review` workflow.\n')
-    put('integrations/claude-code/agents/a.md', '---\nname: a\ndescription: d\ntools: ["Read"]\nmodel: opus\n---\nThe `craft:a` agent.\n')
-    const green = checkSkills([], process.env, root)
-    assert.equal(green.exitCode, 0, green.stderr.join('\n'))
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true })
-  }
 })
 
 // The gate's inventory: no launch site found anywhere is a check that saw nothing, not a pass.

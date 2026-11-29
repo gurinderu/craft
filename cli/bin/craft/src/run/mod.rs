@@ -7,6 +7,7 @@
 //! before anything ran.
 
 mod args;
+pub(crate) mod audit;
 #[cfg(test)]
 mod blocked_tests;
 mod deadline;
@@ -26,6 +27,7 @@ mod prepare;
 mod protocol;
 mod report;
 mod round;
+mod stepped;
 mod task;
 mod telemetry;
 mod there;

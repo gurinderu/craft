@@ -1,6 +1,5 @@
 //! Lost step responses must recover triage state without review's fallback writer.
 use super::*;
-use crate::run::protocol::Lifecycle;
 
 struct Triage {
     inner: Fake,
@@ -12,9 +11,7 @@ struct Triage {
 }
 
 impl Protocol for Triage {
-    fn lifecycle(&self) -> Lifecycle {
-        Lifecycle::Triage
-    }
+    type Life = crate::run::triage::Triage;
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.first
             .clone()
@@ -130,7 +127,7 @@ async fn unavailable_status_keeps_the_usage_reason_and_never_fabricates_a_record
         for text in [
             "usage limit",
             "lost submit response",
-            "could not be established",
+            "The triage's completion could not be established",
             "no fallback record",
         ] {
             assert!(a.text.contains(text), "{}", a.text);
@@ -165,5 +162,30 @@ async fn failed_refiling_keeps_the_confirmed_plan_and_names_the_missing_record()
     ] {
         assert!(a.text.contains(lost), "{}", a.text);
     }
+    assert_eq!(f.calls.borrow().len(), 2);
+}
+
+#[tokio::test]
+async fn a_refiling_that_hands_out_work_leaves_the_triage_unfinished_not_planned() {
+    let b = Bench::new(HostKind::Codex);
+    let plan = b.path("run/plan.json");
+    std::fs::write(
+        &plan,
+        r#"{"plan_markdown":"body","summary":"checked plan","ledger":[]}"#,
+    )
+    .unwrap();
+    let mut f = fake(
+        &b,
+        Some(json!({"done":true,"planFile":plan,"filing":{"record":"failed","lost":[]}})),
+    );
+    f.refile = Some(json!({"run": b.path("run"), "done": false, "phase": "gather", "tasks": []}));
+    let a = b.drive(&f).await;
+    assert!(!a.finished, "{}", a.text);
+    assert!(
+        a.text.contains("Triage incomplete: lost submit response; filing the finished run's record again handed out new work instead"),
+        "{}",
+        a.text
+    );
+    assert!(!a.text.contains("The plan is"), "{}", a.text);
     assert_eq!(f.calls.borrow().len(), 2);
 }

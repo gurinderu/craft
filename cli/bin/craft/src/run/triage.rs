@@ -1,10 +1,9 @@
 //! Triage's lifecycle adapter to the native host loop (realm @nick/craft, nodes #616, #610).
 mod ending;
+mod lifecycle;
 mod prepare;
-mod recovery;
 
-pub(super) use ending::ended;
-pub(super) use recovery::recovered;
+pub(crate) use lifecycle::Triage;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,7 +16,7 @@ use serde_json::Value;
 
 use super::drive::Driver;
 use super::events::{Event, Sink};
-use super::protocol::{Lifecycle, Protocol, Said};
+use super::protocol::{Protocol, Said};
 use super::round::RoundCtx;
 use super::{EventFormat, HostArgs};
 
@@ -40,9 +39,7 @@ struct InProcess {
 }
 
 impl Protocol for InProcess {
-    fn lifecycle(&self) -> Lifecycle {
-        Lifecycle::Triage
-    }
+    type Life = Triage;
 
     fn start(&self, _cancel: &Cancel) -> Result<Value> {
         let start = self

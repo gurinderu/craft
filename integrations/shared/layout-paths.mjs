@@ -14,13 +14,3 @@ export function historicalIdentity(value) {
     .replace(/^integrations\/pi\/(pi-extension(?:\.test)?\.mjs|pi-tui\.d\.ts)/, 'lib/$1')
     .replace(/^integrations\/claude-code\/src\//, 'src/')
 }
-
-/** Mutation scopes in the canonical layout: the old broad include also included pi. @param {string[]} globs */
-export function mutationScope(globs) {
-  return globs.flatMap(g => {
-    if (g === 'lib/**/*.mjs') {
-      return ['integrations/shared/**/*.mjs', 'integrations/pi/pi-extension.mjs', '!integrations/shared/config/**', '!integrations/shared/fixtures/**']
-    }
-    return [g.replace(/^(!?)lib\//, '$1integrations/shared/')]
-  })
-}
