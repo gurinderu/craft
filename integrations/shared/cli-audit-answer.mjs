@@ -34,7 +34,9 @@ export function finishedAuditAnswer(step) {
   if (step.stopped) return stoppedAnswer('Audit', 'audit', step)
   const counts = `Counts: unread=${step.unread.count} file(s), unjudged=${step.unjudged} finding(s), unverifiedLow=${step.unverifiedLow.count} finding(s).`
   const read = `The report is ${step.report} — read that file for the findings (run ${step.run}).`
-  return withNotes(`## Audit\n\n${verdictLine(step)}\n\n${read}\n\n${counts}`, [
+  // The mechanical gate's line, when it ended the audit red or holds its verdict unknown.
+  const gate = step.line ? `\n\n${step.line}` : ''
+  return withNotes(`## Audit\n\n${verdictLine(step)}${gate}\n\n${read}\n\n${counts}`, [
     ...listFiles(step),
     goOn(step),
     step.degraded.length ? `Ran weaker than asked: ${step.degraded.join('; ')}` : '',

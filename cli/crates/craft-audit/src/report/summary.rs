@@ -19,6 +19,29 @@ pub struct Summary {
     pub unjudged: Vec<usize>,
     /// The lenses of each profile with files that the audit does not run.
     pub left: Vec<(String, Vec<String>)>,
+    /// What the mechanical gate says of the verdict.
+    pub gate: GateSaid,
+}
+
+/// What the mechanical gate says of a pass's verdict (realm @nick/craft, nodes #759, #487).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GateSaid {
+    /// Whether the gate was red, so no lens ran: read off its exit.
+    pub red: bool,
+    /// The red gate's line that ended the pass before any lens, or why a gate left unknown holds
+    /// the verdict at Warning; `None` when it holds nothing.
+    pub line: Option<String>,
+    /// The lenses of each profile no agent ran because the gate was red, in job order; none when
+    /// it was not.
+    pub not_run: Vec<(String, Vec<String>)>,
+}
+
+impl GateSaid {
+    /// Whether the gate was red, so no lens ran.
+    #[must_use]
+    pub const fn red(&self) -> bool {
+        self.red
+    }
 }
 
 impl Summary {

@@ -1,6 +1,8 @@
 //! `craft audit start | submit | status | note`: the audit of a whole project on the step protocol
 //! (`craft_audit::step`; realm @nick/craft, node #588), each step printed as one JSON line; a run
-//! started with `--record` files its record in the run store itself when a pass ends.
+//! started with `--record` files its record in the run store itself when a pass ends. Its start
+//! runs the mechanical gate once over the whole scope, as `craft review start` runs it over a
+//! change, unless `--no-gate`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -104,5 +106,10 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         cwd: a.cwd.clone(),
         run_dir: absolute(&run_dir)?,
         args,
+        gate: (!a.no_gate).then(|| craft_review::gate::GateSetup {
+            budget: std::time::Duration::from_secs(a.gate_budget.get()),
+            projects: crate::init::projects_dir(),
+            ..craft_review::gate::GateSetup::default()
+        }),
     })
 }

@@ -73,7 +73,7 @@ fn only_answered_lenses_pool_their_findings_in_task_order_each_naming_its_lens()
             Some(json!({"findings": [finding("Low"), finding("Medium")]})),
         ),
     ];
-    let got = pool(&tasks);
+    let got = pool(&[], &tasks);
     let seen: Vec<(&str, &str, &str)> = got
         .iter()
         .map(|p| {
@@ -92,6 +92,22 @@ fn only_answered_lenses_pool_their_findings_in_task_order_each_naming_its_lens()
             ("general", "Medium", "tests")
         ]
     );
+}
+
+#[test]
+fn the_gates_seeds_lead_the_pool_each_its_own_profiles_and_keep_their_tool_as_source() {
+    let tasks = vec![task(
+        lens("rust", "safety"),
+        TaskState::Answered,
+        Some(json!({"findings": [finding("High")]})),
+    )];
+    let tool = json!({"severity": "Medium", "title": "s", "file": "a.nix", "line": 1, "source": "statix", "profile": "nix"});
+    let got = pool(&[tool], &tasks);
+    let seen: Vec<(&str, &str)> = got
+        .iter()
+        .map(|p| (p.profile.as_str(), p.finding["source"].as_str().unwrap()))
+        .collect();
+    assert_eq!(seen, [("nix", "statix"), ("rust", "safety")]);
 }
 
 #[test]

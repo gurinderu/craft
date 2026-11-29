@@ -6,6 +6,7 @@ use crate::report::{markdown, summary};
 use crate::scout::profiles;
 
 mod capped;
+mod gate;
 
 #[test]
 fn the_report_opens_with_its_verdict_and_says_what_it_did_not_read() {
@@ -71,6 +72,7 @@ fn findings_are_listed_worst_first_with_their_fix_and_no_line_counts_nothing() {
         settled: vec![low, medium, high],
         unjudged: Vec::new(),
         left: Vec::new(),
+        gate: crate::report::GateSaid::default(),
     };
     let md = markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
     let at = |t: &str| md.find(t).unwrap();
@@ -96,6 +98,7 @@ fn a_finding_left_unjudged_is_named_with_how_to_hand_it_to_a_new_verifier() {
         settled: vec![settled("High", "unverified")],
         unjudged: vec![0],
         left: Vec::new(),
+        gate: crate::report::GateSaid::default(),
     };
     let md = markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
     assert!(

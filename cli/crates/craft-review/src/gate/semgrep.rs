@@ -20,7 +20,10 @@ pub(super) fn semgrep(cx: &Cx<'_>, acc: &mut Acc) {
         .collect();
     let files = cx.present(".rs");
     if dirs.is_empty() || files.is_empty() {
-        acc.notes.push("semgrep: no repository rules (semgrep/ or .semgrep/) or no changed Rust file — skipped".into());
+        acc.notes.push(format!(
+            "semgrep: no repository rules (semgrep/ or .semgrep/) or no {} Rust file — skipped",
+            cx.files_are()
+        ));
         return;
     }
     let mut args = vec!["scan", "--json", "--metrics=off", "--quiet"];

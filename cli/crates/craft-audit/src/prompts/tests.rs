@@ -41,7 +41,7 @@ fn files() -> Vec<Tracked> {
 fn a_lens_prompt_names_its_whole_files_its_brief_and_rubric_and_no_diff() {
     let rust = Profile::load("rust").unwrap();
     let lens = rust.lens("safety").unwrap();
-    let p = lens_prompt(&ctx(None), &rust, lens, &files()).unwrap();
+    let p = lens_prompt(&ctx(None), &rust, lens, &files(), &[]).unwrap();
     assert!(
         p.starts_with("WORKING DIRECTORY: this audit targets the repository at '/the/repo'"),
         "{p}"
@@ -73,6 +73,7 @@ fn a_lens_with_a_catalogue_carries_it_and_a_profile_without_a_rule_catalog_says_
         &rust,
         rust.lens("reconciler").unwrap(),
         &files(),
+        &[],
     )
     .unwrap();
     assert!(rec.contains("RACE CATALOGUE"), "{rec}");
@@ -82,6 +83,7 @@ fn a_lens_with_a_catalogue_carries_it_and_a_profile_without_a_rule_catalog_says_
         &general,
         general.lens("errors").unwrap(),
         &files(),
+        &[],
     )
     .unwrap();
     assert!(p.contains("this profile has no rule catalog"), "{p}");
@@ -92,7 +94,7 @@ fn a_lens_with_a_catalogue_carries_it_and_a_profile_without_a_rule_catalog_says_
 fn a_written_task_points_at_the_skill_files_it_names_and_at_saying_it_could_not_look() {
     let rust = Profile::load("rust").unwrap();
     let c = ctx(Some(checkout()));
-    let prompt = lens_prompt(&c, &rust, rust.lens("safety").unwrap(), &files()).unwrap();
+    let prompt = lens_prompt(&c, &rust, rust.lens("safety").unwrap(), &files(), &[]).unwrap();
     let kind = AuditKind::Lens {
         profile: "rust".into(),
         lens: "safety".into(),

@@ -71,6 +71,12 @@ export async function recovered(k, serve, bin, runDir, lostRead, limit) {
   const got = await runCommand(serve, 'step:status', 'Submit', command, SUBMIT_TIMEOUT)
   const status = readStatusWith(got, k.finished)
   if (!('error' in status) && status.done) return { finished: await refiled(k, serve, bin, status.step) }
+  // A start a stop cut short during its gate opened no lens, and no resume runs the gate again.
+  if (!('error' in status) && status.gateCut)
+    return {
+      stopped: `${k.kind} stopped: its start was cut short while the mechanical gate ran, so no lens ran, and a resume does not run the gate again. The run is in ${runDir}. Start a new ${k.kind}: launch \`craft:${k.engine}\` again without run=.`,
+      cause: 'step',
+    }
   const standing = 'error' in status ? '' : ` (the binary reports the ${status.phase || 'current'} phase)`
   const why = stopRead(lostRead, limit.seen())
   const note = failureOf(k.kind, why)
