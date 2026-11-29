@@ -499,7 +499,8 @@ names is neither a step nor excluded with its reason. Each step is `npm run --si
 `cd cli && cargo xtask <check>`, nothing else. The repository's own checks of the JavaScript boundary, workflow size,
 eval corpus, mutation floor, skills, delivery parity and workflow scripts are xtask's (`cli/xtask/src/checks.rs`); the
 checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jscpd (`check-dup`), tsc and ESLint
-(`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`.
+(`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`; gate-steps
+refuses any other (`cli/xtask/src/wrappers.rs`).
 
 ## Dev shell
 

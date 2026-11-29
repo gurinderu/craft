@@ -18,10 +18,12 @@ pub fn summary_mismatch(read: &[Recipe], summary: &str) -> Option<String> {
         .then(|| format!("just lists the recipes {listed:?}, this reader read {parsed:?}"))
 }
 
-/// Checks `repo` against `excluded`; `Ok(true)` when the gate is complete.
+/// Checks `repo` against `excluded`, its check files against `wrappers` (`crate::wrappers`); `Ok(true)` when the gate is
+/// complete.
 pub fn check(
     repo: &Repo,
     excluded: &[(&str, &str)],
+    wrappers: &[(&str, &str)],
     summary: &str,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -48,7 +50,8 @@ pub fn check(
         .refused
         .extend(allowlist::directives(&repo.directives));
     let mismatch = summary_mismatch(&repo.recipes, summary);
-    if report.is_clean() && mismatch.is_none() {
+    let foreign = crate::wrappers::problems(&repo.check_files, wrappers);
+    if report.is_clean() && mismatch.is_none() && foreign.is_empty() {
         writeln!(
             out,
             "gate-steps: {} named checks, each one of the {} gate steps or excluded with its reason",
@@ -59,6 +62,9 @@ pub fn check(
     }
     if let Some(m) = mismatch {
         writeln!(err, "gate-steps: {m}")?;
+    }
+    for p in &foreign {
+        writeln!(err, "gate-steps: {p}")?;
     }
     print(&report, err)?;
     Ok(false)

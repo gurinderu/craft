@@ -29,6 +29,7 @@ mod skills;
 mod sources;
 mod workflow_size;
 mod workflows;
+mod wrappers;
 
 use std::ffi::OsStr;
 use std::io::{self, Write};

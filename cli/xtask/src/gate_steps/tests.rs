@@ -31,6 +31,7 @@ struct Checked {
     err: String,
 }
 
+const WRAPPERS: &[(&str, &str)] = &[];
 const EXCLUDED: &[(&str, &str)] = &[
     ("recipe:gate", "the gate"),
     ("script:gate", "its alias"),
@@ -39,7 +40,7 @@ const EXCLUDED: &[(&str, &str)] = &[
 
 fn run(repo: &Repo, summary: &str) -> Checked {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let passed = check(repo, EXCLUDED, summary, &mut out, &mut err).unwrap();
+    let passed = check(repo, EXCLUDED, WRAPPERS, summary, &mut out, &mut err).unwrap();
     Checked {
         passed,
         out: String::from_utf8(out).unwrap(),
@@ -156,4 +157,30 @@ fn a_justfile_setting_more_than_the_gate_needs_fails_the_check() {
     }
     let allowed = format!("set positional-arguments\n\n{JUSTFILE}");
     assert!(run(&repo(&allowed, &["`just lint`"]), "gate lint").passed);
+}
+
+#[test]
+fn a_check_file_that_is_no_listed_wrapper_of_javascript_tools_fails_gate_steps() {
+    let mut r = repo(JUSTFILE, &[]);
+    r.check_files = vec!["integrations/shared/check-a.mjs".to_owned()];
+    r.scripts.insert(
+        "check:a".to_owned(),
+        "node integrations/shared/check-a.mjs".to_owned(),
+    );
+    let with_step = format!("{JUSTFILE}\n[group('gate')]\na:\n    npm run --silent check:a\n");
+    let c = run(
+        &Repo {
+            recipes: recipes(&with_step),
+            ..r
+        },
+        "gate lint a",
+    );
+    assert!(!c.passed);
+    assert!(
+        c.err.contains(
+            "gate-steps: integrations/shared/check-a.mjs is a check written in JavaScript: "
+        ),
+        "{}",
+        c.err
+    );
 }
