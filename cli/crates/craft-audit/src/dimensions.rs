@@ -69,17 +69,6 @@ pub struct Dimensions {
     pub facts: BTreeMap<String, String>,
 }
 
-impl Dimensions {
-    /// The dimensions of a start told to run none, before it knew which it would have run.
-    #[must_use]
-    pub fn off() -> Self {
-        Self {
-            skipped: true,
-            ..Self::default()
-        }
-    }
-}
-
 /// The agent and model of dimension `name`'s task: its catalogue's, Opus on the host's task agent
 /// for a name it lacks.
 #[must_use]

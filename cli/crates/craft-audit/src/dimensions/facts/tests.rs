@@ -182,3 +182,66 @@ fn a_list_past_its_bound_says_how_many_it_left_out() {
     );
     assert_eq!(listed(&items[..2], 2), "- 0\n- 1\n");
 }
+
+#[test]
+fn a_long_cycle_names_its_first_directories_and_how_many_more_its_weakest_edges_its_own() {
+    let n = 14;
+    let dirs: Vec<String> = (0..n).map(|i| format!("d{i:02}")).collect();
+    let mut e: super::architecture::Edges = (0..n)
+        .map(|i| ((dirs[i].clone(), dirs[(i + 1) % n].clone()), 5))
+        .collect();
+    e.insert(("d00".into(), "out".into()), 1);
+    let cycles = cycles(&e);
+    assert_eq!(cycles.len(), 1);
+    let calls: Vec<Call> = e
+        .iter()
+        .map(|((a, b), c)| call(&def("f", &format!("{b}/f.rs"), 1), &format!("{a}/c.rs"), *c))
+        .collect();
+    let files: Vec<String> = e
+        .keys()
+        .flat_map(|(a, b)| [format!("{a}/c.rs"), format!("{b}/f.rs")])
+        .collect();
+    let audited: Audited = files.into_iter().collect();
+    let t = text(&whole(vec![], calls), &audited);
+    assert!(t.contains("14 directories: `d00`,"), "{t}");
+    assert!(t.contains("`d11` and 2 more;"), "{t}");
+    assert!(
+        !t.contains("weakest edges: `d00` → `out`"),
+        "an edge leaving the cycle is not its own: {t}"
+    );
+    let twelve: super::architecture::Edges = (0..12)
+        .map(|i| ((dirs[i].clone(), dirs[(i + 1) % 12].clone()), 5))
+        .collect();
+    let calls: Vec<Call> = twelve
+        .keys()
+        .map(|(a, b)| call(&def("f", &format!("{b}/f.rs"), 1), &format!("{a}/c.rs"), 5))
+        .collect();
+    let all: Audited = twelve
+        .keys()
+        .flat_map(|(a, b)| [format!("{a}/c.rs"), format!("{b}/f.rs")])
+        .collect();
+    let t = text(&whole(vec![], calls), &all);
+    assert!(
+        t.contains("`d11`; its weakest"),
+        "twelve named whole, none more: {t}"
+    );
+}
+
+#[test]
+fn the_count_of_judged_functions_leaves_out_main_test_files_and_unaudited_files() {
+    let used = def("used", "src/a.rs", 1);
+    let w = whole(
+        vec![
+            used.clone(),
+            def("main", "src/a.rs", 5),
+            def("t", "tests/t.rs", 1),
+            def("v", "vendor/v.rs", 1),
+        ],
+        vec![call(&used, "src/b.rs", 1)],
+    );
+    let d = dead_code(&w, &audited(&["src/a.rs", "tests/t.rs"]));
+    assert!(
+        d.contains("Of 1 audited function(s) outside test files, 0 have no caller"),
+        "{d}"
+    );
+}

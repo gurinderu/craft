@@ -79,11 +79,16 @@ pub fn beside(
         work();
         read.join()
     });
-    read.unwrap_or_else(|_| Dimensions {
+    read.unwrap_or_else(|_| unread(root, scout, setup))
+}
+
+/// The dimensions of a start whose graph read died: those it selects, asking no graph, saying so.
+pub(crate) fn unread(root: &Path, scout: &Scouted, setup: Option<&DimensionSetup>) -> Dimensions {
+    Dimensions {
         skipped: setup.is_none(),
         graph_skipped: "the code graph's read stopped before it answered".into(),
         ..open(root, scout, None)
-    })
+    }
 }
 
 /// What the prompt of dimension `name` is told of the graph; "" for one it has no part for.
@@ -122,3 +127,6 @@ pub fn fact_block(d: &Dimensions, name: &str) -> String {
         format!("FOUND BY THE AUDIT (before any agent): {f}")
     })
 }
+
+#[cfg(test)]
+mod tests;

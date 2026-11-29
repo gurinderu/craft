@@ -5,6 +5,7 @@ use super::{BATCH_SIZE, Pooled, batches, pool};
 use crate::kind::AuditKind;
 use crate::state::Task;
 
+mod dimension;
 mod settle;
 mod unjudged;
 

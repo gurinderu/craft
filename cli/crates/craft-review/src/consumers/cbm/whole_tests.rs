@@ -1,6 +1,64 @@
+use std::time::{Duration, Instant};
+
 use serde_json::json;
 
-use super::{call, calls_query, defined, defined_query};
+use super::{WHOLE_ROWS, call, calls_query, defined, defined_query};
+use crate::consumers::cbm::{Cbm, CbmError};
+use crate::gate::tests::exe;
+
+/// A stand-in graph whose every question prints the file `answer` after `sleep` seconds.
+fn graph(t: &std::path::Path, answer: &str, sleep: u32) -> Cbm {
+    let file = t.join("answer.json");
+    std::fs::write(&file, answer).unwrap();
+    let tool = t.join("cbm");
+    let script = format!("#!/bin/sh\nsleep {sleep}\ncat '{}'\n", file.display());
+    exe::write_executable(&tool, &script).unwrap();
+    Cbm::new(&tool.display().to_string())
+}
+
+fn rows(n: usize) -> String {
+    let row = r#"["f","a.rs","1"]"#;
+    format!("{{\"rows\":[{}]}}", vec![row; n].join(","))
+}
+
+fn later() -> Instant {
+    Instant::now() + Duration::from_secs(60)
+}
+
+#[test]
+fn an_answer_is_cut_when_the_graph_says_it_has_more_or_truncated_it_or_holds_a_row_past_the_keep() {
+    let t = tempfile::tempdir().unwrap();
+    let cut = |answer: &str| graph(t.path(), answer, 0).defined("p", later()).unwrap();
+    let whole = cut(&rows(WHOLE_ROWS));
+    assert_eq!((whole.rows.len(), whole.cut), (WHOLE_ROWS, false));
+    let over = cut(&rows(WHOLE_ROWS + 1));
+    assert_eq!((over.rows.len(), over.cut), (WHOLE_ROWS, true));
+    for flag in ["has_more", "truncated"] {
+        let said = cut(&format!(r#"{{"{flag}":true,"rows":[]}}"#));
+        assert!(said.cut, "{flag}");
+    }
+    let none = graph(t.path(), r#"{"columns":[]}"#, 0).calls_into("p", later());
+    assert_eq!(
+        none.unwrap_err().to_string(),
+        "query_graph: its answer holds no rows"
+    );
+}
+
+#[test]
+fn a_question_cut_by_what_is_left_of_the_budget_ran_out_of_the_budget_not_its_own_limit() {
+    let t = tempfile::tempdir().unwrap();
+    let slow = graph(t.path(), &rows(1), 5);
+    let soon = Instant::now() + Duration::from_millis(300);
+    assert_eq!(slow.defined("p", soon).unwrap_err(), CbmError::TimeBound);
+    let own = Cbm {
+        timeout: Duration::from_millis(300),
+        ..slow
+    };
+    assert!(matches!(
+        own.defined("p", later()),
+        Err(CbmError::Timeout(_))
+    ));
+}
 
 #[test]
 fn a_row_reads_its_cells_by_place_numbers_as_the_graph_prints_them() {

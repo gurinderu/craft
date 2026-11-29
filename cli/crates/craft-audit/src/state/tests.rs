@@ -21,7 +21,10 @@ fn state() -> AuditState {
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
         gate_cut: false,
-        dimensions: Some(crate::dimensions::Dimensions::off()),
+        dimensions: Some(crate::dimensions::Dimensions {
+            skipped: true,
+            ..crate::dimensions::Dimensions::default()
+        }),
         phase: Phase::Lens,
         pass: 1,
         tasks: Vec::new(),

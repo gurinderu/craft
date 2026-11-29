@@ -88,8 +88,8 @@ fn pending(tasks: &[Task], i: usize) -> bool {
 }
 
 /// The verifier batches the unjudged findings ([`unjudged`]) no pending verifier holds need, each
-/// with its profile: a Critical or High finding alone, Medium ones and candidates of a profile up
-/// to [`BATCH_SIZE`] together.
+/// with its profile: a Critical or High finding alone, Medium ones and lower candidates of a profile
+/// up to [`BATCH_SIZE`] together.
 #[must_use]
 pub fn batches(pool: &[Pooled], tasks: &[Task]) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
@@ -99,7 +99,10 @@ pub fn batches(pool: &[Pooled], tasks: &[Task]) -> Vec<(String, Vec<usize>)> {
         if !unjudged.contains(&i) || pending(tasks, i) {
             continue;
         }
-        if severity(&p.finding) != "Medium" && !candidate(&p.finding) {
+        let sev = severity(&p.finding);
+        let grouped =
+            sev == "Medium" || (candidate(&p.finding) && !matches!(sev, "Critical" | "High"));
+        if !grouped {
             out.push((p.profile.clone(), vec![i]));
             continue;
         }

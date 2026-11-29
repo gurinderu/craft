@@ -132,3 +132,19 @@ fn build_until(
     out.unreadable = found.unreadable;
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::locks_beside;
+
+    #[test]
+    fn the_index_locks_sit_beside_the_profiles_or_in_a_scratch_directory_without_them() {
+        assert_eq!(
+            locks_beside(Some(Path::new("/h/.craft/projects"))),
+            Path::new("/h/.craft/cbm-locks")
+        );
+        assert_eq!(locks_beside(None), crate::consumers::cbm::scratch_locks());
+    }
+}
