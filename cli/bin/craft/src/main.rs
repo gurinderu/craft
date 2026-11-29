@@ -2,6 +2,7 @@
 
 mod audit;
 mod comment;
+mod engine_map;
 mod filing_worker;
 mod hook;
 mod init;
@@ -63,6 +64,9 @@ enum Command {
     /// the host is to run, and the next takes their answers.
     #[command(subcommand)]
     Audit(audit::AuditCommand),
+    /// A position the Workflow tool reports in a built engine (`workflow.js:<line>:<column>`), read
+    /// back to the source file and line it was written at.
+    EngineMap(engine_map::EngineMapArgs),
     #[command(name = "__craft-file-run", hide = true)]
     FileRun,
     #[command(name = "__craft-process-identity", hide = true)]
@@ -191,6 +195,7 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Pr(cmd) => pr::pr(&cmd),
         Command::Triage(cmd) => triage::triage(cmd).await,
         Command::Audit(cmd) => audit::audit(cmd).await,
+        Command::EngineMap(args) => engine_map::engine_map(&args),
         Command::FileRun => filing_worker::worker(),
         Command::ProcessIdentity(args) => process_identity::run(&args),
         Command::Mutants { dir } => {
