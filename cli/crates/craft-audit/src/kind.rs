@@ -19,6 +19,9 @@ pub enum AuditKind {
         profile: String,
         findings: Vec<usize>,
     },
+    /// The language-independent dimension `name` over the whole audited scope (realm @nick/craft,
+    /// node #774).
+    Dimension { name: String },
 }
 
 /// An audit task's own fields: none.
@@ -34,6 +37,7 @@ impl craft_step::Kind for AuditKind {
         match self {
             Self::Lens { .. } => "lens",
             Self::Verify { .. } => "verify",
+            Self::Dimension { .. } => "dimension",
         }
     }
 
@@ -44,14 +48,35 @@ impl craft_step::Kind for AuditKind {
     }
 
     /// A verifier's answer carries every finding of its batch exactly once, as the review holds
-    /// its batches; one that skips, repeats or misnumbers a finding is refused and asked again.
+    /// its batches; one that skips, repeats or misnumbers a finding is refused and asked again. A
+    /// dimension's names what it read and ran: one with blank `evidence` is refused and asked
+    /// again, never read as a dimension that ran.
     fn check(task: &craft_step::Task<Self>, answer: &Value) -> Result<Value, String> {
         let answer = craft_step::validate::check(&task.schema, Some(answer))?;
-        if let Self::Verify { findings, .. } = &task.kind {
-            craft_step::validate::batch_indices(&answer, findings.len())?;
+        match &task.kind {
+            Self::Verify { findings, .. } => {
+                craft_step::validate::batch_indices(&answer, findings.len())?;
+            }
+            Self::Dimension { .. } if !has_evidence(&answer) => {
+                return Err(
+                    "`evidence` is blank: name what you read and what you ran over the audited \
+                     scope"
+                        .into(),
+                );
+            }
+            Self::Lens { .. } | Self::Dimension { .. } => {}
         }
         Ok(answer)
     }
+}
+
+/// Whether a dimension's `answer` names what it read and ran.
+#[must_use]
+pub fn has_evidence(answer: &Value) -> bool {
+    answer
+        .get("evidence")
+        .and_then(Value::as_str)
+        .is_some_and(|e| !e.trim().is_empty())
 }
 
 #[cfg(test)]
@@ -79,6 +104,25 @@ mod tests {
             assert_eq!(json!(kind)["kind"], json!(kind.tag()), "{kind:?}");
         }
         assert_eq!(json!(lens())["batch"], 2);
+    }
+
+    #[test]
+    fn a_dimensions_answer_without_evidence_is_refused_and_one_with_it_taken() {
+        let schema = crate::prompts::dimension_schema().unwrap();
+        let dim = AuditKind::Dimension {
+            name: "architecture".into(),
+        };
+        assert_eq!(dim.tag(), "dimension");
+        assert_eq!(json!(dim)["name"], "architecture");
+        let task = Task::new("d".into(), "d".into(), "p".into(), Model::Opus, schema, dim);
+        let with = |e: &str| json!({"lens": "architecture", "findings": [], "evidence": e});
+        AuditKind::check(&task, &with("Evidence: read src/")).unwrap();
+        for blank in ["", "  \n"] {
+            let why = AuditKind::check(&task, &with(blank)).unwrap_err();
+            assert!(why.contains("`evidence` is blank"), "{why}");
+        }
+        let missing = json!({"lens": "architecture", "findings": []});
+        AuditKind::check(&task, &missing).unwrap_err();
     }
 
     #[test]

@@ -31,7 +31,7 @@ pub(crate) struct RunArgs {
     pub(crate) start: crate::audit::StartArgs,
     /// Resume this audit: a stopped one goes on, a finished one reads what it left unread or
     /// unjudged; what it reads belongs to its start and cannot be replaced.
-    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root", "no_gate", "gate_budget"])]
+    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root", "no_gate", "gate_budget", "no_dimensions"])]
     pub(crate) run: Option<PathBuf>,
 }
 
@@ -68,6 +68,10 @@ impl Protocol for InProcess {
         // A stop asked during the gate kills the tool running, as it does a review's.
         if let Some(gate) = start.gate.as_mut() {
             gate.cancel = cancel.clone();
+        }
+        // And one during the graph's read stops the question running.
+        if let Some(d) = start.dimensions.as_mut() {
+            d.cancel = cancel.clone();
         }
         craft_audit::step::start(&start, &crate::filing_worker::BoundedWriter).map_err(|e| {
             // A cut gate left its run directory holding the cut run: say how to start again.

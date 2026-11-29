@@ -21,6 +21,8 @@ pub struct Summary {
     pub left: Vec<(String, Vec<String>)>,
     /// What the mechanical gate says of the verdict.
     pub gate: GateSaid,
+    /// What each dimension came to (realm @nick/craft, node #774).
+    pub dimensions: Vec<crate::dimensions::Said>,
 }
 
 /// What the mechanical gate says of a pass's verdict (realm @nick/craft, nodes #759, #487).
@@ -91,9 +93,16 @@ impl Summary {
             .collect()
     }
 
-    /// Whether the pass left something to resume: a file unread or a finding unjudged.
+    /// Whether the pass left something to resume: a file unread, a finding unjudged, or a
+    /// dimension that did not run though it could.
     #[must_use]
     pub fn incomplete(&self) -> bool {
-        !self.unread.is_empty() || !self.unjudged.is_empty()
+        !self.unread.is_empty() || !self.unjudged.is_empty() || self.dimension_open()
+    }
+
+    /// Whether a dimension did not run though it could: it holds an Approve at Warning.
+    #[must_use]
+    pub fn dimension_open(&self) -> bool {
+        self.dimensions.iter().any(crate::dimensions::Said::open)
     }
 }

@@ -7,6 +7,9 @@ mod common;
 mod degraded;
 #[path = "audit_run/delegate.rs"]
 mod delegate;
+#[cfg(unix)]
+#[path = "audit_run/dimensions.rs"]
+mod dimensions;
 #[path = "audit_run/events.rs"]
 mod events;
 #[path = "audit_run/fixture.rs"]
@@ -128,7 +131,15 @@ fn a_budget_cut_pass_is_incomplete_until_resumes_read_every_file() {
         }
         b.expect(&out, 1);
     }
-    assert!(b.calls().iter().all(|c| c["kind"] == "lens"));
+    // The budget buys lens agents alone: the dimensions run outside it, once, in the first pass.
+    let calls = b.calls();
+    assert!(
+        calls
+            .iter()
+            .all(|c| c["kind"] == "lens" || c["kind"] == "dimension")
+    );
+    let dimensions = calls.iter().filter(|c| c["kind"] == "dimension").count();
+    assert_eq!(dimensions, 4, "each language-independent dimension once");
 }
 
 #[test]

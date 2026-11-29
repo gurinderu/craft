@@ -7,7 +7,8 @@ the audit reads, how to size it and how to read its result.
 
 If the user passed arguments, map them to the tool's arguments of the same names — `path` (paths from the
 repository root, space-separated), `batch-bytes`, `lens-agents`, `cwd`, `run` (a run directory, alone, to
-go on with an audit), `models`, `concurrency` — exactly as written:
+go on with an audit), `models`, `concurrency`, `dimensions` (`false` runs none of the agents that judge
+the whole scope at once) — exactly as written:
 
 `$ARGUMENTS`
 

@@ -124,6 +124,16 @@ fn step(dir: &Path, s: &AuditState, sum: &Summary, filed: Option<&filing::Filed>
     if !sum.unjudged.is_empty() {
         o.insert("unjudged".into(), json!(sum.unjudged.len()));
     }
+    // The dimensions that did not run, each with why: one the run could have run holds it at Warning.
+    let not_run: Vec<String> = sum
+        .dimensions
+        .iter()
+        .filter(|d| d.not_run())
+        .map(crate::dimensions::Said::line)
+        .collect();
+    if !not_run.is_empty() {
+        o.insert("dimensionsNotRun".into(), json!(not_run));
+    }
     // A resume reads what is left, or files again a record that did not land.
     if sum.incomplete() || filed.is_some_and(|f| f.record != "filed") {
         o.insert(

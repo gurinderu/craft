@@ -15,6 +15,7 @@ fn craft_in(s: &Scratch, dir: &Path, args: &[&str]) -> Value {
         .current_dir(dir)
         .env("HOME", &s.home)
         .env_remove("CRAFT_ROOT")
+        .env("CRAFT_CODE_GRAPH", "")
         .output()
         .unwrap();
     ok(&out)
@@ -52,6 +53,7 @@ fn a_given_plugin_root_wins_over_the_checkout_above_the_binary_and_names_the_lat
         &given,
         "--lens-agents",
         "1",
+        "--no-dimensions",
     ];
     let first = craft_in(&s, &s.repo, &args);
     let state: Value =

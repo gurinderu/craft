@@ -34,7 +34,16 @@ if (mode === 'hang') {
   const finding = {severity: 'Medium', title: 'a wrong condition', file: 'tool.py', line: 1, why: 'w', fix: 'f',
     blastRadius: '', source: '', ruleId: '', whereChecked: '', harmLevel: 'outage', harm: 'h'};
   let value;
-  if (kind.kind === 'lens') {
+  // A dimension answers as `DIM` says: `ok` (or unset) clean with its evidence, `die` exits 1,
+  // `blocked` says it could not run, `medium` raises one Medium finding of its own.
+  const dim = process.env.DIM || 'ok';
+  if (kind.kind === 'dimension') {
+    if (dim === 'die') process.exit(1);
+    value = {lens: kind.name, findings: dim === 'medium' && kind.name === 'architecture' ? [{...finding, title: 'a cycle'}] : [],
+      evidence: 'Evidence: read the tracked files'};
+    if (dim === 'blocked') value.blocked = {couldNotLook: true, what: 'cargo-audit not installed'};
+    fs.appendFileSync(at + '/dimension-prompts', JSON.stringify({name: kind.name, agent: task.agentType ?? null, prompt}) + '\n');
+  } else if (kind.kind === 'lens') {
     const found = mode === 'medium' || mode === 'unjudged';
     value = {lens: kind.lens, findings: found && !fs.existsSync(at + '/found') ? [finding] : []};
     if (found) fs.writeFileSync(at + '/found', '');

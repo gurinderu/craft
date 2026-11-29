@@ -1,5 +1,6 @@
 //! An audit run opened: its arguments refused or kept, its project scouted, its mechanical gate
-//! run, the lens agents of its first pass handed out unless that gate was red.
+//! run and its dimensions' code graph read beside it, the lens agents and dimensions of its first
+//! pass handed out unless that gate was red.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -24,6 +25,8 @@ pub struct StartOptions {
     pub args: Args,
     /// How its mechanical gate is run; `None`, none runs (`--no-gate`).
     pub gate: Option<GateSetup>,
+    /// How its dimensions read the code graph; `None`, none runs (`--no-dimensions`).
+    pub dimensions: Option<crate::dimensions::DimensionSetup>,
 }
 
 /// Why `path` cannot name a part of the project, `None` when it can: a path from the repository
@@ -146,14 +149,16 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         path: dir.clone(),
         source,
     })?;
+    let scouted = scout::scout(&files, &profiles, opts.args.batch_bytes);
     let mut s = AuditState {
         version: STATE_VERSION,
-        scout: scout::scout(&files, &profiles, opts.args.batch_bytes),
+        scout: scouted.clone(),
         cwd: root,
         args: opts.args.clone(),
         gate: Gate::default(),
         seeds: Vec::new(),
         gate_cut: false,
+        dimensions: None,
         phase: Phase::Lens,
         pass: 1,
         tasks: Vec::new(),
@@ -161,7 +166,13 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         notes: Vec::new(),
         stopped: None,
     };
-    super::gate::gate(&mut s, opts.gate.as_ref(), dir);
+    // The dimensions' graph is read beside the gate, as a review reads its consumers list.
+    let root = s.cwd.clone();
+    let dimensions =
+        crate::dimensions::graph::beside(&root, &scouted, opts.dimensions.as_ref(), || {
+            super::gate::gate(&mut s, opts.gate.as_ref(), dir);
+        });
+    s.dimensions = Some(dimensions);
     // A stop during the gate leaves no gate a lens could stand on: the run ends here, kept.
     if s.gate_cut {
         state::save(dir, &s)?;

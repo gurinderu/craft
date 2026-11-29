@@ -1,18 +1,22 @@
-//! The audit's findings: its gate's tool seeds, then those of its answered lens tasks in their
-//! order, so a later pass's findings join after the earlier ones' and a verifier's indices stay
-//! put; only those at Medium and above are verified, as the light review verifies (realm @nick/craft, node #636) — Critical
-//! and High each alone, Medium in batches of one profile —; each settled by its verifier's vote
+//! The audit's findings: its gate's tool seeds, then those of its answered lens and dimension tasks
+//! in their order, so a later pass's findings join after the earlier ones' and a verifier's indices
+//! stay put; only those at Medium and above are verified, as the light review verifies (realm
+//! @nick/craft, node #636), and an unused-crate candidate at any severity (node #774) — Critical
+//! and High each alone, Medium and candidates in batches of one profile —; each settled by its verifier's vote
 //! ([`craft_review::settle::tier_from_votes`]) and finalized by its harm, the only ground of its
 //! severity with no changed lines ([`craft_review::settle::finalize`]).
 
 use craft_step::TaskState;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
+use crate::dimensions::UNUSED_CRATES;
 use crate::kind::AuditKind;
 use crate::state::Task;
 
+mod gather;
 mod settle;
 
+pub use gather::pool;
 pub use settle::settle;
 
 /// How many Medium findings one verifier judges, as the review batches them.
@@ -25,52 +29,20 @@ pub struct Pooled {
     pub finding: Value,
 }
 
-/// The gate's tool findings first, each its own `profile`'s — fixed at the start, so the indices
-/// after them stay put — then the findings of every answered lens task, in task order, each
-/// naming its lens as its source when it names none.
+/// Whether `f` is an unused-crate candidate, which a verifier judges at any severity.
 #[must_use]
-pub fn pool(seeds: &[Value], tasks: &[Task]) -> Vec<Pooled> {
-    let mut out: Vec<Pooled> = seeds
-        .iter()
-        .map(|f| Pooled {
-            profile: f
-                .get("profile")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            finding: f.clone(),
-        })
-        .collect();
-    for t in tasks.iter().filter(|t| t.state == TaskState::Answered) {
-        let AuditKind::Lens { profile, lens, .. } = &t.kind else {
-            continue;
-        };
-        let found = t.answer.as_ref().and_then(|a| a.get("findings"));
-        for f in found.and_then(Value::as_array).into_iter().flatten() {
-            let mut o: Map<String, Value> = f.as_object().cloned().unwrap_or_default();
-            if o.get("source")
-                .and_then(Value::as_str)
-                .is_none_or(str::is_empty)
-            {
-                o.insert("source".into(), Value::String(lens.clone()));
-            }
-            out.push(Pooled {
-                profile: profile.clone(),
-                finding: Value::Object(o),
-            });
-        }
-    }
-    out
+pub fn candidate(f: &Value) -> bool {
+    f.get("source").and_then(Value::as_str) == Some(UNUSED_CRATES)
 }
 
 fn severity(f: &Value) -> &str {
     f.get("severity").and_then(Value::as_str).unwrap_or("")
 }
 
-/// Whether a verifier judges `f`: at Medium and above.
+/// Whether a verifier judges `f`: at Medium and above, or an unused-crate candidate.
 #[must_use]
 pub fn verified(f: &Value) -> bool {
-    matches!(severity(f), "Critical" | "High" | "Medium")
+    matches!(severity(f), "Critical" | "High" | "Medium") || candidate(f)
 }
 
 /// The verdict a verifier gave the pooled finding `i`: the latest answered verifier holding it,
@@ -116,8 +88,8 @@ fn pending(tasks: &[Task], i: usize) -> bool {
 }
 
 /// The verifier batches the unjudged findings ([`unjudged`]) no pending verifier holds need, each
-/// with its profile: a Critical or High finding alone, Medium ones of a profile up to
-/// [`BATCH_SIZE`] together.
+/// with its profile: a Critical or High finding alone, Medium ones and candidates of a profile up
+/// to [`BATCH_SIZE`] together.
 #[must_use]
 pub fn batches(pool: &[Pooled], tasks: &[Task]) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
@@ -127,7 +99,7 @@ pub fn batches(pool: &[Pooled], tasks: &[Task]) -> Vec<(String, Vec<usize>)> {
         if !unjudged.contains(&i) || pending(tasks, i) {
             continue;
         }
-        if severity(&p.finding) != "Medium" {
+        if severity(&p.finding) != "Medium" && !candidate(&p.finding) {
             out.push((p.profile.clone(), vec![i]));
             continue;
         }

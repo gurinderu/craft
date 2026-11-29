@@ -13,6 +13,11 @@ use serde_json::Value;
 use crate::batch::Tracked;
 use crate::state::{AuditState, Task};
 
+mod dimension;
+mod scope;
+
+pub use dimension::{dimension_prompt, dimension_schema, verify_unused_note};
+
 const LENS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../content/prompts/audit-lens.md"
@@ -100,7 +105,8 @@ pub fn lens_schema() -> Result<Value, ContentError> {
     content::schema("findings")
 }
 
-/// The prompt of the verifier of `profile`'s findings `group`, each judged on its own; told how
+/// The prompt of the verifier of `profile`'s findings `group`, each judged on its own, told to try
+/// hard to refute an unused-crate candidate it holds; told how
 /// the gate invoked its tools (`gate`, its profile's provenance) when the group holds a tool's
 /// seed, which it repeats by running that tool again as the review's verifier does; '' none.
 ///
@@ -112,7 +118,10 @@ pub fn verify_prompt(
     group: &[&Value],
     gate: &str,
 ) -> Result<String, ContentError> {
-    let body = prompts::batch_verify_prompt(ctx, profile, group)?;
+    let mut body = prompts::batch_verify_prompt(ctx, profile, group)?;
+    if group.iter().any(|f| crate::pool::candidate(f)) {
+        body = format!("{body}\n{}\n", verify_unused_note());
+    }
     if gate.is_empty() {
         return Ok(body);
     }

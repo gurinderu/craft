@@ -1,0 +1,100 @@
+//! A dimension's prompt (realm @nick/craft, node #774), rendered from its own
+//! `content/prompts/audit-dimension-<name>.md` with the scope it judges — every audited file, by
+//! profile and by directory, bounded —, the review rules and harm cap, and what the code graph says
+//! to it ([`crate::dimensions::graph::block`]) or what the binary read of a Rust track; its answer
+//! schema, the lens's with a required `evidence` beside; and the note a verifier of an unused-crate
+//! candidate is given.
+
+use craft_review::content::{ContentError, render, vars};
+use craft_review::prompts::{self, PromptContext};
+use serde_json::{Value, json};
+
+use crate::state::AuditState;
+
+macro_rules! dimension_templates {
+    ($($name:literal),* $(,)?) => {
+        &[$(($name, include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"), "/../../../content/prompts/audit-dimension-", $name, ".md"
+        )))),*]
+    };
+}
+
+/// Each dimension's template, by name.
+const TEMPLATES: &[(&str, &str)] = dimension_templates![
+    "architecture",
+    "dead-code",
+    "duplication",
+    "test-health",
+    "rust-security",
+    "rust-miri",
+    "rust-semver",
+    "rust-build-matrix",
+    "rust-deps",
+    "rust-unused-crates",
+    "rust-crate-decomposition",
+];
+
+/// What a verifier holding an unused-crate candidate is told.
+const VERIFY_UNUSED: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../content/prompts/audit-verify-unused.md"
+));
+
+/// The note of a verifier holding an unused-crate candidate.
+#[must_use]
+pub fn verify_unused_note() -> &'static str {
+    craft_review::content::content_text(VERIFY_UNUSED)
+}
+
+/// The prompt of dimension `name` over the run `s`.
+///
+/// # Errors
+/// When a content file is missing, the dimension has no template, or a placeholder has no value.
+pub fn dimension_prompt(
+    ctx: &PromptContext,
+    s: &AuditState,
+    name: &str,
+) -> Result<String, ContentError> {
+    let template = TEMPLATES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, t)| *t)
+        .ok_or_else(|| ContentError::UnknownFile(format!("audit-dimension-{name}.md")))?;
+    let d = s.dimensions.clone().unwrap_or_default();
+    let graph = crate::dimensions::graph::block(&d, name);
+    let facts = crate::dimensions::graph::fact_block(&d, name);
+    let body = render(
+        template,
+        &vars([
+            ("scope", super::scope::scope(s)),
+            ("rules", prompts::rules(ctx)?),
+            ("graph", graph),
+            ("facts", facts),
+        ]),
+    )?;
+    Ok(format!(
+        "{}{body}",
+        prompts::work_directive(&ctx.repo, "audit")
+    ))
+}
+
+/// The answer schema of a dimension: the lens's, with `evidence` required.
+///
+/// # Errors
+/// When the lens schema cannot be read.
+pub fn dimension_schema() -> Result<Value, ContentError> {
+    let mut schema = super::lens_schema()?;
+    if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        props.insert(
+            "evidence".into(),
+            json!({
+                "type": "string",
+                "description": "what you read (files, directories, the code graph's part when given) and what you ran (each command), so the audit can tell a dimension that looked from one that did not; never blank"
+            }),
+        );
+    }
+    if let Some(req) = schema.get_mut("required").and_then(Value::as_array_mut) {
+        req.push(json!("evidence"));
+    }
+    Ok(schema)
+}

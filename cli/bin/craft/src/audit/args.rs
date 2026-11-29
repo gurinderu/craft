@@ -49,6 +49,11 @@ pub struct StartArgs {
     /// unknown, never red.
     #[arg(long, value_name = "SECONDS", default_value_t = GATE_SECONDS, conflicts_with = "no_gate")]
     pub gate_budget: NonZeroU64,
+    /// Run no dimension — none of the agents that judge the whole scope at once (architecture,
+    /// dead code, duplication, test health and, with Rust, its security, Miri, semver, build matrix,
+    /// dependency, unused-crate and crate-decomposition checks); the report names them as skipped.
+    #[arg(long)]
+    pub no_dimensions: bool,
 }
 
 #[derive(Debug, clap::Args)]

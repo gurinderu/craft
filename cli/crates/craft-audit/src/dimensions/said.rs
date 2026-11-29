@@ -1,0 +1,135 @@
+//! What each dimension came to in a run: ran, with how many findings; not needed by the project,
+//! with why; or NOT RUN with its reason. A dimension ran only through an answered task that names
+//! its evidence; one turned off or kept from running by a red gate is NOT RUN and nothing more, and
+//! any other — said it could not run, its agent died or was abandoned, never handed out — is NOT
+//! RUN, holds an Approve at Warning and is left for a resume, which hands it out again.
+
+use craft_step::TaskState;
+use serde_json::Value;
+
+use crate::kind::{AuditKind, has_evidence};
+use crate::state::{AuditState, Task};
+
+mod why;
+
+use why::why_not;
+
+/// What one dimension came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    Ran {
+        findings: usize,
+    },
+    /// It did not run; `open` when it could have: it holds the verdict at Warning and a resume
+    /// buys it.
+    NotRun {
+        why: String,
+        open: bool,
+    },
+    NotNeeded {
+        why: String,
+    },
+}
+
+/// One dimension and what it came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub name: String,
+    pub status: Status,
+}
+
+impl Said {
+    /// Whether it did not run though it could.
+    #[must_use]
+    pub fn open(&self) -> bool {
+        matches!(self.status, Status::NotRun { open: true, .. })
+    }
+
+    /// Whether it did not run, needed or not.
+    #[must_use]
+    pub fn not_run(&self) -> bool {
+        matches!(self.status, Status::NotRun { .. })
+    }
+
+    /// One line of the report.
+    #[must_use]
+    pub fn line(&self) -> String {
+        match &self.status {
+            Status::Ran { findings } => format!("{}: ran, {findings} finding(s)", self.name),
+            Status::NotRun { why, .. } => format!("{}: NOT RUN ({why})", self.name),
+            Status::NotNeeded { why } => format!("{}: {why}", self.name),
+        }
+    }
+}
+
+/// The answer of a dimension's task that ran: answered, naming its evidence.
+fn ran(t: &Task) -> Option<&Value> {
+    t.answer
+        .as_ref()
+        .filter(|a| t.state == TaskState::Answered && has_evidence(a))
+}
+
+fn of(t: &Task, name: &str) -> bool {
+    matches!(&t.kind, AuditKind::Dimension { name: n } if n == name)
+}
+
+/// What dimension `name` came to over `tasks`.
+fn one(name: &str, tasks: &[Task]) -> Status {
+    let mine: Vec<&Task> = tasks.iter().filter(|t| of(t, name)).collect();
+    match mine.iter().rev().find_map(|t| ran(t)) {
+        Some(a) => Status::Ran {
+            findings: a
+                .get("findings")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len),
+        },
+        None => Status::NotRun {
+            why: why_not(&mine),
+            open: true,
+        },
+    }
+}
+
+/// Whether dimension `name` ran in `tasks`.
+#[must_use]
+pub fn answered(tasks: &[Task], name: &str) -> bool {
+    tasks.iter().any(|t| of(t, name) && ran(t).is_some())
+}
+
+/// What each dimension of `s` came to, those it hands out in their order then those not needed:
+/// none for a run written before them or one with no file to audit.
+#[must_use]
+pub fn said(s: &AuditState) -> Vec<Said> {
+    let Some(d) = &s.dimensions else {
+        return Vec::new();
+    };
+    let fixed = if d.skipped {
+        Some("skipped on request (`--no-dimensions`)")
+    } else if s.gate.exit().is_some() {
+        Some("gate red")
+    } else {
+        None
+    };
+    let mut out: Vec<Said> = d
+        .selected
+        .iter()
+        .map(|n| Said {
+            name: n.clone(),
+            status: fixed.map_or_else(
+                || one(n, &s.tasks),
+                |why| Status::NotRun {
+                    why: why.to_owned(),
+                    open: false,
+                },
+            ),
+        })
+        .collect();
+    out.extend(d.unneeded.iter().map(|u| Said {
+        name: u.name.clone(),
+        status: Status::NotNeeded { why: u.why.clone() },
+    }));
+    out
+}
+
+#[cfg(test)]
+mod tests;

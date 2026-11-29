@@ -97,6 +97,25 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
     out
 }
 
+/// What each dimension came to, one line each, and how a resume runs those that did not; "" for
+/// a run with none.
+fn dimensions(dir: &Path, sum: &Summary) -> String {
+    if sum.dimensions.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\n## Dimensions\n\n");
+    for d in &sum.dimensions {
+        out.push_str(&format!("- {}\n", d.line()));
+    }
+    if sum.dimension_open() {
+        out.push_str(&format!(
+            "\nA dimension NOT RUN holds the verdict at Warning: none of its checks happened. Resume the run to hand it out again: `{}`.\n",
+            craft_step::stop::resume("audit", dir)
+        ));
+    }
+    out
+}
+
 /// The report of the audit `s` in `dir` as `sum` says it, `lost` the writes that did not land and
 /// `refile` whether its record is one of them, which a resume files again.
 #[must_use]
@@ -126,6 +145,7 @@ pub fn markdown(
         out.push_str(&format!("{line}\n\n"));
     }
     out.push_str(&coverage(dir, s, sum));
+    out.push_str(&dimensions(dir, sum));
     let gate = craft_review::gate::section(&s.gate);
     if !gate.is_empty() {
         out.push_str(&format!("\n{}", gate.trim_end_matches('\n')));

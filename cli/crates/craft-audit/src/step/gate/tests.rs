@@ -34,6 +34,7 @@ pub(super) fn setup(tools: &Path) -> GateSetup {
 
 pub(super) fn open(s: &Scratch, tools: &Path) -> Value {
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: args(None),

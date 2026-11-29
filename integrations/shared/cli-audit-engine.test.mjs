@@ -108,3 +108,83 @@ test('gate=false starts the binary with --no-gate', async () => {
   const run = await runEngine('audit', { args: { gate: false }, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Approve' }) } })
   assert.equal(command(run, 'step:start'), `/b/craft audit start --no-gate --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`)
 })
+
+test('dimensions=false starts the binary with --no-dimensions; absent, none is passed', async () => {
+  const off = await runEngine('audit', { args: { dimensions: false }, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Approve' }) } })
+  assert.equal(
+    command(off, 'step:start'),
+    `/b/craft audit start --gate-budget '540' --no-dimensions --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`,
+  )
+  const on = await runEngine('audit', { args: {}, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Approve' }) } })
+  assert.doesNotMatch(command(on, 'step:start'), /--no-dimensions/)
+})
+
+/** A dimension task as the binary prints it. @param {string} name @param {string} model @param {string} [agentType] */
+const dimension = (name, model, agentType) => ({
+  id: `dimension-1-${name}`,
+  label: `dimension ${name} · whole scope`,
+  model,
+  kind: 'dimension',
+  ...(agentType ? { agentType } : {}),
+  promptFile: `${RUN}/tasks/dimension-1-${name}.md`,
+  schemaFile: `${RUN}/tasks/dimension-1-${name}.schema.json`,
+  answerFile: `${RUN}/answers/dimension-1-${name}.json`,
+})
+
+test('a dimension runs on the model and the agent the binary named, the Rust ones on craft’s own agents', async () => {
+  const answer = { lens: 'd', findings: [], evidence: 'Evidence: read' }
+  const run = await runEngine('audit', {
+    args: {},
+    script: {
+      'step:resolve': RESOLVED,
+      'step:start': pending(RUN, [
+        dimension('architecture', 'opus'),
+        dimension('rust-security', 'opus', 'rust-security-scanner'),
+        dimension('rust-miri', 'opus', 'rust-miri'),
+        dimension('rust-crate-decomposition', 'opus', 'rust-architecture-reviewer'),
+      ]),
+      'dimension architecture · whole scope': writes(answer),
+      'dimension rust-security · whole scope': writes(answer),
+      'dimension rust-miri · whole scope': writes(answer),
+      'dimension rust-crate-decomposition · whole scope': writes(answer),
+      'step:submit:1': done(RUN, { verdict: 'Approve' }),
+    },
+  })
+  const typeOf = (/** @type {string} */ name) => run.calls.find(c => c.label === `dimension ${name} · whole scope`)?.opts.agentType
+  assert.equal(typeOf('architecture'), 'craft:review-task', 'a language-independent dimension on the lean task agent')
+  assert.equal(typeOf('rust-security'), 'craft:rust-security-scanner')
+  assert.equal(typeOf('rust-miri'), 'craft:rust-miri')
+  assert.equal(typeOf('rust-crate-decomposition'), 'craft:rust-architecture-reviewer')
+  assert.equal(run.calls.find(c => c.label.startsWith('dimension architecture'))?.opts.model, 'opus')
+  assert.doesNotMatch(command(run, 'step:submit:1'), /--degraded/, 'every agent was there')
+})
+
+test('a Rust dimension whose agent this session lacks runs on the bare prompt, said as degraded to the binary', async () => {
+  const answer = { lens: 'd', findings: [], evidence: 'Evidence: read' }
+  const run = await runEngine('audit', {
+    args: {},
+    script: {
+      'step:resolve': RESOLVED,
+      'step:start': pending(RUN, [dimension('rust-security', 'opus', 'rust-security-scanner')]),
+      'dimension rust-security · whole scope': (/** @type {{ prompt: string, opts: { agentType?: string } }} */ c) => {
+        if (c.opts.agentType === 'craft:rust-security-scanner')
+          throw new Error("Agent type 'craft:rust-security-scanner' not found. Available agents: general-purpose")
+        return writes(answer)(c)
+      },
+      'step:submit:1': done(RUN, { verdict: 'Approve' }),
+    },
+  })
+  assert.match(command(run, 'step:submit:1'), /--degraded .*craft:rust-security-scanner/)
+})
+
+test('the dimensions the binary names NOT RUN are said in the answer of a pass they leave INCOMPLETE', async () => {
+  const more = {
+    verdict: 'Warning (INCOMPLETE)',
+    resume: 'r',
+    dimensionsNotRun: ['rust-security: NOT RUN (it said it could not run: cargo-audit not installed)'],
+  }
+  const run = await runEngine('audit', { args: {}, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, more) } })
+  assert.match(run.report, /^## Audit\n\n⚠️ INCOMPLETE — verdict Warning \(INCOMPLETE\): /)
+  assert.ok(run.report.includes('Dimensions NOT RUN: rust-security: NOT RUN (it said it could not run: cargo-audit not installed).'), run.report)
+  assert.ok(run.report.includes(`craft:audit run=${RUN}`), run.report)
+})

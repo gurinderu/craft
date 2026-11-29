@@ -48,7 +48,7 @@ fn the_verdict_is_the_worst_confirmed_severity_and_incomplete_when_something_was
     );
 }
 
-pub(super) fn state(files: &[&str]) -> AuditState {
+pub(crate) fn state(files: &[&str]) -> AuditState {
     let tracked: Vec<Tracked> = files
         .iter()
         .map(|p| Tracked {
@@ -68,6 +68,7 @@ pub(super) fn state(files: &[&str]) -> AuditState {
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
         gate_cut: false,
+        dimensions: None,
         phase: Phase::Done,
         pass: 1,
         tasks: Vec::new(),
@@ -164,6 +165,7 @@ fn the_tiers_are_counted_confirmed_suspected_refuted_unverified() {
         unjudged: Vec::new(),
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
     };
     assert_eq!(sum.tiers(), [2, 1, 1, 2]);
 }

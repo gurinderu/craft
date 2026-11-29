@@ -1,5 +1,5 @@
-//! The run moved on: a pass's lens agents handed out, then the verifiers of what they found, then
-//! its end.
+//! The run moved on: a pass's lens agents and the dimensions not yet run handed out, then the
+//! verifiers of what they found, then its end.
 
 use craft_review::profile::Profile;
 use craft_step::Model;
@@ -64,7 +64,41 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
         task.agent_type = p.agent_of(&job.lens);
         s.tasks.push(task);
     }
+    open_dimensions(s)?;
     s.phase = Phase::Lens;
+    Ok(())
+}
+
+/// Hands out each dimension the run selected that no task ran yet, outside the lens-agent budget
+/// (realm @nick/craft, node #774); none when they are turned off.
+fn open_dimensions(s: &mut AuditState) -> Result<(), AuditError> {
+    let Some(d) = s.dimensions.as_ref().filter(|d| !d.skipped) else {
+        return Ok(());
+    };
+    let todo: Vec<String> = d
+        .selected
+        .iter()
+        .filter(|n| !crate::dimensions::said::answered(&s.tasks, n))
+        .cloned()
+        .collect();
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let ctx = prompts::context(s);
+    let schema = prompts::dimension_schema()?;
+    for name in todo {
+        let (model, agent) = crate::dimensions::runs_on(&name);
+        let mut task = Task::new(
+            format!("dimension-{}-{name}", s.pass),
+            format!("dimension {name} · whole scope"),
+            prompts::dimension_prompt(&ctx, s, &name)?,
+            model,
+            schema.clone(),
+            AuditKind::Dimension { name },
+        );
+        task.agent_type = agent;
+        s.tasks.push(task);
+    }
     Ok(())
 }
 
@@ -79,7 +113,7 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
         s.phase = Phase::Done;
         return Ok(true);
     }
-    let found = pool::pool(&s.seeds, &s.tasks);
+    let found = pool::pool(&s.seeds, &s.tasks, &s.scout);
     let groups = pool::batches(&found, &s.tasks);
     let ctx = prompts::context(s);
     let schema = prompts::verify_schema()?;

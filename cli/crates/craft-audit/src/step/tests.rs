@@ -2,6 +2,7 @@
 //! answer files and the store's writer faked.
 
 mod budget;
+mod dimensions;
 mod ending;
 mod halt;
 mod kept;
@@ -102,6 +103,7 @@ pub(super) fn args(lens_agents: Option<usize>) -> Args {
 
 pub(super) fn open(s: &Scratch, args: Args, w: &Fake) -> Value {
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args,

@@ -6,7 +6,9 @@
 //! `unread.txt` beside the report, and a resume reads it. The unverified Low and Info findings are
 //! counted here and listed in `unverified.md`, as the review holds them apart. The mechanical
 //! gate the start ran speaks first (realm @nick/craft, nodes #759, #487): red, it is the verdict,
-//! Block, and no lens ran; left unknown, it holds an Approve at Warning and says why.
+//! Block, and no lens ran; left unknown, it holds an Approve at Warning and says why. A dimension
+//! that did not run though it could holds an Approve at Warning too, and leaves the pass INCOMPLETE
+//! until a resume runs it (realm @nick/craft, node #774).
 
 use craft_review::profile::Profile;
 use craft_review::settle::Tier;
@@ -112,7 +114,7 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
     let jobs = all.len();
     let gate = gate_said(s, &all);
     let todo = plan::unanswered(all, &s.tasks);
-    let pool = crate::pool::pool(&s.seeds, &s.tasks);
+    let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
     let settled = crate::pool::settle(&pool, &s.tasks);
     let unjudged = crate::pool::unjudged(&pool, &s.tasks);
     let unread = if gate.red() {
@@ -135,17 +137,18 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
             .map(|p| (p.id.clone(), crate::lenses::left(p)))
             .collect(),
         gate,
+        dimensions: crate::dimensions::said(s),
     };
     sum.verdict = if sum.gate.red() {
         BLOCK.to_owned()
     } else if jobs == 0 {
         NOTHING.to_owned()
     } else {
-        let held = sum.gate.line.is_some();
+        let held = sum.gate.line.is_some() || sum.dimension_open();
         verdict(&sum.settled, sum.incomplete(), held)
     };
     sum
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

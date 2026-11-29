@@ -1,7 +1,7 @@
 ---
 name: audit
 description: >-
-  Audit a whole project in any language — every git-tracked file of the checkout as it stands, not a diff — through the `craft:audit` workflow: the Rust/Nix gate once over all of it (red: Block), each file to its profile (Rust, Nix, SQL, general), batches of whole files under a byte budget, every Medium-and-above finding verified, one report with a verdict. No sampling: what the budget did not buy or what failed is counted unread (unread.txt), the verdict INCOMPLETE, and run= reads just that. Posts nothing to a PR or issues; findings go to addressing-findings. Claude Code: the main session's Workflow tool, never a subagent; OpenCode: the audit tool (/audit); not in Codex. Use for code no diff review ever read — a release, a repository taken over, a part of a project (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or a PR (the review workflow); Miri, cargo-audit, semver or unused crates of a Rust crate stay with rust-audit for now.
+  Audit a whole project in any language — every tracked file as it stands, not a diff — through the `craft:audit` workflow: the Rust/Nix gate once (red: Block), each file to its language profile in batches of whole files, and one agent per dimension over the whole scope (architecture, dead code, duplication, test health; with Rust also security, Miri, semver, build matrix, deps, unused crates, crate decomposition); Medium and above verified, one report, one verdict. No sampling: what the budget skipped or what failed is unread (unread.txt), a dimension not run is named NOT RUN, the verdict INCOMPLETE, and run= reads just that. Posts nothing; findings go to addressing-findings. Claude Code: the main session's Workflow tool, never a subagent; OpenCode: the audit tool (/audit); not in Codex. Use for code no diff review read — a release, a repo taken over, a part (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or a PR (the review workflow).
 ---
 
 # audit — the whole project, as it stands
@@ -42,6 +42,30 @@ workflow (what one Bash call leaves it; the binary's own `craft audit run` gives
 never runs the gate again; a start stopped during the gate opens no lens, and is gone on with only
 by a new audit — `run=` on it says so instead of resuming.
 
+## The dimensions
+
+Beside the lenses, outside the `lensAgents` budget and after the gate (none over a red one), the
+audit hands out one agent per **dimension**, each over the whole audited scope at once:
+
+- in any language: **architecture** (cycles between directories, layer leaks, god modules),
+  **dead-code**, **duplication** and **test-health**. When `codebase-memory-mcp` answers, the
+  binary indexes the checkout as the review does and gives architecture the calls between
+  directories and their cycles, dead-code the functions no caller outside a test file calls, and
+  test-health those no test file calls — counts and short lists, leads to confirm in the code;
+  without it, the prompt says so and the agent builds its picture itself;
+- with Rust, those `rust-audit` runs: **rust-security** (cargo-audit, cargo-deny, cargo-geiger, on
+  the `craft:rust-security-scanner` agent), **rust-miri** (only when an audited file holds `unsafe`, on
+  `craft:rust-miri`), **rust-semver** (only for a library crate meant for publishing),
+  **rust-build-matrix**, **rust-deps**, **rust-unused-crates** (each candidate goes to a verifier
+  told to prove it used) and **rust-crate-decomposition** (on `craft:rust-architecture-reviewer`). A host
+  without one of those agents runs the bare prompt and says so.
+
+Each answers with what it read and ran (`evidence`); its findings are verified from Medium up as
+a lens's are. One that did not run — a tool it needs missing, an answer with no evidence, an agent
+that died — is **NOT RUN** with its reason: it holds a clean verdict at Warning, the pass is
+INCOMPLETE, and `run=` runs it again. Miri and semver where the project does not need them are
+named "not needed". `dimensions=false` runs none, and the report names them skipped.
+
 ## When to use
 
 - The whole project, or a part of it, was never read by a review — a repository you take over,
@@ -49,9 +73,8 @@ by a new audit — `run=` on it says so instead of resuming.
 - Any language: one audit covers every profile the project's files fall under, in one run.
 - **Not** for a change: a branch or a PR goes to the `craft:review` workflow, which reads the
   diff and builds on earlier rounds.
-- **Not yet** for the Rust-only dimensions — Miri, cargo-audit/deny/geiger, semver, unused crates,
-  the build matrix, inter-crate contracts: those stay with the `craft:rust-audit` workflow until
-  the audit carries them. Run both when you need both.
+- **Not yet** for test coverage and doctests, inter-crate contracts or a per-crate review of a Rust
+  workspace: those stay with the `craft:rust-audit` workflow.
 
 ## Launch
 
@@ -59,7 +82,7 @@ In Claude Code the main session launches the `craft:audit` workflow: it needs th
 subagent and Codex do not have. In OpenCode the `audit` tool (`/audit`) runs the same audit through the
 craft binary (`craft audit run --backend opencode`), each task a child session of the calling session;
 its arguments are the binary's flags by name — `path` (space-separated), `batch-bytes`, `lens-agents`,
-`cwd`, `run` — and it answers with the binary's own lines (below). The workflow's arguments, all optional:
+`cwd`, `run`, and `dimensions` (`false` for `--no-dimensions`) — and it answers with the binary's own lines (below). The workflow's arguments, all optional:
 
 | Argument | What it does |
 |---|---|
@@ -67,13 +90,14 @@ its arguments are the binary's flags by name — `path` (space-separated), `batc
 | `batchBytes` | The bytes of whole files one lens agent reads at most (default 150000); a larger file is read alone. |
 | `lensAgents` | The lens agents one pass buys at most, in order. Absent: one of each lens over each batch. The rest is counted unread, never sampled away. |
 | `gate` | `false` runs no mechanical gate: clippy and `nix flake check` build the project's code (build scripts, proc macros, flake checks run as you), so skip them for a checkout you do not trust. The report names the gate as skipped. Default `true`. |
+| `dimensions` | `false` runs no dimension (above); the report names them skipped. Default `true`. |
 | `repo` | The absolute path of the checkout to audit; default the session's. |
 | `run` | The absolute path of a run directory, alone: goes on with that audit (see below). |
 | `craftBin`, `craftRoot` | A local craft build and plugin root, for working on craft itself. |
 
-An argument it does not take, a start argument beside `run` (`gate` included), a budget that is
-not a positive whole number, or a `gate` that is not `true` or `false` is refused before anything
-runs. On a large project, set `lensAgents` to what you
+An argument it does not take, a start argument beside `run` (`gate` and `dimensions` included), a
+budget that is not a positive whole number, or a `gate` or `dimensions` that is not `true` or
+`false` is refused before anything runs. On a large project, set `lensAgents` to what you
 are willing to spend on one pass: the audit reads what it bought, names the rest, and the next
 pass reads it.
 
@@ -86,13 +110,16 @@ counts: `unread` (files no answered lens read), `unjudged` (findings whose verif
 workflow to copy it. Beside it, in the run directory:
 
 - `report.md` — the `## Verdict` block (with the gate's line when it is red or unknown), the
-  `## Gate` section, the findings by severity, and per profile the lenses the audit did not run.
+  `## Gate` section, the `## Dimensions` section (each dimension ran with its findings, not
+  needed, or NOT RUN with why), the findings by severity, and per profile the lenses the audit did
+  not run.
 - `unread.txt` — the files left unread, one a line, present only when there are any.
 - `unverified.md` — the Low and Info findings no verifier checked.
 
-The verdict is Block on a red gate or a confirmed Critical or High, Warning on a confirmed Medium
-or an unknown gate, Approve otherwise — and **INCOMPLETE** in place of Approve (or beside a red verdict) while any file is
-unread or any finding unjudged. An INCOMPLETE audit is not a clean one: say so, and go on with it.
+The verdict is Block on a red gate or a confirmed Critical or High, Warning on a confirmed Medium,
+an unknown gate or a dimension NOT RUN, Approve otherwise — and **INCOMPLETE** in place of Approve
+(or beside a verdict) while any file is unread, any finding unjudged or any dimension NOT RUN that
+could have run. The answer names the dimensions NOT RUN. An INCOMPLETE audit is not a clean one: say so, and go on with it.
 
 ## Going on with a run
 
@@ -100,7 +127,8 @@ Launch `craft:audit` with `run=<the run directory>` and nothing else (in OpenCod
 `run` alone). It does what the run needs:
 
 - a run stopped on the account's usage limit, or interrupted, goes on where it stood;
-- a finished pass that left files unread or findings unjudged opens a new pass over just those;
+- a finished pass that left files unread, findings unjudged or dimensions NOT RUN opens a new pass
+  over just those;
 - a finished pass whose record did not land files it again.
 
 Each finished pass files one run record of the whole audit at that point.

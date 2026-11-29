@@ -15,10 +15,12 @@ mod args;
 
 pub use args::{Args, Recording};
 
-/// The state file's format: 2 holds the mechanical gate (realm @nick/craft, node #759). A run of an
-/// older format this one reads (1, written before the gate) is read as one whose profiles had no
-/// gate; any other is refused, not misread — as a binary that reads only 1 refuses 2.
-pub const STATE_VERSION: u32 = 2;
+/// The state file's format: 2 holds the mechanical gate (realm @nick/craft, node #759), 3 the
+/// dimensions and their tasks (node #774). A run of an older format this one reads is read as one
+/// without what came after it — 1 as one whose profiles had no gate, 1 and 2 as one with no
+/// dimension, which no resume adds —; any other is refused, not misread, as a binary that reads
+/// only 2 refuses 3.
+pub const STATE_VERSION: u32 = 3;
 
 /// The formats this binary reads.
 const READS: std::ops::RangeInclusive<u32> = 1..=STATE_VERSION;
@@ -86,6 +88,10 @@ pub struct AuditState {
     /// and no resume goes on with the run, which would never run the gate again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gate_cut: bool,
+    /// The language-independent dimensions (realm @nick/craft, node #774); none in a state written
+    /// before them, whose run has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<crate::dimensions::Dimensions>,
     pub phase: Phase,
     /// The pass it is in: the first reads what the budget buys, each resume of a finished run
     /// reads what the passes before left unread.

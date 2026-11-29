@@ -7,6 +7,7 @@ use crate::batch::Tracked;
 use crate::kind::AuditKind;
 use crate::state::Task;
 
+mod dimension;
 mod rendered;
 
 pub(super) fn ctx(root: Option<String>) -> PromptContext {

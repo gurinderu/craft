@@ -66,8 +66,8 @@ pub(super) fn stopped(dir: &Path, s: &AuditState) -> Value {
     out
 }
 
-/// A finished run submitted again: with `--resume`, a new pass over the jobs no task answered and
-/// the findings whose verifier died, or, with nothing left, its record filed again when it records
+/// A finished run submitted again: with `--resume`, a new pass over the jobs no task answered, the
+/// findings whose verifier died and the dimensions that did not run though they could, or, with nothing left, its record filed again when it records
 /// and that record did not land; anything else is refused as done, a run its red gate ended
 /// before any lens as such.
 ///
@@ -86,9 +86,12 @@ pub(super) fn finished_again(
     // A red gate ended the run before any lens: no resume runs one over it, nor the gate again.
     let red = s.gate.exit().is_some();
     let unread = !plan::unanswered(plan::jobs(&s.scout, &profiles), &s.tasks).is_empty();
-    let pool = crate::pool::pool(&s.seeds, &s.tasks);
+    let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
     let unjudged = !crate::pool::unjudged(&pool, &s.tasks).is_empty();
-    if !red && (unread || unjudged) {
+    let dimension = crate::dimensions::said(s)
+        .iter()
+        .any(crate::dimensions::Said::open);
+    if !red && (unread || unjudged || dimension) {
         s.pass += 1;
         s.stopped = None;
         advance::open_pass(s, &profiles)?;

@@ -207,7 +207,7 @@ calling session on the agent and model the binary names, the agents OpenCode lis
 calling session's model unless `models` or `CRAFT_OPENCODE_MODELS` names one, at most `concurrency`
 children at once; on 1.x a native TUI notification shows their progress, on 2.x the footer line. The
 tools' arguments are the binary's flags by name: the audit's `path` (space-separated, one `--path` each),
-`batch-bytes`, `lens-agents`, `cwd` and `run`; the triage's `report`, `pr`, `base`, `pr-base`, `repo`,
+`batch-bytes`, `lens-agents`, `cwd`, `run` and `dimensions` (`false`: `--no-dimensions`); the triage's `report`, `pr`, `base`, `pr-base`, `repo`,
 `prior-ledger`, `prior-decisions` (files: `-` is refused, the binary's stdin carries the replies) and
 `run`. The binary files each run's record. The answer is the binary's — the audit's verdict and report
 path, the triage's plan file — and a run that did not finish is titled `stopped` or `INCOMPLETE` and

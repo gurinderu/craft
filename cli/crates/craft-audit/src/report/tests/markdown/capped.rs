@@ -20,6 +20,7 @@ fn a_finding_its_harm_capped_to_low_whose_verifier_died_is_listed_as_unjudged_no
         unjudged: vec![0],
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
     };
     assert!(sum.held().is_empty());
     let md = markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
@@ -47,6 +48,7 @@ fn only_an_unverified_finding_whose_lens_rated_it_otherwise_is_noted_as_capped()
         unjudged: vec![1],
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
     };
     let md = markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
     assert!(

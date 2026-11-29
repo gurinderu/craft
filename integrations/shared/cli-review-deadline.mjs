@@ -11,7 +11,7 @@ import { deadlineMsFor, retryFloorMs } from './review-deadlines.mjs'
 
 // The binary's task kinds (`TaskKind`, cli/crates/craft-review/src/state.rs) by the engine phase whose deadline the
 // engine gives the same agent: the scout, the memory's recall and the index warm-up earlier releases set beside it; the lenses with the
-// consumer's own agents and the unit-mode coordinator; the dedup and the verifiers; the prior round's adjudicators,
+// consumer's own agents, the unit-mode coordinator and an audit's dimensions; the dedup and the verifiers; the prior round's adjudicators,
 // carry-checks and red team; the critic and the memory's judges. A kind not named here takes the default.
 const KIND_PHASE = new Map([
   ['scout', 'Scout'],
@@ -21,6 +21,7 @@ const KIND_PHASE = new Map([
   ['criticLens', 'Lenses'],
   ['extra', 'Lenses'],
   ['seam', 'Lenses'],
+  ['dimension', 'Lenses'],
   ['dedup', 'Verify'],
   ['verify', 'Verify'],
   ['verifyBatch', 'Verify'],

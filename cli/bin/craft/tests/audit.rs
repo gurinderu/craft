@@ -73,6 +73,8 @@ pub(crate) fn craft(s: &Scratch, args: &[&str]) -> Output {
         .args(args)
         .env("HOME", &s.home)
         .env("CLAUDE_CODE_SESSION_ID", "s-9")
+        // No code graph is asked unless a test puts one in place.
+        .env("CRAFT_CODE_GRAPH", "")
         .output()
         .unwrap()
 }
@@ -98,7 +100,11 @@ pub(crate) fn start(s: &Scratch, extra: &[&str]) -> Value {
         "--record",
         "9.9.9",
     ];
-    args.extend_from_slice(extra);
+    // The lens passes these tests drive run no dimension; `audit/dimensions.rs` runs them.
+    if !extra.contains(&"--dimensions") {
+        args.push("--no-dimensions");
+    }
+    args.extend(extra.iter().filter(|a| **a != "--dimensions"));
     ok(&craft(s, &args))
 }
 

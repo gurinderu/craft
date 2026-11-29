@@ -51,6 +51,16 @@ pub(super) fn outcome(step: &Value) -> Result<Outcome, String> {
             "{unjudged} finding(s) at Medium or above were left unjudged."
         ));
     }
+    let dims: Vec<&str> = step
+        .get("dimensionsNotRun")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    if !dims.is_empty() {
+        lines.push(format!("Dimensions NOT RUN:\n- {}", dims.join("\n- ")));
+    }
     if let Some(held) = step.get("unverifiedLow") {
         lines.push(format!(
             "{} unverified Low and Info finding(s) are held apart in {}.",
@@ -81,7 +91,10 @@ fn unjudged(step: &Value) -> u64 {
     step.get("unjudged").and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// Whether a finished audit left files unread or findings unjudged, which a resume reads.
+/// Whether a finished audit left files unread, findings unjudged or a dimension it could have run
+/// (its verdict then INCOMPLETE), which a resume reads, judges or runs.
 pub(super) fn leaves_work(step: &Value) -> bool {
-    step.get("unread").is_some() || unjudged(step) > 0
+    step.get("unread").is_some()
+        || unjudged(step) > 0
+        || text(step, "verdict").contains("INCOMPLETE")
 }

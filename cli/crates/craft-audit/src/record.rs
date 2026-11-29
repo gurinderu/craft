@@ -1,6 +1,6 @@
 //! The run record an audit files, one per finished pass, named `audit` among the store's workflow
 //! records: its verdict, its findings' severity mix after verification, what it read and what it
-//! did not, its mechanical gate, and what did not run.
+//! did not, its mechanical gate, its dimensions, and what did not run.
 
 use serde_json::{Map, Value, json};
 
@@ -33,12 +33,23 @@ fn findings(sum: &Summary) -> Value {
     json!({"total": standing.len(), "bySeverity": by})
 }
 
-/// What did not run: the gate turned off, every lens a red gate kept from running, the files left
-/// unread, the findings at Medium and above left unjudged.
+/// What did not run: the gate turned off, every lens a red gate kept from running, the dimensions
+/// turned off, each other dimension not run, the files left unread, the findings at Medium and
+/// above left unjudged.
 fn not_run(s: &AuditState, sum: &Summary) -> Vec<String> {
     let mut out = Vec::new();
     if !s.gate.skipped.is_empty() {
         out.push("audit:gate-skipped".to_owned());
+    }
+    if s.dimensions.as_ref().is_some_and(|d| d.skipped) {
+        out.push("audit:dimensions-skipped".to_owned());
+    } else {
+        out.extend(
+            sum.dimensions
+                .iter()
+                .filter(|d| d.not_run())
+                .map(|d| format!("audit:dimension:{}", d.name)),
+        );
     }
     for (profile, lenses) in &sum.gate.not_run {
         out.extend(
@@ -54,6 +65,24 @@ fn not_run(s: &AuditState, sum: &Summary) -> Vec<String> {
         out.push(format!("audit:unjudged-findings:{}", sum.unjudged.len()));
     }
     out
+}
+
+/// Each dimension as the record carries it: its name, `ran` with its findings, `not-run` or
+/// `not-needed` with why.
+fn dimensions(sum: &Summary) -> Value {
+    use crate::dimensions::Status;
+    sum.dimensions
+        .iter()
+        .map(|d| match &d.status {
+            Status::Ran { findings } => {
+                json!({"name": d.name, "status": "ran", "findings": findings})
+            }
+            Status::NotRun { why, .. } => json!({"name": d.name, "status": "not-run", "why": why}),
+            Status::NotNeeded { why } => {
+                json!({"name": d.name, "status": "not-needed", "why": why})
+            }
+        })
+        .collect()
 }
 
 /// The record of the audit `s` as `sum` says it.
@@ -83,6 +112,7 @@ pub fn run_record(s: &AuditState, sum: &Summary) -> Value {
             "answered": sum.answered,
             "tiers": {"confirmed": confirmed, "suspected": suspected, "refuted": refuted, "unverified": unverified},
             "heldUnverified": sum.held().len(),
+            "dimensions": dimensions(sum),
         },
         "gate": gate::record(s),
         "notRun": not_run(s, sum),

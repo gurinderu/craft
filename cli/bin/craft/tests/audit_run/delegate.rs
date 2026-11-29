@@ -37,7 +37,13 @@ fn delegated_tasks_use_the_same_answer_loop_and_never_spawn_the_host() {
             continue;
         }
         assert_eq!(event["cwd"], json!(repo));
-        let answer = json!({"lens": "l", "findings": []});
+        // A dimension names what it read and ran; a lens's schema holds no such field.
+        let dimension = event["id"].as_str().unwrap().starts_with("dimension-");
+        let answer = if dimension {
+            json!({"lens": "l", "findings": [], "evidence": "Evidence: read the tree"})
+        } else {
+            json!({"lens": "l", "findings": []})
+        };
         writeln!(
             input,
             "{}",

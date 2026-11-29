@@ -108,3 +108,23 @@ test('a stopped audit is titled stopped, and a resume passes only its run direct
   assert.equal(answer.title, 'craft audit: stopped')
   assert.deepEqual(argvOf(dir).slice(7), ['--run', '/r', '--agents', 'review-task,rust-reviewer'])
 })
+
+test('dimensions "false" is the binary\'s --no-dimensions, "true" or none passes nothing, anything else is refused before the binary', async () => {
+  for (const [given, tail] of /** @type {[string | undefined, string[]][]} */ ([
+    ['false', ['--no-dimensions']],
+    ['true', []],
+    [undefined, []],
+  ])) {
+    const dir = binary()
+    await audit().run(fakeHost(), given === undefined ? {} : { dimensions: given }, { sessionID: 'ses_caller' })
+    assert.deepEqual(argvOf(dir), [
+      ...['audit', 'run', '--backend', 'opencode', '--events', 'json', '--delegate'],
+      ...tail,
+      ...['--agents', 'review-task,rust-reviewer'],
+    ])
+  }
+  const dir = binary()
+  const answer = await audit().run(fakeHost(), { dimensions: 'off' }, { sessionID: 'ses_caller' })
+  assert.deepEqual(answer, { title: 'craft audit: INCOMPLETE', output: 'dimensions="off" refused: not "true" or "false". Nothing ran.' })
+  assert.ok(!fs.existsSync(path.join(dir, 'argv')), 'the binary never ran')
+})
