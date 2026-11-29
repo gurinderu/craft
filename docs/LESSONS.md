@@ -46,7 +46,7 @@ toolchains.
 It was queued for adoption and dropped on inspection. craft's fanned-out agents are **read-only**
 reviewers and scanners — `triage-findings` explicitly makes no edits — and every one already carries
 "tool absent → note it and continue, never fail" (`agents/rust-security-scanner.md`,
-`agents/rust-miri.md`, the build-matrix prompt in `workflows/rust-audit.js`). An agent told not to
+`agents/rust-miri.md`, the build-matrix prompt of the since-retired `rust-audit` workflow). An agent told not to
 fail has no motive to repair anything: the pressure that produced the incident is absent. The rule
 would have added prohibition text that never fires.
 

@@ -19,8 +19,8 @@ drives the review itself, each task its own `codex exec --ephemeral -s read-only
 -C <repo> -`, the prompt on stdin. Codex has no agent types, so a task naming a craft agent runs with that agent's
 prompt body from `integrations/claude-code/agents/` (a real directory in the plugin root) before its own prompt; and
 Codex sends `--output-schema` in the API's strict mode, so a task schema with optional fields is handed over as a
-strict copy and the nulls it forces are dropped from the answer. The other workflow engines (`rust-audit`,
-`triage-findings`) are Claude Code only.
+strict copy and the nulls it forces are dropped from the answer. The other workflow engines (`triage-findings`,
+`audit`) are Claude Code only.
 
 ## Sandbox on Ubuntu 24.04 (bwrap: loopback: Failed RTM_NEWADDR)
 

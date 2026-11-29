@@ -1,9 +1,9 @@
 # Observability — craft run records
 
-Every `review` / `audit` / `rust-audit` / `triage-findings` run writes a structured record to a global
+Every `review` / `audit` / `triage-findings` run writes a structured record to a global
 per-user store so runs can be studied later. A `review` run's record is filed by the `craft`
 binary the workflow drives, under the name `review` with `driver: 'cli'`; a store also keeps what retired engines filed — the JS `review` (no `driver`),
-`cli-review`, `rust-review`, `nix-review`, `adversarial-review` — and the readers still read them.
+`cli-review`, `rust-review`, `nix-review`, `adversarial-review`, `rust-audit` — and the readers still read them.
 
 ## Store
 
@@ -62,8 +62,8 @@ With no flag the report names the engines it spans **before** any rate, and says
 cannot separate them — a caveat under the numbers arrives after they have been read as a
 before/after. `engineRevision` is not in `indexProjection`: nothing outside the write script can stamp it, so as
 an index column it would only ever be whatever a caller guessed, and the one engine-aware reader
-loads the detail files anyway. This is also why every record-filing engine — `review` (through the
-`craft` binary), `rust-audit`, `triage-findings` — writes through
+loads the detail files anyway. This is also why every record-filing engine — `review`, `triage-findings` and `audit` (through the
+`craft` binary; a run it never finished by the logger) — writes through
 `integrations/shared/craft-log-run.mjs` rather than instructing a model to assemble the record: an engine that
 computes the fields from a prompt cannot produce this one at all, so every record it files is
 excluded from `--engine latest` by construction. The JS engines' shared write path is
@@ -74,7 +74,7 @@ selection, and its runs by kind give each workflow's depth and lens scope with t
 the runs whose cost is usable — the report's rule, a run filed in parts priced by every part's share summed once — the others counted by why.
 Records written before these fields carry `null` and are outside any filter.
 
-Workflows add: `scout`, `dimensions[]`, `verification {candidates, judged, confirmed, suspected, refuted, unverified, died, refuteRate}` (`refuteRate` is over what was *judged*. When nothing was, the engines differ: `rust-audit` records `null` — a run whose verifiers all died reports no rate rather than a rate of zero — while `review` records `0`, as the retired `adversarial-review` did (`refuteRate()` in `integrations/shared/run-record.mjs`, the binary's `refute_rate` alike), and `craft runs retro` averages that `0` into the workflow's `avg refute` as it skips a `null`; `unverified` counts candidates no verifier ever judged — an unchecked Low/Info the engine spends no verifier on — and is reported **beside** `candidates`, not inside it, so it is outside the rate),
+Workflows add: `scout`, `dimensions[]`, `verification {candidates, judged, confirmed, suspected, refuted, unverified, died, refuteRate}` (`refuteRate` is over what was *judged*. When nothing was, the engines differ: the retired `rust-audit` recorded `null` — a run whose verifiers all died reports no rate rather than a rate of zero — while `review` records `0`, as the retired `adversarial-review` did (`refuteRate()` in `integrations/shared/run-record.mjs`, the binary's `refute_rate` alike), and `craft runs retro` averages that `0` into the workflow's `avg refute` as it skips a `null`; `unverified` counts candidates no verifier ever judged — an unchecked Low/Info the engine spends no verifier on — and is reported **beside** `candidates`, not inside it, so it is outside the rate),
 `notRun[]`, `outputTokens` (indicative only: the turn's output spend read off `budget.spent()` while
 the engine ran — a shared **pool** that includes the main loop and any workflow running at the same
 time, **not** the run's own cost, which is `cost` below; null on a nested run, whose parent's record
@@ -87,19 +87,18 @@ first-pass's. It is therefore not a clean output-cost figure and must not be com
 types — `craft runs retro` splits it three ways on the PRESENCE and value of `round`: a
 first-pass pool (`round <= 1`), a re-review pool (`round > 1`), and a round-less pool for runs that
 carry no `round`. That third pool is keyed on the ABSENCE of the field, not on a cause the analyzer
-cannot know: only `review` stamps `round`, so every `rust-audit` / `triage-findings` run (and a retired
-`adversarial-review` one) is round-less, and even within `review` the retired JS engine's early-exit
+cannot know: only `review` stamps `round`, so every `triage-findings` run (and a retired
+`rust-audit` or `adversarial-review` one) is round-less, and even within `review` the retired JS engine's early-exit
 paths wrote `outputTokens` with no `round`. Each pool renders under a neutral, cause-free label —
 `(first-pass)`, `(re-review)`, `(round not recorded)` — and prints only when it holds runs, so a
 workflow that never stamps `round` shows just the round-less pool). The `scout`
-shape is workflow-specific — rust-audit records `{baseRef, crateCount, changedCrateCount, edgeCount, hasUnsafe}`;
-the retired engines recorded `{size, lenses, model, maxRounds, verifyVotes}` (rust-review) and
+shape is workflow-specific — the retired engines recorded `{baseRef, crateCount, changedCrateCount, edgeCount, hasUnsafe}` (rust-audit), `{size, lenses, model, maxRounds, verifyVotes}` (rust-review) and
 `{size, lenses, indexed, batch}` (adversarial-review); see each workflow's `logRun`/record assembly
 (the review's: the binary's telemetry) for the exact fields.
-When a craft agent type was not registered in the session, `rust-audit` records it — as the retired
+When a craft agent type was not registered in the session, the retired `rust-audit` recorded it — as the retired
 JS `review` did, the same way: `agentUnavailable[]` (the agent types the run learned are missing, sorted) and
 `agentFallbacks` (per agent type, dispatches the generic subagent answered after the agent came back
-empty or with an unrecognised "not found"). `rust-audit` also folds in what each nested review said in
+empty or with an unrecognised "not found"). `rust-audit` also folded in what each nested review said in
 its "Reviewer agent unavailable" section. Records written before this by `review` carry
 `reviewerAgentUnavailable[]` (profile ids) and `reviewerAgentFallbacks` (per profile id);
 `craft runs retro` reads both shapes and ranks the result in its Agent unavailable section.
@@ -186,7 +185,7 @@ it finds none or two. The records come from the run itself: each logger agent (l
 review's record, which the `craft` binary files with no logger agent, is found through the step that
 names it. The agents
 are split by engine first: an agent of a nested engine carries the phase `▸ craft:<engine>` (or
-`▸ craft:<engine> #<n>` for a further instance — rust-audit nests one review per crate, the
+`▸ craft:<engine> #<n>` for a further instance — the retired rust-audit nested one review per crate, the
 retired rust-review and nix-review entries nested `review`), and an agent without it belongs to the top-level
 engine. A nested engine's record must be that engine's (its `name`), or the whole run is refused; a
 nested engine that filed no record counts under the top-level engine, with a warning, and the cost it
@@ -248,7 +247,7 @@ Workflow scripts are sandboxed (no filesystem, no clock), so they assemble the r
 hand it to a cheap **logger agent** whose whole job is transport: it stages the record through a
 per-run `mktemp` file and runs `integrations/shared/craft-log-run.mjs`, which computes every field
 (`ts`/`project`/`commit`/`dirty`/`engineRevision`/`craftCommit`), names the file, appends the index
-line and verifies the readback. `rust-audit` and `triage-findings` go through that one path — the
+line and verifies the readback. The engines' INCOMPLETE records of a run the binary never finished go through that one path — the
 prompt itself is built by `integrations/shared/run-logging.mjs` and bundled into each. The `review` workflow's record
 is filed by the `craft` binary itself (`cli/crates/craft-store`), byte for byte as `integrations/shared/craft-log-run.mjs` files it and
 under the same index lock, with no logger agent and no node (`content/parity/store-cases.json` holds the two writers
@@ -277,7 +276,7 @@ means a record nobody can find; `⚠️ Telemetry incomplete` means the record i
 directory could not be folded into it. A run with both keeps the louder heading. Grepping for one
 fixed string will therefore miss the other.
 
-`review.js`, `rust-audit` and `triage-findings` render that section (from `telemetryLostSection` in
+`review.js`, `triage-findings.js` and `audit.js` render that section (from `telemetryLostSection` in
 `integrations/shared/review-coverage.mjs`, bundled into each).
 
 ### Launching an engine from a checkout
@@ -296,8 +295,8 @@ is never guessed from the working directory: that directory is the repository un
 jq -s 'group_by(.name)[] | {name: .[0].name, runs: length}' ~/.craft/runs/index.jsonl
 # everything that blocked
 jq 'select(.verdict | test("Block"))' ~/.craft/runs/index.jsonl
-# unused-crate verification refute rate over audit runs (from detail files)
-jq -s '[.[] | select(.name=="rust-audit") | .verification | select(.!=null)]' ~/.craft/runs/*-workflow-rust-audit.json
+# verification refute rate over review runs (from detail files)
+jq -s '[.[] | select(.name=="review") | .verification | select(.!=null)]' ~/.craft/runs/*-workflow-review.json
 ```
 
 Design rationale and accepted limitations were written up in a removed design spec. The current
