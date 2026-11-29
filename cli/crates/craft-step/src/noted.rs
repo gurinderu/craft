@@ -22,11 +22,38 @@ pub fn file(dir: &Path) -> PathBuf {
 /// # Errors
 /// When the file cannot be written.
 pub fn keep(dir: &Path, notes: &[String]) -> Result<(), HandoffError> {
-    let mut all = kept(dir);
-    let before = all.len();
+    replace(dir, notes, &[]).map(drop)
+}
+
+/// Keeps `notes` in place of each of `replaced` the run holds, and returns what it holds then: a
+/// host that keeps a round's notes as they arise (the Claude Code driver, realm @nick/craft, node
+/// #762) says a note again as more of the round's tasks fall back, and the note it kept before
+/// goes. Nothing is written when the notes do not change; the file goes when none is left.
+///
+/// # Errors
+/// When the file cannot be written.
+pub fn replace(
+    dir: &Path,
+    notes: &[String],
+    replaced: &[String],
+) -> Result<Vec<String>, HandoffError> {
+    let before = kept(dir);
+    let mut all: Vec<String> = before
+        .iter()
+        .filter(|n| !replaced.iter().any(|r| r.trim() == n.as_str()))
+        .cloned()
+        .collect();
     take::note(&mut all, notes);
-    if all.len() == before {
-        return Ok(());
+    if all == before {
+        return Ok(all);
+    }
+    if all.is_empty() {
+        return std::fs::remove_file(file(dir))
+            .map(|()| all)
+            .map_err(|source| HandoffError::Unwritable {
+                path: file(dir),
+                source,
+            });
     }
     let text = format!("{}\n", serde_json::to_string_pretty(&all)?);
     let (path, tmp) = (file(dir), dir.join("host-degraded.json.tmp"));
@@ -34,7 +61,8 @@ pub fn keep(dir: &Path, notes: &[String]) -> Result<(), HandoffError> {
         path: tmp.clone(),
         source,
     })?;
-    std::fs::rename(&tmp, &path).map_err(|source| HandoffError::Unwritable { path, source })
+    std::fs::rename(&tmp, &path).map_err(|source| HandoffError::Unwritable { path, source })?;
+    Ok(all)
 }
 
 /// The notes kept for the next submit: none without the file, and one saying so when it cannot be

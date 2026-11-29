@@ -220,6 +220,7 @@ test('two concurrent failures in one round leave the typed agent to the next rou
         throw new Error(long)
       }),
       'lens:c': failsTyped(() => null),
+      'step:note': ran({ run: RUN, kept: [] }),
       'step:submit:1': pending([task('b', 'rust-reviewer')]),
       'lens:b': writes,
       'step:submit:2': done(),

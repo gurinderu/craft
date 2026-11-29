@@ -14,7 +14,7 @@ import { stepRecorder } from './cli-step-record.mjs'
 import { binAndRoot } from './cli-step-binary.mjs'
 import { serveWith, serviceOf } from './cli-step-service.mjs'
 import { stepRounds } from './cli-step-loop.mjs'
-import { taskRunner } from './cli-review-task.mjs'
+import { keptTasks, noteStep } from './cli-step-noted.mjs'
 import { argumentRefused } from './cli-review-step.mjs'
 import { UNKNOWN_COMPLETION, stopCause } from './cli-review-stop.mjs'
 
@@ -91,7 +91,8 @@ async function drive(k, sb, o, craftVersion, at) {
   if (!('step' in first)) return first
   // A resumed run's repository, when none was given, is the one the binary names.
   if (!first.step.done && first.step.repo) at.repo ||= first.step.repo
-  const tasks = taskRunner({ ...sb, agent: limit.tasks(sb.agent) }, () => !!limit.seen())
+  const keep = noteStep(serve, sb.log, k.kind, where.bin, first.step.run)
+  const tasks = keptTasks({ ...sb, agent: limit.tasks(sb.agent) }, () => !!limit.seen(), keep)
   return stepRounds(first.step, roundsOf(k, sb, serve, where.bin, first.step.run, { tasks, limit }))
 }
 

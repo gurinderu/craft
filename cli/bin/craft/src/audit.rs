@@ -1,4 +1,4 @@
-//! `craft audit start | submit | status`: the audit of a whole project on the step protocol
+//! `craft audit start | submit | status | note`: the audit of a whole project on the step protocol
 //! (`craft_audit::step`; realm @nick/craft, node #588), each step printed as one JSON line; a run
 //! started with `--record` files its record in the run store itself when a pass ends.
 
@@ -29,6 +29,8 @@ pub enum AuditCommand {
     Submit(SubmitArgs),
     /// Print where an audit stands.
     Status(StatusArgs),
+    /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
+    Note(crate::noted::NoteArgs),
 }
 
 pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
@@ -37,6 +39,7 @@ pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
         AuditCommand::Start(a) => print(&step::start(&options(&a)?, &BoundedWriter)?),
         AuditCommand::Submit(a) => print(&submit(&a)?),
         AuditCommand::Status(a) => print(&status(&a.run)?),
+        AuditCommand::Note(a) => crate::noted::note(&a),
     }
 }
 
