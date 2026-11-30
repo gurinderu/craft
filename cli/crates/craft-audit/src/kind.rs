@@ -8,6 +8,14 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum AuditKind {
+    /// The one read of the project's memory, shared by every pass.
+    Recall {
+        cut: usize,
+        grouped: usize,
+    },
+    /// The review's decision-match or project-rule judge.
+    Match,
+    Rule,
     /// The lens `lens` of `profile` over its part's batch `batch`.
     Lens {
         profile: String,
@@ -21,7 +29,9 @@ pub enum AuditKind {
     },
     /// The language-independent dimension `name` over the whole audited scope (realm @nick/craft,
     /// node #774).
-    Dimension { name: String },
+    Dimension {
+        name: String,
+    },
 }
 
 /// An audit task's own fields: none.
@@ -35,6 +45,9 @@ impl craft_step::Kind for AuditKind {
 
     fn tag(&self) -> &'static str {
         match self {
+            Self::Recall { .. } => "recall",
+            Self::Match => "match",
+            Self::Rule => "rule",
             Self::Lens { .. } => "lens",
             Self::Verify { .. } => "verify",
             Self::Dimension { .. } => "dimension",
@@ -43,6 +56,17 @@ impl craft_step::Kind for AuditKind {
 
     /// A lens or verifier that said it could not read the code fails, its batch unread.
     fn blocked(task: &craft_step::Task<Self>, answer: &Value) -> Option<String> {
+        // Keep a partial dimension's candidates for independent verification (#714).
+        // Its missing criteria still make the dimension incomplete in report and record.
+        if matches!(task.kind, Self::Dimension { .. })
+            && crate::prompts::rubric::unread(task, answer).is_some()
+            && answer
+                .get("findings")
+                .and_then(Value::as_array)
+                .is_some_and(|f| !f.is_empty())
+        {
+            return None;
+        }
         crate::prompts::rubric::unread(task, answer).or_else(|| {
             craft_review::blocked::said(&task.schema, answer)
                 .map(|why| craft_review::blocked::failure(&why))
@@ -66,7 +90,11 @@ impl craft_step::Kind for AuditKind {
                         .into(),
                 );
             }
-            Self::Lens { .. } | Self::Dimension { .. } => {}
+            Self::Lens { .. }
+            | Self::Dimension { .. }
+            | Self::Recall { .. }
+            | Self::Match
+            | Self::Rule => {}
         }
         Ok(answer)
     }

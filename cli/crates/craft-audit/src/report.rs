@@ -115,7 +115,10 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
     let gate = gate_said(s, &all);
     let todo = plan::unanswered(all, &s.tasks);
     let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
-    let settled = crate::pool::settle(&pool, &s.tasks);
+    let settled = s.memory.as_ref().filter(|m| m.complete).map_or_else(
+        || crate::pool::settle(&pool, &s.tasks),
+        |m| m.findings.clone(),
+    );
     let unjudged = crate::pool::unjudged(&pool, &s.tasks);
     let unread = if gate.red() {
         Vec::new()

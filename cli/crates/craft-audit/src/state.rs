@@ -16,11 +16,10 @@ mod args;
 pub use args::{Args, Recording};
 
 /// The state file's format: 2 holds the mechanical gate (realm @nick/craft, node #759), 3 the
-/// dimensions and their tasks (node #774). A run of an older format this one reads is read as one
-/// without what came after it — 1 as one whose profiles had no gate, 1 and 2 as one with no
-/// dimension, which no resume adds —; any other is refused, not misread, as a binary that reads
-/// only 2 refuses 3.
-pub const STATE_VERSION: u32 = 3;
+/// dimensions and their tasks (node #774), 4 the decision memory and its judge handoffs. An older
+/// format reads without what came after it: 1 without a gate, 1–2 without dimensions, 1–3 without
+/// memory. A resume adds none of these. Any other version is refused, not misread.
+pub const STATE_VERSION: u32 = 4;
 
 /// The formats this binary reads.
 const READS: std::ops::RangeInclusive<u32> = 1..=STATE_VERSION;
@@ -64,6 +63,8 @@ pub enum StateError {
 pub enum Phase {
     Lens,
     Verify,
+    Match,
+    Rule,
     Done,
 }
 
@@ -92,6 +93,9 @@ pub struct AuditState {
     /// before them, whose run has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimensions: Option<crate::dimensions::Dimensions>,
+    /// Decision memory (format 4); older runs continue without adding a recall or judges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<crate::memory::AuditMemory>,
     pub phase: Phase,
     /// The pass it is in: the first reads what the budget buys, each resume of a finished run
     /// reads what the passes before left unread.

@@ -86,7 +86,9 @@ pub(crate) fn craft(s: &Scratch, args: &[&str]) -> Output {
 pub(crate) fn attested(s: &Scratch, id: &str) -> Value {
     let state: Value =
         serde_json::from_str(&std::fs::read_to_string(s.run.join("state.json")).unwrap()).unwrap();
-    let task = state["tasks"]
+    let task = state
+        .get("tasks")
+        .unwrap()
         .as_array()
         .unwrap()
         .iter()
@@ -118,6 +120,7 @@ pub(crate) fn start(s: &Scratch, extra: &[&str]) -> Value {
         &run,
         "--record",
         "9.9.9",
+        "--no-recall",
     ];
     // The lens passes these tests drive run no dimension; `audit/dimensions.rs` runs them.
     if !extra.contains(&"--dimensions") {

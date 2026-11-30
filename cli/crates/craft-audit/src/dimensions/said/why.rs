@@ -33,6 +33,13 @@ pub(super) fn why_not(tasks: &[&Task]) -> String {
         return format!("it said it could not run: {what}");
     }
     if last.state == TaskState::Answered {
+        if let Some(why) = last
+            .answer
+            .as_ref()
+            .and_then(|a| crate::prompts::rubric::unread(last, a))
+        {
+            return why;
+        }
         return "its answer names no evidence of what it read and ran".to_owned();
     }
     if error.is_empty() {

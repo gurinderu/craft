@@ -69,6 +69,7 @@ pub(crate) fn state(files: &[&str]) -> AuditState {
         seeds: Vec::new(),
         gate_cut: false,
         dimensions: None,
+        memory: None,
         phase: Phase::Done,
         pass: 1,
         tasks: Vec::new(),

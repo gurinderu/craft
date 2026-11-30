@@ -79,9 +79,11 @@ impl Said {
 
 /// The answer of a dimension's task that ran: answered, naming its evidence.
 fn ran(t: &Task) -> Option<&Value> {
-    t.answer
-        .as_ref()
-        .filter(|a| t.state == TaskState::Answered && has_evidence(a))
+    t.answer.as_ref().filter(|a| {
+        t.state == TaskState::Answered
+            && has_evidence(a)
+            && crate::prompts::rubric::unread(t, a).is_none()
+    })
 }
 
 fn of(t: &Task, name: &str) -> bool {

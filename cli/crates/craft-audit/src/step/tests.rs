@@ -7,6 +7,7 @@ mod ending;
 mod halt;
 mod kept;
 mod lifecycle;
+mod memory;
 mod refile;
 mod rubric;
 mod unjudged;
@@ -94,6 +95,7 @@ pub(super) fn scratch(files: &[&str]) -> Scratch {
 
 pub(super) fn args(lens_agents: Option<usize>) -> Args {
     Args {
+        no_recall: true,
         batch_bytes: 10,
         lens_agents,
         craft_version: "9.9.9".into(),
@@ -140,7 +142,9 @@ pub(super) fn answer(run: &Path, id: &str, answer: &Value) {
         for path in &task.marks.rubric_files {
             std::fs::read_to_string(path).unwrap();
         }
-        answer["rubricRead"] = json!(task.marks.rubric_files);
+        if task.schema["properties"].get("rubricRead").is_some() {
+            answer["rubricRead"] = json!(task.marks.rubric_files);
+        }
     }
     std::fs::write(
         run.join("answers").join(format!("{id}.json")),

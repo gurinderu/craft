@@ -112,6 +112,12 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
             session: session(),
         }),
         runtime: None,
+        prior_decisions: a
+            .prior_decisions
+            .as_deref()
+            .map(|p| crate::steps::json_input(p).map_err(|e| format!("{e:#}"))),
+        no_recall: a.no_recall,
+        recall_degraded: a.recall_degraded.clone(),
     };
     Ok(StartOptions {
         cwd: a.cwd.clone(),

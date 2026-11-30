@@ -30,6 +30,8 @@ mod late;
 #[cfg(unix)]
 #[path = "audit_run/listing.rs"]
 mod listing;
+#[path = "audit_run/memory.rs"]
+mod memory;
 #[path = "audit_run/output.rs"]
 mod output;
 #[path = "audit_run/passes.rs"]
@@ -136,10 +138,15 @@ fn a_budget_cut_pass_is_incomplete_until_resumes_read_every_file() {
     assert!(
         calls
             .iter()
-            .all(|c| c["kind"] == "lens" || c["kind"] == "dimension")
+            .all(|c| c["kind"] == "lens" || c["kind"] == "dimension" || c["kind"] == "recall")
     );
     let dimensions = calls.iter().filter(|c| c["kind"] == "dimension").count();
     assert_eq!(dimensions, 4, "each language-independent dimension once");
+    assert_eq!(
+        calls.iter().filter(|c| c["kind"] == "recall").count(),
+        1,
+        "one recall across all passes"
+    );
 }
 
 #[test]

@@ -7,12 +7,12 @@
 // plugin root and a run to resume. A value no agent can quote, a budget that is no positive whole number, or a `gate` or
 // `dimensions` that is not true or false is refused before anything runs.
 import { COMMON_KEYS, readCommonOptions } from './cli-step-options.mjs'
-import { hasControl } from './cli-review-keys.mjs'
+import { hasControl, launchOptions } from './cli-review-keys.mjs'
 
-/** @typedef {import('./cli-step-read.mjs').KindOptions & { paths: string[], batchBytes: string, lensAgents: string, gate: boolean, dimensions: boolean }} AuditOptions  paths: [] for the whole project; batchBytes, lensAgents: the digits the binary reads, '' for its default; gate: false runs no mechanical gate (`--no-gate`); dimensions: false runs no dimension (`--no-dimensions`) */
+/** @typedef {import('./cli-step-read.mjs').KindOptions & { paths: string[], batchBytes: string, lensAgents: string, gate: boolean, dimensions: boolean, priorDecisions: string, recalled: boolean, recallDegraded: string }} AuditOptions  paths: [] for the whole project; batchBytes, lensAgents: the digits the binary reads, '' for its default; gate: false runs no mechanical gate; dimensions: false runs no dimension; priorDecisions: JSON text; recalled: no recall of this run's own. */
 
 /** The arguments only a start takes: a resumed run keeps its own, its gate included, which it never runs again. */
-const START_ONLY = Object.freeze(['path', 'batchBytes', 'lensAgents', 'gate', 'dimensions'])
+const START_ONLY = Object.freeze(['path', 'batchBytes', 'lensAgents', 'gate', 'dimensions', 'priorDecisions', '_recalled', '_recallDegraded'])
 
 /** The arguments the engine takes. */
 const AUDIT_KEYS = Object.freeze([...START_ONLY, ...COMMON_KEYS])
@@ -82,6 +82,7 @@ export function readAuditOptions(a) {
   const lensAgents = budgetOf(a, 'lensAgents')
   const gate = switchOf(a, 'gate')
   const dimensions = switchOf(a, 'dimensions')
+  const memory = launchOptions(a)
   /** @type {Array<[string, string]>} */
   const extra = [
     [refusalOf(paths), AUDIT_PATH_CLASS],
@@ -89,11 +90,30 @@ export function readAuditOptions(a) {
     [refusalOf(lensAgents), BUDGET_CLASS],
     [refusalOf(gate), switchClass('gate')],
     [refusalOf(dimensions), switchClass('dimensions')],
+    [refusalOf(memory), 'a memory argument refused — nothing ran'],
   ]
   const { common, refused } = readCommonOptions(a, { engine: 'audit', keys: AUDIT_KEYS, startOnly: START_ONLY, extra })
-  if (refused.length || !('paths' in paths) || !('value' in batchBytes) || !('value' in lensAgents) || !('on' in gate) || !('on' in dimensions))
+  if (
+    refused.length ||
+    !('paths' in paths) ||
+    !('value' in batchBytes) ||
+    !('value' in lensAgents) ||
+    !('on' in gate) ||
+    !('on' in dimensions) ||
+    'refused' in memory
+  )
     return { refused }
   return {
-    options: { ...common, paths: paths.paths, batchBytes: batchBytes.value, lensAgents: lensAgents.value, gate: gate.on, dimensions: dimensions.on },
+    options: {
+      ...common,
+      paths: paths.paths,
+      batchBytes: batchBytes.value,
+      lensAgents: lensAgents.value,
+      gate: gate.on,
+      dimensions: dimensions.on,
+      priorDecisions: a['priorDecisions'] == null ? '' : JSON.stringify(a['priorDecisions']),
+      recalled: memory.recalled,
+      recallDegraded: memory.recallDegraded,
+    },
   }
 }

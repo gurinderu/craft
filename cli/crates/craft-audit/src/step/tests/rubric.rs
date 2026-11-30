@@ -5,6 +5,8 @@ use serde_json::json;
 use super::{Fake, answer, args, clean, finding, found, ids, next, open, scratch};
 use crate::step::{Said, report_path};
 
+mod partial;
+
 #[test]
 fn no_installation_cannot_turn_a_clean_answer_into_approve() {
     let s = scratch(&["tool.py"]);

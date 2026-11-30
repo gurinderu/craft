@@ -54,6 +54,15 @@ pub struct StartArgs {
     /// dependency, unused-crate and crate-decomposition checks); the report names them as skipped.
     #[arg(long)]
     pub no_dimensions: bool,
+    /// Decision, question and rule records as a JSON file (or - for stdin), added to recall.
+    #[arg(long)]
+    pub prior_decisions: Option<PathBuf>,
+    /// Recall nothing: only the launcher's own records apply.
+    #[arg(long)]
+    pub no_recall: bool,
+    /// Why the launcher's recall was incomplete, kept in the report and record.
+    #[arg(long, requires = "no_recall", require_equals = true, value_parser = crate::steps::recall_note)]
+    pub recall_degraded: Option<String>,
 }
 
 #[derive(Debug, clap::Args)]

@@ -203,6 +203,8 @@ The `init-native` job (`.github/workflows/native-builds.yml`) makes the release 
 OpenCode 1.x review notifications are in `integrations/opencode/plugin/host-v1-progress.ts`, with their own tests beside it. They use the SDK's TUI notification API; the 2.x footer stays in `progress-rpc.ts` and `review-footer.mjs`.
 `integrations/opencode/plugin/host-v1-child.ts` owns 1.x child creation, prompting, cancellation and bounded stopping; `host-v1-child.test.mjs` covers lifecycle and review-queue composition.
 
+- Audit decision memory lives in `cli/crates/craft-audit/src/memory.rs` and `memory/`: recall once, saved match/rule handoffs and the shared report/record result; saved-step probes are in `src/step/tests/memory/`, native host probes in `cli/bin/craft/tests/audit_run/memory.rs`, and shell option probes in `integrations/shared/cli-audit-memory.test.mjs`.
+
 ## Code conventions
 - Audit rubric binding lives in `cli/crates/craft-audit/src/prompts/rubric.rs`; local tests are in `prompts/rubric/tests.rs`, step acceptance in `step/tests/rubric.rs` (realm `@nick/craft`, #714).
 - **Meaning lives in the realm, code references it**: a comment carrying rationale, discarded alternatives or the shape of an integration is a node; in code — "(realm `@nick/craft`, node #N)", for the discarded too ("not cached: #N"). Mechanics — in words in place. Having cited a node, check it says that; it diverged — fix the node. This repo is public (MIT, marketplace): references belong in `integrations/shared/`, `integrations/claude-code/src/` and `cli/` code, not in `README.md`, `MAP.md` or skill bodies.

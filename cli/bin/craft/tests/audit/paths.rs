@@ -54,6 +54,7 @@ fn a_given_plugin_root_wins_over_the_checkout_above_the_binary_and_names_the_lat
         "--lens-agents",
         "1",
         "--no-dimensions",
+        "--no-recall",
     ];
     let first = craft_in(&s, &s.repo, &args);
     let state: Value =

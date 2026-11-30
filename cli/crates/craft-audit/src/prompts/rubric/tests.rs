@@ -129,9 +129,13 @@ fn dispatched_requirements_stay_the_same_in_the_prompt_and_answer_check() {
 #[test]
 fn related_links_cannot_read_outside_the_installed_skills() {
     let (d, ctx) = installation();
-    let outside = d.path().join("project.md");
+    let outside = d.path().join("skills-sibling/project.md");
+    std::fs::create_dir_all(outside.parent().unwrap()).unwrap();
     std::fs::write(&outside, "project criteria").unwrap();
-    for target in ["../../project.md".to_owned(), outside.display().to_string()] {
+    for target in [
+        "../../skills-sibling/project.md".to_owned(),
+        outside.display().to_string(),
+    ] {
         std::fs::write(
             d.path().join("skills/rust-testing/SKILL.md"),
             format!("[rule]({target})"),
@@ -142,6 +146,36 @@ fn related_links_cannot_read_outside_the_installed_skills() {
         assert!(r.rubric_missing[0].contains("outside installed skills"));
         assert!(!r.rubric_files.contains(&outside.display().to_string()));
     }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_regular_rule_that_cannot_be_read_is_unavailable_beside_readable_rules() {
+    use std::os::unix::fs::PermissionsExt;
+    let (d, ctx) = installation();
+    let at = d.path().join("skills/rust-testing/SKILL.md");
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(at.is_file());
+    if std::fs::read_to_string(&at).is_ok() {
+        use std::io::Write;
+        writeln!(
+            std::io::stderr(),
+            "permission-denial probe skipped: this account can read mode 000 files"
+        )
+        .unwrap();
+        return;
+    }
+    let r = required(&ctx, "Load the rust-testing skill.");
+    assert_eq!(r.rubric_missing, [at.display().to_string()]);
+    assert_eq!(r.rubric_files.len(), 4);
+    assert!(
+        r.rubric_files.contains(
+            &d.path()
+                .join("skills/review-rules/SKILL.md")
+                .display()
+                .to_string()
+        )
+    );
 }
 
 #[test]

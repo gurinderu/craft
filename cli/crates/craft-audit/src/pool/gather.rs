@@ -44,7 +44,10 @@ pub fn pool(seeds: &[Value], tasks: &[Task], scout: &Scouted) -> Vec<Pooled> {
         let (profile, source, forced) = match &t.kind {
             AuditKind::Lens { profile, lens, .. } => (Some(profile), lens, false),
             AuditKind::Dimension { name } => (None, name, true),
-            AuditKind::Verify { .. } => continue,
+            AuditKind::Verify { .. }
+            | AuditKind::Recall { .. }
+            | AuditKind::Match
+            | AuditKind::Rule => continue,
         };
         let found = t.answer.as_ref().and_then(|a| a.get("findings"));
         for f in found.and_then(Value::as_array).into_iter().flatten() {

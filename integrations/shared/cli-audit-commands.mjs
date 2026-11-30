@@ -3,6 +3,7 @@
 // (integrations/shared/cli-step-commands.mjs).
 import { shq } from './plugin-script.mjs'
 import { flag } from './cli-step-commands.mjs'
+import { launchFlags } from './cli-review-keys.mjs'
 
 /** @typedef {import('./cli-audit-options.mjs').AuditOptions} AuditOptions */
 
@@ -30,4 +31,8 @@ export const auditStartTimeout = () =>
  * @returns {string}
  */
 export const auditStart = (bin, o, version, recordRoot, root) =>
-  `${bin} audit start${flag('--cwd', o.repo)}${o.paths.map(p => ` --path=${shq(p)}`).join('')}${flag('--batch-bytes', o.batchBytes)}${flag('--lens-agents', o.lensAgents)}${o.gate ? flag('--gate-budget', String(GATE_BUDGET_S)) : ' --no-gate'}${o.dimensions ? '' : ' --no-dimensions'}${flag('--craft-root', root)} --record ${shq(version)}${flag('--record-root', recordRoot)}`
+  `${bin} audit start${flag('--cwd', o.repo)}${o.paths.map(p => ` --path=${shq(p)}`).join('')}${flag('--batch-bytes', o.batchBytes)}${flag('--lens-agents', o.lensAgents)}${o.gate ? flag('--gate-budget', String(GATE_BUDGET_S)) : ' --no-gate'}${o.dimensions ? '' : ' --no-dimensions'}${memoryFlags(o)}${flag('--craft-root', root)} --record ${shq(version)}${flag('--record-root', recordRoot)}`
+
+/** The review's recall flags and a JSON file carrying the launcher's records. @param {AuditOptions} o */
+const memoryFlags = o =>
+  `${launchFlags({ ...o, optional: '', via: '' })}${o.priorDecisions ? ` --prior-decisions <(printf '%s' ${shq(o.priorDecisions)})` : ''}`

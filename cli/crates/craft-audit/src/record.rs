@@ -92,7 +92,7 @@ fn dimensions(sum: &Summary) -> Value {
 pub fn run_record(s: &AuditState, sum: &Summary) -> Value {
     let [confirmed, suspected, refuted, unverified] = sum.tiers();
     let batches: usize = s.scout.parts.iter().map(|p| p.batches.len()).sum();
-    json!({
+    let mut record = json!({
         "schemaVersion": 1,
         "runtime": s.args.runtime.as_deref().unwrap_or("claude-code"),
         "craftVersion": s.args.craft_version,
@@ -118,7 +118,20 @@ pub fn run_record(s: &AuditState, sum: &Summary) -> Value {
         },
         "gate": gate::record(s),
         "notRun": not_run(s, sum),
-    })
+    });
+    if let Some(m) = &s.memory
+        && let Some(record) = record.as_object_mut()
+    {
+        record.insert("memory".into(), m.inner.source.record());
+        if let Some(audit) = record.get_mut("audit").and_then(Value::as_object_mut) {
+            audit.insert("decisions".into(), m.record());
+        }
+        record.insert(
+            "memoryDegraded".into(),
+            json!(m.inner.source.degraded_notes()),
+        );
+    }
+    record
 }
 
 #[cfg(test)]

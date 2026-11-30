@@ -159,6 +159,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         seeds: Vec::new(),
         gate_cut: false,
         dimensions: None,
+        memory: None,
         phase: Phase::Lens,
         pass: 1,
         tasks: Vec::new(),
@@ -179,6 +180,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         return Err(AuditError::GateCut(dir.clone()));
     }
     // A red gate blocks before any lens, as the review's does.
+    crate::memory::open(&mut s)?;
     if s.gate.exit().is_none() {
         advance::open_pass(&mut s, &profiles)?;
     }

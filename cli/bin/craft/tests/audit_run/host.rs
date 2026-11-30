@@ -37,7 +37,9 @@ if (mode === 'hang') {
   // A dimension answers as `DIM` says: `ok` (or unset) clean with its evidence, `die` exits 1,
   // `blocked` says it could not run, `medium` raises one Medium finding of its own.
   const dim = process.env.DIM || 'ok';
-  if (kind.kind === 'dimension') {
+  if (kind.kind === 'recall') {
+    value = {decisions: [], backend: 'fixture', why: 'empty store'};
+  } else if (kind.kind === 'dimension') {
     if (dim === 'die') process.exit(1);
     value = {lens: kind.name, findings: dim === 'medium' && kind.name === 'architecture' ? [{...finding, title: 'a cycle'}] : [],
       evidence: 'Evidence: read the tracked files'};
@@ -53,7 +55,12 @@ if (mode === 'hang') {
       reachable: true, premiseSupported: true, behaviourIntended: false, harmSupported: true,
       confirmedHarmLevel: 'outage', reason: 'observed'}))};
   }
-  value.rubricRead = task.rubricFiles.map(path => { fs.readFileSync(path, 'utf8'); return path; });
+  if (task.rubricFiles) value.rubricRead = task.rubricFiles.map(path => { fs.readFileSync(path, 'utf8'); return path; });
+  if (dim === 'partial' && kind.kind === 'dimension' && kind.name === 'architecture') {
+    value.findings = [{...finding, severity: 'High'}];
+    value.rubricRead = [];
+    value.blocked = {couldNotLook: true, what: 'installed rubric unread'};
+  }
   const answer = JSON.stringify(value);
   if (codex) fs.writeFileSync(args[args.indexOf('-o') + 1], answer);
   else if (opencode) console.log(JSON.stringify({type: 'text', part: {id: 'p', text: '```craft-answer\n' + answer + '\n```'}}));

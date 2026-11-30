@@ -16,6 +16,7 @@ fn state() -> AuditState {
                 session: "s-1".into(),
             }),
             runtime: Some("codex".into()),
+            ..super::Args::default()
         },
         scout: Scouted::default(),
         gate: craft_review::gate::Gate::default(),
@@ -26,6 +27,7 @@ fn state() -> AuditState {
             ..crate::dimensions::Dimensions::default()
         }),
         phase: Phase::Lens,
+        memory: None,
         pass: 1,
         tasks: Vec::new(),
         degraded: vec!["ran on a smaller model".into()],
@@ -45,15 +47,15 @@ fn a_saved_state_loads_back_whole_and_leaves_no_temporary_file() {
 #[test]
 fn a_state_of_another_format_is_named_as_such_whatever_its_shape() {
     let d = tempfile::tempdir().unwrap();
-    std::fs::write(state_path(d.path()), r#"{"version": 4, "other": true}"#).unwrap();
+    std::fs::write(state_path(d.path()), r#"{"version": 5, "other": true}"#).unwrap();
     let got = load(d.path());
     assert!(
-        matches!(got, Err(StateError::Version { found: 4, .. })),
+        matches!(got, Err(StateError::Version { found: 5, .. })),
         "{got:?}"
     );
     let said = got.unwrap_err().to_string();
     assert!(
-        said.contains("this craft reads formats 1 to 3 only"),
+        said.contains("this craft reads formats 1 to 4 only"),
         "{said}"
     );
 }
@@ -61,7 +63,7 @@ fn a_state_of_another_format_is_named_as_such_whatever_its_shape() {
 #[test]
 fn a_state_of_format_1_written_before_the_gate_loads_as_one_with_no_gate() {
     let d = tempfile::tempdir().unwrap();
-    assert_eq!(super::STATE_VERSION, 3);
+    assert_eq!(super::STATE_VERSION, 4);
     let mut old = serde_json::to_value(state()).unwrap();
     old["version"] = serde_json::json!(1);
     std::fs::write(state_path(d.path()), old.to_string()).unwrap();

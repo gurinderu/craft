@@ -97,10 +97,21 @@ fn required(ctx: &PromptContext, prompt: &str) -> Rubric {
 
 /// Bind before dispatch; named and unnamed agents have the same requirements.
 pub(crate) fn bind(ctx: &PromptContext, task: &mut Task) {
+    if matches!(
+        task.kind,
+        crate::kind::AuditKind::Recall { .. }
+            | crate::kind::AuditKind::Match
+            | crate::kind::AuditKind::Rule
+    ) {
+        return;
+    }
     task.marks = required(ctx, &task.prompt);
 }
 
 pub(super) fn block(rubric: &Rubric) -> String {
+    if rubric.rubric_files.is_empty() && rubric.rubric_missing.is_empty() {
+        return String::new();
+    }
     let mut out = String::from(
         "\n\nSKILL FILES: read criteria only from the craft installation. Read every file below WHOLE, \
          including related rules, and list its exact absolute path in `rubricRead`. Never substitute \

@@ -6,23 +6,40 @@ import { flagsOf, runOnBinary, type FlagArgs } from './binary-run.ts'
 import type { Host, ToolAnswer, ToolCall } from './host.ts'
 
 /** The tool's arguments, each the `craft audit run` flag of its name. */
-export const AUDIT_ARGS = ['path', 'batch-bytes', 'lens-agents', 'cwd', 'run', 'models', 'concurrency', 'dimensions'] as const
+export const AUDIT_ARGS = [
+  'path',
+  'batch-bytes',
+  'lens-agents',
+  'cwd',
+  'run',
+  'models',
+  'concurrency',
+  'dimensions',
+  'prior-decisions',
+  'recall',
+  'recall-degraded',
+] as const
 
 /** The arguments that are a flag with a value. */
-const VALUED = AUDIT_ARGS.filter(a => a !== 'dimensions')
+const VALUED = AUDIT_ARGS.filter(a => !['dimensions', 'recall', 'recall-degraded'].includes(a))
 
-/** The `--no-dimensions` the `dimensions` argument asks for, or why it is refused: only "true" or "false". */
-function dimensionsFlag(given: string | undefined): string[] | { refused: string } {
+/** A named boolean switch: "false" emits its --no-* flag; absent or "true" emits none. */
+function switchFlag(name: string, given: string | undefined): string[] | { refused: string } {
   const v = given?.trim() ?? ''
   if (v === '' || v === 'true') return []
-  if (v === 'false') return ['--no-dimensions']
-  return { refused: `dimensions=${JSON.stringify(given)} refused: not "true" or "false". Nothing ran.` }
+  if (v === 'false') return [`--no-${name}`]
+  return { refused: `${name}=${JSON.stringify(given)} refused: not "true" or "false". Nothing ran.` }
 }
 
 export function runAudit(host: Host, args: FlagArgs, call: ToolCall): Promise<ToolAnswer> {
   return runOnBinary(host, 'audit', call, ({ flagWords }) => {
-    const dimensions = dimensionsFlag(args['dimensions'])
+    const dimensions = switchFlag('dimensions', args['dimensions'])
     if (!Array.isArray(dimensions)) return Promise.resolve({ answer: { title: 'craft audit: INCOMPLETE', output: dimensions.refused } })
-    return Promise.resolve({ flags: [...flagsOf(VALUED, args, flagWords, ['path']), ...dimensions] })
+    const recall = switchFlag('recall', args['recall'])
+    if (!Array.isArray(recall)) return Promise.resolve({ answer: { title: 'craft audit: INCOMPLETE', output: recall.refused } })
+    const degraded = args['recall-degraded']
+    return Promise.resolve({
+      flags: [...flagsOf(VALUED, args, flagWords, ['path']), ...dimensions, ...recall, ...(degraded === undefined ? [] : [`--recall-degraded=${degraded}`])],
+    })
   })
 }

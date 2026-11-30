@@ -15,6 +15,7 @@ pub mod batch;
 pub mod dimensions;
 pub mod kind;
 pub mod lenses;
+pub mod memory;
 pub mod plan;
 pub mod pool;
 pub mod prompts;

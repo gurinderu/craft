@@ -32,6 +32,9 @@ fn seeds_in<'a>(seeds: &'a [Value], profile: &str, files: &[Tracked]) -> Vec<&'a
 /// # Errors
 /// When a prompt or schema cannot be rendered.
 pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), AuditError> {
+    if let Some(m) = s.memory.as_mut() {
+        m.complete = false;
+    }
     let ctx = prompts::context(s);
     let schema = prompts::lens_schema()?;
     let todo = plan::unanswered(plan::jobs(&s.scout, profiles), &s.tasks);
@@ -112,9 +115,9 @@ fn open_dimensions(s: &mut AuditState) -> Result<(), AuditError> {
 /// When a prompt or schema cannot be rendered.
 pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, AuditError> {
     if s.phase != Phase::Lens {
-        s.phase = Phase::Done;
-        return Ok(true);
+        return crate::memory::advance(s);
     }
+    crate::memory::take(s);
     let found = pool::pool(&s.seeds, &s.tasks, &s.scout);
     let groups = pool::batches(&found, &s.tasks);
     let ctx = prompts::context(s);
@@ -149,8 +152,8 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
         fresh.push(task);
     }
     if fresh.is_empty() {
-        s.phase = Phase::Done;
-        return Ok(true);
+        s.phase = Phase::Verify;
+        return crate::memory::advance(s);
     }
     s.tasks.extend(fresh);
     s.phase = Phase::Verify;

@@ -38,6 +38,7 @@ fn run(phase: Phase) -> AuditState {
         seeds: Vec::new(),
         gate_cut: false,
         dimensions: None,
+        memory: None,
         phase,
         pass: 1,
         tasks: vec![done, live],

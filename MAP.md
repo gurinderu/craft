@@ -1,5 +1,7 @@
 # craft — collection map
 
+Audit decision memory: `cli/crates/craft-audit/src/memory.rs` and `memory/` carry recall and the saved decision/rule sift over `craft-review`'s policy. Saved-step probes live in `src/step/tests/memory/`, native host probes in `cli/bin/craft/tests/audit_run/memory.rs`, and shell option probes in `integrations/shared/cli-audit-memory.test.mjs`.
+
 The plan for `craft`: an opinionated set of engineering skills that fully own craft's **Rust** and
 **Nix** knowledge and stay **self-contained** — no plugin dependencies, no generic
 engineering-process content. It replaces `rust-skills` entirely.

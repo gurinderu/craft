@@ -33,6 +33,7 @@ fn the_prompts_are_rendered_for_the_runs_repository_and_craft_release() {
         seeds: Vec::new(),
         gate_cut: false,
         dimensions: None,
+        memory: None,
         phase: crate::state::Phase::Lens,
         pass: 1,
         tasks: Vec::new(),

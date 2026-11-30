@@ -161,5 +161,8 @@ pub fn markdown(
         "Unverified at Medium and above (their verifier gave no verdict)",
         Tier::Unverified,
     ));
+    if let Some(m) = &s.memory {
+        out.push_str(&m.report());
+    }
     out
 }

@@ -212,7 +212,7 @@ fn a_dimension_whose_agent_died_is_not_run_and_holds_the_verdict_until_a_resume_
 fn a_dimension_that_said_it_could_not_run_names_what_was_missing() {
     let b = Bench::new();
     let out = run(&b, "blocked", false, &[]);
-    b.expect(&out, 1);
+    b.expect(&out, 0);
     let report = std::fs::read_to_string(b.path("run/report.md")).unwrap();
     assert!(
         report.contains(
@@ -220,7 +220,44 @@ fn a_dimension_that_said_it_could_not_run_names_what_was_missing() {
         ),
         "{report}"
     );
-    assert!(report.contains("**Warning (INCOMPLETE)**"), "{report}");
+    assert!(report.contains("**Warning**"), "{report}");
+    let before = b.calls().len();
+    let again = b
+        .command("codex", "ok")
+        .arg("--run")
+        .arg(b.path("run"))
+        .output()
+        .unwrap();
+    b.expect(&again, 0);
+    assert_eq!(result(&again)["verdict"], "Warning");
+    assert_eq!(b.calls().len(), before, "unavailable tools are not retried");
+}
+
+#[test]
+fn an_incomplete_dimension_keeps_its_independently_verified_block() {
+    let b = Bench::new();
+    let out = run(&b, "partial", false, &[]);
+    b.expect(&out, 1);
+    assert_eq!(result(&out)["verdict"], "Block (INCOMPLETE)");
+    assert!(b.calls().iter().any(|c| c["kind"] == "verify"));
+    let report = std::fs::read_to_string(b.path("run/report.md")).unwrap();
+    assert!(report.contains("**High** `tool.py:1`"), "{report}");
+    assert!(
+        report.contains("architecture: NOT RUN (INCOMPLETE: installed rubric not read:"),
+        "{report}"
+    );
+    let rec = read(&b.path("run/record.json"));
+    assert_eq!(rec["verdict"], "Block (INCOMPLETE)");
+    assert_eq!(
+        rec["notRun"],
+        serde_json::json!(["audit:dimension:architecture"])
+    );
+    assert_eq!(rec["audit"]["tiers"]["confirmed"], 1);
+    for dim in rec["audit"]["dimensions"].as_array().unwrap() {
+        if dim["name"] != "architecture" {
+            assert_eq!(dim["status"], "ran", "{dim}");
+        }
+    }
 }
 
 #[test]
