@@ -266,6 +266,7 @@ test('every skill-using dimension receives its installed files, companion rule a
     function check(prompt, task, skills) {
       assert.ok(prompt && prompt.includes(`\n\n${task}`), task)
       const header = prompt.slice(0, prompt.indexOf(`\n\n${task}`))
+      assert.match(prompt, /\n\nFINALLY,[\s\S]*`VERDICT: X`[\s\S]*Write nothing after that line — it is machine-read\.$/, task)
       for (const skill of [...skills, '<name>']) assert.ok(header.includes(join(dir, skill, 'SKILL.md')), `${task}: ${skill}`)
       assert.match(header, /rubric not read: <path>/)
     }
