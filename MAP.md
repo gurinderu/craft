@@ -321,6 +321,7 @@ session of the calling session (`review-children.ts`, `child-run.ts`, the binary
 model requests; on 1.x `light-agent-v1.ts`, its `experimental.chat.system.transform` hook cutting the repository's instructions out of that agent's
 system text (`light-agent-shared.ts` is what the two share); on 1.x `host-v1-progress.ts` shows the review's, the triage's and the audit's progress in a renewed, finite native TUI notification;
 The four Rust lens agents use the `review-task` tool restrictions; on 2.x their requests also pass through `light-agent.ts`. On 1.x `rubric.ts` supplies rubric paths to `/rust-audit`; direct lens sessions try the project skill and then the global install.
+`install.sh` renders the checkout's `skills/**` allowance into those four files; `lens-permissions.ts` supplies the package editor's equivalent rule on 2.x.
 on 2.x the review's progress also
 reaches the TUI's prompt footer through the `craft.review` RPC — `progress-rpc.ts` emits it, `review-footer.mjs` draws it, loaded by the TUI
 from `plugin/tui/`, the directory `install.sh` links as `plugins/craft-review-footer`;

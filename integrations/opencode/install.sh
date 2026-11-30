@@ -53,8 +53,41 @@ for d in "$REPO_ROOT"/skills/*/; do
   link "${d%/}" "$TARGET/skills/$(basename "$d")"
 done
 
-# Agents + commands — one symlink per markdown file.
-for f in "$SCRIPT_DIR"/agents/*.md;   do [ -e "$f" ] && link "$f" "$TARGET/agents/$(basename "$f")"; done
+# On 2.2.7 config-folder tool denials are applied after the package editor. Put the
+# checkout's installation-specific exception last in the same file (also works on 1.x).
+render_lens() (
+  local src="$1" out="$2" skills="${SCRIPT_DIR_P%/integrations/opencode}/skills" tmp
+  mkdir -p "$(dirname "$out")"
+  tmp=$(mktemp "$out.XXXXXX"); trap 'rm -f "$tmp"' EXIT
+  # Only literal path characters in the pattern. Double single quotes for the YAML key.
+  local literal="^[a-zA-Z0-9 /_.:@'-]+$"
+  if [[ $skills =~ $literal ]]; then
+    SKILLS="${skills//\'/\'\'}" awk '
+      NR > 1 && !added && /^---$/ {
+        printf "permission:\n  external_directory:\n    \047%s/**\047: allow\n", ENVIRON["SKILLS"]; added=1
+      }
+      { print }
+      END { if (!added) exit 1 }
+    ' "$src" > "$tmp"
+  else
+    echo "  ! no external skills permission for nonliteral install path: $skills" >&2
+    cp "$src" "$tmp"
+  fi
+  mv "$tmp" "$out"
+)
+for f in "$SCRIPT_DIR"/agents/*.md; do
+  [ -e "$f" ] || continue
+  name=$(basename "$f"); dst="$TARGET/agents/$name"
+  case "$name" in
+    rust-reviewer.md|rust-miri.md|rust-security-scanner.md|rust-architecture-reviewer.md)
+      out="$SCRIPT_DIR/.installed-agents/$name"
+      if [[ -L $dst && ! $dst -ef $f && ! $dst -ef $out ]]; then
+        MADE+=("$dst"); echo "  ! keeping custom agent link $dst" >&2; continue
+      fi
+      render_lens "$f" "$out"; f=$out ;;
+  esac
+  link "$f" "$dst"
+done
 for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/commands/$(basename "$f")"; done
 
 # Plugin — ONE file link to its entry: opencode 1.x discovers only `plugins/*.{ts,js}` files (a directory link

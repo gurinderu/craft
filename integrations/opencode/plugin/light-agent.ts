@@ -21,6 +21,7 @@
 // on each 2.x bump (node #699).
 import { readFileSync } from 'node:fs'
 import { parseMarkdown } from './frontmatter.ts'
+import { RUST_LENSES } from './lens-permissions.ts'
 import type { V2Context, V2ContextHookInput, V2Registration } from './opencode-v2.js'
 import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf } from './light-agent-shared.ts'
 import { TASK_AGENT } from './review-children.ts'
@@ -39,8 +40,6 @@ const ENV_END = /\n<\/env>\n?$/
 const DATE_LINE = /^Today's date: \w{3} \w{3} \d{1,2} \d{4}$/
 /** What a light agent reads a repository with; a request is left these four whatever the agent's file denies (node #694). */
 const TOOLS = new Set(['glob', 'grep', 'read', 'shell'])
-/** The four Rust lens agents, closed in their files as the review-task agent is and lightened the same way (node #714). */
-const RUST_LENSES = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
 /** The agents whose requests are lightened, by their exact names: the review-task agent and the Rust lens agents. */
 const LIGHT_AGENTS: ReadonlySet<string> = new Set([TASK_AGENT, ...RUST_LENSES])
 const bodies = new Map<string, string>()

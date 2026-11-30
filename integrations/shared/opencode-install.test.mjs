@@ -39,11 +39,11 @@ beforeEach(() => {
 })
 afterEach(() => fs.rmSync(at.dir, { recursive: true, force: true }))
 
-/** @param {string} [script] */
-const install = (script = path.join(at.oc, 'install.sh')) =>
-  execFileSync('bash', [script, '--project'], {
+/** @param {string} [script] @param {string} [scope] */
+const install = (script = path.join(at.oc, 'install.sh'), scope = '--project') =>
+  execFileSync('bash', [script, scope], {
     cwd: at.project,
-    env: { ...process.env, PATH: `${at.bin}:${process.env['PATH']}`, NPM_LOG: at.log },
+    env: { ...process.env, PATH: `${at.bin}:${process.env['PATH']}`, NPM_LOG: at.log, XDG_CONFIG_HOME: path.join(at.dir, 'config'), CRAFT_ROOT: at.project },
     stdio: 'pipe',
   })
 const npmRuns = () => (fs.existsSync(at.log) ? fs.readFileSync(at.log, 'utf8').trim().split('\n') : [])
@@ -63,6 +63,46 @@ const pull = () => {
   const later = new Date(Date.now() + 60_000)
   fs.utimesSync(path.join(at.oc, 'plugin', 'package-lock.json'), later, later)
 }
+
+const lenses = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
+const source = '---\ntools:\n  "*_*": false\n---\n\nOriginal body.\n'
+
+test.each(['--global', '--project'])('%s renders only the installed skills allowance after the lens closures, including on upgrade', scope => {
+  const dest = path.join(scope === '--global' ? path.join(at.dir, 'config/opencode') : path.join(at.project, '.opencode'), 'agents')
+  fs.mkdirSync(dest, { recursive: true })
+  for (const id of lenses) {
+    const file = path.join(at.oc, 'agents', `${id}.md`)
+    put(file, source)
+    fs.symlinkSync(file, path.join(dest, `${id}.md`))
+  }
+  const alias = path.join(at.dir, 'alias')
+  fs.symlinkSync(at.repo, alias)
+  const run = () => install(path.join(alias, 'integrations/opencode/install.sh'), scope)
+  run()
+  const rule = `permission:\n  external_directory:\n    '${at.repo}/skills/**': allow\n`
+  for (const id of lenses) {
+    assert.equal(fs.readFileSync(path.join(dest, `${id}.md`), 'utf8'), source.replace('\n---\n', `\n${rule}---\n`))
+    assert.equal(fs.readFileSync(path.join(at.oc, 'agents', `${id}.md`), 'utf8'), source)
+  }
+  const custom = path.join(dest, 'rust-miri.md')
+  fs.unlinkSync(custom)
+  put(custom, 'Custom agent')
+  const customLink = path.join(dest, 'rust-reviewer.md')
+  fs.unlinkSync(customLink)
+  fs.symlinkSync(custom, customLink)
+  run()
+  assert.equal(fs.readlinkSync(customLink), custom)
+  assert.equal(fs.readFileSync(custom, 'utf8'), 'Custom agent')
+  assert.equal(fs.realpathSync(path.join(dest, 'review-task.md')), path.join(at.oc, 'agents/review-task.md'))
+})
+
+test('a checkout path containing a wildcard gets no permission rule', () => {
+  put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+  const unsafe = path.join(at.dir, 'craft*')
+  fs.renameSync(at.repo, unsafe)
+  install(path.join(unsafe, 'integrations/opencode/install.sh'))
+  assert.equal(fs.readFileSync(path.join(at.project, '.opencode/agents/rust-reviewer.md'), 'utf8'), source)
+})
 
 test('a first install links each file and the plugin entry, leaves out the excluded skills, links the audit skill, installs the production closure', () => {
   install()

@@ -74,6 +74,8 @@ opencode. The links point into this checkout, but a checkout does not change wha
   directory link, so without the rerun the plugin silently stops loading there;
 - it links the footer's directory, `plugins/craft-review-footer` — without it 2.x shows no review
   progress line;
+- it regenerates the four Rust lens files in `integrations/opencode/.installed-agents/` and links
+  them into the selected scope. To customize a lens, replace its config-folder link with your own file;
 - it installs the plugin's locked dependencies again (`npm ci --omit=dev`) — opencode 2.x does not;
 - it links agents and commands added since the last install (`review-task`, `/craft-review`) — they are
   linked file by file, so a new one is missing until the rerun — and removes its links whose target
@@ -87,12 +89,15 @@ opencode. The links point into this checkout, but a checkout does not change wha
   `install.sh` leaves out `develop` and `codex-review`, which drive craft's engines through Claude Code's
   Workflow tool and `codex exec`; in OpenCode the review is `/craft-review` and the audit `/audit`.
 - **Agents** — `rust-reviewer`, `rust-architecture-reviewer`, `rust-security-scanner` and `rust-miri`
-  are hidden subagents (they don't clutter `@`-autocomplete); the workflows dispatch them.
+  are hidden subagents (they don't clutter `@`-autocomplete); the workflows dispatch them. Their
+  external-directory allowance covers the installed craft `skills/` tree only. `install.sh` writes the
+  path into the linked lens files; the 2.x package plugin sets it when registering the agents. Other
+  external directories follow OpenCode's ordinary policy. If the installation path cannot be used as
+  a literal pattern (for example, it contains `*`), craft omits the allowance.
   `review-task` exists only for the tasks of `/craft-review`, `/audit` and `/triage-findings`: hidden too, but `mode: all`, because the binary's own
   terminal path starts it with `opencode run --agent review-task`, which opencode 1.19.5 refuses for a
   subagent (it falls back to the default agent); `hidden` keeps it out of the agent picker. It may read
-  outside the reviewed repository (`external_directory: allow`, as `rust-reviewer` may too, for a `--pr`
-  review's worktree): its task's prompt file is in the
+  outside the reviewed repository (`external_directory: allow`): its task's prompt file is in the
   run directory under `~/.craft`, and 1.19.5's `run` stops on the permission question otherwise.
 - **Workflows** — `/craft-review [flags ...]`, `/audit [path ...]`, `/triage-findings <report or PR>` and
   `/rust-audit [base-ref]`. Each workflow's child sessions nest under the session that called it.
