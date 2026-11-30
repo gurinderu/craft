@@ -99,6 +99,18 @@ fn the_prs_runs_are_review_runs_of_its_projects_on_its_branch_or_at_its_commits_
 }
 
 #[test]
+fn runs_keep_equal_instants_in_input_order_and_unparseable_times_last() {
+    let first = "2026-10-01T00:00:00Z";
+    let same = "2026-10-01T00-00-00Z";
+    let later = "2026-10-02T00-00-00Z";
+    let got = runs(&[later, "unknown", first, "missing", same].map(|ts| rec(ts, 0, &json!({}))));
+
+    let times: Vec<_> = got.iter().map(|r| r.ts.as_str()).collect();
+    assert_eq!(times, [first, same, later, "unknown", "missing"]);
+    assert!(got[3..].iter().all(|r| r.at.is_nan()));
+}
+
+#[test]
 fn a_run_is_dead_when_partial_incomplete_or_with_anything_not_run_and_its_scope_is_its_path() {
     let got = runs(&[
         rec("2026-10-01T00-00-00Z", 0, &json!({ "partial": true })),

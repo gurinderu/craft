@@ -117,7 +117,7 @@ fn is_pr_run(r: &Obj, pr: &PrView, projects: &[String]) -> bool {
             || pr.commits.contains(&str_of(r, "head")))
 }
 
-/// The PR's review runs, oldest first.
+/// The PR's review runs, oldest first, followed by those without a parseable time in input order.
 pub fn branch_runs(records: &[Obj], pr: &PrView, projects: &[String]) -> Vec<Run> {
     // The last of a repeated commit, as a `Map` built from the list keeps it.
     let index = |head: &str| {
@@ -161,7 +161,10 @@ pub fn branch_runs(records: &[Obj], pr: &PrView, projects: &[String]) -> Vec<Run
             }
         })
         .collect();
-    runs.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
+    runs.sort_by(|a, b| {
+        a.at.partial_cmp(&b.at)
+            .unwrap_or_else(|| a.at.is_nan().cmp(&b.at.is_nan()))
+    });
     runs
 }
 
