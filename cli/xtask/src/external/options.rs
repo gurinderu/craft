@@ -1,6 +1,6 @@
-//! The command line, read as Node's `util.parseArgs` read it in strict mode: `--name value` or `--name=value`, a
-//! value that starts with `-` only in the second form, no positional argument, `--pr` and `--reviewer` repeatable,
-//! any other option's last value kept.
+//! The command line, read as Node's `util.parseArgs` read it in strict mode: `--name value` or `--name=value`,
+//! a lone `-` value allowed in either form, longer dash-prefixed values only inline, no positional argument,
+//! `--pr` and `--reviewer` repeatable, any other option's last value kept.
 
 use regex::Regex;
 
@@ -70,7 +70,7 @@ fn pairs(argv: &[String]) -> Result<Vec<(&'static str, String)>, String> {
         let value = match inline {
             Some(v) => v,
             None => match it.next() {
-                Some(v) if !v.starts_with('-') => v.clone(),
+                Some(v) if v == "-" || !v.starts_with('-') => v.clone(),
                 Some(_) => {
                     return Err(format!(
                         "Option '--{name} <value>' argument is ambiguous: give it as --{name}=<value>"
