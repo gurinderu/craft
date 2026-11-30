@@ -5,7 +5,7 @@ use regex::Regex;
 use serde_json::json;
 
 use super::{Input, PrMatch, craft_only, match_pr, tally, unmatched_decisions};
-use crate::external::fixtures::{obj, patterns, sha, strings};
+use crate::external::fixtures::{comment_json, obj, patterns, sha, strings};
 use crate::external::matching::tests::{rec, row, runs, view};
 use crate::external::parse::Options;
 
@@ -27,20 +27,30 @@ fn the_precision_side_is_confirmed_medium_plus_rows_no_finding_matched_once_per_
         rec(
             "2026-10-02T00-00-00Z",
             2,
-            &[row(&json!({ "fp": "m", "severity": "Medium" }))],
+            &[
+                row(&json!({ "fp": "m", "severity": "Medium" })),
+                row(&json!({ "fp": "m", "file": "src/b.rs", "severity": "Medium" })),
+            ],
             &json!({}),
         ),
     ];
     let got = craft_only(&runs(&records), &BTreeSet::from(["fp000001".to_owned()]));
-    let read: Vec<(&str, &str)> = got
+    let read: Vec<_> = got
         .iter()
-        .map(|c| (c.fp.as_str(), c.first_run.as_str()))
+        .map(|c| (c.file.as_str(), c.fp.as_str(), c.first_run.as_str()))
         .collect();
-    assert_eq!(read, [("m", "2026-10-01T00-00-00Z")]);
+    assert_eq!(
+        read,
+        [
+            ("src/a.rs", "m", "2026-10-01T00-00-00Z"),
+            ("src/b.rs", "m", "2026-10-02T00-00-00Z"),
+        ]
+    );
 }
 
 /// One PR matched with the options given, over the records, with decisions written as JSON or none.
 fn matched(
+    n: u64,
     comments: &[serde_json::Value],
     records: &[Obj],
     o: &Options<'_>,
@@ -59,7 +69,7 @@ fn matched(
         projects: &projects,
         options: o,
         decisions: decisions.as_ref(),
-        n: 7,
+        n,
         top: 4,
     };
     match_pr(&patterns(), &input)
@@ -94,7 +104,7 @@ fn one_pr_without_decisions_has_candidates_only_and_with_them_buckets_and_the_pr
         marked: false,
         aside_pre_existing: false,
     };
-    let bare = matched(std::slice::from_ref(&c), &records, &o, None);
+    let bare = matched(7, std::slice::from_ref(&c), &records, &o, None);
     assert_eq!(bare.results[0].bucket(), None);
     assert_eq!(
         bare.results[0]
@@ -107,7 +117,7 @@ fn one_pr_without_decisions_has_candidates_only_and_with_them_buckets_and_the_pr
     assert!(bare.craft_only.is_none());
     let d =
         json!({ "7:FR-RACE-abc123": { "matches": [{ "rec": "2026-10-01", "fp": "fp000001" }] } });
-    let decided = matched(&[c], &records, &o, Some(&d));
+    let decided = matched(7, &[c], &records, &o, Some(&d));
     assert_eq!(decided.results[0].bucket(), Some("SEEN_CONFIRMED"));
     let only: Vec<&str> = decided
         .craft_only
@@ -128,6 +138,37 @@ fn one_pr_without_decisions_has_candidates_only_and_with_them_buckets_and_the_pr
 }
 
 #[test]
+fn tally_counts_findings_within_each_pr_and_across_prs() {
+    let p = patterns();
+    let reviewers = strings(&["ext-reviewer"]);
+    let o = Options {
+        reviewers: &reviewers,
+        id_re: None,
+        ex_re: None,
+        sev_re: &p.default_severity,
+        marked: false,
+        aside_pre_existing: false,
+    };
+    let comment = |id| comment_json(id, "must-fix lock guard dropped", &json!({}));
+    let decisions = json!({});
+    let prs = BTreeMap::from([
+        (
+            7,
+            matched(7, &[comment(1), comment(2)], &[], &o, Some(&decisions)),
+        ),
+        (8, matched(8, &[comment(3)], &[], &o, Some(&decisions))),
+    ]);
+    assert_eq!(
+        tally(&prs),
+        [
+            ("7|must-fix|NOT_SEEN_UNCOVERED".to_owned(), 2),
+            ("8|must-fix|NOT_SEEN_UNCOVERED".to_owned(), 1),
+            ("ALL|must-fix|NOT_SEEN_UNCOVERED".to_owned(), 3),
+        ]
+    );
+}
+
+#[test]
 fn decision_keys_no_matched_finding_carries_are_named() {
     let p = patterns();
     let reviewers = strings(&["ext-reviewer"]);
@@ -140,7 +181,7 @@ fn decision_keys_no_matched_finding_carries_are_named() {
         aside_pre_existing: false,
     };
     let c = crate::external::fixtures::comment_json(1, "x", &json!({}));
-    let prs = BTreeMap::from([(7, matched(&[c], &[], &o, Some(&json!({}))))]);
+    let prs = BTreeMap::from([(7, matched(7, &[c], &[], &o, Some(&json!({}))))]);
     let decisions = obj(&json!({ "7:r1": {}, "7:b": {}, "8:r1": {} }));
     assert_eq!(unmatched_decisions(&decisions, &prs), ["7:b", "8:r1"]);
 }
@@ -166,7 +207,7 @@ fn a_pr_in_fluence_reviews_format_shows_the_severity_as_written_beside_its_tier(
         marked: true,
         aside_pre_existing: false,
     };
-    let got = matched(&comments, &[], &o, Some(&json!({})));
+    let got = matched(7, &comments, &[], &o, Some(&json!({})));
     assert!(got.marked);
     let read: Vec<_> = got
         .results
