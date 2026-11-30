@@ -2,6 +2,7 @@
 // its argv: what it links, what it removes on an upgrade, and when it reinstalls the plugin's dependencies.
 import { afterEach, beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -66,15 +67,18 @@ const pull = () => {
 
 const lenses = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
 const source = '---\ntools:\n  "*_*": false\n---\n\nOriginal body.\n'
-/** @param {string} repo */
-const rendered = repo => source.replace('\n---\n', `\npermission:\n  external_directory:\n    '${repo}/skills/**': allow\n---\n`)
+/** @param {string} repo @param {string} [text] */
+const rendered = (repo, text = source) =>
+  text.replace('\n---\n', `\npermission:\n  external_directory:\n    '${repo.replaceAll("'", "''")}/skills/**': allow\n---\n`)
+/** @param {string} id @param {string} text */
+const registration = (id, text) => `../.craft-rendered-${id}-${createHash('sha256').update(text).digest('hex')}.md`
 
 test.each(['--global', '--project'])('%s renders only the installed skills allowance after the lens closures, including on upgrade', scope => {
   const dest = path.join(scope === '--global' ? path.join(at.dir, 'config/opencode') : path.join(at.project, '.opencode'), 'agents')
   fs.mkdirSync(dest, { recursive: true })
   for (const id of lenses) {
     const file = path.join(at.oc, 'agents', `${id}.md`)
-    put(file, source)
+    put(file, source + id + '\n')
     fs.symlinkSync(file, path.join(dest, `${id}.md`))
   }
   const alias = path.join(at.dir, 'alias')
@@ -82,8 +86,11 @@ test.each(['--global', '--project'])('%s renders only the installed skills allow
   const run = () => install(path.join(alias, 'integrations/opencode/install.sh'), scope)
   run()
   for (const id of lenses) {
-    assert.equal(fs.readFileSync(path.join(dest, `${id}.md`), 'utf8'), rendered(at.repo))
-    assert.equal(fs.readFileSync(path.join(at.oc, 'agents', `${id}.md`), 'utf8'), source)
+    const original = source + id + '\n'
+    const expected = rendered(at.repo, original)
+    assert.equal(fs.readFileSync(path.join(dest, `${id}.md`), 'utf8'), expected)
+    assert.equal(fs.readlinkSync(path.join(dest, `${id}.md`)), registration(id, expected))
+    assert.equal(fs.readFileSync(path.join(at.oc, 'agents', `${id}.md`), 'utf8'), original)
   }
   const custom = path.join(dest, 'rust-miri.md')
   fs.unlinkSync(custom)
@@ -96,7 +103,10 @@ test.each(['--global', '--project'])('%s renders only the installed skills allow
   const remapped = path.join(dest, 'rust-security-scanner.md')
   fs.unlinkSync(remapped)
   fs.symlinkSync(path.join(at.oc, 'agents/rust-miri.md'), remapped)
+  const revised = source.replace('Original body.', 'Revised architecture.')
+  put(path.join(at.oc, 'agents/rust-architecture-reviewer.md'), revised)
   run()
+  assert.equal(fs.readFileSync(path.join(dest, 'rust-architecture-reviewer.md'), 'utf8'), rendered(at.repo, revised))
   assert.equal(fs.readlinkSync(customLink), lookalike)
   assert.equal(fs.readlinkSync(remapped), path.join(at.oc, 'agents/rust-miri.md'))
   assert.equal(fs.readFileSync(custom, 'utf8'), 'Custom agent')
@@ -108,7 +118,11 @@ test.each(['present', 'removed'])('replacement install updates raw and rendered 
   const next = path.join(at.dir, 'replacement checkout')
   fs.cpSync(at.repo, next, { recursive: true })
   install()
-  // One link in the pre-rendering installer's format; the others are from the ordinary install above.
+  // Both earlier installer formats; the remaining registrations exercise config-local renders.
+  const legacy = path.join(at.oc, '.installed-agents/rust-reviewer.md')
+  put(legacy, rendered(at.repo))
+  fs.unlinkSync(path.join(at.project, '.opencode/agents/rust-reviewer.md'))
+  preLink('agents/rust-reviewer.md', legacy)
   const raw = 'agents/rust-miri.md'
   fs.unlinkSync(path.join(at.project, '.opencode', raw))
   preLink(raw, path.join(at.oc, raw))
@@ -117,17 +131,17 @@ test.each(['present', 'removed'])('replacement install updates raw and rendered 
   install(path.join(adapter, 'install.sh'))
   for (const id of lenses) {
     const rel = `agents/${id}.md`
-    assert.equal(linkOf(rel), path.join(adapter, '.installed-agents', `${id}.md`))
+    assert.equal(linkOf(rel), registration(id, rendered(next)))
     assert.equal(fs.readFileSync(path.join(at.project, '.opencode', rel), 'utf8'), rendered(next))
   }
 })
 
-test('reinstall recreates a missing rendered target in the current checkout', () => {
+test('reinstall recreates a missing config-local render', () => {
   const rel = 'agents/rust-reviewer.md'
   put(path.join(at.oc, rel), source)
   install()
   const dst = path.join(at.project, '.opencode', rel)
-  fs.unlinkSync(fs.readlinkSync(dst))
+  fs.unlinkSync(fs.realpathSync(dst))
   install()
   assert.equal(fs.readFileSync(dst, 'utf8'), rendered(at.repo))
 })
@@ -142,12 +156,124 @@ test('a non-craft plugin entry does not establish ownership of its sibling agent
   assert.equal(linkOf(rel), path.join(other, rel))
 })
 
-test('a checkout path containing a wildcard gets no permission rule', () => {
+test.each(['*', '?', '[x]', '{a,b}', '(a|b)', '\\', '\u0085', '\u2028', '\u2029', '\nline'])(
+  'a nonliteral checkout path (%j) gets no permission rule',
+  token => {
+    put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+    const unsafe = path.join(at.dir, 'craft' + token)
+    fs.renameSync(at.repo, unsafe)
+    install(path.join(unsafe, 'integrations/opencode/install.sh'))
+    assert.equal(fs.readFileSync(path.join(at.project, '.opencode/agents/rust-reviewer.md'), 'utf8'), source)
+  },
+)
+
+test('a Unicode checkout containing an apostrophe has one YAML-quoted literal resource', () => {
   put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
-  const unsafe = path.join(at.dir, 'craft*')
-  fs.renameSync(at.repo, unsafe)
-  install(path.join(unsafe, 'integrations/opencode/install.sh'))
-  assert.equal(fs.readFileSync(path.join(at.project, '.opencode/agents/rust-reviewer.md'), 'utf8'), source)
+  const literal = path.join(at.dir, "Ольга's dépôt")
+  fs.renameSync(at.repo, literal)
+  install(path.join(literal, 'integrations/opencode/install.sh'))
+  assert.equal(fs.readFileSync(path.join(at.project, '.opencode/agents/rust-reviewer.md'), 'utf8'), rendered(literal))
+})
+
+test('a failed render leaves the working registration and its full contents in place', () => {
+  const rel = 'agents/rust-reviewer.md'
+  put(path.join(at.oc, rel), source)
+  install()
+  const before = linkOf(rel)
+  put(path.join(at.oc, rel), '---\ntools: {}\n')
+  assert.throws(() => install())
+  assert.equal(linkOf(rel), before)
+  assert.equal(fs.readFileSync(path.join(at.project, '.opencode', rel), 'utf8'), rendered(at.repo))
+})
+
+test('a header-only consumer edit to the rendered file survives an updated source', () => {
+  const rel = 'agents/rust-miri.md'
+  put(path.join(at.oc, rel), source)
+  install()
+  const custom = rendered(at.repo).replace(': allow', ': ask')
+  const file = path.join(at.project, '.opencode', rel)
+  put(file, custom)
+  put(path.join(at.oc, rel), source + 'Updated.\n')
+  install()
+  assert.equal(fs.readFileSync(file, 'utf8'), custom)
+})
+
+test.each([0o644, 0o640, 0o600])('shares only source read permissions (mode %i)', mode => {
+  const rel = 'agents/rust-reviewer.md'
+  put(path.join(at.oc, rel), source)
+  fs.chmodSync(path.join(at.oc, rel), mode)
+  install()
+  const mask = Number.parseInt(execFileSync('sh', ['-c', 'umask'], { encoding: 'utf8' }), 8)
+  assert.equal(fs.statSync(path.join(at.project, '.opencode', rel)).mode & 0o777, mode & ~mask)
+})
+
+test.each(['.opencode', '.opencode/agents'])('refuses a redirected output directory %s before writing into it', dir => {
+  const outside = path.join(at.dir, 'outside')
+  fs.mkdirSync(outside)
+  put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+  fs.mkdirSync(path.dirname(path.join(at.project, dir)), { recursive: true })
+  fs.symlinkSync(outside, path.join(at.project, dir))
+  assert.throws(() => install())
+  assert.deepEqual(fs.readdirSync(outside), [])
+})
+
+test('keeps a custom registration put in place during rendering, including through cleanup', () => {
+  const rel = 'agents/rust-reviewer.md'
+  put(path.join(at.oc, rel), source)
+  preLink(rel, path.join(at.oc, rel))
+  const custom = path.join(at.oc, 'agents/review-task.md')
+  const awk = execFileSync('sh', ['-c', 'command -v awk'], { encoding: 'utf8' }).trim()
+  writeExecutable(path.join(at.bin, 'awk'), `#!/bin/sh\nln -sfn '${custom}' '${path.join(at.project, '.opencode', rel)}'\nexec '${awk}' "$@"\n`)
+  install()
+  assert.equal(linkOf(rel), custom)
+})
+
+test('renaming a shipped lens retires its managed registration and links the new source', () => {
+  const original = 'agents/rust-miri.md'
+  const replacement = 'agents/renamed.md'
+  put(path.join(at.oc, original), source)
+  install()
+  fs.renameSync(path.join(at.oc, original), path.join(at.oc, replacement))
+  install()
+  assert.equal(linkOf(original), null)
+  assert.equal(linkOf(replacement), path.join(at.oc, replacement))
+})
+
+test('reinstall honors tightened source permissions for unchanged bytes', () => {
+  const rel = 'agents/rust-reviewer.md'
+  put(path.join(at.oc, rel), source)
+  fs.chmodSync(path.join(at.oc, rel), 0o644)
+  install()
+  fs.chmodSync(path.join(at.oc, rel), 0o600)
+  install()
+  assert.equal(fs.statSync(path.join(at.project, '.opencode', rel)).mode & 0o777, 0o600)
+})
+
+test('a preoccupied rendered filename cannot redirect publication', () => {
+  const rel = 'agents/rust-reviewer.md'
+  put(path.join(at.oc, rel), source)
+  const outside = path.join(at.dir, 'elsewhere')
+  fs.mkdirSync(outside)
+  const out = path.basename(registration('rust-reviewer', rendered(at.repo)))
+  preLink(out, outside)
+  assert.throws(() => install())
+  assert.deepEqual(fs.readdirSync(outside), [])
+  assert.equal(linkOf(rel), null)
+})
+
+test('current dependencies and a read-only source checkout need no source writes', () => {
+  const rel = 'agents/rust-reviewer.md'
+  put(path.join(at.oc, rel), source)
+  fs.mkdirSync(path.join(at.oc, 'plugin/node_modules/@opencode-ai/plugin'), { recursive: true })
+  fs.chmodSync(at.oc, 0o555)
+  try {
+    install()
+    assert.equal(fs.readFileSync(path.join(at.project, '.opencode', rel), 'utf8'), rendered(at.repo))
+    assert.equal(fs.existsSync(path.join(at.oc, '.installed-agents')), false)
+    assert.deepEqual(npmRuns(), [])
+  } finally {
+    fs.chmodSync(at.oc, 0o755)
+  }
 })
 
 test('a first install links each file and the plugin entry, leaves out the excluded skills, links the audit skill, installs the production closure', () => {

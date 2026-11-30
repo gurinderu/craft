@@ -43,6 +43,18 @@ link() {  # link <source> <destination>
 
 echo "Installing craft opencode adapters into: $TARGET  (scope: $SCOPE)"
 
+# Anchor relative output in the selected config, not in a directory link supplied by a project.
+mkdir -p "$(dirname "$TARGET")"
+config_parent=$(cd "$(dirname "$TARGET")" && pwd -P)
+mkdir -p "$TARGET"
+cd -P "$TARGET"
+[[ $PWD = "${config_parent%/}/${TARGET##*/}" ]] || { echo "refusing redirected config: $TARGET" >&2; exit 1; }
+config=$PWD
+TARGET=.
+for dir in agents skills commands plugins; do
+  [[ ! -L $dir ]] || { echo "refusing redirected config directory: $dir" >&2; exit 1; }
+done
+
 # Skills — one symlink per skill dir (target dir may hold other skills).
 for d in "$REPO_ROOT"/skills/*/; do
   [ -f "$d/SKILL.md" ] || continue
@@ -55,26 +67,32 @@ done
 
 # On 2.2.7 config-folder tool denials are applied after the package editor. Put the
 # checkout's installation-specific exception last in the same file (also works on 1.x).
-render_lens() (
-  local src="$1" out="$2" skills="${SCRIPT_DIR_P%/integrations/opencode}/skills" tmp
-  mkdir -p "$(dirname "$out")"
-  tmp=$(mktemp "$out.XXXXXX"); trap 'rm -f "$tmp"' EXIT
-  # Only literal path characters in the pattern. Double single quotes for the YAML key.
-  local literal="^[a-zA-Z0-9 /_.:@'-]+$"
-  if [[ $skills =~ $literal ]]; then
+literal_resource() {
+  # Match lens-permissions.ts: pattern syntax, controls and Unicode line separators are not literal resources.
+  local LC_ALL=C c1=$'\xc2[\x80-\x9f]'
+  case $1 in *['\*?[]{}()']*|*[[:cntrl:]]*|*$'\xe2\x80\xa8'*|*$'\xe2\x80\xa9'*) return 1 ;; esac
+  [[ ! $1 =~ $c1 ]] && printf %s "$1" | iconv -f UTF-8 -t UTF-8 >/dev/null
+}
+render_lens() {
+  local src="$1" skills="${SCRIPT_DIR_P%/integrations/opencode}/skills"
+  if literal_resource "$skills"; then
     SKILLS="${skills//\'/\'\'}" awk '
       NR > 1 && !added && /^---$/ {
         printf "permission:\n  external_directory:\n    \047%s/**\047: allow\n", ENVIRON["SKILLS"]; added=1
       }
       { print }
       END { if (!added) exit 1 }
-    ' "$src" > "$tmp"
+    ' "$src"
   else
     echo "  ! no external skills permission for nonliteral install path: $skills" >&2
-    cp "$src" "$tmp"
+    cat "$src"
   fi
-  mv "$tmp" "$out"
-)
+}
+
+digest() { # hash stdin, not a possibly escaped filename (GNU and BSD)
+  if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f1
+}
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # Resolve a link's existing directories, retaining the missing tail of a dead target (no readlink -f).
 resolved() {  # resolved <link>
@@ -92,23 +110,78 @@ if [[ -L $TARGET/plugins/craft-rust.ts ]]; then
   case "$previous" in */integrations/opencode/plugin/index.ts) lens_dirs+=("${previous%/plugin/index.ts}") ;; esac
 fi
 owned_lens_link() {  # owned_lens_link <link> <name>
-  local target dir
+  local target dir prefix="../.craft-rendered-${2%.md}-" sum
+  target=$(readlink "$1") || return 1
+  if [[ $target = "$prefix"*.md ]]; then
+    sum=${target#"$prefix"}; sum=${sum%.md}
+    [[ $sum =~ ^[0-9a-f]{64}$ ]] || return 1
+    target="$(dirname "$1")/$target"
+    [[ ! -L $target ]] || return 1
+    [[ ! -e $target ]] || { [[ -f $target ]] && [[ $(digest < "$target") = "$sum" ]]; }
+    return $?
+  fi
   target=$(resolved "$1")
   for dir in "${lens_dirs[@]}"; do
     case "$target" in "$dir/agents/$2"|"$dir/.installed-agents/$2") return 0 ;; esac
   done
   return 1
 }
+
+install_lens() (
+  local src=$1 name=$2 stage out
+  mkdir -p agents
+  stage=$(mktemp -d .craft-render.XXXXXX)
+  trap 'rm -rf "$stage"' EXIT
+  out=$(publish_render "$stage" "$src" "$name")
+  (
+    cd -P agents
+    [[ $PWD = "$config/agents" ]] || { echo 'refusing redirected agents directory' >&2; exit 1; }
+    # Check ownership *after* rendering. A custom link is also exempt from stale-link cleanup.
+    if [[ -L $name ]]; then
+      owned_lens_link "$name" "$name" || { echo "  ! keeping custom agent link $name" >&2; return; }
+      [[ $(readlink "$name") != "../$out" ]] || return 0
+      rm "$name"
+    elif [[ -e $name ]]; then
+      echo "  ! keeping custom agent file $name" >&2; return
+    fi
+    ln -s "../$out" "$name"; echo "  + $config/agents/$name -> ../$out"
+  )
+)
+
+publish_render() (
+  set -e # This subshell supplies the registration target through a command substitution.
+  local stage=$1 src=$2 name=$3 out mode mask previous_mode
+  cd -P "$stage"
+  [[ $PWD = "$config/$stage" ]] || { echo 'refusing redirected staging directory' >&2; exit 1; }
+  render_lens "$src" > render
+  out=".craft-rendered-${name%.md}-$(digest < render).md"
+  mode=$(file_mode "$src"); mask=$(umask)
+  mode=$((8#$mode & 0644 & ~8#$mask))
+  mv render "$out"
+  # Publish by basename into the parent; no output redirection/chmod through an existing config entry.
+  if [[ -L ../$out || -e ../$out ]]; then
+    [[ ! -L ../$out && -f ../$out ]] && cmp -s "$out" "../$out" || { echo "  ! rendered destination occupied: $out" >&2; exit 1; }
+    previous_mode=$(file_mode "../$out"); mode=$((mode & 8#$previous_mode))
+    if ((mode != 8#$previous_mode)); then
+      chmod "$(printf '%o' "$mode")" "$out"
+      mv -f "$out" ..
+    fi
+  else
+    chmod "$(printf '%o' "$mode")" "$out"
+    ln "$out" ..
+  fi
+  printf '%s\n' "$out"
+)
 for f in "$SCRIPT_DIR"/agents/*.md; do
   [ -e "$f" ] || continue
   name=$(basename "$f"); dst="$TARGET/agents/$name"
   case "$name" in
     rust-reviewer.md|rust-miri.md|rust-security-scanner.md|rust-architecture-reviewer.md)
-      out="$SCRIPT_DIR/.installed-agents/$name"
-      if [[ -L $dst ]] && ! owned_lens_link "$dst" "$name"; then
-        MADE+=("$dst"); echo "  ! keeping custom agent link $dst" >&2; continue
+      MADE+=("$dst")
+      if [[ -L $dst ]] && ! owned_lens_link "$dst" "$name" || [[ ! -L $dst && -e $dst ]]; then
+        echo "  ! keeping custom agent $dst" >&2; continue
       fi
-      render_lens "$f" "$out"; f=$out ;;
+      install_lens "$f" "$name"; continue ;;
   esac
   link "$f" "$dst"
 done
@@ -128,8 +201,12 @@ for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/comma
 made() { local d; for d in "${MADE[@]+"${MADE[@]}"}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
 for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/plugins/*; do
   [ -L "$l" ] || continue
-  case "$(resolved "$l")" in "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;; *) continue ;; esac
-  made "$l" || { rm "$l"; echo "  - $l (stale)"; }
+  made "$l" && continue
+  case "$(resolved "$l")" in
+    "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;;
+    *) [[ $l = "$TARGET/agents/"* ]] && owned_lens_link "$l" "${l##*/}" || continue ;;
+  esac
+  rm "$l"; echo "  - $l (stale)"
 done
 
 # Plugin dependencies — opencode 2.x does not install a plugin directory's package.json (1.x did, through Bun), so
