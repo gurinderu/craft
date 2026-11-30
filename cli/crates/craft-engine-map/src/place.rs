@@ -140,7 +140,11 @@ pub fn report(
     let file = format!("{}/{}.js", workflows_dir(root)?, engine_name(engine));
     let shipped = root.join(&file);
     let line = if harness && shipped.try_exists()? {
-        harness::file_line(&lines(&shipped)?.join("\n"), line)?
+        let all = lines(&shipped).map_err(|source| LookupError::ReadFile {
+            path: file.clone().into(),
+            source,
+        })?;
+        harness::file_line(&all.join("\n"), line)?
     } else {
         line
     };

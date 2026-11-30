@@ -189,24 +189,22 @@ fn harness_shift_refuses_the_first_unrepresentable_file_line() {
 }
 
 #[test]
-fn both_reads_of_an_unreadable_shipped_engine_keep_the_io_cause() {
+fn both_reads_of_an_unreadable_shipped_engine_name_the_file_and_keep_the_io_cause() {
     use std::error::Error;
     let root = tempfile::tempdir().unwrap();
     let file = root.path().join("workflows/bad.js");
     std::fs::create_dir_all(&file).unwrap();
     let expected = std::fs::read(&file).unwrap_err();
-    for (at, message) in [
-        ("workflow.js:1:1", expected.to_string()),
-        ("1:1", format!("workflows/bad.js: {expected}")),
-    ] {
+    for at in ["workflow.js:1:1", "1:1"] {
         let error = read(root.path(), "bad", at).unwrap_err();
-        assert_eq!(error.to_string(), message);
+        assert_eq!(error.to_string(), format!("workflows/bad.js: {expected}"));
         let cause = error
             .source()
             .unwrap()
             .downcast_ref::<std::io::Error>()
             .unwrap();
         assert_eq!(cause.kind(), expected.kind());
+        assert_eq!(cause.raw_os_error(), expected.raw_os_error());
     }
 }
 

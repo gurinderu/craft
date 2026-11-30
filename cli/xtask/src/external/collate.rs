@@ -36,17 +36,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn equivalent_count_keys_keep_either_input_order() {
-        let composed = "ALL|é|X";
-        let decomposed = "ALL|e\u{301}|X";
-        for input in [[composed, decomposed], [decomposed, composed]] {
-            let mut keys = input;
-            keys.sort_by(|a, b| compare(a, b));
-            assert_eq!(keys, input);
-        }
-    }
-
     /// Strings of the characters the COUNTS keys hold, sorted here and by Node's own `localeCompare`.
     #[test]
     fn the_order_is_nodes_locale_compare() {

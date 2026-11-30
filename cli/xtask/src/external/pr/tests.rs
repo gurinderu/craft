@@ -169,6 +169,58 @@ fn tally_counts_findings_within_each_pr_and_across_prs() {
 }
 
 #[test]
+fn tally_keeps_equivalent_labels_distinct_and_in_first_seen_order_per_pr_and_overall() {
+    let reviewers = strings(&["ext-reviewer"]);
+    let severity = Regex::new(r"^(\S+)").unwrap();
+    let o = Options {
+        reviewers: &reviewers,
+        id_re: None,
+        ex_re: None,
+        sev_re: &severity,
+        marked: false,
+        aside_pre_existing: false,
+    };
+    let decisions = json!({});
+    let comment = |id, label| comment_json(id, label, &json!({}));
+    for [first, second] in [["é", "e\u{301}"], ["e\u{301}", "é"]] {
+        let prs = BTreeMap::from([
+            (
+                7,
+                matched(
+                    7,
+                    &[comment(1, first), comment(2, second), comment(3, first)],
+                    &[],
+                    &o,
+                    Some(&decisions),
+                ),
+            ),
+            (
+                8,
+                matched(
+                    8,
+                    &[comment(4, second), comment(5, first)],
+                    &[],
+                    &o,
+                    Some(&decisions),
+                ),
+            ),
+        ]);
+        assert_eq!(
+            tally(&prs),
+            [
+                (format!("7|{first}|NOT_SEEN_UNCOVERED"), 2),
+                (format!("7|{second}|NOT_SEEN_UNCOVERED"), 1),
+                (format!("8|{second}|NOT_SEEN_UNCOVERED"), 1),
+                (format!("8|{first}|NOT_SEEN_UNCOVERED"), 1),
+                (format!("ALL|{first}|NOT_SEEN_UNCOVERED"), 3),
+                (format!("ALL|{second}|NOT_SEEN_UNCOVERED"), 2),
+            ],
+            "first label: {first:?}"
+        );
+    }
+}
+
+#[test]
 fn decision_keys_no_matched_finding_carries_are_named() {
     let p = patterns();
     let reviewers = strings(&["ext-reviewer"]);

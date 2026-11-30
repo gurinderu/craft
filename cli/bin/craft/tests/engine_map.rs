@@ -95,6 +95,20 @@ fn a_bad_command_line_or_no_root_is_exit_2_and_an_unread_position_exit_1() {
 }
 
 #[test]
+fn an_unreadable_engine_names_the_file_and_exits_1_in_both_coordinate_forms() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("workflows/bad.js");
+    std::fs::create_dir_all(&file).unwrap();
+    let expected = std::fs::read(&file).unwrap_err();
+    for at in ["workflow.js:1:1", "1:1"] {
+        let out = craft(&["bad", at], Some(root.path()));
+        assert_eq!(out.status.code(), Some(1), "{at}");
+        assert_eq!(text(&out.stderr), format!("workflows/bad.js: {expected}\n"));
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
 fn an_oversized_coordinate_is_usage_but_an_overflowing_harness_shift_is_a_lookup_failure() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("workflows");
