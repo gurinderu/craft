@@ -104,6 +104,57 @@ fn the_closure_follows_imports_across_directories_and_refuses_one_that_is_not_th
 }
 
 #[test]
+fn skill_discovery_reports_a_file_type_error() {
+    let root = dir();
+    put(root.path(), "skills/sample/SKILL.md", "# Sample");
+    let skill = root.path().join("skills/sample");
+    // DirEntry may cache the type; removing the entry would not reliably fail file_type().
+    let absent = skill.join("absent");
+    let cause = std::fs::metadata(&absent).unwrap_err();
+    let err = super::skill_files(root.path(), &mut Vec::new(), |_| {
+        std::fs::metadata(&absent).map(|m| m.file_type())
+    })
+    .unwrap_err();
+    assert_eq!(err, format!("{}: {cause}", skill.display()));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_closure_reports_metadata_errors_on_either_import_candidate() {
+    let root = dir();
+    put(root.path(), "entry.ts", "import './mod.js'\n");
+    let entries = strings(&["entry.ts"]);
+    let check_loop = |name: &str| {
+        let candidate = root.path().join(name);
+        std::os::unix::fs::symlink(name, &candidate).unwrap();
+        let cause = std::fs::metadata(&candidate).unwrap_err();
+        let err = module_closure(root.path(), &entries).unwrap_err();
+        assert_eq!(err, format!("{}: {cause}", candidate.display()));
+        std::fs::remove_file(&candidate).unwrap();
+    };
+    put(root.path(), "mod.d.ts", "export {};\n");
+    check_loop("mod.js");
+    assert_eq!(
+        module_closure(root.path(), &entries).unwrap(),
+        ["entry.ts", "mod.d.ts"]
+    );
+    std::fs::remove_file(root.path().join("mod.d.ts")).unwrap();
+    check_loop("mod.d.ts");
+}
+
+#[test]
+fn an_import_candidate_that_is_a_directory_is_not_a_file() {
+    let root = dir();
+    put(root.path(), "entry.ts", "import './mod.js'\n");
+    std::fs::create_dir(root.path().join("mod.js")).unwrap();
+    put(root.path(), "mod.d.ts", "export {};\n");
+    assert_eq!(
+        module_closure(root.path(), &strings(&["entry.ts"])).unwrap(),
+        ["entry.ts", "mod.d.ts"]
+    );
+}
+
+#[test]
 fn a_path_is_normalized_as_posix_normalize_does() {
     assert_eq!(normalize("p/./x/../y.mjs"), "p/y.mjs");
     assert_eq!(normalize("a/../../b"), "../b");

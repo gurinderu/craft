@@ -80,11 +80,18 @@ fn resolve_in(root: &Path, from: &str, spec: &str) -> Result<String, String> {
     let dir = from.rsplit_once('/').map_or(".", |(d, _)| d);
     let rel = normalize(&format!("{dir}/{spec}"));
     let declaration = rel.strip_suffix(".js").map(|stem| format!("{stem}.d.ts"));
-    [Some(rel), declaration]
-        .into_iter()
-        .flatten()
-        .find(|candidate| root.join(candidate).is_file())
-        .ok_or_else(|| format!("{from} imports {spec}, which is not in the checkout"))
+    for candidate in [Some(rel), declaration].into_iter().flatten() {
+        let path = root.join(&candidate);
+        match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() => return Ok(candidate),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
+    }
+    Err(format!(
+        "{from} imports {spec}, which is not in the checkout"
+    ))
 }
 
 /// Every file the `entries` reach through relative imports, the entries included, relative to `root`, sorted. One
@@ -133,13 +140,17 @@ fn files_under(root: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), Stri
 }
 
 /// Every file of each skill directory OpenCode gets: a real directory with a SKILL.md, not a skipped one.
-fn skill_files(root: &Path, out: &mut Vec<String>) -> Result<(), String> {
+fn skill_files(
+    root: &Path,
+    out: &mut Vec<String>,
+    file_type: impl Fn(&fs::DirEntry) -> std::io::Result<fs::FileType>,
+) -> Result<(), String> {
     let skills = root.join("skills");
     for entry in fs::read_dir(&skills).map_err(|e| format!("{}: {e}", skills.display()))? {
         let entry = entry.map_err(|e| format!("{}: {e}", skills.display()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        let dir = entry.file_type().is_ok_and(|t| t.is_dir());
-        if dir
+        let kind = file_type(&entry).map_err(|e| format!("{}: {e}", entry.path().display()))?;
+        if kind.is_dir()
             && !SKIPPED_SKILLS.contains(&name.as_str())
             && skills.join(&name).join("SKILL.md").exists()
         {
@@ -155,7 +166,7 @@ pub fn package_files(root: &Path) -> Result<Vec<String>, String> {
     for dir in TREES {
         files_under(root, dir, &mut content)?;
     }
-    skill_files(root, &mut content)?;
+    skill_files(root, &mut content, fs::DirEntry::file_type)?;
     let mut entries: Vec<String> = [SERVER, TUI]
         .iter()
         .map(|e| e.trim_start_matches("./").to_owned())
