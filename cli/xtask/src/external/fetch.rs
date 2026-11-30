@@ -29,7 +29,7 @@ pub fn records(dir: &Path) -> Result<(Vec<Obj>, Skipped), String> {
 /// The decisions file: an object of `<pr>:<id>` entries, each bucket override one of [`BUCKETS`].
 pub fn decisions(file: &str) -> Result<Obj, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    let Ok(Js::Obj(d)) = craft_store::js::parse(&text).map_err(|e| format!("{file}: {e}")) else {
+    let Js::Obj(d) = craft_store::js::parse(&text).map_err(|e| format!("{file}: {e}"))? else {
         return Err(format!("{file}: not an object of \"<pr>:<id>\" decisions"));
     };
     for (k, e) in d.iter() {
@@ -59,21 +59,28 @@ pub fn decisions(file: &str) -> Result<Obj, String> {
 }
 
 /// One answer, from the cache when it holds it, else from `fetch` and kept there.
-fn load(file: Option<&Path>, fetch: impl FnOnce() -> Result<Js, String>) -> Result<Js, String> {
+fn load<T>(
+    file: Option<&Path>,
+    source: &str,
+    fetch: impl FnOnce() -> Result<Js, String>,
+    decode: impl FnOnce(&Js) -> Result<T, &'static str>,
+) -> Result<T, String> {
     if let Some(f) = file
         && f.exists()
     {
         let text = fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
-        return craft_store::js::parse(&text).map_err(|e| format!("{}: {e}", f.display()));
+        let value = craft_store::js::parse(&text).map_err(|e| format!("{}: {e}", f.display()))?;
+        return decode(&value).map_err(|e| format!("{}: {e}", f.display()));
     }
     let got = fetch()?;
+    let decoded = decode(&got).map_err(|e| format!("{source}: {e}"))?;
     if let Some(f) = file {
         if let Some(dir) = f.parent() {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         fs::write(f, got.compact()).map_err(|e| format!("{}: {e}", f.display()))?;
     }
-    Ok(got)
+    Ok(decoded)
 }
 
 /// One PR's comments and view.
@@ -93,9 +100,19 @@ pub fn pr(
         "--slurp".into(),
     ];
     // --paginate --slurp: one array of pages, each page an array of comments.
-    let comments = load(file("comments").as_deref(), || {
-        (deps.gh)(&api).map(|pages| github::flatten(&pages))
-    })?;
+    let comments = load(
+        file("comments").as_deref(),
+        "gh api",
+        || {
+            let pages = (deps.gh)(&api)?;
+            Ok(github::flatten(
+                pages
+                    .as_arr()
+                    .ok_or("gh api: expected an array of comment pages")?,
+            ))
+        },
+        github::comments,
+    )?;
     let view = [
         "pr".to_owned(),
         "view".into(),
@@ -105,10 +122,11 @@ pub fn pr(
         "--json".into(),
         "reviews,headRefName,commits,author".into(),
     ];
-    let pr = load(file("pr").as_deref(), || (deps.gh)(&view))?;
-    let empty = Obj::new();
-    Ok((
-        github::comments(&comments),
-        PrView::read(pr.as_obj().unwrap_or(&empty)),
-    ))
+    let pr = load(
+        file("pr").as_deref(),
+        "gh pr view",
+        || (deps.gh)(&view),
+        |v| v.as_obj().map(PrView::read).ok_or("expected a PR object"),
+    )?;
+    Ok((comments, pr))
 }

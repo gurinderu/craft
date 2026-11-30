@@ -12,6 +12,8 @@ use crate::external::Deps;
 use crate::external::fixtures::{comment_json, merged, sha};
 use crate::external::options::USAGE;
 
+mod input_errors;
+
 fn pr_view() -> Value {
     json!({
         "author": { "login": "pr-author" },
@@ -355,8 +357,10 @@ fn no_external_finding_is_never_silent() {
     let runs = store(dir.path());
     let mut view = pr_view();
     view["reviews"] = json!([]);
+    let mut cached = base(&runs);
+    cached.extend(args(&["--cache-dir", dir.path().to_str().unwrap()]));
     let r = go(
-        &base(&runs),
+        &cached,
         &json!([[]]),
         &view,
         &RefCell::new(Vec::new()),
@@ -364,6 +368,11 @@ fn no_external_finding_is_never_silent() {
     );
     assert_eq!(r.code, 0, "{}", r.err);
     assert!(r.out.contains("\nWARNING: reviewer: none found (default: every commenter but the PR author and bots), format generic: 0 finding(s) parsed, 0 with a severity\n"), "{}", r.out);
+    let calls = RefCell::default();
+    let again = go(&cached, &Value::Null, &Value::Null, &calls, dir.path());
+    assert_eq!(again.code, 0, "{}", again.err);
+    assert_eq!(again.out, r.out);
+    assert!(calls.borrow().is_empty());
     let mut named = base(&runs);
     named.extend(args(&[
         "--reviewer",

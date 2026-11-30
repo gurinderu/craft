@@ -95,9 +95,9 @@ impl PrView {
 }
 
 /// The comments of `--paginate --slurp`'s pages, one array: each page's comments in order.
-pub fn flatten(pages: &Js) -> Js {
+pub fn flatten(pages: &[Js]) -> Js {
     let mut out = Vec::new();
-    for page in pages.as_arr().unwrap_or_default() {
+    for page in pages {
         match page {
             Js::Arr(items) => out.extend(items.iter().cloned()),
             other @ (Js::Null | Js::Bool(_) | Js::Num(_) | Js::Str(_) | Js::Obj(_)) => {
@@ -109,11 +109,12 @@ pub fn flatten(pages: &Js) -> Js {
 }
 
 /// The comments a flattened answer holds.
-pub fn comments(flat: &Js) -> Vec<Comment> {
-    flat.as_arr()
-        .unwrap_or_default()
+pub fn comments(flat: &Js) -> Result<Vec<Comment>, &'static str> {
+    Ok(flat
+        .as_arr()
+        .ok_or("expected an array of comments")?
         .iter()
         .filter_map(Js::as_obj)
         .map(Comment::read)
-        .collect()
+        .collect())
 }
