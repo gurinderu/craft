@@ -9,6 +9,8 @@ use crate::external::github::PrView;
 use crate::external::parse::{Finding, Reply, Round};
 use crate::external::runs::{Run, branch_runs};
 
+mod evidence;
+
 pub fn view() -> PrView {
     PrView {
         head_ref: "feat/x".into(),
