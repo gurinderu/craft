@@ -2,9 +2,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use super::{
-    PACKAGE_NAME, TAG_PREFIX, lay, package_files, package_json, release_version, scripts_named,
-};
+use super::{PACKAGE_NAME, lay, package_files, package_json, release_version, scripts_named};
 use crate::materialize::{OPENCODE, run_opencode};
 use crate::scratch::{self, Ran, dir, git, put};
 
@@ -77,6 +75,17 @@ fn run(root: &Path, args: &[&str]) -> Ran {
     scratch::run(run_opencode, root, args)
 }
 
+fn tagged_commit(root: &Path) -> String {
+    git(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "refs/tags/opencode-v1.2.3^{commit}",
+        ],
+    )
+}
+
 #[test]
 fn lay_requires_a_fresh_package_directory() {
     crate::materialize::output_tests::fresh(repo("1.2.3").path(), "opencode", "package.json", run);
@@ -97,9 +106,10 @@ fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
     );
     assert_eq!(ran.code, 0, "{}", ran.err);
     let head = git(root, &["rev-parse", "opencode-plugin"]);
+    assert_eq!(tagged_commit(root), head);
     assert_eq!(
         ran.out,
-        format!("{OPENCODE}: opencode-plugin at {head}, tagged {TAG_PREFIX}1.2.3\n")
+        format!("{OPENCODE}: opencode-plugin at {head}, tagged opencode-v1.2.3\n")
     );
     let tree = git(root, &["ls-tree", "-r", "opencode-plugin"]);
     let paths: Vec<&str> = tree.lines().filter_map(|l| l.split('\t').nth(1)).collect();
@@ -134,11 +144,6 @@ fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
     assert_eq!(pkg["name"], PACKAGE_NAME);
     assert_eq!(pkg["version"], "1.2.3");
     assert!(pkg.get("scripts").is_none());
-    let tag = git(
-        root,
-        &["rev-parse", &format!("{TAG_PREFIX}1.2.3^{{commit}}")],
-    );
-    assert_eq!(tag, head);
     assert_eq!(
         git(root, &["status", "--porcelain"]),
         "",
@@ -156,17 +161,22 @@ fn a_rerun_keeps_the_commit_and_its_tag_and_a_tag_already_elsewhere_is_refused()
     assert_eq!(again.code, 0, "{}", again.err);
     assert_eq!(
         again.out,
-        format!("{OPENCODE}: b unchanged at {first}, tagged {TAG_PREFIX}1.2.3\n")
+        format!("{OPENCODE}: b unchanged at {first}, tagged opencode-v1.2.3\n")
     );
     put(root, "skills/rust-review/SKILL.md", "skill 2");
     git(root, &["commit", "-q", "-am", "two"]);
+    let prior_tag = tagged_commit(root);
+    assert_eq!(prior_tag, first);
     let moved = run(root, &["--branch", "b", "--message", "two"]);
     assert_eq!(moved.code, 1);
-    let now = git(root, &["rev-parse", "b"]);
-    assert_eq!(
-        moved.err,
-        format!("{OPENCODE}: tag {TAG_PREFIX}1.2.3 already names {first}, not {now}\n")
+    assert!(
+        moved.err.starts_with(&format!(
+            "{OPENCODE}: tag opencode-v1.2.3 already names {prior_tag}, not "
+        )),
+        "{}",
+        moved.err
     );
+    assert_eq!(tagged_commit(root), prior_tag);
 }
 
 #[test]
