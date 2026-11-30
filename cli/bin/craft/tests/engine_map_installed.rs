@@ -29,14 +29,17 @@ fn installed_workflow_reports_its_exact_source_position_and_line() -> anyhow::Re
         .env("CRAFT_ROOT", root.path())
         .args(["engine-map", "review", "workflow.js:2:5"])
         .output()?;
-    assert!(
+    anyhow::ensure!(
         out.status.success(),
-        "{}",
+        "engine-map failed ({}): {}",
+        out.status,
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(
-        String::from_utf8(out.stdout)?,
-        "integrations/shared/run.mjs:3:9\n  performStep();\n"
+    let stdout = String::from_utf8(out.stdout)?;
+    let expected = "integrations/shared/run.mjs:3:9\n  performStep();\n";
+    anyhow::ensure!(
+        stdout == expected,
+        "engine-map stdout: expected {expected:?}, got {stdout:?}"
     );
     Ok(())
 }
