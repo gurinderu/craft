@@ -369,6 +369,49 @@ test.each(['--project', '--global'])('%s keeps current hash-only renders and the
   )
 })
 
+test.each(lenses)('%s keeps a hash-only registration this install would tighten and names it', id => {
+  const rel = `agents/${id}.md`
+  put(path.join(at.oc, rel), source)
+  const folder = path.join(at.project, '.opencode/agents')
+  fs.mkdirSync(folder, { recursive: true })
+  const target = registration(id, rendered(at.repo), null)
+  put(path.resolve(folder, target), rendered(at.repo))
+  fs.chmodSync(path.resolve(folder, target), 0o644)
+  fs.symlinkSync(target, path.join(folder, `${id}.md`))
+  const wrapper = path.join(at.dir, 'tighten.sh')
+  put(wrapper, `umask 077\nexec bash ${quote(path.join(at.oc, 'install.sh'))} "$@"\n`)
+  keeps(() => install(wrapper), [rel])
+  assert.equal(linkOf(rel), target)
+  assert.equal(fs.statSync(path.join(folder, `${id}.md`)).mode & 0o777, 0o644)
+})
+
+test.each(lenses)('%s keeps a consumer save made between the ownership check and the comparison', id => {
+  const rel = `agents/${id}.md`
+  put(path.join(at.oc, rel), source)
+  install()
+  const file = path.join(at.project, '.opencode', rel)
+  put(path.join(at.oc, rel), source + 'Updated.\n')
+  const count = path.join(at.dir, 'readlinks')
+  const rm = execFileSync('sh', ['-c', 'command -v rm'], { encoding: 'utf8' }).trim()
+  intercept(
+    'readlink',
+    `if [ "$1" = ${quote(`${id}.md`)} ]; then echo >> ${quote(count)}; if [ "$(wc -l < ${quote(count)})" -eq 2 ]; then ${quote(rm)} ${quote(file)}; printf 'Consumer save\\n' > ${quote(file)}; fi; fi`,
+  )
+  const output = install().toString()
+  assert.equal(fs.readFileSync(count, 'utf8').split('\n').length - 1, 2, 'the save landed between the two reads')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Consumer save\n')
+  assert.doesNotMatch(output, /Kept/)
+})
+
+test('a dropped lens keeps its .installed-agents registration for its owner', () => {
+  put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+  const former = path.join(at.oc, '.installed-agents/rust-former.md')
+  put(former, rendered(at.repo))
+  preLink('agents/rust-former.md', former)
+  keeps(() => install(), ['agents/rust-former.md'])
+  assert.equal(linkOf('agents/rust-former.md'), former)
+})
+
 test.each(lenses)('%s permission tightening also respects the install umask', id => {
   const rel = `agents/${id}.md`
   put(path.join(at.oc, rel), source)

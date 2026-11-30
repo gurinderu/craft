@@ -132,7 +132,7 @@ owned_lens_link() {  # owned_lens_link <link> <name>
 # editor from saving its own agent there between the check and the write (#828). Exit 3: needs the owner.
 install_lens() (
   set -e # The caller turns errexit off to read the status; this subshell keeps it on.
-  local src=$1 name=$2 stage out
+  local src=$1 name=$2 stage out current
   mkdir -p agents
   stage=$(mktemp -d .craft-render.XXXXXX)
   trap 'rm -rf "$config/$stage"' EXIT
@@ -141,7 +141,8 @@ install_lens() (
   [[ $PWD = "$config/agents" ]] || { echo 'refusing redirected agents directory' >&2; exit 1; }
   if [[ -L $name ]]; then
     owned_lens_link "$name" "$name" || { echo "  ! keeping custom agent link $name" >&2; exit 0; }
-    [[ $(readlink "$name") != "../$out" ]] || { echo "  = $config/agents/$name"; exit 0; }
+    current=$(readlink "$name") || { echo "  ! keeping custom agent $name saved during installation" >&2; exit 0; }
+    [[ $current != "../$out" ]] || { echo "  = $config/agents/$name"; exit 0; }
     echo "  ! $config/agents/$name: kept; craft's registration differs from ../$out" >&2; exit 3
   elif [[ -e $name ]]; then
     echo "  ! keeping custom agent file $name" >&2; exit 0
@@ -235,13 +236,20 @@ for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/comma
 # that this run did not make: its target is gone, or no longer installed (codex-review, the plugin's directory link).
 # A link pointing anywhere else, and every real file, is left alone.
 made() { local d; for d in "${MADE[@]+"${MADE[@]}"}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
+lens_format() {  # a lens's rendered or .installed-agents registration, as against a plain adapter link
+  local target
+  target=$(readlink "$1") || return 1
+  [[ $target = ../.craft-rendered-* || $(resolved "$1") = */integrations/opencode/.installed-agents/* ]]
+}
 for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/plugins/*; do
   [ -L "$l" ] || continue
   made "$l" && continue
+  if [[ $l = "$TARGET/agents/"* ]] && lens_format "$l" && owned_lens_link "$l" "${l##*/}"; then
+    PENDING+=("$l"); echo "  ! $l: kept; craft no longer ships this lens" >&2; continue
+  fi
   case "$(resolved "$l")" in
     "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;;
-    *) [[ $l = "$TARGET/agents/"* ]] && owned_lens_link "$l" "${l##*/}" || continue
-       PENDING+=("$l"); echo "  ! $l: kept; craft no longer ships this agent" >&2; continue ;;
+    *) continue ;;
   esac
   rm "$l"; echo "  - $l (stale)"
 done
