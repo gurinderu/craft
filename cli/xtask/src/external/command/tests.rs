@@ -13,6 +13,7 @@ use crate::external::fixtures::{comment_json, merged, sha};
 use crate::external::options::USAGE;
 
 mod input_errors;
+mod pages;
 
 fn pr_view() -> Value {
     json!({
@@ -97,10 +98,14 @@ fn go(
         calls.borrow_mut().push(args.to_vec());
         Ok(Js::from(if args[0] == "api" { comments } else { view }))
     };
+    with_gh(argv, home, &gh)
+}
+
+fn with_gh(argv: &[String], home: &Path, gh: &dyn Fn(&[String]) -> Result<Js, String>) -> Ran {
     let deps = Deps {
-        gh: &gh,
+        gh,
         remotes_of: &remotes,
-        repo_key: &|d: &str| d.to_owned(),
+        repo_key: &|d| d.trim_end_matches('/').to_owned(),
         home: home.to_path_buf(),
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -124,21 +129,51 @@ fn base(runs: &str) -> Vec<String> {
 fn a_bad_command_line_is_a_usage_error_exit_2_and_gh_is_never_called() {
     let calls = RefCell::new(Vec::new());
     let home = tempfile::tempdir().unwrap();
-    for argv in [
-        &[][..],
-        &["--pr", "7"],
-        &["--repo", "example/repo"],
-        &["--repo", "example/repo", "--pr", "x"],
-        &["--repo", "example/repo", "--pr", "07"],
-        &["--repo", "not a repo", "--pr", "7"],
-        &["--repo", "example/repo", "--pr", "7", "--bogus"],
-        &["--repo", "example/repo", "--pr", "7", "stray"],
-        &["--repo", "example/repo", "--pr"],
-        &["--repo", "example/repo", "--pr", "7", "--id-regex", "("],
+    let repo_required = "--repo <owner/name> is required";
+    for (argv, why) in [
+        (&[][..], repo_required),
+        (&["--pr", "7"], repo_required),
+        (
+            &["--repo", "example/repo"],
+            "at least one --pr <n> is required",
+        ),
+        (
+            &["--repo", "example/repo", "--pr", "x"],
+            "--pr x: not a PR number",
+        ),
+        (
+            &["--repo", "example/repo", "--pr", "07"],
+            "--pr 07: not a PR number",
+        ),
+        (&["--repo", "not a repo", "--pr", "7"], repo_required),
+        (
+            &["--repo", "example/repo", "--pr", "7", "--bogus"],
+            "Unknown option '--bogus'",
+        ),
+        (
+            &["--repo", "example/repo", "--pr", "7", "stray"],
+            "Unexpected argument 'stray'. This command does not take positional arguments",
+        ),
+        (
+            &["--repo", "example/repo", "--pr"],
+            "Option '--pr <value>' argument missing",
+        ),
+        (
+            &["--repo", "example/repo", "--pr", "--bogus"],
+            "Option '--pr <value>' argument is ambiguous: give it as --pr=<value>",
+        ),
+        (
+            &["--repo", "example/repo", "--pr", "7", "--id-regex", "("],
+            "(: regex parse error:",
+        ),
     ] {
         let r = go(&args(argv), &comments(), &pr_view(), &calls, home.path());
         assert_eq!(r.code, 2, "{argv:?}: {}", r.err);
-        assert!(r.err.starts_with("match-external-findings: "), "{}", r.err);
+        assert_eq!(
+            r.err.lines().next().unwrap(),
+            format!("match-external-findings: {why}"),
+            "{argv:?}"
+        );
         assert_eq!(r.err.lines().last(), Some(USAGE), "{argv:?}");
     }
     assert!(calls.borrow().is_empty());
@@ -248,13 +283,10 @@ fn with_decisions_buckets_counts_and_the_precision_side_and_json_and_the_cache_s
         cached.starts_with("[{") && cached.contains(r#""id":2,"#),
         "the pages flattened, compact: {cached}"
     );
-    let again = go(
-        &argv,
-        &json!("never read"),
-        &json!("never read"),
-        &RefCell::new(Vec::new()),
-        dir.path(),
-    );
+    let again = with_gh(&argv, dir.path(), &|args| {
+        panic!("warm cache called gh {args:?}")
+    });
+    assert_eq!(again.code, 0, "{}", again.err);
     assert_eq!(again.out, r.out);
 }
 
@@ -327,6 +359,24 @@ fn an_unreadable_record_is_counted_on_stderr_and_project_names_the_checkout() {
         "the store holds no run of that checkout: {}",
         r.out
     );
+}
+
+#[test]
+fn project_uses_the_normalized_key_to_select_the_stored_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut argv = base(&store(dir.path()));
+    argv.extend(args(&["--project", "/work/other/"]));
+    let r = go(
+        &argv,
+        &comments(),
+        &pr_view(),
+        &RefCell::default(),
+        dir.path(),
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.out.starts_with("projects: /work/other\n"), "{}", r.out);
+    assert!(r.out.contains(" foreign1 "), "{}", r.out);
+    assert!(!r.out.contains(" fp000001 "), "{}", r.out);
 }
 
 #[test]
