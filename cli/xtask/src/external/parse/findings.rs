@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use regex::Regex;
+
 use super::{Finding, Options, Round, by_reviewer};
 use crate::external::github::{Comment, PrView, Review};
 use crate::external::patterns::{Patterns, severity_in, tier_of};
@@ -31,11 +33,17 @@ fn round_of(c: &Comment, mine: &[&Review]) -> Round {
     }
 }
 
+/// Only the first match can supply the id; an empty match supplies none.
+fn matched_id(re: &Regex, text: &str) -> Option<String> {
+    let id = re.find(text)?.as_str();
+    (!id.is_empty()).then(|| id.to_owned())
+}
+
 /// A root comment as a finding; `None` when `id_re` finds no id in it. Without `id_re` the id is the root
 /// comment's own GitHub id (`r<id>`, as in its `#discussion_r<id>` link): a line moves with every push, the id not.
 fn inline_finding(c: &Comment, o: &Options<'_>, mine: &[&Review]) -> Option<Finding> {
     let id = match o.id_re {
-        Some(re) => re.find(&c.body)?.as_str().to_owned(),
+        Some(re) => matched_id(re, &c.body)?,
         None => format!(
             "r{}",
             c.id.map_or_else(|| "undefined".to_owned(), craft_store::js::number_text)
@@ -69,7 +77,7 @@ fn bullet_finding(
     if !p.bullet.is_match(l) {
         return None;
     }
-    let id = re.find(l)?.as_str().to_owned();
+    let id = matched_id(re, l)?;
     let loc = p.location.captures(l);
     let sev = p.heading_severity(heading, o.sev_re);
     Some(Finding {

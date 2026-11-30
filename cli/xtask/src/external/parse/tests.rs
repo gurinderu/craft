@@ -135,6 +135,7 @@ fn a_number_in_a_reply_or_a_hex_word_not_right_after_its_status_is_no_sha() {
 #[test]
 fn an_inline_finding_carries_its_id_severity_and_the_round_of_the_review_that_submitted_it() {
     let p = pr(&[
+        review("later eligible review", "2026-10-01T11:00:00Z", &none()),
         review("round one", "2026-10-01T10:05:00Z", &none()),
         review("too early", "2026-10-01T09:00:00Z", &none()),
     ]);
@@ -197,6 +198,33 @@ fn with_an_id_pattern_a_root_without_one_is_counted_and_replies_are_never_findin
 }
 
 #[test]
+fn only_a_nonempty_first_match_is_a_finding_id() {
+    let p = patterns();
+    let id = Regex::new(r"ID-\d+|\b").unwrap();
+    let o = Options {
+        reviewers: &strings(&["ext-reviewer"]),
+        id_re: Some(&id),
+        ex_re: None,
+        sev_re: &p.default_severity,
+        marked: false,
+        aside_pre_existing: false,
+    };
+    let roots = [
+        comment(1, "note ID-1", &none()),
+        comment(2, "ID-2", &none()),
+    ];
+    let inline = parse_findings(&p, &pr(&[]), &roots, &o);
+    assert_eq!(inline.unanchored, 1);
+    assert_eq!(ids(&inline), ["ID-2"]);
+
+    let body = "- **note ID-3**\n- **ID-4**";
+    let view = pr(&[review(body, "2026-10-01T10:05:00Z", &none())]);
+    let bullets = parse_findings(&p, &view, &[], &o);
+    assert_eq!(ids(&bullets), ["ID-4"]);
+    assert_eq!(bullets.unanchored, 0);
+}
+
+#[test]
 fn a_finding_raised_again_keeps_its_earliest_round_and_counts_the_rounds() {
     let later = comment(
         2,
@@ -212,6 +240,7 @@ fn a_finding_raised_again_keeps_its_earliest_round_and_counts_the_rounds() {
     );
     assert_eq!(got.findings[0].rounds, 2);
     assert_eq!(got.findings[0].round.head, Some(sha(1)));
+    assert_eq!(got.findings[0].round.at, "2026-10-01T10:00:00Z");
 }
 
 #[test]
@@ -255,7 +284,7 @@ fn the_exclude_pattern_drops_a_finding_by_its_first_line_with_every_comment_unde
             "FR-DOC-333333 still here",
             &json!({ "created_at": "2026-10-02T00:00:00Z" }),
         ),
-        comment(3, "FR-RACE-abc123 race", &none()),
+        comment(3, "FR-RACE-abc123 race\nnot just a typo", &none()),
     ];
     let ex = Regex::new("(?i)typo").unwrap();
     let got = parsed(
