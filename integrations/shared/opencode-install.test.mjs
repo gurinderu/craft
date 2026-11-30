@@ -66,6 +66,8 @@ const pull = () => {
 
 const lenses = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
 const source = '---\ntools:\n  "*_*": false\n---\n\nOriginal body.\n'
+/** @param {string} repo */
+const rendered = repo => source.replace('\n---\n', `\npermission:\n  external_directory:\n    '${repo}/skills/**': allow\n---\n`)
 
 test.each(['--global', '--project'])('%s renders only the installed skills allowance after the lens closures, including on upgrade', scope => {
   const dest = path.join(scope === '--global' ? path.join(at.dir, 'config/opencode') : path.join(at.project, '.opencode'), 'agents')
@@ -79,9 +81,8 @@ test.each(['--global', '--project'])('%s renders only the installed skills allow
   fs.symlinkSync(at.repo, alias)
   const run = () => install(path.join(alias, 'integrations/opencode/install.sh'), scope)
   run()
-  const rule = `permission:\n  external_directory:\n    '${at.repo}/skills/**': allow\n`
   for (const id of lenses) {
-    assert.equal(fs.readFileSync(path.join(dest, `${id}.md`), 'utf8'), source.replace('\n---\n', `\n${rule}---\n`))
+    assert.equal(fs.readFileSync(path.join(dest, `${id}.md`), 'utf8'), rendered(at.repo))
     assert.equal(fs.readFileSync(path.join(at.oc, 'agents', `${id}.md`), 'utf8'), source)
   }
   const custom = path.join(dest, 'rust-miri.md')
@@ -89,11 +90,56 @@ test.each(['--global', '--project'])('%s renders only the installed skills allow
   put(custom, 'Custom agent')
   const customLink = path.join(dest, 'rust-reviewer.md')
   fs.unlinkSync(customLink)
-  fs.symlinkSync(custom, customLink)
+  const lookalike = path.join(at.dir, 'other/integrations/opencode/.installed-agents/rust-reviewer.md')
+  put(lookalike, 'Custom link target')
+  fs.symlinkSync(lookalike, customLink)
+  const remapped = path.join(dest, 'rust-security-scanner.md')
+  fs.unlinkSync(remapped)
+  fs.symlinkSync(path.join(at.oc, 'agents/rust-miri.md'), remapped)
   run()
-  assert.equal(fs.readlinkSync(customLink), custom)
+  assert.equal(fs.readlinkSync(customLink), lookalike)
+  assert.equal(fs.readlinkSync(remapped), path.join(at.oc, 'agents/rust-miri.md'))
   assert.equal(fs.readFileSync(custom, 'utf8'), 'Custom agent')
   assert.equal(fs.realpathSync(path.join(dest, 'review-task.md')), path.join(at.oc, 'agents/review-task.md'))
+})
+
+test.each(['present', 'removed'])('replacement install updates raw and rendered lens links with the old checkout %s', old => {
+  for (const id of lenses) put(path.join(at.oc, 'agents', `${id}.md`), source)
+  const next = path.join(at.dir, 'replacement checkout')
+  fs.cpSync(at.repo, next, { recursive: true })
+  install()
+  // One link in the pre-rendering installer's format; the others are from the ordinary install above.
+  const raw = 'agents/rust-miri.md'
+  fs.unlinkSync(path.join(at.project, '.opencode', raw))
+  preLink(raw, path.join(at.oc, raw))
+  if (old === 'removed') fs.rmSync(at.repo, { recursive: true })
+  const adapter = path.join(next, 'integrations/opencode')
+  install(path.join(adapter, 'install.sh'))
+  for (const id of lenses) {
+    const rel = `agents/${id}.md`
+    assert.equal(linkOf(rel), path.join(adapter, '.installed-agents', `${id}.md`))
+    assert.equal(fs.readFileSync(path.join(at.project, '.opencode', rel), 'utf8'), rendered(next))
+  }
+})
+
+test('reinstall recreates a missing rendered target in the current checkout', () => {
+  const rel = 'agents/rust-reviewer.md'
+  put(path.join(at.oc, rel), source)
+  install()
+  const dst = path.join(at.project, '.opencode', rel)
+  fs.unlinkSync(fs.readlinkSync(dst))
+  install()
+  assert.equal(fs.readFileSync(dst, 'utf8'), rendered(at.repo))
+})
+
+test('a non-craft plugin entry does not establish ownership of its sibling agents', () => {
+  const rel = 'agents/rust-miri.md'
+  const other = path.join(at.dir, 'other')
+  put(path.join(at.oc, rel), source)
+  preLink('plugins/craft-rust.ts', path.join(other, 'plugin/index.ts'))
+  preLink(rel, path.join(other, rel))
+  install()
+  assert.equal(linkOf(rel), path.join(other, rel))
 })
 
 test('a checkout path containing a wildcard gets no permission rule', () => {

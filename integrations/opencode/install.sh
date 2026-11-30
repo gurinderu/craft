@@ -75,13 +75,37 @@ render_lens() (
   fi
   mv "$tmp" "$out"
 )
+
+# Resolve a link's existing directories, retaining the missing tail of a dead target (no readlink -f).
+resolved() {  # resolved <link>
+  local p rest=""
+  p="$(readlink "$1")"
+  case "$p" in /*) ;; *) p="$(dirname "$1")/$p" ;; esac
+  while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
+  echo "$(cd "$p" && pwd -P)$rest"
+}
+
+# Capture the previous checkout from the plugin link before replacing it, even if the checkout is gone.
+lens_dirs=("$SCRIPT_DIR_P")
+if [[ -L $TARGET/plugins/craft-rust.ts ]]; then
+  previous=$(resolved "$TARGET/plugins/craft-rust.ts")
+  case "$previous" in */integrations/opencode/plugin/index.ts) lens_dirs+=("${previous%/plugin/index.ts}") ;; esac
+fi
+owned_lens_link() {  # owned_lens_link <link> <name>
+  local target dir
+  target=$(resolved "$1")
+  for dir in "${lens_dirs[@]}"; do
+    case "$target" in "$dir/agents/$2"|"$dir/.installed-agents/$2") return 0 ;; esac
+  done
+  return 1
+}
 for f in "$SCRIPT_DIR"/agents/*.md; do
   [ -e "$f" ] || continue
   name=$(basename "$f"); dst="$TARGET/agents/$name"
   case "$name" in
     rust-reviewer.md|rust-miri.md|rust-security-scanner.md|rust-architecture-reviewer.md)
       out="$SCRIPT_DIR/.installed-agents/$name"
-      if [[ -L $dst && ! $dst -ef $f && ! $dst -ef $out ]]; then
+      if [[ -L $dst ]] && ! owned_lens_link "$dst" "$name"; then
         MADE+=("$dst"); echo "  ! keeping custom agent link $dst" >&2; continue
       fi
       render_lens "$f" "$out"; f=$out ;;
@@ -101,17 +125,7 @@ for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/comma
 # Stale links — one an earlier install made from this checkout (it points at a skill or into integrations/opencode/)
 # that this run did not make: its target is gone, or no longer installed (codex-review, the plugin's directory link).
 # A link pointing anywhere else, and every real file, is left alone.
-# Ownership is judged on the target with its directories' symlinks resolved, so a link made through any spelling of
-# this checkout matches. Portable (no `readlink -f`): the nearest existing directory resolved by `pwd -P`, the rest of
-# the path — a dead target's missing part — kept as it is.
 made() { local d; for d in "${MADE[@]+"${MADE[@]}"}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
-resolved() {  # resolved <link>
-  local p rest=""
-  p="$(readlink "$1")"
-  case "$p" in /*) ;; *) p="$(dirname "$1")/$p" ;; esac
-  while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
-  echo "$(cd "$p" && pwd -P)$rest"
-}
 for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/plugins/*; do
   [ -L "$l" ] || continue
   case "$(resolved "$l")" in "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;; *) continue ;; esac
