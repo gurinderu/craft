@@ -2,12 +2,13 @@
 //! profile finds, the ones the change touches, and the batches of the change; else the normal
 //! mode's directory slices.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::batch::{BATCH_BUDGET, Graph, batch_by_unit};
 use super::dirs::slice_count;
 use super::scope::{MAX_SLICES, UNIT_MIN_FILES, touched_units};
-use super::{UnitTrack, Units, dirs, discover};
+use super::{Slice, UnitTrack, Units, dirs, discover};
 use crate::profile::Profile;
 use crate::state::Track;
 
@@ -26,6 +27,9 @@ pub fn open(
         asked,
         ..Units::default()
     };
+    // Each changed file's lines, which set how many directory slices a part is cut into; `None`
+    // when git cannot count them, and the parts keep the cap.
+    let by_file = discover::numstat(top, base).ok();
     for (p, track) in profiles
         .iter()
         .filter_map(|p| Some((p, tracks.iter().find(|t| t.profile == p.id)?)))
@@ -44,34 +48,60 @@ pub fn open(
                 )),
             }
         }
-        // The normal mode: the directory slicing, with the mode off or fallen back. A profile that
-        // takes the rest carries no shared rider beyond its own part: project configuration stays
-        // out of every code lens, as coverage keeps it, and another profile's manifest is not its
-        // to read; the Rust and Nix profiles keep their manifests riding on every slice.
-        // Nor does it slice over data: its per-file lenses read no data file (realm @nick/craft,
-        // node #625).
-        let source: Vec<String> = track
-            .files
-            .iter()
-            .filter(|f| !crate::coverage::is_data(f))
-            .cloned()
-            .collect();
-        let riders = if p.detect.rest { &source } else { files };
-        // As many slices as the part's changed lines fill, one per unit batch's budget (realm
-        // @nick/craft, nodes #633, #355): a thin edit over many directories is one dispatch per lens.
-        // A part sized by its scout, not its lines, keeps the cap.
-        let lines = crate::size::told(&p.id, track.changed_lines);
-        let most = slice_count(lines, BATCH_BUDGET, MAX_SLICES);
-        let slices = if most > 1 {
-            dirs::slice_diff(riders, UNIT_MIN_FILES, most, &owns)
-        } else {
-            Vec::new()
-        };
+        let slices = normal_slices(p, track, files, by_file.as_ref());
         if !slices.is_empty() {
             units.directory.insert(p.id.clone(), slices);
         }
     }
     units
+}
+
+/// The normal mode's directory slices of `p`'s part: the mode off or fallen back. A profile that
+/// takes the rest carries no shared rider beyond its own part: project configuration stays out of
+/// every code lens, as coverage keeps it, and another profile's manifest is not its to read; the
+/// Rust and Nix profiles keep their manifests riding on every slice. Nor does it slice over data:
+/// its per-file lenses read no data file (realm @nick/craft, node #625).
+///
+/// It is cut into as many slices as the lines of the files it partitions fill, one per unit
+/// batch's budget (realm @nick/craft, nodes #633, #355): a thin edit over many directories is one
+/// dispatch per lens, and a regenerated lockfile or data file riding beside it adds no slice.
+pub(super) fn normal_slices(
+    p: &Profile,
+    track: &Track,
+    files: &[String],
+    by_file: Option<&BTreeMap<String, u64>>,
+) -> Vec<Slice> {
+    let owns = |f: &str| track.files.iter().any(|x| x == f);
+    let source: Vec<String> = track
+        .files
+        .iter()
+        .filter(|f| !crate::coverage::is_data(f))
+        .cloned()
+        .collect();
+    let riders = if p.detect.rest { &source } else { files };
+    let lines = sliced_lines(p, riders, &owns, by_file);
+    let most = slice_count(lines, BATCH_BUDGET, MAX_SLICES);
+    if most > 1 {
+        dirs::slice_diff(riders, UNIT_MIN_FILES, most, &owns)
+    } else {
+        Vec::new()
+    }
+}
+
+/// The changed lines of the files `riders` partitions into slices — owned, not riding on every
+/// slice — or `None`: git could not count them, or the part is sized by its scout, not its lines.
+fn sliced_lines(
+    p: &Profile,
+    riders: &[String],
+    owns: &dyn Fn(&str) -> bool,
+    by_file: Option<&BTreeMap<String, u64>>,
+) -> Option<u64> {
+    if !crate::size::counted(&p.id) {
+        return None;
+    }
+    let by_file = by_file?;
+    let (_, owned) = dirs::partition_owned(riders, owns);
+    Some(owned.iter().filter_map(|f| by_file.get(f)).sum())
 }
 
 /// One profile's unit track, or why the mode cannot run for it (#362): no units in its profile, a
