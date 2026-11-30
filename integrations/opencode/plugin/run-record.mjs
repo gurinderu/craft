@@ -584,7 +584,7 @@ function tsStamp(d) {
 }
 
 /**
- * The workspace the record describes, and how to probe it (host.ts's Workspace: shell.mjs on both runtimes).
+ * The workspace the record describes, and how to probe it (shell.mjs on both runtimes).
  * @typedef {{
  *   worktree?: string | undefined,
  *   directory?: string | undefined,

@@ -22,7 +22,10 @@ export interface V1Client {
     create(req: { body: { title: string; parentID?: string } }): Promise<unknown>
     messages(req: { path: { id: string } }): Promise<unknown>
     abort(req: { path: { id: string } }): Promise<unknown>
-    prompt(req: { path: { id: string }; body: { agent: string; parts: TextIn[]; model?: { providerID: string; modelID: string } } }): Promise<unknown>
+    prompt(req: {
+      path: { id: string }
+      body: { agent: string; parts: TextIn[]; model?: { providerID: string; modelID: string }; tools?: { skill: false } }
+    }): Promise<unknown>
   }
 }
 

@@ -236,11 +236,11 @@ a model). Tune by task — strongest model + high effort where reasoning is heav
 The plugin registers the workflow tools and narrow hooks: craft's hook at the moment of work, and
 the hooks that edit a light agent's model requests in place — `review-task`'s, and on 2.x the four
 Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-agent.ts`), on 1.x
-`experimental.chat.system.transform` (`light-agent-v1.ts`); no other agent's request is touched. On 1.x the briefs
-`/rust-audit` writes for the four lens agents begin with the path of each rubric skill file
-(`plugin/rubric.ts`: `.opencode/skills/` in the session's directory first, then at the worktree's root, else the
-config directory `install.sh --global` links it into) and end that head with the first file's directory, for every
-other skill the brief or a skill read names — there a lens has no `skill` tool and reads its rubric as a file. A directly invoked 1.x lens without a supplied path tries the project copy first, then the `--global` skill directory.
+`experimental.chat.system.transform` (`light-agent-v1.ts`); no other agent's request is touched.
+On 1.x, `/rust-audit` takes rubric paths from the craft installation that supplies the plugin. Each job that uses
+skills receives its installed paths and instructions to read companion rules from that same directory. If a required
+rubric is unavailable, its dimension is incomplete. When you invoke a lens directly without a rubric path, it tries
+the project's copy first, then the `--global` skill directory.
 The work hook only remembers which sessions are subagents' and notes compactions, and adds a few short lines
 to a message asking for review work (findings, PR comments, a review), in a repo that declares its
 own agents or work rules, once per request kind (findings, review) per session. On 1.x the lines

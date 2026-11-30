@@ -52,7 +52,12 @@ async function prompted(client: V1Client, id: string, req: ChildRequest): Promis
     () =>
       client.session.prompt({
         path: { id },
-        body: { agent: req.agent, parts: [{ type: 'text', text: req.prompt }], ...(model ? { model } : {}) },
+        body: {
+          agent: req.agent,
+          parts: [{ type: 'text', text: req.prompt }],
+          ...(model ? { model } : {}),
+          ...(req.disableSkill ? { tools: { skill: false } } : {}),
+        },
       }),
     req.signal,
   )

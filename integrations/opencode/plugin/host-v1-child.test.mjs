@@ -51,6 +51,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+test('an audit child closes the SDK skill tool without changing another child', async () => {
+  const { host, client } = setup()
+  await host.runChild({ ...REQUEST, agent: '', disableSkill: true })
+  await host.runChild(REQUEST)
+  const requests = client.session.prompt.mock.calls.map(([req]) => /** @type {{body: {tools?: unknown}}} */ (req).body.tools)
+  assert.deepEqual(requests, [{ skill: false }, undefined])
+})
+
 test.each(['transport-error', 'empty', 'null', 'whitespace'])('a %s reply waits for the exact child stop before retrying', async kind => {
   const { client, host } = setup()
   const stop = deferred()

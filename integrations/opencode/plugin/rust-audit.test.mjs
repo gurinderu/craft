@@ -7,11 +7,13 @@
 //
 // Writing to the real store is not acceptable from a test, so `CRAFT_RUNS_DIR` is pointed at a temp
 // directory. It is read at call time, so this is airtight rather than hopeful.
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import * as rubrics from './rubric.ts'
 import { runRustAudit } from './rust-audit.ts'
 
 /** @typedef {import('./host.ts').ChildRequest} ChildRequest */
@@ -229,78 +231,81 @@ test('an opening unread-rubric diagnostic controls the recorded dimension and th
   })
 })
 
-/** Where a rubric probe's skill is linked, by the file it asks about; "" for any other probe. @param {string} cmd */
-const linked = cmd => {
-  const name = /rust-[a-z-]+(?=\/SKILL\.md)/.exec(cmd)?.[0]
-  return name ? `__craft_skill__ /links/${name}/SKILL.md` : ''
-}
-
-/** The last line of a brief that names files under `/links`: where every other skill it names is read from. */
-const REST = 'Every other skill named in this brief or in a skill you read is the file /links/<name>/SKILL.md: read it from there.'
-
 /** The briefs one audit sends: the lenses', by agent, and every one sent with no agent. @param {ReturnType<typeof fakeCtx>} ctx */
 async function briefsOf(ctx) {
   /** @type {Map<string, string>} */
   const lenses = new Map()
   /** @type {string[]} */
   const tools = []
+  /** @type {(boolean | undefined)[]} */
+  const disableSkill = []
   const inner = ctx.runChild
   ctx.runChild = async (/** @type {ChildRequest} */ req) => {
     if (req.agent === '') tools.push(req.prompt)
     else lenses.set(req.agent, req.prompt)
+    disableSkill.push(req.disableSkill)
     return inner(req)
   }
   await runRustAudit(ctx, {})
+  assert.deepEqual(disableSkill, Array(11).fill(true), 'the SDK skill tool is closed on every audit child')
   return { lenses, tools }
 }
 
-test("each lens's brief names its rubric files; no brief sent without an agent does", async () => {
-  // `install.sh --global` links craft's skills into the config directory and none into the project. A lens
-  // agent read its rubric from the project path its body names — found nothing — and judged by nothing, on
-  // verdict lines that still parsed. The brief names the files itself now (rubric.ts). The six tool dimensions
-  // and the synthesis run on the session's model, which reads skills with its own tool: they name none.
+test('every skill-using dimension receives its installed files, companion rule and original task', async () => {
   await withStore(async () => {
     const ctx = fakeCtx(
-      ({ isSynthesis }) => (isSynthesis ? null : 'checked\nEvidence: ran the checks and read the changed files.\n\nVERDICT: APPROVE'),
-      cmd => Promise.resolve(cmd.includes('__scout_ok__') ? 'src/x.rs\n__scout_ok__' : linked(cmd)),
+      () => 'VERDICT: APPROVE',
+      async cmd => {
+        assert.match(cmd, /^(git |grep -rlE )/, 'only scout and run-record probes use the shell')
+        return ''
+      },
     )
     const { lenses, tools } = await briefsOf(ctx)
-    assert.deepEqual(
-      [...lenses].map(([agent, prompt]) => [agent, prompt.split('\n\n')[0]]).sort(),
-      [
-        [
-          'rust-architecture-reviewer',
-          `The \`rust-architecture-review\` skill is the file /links/rust-architecture-review/SKILL.md: read it from there.\n${REST}`,
-        ],
-        ['rust-miri', `The \`rust-unsafe\` skill is the file /links/rust-unsafe/SKILL.md: read it from there.\n${REST}`],
-        [
-          'rust-reviewer',
-          `The \`rust-review\` skill is the file /links/rust-review/SKILL.md: read it from there.\nThe \`rust-testing\` skill is the file /links/rust-testing/SKILL.md: read it from there.\n${REST}`,
-        ],
-        ['rust-security-scanner', `The \`rust-security\` skill is the file /links/rust-security/SKILL.md: read it from there.\n${REST}`],
-      ],
-      'unsafe code was found, so all four lenses ran, each sent to the files of the skills its body names',
-    )
-    assert.match(lenses.get('rust-reviewer')?.split('\n\n')[1] ?? '', /^Review the Rust diff for mergeability/, 'and its brief keeps its own text after them')
-    assert.equal(tools.length, 7, 'six tool dimensions and the synthesis')
-    assert.ok(
-      tools.every(p => !p.includes('skill is the file')),
-      'none of them is sent to a file',
-    )
+    const dir = fileURLToPath(new URL('../../../skills', import.meta.url))
+    /** @param {string | undefined} prompt @param {string} task @param {string[]} skills */
+    function check(prompt, task, skills) {
+      assert.ok(prompt && prompt.includes(`\n\n${task}`), task)
+      const header = prompt.slice(0, prompt.indexOf(`\n\n${task}`))
+      for (const skill of [...skills, '<name>']) assert.ok(header.includes(join(dir, skill, 'SKILL.md')), `${task}: ${skill}`)
+      assert.match(header, /rubric not read: <path>/)
+    }
+    check(lenses.get('rust-reviewer'), 'Review the Rust diff', ['rust-review', 'rust-testing', 'review-rules'])
+    check(lenses.get('rust-architecture-reviewer'), 'Audit the architecture', ['rust-architecture-review'])
+    check(lenses.get('rust-security-scanner'), 'Run the Rust security toolchain', ['rust-security'])
+    check(lenses.get('rust-miri'), 'This workspace contains unsafe code', ['rust-unsafe'])
+    for (const [i, task, skill] of /** @type {const} */ ([
+      [0, 'Judge this Rust workspace', 'rust-ecosystem'],
+      [1, 'Check public-API semver', 'rust-ecosystem'],
+      [3, 'Audit dependency HYGIENE', 'rust-ecosystem'],
+      [5, 'Assess test effectiveness', 'rust-testing'],
+    ]))
+      check(tools[i], task, [skill])
+    assert.match(tools[2] ?? '', /^Check the build/)
+    assert.match(tools[4] ?? '', /^Find UNUSED crates/)
+    assert.match(tools[6] ?? '', /^You are consolidating a Rust audit/)
   })
 })
 
-test('where no skill file is linked the briefs are as written, and the audit still ends in a verdict', async () => {
-  // A project with none of craft's skills in either place — nothing is invented for it. The agent's own body
-  // still says where it reads its rubric from, and holds it to `rubric not read` when it is not there.
+test('a partial installation skips only the affected dimensions and files the missing paths as incomplete', async () => {
   await withStore(async dir => {
-    const { lenses, tools } = await briefsOf(
-      fakeCtx(({ isSynthesis }) => (isSynthesis ? 'consolidated\n\nVERDICT: APPROVE' : 'checked\nEvidence: read the files.\n\nVERDICT: APPROVE')),
-    )
-    assert.deepEqual(
-      [...lenses.values(), ...tools].filter(p => p.includes('skill is the file')),
-      [],
-    )
-    assert.equal(record(dir).verdict, 'Approve')
+    const module = join(dir, 'integrations/opencode/plugin/rubric.ts')
+    const security = join(dir, 'skills/rust-security/SKILL.md')
+    for (const file of [module, security]) {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, 'fixture')
+    }
+    const prepare = rubrics.auditRubrics
+    const installation = vi.spyOn(rubrics, 'auditRubrics').mockImplementation(jobs => prepare(jobs, pathToFileURL(module).href))
+    try {
+      const ctx = fakeCtx(({ isSynthesis }) => (isSynthesis ? '' : 'Evidence: checked files\nVERDICT: APPROVE'))
+      const report = await runRustAudit(ctx, {})
+      const stored = record(dir)
+      assert.deepEqual(stored.notRun.sort(), ['architecture', 'crate-decomposition', 'deps', 'miri', 'review', 'semver', 'tests-cov'])
+      assert.match(stored.verdict, /INCOMPLETE/)
+      assert.ok(report.includes(`rubric not read: ${join(dir, 'skills/rust-ecosystem/SKILL.md')}`))
+      assert.deepEqual(ctx.seen, ['rust-security-scanner', 'dimension', 'dimension', 'synthesis'])
+    } finally {
+      installation.mockRestore()
+    }
   })
 })
