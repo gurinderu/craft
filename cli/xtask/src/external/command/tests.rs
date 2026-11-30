@@ -13,6 +13,7 @@ use crate::external::fixtures::{comment_json, merged, sha};
 use crate::external::options::USAGE;
 
 mod input_errors;
+mod json_report;
 mod pages;
 
 fn pr_view() -> Value {
@@ -272,6 +273,13 @@ fn with_decisions_buckets_counts_and_the_precision_side_and_json_and_the_cache_s
     let saved = fs::read_to_string(&json_out).unwrap();
     assert!(saved.starts_with("{\n \"projects\": [\n  \"/work/repo\"\n ],\n \"prs\": {\n  \"7\": {\n   \"head\": \"feat/x\","), "{saved}");
     let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(
+        saved["prs"]["7"]["craftOnly"],
+        json!([{
+            "fp": "fp000002", "file": "src/z.rs", "line": 9, "sev": "Medium",
+            "disp": "open", "title": "unrelated", "firstRun": "2026-10-01T00-00-00Z"
+        }])
+    );
     assert_eq!(
         saved["prs"]["7"]["results"][0]["matches"][0]["reason"],
         "same guard"
