@@ -66,7 +66,7 @@ fn a_dimension_ran_only_through_an_answer_naming_its_evidence() {
 }
 
 #[test]
-fn each_way_a_dimension_gave_nothing_is_named_and_left_open_for_a_resume() {
+fn failures_are_named_but_an_unavailable_tool_is_not_repeated() {
     let names = [
         "architecture",
         "dead-code",
@@ -84,7 +84,9 @@ fn each_way_a_dimension_gave_nothing_is_named_and_left_open_for_a_resume() {
     let pending = task("test-health", TaskState::Pending);
     s.tasks = vec![blocked, died, abandoned, pending];
     let got = said(&s);
-    assert!(got.iter().all(super::Said::open));
+    assert!(!got[0].open());
+    assert!(got.iter().all(super::Said::holds_warning));
+    assert!(got[1..].iter().all(super::Said::open));
     assert_eq!(
         got.iter().map(super::Said::line).collect::<Vec<_>>(),
         [

@@ -7,8 +7,8 @@
 //! counted here and listed in `unverified.md`, as the review holds them apart. The mechanical
 //! gate the start ran speaks first (realm @nick/craft, nodes #759, #487): red, it is the verdict,
 //! Block, and no lens ran; left unknown, it holds an Approve at Warning and says why. A dimension
-//! that did not run though it could holds an Approve at Warning too, and leaves the pass INCOMPLETE
-//! until a resume runs it (realm @nick/craft, node #774).
+//! that did not run holds an Approve at Warning too. Interrupted work stays INCOMPLETE for resume;
+//! unavailable tools require a new run after the environment changes (realm @nick/craft, node #774).
 
 use craft_review::profile::Profile;
 use craft_review::settle::Tier;
@@ -144,7 +144,7 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
     } else if jobs == 0 {
         NOTHING.to_owned()
     } else {
-        let held = sum.gate.line.is_some() || sum.dimension_open();
+        let held = sum.gate.line.is_some() || sum.dimension_warning();
         verdict(&sum.settled, sum.incomplete(), held)
     };
     sum

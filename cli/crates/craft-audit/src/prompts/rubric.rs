@@ -30,6 +30,23 @@ fn linked(text: &str, parent: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+fn read_file(path: &Path) -> std::io::Result<String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use nix::fcntl::OFlag;
+        use std::os::unix::fs::OpenOptionsExt;
+        // Paths are already canonical; a replacement must not turn the open into a wait.
+        options.custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits());
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("rubric is not a regular file"));
+    }
+    std::io::read_to_string(file)
+}
+
 fn read_files(mut todo: Vec<PathBuf>, allowed: &Path) -> Rubric {
     let mut out = Rubric::default();
     let mut seen = BTreeSet::new();
@@ -43,7 +60,7 @@ fn read_files(mut todo: Vec<PathBuf>, allowed: &Path) -> Rubric {
                 .push(format!("outside installed skills: {}", path.display()));
             continue;
         }
-        match std::fs::read_to_string(&path) {
+        match read_file(&path) {
             Ok(text) if !text.trim().is_empty() => {
                 todo.extend(linked(&text, path.parent().unwrap_or(&path)));
                 out.rubric_files.push(path.display().to_string());

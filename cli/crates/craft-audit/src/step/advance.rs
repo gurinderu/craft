@@ -79,7 +79,7 @@ fn open_dimensions(s: &mut AuditState) -> Result<(), AuditError> {
     let todo: Vec<String> = d
         .selected
         .iter()
-        .filter(|n| !crate::dimensions::said::answered(&s.tasks, n))
+        .filter(|n| crate::dimensions::said::resumable(&s.tasks, n))
         .cloned()
         .collect();
     if todo.is_empty() {

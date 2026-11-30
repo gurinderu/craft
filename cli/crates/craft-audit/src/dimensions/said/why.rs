@@ -7,6 +7,16 @@ use crate::state::Task;
 /// Why a blocked task failed, as [`craft_review::blocked::failure`] words it.
 const BLOCKED: &str = "could not review: ";
 
+pub(super) fn unavailable(task: &Task) -> bool {
+    task.state == TaskState::Failed
+        && !task.abandoned
+        && task.marks.rubric_missing.is_empty()
+        && task
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with(BLOCKED))
+}
+
 /// Why the tasks of a dimension none of which answered with evidence gave it nothing.
 pub(super) fn why_not(tasks: &[&Task]) -> String {
     let Some(last) = tasks.last() else {

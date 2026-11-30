@@ -1,6 +1,6 @@
 //! The dimensions through the audit's steps (realm @nick/craft, node #774): handed out beside the
 //! lenses outside their budget, the Rust ones a Rust track needs on their agents, an answer without
-//! evidence refused, one that did not run holding the verdict at Warning until a resume runs it,
+//! evidence refused, missing execution holding Warning with only interrupted work retried on resume,
 //! and their findings verified as a lens's — an unused-crate candidate at any severity.
 
 use serde_json::{Value, json};
@@ -253,7 +253,59 @@ fn a_dimension_that_said_it_could_not_run_is_not_run_in_its_own_words() {
         json!(["test-health: NOT RUN (it said it could not run: no test runner)"]),
         "{done}"
     );
+    assert_eq!(done["verdict"], "Warning");
+    let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
+    assert!(report.contains("holds the verdict at Warning"), "{report}");
+    assert!(!report.contains("resume hands out"), "{report}");
+    let again = crate::step::submit(&s.run, None, &RESUME, &w);
+    assert!(
+        matches!(again, Err(crate::AuditError::Done(_))),
+        "{again:?}"
+    );
+    assert_eq!(
+        w.calls.borrow().len(),
+        1,
+        "resume must not file another pass"
+    );
+}
+
+#[test]
+fn resuming_an_abandoned_dimension_does_not_repeat_an_unavailable_tool() {
+    let s = scratch(&["tool.py"]);
+    let w = Fake::default();
+    let step = open(&s, args(None), &w);
+    clean_but(
+        &s.run,
+        &step,
+        &["dimension-1-test-health", "dimension-1-architecture"],
+    );
+    answer(
+        &s.run,
+        "dimension-1-test-health",
+        &json!({
+            "lens": "d", "findings": [], "evidence": "Evidence: no runner",
+            "blocked": {"couldNotLook": true, "what": "no test runner"}
+        }),
+    );
+    let dead = ["dimension-1-architecture".to_owned()];
+    let done = next(
+        &s.run,
+        &w,
+        &Said {
+            abandoned: &dead,
+            ..Said::default()
+        },
+    );
     assert_eq!(done["verdict"], "Warning (INCOMPLETE)");
+    let again = next(&s.run, &w, &RESUME);
+    assert_eq!(ids(&again), ["dimension-2-architecture"], "{again}");
+    answer(&s.run, "dimension-2-architecture", &seen(&[]));
+    let done = next(&s.run, &w, &Said::default());
+    assert_eq!(done["verdict"], "Warning");
+    assert_eq!(
+        w.calls.borrow().last().unwrap()["record"]["notRun"],
+        json!(["audit:dimension:test-health"])
+    );
 }
 
 #[test]

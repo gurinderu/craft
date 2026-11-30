@@ -97,7 +97,7 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
     out
 }
 
-/// What each dimension came to, one line each, and how a resume runs those that did not; "" for
+/// What each dimension came to, one line each, and which work a resume retries; "" for
 /// a run with none.
 fn dimensions(dir: &Path, sum: &Summary) -> String {
     if sum.dimensions.is_empty() {
@@ -107,9 +107,12 @@ fn dimensions(dir: &Path, sum: &Summary) -> String {
     for d in &sum.dimensions {
         out.push_str(&format!("- {}\n", d.line()));
     }
+    if sum.dimension_warning() {
+        out.push_str("\nA dimension NOT RUN holds the verdict at Warning. Unavailable tools need a new run after the environment changes.\n");
+    }
     if sum.dimension_open() {
         out.push_str(&format!(
-            "\nA dimension NOT RUN holds the verdict at Warning: none of its checks happened. Resume the run to hand it out again: `{}`.\n",
+            "\nResume the run to retry interrupted work or missing evidence: `{}`.\n",
             craft_step::stop::resume("audit", dir)
         ));
     }

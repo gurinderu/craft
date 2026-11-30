@@ -1,8 +1,8 @@
 //! What each dimension came to in a run: ran, with how many findings; not needed by the project,
 //! with why; or NOT RUN with its reason. A dimension ran only through an answered task that names
 //! its evidence; one turned off or kept from running by a red gate is NOT RUN and nothing more, and
-//! any other — said it could not run, its agent died or was abandoned, never handed out — is NOT
-//! RUN, holds an Approve at Warning and is left for a resume, which hands it out again.
+//! an unavailable tool holds Approve at Warning without repeating on resume. Interrupted work
+//! and missing evidence stay open for resume (realm @nick/craft, node #774).
 
 use craft_step::TaskState;
 use serde_json::Value;
@@ -26,6 +26,10 @@ pub enum Status {
         why: String,
         open: bool,
     },
+    /// The agent explicitly could not run; repeating needs a new run after the environment changes.
+    Unavailable {
+        why: String,
+    },
     NotNeeded {
         why: String,
     },
@@ -48,7 +52,16 @@ impl Said {
     /// Whether it did not run, needed or not.
     #[must_use]
     pub fn not_run(&self) -> bool {
-        matches!(self.status, Status::NotRun { .. })
+        matches!(
+            self.status,
+            Status::NotRun { .. } | Status::Unavailable { .. }
+        )
+    }
+
+    /// Whether missing coverage caps an otherwise clean verdict.
+    #[must_use]
+    pub fn holds_warning(&self) -> bool {
+        self.open() || matches!(self.status, Status::Unavailable { .. })
     }
 
     /// One line of the report.
@@ -56,7 +69,9 @@ impl Said {
     pub fn line(&self) -> String {
         match &self.status {
             Status::Ran { findings } => format!("{}: ran, {findings} finding(s)", self.name),
-            Status::NotRun { why, .. } => format!("{}: NOT RUN ({why})", self.name),
+            Status::NotRun { why, .. } | Status::Unavailable { why } => {
+                format!("{}: NOT RUN ({why})", self.name)
+            }
             Status::NotNeeded { why } => format!("{}: {why}", self.name),
         }
     }
@@ -83,6 +98,9 @@ fn one(name: &str, tasks: &[Task]) -> Status {
                 .and_then(Value::as_array)
                 .map_or(0, Vec::len),
         },
+        None if mine.last().is_some_and(|t| why::unavailable(t)) => Status::Unavailable {
+            why: why_not(&mine),
+        },
         None => Status::NotRun {
             why: why_not(&mine),
             open: true,
@@ -90,10 +108,10 @@ fn one(name: &str, tasks: &[Task]) -> Status {
     }
 }
 
-/// Whether dimension `name` ran in `tasks`.
+/// Whether dimension `name` needs another attempt (including its first).
 #[must_use]
-pub fn answered(tasks: &[Task], name: &str) -> bool {
-    tasks.iter().any(|t| of(t, name) && ran(t).is_some())
+pub fn resumable(tasks: &[Task], name: &str) -> bool {
+    matches!(one(name, tasks), Status::NotRun { open: true, .. })
 }
 
 /// What each dimension of `s` came to, those it hands out in their order then those not needed:

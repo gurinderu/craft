@@ -105,4 +105,12 @@ impl Summary {
     pub fn dimension_open(&self) -> bool {
         self.dimensions.iter().any(crate::dimensions::Said::open)
     }
+
+    /// Missing tools hold Warning even when another attempt would not help.
+    #[must_use]
+    pub fn dimension_warning(&self) -> bool {
+        self.dimensions
+            .iter()
+            .any(crate::dimensions::Said::holds_warning)
+    }
 }

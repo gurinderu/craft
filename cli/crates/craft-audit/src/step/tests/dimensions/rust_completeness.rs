@@ -86,7 +86,7 @@ fn rust_completeness_no_tools_or_no_graph_is_not_a_clean_pass() {
             "blocked": {"couldNotLook": true, "what": why}}),
         );
         let done = next(&s.run, &w, &Said::default());
-        assert_eq!(done["verdict"], "Warning (INCOMPLETE)");
+        assert_eq!(done["verdict"], "Warning");
         let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
         assert!(
             report.contains(&format!(

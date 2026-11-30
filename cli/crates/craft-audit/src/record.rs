@@ -77,7 +77,9 @@ fn dimensions(sum: &Summary) -> Value {
             Status::Ran { findings } => {
                 json!({"name": d.name, "status": "ran", "findings": findings})
             }
-            Status::NotRun { why, .. } => json!({"name": d.name, "status": "not-run", "why": why}),
+            Status::NotRun { why, .. } | Status::Unavailable { why } => {
+                json!({"name": d.name, "status": "not-run", "why": why})
+            }
             Status::NotNeeded { why } => {
                 json!({"name": d.name, "status": "not-needed", "why": why})
             }

@@ -43,9 +43,10 @@ impl craft_step::Kind for AuditKind {
 
     /// A lens or verifier that said it could not read the code fails, its batch unread.
     fn blocked(task: &craft_step::Task<Self>, answer: &Value) -> Option<String> {
-        craft_review::blocked::said(&task.schema, answer)
-            .map(|why| craft_review::blocked::failure(&why))
-            .or_else(|| crate::prompts::rubric::unread(task, answer))
+        crate::prompts::rubric::unread(task, answer).or_else(|| {
+            craft_review::blocked::said(&task.schema, answer)
+                .map(|why| craft_review::blocked::failure(&why))
+        })
     }
 
     /// A verifier's answer carries every finding of its batch exactly once, as the review holds

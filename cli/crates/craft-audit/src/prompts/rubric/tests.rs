@@ -169,6 +169,32 @@ fn a_blank_required_rule_is_unavailable() {
 
 #[test]
 #[cfg(unix)]
+fn a_fifo_rule_is_unavailable_without_blocking_other_rubrics() {
+    let (d, ctx) = installation();
+    let at = d.path().join("skills/rust-testing/SKILL.md");
+    std::fs::remove_file(&at).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&at)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (send, recv) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let result = required(&ctx, "Load the rust-testing skill.");
+        send.send(result).unwrap();
+    });
+    let r = recv
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("rubric preflight blocked on a FIFO");
+    worker.join().unwrap();
+    assert_eq!(r.rubric_missing, [at.display().to_string()]);
+    assert_eq!(r.rubric_files.len(), 4);
+}
+
+#[test]
+#[cfg(unix)]
 fn a_related_rule_symlink_cannot_replace_installed_criteria() {
     let (d, ctx) = installation();
     let outside = d.path().join("project.md");

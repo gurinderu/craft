@@ -124,6 +124,7 @@ fn unread_dimension_criteria_hold_the_report_and_record_incomplete() {
     let mut a = found(&[]);
     a["evidence"] = json!("Evidence: inspected the project");
     a["rubricRead"] = json!([]);
+    a["blocked"] = json!({"couldNotLook": true, "what": "no tool or rubric"});
     answer(&s.run, &task.id, &a);
     let done = next(&s.run, &w, &Said::default());
     assert_eq!(done["verdict"], "Warning (INCOMPLETE)", "{done}");
