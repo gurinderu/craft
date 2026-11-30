@@ -113,3 +113,34 @@ fn the_general_profile_slices_over_source_only() {
     );
     assert!(slices(data).is_empty(), "nothing but data is not sliced");
 }
+
+/// A thin edit over many directories — 60 files in 20 of them, 409 lines — was cut into the six
+/// directory slices a large change gets, one dispatch per sliceable lens each; cut by its lines it
+/// is one slice, so each lens runs once over the whole part, every file in it (realm @nick/craft,
+/// node #633). A change of many lines keeps its slices, every file in exactly one of them.
+#[test]
+fn a_thin_edit_over_many_directories_is_not_sliced_and_a_wide_one_keeps_every_file() {
+    let rs: Vec<String> = (0..60)
+        .map(|i| format!("crates/c{}/src/f{i}.rs", i % 20))
+        .collect();
+    let profiles = [Profile::load("rust").unwrap()];
+    let slices = |lines: Option<u64>| {
+        let mut track = Track::new("rust", rs.clone());
+        track.changed_lines = lines;
+        let none = Path::new("/nonexistent");
+        open(false, none, "origin/main", &rs, &[track], &profiles)
+            .directory
+            .get("rust")
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(slices(None).len(), 6, "uncounted, as before: the cap");
+    assert!(slices(Some(409)).is_empty(), "{:?}", slices(Some(409)));
+    let wide = slices(Some(4000));
+    assert_eq!(wide.len(), 3, "{wide:?}");
+    let mut covered: Vec<&String> = wide.iter().flat_map(|s| &s.files).collect();
+    covered.sort();
+    let mut all: Vec<&String> = rs.iter().collect();
+    all.sort();
+    assert_eq!(covered, all, "every file in exactly one slice");
+}

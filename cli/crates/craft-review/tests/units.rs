@@ -333,10 +333,11 @@ fn a_profile_is_sliced_over_its_own_files_only() {
         .map(|i| format!("{}/m/f{i}.rs", if i % 2 == 0 { "a" } else { "b" }))
         .chain(["tools/x.py".into()])
         .collect();
+    // Enough lines that the Rust part is sliced at all (realm @nick/craft, node #633).
     for f in &files {
         let path = d.join(f);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "x = 1\n").unwrap();
+        std::fs::write(path, body(100)).unwrap();
     }
     git(d, &["add", "."]);
     git(d, &["commit", "-qm", "feat: x"]);
@@ -365,3 +366,47 @@ fn a_profile_is_sliced_over_its_own_files_only() {
         assert!(!p.contains(".rs'"), "{id}: {p}");
     }
 }
+
+/// A thin edit over many directories (realm @nick/craft, node #633): 60 files in 20 crates' worth
+/// of directories, six lines each, once got the six directory slices a large change gets, one
+/// dispatch per sliceable lens each; cut by its 360 lines it gets one dispatch per lens, each over
+/// the whole part.
+#[test]
+fn a_thin_edit_over_many_directories_sends_one_dispatch_per_lens() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("README.md"), "x\n").unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "init"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let files: Vec<String> = (0..60)
+        .map(|i| format!("crates/c{}/src/f{i}.rs", i % 20))
+        .collect();
+    for f in &files {
+        let path = d.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body(6)).unwrap();
+    }
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "fix: a thin edit everywhere"]);
+    let out = tempfile::tempdir().unwrap();
+    let run = out.path().join("run");
+    step::start(&opts(d, out.path())).unwrap();
+    let s = submit(&run, json!({"scout-rust": scout("medium", &["errors"])}));
+    let all = ids(&s);
+    let lenses: Vec<&String> = all.iter().filter(|id| id.starts_with("lens-")).collect();
+    assert!(
+        lenses.iter().all(|id| !id.contains("-r1-s")),
+        "no slice: {lenses:?}"
+    );
+    assert_eq!(lenses.len(), LENSES_ONCE, "{lenses:?}");
+    let p = prompt_of(task(&s, "lens-rust-errors-r1"));
+    assert!(
+        !p.contains("YOUR SLICE"),
+        "the whole part, not a slice: {p}"
+    );
+}
+
+/// The lens dispatches of the plan over that thin edit, one per lens.
+const LENSES_ONCE: usize = 5;

@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use super::batch::{BATCH_BUDGET, Graph, batch_by_unit};
+use super::dirs::slice_count;
 use super::scope::{MAX_SLICES, UNIT_MIN_FILES, touched_units};
 use super::{UnitTrack, Units, dirs, discover};
 use crate::profile::Profile;
@@ -56,7 +57,16 @@ pub fn open(
             .cloned()
             .collect();
         let riders = if p.detect.rest { &source } else { files };
-        let slices = dirs::slice_diff(riders, UNIT_MIN_FILES, MAX_SLICES, &owns);
+        // As many slices as the part's changed lines fill, one per unit batch's budget (realm
+        // @nick/craft, nodes #633, #355): a thin edit over many directories is one dispatch per lens.
+        // A part sized by its scout, not its lines, keeps the cap.
+        let lines = crate::size::told(&p.id, track.changed_lines);
+        let most = slice_count(lines, BATCH_BUDGET, MAX_SLICES);
+        let slices = if most > 1 {
+            dirs::slice_diff(riders, UNIT_MIN_FILES, most, &owns)
+        } else {
+            Vec::new()
+        };
         if !slices.is_empty() {
             units.directory.insert(p.id.clone(), slices);
         }
