@@ -1,38 +1,51 @@
-//! `a.localeCompare(b)` as Node's ICU sorts printable ASCII under its default (`en-US`, punctuation not ignored):
-//! every character weighed at the primary level in this order, letters without case; then case, lower first. A
-//! character outside printable ASCII is weighed after all of them by its code point — the COUNTS keys the matcher
-//! sorts are PR numbers, `ALL`, severity words and bucket names.
+//! The `en-US` collation used by the matcher's COUNTS table.
 
 use std::cmp::Ordering;
+use std::sync::LazyLock;
 
-/// Printable ASCII in ICU's primary order, a letter's two cases as one.
-const ORDER: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz";
+use icu_collator::{Collator, CollatorBorrowed, options::CollatorOptions};
+use icu_locale_core::locale;
 
-fn primary(c: char) -> u32 {
-    let lower = c.to_ascii_lowercase();
-    ORDER
-        .find(lower)
-        .and_then(|i| u32::try_from(i).ok())
-        .unwrap_or(0x100 + u32::from(c))
-}
+static EN_US: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {
+    #[expect(clippy::expect_used, reason = "en-US uses ICU's compiled-in data")]
+    Collator::try_new(locale!("en-US").into(), CollatorOptions::default())
+        .expect("compiled-in en-US collation data")
+});
 
-/// The order `localeCompare` gives `a` and `b`.
+/// Canonically equivalent spellings compare equal so the stable sort keeps both in input order.
 pub fn compare(a: &str, b: &str) -> Ordering {
-    let weights = |s: &str| s.chars().map(primary).collect::<Vec<_>>();
-    let case = |s: &str| {
-        s.chars()
-            .map(|c| c.is_ascii_uppercase())
-            .collect::<Vec<_>>()
-    };
-    weights(a)
-        .cmp(&weights(b))
-        .then_with(|| case(a).cmp(&case(b)))
-        .then_with(|| a.cmp(b))
+    EN_US.compare(a, b)
 }
 
 #[cfg(test)]
 mod tests {
     use super::compare;
+
+    /// The order of COUNT keys under JavaScript's `localeCompare(b, "en-US")`.
+    #[test]
+    fn unicode_count_keys_follow_en_us_order() {
+        let mut keys = [
+            "7|z|X", "7|ä|X", "7|A|X", "7|å|X", "7|a-|X", "7|a_|X", "7|a|X",
+        ];
+        keys.sort_by(|a, b| compare(a, b));
+        assert_eq!(
+            keys,
+            [
+                "7|a_|X", "7|a-|X", "7|a|X", "7|A|X", "7|å|X", "7|ä|X", "7|z|X"
+            ]
+        );
+    }
+
+    #[test]
+    fn equivalent_count_keys_keep_either_input_order() {
+        let composed = "ALL|é|X";
+        let decomposed = "ALL|e\u{301}|X";
+        for input in [[composed, decomposed], [decomposed, composed]] {
+            let mut keys = input;
+            keys.sort_by(|a, b| compare(a, b));
+            assert_eq!(keys, input);
+        }
+    }
 
     /// Strings of the characters the COUNTS keys hold, sorted here and by Node's own `localeCompare`.
     #[test]
@@ -62,7 +75,7 @@ mod tests {
         );
         let node = crate::scratch::node(
             "integrations/shared/json-object.mjs",
-            "return [...words].sort((a, b) => a.localeCompare(b))",
+            "return [...words].sort((a, b) => a.localeCompare(b, 'en-US'))",
             &serde_json::json!(words),
         );
         let mut ours = words.clone();

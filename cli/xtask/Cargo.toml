@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 craft-store.workspace = true
+icu_collator = "2.3"
+icu_locale_core = "2.3"
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
