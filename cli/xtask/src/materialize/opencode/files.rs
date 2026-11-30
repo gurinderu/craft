@@ -160,6 +160,8 @@ pub fn package_files(root: &Path) -> Result<Vec<String>, String> {
         .iter()
         .map(|e| e.trim_start_matches("./").to_owned())
         .collect();
+    // Keep the entry older skills named for one release, even though current Markdown no longer names it.
+    entries.push("integrations/shared/engine-source-map.mjs".to_owned());
     entries.extend(scripts_named(root, &content)?);
     let mut all: BTreeSet<String> = module_closure(root, &entries)?.into_iter().collect();
     all.extend(content);
