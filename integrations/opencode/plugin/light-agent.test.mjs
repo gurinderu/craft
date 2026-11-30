@@ -4,6 +4,8 @@
 // record — changed in place, the one change the host keeps.
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -517,7 +519,61 @@ for (const hook of /** @type {const} */ (['context', 'compaction', 'generate']))
   })
 }
 
-test('only links to this installation’s own agent files qualify for filtering', () => {
+/** Install the real delivery into the isolated project or XDG tree; never update dependencies in the checkout under test. @param {string} scope */
+function install(scope, script = fileURLToPath(new URL('../install.sh', import.meta.url))) {
+  const npm = path.join(directory, 'npm')
+  fs.writeFileSync(npm, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  execFileSync('bash', [script, scope], {
+    cwd: directory,
+    env: { ...process.env, PATH: `${directory}:${process.env['PATH']}` },
+  })
+}
+
+/** @param {ReturnType<typeof fakeHooks>} f @param {string} id @param {boolean} stock */
+function checkInstalledHooks(f, id, stock) {
+  for (const hook of /** @type {const} */ (['context', 'compaction', 'generate'])) {
+    const input = hook === 'context' ? request(id) : offStep(id, hook)
+    const before = structuredClone(input)
+    const fire = f.callbacks[hook]
+    assert.ok(fire)
+    fire(input)
+    if (stock) assertCut(input)
+    else assert.deepEqual(input, before, `${id} ${hook}: respect the frontmatter override`)
+  }
+}
+
+test.each(['--project', '--global'])('%s installer renders are light until edited in place, on every hook', async scope => {
+  install(scope)
+  const folder = path.join(directory, scope === '--project' ? '.opencode' : 'xdg/opencode', 'agents')
+  const f = fakeHooks()
+  const dispose = await hookLightAgent(f.ctx)
+  for (const id of LENSES) {
+    const file = path.join(folder, `${id}.md`)
+    const stock = fs.readFileSync(file, 'utf8')
+    // Preserve the byte count (YAML permits trailing spaces) to exercise the contents check too.
+    const personal = stock.replace(/: allow$/m, ': ask  ')
+    assert.notEqual(personal, stock)
+    for (const text of [stock, personal, stock]) {
+      fs.writeFileSync(file, text)
+      checkInstalledHooks(f, id, text === stock)
+    }
+    assert.equal(lensRules(directory, directory).has(id), false, 'config supplies its own permissions')
+  }
+  await dispose()
+})
+
+test.each(["café's craft", 'craft[1]'])('recognizes actual installer output from checkout %s', name => {
+  const root = path.join(directory, name)
+  const oc = path.join(root, 'integrations/opencode')
+  fs.mkdirSync(oc, { recursive: true })
+  fs.cpSync(new URL('../agents', import.meta.url), path.join(oc, 'agents'), { recursive: true })
+  const script = path.join(oc, 'install.sh')
+  fs.copyFileSync(new URL('../install.sh', import.meta.url), script)
+  install('--project', script)
+  for (const id of LENSES) assert.equal(hasConsumerAgentFile(directory, id, root), false, id)
+})
+
+test('review-task still uses its installation link; old checkout lens destinations are not current renders', () => {
   const folder = path.join(directory, 'config', 'agent')
   fs.mkdirSync(folder, { recursive: true })
   for (const id of [TASK_AGENT, ...LENSES]) {
@@ -526,13 +582,113 @@ test('only links to this installation’s own agent files qualify for filtering'
     fs.writeFileSync(target, 'fixture')
     const link = path.join(folder, `${id}.md`)
     fs.symlinkSync(target, link)
-    assert.equal(hasConsumerAgentFile(directory, id, directory), false, id)
+    assert.equal(hasConsumerAgentFile(directory, id, directory), id !== TASK_AGENT, id)
     assert.equal(lensRules(directory, directory).has(id), false, 'the link grants no package permission')
     fs.unlinkSync(link)
     const personal = path.join(directory, `${id}.md`)
     fs.copyFileSync(target, personal)
     fs.symlinkSync(personal, link)
     assert.equal(hasConsumerAgentFile(directory, id, directory), true, id)
+  }
+})
+
+test('the hooks require the exact registration and an ordinary, complete render on each read', async () => {
+  install('--project')
+  const id = 'rust-reviewer'
+  const config = path.join(directory, '.opencode')
+  const folder = path.join(config, 'agents')
+  const file = path.join(folder, `${id}.md`)
+  const target = fs.readlinkSync(file)
+  const out = fs.realpathSync(file)
+  const stock = fs.readFileSync(out)
+  const f = fakeHooks()
+  const dispose = await hookLightAgent(f.ctx, () => {})
+  const fire = f.callbacks['context']
+  assert.ok(fire)
+  /** @param {string} reason */
+  const untouched = reason => {
+    const input = request(id)
+    const before = structuredClone(input)
+    fire(input)
+    assert.deepEqual(input, before, reason)
+  }
+  const edited = stock.toString().replace(/: allow$/m, ': ask')
+  const hashed = target.replace(/[0-9a-f]{64}/, createHash('sha256').update(edited).digest('hex'))
+  fs.writeFileSync(path.resolve(folder, hashed), edited)
+  const wrong = target.replace(/[0-9a-f]{64}/, '0'.repeat(64))
+  fs.writeFileSync(path.resolve(folder, wrong), stock)
+  for (const other of [out, `../agents/${target}`, wrong, hashed]) {
+    fs.unlinkSync(file)
+    fs.symlinkSync(other, file)
+    untouched(other)
+  }
+  fs.unlinkSync(file)
+  fs.symlinkSync(target, file)
+  for (const dir of [folder, config]) {
+    fs.renameSync(dir, `${dir}.moved`)
+    fs.symlinkSync(`${dir}.moved`, dir)
+    untouched('redirected directory')
+    fs.unlinkSync(dir)
+    fs.renameSync(`${dir}.moved`, dir)
+  }
+  const singular = path.join(config, 'agent')
+  fs.renameSync(folder, singular)
+  untouched('singular folder')
+  fs.renameSync(singular, folder)
+  const extra = path.join(directory, 'config')
+  fs.renameSync(config, extra)
+  untouched('not an installer destination')
+  fs.renameSync(extra, config)
+  fs.appendFileSync(out, 'x')
+  untouched('trailing byte')
+  fs.unlinkSync(out)
+  untouched('missing target')
+  fs.writeFileSync(`${out}.copy`, stock)
+  fs.symlinkSync(`${out}.copy`, out)
+  untouched('target is a symlink, even to the expected bytes')
+  fs.unlinkSync(out)
+  execFileSync('mkfifo', [out])
+  const module = new URL('./lens-permissions.ts', import.meta.url).href
+  const probe = `const {hasConsumerAgentFile} = await import(process.argv[1]); if (!hasConsumerAgentFile(process.cwd(), process.argv[2])) process.exit(1)`
+  execFileSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', probe, module, id], { cwd: directory, timeout: 3000 })
+  fs.unlinkSync(out)
+  fs.writeFileSync(out, stock)
+  const input = request(id)
+  fire(input)
+  assertCut(input)
+  await dispose()
+})
+
+test('rejects wrong type and size before reading, and bounds the read if the file grows after stat', async () => {
+  install('--project')
+  const id = 'rust-reviewer'
+  const file = path.join(directory, '.opencode/agents', `${id}.md`)
+  const size = fs.statSync(file).size
+  const read = vi.fn(fs.readSync)
+  let ordinary = false
+  let grow = false
+  const stat = (/** @type {number} */ fd) => {
+    const result = fs.fstatSync(fd)
+    if (grow) fs.appendFileSync(file, 'x'.repeat(size))
+    return { isFile: () => ordinary, size: result.size }
+  }
+  vi.resetModules()
+  vi.doMock('node:fs', () => ({ ...fs, default: fs, fstatSync: stat, readSync: read }))
+  try {
+    const { hasConsumerAgentFile: personal } = await import('./lens-permissions.ts')
+    assert.equal(personal(directory, id), true)
+    assert.equal(read.mock.calls.length, 0, 'non-file')
+    ordinary = true
+    fs.appendFileSync(file, 'x')
+    assert.equal(personal(directory, id), true)
+    assert.equal(read.mock.calls.length, 0, 'wrong size')
+    fs.truncateSync(file, size)
+    grow = true
+    assert.equal(personal(directory, id), true, 'changed size after stat')
+    const buffer = read.mock.calls.at(-1)?.[1]
+    assert.ok(Buffer.isBuffer(buffer) && buffer.length <= size + 1)
+  } finally {
+    vi.doUnmock('node:fs')
   }
 })
 
