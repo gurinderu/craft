@@ -177,7 +177,7 @@ fn map_reads_keep_the_underlying_json_and_io_errors() {
 
 #[test]
 fn harness_shift_refuses_the_first_unrepresentable_file_line() {
-    let (root, _) = map_less(); // meta occupies four lines: the shift is three.
+    let root = map_less(); // meta occupies four lines: the shift is three.
     let max = usize::MAX;
     let lookup = |line| read(root.path(), "fenced", &format!("workflow.js:{line}:1")).unwrap_err();
     assert!(
@@ -252,14 +252,10 @@ fn a_harness_line_after_meta_is_the_file_line_shifted_by_the_meta_lines_less_the
 
 #[test]
 fn a_workflow_js_position_is_the_harness_numbering_of_the_real_bundle() {
-    let body =
-        std::fs::read_to_string(checkout().join("integrations/claude-code/workflows/review.js"))
-            .unwrap();
-    let span = meta_span(&body).unwrap();
-    assert!(span.end > span.start, "review ships a multi-line meta");
+    // The build puts the version stamp immediately after meta: wrapper line 1, stamp line 2.
+    let (stamp, _) = position_of("review", "const CRAFT_VERSION =");
     let (line, column) = position_of("review", "async function drive(");
-    assert!(line > span.end, "the probed code sits after meta");
-    let harness = line - (span.end - span.start);
+    let harness = 2 + (line - stamp);
     let via_harness = report(checkout(), "review", true, harness, column).unwrap();
     assert_eq!(
         via_harness,
@@ -269,7 +265,7 @@ fn a_workflow_js_position_is_the_harness_numbering_of_the_real_bundle() {
         via_harness[0].starts_with("integrations/shared/cli-review-steps.mjs:"),
         "{via_harness:?}"
     );
-    let wrapper = report(checkout(), "review", true, span.start, 1).unwrap_err();
+    let wrapper = report(checkout(), "review", true, 1, 1).unwrap_err();
     assert!(
         wrapper.to_string().contains("stands in for meta"),
         "{wrapper}"
@@ -278,7 +274,7 @@ fn a_workflow_js_position_is_the_harness_numbering_of_the_real_bundle() {
 
 /// A map-less engine — one built with `SOURCE_MAPS` off ships none (realm @nick/craft, #348) — in a checkout of its
 /// own: a multi-line meta, a short line and one of hundreds of characters.
-fn map_less() -> (tempfile::TempDir, String) {
+fn map_less() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("integrations/claude-code/workflows");
     std::fs::create_dir_all(&dir).unwrap();
@@ -292,22 +288,20 @@ fn map_less() -> (tempfile::TempDir, String) {
         "function parseOptions(text) {",
         "  return text.trim()",
         "}",
-        &format!("const LONG = '{}é{}'", "x".repeat(200), "y".repeat(200)),
+        &format!("const LONG = '{}🦀{}'", "x".repeat(200), "y".repeat(200)),
         "return parseOptions(LONG)",
         "",
     ]
     .join("\n");
-    std::fs::write(dir.join("fenced.js"), &body).unwrap();
-    (root, body)
+    std::fs::write(dir.join("fenced.js"), body).unwrap();
+    root
 }
 
 #[test]
 fn a_map_less_engine_is_pointed_at_its_own_shifted_file_line_with_that_lines_text() {
-    let (root, body) = map_less();
-    let span = meta_span(&body).unwrap();
-    let line = 7;
-    let harness = line - (span.end - span.start);
-    let via_harness = report(root.path(), "fenced", true, harness, 10).unwrap();
+    let root = map_less();
+    // Wrapper, blank, doc comment, then the function on harness line 4.
+    let via_harness = report(root.path(), "fenced", true, 4, 10).unwrap();
     assert_eq!(
         via_harness,
         [
@@ -317,15 +311,13 @@ fn a_map_less_engine_is_pointed_at_its_own_shifted_file_line_with_that_lines_tex
         ]
     );
     assert_eq!(
-        report(root.path(), "craft:fenced", false, line, 10).unwrap(),
+        report(root.path(), "craft:fenced", false, 7, 10).unwrap(),
         via_harness
     );
-    assert!(
-        report(root.path(), "fenced", true, span.start, 1)
-            .unwrap_err()
-            .to_string()
-            .contains("stands in for meta")
-    );
+    assert!(matches!(
+        report(root.path(), "fenced", true, 1, 1),
+        Err(LookupError::WrapperLine(1))
+    ));
     let past = report(root.path(), "fenced", false, 99, 1).unwrap_err();
     assert_eq!(
         past.to_string(),
@@ -335,17 +327,15 @@ fn a_map_less_engine_is_pointed_at_its_own_shifted_file_line_with_that_lines_tex
 
 #[test]
 fn a_long_line_is_cut_to_a_window_of_utf16_units_around_the_column() {
-    let (root, _) = map_less();
+    let root = map_less();
     let shown = report(root.path(), "fenced", false, 10, 200).unwrap();
-    // From the column less 61 to the column plus 99, in UTF-16 units: the é is one unit, as JavaScript counts it.
-    let window = format!("{}é{}", "x".repeat(200 - 139 + 14), "y".repeat(84));
-    assert_eq!(shown[1], format!("  …{window}…"));
-    let start = report(root.path(), "fenced", false, 10, 1).unwrap();
-    assert!(
-        start[1].starts_with("  const LONG = 'xxx") && start[1].ends_with('…'),
-        "{}",
-        start[1]
+    // Columns 140..=299: 75 x's, two units for 🦀, and 83 y's.
+    assert_eq!(
+        shown[1],
+        format!("  …{}🦀{}…", "x".repeat(75), "y".repeat(83))
     );
+    let start = report(root.path(), "fenced", false, 10, 1).unwrap();
+    assert_eq!(start[1], format!("  const LONG = '{}…", "x".repeat(86)));
 }
 
 /// The gate keeps a JavaScript reader of the same maps for its own messages (integrations/shared/engine-locate.mjs,
