@@ -7,7 +7,7 @@
 // that name in a config folder keeps its place.
 import fs from 'node:fs'
 import path from 'node:path'
-import { INSTALL_ROOT, lensRules } from './lens-permissions.ts'
+import { INSTALL_ROOT, lensRules, RUST_LENSES } from './lens-permissions.ts'
 import { parseMarkdown, type FrontValue } from './frontmatter.ts'
 import type { V2Context } from './opencode-v2.js'
 import type { V2AgentDraft, V2CommandDefinition, V2PermissionRule, V2Skill } from './opencode-v2-editors.js'
@@ -113,12 +113,14 @@ async function registerContent(ctx: V2Context, root: string): Promise<() => Prom
     () =>
       ctx.agent.transform(editor => {
         const allowed = lensRules(ctx.location.directory, root)
-        for (const a of agents)
+        for (const a of agents) {
+          if (RUST_LENSES.includes(a.id) && editor.get(a.id) !== undefined) continue
           editor.update(a.id, draft => {
             applyAgent(draft, a.data, a.body)
             const resource = allowed.get(a.id)
             if (resource) draft.permissions.push({ action: 'external_directory', resource, effect: 'allow' })
           })
+        }
       }),
     () =>
       ctx.command.transform(editor => {

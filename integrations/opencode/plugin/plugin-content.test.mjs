@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseMarkdown } from './frontmatter.ts'
+import { lensRules } from './lens-permissions.ts'
 import { isPackage, PACKAGE_NAME, permissionsOf, registerOrSay } from './plugin-content.ts'
 import { PACKAGE_NAME as LAID_OUT_AS } from '../../shared/opencode-package.mjs'
 
@@ -19,8 +20,8 @@ afterEach(() => {
 })
 
 /** A package root: its package.json, and the checkout's integrations/ and skills/ beside it. @param {string} name */
-function packageRoot(name = PACKAGE_NAME) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), '@craft-oc-pkg-'))
+function packageRoot(name = PACKAGE_NAME, prefix = '@craft-oc-pkg-') {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
   dirs.push(root)
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name }))
   for (const d of ['integrations', 'skills']) fs.symlinkSync(path.join(REPO, d), path.join(root, d))
@@ -28,9 +29,13 @@ function packageRoot(name = PACKAGE_NAME) {
 }
 
 function fakeCtx() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-oc-project-'))
-  dirs.push(directory)
-  vi.stubEnv('XDG_CONFIG_HOME', path.join(directory, 'xdg'))
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-oc-project-'))
+  dirs.push(sandbox)
+  const directory = path.join(sandbox, 'repo', 'nested')
+  fs.mkdirSync(directory, { recursive: true })
+  vi.stubEnv('HOME', path.join(sandbox, 'home'))
+  vi.stubEnv('XDG_CONFIG_HOME', path.join(sandbox, 'xdg'))
+  vi.stubEnv('OPENCODE_CONFIG_DIR', path.join(sandbox, 'explicit'))
   vi.stubEnv('CRAFT_ROOT', path.join(directory, 'decoy'))
   /** @type {Map<string, any>} */
   const agents = new Map()
@@ -62,6 +67,7 @@ function fakeCtx() {
       agent: {
         transform: (/** @type {any} */ edit) =>
           transform(edit, {
+            get: (/** @type {string} */ id) => agents.get(id),
             update: (/** @type {string} */ id, /** @type {(d: any) => void} */ f) => {
               const d = agents.get(id) ?? defaults(id)
               agents.set(id, d)
@@ -292,30 +298,71 @@ test('a checkout (install.sh) registers nothing: 2.x reads its linked files itse
   assert.equal(isPackage(REPO), false)
 })
 
-test('a package lens overridden by a config-folder file does not gain the installed skills permission', async () => {
+test('the package leaves an existing editor lens and its permissions alone, even without an agent file', async () => {
   const f = fakeCtx()
   const root = packageRoot()
-  const agents = path.join(f.ctx.location.directory, '.opencode/agents')
-  fs.mkdirSync(agents, { recursive: true })
-  fs.writeFileSync(path.join(agents, 'rust-miri.md'), 'My miri agent')
-  await registerOrSay(f.ctx, root)
-  assert.ok(!f.agents.get('rust-miri')?.permissions.some((/** @type {any} */ r) => r.action === 'external_directory'))
+  const custom = { id: 'rust-miri', system: 'My miri agent', permissions: [{ action: 'external_directory', resource: '*', effect: 'ask' }] }
+  f.agents.set(custom.id, structuredClone(custom))
+  assert.equal((await registerOrSay(f.ctx, root)).failed, undefined)
+  assert.deepEqual(f.agents.get(custom.id), custom)
   assert.deepEqual(f.agents.get('rust-reviewer').permissions.at(-1), { action: 'external_directory', effect: 'allow', resource: `${root}/skills/**` })
+})
+
+for (const folder of ['agent', 'agents']) {
+  test.each(['project', 'ancestor', 'xdg', 'home', 'explicit'])(`a %s ${folder}/ override withholds the grant only from its lens`, async scope => {
+    const f = fakeCtx()
+    const root = packageRoot()
+    const project = f.ctx.location.directory
+    const configs = {
+      project: path.join(project, '.opencode'),
+      ancestor: path.join(path.dirname(project), '.opencode'),
+      xdg: path.join(String(process.env['XDG_CONFIG_HOME']), 'opencode'),
+      home: path.join(os.homedir(), '.config/opencode'),
+      explicit: String(process.env['OPENCODE_CONFIG_DIR']),
+    }
+    if (scope === 'home') vi.stubEnv('XDG_CONFIG_HOME', undefined)
+    const dir = path.join(configs[/** @type {keyof typeof configs} */ (scope)], folder)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'rust-miri.md'), 'My miri agent')
+    fs.writeFileSync(path.join(dir, 'rust-reviewer.js'), '// not an agent definition')
+    assert.equal((await registerOrSay(f.ctx, root)).failed, undefined)
+    assert.ok(!f.agents.get('rust-miri').permissions.some((/** @type {any} */ r) => r.action === 'external_directory'))
+    assert.deepEqual(f.agents.get('rust-reviewer').permissions.at(-1), { action: 'external_directory', effect: 'allow', resource: `${root}/skills/**` })
+  })
+}
+
+test('a Unicode installation grants only its own literal skills tree', async () => {
+  const root = packageRoot(PACKAGE_NAME, 'Café-工具-')
+  const f = fakeCtx()
+  assert.equal((await registerOrSay(f.ctx, root)).failed, undefined)
+  for (const id of LENSES) {
+    assert.deepEqual(
+      f.agents.get(id).permissions.filter((/** @type {any} */ r) => r.action === 'external_directory'),
+      [{ action: 'external_directory', resource: `${root}/skills/**`, effect: 'allow' }],
+    )
+  }
+})
+
+test('an uninspectable agent directory withholds every package lens grant', async () => {
+  const f = fakeCtx()
+  const dir = path.join(f.ctx.location.directory, '.opencode')
+  fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(dir, 'agents'), 'not a directory') // readdir fails even when the test runs as root
+  assert.equal((await registerOrSay(f.ctx, packageRoot())).failed, undefined)
+  for (const id of LENSES) assert.ok(!f.agents.get(id).permissions.some((/** @type {any} */ r) => r.action === 'external_directory'))
 })
 
 test('the plugin knows the package by the name the release lays it out under', () => {
   assert.equal(PACKAGE_NAME, LAID_OUT_AS)
 })
 
-test('an install path with glob syntax contributes no lens allowance', async () => {
-  const f = fakeCtx()
-  const root = packageRoot()
-  const unsafe = `${root}[12]`
-  fs.renameSync(root, unsafe)
-  dirs.push(unsafe)
-  await registerOrSay(f.ctx, unsafe)
-  for (const id of LENSES) assert.ok(!f.agents.get(id).permissions.some((/** @type {any} */ r) => r.action === 'external_directory'))
-})
+test.each(['[12]', '*', '?', '{a,b}', '(a)', '\n', ...(path.sep === '/' ? ['\\'] : [])])(
+  'an install path containing %j contributes no lens allowance',
+  syntax => {
+    const f = fakeCtx()
+    assert.equal(lensRules(f.ctx.location.directory, path.join(os.tmpdir(), `craft${syntax}`)).size, 0)
+  },
+)
 
 test('an editor that refuses leaves nothing registered, and its reason is logged and handed back', async () => {
   const f = fakeCtx()
