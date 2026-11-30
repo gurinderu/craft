@@ -126,7 +126,9 @@ fn open_track(
         )
     };
     let packages = discover::cargo(top).map_err(failed)?;
-    let numstat = discover::numstat(top, base).map_err(failed)?;
+    // The one count of the change's lines, renames followed and paths unquoted (realm @nick/craft,
+    // nodes #633, #829).
+    let numstat = crate::size::lines_by_file(top, base).map_err(|e| failed(e.to_string()))?;
     let roots: Vec<String> = packages.iter().map(|x| x.root.clone()).collect();
     let units = touched_units(files, &roots);
     if units.is_empty() {

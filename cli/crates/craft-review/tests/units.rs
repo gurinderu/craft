@@ -416,6 +416,10 @@ fn slices_of(before: &[(String, String)], edit: impl Fn(&Path)) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     git(d, &["init", "-q", "-b", "main"]);
+    // The host's own settings must not do the reader's work: no rename detection unless it asks
+    // for it, and paths quoted unless it reads them unquoted.
+    git(d, &["config", "diff.renames", "false"]);
+    git(d, &["config", "core.quotePath", "true"]);
     std::fs::write(d.join("README.md"), "x\n").unwrap();
     for (f, text) in before {
         let path = d.join(f);
@@ -466,4 +470,41 @@ fn a_move_counts_its_edit_and_a_quoted_path_its_lines() {
         }
     });
     assert!(named.len() >= 2, "2100 lines in non-ASCII paths: {named:?}");
+}
+
+/// Unit mode weighs its batches by the same count (realm @nick/craft, node #829): files moved
+/// inside two crates with a line changed each are one batch's worth, not their whole text.
+#[test]
+fn unit_mode_weighs_a_move_by_its_edit() {
+    let dir = workspace(7, 1);
+    let d = dir.path();
+    git(d, &["config", "diff.renames", "false"]);
+    // 300 lines a file, none a public signature, so only the change's lines weigh.
+    let text: String = (0..300).map(|i| format!("// line {i}\n")).collect();
+    for c in ["a", "b"] {
+        for i in 0..7 {
+            std::fs::write(d.join(format!("crates/{c}/src/f{i}.rs")), &text).unwrap();
+        }
+    }
+    git(d, &["commit", "-qam", "chore: bodies"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    for c in ["a", "b"] {
+        for i in 0..7 {
+            let from = d.join(format!("crates/{c}/src/f{i}.rs"));
+            let to = d.join(format!("crates/{c}/src/moved/f{i}.rs"));
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            let text = std::fs::read_to_string(&from).unwrap();
+            std::fs::write(&to, text.replacen("line 0", "first line", 1)).unwrap();
+            std::fs::remove_file(from).unwrap();
+        }
+    }
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "refactor: move"]);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&unit_opts(d, out.path())).unwrap();
+    let units = craft_review::state::load(&out.path().join("run"))
+        .unwrap()
+        .units;
+    let batches = units.slices("rust").len();
+    assert!(batches <= 1, "{batches} batches: {units:?}");
 }
