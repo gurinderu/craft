@@ -10,6 +10,8 @@ use crate::dimensions::DimensionSetup;
 use crate::state::Args;
 use crate::step::{Said, StartOptions, report_path, start};
 
+mod rust_completeness;
+
 /// Starts a run over `s` with its dimensions on, asking no code graph.
 fn open(s: &Scratch, args: Args, w: &Fake) -> Value {
     let opts = StartOptions {

@@ -5,6 +5,8 @@
 use craft_review::profile::Profile;
 use serde_json::json;
 
+mod rust_completeness;
+
 use super::{checkout, ctx};
 use crate::dimensions::{Dimensions, GENERAL, RUST};
 use crate::prompts::{dimension_prompt, dimension_schema, verify_prompt, written};
@@ -32,7 +34,7 @@ fn every_dimension_renders_with_its_scope_the_rules_and_the_answer_it_must_give(
         assert!(p.contains(&format!("Return {{lens: \"{name}\"")), "{name}");
         assert!(!p.contains("{{"), "{name}: a placeholder left");
     }
-    dimension_prompt(&ctx(None), &s, "tests-cov").unwrap_err();
+    dimension_prompt(&ctx(None), &s, "unknown-dimension").unwrap_err();
 }
 
 #[test]

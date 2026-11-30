@@ -17,7 +17,7 @@ pub struct Dim {
 pub const GENERAL: [&str; 4] = ["architecture", "dead-code", "duplication", "test-health"];
 
 /// The Rust dimensions a Rust track selects, in that order.
-pub const RUST: [&str; 7] = [
+pub const RUST: [&str; 9] = [
     "rust-security",
     "rust-miri",
     "rust-semver",
@@ -25,6 +25,8 @@ pub const RUST: [&str; 7] = [
     "rust-deps",
     "rust-unused-crates",
     "rust-crate-decomposition",
+    "rust-tests-cov",
+    "rust-contracts",
 ];
 
 /// The dimension whose every finding is a candidate a verifier must judge, whatever its severity.
@@ -34,7 +36,7 @@ const fn dim(name: &'static str, model: Model, agent: Option<AgentKind>) -> Dim 
     Dim { name, model, agent }
 }
 
-const ALL: [Dim; 11] = [
+const ALL: [Dim; 13] = [
     dim("architecture", Model::Opus, None),
     dim("dead-code", Model::Sonnet, None),
     dim("duplication", Model::Sonnet, None),
@@ -54,6 +56,8 @@ const ALL: [Dim; 11] = [
         Model::Opus,
         Some(AgentKind::RustArchitectureReviewer),
     ),
+    dim("rust-tests-cov", Model::Sonnet, None),
+    dim("rust-contracts", Model::Opus, Some(AgentKind::RustReviewer)),
 ];
 
 /// The dimension `name`.
@@ -73,7 +77,7 @@ mod tests {
         for n in named {
             assert_eq!(spec(n).map(|d| d.name), Some(n));
         }
-        assert!(spec("tests-cov").is_none());
+        assert!(spec("unknown-dimension").is_none());
     }
 
     #[test]

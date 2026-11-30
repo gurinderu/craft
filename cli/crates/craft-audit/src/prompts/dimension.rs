@@ -32,6 +32,8 @@ const TEMPLATES: &[(&str, &str)] = dimension_templates![
     "rust-deps",
     "rust-unused-crates",
     "rust-crate-decomposition",
+    "rust-tests-cov",
+    "rust-contracts",
 ];
 
 /// What a verifier holding an unused-crate candidate is told.

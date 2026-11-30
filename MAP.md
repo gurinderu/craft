@@ -174,12 +174,16 @@ the review's mechanical gate of the Rust and Nix profiles run once over all of t
 track blocks before any lens, an unknown one holds a clean verdict at Warning; `gate=false` runs none), the lenses that
 judge code as it stands over each, and beside them one agent per dimension over the whole scope (architecture, dead
 code, duplication and test health, given the code graph's part where `codebase-memory-mcp` answers, and with Rust the
-dimensions rust-audit runs — security, Miri, semver, build matrix, deps, unused crates, crate decomposition; one not run
+dimensions rust-audit runs — security, Miri, semver, build matrix, deps, unused crates, crate decomposition,
+coverage/rustdoc/doctests and inter-crate contracts; one not run
 holds a clean verdict at Warning until `run=` runs it; `dimensions=false` runs none), the findings at Medium and above
 verified, an unused-crate candidate at any severity. No sampling: a batch
 the budget did not buy or whose agent died is counted unread (`unread.txt`), the verdict is INCOMPLETE, and `run=`
 reads just those. It posts nothing; its findings go to `addressing-findings` by `report.md`. The `audit` skill says
 when to launch it and how to read it. `rust-audit` still runs its own dimensions beside it.
+The `rust-tests-cov` and `rust-contracts` briefs live in
+`content/prompts/audit-dimension-rust-{tests-cov,contracts}.md`; their prompt and protocol
+regressions are `cli/crates/craft-audit/src/{prompts/tests/dimension,step/tests/dimensions}/rust_completeness.rs`.
 
 `integrations/claude-code/workflows/triage-findings.js` drives the craft binary's triage (`integrations/shared/cli-triage-*.mjs`): the
 binary gathers findings (craft agents + GitHub PR comments), sifts out what

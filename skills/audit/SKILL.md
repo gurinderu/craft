@@ -1,7 +1,7 @@
 ---
 name: audit
 description: >-
-  Audit a whole project in any language — every tracked file as it stands, not a diff — through the `craft:audit` workflow: the Rust/Nix gate once (red: Block), each file to its language profile in batches of whole files, and one agent per dimension over the whole scope (architecture, dead code, duplication, test health; with Rust also security, Miri, semver, build matrix, deps, unused crates, crate decomposition); Medium and above verified, one report, one verdict. No sampling: what the budget skipped or what failed is unread (unread.txt), a dimension not run is named NOT RUN, the verdict INCOMPLETE, and run= reads just that. Posts nothing; findings go to addressing-findings. Claude Code: the main session's Workflow tool, never a subagent; OpenCode: the audit tool (/audit); not in Codex. Use for code no diff review read — a release, a repo taken over, a part (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or a PR (the review workflow).
+  Audit a whole project in any language through `craft:audit`: every tracked file as it stands, the Rust/Nix gate once (red: Block), language-profile batches and whole-scope dimensions (architecture, dead code, duplication, test health; with Rust also security, Miri, semver, build matrix, deps, unused crates, crate decomposition, coverage/rustdoc/doctests and inter-crate contracts). Medium and above verified; one report and verdict. No sampling: skipped or failed files are unread (unread.txt), a dimension not run is NOT RUN, the verdict INCOMPLETE; run= reads just that. Posts nothing; findings go to addressing-findings. Claude Code: the main session's Workflow tool, never a subagent; OpenCode: the audit tool (/audit); not in Codex. Use for code no diff review read — a release, a repo taken over, a part (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or a PR (the review workflow).
 ---
 
 # audit — the whole project, as it stands
@@ -57,8 +57,12 @@ audit hands out one agent per **dimension**, each over the whole audited scope a
   the `craft:rust-security-scanner` agent), **rust-miri** (only when an audited file holds `unsafe`, on
   `craft:rust-miri`), **rust-semver** (only for a library crate meant for publishing),
   **rust-build-matrix**, **rust-deps**, **rust-unused-crates** (each candidate goes to a verifier
-  told to prove it used) and **rust-crate-decomposition** (on `craft:rust-architecture-reviewer`). A host
-  without one of those agents runs the bare prompt and says so.
+  told to prove it used), **rust-crate-decomposition** (on `craft:rust-architecture-reviewer`),
+  **rust-tests-cov** (coverage with cargo-llvm-cov when installed, rustdoc and doctests), and
+  **rust-contracts** (on `craft:rust-reviewer`, every intra-workspace dependency edge touching the
+  scope, reading the caller and callee together). A host without one of those agents runs the
+  bare prompt and says so. Tests/coverage names every unavailable check and runs the others;
+  it runs no mutation testing. Contracts names each edge inspected and any uninspected endpoint.
 
 Each answers with what it read and ran (`evidence`); its findings are verified from Medium up as
 a lens's are. One that did not run — a tool it needs missing, an answer with no evidence, an agent
@@ -73,8 +77,8 @@ named "not needed". `dimensions=false` runs none, and the report names them skip
 - Any language: one audit covers every profile the project's files fall under, in one run.
 - **Not** for a change: a branch or a PR goes to the `craft:review` workflow, which reads the
   diff and builds on earlier rounds.
-- **Not yet** for test coverage and doctests, inter-crate contracts or a per-crate review of a Rust
-  workspace: those stay with the `craft:rust-audit` workflow.
+- **Not yet** for mutation testing or a per-crate review of a Rust workspace: those stay with
+  the `craft:rust-audit` workflow (mutation testing there is opt-in).
 
 ## Launch
 
