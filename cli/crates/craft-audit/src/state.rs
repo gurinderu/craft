@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+use craft_review::gate::Gate;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::kind::AuditKind;
 use crate::scout::Scouted;
@@ -13,8 +15,13 @@ mod args;
 
 pub use args::{Args, Recording};
 
-/// The state file's format; a run another format wrote is refused, not misread.
-pub const STATE_VERSION: u32 = 1;
+/// The state file's format: 2 holds the mechanical gate (realm @nick/craft, node #759). A run of an
+/// older format this one reads (1, written before the gate) is read as one whose profiles had no
+/// gate; any other is refused, not misread — as a binary that reads only 1 refuses 2.
+pub const STATE_VERSION: u32 = 2;
+
+/// The formats this binary reads.
+const READS: std::ops::RangeInclusive<u32> = 1..=STATE_VERSION;
 
 /// One task of an audit run ([`craft_step::Task`]).
 pub type Task = craft_step::Task<AuditKind>;
@@ -35,7 +42,7 @@ pub enum StateError {
         source: serde_json::Error,
     },
     #[error(
-        "the audit state {} is of format {found}; this craft reads format {STATE_VERSION} only: start a new audit",
+        "the audit state {} is of format {found}; this craft reads formats 1 to {STATE_VERSION} only: start a new audit",
         path.display()
     )]
     Version { path: PathBuf, found: u32 },
@@ -67,6 +74,18 @@ pub struct AuditState {
     pub cwd: PathBuf,
     pub args: Args,
     pub scout: Scouted,
+    /// The mechanical gate its start ran once over the whole scope, before any lens (realm
+    /// @nick/craft, node #759); a state written before it reads as a run whose profiles had none.
+    #[serde(default, skip_serializing_if = "no_gate")]
+    pub gate: Gate,
+    /// The gate's tool findings, each its profile's, pooled before every lens's; none when the
+    /// gate was red, as no lens reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seeds: Vec<Value>,
+    /// A stop cut the gate short ([`craft_review::gate::GateSetup::cancel`]): no lens ran over it,
+    /// and no resume goes on with the run, which would never run the gate again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gate_cut: bool,
     pub phase: Phase,
     /// The pass it is in: the first reads what the budget buys, each resume of a finished run
     /// reads what the passes before left unread.
@@ -82,6 +101,11 @@ pub struct AuditState {
     /// Why the run stopped before its end, its pending tasks held for a resume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<craft_step::stop::Stop>,
+}
+
+/// Whether `gate` is none at all: no profile of the run had one and none was turned off.
+fn no_gate(gate: &Gate) -> bool {
+    *gate == Gate::default()
 }
 
 /// A state's format, read before its shape.
@@ -113,7 +137,7 @@ pub fn load(dir: &Path) -> Result<AuditState, StateError> {
     let found = serde_json::from_str::<Format>(&text)
         .map_err(malformed)?
         .version;
-    if found != STATE_VERSION {
+    if !READS.contains(&found) {
         return Err(StateError::Version { path, found });
     }
     serde_json::from_str(&text).map_err(malformed)

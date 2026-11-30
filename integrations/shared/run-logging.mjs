@@ -21,7 +21,7 @@
 // computed field, the filename, the index line and the readback.
 //
 // The engines import these helpers and esbuild bundles them in (integrations/shared/build-engines.mjs). Keeping the function
-// NAMED `logRun` in each engine is load-bearing: `integrations/shared/workflow-version.mjs` derives "this workflow
+// NAMED `logRun` in each engine is load-bearing: `cargo xtask check-workflows` derives "this workflow
 // must carry a CRAFT_VERSION stamp" from a `/logRun\s*\(/` match on the source, so renaming or
 // wrapping it would silently drop an engine from that gate.
 

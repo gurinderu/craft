@@ -68,10 +68,11 @@ pub(super) fn stopped(dir: &Path, s: &AuditState) -> Value {
 
 /// A finished run submitted again: with `--resume`, a new pass over the jobs no task answered and
 /// the findings whose verifier died, or, with nothing left, its record filed again when it records
-/// and that record did not land; anything else is refused as done.
+/// and that record did not land; anything else is refused as done, a run its red gate ended
+/// before any lens as such.
 ///
 /// # Errors
-/// [`AuditError::Done`], or as the pass or the run's end.
+/// [`AuditError::Done`], [`AuditError::GateRed`], or as the pass or the run's end.
 pub(super) fn finished_again(
     dir: &Path,
     s: &mut AuditState,
@@ -82,9 +83,12 @@ pub(super) fn finished_again(
         return Err(AuditError::Done(dir.to_owned()));
     }
     let profiles = crate::scout::profiles()?;
+    // A red gate ended the run before any lens: no resume runs one over it, nor the gate again.
+    let red = s.gate.exit().is_some();
     let unread = !plan::unanswered(plan::jobs(&s.scout, &profiles), &s.tasks).is_empty();
-    let unjudged = !crate::pool::unjudged(&crate::pool::pool(&s.tasks), &s.tasks).is_empty();
-    if unread || unjudged {
+    let pool = crate::pool::pool(&s.seeds, &s.tasks);
+    let unjudged = !crate::pool::unjudged(&pool, &s.tasks).is_empty();
+    if !red && (unread || unjudged) {
         s.pass += 1;
         s.stopped = None;
         advance::open_pass(s, &profiles)?;
@@ -92,6 +96,9 @@ pub(super) fn finished_again(
     }
     if s.args.record.is_some() && !filing::filed(dir, s.pass) {
         return finish::end(dir, s, &profiles, w);
+    }
+    if red {
+        return Err(AuditError::GateRed(dir.to_owned()));
     }
     Err(AuditError::Done(dir.to_owned()))
 }

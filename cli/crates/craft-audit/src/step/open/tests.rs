@@ -19,6 +19,7 @@ fn opts(s: &crate::step::tests::Scratch, a: crate::state::Args) -> StartOptions 
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: a,
+        gate: None,
     }
 }
 
@@ -85,6 +86,7 @@ fn a_directory_outside_git_is_refused_and_a_run_directory_in_use_is_not_reused()
         cwd: d.path().to_path_buf(),
         run_dir: d.path().join("run"),
         args: args(None),
+        gate: None,
     };
     assert!(matches!(
         check_start(&outside),

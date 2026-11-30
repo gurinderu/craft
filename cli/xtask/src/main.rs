@@ -7,6 +7,7 @@ mod allowlist;
 mod checks;
 mod cli;
 mod coverage;
+mod delivery_parity;
 mod evals;
 mod exclusions;
 // The workspace's one way to write an executable a test then runs.
@@ -27,6 +28,8 @@ mod scratch;
 mod skills;
 mod sources;
 mod workflow_size;
+mod workflows;
+mod wrappers;
 
 use std::ffi::OsStr;
 use std::io::{self, Write};

@@ -1,6 +1,6 @@
 //! The prose half of the launch-name check (realm @nick/craft, node #83): a skill or agent body that tells the model to
 //! launch one of this plugin's workflows or agents must name it as the harness registers it, under the plugin prefix.
-//! The engine half is integrations/shared/launch-names.mjs, run by check-workflows.
+//! The engine half is `crate::workflows::launch`, run by check-workflows.
 
 use std::collections::BTreeSet;
 

@@ -33,7 +33,7 @@ checkout so the two share one round chain, and reading the branch from the colla
 a worktree's run under the main checkout's branch.
 
 **Engine identity** — `craftVersion` (the plugin release, stamped from a `CRAFT_VERSION` const that
-`integrations/shared/check-workflows.mjs` keeps in sync with `integrations/claude-code/.claude-plugin/plugin.json`) and `craftCommit`
+`cargo xtask check-workflows` keeps in sync with `integrations/claude-code/.claude-plugin/plugin.json`) and `craftCommit`
 (craft's own git HEAD, best-effort via `$CLAUDE_PLUGIN_ROOT`). Distinct from `commit`, which is the
 **reviewed project's** HEAD, and from `schemaVersion`, which versions this record format.
 
@@ -119,9 +119,13 @@ backend; the step commands and older state without that field keep `claude-code`
 "workflow"`, `runtime: "claude-code"` (native `craft audit run` names its starting host instead —
 `codex`, `pi` or `opencode` —, which a continuation keeps even on another backend; older state
 without the field keeps `claude-code`): its `verdict` (Approve / Warning / Block, `INCOMPLETE` when a
-file went unread or a finding at Medium or above went unjudged), `findings` (total and severity mix
-of the settled findings, refuted ones aside), `audit {pass, paths, tracked, audited, outside, unread,
-batches, jobs, answered, tiers, heldUnverified}` and `notRun[]` (`audit:unread-files:<n>`,
+file went unread or a finding at Medium or above went unjudged; Block when the mechanical gate was red,
+Warning at best when it stayed unknown), `findings` (total and severity mix of the settled findings,
+refuted ones aside, the gate's tool seeds among them), `audit {pass, paths, tracked, audited, outside,
+unread, batches, jobs, answered, tiers, heldUnverified}`, `gate` (`{status, tracks[{profile, status,
+seeds}], skipped?}` — `status` the worst track's, `fail` / `unknown` / `pass` / `nothing`, or `skipped`
+for `--no-gate`; `null` when no profile of the audit has a gate) and `notRun[]` (`audit:gate-skipped`,
+`audit:gate-red:<profile>:<lens>` for each lens a red gate kept from running, `audit:unread-files:<n>`,
 `audit:unjudged-findings:<n>`). A resumed pass files its own record of the whole audit so far. The Claude Code `audit`
 workflow starts it with `--record`, so the binary files these itself; the workflow files only the INCOMPLETE record
 of a run the binary never finished (a refused argument, a start or step it could not read), named `audit` too, as

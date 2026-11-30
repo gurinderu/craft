@@ -304,9 +304,9 @@ test('a session that says it could not do the work is not answering, however it 
 })
 
 test('quoting the instructions is not answering them', async () => {
-  // The one marker the anti-echo rule never reached. `hasPlanMarkerLine` and `hasOutcomeLine` were
-  // each hardened twice against exactly these three shapes — a fence, a blockquote, an inline tick —
-  // and the verdict marker, which is the most authoritative of the three, kept them. A sandboxed
+  // The marker the anti-echo rule reached last: the markers beside it were hardened against exactly
+  // these three shapes — a fence, a blockquote, an inline tick — while the verdict marker, the most
+  // authoritative, kept them. A sandboxed
   // scanner that refused and quoted its instructions back was filed ran:true, verdict:Approve, with
   // no retry spent and nothing for worst-wins to protect: the refusal reached the store as a clean
   // dimension. The READER still accepts a decorated line, because a report that ran may well bold
@@ -635,8 +635,8 @@ test('a retry clipped by the budget is described by the deadline it actually ran
 })
 
 test('the note names the line THIS job required, not a line from another engine', async () => {
-  // Hard-coded, it sent the forty triage jobs looking for a `VERDICT:` line their prompt never
-  // mentions — the same wrong-cause reporting this file fixed for timeout-versus-silence.
+  // Hard-coded, it told a job whose prompt asks for another line that it lacked a `VERDICT:` line
+  // its prompt never mentions — the same wrong-cause reporting this file fixed for timeout-versus-silence.
   const ctx = fakeCtx({ validator: 'I cannot judge this one.' })
   const [r] = await fanOut(ctx, [
     {

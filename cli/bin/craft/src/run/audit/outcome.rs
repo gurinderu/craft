@@ -34,6 +34,11 @@ pub(super) fn outcome(step: &Value) -> Result<Outcome, String> {
         "The audit is {}. Its verdict: {verdict}.\nIts report is {report}.",
         if complete { "complete" } else { "INCOMPLETE" }
     )];
+    // The mechanical gate's line: red, it ended the audit; unknown, it holds the verdict.
+    let gate = text(step, "line");
+    if !gate.is_empty() {
+        lines.push(gate.to_owned());
+    }
     if let Some(u) = unread {
         lines.push(format!(
             "{} file(s) were left unread, listed in {}.",

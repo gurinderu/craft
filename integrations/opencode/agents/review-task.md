@@ -14,6 +14,7 @@ tools:
   review: false
   rust-audit: false
   triage-findings: false
+  audit: false
   execute: false
   experimental_image_generate: false
 permission:

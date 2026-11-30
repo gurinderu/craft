@@ -1,9 +1,10 @@
-//! An audit run opened: its arguments refused or kept, its project scouted, the lens agents of
-//! its first pass handed out.
+//! An audit run opened: its arguments refused or kept, its project scouted, its mechanical gate
+//! run, the lens agents of its first pass handed out unless that gate was red.
 
 use std::path::{Component, Path, PathBuf};
 
 use craft_review::filing::Writer;
+use craft_review::gate::{Gate, GateSetup};
 use craft_step::Aside;
 use serde_json::Value;
 
@@ -21,6 +22,8 @@ pub struct StartOptions {
     pub cwd: PathBuf,
     pub run_dir: PathBuf,
     pub args: Args,
+    /// How its mechanical gate is run; `None`, none runs (`--no-gate`).
+    pub gate: Option<GateSetup>,
 }
 
 /// Why `path` cannot name a part of the project, `None` when it can: a path from the repository
@@ -127,8 +130,8 @@ fn opened(opts: &StartOptions) -> Result<PathBuf, AuditError> {
     Ok(root)
 }
 
-/// Opens a run in `opts.run_dir` and hands out its first lens agents; `w` files its record when
-/// it records and a pass ends.
+/// Opens a run in `opts.run_dir`, runs its gate and hands out its first lens agents — none over a
+/// red gate, which ends the run at once; `w` files its record when it records and a pass ends.
 ///
 /// # Errors
 /// When the run is refused, the project cannot be listed, or a file cannot be written.
@@ -148,6 +151,9 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         scout: scout::scout(&files, &profiles, opts.args.batch_bytes),
         cwd: root,
         args: opts.args.clone(),
+        gate: Gate::default(),
+        seeds: Vec::new(),
+        gate_cut: false,
         phase: Phase::Lens,
         pass: 1,
         tasks: Vec::new(),
@@ -155,7 +161,16 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         notes: Vec::new(),
         stopped: None,
     };
-    advance::open_pass(&mut s, &profiles)?;
+    super::gate::gate(&mut s, opts.gate.as_ref(), dir);
+    // A stop during the gate leaves no gate a lens could stand on: the run ends here, kept.
+    if s.gate_cut {
+        state::save(dir, &s)?;
+        return Err(AuditError::GateCut(dir.clone()));
+    }
+    // A red gate blocks before any lens, as the review's does.
+    if s.gate.exit().is_none() {
+        advance::open_pass(&mut s, &profiles)?;
+    }
     step(dir, &mut s, Aside::default(), None, w)
 }
 

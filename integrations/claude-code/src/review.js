@@ -14,7 +14,7 @@ export const meta = {
 }
 
 export async function __run() {
-// The craft release this engine shipped in, held to the plugin manifest by integrations/shared/check-workflows.mjs.
+// The craft release this engine shipped in, held to the plugin manifest by `cargo xtask check-workflows`.
 const CRAFT_VERSION = '0.61.0' // x-release-please-version
 return await runCliReview({ args, agent, parallel, phase, log, budget: runBudget(budget, log) }, CRAFT_VERSION)
 }

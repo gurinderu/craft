@@ -65,6 +65,8 @@ export default {
         '!integrations/shared/memory-recall-launch.mjs!',
         // The scripted `craft audit` the audit engine's tests drive.
         '!integrations/shared/audit-engine-script.mjs!',
+        // The record-filing and stamp readers the tests read engines with; the gate's own are cli/xtask's.
+        '!integrations/shared/workflow-version.mjs!',
       ],
       // pi supplies its TUI module to the extensions it loads (integrations/pi/pi-extension.mjs, integrations/pi/pi-tui.d.ts; realm
       // @nick/craft, node #504): no dependency of this repository.

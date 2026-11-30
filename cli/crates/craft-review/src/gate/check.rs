@@ -10,6 +10,15 @@ use super::lines::Lines;
 use super::runner::{Ran, Runner};
 use super::{Status, Track};
 
+/// What the gate judges: a change, whose added lines alone are its own, or a whole scope, every
+/// line of it counted as changed ([`super::run_whole`]); `project` when that scope is the whole
+/// project, none of its paths given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Over {
+    Change,
+    Whole { project: bool },
+}
+
 /// What a profile's tools run over.
 pub(super) struct Cx<'a> {
     pub runner: &'a Runner,
@@ -25,9 +34,18 @@ pub(super) struct Cx<'a> {
     pub projects: Option<&'a Path>,
     /// Whether the gate may write no tracked file ([`super::GateSetup::locked`]).
     pub locked: bool,
+    pub over: Over,
 }
 
 impl Cx<'_> {
+    /// How the files the profile takes are named: those the change touched, or those audited.
+    pub(super) const fn files_are(&self) -> &'static str {
+        match self.over {
+            Over::Change => "changed",
+            Over::Whole { .. } => "audited",
+        }
+    }
+
     /// The changed file a tool's path names: the same path, or one ending in it (a tool reporting
     /// from a workspace below the top level), or the same absolute path; `None` for another file.
     pub(super) fn changed(&self, path: &str) -> Option<&str> {
@@ -94,6 +112,10 @@ pub(super) struct Acc {
     pub unbuilt: bool,
     /// cargo ran inside the flake's dev shell.
     pub dev_shell: bool,
+    /// The manifest of each package a clippy run selected and that finished clean, repository-
+    /// relative: what a whole scope's gate checks every package it took was linted by
+    /// ([`super::whole_rust`]).
+    pub linted: Vec<String>,
 }
 
 impl Acc {

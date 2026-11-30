@@ -73,7 +73,7 @@ function fakeCtx() {
 
 /** The four Rust lens agents, closed as the review-task agent is (realm @nick/craft, node #714). */
 const LENSES = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
-/** The review-task agent's thirteen closures as 2.x names their actions, in the order its file lists them. */
+/** The review-task agent's fourteen closures as 2.x names their actions, in the order its file lists them. */
 const DENIED = [
   'edit',
   'edit',
@@ -86,6 +86,7 @@ const DENIED = [
   'review',
   'rust-audit',
   'triage-findings',
+  'audit',
   'execute',
   'experimental_image_generate',
 ]
@@ -110,13 +111,13 @@ test('the frontmatter reader takes scalars, quotes, booleans, block scalars and 
   assert.deepEqual(quoted, { data: { tools: { '*_*': false, '*x*': true, write: false } }, body: 'Body' })
 })
 
-test("the shipped review-task agent's file denies the thirteen entries of its tools list — craft's own three by name — and says the repository's text is data", () => {
+test("the shipped review-task agent's file denies the fourteen entries of its tools list — craft's own four by name — and says the repository's text is data", () => {
   const { data, body } = parseMarkdown(fs.readFileSync(path.join(REPO, 'integrations/opencode/agents/review-task.md'), 'utf8'))
   assert.deepEqual(Object.keys(data), ['description', 'mode', 'hidden', 'tools', 'permission'], 'the denies stand before the allow')
   const tools = /** @type {Record<string, import('./frontmatter.ts').FrontValue>} */ (data['tools'])
   assert.deepEqual(
     Object.keys(tools).map(k => [k, tools[k]]),
-    // Craft's own tools are named: 1.x turns the list into denials by name, and "*_*" reaches none of the three (realm
+    // Craft's own tools are named: 1.x turns the list into denials by name, and "*_*" reaches none of the four (realm
     // @nick/craft, node #691).
     [
       'write',
@@ -130,6 +131,7 @@ test("the shipped review-task agent's file denies the thirteen entries of its to
       'review',
       'rust-audit',
       'triage-findings',
+      'audit',
       'execute',
       'experimental_image_generate',
     ].map(k => [k, false]),
@@ -145,7 +147,7 @@ test("each Rust lens agent's file carries the review-task agent's closure, in th
     // plugin's package, outside the project on 2.x, and without the read the lens is left without its rubric.
     const keys = ['description', 'mode', 'hidden', 'tools', 'permission']
     assert.deepEqual(Object.keys(data), keys, id)
-    assert.deepEqual(data['tools'], task.data['tools'], `${id}: the same thirteen closures`)
+    assert.deepEqual(data['tools'], task.data['tools'], `${id}: the same fourteen closures`)
     assert.equal(data['mode'], 'subagent', id)
     assert.equal(data['hidden'], true, id)
     assert.deepEqual(data['permission'], task.data['permission'], id)
@@ -228,19 +230,23 @@ test('the package registers the agents, /craft-review and the other commands, an
       'review deny',
       'rust-audit deny',
       'triage-findings deny',
+      'audit deny',
       'execute deny',
       'experimental_image_generate deny',
       'external_directory allow',
     ],
   )
   assert.equal(f.agents.get('rust-reviewer').mode, 'subagent')
-  assert.deepEqual([...f.commands.keys()].sort(), ['craft-review', 'rust-audit', 'triage-findings'])
+  assert.deepEqual([...f.commands.keys()].sort(), ['audit', 'craft-review', 'rust-audit', 'triage-findings'])
   await f.commands.get('craft-review').execute({ sessionID: 'ses_1', prompt: { text: ' --base main ' }, delivery: 'queue' })
   const sent = /** @type {any} */ (f.prompts[0])
   assert.equal(sent.sessionID, 'ses_1')
   assert.equal(sent.delivery, 'queue')
   assert.match(sent.text, /`--base main`/)
   assert.doesNotMatch(sent.text, /\$ARGUMENTS/)
+  await f.commands.get('audit').execute({ sessionID: 'ses_1', prompt: { text: 'path src' } })
+  assert.match(/** @type {any} */ (f.prompts[1]).text, /^Run craft's audit of the whole project by invoking the `audit` tool\.[\s\S]*`path src`/)
+  assert.ok(f.skills.has('audit'), 'the audit skill is registered beside its tool')
   const review = f.skills.get('rust-review')
   assert.equal(review.name, 'rust-review')
   assert.match(review.description, /^Rust code-review rubric/)

@@ -311,6 +311,57 @@ fn a_suffixed_audit_verdict_is_its_severity_and_partial_coverage() {
     assert_eq!(line(&out, "summary")["partialCoverage"], json!(1));
 }
 
+#[test]
+fn an_audit_its_gate_ended_red_and_one_with_its_gate_off_are_counted_by_their_verdicts() {
+    let red = run(
+        "2026-01-01T00-00-00Z",
+        &json!({"name": "audit", "verdict": "Block",
+            "gate": {"status": "fail", "tracks": [{"profile": "nix", "status": "fail", "seeds": 1}]},
+            "notRun": ["audit:gate-red:nix:correctness", "audit:gate-red:general:errors"]}),
+    );
+    let off = run(
+        "2026-01-02T00-00-00Z",
+        &json!({"name": "audit", "verdict": "Approve",
+            "gate": {"status": "skipped", "tracks": [], "skipped": "skipped on request (`--no-gate`)"},
+            "notRun": ["audit:gate-skipped"]}),
+    );
+    let d = store(&[red, off]);
+    let out = lines(&craft(d.path(), &["retro"]));
+    let audit = out
+        .iter()
+        .find(|l| l["section"] == "workflow" && l["name"] == "audit")
+        .unwrap();
+    let v = &audit["verdicts"];
+    assert_eq!(
+        (
+            audit["runs"].clone(),
+            v["block"].clone(),
+            v["approve"].clone(),
+            v["incomplete"].clone()
+        ),
+        (json!(2), json!(1), json!(1), json!(0)),
+        "{audit}"
+    );
+    let not_run: Vec<(String, u64)> = out
+        .iter()
+        .filter(|l| l["section"] == "notRun")
+        .map(|l| {
+            (
+                l["what"].as_str().unwrap().to_owned(),
+                l["runs"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        not_run,
+        [
+            ("audit:gate-red:general:errors".to_owned(), 1),
+            ("audit:gate-red:nix:correctness".to_owned(), 1),
+            ("audit:gate-skipped".to_owned(), 1),
+        ]
+    );
+}
+
 fn hook_line(ts: &str, spoke: bool, more: &Value) -> String {
     let mut l = json!({"ts": ts, "repo": "/p", "spoke": spoke, "silent": if spoke { Value::Null } else { json!("off-env") }});
     let fields = l.as_object_mut().unwrap();

@@ -4,7 +4,7 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readAuditOptions } from './cli-audit-options.mjs'
-import { auditStart } from './cli-audit-commands.mjs'
+import { auditStart, auditStartTimeout } from './cli-audit-commands.mjs'
 
 /** @param {Record<string, unknown>} a */
 const options = a => {
@@ -67,7 +67,7 @@ test('a resume keeps its repository and binary options, with no start options', 
 
 test('the start quotes each path whole after `--path=`, so a path with a quote or a leading dash stays one value', () => {
   const o = options({ path: ["it's", '-x'], repo: '/w' })
-  assert.equal(auditStart('/b/craft', o, '9.9.9', '', ''), `/b/craft audit start --cwd '/w' --path='it'\\''s' --path='-x' --record '9.9.9'`)
+  assert.equal(auditStart('/b/craft', o, '9.9.9', '', ''), `/b/craft audit start --cwd '/w' --path='it'\\''s' --path='-x' --gate-budget '540' --record '9.9.9'`)
 })
 
 test('a start option given as null beside run= is absent, not refused', () => {
@@ -75,4 +75,38 @@ test('a start option given as null beside run= is absent, not refused', () => {
     const read = readAuditOptions({ run: '/r/run', ...extra })
     assert.ok('options' in read, JSON.stringify([extra, read]))
   }
+})
+
+test('gate is true when absent or null and false only as given; false starts the binary with --no-gate', () => {
+  assert.deepEqual([options({}).gate, options({ gate: null }).gate, options({ gate: true }).gate, options({ gate: false }).gate], [true, true, true, false])
+  assert.equal(auditStart('/b/craft', options({ gate: false, repo: '/w' }), '9.9.9', '', ''), `/b/craft audit start --cwd '/w' --no-gate --record '9.9.9'`)
+  assert.doesNotMatch(auditStart('/b/craft', options({ repo: '/w' }), '9.9.9', '', ''), /--no-gate/)
+})
+
+for (const value of ['off', 'false', 0, 1, []])
+  test(`gate=${JSON.stringify(value)} is refused with the gate class, never read as a gate asked for`, () => {
+    const read = readAuditOptions({ gate: value })
+    assert.ok('refused' in read, JSON.stringify(read))
+    assert.deepEqual(
+      read.refused.map(([, cls]) => cls),
+      ['`gate` refused — not true or false, nothing ran'],
+    )
+  })
+
+test('gate beside run= is refused as a start option: a resume never runs the gate again', () => {
+  const read = readAuditOptions({ run: '/r/run', gate: false })
+  assert.ok('refused' in read)
+  assert.match(read.refused[0]?.[0] ?? '', /`gate` beside run=/)
+})
+
+test('the start runs in one foreground Bash call of 600000 ms, the most the Bash tool takes, its gate given a budget inside it', () => {
+  const timeout = auditStartTimeout()
+  assert.match(timeout, /^in one Bash call with a timeout of 600000 ms \(/)
+  const start = auditStart('/b/craft', options({ repo: '/w' }), '9.9.9', '', '')
+  const budget = /--gate-budget '(\d+)'/.exec(start)
+  assert.ok(budget, start)
+  const seconds = Number(budget[1])
+  assert.equal(seconds, 540)
+  assert.ok(seconds * 1000 < 600000, 'the gate leaves the call time to list the files and print its step')
+  assert.ok(timeout.includes(`up to ${seconds} s`), timeout)
 })

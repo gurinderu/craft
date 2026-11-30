@@ -31,26 +31,53 @@ pub(crate) struct RunArgs {
     pub(crate) start: crate::audit::StartArgs,
     /// Resume this audit: a stopped one goes on, a finished one reads what it left unread or
     /// unjudged; what it reads belongs to its start and cannot be replaced.
-    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root"])]
+    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root", "no_gate", "gate_budget"])]
     pub(crate) run: Option<PathBuf>,
 }
 
 struct InProcess {
     start: Option<StartOptions>,
+    /// The start named its run directory (`--run-dir`): a start the gate's cut left there is
+    /// started again in another.
+    run_dir_given: bool,
+}
+
+impl InProcess {
+    /// How to start again after a start a stop cut short during its gate, which left its run
+    /// directory holding the cut run.
+    fn again(&self, dir: &Path) -> String {
+        if self.run_dir_given {
+            format!(
+                "with a `--run-dir` other than {}, which keeps the cut run",
+                dir.display()
+            )
+        } else {
+            ": this command again".to_owned()
+        }
+    }
 }
 
 impl Protocol for InProcess {
     type Life = Audit;
 
-    fn start(&self, _cancel: &Cancel) -> Result<Value> {
-        let start = self
+    fn start(&self, cancel: &Cancel) -> Result<Value> {
+        let mut start = self
             .start
-            .as_ref()
+            .clone()
             .ok_or_else(|| anyhow::anyhow!("no audit start"))?;
-        Ok(craft_audit::step::start(
-            start,
-            &crate::filing_worker::BoundedWriter,
-        )?)
+        // A stop asked during the gate kills the tool running, as it does a review's.
+        if let Some(gate) = start.gate.as_mut() {
+            gate.cancel = cancel.clone();
+        }
+        craft_audit::step::start(&start, &crate::filing_worker::BoundedWriter).map_err(|e| {
+            // A cut gate left its run directory holding the cut run: say how to start again.
+            if let craft_audit::AuditError::GateCut(dir) = &e {
+                let how = self.again(dir);
+                let sep = if how.starts_with(':') { "" } else { " " };
+                return anyhow::anyhow!("{e}{sep}{how}");
+            }
+            e.into()
+        })
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
@@ -108,6 +135,7 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
 
 pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     let sink = Sink::new(args.host.events == Some(EventFormat::Json));
+    let run_dir_given = args.start.run_dir.is_some();
     let p = match prepare::prepare(args, &sink) {
         Ok(p) => p,
         Err(e) => return refused(&sink, &e),
@@ -128,7 +156,10 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     };
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
-    let proto = InProcess { start: p.start };
+    let proto = InProcess {
+        start: p.start,
+        run_dir_given,
+    };
     let driver = Driver {
         proto: &proto,
         round: RoundCtx {

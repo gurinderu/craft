@@ -25,6 +25,10 @@ pub fn status(dir: &Path) -> Result<Value, AuditError> {
         "tasks": tasks,
     });
     halt::said(&mut out, &s);
+    // A run its start cut short during the gate: no resume goes on with it, a new audit does.
+    if let (true, Some(o)) = (s.gate_cut, out.as_object_mut()) {
+        o.insert("gateCut".into(), json!(true));
+    }
     let finished = std::fs::read_to_string(finish::finished_path(dir))
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
@@ -32,6 +36,7 @@ pub fn status(dir: &Path) -> Result<Value, AuditError> {
     if let (Some(o), Some(Value::Object(f))) = (out.as_object_mut(), finished) {
         for key in [
             "verdict",
+            "line",
             "report",
             "recordFile",
             "unread",

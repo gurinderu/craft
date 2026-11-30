@@ -226,7 +226,7 @@ const UNUSED_VERDICT_SCHEMA = {
 
 // The craft release that produced a run. Recorded on the run record and index line so an
 // aggregate can be filtered to ONE engine version: without it, runs from every rubric the store
-// has ever seen blend together. MUST match `.claude-plugin/plugin.json` — `integrations/shared/check-workflows.mjs`
+// has ever seen blend together. MUST match `.claude-plugin/plugin.json` — `cargo xtask check-workflows`
 // fails the build if it drifts. The build lifts this line verbatim into the engine's banner.
 const CRAFT_VERSION = '0.61.0' // x-release-please-version
 
