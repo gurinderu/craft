@@ -1,9 +1,9 @@
 // The per-phase agent deadlines the engines dispatch under (integrations/shared/review-deadlines.mjs), and the shell quoting every
-// command an engine hands an agent goes through (integrations/shared/run-logging.mjs, shq).
+// command an engine hands an agent goes through (integrations/shared/plugin-script.mjs, shq).
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
-import { shq } from './run-logging.mjs'
+import { shq } from './plugin-script.mjs'
 import { deadlineMsFor, PHASE_DEADLINE_MS, DEFAULT_DEADLINE_MS } from './review-deadlines.mjs'
 
 test('shq single-quotes a shell argument so command substitution and expansion are inert', () => {

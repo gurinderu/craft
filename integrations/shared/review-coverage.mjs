@@ -2,8 +2,8 @@
 // the review driver (integrations/shared/cli-review-steps.mjs, integrations/shared/cli-review-record.mjs) and the drivers of the triage and the audit (integrations/shared/cli-step-answer.mjs). Pure, so it
 // lives in a real module, bundled into the engines and tested on its own.
 
-// A run record is written by an agent shelling out to integrations/shared/craft-log-run.mjs, so the write can fail
-// while the review itself is perfectly healthy: a craftRoot that has moved, a dead logger agent, a
+// A run record is written by the craft binary, run by a service agent when the driver files it, so the write can
+// fail while the review itself is perfectly healthy: a binary that was never got, a dead service agent, a
 // damaged store. Losing it used to be pure silence, and silence in the store is read as "this review
 // was never run" — the permissive default wearing the face of a fact.
 // The recorded decision is that this NEVER fails the run (a three-hour review killed by a bookkeeping
@@ -14,12 +14,12 @@
 // verdict says nothing was reviewed (dead base resolution, unknown language pin, empty diff), where
 // reassurance that "the review ran" would contradict the verdict itself. And it says "could not be
 // confirmed", not "did not land": two of the three ways an entry gets here — an abandoned deadline
-// (the logger agent is NOT cancelled and may still write) and a malformed reply — are compatible with
+// (the service agent is NOT cancelled and may still write) and a malformed reply — are compatible with
 // a write that succeeded. Certainty we do not have is the same defect with the sign flipped.
 // It LEADS the report rather than trailing it: a consumer that truncates (one that clips an
 // embedded review report to a few thousand chars) would cut a tail marker off, leaving the silence intact.
-// Each line ends up at the head of a human-facing report, and its text is model-authored (a logger
-// agent quotes back what the script printed). Flattened and bounded so a reply cannot forge report
+// Each line ends up at the head of a human-facing report, and its text is model-authored (a service
+// agent quotes back what the binary printed). Flattened and bounded so a reply cannot forge report
 // structure — a heading, a verdict line — above the verdict the engine actually computed.
 /** @param {unknown} lost */
 export function telemetryLostSection(lost) {
@@ -47,4 +47,18 @@ export function telemetryLostSection(lost) {
     ``,
     ``,
   ].join('\n')
+}
+
+// The loss note of the drivers that keep no other bookkeeping writes: every loss is kept for the
+// report, and logged — a landed record under its own prefix, never as a lost one.
+/**
+ * @param {string[]} lost
+ * @param {(line: string) => void} say
+ * @returns {(what: string, why: string, landed: boolean) => void}
+ */
+export function telemetryLossNoter(lost, say) {
+  return (what, why, landed) => {
+    lost.push(`${what} — ${why}`)
+    say(landed ? `⚠️ telemetry: ${why}` : `⚠️ telemetry lost: ${what} — ${why}`)
+  }
 }

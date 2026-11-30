@@ -11,7 +11,6 @@ mod paged;
 mod post;
 mod pr;
 mod printed;
-mod process_identity;
 mod review;
 mod run;
 mod runs;
@@ -66,8 +65,6 @@ enum Command {
     Audit(audit::AuditCommand),
     #[command(name = "__craft-file-run", hide = true)]
     FileRun,
-    #[command(name = "__craft-process-identity", hide = true)]
-    ProcessIdentity(process_identity::Args),
     /// The mutants' worker a review's start leaves running beside its lens rounds.
     #[command(name = "__craft-mutants", hide = true)]
     Mutants { dir: std::path::PathBuf },
@@ -199,7 +196,6 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Triage(cmd) => triage::triage(cmd).await,
         Command::Audit(cmd) => audit::audit(cmd).await,
         Command::FileRun => filing_worker::worker(),
-        Command::ProcessIdentity(args) => process_identity::run(&args),
         Command::Mutants { dir } => {
             craft_review::gate::mutants::work(&dir)?;
             Ok(std::process::ExitCode::SUCCESS)

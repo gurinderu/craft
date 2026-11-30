@@ -1,7 +1,7 @@
-//! A review start whose first page named its run, recovered through status and not finished: the
-//! JavaScript driver files its INCOMPLETE fallback record through the real logger, the run's later
-//! resume files its own through the replay of the binary's filing, and the freshly built CLI must
-//! read the two as one run (realm @nick/craft, nodes #761, #768). Node and git are CI prerequisites.
+//! A review stopped before the binary finished it — its start recovered through status, its driver
+//! the Claude Code one — has its INCOMPLETE record filed by `craft review unfinished` from its run
+//! directory; the run's later resume files its own record, and the freshly built CLI reads the two
+//! as one run (realm @nick/craft, nodes #761, #768, #551). Git is a CI prerequisite.
 #![expect(
     clippy::unwrap_used,
     reason = "the fixture fails the test loudly, like the tests it serves"
@@ -10,68 +10,13 @@
 use std::path::Path;
 use std::process::Command;
 
-const FILE: &str = r"
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {spawnSync} from 'node:child_process';
-const load = name => import(pathToFileURL(path.join(process.env.ROOT, 'integrations/shared', name)));
-const {runCliReview} = await load('cli-review-steps.mjs');
-const {asBinaryFiling, asLogger} = await load('logger-replay.mjs');
-const home = process.env.HOME;
-const repo = path.join(home, 'repo');
-const store = path.join(home, 'store');
-const run = path.join(home, 'run');
-for (const d of [repo, store, run]) fs.mkdirSync(d, {recursive: true});
-const git = args => {
-  const out = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], {cwd: repo, encoding: 'utf8'});
-  assert.equal(out.status, 0, out.stderr);
-  return out.stdout.trim();
-};
-git(['init', '-q', '-b', 'feat/x']);
-fs.writeFileSync(path.join(repo, 'lib.rs'), 'pub fn f() {}\n');
-git(['add', 'lib.rs']);
-git(['commit', '-q', '-m', 'a']);
-const head = git(['rev-parse', 'HEAD']);
-const version = JSON.parse(fs.readFileSync(path.join(process.env.ROOT, 'integrations/claude-code/.claude-plugin/plugin.json'), 'utf8')).version;
+use serde_json::{Value, json};
 
-const step = JSON.stringify({run, done: false, tasks: []});
-const status = {run, phase: 'verify', done: false, filing: {record: 'none', recordFile: '', finished: null, pending: 0}};
-const ran = stdout => ({exitCode: 0, stdout, stderr: ''});
-const script = {
-  'step:locate': ran('root=/opt/plugin\n'),
-  'step:start': ran(`craft-out ${run} ${step.length} 0 5\n${step.slice(0, 5)}\ncraft-page 5\n`),
-  'step:start:page': {exitCode: 1, stdout: '', stderr: 'Permission for this action was denied. The command was not run.'},
-  'step:status': ran(JSON.stringify(status)),
-  'log-run': ({prompt}) => asLogger(prompt, repo, store),
-};
-const labels = [];
-const answer = await runCliReview({
-  args: {repo, craftBin: '/opt/craft'},
-  phase() {}, log() {}, parallel: jobs => Promise.all(jobs.map(f => f())),
-  agent: async (prompt, opts) => {
-    labels.push(opts.label);
-    const key = opts.label in script ? opts.label : opts.label.split(':')[0];
-    const got = script[key];
-    return typeof got === 'function' ? got({prompt: String(prompt)}) : (got ?? null);
-  },
-}, version);
-assert.ok(labels.includes('step:status'), JSON.stringify(labels));
-assert.ok(answer.includes(`craft:review run=${run}`), answer);
-
-const resumed = {run, done: true, report: `${run}/report.md`, verdict: 'Block', line: 'Block', head, base: 'origin/main', findings: [], notRun: [],
-  filing: {runDir: '', rejoin: false, lost: [], record: 'filed'}};
-await asBinaryFiling([[resumed, 0]], {repo, store, craftVersion: version});
-const verdicts = fs.readdirSync(store).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(store, f), 'utf8')).verdict);
-assert.equal(verdicts.length, 2, JSON.stringify(verdicts));
-assert.ok(verdicts.some(v => String(v).startsWith('INCOMPLETE')) && verdicts.includes('Block'), JSON.stringify(verdicts));
-console.log(store);
-";
-
-fn craft(args: &[&str]) -> String {
+fn craft(home: &Path, args: &[&str]) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_craft"))
         .args(args)
+        .env("HOME", home)
+        .env_remove("CLAUDE_PLUGIN_ROOT")
         .output()
         .unwrap();
     assert!(
@@ -82,30 +27,79 @@ fn craft(args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+fn git(repo: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(repo)
+        .status()
+        .unwrap();
+    assert!(ok.success(), "git {args:?}");
+}
+
 #[test]
 fn a_recovered_starts_fallback_record_folds_into_its_resumes_record() {
     let home = tempfile::tempdir().unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .unwrap();
-    let out = Command::new("node")
-        .args(["--input-type=module", "-e", FILE])
-        .env("ROOT", root)
-        .env("HOME", home.path())
-        .current_dir(home.path())
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+    let (repo, run) = (home.path().join("repo"), home.path().join("run"));
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::create_dir_all(&run).unwrap();
+    git(&repo, &["init", "-q", "-b", "feat/x"]);
+    std::fs::write(repo.join("lib.rs"), "pub fn f() {}\n").unwrap();
+    git(&repo, &["add", "lib.rs"]);
+    git(&repo, &["commit", "-q", "-m", "a"]);
+    let store = home.path().join(".craft/runs");
+    let w = craft_review::filing::StoreWriter {
+        store: Some(store.clone()),
+    };
+    // The start the binary made: its telemetry opened, its state kept.
+    std::fs::write(run.join("state.json"), "{}").unwrap();
+    let ctx = craft_review::filing::Ctx {
+        repo: repo.display().to_string(),
+        root: Some(String::new()),
+        craft_version: env!("CARGO_PKG_VERSION").into(),
+        ..craft_review::filing::Ctx::default()
+    };
+    let step = json!({"run": run, "done": false, "tasks": [], "phase": "verify"});
+    craft_review::filing::open(&run, ctx, "", &step, &w);
+    let run_arg = run.display().to_string();
+    let said = craft(
+        home.path(),
+        &[
+            "review",
+            "unfinished",
+            "--run",
+            &run_arg,
+            "--cause",
+            "harness",
+        ],
     );
-    let store = String::from_utf8(out.stdout).unwrap();
-    let store = store.trim();
-    assert!(craft(&["runs", "check", "--store", store]).contains("clean"));
-    let stats = craft(&["runs", "stats", "--store", store, "--json"]);
-    let rows: Vec<serde_json::Value> = stats
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(said["filed"], json!(true), "{said}");
+    // The resume finishes the run and files its record, naming the same run.
+    let finished = json!({"repo": repo.display().to_string(), "craftVersion": env!("CARGO_PKG_VERSION"),
+        "step": {"run": run_arg, "done": true, "report": format!("{run_arg}/report.md"), "verdict": "Block",
+            "line": "Block", "base": "origin/main", "findings": [], "notRun": []}});
+    let env = craft_store::adapter::Env {
+        store: store.clone(),
+        craft_commit: None,
+        now: craft_store::time::now_ms(),
+    };
+    let filed = craft_store::answer("finalize", &finished, &env).unwrap();
+    assert_eq!(filed["ok"], json!(true), "{filed}");
+    let store_arg = store.display().to_string();
+    assert!(craft(home.path(), &["runs", "check", "--store", &store_arg]).contains("clean"));
+    let stats = craft(
+        home.path(),
+        &["runs", "stats", "--store", &store_arg, "--json"],
+    );
+    let rows: Vec<Value> = stats
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();

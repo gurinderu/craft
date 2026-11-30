@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runEngine } from './engine-harness.mjs'
+import { filedUnfinished, runEngine } from './engine-harness.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -41,14 +41,10 @@ test("a resume over a moved HEAD is refused in the binary's words, with no resum
 test('start options beside run= are refused before anything runs, naming each', async () => {
   const run = await runEngine('review', {
     args: { craftBin: '/opt/craft', run: RUN, comment: true, path: 'crates/a', strict: false },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    script: {},
   })
   assert.match(run.report, /review cannot honour `strict`, `path` beside run=: a resumed run goes on with the options it was started with/)
-  assert.deepEqual(
-    run.calls.map(c => c.label),
-    ['log-run'],
-    'only the refusal is filed',
-  )
+  assert.deepEqual(run.calls, [], 'nothing runs, and nothing is filed: no binary was got')
   const plain = await runEngine('review', {
     args: { craftBin: '/opt/craft', run: RUN, repo: '/work/repo' },
     script: { 'step:resume': ran({ run: RUN, done: true, report: `${RUN}/report.md`, verdict: 'Approve', line: 'Approve' }) },
@@ -63,13 +59,7 @@ test('a run that gives up on its round backstop names its run and how to resume 
   })
   assert.ok(run.report.includes(`review gave up after 51 rounds; the run is in ${RUN}. To resume it`), run.report)
   assert.ok(run.report.includes(`craft:review run=${RUN}`), run.report)
-  /** @type {{ notRun?: unknown } | null} */
-  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
-  assert.deepEqual(
-    rec?.notRun,
-    ['the craft binary did not finish the run', "stopped: the driver's round backstop was reached"],
-    'the cause (realm @nick/craft, node #638)',
-  )
+  assert.deepEqual([filedUnfinished(run)?.['run'], filedUnfinished(run)?.['cause']], [RUN, 'rounds'], 'the cause (realm @nick/craft, node #638)')
 })
 
 test('a resume hands the binary the plugin root located now to file through, for a run started with none known', async () => {
@@ -88,16 +78,11 @@ test('a resume hands the binary the plugin root located now to file through, for
   assert.match(run.report, /^## Verdict\n\n✅ Approve/)
 })
 
-test("a resumed run stopped short files its record with the binary's round, scope, base and run directory", async () => {
+test('a resumed run stopped short has its record filed from its run directory, whose state holds its round, scope and base', async () => {
   const pending = { run: RUN, tasks: [lens()], done: false, head: 'b264e96a', round: 2, lensScope: 'delta', base: 'ba2804eb', path: 'crates/a' }
   const run = await runEngine('review', {
     args: { craftBin: '/opt/craft', run: RUN, repo: '/work/repo' },
-    script: { step: ran(pending), lens: 'done', 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    script: { step: ran(pending), lens: 'done' },
   })
-  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
-  assert.deepEqual(
-    [rec.verdict, rec.round, rec.lensScope, rec.base, rec.path, rec.cliRun],
-    ['INCOMPLETE', 2, 'delta', 'ba2804eb', 'crates/a', RUN],
-    'the fallback names the run it stands for, so a reader folds it with the record its resume files',
-  )
+  assert.equal(filedUnfinished(run)?.['run'], RUN, 'the record stands for that run, so a reader folds it with the record its resume files')
 })

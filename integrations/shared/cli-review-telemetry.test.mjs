@@ -1,9 +1,8 @@
-// What a review run tells the run store about its lenses, its verification and its cost (integrations/shared/cli-review-steps.mjs,
-// integrations/shared/cli-review-record.mjs, integrations/shared/cli-review-clock.mjs, integrations/shared/binary-filing-replay.mjs): the engine runs in the harness with
-// the binary's steps scripted — each stamped with the binary's clock and naming its phase, the last carrying the lens
-// rows and the verification — telling the binary on each submit the task agents it dispatched; the binary's own filing
-// of those steps is replayed through the adapter it runs into the real craft-log-run (asBinaryFiling). The run-store
-// report then reads the filed record's lens yield, refutation and depth figures as it reads the engine's own record.
+// What a review run tells the binary about its cost (integrations/shared/cli-review-steps.mjs,
+// integrations/shared/cli-review-clock.mjs): the engine runs in the harness with the binary's steps scripted — each
+// stamped with the binary's clock and naming its phase, the last carrying the lens rows and the verification —
+// telling the binary on each submit the task agents it dispatched. The binary files the record from what it was told
+// (cli/crates/craft-store), its shape held by its own tests and content/parity/store-cases.json.
 import { afterAll, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -12,7 +11,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { runClock } from './cli-review-clock.mjs'
 import { runEngine } from './engine-harness.mjs'
-import { asBinaryFiling } from './logger-replay.mjs'
 
 /** @type {string[]} */
 const made = []
@@ -71,10 +69,9 @@ const FINDINGS = [{ severity: 'High', file: 'src/lib.rs', line: 3, title: 't', r
 /** The task agents a submit told the binary it had dispatched. @param {{ prompt: string }} call */
 const toldAgents = call => Number(/ --agents (\d+)/.exec(call.prompt)?.[1] ?? NaN)
 
-/** One full review over a one-commit repository, the binary's filing of its steps landing in a real store. */
+/** One full review over a one-commit repository. */
 async function telemetryRun() {
   const repo = tmp('craft-cli-tel-repo-')
-  const store = tmp('craft-cli-tel-store-')
   const runDir = tmp('craft-cli-tel-run-')
   git(['init', '-q', '-b', 'feat/x'], repo)
   fs.writeFileSync(path.join(repo, 'lib.rs'), 'pub fn f() -> u8 { 1 }\n')
@@ -130,48 +127,16 @@ async function telemetryRun() {
     },
   })
   const told = [0, ...engine.calls.filter(c => c.label.startsWith('step:submit:')).map(toldAgents)]
-  await asBinaryFiling(
-    steps.map((step, i) => [step, told[i] ?? 0]),
-    { repo, store, craftVersion: '0.44.0', outputTokens: 1234 },
-  )
-  const file = fs.readdirSync(store).find(f => f.endsWith('.json'))
-  return { store, engine, told, rec: JSON.parse(fs.readFileSync(path.join(store, String(file)), 'utf8')) }
+  return { engine, told }
 }
 
-test("the filed record carries the binary's lens rows, verification and lens rounds, and the cost the driver told it", async () => {
-  const { engine, told, rec } = await telemetryRun()
-  assert.deepEqual([rec.dimensions, rec.verification, rec.lensRounds], [DIMENSIONS, VERIFICATION, [{ round: 1, agents: 1, returned: 1, newFindings: 2 }]])
-  assert.deepEqual(told, [0, 1, 2, 3], 'each submit tells the binary the task agents dispatched so far')
+test('each submit tells the binary the task agents dispatched so far, and the driver files nothing itself', async () => {
+  const { engine, told } = await telemetryRun()
+  assert.deepEqual(told, [0, 1, 2, 3], 'the three task agents, no service step')
   assert.deepEqual(
-    rec.runtimeStats,
-    { agents: 3, agentsOf: 'tasks', wallClockMinutes: 8.1, phaseMinutes: { start: 0.1, scout: 1, lenses: 5, verify: 2 } },
-    'the three task agents, no service step',
-  )
-  assert.equal(rec.outputTokens, 1234)
-  assert.deepEqual(
-    engine.calls.filter(c => /^(checkpoint|log-run)/.test(c.label)),
+    engine.calls.filter(c => c.label === 'step:unfinished'),
     [],
-    'no logger agent: the binary files its own telemetry',
-  )
-  const phases = /** @type {Array<Record<string, unknown>>} */ (rec.phases)
-  assert.deepEqual(
-    phases.map(p => [p['phase'], p['minutes'] ?? null, p['agents'] ?? null]),
-    [
-      ['start', null, null],
-      ['scout', 1, 1],
-      ['lenses', 5, 1],
-      ['verify', 2, 1],
-    ],
-    'every slice folded into the one record',
-  )
-})
-
-test("the record and every checkpoint, the start's first, say the CLI drove the run, so the engine's chain readers skip them", async () => {
-  const { rec } = await telemetryRun()
-  assert.equal(rec.driver, 'cli')
-  assert.deepEqual(
-    /** @type {Array<Record<string, unknown>>} */ (rec.phases).map(p => p['driver']),
-    ['cli', 'cli', 'cli', 'cli'],
+    'the binary files its own telemetry',
   )
 })
 

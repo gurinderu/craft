@@ -1,4 +1,4 @@
-//! Native boot and process incarnations, shared by admission and the CLI helper (#563 in @nick/craft).
+//! Native boot and process incarnations for writer admission (#563 in @nick/craft).
 use std::io::{Error, ErrorKind, Result};
 
 #[cfg(target_os = "linux")]

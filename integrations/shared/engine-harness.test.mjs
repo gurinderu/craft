@@ -14,10 +14,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   runEngine,
-  filedRecord,
+  filedUnfinished,
   engineSource,
   engineCode,
-  shippedSource,
   CALL_SPEND,
   sandboxFunction,
   SANDBOX_ABSENT,
@@ -46,156 +45,63 @@ const ARGS = { 'triage-findings': { pr: '60' } }
 const argsFor = engine => ({ ...(ARGS[engine] || {}) })
 
 // ---- the shared rule, asserted across every engine that carries it ----------------------------
-// A rule living in four files and tested in one is how "a landed record labelled lost" came to be
-// fixed in adversarial-review and nowhere else, with every gate green. These iterate the list.
+// A rule living in several files and tested in one is how "a landed record labelled lost" came to be
+// fixed in one engine and nowhere else, with every gate green. These iterate the list.
+
+// The binary got — its fetch answered — and every other agent dead: the start is lost, so the run ends INCOMPLETE and
+// the binary is asked to file its record (integrations/shared/cli-step-unfinished.mjs).
+const GOT = { 'step:resolve': { exitCode: 0, stdout: 'root=/opt/plugin\nbin=/opt/craft\n', stderr: '' } }
+/** What `craft <kind> unfinished` printed. @param {unknown} said */
+const unfinishedSaid = said => ({ exitCode: 0, stdout: JSON.stringify(said), stderr: '' })
+/** @type {Record<string, string>} the binary's command of each engine */
+const KIND = { review: 'review', 'triage-findings': 'triage', audit: 'audit' }
 
 for (const engine of RECORD_FILING_ENGINES) {
-  test(`${engine}: a lost run record is reported in the run's own output`, async () => {
+  test(`${engine}: a run whose binary was never got files nothing and says so`, async () => {
     const { report, calls } = await runEngine(engine, { args: argsFor(engine), script: ALL_DEAD })
-    assert.ok(
-      calls.some(c => c.label === 'log-run'),
-      'the engine must attempt to file a record',
-    )
-    // Case-insensitive on purpose, and the difference is structural rather than sloppy: three engines
-    // return report markdown and render a `## ⚠️ Telemetry lost` SECTION, while adversarial-review
-    // returns a structured object whose equivalent is a lowercase note in `notRun`. What must hold
-    // across all four is that the lost record is surfaced and named — not that the casing matches.
-    assert.match(report, /telemetry lost/i, 'a record nobody can find must be said out loud')
-    assert.match(report, /the run record/, 'and must name WHICH write went missing, not just that one did')
+    assert.ok(!calls.some(c => c.label === 'step:unfinished'), 'no binary, nothing to file the record with')
+    assert.match(report, /No run record was filed: the craft binary that files it was never got\./)
+  })
+
+  test(`${engine}: a record the binary could not file is reported in the run's own output`, async () => {
+    const lost = { filed: false, lost: ['the run record — the index lock stayed taken'] }
+    const { report } = await runEngine(engine, { args: argsFor(engine), script: { ...GOT, 'step:unfinished': unfinishedSaid(lost) } })
+    assert.match(report, /Telemetry lost/, 'a record nobody can find must be said out loud')
+    assert.match(report, /the run record — the index lock stayed taken/, 'and must name WHICH write went missing')
     assert.ok(!/telemetry incomplete/i.test(report), 'a record that never landed must not be softened to "incomplete"')
   })
 
-  test(`${engine}: a landed record whose directory was refused is NOT called lost`, async () => {
-    // The logger prints a WARNING on stderr and still exits 0: the record is on disk, the run
-    // directory is not folded into it. Calling that "telemetry lost" is a false alarm, and a marker
-    // that cries wolf is one readers stop reading — which costs the runs where it means what it says.
-    const { report } = await runEngine(engine, {
-      args: argsFor(engine),
-      script: {
-        'log-run': {
-          ok: true,
-          output: [
-            'wrote /store/r.json',
-            'craft-log-run WARNING: --dir /tmp/elsewhere is not inside the store — record written, directory neither folded nor removed',
-          ],
-        },
-        '*': null,
-      },
-    })
-    // The negative has to be spelled in the wording the engine ACTUALLY uses, or it is a no-op that
-    // reads as coverage. Three engines render telemetryLostSection and its "could not be confirmed"
-    // count; adversarial-review returns a structured object whose note is prefixed instead. Keying
-    // both on the count sentence would leave the fourth engine unchecked while the loop still
-    // reported four-engine coverage — the same shape as the defects this file exists to catch.
-    if (engine === 'adversarial-review') {
-      assert.match(report, /⚠️ telemetry: /, 'the landed-but-degraded note carries its own prefix')
-      assert.ok(!/⚠️ telemetry lost: the run directory \(the record itself landed\)/.test(report), 'and a landed record must not be prefixed as lost')
-    } else {
-      assert.match(report, /Telemetry incomplete/, 'a landed-but-degraded run must be distinguishable')
-      assert.ok(
-        !/\d+ record write\(s\)\/read\(s\) for this run could not be confirmed/.test(report),
-        'a record that landed must not be counted among the unconfirmed',
-      )
-    }
+  test(`${engine}: a filing step that never answered is the record lost`, async () => {
+    const { report } = await runEngine(engine, { args: argsFor(engine), script: GOT })
+    assert.match(report, /Telemetry lost/)
+    assert.match(report, /the run record/)
   })
 
-  test(`${engine}: the record it files carries the fields only the script can compute`, async () => {
-    const run = await runEngine(engine, { args: argsFor(engine), script: ALL_DEAD })
-    const record = filedRecord(run)
-    assert.ok(record, 'the outgoing record must be recoverable from the logger prompt')
-    assert.equal(record.schemaVersion, 1)
-    assert.equal(record.kind, 'workflow')
-    assert.equal(record.name, engine)
-    assert.match(String(record.craftVersion), /^\d+\.\d+\.\d+$/, 'the version stamp rides on the record')
-    assert.ok('verdict' in record, 'a record without a verdict is a run nobody can classify later')
-    // engineRevision is deliberately NOT here: the script stamps it, and an engine that filled it
-    // from the prompt would be reporting a revision it cannot know.
-    assert.ok(!('engineRevision' in record), 'engineRevision belongs to the script, not the engine')
+  test(`${engine}: a landed record whose directory was not folded is NOT called lost`, async () => {
+    // The record is on disk, the run directory is not folded into it. Calling that "telemetry lost" is a false alarm,
+    // and a marker that cries wolf is one readers stop reading — which costs the runs where it means what it says.
+    const landed = { filed: true, file: '/store/r.json', lost: ['the run directory (the record itself landed) — not folded'] }
+    const { report } = await runEngine(engine, { args: argsFor(engine), script: { ...GOT, 'step:unfinished': unfinishedSaid(landed) } })
+    assert.match(report, /Telemetry incomplete/, 'a landed-but-degraded run must be distinguishable')
+    assert.ok(
+      !/\d+ record write\(s\)\/read\(s\) for this run could not be confirmed/.test(report),
+      'a record that landed must not be counted among the unconfirmed',
+    )
+  })
+
+  test(`${engine}: the record it has the binary file names its kind, why, and the released version`, async () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'integrations', 'claude-code', '.claude-plugin', 'plugin.json'), 'utf8'))
+    const filed = filedUnfinished(
+      await runEngine(engine, { args: argsFor(engine), script: { ...GOT, 'step:unfinished': unfinishedSaid({ filed: true, lost: [] }) } }),
+    )
+    assert.ok(filed, `${engine}: the binary must be asked to file the record`)
+    assert.equal(filed.kind, KIND[engine])
+    assert.equal(filed['cause'], 'start', 'a start that was lost')
+    assert.equal(filed['run'], undefined, 'no run directory was ever named')
+    assert.equal(filed['craft-version'], manifest.version, `${engine}: records must carry the released version`)
+    assert.equal(filed['record-root'], '/opt/plugin', 'stamped with the plugin root the fetch was found in')
   })
 }
-
-// ---- two strings that must agree, and nothing else makes them ---------------------------------
-
-test("the schema description and the prompt agree: the logger relays the script's printed lines", () => {
-  // The field description is what the model steers by, and the engine reads a WARNING only off the lines the
-  // script printed (realm @nick/craft, node #409). Both strings must ask for those lines verbatim; nothing but
-  // this compares them. ABSOLUTE, not symmetric: a symmetric agreement passes when neither side asks, and the
-  // logger then returns no lines — a landed-but-degraded run would never reach the banner.
-  const REQUIRED = 'every line the command printed \\(stdout and stderr\\), verbatim'
-  assert.match(
-    fs.readFileSync(path.join(root, 'integrations/shared', 'run-logging.mjs'), 'utf8'),
-    new RegExp(REQUIRED),
-    'the schema description must ASK for the printed lines — the model steers by it',
-  )
-  for (const engine of RECORD_FILING_ENGINES) {
-    const src = shippedSource(engine)
-    assert.match(src, new RegExp(REQUIRED), `${engine}: the shipped engine's description must carry it too`)
-    assert.match(src, /"ok": true, "output"/, `${engine}: and the prompt must ask for them in that same field`)
-  }
-})
-
-test('every engine that files a record stamps the manifest version on it', async () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'integrations', 'claude-code', '.claude-plugin', 'plugin.json'), 'utf8'))
-  for (const engine of RECORD_FILING_ENGINES) {
-    const run = await runEngine(engine, { args: argsFor(engine), script: ALL_DEAD })
-    const record = filedRecord(run)
-    assert.equal(record?.craftVersion, manifest.version, `${engine}: records must carry the released version`)
-  }
-})
-
-// ---- the logger command itself, as the engine actually writes it ------------------------------
-
-test('the logger is never resolved against the reviewed repository', async () => {
-  // The reviewed repo is untrusted by construction: resolving the logger relative to it would run
-  // that repository's own script with the user's privileges. The `:-.` fallback did exactly that,
-  // because it resolved AFTER the `cd`. Its removal must not creep back in any engine.
-  for (const engine of RECORD_FILING_ENGINES) {
-    const { calls } = await runEngine(engine, { args: argsFor(engine), script: ALL_DEAD })
-    const logger = calls.find(c => c.label === 'log-run')
-    assert.ok(logger, `${engine}: expected a logger dispatch`)
-    // What is banned is a DEFAULT PATH, not the `:-` operator: `${CLAUDE_PLUGIN_ROOT:-}` expands to
-    // the empty string and is harmless, while `${CLAUDE_PLUGIN_ROOT:-.}` — or any other default —
-    // silently supplies a directory, and after the `cd` that directory is the reviewed repository.
-    assert.ok(
-      !/\$\{CLAUDE_PLUGIN_ROOT:-[^}]/.test(logger.prompt),
-      `${engine}: the plugin root must have no default path — an empty default is fine, a directory is not`,
-    )
-    // Anchored on the actual command line, not on `split('cd ')`: the first `cd ` in the prompt is
-    // now the one inside the containment block's `$(cd <repo> && pwd -P)`, so splitting there tested
-    // three lines that mention no logger at all — an assertion with no subject. Reintroducing the
-    // original vulnerability left it green.
-    const cdLine = logger.prompt.split('\n').find(l => /^cd .*&& node /.test(l)) || ''
-    assert.ok(cdLine, `${engine}: expected the cd-into-repo command line`)
-    assert.match(cdLine, /node "\$CRAFT_LOGGER"/, `${engine}: the logger must be run from the variable resolved before the cd`)
-    assert.ok(!/craft-log-run\.mjs/.test(cdLine), `${engine}: no path may be resolved on the command line that has already cd'd into the reviewed repository`)
-    // Both, not either: an alternation whose branches are both true today cannot tell you which one
-    // regressed. The variable is assigned first and the env var carries the hard `:?` abort, and the
-    // two are separate properties — the assignment is what puts resolution BEFORE the `cd`, the `:?`
-    // is what refuses to guess a path rather than falling back to the reviewed repository.
-    assert.match(logger.prompt, /CRAFT_LOGGER=/, `${engine}: the logger path must be assigned before any cd`)
-    // No alternation with the PRE-FIX spelling: `|CLAUDE_PLUGIN_ROOT:\?` kept this test green
-    // through a full revert of the branch, and this is the file's only cross-engine guard on the
-    // logger command. A branch that can only be satisfied by the old shape is not a fallback, it is
-    // a blind spot.
-    assert.match(
-      logger.prompt,
-      /craft-log-run FAILED[^\n]*refusing to resolve against the reviewed repository/,
-      `${engine}: an unresolvable logger must refuse by name, not fall back`,
-    )
-  }
-})
-
-test('the record is staged through a per-run temp file, removed after, exit code carried', async () => {
-  // A fixed /tmp path is an arbitrary-overwrite primitive on a shared box (cat > follows a symlink)
-  // and, with craft's own fan-out, one run files another's record under its identity.
-  for (const engine of RECORD_FILING_ENGINES) {
-    const { calls } = await runEngine(engine, { args: argsFor(engine), script: ALL_DEAD })
-    const p = /** @type {Call} */ (calls.find(c => c.label === 'log-run')).prompt
-    assert.match(p, /mktemp/, `${engine}: staging must be per-run`)
-    assert.ok(!/\/tmp\/craft-rec\.json/.test(p), `${engine}: the fixed staging path must be gone`)
-    assert.match(p, /CRAFT_RC=\$\?[\s\S]*rm -f[\s\S]*exit \$CRAFT_RC/, `${engine}: the exit code must survive the cleanup`)
-  }
-})
 
 // ---- the harness's own fidelity, asserted rather than assumed --------------------------------
 // A stub that is wrong in the permissive direction is the worst outcome available here: tests go
@@ -215,15 +121,12 @@ test('every engine on disk is claimed by a roster — none may be forgotten', ()
   // round: an engine filing records through its own `fileRun()` wrapper is claimed by the option
   // roster, satisfies the orphan check, and is silently absent from every shared record-filing
   // assertion. So the question is asked of the thing that cannot be renamed away — an engine that
-  // writes a record must invoke the logger script, whatever it calls its own wrapper. Its `whenToUse` is
-  // left out: that text is advice to the launcher (the post-run enrich-cost step, realm @nick/craft,
-  // node #403), and naming the script there files nothing.
-  const outsideWhenToUse = (/** @type {string} */ e) => engineCode(e).replace(/whenToUse: '(?:[^'\\]|\\.)*'/, '')
-  const filesSomehow = allEngines().filter(e => /craft-log-run/.test(outsideWhenToUse(e)))
+  // has a record filed must build the binary's `unfinished` command, whatever it calls its own wrapper.
+  const filesSomehow = allEngines().filter(e => /\} unfinished\$\{/.test(engineCode(e)))
   assert.deepEqual(
     filesSomehow.sort(),
     [...RECORD_FILING_ENGINES].sort(),
-    'an engine that invokes the logger must be in the record-filing roster, whatever it names its wrapper',
+    'an engine that has the binary file a record must be in the record-filing roster, whatever it names its wrapper',
   )
 })
 
@@ -355,7 +258,7 @@ test('prose passed as args is dropped loudly, never turned into flags', async ()
 
 test('harness: the budget wall lands by arithmetic and refuses inertly', async () => {
   let answered = 0
-  const K = 2
+  const K = 1
   const run = await runEngine('review', {
     args: {},
     script: {

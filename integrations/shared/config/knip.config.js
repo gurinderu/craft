@@ -21,8 +21,7 @@ export default {
     '.': {
       entry: [
         'integrations/claude-code/src/*.js!',
-        // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime): not
-        // imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.
+        // The shipped Node entries: run, not imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.
         ...SHIPPED_NODE_ENTRIES.filter(p => !p.startsWith(PLUGIN)).map(p => `${p}!`),
         // Run by CI's quality-delta job and by hand (AGENTS.md, "Commands"): a signal, not a gate. CI-only
         // with every devDependency installed, so not a consumer-side entry (integrations/shared/shipped-entries.mjs).
@@ -58,8 +57,6 @@ export default {
         // Test infrastructure without a .test name: only tests reach it, by design.
         '!integrations/shared/engine-harness.mjs!',
         '!integrations/shared/sandbox-globals.mjs!',
-        '!integrations/shared/logger-replay.mjs!',
-        '!integrations/shared/binary-filing-replay.mjs!',
         '!integrations/shared/write-executable.mjs!',
         // The scripted `craft audit` the audit engine's tests drive.
         '!integrations/shared/audit-engine-script.mjs!',

@@ -1,7 +1,7 @@
 # Observability — craft run records
 
-Every `review` / `audit` / `triage-findings` run writes a structured record to a global
-per-user store so runs can be studied later. A `review` run's record is filed by the `craft`
+The `craft` binary writes `review` / `audit` / `triage-findings` run records to a global
+per-user store so runs can be studied later. A workflow that never obtains its binary files no record and says so explicitly. A `review` run's record is filed by the `craft`
 binary the workflow drives, under the name `review` with `driver: 'cli'`; a store also keeps what retired engines filed — the JS `review` (no `driver`),
 `cli-review`, `rust-review`, `nix-review`, `adversarial-review`, `rust-audit` — and the readers still read them.
 
@@ -19,9 +19,9 @@ binary the workflow drives, under the name `review` with `driver: 'cli'`; a stor
 Common: `ts`, `runtime` (`"claude-code"` | `"codex"` | `"pi"` | `"opencode"`), `kind` (`workflow`|`agent`; `develop` for a craft:develop cycle, and `retro` for the mark `craft runs retro-done` files when a craft:retro ends — neither a run, the session-start hook's retro offer counting a repository's runs anew from the newest `retro`), `name`, `project`, `commit`, `dirty`, `verdict`,
 `findings: {total, bySeverity:{Critical,High,Medium,Low,Info}}`, `nested`, `via`.
 
-**`branch` and `head` are computed, not carried.** `integrations/shared/craft-log-run.mjs` reads them itself
+**`branch` and `head` are computed, not carried.** `cli/crates/craft-store` reads them itself
 (`git rev-parse --abbrev-ref HEAD` / `git rev-parse HEAD`) off the working copy named by
-`--project`, and they overwrite whatever the payload carried — a workflow's own `branch`/`head`
+the writer's repository path, and they overwrite whatever the payload carried — a workflow's own `branch`/`head`
 survive only for the fields git could not resolve. They used to arrive exclusively from a model's
 structured answer, and of 115 `kind:"workflow"` rows measured on 2026-09-17 only 47 carried a
 branch: `findPriorRound` selects on an exact `branch` match, so a row without one did not exist for
@@ -45,15 +45,14 @@ help?" cannot be answered.
 `engineRevision` field.** One version can span a behaviour change — the run that made rigor
 deterministic shipped under `0.16.0` and no release followed, so records of two different engines
 carry the same string and only a timestamp separates them. `engineRevision` is the discriminator:
-a hand-bumped integer in `integrations/shared/run-record.mjs`, stamped at the single write choke point, forming an
+a hand-bumped integer in `cli/crates/craft-store/src/record.rs`, stamped at the single write point, forming an
 engine identity of `runtime + craftVersion + rN`. Bump it in the same commit that changes what the
 telemetry means. Nothing can enforce that, and a missed bump asserts sameness — which is why a
 record carrying no revision reads as `r?` and is never folded into the current engine.
 
-A bump is cheap for re-review memory: the revision is **not** the finding-fingerprint basis. Whether
-a prior round's fingerprints compare to this round's is decided by `FP_BASIS_SINCE` in the same file
-(the revisions at which each basis began), so a telemetry-only bump keeps every review loop's
-tombstones. Change that table, not only the revision, when `fingerprint()` changes what an `fp` means.
+A bump is cheap for re-review memory: the revision is **not** the finding-fingerprint basis.
+The retired JavaScript engine kept that basis in `FP_BASIS_SINCE`; the CLI's round chain and
+fingerprints are owned by `cli/crates/craft-review`.
 The retired JS review engine decided that comparability itself, with the same table bundled into it — it was the side that computed the fingerprints — so its `review` records and each of their checkpoints also carry `workflowEngineRevision`, the engine's revision, next to the logger's `engineRevision` stamp; the CLI review chains its rounds in the binary, under `~/.craft/runs/cli`. The analyzer's engine identity (`rN`) uses the engine's revision when a record carries it, and the logger's otherwise. The loader prints `priorFpRevisions` together with `priorFpRevisionsCheck` (the same list as a string), and that engine trusted the list only when the two still matched after the model relay; a mismatch is recorded as `reReview.basisMismatch`.
 
 `craft runs retro --engine latest` (or `--engine "claude-code 0.16.0 r2"`) slices to one
@@ -62,19 +61,17 @@ With no flag the report names the engines it spans **before** any rate, and says
 cannot separate them — a caveat under the numbers arrives after they have been read as a
 before/after. `engineRevision` is not in `indexProjection`: nothing outside the write script can stamp it, so as
 an index column it would only ever be whatever a caller guessed, and the one engine-aware reader
-loads the detail files anyway. This is also why every record-filing engine — `review`, `triage-findings` and `audit` (through the
-`craft` binary; a run it never finished by the logger) — writes through
-`integrations/shared/craft-log-run.mjs` rather than instructing a model to assemble the record: an engine that
-computes the fields from a prompt cannot produce this one at all, so every record it files is
-excluded from `--engine latest` by construction. The JS engines' shared write path is
-`integrations/shared/run-logging.mjs`, bundled into each; the binary's is its own `crates/craft-store`. `craft runs retro <version>`
+loads the detail files anyway. Every record-filing engine — `review`, `triage-findings` and `audit` —
+uses `cli/crates/craft-store` through the `craft` binary. Finished runs file themselves;
+the workflow requests `craft <kind> unfinished` for one the binary never finished.
+Models transport the command and its answer, never assemble the record. `craft runs retro <version>`
 gives a version's per-workflow, per-engine and per-lens numbers, with every section the retired `analyze-runs.mjs --version <version>` printed (its figures frozen in `content/parity/retro-cases.json`);
 with `runs ls`'s filters (`--project`, `--branch`, `--since`, `--until`, `--name`, `--verdict`) and no version it sums any
 selection, and its runs by kind give each workflow's depth and lens scope with the minutes and agents its records carry, and the cost of
 the runs whose cost is usable — the report's rule, a run filed in parts priced by every part's share summed once — the others counted by why.
 Records written before these fields carry `null` and are outside any filter.
 
-Workflows add: `scout`, `dimensions[]`, `verification {candidates, judged, confirmed, suspected, refuted, unverified, died, refuteRate}` (`refuteRate` is over what was *judged*. When nothing was, the engines differ: the retired `rust-audit` recorded `null` — a run whose verifiers all died reports no rate rather than a rate of zero — while `review` records `0`, as the retired `adversarial-review` did (`refuteRate()` in `integrations/shared/run-record.mjs`, the binary's `refute_rate` alike), and `craft runs retro` averages that `0` into the workflow's `avg refute` as it skips a `null`; `unverified` counts candidates no verifier ever judged — an unchecked Low/Info the engine spends no verifier on — and is reported **beside** `candidates`, not inside it, so it is outside the rate),
+Workflows add: `scout`, `dimensions[]`, `verification {candidates, judged, confirmed, suspected, refuted, unverified, died, refuteRate}` (`refuteRate` is over what was *judged*. When nothing was, the engines differ: the retired `rust-audit` recorded `null` — a run whose verifiers all died reports no rate rather than a rate of zero — while `review` records `0`, as the retired `adversarial-review` did, and `craft runs retro` averages that `0` into the workflow's `avg refute` as it skips a `null`; `unverified` counts candidates no verifier ever judged — an unchecked Low/Info the engine spends no verifier on — and is reported **beside** `candidates`, not inside it, so it is outside the rate),
 `notRun[]`, `outputTokens` (indicative only: the turn's output spend read off `budget.spent()` while
 the engine ran — a shared **pool** that includes the main loop and any workflow running at the same
 time, **not** the run's own cost, which is `cost` below; null on a nested run, whose parent's record
@@ -126,9 +123,10 @@ seeds}], skipped?}` — `status` the worst track's, `fail` / `unknown` / `pass` 
 for `--no-gate`; `null` when no profile of the audit has a gate) and `notRun[]` (`audit:gate-skipped`,
 `audit:gate-red:<profile>:<lens>` for each lens a red gate kept from running, `audit:unread-files:<n>`,
 `audit:unjudged-findings:<n>`). A resumed pass files its own record of the whole audit so far. The Claude Code `audit`
-workflow starts it with `--record`, so the binary files these itself; the workflow files only the INCOMPLETE record
-of a run the binary never finished (a refused argument, a start or step it could not read), named `audit` too, as
-`triage-findings` does for its own.
+workflow starts it with `--record`, so the binary files these itself; the workflow requests an INCOMPLETE record
+through `craft audit unfinished` for a run the binary never finished (a start or step it could not read), named `audit` too,
+as `triage-findings` does through `craft triage unfinished`. An argument the binary refused gets a `REFUSED` record;
+an argument refused by the workflow before obtaining the binary gets no record and an explicit notice.
 A review agent dispatched on its own records nothing. A store may still hold the `kind: "agent"` index
 lines such agents once appended themselves (the `rust-security-scanner`'s carried `toolsRun[]`); the
 readers list them, and no report is built on them.
@@ -243,19 +241,24 @@ are counted in `costMalformedRuns` / `costEmptyRuns` / `costOvercountedRuns` / `
 
 ## How it is produced
 
-Workflow scripts are sandboxed (no filesystem, no clock), so they assemble the record object and
-hand it to a cheap **logger agent** whose whole job is transport: it stages the record through a
-per-run `mktemp` file and runs `integrations/shared/craft-log-run.mjs`, which computes every field
-(`ts`/`project`/`commit`/`dirty`/`engineRevision`/`craftCommit`), names the file, appends the index
-line and verifies the readback. The engines' INCOMPLETE records of a run the binary never finished go through that one path — the
-prompt itself is built by `integrations/shared/run-logging.mjs` and bundled into each. The `review` workflow's record
-is filed by the `craft` binary itself (`cli/crates/craft-store`), byte for byte as `integrations/shared/craft-log-run.mjs` files it and
-under the same index lock, with no logger agent and no node (`content/parity/store-cases.json` holds the two writers
-together); a logger agent files only the INCOMPLETE record of a run the binary never
-finished. A write that does not land is asserted, not
-inferred: the agent returns `{ok, error}`, and the engine puts the loss in its own report. The shaping helpers are tested in `integrations/shared/run-record.mjs`; the engines import them and the build
-bundles them in (the sandbox can't `import`). A review agent dispatched on its own writes nothing
-to the store: no line of the index is assembled by a model.
+Workflow scripts are sandboxed (no filesystem, no clock). Their service agents run the
+`craft` binary, which files finished records and checkpoints through `cli/crates/craft-store`.
+The store computes `ts`/`project`/`commit`/`dirty`/`engineRevision`/`craftCommit`, publishes the detail
+and index, and verifies readback. `content/parity/store-cases.json` is frozen evidence from the retired
+JavaScript writer, read by Rust parity tests; it is edited by hand, not regenerated by JavaScript.
+
+For a run the binary never finished, `integrations/shared/cli-step-unfinished.mjs` asks a service
+agent to run `craft review|triage|audit unfinished`. With `--run`, the binary reads the run's stored
+provenance; without a run directory, it keys the record to `--cwd`. It returns `{filed, lost, why?}`,
+and the workflow puts every loss in its report. An explicit skip names why no write was needed.
+A missing binary or an argument refused before obtaining it produces a “No run record was filed” notice.
+The removed JavaScript logger, transcript relay and record-parts fallback are no longer entry points.
+A review agent dispatched on its own writes nothing to the store.
+
+Triage and audit keep a filing identity from their start. Re-filing finds the original record even
+after short-lived proofs expire or the checkout disappears; an audit pass has its own identity.
+An unfinished review is folded through its checkpoints when resumed; `cli/bin/craft/tests/start_fold.rs`
+exercises this using the real binary and store.
 
 Concurrent writers use `.index-writers/` admission before `index.jsonl.lock`. They must share
 one local filesystem and process namespace; a live process is never displaced merely because
@@ -265,7 +268,7 @@ legacy lock remains for ordinary coexistence, not as a cure for the older writer
 
 ### When a record is missing
 
-The write can fail while the review itself is fine — a `craftRoot` that has moved, a dead logger
+The write can fail while the review itself is fine — a `craftRoot` that has moved, a dead service
 agent, a damaged store. So an absent record is **not** evidence that a review never ran. The engines
 report it instead of dying: every report it returns **leads** with a telemetry section naming
 each write that did not land and why, and that section stays absent on a healthy run. It leads rather
@@ -281,12 +284,11 @@ fixed string will therefore miss the other.
 
 ### Launching an engine from a checkout
 
-Installed as a plugin, `CLAUDE_PLUGIN_ROOT` is set and the logger resolves itself. Launched by
-`scriptPath` from a checkout it is **not**, and the logger has no way to find `craft-log-run.mjs` —
-so pass `craftRoot` (the craft checkout) in the workflow args, and `repo` when the engine's agents
-are pointed at a different checkout than the session's cwd. Without `craftRoot` in that mode the run
-still completes and reports its verdict; only the record is lost, and the report says so. The path
-is never guessed from the working directory: that directory is the repository under review.
+Installed as a plugin, `CLAUDE_PLUGIN_ROOT` identifies its root. When launched by `scriptPath`
+from a checkout, pass `craftRoot` (the craft checkout) in the workflow args, and `repo` when
+the engine's agents target a different checkout than the session's cwd. The service needs the root
+to obtain the matching binary; inability to obtain it stops the run and explicitly leaves no record.
+The root is never guessed from the working directory: that directory is the repository under review.
 
 ## Studying the data
 
@@ -311,17 +313,15 @@ run, because the transcripts are outside the workflow sandbox's reach.
 
 ## Three edits that deliberately did not refactor their host
 
-The retired `analyze-runs.mjs`'s aggregation loop, `integrations/shared/craft-log-run.mjs`'s
+The retired `analyze-runs.mjs`'s aggregation loop, the retired `craft-log-run.mjs`'s
 `finalizeRun`, and the retired JS review engine's `verifyPool` (gone with it) were each long and each
 mixed concerns. Fixes landed inside all three anyway, without extraction, and
 that was a decision rather than an oversight: refactoring the hot review engine
 was ruled out of the branch that carried these fixes, because a restructuring of
 `verifyPool` and a correctness change to the same lines cannot be reviewed apart
 once they are in one diff — and the correctness change is the one that had to
-ship. The cost is real and named here so the next editor is not surprised by it:
-each of the three functions grew, and none of the three is easier to change than
-it was. The extraction is a separate piece of work on its own branch, where a
-behaviour-preserving move can be checked as one.
+ship. All three JavaScript implementations have since been retired; their compatibility
+evidence remains in the frozen parity corpus.
 
 ## Does a re-review get cheaper? — the round-pair measurement
 

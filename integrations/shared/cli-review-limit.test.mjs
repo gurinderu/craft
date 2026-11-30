@@ -86,12 +86,9 @@ test('path= reaches the binary as --path; a path that is no string is refused be
     script: { 'step:start': finished('Approve', 'Approve') },
   })
   assert.match(promptOf(run, 'step:start'), /\/opt\/craft review start --cwd '\/work\/repo' --path 'crates\/a' --record '[^']+' --paged$/m)
-  const refused = await runEngine('review', { args: { ...args, path: ['crates/a'] }, script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } } })
+  const refused = await runEngine('review', { args: { ...args, path: ['crates/a'] }, script: {} })
   assert.match(refused.report, /INCOMPLETE — review: path=\["crates\/a"\] is not a path\. Nothing ran\./)
-  assert.deepEqual(
-    refused.calls.map(c => c.label),
-    ['log-run'],
-  )
+  assert.deepEqual(refused.calls, [])
 })
 
 test('limit text from a task stops the run at once: the submit says --limit, and the answer carries the stop', async () => {
@@ -211,7 +208,7 @@ test("a submit whose service agent comes back null — the limit's live form, no
   assert.ok(run.report.includes(hint()), run.report)
 })
 
-test('a resume whose service agent comes back null is no bad directory: it names the run, how to resume it, and files no record', async () => {
+test('a resume whose service agent comes back null is no bad directory: it names the run, how to resume it, and has it filed from its directory', async () => {
   const run = await runEngine('review', {
     args: { craftBin: '/opt/craft', run: RUN },
     script: { 'step:resume': null },
@@ -219,16 +216,9 @@ test('a resume whose service agent comes back null is no bad directory: it names
   assert.doesNotMatch(run.report, /cannot be resumed/)
   assert.match(run.report, /the service agent returned no command output/)
   assert.ok(run.report.includes(hint()), run.report)
-  assert.ok(run.report.includes("No run record was filed: the resumed run's repository is unknown"), run.report)
-  assert.ok(!run.calls.some(c => /^(checkpoint|log-run)/.test(c.label)), 'no record under the session checkout')
-  const keyed = await runEngine('review', {
-    args: { craftBin: '/opt/craft', run: RUN, repo: '/work/repo' },
-    script: { 'step:resume': null, 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
-  })
-  assert.ok(
-    keyed.calls.some(c => c.label.startsWith('log-run') && c.prompt.includes('/work/repo')),
-    'filed under the repo given',
-  )
+  // Its directory's own filing names the repository the run reviews: never the session checkout.
+  assert.match(promptOf(run, 'step:unfinished'), new RegExp(`review unfinished --run '${RUN}' --cause`))
+  assert.doesNotMatch(promptOf(run, 'step:unfinished'), /--cwd/)
 })
 
 test('a resume whose own submit dies on the limit reports the limit and how to resume, not a bad directory', async () => {
@@ -252,7 +242,6 @@ test('a resumed run is resumed with --resume, and the record of a resume the bin
       'step:resume': ran({ run: RUN, tasks: [task('lens-errors-r1', 'lens:errors')], done: false, repo: '/work/other' }),
       lens: () => 'done',
       'step:submit:1': { exitCode: 2, stdout: '', stderr: 'craft: cut' },
-      'log-run': { ok: true, output: ['wrote /store/r.json'] },
     },
   })
   assert.match(
@@ -261,8 +250,9 @@ test('a resumed run is resumed with --resume, and the record of a resume the bin
     "a new segment of the binary's telemetry, counted from nothing",
   )
   assert.doesNotMatch(promptOf(run, 'step:submit:1'), /--resume/, 'only the resuming submit is marked')
-  assert.ok(promptOf(run, 'log-run').includes('/work/other'), promptOf(run, 'log-run'))
-  assert.ok(!promptOf(run, 'log-run').includes('/work/repo'))
+  // Filed from the run's directory, which the binary keys to the repository the run reviews (/work/other).
+  assert.match(promptOf(run, 'step:unfinished'), new RegExp(`review unfinished --run '${RUN}' --cause 'step'`))
+  assert.doesNotMatch(promptOf(run, 'step:unfinished'), /--cwd/)
 })
 
 test("a start the binary never finished in craft's own worktree of the PR files its record against that worktree", async () => {
@@ -273,11 +263,11 @@ test("a start the binary never finished in craft's own worktree of the PR files 
       'step:start': ran({ run: RUN, tasks: [task('lens-errors-r1', 'lens:errors')], done: false, repo: worktree }),
       lens: () => 'done',
       'step:submit:1': { exitCode: 2, stdout: '', stderr: 'craft: cut' },
-      'log-run': { ok: true, output: ['wrote /store/r.json'] },
     },
   })
-  assert.ok(promptOf(run, 'log-run').includes(worktree), promptOf(run, 'log-run'))
-  assert.ok(!promptOf(run, 'log-run').includes('/work/repo'), "not the user's checkout")
+  // Filed from the run's directory, whose filing the binary keyed to its worktree at the start.
+  assert.match(promptOf(run, 'step:unfinished'), new RegExp(`review unfinished --run '${RUN}' `))
+  assert.ok(!promptOf(run, 'step:unfinished').includes('/work/repo'), "not the user's checkout")
 })
 
 test('a run stopped on the limit, resumed through the driver with run=, reaches done', async () => {
@@ -338,13 +328,7 @@ test('run= that holds no craft run is refused with why; one that is no absolute 
     assert.ok(cut.report.includes(`the command exited ${code}`), cut.report)
     assert.ok(cut.report.includes(hint()), cut.report)
   }
-  const relative = await runEngine('review', {
-    args: { craftBin: '/opt/craft', run: 'runs/x' },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
-  })
+  const relative = await runEngine('review', { args: { craftBin: '/opt/craft', run: 'runs/x' }, script: {} })
   assert.match(relative.report, /run="runs\/x" is not an absolute path/)
-  assert.deepEqual(
-    relative.calls.map(c => c.label),
-    ['log-run'],
-  )
+  assert.deepEqual(relative.calls, [])
 })

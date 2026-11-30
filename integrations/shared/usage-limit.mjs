@@ -3,8 +3,7 @@
 // agents on calls that cannot answer and then reports over them (realm @nick/craft, nodes #298, #299).
 // A driver stops at the first such failure it can SEE: a thrown error, or a short text answer. Under an
 // account limit agent() usually carries no text at all, it resolves null like any dead agent (node #300).
-// Imported by the review driver (integrations/shared/cli-review-limit.mjs) and the run-record writer
-// (integrations/shared/craft-log-run.mjs).
+// Imported by the review driver (integrations/shared/cli-review-limit.mjs).
 //
 // Only an ACCOUNT limit with a reset stops a run — and a sustained rate limit, the one known by its
 // own words, "Claude Max rate limit reached" (realm @nick/craft, node #715). A transient rate limit

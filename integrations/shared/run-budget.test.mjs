@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { CALL_SPEND, filedRecord, runEngine } from './engine-harness.mjs'
+import { CALL_SPEND, filedUnfinished, runEngine } from './engine-harness.mjs'
 import { runBudget } from './run-budget.mjs'
 
 // What the session spent before the engine started: far above anything one scripted run dispatches.
@@ -145,15 +145,7 @@ test("review: a nested run's resume tells the binary no tokens on any submit", a
   for (const p of submits) assert.doesNotMatch(p, /--output-tokens/, 'a nested resume is no more its own pool than its start')
 })
 
-for (const [engine, args] of /** @type {Array<[string, Record<string, unknown>]>} */ ([['triage-findings', { report: '/tmp/r.md', bogus: true }]])) {
-  test(`${engine}: a refusal's record spends nothing of the session before it`, async () => {
-    const r = await runEngine(engine, { args, budgetSpent: BEFORE })
-    const rec = filedRecord(r)
-    assert.deepEqual([rec.outputTokens, rec.outputTokensScope], [0, 'turn-delta'])
-  })
-}
-
-/** A review whose start the binary never answers readably, so the engine files the INCOMPLETE record itself. @param {Record<string, unknown>} args */
+/** A review whose start the binary never answers readably, so the engine has the binary file the INCOMPLETE record. @param {Record<string, unknown>} args */
 const unfinished = args =>
   runEngine('review', {
     args: { repo: '/work/repo', base: 'origin/main', craftBin: '/opt/craft', ...args },
@@ -161,17 +153,11 @@ const unfinished = args =>
     script: { 'step:locate': ran('root=/home/u/.claude/plugins/cache/craft/craft/0.40.1\n'), 'step:start': ran('not json') },
   })
 
-test("review: the record the engine files itself carries the pool's growth and its scope, and none when nested", async () => {
-  const top = filedRecord(await unfinished({}))
-  assert.equal(top.verdict, 'INCOMPLETE')
-  assert.ok(typeof top.outputTokens === 'number' && top.outputTokens < BEFORE, String(top.outputTokens))
-  assert.equal(top.outputTokensScope, 'turn-delta')
-  const nested = filedRecord(await unfinished({ _via: 'parent-engine' }))
-  assert.deepEqual([nested.verdict, nested.outputTokens, 'outputTokensScope' in nested], ['INCOMPLETE', null, false])
-})
-
-test("review: a nested review's refusal files no tokens", async () => {
-  const r = await runEngine('review', { args: { bogus: true, _via: 'parent-engine' }, budgetSpent: BEFORE })
-  const rec = filedRecord(r)
-  assert.deepEqual([rec.verdict, rec.outputTokens, 'outputTokensScope' in rec], ['INCOMPLETE (argument refused)', null, false])
+test("review: the record the engine has the binary file carries the pool's growth, and none when nested", async () => {
+  const top = filedUnfinished(await unfinished({}))
+  const tokens = Number(top?.['output-tokens'])
+  assert.ok(Number.isInteger(tokens) && tokens < BEFORE, String(tokens))
+  const nested = filedUnfinished(await unfinished({ _via: 'parent-engine' }))
+  assert.equal(nested?.['output-tokens'], undefined)
+  assert.equal(nested?.['via'], 'parent-engine', 'and names the parent it is nested under')
 })

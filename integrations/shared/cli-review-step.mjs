@@ -1,6 +1,5 @@
-// The step the `craft` binary prints, as the review driver (integrations/shared/cli-review-steps.mjs) and the binary's own record
-// writer (cli/crates/craft-store, held to integrations/shared/binary-filing-replay.mjs) read it: a pending step's tasks, or a finished step's verdict, findings,
-// ledger, publication and lens figures, each field checked and defaulted the one way both read it.
+// The step the `craft` binary prints, as the review driver (integrations/shared/cli-review-steps.mjs) reads it:
+// a pending step's tasks, or a finished step's verdict, findings, publication and lens figures.
 import { isTaskModel } from './cli-review-task.mjs'
 import { millis } from './cli-review-clock.mjs'
 import { hasControl } from './cli-review-keys.mjs'

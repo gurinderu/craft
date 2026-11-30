@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { filedRecord, runEngine } from './engine-harness.mjs'
+import { filedUnfinished, runEngine } from './engine-harness.mjs'
 
 let RUN = ''
 /** The account's usage limit as a task agent says it (integrations/shared/cli-review-limit.mjs). */
@@ -28,7 +28,7 @@ const page = (text, from, count) =>
 /** A page command the binary refused, exiting `code`. @param {number} code */
 const failed = code => ({ exitCode: code, stdout: '', stderr: `craft: the page failed with ${String(code)}` })
 const TASK = () => ({ id: 'l', label: 'lens:a', model: 'opus', promptFile: `${RUN}/p.md`, schemaFile: `${RUN}/s.json`, answerFile: `${RUN}/a.json` })
-const BASE = () => ({ 'step:root': ran('root=/plugin\n'), 'log-run': { ok: true, output: ['wrote /store/r.json'] } })
+const BASE = () => ({ 'step:root': ran('root=/plugin\n'), 'step:unfinished': ran(JSON.stringify({ filed: true, file: '/store/r.json', lost: [] })) })
 const ARGS = { craftBin: '/opt/craft', craftRoot: '/plugin' }
 
 test('the driver reads a paged start and a paged submit through `craft review page --run` and goes on with each step', async () => {
@@ -197,7 +197,7 @@ for (const brief of [false, true])
     assert.match(run.report, /No additional run record was filed by this driver/)
     assert.match(run.report, /Telemetry lost/)
     assert.match(run.report, /checkpoint write failed/)
-    assert.equal(filedRecord(run), null)
+    assert.equal(filedUnfinished(run), null)
   })
 
 for (const brief of [false, true])
@@ -227,7 +227,7 @@ for (const brief of [false, true])
       else if (cause === 'refused') assert.match(run.report, /the harness's permission check refused the command, not craft.*review submit/)
       else assert.match(run.report, /the command printed no JSON: cut submit/)
       assert.match(run.report, /No additional run record was filed by this driver: whether the binary finished the run is unknown/)
-      assert.equal(filedRecord(run), null)
+      assert.equal(filedUnfinished(run), null)
       assert.equal(run.calls.filter(c => c.label === 'step:brief').length, brief ? 1 : 0)
     })
 
@@ -264,14 +264,14 @@ for (const recovery of ['page', 'status', 'brief', 'pending'])
       const extra = recovery === 'page' ? ['step:status:page'] : recovery === 'brief' ? ['step:brief'] : []
       assert.deepEqual(
         run.calls.map(c => c.label),
-        ['step:root', 'step:start', 'lens:a', 'step:submit:1', 'step:status', ...extra, 'log-run'],
+        ['step:root', 'step:start', 'lens:a', 'step:submit:1', 'step:status', ...extra, 'step:unfinished'],
       )
       assert.ok(run.report.includes(`stopped: usage limit reached (${LIMIT})`), run.report)
       assert.ok(run.report.includes(`The run is in ${RUN}. To resume`), run.report)
       assert.ok(run.report.includes(`craft review submit --run '${RUN}' --resume`), run.report)
       assert.equal(run.report.includes('the binary reports round 2, phase lenses'), recovery === 'pending')
       assert.doesNotMatch(run.report, /review stopped:|the command printed no JSON/)
-      assert.deepEqual(filedRecord(run)?.notRun, ['the craft binary did not finish the run', 'stopped: the usage limit was reached'])
+      assert.deepEqual([filedUnfinished(run)?.['run'], filedUnfinished(run)?.['cause']], [RUN, 'limit'])
     })
 
 test('a recovered binary ending takes precedence over the limit seen by the driver', async () => {
@@ -289,7 +289,7 @@ test('a recovered binary ending takes precedence over the limit seen by the driv
     },
   })
   assert.match(run.report, /^## Verdict\n\n⛔ Block/)
-  assert.equal(filedRecord(run), null, 'the driver must not write INCOMPLETE over the binary’s ending')
+  assert.equal(filedUnfinished(run), null, 'the driver must not have INCOMPLETE filed over the binary’s ending')
 })
 
 test('a publication whose page step the harness refused says its outcome is unknown: the comment itself ran', async () => {

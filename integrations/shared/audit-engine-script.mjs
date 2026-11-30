@@ -105,8 +105,11 @@ export const command = (run, label) => {
   return /\n\n(.+)\n\nReturn \{exitCode/s.exec(c.prompt)?.[1] ?? ''
 }
 
-/** The record writes a run dispatched. @param {EngineRun} run */
-export const logged = run => run.calls.filter(c => /^log-run/.test(c.label))
+/** The record writes a run dispatched: each `craft audit unfinished` step. @param {EngineRun} run */
+export const logged = run => run.calls.filter(c => c.label === 'step:unfinished')
+
+/** What `craft audit unfinished` printed when its record landed. */
+export const FILED = ran({ filed: true, file: '/store/r.json', lost: [] })
 
 /** Each call's label without its discriminator. @param {EngineRun} run */
 export const labels = run => run.calls.map(c => c.label.replace(/:.*$/, ''))

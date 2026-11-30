@@ -39,8 +39,9 @@ const triageTask = (id, model, kind) => ({ id, label: id, model, kind, promptFil
 
 // The triage's agents are the binary's tasks, each on the model the binary names (craft-triage holds them to the engine's
 // table: sonnet for extraction and lookup, opus for the judgement against the code and the plan), and the service
-// steps that run the binary, on haiku; a run the binary never finished adds the logger, on haiku too.
-test('triage-findings: every agent it spawns — service steps, the binary’s tasks, the logger — names its model', async () => {
+// steps that run the binary, on haiku; a run the binary never finished adds the step that has the binary file its
+// record, a service step on haiku too.
+test('triage-findings: every agent it spawns — service steps, the binary’s tasks, the filing step — names its model', async () => {
   const tasks = [triageTask('gather-report', 'sonnet', 'gatherReport'), triageTask('recall', 'sonnet', 'recall'), triageTask('validate-0', 'opus', 'validate')]
   const r = await runEngine('triage-findings', {
     args: { report: '/r.md' },
@@ -54,10 +55,10 @@ test('triage-findings: every agent it spawns — service steps, the binary’s t
       plan: 'done',
       'step:submit:2': null,
       'step:status': null,
-      'log-run': { ok: true },
+      'step:unfinished': ran({ filed: true, lost: [] }),
     },
   })
-  for (const l of ['step:resolve', 'step:start', 'gather-report', 'recall', 'validate-0', 'plan', 'step:status', 'log-run'])
+  for (const l of ['step:resolve', 'step:start', 'gather-report', 'recall', 'validate-0', 'plan', 'step:status', 'step:unfinished'])
     assert.ok(
       r.calls.some(c => c.label === l || c.label.startsWith(`${l}:`) || c.label.startsWith(`${l}#`)),
       `the run reaches ${l}`,
@@ -65,5 +66,5 @@ test('triage-findings: every agent it spawns — service steps, the binary’s t
   assertPinned(r)
   for (const l of ['gather-report', 'recall']) assert.equal(modelOf(r, l), 'sonnet', l)
   for (const l of ['validate-0', 'plan']) assert.equal(modelOf(r, l), 'opus', l)
-  for (const l of ['step:start', 'step:submit', 'step:status']) assert.equal(modelOf(r, l), 'haiku', l)
+  for (const l of ['step:start', 'step:submit', 'step:status', 'step:unfinished']) assert.equal(modelOf(r, l), 'haiku', l)
 })
