@@ -40,7 +40,7 @@ pub struct Deps<'a> {
     /// The repository key the store files a checkout's runs under.
     pub repo_key: &'a dyn Fn(&str) -> String,
     /// The home whose `.craft/runs` is read when `--runs-dir` is not given.
-    pub home: PathBuf,
+    pub home: &'a dyn Fn() -> Option<PathBuf>,
 }
 
 fn gh(args: &[String]) -> Result<Js, String> {
@@ -101,7 +101,7 @@ pub fn run(
         gh: &gh,
         remotes_of: &remotes_of,
         repo_key: &repo_key,
-        home: craft_store::read::home().unwrap_or_default(),
+        home: &craft_store::read::home,
     };
     command::run(argv, &deps, out, err)
 }

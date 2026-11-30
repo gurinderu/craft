@@ -48,7 +48,9 @@ fn match_all(
     let runs_dir = opt
         .runs_dir
         .as_ref()
-        .map_or_else(|| deps.home.join(".craft/runs"), PathBuf::from);
+        .map(PathBuf::from)
+        .or_else(|| (deps.home)().map(|home| home.join(".craft/runs")))
+        .ok_or("cannot determine home directory; pass --runs-dir <dir>")?;
     let (records, skipped) = fetch::records(&runs_dir)?;
     if !skipped.records.is_empty() {
         writeln!(

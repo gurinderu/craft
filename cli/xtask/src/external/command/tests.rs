@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use craft_store::js::Js;
 use serde_json::{Value, json};
@@ -99,15 +99,19 @@ fn go(
         calls.borrow_mut().push(args.to_vec());
         Ok(Js::from(if args[0] == "api" { comments } else { view }))
     };
-    with_gh(argv, home, &gh)
+    with_gh(argv, &|| Some(home.to_path_buf()), &gh)
 }
 
-fn with_gh(argv: &[String], home: &Path, gh: &dyn Fn(&[String]) -> Result<Js, String>) -> Ran {
+fn with_gh(
+    argv: &[String],
+    home: &dyn Fn() -> Option<PathBuf>,
+    gh: &dyn Fn(&[String]) -> Result<Js, String>,
+) -> Ran {
     let deps = Deps {
         gh,
         remotes_of: &remotes,
         repo_key: &|d| d.trim_end_matches('/').to_owned(),
-        home: home.to_path_buf(),
+        home,
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = run(argv, &deps, &mut out, &mut err).unwrap();
@@ -127,9 +131,22 @@ fn base(runs: &str) -> Vec<String> {
 }
 
 #[test]
+fn missing_home_requires_an_explicit_runs_dir() {
+    let r = with_gh(
+        &args(&["--repo", "example/repo", "--pr", "7"]),
+        &|| None,
+        &|_| panic!("called gh without a store"),
+    );
+    assert_eq!(r.code, 1);
+    assert!(r.out.is_empty());
+    assert_eq!(
+        r.err,
+        "match-external-findings: cannot determine home directory; pass --runs-dir <dir>\n"
+    );
+}
+
+#[test]
 fn a_bad_command_line_is_a_usage_error_exit_2_and_gh_is_never_called() {
-    let calls = RefCell::new(Vec::new());
-    let home = tempfile::tempdir().unwrap();
     let repo_required = "--repo <owner/name> is required";
     for (argv, why) in [
         (&[][..], repo_required),
@@ -168,7 +185,11 @@ fn a_bad_command_line_is_a_usage_error_exit_2_and_gh_is_never_called() {
             "(: regex parse error:",
         ),
     ] {
-        let r = go(&args(argv), &comments(), &pr_view(), &calls, home.path());
+        let r = with_gh(
+            &args(argv),
+            &|| panic!("looked up home before parsing"),
+            &|_| panic!("called gh before parsing"),
+        );
         assert_eq!(r.code, 2, "{argv:?}: {}", r.err);
         assert_eq!(
             r.err.lines().next().unwrap(),
@@ -177,8 +198,7 @@ fn a_bad_command_line_is_a_usage_error_exit_2_and_gh_is_never_called() {
         );
         assert_eq!(r.err.lines().last(), Some(USAGE), "{argv:?}");
     }
-    assert!(calls.borrow().is_empty());
-    let r = go(
+    let r = with_gh(
         &args(&[
             "--repo=example/repo",
             "--pr=7",
@@ -186,10 +206,8 @@ fn a_bad_command_line_is_a_usage_error_exit_2_and_gh_is_never_called() {
             "8",
             "--runs-dir=/none",
         ]),
-        &comments(),
-        &pr_view(),
-        &calls,
-        home.path(),
+        &|| None,
+        &|_| panic!("called gh without a store"),
     );
     assert_eq!(
         (r.code, r.err.as_str()),
@@ -291,9 +309,11 @@ fn with_decisions_buckets_counts_and_the_precision_side_and_json_and_the_cache_s
         cached.starts_with("[{") && cached.contains(r#""id":2,"#),
         "the pages flattened, compact: {cached}"
     );
-    let again = with_gh(&argv, dir.path(), &|args| {
-        panic!("warm cache called gh {args:?}")
-    });
+    let again = with_gh(
+        &argv,
+        &|| panic!("looked up home despite --runs-dir"),
+        &|args| panic!("warm cache called gh {args:?}"),
+    );
     assert_eq!(again.code, 0, "{}", again.err);
     assert_eq!(again.out, r.out);
 }

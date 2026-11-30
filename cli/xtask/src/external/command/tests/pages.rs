@@ -43,7 +43,7 @@ fn each_requested_pr_reports_the_findings_from_its_comment_pages() {
         };
         Ok(Js::from(&response))
     };
-    let r = with_gh(&argv, dir.path(), &gh);
+    let r = with_gh(&argv, &|| None, &gh);
     assert_eq!(r.code, 0, "{}", r.err);
     let report: Value = serde_json::from_slice(&fs::read(output).unwrap()).unwrap();
     for (pr, ids) in [("7", &["r71", "r72"][..]), ("8", &["r81"])] {
