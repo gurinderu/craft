@@ -29,7 +29,7 @@ pub fn open(
     };
     // Each changed file's lines, which set how many directory slices a part is cut into; `None`
     // when git cannot count them, and the parts keep the cap.
-    let by_file = discover::numstat(top, base).ok();
+    let by_file = crate::size::lines_by_file(top, base).ok();
     for (p, track) in profiles
         .iter()
         .filter_map(|p| Some((p, tracks.iter().find(|t| t.profile == p.id)?)))

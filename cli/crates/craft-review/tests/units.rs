@@ -410,3 +410,60 @@ fn a_thin_edit_over_many_directories_sends_one_dispatch_per_lens() {
 
 /// The lens dispatches of the plan over that thin edit, one per lens.
 const LENSES_ONCE: usize = 5;
+
+/// The slices of the Rust part of the change `edit` makes on `before`, as the run's start cut them.
+fn slices_of(before: &[(String, String)], edit: impl Fn(&Path)) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("README.md"), "x\n").unwrap();
+    for (f, text) in before {
+        let path = d.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "init"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    edit(d);
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "fix: the edit"]);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&opts(d, out.path())).unwrap();
+    craft_review::state::load(&out.path().join("run"))
+        .unwrap()
+        .units
+        .slices("rust")
+        .iter()
+        .map(|s| s.key.clone())
+        .collect()
+}
+
+/// The lines that cut a part are git's own count of the change (realm @nick/craft, node #633): a
+/// moved file counts its edit, not its whole text, so twenty files moved across directories with a
+/// line changed each are one dispatch per lens; a path git would quote, a non-ASCII one, counts
+/// its lines all the same, so a large change in such files is still sliced.
+#[test]
+fn a_move_counts_its_edit_and_a_quoted_path_its_lines() {
+    let old: Vec<(String, String)> = (0..20)
+        .map(|i| (format!("old/{}/f{i}.rs", i % 2), body(300)))
+        .collect();
+    let moved = slices_of(&old, |d| {
+        for i in 0..20 {
+            let to = d.join(format!("new/{}/f{i}.rs", i % 2));
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            let text = std::fs::read_to_string(d.join(format!("old/{}/f{i}.rs", i % 2))).unwrap();
+            std::fs::write(&to, text.replacen("f0()", "g0()", 1)).unwrap();
+            std::fs::remove_file(d.join(format!("old/{}/f{i}.rs", i % 2))).unwrap();
+        }
+    });
+    assert!(moved.is_empty(), "a move of 40 changed lines: {moved:?}");
+    let named = slices_of(&[], |d| {
+        for i in 0..14 {
+            let to = d.join(format!("é{}/src/fé{i}.rs", i % 2));
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::write(to, body(150)).unwrap();
+        }
+    });
+    assert!(named.len() >= 2, "2100 lines in non-ASCII paths: {named:?}");
+}
