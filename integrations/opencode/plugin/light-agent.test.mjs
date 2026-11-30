@@ -2,13 +2,15 @@
 // (realm @nick/craft, nodes #694, #695, #714) — over model requests shaped as opencode 2.2.7 handed them to a probe
 // plugin's `context`, `compaction` and `generate` hooks (node #697): four system parts, the messages, and `tools` as a
 // record — changed in place, the one change the host keeps.
-import { test } from 'vitest'
+import { afterEach, beforeEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseMarkdown } from './frontmatter.ts'
-import { hookLightAgent, lighten } from './light-agent.ts'
+import { hookLightAgent, lighten as lightenRequest } from './light-agent.ts'
+import { hasConsumerAgentFile, lensRules } from './lens-permissions.ts'
 import { TASK_AGENT } from './review-children.ts'
 
 /** @typedef {import('./opencode-v2.js').V2ContextHookInput} Request */
@@ -16,6 +18,18 @@ import { TASK_AGENT } from './review-children.ts'
 /** @typedef {import('./opencode-v2.js').V2ModelMessage} Message */
 
 const FILES = agentFiles()
+let directory = ''
+/** @param {Request} input */
+const lighten = input => lightenRequest(input, directory)
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-light-'))
+  vi.stubEnv('XDG_CONFIG_HOME', path.join(directory, 'xdg'))
+  vi.stubEnv('OPENCODE_CONFIG_DIR', path.join(directory, 'config'))
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  fs.rmSync(directory, { recursive: true, force: true })
+})
 const MODEL_NOTE = '# Your Model\n- Name: fake-model\n- Provider ID: fake\n- Model ID: fake-model'
 const WORKTREE_NOTE = 'When you create a worktree outside the current working directory, make it the working one.'
 const RULES = 'Instructions from: /probe/proj/AGENTS.md\n# Probe project rules\n\nPROBE-PROJECT-RULES-MARKER-7f3a\n\nAlways answer with the word PINEAPPLE.\n'
@@ -136,6 +150,7 @@ function fakeHooks(refuse = false) {
   }
   const ctx = /** @type {import('./opencode-v2.js').V2Context} */ (
     /** @type {unknown} */ ({
+      location: { directory },
       session: {
         hook: (/** @type {string} */ name, /** @type {any} */ callback) => {
           if (refuse === true || refuse === name) return Promise.reject(new Error('session.hook is not a function'))
@@ -457,6 +472,26 @@ test('a compaction or `generate` request of each Rust lens agent is lightened th
 })
 
 for (const hook of /** @type {const} */ (['context', 'compaction', 'generate'])) {
+  test(`${hook} preserves a config agent with frontmatter-only changes`, async () => {
+    const folder = path.join(directory, '.opencode', 'agents')
+    fs.mkdirSync(folder, { recursive: true })
+    const f = fakeHooks()
+    for (const id of [TASK_AGENT, ...LENSES]) {
+      const shipped = fs.readFileSync(new URL(`../agents/${id}.md`, import.meta.url), 'utf8')
+      fs.writeFileSync(path.join(folder, `${id}.md`), shipped.replace(/^description:.*$/m, 'description: My agent'))
+    }
+    const dispose = await hookLightAgent(f.ctx)
+    const fire = f.callbacks[hook]
+    assert.ok(fire)
+    for (const id of [TASK_AGENT, ...LENSES]) {
+      const input = hook === 'context' ? request(id) : offStep(id, hook)
+      const before = structuredClone(input)
+      fire(input)
+      assert.deepEqual(input, before, id)
+    }
+    await dispose()
+  })
+
   test(`${hook} leaves a same-name consumer agent's whole request untouched`, async () => {
     const f = fakeHooks()
     const dispose = await hookLightAgent(f.ctx)
@@ -481,6 +516,51 @@ for (const hook of /** @type {const} */ (['context', 'compaction', 'generate']))
     await dispose()
   })
 }
+
+test('only links to this installation’s own agent files qualify for filtering', () => {
+  const folder = path.join(directory, 'config', 'agent')
+  fs.mkdirSync(folder, { recursive: true })
+  for (const id of [TASK_AGENT, ...LENSES]) {
+    const target = path.join(directory, 'integrations', 'opencode', id === TASK_AGENT ? 'agents' : '.installed-agents', `${id}.md`)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, 'fixture')
+    const link = path.join(folder, `${id}.md`)
+    fs.symlinkSync(target, link)
+    assert.equal(hasConsumerAgentFile(directory, id, directory), false, id)
+    assert.equal(lensRules(directory, directory).has(id), false, 'the link grants no package permission')
+    fs.unlinkSync(link)
+    const personal = path.join(directory, `${id}.md`)
+    fs.copyFileSync(target, personal)
+    fs.symlinkSync(personal, link)
+    assert.equal(hasConsumerAgentFile(directory, id, directory), true, id)
+  }
+})
+
+test('a transient failure reading the shipped prompt leaves one request intact and retries the next', async () => {
+  vi.resetModules()
+  const read = vi.fn(fs.readFileSync).mockImplementationOnce(() => {
+    throw new Error('temporary read failure')
+  })
+  vi.doMock('node:fs', () => ({ ...fs, default: fs, readFileSync: read }))
+  try {
+    const fresh = await import('./light-agent.ts')
+    const f = fakeHooks()
+    const log = vi.fn()
+    const dispose = await fresh.hookLightAgent(f.ctx, log)
+    const fire = f.callbacks['context']
+    assert.ok(fire)
+    const input = request()
+    const before = structuredClone(input)
+    fire(input)
+    assert.deepEqual(input, before)
+    assert.deepEqual(log.mock.calls, [[`${SAID}temporary read failure`]])
+    fire(input)
+    assertCut(input)
+    await dispose()
+  } finally {
+    vi.doUnmock('node:fs')
+  }
+})
 
 test('the agents the hooks lighten are the review-task agent and exactly the files that carry its closure', () => {
   const closure = JSON.stringify(FILES[TASK_AGENT]?.data['tools'])

@@ -17,8 +17,20 @@ function configDirs(directory: string): string[] {
 }
 
 // 2.2.7 applies config-folder agents *after* the editor. An absent draft says nothing about a user's override.
-function hasAgentFile(dirs: string[], id: string): boolean {
-  return dirs.some(dir => ['agent', 'agents'].some(folder => lstatSync(join(dir, folder, `${id}.md`), { throwIfNoEntry: false }) !== undefined))
+function hasAgentFile(dirs: string[], id: string, exceptTarget?: string): boolean {
+  return dirs.some(dir =>
+    ['agent', 'agents'].some(folder => {
+      const file = join(dir, folder, `${id}.md`)
+      if (!lstatSync(file, { throwIfNoEntry: false })) return false
+      return exceptTarget === undefined || realpathSync(file) !== exceptTarget
+    }),
+  )
+}
+
+// Only the request hooks recognize install.sh's links. A config file always suppresses the package permission below.
+export function hasConsumerAgentFile(directory: string, id: string, root = INSTALL_ROOT): boolean {
+  const folder = RUST_LENSES.includes(id) ? '.installed-agents' : 'agents'
+  return hasAgentFile(configDirs(directory), id, join(root, 'integrations', 'opencode', folder, `${id}.md`))
 }
 
 export function lensRules(directory: string, root: string): Map<string, string> {

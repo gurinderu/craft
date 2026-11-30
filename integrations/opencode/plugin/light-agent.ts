@@ -21,7 +21,7 @@
 // on each 2.x bump (node #699).
 import { readFileSync } from 'node:fs'
 import { parseMarkdown } from './frontmatter.ts'
-import { RUST_LENSES } from './lens-permissions.ts'
+import { hasConsumerAgentFile, RUST_LENSES } from './lens-permissions.ts'
 import type { V2Context, V2ContextHookInput, V2Registration } from './opencode-v2.js'
 import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf } from './light-agent-shared.ts'
 import { TASK_AGENT } from './review-children.ts'
@@ -48,20 +48,18 @@ const bodies = new Map<string, string>()
 function shippedBody(id: string): string {
   const cached = bodies.get(id)
   if (cached !== undefined) return cached
-  // If the read throws, the hook reports it and future requests for this id pass through.
-  bodies.set(id, '')
   const { body } = parseMarkdown(readFileSync(new URL(`../agents/${id}.md`, import.meta.url), 'utf8'))
   bodies.set(id, body)
   return body
 }
 
 /** The first system part on 2.2.7 carries the effective agent prompt. A name alone may be a consumer's override (#714). */
-function isLight(agent: unknown, system: unknown): boolean {
+function isLight(agent: unknown, system: unknown, directory: string): boolean {
   if (typeof agent !== 'string' || !LIGHT_AGENTS.has(agent) || !isList(system)) return false
   const prompt = system[0]
   if (!isRecord(prompt) || prompt['type'] !== 'text' || typeof prompt['text'] !== 'string') return false
   const body = shippedBody(agent)
-  return body !== '' && prompt['text'].trim() === body
+  return body !== '' && prompt['text'].trim() === body && !hasConsumerAgentFile(directory, agent)
 }
 
 /**
@@ -178,9 +176,9 @@ function cutTools(tools: unknown): void {
  * left the four. Every other agent's request — a name that only begins or ends like a light agent's among them — and
  * anything not shaped as recorded is left as it came (nodes #694, #695, #697, #714).
  */
-export function lighten(input: V2ContextHookInput): void {
+export function lighten(input: V2ContextHookInput, directory: string): void {
   const request: unknown = input
-  if (!isRecord(request) || !isLight(request['agent'], request['system'])) return
+  if (!isRecord(request) || !isLight(request['agent'], request['system'], directory)) return
   cutList(request['system'], part => trimPart(part) === 'removed')
   cutList(request['messages'], isNotice)
   cutTools(request['tools'])
@@ -205,7 +203,7 @@ export async function hookLightAgent(ctx: V2Context, log: (line: string) => void
       registrations.push(
         await ctx.session.hook(name, input => {
           try {
-            lighten(input)
+            lighten(input, ctx.location.directory)
           } catch (e) {
             say(reasonOf(e))
           }
