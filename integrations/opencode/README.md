@@ -74,8 +74,11 @@ opencode. The links point into this checkout, but a checkout does not change wha
   directory link, so without the rerun the plugin silently stops loading there;
 - it links the footer's directory, `plugins/craft-review-footer` — without it 2.x shows no review
   progress line;
-- it regenerates the four Rust lens files in `integrations/opencode/.installed-agents/` and links
-  them into the selected scope. To customize a lens, replace its config-folder link with your own file;
+- it renders the four Rust lens agents into the selected scope (`.craft-rendered-*` files beside `agents/`)
+  and links each one only where its name in `agents/` is free. A lens link an earlier install made that
+  this release would change is kept as it is: the run names it and exits with status 1, so close any
+  editor holding it, remove it and rerun. Your own file or link under a lens's name is never touched;
+  to customize a lens, replace its link with your own file;
 - it installs the plugin's locked dependencies again (`npm ci --omit=dev`) — opencode 2.x does not;
 - it links agents and commands added since the last install (`review-task`, `/craft-review`) — they are
   linked file by file, so a new one is missing until the rerun — and removes its links whose target

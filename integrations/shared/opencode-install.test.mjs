@@ -93,6 +93,20 @@ function occupyRender(kind, out, external) {
   if (kind === 'directory') fs.mkdirSync(out)
 }
 
+/** An install that keeps lens registrations it would change and names the owner's transition (#828). @param {() => unknown} run @param {string[]} kept */
+function keeps(run, kept) {
+  assert.throws(run, (/** @type {{ status: number, stderr: Buffer }} */ error) => {
+    const text = error.stderr.toString()
+    assert.equal(error.status, 1, text)
+    assert.match(text, new RegExp(`Kept ${kept.length} lens registration`))
+    for (const rel of kept) assert.ok(text.includes(`/${rel}\n`), `${rel} named: ${text}`)
+    assert.match(text, /remove each one, then rerun install\.sh/)
+    return true
+  })
+}
+/** @param {string} config */
+const stages = config => fs.readdirSync(config).filter(name => name.startsWith('.craft-render.'))
+
 test.each(['--global', '--project'])('%s renders only the installed skills allowance after the lens closures, including on upgrade', scope => {
   const dest = path.join(scope === '--global' ? path.join(at.dir, 'config/opencode') : path.join(at.project, '.opencode'), 'agents')
   fs.mkdirSync(dest, { recursive: true })
@@ -104,6 +118,14 @@ test.each(['--global', '--project'])('%s renders only the installed skills allow
   const alias = path.join(at.dir, 'alias')
   fs.symlinkSync(at.repo, alias)
   const run = () => install(path.join(alias, 'integrations/opencode/install.sh'), scope)
+  keeps(
+    run,
+    lenses.map(id => `agents/${id}.md`),
+  )
+  for (const id of lenses) {
+    assert.equal(fs.readlinkSync(path.join(dest, `${id}.md`)), path.join(at.oc, 'agents', `${id}.md`), 'an earlier raw link is kept')
+    fs.unlinkSync(path.join(dest, `${id}.md`))
+  }
   run()
   for (const id of lenses) {
     const original = source + id + '\n'
@@ -125,15 +147,20 @@ test.each(['--global', '--project'])('%s renders only the installed skills allow
   fs.symlinkSync(path.join(at.oc, 'agents/rust-miri.md'), remapped)
   const revised = source.replace('Original body.', 'Revised architecture.')
   put(path.join(at.oc, 'agents/rust-architecture-reviewer.md'), revised)
+  const architecture = path.join(dest, 'rust-architecture-reviewer.md')
+  const before = fs.readlinkSync(architecture)
+  keeps(run, ['agents/rust-architecture-reviewer.md'])
+  assert.equal(fs.readlinkSync(architecture), before)
+  fs.unlinkSync(architecture)
   run()
-  assert.equal(fs.readFileSync(path.join(dest, 'rust-architecture-reviewer.md'), 'utf8'), rendered(at.repo, revised))
+  assert.equal(fs.readFileSync(architecture, 'utf8'), rendered(at.repo, revised))
   assert.equal(fs.readlinkSync(customLink), lookalike)
   assert.equal(fs.readlinkSync(remapped), path.join(at.oc, 'agents/rust-miri.md'))
   assert.equal(fs.readFileSync(custom, 'utf8'), 'Custom agent')
   assert.equal(fs.realpathSync(path.join(dest, 'review-task.md')), path.join(at.oc, 'agents/review-task.md'))
 })
 
-test.each(['present', 'removed'])('replacement install updates raw and rendered lens links with the old checkout %s', old => {
+test.each(['present', 'removed'])('replacement install keeps raw and rendered lens links with the old checkout %s until their owner removes them', old => {
   for (const id of lenses) put(path.join(at.oc, 'agents', `${id}.md`), source)
   const next = path.join(at.dir, 'replacement checkout')
   fs.cpSync(at.repo, next, { recursive: true })
@@ -148,6 +175,16 @@ test.each(['present', 'removed'])('replacement install updates raw and rendered 
   preLink(raw, path.join(at.oc, raw))
   if (old === 'removed') fs.rmSync(at.repo, { recursive: true })
   const adapter = path.join(next, 'integrations/opencode')
+  const before = lenses.map(id => linkOf(`agents/${id}.md`))
+  keeps(
+    () => install(path.join(adapter, 'install.sh')),
+    lenses.map(id => `agents/${id}.md`),
+  )
+  assert.deepEqual(
+    lenses.map(id => linkOf(`agents/${id}.md`)),
+    before,
+  )
+  for (const id of lenses) fs.unlinkSync(path.join(at.project, '.opencode/agents', `${id}.md`))
   install(path.join(adapter, 'install.sh'))
   for (const id of lenses) {
     const rel = `agents/${id}.md`
@@ -248,18 +285,19 @@ test('keeps a custom registration put in place during rendering, including throu
   assert.equal(linkOf(rel), custom)
 })
 
-test('renaming a shipped lens retires its managed registration and links the new source', () => {
+test('renaming a shipped lens keeps its managed registration for its owner and links the new source', () => {
   const original = 'agents/rust-miri.md'
   const replacement = 'agents/renamed.md'
   put(path.join(at.oc, original), source)
   install()
+  const before = linkOf(original)
   fs.renameSync(path.join(at.oc, original), path.join(at.oc, replacement))
-  install()
-  assert.equal(linkOf(original), null)
+  keeps(() => install(), [original])
+  assert.equal(linkOf(original), before)
   assert.equal(linkOf(replacement), path.join(at.oc, replacement))
 })
 
-test.each(lenses)('%s tightening publishes a distinct inode and preserves an external hard link on reinstall', id => {
+test.each(lenses)('%s tightening after removal publishes a distinct inode and preserves an external hard link', id => {
   const rel = `agents/${id}.md`
   put(path.join(at.oc, rel), source)
   fs.chmodSync(path.join(at.oc, rel), 0o644)
@@ -270,6 +308,10 @@ test.each(lenses)('%s tightening publishes a distinct inode and preserves an ext
   const external = path.join(at.dir, 'external.md')
   fs.linkSync(old, external)
   fs.chmodSync(path.join(at.oc, rel), 0o600)
+  keeps(() => install(), [rel])
+  assert.equal(fs.realpathSync(file), old)
+  assert.equal(fs.statSync(external).mode, before.mode)
+  fs.unlinkSync(file)
   install()
   assert.notEqual(fs.realpathSync(file), old)
   assert.notEqual(fs.statSync(file).ino, before.ino)
@@ -301,7 +343,7 @@ test.each(lenses)('%s keeps a consumer edit made just after comparing the publis
   assert.equal(fs.realpathSync(file), old, 'the ownership recheck preserves the edited registration')
 })
 
-test.each(['--project', '--global'])('%s upgrades hash-only renders and preserves stricter destination modes', scope => {
+test.each(['--project', '--global'])('%s keeps current hash-only renders and their stricter destination modes', scope => {
   const config = scope === '--project' ? path.join(at.project, '.opencode') : path.join(at.dir, 'config/opencode')
   const folder = path.join(config, 'agents')
   fs.mkdirSync(folder, { recursive: true })
@@ -316,10 +358,15 @@ test.each(['--project', '--global'])('%s upgrades hash-only renders and preserve
   install(undefined, scope)
   for (const id of lenses) {
     const file = path.join(folder, `${id}.md`)
-    assert.equal(fs.readlinkSync(file), registration(id, rendered(at.repo), 0o400))
+    assert.equal(fs.readlinkSync(file), registration(id, rendered(at.repo), null))
     assert.equal(fs.statSync(file).mode & 0o777, 0o400)
     assert.equal(fs.readFileSync(file, 'utf8'), rendered(at.repo))
   }
+  assert.deepEqual(
+    fs.readdirSync(config).filter(name => /-m[0-7]{3}\.md$/.test(name)),
+    [],
+    'no unused mode-qualified render',
+  )
 })
 
 test.each(lenses)('%s permission tightening also respects the install umask', id => {
@@ -329,46 +376,77 @@ test.each(lenses)('%s permission tightening also respects the install umask', id
   const before = linkOf(rel)
   const wrapper = path.join(at.dir, 'tighten.sh')
   put(wrapper, `umask 077\nexec bash ${quote(path.join(at.oc, 'install.sh'))} "$@"\n`)
+  keeps(() => install(wrapper), [rel])
+  assert.equal(linkOf(rel), before)
+  fs.unlinkSync(path.join(at.project, '.opencode', rel))
   install(wrapper)
   assert.notEqual(linkOf(rel), before)
   assert.equal(fs.statSync(path.join(at.project, '.opencode', rel)).mode & 0o777, 0o600)
   install(wrapper)
 })
 
-for (const fault of ['ln', 'mv', 'interrupt']) {
-  test.each(lenses)(`%s keeps its working registration on ${fault} failure before the switch`, id => {
+for (const fault of ['ln', 'interrupt']) {
+  test.each(lenses)(`%s leaves no registration or staging behind on ${fault} failure of the first registration`, id => {
     const rel = `agents/${id}.md`
     put(path.join(at.oc, rel), source)
-    install()
-    const file = path.join(at.project, '.opencode', rel)
-    const before = linkOf(rel)
-    put(path.join(at.oc, rel), source + 'Updated.\n')
-    const command = fault === 'ln' ? 'ln' : 'mv'
     const stop = fault === 'interrupt' ? 'kill -TERM "$PPID"; exit 143' : 'exit 28'
-    intercept(command, `case "$*" in *${id}.md*) ${stop} ;; esac`)
+    intercept('ln', `case "$*" in *' ${id}.md') ${stop} ;; esac`)
     assert.throws(() => install())
-    assert.equal(linkOf(rel), before)
-    assert.equal(fs.readFileSync(file, 'utf8'), rendered(at.repo))
+    assert.equal(linkOf(rel), null)
+    if (fault === 'ln') assert.deepEqual(stages(path.join(at.project, '.opencode')), [])
+    fs.unlinkSync(path.join(at.bin, 'ln'))
+    install()
+    assert.equal(fs.readFileSync(path.join(at.project, '.opencode', rel), 'utf8'), rendered(at.repo))
   })
 }
 
-test.each(lenses)('%s stages the replacement while the old registration is readable and rechecks ownership', id => {
+for (const kind of ['file', 'directory']) {
+  test.each(lenses)(`%s first registration keeps a consumer ${kind} saved just before it is created`, id => {
+    const rel = `agents/${id}.md`
+    put(path.join(at.oc, rel), source)
+    const file = path.join(at.project, '.opencode', rel)
+    const save = kind === 'file' ? `printf 'Consumer save\\n' > ${quote(file)}\nchmod 600 ${quote(file)}` : `mkdir ${quote(file)}`
+    intercept('ln', `case "$*" in *' ${id}.md') ${save} ;; esac`)
+    install()
+    if (kind === 'file') {
+      assert.equal(fs.readFileSync(file, 'utf8'), 'Consumer save\n')
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+    } else assert.deepEqual(fs.readdirSync(file), [], 'the link the directory took is removed')
+    assert.equal(linkOf(rel), null)
+  })
+}
+
+test.each(lenses)('%s update keeps a consumer save made while rendering and never writes the name', id => {
   const rel = `agents/${id}.md`
   put(path.join(at.oc, rel), source)
   install()
   const file = path.join(at.project, '.opencode', rel)
-  const custom = path.join(at.dir, 'personal.md')
-  put(custom, 'Personal agent\n')
   put(path.join(at.oc, rel), source + 'Updated.\n')
-  const observed = path.join(at.dir, 'observed')
-  intercept(
-    'ln',
-    `case "$*" in *${id}.md*)\ncat ${quote(file)} > ${quote(observed)} || exit 29\nrm ${quote(file)}\n"$real" -s ${quote(custom)} ${quote(file)} || exit $?\n;; esac`,
-  )
+  const rm = execFileSync('sh', ['-c', 'command -v rm'], { encoding: 'utf8' }).trim()
+  intercept('awk', `${quote(rm)} ${quote(file)}\nprintf 'Consumer save\\n' > ${quote(file)}\nchmod 600 ${quote(file)}`)
+  for (const command of ['ln', 'mv', 'rm']) intercept(command, `case "$*" in *${id}.md*) exit 31 ;; esac`)
   install()
-  assert.equal(fs.readFileSync(observed, 'utf8'), rendered(at.repo), 'old registration is readable when staging the symlink')
-  assert.equal(fs.readlinkSync(file), custom, 'ownership is rechecked after staging')
-  assert.equal(fs.readFileSync(file, 'utf8'), 'Personal agent\n')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Consumer save\n')
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+})
+
+test.each(lenses)('%s update that needs a new registration keeps the old one readable and names the transition', id => {
+  const rel = `agents/${id}.md`
+  put(path.join(at.oc, rel), source)
+  install()
+  const file = path.join(at.project, '.opencode', rel)
+  const before = linkOf(rel)
+  const revised = source + 'Updated.\n'
+  put(path.join(at.oc, rel), revised)
+  keeps(() => install(), [rel])
+  assert.equal(linkOf(rel), before)
+  assert.equal(fs.readFileSync(file, 'utf8'), rendered(at.repo))
+  assert.deepEqual(stages(path.join(at.project, '.opencode')), [])
+  fs.unlinkSync(file)
+  install()
+  assert.equal(linkOf(rel), registration(id, rendered(at.repo, revised)))
+  assert.equal(fs.readFileSync(file, 'utf8'), rendered(at.repo, revised))
+  install()
 })
 
 test('a preoccupied rendered filename cannot redirect publication', () => {
@@ -483,25 +561,6 @@ test.each(lenses)('%s refuses a render occupied immediately before publication',
   assert.equal(fs.statSync(out).ino, fs.statSync(external).ino)
   assert.equal(linkOf(rel), before)
   assert.equal(fs.readFileSync(path.join(at.project, '.opencode', rel), 'utf8'), rendered(at.repo))
-})
-
-test.each(lenses)('%s switches by rename while the old registration is still readable', id => {
-  const rel = `agents/${id}.md`
-  put(path.join(at.oc, rel), source)
-  install()
-  const file = path.join(at.project, '.opencode', rel)
-  const before = linkOf(rel)
-  const observed = path.join(at.dir, 'before-switch')
-  const revised = source + 'Updated.\n'
-  put(path.join(at.oc, rel), revised)
-  intercept(
-    'mv',
-    `case "$*" in *${id}.md*)\ncat ${quote(file)} > ${quote(observed)} || exit 29\ncase "$2:$3" in ../.craft-render.*/${id}.md:.) ;; *) exit 30 ;; esac\n;; esac`,
-  )
-  install()
-  assert.equal(fs.readFileSync(observed, 'utf8'), rendered(at.repo))
-  assert.notEqual(linkOf(rel), before)
-  assert.equal(fs.readFileSync(file, 'utf8'), rendered(at.repo, revised))
 })
 
 test('current dependencies and a read-only source checkout need no source writes', () => {

@@ -128,26 +128,41 @@ owned_lens_link() {  # owned_lens_link <link> <name>
   return 1
 }
 
+# A lens registration is only ever created on a free name, never replaced or removed: no check can keep an
+# editor from saving its own agent there between the check and the write (#828). Exit 3: needs the owner.
 install_lens() (
+  set -e # The caller turns errexit off to read the status; this subshell keeps it on.
   local src=$1 name=$2 stage out
   mkdir -p agents
   stage=$(mktemp -d .craft-render.XXXXXX)
-  trap 'rm -rf "$stage"' EXIT
+  trap 'rm -rf "$config/$stage"' EXIT
   out=$(publish_render "$stage" "$src" "$name")
-  ln -s "../$out" "$stage/$name"
-  (
-    cd -P agents
-    [[ $PWD = "$config/agents" ]] || { echo 'refusing redirected agents directory' >&2; exit 1; }
-    # Recheck after staging, immediately before the switch. Custom links are exempt from cleanup too.
-    if [[ -L $name ]]; then
-      owned_lens_link "$name" "$name" || { echo "  ! keeping custom agent link $name" >&2; return; }
-      [[ $(readlink "$name") != "../$out" ]] || return 0
-    elif [[ -e $name ]]; then
-      echo "  ! keeping custom agent file $name" >&2; return
-    fi
-    mv -f "../$stage/$name" .; echo "  + $config/agents/$name -> ../$out"
-  )
+  cd -P agents
+  [[ $PWD = "$config/agents" ]] || { echo 'refusing redirected agents directory' >&2; exit 1; }
+  if [[ -L $name ]]; then
+    owned_lens_link "$name" "$name" || { echo "  ! keeping custom agent link $name" >&2; exit 0; }
+    [[ $(readlink "$name") != "../$out" ]] || { echo "  = $config/agents/$name"; exit 0; }
+    echo "  ! $config/agents/$name: kept; craft's registration differs from ../$out" >&2; exit 3
+  elif [[ -e $name ]]; then
+    echo "  ! keeping custom agent file $name" >&2; exit 0
+  fi
+  if ! ln -s "../$out" "$name"; then
+    [[ -L $name || -e $name ]] || exit 1
+    echo "  ! keeping custom agent $name created during installation" >&2; exit 0
+  fi
+  if [[ ! -L $name || $(readlink "$name") != "../$out" ]]; then
+    # A directory saved under the name took the link inside it: remove only that link of ours.
+    [[ ! -L $name/$out || $(readlink "$name/$out") != "../$out" ]] || rm "$name/$out"
+    echo "  ! keeping custom agent $name created during installation" >&2; exit 0
+  fi
+  echo "  + $config/agents/$name -> ../$out"
 )
+PENDING=()  # lens registrations this run would change: each is kept for its owner to remove
+lens() {  # lens <source> <name> <destination>
+  local status
+  set +e; install_lens "$1" "$2"; status=$?; set -e
+  case $status in 0) ;; 3) PENDING+=("$3") ;; *) exit "$status" ;; esac
+}
 
 render_mode() { # inspect an existing render, never chmod or replace its inode (#714)
   local file=$1 previous_mode
@@ -171,6 +186,10 @@ publish_render() (
   case "$previous" in
     ../"$stem".md|../"$stem"-m[0246][04][04].md) render_mode "../agents/$previous" ;;
   esac
+  # A hash-only registration of these bytes at this mode is current: keep it rather than ask to replace it.
+  if [[ $previous = ../"$stem".md && -f ../$stem.md ]] && ((8#$(file_mode "../$stem.md") == mode)); then
+    printf '%s\n' "$stem.md"; exit 0
+  fi
   while :; do
     out="$stem-m$(printf '%03o' "$mode").md"
     if [[ -L ../$out || -e ../$out ]]; then
@@ -198,7 +217,7 @@ for f in "$SCRIPT_DIR"/agents/*.md; do
       if [[ -L $dst ]] && ! owned_lens_link "$dst" "$name" || [[ ! -L $dst && -e $dst ]]; then
         echo "  ! keeping custom agent $dst" >&2; continue
       fi
-      install_lens "$f" "$name"; continue ;;
+      lens "$f" "$name" "$dst"; continue ;;
   esac
   link "$f" "$dst"
 done
@@ -221,7 +240,8 @@ for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/pl
   made "$l" && continue
   case "$(resolved "$l")" in
     "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;;
-    *) [[ $l = "$TARGET/agents/"* ]] && owned_lens_link "$l" "${l##*/}" || continue ;;
+    *) [[ $l = "$TARGET/agents/"* ]] && owned_lens_link "$l" "${l##*/}" || continue
+       PENDING+=("$l"); echo "  ! $l: kept; craft no longer ships this agent" >&2; continue ;;
   esac
   rm "$l"; echo "  - $l (stale)"
 done
@@ -248,6 +268,14 @@ if [ -d "$PLUGIN" ] && deps_stale; then
   else
     echo "  ! npm not found: run 'npm ci --omit=dev' in $PLUGIN before starting opencode" >&2
   fi
+fi
+
+if ((${#PENDING[@]})); then
+  echo "" >&2
+  echo "Kept ${#PENDING[@]} lens registration(s) that this install would change:" >&2
+  for l in "${PENDING[@]}"; do echo "  $config/${l#./}" >&2; done
+  echo "Close any editor holding them, remove each one, then rerun install.sh with the same scope." >&2
+  exit 1
 fi
 
 cat <<EOF
