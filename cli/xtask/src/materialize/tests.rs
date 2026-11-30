@@ -48,6 +48,21 @@ fn run(root: &Path, args: &[&str]) -> Ran {
 }
 
 #[test]
+fn lay_requires_a_fresh_package_directory() {
+    super::output_tests::fresh(
+        repo().path(),
+        "claude-code",
+        ".claude-plugin/plugin.json",
+        run,
+    );
+}
+
+#[test]
+fn lay_refuses_linked_and_overlapping_output() {
+    super::output_tests::overlap(repo().path(), "claude-code", run);
+}
+
+#[test]
 fn the_copy_holds_real_directories_and_files_where_the_delivery_has_symlinks() {
     let r = repo();
     let into = dir();

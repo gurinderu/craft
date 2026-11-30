@@ -6,7 +6,7 @@
 //!
 //! Each runs in a clean checkout of a ref and prints the commit; a tree equal to the branch head's commits nothing.
 //! Pushing is the caller's. `--lay <dir>` only lays the tree out under `<dir>` and prints its root: what the plugin
-//! validator and the tests that run the packages read.
+//! validator and the tests that run the packages read. The package child must be new and outside the checkout.
 
 use std::fs;
 use std::io::{self, Write};
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 mod claude_code;
 mod commit;
 mod opencode;
+mod output;
 
 pub const CLAUDE_CODE: &str = "materialize-claude-code";
 pub const OPENCODE: &str = "materialize-opencode";
@@ -142,5 +143,7 @@ fn names(dir: &Path) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+#[cfg(test)]
+mod output_tests;
 #[cfg(test)]
 mod tests;

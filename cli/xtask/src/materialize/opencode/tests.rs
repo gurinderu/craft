@@ -78,6 +78,16 @@ fn run(root: &Path, args: &[&str]) -> Ran {
 }
 
 #[test]
+fn lay_requires_a_fresh_package_directory() {
+    crate::materialize::output_tests::fresh(repo("1.2.3").path(), "opencode", "package.json", run);
+}
+
+#[test]
+fn lay_refuses_linked_and_overlapping_output() {
+    crate::materialize::output_tests::overlap(repo("1.2.3").path(), "opencode", run);
+}
+
+#[test]
 fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
     let r = repo("1.2.3");
     let root = r.path();

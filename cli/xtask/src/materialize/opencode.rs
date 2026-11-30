@@ -89,8 +89,8 @@ pub fn release_version(root: &Path) -> Result<String, String> {
 
 /// The package laid out under `into`; its root.
 pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
-    let out = into.join("opencode");
     let files = package_files(root)?;
+    let out = super::output::create(root, into, "opencode")?;
     for file in &files {
         let to = out.join(file);
         if let Some(dir) = to.parent() {
