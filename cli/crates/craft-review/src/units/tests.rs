@@ -113,3 +113,69 @@ fn the_general_profile_slices_over_source_only() {
     );
     assert!(slices(data).is_empty(), "nothing but data is not sliced");
 }
+
+/// A thin edit over many directories — 60 files in 20 of them, 409 lines — was cut into the six
+/// directory slices a large change gets, one dispatch per sliceable lens each; cut by its lines it
+/// is one slice, so each lens runs once over the whole part, every file in it (realm @nick/craft,
+/// node #633). A change of many lines keeps its slices, every file in exactly one of them.
+#[test]
+fn a_thin_edit_over_many_directories_is_not_sliced_and_a_wide_one_keeps_every_file() {
+    let rs: Vec<String> = (0..60)
+        .map(|i| format!("crates/c{}/src/f{i}.rs", i % 20))
+        .collect();
+    let rust = Profile::load("rust").unwrap();
+    let track = Track::new("rust", rs.clone());
+    let each = |n: u64| -> std::collections::BTreeMap<String, u64> {
+        rs.iter().map(|f| (f.clone(), n)).collect()
+    };
+    let slices = |by: Option<&std::collections::BTreeMap<String, u64>>| {
+        open::normal_slices(&rust, &track, &rs, by)
+    };
+    assert_eq!(slices(None).len(), 6, "uncounted, as before: the cap");
+    let thin = each(7);
+    assert!(
+        slices(Some(&thin)).is_empty(),
+        "420 lines: {:?}",
+        slices(Some(&thin))
+    );
+    let wide_lines = each(70);
+    let wide = slices(Some(&wide_lines));
+    assert_eq!(wide.len(), 3, "4200 lines: {wide:?}");
+    let mut covered: Vec<&String> = wide.iter().flat_map(|s| &s.files).collect();
+    covered.sort();
+    let mut all: Vec<&String> = rs.iter().collect();
+    all.sort();
+    assert_eq!(covered, all, "every file in exactly one slice");
+}
+
+/// The lines that cut a part are those of the files its slices partition: a regenerated lockfile
+/// riding on every slice, or a data file the general profile's lenses never read, adds no slice
+/// (realm @nick/craft, node #633).
+#[test]
+fn a_regenerated_lockfile_or_data_file_beside_a_thin_edit_adds_no_slice() {
+    let py: Vec<String> = (0..30)
+        .map(|i| format!("pkg{}/m/f{i}.py", i % 10))
+        .collect();
+    let data = [
+        "package-lock.json".to_owned(),
+        "content/parity/cases.json".to_owned(),
+    ];
+    let general = Profile::load("general").unwrap();
+    let track = Track::new("general", [py.clone(), data.to_vec()].concat());
+    let mut by: std::collections::BTreeMap<String, u64> =
+        py.iter().map(|f| (f.clone(), 5)).collect();
+    by.extend(data.iter().map(|f| (f.clone(), 20_000)));
+    let all = [py, data.to_vec()].concat();
+    assert!(open::normal_slices(&general, &track, &all, Some(&by)).is_empty());
+    let rs: Vec<String> = (0..30)
+        .map(|i| format!("crates/c{}/src/f{i}.rs", i % 10))
+        .chain(["Cargo.lock".to_owned()])
+        .collect();
+    let rust = Profile::load("rust").unwrap();
+    let track = Track::new("rust", rs.clone());
+    let by: std::collections::BTreeMap<String, u64> = rs
+        .iter()
+        .map(|f| (f.clone(), if f == "Cargo.lock" { 20_000 } else { 5 }))
+        .collect();
+    assert!(open::normal_slices(&rust, &track, &rs, Some(&by)).is_empty());
+}
