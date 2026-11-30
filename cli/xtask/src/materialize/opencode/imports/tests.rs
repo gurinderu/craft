@@ -103,6 +103,33 @@ fn the_dynamic_ones_come_after_the_static_ones_in_text_order() {
 }
 
 #[test]
+fn nested_imports_and_later_siblings_are_read_in_order() {
+    let got = imports(
+        "p/a.ts",
+        &[
+            "import './setup.js'",
+            "async function load(ready: boolean) {",
+            "  if (ready) {",
+            "    await Promise.all([import('./left.js'), import('./right.js')])",
+            "  }",
+            "  await import('./finish.js')",
+            "}",
+            "export * from './api.js'",
+        ],
+    );
+    assert_eq!(
+        got,
+        [
+            "./setup.js",
+            "./api.js",
+            "./left.js",
+            "./right.js",
+            "./finish.js"
+        ]
+    );
+}
+
+#[test]
 fn javascript_is_read_with_its_own_grammar_and_typescript_with_its() {
     // A type annotation is a syntax error in JavaScript: refused, never read past.
     let err =

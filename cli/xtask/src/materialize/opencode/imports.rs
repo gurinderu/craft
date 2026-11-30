@@ -78,7 +78,23 @@ impl Read<'_> {
             .any(|c| !c.is_named() && c.kind() == "type")
     }
 
-    fn visit(&mut self, node: Node<'_>) {
+    fn visit(&mut self, root: Node<'_>) {
+        let mut cursor = root.walk();
+        loop {
+            self.read_node(cursor.node());
+            if cursor.goto_first_child() {
+                continue;
+            }
+            // The subtree is finished. Climb until there is a sibling left to visit.
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return;
+                }
+            }
+        }
+    }
+
+    fn read_node(&mut self, node: Node<'_>) {
         match node.kind() {
             "import_statement" | "export_statement" => {
                 if let Some(source) = node.child_by_field_name("source")
@@ -103,10 +119,6 @@ impl Read<'_> {
                 self.dynamics.extend(found);
             }
             _ => {}
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            self.visit(child);
         }
     }
 
