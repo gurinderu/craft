@@ -8,7 +8,8 @@
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use craft_store::js::Js;
 
@@ -23,6 +24,7 @@ mod options;
 mod parse;
 mod patterns;
 mod pr;
+mod process;
 mod render;
 mod runs;
 mod text;
@@ -42,11 +44,17 @@ pub struct Deps<'a> {
 }
 
 fn gh(args: &[String]) -> Result<Js, String> {
+    gh_with(&mut Command::new("gh"), args)
+}
+
+fn gh_with(cmd: &mut Command, args: &[String]) -> Result<Js, String> {
     let shown = args.join(" ");
-    let ran = Command::new("gh")
-        .args(args)
-        .output()
-        .map_err(|e| format!("gh {shown}: {e}"))?;
+    let ran = process::output(
+        cmd.args(args).stderr(Stdio::piped()),
+        Duration::from_secs(600),
+        1 << 28,
+    )
+    .map_err(|e| format!("gh {shown}: {e}"))?;
     if !ran.status.success() {
         let why = String::from_utf8_lossy(&ran.stderr).trim().to_owned();
         return Err(format!(
@@ -63,13 +71,17 @@ fn gh(args: &[String]) -> Result<Js, String> {
 }
 
 fn remotes_of(dir: &str) -> String {
-    Command::new("git")
-        .args(["-C", dir, "remote", "-v"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
+    process::output(
+        Command::new("git")
+            .args(["-C", dir, "remote", "-v"])
+            .stderr(Stdio::null()),
+        craft_store::git::BOUND,
+        1 << 20,
+    )
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    .unwrap_or_default()
 }
 
 fn repo_key(dir: &str) -> String {
