@@ -19,6 +19,8 @@
 // A request the hook cannot read costs the host nothing: its shape is left as it came, and a throw is caught and
 // said once per reason, never to the request (node #697). What this is worth is measured by the REALITY.md row's run
 // on each 2.x bump (node #699).
+import { readFileSync } from 'node:fs'
+import { parseMarkdown } from './frontmatter.ts'
 import type { V2Context, V2ContextHookInput, V2Registration } from './opencode-v2.js'
 import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf } from './light-agent-shared.ts'
 import { TASK_AGENT } from './review-children.ts'
@@ -41,7 +43,27 @@ const TOOLS = new Set(['glob', 'grep', 'read', 'shell'])
 const RUST_LENSES = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
 /** The agents whose requests are lightened, by their exact names: the review-task agent and the Rust lens agents. */
 const LIGHT_AGENTS: ReadonlySet<string> = new Set([TASK_AGENT, ...RUST_LENSES])
-const isLight = (agent: unknown): boolean => typeof agent === 'string' && LIGHT_AGENTS.has(agent)
+const bodies = new Map<string, string>()
+
+/** Read the plugin's own file once per id, never the consumer's config file. */
+function shippedBody(id: string): string {
+  const cached = bodies.get(id)
+  if (cached !== undefined) return cached
+  // If the read throws, the hook reports it and future requests for this id pass through.
+  bodies.set(id, '')
+  const { body } = parseMarkdown(readFileSync(new URL(`../agents/${id}.md`, import.meta.url), 'utf8'))
+  bodies.set(id, body)
+  return body
+}
+
+/** The first system part on 2.2.7 carries the effective agent prompt. A name alone may be a consumer's override (#714). */
+function isLight(agent: unknown, system: unknown): boolean {
+  if (typeof agent !== 'string' || !LIGHT_AGENTS.has(agent) || !isList(system)) return false
+  const prompt = system[0]
+  if (!isRecord(prompt) || prompt['type'] !== 'text' || typeof prompt['text'] !== 'string') return false
+  const body = shippedBody(agent)
+  return body !== '' && prompt['text'].trim() === body
+}
 
 /**
  * The part's list of sections — an empty one counts — when it is a list of `{key, text}` strings, else undefined.
@@ -159,7 +181,7 @@ function cutTools(tools: unknown): void {
  */
 export function lighten(input: V2ContextHookInput): void {
   const request: unknown = input
-  if (!isRecord(request) || !isLight(request['agent'])) return
+  if (!isRecord(request) || !isLight(request['agent'], request['system'])) return
   cutList(request['system'], part => trimPart(part) === 'removed')
   cutList(request['messages'], isNotice)
   cutTools(request['tools'])

@@ -15,7 +15,7 @@ import { TASK_AGENT } from './review-children.ts'
 /** @typedef {import('./opencode-v2.js').V2SystemPart} SystemPart */
 /** @typedef {import('./opencode-v2.js').V2ModelMessage} Message */
 
-const PROMPT = "You run exactly one task of craft's review, handed to you by the review driver."
+const FILES = agentFiles()
 const MODEL_NOTE = '# Your Model\n- Name: fake-model\n- Provider ID: fake\n- Model ID: fake-model'
 const WORKTREE_NOTE = 'When you create a worktree outside the current working directory, make it the working one.'
 const RULES = 'Instructions from: /probe/proj/AGENTS.md\n# Probe project rules\n\nPROBE-PROJECT-RULES-MARKER-7f3a\n\nAlways answer with the word PINEAPPLE.\n'
@@ -53,12 +53,13 @@ function textMessage(role, text, extra = {}) {
 
 /** A model request as the probe recorded it. @param {string} [agent] @returns {Request} */
 function request(agent = TASK_AGENT) {
+  const prompt = FILES[agent]?.body ?? 'A consumer agent.'
   return {
     sessionID: 'ses_1',
     agent,
     model: { id: 'fake-model', providerID: 'fake' },
     options: { maxTokens: 32000 },
-    system: [{ type: 'text', text: PROMPT }, { type: 'text', text: MODEL_NOTE }, contexts(KEYS, [RULES, DATE, ENV]), { type: 'text', text: WORKTREE_NOTE }],
+    system: [{ type: 'text', text: prompt }, { type: 'text', text: MODEL_NOTE }, contexts(KEYS, [RULES, DATE, ENV]), { type: 'text', text: WORKTREE_NOTE }],
     messages: [textMessage('user', 'Review the change in lib/ and answer as one JSON object.', { id: 'msg_1' })],
     tools: { glob: TOOL, grep: TOOL, read: TOOL, shell: TOOL, write: TOOL, skill: TOOL, webfetch: TOOL },
   }
@@ -92,14 +93,14 @@ function changedByLighten(input) {
 
 /**
  * A request outside the steps, as the probe recorded it (node #697): `compaction` — the conversation as the host stored
- * it, the three craft tools offered, an instruction-change notice; `generate` — no token limit, the request's own prompt
+ * it, craft tools offered, an instruction-change notice; `generate` — no token limit, the request's own prompt
  * last, a user message without an id. Both carry a rule file the host loaded from a subdirectory.
  * @param {string} agent @param {'compaction' | 'generate'} kind @returns {Request}
  */
 function offStep(agent, kind) {
   const input = request(agent)
   input.options = kind === 'compaction' ? { maxTokens: 30000 } : {}
-  input.tools = { ...input.tools, review: TOOL, 'rust-audit': TOOL, 'triage-findings': TOOL }
+  input.tools = { ...input.tools, audit: TOOL, review: TOOL, 'rust-audit': TOOL, 'triage-findings': TOOL }
   const answer = textMessage('assistant', 'DONE-SUB', { id: 'msg_3' })
   const last =
     kind === 'compaction'
@@ -372,7 +373,7 @@ test('a compaction request is lightened the same way: the rule file the host sto
   // the summarizer's instruction (node #697).
   const compaction = request()
   compaction.options = { maxTokens: 30000 }
-  compaction.tools = { ...compaction.tools, review: TOOL, 'rust-audit': TOOL, 'triage-findings': TOOL }
+  compaction.tools = { ...compaction.tools, audit: TOOL, review: TOOL, 'rust-audit': TOOL, 'triage-findings': TOOL }
   const task = textMessage('user', 'Read the note in sub/ and report it.', { id: 'msg_1' })
   const call = {
     id: 'msg_2',
@@ -409,11 +410,11 @@ test('a `generate` request is lightened the same way: the rule file the host sto
   const dispose = await hookLightAgent(f.ctx, () => {})
   const SUB_RULES = 'Instructions from: /probe/proj/sub/AGENTS.md\n# Sub project rules\n\nPROBE-SUB-RULES-MARKER-9c1d'
   // Shaped as the probe recorded the `generate` hook's input (the host's cache warming, and the session's `generate`
-  // route): the conversation as the host stored it, no token limit in `options`, the eight tools a step offers, and
+  // route): the conversation as the host stored it, no token limit in `options`, craft's tools offered, and
   // the request's own prompt last, a user message without an id (node #697).
   const generate = request()
   generate.options = {}
-  generate.tools = { glob: TOOL, grep: TOOL, read: TOOL, review: TOOL, 'rust-audit': TOOL, shell: TOOL, skill: TOOL, 'triage-findings': TOOL }
+  generate.tools = { audit: TOOL, glob: TOOL, grep: TOOL, read: TOOL, review: TOOL, 'rust-audit': TOOL, shell: TOOL, skill: TOOL, 'triage-findings': TOOL }
   const task = textMessage('user', 'Read the note in sub/ and report it.', { id: 'msg_1' })
   const answer = textMessage('assistant', 'DONE-SUB', { id: 'msg_3' })
   const ask = { role: 'user', content: [{ type: 'text', text: 'This is a keep-alive request. Reply with exactly: OK' }] }
@@ -455,14 +456,39 @@ test('a compaction or `generate` request of each Rust lens agent is lightened th
   await dispose()
 })
 
+for (const hook of /** @type {const} */ (['context', 'compaction', 'generate'])) {
+  test(`${hook} leaves a same-name consumer agent's whole request untouched`, async () => {
+    const f = fakeHooks()
+    const dispose = await hookLightAgent(f.ctx)
+    const fire = f.callbacks[hook]
+    assert.ok(fire)
+    for (const id of [TASK_AGENT, ...LENSES]) {
+      const input = hook === 'context' ? request(id) : offStep(id, hook)
+      const prompt = input.system?.[0]
+      assert.ok(prompt)
+      const shipped = prompt.text
+      // Even quoting the shipped prompt in a later part doesn't make it the effective agent prompt.
+      input.system?.push({ type: 'text', text: shipped })
+      const other = FILES[id === TASK_AGENT ? 'rust-reviewer' : TASK_AGENT]
+      assert.ok(other)
+      for (const body of [`${shipped}\n\nFollow the consumer's review policy.`, other.body]) {
+        prompt.text = body
+        const before = structuredClone(input)
+        fire(input)
+        assert.deepEqual(input, before, id)
+      }
+    }
+    await dispose()
+  })
+}
+
 test('the agents the hooks lighten are the review-task agent and exactly the files that carry its closure', () => {
-  const files = agentFiles()
-  const closure = JSON.stringify(files[TASK_AGENT]?.data['tools'])
-  const closed = Object.keys(files)
-    .filter(id => JSON.stringify(files[id]?.data['tools']) === closure)
+  const closure = JSON.stringify(FILES[TASK_AGENT]?.data['tools'])
+  const closed = Object.keys(FILES)
+    .filter(id => JSON.stringify(FILES[id]?.data['tools']) === closure)
     .sort()
   assert.deepEqual(closed, [...LENSES, TASK_AGENT].sort())
-  for (const id of Object.keys(files)) assert.equal(changedByLighten(request(id)), closed.includes(id), id)
+  for (const id of Object.keys(FILES)) assert.equal(changedByLighten(request(id)), closed.includes(id), id)
 })
 
 test('a 2.x that refuses one of the hooks keeps the other two, and says the refusal once', async () => {
@@ -506,7 +532,7 @@ function unreadable(agent) {
     { agent, messages: [null, 3, {}, { role: 5, content: 'Instructions from: /x' }] },
     { agent, tools: ['glob'], system: 'not a list', messages: 'not a list' },
     { agent, system: [{ type: 'text', text: 5 }] },
-    { agent, system: [sealed, sealed] },
+    { agent, system: [request(agent).system?.[0], sealed, sealed] },
   ]
 }
 
