@@ -141,7 +141,7 @@ fn missing_home_requires_an_explicit_runs_dir() {
     assert!(r.out.is_empty());
     assert_eq!(
         r.err,
-        "match-external-findings: cannot determine home directory; pass --runs-dir <dir>\n"
+        "cannot determine home directory; pass --runs-dir <dir>\n"
     );
 }
 
@@ -182,7 +182,7 @@ fn a_bad_command_line_is_a_usage_error_exit_2_and_gh_is_never_called() {
         ),
         (
             &["--repo", "example/repo", "--pr", "7", "--id-regex", "("],
-            "(: regex parse error:",
+            "(: regex parse error:\n    (\n    ^\nerror: unclosed group",
         ),
     ] {
         let r = with_gh(
@@ -191,12 +191,8 @@ fn a_bad_command_line_is_a_usage_error_exit_2_and_gh_is_never_called() {
             &|_| panic!("called gh before parsing"),
         );
         assert_eq!(r.code, 2, "{argv:?}: {}", r.err);
-        assert_eq!(
-            r.err.lines().next().unwrap(),
-            format!("match-external-findings: {why}"),
-            "{argv:?}"
-        );
-        assert_eq!(r.err.lines().last(), Some(USAGE), "{argv:?}");
+        assert!(r.out.is_empty(), "{argv:?}: {}", r.out);
+        assert_eq!(r.err, format!("{why}\n{USAGE}\n"), "{argv:?}");
     }
     let r = with_gh(
         &args(&[
@@ -211,7 +207,7 @@ fn a_bad_command_line_is_a_usage_error_exit_2_and_gh_is_never_called() {
     );
     assert_eq!(
         (r.code, r.err.as_str()),
-        (1, "match-external-findings: no run store at /none\n"),
+        (1, "no run store at /none\n"),
         "the = form reads as the spaced one"
     );
 }
@@ -355,7 +351,7 @@ fn a_missing_decisions_file_a_bucket_that_is_not_one_or_no_run_store_fail_with_e
     assert_eq!(
         r.err,
         format!(
-            "match-external-findings: no run store at {}\n",
+            "no run store at {}\n",
             dir.path().join(".craft/runs").display()
         )
     );
@@ -424,7 +420,7 @@ fn no_recorded_project_is_a_checkout_of_the_repo_exit_1_naming_project() {
     assert_eq!(
         r.err,
         format!(
-            "match-external-findings: no project in {runs} is a checkout of example/nothing (by its git remotes): name the checkout with --project\n"
+            "no project in {runs} is a checkout of example/nothing (by its git remotes): name the checkout with --project\n"
         )
     );
 }

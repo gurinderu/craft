@@ -30,7 +30,7 @@ mod tests {
         assert!(CHECKS.iter().all(|(c, _)| find(c).is_none()));
     }
 
-    /// Each name runs its own tool: every tool names itself when it refuses an argument it does not take.
+    /// Each name runs its own tool: its error or usage line names it on an argument it does not take.
     #[test]
     fn each_name_dispatches_to_the_tool_of_that_name() {
         let root = tempfile::tempdir().unwrap();
@@ -40,10 +40,13 @@ mod tests {
             let code = run(root.path(), &args, &mut out, &mut err).unwrap();
             let said = String::from_utf8(err).unwrap();
             assert_ne!(code, 0, "{name}: {said}");
-            assert!(
-                said.starts_with(&format!("{name}: ")),
-                "{name} ran another tool: {said}"
-            );
+            let named = if *name == crate::external::NAME {
+                said.lines()
+                    .any(|line| line.starts_with(&format!("usage: cargo xtask {name} ")))
+            } else {
+                said.starts_with(&format!("{name}: "))
+            };
+            assert!(named, "{name} ran another tool: {said}");
         }
     }
 }

@@ -12,7 +12,7 @@ use super::options::{Opts, USAGE, options};
 use super::parse::{Options, detect_reviewer, posts_marks};
 use super::patterns::Patterns;
 use super::pr::{Input, PrMatch, match_pr, tally, unmatched_decisions};
-use super::{Deps, NAME, fetch, render, runs};
+use super::{Deps, fetch, render, runs};
 
 const TOP: usize = 4;
 
@@ -147,14 +147,14 @@ pub fn run(
     let opt = match options(argv) {
         Ok(opt) => opt,
         Err(why) => {
-            writeln!(err, "{NAME}: {why}")?;
+            writeln!(err, "{why}")?;
             writeln!(err, "{USAGE}")?;
             return Ok(2);
         }
     };
     match match_all(&opt, deps, out, err) {
         Ok(()) => Ok(0),
-        Err(why) => writeln!(err, "{NAME}: {why}").map(|()| 1),
+        Err(why) => writeln!(err, "{why}").map(|()| 1),
     }
 }
 

@@ -241,7 +241,7 @@ impl Js {
         write::pretty(self)
     }
 
-    /// `JSON.stringify(v, null, indent)`, the indent a non-empty string of spaces.
+    /// `JSON.stringify(v, null, indent)`, the indent a non-empty string of ASCII spaces, capped at ten.
     #[must_use]
     pub fn indented(&self, indent: &str) -> String {
         write::indented(self, indent)

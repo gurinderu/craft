@@ -60,7 +60,7 @@ fn writing_json_to_a_directory_exits_1_and_names_the_destination() {
         dir.path(),
     );
     assert_eq!(r.code, 1, "{}", r.err);
-    let prefix = format!("match-external-findings: {}: ", output.display());
+    let prefix = format!("{}: ", output.display());
     assert!(
         r.err
             .strip_prefix(&prefix)

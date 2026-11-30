@@ -14,6 +14,7 @@ pub(super) fn pretty(v: &Js) -> String {
 }
 
 pub(super) fn indented(v: &Js, indent: &str) -> String {
+    let indent = indent.get(..10).unwrap_or(indent);
     let mut out = String::new();
     put(&mut out, v, Some(indent), 0);
     out

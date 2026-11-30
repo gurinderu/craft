@@ -4,7 +4,31 @@ use std::{cell::RefCell, fs};
 
 use serde_json::{Value, json};
 
-use super::{args, base, comments, go, pr_view, store};
+use super::{USAGE, args, base, comments, go, pr_view, store};
+
+#[test]
+fn public_dispatch_preserves_parse_and_runtime_stderr_and_exit_codes() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("no-store");
+    let run = crate::tools::find(crate::external::NAME).unwrap();
+    for (argv, code, stderr) in [
+        (
+            args(&["--bogus"]),
+            2,
+            format!("Unknown option '--bogus'\n{USAGE}\n"),
+        ),
+        (
+            base(missing.to_str().unwrap()),
+            1,
+            format!("no run store at {}\n", missing.display()),
+        ),
+    ] {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(run(dir.path(), &argv, &mut out, &mut err).unwrap(), code);
+        assert!(out.is_empty());
+        assert_eq!(String::from_utf8(err).unwrap(), stderr);
+    }
+}
 
 #[test]
 fn decisions_errors_name_the_file_and_distinguish_syntax_from_shape() {
@@ -22,10 +46,7 @@ fn decisions_errors_name_the_file_and_distinguish_syntax_from_shape() {
         fs::write(&file, input).unwrap();
         let r = go(&argv, &comments(), &pr_view(), &calls, dir.path());
         assert_eq!(r.code, 1, "{input}: {}", r.out);
-        assert_eq!(
-            r.err,
-            format!("match-external-findings: {}: {why}\n", file.display())
-        );
+        assert_eq!(r.err, format!("{}: {why}\n", file.display()));
         assert!(calls.borrow().is_empty());
     }
 }
@@ -41,10 +62,7 @@ fn invalid_cache(kind: &str, input: &str, why: &str) {
     let calls = RefCell::default();
     let r = go(&argv, &Value::Null, &Value::Null, &calls, dir.path());
     assert_eq!(r.code, 1, "{}", r.out);
-    assert_eq!(
-        r.err,
-        format!("match-external-findings: {}: {why}\n", file.display())
-    );
+    assert_eq!(r.err, format!("{}: {why}\n", file.display()));
     assert!(!r.out.contains("## PR"));
     assert!(calls.borrow().is_empty());
 }
@@ -101,7 +119,7 @@ fn wrong_live_answer_is_not_cached() {
         argv.extend(args(&["--cache-dir", dir.path().to_str().unwrap()]));
         let r = go(&argv, &pages, &view, &RefCell::default(), dir.path());
         assert_eq!(r.code, 1, "{}", r.out);
-        assert_eq!(r.err, format!("match-external-findings: {why}\n"));
+        assert_eq!(r.err, format!("{why}\n"));
         assert!(!r.out.contains("## PR"));
         assert!(
             !dir.path()
