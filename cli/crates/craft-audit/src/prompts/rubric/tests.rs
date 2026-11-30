@@ -145,6 +145,29 @@ fn related_links_cannot_read_outside_the_installed_skills() {
 }
 
 #[test]
+fn external_links_and_non_markdown_assets_are_not_required_rule_files() {
+    let (d, ctx) = installation();
+    std::fs::write(
+        d.path().join("skills/rust-testing/SKILL.md"),
+        "[web](https://example.org/rules.md) [image](diagram.png) [here](#section)",
+    )
+    .unwrap();
+    let r = required(&ctx, "Load the rust-testing skill.");
+    assert!(r.rubric_missing.is_empty(), "{r:?}");
+    assert_eq!(r.rubric_files.len(), 5);
+}
+
+#[test]
+fn a_blank_required_rule_is_unavailable() {
+    let (d, ctx) = installation();
+    let at = d.path().join("skills/review-rules/severity.md");
+    std::fs::write(&at, " \n\t").unwrap();
+    let r = required(&ctx, "Load the rust-testing skill.");
+    assert_eq!(r.rubric_missing, [at.display().to_string()]);
+    assert!(!r.rubric_files.contains(&at.display().to_string()));
+}
+
+#[test]
 #[cfg(unix)]
 fn a_related_rule_symlink_cannot_replace_installed_criteria() {
     let (d, ctx) = installation();

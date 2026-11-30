@@ -12,6 +12,16 @@ fn no_installation_cannot_turn_a_clean_answer_into_approve() {
     let mut a = args(None);
     a.craft_root = None;
     let step = open(&s, a, &w);
+    let state = crate::state::load(&s.run).unwrap();
+    let ctx = crate::prompts::context(&state);
+    for task in &state.tasks {
+        let prompt = crate::prompts::written(&ctx, task).unwrap();
+        assert!(!prompt.contains("CLAUDE_PLUGIN_ROOT"), "{prompt}");
+        assert!(
+            prompt.contains("only from the craft installation"),
+            "{prompt}"
+        );
+    }
     clean(&s.run, &step);
     let done = next(&s.run, &w, &Said::default());
     assert_eq!(done["verdict"], "INCOMPLETE", "{done}");
@@ -66,6 +76,21 @@ fn a_legacy_pending_task_cannot_bypass_installed_rubrics() {
     let state = crate::state::load(&s.run).unwrap();
     assert!(state.tasks.iter().all(|t| !t.marks.rubric_files.is_empty()));
     assert_eq!(w.calls.borrow()[0]["record"]["verdict"], "INCOMPLETE");
+}
+
+#[test]
+fn submitting_an_answer_does_not_rebind_already_dispatched_criteria() {
+    let s = scratch(&["tool.py"]);
+    let w = Fake::default();
+    let step = open(&s, args(None), &w);
+    clean(&s.run, &step);
+    let mut state = crate::state::load(&s.run).unwrap();
+    // The installation can disappear after dispatch, when its files were read.
+    state.args.craft_root = None;
+    crate::state::save(&s.run, &state).unwrap();
+    let done = next(&s.run, &w, &Said::default());
+    assert_eq!(done["verdict"], "Approve", "{done}");
+    assert_eq!(w.calls.borrow()[0]["record"]["verdict"], "Approve");
 }
 
 #[test]
