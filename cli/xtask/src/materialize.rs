@@ -146,4 +146,6 @@ fn names(dir: &Path) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod output_tests;
 #[cfg(test)]
+mod publication_tests;
+#[cfg(test)]
 mod tests;
