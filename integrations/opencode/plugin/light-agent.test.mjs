@@ -562,6 +562,48 @@ test.each(['--project', '--global'])('%s installer renders are light until edite
   await dispose()
 })
 
+test.each(['--project', '--global'].flatMap(scope => LENSES.map(id => ({ scope, id }))))(
+  '$scope $id recognizes only exact legacy and mode-qualified registrations on all hooks',
+  async ({ scope, id }) => {
+    install(scope)
+    const folder = path.join(directory, scope === '--project' ? '.opencode' : 'xdg/opencode', 'agents')
+    const f = fakeHooks()
+    const dispose = await hookLightAgent(f.ctx, () => {})
+    const file = path.join(folder, `${id}.md`)
+    const stock = fs.readFileSync(file, 'utf8')
+    const stem = `../.craft-rendered-${id}-${createHash('sha256').update(stock).digest('hex')}`
+    for (const suffix of ['', '-m644', '-m600', '-m400', '-m000', '-m0644', '-m777', '-m600-extra', '-m600.md\n']) {
+      const target = `${stem}${suffix}.md`
+      fs.unlinkSync(file)
+      fs.writeFileSync(path.resolve(folder, target), stock)
+      fs.symlinkSync(target, file)
+      checkInstalledHooks(f, id, ['', '-m644', '-m600', '-m400', '-m000'].includes(suffix))
+    }
+    const target = `${stem}-m600.md`
+    fs.unlinkSync(file)
+    fs.symlinkSync(target, file)
+    for (const text of [
+      stock.replace(/: allow$/m, ': ask  '),
+      stock.replace(/^description:.*$/m, 'description: Consumer marker'),
+      `${stock}Consumer marker\n`,
+    ]) {
+      fs.writeFileSync(file, text)
+      checkInstalledHooks(f, id, false)
+    }
+    fs.writeFileSync(file, stock)
+    checkInstalledHooks(f, id, true)
+    const wrongHash = target.replace(/[0-9a-f]{64}/, '0'.repeat(64))
+    fs.writeFileSync(path.resolve(folder, wrongHash), stock)
+    for (const other of [path.resolve(folder, target), `../agents/${target}`, wrongHash, `${stem}-m600.md\n`]) {
+      fs.unlinkSync(file)
+      if (other.endsWith('\n')) fs.writeFileSync(path.resolve(folder, other), stock)
+      fs.symlinkSync(other, file)
+      checkInstalledHooks(f, id, false)
+    }
+    await dispose()
+  },
+)
+
 test.each(["café's craft", 'craft[1]'])('recognizes actual installer output from checkout %s', name => {
   const root = path.join(directory, name)
   const oc = path.join(root, 'integrations/opencode')

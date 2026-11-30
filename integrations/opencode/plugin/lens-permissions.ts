@@ -52,9 +52,11 @@ function matchesRender(path: string, expected: Buffer): boolean {
 function installerLens(dir: string, folder: string, file: string, id: string, root: string, source: string): boolean {
   if (folder !== 'agents' || !lstatSync(dir).isDirectory() || !lstatSync(join(dir, folder)).isDirectory()) return false
   const expected = renderedBytes(root, source)
-  const name = `.craft-rendered-${id}-${createHash('sha256').update(expected).digest('hex')}.md`
-  if (readlinkSync(file) !== `../${name}`) return false
-  return matchesRender(join(dir, name), expected)
+  const stem = `.craft-rendered-${id}-${createHash('sha256').update(expected).digest('hex')}`
+  const target = readlinkSync(file)
+  const suffix = target.slice(`../${stem}`.length)
+  if (target !== `../${stem}${suffix}` || !/^(-m[0246][04][04])?\.md$/u.test(suffix)) return false
+  return matchesRender(join(dir, `${stem}${suffix}`), expected)
 }
 
 // Only the hooks recognize install.sh's registrations. Package permissions below skip *all* config files.

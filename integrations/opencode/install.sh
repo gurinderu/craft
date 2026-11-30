@@ -114,7 +114,8 @@ owned_lens_link() {  # owned_lens_link <link> <name>
   target=$(readlink "$1") || return 1
   if [[ $target = "$prefix"*.md ]]; then
     sum=${target#"$prefix"}; sum=${sum%.md}
-    [[ $sum =~ ^[0-9a-f]{64}$ ]] || return 1
+    [[ $sum =~ ^([0-9a-f]{64})(-m[0246][04][04])?$ ]] || return 1
+    sum=${BASH_REMATCH[1]}
     target="$(dirname "$1")/$target"
     [[ ! -L $target ]] || return 1
     [[ ! -e $target ]] || { [[ -f $target ]] && [[ $(digest < "$target") = "$sum" ]]; }
@@ -133,43 +134,59 @@ install_lens() (
   stage=$(mktemp -d .craft-render.XXXXXX)
   trap 'rm -rf "$stage"' EXIT
   out=$(publish_render "$stage" "$src" "$name")
+  ln -s "../$out" "$stage/$name"
   (
     cd -P agents
     [[ $PWD = "$config/agents" ]] || { echo 'refusing redirected agents directory' >&2; exit 1; }
-    # Check ownership *after* rendering. A custom link is also exempt from stale-link cleanup.
+    # Recheck after staging, immediately before the switch. Custom links are exempt from cleanup too.
     if [[ -L $name ]]; then
       owned_lens_link "$name" "$name" || { echo "  ! keeping custom agent link $name" >&2; return; }
       [[ $(readlink "$name") != "../$out" ]] || return 0
-      rm "$name"
     elif [[ -e $name ]]; then
       echo "  ! keeping custom agent file $name" >&2; return
     fi
-    ln -s "../$out" "$name"; echo "  + $config/agents/$name -> ../$out"
+    mv -f "../$stage/$name" .; echo "  + $config/agents/$name -> ../$out"
   )
 )
 
+render_mode() { # inspect an existing render, never chmod or replace its inode (#714)
+  local file=$1 previous_mode
+  if [[ -L $file || -e $file ]]; then
+    [[ ! -L $file && -f $file ]] && cmp -s render "$file" || { echo "  ! rendered destination occupied: $file" >&2; exit 1; }
+    previous_mode=$(file_mode "$file"); mode=$((mode & 8#$previous_mode))
+  fi
+}
+
 publish_render() (
   set -e # This subshell supplies the registration target through a command substitution.
-  local stage=$1 src=$2 name=$3 out mode mask previous_mode
+  local stage=$1 src=$2 name=$3 out stem mode mask previous previous_mode
   cd -P "$stage"
   [[ $PWD = "$config/$stage" ]] || { echo 'refusing redirected staging directory' >&2; exit 1; }
   render_lens "$src" > render
-  out=".craft-rendered-${name%.md}-$(digest < render).md"
+  stem=".craft-rendered-${name%.md}-$(digest < render)"
   mode=$(file_mode "$src"); mask=$(umask)
   mode=$((8#$mode & 0644 & ~8#$mask))
-  mv render "$out"
-  # Publish by basename into the parent; no output redirection/chmod through an existing config entry.
-  if [[ -L ../$out || -e ../$out ]]; then
-    [[ ! -L ../$out && -f ../$out ]] && cmp -s "$out" "../$out" || { echo "  ! rendered destination occupied: $out" >&2; exit 1; }
-    previous_mode=$(file_mode "../$out"); mode=$((mode & 8#$previous_mode))
-    if ((mode != 8#$previous_mode)); then
-      chmod "$(printf '%o' "$mode")" "$out"
-      mv -f "$out" ..
+  render_mode "../$stem.md" # hash-only installations remain readable on upgrade
+  previous=$(readlink "../agents/$name" || :)
+  case "$previous" in
+    ../"$stem".md|../"$stem"-m[0246][04][04].md) render_mode "../agents/$previous" ;;
+  esac
+  while :; do
+    out="$stem-m$(printf '%03o' "$mode").md"
+    if [[ -L ../$out || -e ../$out ]]; then
+      previous_mode=$mode
+      render_mode "../$out"
+      ((mode == previous_mode)) || continue # Each retry removes at least one permission bit.
+      previous_mode=$(file_mode "../$out")
+      ((8#$previous_mode == mode)) || { echo "  ! rendered destination mode changed: $out" >&2; exit 1; }
+    else
+      chmod "$(printf '%o' "$mode")" render
+      mv render "$out"
+      # The physical parent and basename avoid following a supplied destination directory.
+      ln "$out" ..
     fi
-  else
-    chmod "$(printf '%o' "$mode")" "$out"
-    ln "$out" ..
-  fi
+    break
+  done
   printf '%s\n' "$out"
 )
 for f in "$SCRIPT_DIR"/agents/*.md; do
