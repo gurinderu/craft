@@ -50,8 +50,11 @@ fn invalid_cache(kind: &str, input: &str, why: &str) {
 }
 
 #[test]
-fn cached_comments_must_be_a_list() {
+fn cached_comments_must_be_a_flat_list_of_objects() {
     invalid_cache("comments", "{}", "expected an array of comments");
+    for bad in ["[[{}]]", "[{},[]]", "[{},null]"] {
+        invalid_cache("comments", bad, "expected a comment object");
+    }
 }
 
 #[test]
@@ -69,6 +72,24 @@ fn wrong_live_answer_is_not_cached() {
             "gh api: expected an array of comment pages",
         ),
         (
+            json!([{}]),
+            pr_view(),
+            "comments",
+            "gh api: expected an array of comment pages",
+        ),
+        (
+            json!([[{}], {}]),
+            pr_view(),
+            "comments",
+            "gh api: expected an array of comment pages",
+        ),
+        (
+            json!([[{}], [{}, null]]),
+            pr_view(),
+            "comments",
+            "gh api: expected a comment object",
+        ),
+        (
             json!([[]]),
             json!(null),
             "pr",
@@ -81,6 +102,7 @@ fn wrong_live_answer_is_not_cached() {
         let r = go(&argv, &pages, &view, &RefCell::default(), dir.path());
         assert_eq!(r.code, 1, "{}", r.out);
         assert_eq!(r.err, format!("match-external-findings: {why}\n"));
+        assert!(!r.out.contains("## PR"));
         assert!(
             !dir.path()
                 .join(format!("example_repo-7.{kind}.json"))

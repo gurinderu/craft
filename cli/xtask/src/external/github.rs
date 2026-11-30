@@ -95,26 +95,30 @@ impl PrView {
 }
 
 /// The comments of `--paginate --slurp`'s pages, one array: each page's comments in order.
-pub fn flatten(pages: &[Js]) -> Js {
+pub fn flatten(pages: Js) -> Result<Js, &'static str> {
+    const EXPECTED: &str = "expected an array of comment pages";
+    let Js::Arr(pages) = pages else {
+        return Err(EXPECTED);
+    };
     let mut out = Vec::new();
     for page in pages {
-        match page {
-            Js::Arr(items) => out.extend(items.iter().cloned()),
-            other @ (Js::Null | Js::Bool(_) | Js::Num(_) | Js::Str(_) | Js::Obj(_)) => {
-                out.push(other.clone());
-            }
-        }
+        let Js::Arr(items) = page else {
+            return Err(EXPECTED);
+        };
+        out.extend(items);
     }
-    Js::Arr(out)
+    Ok(Js::Arr(out))
 }
 
 /// The comments a flattened answer holds.
 pub fn comments(flat: &Js) -> Result<Vec<Comment>, &'static str> {
-    Ok(flat
-        .as_arr()
+    flat.as_arr()
         .ok_or("expected an array of comments")?
         .iter()
-        .filter_map(Js::as_obj)
-        .map(Comment::read)
-        .collect())
+        .map(|item| {
+            item.as_obj()
+                .map(Comment::read)
+                .ok_or("expected a comment object")
+        })
+        .collect()
 }

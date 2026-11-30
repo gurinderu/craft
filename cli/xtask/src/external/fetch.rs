@@ -103,14 +103,7 @@ pub fn pr(
     let comments = load(
         file("comments").as_deref(),
         "gh api",
-        || {
-            let pages = (deps.gh)(&api)?;
-            Ok(github::flatten(
-                pages
-                    .as_arr()
-                    .ok_or("gh api: expected an array of comment pages")?,
-            ))
-        },
+        || github::flatten((deps.gh)(&api)?).map_err(|e| format!("gh api: {e}")),
         github::comments,
     )?;
     let view = [
