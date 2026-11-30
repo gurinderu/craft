@@ -40,7 +40,7 @@ const craft: PluginModule & { id: string; setup(ctx: V2Context): Promise<() => P
     const content = await registerOrSay(ctx)
     const tools = content.failed === undefined ? onV2(TOOLS) : withoutContent(onV2(TOOLS), content.failed)
     const rest = await v2Setup(ctx, tools, workHook(ctx.location.directory, ENGINE_SESSIONS))
-    const lighten = await hookLightAgent(ctx)
+    const lighten = await hookLightAgent(ctx, undefined, content.packageLenses)
     return async () => {
       await lighten()
       await rest()

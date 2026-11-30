@@ -40,8 +40,6 @@ const ENV_END = /\n<\/env>\n?$/
 const DATE_LINE = /^Today's date: \w{3} \w{3} \d{1,2} \d{4}$/
 /** What a light agent reads a repository with; a request is left these four whatever the agent's file denies (node #694). */
 const TOOLS = new Set(['glob', 'grep', 'read', 'shell'])
-/** The agents whose requests are lightened, by their exact names: the review-task agent and the Rust lens agents. */
-const LIGHT_AGENTS: ReadonlySet<string> = new Set([TASK_AGENT, ...RUST_LENSES])
 const bodies = new Map<string, string>()
 
 /** Read the plugin's own file once per id, never the consumer's config file. */
@@ -53,9 +51,16 @@ function shippedBody(id: string): string {
   return body
 }
 
+/** Package lenses must come from this instance's current editor pass (realm @nick/craft, node #714). */
+function eligible(agent: unknown, packageLenses: ReadonlySet<string> | undefined): agent is string {
+  if (typeof agent !== 'string') return false
+  if (agent === TASK_AGENT) return true
+  return RUST_LENSES.includes(agent) && (packageLenses === undefined || packageLenses.has(agent))
+}
+
 /** The first system part on 2.2.7 carries the effective agent prompt. A name alone may be a consumer's override (#714). */
-function isLight(agent: unknown, system: unknown, directory: string): boolean {
-  if (typeof agent !== 'string' || !LIGHT_AGENTS.has(agent) || !isList(system)) return false
+function isLight(agent: unknown, system: unknown, directory: string, packageLenses: ReadonlySet<string> | undefined): boolean {
+  if (!eligible(agent, packageLenses) || !isList(system)) return false
   const prompt = system[0]
   if (!isRecord(prompt) || prompt['type'] !== 'text' || typeof prompt['text'] !== 'string') return false
   const body = shippedBody(agent)
@@ -176,9 +181,9 @@ function cutTools(tools: unknown): void {
  * left the four. Every other agent's request — a name that only begins or ends like a light agent's among them — and
  * anything not shaped as recorded is left as it came (nodes #694, #695, #697, #714).
  */
-export function lighten(input: V2ContextHookInput, directory: string): void {
+export function lighten(input: V2ContextHookInput, directory: string, packageLenses?: ReadonlySet<string>): void {
   const request: unknown = input
-  if (!isRecord(request) || !isLight(request['agent'], request['system'], directory)) return
+  if (!isRecord(request) || !isLight(request['agent'], request['system'], directory, packageLenses)) return
   cutList(request['system'], part => trimPart(part) === 'removed')
   cutList(request['messages'], isNotice)
   cutTools(request['tools'])
@@ -195,7 +200,11 @@ const REQUEST_HOOKS: readonly ['context', 'compaction', 'generate'] = ['context'
  * with the plugin. It never costs the host a request: a throw inside a hook is caught and said once per reason on
  * `log`; a 2.x that refuses one registration is said the same way, naming the hook, and the others stand (node #697).
  */
-export async function hookLightAgent(ctx: V2Context, log: (line: string) => void = console.error): Promise<() => Promise<void>> {
+export async function hookLightAgent(
+  ctx: V2Context,
+  log: (line: string) => void = console.error,
+  packageLenses?: ReadonlySet<string>,
+): Promise<() => Promise<void>> {
   const say = oncePerReason(log, `review-task and Rust lens agents'`)
   const registrations: V2Registration[] = []
   for (const name of REQUEST_HOOKS) {
@@ -203,7 +212,7 @@ export async function hookLightAgent(ctx: V2Context, log: (line: string) => void
       registrations.push(
         await ctx.session.hook(name, input => {
           try {
-            lighten(input, ctx.location.directory)
+            lighten(input, ctx.location.directory, packageLenses)
           } catch (e) {
             say(reasonOf(e))
           }
