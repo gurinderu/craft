@@ -33,31 +33,43 @@ pub fn holds_unsafe(text: &str) -> bool {
     })
 }
 
-/// Whether a `publish` value lets the crate go to a registry: absent, true, a non-empty registry
-/// list, or inherited from the workspace (counted as meant for it).
-fn publishes(v: Option<&toml::Value>) -> bool {
-    match v {
-        Some(toml::Value::Boolean(b)) => *b,
-        Some(toml::Value::Array(a)) => !a.is_empty(),
-        _ => true,
-    }
-}
-
 /// The library crate the manifest `text` at `path` (under `root`) declares for publishing, as
 /// `name (path)`: a `[package]` that publishes and has a `[lib]` or a `src/lib.rs` beside it.
 #[must_use]
 pub fn published_lib(root: &Path, path: &str, text: &str) -> Option<String> {
     let doc: toml::Table = text.parse().ok()?;
     let package = doc.get("package")?.as_table()?;
-    if !publishes(package.get("publish")) {
+    let dir = path.strip_suffix("Cargo.toml")?;
+    let roots = workspace_roots(root, dir);
+    if !craft_review::project::properties::propose::package_publishes(package, &roots, dir) {
         return None;
     }
-    let dir = Path::new(path).parent().unwrap_or_else(|| Path::new(""));
     if !doc.contains_key("lib") && !root.join(dir).join("src/lib.rs").is_file() {
         return None;
     }
     let name = package.get("name").and_then(toml::Value::as_str)?;
     Some(format!("{name} ({path})"))
+}
+
+/// Ancestor workspaces are inputs even when an audit selects only a member's path.
+fn workspace_roots(root: &Path, dir: &str) -> Vec<(String, toml::Table)> {
+    Path::new(dir)
+        .ancestors()
+        .filter_map(|at| {
+            let text = std::fs::read_to_string(root.join(at).join("Cargo.toml")).ok()?;
+            let doc: toml::Table = text.parse().ok()?;
+            if !doc.contains_key("workspace") {
+                return None;
+            }
+            let name = at.to_str()?.replace('\\', "/");
+            let name = if name.is_empty() {
+                name
+            } else {
+                format!("{name}/")
+            };
+            Some((name, doc))
+        })
+        .collect()
 }
 
 /// The Rust track's files, read from the working tree at `root`.

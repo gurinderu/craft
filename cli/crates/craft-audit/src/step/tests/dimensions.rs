@@ -233,7 +233,7 @@ fn an_answer_with_blank_evidence_is_refused_and_asked_again() {
         .into_iter()
         .find(|t| t.id == "dimension-1-dead-code")
         .unwrap();
-    assert!(t.error.unwrap().contains("`evidence` is blank"));
+    assert!(t.error.unwrap().contains("Evidence: line with content"));
 }
 
 #[test]

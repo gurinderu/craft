@@ -39,11 +39,22 @@ fn delegated_tasks_use_the_same_answer_loop_and_never_spawn_the_host() {
         assert_eq!(event["cwd"], json!(repo));
         // A dimension names what it read and ran; a lens's schema holds no such field.
         let dimension = event["id"].as_str().unwrap().starts_with("dimension-");
-        let answer = if dimension {
+        let mut answer = if dimension {
             json!({"lens": "l", "findings": [], "evidence": "Evidence: read the tree"})
         } else {
             json!({"lens": "l", "findings": []})
         };
+        let state = read(&b.path("run/state.json"));
+        let task = state["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == event["id"])
+            .unwrap();
+        for path in task["rubricFiles"].as_array().unwrap() {
+            std::fs::read_to_string(path.as_str().unwrap()).unwrap();
+        }
+        answer["rubricRead"] = task["rubricFiles"].clone();
         writeln!(
             input,
             "{}",

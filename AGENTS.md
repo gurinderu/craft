@@ -203,6 +203,7 @@ OpenCode 1.x review notifications are in `integrations/opencode/plugin/host-v1-p
 `integrations/opencode/plugin/host-v1-child.ts` owns 1.x child creation, prompting, cancellation and bounded stopping; `host-v1-child.test.mjs` covers lifecycle and review-queue composition.
 
 ## Code conventions
+- Audit rubric binding lives in `cli/crates/craft-audit/src/prompts/rubric.rs`; local tests are in `prompts/rubric/tests.rs`, step acceptance in `step/tests/rubric.rs` (realm `@nick/craft`, #714).
 - **Meaning lives in the realm, code references it**: a comment carrying rationale, discarded alternatives or the shape of an integration is a node; in code — "(realm `@nick/craft`, node #N)", for the discarded too ("not cached: #N"). Mechanics — in words in place. Having cited a node, check it says that; it diverged — fix the node. This repo is public (MIT, marketplace): references belong in `integrations/shared/`, `integrations/claude-code/src/` and `cli/` code, not in `README.md`, `MAP.md` or skill bodies.
 - **A skill's or agent's `description` is delivery, not decoration**: a skill loads by its description, so a rule living only in the body never fires. Change a skill's behaviour — re-read its `description` in the same move.
 - **No runtime dependencies**: what ships rests on the Node standard library; the root `package.json` is `private` with devDependencies only — the test runner (Vitest, realm `@nick/craft`, #140) included (#124).

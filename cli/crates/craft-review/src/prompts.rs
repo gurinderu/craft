@@ -60,6 +60,9 @@ pub struct PromptContext {
     pub spec: String,
     pub craft_root: Option<String>,
     pub craft_version: Option<String>,
+    /// Audit tasks take their criteria only from this installation (realm @nick/craft, #714).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub installed_only: bool,
     /// Which round of a branch's review the lenses are told this is: a first review, or a re-review
     /// of the fix commits or of the whole diff again. Optional, so a state written before it reads
     /// as a first review.
@@ -169,11 +172,13 @@ fn plugin_candidates(ctx: &PromptContext, file: &str) -> String {
     if let Some(root) = ctx.craft_root.as_deref().filter(|r| !r.is_empty()) {
         c.push(plugin_path(Path::new(root), file).display().to_string());
     }
-    c.push(format!("${{CLAUDE_PLUGIN_ROOT}}/{file}"));
-    if let Some(v) = ctx.craft_version.as_deref() {
-        c.push(format!(
-            "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/craft/craft/{v}/{file}"
-        ));
+    if !ctx.installed_only {
+        c.push(format!("${{CLAUDE_PLUGIN_ROOT}}/{file}"));
+        if let Some(v) = ctx.craft_version.as_deref() {
+            c.push(format!(
+                "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/craft/craft/{v}/{file}"
+            ));
+        }
     }
     c.iter()
         .map(|p| format!("`{p}`"))

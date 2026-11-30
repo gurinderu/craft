@@ -17,7 +17,8 @@ static NAMED: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)\bthe ([a-z][a-z0-9-]*) skill\b").ok());
 
 /// The skill names `prompt` mentions, each once, in the order they first appear.
-fn mentioned(prompt: &str) -> Vec<String> {
+#[must_use]
+pub fn mentioned(prompt: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let Some(re) = NAMED.as_ref() else {
         return out;

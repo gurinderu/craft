@@ -89,7 +89,7 @@ its arguments are the binary's flags by name — `path` (space-separated), `batc
 | `path` | One path from the repository root, or a list (`path=["src","lib"]`): only the tracked files under them. Literal, no glob, no `..`. A path that holds no tracked file is refused, so a typo never reads as a clean audit. Absent: the whole project. |
 | `batchBytes` | The bytes of whole files one lens agent reads at most (default 150000); a larger file is read alone. |
 | `lensAgents` | The lens agents one pass buys at most, in order. Absent: one of each lens over each batch. The rest is counted unread, never sampled away. |
-| `gate` | `false` runs no mechanical gate: clippy and `nix flake check` build the project's code (build scripts, proc macros, flake checks run as you), so skip them for a checkout you do not trust. The report names the gate as skipped. Default `true`. |
+| `gate` | `false` skips only the mechanical gate. Dimensions and agents can still run project code, including builds and tests; this flag does not make an untrusted checkout safe to audit. Run such an audit only in a suitably isolated environment. The report names the gate as skipped. Default `true`. |
 | `dimensions` | `false` runs no dimension (above); the report names them skipped. Default `true`. |
 | `repo` | The absolute path of the checkout to audit; default the session's. |
 | `run` | The absolute path of a run directory, alone: goes on with that audit (see below). |

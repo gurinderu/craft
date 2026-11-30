@@ -103,7 +103,7 @@ fn a_rust_dimension_is_told_what_the_binary_found_and_holds_no_unlocked_metadata
 fn a_dimensions_written_prompt_names_the_skill_files_its_rubric_lives_in() {
     let c = ctx(Some(checkout()));
     let s = state(Dimensions::default());
-    let task = crate::state::Task::new(
+    let mut task = crate::state::Task::new(
         "dimension-1-architecture".into(),
         "d".into(),
         dimension_prompt(&c, &s, "architecture").unwrap(),
@@ -113,6 +113,7 @@ fn a_dimensions_written_prompt_names_the_skill_files_its_rubric_lives_in() {
             name: "architecture".into(),
         },
     );
+    crate::prompts::rubric::bind(&c, &mut task);
     let w = written(&c, &task).unwrap();
     assert!(w.contains("skills/refactoring/SKILL.md"), "{w}");
 }

@@ -53,6 +53,7 @@ if (mode === 'hang') {
       reachable: true, premiseSupported: true, behaviourIntended: false, harmSupported: true,
       confirmedHarmLevel: 'outage', reason: 'observed'}))};
   }
+  value.rubricRead = task.rubricFiles.map(path => { fs.readFileSync(path, 'utf8'); return path; });
   const answer = JSON.stringify(value);
   if (codex) fs.writeFileSync(args[args.indexOf('-o') + 1], answer);
   else if (opencode) console.log(JSON.stringify({type: 'text', part: {id: 'p', text: '```craft-answer\n' + answer + '\n```'}}));

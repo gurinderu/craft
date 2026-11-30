@@ -110,6 +110,21 @@ fn workspace_publish(roots: &[(String, toml::Table)], dir: &str) -> Option<toml:
         .and_then(|(_, t)| t.get("workspace")?.get("package")?.get("publish").cloned())
 }
 
+/// Whether a package publishes, resolving an inherited value against the nearest workspace.
+/// Each root and `dir` is repository-relative and ends in `/`, except the empty repository root.
+#[must_use]
+pub fn package_publishes(
+    package: &toml::Table,
+    roots: &[(String, toml::Table)],
+    dir: &str,
+) -> bool {
+    let publish = match package.get("publish") {
+        Some(v) if v.get("workspace").is_some() => workspace_publish(roots, dir),
+        v => v.cloned(),
+    };
+    !publish.as_ref().is_some_and(publishes_nothing)
+}
+
 /// A library when a crate with a library target publishes (its own `publish`, or its workspace's
 /// when it inherits it, is neither `false` nor empty), or a `package.json` is not `private`; no
 /// library when manifests are there and none of them is one. Vendored manifests are none.
@@ -132,11 +147,7 @@ fn library(files: &[String], read: &dyn Fn(&str) -> Option<String>) -> Option<Of
         let at = dir(m);
         let lib_rs = format!("{at}src/lib.rs");
         let lib = t.contains_key("lib") || files.contains(&lib_rs);
-        let publish = match pkg.get("publish") {
-            Some(v) if v.get("workspace").is_some() => workspace_publish(&roots, &at),
-            v => v.cloned(),
-        };
-        if lib && !publish.as_ref().is_some_and(publishes_nothing) {
+        if lib && package_publishes(pkg, &roots, &at) {
             published.push(m.clone());
         }
     }

@@ -8,6 +8,7 @@ mod halt;
 mod kept;
 mod lifecycle;
 mod refile;
+mod rubric;
 mod unjudged;
 
 use std::cell::RefCell;
@@ -96,6 +97,7 @@ pub(super) fn args(lens_agents: Option<usize>) -> Args {
         batch_bytes: 10,
         lens_agents,
         craft_version: "9.9.9".into(),
+        craft_root: Some(format!("{}/../../..", env!("CARGO_MANIFEST_DIR"))),
         record: Some(Recording::default()),
         ..Args::default()
     }
@@ -129,6 +131,17 @@ pub(super) fn ids(step: &Value) -> Vec<String> {
 
 /// Writes `answer` as task `id`'s answer file.
 pub(super) fn answer(run: &Path, id: &str, answer: &Value) {
+    let mut answer = answer.clone();
+    if answer.get("rubricRead").is_none() {
+        let state = crate::state::load(run).unwrap();
+        let task = state.tasks.iter().find(|t| t.id == id).unwrap();
+        // This scripted host reads the installed files before attesting; explicit evidence is
+        // kept as given so refusal tests can submit absent or substituted paths.
+        for path in &task.marks.rubric_files {
+            std::fs::read_to_string(path).unwrap();
+        }
+        answer["rubricRead"] = json!(task.marks.rubric_files);
+    }
     std::fs::write(
         run.join("answers").join(format!("{id}.json")),
         answer.to_string(),

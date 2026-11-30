@@ -62,6 +62,7 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
             job.kind(),
         );
         task.agent_type = p.agent_of(&job.lens);
+        prompts::rubric::bind(&ctx, &mut task);
         s.tasks.push(task);
     }
     open_dimensions(s)?;
@@ -97,6 +98,7 @@ fn open_dimensions(s: &mut AuditState) -> Result<(), AuditError> {
             AuditKind::Dimension { name },
         );
         task.agent_type = agent;
+        prompts::rubric::bind(&ctx, &mut task);
         s.tasks.push(task);
     }
     Ok(())
@@ -132,7 +134,7 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
         } else {
             ""
         };
-        fresh.push(Task::new(
+        let mut task = Task::new(
             format!("verify-{}-{k}", s.pass),
             format!("verify {} {id} finding(s)", group.len()),
             prompts::verify_prompt(&ctx, p, &findings, gate)?,
@@ -142,7 +144,9 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
                 profile: id,
                 findings: group,
             },
-        ));
+        );
+        prompts::rubric::bind(&ctx, &mut task);
+        fresh.push(task);
     }
     if fresh.is_empty() {
         s.phase = Phase::Done;

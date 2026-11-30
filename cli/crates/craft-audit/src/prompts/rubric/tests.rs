@@ -1,0 +1,160 @@
+use craft_review::prompts::PromptContext;
+use craft_step::{Kind, Model};
+use serde_json::json;
+
+use super::{bind, block, required};
+use crate::kind::AuditKind;
+use crate::state::Task;
+
+fn installation() -> (tempfile::TempDir, PromptContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for skill in ["review-rules", "rust-testing"] {
+        std::fs::create_dir_all(root.join("skills").join(skill)).unwrap();
+        std::fs::write(root.join(format!("skills/{skill}/SKILL.md")), "a rubric").unwrap();
+    }
+    for rule in ["severity", "classes", "sweeps"] {
+        std::fs::write(
+            root.join(format!("skills/review-rules/{rule}.md")),
+            "a rule",
+        )
+        .unwrap();
+    }
+    let ctx = PromptContext {
+        craft_root: Some(root.display().to_string()),
+        installed_only: true,
+        ..PromptContext::default()
+    };
+    (dir, ctx)
+}
+
+#[test]
+fn related_rules_are_required_recursively_and_missing_files_are_not_ignored() {
+    let (d, ctx) = installation();
+    let at = d.path().join("skills/rust-testing");
+    std::fs::write(at.join("SKILL.md"), "Read [rules](rules.md#details).").unwrap();
+    std::fs::write(at.join("rules.md"), "Read [nested](nested.md).").unwrap();
+    let r = required(&ctx, "Load the rust-testing skill.");
+    assert_eq!(
+        r.rubric_missing,
+        [at.join("nested.md").display().to_string()]
+    );
+    assert!(
+        r.rubric_files
+            .contains(&at.join("rules.md").display().to_string())
+    );
+    std::fs::remove_file(at.join("SKILL.md")).unwrap();
+    let r = required(&ctx, "Load the rust-testing skill.");
+    assert_eq!(
+        r.rubric_missing,
+        [at.join("SKILL.md").display().to_string()]
+    );
+    let b = block(&required(&ctx, "Load the rust-testing skill."));
+    assert!(b.contains("INCOMPLETE"), "{b}");
+    assert!(!b.contains("CLAUDE_PLUGIN_ROOT"), "{b}");
+}
+
+#[test]
+fn every_kind_requires_all_installed_paths_even_without_a_named_agent() {
+    let (_d, ctx) = installation();
+    for kind in [
+        AuditKind::Lens {
+            profile: "rust".into(),
+            lens: "tests".into(),
+            batch: 0,
+        },
+        AuditKind::Dimension {
+            name: "rust-tests-cov".into(),
+        },
+        AuditKind::Verify {
+            profile: "rust".into(),
+            findings: vec![0],
+        },
+    ] {
+        let mut t = Task::new(
+            "t".into(),
+            "t".into(),
+            "Load the rust-testing skill.".into(),
+            Model::Opus,
+            crate::prompts::lens_schema().unwrap(),
+            kind,
+        );
+        bind(&ctx, &mut t);
+        assert!(t.agent_type.is_none());
+        assert!(t.marks.rubric_missing.is_empty());
+        assert_eq!(t.marks.rubric_files.len(), 5);
+        let a = json!({"rubricRead": t.marks.rubric_files});
+        assert_eq!(AuditKind::blocked(&t, &a), None);
+        for index in 0..t.marks.rubric_files.len() {
+            let mut partial = a.clone();
+            partial["rubricRead"].as_array_mut().unwrap().remove(index);
+            assert!(
+                AuditKind::blocked(&t, &partial)
+                    .unwrap()
+                    .contains("not read")
+            );
+        }
+        t.marks.rubric_missing.push("missing required rule".into());
+        assert!(AuditKind::blocked(&t, &a).unwrap().contains("unavailable"));
+    }
+}
+
+#[test]
+fn dispatched_requirements_stay_the_same_in_the_prompt_and_answer_check() {
+    let (d, ctx) = installation();
+    let mut task = Task::new(
+        "t".into(),
+        "t".into(),
+        "Load the rust-testing skill.".into(),
+        Model::Opus,
+        crate::prompts::lens_schema().unwrap(),
+        AuditKind::Dimension {
+            name: "test-health".into(),
+        },
+    );
+    bind(&ctx, &mut task);
+    let before = crate::prompts::written(&ctx, &task).unwrap();
+    std::fs::write(
+        d.path().join("skills/rust-testing/SKILL.md"),
+        "[new](new.md)",
+    )
+    .unwrap();
+    assert_eq!(crate::prompts::written(&ctx, &task).unwrap(), before);
+    assert_eq!(
+        AuditKind::blocked(&task, &json!({"rubricRead": task.marks.rubric_files})),
+        None
+    );
+}
+
+#[test]
+fn related_links_cannot_read_outside_the_installed_skills() {
+    let (d, ctx) = installation();
+    let outside = d.path().join("project.md");
+    std::fs::write(&outside, "project criteria").unwrap();
+    for target in ["../../project.md".to_owned(), outside.display().to_string()] {
+        std::fs::write(
+            d.path().join("skills/rust-testing/SKILL.md"),
+            format!("[rule]({target})"),
+        )
+        .unwrap();
+        let r = required(&ctx, "Load the rust-testing skill.");
+        assert_eq!(r.rubric_missing.len(), 1, "{r:?}");
+        assert!(r.rubric_missing[0].contains("outside installed skills"));
+        assert!(!r.rubric_files.contains(&outside.display().to_string()));
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_related_rule_symlink_cannot_replace_installed_criteria() {
+    let (d, ctx) = installation();
+    let outside = d.path().join("project.md");
+    std::fs::write(&outside, "project criteria").unwrap();
+    let skill = d.path().join("skills/rust-testing");
+    std::os::unix::fs::symlink(&outside, skill.join("linked.md")).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "[rule](linked.md)").unwrap();
+    let r = required(&ctx, "Load the rust-testing skill.");
+    assert_eq!(r.rubric_missing.len(), 1, "{r:?}");
+    assert!(r.rubric_missing[0].contains("outside installed skills"));
+    assert!(!r.rubric_files.contains(&outside.display().to_string()));
+}

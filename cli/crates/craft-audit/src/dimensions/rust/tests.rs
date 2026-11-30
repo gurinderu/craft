@@ -32,11 +32,6 @@ fn a_library_meant_for_publishing_is_one_whose_package_publishes_and_has_a_lib()
         lib("b/Cargo.toml", "[package]\nname = \"b\"\n[lib]\n").as_deref(),
         Some("b (b/Cargo.toml)")
     );
-    let inherited = "[package]\nname = \"a\"\npublish.workspace = true\n";
-    assert!(
-        lib("a/Cargo.toml", inherited).is_some(),
-        "inherited counts as meant for it"
-    );
     let registries = "[package]\nname = \"a\"\npublish = [\"mine\"]\n";
     assert!(lib("a/Cargo.toml", registries).is_some());
     for none in [
@@ -52,6 +47,30 @@ fn a_library_meant_for_publishing_is_one_whose_package_publishes_and_has_a_lib()
         None,
         "a binary only: no lib"
     );
+}
+
+#[test]
+fn inherited_publication_uses_the_nearest_workspace_even_outside_the_audited_path() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("nested/a")).unwrap();
+    let member = "[package]\nname = \"a\"\npublish.workspace = true\n[lib]\n";
+    let root = d.path().join("Cargo.toml");
+    for publish in ["false", "[]", "true", "[\"private\"]"] {
+        std::fs::write(&root, format!("[workspace.package]\npublish = {publish}\n")).unwrap();
+        assert_eq!(
+            published_lib(d.path(), "nested/a/Cargo.toml", member).is_some(),
+            matches!(publish, "true" | "[\"private\"]"),
+            "{publish}"
+        );
+    }
+    std::fs::write(
+        d.path().join("nested/Cargo.toml"),
+        "[workspace.package]\npublish = false\n",
+    )
+    .unwrap();
+    assert!(published_lib(d.path(), "nested/a/Cargo.toml", member).is_none());
+    let own = member.replace("publish.workspace = true", "publish = true");
+    assert!(published_lib(d.path(), "nested/a/Cargo.toml", &own).is_some());
 }
 
 #[test]

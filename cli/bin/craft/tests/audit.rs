@@ -75,8 +75,27 @@ pub(crate) fn craft(s: &Scratch, args: &[&str]) -> Output {
         .env("CLAUDE_CODE_SESSION_ID", "s-9")
         // No code graph is asked unless a test puts one in place.
         .env("CRAFT_CODE_GRAPH", "")
+        .env(
+            "CRAFT_ROOT",
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."),
+        )
         .output()
         .unwrap()
+}
+
+pub(crate) fn attested(s: &Scratch, id: &str) -> Value {
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(s.run.join("state.json")).unwrap()).unwrap();
+    let task = state["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id)
+        .unwrap();
+    for path in task["rubricFiles"].as_array().unwrap() {
+        std::fs::read_to_string(path.as_str().unwrap()).unwrap();
+    }
+    serde_json::json!({"lens": "l", "findings": [], "rubricRead": task["rubricFiles"]})
 }
 
 pub(crate) fn ok(out: &Output) -> Value {

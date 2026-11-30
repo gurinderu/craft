@@ -458,6 +458,9 @@ with `lock/ticket.rs` validating immutable names. The writes made after a run â€
 The JavaScript counterparts are `integrations/shared/filing-transaction.mjs`, `integrations/shared/index-turn.mjs` and `integrations/shared/process-identity.mjs` (direct Linux reads,
 cached-binary queries on macOS/Windows); `tests/lock_interop.rs` exercises both lock callers, and
 `bin/craft/tests/process_identity.rs` exercises the real helper and Node admission across native platforms.
+Audit task criteria are bound at dispatch by `cli/crates/craft-audit/src/prompts/rubric.rs`:
+installed skill files and their local Markdown dependencies, retained in task marks for prompt
+rendering and answer validation. Its tests sit in `prompts/rubric/tests.rs` and `step/tests/rubric.rs`.
 The toolchain is pinned in `cli/rust-toolchain.toml`;
 CI's `rust` job runs `cargo fmt --check`, `cargo clippy` at zero warnings and `cargo test`, and checks that the
 parity files the CLI owns (`verify-cases.json`, `plan-cases.json`, `prompt-cases.json`) regenerate unchanged, apart

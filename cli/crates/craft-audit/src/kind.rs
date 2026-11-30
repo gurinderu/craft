@@ -30,7 +30,7 @@ pub struct Nothing {}
 
 impl craft_step::Kind for AuditKind {
     type Agent = craft_review::agent::AgentKind;
-    type Marks = Nothing;
+    type Marks = crate::prompts::rubric::Rubric;
     type Flags = Nothing;
 
     fn tag(&self) -> &'static str {
@@ -45,11 +45,12 @@ impl craft_step::Kind for AuditKind {
     fn blocked(task: &craft_step::Task<Self>, answer: &Value) -> Option<String> {
         craft_review::blocked::said(&task.schema, answer)
             .map(|why| craft_review::blocked::failure(&why))
+            .or_else(|| crate::prompts::rubric::unread(task, answer))
     }
 
     /// A verifier's answer carries every finding of its batch exactly once, as the review holds
     /// its batches; one that skips, repeats or misnumbers a finding is refused and asked again. A
-    /// dimension's names what it read and ran: one with blank `evidence` is refused and asked
+    /// dimension's names what it read and ran: one without an `Evidence:` line is refused and asked
     /// again, never read as a dimension that ran.
     fn check(task: &craft_step::Task<Self>, answer: &Value) -> Result<Value, String> {
         let answer = craft_step::validate::check(&task.schema, Some(answer))?;
@@ -59,8 +60,8 @@ impl craft_step::Kind for AuditKind {
             }
             Self::Dimension { .. } if !has_evidence(&answer) => {
                 return Err(
-                    "`evidence` is blank: name what you read and what you ran over the audited \
-                     scope"
+                    "`evidence` needs an Evidence: line with content: name what you read and \
+                     what you ran over the audited scope"
                         .into(),
                 );
             }
@@ -70,13 +71,19 @@ impl craft_step::Kind for AuditKind {
     }
 }
 
-/// Whether a dimension's `answer` names what it read and ran.
+/// Whether a dimension's `answer` carries a nonempty `Evidence:` line (realm @nick/craft, #92).
 #[must_use]
 pub fn has_evidence(answer: &Value) -> bool {
     answer
         .get("evidence")
         .and_then(Value::as_str)
-        .is_some_and(|e| !e.trim().is_empty())
+        .is_some_and(|e| {
+            e.lines().any(|line| {
+                line.trim_start()
+                    .strip_prefix("Evidence:")
+                    .is_some_and(|content| !content.trim().is_empty())
+            })
+        })
 }
 
 #[cfg(test)]
@@ -116,10 +123,22 @@ mod tests {
         assert_eq!(json!(dim)["name"], "architecture");
         let task = Task::new("d".into(), "d".into(), "p".into(), Model::Opus, schema, dim);
         let with = |e: &str| json!({"lens": "architecture", "findings": [], "evidence": e});
-        AuditKind::check(&task, &with("Evidence: read src/")).unwrap();
-        for blank in ["", "  \n"] {
+        for valid in [
+            "Evidence: read src/",
+            "Summary\n  Evidence: read src/\nDone",
+        ] {
+            AuditKind::check(&task, &with(valid)).unwrap();
+        }
+        for blank in [
+            "",
+            "  \n",
+            "done",
+            "Evidence:",
+            "Evidence: \nDone",
+            "No Evidence: read src/",
+        ] {
             let why = AuditKind::check(&task, &with(blank)).unwrap_err();
-            assert!(why.contains("`evidence` is blank"), "{why}");
+            assert!(why.contains("Evidence: line with content"), "{why}");
         }
         let missing = json!({"lens": "architecture", "findings": []});
         AuditKind::check(&task, &missing).unwrap_err();
