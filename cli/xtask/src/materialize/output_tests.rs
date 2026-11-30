@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
@@ -13,29 +14,124 @@ fn refused(run: Run, root: &Path, into: &Path) {
     assert!(!ran.err.is_empty());
 }
 
-pub(super) fn fresh(root: &Path, host: &str, manifest: &str, run: Run) {
-    let scratch = dir();
-    let into = scratch.path().join("new/parent");
-    let package = into.join(host);
+fn laid(run: Run, root: &Path, into: &Path, host: &str) {
     let ran = run(root, &["--lay", into.to_str().unwrap()]);
     assert_eq!(ran.code, 0, "{}", ran.err);
-    assert_eq!(ran.out, format!("{}\n", package.display()));
-    let file = package.join(manifest);
-    assert!(file.is_file());
-    let stale = package.join("stale");
-    fs::write(&stale, "keep stale").unwrap();
-    fs::write(&file, "keep manifest").unwrap();
-    refused(run, root, &into);
-    assert_eq!(fs::read_to_string(stale).unwrap(), "keep stale");
-    assert_eq!(fs::read_to_string(&file).unwrap(), "keep manifest");
+    assert_eq!(ran.out, format!("{}\n", into.join(host).display()));
+}
 
-    let sentinel = scratch.path().join("sentinel");
-    fs::write(&sentinel, "untouched").unwrap();
-    fs::remove_file(&file).unwrap();
-    symlink(&sentinel, &file).unwrap();
-    refused(run, root, &into);
-    assert_eq!(fs::read_to_string(sentinel).unwrap(), "untouched");
-    assert!(file.is_symlink());
+/// Every entry under `dir`, by relative path, with its bytes or link target, so two snapshots compare whole.
+fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(at) = todo.pop() {
+        for entry in fs::read_dir(&at).unwrap() {
+            let path = entry.unwrap().path();
+            let rel = path.strip_prefix(dir).unwrap().display().to_string();
+            let meta = fs::symlink_metadata(&path).unwrap();
+            if meta.file_type().is_symlink() {
+                out.push((
+                    rel,
+                    fs::read_link(&path).unwrap().into_os_string().into_vec(),
+                ));
+            } else if meta.is_dir() {
+                out.push((rel, Vec::new()));
+                todo.push(path);
+            } else {
+                out.push((rel, fs::read(&path).unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+pub(super) fn fresh(root: &Path, host: &str, manifest: &str, run: Run) {
+    let scratch = dir();
+    let alias = scratch.path().join("alias");
+    let real = scratch.path().join("real");
+    fs::create_dir(&real).unwrap();
+    symlink(&real, &alias).unwrap();
+    let into = alias.join("new/parent");
+    let package = into.join(host);
+    laid(run, root, &into, host);
+    assert!(package.join(manifest).is_file());
+    assert_eq!(fs::read_dir(&into).unwrap().count(), 1, "no stage left");
+}
+
+/// A destination laid before is replaced whole: its stale files go, and no link in it is written through — neither
+/// `file` (in the package, then in the checkout), turned into a link to its source, nor `skills/`, a link outside.
+pub(super) fn reused(root: &Path, host: &str, file: (&str, &str), run: Run) {
+    let scratch = dir();
+    let into = scratch.path().join("into");
+    let package = into.join(host);
+    laid(run, root, &into, host);
+    let first = snapshot(&package);
+
+    fs::write(package.join("stale"), "stale").unwrap();
+    let source = root.join(file.1);
+    let source_before = fs::read(&source).unwrap();
+    fs::remove_file(package.join(file.0)).unwrap();
+    symlink(&source, package.join(file.0)).unwrap();
+    let outside = scratch.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("sentinel"), "untouched").unwrap();
+    fs::remove_dir_all(package.join("skills")).unwrap();
+    symlink(&outside, package.join("skills")).unwrap();
+
+    laid(run, root, &into, host);
+    assert_eq!(
+        snapshot(&package),
+        first,
+        "the layout is the first one again"
+    );
+    assert_eq!(
+        snapshot(&outside),
+        [("sentinel".to_owned(), b"untouched".to_vec())]
+    );
+    assert_eq!(fs::read(&source).unwrap(), source_before);
+    assert_eq!(fs::read_dir(&into).unwrap().count(), 1, "no stage left");
+}
+
+/// A destination that is itself a link is refused, its target untouched and nothing laid.
+pub(super) fn linked(root: &Path, host: &str, run: Run) {
+    let scratch = dir();
+    let outside = scratch.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("sentinel"), "untouched").unwrap();
+    let file = scratch.path().join("file");
+    fs::write(&file, "untouched").unwrap();
+    let into = scratch.path().join("into");
+    fs::create_dir(&into).unwrap();
+    let package = into.join(host);
+    for target in [&outside, &file] {
+        let before = snapshot(scratch.path());
+        symlink(target, &package).unwrap();
+        refused(run, root, &into);
+        assert!(package.is_symlink());
+        fs::remove_file(&package).unwrap();
+        assert_eq!(snapshot(scratch.path()), before);
+    }
+}
+
+/// A layout that fails part way leaves the previous package byte for byte; the same command then succeeds.
+pub(super) fn retry(root: &Path, host: &str, needed: &str, manifest: &str, run: Run) {
+    let scratch = dir();
+    let into = scratch.path();
+    let package = into.join(host);
+    laid(run, root, into, host);
+    fs::write(package.join("stale"), "stale").unwrap();
+    let before = snapshot(into);
+    let source = root.join(needed);
+    let saved = fs::read(&source).unwrap();
+    fs::remove_file(&source).unwrap();
+    refused(run, root, into);
+    assert_eq!(snapshot(into), before);
+    fs::write(source, saved).unwrap();
+    laid(run, root, into, host);
+    assert!(package.join(manifest).is_file());
+    assert!(!package.join("stale").exists());
+    assert_eq!(fs::read_dir(into).unwrap().count(), 1);
 }
 
 pub(super) fn overlap(root: &Path, host: &str, run: Run) {

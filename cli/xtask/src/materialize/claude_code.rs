@@ -13,12 +13,13 @@ pub const DELIVERY: &str = "integrations/claude-code";
 /// A copy of `root`'s Claude Code delivery under `into` with every symlink dereferenced, as an install from a clone
 /// with symlinks lays it out: everything but the authored engines (`src/`, which ship built in `workflows/`).
 pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
-    let copy = super::output::create(root, into, "claude-code")?;
-    let delivery = root.join(DELIVERY);
-    for name in names(&delivery)? {
-        if name != "src" {
-            copy_dereferenced(&delivery.join(&name), &copy.join(&name))?;
+    super::output::lay(root, into, "claude-code", |copy| {
+        let delivery = root.join(DELIVERY);
+        for name in names(&delivery)? {
+            if name != "src" {
+                copy_dereferenced(&delivery.join(&name), &copy.join(&name))?;
+            }
         }
-    }
-    Ok(copy)
+        Ok(())
+    })
 }

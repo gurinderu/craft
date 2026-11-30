@@ -90,18 +90,22 @@ pub fn release_version(root: &Path) -> Result<String, String> {
 /// The package laid out under `into`; its root.
 pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
     let files = package_files(root)?;
-    let out = super::output::create(root, into, "opencode")?;
-    for file in &files {
+    super::output::lay(root, into, "opencode", |out| {
+        write_package(root, out, &files)
+    })
+}
+
+fn write_package(root: &Path, out: &Path, files: &[String]) -> Result<(), String> {
+    for file in files {
         let to = out.join(file);
         if let Some(dir) = to.parent() {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         copy_dereferenced(&root.join(file), &to)?;
     }
-    let json = package_json(&files, &release_version(root)?)?;
+    let json = package_json(files, &release_version(root)?)?;
     let at = out.join("package.json");
-    fs::write(&at, json).map_err(|e| format!("{}: {e}", at.display()))?;
-    Ok(out)
+    fs::write(&at, json).map_err(|e| format!("{}: {e}", at.display()))
 }
 
 /// The `integrations/shared/*.mjs` scripts the Markdown among `files` (relative to `root`) names, sorted: a shipped

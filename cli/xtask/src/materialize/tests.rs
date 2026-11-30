@@ -50,13 +50,33 @@ fn run(root: &Path, args: &[&str]) -> Ran {
 }
 
 #[test]
-fn lay_requires_a_fresh_package_directory() {
+fn lay_can_retry_after_a_copy_fails() {
+    super::output_tests::retry(repo().path(), "claude-code", "README.md", "README.md", run);
+}
+
+#[test]
+fn lay_makes_a_new_package_directory() {
     super::output_tests::fresh(
         repo().path(),
         "claude-code",
         ".claude-plugin/plugin.json",
         run,
     );
+}
+
+#[test]
+fn lay_replaces_a_previous_package_without_following_its_links() {
+    super::output_tests::reused(
+        repo().path(),
+        "claude-code",
+        ("README.md", "README.md"),
+        run,
+    );
+}
+
+#[test]
+fn lay_refuses_a_package_directory_that_is_a_link() {
+    super::output_tests::linked(repo().path(), "claude-code", run);
 }
 
 #[test]
