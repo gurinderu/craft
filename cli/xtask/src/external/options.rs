@@ -6,6 +6,9 @@ use regex::Regex;
 
 use super::patterns::operator;
 
+#[cfg(test)]
+mod tests;
+
 pub const USAGE: &str = "usage: cargo xtask match-external-findings --repo <owner/name> --pr <n> [--pr <n>…] \
 [--reviewer <login>[,<login>…]] [--id-regex <re>] [--exclude-regex <re>] [--sev-regex <re>] [--runs-dir <dir>] \
 [--project <checkout>] [--cache-dir <dir>] [--decisions <file>] [--json <file>]";
@@ -40,15 +43,22 @@ pub struct Opts {
     pub json: Option<String>,
 }
 
+fn unexpected_positional(arg: &str) -> String {
+    format!("Unexpected argument '{arg}'. This command does not take positional arguments")
+}
+
 /// Each option and its values, in the order given.
 fn pairs(argv: &[String]) -> Result<Vec<(&'static str, String)>, String> {
     let mut out = Vec::new();
     let mut it = argv.iter();
     while let Some(arg) = it.next() {
-        let Some(opt) = arg.strip_prefix("--").filter(|o| !o.is_empty()) else {
-            return Err(format!(
-                "Unexpected argument '{arg}'. This command does not take positional arguments"
-            ));
+        let opt = match arg.strip_prefix("--") {
+            Some("") => match it.next() {
+                Some(first) => return Err(unexpected_positional(first)),
+                None => break,
+            },
+            Some(opt) => opt,
+            None => return Err(unexpected_positional(arg)),
         };
         let (name, inline) = match opt.split_once('=') {
             Some((n, v)) => (n, Some(v.to_owned())),
