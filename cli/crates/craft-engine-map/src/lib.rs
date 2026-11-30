@@ -46,6 +46,10 @@ pub enum LookupError {
     InvalidDigit(char),
     #[error("a VLQ number runs past the end of segment '{0}'")]
     IncompleteSegment(String),
+    #[error("a Base64 VLQ field exceeds 64 bits")]
+    VlqOverflow,
+    #[error("source map coordinate is out of range")]
+    CoordinateOverflow,
     #[error(
         "{file}:{line}:{column} maps to no source — the banner (meta, the version stamp) and the closing call of __run are not mapped"
     )]
