@@ -19,6 +19,8 @@ export default {
   vitest: { config: ['integrations/shared/config/vitest.config.mjs'] },
   workspaces: {
     '.': {
+      // opencode-install.test.mjs uses the POSIX mkfifo utility to create a real named pipe.
+      ignoreBinaries: ['mkfifo'],
       entry: [
         'integrations/claude-code/src/*.js!',
         // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime): not
