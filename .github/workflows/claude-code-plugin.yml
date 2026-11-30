@@ -49,8 +49,9 @@ jobs:
       # The materializer is cli/xtask (`cargo xtask materialize-claude-code`), so the job needs the CLI's toolchain —
       # the same pin as ci.yml's rust job, which cli/rust-toolchain.toml names, with the components it lists, which
       # rustup would otherwise have to add itself.
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
+          toolchain: '1.99.0'
           components: rustfmt, clippy
       # Only a release tag is published: vX.Y.Z, a tag on the remote at the checked-out commit, and the plugin.json
       # it carries at that version. Anything else fails here, before the branch is touched.
