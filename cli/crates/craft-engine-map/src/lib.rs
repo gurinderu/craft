@@ -6,7 +6,8 @@
 //! source line — for an engine that ships no map, the shipped file's own line and its text. Columns and the cut of a
 //! long line count UTF-16 code units, as the harness and the map do.
 
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 
 mod harness;
 mod place;
@@ -16,6 +17,57 @@ pub use place::{Place, locate};
 
 pub const USAGE: &str = "usage: craft engine-map <engine> workflow.js:<line>:<column>   (as the Workflow tool reports it; a bare <line>:<column> is a line of workflows/<engine>.js itself)";
 
+/// A bad invocation, or a valid position whose source could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum ReadError {
+    #[error("{USAGE}")]
+    Usage,
+    #[error(transparent)]
+    Lookup(#[from] LookupError),
+}
+
+/// What prevented a position from resolving to a source or shipped line.
+#[derive(Debug, thiserror::Error)]
+pub enum LookupError {
+    #[error("{path}: {source}", path = path.display())]
+    ReadFile { path: PathBuf, source: io::Error },
+    #[error("{0}")]
+    Io(#[from] io::Error),
+    #[error(
+        "{file}.map is absent — {file} is not bundled (or no such engine): read the position in that file itself"
+    )]
+    MissingMap { file: String, source: io::Error },
+    #[error("{file}: {source}")]
+    Json {
+        file: String,
+        source: serde_json::Error,
+    },
+    #[error("not a Base64 VLQ digit: '{0}'")]
+    InvalidDigit(char),
+    #[error("a VLQ number runs past the end of segment '{0}'")]
+    IncompleteSegment(String),
+    #[error(
+        "{file}:{line}:{column} maps to no source — the banner (meta, the version stamp) and the closing call of __run are not mapped"
+    )]
+    NoSource {
+        file: String,
+        line: usize,
+        column: usize,
+    },
+    #[error("line {line} is past the end of {file} ({count} lines)")]
+    PastEnd {
+        line: usize,
+        file: String,
+        count: usize,
+    },
+    #[error(
+        "workflow.js:{0} is the wrapper line that stands in for meta — the harness's own line, not the engine's"
+    )]
+    WrapperLine(usize),
+    #[error("workflow.js:{0}: file line is out of range")]
+    LineOverflow(usize),
+}
+
 /// `<line>:<column>` and whether it was given as `workflow.js:…`; `None` when it is neither form.
 #[must_use]
 pub fn position(at: &str) -> Option<(bool, usize, usize)> {
@@ -24,20 +76,22 @@ pub fn position(at: &str) -> Option<(bool, usize, usize)> {
         .map_or((false, at), |r| (true, r));
     let (line, column) = rest.split_once(':')?;
     let number = |s: &str| {
-        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| s.parse().unwrap_or(usize::MAX))
+        s.bytes().all(|b| b.is_ascii_digit()).then_some(())?;
+        s.parse().ok()
     };
     Some((harness, number(line)?, number(column)?))
 }
 
 /// The lines to print for `engine` at `at` (`workflow.js:<line>:<column>` or `<line>:<column>`) under the plugin
-/// `root`; `Err(None)` when `at` is neither form, `Err(Some(why))` when it reads back to nothing.
+/// `root`.
 ///
 /// # Errors
-/// When the position is malformed, or no source and no shipped line is there to read.
-pub fn read(root: &Path, engine: &str, at: &str) -> Result<Vec<String>, Option<String>> {
-    let (harness, line, column) = position(at).filter(|_| !engine.is_empty()).ok_or(None)?;
-    place::report(root, engine, harness, line, column).map_err(Some)
+/// [`ReadError::Usage`] for an empty engine or malformed position, [`ReadError::Lookup`] when it cannot be resolved.
+pub fn read(root: &Path, engine: &str, at: &str) -> Result<Vec<String>, ReadError> {
+    let (harness, line, column) = position(at)
+        .filter(|_| !engine.is_empty())
+        .ok_or(ReadError::Usage)?;
+    Ok(place::report(root, engine, harness, line, column)?)
 }
 
 #[cfg(test)]

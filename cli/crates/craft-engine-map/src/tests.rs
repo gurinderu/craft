@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::harness::{Span, file_line, meta_span};
 use crate::place::report;
 use crate::vlq::{SourceMap, decode_mappings, decode_vlq, original_position};
-use crate::{locate, position, read};
+use crate::{LookupError, ReadError, locate, position, read};
 
 /// The checkout: its engines ship in integrations/claude-code/workflows/ beside the sources their maps name.
 fn checkout() -> &'static Path {
@@ -16,9 +16,12 @@ fn base64_vlq_numbers_decode_with_their_sign_and_continuation_bits() {
     assert_eq!(decode_vlq("CDEF").unwrap(), [1, -1, 2, -2]);
     assert_eq!(decode_vlq("gB").unwrap(), [16]);
     assert_eq!(decode_vlq("2HwmB").unwrap(), [123, 616]);
-    assert_eq!(decode_vlq("A!").unwrap_err(), "not a Base64 VLQ digit: '!'");
     assert_eq!(
-        decode_vlq("g").unwrap_err(),
+        decode_vlq("A!").unwrap_err().to_string(),
+        "not a Base64 VLQ digit: '!'"
+    );
+    assert_eq!(
+        decode_vlq("g").unwrap_err().to_string(),
         "a VLQ number runs past the end of segment 'g'"
     );
 }
@@ -94,17 +97,26 @@ fn a_position_in_the_review_bundle_reads_back_to_the_engines_own_line_and_to_sha
 fn the_command_says_plainly_what_it_cannot_read() {
     let banner = report(checkout(), "review", false, 1, 1).unwrap_err();
     assert!(
-        banner.contains("maps to no source — the banner"),
+        banner
+            .to_string()
+            .contains("maps to no source — the banner"),
         "{banner}"
     );
     let none = report(checkout(), "no-such-engine", false, 1, 1).unwrap_err();
     assert!(
-        none.starts_with("integrations/claude-code/workflows/no-such-engine.js.map is absent"),
+        none.to_string()
+            .starts_with("integrations/claude-code/workflows/no-such-engine.js.map is absent"),
         "{none}"
     );
-    assert_eq!(read(checkout(), "", "1:1"), Err(None), "no engine");
-    assert_eq!(read(checkout(), "review", "twelve"), Err(None));
-    assert!(matches!(read(checkout(), "review", "1:1"), Err(Some(why)) if why.contains("banner")));
+    assert!(matches!(read(checkout(), "", "1:1"), Err(ReadError::Usage)));
+    assert!(matches!(
+        read(checkout(), "review", "twelve"),
+        Err(ReadError::Usage)
+    ));
+    assert!(matches!(
+        read(checkout(), "review", "1:1"),
+        Err(ReadError::Lookup(LookupError::NoSource { .. }))
+    ));
     assert_eq!(position("workflow.js:12:3"), Some((true, 12, 3)));
     assert_eq!(position("12:3"), Some((false, 12, 3)));
     for bad in [
@@ -125,6 +137,80 @@ fn the_command_says_plainly_what_it_cannot_read() {
 const SHAPE: &str = "export const meta = {\n  name: 'x',\n  description: 'a } and a { in a string, `and` \\' quotes',\n  phases: [{ title: 'T', detail: \"d}\" }],\n};\nfunction body(){return 1}\nreturn await __run();";
 
 #[test]
+fn decimal_coordinates_stop_at_usize_max() {
+    let max = usize::MAX;
+    let beyond = max as u128 + 1;
+    assert_eq!(position(&format!("{max}:{max}")), Some((false, max, max)));
+    assert_eq!(position(&format!("workflow.js:{beyond}:1")), None);
+    assert_eq!(position(&format!("1:{beyond}")), None);
+}
+
+#[test]
+fn map_reads_keep_the_underlying_json_and_io_errors() {
+    use std::error::Error;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("workflows");
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("bad.js.map");
+    std::fs::write(&file, "{").unwrap();
+    let malformed = read(root.path(), "bad", "1:1").unwrap_err();
+    assert!(
+        malformed
+            .source()
+            .unwrap()
+            .downcast_ref::<serde_json::Error>()
+            .unwrap()
+            .is_eof()
+    );
+    std::fs::write(&file, [0xff]).unwrap();
+    let unreadable = locate(root.path(), "bad", 1, 1).unwrap_err();
+    assert_eq!(
+        unreadable
+            .source()
+            .unwrap()
+            .downcast_ref::<std::io::Error>()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn harness_shift_refuses_the_first_unrepresentable_file_line() {
+    let (root, _) = map_less(); // meta occupies four lines: the shift is three.
+    let max = usize::MAX;
+    let lookup = |line| read(root.path(), "fenced", &format!("workflow.js:{line}:1")).unwrap_err();
+    assert!(
+        matches!(lookup(max - 3), ReadError::Lookup(LookupError::PastEnd { line, .. }) if line == max)
+    );
+    assert!(
+        matches!(lookup(max - 2), ReadError::Lookup(LookupError::LineOverflow(line)) if line == max - 2)
+    );
+}
+
+#[test]
+fn both_reads_of_an_unreadable_shipped_engine_keep_the_io_cause() {
+    use std::error::Error;
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("workflows/bad.js");
+    std::fs::create_dir_all(&file).unwrap();
+    let expected = std::fs::read(&file).unwrap_err();
+    for (at, message) in [
+        ("workflow.js:1:1", expected.to_string()),
+        ("1:1", format!("workflows/bad.js: {expected}")),
+    ] {
+        let error = read(root.path(), "bad", at).unwrap_err();
+        assert_eq!(error.to_string(), message);
+        let cause = error
+            .source()
+            .unwrap()
+            .downcast_ref::<std::io::Error>()
+            .unwrap();
+        assert_eq!(cause.kind(), expected.kind());
+    }
+}
+
+#[test]
 fn the_meta_statement_spans_its_lines_braces_and_quotes_inside_its_strings_included() {
     assert_eq!(meta_span(SHAPE), Some(Span { start: 1, end: 5 }));
     assert_eq!(
@@ -143,22 +229,25 @@ fn the_meta_statement_spans_its_lines_braces_and_quotes_inside_its_strings_inclu
 #[test]
 fn a_harness_line_after_meta_is_the_file_line_shifted_by_the_meta_lines_less_the_wrapper_line() {
     assert_eq!(
-        file_line(SHAPE, 2),
-        Some(6),
+        file_line(SHAPE, 2).unwrap(),
+        6,
         "the body line right after a five-line meta"
     );
-    assert_eq!(file_line(SHAPE, 3), Some(7));
-    assert_eq!(
+    assert_eq!(file_line(SHAPE, 3).unwrap(), 7);
+    assert!(matches!(
         file_line(SHAPE, 1),
-        None,
-        "the wrapper line that stands in for meta"
-    );
+        Err(LookupError::WrapperLine(1))
+    ));
     assert_eq!(
-        file_line(&format!("// lead\n{SHAPE}"), 1),
-        Some(1),
+        file_line(&format!("// lead\n{SHAPE}"), 1).unwrap(),
+        1,
         "a line before meta is not shifted"
     );
-    assert_eq!(file_line("function f(){}", 1), Some(1), "no meta, no shift");
+    assert_eq!(
+        file_line("function f(){}", 1).unwrap(),
+        1,
+        "no meta, no shift"
+    );
 }
 
 #[test]
@@ -181,7 +270,10 @@ fn a_workflow_js_position_is_the_harness_numbering_of_the_real_bundle() {
         "{via_harness:?}"
     );
     let wrapper = report(checkout(), "review", true, span.start, 1).unwrap_err();
-    assert!(wrapper.contains("stands in for meta"), "{wrapper}");
+    assert!(
+        wrapper.to_string().contains("stands in for meta"),
+        "{wrapper}"
+    );
 }
 
 /// A map-less engine — one built with `SOURCE_MAPS` off ships none (realm @nick/craft, #348) — in a checkout of its
@@ -231,11 +323,12 @@ fn a_map_less_engine_is_pointed_at_its_own_shifted_file_line_with_that_lines_tex
     assert!(
         report(root.path(), "fenced", true, span.start, 1)
             .unwrap_err()
+            .to_string()
             .contains("stands in for meta")
     );
     let past = report(root.path(), "fenced", false, 99, 1).unwrap_err();
     assert_eq!(
-        past,
+        past.to_string(),
         "line 99 is past the end of integrations/claude-code/workflows/fenced.js (12 lines)"
     );
 }
@@ -303,7 +396,7 @@ fn the_gates_javascript_reader_reads_every_shipped_map_as_this_one() {
             usize::try_from(c).unwrap(),
         ) {
             Ok(p) => serde_json::json!([p.file, p.line, p.column, p.text]),
-            Err(why) => serde_json::json!([why]),
+            Err(why) => serde_json::json!([why.to_string()]),
         };
         assert_eq!(&ours, j, "{a}");
     }

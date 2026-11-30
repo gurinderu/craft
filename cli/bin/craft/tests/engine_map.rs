@@ -93,3 +93,33 @@ fn a_bad_command_line_or_no_root_is_exit_2_and_an_unread_position_exit_1() {
     );
     assert!(banner.stdout.is_empty());
 }
+
+#[test]
+fn an_oversized_coordinate_is_usage_but_an_overflowing_harness_shift_is_a_lookup_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("workflows");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(
+        dir.join("sample.js"),
+        "export const meta = {\n name: 'x'\n}\ncode",
+    )
+    .unwrap();
+    let max = usize::MAX;
+    let beyond = max as u128 + 1;
+    for at in [format!("workflow.js:{beyond}:1"), format!("4:{beyond}")] {
+        let out = craft(&["sample", &at], Some(root.path()));
+        assert_eq!(out.status.code(), Some(2), "{at}");
+        assert_eq!(text(&out.stderr), format!("{}\n", craft_engine_map::USAGE));
+        assert!(out.stdout.is_empty());
+    }
+    let out = craft(
+        &["sample", &format!("workflow.js:{max}:1")],
+        Some(root.path()),
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        format!("workflow.js:{max}: file line is out of range\n")
+    );
+    assert!(out.stdout.is_empty());
+}

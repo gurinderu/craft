@@ -41,11 +41,11 @@ pub fn engine_map(args: &EngineMapArgs) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Err(None) => {
+        Err(craft_engine_map::ReadError::Usage) => {
             writeln!(err, "{}", craft_engine_map::USAGE)?;
             Ok(ExitCode::from(2))
         }
-        Err(Some(why)) => {
+        Err(craft_engine_map::ReadError::Lookup(why)) => {
             writeln!(err, "{why}")?;
             Ok(ExitCode::FAILURE)
         }

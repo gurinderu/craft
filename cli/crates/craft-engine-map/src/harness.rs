@@ -77,10 +77,14 @@ pub fn meta_span(text: &str) -> Option<Span> {
     })
 }
 
-/// The file line the harness calls `line`; `None` for the wrapper line that stands where meta was.
-pub fn file_line(text: &str, line: usize) -> Option<usize> {
+/// The file line the harness calls `line`, excluding the wrapper that stands where meta was.
+pub fn file_line(text: &str, line: usize) -> Result<usize, crate::LookupError> {
     let Some(span) = meta_span(text).filter(|s| line >= s.start) else {
-        return Some(line);
+        return Ok(line);
     };
-    (line != span.start).then(|| line + span.end - span.start)
+    if line == span.start {
+        return Err(crate::LookupError::WrapperLine(line));
+    }
+    line.checked_add(span.end - span.start)
+        .ok_or(crate::LookupError::LineOverflow(line))
 }

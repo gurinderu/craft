@@ -3,14 +3,14 @@
 
 use std::path::Path;
 
-use crate::{harness, vlq};
+use crate::{LookupError, harness, vlq};
 
 /// Where the engines ship under `root`, relative to it: workflows/ in an installed copy, the delivery's in a checkout.
-fn workflows_dir(root: &Path) -> &'static str {
-    if root.join("workflows").exists() {
-        "workflows"
+fn workflows_dir(root: &Path) -> std::io::Result<&'static str> {
+    if root.join("workflows").try_exists()? {
+        Ok("workflows")
     } else {
-        "integrations/claude-code/workflows"
+        Ok("integrations/claude-code/workflows")
     }
 }
 
@@ -45,22 +45,32 @@ pub struct Place {
 ///
 /// # Errors
 /// When the engine ships no map, the map does not read, or the position maps to no source.
-pub fn locate(root: &Path, engine: &str, line: usize, column: usize) -> Result<Place, String> {
-    let (name, dir) = (engine_name(engine), workflows_dir(root));
-    let map_file = root.join(dir).join(format!("{name}.js.map"));
-    if !map_file.exists() {
-        return Err(format!(
-            "{dir}/{name}.js.map is absent — {dir}/{name}.js is not bundled (or no such engine): read the position in that file itself"
-        ));
-    }
-    let text =
-        std::fs::read_to_string(&map_file).map_err(|e| format!("{}: {e}", map_file.display()))?;
-    let map: vlq::SourceMap =
-        serde_json::from_str(&text).map_err(|e| format!("{dir}/{name}.js.map: {e}"))?;
-    let at = vlq::original_position(&map, line, column)?.ok_or_else(|| {
-        format!(
-            "{dir}/{name}.js:{line}:{column} maps to no source — the banner (meta, the version stamp) and the closing call of __run are not mapped"
-        )
+pub fn locate(root: &Path, engine: &str, line: usize, column: usize) -> Result<Place, LookupError> {
+    let file = format!("{}/{}.js", workflows_dir(root)?, engine_name(engine));
+    locate_file(root, &file, line, column)
+}
+
+fn locate_file(root: &Path, file: &str, line: usize, column: usize) -> Result<Place, LookupError> {
+    let map_file = format!("{file}.map");
+    let path = root.join(&map_file);
+    let text = std::fs::read_to_string(&path).map_err(|source| {
+        if source.kind() == std::io::ErrorKind::NotFound {
+            LookupError::MissingMap {
+                file: file.to_owned(),
+                source,
+            }
+        } else {
+            LookupError::ReadFile { path, source }
+        }
+    })?;
+    let map: vlq::SourceMap = serde_json::from_str(&text).map_err(|source| LookupError::Json {
+        file: map_file,
+        source,
+    })?;
+    let at = vlq::original_position(&map, line, column)?.ok_or_else(|| LookupError::NoSource {
+        file: file.to_owned(),
+        line,
+        column,
     })?;
     // A map's sources are relative to workflows/ in the installed layout, where the build places its outfile, so the
     // source's place under `root` is the same in an installed copy and in a checkout.
@@ -82,15 +92,22 @@ pub fn locate(root: &Path, engine: &str, line: usize, column: usize) -> Result<P
 
 /// A line of a map-less engine as the place to read: the shipped file's own line and column, its text cut to a
 /// window around the column when long (an engine may carry lines of hundreds of characters).
-fn unmapped(root: &Path, name: &str, line: usize, column: usize) -> Result<Vec<String>, String> {
-    let dir = workflows_dir(root);
-    let all = lines(&root.join(dir).join(format!("{name}.js")))
-        .map_err(|e| format!("{dir}/{name}.js: {e}"))?;
+fn unmapped(
+    root: &Path,
+    file: &str,
+    line: usize,
+    column: usize,
+) -> Result<Vec<String>, LookupError> {
+    let all = lines(&root.join(file)).map_err(|source| LookupError::ReadFile {
+        path: file.into(),
+        source,
+    })?;
     let Some(text) = line.checked_sub(1).and_then(|i| all.get(i)) else {
-        return Err(format!(
-            "line {line} is past the end of {dir}/{name}.js ({} lines)",
-            all.len()
-        ));
+        return Err(LookupError::PastEnd {
+            file: file.to_owned(),
+            line,
+            count: all.len(),
+        });
     };
     let units: Vec<u16> = text.encode_utf16().collect();
     let cut = if units.len() <= 160 {
@@ -106,11 +123,9 @@ fn unmapped(root: &Path, name: &str, line: usize, column: usize) -> Result<Vec<S
         format!("{open}{}{close}", trim(&window))
     };
     Ok(vec![
-        format!("{dir}/{name}.js:{line}:{column}"),
+        format!("{file}:{line}:{column}"),
         format!("  {cut}"),
-        format!(
-            "  (no source map ships for {dir}/{name}.js: it is not bundled, so this is its own line)"
-        ),
+        format!("  (no source map ships for {file}: it is not bundled, so this is its own line)"),
     ])
 }
 
@@ -121,24 +136,20 @@ pub fn report(
     harness: bool,
     line: usize,
     column: usize,
-) -> Result<Vec<String>, String> {
-    let name = engine_name(engine);
-    let dir = workflows_dir(root);
-    let shipped = |ext: &str| root.join(dir).join(format!("{name}{ext}")).exists();
-    let line = if harness && shipped(".js") {
-        let text = lines(&root.join(dir).join(format!("{name}.js")))
-            .map_err(|e| e.to_string())?
-            .join("\n");
-        harness::file_line(&text, line).ok_or_else(|| {
-            format!("workflow.js:{line} is the wrapper line that stands in for meta — the harness's own line, not the engine's")
-        })?
+) -> Result<Vec<String>, LookupError> {
+    let file = format!("{}/{}.js", workflows_dir(root)?, engine_name(engine));
+    let shipped = root.join(&file);
+    let line = if harness && shipped.try_exists()? {
+        harness::file_line(&lines(&shipped)?.join("\n"), line)?
     } else {
         line
     };
-    if !shipped(".js.map") && shipped(".js") {
-        return unmapped(root, name, line, column);
-    }
-    let at = locate(root, engine, line, column)?;
+    let at = match locate_file(root, &file, line, column) {
+        Err(LookupError::MissingMap { .. }) if shipped.try_exists()? => {
+            return unmapped(root, &file, line, column);
+        }
+        result => result?,
+    };
     let mut out = vec![format!("{}:{}:{}", at.file, at.line, at.column)];
     out.extend(at.text.map(|t| format!("  {}", trim(&t))));
     Ok(out)

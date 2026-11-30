@@ -3,6 +3,8 @@
 
 use serde::Deserialize;
 
+use crate::LookupError;
+
 const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 #[derive(Debug, Deserialize)]
@@ -17,7 +19,7 @@ pub struct SourceMap {
 pub type Segment = [i64; 4];
 
 /// The Base64 VLQ numbers of one segment.
-pub fn decode_vlq(seg: &str) -> Result<Vec<i64>, String> {
+pub fn decode_vlq(seg: &str) -> Result<Vec<i64>, LookupError> {
     let mut out = Vec::new();
     let (mut value, mut shift) = (0i64, 0u32);
     for ch in seg.chars() {
@@ -25,7 +27,7 @@ pub fn decode_vlq(seg: &str) -> Result<Vec<i64>, String> {
             .ok()
             .and_then(|b| B64.iter().position(|x| *x == b))
             .and_then(|d| i64::try_from(d).ok())
-            .ok_or_else(|| format!("not a Base64 VLQ digit: '{ch}'"))?;
+            .ok_or(LookupError::InvalidDigit(ch))?;
         value += (digit & 31).checked_shl(shift).unwrap_or(0);
         if digit & 32 != 0 {
             shift += 5;
@@ -39,13 +41,13 @@ pub fn decode_vlq(seg: &str) -> Result<Vec<i64>, String> {
         (value, shift) = (0, 0);
     }
     if shift != 0 {
-        return Err(format!("a VLQ number runs past the end of segment '{seg}'"));
+        return Err(LookupError::IncompleteSegment(seg.to_owned()));
     }
     Ok(out)
 }
 
 /// Every mapped segment, per generated line, in absolute positions; a segment without a source is left out.
-pub fn decode_mappings(mappings: &str) -> Result<Vec<Vec<Segment>>, String> {
+pub fn decode_mappings(mappings: &str) -> Result<Vec<Vec<Segment>>, LookupError> {
     let (mut src, mut line, mut col) = (0, 0, 0);
     mappings
         .split(';')
@@ -82,7 +84,7 @@ pub fn original_position(
     map: &SourceMap,
     line: usize,
     column: usize,
-) -> Result<Option<Original>, String> {
+) -> Result<Option<Original>, LookupError> {
     let lines = decode_mappings(&map.mappings)?;
     let Some(segs) = line.checked_sub(1).and_then(|i| lines.get(i)) else {
         return Ok(None);
