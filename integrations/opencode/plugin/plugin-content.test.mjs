@@ -167,6 +167,7 @@ test("each Rust lens agent's file carries the review-task agent's closure, in th
     assert.ok(body.includes('On OpenCode 1.x only, if that project file is missing'), id)
     assert.ok(body.includes('${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills/<name>/SKILL.md'), id)
     assert.match(body, /start your answer with `rubric not read: <path>` and do not judge as if\s+you had read it\./, id)
+    assert.match(body, /you had read it\. [^\n]*`VERDICT: INCOMPLETE`/, id)
   }
 })
 

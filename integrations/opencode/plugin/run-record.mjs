@@ -427,6 +427,11 @@ export function auditDimensions(results) {
   return rs.map(r => {
     if (!r.ok) return { dimension: r.label, ran: false, verdict: '' }
     const raw = parseVerdict(r.text)
+    // The opening diagnostic means the rubric pass did not run, even if the lens lists other work (#714).
+    // A blocking finding can stand independently of that rubric (for example, a red CI check).
+    if (raw !== 'Block' && r.text?.trimStart().startsWith('rubric not read:')) {
+      return { dimension: r.label, ran: false, verdict: 'INCOMPLETE (not run)' }
+    }
     const verdict = raw === 'Approve' && !hasEvidence(r.text) ? 'INCOMPLETE (no evidence — claimed Approve)' : raw
     return { dimension: r.label, ran: true, verdict }
   })
@@ -484,7 +489,7 @@ export function buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText, s
     synthesized ? parseVerdict(synthesisText) : 'INCOMPLETE (not run)',
     ...dimensions.map(d => (d.ran ? asRank(d.verdict) : 'INCOMPLETE (not run)')),
   ])
-  const notRun = rs.filter(r => !r.ok).map(r => r.label)
+  const notRun = dimensions.filter(d => !d.ran).map(d => d.dimension)
   const incomplete = dimensions.filter(d => d.ran && d.verdict === 'INCOMPLETE (not run)').map(d => d.dimension)
   // Dimensions demoted for a MISSING Evidence line, kept apart from `incomplete` (tooling absent): the
   // tool may well have run — the agent just did not show its work — so lumping them together would

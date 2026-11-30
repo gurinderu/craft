@@ -153,7 +153,7 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
 3. **Findings by severity** (Critical first), each tagged with its dimension and location + a one-line fix direction.
 4. A short **"Fix first"** list of the highest-leverage items.
 
-NOT RUN (no result — the agent failed or was skipped; treat as uncovered, never a pass): ${notRun.length ? notRun.join(', ') : 'none'}
+NOT RUN (the agent failed, was skipped or reported an unread rubric; use INCOMPLETE (not run) even if its raw output claims a pass): ${notRun.length ? notRun.join(', ') : 'none'}
 COULD NOT RUN (reported back, but its tooling was absent so nothing was checked; treat as uncovered, never a pass): ${couldNotRun.length ? couldNotRun.join(', ') : 'none'}
 NO EVIDENCE (claimed a green but showed no work, so the verdict is not trusted — the tool may have run; treat as uncovered, never a pass, but do NOT assert its tooling was absent): ${noEvidence.length ? noEvidence.join(', ') : 'none'}
 

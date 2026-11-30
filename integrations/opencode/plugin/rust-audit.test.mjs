@@ -196,6 +196,39 @@ test('a dimension that answers without a verdict is not counted as having run', 
   })
 })
 
+test('an opening unread-rubric diagnostic controls the recorded dimension and the report', async () => {
+  const missing = 'rubric not read: /skills/rust-review/SKILL.md'
+  const clean = 'CHECKED: cargo fmt --check\nEvidence: ran cargo fmt --check.\nVERDICT: APPROVE'
+  await withStore(async dir => {
+    const ctx = fakeCtx(({ agent, isSynthesis }) => {
+      if (isSynthesis) return null // expose the actual per-dimension report
+      if (agent === 'rust-reviewer') return `${missing}\n${clean}`
+      if (agent === 'rust-miri') return 'rubric not read: /skills/rust-unsafe/SKILL.md\nCI red: miri #12\nVERDICT: BLOCK'
+      if (agent === 'rust-architecture-reviewer') return `Read the rubric. Example diagnostic:\n${missing}\n${clean}`
+      return clean
+    })
+    const report = await runRustAudit(ctx, {})
+    const r = record(dir)
+    assert.deepEqual(r.notRun, ['review'])
+    assert.deepEqual(
+      r.dimensions.find(d => d.dimension === 'review'),
+      { dimension: 'review', ran: false, verdict: 'INCOMPLETE (not run)' },
+    )
+    assert.ok(report.includes(`### review (INCOMPLETE (not run))\n\n${missing}`))
+    assert.match(report, /### miri \(Block\)[\s\S]*CI red: miri #12/)
+    assert.equal(r.verdict, 'Block (INCOMPLETE)')
+    assert.equal(r.dimensions.find(d => d.dimension === 'architecture')?.verdict, 'Approve')
+  })
+  await withStore(async dir => {
+    const ctx = fakeCtx(({ agent, isSynthesis }) => {
+      if (isSynthesis) return 'VERDICT: APPROVE' // even a mistaken synthesis cannot file a passing audit
+      return agent === 'rust-reviewer' ? `${missing}\n${clean}` : clean
+    })
+    await runRustAudit(ctx, {})
+    assert.equal(record(dir).verdict, 'INCOMPLETE (not run)')
+  })
+})
+
 /** Where a rubric probe's skill is linked, by the file it asks about; "" for any other probe. @param {string} cmd */
 const linked = cmd => {
   const name = /rust-[a-z-]+(?=\/SKILL\.md)/.exec(cmd)?.[0]
