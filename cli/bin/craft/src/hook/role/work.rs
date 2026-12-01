@@ -109,7 +109,6 @@ pub fn prompt(input: &str, ctx: &Ctx) -> Run {
             who == Harness::Codex,
             kind,
             prompt,
-            ctx.now,
         )
     } else {
         None
