@@ -48,4 +48,49 @@ mod tests {
         serde_json::from_value::<AgentKind>(json!("craft:rust-reviewer")).unwrap_err();
         serde_json::from_value::<Model>(json!("gpt")).unwrap_err();
     }
+
+    /// The Claude Code agent each kind must launch as: a variant added to the enum fails to
+    /// compile here until it is named, and then fails the walk below until it is in `EVERY`.
+    fn claude_code_name(kind: AgentKind) -> &'static str {
+        match kind {
+            AgentKind::RustReviewer => "craft:rust-reviewer",
+            AgentKind::NixReviewer => "craft:nix-reviewer",
+            AgentKind::RustSecurityScanner => "craft:rust-security-scanner",
+            AgentKind::RustMiri => "craft:rust-miri",
+            AgentKind::RustArchitectureReviewer => "craft:rust-architecture-reviewer",
+        }
+    }
+
+    const EVERY: [AgentKind; 5] = [
+        AgentKind::RustReviewer,
+        AgentKind::NixReviewer,
+        AgentKind::RustSecurityScanner,
+        AgentKind::RustMiri,
+        AgentKind::RustArchitectureReviewer,
+    ];
+
+    #[test]
+    fn every_agent_kind_is_planned_on_its_own_craft_agent_in_claude_code() {
+        use craft_step::claude::plan::{Fallback, is_shipped, plan, shipped};
+        let named: std::collections::BTreeSet<_> =
+            EVERY.into_iter().map(claude_code_name).collect();
+        assert_eq!(named.len(), EVERY.len(), "each kind listed once");
+        for kind in EVERY {
+            let token = json!(kind);
+            let token = token.as_str().unwrap();
+            let name = claude_code_name(kind);
+            assert_eq!(shipped(token), Some(name), "{token}");
+            assert!(is_shipped(name), "{name}");
+            let p = plan(
+                &json!({"kind": "dimension", "model": "opus", "agentType": token}),
+                |_| false,
+            );
+            assert_eq!(p.agent.as_deref(), Some(name), "{token}");
+            assert_eq!(
+                (p.fallback, p.instead_of),
+                (Fallback::DefaultDegraded, None),
+                "{token}"
+            );
+        }
+    }
 }

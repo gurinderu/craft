@@ -300,7 +300,13 @@ function reportText(report) {
 export const CALL_SPEND = 1000
 
 /** The Claude Code agents a task's agent token names, as the binary maps them. @type {Record<string, string>} */
-const SHIPPED = { 'rust-reviewer': 'craft:rust-reviewer', 'nix-reviewer': 'craft:nix-reviewer' }
+const SHIPPED = {
+  'rust-reviewer': 'craft:rust-reviewer',
+  'nix-reviewer': 'craft:nix-reviewer',
+  'rust-security-scanner': 'craft:rust-security-scanner',
+  'rust-miri': 'craft:rust-miri',
+  'rust-architecture-reviewer': 'craft:rust-architecture-reviewer',
+}
 
 /**
  * `task` with the launch plan the binary hands the Claude Code driver beside it (cli/crates/craft-step/src/claude/plan.rs),
@@ -313,7 +319,11 @@ const SHIPPED = { 'rust-reviewer': 'craft:rust-reviewer', 'nix-reviewer': 'craft
  */
 export function withPlan(task) {
   const { kind = '', agentType, consumerAgent } = task
-  const deadlineMs = ['scout', 'recall', 'warmup'].includes(kind) ? 900000 : ['lens', 'criticLens', 'extra', 'seam'].includes(kind) ? 5400000 : 1800000
+  const deadlineMs = ['scout', 'recall', 'warmup'].includes(kind)
+    ? 900000
+    : ['lens', 'criticLens', 'extra', 'seam', 'dimension'].includes(kind)
+      ? 5400000
+      : 1800000
   const base = { model: task.model, deadlineMs, floorMs: Math.min(60000, Math.floor(deadlineMs / 2)) }
   /** @param {object} p */
   const planned = p => ({ ...task, plan: /** @type {import('./cli-review-step.mjs').Plan} */ ({ ...base, ...p }) })

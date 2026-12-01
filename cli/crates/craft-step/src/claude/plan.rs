@@ -65,25 +65,36 @@ pub fn floor_ms(total: u64) -> u64 {
     FLOOR_MS.min(total / 2)
 }
 
-/// The Claude Code agent a task's host-neutral agent token names: the plugin registers its agents
-/// only under its prefix; `None` for a token it does not ship.
+/// The host-neutral agent tokens (`craft_review::agent::AgentKind`) by the Claude Code agent each
+/// names: the plugin registers its agents only under its prefix. The audit's Rust dimensions run
+/// on the agents the rust-audit workflow gives them (realm @nick/craft, node #774).
+const SHIPPED: [(&str, &str); 5] = [
+    ("rust-reviewer", "craft:rust-reviewer"),
+    ("nix-reviewer", "craft:nix-reviewer"),
+    ("rust-security-scanner", "craft:rust-security-scanner"),
+    ("rust-miri", "craft:rust-miri"),
+    (
+        "rust-architecture-reviewer",
+        "craft:rust-architecture-reviewer",
+    ),
+];
+
+/// The Claude Code agent a task's host-neutral agent token names; `None` for a token the plugin
+/// does not ship.
 #[must_use]
 pub fn shipped(token: &str) -> Option<&'static str> {
-    match token {
-        "rust-reviewer" => Some("craft:rust-reviewer"),
-        "nix-reviewer" => Some("craft:nix-reviewer"),
-        _ => None,
-    }
+    SHIPPED.iter().find(|(t, _)| *t == token).map(|(_, a)| *a)
 }
 
 /// Whether `agent` is one this plugin ships, its lean task agent included.
 #[must_use]
 pub fn is_shipped(agent: &str) -> bool {
-    agent == TASK_AGENT
-        || ["rust-reviewer", "nix-reviewer"]
-            .into_iter()
-            .filter_map(shipped)
-            .any(|s| s == agent)
+    agent == TASK_AGENT || SHIPPED.iter().any(|(_, a)| *a == agent)
+}
+
+/// Every Claude Code agent a plan can name of this plugin's own, its lean task agent first.
+pub fn agents() -> impl Iterator<Item = &'static str> {
+    std::iter::once(TASK_AGENT).chain(SHIPPED.iter().map(|(_, a)| *a))
 }
 
 /// Claude Code's name of a model token: its own names.

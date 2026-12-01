@@ -78,6 +78,12 @@ fn a_shipped_agent_runs_under_the_plugin_prefix_and_falls_back_degraded() {
     for (token, name) in [
         ("rust-reviewer", "craft:rust-reviewer"),
         ("nix-reviewer", "craft:nix-reviewer"),
+        ("rust-security-scanner", "craft:rust-security-scanner"),
+        ("rust-miri", "craft:rust-miri"),
+        (
+            "rust-architecture-reviewer",
+            "craft:rust-architecture-reviewer",
+        ),
     ] {
         let p = planned(&json!({"kind": "lens", "model": "sonnet", "agentType": token}));
         assert_eq!(p.agent.as_deref(), Some(name));
@@ -159,7 +165,14 @@ fn the_plan_travels_in_camel_case_its_default_agent_as_null() {
 fn shipped_names_the_plugins_agents_and_nothing_else() {
     assert_eq!(shipped("rust-reviewer"), Some("craft:rust-reviewer"));
     assert_eq!(shipped("craft:rust-reviewer"), None);
-    for name in [TASK_AGENT, "craft:rust-reviewer", "craft:nix-reviewer"] {
+    for name in [
+        TASK_AGENT,
+        "craft:rust-reviewer",
+        "craft:nix-reviewer",
+        "craft:rust-security-scanner",
+        "craft:rust-miri",
+        "craft:rust-architecture-reviewer",
+    ] {
         assert!(is_shipped(name), "{name}");
     }
     for name in ["rust-reviewer", "no-such-agent", "team.reviewer"] {
