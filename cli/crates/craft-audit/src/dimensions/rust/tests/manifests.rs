@@ -129,3 +129,40 @@ fn audited_files_linked_to_a_fifo_or_over_their_bound_keep_miri_and_semver_selec
         "miri and semver both selected: {s:?}"
     );
 }
+
+#[test]
+fn audited_files_linked_to_a_regular_file_are_not_read_through_the_link() {
+    let d = tempfile::tempdir().unwrap();
+    let at = |rel: &str| d.path().join(rel);
+    std::fs::write(at("safe.txt"), "fn f() {}\n").unwrap();
+    std::fs::write(
+        at("private.txt"),
+        "[package]\nname = \"b\"\npublish = false\n[lib]\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(at("b")).unwrap();
+    std::os::unix::fs::symlink(at("safe.txt"), at("x.rs")).unwrap();
+    std::os::unix::fs::symlink(at("private.txt"), at("b/Cargo.toml")).unwrap();
+    let file = |p: &str| Tracked {
+        path: p.into(),
+        bytes: 1,
+    };
+    let scout = Scouted {
+        parts: vec![Part {
+            profile: "rust".into(),
+            batches: vec![Batch {
+                files: vec![file("x.rs"), file("b/Cargo.toml")],
+            }],
+        }],
+        ..Scouted::default()
+    };
+    let root = d.path().to_owned();
+    let s = within(move || survey(&root, &scout));
+    assert_eq!(s.unsafe_files.len(), 1, "{s:?}");
+    assert!(s.unsafe_files[0].starts_with("x.rs (not read"), "{s:?}");
+    assert_eq!(s.published.len(), 1, "{s:?}");
+    assert!(
+        s.published[0].starts_with("b/Cargo.toml (not read"),
+        "{s:?}"
+    );
+}
