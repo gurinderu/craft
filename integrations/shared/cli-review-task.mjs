@@ -15,8 +15,11 @@ import { shq } from './plugin-script.mjs'
  */
 /** @typedef {{ got: unknown } | { threw: unknown } | { deadline: true }} Outcome */
 
-/** How much of a throw an observation carries: enough for the binary to read what it was. */
-const SAID_MAX = 1000
+/**
+ * How much of a throw an observation carries, in code points: the binary quotes 160 UTF-16 units of it and reads
+ * whether it says the agent's type is missing, which Claude Code says first.
+ */
+const SAID_MAX = 200
 
 /**
  * What a task's agent is told: its prompt, schema and answer are files it reads and writes itself. The file is the
@@ -27,8 +30,19 @@ const SAID_MAX = 1000
 const taskPrompt = t =>
   `Read the file ${t.promptFile} and do exactly what it says: it is your whole task — run no gate, give no verdict and write no run record of your own beyond what it asks. When done, write your final answer as JSON matching the schema in ${t.schemaFile} to ${t.answerFile} (create the directory if needed) and nothing else — without a Write tool, through Bash with a quoted heredoc: \`cat > ${shq(t.answerFile)} <<'JSON'\` — then reply with the single word done.`
 
-/** A throw's text, as an observation carries it. @param {unknown} e @returns {string} */
-const saidOf = e => String(e).slice(0, SAID_MAX)
+/** A code point that is half a pair, standing alone. @param {string} c */
+const lone = c => c.length === 1 && c >= '\ud800' && c <= '\udfff'
+
+/**
+ * A throw's text, as an observation carries it: its whitespace folded as the binary quotes it, cut at a code point —
+ * never inside a pair — and a lone half of one replaced, so the JSON it travels in is one the binary reads.
+ * @param {unknown} e @returns {string}
+ */
+const saidOf = e =>
+  Array.from(String(e).split(/\s+/).filter(Boolean).join(' '))
+    .slice(0, SAID_MAX)
+    .map(c => (lone(c) ? '\ufffd' : c))
+    .join('')
 
 // The agent a task's plan names, launched by that name: the binary planned it — one of this plugin's agents under its
 // prefix, or a consumer repository's own (cli/crates/craft-step/src/claude/plan.rs) — marked for the launch-name check,

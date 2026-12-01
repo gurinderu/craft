@@ -237,3 +237,44 @@ fn each_round_is_noted_under_its_own_number() {
         Some("failed with \"late\"")
     );
 }
+
+#[test]
+fn an_agents_failures_only_its_first_last_and_first_missing_type_change_what_derives() {
+    // The driver sends only these (integrations/shared/cli-step-noted.mjs, `observedArg`): what
+    // the others said must not change a note, a log line, a retirement or the last failure.
+    const NIX: &str = "craft:nix-reviewer";
+    let missing = "Error: Agent type 'craft:rust-reviewer' not found";
+    let whole = [
+        fell("a", RUST, "threw", Some("Error: overloaded")),
+        fell("b", RUST, "threw", Some("Error: busy")),
+        fell("c", RUST, "threw", Some(missing)),
+        fell("d", RUST, "empty", None),
+        fell("e", RUST, "threw", Some(missing)),
+        fell("f", RUST, "threw", Some("Error: rate limited")),
+        fell("x", NIX, "empty", None),
+    ];
+    let named_dropped = |id: &str| {
+        let mut p = whole
+            .iter()
+            .find(|p| p[0]["id"] == id)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        p.remove(0);
+        serde_json::Value::Array(p)
+    };
+    let sent: Vec<_> = whole
+        .iter()
+        .map(|p| match p[0]["id"].as_str().unwrap() {
+            id @ ("b" | "d" | "e") => named_dropped(id),
+            _ => p.clone(),
+        })
+        .collect();
+    let memo = Memo::default();
+    let full = derive(&[round(2, tasks(&whole))], &memo);
+    let pruned = derive(&[round(2, tasks(&sent))], &memo);
+    assert_eq!(full, pruned);
+    assert_eq!(full.retired, [RUST]);
+    assert_eq!(full.notes.len(), 2, "{:?}", full.notes);
+}

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { runEngine, withPlan } from './engine-harness.mjs'
-import { keptTasks, noteKeeper, noteStep } from './cli-step-noted.mjs'
+import { keptTasks, noteKeeper, noteStep, observedArg } from './cli-step-noted.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -415,3 +415,50 @@ for (const [engine, args, script, bin] of /** @type {const} */ ([
       ['b', 'b'],
     )
   })
+
+/** A task whose plan's `agent` threw `said` and the default agent then answered in its place. @param {string} id @param {string} agent @param {string} said */
+const fell = (id, agent, said) => [
+  /** @type {const} */ ({ id, on: 'named', agent, got: 'threw', said }),
+  /** @type {const} */ ({ id, on: 'default', agent, got: 'answered' }),
+]
+
+test("a round's observations carry a throw's words only where the binary reads them: an agent's first and last, and its first missing type", () => {
+  const AGENT = 'craft:rust-reviewer'
+  const MISSING = `Error: Agent type '${AGENT}' not found`
+  const seen = [
+    ...fell('a', AGENT, 'Error: overloaded'),
+    ...fell('b', AGENT, 'Error: overloaded'),
+    ...fell('c', AGENT, MISSING),
+    ...fell('d', AGENT, MISSING),
+    ...fell('e', AGENT, 'Error: rate limited'),
+    ...fell('x', 'craft:nix-reviewer', 'Error: overloaded'),
+  ]
+  const arg = JSON.parse(observedArg(1, seen))
+  /** @type {{ id: string, on: string, said?: string }[]} */
+  const tasks = arg.tasks
+  assert.deepEqual(
+    tasks.filter(t => t.on === 'named').map(t => [t.id, t.said]),
+    [
+      ['a', 'Error: overloaded'],
+      ['c', MISSING],
+      ['e', 'Error: rate limited'],
+      ['x', 'Error: overloaded'],
+    ],
+  )
+  assert.deepEqual(
+    tasks.filter(t => t.on === 'default').map(t => t.id),
+    ['a', 'b', 'c', 'd', 'e', 'x'],
+    'every run in an agent’s place is counted',
+  )
+})
+
+test('the observations of 200 fallen tasks of one missing agent stay well under 32 KiB', () => {
+  const AGENT = 'craft:rust-reviewer'
+  const MISSING = `Error: Agent type '${AGENT}' not found. Available agents: ${'general-purpose, '.repeat(10)}`.slice(0, 200)
+  // Lens task ids as the binary names them: `lens-<round>-<lens>-<n>`.
+  const seen = Array.from({ length: 200 }, (_, i) => fell(`lens-1-rust-errors-${i}`, AGENT, MISSING)).flat()
+  const arg = observedArg(1, seen)
+  assert.ok(arg.length < 20 * 1024, `${arg.length} bytes`)
+  assert.equal(arg.split(MISSING).length - 1, 2, "the missing type said by the agent's first and last only")
+  assert.equal(JSON.parse(arg).tasks.filter((/** @type {{ on: string }} */ t) => t.on === 'default').length, 200)
+})

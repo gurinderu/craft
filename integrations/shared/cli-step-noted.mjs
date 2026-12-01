@@ -21,15 +21,46 @@ export const NOTE_WAIT_MS = 120000
 
 /**
  * The round's observations as `--observed` carries them, '' when none is worth saying: the tasks of which a run
- * outlived its deadline, or ran on the default agent in place of another, each with all its runs — what the binary
- * reads. A task that answered, or failed with nothing in its place, says nothing it reads, and leaving it out keeps the
- * command the service agent copies short.
+ * outlived its deadline, or ran on the default agent in place of another, with their runs — what the binary reads. A
+ * task that answered, or failed with nothing in its place, says nothing it reads; of the failures that sent an agent's
+ * tasks to the default agent, the binary reads only the first and last one's words and whether one says the agent's
+ * type is missing (cli/crates/craft-step/src/claude/derive.rs), so only those go. Leaving the rest out keeps the
+ * command the service agent copies short: two hundred fallen lens tasks of one agent stay under 20 KiB.
  * @param {number} round @param {Observation[]} seen @returns {string}
  */
 export function observedArg(round, seen) {
   const telling = (/** @type {Observation} */ o) => o.got === 'deadline' || (o.on === 'default' && o.agent !== undefined)
-  const said = seen.filter(o => seen.some(x => x.id === o.id && telling(x)))
+  const kept = readFailures(seen)
+  const said = seen.filter((o, i) => seen.some(x => x.id === o.id && telling(x)) && (!failedOver(seen, o) || kept.has(i)))
   return said.length ? JSON.stringify({ round, tasks: said }) : ''
+}
+
+/** Whether `o` is a failure of a plan's agent that sent its task to the default agent. @param {Observation[]} seen @param {Observation} o */
+const failedOver = (seen, o) =>
+  o.on === 'named' && o.agent !== undefined && (o.got === 'threw' || o.got === 'empty') && seen.some(x => x.id === o.id && x.on === 'default')
+
+/**
+ * Whether a throw says the agent's type is not registered, as the binary reads it (`words::is_missing`, realm
+ * @nick/craft, node #152). @param {Observation} o
+ */
+const missing = o => {
+  const said = o.said ?? ''
+  const m = said.toLowerCase()
+  return o.got === 'threw' && m.includes('not found') && (m.includes('agent type') || said.includes(String(o.agent)))
+}
+
+/** The failures the binary reads, by their place in `seen`: each agent's first, last and first missing type. @param {Observation[]} seen */
+function readFailures(seen) {
+  /** @type {Map<string, { first: number, last: number, missing: number }>} */
+  const by = new Map()
+  seen.forEach((o, i) => {
+    if (!failedOver(seen, o)) return
+    const at = by.get(String(o.agent)) ?? { first: i, last: i, missing: -1 }
+    at.last = i
+    if (at.missing < 0 && missing(o)) at.missing = i
+    by.set(String(o.agent), at)
+  })
+  return new Set([...by.values()].flatMap(a => [a.first, a.last, a.missing]))
 }
 
 /**

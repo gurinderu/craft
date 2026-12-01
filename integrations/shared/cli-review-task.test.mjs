@@ -219,3 +219,24 @@ test('the lean agent ships with the plugin: read-only tools, no project instruct
   assert.match(head, /^omitClaudeMd: true$/m)
   assert.doesNotMatch(head, /^model:/m, 'each task passes its own model')
 })
+
+test("a throw's text is said folded and cut at a code point, never inside a pair, a lone surrogate replaced", async () => {
+  const smile = '\u{1F600}'
+  const long = `Error:   ${'a'.repeat(190)}\n\n  ${smile.repeat(50)}`
+  const lone = `Error: half \ud83d of a pair`
+  const said = []
+  for (const text of [long, lone]) {
+    const s = sandbox(c => {
+      if (c.opts['agentType']) throw new Error(text.replace(/^Error: /, ''))
+      return 'done'
+    })
+    await s.runner.run(task(TYPED))
+    said.push(String(s.runner.observed()[0]?.said))
+  }
+  const [cut, mended] = said
+  assert.ok(cut?.isWellFormed(), JSON.stringify(cut))
+  assert.equal(Array.from(String(cut)).length, 200, 'cut to 200 code points')
+  assert.ok(String(cut).startsWith(`Error: ${'a'.repeat(190)} ${smile}`), 'its whitespace folded as the binary quotes it')
+  assert.equal(mended, 'Error: half \ufffd of a pair')
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify({ said: cut })))
+})
