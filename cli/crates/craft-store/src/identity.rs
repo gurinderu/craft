@@ -29,11 +29,15 @@ pub fn new_run_id(dir: &Path) -> String {
 }
 
 /// The identity of the run in `dir` that kept `kept` from its start; a run that kept none, from
-/// before runs did, is named by its directory.
+/// before runs did, is named by its directory, resolved, so another spelling of it (`.`, a
+/// symlink) names the same run — as it is given when it cannot be resolved.
 #[must_use]
 pub fn run_identity(kept: &str, dir: &Path) -> String {
     if kept.is_empty() {
-        dir.display().to_string()
+        std::fs::canonicalize(dir)
+            .unwrap_or_else(|_| dir.to_path_buf())
+            .display()
+            .to_string()
     } else {
         kept.to_owned()
     }
@@ -111,6 +115,25 @@ mod tests {
         assert_ne!(one, stop_identity("s", b"{\"phase\":\"lens\"}"));
         assert_eq!(run_identity("", Path::new("/runs/a")), "/runs/a");
         assert_eq!(run_identity("k", Path::new("/runs/a")), "k");
+    }
+
+    #[test]
+    fn a_run_that_kept_no_identity_is_named_by_its_directory_however_spelled() {
+        let d = tempfile::tempdir().unwrap();
+        let run = d.path().join("run");
+        std::fs::create_dir(&run).unwrap();
+        let named = run_identity("", &run);
+        assert_eq!(named, run_identity("", &d.path().join(".").join("run")));
+        #[cfg(unix)]
+        {
+            let link = d.path().join("link");
+            std::os::unix::fs::symlink(&run, &link).unwrap();
+            assert_eq!(named, run_identity("", &link));
+        }
+        assert_eq!(
+            named,
+            std::fs::canonicalize(&run).unwrap().display().to_string()
+        );
     }
 
     #[test]
