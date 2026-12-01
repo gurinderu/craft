@@ -27,13 +27,20 @@ else
 fi
 
 # Idempotent symlink: repoint if wrong, leave alone if already correct, never clobber a real file.
+# An agent registration is never repointed: an editor may save its own agent there after the check (#828).
 MADE=()  # every destination this run links, so the stale-link pass below knows what is current
+PENDING=()  # agent registrations this run would change: each is kept for its owner to remove
 link() {  # link <source> <destination>
   local src="$1" dst="$2"
   MADE+=("$dst")
   mkdir -p "$(dirname "$dst")"
   if [ -L "$dst" ]; then
     [ "$(readlink "$dst")" = "$src" ] && { echo "  = $dst"; return; }
+    if [[ $dst = "$TARGET/agents/"* ]]; then
+      case "$(resolved "$dst")" in "$SCRIPT_DIR_P"/*) ;; *) owned_lens_link "$dst" "${dst##*/}" || {
+        echo "  ! keeping custom agent link $dst" >&2; return; } ;; esac
+      PENDING+=("$dst"); echo "  ! $dst: kept; craft's registration differs from $src" >&2; return
+    fi
     rm "$dst"
   elif [ -e "$dst" ]; then
     echo "  ! $dst exists and is not our symlink — skipping" >&2; return
@@ -158,7 +165,6 @@ install_lens() (
   fi
   echo "  + $config/agents/$name -> ../$out"
 )
-PENDING=()  # lens registrations this run would change: each is kept for its owner to remove
 lens() {  # lens <source> <name> <destination>
   local status
   set +e; install_lens "$1" "$2"; status=$?; set -e
@@ -234,6 +240,7 @@ for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/comma
 
 # Stale links — one an earlier install made from this checkout (it points at a skill or into integrations/opencode/)
 # that this run did not make: its target is gone, or no longer installed (codex-review, the plugin's directory link).
+# Under agents/ such a link, or one an earlier checkout's install made, is kept and named instead of removed.
 # A link pointing anywhere else, and every real file, is left alone.
 made() { local d; for d in "${MADE[@]+"${MADE[@]}"}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
 for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/plugins/*; do

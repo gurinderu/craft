@@ -175,17 +175,19 @@ test.each(['present', 'removed'])('replacement install keeps raw and rendered le
   preLink(raw, path.join(at.oc, raw))
   if (old === 'removed') fs.rmSync(at.repo, { recursive: true })
   const adapter = path.join(next, 'integrations/opencode')
-  const before = lenses.map(id => linkOf(`agents/${id}.md`))
+  const agents = [...lenses, 'review-task']
+  const before = agents.map(id => linkOf(`agents/${id}.md`))
   keeps(
     () => install(path.join(adapter, 'install.sh')),
-    lenses.map(id => `agents/${id}.md`),
+    agents.map(id => `agents/${id}.md`),
   )
   assert.deepEqual(
-    lenses.map(id => linkOf(`agents/${id}.md`)),
+    agents.map(id => linkOf(`agents/${id}.md`)),
     before,
   )
-  for (const id of lenses) fs.unlinkSync(path.join(at.project, '.opencode/agents', `${id}.md`))
+  for (const id of agents) fs.unlinkSync(path.join(at.project, '.opencode/agents', `${id}.md`))
   install(path.join(adapter, 'install.sh'))
+  assert.equal(linkOf('agents/review-task.md'), path.join(adapter, 'agents/review-task.md'))
   for (const id of lenses) {
     const rel = `agents/${id}.md`
     assert.equal(linkOf(rel), registration(id, rendered(next)))
@@ -412,6 +414,21 @@ test('a dropped lens keeps its raw link into this or the previous checkout for i
   keeps(() => install(), ['agents/rust-former.md', 'agents/rust-older.md'])
   assert.equal(linkOf('agents/rust-former.md'), path.join(at.oc, 'agents/rust-former.md'))
   assert.equal(linkOf('agents/rust-older.md'), path.join(previous, 'agents/rust-older.md'))
+})
+
+test("review-task keeps a consumer's own link and a link into another checkout, and names only craft's", () => {
+  const own = path.join(at.dir, 'my-task.md')
+  put(own)
+  preLink('agents/review-task.md', own)
+  install()
+  assert.equal(linkOf('agents/review-task.md'), own)
+  fs.unlinkSync(path.join(at.project, '.opencode/agents/review-task.md'))
+  const previous = path.join(at.dir, 'previous/integrations/opencode')
+  fs.unlinkSync(path.join(at.project, '.opencode/plugins/craft-rust.ts'))
+  preLink('plugins/craft-rust.ts', path.join(previous, 'plugin/index.ts'))
+  preLink('agents/review-task.md', path.join(previous, 'agents/review-task.md'))
+  keeps(() => install(), ['agents/review-task.md'])
+  assert.equal(linkOf('agents/review-task.md'), path.join(previous, 'agents/review-task.md'))
 })
 
 test('a dropped lens keeps its .installed-agents registration for its owner', () => {
