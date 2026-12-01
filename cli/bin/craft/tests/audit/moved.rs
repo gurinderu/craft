@@ -20,6 +20,14 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+/// The craft root the run's state keeps.
+fn saved_root(s: &super::Scratch) -> String {
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(s.run.join("state.json")).unwrap()).unwrap();
+    let root = state.get("args").and_then(|a| a.get("craftRoot"));
+    root.and_then(Value::as_str).unwrap().to_owned()
+}
+
 #[test]
 fn a_resume_takes_the_craft_root_it_is_given_once_the_started_one_is_gone() {
     let s = scratch(&["tool.py", "lib.py"]);
@@ -32,14 +40,20 @@ fn a_resume_takes_the_craft_root_it_is_given_once_the_started_one_is_gone() {
         let answer = attested(&s, &id).to_string();
         std::fs::write(s.run.join("answers").join(format!("{id}.json")), answer).unwrap();
     }
-    assert_eq!(submit(&s, &[])["verdict"], "INCOMPLETE");
+    // Named again, the old installation keeps the run where it started while it is there.
+    assert_eq!(
+        submit(&s, &["--craft-root", &root])["verdict"],
+        "INCOMPLETE"
+    );
+    assert_eq!(saved_root(&s), root);
     drop(old);
     // The helper's CRAFT_ROOT names the checkout, the installation this invocation runs.
     let second = submit(&s, &["--resume"]);
     assert!(!ids(&second).is_empty(), "{second}");
+    let (checkout_root, _) = craft_review::prompts::craft_root_near(&checkout).unwrap();
+    assert_eq!(saved_root(&s), checkout_root);
     let state: Value =
         serde_json::from_str(&std::fs::read_to_string(s.run.join("state.json")).unwrap()).unwrap();
-    assert_ne!(state["args"]["craftRoot"], root);
     for id in ids(&second) {
         // Every file it now requires is readable: none is the deleted installation's.
         attested(&s, &id);
