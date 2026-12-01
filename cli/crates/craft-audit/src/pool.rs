@@ -1,6 +1,6 @@
-//! The audit's findings: pooled from its answered lens tasks in their order, so a later pass's
-//! findings join after the earlier ones' and a verifier's indices stay put; only those at Medium
-//! and above are verified, as the light review verifies (realm @nick/craft, node #636) — Critical
+//! The audit's findings: its gate's tool seeds, then those of its answered lens tasks in their
+//! order, so a later pass's findings join after the earlier ones' and a verifier's indices stay
+//! put; only those at Medium and above are verified, as the light review verifies (realm @nick/craft, node #636) — Critical
 //! and High each alone, Medium in batches of one profile —; each settled by its verifier's vote
 //! ([`craft_review::settle::tier_from_votes`]) and finalized by its harm, the only ground of its
 //! severity with no changed lines ([`craft_review::settle::finalize`]).
@@ -25,11 +25,22 @@ pub struct Pooled {
     pub finding: Value,
 }
 
-/// The findings of every answered lens task, in task order, each naming its lens as its source
-/// when it names none.
+/// The gate's tool findings first, each its own `profile`'s — fixed at the start, so the indices
+/// after them stay put — then the findings of every answered lens task, in task order, each
+/// naming its lens as its source when it names none.
 #[must_use]
-pub fn pool(tasks: &[Task]) -> Vec<Pooled> {
-    let mut out = Vec::new();
+pub fn pool(seeds: &[Value], tasks: &[Task]) -> Vec<Pooled> {
+    let mut out: Vec<Pooled> = seeds
+        .iter()
+        .map(|f| Pooled {
+            profile: f
+                .get("profile")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            finding: f.clone(),
+        })
+        .collect();
     for t in tasks.iter().filter(|t| t.state == TaskState::Answered) {
         let AuditKind::Lens { profile, lens, .. } = &t.kind else {
             continue;

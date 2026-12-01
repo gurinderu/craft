@@ -1,9 +1,10 @@
-//! An audit run opened: its arguments refused or kept, its project scouted, the lens agents of
-//! its first pass handed out.
+//! An audit run opened: its arguments refused or kept, its project scouted, its mechanical gate
+//! run, the lens agents of its first pass handed out unless that gate was red.
 
 use std::path::{Component, Path, PathBuf};
 
 use craft_review::filing::Writer;
+use craft_review::gate::{Gate, GateSetup};
 use craft_step::Aside;
 use serde_json::Value;
 
@@ -21,6 +22,8 @@ pub struct StartOptions {
     pub cwd: PathBuf,
     pub run_dir: PathBuf,
     pub args: Args,
+    /// How its mechanical gate is run; `None`, none runs (`--no-gate`).
+    pub gate: Option<GateSetup>,
 }
 
 /// Why `path` cannot name a part of the project, `None` when it can: a path from the repository
@@ -87,11 +90,22 @@ fn every_path_holds_files(args: &Args, files: &[Tracked]) -> Result<(), AuditErr
     Ok(())
 }
 
-/// Checks a new run before its host is asked anything; returns the repository's root.
+/// Checks a new run before its host is asked anything — a path it names must hold a tracked file
+/// — and returns the repository's root.
 ///
 /// # Errors
 /// When the arguments, the repository or the run directory are refused.
 pub fn check_start(opts: &StartOptions) -> Result<PathBuf, AuditError> {
+    let root = opened(opts)?;
+    // A whole-project audit names no path to check: its one listing is the scout's, at the start.
+    if !opts.args.paths.is_empty() {
+        every_path_holds_files(&opts.args, &scout::tracked(&root, &opts.args.paths)?)?;
+    }
+    Ok(root)
+}
+
+/// The repository's root, the run's arguments, repository and directory refused first.
+fn opened(opts: &StartOptions) -> Result<PathBuf, AuditError> {
     refuse(&opts.args)?;
     let cwd = opts
         .cwd
@@ -105,23 +119,28 @@ pub fn check_start(opts: &StartOptions) -> Result<PathBuf, AuditError> {
         why: craft_step::left::chain(&e),
     })?;
     let dir = &opts.run_dir;
-    // A directory a run filed from is not a new run's: its kept filing would answer for this one.
-    if state::state_path(dir).exists() || filing::filing_path(dir).exists() {
+    // A directory a run filed from is not a new run's: its kept filing would answer for this one,
+    // and the degraded notes a host kept there would be read as this run's.
+    if state::state_path(dir).exists()
+        || filing::filing_path(dir).exists()
+        || craft_step::noted::file(dir).exists()
+    {
         return Err(AuditError::RunExists(dir.clone()));
     }
     Ok(root)
 }
 
-/// Opens a run in `opts.run_dir` and hands out its first lens agents; `w` files its record when
-/// it records and a pass ends.
+/// Opens a run in `opts.run_dir`, runs its gate and hands out its first lens agents — none over a
+/// red gate, which ends the run at once; `w` files its record when it records and a pass ends.
 ///
 /// # Errors
 /// When the run is refused, the project cannot be listed, or a file cannot be written.
 pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
-    let root = check_start(opts)?;
-    let profiles = scout::profiles()?;
+    let root = opened(opts)?;
+    // The one listing both the paths' check and the scout read.
     let files = scout::tracked(&root, &opts.args.paths)?;
     every_path_holds_files(&opts.args, &files)?;
+    let profiles = scout::profiles()?;
     let dir = &opts.run_dir;
     std::fs::create_dir_all(dir).map_err(|source| AuditError::NoDir {
         path: dir.clone(),
@@ -132,6 +151,9 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         scout: scout::scout(&files, &profiles, opts.args.batch_bytes),
         cwd: root,
         args: opts.args.clone(),
+        gate: Gate::default(),
+        seeds: Vec::new(),
+        gate_cut: false,
         phase: Phase::Lens,
         pass: 1,
         tasks: Vec::new(),
@@ -139,7 +161,16 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         notes: Vec::new(),
         stopped: None,
     };
-    advance::open_pass(&mut s, &profiles)?;
+    super::gate::gate(&mut s, opts.gate.as_ref(), dir);
+    // A stop during the gate leaves no gate a lens could stand on: the run ends here, kept.
+    if s.gate_cut {
+        state::save(dir, &s)?;
+        return Err(AuditError::GateCut(dir.clone()));
+    }
+    // A red gate blocks before any lens, as the review's does.
+    if s.gate.exit().is_none() {
+        advance::open_pass(&mut s, &profiles)?;
+    }
     step(dir, &mut s, Aside::default(), None, w)
 }
 

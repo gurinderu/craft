@@ -4,7 +4,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EVIDENCE_MARKER, EVIDENCE_LINE, GREEN_VERDICT, hasEvidence, demoteUnsupportedGreen } from './audit-evidence.mjs'
-import { EVIDENCE } from './check-delivery-parity.mjs'
 import { unusedCratesResult, wrapVerdict, tallyVerification, unusedEvidence } from './audit-verification.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -152,11 +151,8 @@ test('a null/garbage result is returned unchanged, not crashed on', () => {
 })
 
 // ---- the stitch: the static half and the runtime half must name the same marker ----
-// Modeled on the OUTCOMES tripwire in check-delivery-parity.mjs: if either constant is reworded
-// alone, this fails, so the rubric-required line and the runtime-read line can never disagree.
-test('the rubric-required marker and the runtime-read marker are the same string', () => {
-  assert.equal(EVIDENCE.field[0], EVIDENCE_MARKER)
-})
+// The rubric-required half is the delivery-parity check's `EVIDENCE` group (cli/xtask/src/delivery_parity/tables.rs),
+// held to EVIDENCE_MARKER by its own test, which imports this module through Node (delivery_parity/tests/vocabulary.rs).
 
 // hasEvidence no longer references EVIDENCE_MARKER directly — it anchors with EVIDENCE_LINE, which is
 // case- and whitespace-tolerant — so nothing structural ties the reader to the canon any more. This
@@ -202,7 +198,7 @@ test('a zero-candidate clean unused-crates pass carries computed evidence and su
 })
 
 // ---- nix-reviewer's copy of the marker is NOT parity-enforced (no OpenCode pair) ----
-// check-delivery-parity's pairing walk returns early for UNPAIRED_BY_DESIGN names, so nix-reviewer's
+// `cargo xtask check-delivery-parity`'s pairing walk returns early for UNPAIRED_BY_DESIGN names, so nix-reviewer's
 // `evidence` group is never compared and a dropped `Evidence:` line there would be silent under that
 // gate. This direct assertion covers exactly the file the pairing walk cannot reach.
 test('integrations/claude-code/agents/nix-reviewer.md carries the Evidence marker (unreachable by the parity pairing walk)', () => {

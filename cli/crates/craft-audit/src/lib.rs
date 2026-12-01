@@ -2,8 +2,10 @@
 //! protocol (realm @nick/craft, node #588): one audit for every language, apart from the review of
 //! a diff. Its scout lists the project's tracked files and routes each to the language profile the
 //! review would give it ([`scout`]), in batches of whole files under a byte budget ([`batch`]);
-//! each lens of a file's profile that judges code as it stands ([`lenses`]) reads each batch whole,
-//! as many of those agents as the run's budget buys ([`plan`]); the findings at Medium and above
+//! the mechanical gate of each profile that has one runs once over the whole scope before any
+//! lens, its whole code judged as changed (`step::gate`, realm @nick/craft, node #759); each lens
+//! of a file's profile that judges code as it stands ([`lenses`]) reads each batch whole, as many
+//! of those agents as the run's budget buys ([`plan`]); the findings at Medium and above
 //! are verified, the rest held apart by count ([`pool`]); the report says what was read and what
 //! was not ([`report`]), and the run files one record ([`record`]). Its tasks' kinds ([`kind`]),
 //! prompts ([`prompts`]), state between steps ([`state`]) and steps ([`step`]).
@@ -58,6 +60,10 @@ pub enum AuditError {
     RunExists(std::path::PathBuf),
     #[error("the audit in {} is done: it left no file unread and no finding unjudged, and no record of it waits to be filed", .0.display())]
     Done(std::path::PathBuf),
+    #[error("the audit in {} ended on its red mechanical gate, before any lens: no resume runs a lens over it — fix the gate and start a new audit", .0.display())]
+    GateRed(std::path::PathBuf),
+    #[error("the audit in {} was stopped while its mechanical gate ran: no lens ran, and a resume does not run the gate again — start a new audit", .0.display())]
+    GateCut(std::path::PathBuf),
     #[error("answer for {0}, which is no pending task of this audit")]
     UnknownTask(String),
     /// An argument the audit refuses before any agent.
@@ -102,6 +108,8 @@ mod tests {
         for failure in [
             AuditError::RunExists("/x".into()),
             AuditError::Done("/x".into()),
+            AuditError::GateRed("/x".into()),
+            AuditError::GateCut("/x".into()),
             AuditError::UnknownTask("t".into()),
             AuditError::Unwritable {
                 path: "/x".into(),

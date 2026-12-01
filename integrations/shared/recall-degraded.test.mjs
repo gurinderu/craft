@@ -2,7 +2,9 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { MEMORY_RECALL_SCHEMA, readMemoryRecall, memoryRecord, memoryLine, memorySection, recallDecisions } from './memory-recall.mjs'
 import { mergeRecall } from './memory-recall-launch.mjs'
-import { RECALL_NOTE_MAX, forwardedDegraded, memoryDegradedNotes, recallNote } from './recall-degraded.mjs'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { RECALL_NOTE_MAX, forwardedDegraded, memoryDegradedNotes, pinnedUnavailableNote, recallNote } from './recall-degraded.mjs'
 import { parsePriorDecisions } from './prior-decisions.mjs'
 
 const Q = 'iskron_search(q: "craft_kind") answered: nodes for query «craft_kind» not found'
@@ -138,4 +140,52 @@ test('the note a launching engine forwards is its degraded notes as one bounded 
   )
   assert.equal(forwardedDegraded({ source: 'none' }), '')
   assert.ok(forwardedDegraded({ source: 'none', queryError: 'x'.repeat(400) }).length <= RECALL_NOTE_MAX)
+})
+
+test('a pinned backend the recall agent could not reach reads as not read, the launcher records given counted, as the binary says it', () => {
+  const why = 'pinned backend unavailable: mcp iskron (no such server in this session)'
+  const r = readMemoryRecall({ backend: 'none', why, decisions: [], questions: [], rules: [] }, 0)
+  assert.equal(r.memory.pinnedUnavailable, why)
+  assert.equal(memoryLine(r.memory), `memory: not read — ${why} (backend none)`)
+  assert.deepEqual(memoryDegradedNotes(r.memory), [
+    `memory: not read — the recall agent could not reach the pinned backend (${why}); the launcher passed no records (prior decisions: 0), so none of the project's decisions or rules were applied`,
+  ])
+  const merged = mergeRecall({ ...r, inactive: [] }, [PASSED], parsePriorDecisions)
+  assert.equal(memoryRecord(merged.memory).pinnedUnavailable, why)
+  assert.deepEqual(memoryDegradedNotes(merged.memory), [
+    `memory: not read — the recall agent could not reach the pinned backend (${why}); only the 1 record(s) the launcher passed (prior decisions) were applied, less any the store's inactive records held back`,
+  ])
+  // Records read, or a why that does not open so, are no unreachable backend.
+  assert.equal(readMemoryRecall({ backend: 'none', why, decisions: [REC] }, 0).memory.pinnedUnavailable, undefined)
+  const clean = readMemoryRecall({ backend: 'mcp iskron', why: 'no record for these paths', decisions: [] }, 0)
+  assert.equal(clean.memory.pinnedUnavailable, undefined)
+  assert.deepEqual(memoryDegradedNotes(clean.memory), [])
+})
+
+test('the unreachable lead is read trimmed, in any case and after a none lead; nothing else is', () => {
+  for (const why of [
+    '  Pinned Backend Unavailable: mcp iskron ',
+    'none — pinned backend unavailable: mcp iskron',
+    'backend none — pinned backend unavailable: mcp iskron',
+    'None: PINNED BACKEND UNAVAILABLE (mcp iskron)',
+    'none pinned backend unavailable',
+  ])
+    assert.notEqual(pinnedUnavailableNote(why), '', why)
+  for (const why of ['pinned backend available: mcp iskron', 'nonetheless pinned backend unavailable', 'the pinned backend unavailable was not the case'])
+    assert.equal(pinnedUnavailableNote(why), '', why)
+})
+
+test('the lead is the one the recall prompt asks the agent to write', () => {
+  const prompt = fs.readFileSync(fileURLToPath(new URL('../../content/prompts/memory-recall.md', import.meta.url)), 'utf8')
+  const asked = /why opens with `([^`]+): `/.exec(prompt)?.[1]
+  assert.ok(asked, 'the prompt no longer asks for the lead')
+  assert.notEqual(pinnedUnavailableNote(`${asked}: mcp iskron`), '', asked)
+})
+
+test('a failed query beside the lead says not read once', () => {
+  const r = readMemoryRecall({ backend: 'none', why: 'pinned backend unavailable: mcp iskron', decisions: [], queryError: Q }, 0)
+  assert.equal(r.memory.pinnedUnavailable, undefined)
+  const notes = memoryDegradedNotes(r.memory)
+  assert.equal(notes.length, 1)
+  assert.match(notes[0] ?? '', /^memory: not read — /)
 })

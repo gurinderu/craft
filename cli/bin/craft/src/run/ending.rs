@@ -64,7 +64,7 @@ pub(crate) async fn drive<P: Protocol>(
     }
     let mut r = Running::default();
     let ending = steps(d, resume, &mut r).await;
-    ended(d, ending, &mut r)
+    P::Life::ended(d, ending, &mut r)
 }
 
 fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> Answer {
@@ -94,10 +94,8 @@ fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> Answer {
     }
 }
 
-fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
-    if d.proto.lifecycle() == Lifecycle::Triage {
-        return super::triage::ended(d, ending, r);
-    }
+/// The review's answer to how the loop ended ([`super::protocol::Review`]).
+pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
     let log = |l: &str| d.log(l);
     let run = r.run.as_ref().map(|p| p.display().to_string());
     match ending {
@@ -208,18 +206,25 @@ fn standing(status: &Value) -> String {
         .join(", ")
 }
 
-/// A submit whose step could not be read may still have finished the run: `status` is asked. A
-/// finished run whose record did not land is filed again (`--resume`); one not finished is
-/// reported where it stands.
+/// A step whose response was lost, recovered as its kind recovers it.
 pub(crate) fn recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
     error: &str,
     r: &mut Running,
 ) -> Ending {
-    if d.proto.lifecycle() == Lifecycle::Triage {
-        return super::triage::recovered(d, run, error, r);
-    }
+    P::Life::recovered(d, run, error, r)
+}
+
+/// A review's submit whose step could not be read may still have finished the run: `status` is
+/// asked. A finished run whose record did not land is filed again (`--resume`); one not finished
+/// is reported where it stands.
+pub(crate) fn review_recovered<P: Protocol>(
+    d: &Driver<'_, P>,
+    run: &Path,
+    error: &str,
+    r: &mut Running,
+) -> Ending {
     let status = d.proto.status(run).unwrap_or(Value::Null);
     let filing = status.get("filing").filter(|f| f.is_object());
     let finished = filing

@@ -19,6 +19,7 @@ fn opts(s: &crate::step::tests::Scratch, a: crate::state::Args) -> StartOptions 
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: a,
+        gate: None,
     }
 }
 
@@ -58,6 +59,13 @@ fn a_path_under_which_git_tracks_nothing_is_refused_not_read_as_a_clean_audit() 
         ..args(None)
     };
     assert!(refused(start(&opts(&s, typo), &w)).contains("\"scr\" holds no file"));
+    // Before its host is asked anything, and with nothing written.
+    let typo = crate::state::Args {
+        paths: vec!["scr".into()],
+        ..args(None)
+    };
+    assert!(refused(check_start(&opts(&s, typo))).contains("\"scr\" holds no file"));
+    assert!(!s.run.exists(), "nothing is written for a refused run");
     let prefix = crate::state::Args {
         paths: vec!["src/a".into()],
         ..args(None)
@@ -78,6 +86,7 @@ fn a_directory_outside_git_is_refused_and_a_run_directory_in_use_is_not_reused()
         cwd: d.path().to_path_buf(),
         run_dir: d.path().join("run"),
         args: args(None),
+        gate: None,
     };
     assert!(matches!(
         check_start(&outside),

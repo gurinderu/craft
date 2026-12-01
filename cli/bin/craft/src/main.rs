@@ -6,6 +6,7 @@ mod filing_worker;
 mod hook;
 mod init;
 mod memory;
+mod noted;
 mod paged;
 mod post;
 mod pr;
@@ -103,6 +104,8 @@ enum ReviewCommand {
     Submit(steps::SubmitArgs),
     /// Print where a run stands.
     Status(steps::StatusArgs),
+    /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
+    Note(noted::NoteArgs),
     /// Publish a finished run's findings on its branch's pull request, as `start --comment` does
     /// when the run finishes: the defects posted with `gh`, the doubtful ones listed in the report.
     Comment(comment::CommentArgs),
@@ -175,6 +178,7 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Review(ReviewCommand::Start(args)) => steps::start(&args),
         Command::Review(ReviewCommand::Submit(args)) => steps::submit(&args),
         Command::Review(ReviewCommand::Status(args)) => steps::status(&args),
+        Command::Review(ReviewCommand::Note(args)) => noted::note(&args),
         Command::Review(ReviewCommand::Comment(args)) => comment::comment(&args),
         Command::Review(ReviewCommand::Post(args)) => post::post(&args),
         Command::Review(ReviewCommand::Gate(args)) => steps::gate(&args),
@@ -186,7 +190,7 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Memory(cmd) => memory::memory(&cmd),
         Command::Pr(cmd) => pr::pr(&cmd),
         Command::Triage(cmd) => triage::triage(cmd).await,
-        Command::Audit(cmd) => audit::audit(&cmd),
+        Command::Audit(cmd) => audit::audit(cmd).await,
         Command::FileRun => filing_worker::worker(),
         Command::ProcessIdentity(args) => process_identity::run(&args),
         Command::Mutants { dir } => {

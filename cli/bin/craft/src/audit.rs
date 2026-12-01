@@ -1,6 +1,8 @@
-//! `craft audit start | submit | status`: the audit of a whole project on the step protocol
+//! `craft audit start | submit | status | note`: the audit of a whole project on the step protocol
 //! (`craft_audit::step`; realm @nick/craft, node #588), each step printed as one JSON line; a run
-//! started with `--record` files its record in the run store itself when a pass ends.
+//! started with `--record` files its record in the run store itself when a pass ends. Its start
+//! runs the mechanical gate once over the whole scope, as `craft review start` runs it over a
+//! change, unless `--no-gate`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -19,6 +21,8 @@ pub use args::{StartArgs, StatusArgs, SubmitArgs};
 
 #[derive(Subcommand)]
 pub enum AuditCommand {
+    /// Run the whole audit with a host's read-only agents and print its verdict and report path.
+    Run(Box<crate::run::audit::RunArgs>),
     /// Open an audit: list the project's tracked files and print the lens agents its first pass
     /// buys.
     Start(StartArgs),
@@ -27,17 +31,25 @@ pub enum AuditCommand {
     Submit(SubmitArgs),
     /// Print where an audit stands.
     Status(StatusArgs),
+    /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
+    Note(crate::noted::NoteArgs),
 }
 
-pub fn audit(cmd: &AuditCommand) -> Result<ExitCode> {
+pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
     match cmd {
-        AuditCommand::Start(a) => print(&step::start(&options(a)?, &BoundedWriter)?),
-        AuditCommand::Submit(a) => print(&submit(a)?),
-        AuditCommand::Status(a) => print(&step::status(&absolute(&a.run)?)?),
+        AuditCommand::Run(a) => crate::run::audit::run(*a).await,
+        AuditCommand::Start(a) => print(&step::start(&options(&a)?, &BoundedWriter)?),
+        AuditCommand::Submit(a) => print(&submit(&a)?),
+        AuditCommand::Status(a) => print(&status(&a.run)?),
+        AuditCommand::Note(a) => crate::noted::note(&a),
     }
 }
 
-fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
+pub(crate) fn status(run: &Path) -> Result<serde_json::Value> {
+    Ok(step::status(&absolute(run)?)?)
+}
+
+pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
     let given = a.answers.as_deref().map(given_answers).transpose()?;
     let said = step::Said {
         degraded: &a.degraded,
@@ -70,7 +82,7 @@ fn craft_root(given: Option<&Path>) -> Option<String> {
     })
 }
 
-fn options(a: &StartArgs) -> Result<StartOptions> {
+pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
     let run_dir = match &a.run_dir {
         Some(d) => d.clone(),
         None => default_run_dir()?,
@@ -88,10 +100,16 @@ fn options(a: &StartArgs) -> Result<StartOptions> {
             root: filing_root(a.record_root.as_deref()).unwrap_or_default(),
             session: session(),
         }),
+        runtime: None,
     };
     Ok(StartOptions {
         cwd: a.cwd.clone(),
         run_dir: absolute(&run_dir)?,
         args,
+        gate: (!a.no_gate).then(|| craft_review::gate::GateSetup {
+            budget: std::time::Duration::from_secs(a.gate_budget.get()),
+            projects: crate::init::projects_dir(),
+            ..craft_review::gate::GateSetup::default()
+        }),
     })
 }

@@ -113,7 +113,9 @@ and a draft issue about craft itself, sent only if you choose.
 |---|---|---|---|---|
 | Skills | all | all but `develop` and `codex-review` | all | `craft-review` only |
 | Diff review | yes | yes | yes — new, not yet observed in a real session | yes — observed from a checkout, not yet as an installed package |
-| `rust-audit` and `triage-findings` workflows | yes | 1.x only; on 2.x they refuse to run | no | no |
+| `triage-findings` workflow | yes | yes (`/triage-findings`, the binary's) — new, not yet observed in a real session | no | no |
+| `rust-audit` workflow | yes | 1.x only; on 2.x it refuses to run | no | no |
+| `audit` workflow (the whole project) | yes — new, not yet observed in a real session | yes (`/audit`, the binary's) — new, not yet observed in a real session | no | no |
 | The `craft:develop` cycle up to a PR | yes | no | no | no |
 
 Linux and macOS. On Windows the binary is built for x86_64, but craft has not been run there.
@@ -139,8 +141,41 @@ Continue a stopped run with `craft triage run --backend codex --run /path/to/run
 keeps the recorded repository and sources; new `--report`, `--pr`, `--base`, `--pr-base`,
 `--prior-ledger` and `--prior-decisions` arguments are refused. An unfinished or stopped run exits
 nonzero. Host tool permissions stay the same as for review; unavailable project memory is
-reported as degraded. This command is separate from the workflow tools in the table above;
-installed-host behavior has not yet been observed.
+reported as degraded. OpenCode's `/triage-findings` runs this command with `--delegate`, each task a
+child session of the calling session; installed-host behavior has not yet been observed.
+
+### Audit with the binary
+
+`craft audit run` audits a whole project as it stands — every tracked file, not a diff — using
+Codex, pi or OpenCode's agents:
+
+```sh
+craft audit run --backend codex
+craft audit run --backend pi --cwd /path/to/repo --path src
+```
+
+`--path` (repeatable), `--batch-bytes` and `--lens-agents` scope the audit; `--models`,
+`--concurrency` and the other host options are those of `craft review run`. Before any agent, the
+audit runs the review's mechanical gate once over the audited files, every line counted as changed:
+clippy and semgrep with the repository's rules for Rust, `nix flake check`, statix and deadnix for Nix.
+Like the review's, it **builds and runs the project's code on your machine**; `--no-gate` skips it and
+the report says so, and `--gate-budget <seconds>` bounds it (900 by default). clippy lints every
+package holding an audited file — a package it did not lint leaves the gate unknown, never a pass —
+and runs `--locked`, writing no tracked file of your checkout (its build output still goes to `target/`). A red gate is the verdict, Block, and no lens runs — the report names the lenses
+not run; a gate that could not be established holds a clean verdict at Warning. Progress goes to
+stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
+findings left unjudged and unverified Low and Info findings. The command writes the report and
+its run record; it posts nothing. It exits 0 only when the audit read every file and judged
+every finding at Medium or above, or ended Block on a red gate before any lens; an INCOMPLETE,
+stopped or unfinished audit exits nonzero, and a refused argument exits 2 before anything runs.
+
+Continue with `craft audit run --backend codex --run /path/to/run`: a stopped audit goes on, and
+a finished one reads what it left unread or unjudged. A continuation keeps the recorded repository
+and scope, and never runs the gate again; new `--path`, `--batch-bytes`, `--lens-agents`,
+`--no-gate`, `--gate-budget`, `--run-dir`, `--record` and `--record-root` arguments are refused, a
+resume of an audit its red gate ended runs no lens, and an audit a signal stopped during its gate
+is gone on with only by a new one. OpenCode's `/audit` runs this command with `--delegate`, each
+task a child session of the calling session. Installed-host behavior has not yet been observed.
 
 ## Before the first review
 
@@ -164,7 +199,8 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
 
 ## What is inside
 
-- **The review** — `review`, the diff review; beside it `rust-audit`, a whole-crate audit before a release, and
+- **The review** — `review`, the diff review; beside it `audit`, the audit of a whole project in any language — every
+  tracked file as it stands, not a diff —, `rust-audit`, a whole-crate audit before a release, and
   `triage-findings`, which turns review findings and PR comments into one ordered fix plan.
 - **Skills** — Rust (testing, errors, ownership, concurrency, traits, performance, unsafe, architecture, security
   and the domains: web, CLI, fintech, cloud-native, embedded, ML), Nix (flakes, packaging, dev shells, NixOS), the
@@ -172,7 +208,9 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
 - **Hooks** — in a repository that declares its own agent roles or review rules, craft tells the session how those
   run with craft's tools; these are silent elsewhere and off with `CRAFT_ROLE_HOOK=0`. One more hook speaks in any
   repository and has no switch: after `gh pr create` in Claude Code it warns when the new PR has no finished full
-  craft review.
+  craft review. And in any repository where your reviews have piled up — 20 runs, the last 3 without a clean
+  verdict, or two weeks and 5 runs since the last retro — the session start offers `craft:retro`, at most once a
+  day; it never runs it for you, and `CRAFT_RETRO_HOOK=0` turns the offer off.
 
 The full catalogue, what each hook says and when, how the workflows run and how the repository is laid out:
 [MAP.md](https://github.com/gurinderu/craft/blob/main/MAP.md). The run records the workflows write: [docs/observability.md](https://github.com/gurinderu/craft/blob/main/docs/observability.md). Working on

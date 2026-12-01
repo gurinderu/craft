@@ -1,0 +1,93 @@
+// The arguments of the audit engine (integrations/claude-code/src/audit.js), read for the craft binary's
+// `craft audit start` (realm @nick/craft, node #588): the paths to audit (`--path`, each from the repository root, as
+// given), the bytes one lens agent reads (`--batch-bytes`) and the lens agents one pass buys (`--lens-agents`) — which
+// the binary judges past their form —, whether the mechanical gate runs (`gate`, false: `--no-gate`, as the review's), and
+// those every kind's driver takes (integrations/shared/cli-step-options.mjs): the repository (`--cwd`), the binary, the
+// plugin root and a run to resume. A value no agent can quote, a budget that is no positive whole number, or a `gate`
+// that is not true or false is refused before anything runs.
+import { COMMON_KEYS, readCommonOptions } from './cli-step-options.mjs'
+import { hasControl } from './cli-review-keys.mjs'
+
+/** @typedef {import('./cli-step-read.mjs').KindOptions & { paths: string[], batchBytes: string, lensAgents: string, gate: boolean }} AuditOptions  paths: [] for the whole project; batchBytes, lensAgents: the digits the binary reads, '' for its default; gate: false runs no mechanical gate (`--no-gate`) */
+
+/** The arguments only a start takes: a resumed run keeps its own, its gate included, which it never runs again. */
+const START_ONLY = Object.freeze(['path', 'batchBytes', 'lensAgents', 'gate'])
+
+/** The arguments the engine takes. */
+const AUDIT_KEYS = Object.freeze([...START_ONLY, ...COMMON_KEYS])
+
+/** Why a `path` cannot be handed on. */
+const AUDIT_PATH_CLASS = '`path` refused — not a path an agent can quote, nothing ran'
+/** Why a budget cannot be handed on. */
+const BUDGET_CLASS = 'a budget argument refused — not a positive whole number, nothing ran'
+
+/** A path as given, when it is one an agent can quote. @param {unknown} v @returns {string | null} */
+const onePath = v => {
+  const p = typeof v === 'number' && Number.isFinite(v) ? String(v) : v
+  return typeof p === 'string' && p.trim() !== '' && !hasControl(p) ? p : null
+}
+
+/**
+ * The paths given: one or a list, each as it stands; [] when none was given (absent or null, as every optional
+ * argument here). A path given empty — '', blank, an empty list — is refused, not read as the whole project: whoever
+ * passed it meant a part.
+ * @param {unknown} v @returns {{ paths: string[] } | { refused: string }}
+ */
+function pathsOf(v) {
+  if (v === undefined || v === null) return { paths: [] }
+  const given = Array.isArray(v) ? v : [v]
+  const paths = given.map(onePath)
+  if (paths.length && paths.every(p => p !== null)) return { paths: /** @type {string[]} */ (paths) }
+  return { refused: `path=${JSON.stringify(v)} refused: each path must be a non-blank string with no control character. Nothing ran.` }
+}
+
+/**
+ * A budget as the digits the binary reads, '' when absent or null, as every optional argument here; given empty or
+ * blank, it is refused like any other value that is no positive whole number.
+ * @param {Record<string, unknown>} a @param {string} key @returns {{ value: string } | { refused: string }}
+ */
+function budgetOf(a, key) {
+  const v = a[key]
+  if (v === undefined || v === null) return { value: '' }
+  const text = typeof v === 'number' || typeof v === 'string' ? String(v).trim() : ''
+  return /^[1-9]\d{0,15}$/.test(text) ? { value: text } : { refused: `${key}=${JSON.stringify(v)} refused: not a positive whole number. Nothing ran.` }
+}
+
+/** Why `gate` cannot be handed on. */
+const GATE_CLASS = '`gate` refused — not true or false, nothing ran'
+
+/**
+ * Whether the mechanical gate runs: true when absent or null, as every optional argument here; anything but a boolean
+ * is refused, so a `gate: 'off'` never reads as a gate asked for.
+ * @param {Record<string, unknown>} a @returns {{ gate: boolean } | { refused: string }}
+ */
+function gateOf(a) {
+  const v = a['gate'] ?? true
+  return v === true || v === false ? { gate: v } : { refused: `gate=${JSON.stringify(v)} refused: not true or false. Nothing ran.` }
+}
+
+/** The refusal of a read, '' when it holds a value. @param {{ refused: string } | object} r */
+const refusalOf = r => ('refused' in r ? r.refused : '')
+
+/**
+ * The options, or every refusal at once with its class, so a caller fixing one does not meet the next on the
+ * re-launch.
+ * @param {Record<string, unknown>} a  normalizeArgs' result
+ * @returns {{ options: AuditOptions } | { refused: Array<[string, string]> }}
+ */
+export function readAuditOptions(a) {
+  const paths = pathsOf(a['path'])
+  const batchBytes = budgetOf(a, 'batchBytes')
+  const lensAgents = budgetOf(a, 'lensAgents')
+  const gate = gateOf(a)
+  /** @type {Array<[string, string]>} */
+  const extra = [
+    [refusalOf(paths), AUDIT_PATH_CLASS],
+    [refusalOf(batchBytes), BUDGET_CLASS],
+    [refusalOf(lensAgents), BUDGET_CLASS],
+    [refusalOf(gate), GATE_CLASS],
+  ]
+  const { common, refused } = readCommonOptions(a, { engine: 'audit', keys: AUDIT_KEYS, startOnly: START_ONLY, extra })
+  if (refused.length || !('paths' in paths) || !('value' in batchBytes) || !('value' in lensAgents) || !('gate' in gate)) return { refused }
+  return { options: { ...common, paths: paths.paths, batchBytes: batchBytes.value, lensAgents: lensAgents.value, gate: gate.gate } }
+}

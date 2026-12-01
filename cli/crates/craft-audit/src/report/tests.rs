@@ -7,6 +7,7 @@ use crate::plan::{Job, jobs};
 use crate::scout::{profiles, scout};
 use crate::state::{Args, AuditState, Phase, STATE_VERSION, Task};
 
+mod held;
 mod markdown;
 
 pub(super) fn settled(sev: &str, tier: &str) -> Value {
@@ -15,7 +16,7 @@ pub(super) fn settled(sev: &str, tier: &str) -> Value {
 
 #[test]
 fn the_verdict_is_the_worst_confirmed_severity_and_incomplete_when_something_was_not_read() {
-    let v = |f: &[Value], inc| verdict(f, inc);
+    let v = |f: &[Value], inc| verdict(f, inc, false);
     assert_eq!(v(&[], false), "Approve");
     assert_eq!(
         v(
@@ -64,6 +65,9 @@ pub(super) fn state(files: &[&str]) -> AuditState {
         cwd: "/r".into(),
         args: Args::default(),
         scout: scout(&tracked, &profiles().unwrap(), 10),
+        gate: craft_review::gate::Gate::default(),
+        seeds: Vec::new(),
+        gate_cut: false,
         phase: Phase::Done,
         pass: 1,
         tasks: Vec::new(),
@@ -110,6 +114,30 @@ fn a_file_is_read_only_once_every_lens_over_it_answered() {
 }
 
 #[test]
+fn a_red_gate_names_each_lens_of_each_profile_once_in_job_order() {
+    let job = |profile: &str, lens: &str, batch| Job {
+        profile: profile.into(),
+        lens: lens.into(),
+        batch,
+    };
+    let all = [
+        job("nix", "a", 0),
+        job("nix", "b", 0),
+        job("nix", "a", 1),
+        job("general", "c", 0),
+        job("nix", "b", 1),
+    ];
+    let names = |l: &[&str]| l.iter().map(|&x| x.to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        super::lenses_of(&all),
+        [
+            ("nix".to_owned(), names(&["a", "b"])),
+            ("general".to_owned(), names(&["c"]))
+        ]
+    );
+}
+
+#[test]
 fn a_project_whose_profiles_take_no_file_has_nothing_to_audit() {
     let sum = summary(&state(&[]), &profiles().unwrap());
     assert_eq!((sum.verdict.as_str(), sum.jobs), (NOTHING, 0));
@@ -135,6 +163,7 @@ fn the_tiers_are_counted_confirmed_suspected_refuted_unverified() {
         .collect(),
         unjudged: Vec::new(),
         left: Vec::new(),
+        gate: crate::report::GateSaid::default(),
     };
     assert_eq!(sum.tiers(), [2, 1, 1, 2]);
 }

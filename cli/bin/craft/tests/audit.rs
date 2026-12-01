@@ -14,6 +14,9 @@ use serde_json::Value;
 
 #[path = "audit/answers.rs"]
 mod answers;
+mod common;
+#[path = "audit/gate.rs"]
+mod gate;
 #[path = "audit/pass.rs"]
 mod pass;
 #[path = "audit/paths.rs"]

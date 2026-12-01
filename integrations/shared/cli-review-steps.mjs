@@ -12,7 +12,7 @@
 import { binAndRoot } from './cli-step-binary.mjs'
 import { servicePrompt, serveWith, serviceOf } from './cli-step-service.mjs'
 import { makeDefaultTypeFallback } from './service-agent.mjs'
-import { taskRunner } from './cli-review-task.mjs'
+import { keptTasks, noteStep } from './cli-step-noted.mjs'
 import { cliRecorder } from './cli-review-record.mjs'
 import { finishedAnswer, resumeHint, stoppedAnswer, unreadAnswer } from './cli-review-verdict.mjs'
 import { runClock } from './cli-review-clock.mjs'
@@ -372,25 +372,28 @@ async function drive(sb, o, craftVersion, service, recorder) {
 }
 
 /**
- * How a run ends whose first step was not read. A resume the binary did not refuse and the harness ran may have gone
- * on, even to the end: the binary is asked before anything is filed, as after a lost submit (realm @nick/craft, node
- * #736): one whose first page named its run ran, even when the harness refused a later page step. A start's lost step,
- * a refused resume and one the harness never ran stop where they are.
+ * How a run ends whose first step was not read. A resume the binary did not refuse and the harness ran, or a start
+ * whose first page named its run, may have gone on, even to the end: the binary is asked before anything is filed, as
+ * after a lost submit (realm @nick/craft, nodes #736, #754); a step whose first page named its run ran, even when the
+ * harness refused a later page step. A start that named no run, a refused resume and one the harness never ran stop
+ * where they are.
  * @param {Watched} sb @param {Options} o @param {string} bin @param {Serve} serve @param {Recorder} recorder
  * @param {{ error: string, harness?: string, refused?: true, run?: string }} started @returns {Promise<Ending>}
  */
 async function openingLost(sb, o, bin, serve, recorder, started) {
   const ran = started.harness === undefined || started.run !== undefined
-  if (o.run && !started.refused && ran) return afterLost(sb, bin, o.run, serve, recorder, started)
+  const known = o.run || started.run
+  if (started.run) recorder.named(started.run)
+  if (known && !started.refused && ran) return afterLost(sb, bin, known, serve, recorder, started)
   return { stopped: stoppedAt('', started, runOfStop(started, o), bin), cause: stopCause(started, 'start') }
 }
 
 /**
- * The run directory a stopped opening names: none for a run the binary refused to resume; a start's that made its run
- * though its step was not read; else the one given.
- * @param {{ refused?: true, run?: string }} started @param {Options} o @returns {string}
+ * The run directory a stopped opening names: none for a run the binary refused to resume, else the one given. A start
+ * whose unread step named its run is recovered through its status, never stopped here (openingLost).
+ * @param {{ refused?: true }} started @param {Options} o @returns {string}
  */
-const runOfStop = (started, o) => (started.refused ? '' : (started.run ?? o.run))
+const runOfStop = (started, o) => (started.refused ? '' : o.run)
 
 /**
  * The run's first step: a resume's (`resumed`), or a start's — or why its binary refused an argument before any work
@@ -451,19 +454,26 @@ async function rounds(sb, bin, first, serve, recorder) {
   // Only the task agents are counted for the record's runtimeStats.agents: the work the review dispatched, as the
   // engine's agents are its review agents; the service steps that run the binary are not.
   // Counted inside the limit's watch, so a call it answers without dispatching once the limit is seen is not.
-  const tasks = taskRunner({ ...sb, agent: sb.limit.tasks(sb.clock.counted(sb.agent)) }, () => !!sb.limit.seen())
+  // A round's degraded notes are kept in the run as they arise, so a Workflow cut before its submit still reads as
+  // weaker than asked once resumed (integrations/shared/cli-step-noted.mjs; realm @nick/craft, node #762).
+  const keep = noteStep(serve, sb.log, 'review', bin, first.run)
+  const tasks = keptTasks({ ...sb, agent: sb.limit.tasks(sb.clock.counted(sb.agent)) }, () => !!sb.limit.seen(), keep)
   /** @type {Rounds} */
   const review = {
     maxRounds: MAX_ROUNDS,
-    dispatch: (step, round) => dispatchTasks(sb, tasks, step, round),
+    dispatch: (step, round) => {
+      tasks.begin(round)
+      return dispatchTasks(sb, tasks, step, round)
+    },
     submit: async (step, round) => {
       sb.phase('Submit')
       if (sb.limit.seen())
         sb.log(`\u26d4 usage limit reached (${sb.limit.seen()}) — no further review agents are dispatched; the run reports what it has as INCOMPLETE`)
-      const said = { degraded: tasks.degraded(round), abandoned: tasks.abandoned(), limit: sb.limit.seen() }
+      const said = { degraded: await tasks.degraded(round), abandoned: tasks.abandoned(), limit: sb.limit.seen() }
       return readStep(await submitStep(serve, `step:submit:${round}`, 'Submit', bin, step.run, said, spentSoFar(sb)))
     },
     heard: step => {
+      tasks.submitted()
       sb.clock.observe(step)
       recorder.heard(step)
     },
@@ -475,9 +485,9 @@ async function rounds(sb, bin, first, serve, recorder) {
 }
 
 /**
- * How a run ends whose submit or resume output was lost (`read`): as the binary's status says it ended, else stopped
- * where it stands — a lost step of the binary, unless the harness or the limit stopped it; a status that failed leaves
- * its completion unknown (realm @nick/craft, nodes #731, #736).
+ * How a run ends whose submit, resume or named start output was lost (`read`): as the binary's status says it ended,
+ * else stopped where it stands — a lost step of the binary, unless the harness or the limit stopped it; a status that
+ * failed leaves its completion unknown (realm @nick/craft, nodes #731, #736, #754).
  * @param {Watched} sb @param {string} bin @param {string} run @param {Serve} serve @param {Recorder} recorder
  * @param {{ error: string, harness?: string }} read @returns {Promise<Ending>}
  */

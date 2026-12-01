@@ -83,9 +83,28 @@ pub mod unknown;
 #[cfg(test)]
 #[cfg(unix)]
 mod unread_tests;
+mod whole;
+mod whole_rust;
+#[cfg(test)]
+mod whole_rust_bound_tests;
+#[cfg(test)]
+mod whole_rust_cap_tests;
+#[cfg(test)]
+mod whole_rust_linted_tests;
+#[cfg(test)]
+mod whole_rust_meta_tests;
+#[cfg(test)]
+mod whole_rust_roots_tests;
+#[cfg(test)]
+mod whole_rust_tests;
+#[cfg(test)]
+mod whole_rust_windows_tests;
+#[cfg(test)]
+mod whole_tests;
 
-use check::{Acc, Cx};
+use check::{Acc, Cx, Over};
 pub use section::section;
+pub use whole::run_whole;
 
 /// How long the whole gate may run: with the sources' 240 s beside it, well under the 600 s the
 /// driver gives `review start` (`integrations/shared/cli-review-steps.mjs`).
@@ -197,6 +216,10 @@ pub struct Gate {
     /// none were launched.
     #[serde(skip_serializing_if = "mutants::Mutants::is_none")]
     pub mutants: mutants::Mutants,
+    /// Whether it judged a whole scope rather than a change ([`run_whole`]): what its report and
+    /// exit say of what it did not do. Optional, so a review's gate reads as one of a change.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 impl Track {
@@ -225,6 +248,19 @@ impl Gate {
             from: String::new(),
             unread_lines: String::new(),
             mutants: mutants::Mutants::default(),
+            whole: false,
+        }
+    }
+
+    /// An audit of a whole scope started without a gate (`--no-gate`).
+    #[must_use]
+    pub fn not_asked_whole() -> Self {
+        Self {
+            skipped:
+                "skipped on request (`--no-gate`): no tool built, linted or ran the project's code"
+                    .into(),
+            whole: true,
+            ..Self::not_asked()
         }
     }
 
@@ -258,16 +294,35 @@ impl Gate {
             .filter(|t| t.status == Status::Fail)
             .map(|t| t.profile.as_str())
             .collect();
+        let then = if self.whole {
+            "Fix the gate and start a new audit: no lens ran over it."
+        } else {
+            "Fix the gate before a semantic review is worthwhile."
+        };
         (!red.is_empty()).then(|| Exit {
             verdict: "Block".into(),
             line: format!(
-                "⛔ Block — mechanical gate is red ({}). Fix the gate before a semantic review is worthwhile.",
+                "⛔ Block — mechanical gate is red ({}). {then}",
                 red.join(", ")
             ),
             not_run: None,
             listed: None,
         })
     }
+}
+
+/// Whether the profile `id` has a gate.
+#[must_use]
+pub fn gated_profile(id: &str) -> bool {
+    matches!(id, "rust" | "nix")
+}
+
+/// The tracks of `tracks` whose profile has a gate, in their order.
+fn gated(tracks: &[crate::state::Track]) -> Vec<&crate::state::Track> {
+    tracks
+        .iter()
+        .filter(|t| gated_profile(&t.profile))
+        .collect()
 }
 
 /// The gate of each track of `tracks` whose profile has one, over the change in `cwd` against
@@ -281,22 +336,38 @@ pub fn run(
     setup: &GateSetup,
     dir: &Path,
 ) -> (Gate, Vec<Value>) {
-    let gated: Vec<&crate::state::Track> = tracks
-        .iter()
-        .filter(|t| matches!(t.profile.as_str(), "rust" | "nix"))
-        .collect();
+    let gated = gated(tracks);
     if gated.is_empty() {
         return (Gate::default(), Vec::new());
     }
-    let top = crate::git::toplevel(cwd).unwrap_or_else(|_| cwd.to_owned());
     let (lines, unread_lines) = match crate::git::zero_context_diff(cwd, base) {
         Ok(d) => (lines::Lines::parse(&d), String::new()),
         Err(e) => (lines::Lines::default(), e.to_string()),
     };
+    over(
+        cwd,
+        (&gated, Over::Change),
+        (&lines, unread_lines),
+        setup,
+        dir,
+    )
+}
+
+/// The gate of each of `gated` over `lines`, the lines counted as changed (`unread_lines` why
+/// none could be read, '' when they were): what [`run`] and [`whole::run_whole`] share.
+fn over(
+    cwd: &Path,
+    (gated, judged): (&[&crate::state::Track], Over),
+    (lines, unread_lines): (&lines::Lines, String),
+    setup: &GateSetup,
+    dir: &Path,
+) -> (Gate, Vec<Value>) {
+    let top = crate::git::toplevel(cwd).unwrap_or_else(|_| cwd.to_owned());
     let runner = runner::Runner::new(setup.budget, setup.path.clone(), dir.join("gate"))
         .stopped_by(setup.cancel.clone());
     let mut gate = Gate {
         unread_lines,
+        whole: judged != Over::Change,
         ..Gate::default()
     };
     let mut seeds = Vec::new();
@@ -305,11 +376,12 @@ pub fn run(
             runner: &runner,
             top: &top,
             files: &t.files,
-            lines: &lines,
+            lines,
             profile: &t.profile,
             scope: setup.scope.as_deref(),
             projects: setup.projects.as_deref(),
             locked: setup.locked,
+            over: judged,
         };
         let mut acc = Acc::default();
         if t.profile == "rust" {

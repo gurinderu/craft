@@ -1,6 +1,12 @@
 //! The arguments of `craft audit start | submit | status`.
 
 use std::num::{NonZeroU64, NonZeroUsize};
+
+/// The gate's budget when none is given: [`craft_audit::step::GATE_BUDGET`].
+const GATE_SECONDS: NonZeroU64 = match NonZeroU64::new(craft_audit::step::GATE_BUDGET.as_secs()) {
+    Some(n) => n,
+    None => NonZeroU64::MIN,
+};
 use std::path::PathBuf;
 
 #[derive(Debug, clap::Args)]
@@ -26,13 +32,23 @@ pub struct StartArgs {
     #[arg(long, env = "CRAFT_ROOT")]
     pub craft_root: Option<PathBuf>,
     /// File the audit's record under this craft version: written into the run store
-    /// (`~/.craft/runs`) by the binary itself when a pass ends. Absent, nothing is filed.
+    /// (`~/.craft/runs`) by the binary itself when a pass ends. Absent, `audit start` files
+    /// nothing; `audit run` uses the binary's own version.
     #[arg(long, value_name = "CRAFT_VERSION")]
     pub record: Option<String>,
     /// The craft plugin root the record is stamped with (`craftCommit`), when it is not the one
     /// above the binary.
     #[arg(long, requires = "record")]
     pub record_root: Option<PathBuf>,
+    /// Run no mechanical gate: clippy and `nix flake check` build the project's code (build
+    /// scripts, proc macros, flake checks and a flake dev shell's `shellHook` run as you), so skip
+    /// them for a checkout you do not trust; the report names the gate as skipped.
+    #[arg(long)]
+    pub no_gate: bool,
+    /// How many seconds the mechanical gate may run in all; a tool it cuts short leaves its track
+    /// unknown, never red.
+    #[arg(long, value_name = "SECONDS", default_value_t = GATE_SECONDS, conflicts_with = "no_gate")]
+    pub gate_budget: NonZeroU64,
 }
 
 #[derive(Debug, clap::Args)]

@@ -331,6 +331,7 @@ dependencies = [
  "craft-agent",
  "craft-audit",
  "craft-review",
+ "craft-step",
  "craft-store",
  "craft-triage",
  "craft-tui",
@@ -2174,6 +2175,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-javascript"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-language"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2476,6 +2487,17 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "xtask"
+version = "0.61.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "tempfile",
+ "tree-sitter",
+ "tree-sitter-javascript",
+]
 
 [[package]]
 name = "zerocopy"

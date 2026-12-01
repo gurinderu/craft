@@ -14,7 +14,7 @@ CONTEXT EXPANSION (required): for each finding, trace the definitions, uses and 
 CONFIDENCE: report everything you suspect, located. Do NOT self-censor borderline findings — verification happens downstream; each still names its harm, and its severity is the one that harm allows. Each finding needs file:line (use file:"" line:0 only when truly not locatable).
 WHERE-CHECKED (required field): a finding usually rests on a premise that is NOT visible at the line you cite — "the dependency rejects this", "this is reachable from untrusted input", "no caller guards it", "the sibling path does X". Every such premise must be pinned to a `file:line` you ACTUALLY OPENED and read, including inside dependency sources — put them in `whereChecked`. An off-site premise you did not open is not admissible: either open it, or drop the claim and report only what the cited line itself shows. Set `whereChecked` to "" ONLY when the finding needs no off-site premise at all. {{dependencySource}}
 BLAST-RADIUS: set `blastRadius` to the callers a finding's fix would affect, "" when none.
-{{ruleId}}
+{{ruleId}}{{alreadyFound}}
 
 Return {lens, findings[]}.
 

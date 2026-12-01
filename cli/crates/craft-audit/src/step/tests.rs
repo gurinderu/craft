@@ -4,6 +4,7 @@
 mod budget;
 mod ending;
 mod halt;
+mod kept;
 mod lifecycle;
 mod refile;
 mod unjudged;
@@ -104,6 +105,11 @@ pub(super) fn open(s: &Scratch, args: Args, w: &Fake) -> Value {
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args,
+        // Asked, on a PATH holding no tool: a gated profile's gate runs and finds nothing to gate.
+        gate: Some(craft_review::gate::GateSetup {
+            path: Some(std::ffi::OsString::new()),
+            ..craft_review::gate::GateSetup::default()
+        }),
     };
     start(&opts, w).unwrap()
 }

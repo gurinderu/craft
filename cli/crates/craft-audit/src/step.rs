@@ -1,14 +1,16 @@
-//! The audit on the step protocol (realm @nick/craft, nodes #453, #588): `start` scouts the project
-//! and hands out the lens agents its first pass buys, `submit` takes their answers and hands out
-//! the verifiers, then ends with the report and the record; `status` says where it stands. A
-//! stopped run goes on by a submit without `--limit`; a finished one by `--resume`, which opens a
-//! pass over the files left unread and the findings whose verifier died, or files again a record
-//! that did not land.
+//! The audit on the step protocol (realm @nick/craft, nodes #453, #588): `start` scouts the project,
+//! runs its mechanical gate once (realm @nick/craft, node #759) and hands out the lens agents its
+//! first pass buys — none over a red gate, which ends it Block —, `submit` takes their answers and
+//! hands out the verifiers, then ends with the report and the record; `status` says where it
+//! stands. A stopped run goes on by a submit without `--limit`; a finished one by `--resume`, which
+//! opens a pass over the files left unread and the findings whose verifier died, or files again a
+//! record that did not land.
 
 mod advance;
 mod aside;
 mod filing;
 mod finish;
+mod gate;
 mod halt;
 mod open;
 mod status;
@@ -16,13 +18,14 @@ mod status;
 use std::path::Path;
 
 use craft_review::filing::Writer;
-use craft_step::{Aside, Hold, take};
+use craft_step::{Aside, Hold, noted, take};
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
 use crate::state::{self, AuditState, Phase, Task};
 
 pub use finish::{finished_path, record_path, report_path, unread_path, unverified_path};
+pub use gate::GATE_BUDGET;
 pub use halt::Said;
 pub use open::{StartOptions, check_start, start};
 pub use status::status;
@@ -41,12 +44,18 @@ pub fn submit(
     w: &dyn Writer,
 ) -> Result<Value, AuditError> {
     let mut s = state::load(dir)?;
+    if s.gate_cut {
+        return Err(AuditError::GateCut(dir.to_owned()));
+    }
     if s.phase == Phase::Done {
         return halt::finished_again(dir, &mut s, said, w);
     }
     if s.stopped.is_some() && said.limit.is_some() {
         return Ok(halt::stopped(dir, &s));
     }
+    // The notes a round left unsubmitted come first, before this submit's (realm @nick/craft,
+    // node #752); forgotten only once the state holding them is saved.
+    take::note(&mut s.degraded, &noted::kept(dir));
     take::note(&mut s.degraded, said.degraded);
     if let Some(id) = take::unknown(&s.tasks, given) {
         return Err(AuditError::UnknownTask(id.clone()));
@@ -55,12 +64,16 @@ pub fn submit(
     take::abandon(dir, &mut s.tasks, said.abandoned, &mut aside)?;
     // A stopped run goes on: given no answers, its held tasks are handed out again, none counted.
     let was_stopped = s.stopped.take().is_some();
-    if was_stopped && given.is_none() {
-        return step(dir, &mut s, aside, None, w);
-    }
-    let hold = Hold::of(said.limit.is_some(), said.resume);
-    take::take_pending(dir, &mut s.tasks, given, hold, &mut aside)?;
-    step(dir, &mut s, aside, said.limit, w)
+    let limit = if was_stopped && given.is_none() {
+        None
+    } else {
+        let hold = Hold::of(said.limit.is_some(), said.resume);
+        take::take_pending(dir, &mut s.tasks, given, hold, &mut aside)?;
+        said.limit
+    };
+    let next = step(dir, &mut s, aside, limit, w)?;
+    noted::forget(dir);
+    Ok(next)
 }
 
 /// Moves the run on when none of its tasks is pending, saves it, sets the refused answers aside,

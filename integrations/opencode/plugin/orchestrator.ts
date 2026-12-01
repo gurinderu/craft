@@ -55,9 +55,9 @@ export interface Job {
   prompt: string
   answered?: (text: string) => boolean
   timeoutMs?: number
-  // What the job asked for, in the reader's words. Hard-coding "verdict line" sent the forty triage
-  // jobs looking for a line their prompt never mentioned — the same wrong-cause reporting this file
-  // fixed for timeout-versus-silence.
+  // What the job asked for, in the reader's words, named when the job did not answer with it: a
+  // job whose prompt asks for another line than `VERDICT:` is told so by that line's name — the
+  // same wrong-cause reporting this file fixed for timeout-versus-silence.
   requires?: string
   // The child's model; absent runs it on the session's own (realm @nick/craft, #465).
   model?: ModelRef
@@ -165,8 +165,7 @@ function notRunNote(
 
 // The SEQUENTIAL pass needs a budget of its own, because its cost is per job rather than shared.
 // Raising the per-job deadline to twenty minutes made that arithmetic unlivable: ten audit
-// dimensions retried one after another is nearly four hours with nothing on screen, and forty
-// triage findings is over half a day. A deadline that turns a hang into a longer hang has not
+// dimensions retried one after another is nearly four hours with nothing on screen. A deadline that turns a hang into a longer hang has not
 // helped anyone. So the retries share one wall-clock budget: whoever is left when it runs out is
 // reported not-run without being attempted, which is the truthful thing to say about them.
 const RETRY_BUDGET_MS = 30 * 60_000

@@ -12,7 +12,7 @@
 // that answers by label drives the entire engine, and what it produces (the report, the run record
 // it tried to file, the telemetry section) becomes assertable.
 //
-// `check-workflows.mjs` already reproduces the sandbox wrapper to COMPILE the shipped scripts. This is the same
+// `cargo xtask check-workflows` already reproduces the sandbox wrapper to COMPILE the shipped scripts. This is the same
 // wrapper, executed instead of compiled, around the engine built in memory from integrations/claude-code/src/ and integrations/shared/ as they are on disk
 // (`builtSource`, below) — the shipped bundle's own text, while check:engines holds workflows/ a fresh build.
 import crypto from 'node:crypto'

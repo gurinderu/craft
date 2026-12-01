@@ -283,26 +283,28 @@ test('a deadline interrupts the session and stops the polling', async () => {
   assert.deepEqual(f.sent.at(-1), ['interrupt', { sessionID: 'ses_1' }])
 })
 
-test('the audit and the triage on the 2.x entry refuse up front and say so; the review runs its tasks as child sessions', async () => {
+test('the Rust audit on the 2.x entry refuses up front and says so; the review, the triage and the audit run on the binary', async () => {
   const f = fakeCtx()
   await v2Setup(f.ctx, onV2(TOOLS), { childCreated: () => {}, compacted: async () => {}, message: async () => {} })
   assert.deepEqual(
     f.tools.map(t => t.name),
-    ['rust-audit', 'triage-findings', 'review'],
-    'all three stay registered',
+    ['rust-audit', 'triage-findings', 'audit', 'review'],
+    'all four stay registered',
   )
-  const [review, ...workflows] = [f.tools.find(t => t.name === 'review'), ...f.tools.filter(t => t.name !== 'review')]
-  assert.match(review?.description ?? '', /each task runs as a child session of this session/, 'the review runs child sessions, not opencode run')
-  for (const tool of workflows) {
-    const out = await tool.execute({ locator: 'x' }, { sessionID: 'ses_set', messageID: 'm', id: 'c', agent: 'build', signal: new AbortController().signal })
+  for (const name of ['review', 'triage-findings', 'audit'])
     assert.match(
-      out.content[0].text,
-      new RegExp(
-        `INCOMPLETE — craft's \`${tool.name}\` is not yet enabled in OpenCode 2\\.x: .*use OpenCode 1\\.x, Claude Code, Codex or pi\\. Nothing ran\\.`,
-      ),
+      f.tools.find(t => t.name === name)?.description ?? '',
+      /each task runs as a child session of this session/,
+      `${name} runs child sessions, not opencode run`,
     )
-    assert.match(tool.description, /^Not available on OpenCode 2\.x yet/)
-  }
+  const rustAudit = f.tools.find(t => t.name === 'rust-audit')
+  assert.ok(rustAudit)
+  const out = await rustAudit.execute({}, { sessionID: 'ses_set', messageID: 'm', id: 'c', agent: 'build', signal: new AbortController().signal })
+  assert.match(
+    out.content[0].text,
+    /INCOMPLETE — craft's `rust-audit` is not yet enabled in OpenCode 2\.x: .*use OpenCode 1\.x, Claude Code, Codex or pi\. Nothing ran\./,
+  )
+  assert.match(rustAudit.description, /^Not available on OpenCode 2\.x yet/)
   assert.equal(f.sent.filter(s => /** @type {unknown[]} */ (s)[0] === 'create').length, 0)
 })
 

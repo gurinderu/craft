@@ -9,6 +9,8 @@ members = [
     "crates/craft-store",
     "crates/craft-triage",
     "crates/craft-tui",
+    # The repository's own checks, `cargo xtask <name>`; never shipped: the release builds `-p craft`.
+    "xtask",
 ]
 
 [workspace.package]
@@ -36,6 +38,8 @@ tempfile = "3.27"
 thiserror = "2.0"
 tree-sitter = { version = "0.25", default-features = false, features = ["std"] }
 tree-sitter-rust = "0.24"
+# The shipped engines' launch sites, read by structure in cargo xtask check-workflows (cli/xtask/src/workflows/launch.rs).
+tree-sitter-javascript = "0.25"
 toml = { version = "0.9", default-features = false, features = ["parse", "display", "serde", "std"] }
 tokio = { version = "1.53", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }

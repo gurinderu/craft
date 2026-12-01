@@ -37,7 +37,7 @@ export const STRICT_FAMILY_FLAGS = /** @type {const} */ ([
 ])
 
 // Every way a tsconfig's compilerOptions fall short of the maximum strictness: a flag not on, an
-// `allow*` not explicitly false, a strict-family flag switched off. Shared by check-workflows (on
+// `allow*` not explicitly false, a strict-family flag switched off. Shared by check-workflows-tsc (on
 // integrations/shared/tsconfig.json as --showConfig resolves it) and the parity test (on both configs as written).
 /**
  * @param {string} label  the config named in each problem

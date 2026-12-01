@@ -47,8 +47,13 @@ pub fn section(gate: &Gate) -> String {
             out.push_str(&format!("  - Failed: {c}\n"));
         }
         if !t.missing.is_empty() {
+            let went_on = if gate.whole {
+                "the audit"
+            } else {
+                "the review"
+            };
             out.push_str(&format!(
-                "  - Not installed, skipped (the review went on without them): {}\n",
+                "  - Not installed, skipped ({went_on} went on without them): {}\n",
                 t.missing.join(", ")
             ));
         }

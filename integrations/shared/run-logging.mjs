@@ -8,7 +8,7 @@
 //
 //   1. `engineRevision` is stamped only by the script — on records inside `computedFields()`, on
 //      checkpoints inside `writeCheckpoint()` (both in craft-log-run.mjs) — and
-//      is deliberately absent from `indexProjection`. A prompt CANNOT produce it. `analyze-runs`
+//      is deliberately absent from `indexProjection`. A prompt CANNOT produce it. `craft runs retro`
 //      buckets a record without it into `r?` and `--engine latest` filters it out — so every record
 //      a prose engine ever wrote was excluded from the pending measurements by construction.
 //   2. The model computes the fields, so the fields are model variance. A live adversarial-review
@@ -21,7 +21,7 @@
 // computed field, the filename, the index line and the readback.
 //
 // The engines import these helpers and esbuild bundles them in (integrations/shared/build-engines.mjs). Keeping the function
-// NAMED `logRun` in each engine is load-bearing: `integrations/shared/workflow-version.mjs` derives "this workflow
+// NAMED `logRun` in each engine is load-bearing: `cargo xtask check-workflows` derives "this workflow
 // must carry a CRAFT_VERSION stamp" from a `/logRun\s*\(/` match on the source, so renaming or
 // wrapping it would silently drop an engine from that gate.
 

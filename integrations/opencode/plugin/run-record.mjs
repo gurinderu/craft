@@ -237,159 +237,6 @@ export function hasVerdictLine(text) {
   return true
 }
 
-// The plan marker must BE the last thing said, not merely appear somewhere. An any-line boolean is
-// satisfied by a refusal that quotes or reconstructs the marker — `\`PLAN: READY\` is what the
-// instructions ask for, but there is nothing to plan` passed, and the refusal was returned as the
-// fix plan with `planned: true`. Removing the literal line from the prompt addressed the example;
-// the property is that a short marker can always be reconstructed, and the only thing a refusal
-// cannot do is stop refusing. The audit side survives the same shape only by accident, because
-// `parseVerdict` reads the LAST such line rather than any.
-//
-// So: the marker must be a LINE OF ITS OWN — decoration allowed, trailing prose not. That is what a
-// quotation cannot survive, because a refusal quoting the instruction says something on either side
-// of it.
-//
-// Terminality was the first attempt and it was too strong in the other direction: requiring the
-// marker to be the LAST non-blank line discarded well-formed plans over a closing fence or a
-// trailing "Let me know if you want more." A false not-run there throws away up to forty child
-// sessions already paid for and files `planned: false` about a plan that exists, so the two errors
-// are not symmetric and the rule is set where the cheaper one falls. What that concedes, said
-// plainly: a reply that emits the marker and then retracts it in the next paragraph is accepted.
-// The reader still sees the retraction — it is the text they are handed.
-// No blockquote and no backtick in the decoration class, and fenced blocks and indented blocks
-// are skipped: those are the four ways a refusal puts the marker on a line of its own while
-// quoting it. Bold,
-// emphasis and a list bullet stay, because those are how a model DECORATES its own final line.
-const PLAN_MARKER = /^[ \t*_#-]*PLAN:[ \t]*[*_]*[ \t]*READY[ \t]*[*_.]*[ \t]*$/i
-// CommonMark advances a tab to the next multiple-of-four column, so up to three spaces THEN a tab
-// is an indented block too. Counting the shape rather than the columns missed every mixed form —
-// the same refusal, one space earlier.
-const INDENTED = /^(?: {0,3}\t| {4})/
-const FENCE = /^[ \t]*(`{3,}|~{3,})/
-
-// One anti-echo rule for every marker: outside fenced blocks, on a line of its own. Written once
-// because it was got right once and then not carried: `hasOutcomeLine` kept the any-line form with
-// `>` and backticks in its decoration class and no fence skipping — the three things the plan
-// marker was hardened twice to exclude — on the branch's highest-volume path, so a validation
-// answering "I could not read src/a.rs ... the instructions ask for: ```OUTCOME: accept```" was
-// filed as having validated, and a Critical finding reached the plan carrying a refusal as its
-// reasoning.
-// A table row's CELLS are lines of their own, in table terms. No neighbour rule and no attempt to
-// tell a quoted table from a real one: that game is unwinnable and was lost twice. A lone row was
-// called a quotation, so a genuine one-row summary — the form the synthesis prompt asks for — was
-// filed not-run; then a quoted table given a header row walked straight back in, because two lines
-// of markdown are not a discriminator for intent. What separates a refusal from an answer is not
-// the SHAPE the marker is written in but whether the session says it could not do the work, and
-// that test now guards every marker (see REFUSED) whatever shape carries it — heading, HTML block
-// and quoted table included.
-/**
- * @param {string} line
- * @param {RegExp} marker
- */
-function ownLine(line, marker) {
-  if (marker.test(line)) return true
-  if (!/^[ \t]{0,3}\|/.test(line)) return false
-  return line.split('|').some(cell => marker.test(cell.trim()))
-}
-
-/**
- * Whether `fence` closes a block opened with `openedWith`: the same character, at least as long.
- * @param {string} fence
- * @param {string} openedWith
- */
-function closesFence(fence, openedWith) {
-  return fence[0] === openedWith[0] && fence.length >= openedWith.length
-}
-
-/**
- * @param {unknown} text
- * @param {RegExp} marker
- */
-function markerLine(text, marker) {
-  // `\r` stripped: `PLAN_MARKER` is the one marker anchored with `$`, so a CRLF reply lost its plan
-  // and discarded forty paid-for child sessions over a line ending.
-  const lines = String(text ?? '')
-    .split('\n')
-    .map(l => l.replace(/\r$/, ''))
-  /** @type {string | null} */
-  let openedWith = null
-  let openedAt = -1
-  for (let i = 0; i < lines.length; i++) {
-    const ln = /** @type {string} */ (lines[i])
-    const f = ln.match(FENCE)
-    if (f) {
-      const fence = /** @type {string} */ (f[1])
-      if (openedWith === null) {
-        openedWith = fence
-        openedAt = i
-      } else if (closesFence(fence, openedWith)) {
-        openedWith = null
-        openedAt = -1
-      }
-      continue
-    }
-    // Four COLUMNS, and a tab is four columns — counting characters let a single leading tab walk
-    // past this, the same refusal one keystroke apart.
-    //
-    // What it concedes, said plainly as every other rule here does: a genuine marker nested four
-    // spaces under a list item reads as not-run. The prompts do say "ONE line on its own", so that
-    // is a prompt violation, and it costs one retry off the shared budget.
-    //
-    // Four spaces or more is CommonMark's OTHER code form, which this walk does not track as a
-    // block. Restored after being deleted as "dead defence": it is not dead, and `refused()` does
-    // not carry the property in its place — a refusal outside the frozen vocabulary ("the tool call
-    // was rejected by the sandbox, so I have no view of the file") quoting its instructions in an
-    // indented block was accepted as an answer on both marker paths. The deletion was reasoned from
-    // the fixtures that appeared to cover it, which `refused()` happened to catch for another
-    // reason; that is the same mistake as trusting a falsifier that did not go red.
-    if (INDENTED.test(ln)) continue
-    if (openedWith === null && ownLine(ln, marker)) return true
-  }
-  // An opener that never closed took the input's TAIL with it on a guess — so read that tail, and
-  // only that tail. Re-reading every line instead re-admitted the contents of every properly closed
-  // fence before it, so one truncated final code block was enough to make a marker quoted inside an
-  // earlier block count as an answer. Which error this chooses, said plainly: a marker quoted inside
-  // the UNCLOSED trailing fence is still accepted. Losing a real answer to a truncated paste costs
-  // work already paid for; accepting one quoted inside a block nobody closed costs a re-read.
-  if (openedWith !== null) {
-    const tail = lines.slice(openedAt + 1)
-    return tail.some(l => !FENCE.test(l) && !INDENTED.test(l) && ownLine(l, marker))
-  }
-  return false
-}
-
-// A closer must match its opener in character and length — the CommonMark rule the sibling splitter
-// already implements, and for the same asymmetric-cost reason: toggling on any fence-looking line
-// meant a truncated or decorative one ("See:\n```rust\nfn f(){}") hid a real plan behind it and
-// discarded up to forty child sessions already paid for. An unterminated fence loses nothing here,
-// because the marker is looked for on every line the fence never closed over.
-/** @param {unknown} text */
-export function hasPlanMarkerLine(text) {
-  return markerLine(text, PLAN_MARKER) && !refused(text)
-}
-
-// Same argument for the triage outcome line.
-// Case-INSENSITIVE on the token, and the difference from VERDICT is not an oversight. `parseVerdict`
-// is case-sensitive because a lowercase `Verdict: Approve` is deliberately weighed differently by a
-// second reader; there is no second reader here, so the same strictness would only punish a
-// validation that answered correctly and capitalised — re-running it and then filing it not-run,
-// which is the inversion this predicate exists to prevent.
-// No blockquote, no backtick, no `m` flag: this goes through `markerLine`, which walks lines itself
-// and skips fenced blocks. Trailing prose on the line is allowed — unlike the plan marker, the
-// outcome word is followed by the one or two sentences of reasoning the prompt asks for.
-//
-// What that concedes, and it is a real concession this marker has that the plan marker did not:
-// fencing a machine-read final line is a common model habit, so a GENUINE validation that writes
-// ```\nOUTCOME: accept\n``` is now re-run at full cost and then excluded from the plan as not-run.
-// Kept anyway, because the alternative admitted a validation that could not read the file and
-// quoted its instructions back — and that one reaches the plan as a finding's reasoning.
-const OUTCOME_LINE = /^[ \t*_#-]*OUTCOME:[ \t]*[*_]*[ \t]*(accept|reject|defer|needs-decision|conflict)\b/i
-
-/** @param {unknown} text */
-export function hasOutcomeLine(text) {
-  return markerLine(text, OUTCOME_LINE) && !refused(text)
-}
-
 // How much of the report the fallback scan is allowed to see.
 const TAIL_LINES = 20
 
@@ -645,7 +492,7 @@ export function buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText, s
   // noEvidence bucket. Both still make the audit partial below.
   const noEvidence = dimensions.filter(d => d.ran && d.verdict.startsWith('INCOMPLETE (no evidence')).map(d => d.dimension)
   // Worst-wins ranks INCOMPLETE below Warning, so partial coverage vanishes from the top-level
-  // token whenever anything else is worse. The SUFFIXED form is the shape integrations/shared/analyze-runs.mjs
+  // token whenever anything else is worse. The SUFFIXED form is the shape `craft runs retro`
   // already reads (`/INCOMPLETE/i` over the verdict string, severity-first bucketing), so emitting
   // `Warning (INCOMPLETE)` keeps both readers working: the severity is still the severity, and the
   // run is still counted as partial coverage.
@@ -680,49 +527,6 @@ export function buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText, s
     // Dimensions that RAN and claimed a green but showed no `Evidence:` line — demoted by the gate.
     // Kept apart from `incomplete`: this is "verdict not trusted", not "tooling absent".
     noEvidence,
-  }
-}
-
-// `planned: false` and a non-zero `untriaged` are the two ways a triage run is incomplete, and the
-// record has to be able to say so: the plan that never came, and the findings past the cap that
-// nobody looked at. Without them the store showed a run that looked ordinary while the reader had
-// been told, on screen only, that neither held.
-//
-// They are their OWN fields; `verdict` stays empty. A triage has no verdict — that is deliberate and
-// pinned by a test — and widening a field other readers already interpret, to carry a fact that has
-// no home yet, is how two writers come to disagree about what a column means.
-// `skipped` is here for the same reason `untriaged` is: it counts lines the splitter ATE, and the
-// fence path is the loss path this delivery introduced — the one the store could not see, while the
-// screen could. "No trace in the output OR the run record" is not half a rule.
-/**
- * @param {{
- *   results: AuditResult[] | null | undefined,
- *   planned?: boolean | undefined,
- *   untriaged?: number | undefined,
- *   skipped?: number | undefined,
- * }} p
- */
-export function buildTriageRecord({ results, planned = true, untriaged = 0, skipped = 0 }) {
-  const rs = Array.isArray(results) ? results : []
-  return {
-    schemaVersion: 1,
-    runtime: 'opencode',
-    kind: 'workflow',
-    name: 'triage-findings',
-    planned,
-    untriaged,
-    skipped,
-    // Empty on purpose — a triage has no verdict, and widening a field other readers interpret is
-    // how two writers come to disagree about a column. The consequence, stated here because this is
-    // the only place a reader will look: `indexProjection` does not project `planned`, `untriaged`
-    // or `skipped`, so in `index.jsonl` a triage whose plan never came looks like one that
-    // succeeded. The detail file carries them; only the scan cannot see them.
-    verdict: '',
-    findings: null,
-    nested: false,
-    via: null,
-    dimensions: rs.map(r => ({ dimension: r.label, ran: !!r.ok })),
-    notRun: rs.filter(r => !r.ok).map(r => r.label),
   }
 }
 

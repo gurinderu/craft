@@ -17,7 +17,7 @@ opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.61.0
 `opencode plugin add` installs the release's package (the `opencode-plugin` branch, tagged
 `opencode-v<version>` by each release) — it has no npm dependencies, so nothing else is installed — and writes the spec into the global
 `~/.config/opencode/opencode.json` `plugins` list; the same spec as one line of a project's `plugins` works too.
-The plugin brings craft's tools, its agents, the `/craft-review`, `/rust-audit` and `/triage-findings` commands,
+The plugin brings craft's tools, its agents, the `/craft-review`, `/audit`, `/rust-audit` and `/triage-findings` commands,
 the skills (all but `develop` and `codex-review`) and the review's footer line — 2.x reads no agents, commands
 or skills folder inside a package, so the plugin registers them itself. `opencode plugin list --builtin` lists
 it as `craft-rust` (a plain `opencode plugin list` does not). The spec names a fixed tag, so `opencode plugin update`
@@ -84,18 +84,18 @@ opencode. The links point into this checkout, but a checkout does not change wha
 ## Use
 
 - **Skills** — auto-discovered; opencode's `skill` tool lists all of craft's skills and routes by description.
-  `install.sh` leaves out `develop` and `codex-review`, which drive the review through Claude Code's
-  Workflow tool and `codex exec`; in OpenCode the review is `/craft-review`.
+  `install.sh` leaves out `develop` and `codex-review`, which drive craft's engines through Claude Code's
+  Workflow tool and `codex exec`; in OpenCode the review is `/craft-review` and the audit `/audit`.
 - **Agents** — `rust-reviewer`, `rust-architecture-reviewer`, `rust-security-scanner` and `rust-miri`
   are hidden subagents (they don't clutter `@`-autocomplete); the workflows dispatch them.
-  `review-task` exists only for `/craft-review`'s tasks: hidden too, but `mode: all`, because the binary's own
+  `review-task` exists only for the tasks of `/craft-review`, `/audit` and `/triage-findings`: hidden too, but `mode: all`, because the binary's own
   terminal path starts it with `opencode run --agent review-task`, which opencode 1.19.5 refuses for a
   subagent (it falls back to the default agent); `hidden` keeps it out of the agent picker. It may read
   outside the reviewed repository (`external_directory: allow`, as `rust-reviewer` may too, for a `--pr`
   review's worktree): its task's prompt file is in the
   run directory under `~/.craft`, and 1.19.5's `run` stops on the permission question otherwise.
-- **Workflows** — `/rust-audit [base-ref]`, `/triage-findings <locator>` and `/craft-review [flags ...]`.
-  Each workflow's child sessions nest under the session that called it.
+- **Workflows** — `/craft-review [flags ...]`, `/audit [path ...]`, `/triage-findings <report or PR>` and
+  `/rust-audit [base-ref]`. Each workflow's child sessions nest under the session that called it.
 
 ## Review
 
@@ -145,12 +145,12 @@ nothing of it reaches the model. The footer is a TUI plugin of its own: `install
 directories there). Without that link, or on a 2.x that lacks the plugin RPC, the review runs as before
 with no footer line.
 
-On OpenCode 2.x `/rust-audit` and `/triage-findings` refuse up front, INCOMPLETE, and run nothing:
-their child sessions never answered in testing (craft 0.50.0, OpenCode 2.2.7); use OpenCode 1.x,
-Claude Code, Codex or pi for them. `/craft-review` is not refused: its child sessions are read by
-the reply reader fixed since (it reads past the session's `idle` entry and takes only a succeeded
-run's reply), which the audit and the triage would share, but neither has been run on it yet. The refusal itself is tested against fake
-hosts only, not yet seen in a real OpenCode 2.x.
+On OpenCode 2.x `/rust-audit` refuses up front, INCOMPLETE, and runs nothing: its child sessions never
+answered in testing (craft 0.50.0, OpenCode 2.2.7); use OpenCode 1.x, Claude Code, Codex or pi for it.
+`/craft-review`, `/audit` and `/triage-findings` are not refused: they run on the binary, their child
+sessions read by the reply reader fixed since (it reads past the session's `idle` entry and takes only a
+succeeded run's reply); the audit's and the triage's runs on it are tested against fake hosts only, not yet
+seen in a real OpenCode 2.x, nor is the refusal.
 
 - Every task is read-only: on 2.x one that names `rust-reviewer` runs on the hidden `rust-reviewer` agent;
   on 1.x it runs on `review-task`. Other built-in tasks run on `review-task` (both have write and edit off), with the matching Claude Code agent's
@@ -169,7 +169,7 @@ hosts only, not yet seen in a real OpenCode 2.x.
   model line and the environment stay. That hook can change the system text only — it is shown no tool
   list and no tool result: on 1.19.5 a subdirectory's rule file still reaches the agent inside the result
   of a `read` under it. The agent's file denies the calls of the tools it names, craft's own `review`,
-  `rust-audit` and `triage-findings` among them — its `"*_*"` reaches a name with an underscore only, so
+  `rust-audit`, `triage-findings` and `audit` among them — its `"*_*"` reaches a name with an underscore only, so
   they are named — and on 2.x the hooks remove every offer but the four, and the texts, which a deny does
   not; on 1.19.5 the agent's requests carry five tools: bash, glob, grep, read and todowrite.
 - Models: every tier runs on the calling session's model — the one that session recorded: on 1.x its
@@ -197,6 +197,26 @@ hosts only, not yet seen in a real OpenCode 2.x.
   start, INCOMPLETE, and says to add the package (2.x) or rerun `install.sh`; it never runs a task on another, writable agent.
 - If this OpenCode has no `rust-reviewer` agent, its tasks run on `review-task` with the
   rust-reviewer prompt, and the run is reported as degraded.
+
+## Audit and triage
+
+`/audit` and `/triage-findings` run the binary's own drivers the same way as the review:
+`<checkout>/bin/craft audit run --backend opencode --events json --delegate` and
+`… triage run …`, through the `audit` and `triage-findings` tools, each task a child session of the
+calling session on the agent and model the binary names, the agents OpenCode lists handed to it, the
+calling session's model unless `models` or `CRAFT_OPENCODE_MODELS` names one, at most `concurrency`
+children at once; on 1.x a native TUI notification shows their progress, on 2.x the footer line. The
+tools' arguments are the binary's flags by name: the audit's `path` (space-separated, one `--path` each),
+`batch-bytes`, `lens-agents`, `cwd` and `run`; the triage's `report`, `pr`, `base`, `pr-base`, `repo`,
+`prior-ledger`, `prior-decisions` (files: `-` is refused, the binary's stdin carries the replies) and
+`run`. The binary files each run's record. The answer is the binary's — the audit's verdict and report
+path, the triage's plan file — and a run that did not finish is titled `stopped` or `INCOMPLETE` and
+headed INCOMPLETE; the binary's line for going on (`craft … run --backend opencode --run '<dir>'`) is
+rewritten into the call that does it, the tool again with `run` alone (the review's: `args` = `--run '<dir>'`).
+The delegated agents cannot read an MCP store, so a triage's or a review's own memory recall reads nothing
+there and says `memory: not read`, degraded: the session recalls itself and passes the records as
+`prior-decisions`, a JSON list in the `priorDecisions` shape. For the review: Recall with the `memory` skill as usual. If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability — the run's own agents cannot reach it, so always pass `--no-recall`, write what you recalled (possibly an empty list, in the `priorDecisions` shape) to a file and pass `--prior-decisions <file>`; if that recall failed or was cut short, also pass `--recall-degraded=<why>`, quoted as one word, e.g. `'--recall-degraded=iskron_search refused'`. If the backend is not MCP (harness, repo files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass no memory flags.
+Neither has been seen in a real OpenCode session yet.
 
 ## Model strategy
 
@@ -249,12 +269,9 @@ is silent and the tools still work.
   `/rust-audit` the **review** dimension is a single-pass `rust-reviewer` agent — there is no per-crate review
   fan-out and no inter-crate-contract dimension. The other audit dimensions (architecture,
   security, miri, crate-decomposition, semver, build-matrix, deps, unused-crates, tests-cov) do run.
-- **Observability is a deterministic subset.** `/rust-audit` and `/triage-findings` write a run
-  record to the shared `~/.craft/runs/` store (`runtime: "opencode"`), straight from the plugin —
-  no logger agent. Because opencode agents return free text (not schema-validated JSON), the record
+- **Observability is a deterministic subset for `/rust-audit`.** It writes a run record to the shared
+  `~/.craft/runs/` store (`runtime: "opencode"`), straight from the plugin — no logger agent; the review's,
+  the audit's and the triage's records are the binary's own, as on every host. Because opencode agents return free text (not schema-validated JSON), the record
   captures `ts`/`project`/`commit`/`dirty`, which dimensions ran vs `notRun`, and a `verdict` parsed
   from the synthesis text — but NOT `findings.bySeverity` or `outputTokens` (`findings` is `null`).
   The hidden review agents do not self-log, so a standalone hidden-agent invocation is not recorded.
-- **triage `conflict` semantics differ.** In `integrations/opencode/plugin/triage-findings.ts` the per-finding
-  validation may itself return a `conflict` verdict (validate and plan logic are merged into one
-  call); the Claude Code `triage-findings.js` reserves `conflict` for the separate Plan phase.

@@ -48,6 +48,17 @@ impl Lines {
         Self(out)
     }
 
+    /// Every line of each of `files` counted as added: a scope judged whole, with no change to
+    /// measure against ([`super::run_whole`]).
+    pub(crate) fn whole(files: &[String]) -> Self {
+        Self(
+            files
+                .iter()
+                .map(|f| (f.clone(), vec![(1, u32::MAX)]))
+                .collect(),
+        )
+    }
+
     /// The ranges given, by file.
     #[cfg(test)]
     pub(crate) fn of(ranges: BTreeMap<String, Vec<(u32, u32)>>) -> Self {

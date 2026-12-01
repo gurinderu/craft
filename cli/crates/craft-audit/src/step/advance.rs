@@ -3,13 +3,29 @@
 
 use craft_review::profile::Profile;
 use craft_step::Model;
+use serde_json::Value;
 
 use crate::AuditError;
+use crate::batch::Tracked;
 use crate::kind::AuditKind;
 use crate::plan;
 use crate::pool;
 use crate::prompts;
 use crate::state::{AuditState, Phase, Task};
+
+/// The gate's seeds of `profile` in `files`: what the tools already reported where a lens reads.
+fn seeds_in<'a>(seeds: &'a [Value], profile: &str, files: &[Tracked]) -> Vec<&'a Value> {
+    let at = |f: &Value, k: &str| {
+        f.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    seeds
+        .iter()
+        .filter(|f| at(f, "profile") == profile && files.iter().any(|t| t.path == at(f, "file")))
+        .collect()
+}
 
 /// Hands out the lens agents the pass `s.pass` buys of the jobs no task answered yet.
 ///
@@ -30,6 +46,7 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
             continue;
         };
         let files = plan::read_by(p, &job.lens, b);
+        let seeds = seeds_in(&s.seeds, &job.profile, &files);
         let mut task = Task::new(
             format!("lens-{}-{}-{}-{}", s.pass, job.profile, job.lens, job.batch),
             format!(
@@ -39,7 +56,7 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
                 job.batch + 1,
                 files.len()
             ),
-            prompts::lens_prompt(&ctx, p, lens, &files)?,
+            prompts::lens_prompt(&ctx, p, lens, &files, &seeds)?,
             lens.model,
             schema.clone(),
             job.kind(),
@@ -62,7 +79,7 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
         s.phase = Phase::Done;
         return Ok(true);
     }
-    let found = pool::pool(&s.tasks);
+    let found = pool::pool(&s.seeds, &s.tasks);
     let groups = pool::batches(&found, &s.tasks);
     let ctx = prompts::context(s);
     let schema = prompts::verify_schema()?;
@@ -71,14 +88,20 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
         let Some(p) = plan::profile(profiles, &id) else {
             continue;
         };
-        let findings: Vec<&serde_json::Value> = group
+        let findings: Vec<&Value> = group
             .iter()
             .filter_map(|&i| found.get(i).map(|f| &f.finding))
             .collect();
+        // The seeds lead the pool: a group holding one is told how the gate ran its tool.
+        let gate = if group.iter().any(|&i| i < s.seeds.len()) {
+            s.gate.provenance(&id)
+        } else {
+            ""
+        };
         fresh.push(Task::new(
             format!("verify-{}-{k}", s.pass),
             format!("verify {} {id} finding(s)", group.len()),
-            prompts::verify_prompt(&ctx, p, &findings)?,
+            prompts::verify_prompt(&ctx, p, &findings, gate)?,
             Model::Opus,
             schema.clone(),
             AuditKind::Verify {

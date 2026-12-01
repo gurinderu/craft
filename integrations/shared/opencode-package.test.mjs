@@ -109,7 +109,7 @@ test("the checkout's package carries the entries, what they reach, the binary's 
   for (const f of [
     ...Object.values(EXPORTS).map(e => e.slice(2)),
     'integrations/opencode/plugin/plugin-content.ts',
-    'integrations/shared/craft-review-run.mjs',
+    'integrations/shared/craft-run.mjs',
     'integrations/shared/craft-bin.mjs',
     'integrations/shared/craft-fetch.sh',
     'integrations/shared/craft-fetch-http.sh',
@@ -128,11 +128,18 @@ test("the checkout's package carries the entries, what they reach, the binary's 
     assert.doesNotMatch(f, /\.test\.mjs$|node_modules|package-lock/, f)
     for (const s of SKIPPED_SKILLS) assert.ok(!f.startsWith(`skills/${s}/`), f)
   }
+  // Named here, not read from SKIPPED_SKILLS, so dropping one from the list reddens this: each drives craft's engines
+  // through a tool OpenCode lacks (Claude Code's Workflow tool, `codex exec`). The audit ships: OpenCode's `audit` tool.
+  for (const s of ['develop', 'codex-review']) assert.ok(!files.some(f => f.startsWith(`skills/${s}/`)), s)
+  for (const f of ['skills/audit/SKILL.md', 'integrations/opencode/commands/audit.md']) assert.ok(files.includes(f), f)
 })
 
 test('install.sh leaves out the same skills', () => {
   const install = fs.readFileSync(path.join(REPO, 'integrations/opencode/install.sh'), 'utf8')
   assert.match(install, new RegExp(`case "\\$\\(basename "\\$d"\\)" in ${SKIPPED_SKILLS.join('\\|')}\\) continue`))
+  const set = /case "\$\(basename "\$d"\)" in ([^)]*)\) continue/.exec(install)?.[1]?.split('|') ?? []
+  for (const s of ['develop', 'codex-review']) assert.ok(set.includes(s), `${s} in ${set.join('|')}`)
+  assert.ok(!set.includes('audit'), 'the audit skill is installed: the `audit` tool runs it')
 })
 
 test('the package.json has its entries, and no dependencies, overrides or scripts', () => {

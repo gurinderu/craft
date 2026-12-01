@@ -4,7 +4,6 @@
 //! its dependencies by the names Cargo matches (`-` taken as `_`, a `package = "…"` rename winning)
 //! and the `pub` lines git lists under its directory; and the diff's changed lines by file.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use toml::Table;
@@ -106,34 +105,6 @@ pub fn cargo(top: &Path) -> Result<Vec<Package>, String> {
     packages.sort_by(|a, b| a.root.cmp(&b.root));
     packages.dedup_by(|a, b| a.root == b.root);
     Ok(packages)
-}
-
-/// The changed lines (added + deleted) by file of the diff against `base`; a binary file is 0.
-///
-/// # Errors
-/// When git cannot print the numstat.
-pub fn numstat(top: &Path, base: &str) -> Result<BTreeMap<String, u64>, String> {
-    let out = git::git(
-        top,
-        &[
-            "diff",
-            "--numstat",
-            "--no-renames",
-            "--merge-base",
-            base,
-            "--",
-        ],
-    )
-    .map_err(|e| e.to_string())?;
-    let count = |s: &str| s.parse::<u64>().unwrap_or(0);
-    Ok(out
-        .lines()
-        .filter_map(|l| {
-            let mut f = l.splitn(3, '\t');
-            let (a, d, path) = (f.next()?, f.next()?, f.next()?);
-            Some((path.to_owned(), count(a) + count(d)))
-        })
-        .collect())
 }
 
 #[cfg(test)]
