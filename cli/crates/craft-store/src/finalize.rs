@@ -25,6 +25,12 @@ mod corrupt_rejoin_test {
     use super::*;
 
     #[test]
+    fn a_filing_says_how_many_checkpoints_it_folded_and_none_when_it_folded_none() {
+        assert_eq!(folded_tail(0), "");
+        assert_eq!(folded_tail(2), " (folded 2 checkpoint(s))");
+    }
+
+    #[test]
     fn marker_failure_refuses_before_filing() {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().join(".partial/run");
