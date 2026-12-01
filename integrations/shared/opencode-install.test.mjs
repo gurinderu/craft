@@ -909,3 +909,26 @@ test('a directory saved while a refused link is given back keeps nothing of craf
   assert.equal(fs.readlinkSync(path.join(at.project, '.opencode/commands', stash, 'craft-review.md')), foreign)
   assert.ok(output.includes(`! ${name} saved during installation is in ./commands/${stash}`), output)
 })
+
+test("a pre-move install's dropped agent link is kept and named for its owner, like any earlier checkout's (issue 602)", () => {
+  put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+  const previous = path.join(at.dir, 'previous', 'opencode')
+  preLink('plugins/craft-rust', path.join(previous, 'plugin'))
+  preLink('agents/rust-older.md', path.join(previous, 'agents/rust-older.md'))
+  keeps(() => install(), ['agents/rust-older.md'])
+  assert.equal(linkOf('agents/rust-older.md'), path.join(previous, 'agents/rust-older.md'))
+})
+
+test("a plugin link naming some opencode/plugin directory removes only itself, never the user's other links there (issue 602)", () => {
+  const dotfiles = path.join(at.dir, 'dotfiles')
+  fs.mkdirSync(path.join(dotfiles, 'opencode', 'plugin'), { recursive: true })
+  put(path.join(dotfiles, 'skills', 'mine', 'SKILL.md'))
+  put(path.join(dotfiles, 'opencode', 'notes.md'))
+  preLink('plugins/craft-rust', path.join(dotfiles, 'opencode', 'plugin'))
+  preLink('skills/mine', path.join(dotfiles, 'skills', 'mine'))
+  preLink('commands/notes.md', path.join(dotfiles, 'opencode', 'notes.md'))
+  const output = both()
+  assert.equal(linkOf('skills/mine'), path.join(dotfiles, 'skills', 'mine'))
+  assert.equal(linkOf('commands/notes.md'), path.join(dotfiles, 'opencode', 'notes.md'))
+  assert.doesNotMatch(output, /mine \(stale\)|notes\.md \(stale\)/)
+})
