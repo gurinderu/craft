@@ -741,3 +741,227 @@ test("links made through a symlinked checkout path are this checkout's when inst
   assert.equal(linkOf('plugins/craft-rust'), null)
   assert.equal(linkOf('agents/gone.md'), path.join(alias, 'integrations', 'opencode', 'agents', 'gone.md'))
 })
+
+/** What install.sh printed on both streams. */
+const both = () => {
+  const wrapper = path.join(at.dir, 'both.sh')
+  put(wrapper, `exec bash ${quote(path.join(at.oc, 'install.sh'))} "$@" 2>&1\n`)
+  return install(wrapper).toString()
+}
+/** The stash directories a repoint left under `rel`. @param {string} rel */
+const stashes = rel => fs.readdirSync(path.join(at.project, '.opencode', rel)).filter(name => name.startsWith('.craft-relink.'))
+
+test("a consumer's own skill, command or plugin link is kept and named, as a regular file is (issue 602)", () => {
+  const skill = path.join(at.dir, 'my-tdd')
+  const command = path.join(at.dir, 'my-review.md')
+  const plugin = path.join(at.dir, 'my-plugin.ts')
+  fs.mkdirSync(skill)
+  put(command)
+  put(plugin)
+  preLink('skills/tdd', skill)
+  preLink('commands/craft-review.md', command)
+  preLink('plugins/craft-rust.ts', plugin)
+  const output = both()
+  assert.deepEqual([linkOf('skills/tdd'), linkOf('commands/craft-review.md'), linkOf('plugins/craft-rust.ts')], [skill, command, plugin])
+  for (const rel of ['skills/tdd', 'commands/craft-review.md', 'plugins/craft-rust.ts']) assert.ok(output.includes(`! keeping custom link ./${rel}\n`), output)
+  assert.match(output, /Done\./)
+  assert.equal(linkOf('skills/audit'), path.join(at.repo, 'skills', 'audit'), 'the other links are made as usual')
+})
+
+test("craft's own link into another spelling of this checkout or into the previous checkout is repointed, leaving nothing behind (issue 602)", () => {
+  const alias = path.join(at.dir, 'alias')
+  fs.symlinkSync(at.repo, alias)
+  const previous = path.join(at.dir, 'previous')
+  preLink('plugins/craft-rust.ts', path.join(previous, 'integrations/opencode/plugin/index.ts'))
+  preLink('skills/tdd', path.join(previous, 'skills', 'tdd'))
+  preLink('skills/audit', path.join(alias, 'skills', 'audit'))
+  preLink('commands/craft-review.md', path.join(alias, 'integrations/opencode/commands/craft-review.md'))
+  install()
+  assert.deepEqual(
+    [linkOf('plugins/craft-rust.ts'), linkOf('skills/tdd'), linkOf('skills/audit'), linkOf('commands/craft-review.md')],
+    [
+      path.join(at.oc, 'plugin', 'index.ts'),
+      path.join(at.repo, 'skills', 'tdd'),
+      path.join(at.repo, 'skills', 'audit'),
+      path.join(at.oc, 'commands', 'craft-review.md'),
+    ],
+  )
+  assert.deepEqual([...stashes('skills'), ...stashes('commands'), ...stashes('plugins')], [])
+})
+
+/** A craft link to repoint at commands/craft-review.md, through another spelling of this checkout. */
+const repointable = () => {
+  const alias = path.join(at.dir, 'alias')
+  fs.symlinkSync(at.repo, alias)
+  preLink('commands/craft-review.md', path.join(alias, 'integrations/opencode/commands/craft-review.md'))
+  return path.join(at.project, '.opencode', 'commands', 'craft-review.md')
+}
+
+test('a save made between the ownership check and the repoint is kept (issue 602)', () => {
+  const file = repointable()
+  const once = path.join(at.dir, 'saved')
+  // Whichever command first acts on the name: the save lands just before it does.
+  const save = `if [ "$1" = ./commands/craft-review.md ] && [ ! -e ${quote(once)} ]; then : > ${quote(once)}; unlink "$1"; printf 'Consumer save\\n' > "$1"; fi`
+  intercept('rm', save)
+  intercept('mv', save)
+  const output = both()
+  assert.ok(fs.existsSync(once), 'the save landed')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Consumer save\n')
+  assert.ok(output.includes('! keeping ./commands/craft-review.md saved during installation'), output)
+  assert.match(output, /Done\./)
+  assert.deepEqual(stashes('commands'), [])
+})
+
+test.each(['file', 'directory'])('a %s saved under the name while craft relinks it is kept, and no link of craft is left in it (issue 602)', kind => {
+  const file = repointable()
+  const make = kind === 'file' ? `printf 'Consumer save\\n' > "$3"` : `mkdir "$3"`
+  intercept('ln', `if [ "$1" = -s ] && [ "$3" = ./commands/craft-review.md ]; then ${make}; fi`)
+  const output = both()
+  if (kind === 'file') assert.equal(fs.readFileSync(file, 'utf8'), 'Consumer save\n')
+  else assert.deepEqual(fs.readdirSync(file), [])
+  assert.ok(output.includes('! keeping ./commands/craft-review.md saved during installation'), output)
+  assert.match(output, /Done\./)
+  assert.deepEqual(stashes('commands'), [])
+})
+
+test("a save made under a stale link's name before the stale pass removes it is kept (issue 602)", () => {
+  preLink('skills/codex-review', path.join(at.repo, 'skills', 'codex-review'))
+  const once = path.join(at.dir, 'saved')
+  const save = `if [ "$1" = ./skills/codex-review ] && [ ! -e ${quote(once)} ]; then : > ${quote(once)}; unlink "$1"; mkdir "$1"; printf 'Mine\\n' > "$1/SKILL.md"; fi`
+  intercept('rm', save)
+  intercept('mv', save)
+  const output = both()
+  assert.ok(fs.existsSync(once), 'the save landed')
+  assert.equal(fs.readFileSync(path.join(at.project, '.opencode/skills/codex-review/SKILL.md'), 'utf8'), 'Mine\n')
+  assert.doesNotMatch(output, /codex-review \(stale\)/)
+  assert.deepEqual(stashes('skills'), [])
+})
+
+test('a save landing while a refused entry is given back is not overwritten, and the refused entry is kept and named (issue 602)', () => {
+  const file = repointable()
+  const foreign = path.join(at.dir, 'foreign.md')
+  put(foreign, 'foreign\n')
+  const swapped = path.join(at.dir, 'swapped')
+  const saved = path.join(at.dir, 'saved')
+  const realLn = execFileSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).trim()
+  const name = './commands/craft-review.md'
+  // A foreign link swapped in after the ownership check, just before the take: the judge refuses it.
+  const swap = `if [ "$1" = ${name} ] && [ ! -e ${quote(swapped)} ]; then : > ${quote(swapped)}; unlink "$1"; ${quote(realLn)} -s ${quote(foreign)} "$1"; fi`
+  /** A save at the name landing just before whichever call gives the refused entry back. @param {string} dst */
+  const save = dst =>
+    `if [ "${dst}" = ${name} ] && [ -e ${quote(swapped)} ] && [ ! -e ${quote(saved)} ]; then : > ${quote(saved)}; printf 'Consumer save\\n' > "${dst}"; fi`
+  intercept('mv', `${swap}\n${save('$2')}`)
+  intercept('ln', `case "$1" in -s) d=$3;; *) d=$2;; esac\n${save('$d')}`)
+  const output = both()
+  assert.ok(fs.existsSync(saved), 'the save landed')
+  assert.ok(!fs.lstatSync(file).isSymbolicLink(), 'the save is not replaced by the refused link')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Consumer save\n')
+  const [stash] = stashes('commands')
+  assert.ok(stash, output)
+  assert.equal(fs.readlinkSync(path.join(at.project, '.opencode/commands', stash, 'craft-review.md')), foreign)
+  assert.ok(output.includes(`! ${name} saved during installation is in ./commands/${stash}`), output)
+  assert.match(output, /Done\./)
+})
+
+/** A pre-move craft checkout at `root`: its installer under opencode/ and its skills beside. @param {string} root */
+const preMoveCheckout = root => {
+  put(path.join(root, 'opencode', 'install.sh'))
+  put(path.join(root, 'skills', 'tdd', 'SKILL.md'))
+  return root
+}
+
+test("links of an install from before the move to integrations/ are craft's, of this checkout and of the previous one (issue 602)", () => {
+  const previous = preMoveCheckout(path.join(at.dir, 'previous'))
+  preLink('plugins/craft-rust', path.join(previous, 'opencode', 'plugin'))
+  preLink('skills/tdd', path.join(previous, 'skills', 'tdd'))
+  preLink('commands/craft-review.md', path.join(at.repo, 'opencode', 'commands', 'craft-review.md'))
+  const output = both()
+  assert.deepEqual(
+    [linkOf('skills/tdd'), linkOf('commands/craft-review.md')],
+    [path.join(at.repo, 'skills', 'tdd'), path.join(at.oc, 'commands', 'craft-review.md')],
+  )
+  assert.doesNotMatch(output, /keeping custom link/)
+  assert.equal(linkOf('plugins/craft-rust'), null, 'the pre-move plugin directory link is removed, so 2.x loads one plugin')
+  assert.ok(output.includes('- ./plugins/craft-rust (stale)'), output)
+})
+
+test('a plugin directory link into the config itself does not make the config a previous checkout (issue 602)', () => {
+  const config = path.join(at.dir, 'config', 'opencode')
+  const mine = path.join(config, 'mine', 'tool.ts')
+  put(mine)
+  fs.mkdirSync(path.join(config, 'plugins'), { recursive: true })
+  fs.symlinkSync(path.join(config, 'plugin'), path.join(config, 'plugins', 'craft-rust'))
+  fs.symlinkSync(mine, path.join(config, 'plugins', 'tool.ts'))
+  install(undefined, '--global')
+  assert.equal(fs.readlinkSync(path.join(config, 'plugins', 'tool.ts')), mine)
+  assert.equal(fs.readlinkSync(path.join(config, 'plugins', 'craft-rust')), path.join(config, 'plugin'))
+})
+
+test('a directory saved while a refused link is given back keeps nothing of craft inside it, and the link is kept and named (issue 602)', () => {
+  const file = repointable()
+  const foreign = path.join(at.dir, 'foreign.md')
+  put(foreign, 'foreign\n')
+  const swapped = path.join(at.dir, 'swapped')
+  const realLn = execFileSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).trim()
+  const name = './commands/craft-review.md'
+  intercept(
+    'mv',
+    `if [ "$1" = ${name} ] && [ ! -e ${quote(swapped)} ]; then : > ${quote(swapped)}; unlink "$1"; ${quote(realLn)} -s ${quote(foreign)} "$1"; fi`,
+  )
+  intercept('ln', `if [ "$1" = -s ] && [ "$3" = ${name} ] && [ -e ${quote(swapped)} ] && [ ! -e "$3" ]; then mkdir "$3"; fi`)
+  const output = both()
+  assert.deepEqual(fs.readdirSync(file), [])
+  const [stash] = stashes('commands')
+  assert.ok(stash, output)
+  assert.equal(fs.readlinkSync(path.join(at.project, '.opencode/commands', stash, 'craft-review.md')), foreign)
+  assert.ok(output.includes(`! ${name} saved during installation is in ./commands/${stash}`), output)
+})
+
+test("a pre-move install's dropped agent link is kept and named for its owner, like any earlier checkout's (issue 602)", () => {
+  put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+  const previous = path.join(preMoveCheckout(path.join(at.dir, 'previous')), 'opencode')
+  preLink('plugins/craft-rust', path.join(previous, 'plugin'))
+  preLink('agents/rust-older.md', path.join(previous, 'agents/rust-older.md'))
+  keeps(() => install(), ['agents/rust-older.md'])
+  assert.equal(linkOf('agents/rust-older.md'), path.join(previous, 'agents/rust-older.md'))
+})
+
+test('a plugin link naming some opencode/plugin directory is trusted only when it names a craft checkout (issue 602)', () => {
+  const dotfiles = path.join(at.dir, 'dotfiles')
+  fs.mkdirSync(path.join(dotfiles, 'opencode', 'plugin'), { recursive: true })
+  put(path.join(dotfiles, 'skills', 'mine', 'SKILL.md'))
+  put(path.join(dotfiles, 'opencode', 'notes.md'))
+  preLink('plugins/craft-rust', path.join(dotfiles, 'opencode', 'plugin'))
+  preLink('skills/mine', path.join(dotfiles, 'skills', 'mine'))
+  preLink('commands/notes.md', path.join(dotfiles, 'opencode', 'notes.md'))
+  put(path.join(dotfiles, 'opencode', 'commands', 'craft-review.md'))
+  preLink('commands/craft-review.md', path.join(dotfiles, 'opencode', 'commands', 'craft-review.md'))
+  put(path.join(dotfiles, 'opencode', 'agents', 'mine.md'))
+  preLink('agents/mine.md', path.join(dotfiles, 'opencode', 'agents', 'mine.md'))
+  const output = both()
+  assert.equal(linkOf('skills/mine'), path.join(dotfiles, 'skills', 'mine'))
+  assert.equal(linkOf('commands/notes.md'), path.join(dotfiles, 'opencode', 'notes.md'))
+  assert.equal(linkOf('commands/craft-review.md'), path.join(dotfiles, 'opencode', 'commands', 'craft-review.md'), 'not repointed')
+  assert.equal(linkOf('agents/mine.md'), path.join(dotfiles, 'opencode', 'agents', 'mine.md'))
+  assert.equal(linkOf('plugins/craft-rust'), path.join(dotfiles, 'opencode', 'plugin'), "not a craft checkout: its link stays the user's")
+  assert.doesNotMatch(output, /\(stale\)|no longer ships/)
+})
+
+test("this checkout's own pre-move agent link is craft's: a dropped agent is kept and named (issue 602)", () => {
+  put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+  // No plugin link names this checkout: its pre-move layout is craft's by itself.
+  preLink('agents/rust-older.md', path.join(at.repo, 'opencode', 'agents', 'rust-older.md'))
+  keeps(() => install(), ['agents/rust-older.md'])
+  assert.equal(linkOf('agents/rust-older.md'), path.join(at.repo, 'opencode', 'agents', 'rust-older.md'))
+})
+
+test('a previous checkout pulled past the move is still a craft checkout: its skill links are repointed (issue 602)', () => {
+  const previous = path.join(at.dir, 'previous')
+  put(path.join(previous, 'integrations', 'opencode', 'install.sh'))
+  put(path.join(previous, 'skills', 'tdd', 'SKILL.md'))
+  preLink('plugins/craft-rust', path.join(previous, 'opencode', 'plugin'))
+  preLink('skills/tdd', path.join(previous, 'skills', 'tdd'))
+  const output = both()
+  assert.equal(linkOf('skills/tdd'), path.join(at.repo, 'skills', 'tdd'))
+  assert.equal(linkOf('plugins/craft-rust'), null, output)
+})

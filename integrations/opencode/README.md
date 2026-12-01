@@ -48,7 +48,8 @@ checkout of `main` would run newer skills and content with an older binary. `ins
 reads the linked folders itself, and the plugin then registers nothing of its own).
 
 Then restart opencode (or reopen the project) so it rescans `skills/`, `agents/`, `commands/`,
-and `plugins/`.
+and `plugins/`. A file or a link of your own under one of craft's names is kept and named, never replaced; a rerun
+repoints only craft's own links, into this checkout or the one the previous install linked.
 
 ### OpenCode 1.x and 2.x
 
@@ -248,8 +249,10 @@ Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-
 `experimental.chat.system.transform` (`light-agent-v1.ts`); no other agent's request is touched.
 On 1.x, `/rust-audit` takes rubric paths from the craft installation that supplies the plugin. Each job that uses
 skills receives its installed paths and instructions to read companion rules from that same directory. If a required
-rubric is unavailable, its dimension is incomplete. When you invoke a lens directly without a rubric path, it tries
-the project's copy first, then the `--global` skill directory.
+rubric is unavailable, or its lookup does not answer within 30 seconds, its dimension is incomplete; a check that
+needs no rubric never waits for another's lookup. When the consolidated report and the saved run record disagree, or a
+dimension was not fully covered, the report ends with the recorded verdict and what was not covered. When you invoke
+a lens directly without a rubric path, it tries the project's copy first, then the `--global` skill directory.
 The work hook only remembers which sessions are subagents' and notes compactions, and adds a few short lines
 to a message asking for review work (findings, PR comments, a review), in a repo that declares its
 own agents or work rules, once per request kind (findings, review) per session. On 1.x the lines

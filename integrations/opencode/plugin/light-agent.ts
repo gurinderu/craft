@@ -19,11 +19,9 @@
 // A request the hook cannot read costs the host nothing: its shape is left as it came, and a throw is caught and
 // said once per reason, never to the request (node #697). What this is worth is measured by the REALITY.md row's run
 // on each 2.x bump (node #699).
-import { readFileSync } from 'node:fs'
-import { parseMarkdown } from './frontmatter.ts'
 import { hasConsumerAgentFile, RUST_LENSES } from './lens-permissions.ts'
 import type { V2Context, V2ContextHookInput, V2Registration } from './opencode-v2.js'
-import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf } from './light-agent-shared.ts'
+import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf, shippedBody } from './light-agent-shared.ts'
 import { TASK_AGENT } from './review-children.ts'
 
 /** A section of the instructions part as 2.2.7 names it under `metadata.experimental.instructions` (node #698). */
@@ -40,16 +38,6 @@ const ENV_END = /\n<\/env>\n?$/
 const DATE_LINE = /^Today's date: \w{3} \w{3} \d{1,2} \d{4}$/
 /** What a light agent reads a repository with; a request is left these four whatever the agent's file denies (node #694). */
 const TOOLS = new Set(['glob', 'grep', 'read', 'shell'])
-const bodies = new Map<string, string>()
-
-/** Read the plugin's own file once per id, never the consumer's config file. */
-function shippedBody(id: string): string {
-  const cached = bodies.get(id)
-  if (cached !== undefined) return cached
-  const { body } = parseMarkdown(readFileSync(new URL(`../agents/${id}.md`, import.meta.url), 'utf8'))
-  bodies.set(id, body)
-  return body
-}
 
 /** Package lenses must come from this instance's current editor pass (realm @nick/craft, node #714). */
 function eligible(agent: unknown, packageLenses: ReadonlySet<string> | undefined): agent is string {
