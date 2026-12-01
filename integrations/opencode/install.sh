@@ -54,15 +54,40 @@ link() {  # link <source> <destination>
 
 # Remove a link of craft's without removing anything unread (#831): the entry is first moved aside into a fresh
 # directory beside it — one rename, so exactly one entry is taken — and is judged by <judge> only once taken. What the
-# judge refuses (a save that landed before the take) is given back. Plain rename calls, the same on Linux and macOS.
+# judge refuses (a save that landed before the take) is given back only where the name is still free. Plain calls,
+# the same on Linux and macOS.
 take() {  # take <link> <judge>: 0 when the link was craft's and is removed
   local dst="$1" judge="$2" stash taken
-  stash=$(mktemp -d "$(dirname "$dst")/.craft-relink.XXXXXX")
+  stash=$(mktemp -d "$(dirname "$dst")/.craft-relink.XXXXXX") || return 1
   taken="$stash/${dst##*/}"
   mv "$dst" "$stash/" 2>/dev/null || { rmdir "$stash"; return 1; }
   if [[ -L $taken ]] && "$judge" "$taken" "$(dirname "$dst")"; then rm "$taken"; rmdir "$stash"; return 0; fi
-  if [[ -L $dst || -e $dst ]]; then echo "  ! $dst saved during installation is in $stash" >&2; return 1; fi
-  mv "$taken" "$dst"; rmdir "$stash"; return 1
+  if give_back "$taken" "$dst"; then rmdir "$stash"; return 1; fi
+  echo "  ! $dst saved during installation is in $stash" >&2; return 1
+}
+
+# Put a taken entry back under its name, never over a save made there meanwhile: symlink(2) and link(2) never
+# replace, and rename(2) never puts a directory over a non-directory (a directory saved meanwhile takes it inside).
+give_back() {  # give_back <taken> <name>: 0 when the entry is back, or inside a directory saved under the name
+  local taken="$1" dst="$2" made
+  if [[ -L $taken ]]; then
+    made=$(readlink "$taken")
+    ln -s "$made" "$dst" 2>/dev/null || return 1
+    if [[ ! -L $dst || $(readlink "$dst") != "$made" ]]; then
+      [[ ! -L $dst/${made##*/} || $(readlink "$dst/${made##*/}") != "$made" ]] || rm "$dst/${made##*/}"
+      return 1
+    fi
+  elif [[ -d $taken ]]; then
+    [[ ! -L $dst && ! -e $dst ]] && mv "$taken" "$dst" 2>/dev/null || return 1
+    return 0
+  else
+    ln "$taken" "$dst" 2>/dev/null || return 1
+    if [[ -L $dst || ! $dst -ef $taken ]]; then
+      [[ ! $dst/${taken##*/} -ef $taken ]] || rm "$dst/${taken##*/}"
+      return 1
+    fi
+  fi
+  rm "$taken"
 }
 
 # Repoint craft's link: taken first, then created where ln refuses a name saved in between — that save keeps the name.
@@ -106,13 +131,18 @@ if [[ -L $TARGET/plugins/craft-rust.ts ]]; then
   previous=$(resolved "$TARGET/plugins/craft-rust.ts")
   case "$previous" in */integrations/opencode/plugin/index.ts) lens_dirs+=("${previous%/plugin/index.ts}") ;; esac
 fi
+# An install from before the move to integrations/ linked plugins/craft-rust to <checkout>/opencode/plugin.
+if [[ -L $TARGET/plugins/craft-rust ]]; then
+  previous=$(resolved "$TARGET/plugins/craft-rust")
+  case "$previous" in */opencode/plugin) lens_dirs+=("${previous%/plugin}") ;; esac
+fi
 # Whether a link is one craft made: into this checkout, or into the previous one the plugin link names (#831).
 ours() {  # ours <link> [<directory a relative target is read from>]
   local target dir
   target=$(resolved "$@")
-  case "$target" in "$REPO_ROOT_P"/skills/*) return 0 ;; esac
+  case "$target" in "$REPO_ROOT_P"/skills/*|"$REPO_ROOT_P"/opencode/*) return 0 ;; esac
   for dir in "${lens_dirs[@]}"; do
-    case "$target" in "$dir"/*|"${dir%/integrations/opencode}"/skills/*) return 0 ;; esac
+    case "$target" in "$dir"/*|"${dir%/integrations/opencode}"/skills/*|"${dir%/opencode}"/skills/*) return 0 ;; esac
   done
   return 1
 }

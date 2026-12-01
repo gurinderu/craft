@@ -836,3 +836,61 @@ test("a save made under a stale link's name before the stale pass removes it is 
   assert.doesNotMatch(output, /codex-review \(stale\)/)
   assert.deepEqual(stashes('skills'), [])
 })
+
+test('a save landing while a refused entry is given back is not overwritten, and the refused entry is kept and named (issue 602)', () => {
+  const file = repointable()
+  const foreign = path.join(at.dir, 'foreign.md')
+  put(foreign, 'foreign\n')
+  const swapped = path.join(at.dir, 'swapped')
+  const saved = path.join(at.dir, 'saved')
+  const realLn = execFileSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).trim()
+  const name = './commands/craft-review.md'
+  // A foreign link swapped in after the ownership check, just before the take: the judge refuses it.
+  const swap = `if [ "$1" = ${name} ] && [ ! -e ${quote(swapped)} ]; then : > ${quote(swapped)}; unlink "$1"; ${quote(realLn)} -s ${quote(foreign)} "$1"; fi`
+  // A save at the name landing just before whichever call gives the refused entry back.
+  const save = dst =>
+    `if [ "${dst}" = ${name} ] && [ -e ${quote(swapped)} ] && [ ! -e ${quote(saved)} ]; then : > ${quote(saved)}; printf 'Consumer save\\n' > "${dst}"; fi`
+  intercept('mv', `${swap}\n${save('$2')}`)
+  intercept('ln', `case "$1" in -s) d=$3;; *) d=$2;; esac\n${save('$d')}`)
+  const output = both()
+  assert.ok(fs.existsSync(saved), 'the save landed')
+  assert.ok(!fs.lstatSync(file).isSymbolicLink(), 'the save is not replaced by the refused link')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Consumer save\n')
+  const [stash] = stashes('commands')
+  assert.ok(stash, output)
+  assert.equal(fs.readlinkSync(path.join(at.project, '.opencode/commands', stash, 'craft-review.md')), foreign)
+  assert.ok(output.includes(`! ${name} saved during installation is in ./commands/${stash}`), output)
+  assert.match(output, /Done\./)
+})
+
+test("links of an install from before the move to integrations/ are craft's, of this checkout and of the previous one (issue 602)", () => {
+  const previous = path.join(at.dir, 'previous')
+  preLink('plugins/craft-rust', path.join(previous, 'opencode', 'plugin'))
+  preLink('skills/tdd', path.join(previous, 'skills', 'tdd'))
+  preLink('commands/craft-review.md', path.join(at.repo, 'opencode', 'commands', 'craft-review.md'))
+  const output = both()
+  assert.deepEqual(
+    [linkOf('skills/tdd'), linkOf('commands/craft-review.md')],
+    [path.join(at.repo, 'skills', 'tdd'), path.join(at.oc, 'commands', 'craft-review.md')],
+  )
+  assert.doesNotMatch(output, /keeping custom link/)
+})
+
+test('a directory saved while a refused link is given back keeps nothing of craft inside it, and the link is kept and named (issue 602)', () => {
+  const file = repointable()
+  const foreign = path.join(at.dir, 'foreign.md')
+  put(foreign, 'foreign\n')
+  const swapped = path.join(at.dir, 'swapped')
+  const realLn = execFileSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).trim()
+  const name = './commands/craft-review.md'
+  intercept(
+    'mv',
+    `if [ "$1" = ${name} ] && [ ! -e ${quote(swapped)} ]; then : > ${quote(swapped)}; unlink "$1"; ${quote(realLn)} -s ${quote(foreign)} "$1"; fi`,
+  )
+  intercept('ln', `if [ "$1" = -s ] && [ "$3" = ${name} ] && [ -e ${quote(swapped)} ] && [ ! -e "$3" ]; then mkdir "$3"; fi`)
+  const output = both()
+  assert.deepEqual(fs.readdirSync(file), [])
+  const [stash] = stashes('commands')
+  assert.equal(fs.readlinkSync(path.join(at.project, '.opencode/commands', stash, 'craft-review.md')), foreign)
+  assert.ok(output.includes(`! ${name} saved during installation is in ./commands/${stash}`), output)
+})
