@@ -76,8 +76,9 @@ pub struct Task<K: Kind> {
     /// uncounted, so a file that never moves is bounded only while rounds run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counted: Option<Counted>,
-    /// The host abandoned its agent at its deadline (`submit --abandoned`): failed for good, never
-    /// held for a resume nor handed out again, and no death of its dispatch round.
+    /// The host abandoned its agent at its deadline (`submit --abandoned`, or a deadline the Claude
+    /// Code driver observed): failed for good, never held for a resume nor handed out again, and no
+    /// death of its dispatch round.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub abandoned: bool,
     #[serde(flatten)]

@@ -7,20 +7,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readAuditOptions } from './cli-audit-options.mjs'
 import { auditStart } from './cli-audit-commands.mjs'
-import { runEngine } from './engine-harness.mjs'
+import { runEngine, withPlan } from './engine-harness.mjs'
 import { RESOLVED, pending, done, writes, command } from './audit-engine-script.mjs'
 
 test('the audit engine runs recall with memory tools and the subsequent judges on the lean agent', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'craft-audit-memory-'))
-  const task = (/** @type {string} */ kind) => ({
-    id: kind,
-    kind,
-    label: kind,
-    model: 'sonnet',
-    promptFile: `${dir}/tasks/${kind}.md`,
-    schemaFile: `${dir}/tasks/${kind}.schema.json`,
-    answerFile: `${dir}/answers/${kind}.json`,
-  })
+  const task = (/** @type {string} */ kind) =>
+    withPlan({
+      id: kind,
+      kind,
+      label: kind,
+      model: 'sonnet',
+      promptFile: `${dir}/tasks/${kind}.md`,
+      schemaFile: `${dir}/tasks/${kind}.schema.json`,
+      answerFile: `${dir}/answers/${kind}.json`,
+    })
   try {
     const run = await runEngine('audit', {
       args: { priorDecisions: [] },

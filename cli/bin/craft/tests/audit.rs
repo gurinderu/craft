@@ -23,6 +23,8 @@ mod moved;
 mod pass;
 #[path = "audit/paths.rs"]
 mod paths;
+#[path = "audit/plan.rs"]
+mod plan;
 #[path = "audit/refused.rs"]
 mod refused;
 

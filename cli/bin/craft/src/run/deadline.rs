@@ -1,5 +1,5 @@
-//! A task's deadline by its kind, as the review engine sets an agent's by its phase
-//! (integrations/shared/cli-review-deadline.mjs, integrations/shared/review-deadlines.mjs): the scout's 15 minutes, a lens's 90 —
+//! A task's deadline by its kind, as the binary plans the Claude Code driver's
+//! (`craft_step::claude::plan::deadline_ms`): the scout's 15 minutes, a lens's 90 —
 //! a single lens legitimately ran 46 —, an audit dimension's 90 as it reads the whole scope, and 30
 //! for the rest. A task past it is abandoned.
 

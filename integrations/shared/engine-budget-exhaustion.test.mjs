@@ -21,7 +21,7 @@
 //                        never ends the pass and no verdict is named.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { runEngine, CALL_SPEND } from './engine-harness.mjs'
+import { runEngine, CALL_SPEND, withPlan } from './engine-harness.mjs'
 
 /** @typedef {import('./engine-harness.mjs').Call} Call */
 /** A run's death as the harness rejects with it: the error, the trail of calls riding on it. @typedef {Error & { calls?: Call[] }} EngineDeath */
@@ -97,7 +97,7 @@ test('rust-audit: budget exhausted after the fan-out starts fails the run closed
 /** A service agent's answer carrying `value` as stdout. @param {unknown} value */
 const ran = value => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: '' })
 /** @param {string} id */
-const tfTask = id => ({ id, label: id, model: 'opus', kind: id, promptFile: `/r/${id}.md`, schemaFile: `/r/${id}.json`, answerFile: `/r/a/${id}.json` })
+const tfTask = id => withPlan({ id, label: id, model: 'opus', kind: id, promptFile: `/r/${id}.md`, schemaFile: `/r/${id}.json`, answerFile: `/r/a/${id}.json` })
 const TF_SCRIPT = {
   'step:resolve': { exitCode: 0, stdout: 'root=/p\nbin=/b/craft\n', stderr: '' },
   'step:start': ran({ run: '/r', done: false, tasks: [tfTask('gatherReport')] }),

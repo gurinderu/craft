@@ -1,27 +1,33 @@
-// A review task agent that never answers is cut at its kind's deadline, as the review engine cuts it
-// (integrations/shared/cli-review-deadline.mjs, integrations/shared/review-deadlines.mjs): the wait is abandoned, it counts as dead — never re-run on
-// the default type — and the run goes on to its submit, which tells the binary what came back. The deadlines are the
-// engine's own (90 min for a lens, 30 for a verifier), so the host's timers are faked and moved on a minute at a time.
+// A review task agent that never answers is cut at its plan's deadline (integrations/shared/cli-review-deadline.mjs): the
+// wait is abandoned, it counts as dead — never re-run on the default type — and the run goes on to its submit, which
+// tells the binary what came back. The deadlines are the binary's (90 min for a lens, 30 for a verifier), so the host's
+// timers are faked and moved on a minute at a time.
 import { test, vi } from 'vitest'
 import { setTimeout as realSleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import { deadlined, taskCut, taskDeadlineMs } from './cli-review-deadline.mjs'
-import { runEngine } from './engine-harness.mjs'
+import { deadlined, taskCut } from './cli-review-deadline.mjs'
+import { runEngine, withPlan } from './engine-harness.mjs'
 
 const RUN = '/tmp/craft-run-deadline'
 /** @param {string} id @param {string} kind @param {string} [agentType] */
-const task = (id, kind, agentType) => ({
-  id,
-  label: `${id}:x`,
-  model: 'sonnet',
-  kind,
-  ...(agentType ? { agentType } : {}),
-  promptFile: `${RUN}/tasks/${id}.md`,
-  schemaFile: `${RUN}/tasks/${id}.schema.json`,
-  answerFile: `${RUN}/answers/${id}.json`,
-})
+const task = (id, kind, agentType) =>
+  withPlan({
+    id,
+    label: `${id}:x`,
+    model: 'sonnet',
+    kind,
+    ...(agentType ? { agentType } : {}),
+    promptFile: `${RUN}/tasks/${id}.md`,
+    schemaFile: `${RUN}/tasks/${id}.schema.json`,
+    answerFile: `${RUN}/answers/${id}.json`,
+  })
 /** @param {unknown} value */
 const ran = value => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: '' })
+/** The observations a submit's command carries. @param {unknown} prompt @returns {unknown} */
+const observedOf = prompt => {
+  const quoted = / --observed '((?:[^']|'\\'')*)'/.exec(String(prompt))?.[1]
+  return quoted === undefined ? null : JSON.parse(quoted.replaceAll("'\\''", "'"))
+}
 
 // The faked minutes moved on so far, read by a scripted agent to tell when it was dispatched.
 let fakeMinute = 0
@@ -73,10 +79,16 @@ test("a task agent that never answers is abandoned at its kind's deadline, never
     'each task dispatched once, then the submit',
   )
   const submit = String(run.calls.find(c => c.label === 'step:submit:1')?.prompt)
-  assert.match(
-    submit,
-    /review submit --run '[^']+' --abandoned 'verify' --abandoned 'lens' --agents 3 --output-tokens \d+ --output-tokens-scope turn-delta --paged$/m,
-    'the binary is told which tasks were abandoned, so it fails them and never hands them out again',
+  assert.deepEqual(
+    observedOf(submit),
+    {
+      round: 1,
+      tasks: [
+        { id: 'verify', on: 'named', agent: 'craft:review-task', got: 'deadline' },
+        { id: 'lens', on: 'named', agent: 'craft:rust-reviewer', got: 'deadline' },
+      ],
+    },
+    'the binary is told which runs outlived their deadline, so it fails them and never hands them out again',
   )
   const fired = run.logs.filter(l => l.startsWith('⏱️'))
   assert.equal(fired.length, 2, run.logs.join('\n'))
@@ -86,13 +98,7 @@ test("a task agent that never answers is abandoned at its kind's deadline, never
   assert.match(run.report, /INCOMPLETE/)
 })
 
-test("each kind takes the engine's phase deadline; an answer in time comes back and leaves no timer armed", async () => {
-  assert.deepEqual(
-    ['scout', 'lens', 'criticLens', 'verify', 'dedup', 'adjudicate', 'critic', 'warmup', undefined].map(taskDeadlineMs),
-    [900000, 5400000, 5400000, 1800000, 1800000, 1800000, 1800000, 900000, 1800000],
-  )
-  assert.equal(taskDeadlineMs('dimension'), taskDeadlineMs('lens'), "an audit's dimension takes the lenses' deadline")
-  assert.notEqual(taskDeadlineMs('dimension'), taskDeadlineMs(undefined), 'not the default')
+test('an answer in time comes back and leaves no timer armed', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     /** @type {Record<string, unknown>[]} */
@@ -102,7 +108,7 @@ test("each kind takes the engine's phase deadline; an answer in time comes back 
       seen.push(opts)
       return 'done'
     })
-    const cut = taskCut('lens')
+    const cut = taskCut({ deadlineMs: 5400000, floorMs: 60000 })
     assert.equal(await call('p', { label: 'l', cut }), 'done')
     cut.dispose()
     assert.deepEqual([seen, cut.fired], [[{ label: 'l' }], false], "the deadline is the driver's, never agent()'s option")
@@ -141,10 +147,13 @@ test('a typed task and its re-run on the default type share one budget: the re-r
   )
   const waited = submitted - dispatched
   assert.ok(waited >= 89 && waited <= 91, `cut at the task's 90 minutes, not 80 + 90 (${waited})`)
-  assert.match(
-    String(run.calls.find(c => c.label === 'step:submit:1')?.prompt),
-    /--abandoned 'lens' --agents 2 --output-tokens \d+ --output-tokens-scope turn-delta --paged$/m,
-  )
+  assert.deepEqual(observedOf(run.calls.find(c => c.label === 'step:submit:1')?.prompt), {
+    round: 1,
+    tasks: [
+      { id: 'lens', on: 'named', agent: 'craft:rust-reviewer', got: 'empty' },
+      { id: 'lens', on: 'default', agent: 'craft:rust-reviewer', got: 'deadline' },
+    ],
+  })
 })
 
 test('a typed task dead with less than the floor left of its budget is not re-run on the default type', async () => {
@@ -169,9 +178,15 @@ test('a typed task dead with less than the floor left of its budget is not re-ru
     run.logs.some(l => /NOT re-dispatching/.test(l)),
     run.logs.join('\n'),
   )
-  assert.doesNotMatch(
-    String(run.calls.find(c => c.label === 'step:submit:1')?.prompt),
-    /--abandoned/,
+  assert.deepEqual(
+    observedOf(run.calls.find(c => c.label === 'step:submit:1')?.prompt),
+    {
+      round: 1,
+      tasks: [
+        { id: 'lens', on: 'named', agent: 'craft:rust-reviewer', got: 'empty' },
+        { id: 'lens', on: 'default', agent: 'craft:rust-reviewer', got: 'skipped' },
+      ],
+    },
     'a death, not a deadline fire: the binary asks for it again',
   )
 })

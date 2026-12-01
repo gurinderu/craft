@@ -124,6 +124,7 @@ impl Protocol for InProcess {
             resume: said.resume,
             abandoned: said.abandoned.clone(),
             died: said.died.clone(),
+            observed: None,
             agents: Some(said.agents),
             // Neither host prints what its tasks spent in output tokens alone.
             output_tokens: None,

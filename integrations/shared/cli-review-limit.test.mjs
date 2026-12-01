@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runEngine } from './engine-harness.mjs'
+import { runEngine, withPlan } from './engine-harness.mjs'
 import { limitWatch } from './cli-review-limit.mjs'
 import { limitInReport, deathsInReport } from './limit-report.mjs'
 import { reviewResult } from './rust-audit-verdict.mjs'
@@ -29,14 +29,15 @@ const MAX_RATE_EVENT =
 const MAX_RATE_LINE = MAX_RATE_EVENT.slice(0, 200)
 
 /** @param {string} id @param {string} label */
-const task = (id, label) => ({
-  id,
-  label,
-  model: 'opus',
-  promptFile: `${RUN}/tasks/${id}.md`,
-  schemaFile: `${RUN}/tasks/${id}.schema.json`,
-  answerFile: `${RUN}/answers/${id}.json`,
-})
+const task = (id, label) =>
+  withPlan({
+    id,
+    label,
+    model: 'opus',
+    promptFile: `${RUN}/tasks/${id}.md`,
+    schemaFile: `${RUN}/tasks/${id}.schema.json`,
+    answerFile: `${RUN}/answers/${id}.json`,
+  })
 /** @param {unknown} value */
 const ran = value => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: '' })
 /** @param {object[]} tasks */

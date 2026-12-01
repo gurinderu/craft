@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runEngine } from './engine-harness.mjs'
+import { runEngine, withPlan } from './engine-harness.mjs'
 import { LENS_LABEL, RESOLVED, VERSION, command, done, lens, logged, pending, ran, verify, writes } from './audit-engine-script.mjs'
 
 let RUN = ''
@@ -122,16 +122,23 @@ test('dimensions=false starts the binary with --no-dimensions; absent, none is p
 })
 
 /** A dimension task as the binary prints it. @param {string} name @param {string} model @param {string} [agentType] */
-const dimension = (name, model, agentType) => ({
-  id: `dimension-1-${name}`,
-  label: `dimension ${name} · whole scope`,
-  model,
-  kind: 'dimension',
-  ...(agentType ? { agentType } : {}),
-  promptFile: `${RUN}/tasks/dimension-1-${name}.md`,
-  schemaFile: `${RUN}/tasks/dimension-1-${name}.schema.json`,
-  answerFile: `${RUN}/answers/dimension-1-${name}.json`,
-})
+const dimension = (name, model, agentType) =>
+  withPlan({
+    id: `dimension-1-${name}`,
+    label: `dimension ${name} · whole scope`,
+    model,
+    kind: 'dimension',
+    ...(agentType ? { agentType } : {}),
+    promptFile: `${RUN}/tasks/dimension-1-${name}.md`,
+    schemaFile: `${RUN}/tasks/dimension-1-${name}.schema.json`,
+    answerFile: `${RUN}/answers/dimension-1-${name}.json`,
+  })
+
+/** What a submit tells the binary it saw of the round's tasks (`--observed`), parsed; null when it says nothing. @param {string} cmd */
+const observedOf = cmd => {
+  const quoted = / --observed '((?:[^']|'\\'')*)'/.exec(cmd)?.[1]
+  return quoted === undefined ? null : JSON.parse(quoted.replaceAll(`'\\''`, `'`))
+}
 
 test('a dimension runs on the model and the agent the binary named, the Rust ones on craft’s own agents', async () => {
   const answer = { lens: 'd', findings: [], evidence: 'Evidence: read' }
@@ -158,10 +165,10 @@ test('a dimension runs on the model and the agent the binary named, the Rust one
   assert.equal(typeOf('rust-miri'), 'craft:rust-miri')
   assert.equal(typeOf('rust-crate-decomposition'), 'craft:rust-architecture-reviewer')
   assert.equal(run.calls.find(c => c.label.startsWith('dimension architecture'))?.opts.model, 'opus')
-  assert.doesNotMatch(command(run, 'step:submit:1'), /--degraded/, 'every agent was there')
+  assert.doesNotMatch(command(run, 'step:submit:1'), /--observed/, 'every agent was there')
 })
 
-test('a Rust dimension whose agent this session lacks runs on the bare prompt, said as degraded to the binary', async () => {
+test('a Rust dimension whose agent this session lacks runs on the bare prompt, said as such to the binary', async () => {
   const answer = { lens: 'd', findings: [], evidence: 'Evidence: read' }
   const run = await runEngine('audit', {
     args: {},
@@ -176,7 +183,15 @@ test('a Rust dimension whose agent this session lacks runs on the bare prompt, s
       'step:submit:1': done(RUN, { verdict: 'Approve' }),
     },
   })
-  assert.match(command(run, 'step:submit:1'), /--degraded .*craft:rust-security-scanner/)
+  const seen = observedOf(command(run, 'step:submit:1'))
+  assert.deepEqual(
+    seen?.tasks.map((/** @type {{ on: string, agent?: string, got?: string }} */ t) => [t.on, t.agent, t.got]),
+    [
+      ['named', 'craft:rust-security-scanner', 'threw'],
+      ['default', 'craft:rust-security-scanner', 'answered'],
+    ],
+    JSON.stringify(seen),
+  )
 })
 
 test('the dimensions the binary names NOT RUN are said in the answer of a pass they leave INCOMPLETE', async () => {
