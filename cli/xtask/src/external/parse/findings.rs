@@ -167,9 +167,20 @@ pub fn parse_findings(p: &Patterns, pr: &PrView, comments: &[Comment], o: &Optio
         let body = body_findings(p, &mine, o).into_iter();
         raws.extend(body.map(|f| Raw { f, thread: false }));
     }
-    let pre = |r: &&Raw| o.aside_pre_existing && r.f.sev.as_deref() == Some("pre-existing");
-    let aside: BTreeSet<String> = raws.iter().filter(pre).map(|r| r.f.id.clone()).collect();
-    let dropped: BTreeSet<String> = raws
+    // An id with an inline thread is judged by its threads alone: a later body listing it again under a heading
+    // ("Seen before") joins its rounds, never decides whether it counts.
+    let threaded: BTreeSet<&str> = raws
+        .iter()
+        .filter(|r| r.thread)
+        .map(|r| r.f.id.as_str())
+        .collect();
+    let judged: Vec<&Raw> = raws
+        .iter()
+        .filter(|r| r.thread || !threaded.contains(r.f.id.as_str()))
+        .collect();
+    let pre = |r: &&&Raw| o.aside_pre_existing && r.f.sev.as_deref() == Some("pre-existing");
+    let aside: BTreeSet<String> = judged.iter().filter(pre).map(|r| r.f.id.clone()).collect();
+    let dropped: BTreeSet<String> = judged
         .iter()
         .filter(|r| !aside.contains(&r.f.id) && o.ex_re.is_some_and(|re| re.is_match(&r.f.ctx)))
         .map(|r| r.f.id.clone())

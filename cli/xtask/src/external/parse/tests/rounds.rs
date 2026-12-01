@@ -138,3 +138,38 @@ fn threads_of_one_id_in_the_same_round_read_the_first() {
         (Some("src/a.rs"), Some("must-fix"), Some(1.0), 1)
     );
 }
+
+#[test]
+fn an_inline_finding_listed_again_under_an_excluded_heading_later_is_still_counted() {
+    let view = pr(&[
+        review(
+            "round one",
+            "2026-10-01T10:01:00Z",
+            &json!({ "commit": { "oid": sha(1) } }),
+        ),
+        review(
+            "## Seen before\n- **FR-RACE-abc123** · should-fix · verified",
+            "2026-10-03T10:01:00Z",
+            &json!({ "commit": { "oid": sha(2) } }),
+        ),
+    ]);
+    let c = comment(
+        1,
+        "FR-RACE-abc123 must-fix: lock dropped",
+        &json!({ "created_at": "2026-10-01T10:00:00Z", "original_commit_id": sha(1) }),
+    );
+    let ex = regex::Regex::new("(?i)pre-existing|question|seen before|not.verified").unwrap();
+    let got = parsed(
+        &view,
+        &[c],
+        &["ext-reviewer"],
+        true,
+        Knobs {
+            ex: Some(&ex),
+            aside: true,
+            ..Knobs::default()
+        },
+    );
+    assert_eq!((got.findings.len(), got.excluded), (1, 0), "{got:?}");
+    assert_eq!(one(&got.findings).round.at, "2026-10-01T10:01:00Z");
+}

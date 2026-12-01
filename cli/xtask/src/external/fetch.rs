@@ -91,6 +91,7 @@ pub fn pr(
         "gh api",
         || github::flatten((deps.gh)(&api)?).map_err(|e| format!("gh api: {e}")),
         github::comments,
+        |_| Ok(()),
         notes,
     )?;
     let view = [
@@ -108,6 +109,11 @@ pub fn pr(
         "gh pr view",
         || (deps.gh)(&view),
         |v| v.as_obj().map(PrView::read).ok_or("expected a PR object"),
+        // An entry cached before the head repository was asked for would turn branch matching off unseen.
+        |v| match v.as_obj().map(|o| o.get("isCrossRepository")) {
+            Some(Some(_)) | None => Ok(()),
+            Some(None) => Err("no head repository: cached before it was asked for"),
+        },
         notes,
     )?;
     Ok((comments, pr))

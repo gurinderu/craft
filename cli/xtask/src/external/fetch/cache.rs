@@ -32,16 +32,18 @@ fn cached<T>(
         .ok())
 }
 
-/// One answer, from the cache when it holds one that reads, else from `fetch` and published there whole.
+/// One answer, from the cache when it holds one that reads and is `current`, else from `fetch` and published there
+/// whole. `current` names what an entry written by an older matcher lacks, so that it is fetched again.
 pub fn load<T>(
     file: Option<&Path>,
     source: &str,
     fetch: impl FnOnce() -> Result<Js, String>,
     decode: impl Fn(&Js) -> Result<T, &'static str>,
+    current: impl Fn(&Js) -> Result<(), &'static str>,
     notes: &mut Vec<String>,
 ) -> Result<T, String> {
     if let Some(f) = file
-        && let Some(hit) = cached(f, &decode, notes)?
+        && let Some(hit) = cached(f, |v| current(v).and_then(|()| decode(v)), notes)?
     {
         return Ok(hit);
     }

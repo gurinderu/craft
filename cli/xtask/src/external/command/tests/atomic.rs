@@ -74,6 +74,11 @@ fn a_cache_entry_that_does_not_read_is_fetched_again_and_replaced_whole() {
         ("comments", "{}", "expected an array of comments"),
         ("comments", "[[{}]]", "expected a comment object"),
         ("pr", "[]", "expected a PR object"),
+        (
+            "pr",
+            r#"{"author":{"login":"pr-author"},"headRefName":"feat/x","commits":[],"reviews":[]}"#,
+            "no head repository",
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let mut argv = base(&store(dir.path()));
