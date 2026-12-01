@@ -28,7 +28,8 @@ Nix in full — testing, errors, ownership, concurrency, unsafe, flakes, packagi
 ## Install
 
 Pick your host. The `craft` binary the review runs is downloaded on first use into `~/.craft/bin/<version>/` (with
-`curl` or `wget`); what else a host needs is said under it.
+`curl` or `wget`); `~/.craft/current` links to the newest one run here, for running `craft` by hand (not on Windows). What
+else a host needs is said under it.
 
 ### Claude Code
 
