@@ -863,8 +863,15 @@ test('a save landing while a refused entry is given back is not overwritten, and
   assert.match(output, /Done\./)
 })
 
+/** A pre-move craft checkout at `root`: its installer under opencode/ and its skills beside. @param {string} root */
+const preMoveCheckout = root => {
+  put(path.join(root, 'opencode', 'install.sh'))
+  put(path.join(root, 'skills', 'tdd', 'SKILL.md'))
+  return root
+}
+
 test("links of an install from before the move to integrations/ are craft's, of this checkout and of the previous one (issue 602)", () => {
-  const previous = path.join(at.dir, 'previous')
+  const previous = preMoveCheckout(path.join(at.dir, 'previous'))
   preLink('plugins/craft-rust', path.join(previous, 'opencode', 'plugin'))
   preLink('skills/tdd', path.join(previous, 'skills', 'tdd'))
   preLink('commands/craft-review.md', path.join(at.repo, 'opencode', 'commands', 'craft-review.md'))
@@ -912,14 +919,14 @@ test('a directory saved while a refused link is given back keeps nothing of craf
 
 test("a pre-move install's dropped agent link is kept and named for its owner, like any earlier checkout's (issue 602)", () => {
   put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
-  const previous = path.join(at.dir, 'previous', 'opencode')
+  const previous = path.join(preMoveCheckout(path.join(at.dir, 'previous')), 'opencode')
   preLink('plugins/craft-rust', path.join(previous, 'plugin'))
   preLink('agents/rust-older.md', path.join(previous, 'agents/rust-older.md'))
   keeps(() => install(), ['agents/rust-older.md'])
   assert.equal(linkOf('agents/rust-older.md'), path.join(previous, 'agents/rust-older.md'))
 })
 
-test("a plugin link naming some opencode/plugin directory removes only itself, never the user's other links there (issue 602)", () => {
+test('a plugin link naming some opencode/plugin directory is trusted only when it names a craft checkout (issue 602)', () => {
   const dotfiles = path.join(at.dir, 'dotfiles')
   fs.mkdirSync(path.join(dotfiles, 'opencode', 'plugin'), { recursive: true })
   put(path.join(dotfiles, 'skills', 'mine', 'SKILL.md'))
@@ -927,8 +934,15 @@ test("a plugin link naming some opencode/plugin directory removes only itself, n
   preLink('plugins/craft-rust', path.join(dotfiles, 'opencode', 'plugin'))
   preLink('skills/mine', path.join(dotfiles, 'skills', 'mine'))
   preLink('commands/notes.md', path.join(dotfiles, 'opencode', 'notes.md'))
+  put(path.join(dotfiles, 'opencode', 'commands', 'craft-review.md'))
+  preLink('commands/craft-review.md', path.join(dotfiles, 'opencode', 'commands', 'craft-review.md'))
+  put(path.join(dotfiles, 'opencode', 'agents', 'mine.md'))
+  preLink('agents/mine.md', path.join(dotfiles, 'opencode', 'agents', 'mine.md'))
   const output = both()
   assert.equal(linkOf('skills/mine'), path.join(dotfiles, 'skills', 'mine'))
   assert.equal(linkOf('commands/notes.md'), path.join(dotfiles, 'opencode', 'notes.md'))
-  assert.doesNotMatch(output, /mine \(stale\)|notes\.md \(stale\)/)
+  assert.equal(linkOf('commands/craft-review.md'), path.join(dotfiles, 'opencode', 'commands', 'craft-review.md'), 'not repointed')
+  assert.equal(linkOf('agents/mine.md'), path.join(dotfiles, 'opencode', 'agents', 'mine.md'))
+  assert.equal(linkOf('plugins/craft-rust'), path.join(dotfiles, 'opencode', 'plugin'), "not a craft checkout: its link stays the user's")
+  assert.doesNotMatch(output, /\(stale\)|no longer ships/)
 })

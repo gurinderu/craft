@@ -131,14 +131,18 @@ if [[ -L $TARGET/plugins/craft-rust.ts ]]; then
   previous=$(resolved "$TARGET/plugins/craft-rust.ts")
   case "$previous" in */integrations/opencode/plugin/index.ts) lens_dirs+=("${previous%/plugin/index.ts}") ;; esac
 fi
-# An install from before the move to integrations/ linked plugins/craft-rust to <checkout>/opencode/plugin. A link
-# into the config itself (<config>/plugin) names no checkout: the config's own links stay the user's. The checkout
-# it names is trusted as the previous one is — for the names craft installs; the stale pass trusts it no further than
-# that plugin link itself, since the link alone does not prove the directory is craft's.
+# An install from before the move to integrations/ linked plugins/craft-rust to <checkout>/opencode/plugin. The link
+# alone does not prove that directory is craft's (a dotfiles tree, a project named opencode): it is trusted only when
+# it is a craft checkout — its installer under opencode/ and its skills beside — and never inside the config itself.
+# Then it is trusted as the previous checkout is; the stale pass trusts it no further than that plugin link itself.
 legacy_plugin=""
 if [[ -L $TARGET/plugins/craft-rust ]]; then
   previous=$(resolved "$TARGET/plugins/craft-rust")
-  case "$previous" in "$config"/*) ;; */opencode/plugin) lens_dirs+=("${previous%/plugin}"); legacy_plugin=$previous ;; esac
+  case "$previous" in "$config"/*) ;; */opencode/plugin)
+    if [[ -f ${previous%/plugin}/install.sh && -d ${previous%/opencode/plugin}/skills ]]; then
+      lens_dirs+=("${previous%/plugin}"); legacy_plugin=$previous
+    fi ;;
+  esac
 fi
 # Whether a link is one craft made: into this checkout, or into the previous one the plugin link names (#831).
 ours() {  # ours <link> [<directory a relative target is read from>]
