@@ -1,9 +1,9 @@
-//! Refuse a start-only argument on resume and a start the audit would refuse before asking the
-//! host; run agents in the recorded repository.
+//! Refuse a start-only argument on resume, stdin read under `--delegate` and a start the audit
+//! would refuse before asking the host; run agents in the recorded repository.
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::ValueEnum;
 use craft_audit::step::StartOptions;
 
@@ -21,6 +21,16 @@ pub(super) struct Prepared {
 }
 
 pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
+    // A delegated run's stdin is the caller's reply channel, held open: read to its end, it
+    // never returns.
+    if a.host.delegate
+        && a.start
+            .prior_decisions
+            .as_deref()
+            .is_some_and(|p| p.as_os_str() == "-")
+    {
+        bail!("--delegate cannot share stdin with --prior-decisions (-)");
+    }
     let resume = a.run.as_deref().map(std::path::absolute).transpose()?;
     let (mut start, repo) = if let Some(dir) = &resume {
         (None, craft_audit::state::load(dir)?.cwd)

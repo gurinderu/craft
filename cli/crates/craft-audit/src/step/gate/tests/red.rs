@@ -36,7 +36,10 @@ fn red_record(s: &crate::step::tests::Scratch, profile: &str) {
         rec["findings"]["total"], 0,
         "a red gate's seeds are no finding: {rec}"
     );
-    let expected = gate_red(s);
+    // These starts run no dimension (`--no-dimensions`), named before the lenses.
+    let expected: Vec<String> = std::iter::once("audit:dimensions-skipped".to_owned())
+        .chain(gate_red(s))
+        .collect();
     assert!(
         expected.iter().any(|n| n.contains(":general:")),
         "{expected:?}"

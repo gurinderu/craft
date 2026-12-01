@@ -1,8 +1,8 @@
 //! Answers handed in by `--answers`, one JSON object by task id, rather than by the answer files.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{ids, scratch, start, submit};
+use super::{attested, ids, scratch, start, submit};
 
 #[test]
 fn answers_handed_in_by_file_end_the_audit() {
@@ -10,7 +10,10 @@ fn answers_handed_in_by_file_end_the_audit() {
     let first = start(&s, &[]);
     let answers: serde_json::Map<String, Value> = ids(&first)
         .into_iter()
-        .map(|id| (id, json!({"lens": "l", "findings": []})))
+        .map(|id| {
+            let answer = attested(&s, &id);
+            (id, answer)
+        })
         .collect();
     let file = s.run.join("given.json");
     std::fs::write(&file, Value::Object(answers).to_string()).unwrap();

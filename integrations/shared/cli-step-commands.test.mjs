@@ -12,6 +12,13 @@ test("each command names the run kind's subcommand", () => {
   assert.equal(triage.submit('craft', '/r', {}), "craft triage submit --run '/r'")
 })
 
+test('only the audit names the plugin root on its submit', () => {
+  const said = { resume: true, craftRoot: '/p/craft' }
+  assert.equal(stepCommands('audit').submit('craft', '/r', said), "craft audit submit --run '/r' --resume --craft-root '/p/craft'")
+  assert.equal(stepCommands('audit').submit('craft', '/r', { craftRoot: '' }), "craft audit submit --run '/r'")
+  assert.equal(stepCommands('triage').submit('craft', '/r', said), "craft triage submit --run '/r' --resume")
+})
+
 test('a submit says only what differs from the binary default', () => {
   assert.equal(
     submitCommand('craft', '/r', { observed: '{"round":1,"tasks":[]}', limit: 'cap', resume: true, recordRoot: '/p' }, { agents: 3, tokens: 9 }),

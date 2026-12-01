@@ -16,6 +16,7 @@ import { recoveryFailure, stopCause, stopRead } from './cli-review-stop.mjs'
 /** @typedef {import('./cli-step-read.mjs').KindOptions} KindOptions @typedef {import('./cli-step-read.mjs').Unread} Unread */
 /** @typedef {import('./cli-step-noted.mjs').keptTasks} KeptTasks */
 /** @template {KindOptions} O @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<O, F>} StepKind */
+/** @typedef {{ bin: string, root: string }} Where  the binary, and the plugin root its prompts name ('' the binary looks above itself) */
 /** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, cause: import('./cli-review-stop.mjs').StopCause } | { unknown: string } | { argument: string }} Ending */
 
 // A submit may file the record, waiting at most 45 s on the store's index lock (cli/crates/craft-store/src/lock.rs):
@@ -32,12 +33,13 @@ export const failureOf = (kind, read) => (read.harness === undefined ? read.erro
  * The kind's part of the step rounds: its tasks dispatched, their answers submitted with what the host saw of them,
  * a lost step recovered by the binary's status.
  * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Sandbox} sb @param {Serve} serve @param {string} bin @param {string} runDir
+ * @param {StepKind<O, F>} k @param {Sandbox} sb @param {Serve} serve @param {Where} where @param {string} runDir
  * @param {{ tasks: ReturnType<KeptTasks>, limit: { seen: () => string } }} with_
  * @returns {import('./cli-step-loop.mjs').Rounds<KindPending, F, Ending<F>>}
  */
-export function roundsOf(k, sb, serve, bin, runDir, { tasks, limit }) {
+export function roundsOf(k, sb, serve, where, runDir, { tasks, limit }) {
   const { submit } = stepCommands(k.kind)
+  const { bin, root } = where
   return {
     maxRounds: k.maxRounds,
     dispatch: (step, round) => {
@@ -46,13 +48,13 @@ export function roundsOf(k, sb, serve, bin, runDir, { tasks, limit }) {
     },
     submit: async (step, round) => {
       sb.phase('Submit')
-      const said = { observed: await tasks.observed(round), limit: limit.seen() }
+      const said = { observed: await tasks.observed(round), limit: limit.seen(), craftRoot: root }
       const got = await runCommand(serve, `step:submit:${round}`, 'Submit', submit(bin, step.run, said), SUBMIT_TIMEOUT)
       for (const line of hostLogOf(got)) sb.log(line)
       return readStepWith(got, k.finished)
     },
     heard: () => tasks.submitted(),
-    lost: async lostRead => recovered(k, serve, bin, runDir, lostRead, limit),
+    lost: async lostRead => recovered(k, serve, where, runDir, lostRead, limit),
     gaveUp: step => ({
       stopped: `${k.kind} gave up after ${k.maxRounds} rounds; the run is in ${step.run}. ${resumeHint(k.engine, step.run)}`,
       cause: 'rounds',
@@ -65,15 +67,15 @@ export function roundsOf(k, sb, serve, bin, runDir, { tasks, limit }) {
  * A submit whose output could not be read may still have ended the run: the binary's status is asked before anything
  * is filed. A run it ended ends as it says; one it did not, stops where it stands, to be resumed.
  * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Serve} serve @param {string} bin @param {string} runDir @param {Unread} lostRead
+ * @param {StepKind<O, F>} k @param {Serve} serve @param {Where} where @param {string} runDir @param {Unread} lostRead
  * @param {{ seen: () => string }} limit
  * @returns {Promise<Ending<F>>}
  */
-export async function recovered(k, serve, bin, runDir, lostRead, limit) {
-  const command = stepCommands(k.kind).status(bin, runDir)
+export async function recovered(k, serve, where, runDir, lostRead, limit) {
+  const command = stepCommands(k.kind).status(where.bin, runDir)
   const got = await runCommand(serve, 'step:status', 'Submit', command, SUBMIT_TIMEOUT)
   const status = readStatusWith(got, k.finished)
-  if (!('error' in status) && status.done) return { finished: await refiled(k, serve, bin, status.step) }
+  if (!('error' in status) && status.done) return { finished: await refiled(k, serve, where, status.step) }
   // A start a stop cut short during its gate opened no lens, and no resume runs the gate again.
   if (!('error' in status) && status.gateCut)
     return {
@@ -94,11 +96,11 @@ export async function recovered(k, serve, bin, runDir, lostRead, limit) {
  * A finished run read back from its status, its record filed again when it did not land (`--resume`), as the binary's
  * re-file ends it; a re-file that cannot be read leaves the run as the status said, never filed a second way.
  * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Serve} serve @param {string} bin @param {F} step @returns {Promise<F>}
+ * @param {StepKind<O, F>} k @param {Serve} serve @param {Where} where @param {F} step @returns {Promise<F>}
  */
-async function refiled(k, serve, bin, step) {
+async function refiled(k, serve, where, step) {
   if (step.stopped || !step.filing || step.filing.record === 'filed') return step
-  const cmd = stepCommands(k.kind).submit(bin, step.run, { resume: true })
+  const cmd = stepCommands(k.kind).submit(where.bin, step.run, { resume: true, craftRoot: where.root })
   const again = readStepWith(await runCommand(serve, 'step:refile', 'Submit', cmd, SUBMIT_TIMEOUT), k.finished)
   return 'step' in again && again.step.done ? again.step : step
 }

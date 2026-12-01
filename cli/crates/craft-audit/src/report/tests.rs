@@ -7,8 +7,11 @@ use crate::plan::{Job, jobs};
 use crate::scout::{profiles, scout};
 use crate::state::{Args, AuditState, Phase, STATE_VERSION, Task};
 
+mod gone;
 mod held;
 mod markdown;
+mod memory;
+mod superseded;
 
 pub(super) fn settled(sev: &str, tier: &str) -> Value {
     json!({"severity": sev, "tier": tier, "title": "t", "file": "a.rs", "line": 2, "why": "w", "source": "errors"})
@@ -48,7 +51,7 @@ fn the_verdict_is_the_worst_confirmed_severity_and_incomplete_when_something_was
     );
 }
 
-pub(super) fn state(files: &[&str]) -> AuditState {
+pub(crate) fn state(files: &[&str]) -> AuditState {
     let tracked: Vec<Tracked> = files
         .iter()
         .map(|p| Tracked {
@@ -68,6 +71,8 @@ pub(super) fn state(files: &[&str]) -> AuditState {
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
         gate_cut: false,
+        dimensions: None,
+        memory: None,
         phase: Phase::Done,
         pass: 1,
         tasks: Vec::new(),
@@ -164,6 +169,8 @@ fn the_tiers_are_counted_confirmed_suspected_refuted_unverified() {
         unjudged: Vec::new(),
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
+        gone: crate::report::gone::Gone::default(),
     };
     assert_eq!(sum.tiers(), [2, 1, 1, 2]);
 }

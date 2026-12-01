@@ -124,3 +124,12 @@ fn without_a_root_the_prompt_says_so_and_the_run_is_named_degraded() {
     }
     assert_eq!(block(&ctx(None), "No skill here."), "");
 }
+
+#[test]
+fn named_keeps_the_plugins_skills_and_drops_a_word_naming_none() {
+    let text = "As the owning skill says, load the rust-review skill and the sql-review skill.";
+    let named = super::named(&ctx(Some(&delivery())), text);
+    assert_eq!(named, ["rust-review", "sql-review"]);
+    let without = super::named(&ctx(None), text);
+    assert_eq!(without, ["owning", "rust-review", "sql-review"]);
+}

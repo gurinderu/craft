@@ -16,6 +16,7 @@ fn a_path_must_name_a_part_of_the_project_from_its_root() {
 
 fn opts(s: &crate::step::tests::Scratch, a: crate::state::Args) -> StartOptions {
     StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: a,
@@ -83,6 +84,7 @@ fn a_path_under_which_git_tracks_nothing_is_refused_not_read_as_a_clean_audit() 
 fn a_directory_outside_git_is_refused_and_a_run_directory_in_use_is_not_reused() {
     let d = tempfile::tempdir().unwrap();
     let outside = StartOptions {
+        dimensions: None,
         cwd: d.path().to_path_buf(),
         run_dir: d.path().join("run"),
         args: args(None),
@@ -102,6 +104,7 @@ fn a_directory_outside_git_is_refused_and_a_run_directory_in_use_is_not_reused()
 fn an_audit_started_in_a_subdirectory_reads_the_whole_repository_from_its_root() {
     let s = scratch(&["sub/x.py", "tool.py"]);
     let inner = StartOptions {
+        dimensions: None,
         cwd: s.repo.join("sub"),
         ..opts(&s, args(None))
     };

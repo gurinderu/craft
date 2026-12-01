@@ -29,6 +29,7 @@ fn an_audit_of_one_packages_path_lints_that_package_alone_by_name_held_to_its_lo
         &format!("echo \"$*\" >> '{}'", log.display()),
     );
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run,
         args: crate::state::Args {
@@ -79,6 +80,7 @@ fn first_run(paths: &[&str]) -> String {
         ),
     );
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run,
         args: crate::state::Args {
@@ -124,6 +126,7 @@ fn a_stop_during_the_gate_opens_no_lens_pass_and_no_resume_goes_on_with_the_run(
     };
     stopped.cancel.cancel();
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: args(None),

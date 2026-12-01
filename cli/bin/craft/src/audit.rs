@@ -2,7 +2,8 @@
 //! (`craft_audit::step`; realm @nick/craft, node #588), each step printed as one JSON line; a run
 //! started with `--record` files its record in the run store itself when a pass ends. Its start
 //! runs the mechanical gate once over the whole scope, as `craft review start` runs it over a
-//! change, unless `--no-gate`.
+//! change, unless `--no-gate`, and reads the code graph for its dimensions beside it, unless
+//! `--no-dimensions`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -69,11 +70,14 @@ fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
 /// [`submit`] with `abandoned` the tasks abandoned at their deadline.
 fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json::Value> {
     let given = a.answers.as_deref().map(given_answers).transpose()?;
+    // Only a root this invocation names; with none the run keeps the one it saved.
+    let root = a.craft_root.as_deref().and_then(|r| craft_root(Some(r)));
     let said = step::Said {
         degraded: &a.degraded,
         limit: a.limit.as_deref(),
         resume: a.resume,
         abandoned,
+        craft_root: root.as_deref(),
     };
     Ok(step::submit(
         &absolute(&a.run)?,
@@ -100,6 +104,16 @@ fn craft_root(given: Option<&Path>) -> Option<String> {
     })
 }
 
+/// Where the dimensions find the code graph, as a review finds it for its consumers list: the
+/// reviewer's profiles, then `CRAFT_CODE_GRAPH` or `codebase-memory-mcp` on PATH (set empty, none).
+fn dimension_setup() -> craft_audit::dimensions::DimensionSetup {
+    craft_audit::dimensions::DimensionSetup {
+        projects: crate::init::projects_dir(),
+        probe: crate::init::sources_setup().map_or_else(String::new, |s| s.code_graph),
+        cancel: craft_review::cancel::Cancel::default(),
+    }
+}
+
 pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
     let run_dir = match &a.run_dir {
         Some(d) => d.clone(),
@@ -119,6 +133,12 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
             session: session(),
         }),
         runtime: None,
+        prior_decisions: a
+            .prior_decisions
+            .as_deref()
+            .map(|p| crate::steps::json_input(p).map_err(|e| format!("{e:#}"))),
+        no_recall: a.no_recall,
+        recall_degraded: a.recall_degraded.clone(),
     };
     Ok(StartOptions {
         cwd: a.cwd.clone(),
@@ -129,5 +149,6 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
             projects: crate::init::projects_dir(),
             ..craft_review::gate::GateSetup::default()
         }),
+        dimensions: (!a.no_dimensions).then(dimension_setup),
     })
 }

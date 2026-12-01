@@ -24,7 +24,10 @@ fn a_budget_buys_the_first_jobs_and_the_rest_is_named_unread_never_read_as_clean
     let resume = done["resume"].as_str().unwrap();
     assert!(resume.starts_with("craft audit submit --run '") && resume.ends_with("' --resume"));
     let record = &w.calls.borrow()[0]["record"];
-    assert_eq!(record["notRun"][0], "audit:unread-files:3");
+    assert_eq!(
+        record["notRun"],
+        serde_json::json!(["audit:dimensions-skipped", "audit:unread-files:3"])
+    );
     assert_eq!(
         w.calls.borrow()[0]["atWrite"]["unread"],
         true,

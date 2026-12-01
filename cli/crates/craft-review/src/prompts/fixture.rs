@@ -18,6 +18,7 @@ impl PromptContext {
             spec: String::new(),
             craft_root: None,
             craft_version: None,
+            installed_only: false,
             re_review: ReScope::First,
             strict: false,
             sources: super::Sources::default(),

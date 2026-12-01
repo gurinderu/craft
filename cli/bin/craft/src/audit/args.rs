@@ -49,6 +49,20 @@ pub struct StartArgs {
     /// unknown, never red.
     #[arg(long, value_name = "SECONDS", default_value_t = GATE_SECONDS, conflicts_with = "no_gate")]
     pub gate_budget: NonZeroU64,
+    /// Run no dimension — none of the agents that judge the whole scope at once (architecture,
+    /// dead code, duplication, test health and, with Rust, its security, Miri, semver, build matrix,
+    /// dependency, unused-crate and crate-decomposition checks); the report names them as skipped.
+    #[arg(long)]
+    pub no_dimensions: bool,
+    /// Decision, question and rule records as a JSON file (or - for stdin), added to recall.
+    #[arg(long)]
+    pub prior_decisions: Option<PathBuf>,
+    /// Recall nothing: only the launcher's own records apply.
+    #[arg(long)]
+    pub no_recall: bool,
+    /// Why the launcher's recall was incomplete, kept in the report and record.
+    #[arg(long, requires = "no_recall", require_equals = true, value_parser = crate::steps::recall_note)]
+    pub recall_degraded: Option<String>,
 }
 
 #[derive(Debug, clap::Args)]
@@ -79,6 +93,10 @@ pub struct SubmitArgs {
     /// abandoned at their deadline and the agents that could not launch.
     #[arg(long)]
     pub observed: Option<String>,
+    /// The craft plugin directory this invocation runs: an audit whose installation moved since
+    /// its start binds its tasks from now on against this one; absent, the saved one is kept.
+    #[arg(long, env = "CRAFT_ROOT")]
+    pub craft_root: Option<PathBuf>,
 }
 
 #[derive(Debug, clap::Args)]

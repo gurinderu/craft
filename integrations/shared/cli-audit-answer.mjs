@@ -38,6 +38,7 @@ export function finishedAuditAnswer(step) {
   const gate = step.line ? `\n\n${step.line}` : ''
   return withNotes(`## Audit\n\n${verdictLine(step)}${gate}\n\n${read}\n\n${counts}`, [
     ...listFiles(step),
+    step.dimensionsNotRun.length ? `Dimensions NOT RUN: ${step.dimensionsNotRun.join('; ')}.` : '',
     goOn(step),
     step.degraded.length ? `Ran weaker than asked: ${step.degraded.join('; ')}` : '',
     'Nothing was posted to a PR or an issue: to work the findings, hand the report to `craft:addressing-findings`, where every accepted audit finding is not this PR’s.',
