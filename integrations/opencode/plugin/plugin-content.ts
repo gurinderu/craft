@@ -7,13 +7,12 @@
 // that name in a config folder keeps its place.
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { INSTALL_ROOT, lensRules, RUST_LENSES } from './lens-permissions.ts'
 import { parseMarkdown, type FrontValue } from './frontmatter.ts'
 import type { V2Context } from './opencode-v2.js'
 import type { V2AgentDraft, V2CommandDefinition, V2PermissionRule, V2Skill } from './opencode-v2-editors.js'
 
 export const PACKAGE_NAME = 'craft-opencode'
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const OPENCODE = path.join('integrations', 'opencode')
 
 /** Whether `root` is the package's root: its package.json names the package. */
@@ -105,15 +104,26 @@ async function registerAll(steps: (() => Promise<Registration>)[]): Promise<() =
 }
 
 /** Registers the package's agents, commands and skills; a checkout's install is left alone. Resolves to the disposer. */
-async function registerContent(ctx: V2Context, root = ROOT): Promise<() => Promise<void>> {
-  if (!isPackage(root)) return async () => {}
+async function registerContent(ctx: V2Context, root: string, packageLenses: Set<string> | undefined): Promise<() => Promise<void>> {
+  if (packageLenses === undefined) return async () => {}
   const agents = markdownIn(path.join(root, OPENCODE, 'agents'))
   const commands = markdownIn(path.join(root, OPENCODE, 'commands'))
   const skills = skillsUnder(root)
   return registerAll([
     () =>
       ctx.agent.transform(editor => {
-        for (const a of agents) editor.update(a.id, draft => applyAgent(draft, a.data, a.body))
+        // The current editor pass owns the hooks' decision, including replays (realm @nick/craft, node #714).
+        packageLenses.clear()
+        const allowed = lensRules(ctx.location.directory, root)
+        for (const a of agents) {
+          if (RUST_LENSES.includes(a.id) && editor.get(a.id) !== undefined) continue
+          editor.update(a.id, draft => {
+            applyAgent(draft, a.data, a.body)
+            const resource = allowed.get(a.id)
+            if (resource) draft.permissions.push({ action: 'external_directory', resource, effect: 'allow' })
+          })
+          if (RUST_LENSES.includes(a.id)) packageLenses.add(a.id)
+        }
       }),
     () =>
       ctx.command.transform(editor => {
@@ -129,6 +139,8 @@ async function registerContent(ctx: V2Context, root = ROOT): Promise<() => Promi
 /** What became of the registration: its disposer, and why it failed when it did. */
 interface ContentOutcome {
   dispose(): Promise<void>
+  /** Current package-created Rust lenses; undefined leaves checkout recognition to the hooks. */
+  packageLenses: ReadonlySet<string> | undefined
   failed?: string
 }
 
@@ -136,12 +148,14 @@ interface ContentOutcome {
  * The registration, a failure turned into its reason: logged as one `craft:` line (OpenCode's log takes stderr) and
  * handed back, so the tools can say it — a 2.x whose editors changed must not lose craft's agents without a trace.
  */
-export async function registerOrSay(ctx: V2Context, root = ROOT, log: (line: string) => void = console.error): Promise<ContentOutcome> {
+export async function registerOrSay(ctx: V2Context, root = INSTALL_ROOT, log: (line: string) => void = console.error): Promise<ContentOutcome> {
+  const packageLenses = isPackage(root) ? new Set<string>() : undefined
   try {
-    return { dispose: await registerContent(ctx, root) }
+    return { dispose: await registerContent(ctx, root, packageLenses), packageLenses }
   } catch (e) {
+    packageLenses?.clear()
     const failed = e instanceof Error ? e.message : String(e)
     log(`craft: could not register its agents, commands and skills on this OpenCode: ${failed}`)
-    return { dispose: async () => {}, failed }
+    return { dispose: async () => {}, packageLenses, failed }
   }
 }

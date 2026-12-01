@@ -7,25 +7,27 @@
 //
 // Writing to the real store is not acceptable from a test, so `CRAFT_RUNS_DIR` is pointed at a temp
 // directory. It is read at call time, so this is airtight rather than hopeful.
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import * as rubrics from './rubric.ts'
 import { runRustAudit } from './rust-audit.ts'
 
 /** @typedef {import('./host.ts').ChildRequest} ChildRequest */
 
 // Every probe in the audit is read-only and its failure is already tolerated, so "" for all of them is faithful.
-/** @param {(q: { agent: string, isSynthesis: boolean }) => string | null} answerFor */
-function fakeCtx(answerFor) {
+/** @param {(q: { agent: string, isSynthesis: boolean }) => string | null} answerFor @param {(cmd: string) => Promise<string>} [sh] */
+function fakeCtx(answerFor, sh = () => Promise.resolve('')) {
   /** @type {string[]} */
   const seen = []
   return {
     seen,
     directory: '/repo',
     worktree: '/repo',
-    sh: () => Promise.resolve(''),
+    sh,
     callerModel: () => Promise.resolve(undefined),
     runChild: (/** @type {ChildRequest} */ { agent, prompt }) => {
       const isSynthesis = /consolidating a Rust audit/.test(prompt)
@@ -193,5 +195,118 @@ test('a dimension that answers without a verdict is not counted as having run', 
     assert.ok(security, 'the dimension is present in the record')
     assert.equal(security.ran, false, 'and is marked as not having run')
     assert.match(r.verdict, /INCOMPLETE/, 'so the audit as a whole is incomplete, not approved')
+  })
+})
+
+test('an opening unread-rubric diagnostic controls the recorded dimension and the report', async () => {
+  const missing = 'rubric not read: /skills/rust-review/SKILL.md'
+  const clean = 'CHECKED: cargo fmt --check\nEvidence: ran cargo fmt --check.\nVERDICT: APPROVE'
+  await withStore(async dir => {
+    const ctx = fakeCtx(({ agent, isSynthesis }) => {
+      if (isSynthesis) return null // expose the actual per-dimension report
+      if (agent === 'rust-reviewer') return `${missing}\n${clean}`
+      if (agent === 'rust-miri') return 'rubric not read: /skills/rust-unsafe/SKILL.md\nCI red: miri #12\nVERDICT: BLOCK'
+      if (agent === 'rust-architecture-reviewer') return `Read the rubric. Example diagnostic:\n${missing}\n${clean}`
+      return clean
+    })
+    const report = await runRustAudit(ctx, {})
+    const r = record(dir)
+    assert.deepEqual(r.notRun, ['review'])
+    assert.deepEqual(
+      r.dimensions.find(d => d.dimension === 'review'),
+      { dimension: 'review', ran: false, verdict: 'INCOMPLETE (not run)' },
+    )
+    assert.ok(report.includes(`### review (INCOMPLETE (not run))\n\n${missing}`))
+    assert.match(report, /### miri \(Block\)[\s\S]*CI red: miri #12/)
+    assert.equal(r.verdict, 'Block (INCOMPLETE)')
+    assert.equal(r.dimensions.find(d => d.dimension === 'architecture')?.verdict, 'Approve')
+  })
+  await withStore(async dir => {
+    const ctx = fakeCtx(({ agent, isSynthesis }) => {
+      if (isSynthesis) return 'VERDICT: APPROVE' // even a mistaken synthesis cannot file a passing audit
+      return agent === 'rust-reviewer' ? `${missing}\n${clean}` : clean
+    })
+    await runRustAudit(ctx, {})
+    assert.equal(record(dir).verdict, 'INCOMPLETE (not run)')
+  })
+})
+
+/** The briefs one audit sends: the lenses', by agent, and every one sent with no agent. @param {ReturnType<typeof fakeCtx>} ctx */
+async function briefsOf(ctx) {
+  /** @type {Map<string, string>} */
+  const lenses = new Map()
+  /** @type {string[]} */
+  const tools = []
+  /** @type {(boolean | undefined)[]} */
+  const disableSkill = []
+  const inner = ctx.runChild
+  ctx.runChild = async (/** @type {ChildRequest} */ req) => {
+    if (req.agent === '') tools.push(req.prompt)
+    else lenses.set(req.agent, req.prompt)
+    disableSkill.push(req.disableSkill)
+    return inner(req)
+  }
+  await runRustAudit(ctx, {})
+  assert.deepEqual(disableSkill, Array(11).fill(true), 'the SDK skill tool is closed on every audit child')
+  return { lenses, tools }
+}
+
+test('every skill-using dimension receives its installed files, companion rule and original task', async () => {
+  await withStore(async () => {
+    const ctx = fakeCtx(
+      () => 'VERDICT: APPROVE',
+      async cmd => {
+        assert.match(cmd, /^(git |grep -rlE )/, 'only scout and run-record probes use the shell')
+        return ''
+      },
+    )
+    const { lenses, tools } = await briefsOf(ctx)
+    const dir = fileURLToPath(new URL('../../../skills', import.meta.url))
+    /** @param {string | undefined} prompt @param {string} task @param {string[]} skills */
+    function check(prompt, task, skills) {
+      assert.ok(prompt && prompt.includes(`\n\n${task}`), task)
+      const header = prompt.slice(0, prompt.indexOf(`\n\n${task}`))
+      assert.match(prompt, /\n\nFINALLY,[\s\S]*`VERDICT: X`[\s\S]*Write nothing after that line — it is machine-read\.$/, task)
+      for (const skill of [...skills, '<name>']) assert.ok(header.includes(join(dir, skill, 'SKILL.md')), `${task}: ${skill}`)
+      assert.match(header, /rubric not read: <path>/)
+    }
+    check(lenses.get('rust-reviewer'), 'Review the Rust diff', ['rust-review', 'rust-testing', 'review-rules'])
+    check(lenses.get('rust-architecture-reviewer'), 'Audit the architecture', ['rust-architecture-review'])
+    check(lenses.get('rust-security-scanner'), 'Run the Rust security toolchain', ['rust-security'])
+    check(lenses.get('rust-miri'), 'This workspace contains unsafe code', ['rust-unsafe'])
+    for (const [i, task, skill] of /** @type {const} */ ([
+      [0, 'Judge this Rust workspace', 'rust-ecosystem'],
+      [1, 'Check public-API semver', 'rust-ecosystem'],
+      [3, 'Audit dependency HYGIENE', 'rust-ecosystem'],
+      [5, 'Assess test effectiveness', 'rust-testing'],
+    ]))
+      check(tools[i], task, [skill])
+    assert.match(tools[2] ?? '', /^Check the build/)
+    assert.match(tools[4] ?? '', /^Find UNUSED crates/)
+    assert.match(tools[6] ?? '', /^You are consolidating a Rust audit/)
+  })
+})
+
+test('a partial installation skips only the affected dimensions and files the missing paths as incomplete', async () => {
+  await withStore(async dir => {
+    const module = join(dir, 'integrations/opencode/plugin/rubric.ts')
+    const security = join(dir, 'skills/rust-security/SKILL.md')
+    for (const file of [module, security]) {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, 'fixture')
+    }
+    const prepare = rubrics.auditRubrics
+    const installation = vi.spyOn(rubrics, 'auditRubrics').mockImplementation(jobs => prepare(jobs, pathToFileURL(module).href))
+    try {
+      const ctx = fakeCtx(({ isSynthesis }) => (isSynthesis ? '' : 'Evidence: checked files\nVERDICT: APPROVE'))
+      const report = await runRustAudit(ctx, {})
+      const stored = record(dir)
+      assert.deepEqual(stored.notRun.sort(), ['architecture', 'crate-decomposition', 'deps', 'miri', 'review', 'semver', 'tests-cov'])
+      assert.match(stored.verdict, /INCOMPLETE/)
+      assert.ok(report.includes(`rubric not read: ${join(dir, 'skills/rust-ecosystem/SKILL.md')}`))
+      assert.deepEqual(ctx.seen, ['rust-security-scanner', 'dimension', 'dimension', 'synthesis'])
+    } finally {
+      installation.mockRestore()
+    }
   })
 })

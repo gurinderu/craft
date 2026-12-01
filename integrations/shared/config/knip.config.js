@@ -19,6 +19,8 @@ export default {
   vitest: { config: ['integrations/shared/config/vitest.config.mjs'] },
   workspaces: {
     '.': {
+      // opencode-install.test.mjs uses the POSIX mkfifo utility to create a real named pipe.
+      ignoreBinaries: ['mkfifo'],
       entry: [
         'integrations/claude-code/src/*.js!',
         // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime): not
@@ -71,6 +73,8 @@ export default {
       // Loaded by opencode from plugins/craft-rust (integrations/opencode/install.sh links it there), not imported.
       entry: SHIPPED_NODE_ENTRIES.filter(p => p.startsWith(PLUGIN)).map(p => `${p.slice(PLUGIN.length)}!`),
       project: ['**/*.{ts,mjs,js}!'],
+      // light-agent.test.mjs uses the POSIX mkfifo utility to create a real named pipe.
+      ignoreBinaries: ['mkfifo'],
       // Pinned exactly beside @opencode-ai/plugin on purpose, though nothing imports it directly
       // (realm @nick/craft, node #124).
       // The UI modules OpenCode 2.x supplies to the TUI plugin it loads (tui/tui.mjs, opentui.d.ts; realm @nick/craft,

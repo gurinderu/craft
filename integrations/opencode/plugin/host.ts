@@ -18,6 +18,8 @@ export interface ChildRequest {
   // An OpenCode agent's name; "" means the default agent of a new session.
   agent: string
   prompt: string
+  // Automatic Rust audit children (1.x) read only installed rubric files.
+  disableSkill?: boolean
   model?: ModelRef
   // The session the child nests under (OpenCode's parentID): the one that called the tool, when known.
   parentID?: string
@@ -47,13 +49,10 @@ export class ChildSessionFailed extends Error {
 
 // Where the workflows run and how they read it. `sh` runs one read-only probe through `bash -lc` in
 // `directory` and returns its trimmed stdout, or "" when it failed (shell.mjs; both sides share it).
-export interface Workspace {
+export interface Host {
   readonly directory: string
   readonly worktree: string
   sh(cmd: string): Promise<string>
-}
-
-export interface Host extends Workspace {
   // Run one child session to its end and return its final text ("" when it said nothing). Throws when the
   // runtime refuses the session; a hang is the caller's to bound (orchestrator.ts).
   runChild(req: ChildRequest): Promise<string>

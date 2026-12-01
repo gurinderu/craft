@@ -37,6 +37,7 @@ function runAgent(host: Host, job: Job, signal: AbortSignal): Promise<string> {
     title: `craft:${job.agent || 'default'}`,
     agent: job.agent,
     prompt: job.prompt,
+    disableSkill: true,
     ...(job.model === undefined ? {} : { model: job.model }),
     signal,
   })

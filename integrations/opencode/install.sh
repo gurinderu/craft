@@ -27,13 +27,22 @@ else
 fi
 
 # Idempotent symlink: repoint if wrong, leave alone if already correct, never clobber a real file.
+# An agent registration is never repointed: an editor may save its own agent there after the check (#828).
 MADE=()  # every destination this run links, so the stale-link pass below knows what is current
+PENDING=()  # agent registrations this run would change: each is kept for its owner to remove
 link() {  # link <source> <destination>
   local src="$1" dst="$2"
   MADE+=("$dst")
   mkdir -p "$(dirname "$dst")"
   if [ -L "$dst" ]; then
     [ "$(readlink "$dst")" = "$src" ] && { echo "  = $dst"; return; }
+    if [[ $dst = "$TARGET/agents/"* ]]; then
+      # The same file under another spelling of this checkout is current, not a registration to change.
+      [[ $(resolved "$dst") != "$(cd "$(dirname "$src")" && pwd -P)/${src##*/}" ]] || { echo "  = $dst"; return; }
+      case "$(resolved "$dst")" in "$SCRIPT_DIR_P"/*) ;; *) owned_lens_link "$dst" "${dst##*/}" || {
+        echo "  ! keeping custom agent link $dst" >&2; return; } ;; esac
+      PENDING+=("$dst"); echo "  ! $dst: kept; craft's registration differs from $src" >&2; return
+    fi
     rm "$dst"
   elif [ -e "$dst" ]; then
     echo "  ! $dst exists and is not our symlink — skipping" >&2; return
@@ -42,6 +51,18 @@ link() {  # link <source> <destination>
 }
 
 echo "Installing craft opencode adapters into: $TARGET  (scope: $SCOPE)"
+
+# Anchor relative output in the selected config, not in a directory link supplied by a project.
+mkdir -p "$(dirname "$TARGET")"
+config_parent=$(cd "$(dirname "$TARGET")" && pwd -P)
+mkdir -p "$TARGET"
+cd -P "$TARGET"
+[[ $PWD = "${config_parent%/}/${TARGET##*/}" ]] || { echo "refusing redirected config: $TARGET" >&2; exit 1; }
+config=$PWD
+TARGET=.
+for dir in agents skills commands plugins; do
+  [[ ! -L $dir ]] || { echo "refusing redirected config directory: $dir" >&2; exit 1; }
+done
 
 # Skills — one symlink per skill dir (target dir may hold other skills).
 for d in "$REPO_ROOT"/skills/*/; do
@@ -53,8 +74,162 @@ for d in "$REPO_ROOT"/skills/*/; do
   link "${d%/}" "$TARGET/skills/$(basename "$d")"
 done
 
-# Agents + commands — one symlink per markdown file.
-for f in "$SCRIPT_DIR"/agents/*.md;   do [ -e "$f" ] && link "$f" "$TARGET/agents/$(basename "$f")"; done
+# On 2.2.7 config-folder tool denials are applied after the package editor. Put the
+# checkout's installation-specific exception last in the same file (also works on 1.x).
+literal_resource() {
+  # Match lens-permissions.ts: pattern syntax, controls and Unicode line separators are not literal resources.
+  local LC_ALL=C c1=$'\xc2[\x80-\x9f]'
+  case $1 in *['\*?[]{}()']*|*[[:cntrl:]]*|*$'\xe2\x80\xa8'*|*$'\xe2\x80\xa9'*) return 1 ;; esac
+  [[ ! $1 =~ $c1 ]] && printf %s "$1" | iconv -f UTF-8 -t UTF-8 >/dev/null
+}
+render_lens() {
+  local src="$1" skills="${SCRIPT_DIR_P%/integrations/opencode}/skills"
+  if literal_resource "$skills"; then
+    SKILLS="${skills//\'/\'\'}" awk '
+      NR > 1 && !added && /^---$/ {
+        printf "permission:\n  external_directory:\n    \047%s/**\047: allow\n", ENVIRON["SKILLS"]; added=1
+      }
+      { print }
+      END { if (!added) exit 1 }
+    ' "$src"
+  else
+    echo "  ! no external skills permission for nonliteral install path: $skills" >&2
+    cat "$src"
+  fi
+}
+
+digest() { # hash stdin, not a possibly escaped filename (GNU and BSD)
+  if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f1
+}
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
+# Resolve a link's existing directories, retaining the missing tail of a dead target (no readlink -f).
+resolved() {  # resolved <link>
+  local p rest=""
+  p="$(readlink "$1")"
+  case "$p" in /*) ;; *) p="$(dirname "$1")/$p" ;; esac
+  while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
+  echo "$(cd "$p" && pwd -P)$rest"
+}
+
+# Capture the previous checkout from the plugin link before replacing it, even if the checkout is gone.
+lens_dirs=("$SCRIPT_DIR_P")
+if [[ -L $TARGET/plugins/craft-rust.ts ]]; then
+  previous=$(resolved "$TARGET/plugins/craft-rust.ts")
+  case "$previous" in */integrations/opencode/plugin/index.ts) lens_dirs+=("${previous%/plugin/index.ts}") ;; esac
+fi
+owned_lens_link() {  # owned_lens_link <link> <name>
+  local target dir prefix="../.craft-rendered-${2%.md}-" sum
+  target=$(readlink "$1") || return 1
+  if [[ $target = "$prefix"*.md ]]; then
+    sum=${target#"$prefix"}; sum=${sum%.md}
+    [[ $sum =~ ^([0-9a-f]{64})(-m[0246][04][04])?$ ]] || return 1
+    sum=${BASH_REMATCH[1]}
+    target="$(dirname "$1")/$target"
+    [[ ! -L $target ]] || return 1
+    [[ ! -e $target ]] || { [[ -f $target ]] && [[ $(digest < "$target") = "$sum" ]]; }
+    return $?
+  fi
+  target=$(resolved "$1")
+  for dir in "${lens_dirs[@]}"; do
+    case "$target" in "$dir/agents/$2"|"$dir/.installed-agents/$2") return 0 ;; esac
+  done
+  return 1
+}
+
+# A lens registration is only ever created on a free name, never replaced or removed: no check can keep an
+# editor from saving its own agent there between the check and the write (#828). Exit 3: needs the owner.
+install_lens() (
+  set -e # The caller turns errexit off to read the status; this subshell keeps it on.
+  local src=$1 name=$2 stage out current
+  mkdir -p agents
+  stage=$(mktemp -d .craft-render.XXXXXX)
+  trap 'rm -rf "$config/$stage"' EXIT
+  out=$(publish_render "$stage" "$src" "$name")
+  cd -P agents
+  [[ $PWD = "$config/agents" ]] || { echo 'refusing redirected agents directory' >&2; exit 1; }
+  if [[ -L $name ]]; then
+    owned_lens_link "$name" "$name" || { echo "  ! keeping custom agent link $name" >&2; exit 0; }
+    current=$(readlink "$name") || { echo "  ! keeping custom agent $name saved during installation" >&2; exit 0; }
+    [[ $current != "../$out" ]] || { echo "  = $config/agents/$name"; exit 0; }
+    echo "  ! $config/agents/$name: kept; craft's registration differs from ../$out" >&2; exit 3
+  elif [[ -e $name ]]; then
+    echo "  ! keeping custom agent file $name" >&2; exit 0
+  fi
+  if ! ln -s "../$out" "$name"; then
+    [[ -L $name || -e $name ]] || exit 1
+    echo "  ! keeping custom agent $name created during installation" >&2; exit 0
+  fi
+  if [[ ! -L $name || $(readlink "$name") != "../$out" ]]; then
+    # A directory saved under the name took the link inside it: remove only that link of ours.
+    [[ ! -L $name/$out || $(readlink "$name/$out") != "../$out" ]] || rm "$name/$out"
+    echo "  ! keeping custom agent $name created during installation" >&2; exit 0
+  fi
+  echo "  + $config/agents/$name -> ../$out"
+)
+lens() {  # lens <source> <name> <destination>
+  local status
+  set +e; install_lens "$1" "$2"; status=$?; set -e
+  case $status in 0) ;; 3) PENDING+=("$3") ;; *) exit "$status" ;; esac
+}
+
+render_mode() { # inspect an existing render, never chmod or replace its inode (#714)
+  local file=$1 previous_mode
+  if [[ -L $file || -e $file ]]; then
+    [[ ! -L $file && -f $file ]] && cmp -s render "$file" || { echo "  ! rendered destination occupied: $file" >&2; exit 1; }
+    previous_mode=$(file_mode "$file"); mode=$((mode & 8#$previous_mode))
+  fi
+}
+
+publish_render() (
+  set -e # This subshell supplies the registration target through a command substitution.
+  local stage=$1 src=$2 name=$3 out stem mode mask previous previous_mode
+  cd -P "$stage"
+  [[ $PWD = "$config/$stage" ]] || { echo 'refusing redirected staging directory' >&2; exit 1; }
+  render_lens "$src" > render
+  stem=".craft-rendered-${name%.md}-$(digest < render)"
+  mode=$(file_mode "$src"); mask=$(umask)
+  mode=$((8#$mode & 0644 & ~8#$mask))
+  render_mode "../$stem.md" # hash-only installations remain readable on upgrade
+  previous=$(readlink "../agents/$name" || :)
+  case "$previous" in
+    ../"$stem".md|../"$stem"-m[0246][04][04].md) render_mode "../agents/$previous" ;;
+  esac
+  # A hash-only registration of these bytes at this mode is current: keep it rather than ask to replace it.
+  if [[ $previous = ../"$stem".md && -f ../$stem.md ]] && ((8#$(file_mode "../$stem.md") == mode)); then
+    printf '%s\n' "$stem.md"; exit 0
+  fi
+  while :; do
+    out="$stem-m$(printf '%03o' "$mode").md"
+    if [[ -L ../$out || -e ../$out ]]; then
+      previous_mode=$mode
+      render_mode "../$out"
+      ((mode == previous_mode)) || continue # Each retry removes at least one permission bit.
+      previous_mode=$(file_mode "../$out")
+      ((8#$previous_mode == mode)) || { echo "  ! rendered destination mode changed: $out" >&2; exit 1; }
+    else
+      chmod "$(printf '%o' "$mode")" render
+      mv render "$out"
+      # The physical parent and basename avoid following a supplied destination directory.
+      ln "$out" ..
+    fi
+    break
+  done
+  printf '%s\n' "$out"
+)
+for f in "$SCRIPT_DIR"/agents/*.md; do
+  [ -e "$f" ] || continue
+  name=$(basename "$f"); dst="$TARGET/agents/$name"
+  case "$name" in
+    rust-reviewer.md|rust-miri.md|rust-security-scanner.md|rust-architecture-reviewer.md)
+      MADE+=("$dst")
+      if [[ -L $dst ]] && ! owned_lens_link "$dst" "$name" || [[ ! -L $dst && -e $dst ]]; then
+        echo "  ! keeping custom agent $dst" >&2; continue
+      fi
+      lens "$f" "$name" "$dst"; continue ;;
+  esac
+  link "$f" "$dst"
+done
 for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/commands/$(basename "$f")"; done
 
 # Plugin — ONE file link to its entry: opencode 1.x discovers only `plugins/*.{ts,js}` files (a directory link
@@ -67,22 +242,22 @@ for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/comma
 
 # Stale links — one an earlier install made from this checkout (it points at a skill or into integrations/opencode/)
 # that this run did not make: its target is gone, or no longer installed (codex-review, the plugin's directory link).
+# Under agents/ such a link, or one an earlier checkout's install made, is kept and named instead of removed.
 # A link pointing anywhere else, and every real file, is left alone.
-# Ownership is judged on the target with its directories' symlinks resolved, so a link made through any spelling of
-# this checkout matches. Portable (no `readlink -f`): the nearest existing directory resolved by `pwd -P`, the rest of
-# the path — a dead target's missing part — kept as it is.
 made() { local d; for d in "${MADE[@]+"${MADE[@]}"}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
-resolved() {  # resolved <link>
-  local p rest=""
-  p="$(readlink "$1")"
-  case "$p" in /*) ;; *) p="$(dirname "$1")/$p" ;; esac
-  while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
-  echo "$(cd "$p" && pwd -P)$rest"
-}
 for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/plugins/*; do
   [ -L "$l" ] || continue
-  case "$(resolved "$l")" in "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;; *) continue ;; esac
-  made "$l" || { rm "$l"; echo "  - $l (stale)"; }
+  made "$l" && continue
+  # An agent registration is never removed: an editor may save its own agent there after the check (#828).
+  if [[ $l = "$TARGET/agents/"* ]]; then
+    case "$(resolved "$l")" in "$SCRIPT_DIR_P"/*) ;; *) owned_lens_link "$l" "${l##*/}" || continue ;; esac
+    PENDING+=("$l"); echo "  ! $l: kept; craft no longer ships this agent" >&2; continue
+  fi
+  case "$(resolved "$l")" in
+    "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;;
+    *) continue ;;
+  esac
+  rm "$l"; echo "  - $l (stale)"
 done
 
 # Plugin dependencies — opencode 2.x does not install a plugin directory's package.json (1.x did, through Bun), so
@@ -107,6 +282,14 @@ if [ -d "$PLUGIN" ] && deps_stale; then
   else
     echo "  ! npm not found: run 'npm ci --omit=dev' in $PLUGIN before starting opencode" >&2
   fi
+fi
+
+if ((${#PENDING[@]})); then
+  echo "" >&2
+  echo "Kept ${#PENDING[@]} agent registration(s) that this install would change:" >&2
+  for l in "${PENDING[@]}"; do echo "  $config/${l#./}" >&2; done
+  echo "Close any editor holding them, remove each one, then rerun install.sh with the same scope." >&2
+  exit 1
 fi
 
 cat <<EOF
