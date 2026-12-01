@@ -78,8 +78,23 @@ const VALUED: [(&str, &[&str]); 10] = [
     ("time", &["-o", "-f", "--output", "--format"]),
 ];
 
-/// Whether the wrapper `by` takes the word after its option `flag` as that option's value.
+/// Whether the wrapper `by` takes the word after its option `flag` as that option's value. In a
+/// cluster of short options (`-Eu`) the first one that takes a value takes the rest of the cluster,
+/// or the next word when it is the cluster's last letter.
 pub(super) fn valued(by: &str, flag: &str) -> bool {
+    if takes(by, flag) {
+        return true;
+    }
+    let Some(letters) = flag.strip_prefix('-').filter(|l| !l.starts_with('-')) else {
+        return false;
+    };
+    letters
+        .char_indices()
+        .find(|&(_, c)| takes(by, &format!("-{c}")))
+        .is_some_and(|(at, c)| at + c.len_utf8() == letters.len())
+}
+
+fn takes(by: &str, flag: &str) -> bool {
     VALUED
         .iter()
         .any(|(w, flags)| *w == by && flags.contains(&flag))

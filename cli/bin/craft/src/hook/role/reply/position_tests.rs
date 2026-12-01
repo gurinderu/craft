@@ -40,3 +40,24 @@ fn a_wrapper_s_option_that_takes_a_value_takes_the_next_word() {
         assert!(recognize(command).is_some(), "{command}");
     }
 }
+
+#[test]
+fn a_cluster_of_short_options_takes_the_next_word_only_when_its_valued_letter_is_last() {
+    for command in [
+        "sudo -Eu root gh pr comment 7",
+        "sudo -iu x gh pr comment 7",
+        "sudo -nu deploy gh pr comment 7",
+        "xargs -0I {} gh pr comment 7",
+        "sudo -uroot gh pr comment 7",
+        "env -iu X gh pr comment 7",
+    ] {
+        assert!(recognize(command).is_some(), "{command}");
+    }
+    for command in [
+        "sudo -uroot echo gh pr comment 7",
+        "sudo -En echo gh pr comment 7",
+        "xargs -I{} echo gh pr comment 7",
+    ] {
+        assert_eq!(recognize(command), None, "{command}");
+    }
+}
