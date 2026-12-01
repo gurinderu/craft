@@ -36,6 +36,13 @@ const TEMPLATES: &[(&str, &str)] = dimension_templates![
     "rust-contracts",
 ];
 
+/// Whether this craft ships dimension `name`: a run started under another may have selected one it
+/// no longer does.
+#[must_use]
+pub fn ships(name: &str) -> bool {
+    TEMPLATES.iter().any(|(n, _)| *n == name)
+}
+
 /// What a verifier holding an unused-crate candidate is told.
 const VERIFY_UNUSED: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

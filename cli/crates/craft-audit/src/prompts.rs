@@ -19,7 +19,7 @@ pub(crate) mod rubric;
 mod scope;
 pub(crate) mod task;
 
-pub use dimension::{dimension_own, dimension_prompt, dimension_schema, verify_unused_note};
+pub use dimension::{dimension_own, dimension_prompt, dimension_schema, ships, verify_unused_note};
 
 const LENS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

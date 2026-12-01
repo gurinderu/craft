@@ -100,6 +100,11 @@ fn one(name: &str, tasks: &[Task]) -> Status {
                 .and_then(Value::as_array)
                 .map_or(0, Vec::len),
         },
+        // A run started under another craft may have selected one this one does not ship: no
+        // resume can hand it out.
+        None if !crate::prompts::ships(name) => Status::Unavailable {
+            why: format!("this craft ships no dimension `{name}`, so it cannot hand it out"),
+        },
         None if mine.last().is_some_and(|t| why::unavailable(t)) => Status::Unavailable {
             why: why_not(&mine),
         },

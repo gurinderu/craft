@@ -1,5 +1,5 @@
 //! A finding the decision memory set aside, told apart by what neither settling nor memory
-//! rewrites, so the report, the resume and the verifiers it hands out agree it needs no verifier.
+//! rewrites, so the report and the resume agree it needs no verifier.
 
 use serde_json::Value;
 
@@ -27,7 +27,9 @@ pub(super) fn same(a: &Value, b: &Value) -> bool {
 }
 
 /// The findings the run's last memory sift set aside, kept until its next sift starts; none
-/// without memory.
+/// without memory. What reads the run as it ended — the report, whether a resume opens a pass —
+/// leaves them out of [`super::unjudged`]; a pass's verifiers do not, since that pass's own sift,
+/// after them, may not set a finding aside again.
 #[must_use]
 pub fn set_aside(s: &AuditState) -> &[Value] {
     s.memory.as_ref().map_or(&[], |m| &m.inner.set_aside)

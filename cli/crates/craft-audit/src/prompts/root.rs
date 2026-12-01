@@ -6,6 +6,9 @@ use std::path::Path;
 
 use craft_review::prompts::holds_skills;
 
+use craft_step::TaskState;
+
+use super::task::Render;
 use crate::AuditError;
 use crate::state::AuditState;
 
@@ -15,6 +18,10 @@ pub const UNROOTED: &str = "INCOMPLETE: no agent was handed out — the craft in
      rubrics from the installation. Resume naming it: \
      `--craft-root <the craft plugin directory>` (or `CRAFT_ROOT`) on `craft audit submit --resume` \
      or `craft audit run --run`.";
+
+/// Why a pending task was not handed out again under a moved installation, before what it lacks.
+pub const UNRENDERED: &str = "not handed out again under the moved craft installation, which \
+     cannot render it: ";
 
 /// Whether the run knows where its installation is: a root it names that holds the skills, as
 /// [`rehome`] and the prompts' skill files take one.
@@ -52,10 +59,12 @@ pub(crate) fn rehome(s: &mut AuditState, given: Option<&str>) -> bool {
 
 /// Renders each task still pending again against the run's current installation and binds its
 /// rubric there, as it is handed out again under it: a memory task, whose prompt names no
-/// installation, only has its rubric bound again.
+/// installation, only has its rubric bound again; one this craft can no longer render is never
+/// handed out with its old prompt, which names the old root — it fails, a degraded note naming it
+/// and why, and the run goes on.
 ///
 /// # Errors
-/// When a profile or a prompt cannot be rendered.
+/// When the profiles cannot be read or a prompt this craft can render fails to.
 pub(crate) fn rebind(s: &mut AuditState) -> Result<(), AuditError> {
     let ctx = super::context(s);
     let profiles = crate::scout::profiles()?;
@@ -64,17 +73,27 @@ pub(crate) fn rebind(s: &mut AuditState) -> Result<(), AuditError> {
     for (k, task) in s.tasks.iter().enumerate().filter(|(_, t)| t.pending()) {
         fresh.push((k, super::task::of(s, &ctx, &profiles, &pool, &task.kind)?));
     }
+    let mut gone = Vec::new();
     for (k, rendered) in fresh {
         let Some(task) = s.tasks.get_mut(k) else {
             continue;
         };
         match rendered {
-            Some(r) => {
+            Render::Prompt(r) => {
                 task.prompt = r.prompt;
                 super::rubric::bind(&ctx, task, &r.own);
             }
-            None => super::rubric::rebind(&ctx, task),
+            Render::Kept => super::rubric::rebind(&ctx, task),
+            Render::Gone(why) => {
+                task.state = TaskState::Failed;
+                task.error = Some(format!("{UNRENDERED}{why}"));
+                gone.push(format!(
+                    "{}: {UNRENDERED}{why}; failed, so the run goes on without it",
+                    task.id
+                ));
+            }
         }
     }
+    craft_step::take::note(&mut s.degraded, &gone);
     Ok(())
 }

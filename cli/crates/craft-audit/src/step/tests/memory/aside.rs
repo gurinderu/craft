@@ -1,5 +1,6 @@
-//! A finding whose verifier died and that memory then set aside keeps no run open: a resume
-//! neither opens a pass for it nor hands it a verifier when a pass opens for other work.
+//! A finding whose verifier died and that memory then set aside keeps no run open: a resume opens
+//! no pass for it; a pass opened for other work hands it a verifier, as that pass's own sift may
+//! not set it aside again, and ends with nothing unjudged either way.
 
 use super::*;
 use crate::AuditError;
@@ -77,16 +78,43 @@ fn a_finding_memory_set_aside_after_its_verifier_died_opens_no_resume() {
     assert_eq!(state::load(&s.run).unwrap().pass, 1);
 }
 
+/// The resume of the run `at_verify(true)` left, a pass opened for its lens left unread, that
+/// lens answered clean: the step handing out that pass's verifiers.
+fn resumed(s: &Scratch, w: &Fake) -> Value {
+    let again = next(&s.run, w, &RESUME);
+    assert_eq!(again["phase"], "lens", "{again}");
+    clean(&s.run, &again);
+    let after = next(&s.run, w, &Said::default());
+    assert_eq!(verifiers(s), ["verify-1-0", "verify-2-0"], "{after}");
+    after
+}
+
 #[test]
-fn a_pass_a_resume_opens_for_other_work_hands_a_finding_memory_set_aside_no_verifier() {
+fn a_pass_a_resume_opens_for_other_work_verifies_a_finding_memory_set_aside_and_sifts_it_again() {
     let (s, w, step) = at_verify(true);
     let done = verifiers_die(&s, &w, &step);
     assert!(done["resume"].is_string(), "a lens is left: {done}");
-    let again = next(&s.run, &w, &RESUME);
-    assert_eq!(again["phase"], "lens", "{again}");
-    clean(&s.run, &again);
-    let after = next(&s.run, &w, &Said::default());
-    assert_eq!(verifiers(&s), ["verify-1-0"], "{after}");
-    let end = judges(&s, &w, after);
+    let after = resumed(&s, &w);
+    let sifted = verify(&s, &w, &after, false);
+    let end = judges(&s, &w, sifted);
     assert!(end.get("unjudged").is_none(), "{end}");
+    let m = state::load(&s.run).unwrap().memory.unwrap();
+    assert_eq!(m.inner.set_aside.len(), 1, "set aside again: {end}");
+}
+
+#[test]
+fn a_finding_memory_no_longer_sets_aside_is_verified_in_the_pass_a_resume_opens() {
+    let (s, w, step) = at_verify(true);
+    let done = verifiers_die(&s, &w, &step);
+    assert!(done["resume"].is_string(), "a lens is left: {done}");
+    // The decision's code changed: this pass's sift raises the finding again.
+    std::fs::write(s.repo.join("tool.py"), "x = 2\n").unwrap();
+    let after = resumed(&s, &w);
+    let sifted = verify(&s, &w, &after, false);
+    let end = judges(&s, &w, sifted);
+    assert!(end.get("unjudged").is_none(), "{end}");
+    let m = state::load(&s.run).unwrap().memory.unwrap();
+    assert!(m.inner.set_aside.is_empty(), "raised again: {end}");
+    let (report, _) = artifacts(&s);
+    assert!(report.contains("Medium in tool.py"), "{report}");
 }

@@ -123,7 +123,7 @@ fn critical_and_high_are_verified_alone_medium_together_by_profile_and_low_not_a
     p.extend((0..=BATCH_SIZE).map(|_| pooled("rust", "Medium")));
     p.push(pooled("general", "Medium"));
     p.push(pooled("nix", "Critical"));
-    let got = batches(&p, &[], &[]);
+    let got = batches(&p, &[]);
     let shape: Vec<(&str, usize)> = got.iter().map(|(pr, g)| (pr.as_str(), g.len())).collect();
     assert_eq!(
         shape,

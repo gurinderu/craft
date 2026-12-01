@@ -75,9 +75,10 @@ pub fn verdict(tasks: &[Task], i: usize) -> Option<&Value> {
 
 /// The pooled findings a verifier must judge — at Medium and above as their lens rated them, the
 /// severity that routes them, before their harm caps it — that no verifier gave a verdict: none
-/// was handed them yet, or theirs died — less those the last memory sift set aside (`aside`,
-/// [`set_aside`]), which need none. The report, the finished step, the resume and the verifiers it
-/// hands out read this one list.
+/// was handed them yet, or theirs died — less those of `aside`. The report, the finished step and
+/// the resume read it less what the last memory sift set aside ([`set_aside`]), which need none
+/// as the run ended; a pass's verifiers ([`batches`]) less none, as that pass's sift comes after
+/// them and decides anew.
 #[must_use]
 pub fn unjudged(pool: &[Pooled], tasks: &[Task], aside: &[Value]) -> Vec<usize> {
     pool.iter()
@@ -98,12 +99,13 @@ fn pending(tasks: &[Task], i: usize) -> bool {
 
 /// The verifier batches the unjudged findings ([`unjudged`]) no pending verifier holds need, each
 /// with its profile: a Critical or High finding alone, Medium ones and lower candidates of a profile
-/// up to [`BATCH_SIZE`] together.
+/// up to [`BATCH_SIZE`] together. None is left out for what the last memory sift set aside: the
+/// pass these verifiers belong to sifts after them.
 #[must_use]
-pub fn batches(pool: &[Pooled], tasks: &[Task], aside: &[Value]) -> Vec<(String, Vec<usize>)> {
+pub fn batches(pool: &[Pooled], tasks: &[Task]) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     let mut medium: Vec<(String, Vec<usize>)> = Vec::new();
-    let unjudged = unjudged(pool, tasks, aside);
+    let unjudged = unjudged(pool, tasks, &[]);
     for (i, p) in pool.iter().enumerate() {
         if !unjudged.contains(&i) || pending(tasks, i) {
             continue;

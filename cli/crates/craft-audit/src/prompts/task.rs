@@ -8,15 +8,28 @@ use craft_review::prompts::PromptContext;
 use serde_json::Value;
 
 use crate::batch::Tracked;
-use crate::kind::AuditKind;
 use crate::plan::{self, Job};
 use crate::pool::Pooled;
 use crate::state::AuditState;
+
+mod of;
+
+pub(crate) use of::of;
 
 /// A task's prompt, and the text of craft's own in it that its rubric is bound by.
 pub(crate) struct Rendered {
     pub prompt: String,
     pub own: String,
+}
+
+/// What a task is handed out with over the run.
+pub(crate) enum Render {
+    /// Its prompt, rendered anew.
+    Prompt(Rendered),
+    /// A memory task's: its prompt names no installation, so only its rubric is bound again.
+    Kept,
+    /// None: this craft can no longer render it, and why.
+    Gone(String),
 }
 
 /// The gate's seeds of `profile` in `files`: what the tools already reported where a lens reads.
@@ -33,26 +46,39 @@ fn seeds_in<'a>(seeds: &'a [Value], profile: &str, files: &[Tracked]) -> Vec<&'a
         .collect()
 }
 
-/// The prompt of `job` over the files of its batch it reads, told the gate's seeds there; `None`
+fn no_profile(profile: &str) -> Render {
+    Render::Gone(format!("this craft has no profile `{profile}`"))
+}
+
+/// The prompt of `job` over the files of its batch it reads, told the gate's seeds there; gone
 /// when the run's profiles or scout no longer hold its profile, lens or batch.
 pub(crate) fn lens(
     s: &AuditState,
     ctx: &PromptContext,
     profiles: &[Profile],
     job: &Job,
-) -> Result<Option<Rendered>, ContentError> {
-    let (Some(p), Some(b)) = (
-        plan::profile(profiles, &job.profile),
-        plan::batch(&s.scout, job),
-    ) else {
-        return Ok(None);
+) -> Result<Render, ContentError> {
+    let Some(p) = plan::profile(profiles, &job.profile) else {
+        return Ok(no_profile(&job.profile));
     };
     let Some(l) = p.lens(&job.lens) else {
-        return Ok(None);
+        let why = format!(
+            "this craft's profile `{}` has no lens `{}`",
+            job.profile, job.lens
+        );
+        return Ok(Render::Gone(why));
+    };
+    let Some(b) = plan::batch(&s.scout, job) else {
+        let why = format!(
+            "the run's scout holds no batch {} of `{}`",
+            job.batch + 1,
+            job.profile
+        );
+        return Ok(Render::Gone(why));
     };
     let files = plan::read_by(p, &job.lens, b);
     let seeds = seeds_in(&s.seeds, &job.profile, &files);
-    Ok(Some(Rendered {
+    Ok(Render::Prompt(Rendered {
         prompt: super::lens_prompt(ctx, p, l, &files, &seeds)?,
         own: super::lens_prompt(ctx, p, l, &[], &[])?,
     }))
@@ -71,16 +97,16 @@ pub(crate) fn dimension(
 }
 
 /// The prompt of the verifier of `profile`'s findings at `group` in `pool`, told how the gate ran
-/// its tool when the group holds a seed; `None` when the run's profiles no longer hold `profile`.
+/// its tool when the group holds a seed; gone when the run's profiles no longer hold `profile`.
 pub(crate) fn verifier(
     s: &AuditState,
     ctx: &PromptContext,
     profiles: &[Profile],
     pool: &[Pooled],
     (profile, group): (&str, &[usize]),
-) -> Result<Option<Rendered>, ContentError> {
+) -> Result<Render, ContentError> {
     let Some(p) = plan::profile(profiles, profile) else {
-        return Ok(None);
+        return Ok(no_profile(profile));
     };
     let findings: Vec<&Value> = group
         .iter()
@@ -92,38 +118,8 @@ pub(crate) fn verifier(
     } else {
         ""
     };
-    Ok(Some(Rendered {
+    Ok(Render::Prompt(Rendered {
         prompt: super::verify_prompt(ctx, p, &findings, gate)?,
         own: super::verify_own(ctx, p, &findings, gate)?,
     }))
-}
-
-/// The prompt a task of `kind` is handed out with over the run; `None` for a memory task, whose
-/// prompt names no installation, and for one the run no longer knows how to render.
-pub(crate) fn of(
-    s: &AuditState,
-    ctx: &PromptContext,
-    profiles: &[Profile],
-    pool: &[Pooled],
-    kind: &AuditKind,
-) -> Result<Option<Rendered>, ContentError> {
-    match kind {
-        AuditKind::Lens {
-            profile,
-            lens: l,
-            batch,
-        } => {
-            let job = Job {
-                profile: profile.clone(),
-                lens: l.clone(),
-                batch: *batch,
-            };
-            lens(s, ctx, profiles, &job)
-        }
-        AuditKind::Dimension { name } => dimension(s, ctx, name).map(Some),
-        AuditKind::Verify { profile, findings } => {
-            verifier(s, ctx, profiles, pool, (profile, findings))
-        }
-        AuditKind::Recall { .. } | AuditKind::Match | AuditKind::Rule => Ok(None),
-    }
 }

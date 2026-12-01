@@ -9,6 +9,7 @@ use crate::kind::AuditKind;
 use crate::plan;
 use crate::pool;
 use crate::prompts;
+use crate::prompts::task::Render;
 use crate::state::{AuditState, Phase, Task};
 
 /// Hands out the lens agents the pass `s.pass` buys of the jobs no task answered yet.
@@ -43,7 +44,7 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
             continue;
         };
         let files = plan::read_by(p, &job.lens, b).len();
-        let Some(r) = prompts::task::lens(s, &ctx, profiles, &job)? else {
+        let Render::Prompt(r) = prompts::task::lens(s, &ctx, profiles, &job)? else {
             continue;
         };
         let mut task = Task::new(
@@ -118,13 +119,14 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
     let groups = if prompts::root::unrooted(s) {
         Vec::new()
     } else {
-        pool::batches(&found, &s.tasks, pool::set_aside(s))
+        pool::batches(&found, &s.tasks)
     };
     let ctx = prompts::context(s);
     let schema = prompts::verify_schema()?;
     let mut fresh = Vec::new();
     for (k, (id, group)) in groups.into_iter().enumerate() {
-        let Some(r) = prompts::task::verifier(s, &ctx, profiles, &found, (&id, &group))? else {
+        let Render::Prompt(r) = prompts::task::verifier(s, &ctx, profiles, &found, (&id, &group))?
+        else {
             continue;
         };
         let mut task = Task::new(

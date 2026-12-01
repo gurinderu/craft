@@ -66,7 +66,7 @@ fn an_unused_crate_candidate_is_verified_at_any_severity_and_batched_with_the_me
     )];
     let found = pool(&[], &tasks, &scout);
     assert_eq!(
-        batches(&found, &tasks, &[]),
+        batches(&found, &tasks),
         [
             ("rust".to_owned(), vec![2]),
             ("rust".to_owned(), vec![0, 1])
