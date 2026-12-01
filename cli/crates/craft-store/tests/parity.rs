@@ -231,16 +231,19 @@ fn every_case_files_as_the_javascript_writer_filed_it() {
             want.get("answers").unwrap().pretty(),
             "{name}: answers"
         );
+        let readme = store_cases.as_obj().unwrap().text("readme").unwrap();
         assert_files(
             &store,
             &real,
-            want.get("files").unwrap().as_obj().unwrap(),
+            (want.get("files").unwrap().as_obj().unwrap(), readme),
             name,
         );
     }
 }
 
-fn assert_files(store: &Path, real: &Real, want: &Obj, name: &str) {
+/// `want`'s files, its README.md the frozen one the Rust writer lays (`store-cases.json`'s
+/// `readme`) in place of the JavaScript writer's.
+fn assert_files(store: &Path, real: &Real, (want, readme): (&Obj, &str), name: &str) {
     let mut files = BTreeMap::new();
     files_under(store, "", &mut files);
     let files: BTreeMap<String, String> = files
@@ -257,12 +260,7 @@ fn assert_files(store: &Path, real: &Real, want: &Obj, name: &str) {
         "{name}: files"
     );
     for (k, v) in &want {
-        // Store data stays frozen; the README now names the Rust CLI recovery commands.
-        let expected = if k == "README.md" {
-            include_str!("../src/store-readme.md")
-        } else {
-            v
-        };
+        let expected = if k == "README.md" { readme } else { v };
         assert_eq!(
             files.get(k).map(String::as_str),
             Some(expected),
