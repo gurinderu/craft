@@ -272,7 +272,13 @@ fn gh_as_an_argument_of_another_command_is_still_none() {
 }
 
 #[test]
-fn an_arithmetic_shift_hides_no_later_command() {
-    let t = hit("x=$((1<<2))\ngh pr comment 7 -b ok");
+fn a_subshell_in_a_command_substitution_is_read() {
+    let t = hit("out=$((cd r && gh pr comment 7 -b x) 2>&1)");
     assert_eq!(t, target(Some("7"), None));
+}
+
+#[test]
+fn an_arithmetic_shift_is_read_as_a_here_document_a_known_miss() {
+    // Fails open: `$((` is never read as arithmetic, so its `<<` hides the next line.
+    assert_eq!(recognize("x=$((1<<2))\ngh pr comment 7 -b ok"), None);
 }

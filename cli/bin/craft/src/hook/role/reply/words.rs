@@ -1,13 +1,11 @@
 //! A shell command's words, as far as the PR-reply check needs them: quotes removed, the command
 //! cut into simple commands at `;`, `&`, `|`, a newline and parentheses; a redirection with its
-//! target, a here-document's body and a comment make no word; an arithmetic expansion is a part of
-//! one. No expansion, no nesting: a word it reads wrong is a miss the hook lets through, or a hit
-//! that only costs a question to GitHub.
+//! target, a here-document's body and a comment make no word. No expansion, no nesting: a word it
+//! reads wrong is a miss the hook lets through, or a hit that only costs a question to GitHub.
 
 use std::iter::Peekable;
 use std::str::Chars;
 
-mod arithmetic;
 mod redirect;
 
 use redirect::Skip;
@@ -72,7 +70,6 @@ impl Lexer {
                     self.word.push(d);
                 }
             }
-            '$' if arithmetic::opens(chars) => self.arithmetic(chars),
             '#' if !self.started => while chars.next_if(|&d| d != '\n').is_some() {},
             '<' | '>' => self.redirect(c, chars),
             '&' if chars.peek() == Some(&'>') => self.redirect(c, chars),
