@@ -42,12 +42,17 @@ fn filed(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
     };
     let mut said = Said::default();
     let done = finalize(&record, &w, asked, &mut said);
-    let answer = outcome(done, &said);
-    Ok(if said.held {
-        answer.with("held", Js::Bool(true))
-    } else {
-        answer
-    })
+    let mut answer = outcome(done, &said);
+    if said.held {
+        answer.set("held", Js::Bool(true));
+    }
+    if let Some((intent, conflict)) = &said.pending {
+        // The record waits in an intent retained over a conflict: neither landed nor lost.
+        answer.set("file", Js::str(intent.display().to_string()));
+        answer.set("pending", Js::str(intent.display().to_string()));
+        answer.set("conflict", Js::str(conflict));
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]

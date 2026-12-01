@@ -6,12 +6,12 @@ use super::crash::{details, killed_as, raw, writing};
 use crate::git::GitId;
 use crate::js::Js;
 use crate::proof::ProofAt;
-use crate::write::{Proof, write_proven};
+use crate::write::{Proof, Stand, write_proven};
 use std::path::{Path, PathBuf};
 
 /// The INCOMPLETE record bound not to stand beside `unless`, written straight through the
 /// writer — no finalize replaying the intents before it.
-fn beside(store: &Path, unless: &str) -> (PathBuf, bool) {
+fn beside(store: &Path, unless: &str) -> (PathBuf, Stand) {
     let stop = raw()
         .with("verdict", Js::str("INCOMPLETE"))
         .with(crate::identity::FIELD, Js::str("run-1#1#unfinished-1"));
@@ -29,8 +29,8 @@ fn beside(store: &Path, unless: &str) -> (PathBuf, bool) {
         finalizing: None,
         unless: Some(unless),
     };
-    let (file, _, held) = write_proven(&stop, &w, &GitId::default(), None, Some(proof)).unwrap();
-    (file, held)
+    let (file, _, stand) = write_proven(&stop, &w, &GitId::default(), None, Some(proof)).unwrap();
+    (file, stand)
 }
 
 /// The one intent the killed writer left, and the detail it names.
@@ -58,8 +58,8 @@ fn a_killed_writers_intent_is_replayed_before_it_holds_the_write_back() {
     std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
     killed_as("intent", d.path(), Some("run-1#1"));
     let (_, detail) = intent(d.path());
-    let (file, held) = beside(d.path(), "run-1#1");
-    assert!(held);
+    let (file, stand) = beside(d.path(), "run-1#1");
+    assert_eq!(stand, Stand::Held);
     assert_eq!(file, detail, "the replayed record, not its intent");
     assert!(indexed(d.path()).contains(r#""filingId":"run-1#1""#));
     assert_eq!(details(d.path()), 1);
@@ -72,17 +72,64 @@ fn an_intent_retained_over_a_conflicting_detail_holds_the_write_back_until_it_la
     killed_as("intent", d.path(), Some("run-1#1"));
     let (path, detail) = intent(d.path());
     std::fs::write(&detail, r#"{"a":"a later writer"}"#).unwrap();
-    let (file, held) = beside(d.path(), "run-1#1");
-    assert!(held, "the run's own record waits in its intent");
+    let (file, stand) = beside(d.path(), "run-1#1");
+    let Stand::Waits { own, conflict } = stand else {
+        panic!("the run's own record waits in its intent: {stand:?}");
+    };
+    assert!(
+        !own && conflict.contains(&path.display().to_string()),
+        "{conflict}"
+    );
     assert_eq!(file, path);
     assert_eq!(details(d.path()), 1, "nothing filed beside it");
     assert!(indexed(d.path()).is_empty());
     let (_, other) = beside(d.path(), "run-1#2");
-    assert!(!other, "another run's intent holds nothing back");
+    assert_eq!(
+        other,
+        Stand::Filed,
+        "another run's intent holds nothing back"
+    );
     // The remedy the conflict names: the detail moved aside, the next write lands the intent.
     std::fs::rename(&detail, detail.with_extension("aside")).unwrap();
-    let (file, held) = beside(d.path(), "run-1#1");
-    assert!(held);
+    let (file, stand) = beside(d.path(), "run-1#1");
+    assert_eq!(stand, Stand::Held);
     assert_eq!(file, detail);
     assert!(indexed(d.path()).contains(r#""filingId":"run-1#1""#));
+}
+
+#[test]
+fn a_filing_whose_own_record_waits_in_a_retained_intent_files_no_second_copy_and_says_it_waits() {
+    let (d, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
+    killed_as("intent", d.path(), Some("run-1#1"));
+    let (path, detail) = intent(d.path());
+    std::fs::write(&detail, r#"{"a":"a later writer"}"#).unwrap();
+    let env = crate::adapter::Env {
+        store: d.path().into(),
+        craft_commit: None,
+        now: 1_700_000_000_000,
+    };
+    let text = format!(
+        r#"{{"repo":{:?},"session":"","retry":true,"identity":"run-1#1","record":{{"name":"audit","verdict":"Approve"}}}}"#,
+        repo.path().display().to_string()
+    );
+    let req = crate::js::parse(&text).unwrap().as_obj().unwrap().clone();
+    let got = crate::ready::record(&req, &env);
+    assert_eq!(got.get("ok"), Some(&Js::Bool(false)), "{got:?}");
+    assert_eq!(
+        got.text("pending").unwrap(),
+        path.display().to_string(),
+        "{got:?}"
+    );
+    let reason = got.text("reason").unwrap();
+    assert!(
+        reason.contains("filing conflict") && reason.contains("jq -j .record"),
+        "{reason}"
+    );
+    assert_eq!(
+        details(d.path()),
+        1,
+        "no second copy beside the waiting one"
+    );
+    assert!(indexed(d.path()).is_empty());
 }

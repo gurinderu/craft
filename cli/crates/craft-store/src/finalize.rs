@@ -18,7 +18,7 @@ use crate::checkpoint::{
 use crate::git::GitId;
 use crate::js::{Js, JsString, Obj};
 use crate::proof::{self, ProofAt};
-use crate::write::{Proof, Writing, recover_filings, with_git, write_proven};
+use crate::write::{Proof, Stand, Writing, recover_filings, with_git, write_proven};
 
 #[cfg(test)]
 mod corrupt_rejoin_test {
@@ -180,6 +180,10 @@ pub struct Said {
     pub err: Vec<String>,
     /// Nothing was filed: the store held the record `Asked::unless` names.
     pub held: bool,
+    /// The intent a record waits in, retained over a conflicting detail, and the words of that
+    /// conflict, its remedy among them — `Asked::unless`'s when `held`, else this finalize's own,
+    /// refused.
+    pub pending: Option<(PathBuf, String)>,
 }
 
 pub(crate) fn safe_path(p: &str) -> String {
@@ -213,13 +217,26 @@ pub fn finalize(
     done
 }
 
-/// Says the write held back, the record `Asked::unless` names standing in `file`; whether it was.
-fn say_held(held: bool, file: &Path, said: &mut Said) -> bool {
-    if held {
-        said.held = true;
-        said.out.push(format!("already filed {}", file.display()));
+/// Says a write that filed nothing, its record standing as `stand` says in `file`: `None` when it
+/// filed, else what the finalize answers — a record waiting in a retained intent of its own is
+/// refused with that conflict's words, so no caller reads it as landed.
+fn said_unfiled(stand: Stand, file: &Path, said: &mut Said) -> Option<Result<(), StoreError>> {
+    match stand {
+        Stand::Filed => None,
+        Stand::Held => {
+            said.held = true;
+            said.out.push(format!("already filed {}", file.display()));
+            Some(Ok(()))
+        }
+        Stand::Waits { own, conflict } => {
+            said.pending = Some((file.to_path_buf(), conflict.clone()));
+            if own {
+                return Some(Err(StoreError::Refused(conflict)));
+            }
+            said.held = true;
+            Some(Ok(()))
+        }
     }
-    held
 }
 
 /// The git identity a record is filed with: the run's start's, stamped on it, else the writer's.
@@ -294,7 +311,7 @@ fn file_finalized(
     let fallback = GitId::default();
     let id = stamped(&mut record, start.as_ref(), &w.git_id, &fallback);
     let finalizing = target.as_deref().filter(|_| mine && read_error.is_empty());
-    let (file, _, held) = write_proven(
+    let (file, _, stand) = write_proven(
         &record,
         w,
         id,
@@ -308,8 +325,8 @@ fn file_finalized(
             unless: asked.unless,
         }),
     )?;
-    if say_held(held, &file, said) {
-        return Ok(());
+    if let Some(done) = said_unfiled(stand, &file, said) {
+        return done;
     }
     say_slow_git(said);
     if !read_error.is_empty() {

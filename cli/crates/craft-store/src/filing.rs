@@ -85,11 +85,11 @@ pub(super) fn recover(store: &Path) -> Result<Vec<String>, StoreError> {
     Ok(retained)
 }
 
-/// The intent in `store` carrying a record filed under `id`, and that record. Under the lock after
-/// [`recover`] such an intent is one retained over a conflicting detail: its record lands once that
-/// detail is moved aside, as [`conflict`] tells, or is gone. An intent that cannot be read names
-/// nothing.
-pub(super) fn intended(store: &Path, id: &str) -> Option<(PathBuf, Obj)> {
+/// The intent in `store` carrying a record filed under `id`: its path, its record and the words of
+/// its conflict. Under the lock after [`recover`] such an intent is one retained over a conflicting
+/// detail: its record lands once that detail is moved aside, as the words tell, or is gone. An
+/// intent that cannot be read names nothing.
+pub(super) fn intended(store: &Path, id: &str) -> Option<Waiting> {
     let entries = std::fs::read_dir(store.join(INTENTS)).ok()?;
     entries
         .filter_map(Result::ok)
@@ -98,8 +98,21 @@ pub(super) fn intended(store: &Path, id: &str) -> Option<(PathBuf, Obj)> {
         .find_map(|path| {
             let intent = object(&std::fs::read_to_string(&path).ok()?).ok()?;
             let record = object(intent.text("record").ok()?).ok()?;
-            (crate::identity::of(&record) == Some(id)).then_some((path, record))
+            let detail = named(store, intent.text("file").ok()?).ok()?;
+            (crate::identity::of(&record) == Some(id)).then(|| Waiting {
+                conflict: conflict(&detail, &path),
+                intent: path,
+                record,
+            })
         })
+}
+
+/// A record waiting in an intent retained over a conflicting detail.
+pub(crate) struct Waiting {
+    pub intent: PathBuf,
+    pub record: Obj,
+    /// The words of its conflict, the remedy among them.
+    pub conflict: String,
 }
 
 pub(super) fn commit(
