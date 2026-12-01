@@ -69,12 +69,13 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
     )
     .unwrap();
     assert!(forgot);
-    assert!(!locked(run), "let go once the submit is done");
     assert!(
         step["taken"].to_string().contains("round 1: 1 task(s)"),
         "{step}"
     );
     let said = note.unwrap().join().unwrap();
+    // The waiting note took the lock as the submit let it go; both done, neither holds it.
+    assert!(!locked(run), "let go once the submit and the note are done");
     assert!(said.contains(&late), "{said:?}");
     let in_run = craft_step::noted::kept(run);
     for kept in &said {
