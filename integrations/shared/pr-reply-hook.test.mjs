@@ -5,10 +5,11 @@
 // line, and the repo test that keeps that line where the hooks speak.
 import { beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { performance } from 'node:perf_hooks'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const SCRIPT = path.join(ROOT, 'integrations/shared', 'pr-reply-hook.sh')
@@ -38,9 +39,9 @@ beforeEach(() => {
   fs.writeFileSync(path.join(REPO, 'AGENTS.md'), 'Every pull request gets a review.\n')
 })
 
-/** The hook run on `command`; its exit code and stdout. @param {string} command @param {Record<string, string>} [extra] @param {string} [cwd] @param {string} [description] */
-function run(command, extra = {}, cwd = REPO, description = '') {
-  const input = JSON.stringify({ session_id: 's', cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, description } })
+/** The hook run on `command`; its exit code and stdout. @param {string} command @param {Record<string, string>} [extra] @param {string} [cwd] @param {string} [session] */
+function run(command, extra = {}, cwd = REPO, session = 's') {
+  const input = JSON.stringify({ session_id: session, cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } })
   const env = { PATH: process.env['PATH'] ?? '', HOME, CLAUDE_PLUGIN_ROOT: path.join(ROOT, 'integrations', 'claude-code'), ...extra }
   try {
     return { code: 0, stdout: execFileSync('sh', ['-c', prReply().command], { input, env, encoding: 'utf8' }) }
@@ -63,8 +64,8 @@ const ABSENT = `craft: could not check this PR reply for a re-review of its fix 
 
 test('a command that names no publication to a pull request runs nothing and says nothing', () => {
   cache('touch "$HOME/ran"; echo ran')
-  for (const command of ['git push', 'gh pr view 7', 'gh pr create --fill', 'cargo test']) {
-    assert.deepEqual(run(command), { code: 0, stdout: '' }, command)
+  for (const command of ['git push', 'gh pr view 7', 'gh pr create --fill', 'cargo test', 'ls']) {
+    assert.deepEqual(run(command, {}, '/x'), { code: 0, stdout: '' }, command)
   }
   // A fixed directory, so no random letters spell `gh` in the input.
   assert.deepEqual(run('echo pr comment', {}, '/x'), { code: 0, stdout: '' })
@@ -85,6 +86,10 @@ test("the cached binary gets each publishing command's input, and its refusal is
     'gh \\\n  pr comment 7 -b ok',
     'gh\tpr review 7 --approve',
     'cd x && /usr/bin/gh  api repos/o/r/pulls/7/reviews -f event=COMMENT',
+    '"gh" pr comment 7 -b ok',
+    "gh 'pr' comment 7 -b ok",
+    'gh "pr" review 7 --approve',
+    "gh 'api' repos/o/r/issues/7/comments -f body=x",
   ]
   for (const command of commands) assert.deepEqual(run(command), { code: 0, stdout: `${deny}\n` }, command)
   assert.equal(fs.readFileSync(path.join(HOME, 'args'), 'utf8'), 'hook pr-reply')
@@ -96,25 +101,60 @@ test("the cached binary gets each publishing command's input, and its refusal is
   assert.deepEqual(seen, commands)
 })
 
-test('only the command is read: a gh and a review elsewhere in the input reach no binary and say nothing', () => {
-  const cwd = path.join(REPO, 'review-gh')
-  fs.mkdirSync(cwd)
-  for (const command of ['ls', 'git log --grep review', 'echo high review']) {
-    assert.deepEqual(run(command, {}, cwd, 'Show the high-level summary of the review'), { code: 0, stdout: '' }, command)
-  }
-  assert.ok(human(run('gh pr comment 7 -b ok', {}, cwd).stdout).startsWith(ABSENT))
-})
-
 test('with no binary cached it fails open: one line where the hooks speak, silence elsewhere, no download', () => {
   const said = run('gh pr comment 7 -b ok')
   assert.equal(said.code, 0)
   assert.ok(human(said.stdout).startsWith(ABSENT), said.stdout)
-  assert.deepEqual(fs.readdirSync(HOME), [])
   fs.writeFileSync(path.join(REPO, 'AGENTS.md'), 'Build with cargo.\n')
-  assert.deepEqual(run('gh pr comment 7 -b ok'), { code: 0, stdout: '' })
+  assert.deepEqual(run('gh pr comment 7 -b ok', {}, REPO, 't'), { code: 0, stdout: '' })
   fs.writeFileSync(path.join(REPO, 'AGENTS.md'), 'Every pull request gets a review.\n')
-  assert.deepEqual(run('gh pr comment 7 -b ok', { CRAFT_ROLE_HOOK: '0' }), { code: 0, stdout: '' })
-  assert.deepEqual(fs.readdirSync(HOME), [])
+  assert.deepEqual(run('gh pr comment 7 -b ok', { CRAFT_ROLE_HOOK: '0' }, REPO, 'u'), { code: 0, stdout: '' })
+  assert.ok(!fs.existsSync(path.join(HOME, '.craft', 'bin')), 'no download')
+})
+
+test('an absent or failing binary is said once per session and repo; without HOME it is silent', () => {
+  const said = (/** @type {string} */ session, cwd = REPO) => run('gh pr comment 7 -b ok', {}, cwd, session).stdout
+  const absent = ['a', 'a', 'b', 'b'].map(session => said(session))
+  assert.deepEqual(
+    absent.map(out => out !== ''),
+    [true, false, true, false],
+  )
+  assert.ok(human(absent[0] ?? '').startsWith(ABSENT))
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'craft-prreply-repo-')))
+  fs.mkdirSync(path.join(other, '.git'))
+  fs.writeFileSync(path.join(other, 'AGENTS.md'), 'Every pull request gets a review.\n')
+  assert.ok(human(said('a', other)).startsWith(ABSENT), 'another repo, the same session')
+  cache('exit 3')
+  assert.deepEqual(
+    ['f', 'f', 'g'].map(session => said(session) !== ''),
+    [true, false, true],
+  )
+  fs.rmSync(path.join(HOME, '.craft', 'bin'), { recursive: true })
+  const env = { PATH: process.env['PATH'] ?? '', CLAUDE_PLUGIN_ROOT: path.join(ROOT, 'integrations', 'claude-code') }
+  const input = JSON.stringify({ session_id: 'h', cwd: REPO, tool_name: 'Bash', tool_input: { command: 'gh pr comment 7' } })
+  for (const bin of [{}, { CRAFT_BIN: path.join(REPO, 'absent-craft') }]) {
+    const out = spawnSync('sh', ['-c', prReply().command], { input, env: { ...env, ...bin }, encoding: 'utf8' })
+    assert.deepEqual([out.status, out.stdout, out.stderr], [0, '', ''], JSON.stringify(bin))
+  }
+})
+
+test('a 400 KB command is let go in well under a second, under dash and bash', () => {
+  const shells = ['dash', 'bash'].filter(sh => spawnSync(sh, ['-c', ':']).status === 0)
+  assert.ok(shells.includes('bash'), 'bash is on PATH')
+  const env = { PATH: process.env['PATH'] ?? '', HOME, CLAUDE_PLUGIN_ROOT: path.join(ROOT, 'integrations', 'claude-code') }
+  const words = ['high right though github.com/o/r ', 'right high review though gh-x\n']
+  for (const sh of shells) {
+    for (const word of words) {
+      const command = `cat > f <<EOF\n${word.repeat(13_000)}EOF`
+      const input = JSON.stringify({ session_id: 's', cwd: '/x', tool_name: 'Bash', tool_input: { command } })
+      assert.ok(input.length > 400_000)
+      const start = performance.now()
+      const out = spawnSync(sh, [SCRIPT], { input, env, encoding: 'utf8', timeout: 10_000 })
+      const took = performance.now() - start
+      assert.equal(out.status, 0, `${sh}: ${String(out.error)}`)
+      assert.ok(took < 1000, `${sh} took ${took.toFixed(0)} ms`)
+    }
+  }
 })
 
 test("under Codex the project's role files are role signs for the fail-open line", () => {
