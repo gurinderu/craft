@@ -16,6 +16,42 @@ fn pretty_text_is_json_stringify_with_an_indent_of_two() {
 }
 
 #[test]
+fn indented_text_is_json_stringify_with_the_indent_given() {
+    let v = parse(r#"{"a":[],"c":[1,{"d":"x"}]}"#).unwrap();
+    assert_eq!(
+        v.indented(" "),
+        "{\n \"a\": [],\n \"c\": [\n  1,\n  {\n   \"d\": \"x\"\n  }\n ]\n}"
+    );
+    assert_eq!(v.indented("  "), v.pretty());
+}
+
+#[test]
+fn indented_text_matches_node_including_the_ten_space_cap() {
+    let text = r#"{"a":[],"b":{},"c":[1,{"d":["x\ny",null,true]}]}"#;
+    let value = parse(text).unwrap();
+    let output = std::process::Command::new("node")
+        .args([
+            "--input-type=module",
+            "-e",
+            "const v = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify([JSON.stringify(v), JSON.stringify(v, null, 2), ...[1,2,10,11].map(n => JSON.stringify(v, null, ' '.repeat(n)))]))",
+            text,
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let expected: Vec<String> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value.compact(), expected[0]);
+    assert_eq!(value.pretty(), expected[1]);
+    for (spaces, want) in [1, 2, 10, 11].into_iter().zip(&expected[2..]) {
+        assert_eq!(
+            value.indented(&" ".repeat(spaces)),
+            *want,
+            "{spaces} spaces"
+        );
+    }
+}
+
+#[test]
 fn a_text_round_trips_through_the_reader_and_the_writer() {
     let text = r#"{"s":"é\"\\/ 😀","n":-1.5e-7,"t":true,"z":[0.1,1e21]}"#;
     assert_eq!(

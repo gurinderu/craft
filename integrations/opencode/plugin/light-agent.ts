@@ -1,11 +1,12 @@
-// The light review-task agent's context on OpenCode 2.x. Three hooks carry this agent's model requests: `context`, the
-// request of a step; `compaction`, the request that summarizes the conversation for the agent with the context as the
-// host stored it; and `generate`, a request the session is asked outside its steps — the host's cache warming among
-// them, and the session's `generate` route. Each sees its request before it goes out; the host keeps what the hook
-// changes in place and drops what it returns (2.2.7, realm @nick/craft, node #697). For the review-task agent's
-// requests all three leave the repository's instructions and every tool but four out of what the provider gets,
-// closing what the agent's file cannot: a permission denies a call, not the offer, and its "*_*" reaches no name
-// without an underscore, craft's own tools among them (node #694). Every other agent's request passes as it came.
+// The light agents' context on OpenCode 2.x: the review-task agent's and the four Rust lens agents' (realm @nick/craft,
+// node #714). Three hooks carry these agents' model requests: `context`, the request of a step; `compaction`, the
+// request that summarizes the conversation for the agent with the context as the host stored it; and `generate`, a
+// request the session is asked outside its steps — the host's cache warming among them, and the session's `generate`
+// route. Each sees its request before it goes out; the host keeps what the hook changes in place and drops what it
+// returns (2.2.7, realm @nick/craft, node #697). For these agents' requests all three leave the repository's
+// instructions and every tool but four out of what the provider gets, closing what an agent's file cannot: a permission
+// denies a call, not the offer, and its "*_*" reaches no name without an underscore, craft's own tools among them (node
+// #694). Every other agent's request passes as it came.
 //   • `system`: the part that carries the instructions keeps the host's own sections only, the date and the
 //     environment (node #695). It is read by the list of sections beside its text when the list accounts for the text
 //     exactly, else by the text's end — its last environment block must end the text, a trailing newline allowed.
@@ -18,8 +19,9 @@
 // A request the hook cannot read costs the host nothing: its shape is left as it came, and a throw is caught and
 // said once per reason, never to the request (node #697). What this is worth is measured by the REALITY.md row's run
 // on each 2.x bump (node #699).
+import { hasConsumerAgentFile, RUST_LENSES } from './lens-permissions.ts'
 import type { V2Context, V2ContextHookInput, V2Registration } from './opencode-v2.js'
-import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf } from './light-agent-shared.ts'
+import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf, shippedBody } from './light-agent-shared.ts'
 import { TASK_AGENT } from './review-children.ts'
 
 /** A section of the instructions part as 2.2.7 names it under `metadata.experimental.instructions` (node #698). */
@@ -34,8 +36,24 @@ const ENV_HEAD = 'Here is some useful information about the environment you are 
 /** The environment block ends the part's text, a trailing newline allowed: what follows it is not known to be the host's. */
 const ENV_END = /\n<\/env>\n?$/
 const DATE_LINE = /^Today's date: \w{3} \w{3} \d{1,2} \d{4}$/
-/** What the light agent reads a repository with; a request is left these four whatever the agent's file denies (node #694). */
+/** What a light agent reads a repository with; a request is left these four whatever the agent's file denies (node #694). */
 const TOOLS = new Set(['glob', 'grep', 'read', 'shell'])
+
+/** Package lenses must come from this instance's current editor pass (realm @nick/craft, node #714). */
+function eligible(agent: unknown, packageLenses: ReadonlySet<string> | undefined): agent is string {
+  if (typeof agent !== 'string') return false
+  if (agent === TASK_AGENT) return true
+  return RUST_LENSES.includes(agent) && (packageLenses === undefined || packageLenses.has(agent))
+}
+
+/** The first system part on 2.2.7 carries the effective agent prompt. A name alone may be a consumer's override (#714). */
+function isLight(agent: unknown, system: unknown, directory: string, packageLenses: ReadonlySet<string> | undefined): boolean {
+  if (!eligible(agent, packageLenses) || !isList(system)) return false
+  const prompt = system[0]
+  if (!isRecord(prompt) || prompt['type'] !== 'text' || typeof prompt['text'] !== 'string') return false
+  const body = shippedBody(agent)
+  return body !== '' && prompt['text'].trim() === body && !hasConsumerAgentFile(directory, agent)
+}
 
 /**
  * The part's list of sections — an empty one counts — when it is a list of `{key, text}` strings, else undefined.
@@ -146,38 +164,43 @@ function cutTools(tools: unknown): void {
 }
 
 /**
- * Lighten one model request in place, when it is the review-task agent's: the instructions part of `system` cut to
- * the host's own sections or removed, the rule files and notices dropped from `messages`, `tools` left the four.
- * Every other agent's request, and anything not shaped as recorded, is left as it came (nodes #694, #695, #697).
+ * Lighten one model request in place, when it is the review-task agent's or a Rust lens agent's: the instructions part
+ * of `system` cut to the host's own sections or removed, the rule files and notices dropped from `messages`, `tools`
+ * left the four. Every other agent's request — a name that only begins or ends like a light agent's among them — and
+ * anything not shaped as recorded is left as it came (nodes #694, #695, #697, #714).
  */
-export function lighten(input: V2ContextHookInput): void {
+export function lighten(input: V2ContextHookInput, directory: string, packageLenses?: ReadonlySet<string>): void {
   const request: unknown = input
-  if (!isRecord(request) || request['agent'] !== TASK_AGENT) return
+  if (!isRecord(request) || !isLight(request['agent'], request['system'], directory, packageLenses)) return
   cutList(request['system'], part => trimPart(part) === 'removed')
   cutList(request['messages'], isNotice)
   cutTools(request['tools'])
 }
 
 /**
- * The 2.x hooks that carry the review-task agent's model requests: a step's own, the compaction's and a `generate`
- * request's (node #697).
+ * The 2.x hooks that carry a light agent's model requests — `review-task`'s, and the four Rust lens agents': a
+ * step's own, the compaction's and a `generate` request's (node #697).
  */
 const REQUEST_HOOKS: readonly ['context', 'compaction', 'generate'] = ['context', 'compaction', 'generate']
 
 /**
- * The 2.x plugin's hooks for the light agent: the same lightening on `context`, `compaction` and `generate`, disposed
+ * The 2.x plugin's hooks for the light agents: the same lightening on `context`, `compaction` and `generate`, disposed
  * with the plugin. It never costs the host a request: a throw inside a hook is caught and said once per reason on
  * `log`; a 2.x that refuses one registration is said the same way, naming the hook, and the others stand (node #697).
  */
-export async function hookLightAgent(ctx: V2Context, log: (line: string) => void = console.error): Promise<() => Promise<void>> {
-  const say = oncePerReason(log)
+export async function hookLightAgent(
+  ctx: V2Context,
+  log: (line: string) => void = console.error,
+  packageLenses?: ReadonlySet<string>,
+): Promise<() => Promise<void>> {
+  const say = oncePerReason(log, `review-task and Rust lens agents'`)
   const registrations: V2Registration[] = []
   for (const name of REQUEST_HOOKS) {
     try {
       registrations.push(
         await ctx.session.hook(name, input => {
           try {
-            lighten(input)
+            lighten(input, ctx.location.directory, packageLenses)
           } catch (e) {
             say(reasonOf(e))
           }

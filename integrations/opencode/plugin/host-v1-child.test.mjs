@@ -51,6 +51,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+test('an audit child closes the SDK skill tool without changing another child', async () => {
+  const { host, client } = setup()
+  await host.runChild({ ...REQUEST, agent: '', disableSkill: true })
+  await host.runChild(REQUEST)
+  const requests = client.session.prompt.mock.calls.map(([req]) => /** @type {{body: {tools?: unknown}}} */ (req).body.tools)
+  assert.deepEqual(requests, [{ skill: false }, undefined])
+})
+
 test.each(['transport-error', 'empty', 'null', 'whitespace'])('a %s reply waits for the exact child stop before retrying', async kind => {
   const { client, host } = setup()
   const stop = deferred()
@@ -264,4 +272,17 @@ test.each([null, { error: { message: 'create refused' } }])('a create response w
   assert.match(String(state.error), reply ? /create refused/ : /did not return a child session ID/)
   assert.equal(client.session.prompt.mock.calls.length, 0)
   assert.equal(client.session.abort.mock.calls.length, 0)
+})
+
+test("a 1.x child's assistant response reaches onIdentity, and the caller's model choice does not", async () => {
+  const { client, host } = setup()
+  client.session.prompt.mockResolvedValue({
+    data: { info: { role: 'assistant', providerID: 'host', modelID: 'actual', agent: 'reader' }, parts: [{ type: 'text', text: 'ok' }] },
+  })
+  /** @type {unknown[]} */
+  const heard = []
+  const state = outcome(host.runChild({ ...REQUEST, model: { providerID: 'requested', modelID: 'wanted' }, onIdentity: i => heard.push(i) }))
+  await vi.advanceTimersByTimeAsync(0)
+  assert.equal(state.error, undefined)
+  assert.deepEqual(heard, [{ actual_agent: 'reader', actual_models: ['host/actual'], identity_source: 'opencode assistant response' }])
 })

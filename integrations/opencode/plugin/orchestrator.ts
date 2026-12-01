@@ -37,6 +37,7 @@ function runAgent(host: Host, job: Job, signal: AbortSignal): Promise<string> {
     title: `craft:${job.agent || 'default'}`,
     agent: job.agent,
     prompt: job.prompt,
+    disableSkill: true,
     ...(job.model === undefined ? {} : { model: job.model }),
     signal,
   })
@@ -173,16 +174,25 @@ const RETRY_BUDGET_MS = 30 * 60_000
 // The budget is a PARAMETER, not only a constant, because a test that cannot shrink it cannot reach
 // the clipping branch at all: with thirty minutes remaining, `Math.min(job.timeoutMs, left)` is
 // always the job's own value, so the assertion held whether or not the clipping existed.
-export async function fanOut(ctx: Host, jobs: Job[], retryBudgetMs = RETRY_BUDGET_MS): Promise<JobResult[]> {
+// A job may still be in preparation: it starts the moment it is ready, never waiting for another's preparation, and a
+// preparation that settled as a result instead (a rubric that could not be read) is that job's result, not retried.
+export type PendingJob = Job | Promise<Job | JobResult>
+
+export async function fanOut(ctx: Host, jobs: readonly PendingJob[], retryBudgetMs = RETRY_BUDGET_MS): Promise<JobResult[]> {
   // Pass 1: concurrent. Each result travels with its job, so pass 2 reads no parallel array.
-  const slots: { job: Job; result: JobResult & { why?: Failure } }[] = await Promise.all(jobs.map(async job => ({ job, result: await tryOne(ctx, job) })))
+  const slots: { job?: Job; result: JobResult & { why?: Failure } }[] = await Promise.all(
+    jobs.map(async pending => {
+      const job = await pending
+      return 'prompt' in job ? { job, result: await tryOne(ctx, job) } : { result: job }
+    }),
+  )
   if (slots.every(s => s.result.ok)) return slots.map(s => s.result)
 
   // Pass 2: sequential retry of the stuck/failed jobs (the #8528/#6573 mitigation).
   const deadline = Date.now() + retryBudgetMs
   for (const slot of slots) {
-    if (slot.result.ok) continue
     const { job } = slot
+    if (slot.result.ok || job === undefined) continue
     const left = deadline - Date.now()
     if (left <= 0) {
       slot.result = { label: job.label, ok: false, text: notRunNote(job, 'budget', slot.result.text) }

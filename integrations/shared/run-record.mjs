@@ -314,15 +314,6 @@ export function indexProjection(r) {
   }
 }
 
-// A review run of either driver: craft:review's (`review` — the JS engine's, or the Rust CLI's once it carries the
-// name, stamped `driver: 'cli'`) or the CLI's under its interim name (`cli-review`, integrations/shared/cli-review-record.mjs). The
-// readers of the review population (depth, round pairs, partial twins, external matches) count every one; the chain
-// readers (selectPriorRounds below, integrations/shared/craft-log-run.mjs) do not — a CLI record's ledger is the binary's chain.
-/** @param {{ name?: unknown } | null | undefined} r @returns {boolean} */
-export function isReviewRun(r) {
-  return !!r && (r.name === 'review' || r.name === 'cli-review')
-}
-
 // Which chain a review run is a round of: the CLI's (either name) or the JS engine's. Rounds of two chains on one
 // branch are numbered apart and never each other's prior.
 /** @param {{ name?: unknown, driver?: unknown } | null | undefined} r @returns {'cli' | 'js'} */

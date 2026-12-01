@@ -2747,7 +2747,7 @@ function chainCandidatePhases(root, name) {
   // recovered record already stands for this round in the index, so the directory is not a second one.
   if (keptBefore(dir)) return null
   const phases = readCheckpoints(dir)
-  // A CLI review's directory: its ledger is the binary's chain, not this one (integrations/shared/run-record.mjs, isReviewRun).
+  // A CLI review's directory: its ledger is the binary's chain, not this one (integrations/shared/run-record.mjs, reviewChain).
   if (phases.some(p => p['driver'] === 'cli')) return null
   return phases.length ? phases : null
 }

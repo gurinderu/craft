@@ -19,6 +19,8 @@ export default {
   vitest: { config: ['integrations/shared/config/vitest.config.mjs'] },
   workspaces: {
     '.': {
+      // opencode-install.test.mjs uses the POSIX mkfifo utility to create a real named pipe.
+      ignoreBinaries: ['mkfifo'],
       entry: [
         'integrations/claude-code/src/*.js!',
         // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime): not
@@ -40,11 +42,6 @@ export default {
         'integrations/shared/build-engines.mjs!',
         // The Claude Code plugin manifest validated on a materialized copy (`npm run check:plugin`): run, not imported.
         'integrations/shared/validate-plugin.mjs!',
-        // The release job's symlink-free Claude Code branch (.github/workflows/release-please.yml): run, not imported
-        // there; validate-plugin imports its materialize.
-        'integrations/shared/materialize-claude-code.mjs!',
-        // The release job's OpenCode 2.x package (.github/workflows/opencode-plugin.yml): run, not imported.
-        'integrations/shared/materialize-opencode.mjs!',
         // The lint gate's prerequisite check, imported by integrations/shared/config/eslint.config.mjs — a file knip's ESLint plugin
         // reads only outside production mode, so its import is not followed there.
         'integrations/shared/lint-prerequisites.mjs!',
@@ -76,6 +73,8 @@ export default {
       // Loaded by opencode from plugins/craft-rust (integrations/opencode/install.sh links it there), not imported.
       entry: SHIPPED_NODE_ENTRIES.filter(p => p.startsWith(PLUGIN)).map(p => `${p.slice(PLUGIN.length)}!`),
       project: ['**/*.{ts,mjs,js}!'],
+      // light-agent.test.mjs uses the POSIX mkfifo utility to create a real named pipe.
+      ignoreBinaries: ['mkfifo'],
       // Pinned exactly beside @opencode-ai/plugin on purpose, though nothing imports it directly
       // (realm @nick/craft, node #124).
       // The UI modules OpenCode 2.x supplies to the TUI plugin it loads (tui/tui.mjs, opentui.d.ts; realm @nick/craft,

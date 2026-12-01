@@ -107,6 +107,7 @@ impl AgentBackend for OpenCode {
             usage: read.usage,
             cost_usd: read.cost_usd,
             denials: Vec::new(),
+            identity: None,
         })
     }
 }

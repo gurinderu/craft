@@ -13,7 +13,6 @@ import { runEngine } from './engine-harness.mjs'
 import { asBinaryFiling } from './logger-replay.mjs'
 import { repoKey } from './repo-key.mjs'
 import { fingerprint } from './run-record.mjs'
-import { branchRuns } from './match-external-runs.mjs'
 import { reviewResult, verdictLine } from './rust-audit-verdict.mjs'
 import { cliDegraded } from './rust-audit-nested.mjs'
 import { limitInReport } from './limit-report.mjs'
@@ -266,21 +265,16 @@ test("a re-review round files its round, the binary's ledger with each row's dis
 test('a round over the fix commits alone files lensScope delta, which the external-findings matcher does not count as coverage', async () => {
   const delta = await cliRun({ over: { round: 2, lensScope: 'delta' } })
   const full = await cliRun()
-  /** @param {{ store: string, repo: string, first: string }} r */
-  const runOf = r => {
+  // What the matcher (cargo xtask match-external-findings, cli/xtask/src/external/runs.rs) selects a run by and reads
+  // its scope from: the review's name, the project key and `lensScope`.
+  /** @param {{ store: string, repo: string }} r */
+  const recOf = r => {
     const file = fs.readdirSync(r.store).find(f => f.endsWith('.json'))
     const rec = JSON.parse(fs.readFileSync(path.join(r.store, String(file)), 'utf8'))
-    return branchRuns([rec], { headRefName: 'feat/x', commits: [{ oid: r.first }], reviews: [] }, new Set([repoKey(r.repo)]))
+    return [['review', 'cli-review'].includes(rec.name), rec.project === repoKey(r.repo), rec.lensScope]
   }
-  assert.deepEqual(
-    runOf(delta).map(r => r.delta),
-    [true],
-  )
-  assert.deepEqual(
-    runOf(full).map(r => r.delta),
-    [false],
-    'a first round, or a full re-scan, covers the whole diff',
-  )
+  assert.deepEqual(recOf(delta), [true, true, 'delta'])
+  assert.deepEqual(recOf(full), [true, true, 'full'], 'a first round, or a full re-scan, covers the whole diff')
 })
 
 test('fresh, delta and fullEvery reach `craft review start`; the binary picks the round to build on; a bad one runs nothing', async () => {

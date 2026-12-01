@@ -48,7 +48,8 @@ checkout of `main` would run newer skills and content with an older binary. `ins
 reads the linked folders itself, and the plugin then registers nothing of its own).
 
 Then restart opencode (or reopen the project) so it rescans `skills/`, `agents/`, `commands/`,
-and `plugins/`.
+and `plugins/`. A file or a link of your own under one of craft's names is kept and named, never replaced; a rerun
+repoints only craft's own links, into this checkout or the one the previous install linked.
 
 ### OpenCode 1.x and 2.x
 
@@ -74,10 +75,16 @@ opencode. The links point into this checkout, but a checkout does not change wha
   directory link, so without the rerun the plugin silently stops loading there;
 - it links the footer's directory, `plugins/craft-review-footer` — without it 2.x shows no review
   progress line;
+- it renders the four Rust lens agents into the selected scope (`.craft-rendered-*` files beside `agents/`)
+  and links each one only where its name in `agents/` is free. A lens link an earlier install made that
+  this release would change is kept as it is: the run names it and exits with status 1, so close any
+  editor holding it, remove it and rerun. Any other agent link of an earlier install that differs (an agent
+  craft no longer ships, `review-task` from another checkout) is kept and named the same way. Your own file or link under a lens's name is never touched;
+  to customize a lens, replace its link with your own file;
 - it installs the plugin's locked dependencies again (`npm ci --omit=dev`) — opencode 2.x does not;
 - it links agents and commands added since the last install (`review-task`, `/craft-review`) — they are
-  linked file by file, so a new one is missing until the rerun — and removes its links whose target
-  is gone or no longer installed (`codex-review`, the old plugin directory link).
+  linked file by file, so a new one is missing until the rerun — and removes its skill, command and plugin
+  links whose target is gone or no longer installed (`codex-review`, the old plugin directory link).
 
 `/craft-review` refuses to start when the `review-task` agent is missing and says to add the package (2.x) or rerun `install.sh`.
 
@@ -87,12 +94,15 @@ opencode. The links point into this checkout, but a checkout does not change wha
   `install.sh` leaves out `develop` and `codex-review`, which drive craft's engines through Claude Code's
   Workflow tool and `codex exec`; in OpenCode the review is `/craft-review` and the audit `/audit`.
 - **Agents** — `rust-reviewer`, `rust-architecture-reviewer`, `rust-security-scanner` and `rust-miri`
-  are hidden subagents (they don't clutter `@`-autocomplete); the workflows dispatch them.
+  are hidden subagents (they don't clutter `@`-autocomplete); the workflows dispatch them. Their
+  external-directory allowance covers the installed craft `skills/` tree only. `install.sh` writes the
+  path into the linked lens files; the 2.x package plugin sets it when registering the agents. Other
+  external directories follow OpenCode's ordinary policy. If the installation path cannot be used as
+  a literal pattern (for example, it contains `*`), craft omits the allowance.
   `review-task` exists only for the tasks of `/craft-review`, `/audit` and `/triage-findings`: hidden too, but `mode: all`, because the binary's own
   terminal path starts it with `opencode run --agent review-task`, which opencode 1.19.5 refuses for a
   subagent (it falls back to the default agent); `hidden` keeps it out of the agent picker. It may read
-  outside the reviewed repository (`external_directory: allow`, as `rust-reviewer` may too, for a `--pr`
-  review's worktree): its task's prompt file is in the
+  outside the reviewed repository (`external_directory: allow`): its task's prompt file is in the
   run directory under `~/.craft`, and 1.19.5's `run` stops on the permission question otherwise.
 - **Workflows** — `/craft-review [flags ...]`, `/audit [path ...]`, `/triage-findings <report or PR>` and
   `/rust-audit [base-ref]`. Each workflow's child sessions nest under the session that called it.
@@ -233,10 +243,16 @@ a model). Tune by task — strongest model + high effort where reasoning is heav
 
 ## Containment
 
-The plugin registers the workflow tools and narrow hooks: craft's hook at the moment of work, and — for
-the `review-task` agent only — the hooks that edit its model requests in place: on 2.x `context`,
-`compaction` and `generate` (`light-agent.ts`), on 1.x `experimental.chat.system.transform`
-(`light-agent-v1.ts`); no other agent's request is touched.
+The plugin registers the workflow tools and narrow hooks: craft's hook at the moment of work, and
+the hooks that edit a light agent's model requests in place — `review-task`'s, and on 2.x the four
+Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-agent.ts`), on 1.x
+`experimental.chat.system.transform` (`light-agent-v1.ts`); no other agent's request is touched.
+On 1.x, `/rust-audit` takes rubric paths from the craft installation that supplies the plugin. Each job that uses
+skills receives its installed paths and instructions to read companion rules from that same directory. If a required
+rubric is unavailable, or its lookup does not answer within 30 seconds, its dimension is incomplete; a check that
+needs no rubric never waits for another's lookup. When the consolidated report and the saved run record disagree, or a
+dimension was not fully covered, the report ends with the recorded verdict and what was not covered. When you invoke
+a lens directly without a rubric path, it tries the project's copy first, then the `--global` skill directory.
 The work hook only remembers which sessions are subagents' and notes compactions, and adds a few short lines
 to a message asking for review work (findings, PR comments, a review), in a repo that declares its
 own agents or work rules, once per request kind (findings, review) per session. On 1.x the lines

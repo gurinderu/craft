@@ -12,7 +12,7 @@ pub const NUDGE: &str = "re-review-nudge";
 /// The `reason` on every line of the Agent-tool hook.
 pub const DISPATCH: &str = "reviewer-dispatch";
 // OpenCode's events for the same moments: a main session's message, its compaction.
-pub(super) const OPENCODE_PROMPT: &str = "chat.message";
+const OPENCODE_PROMPT: &str = "chat.message";
 const OPENCODE_RESET: &str = "session.compacted";
 /// How far back a session's first continuation reaches into the repo's other sessions.
 const WINDOW_MS: i64 = 12 * 60 * 60 * 1000;
@@ -29,7 +29,7 @@ fn reset(e: &Value) -> bool {
 }
 
 /// The session's lines since its context was last emptied.
-pub(super) fn since_reset<'a>(log: &'a [Value], session: &str) -> Vec<&'a Value> {
+fn since_reset<'a>(log: &'a [Value], session: &str) -> Vec<&'a Value> {
     let mut mine = Vec::new();
     for e in log.iter().filter(|e| in_session(e, session)) {
         if reset(e) {
@@ -41,7 +41,7 @@ pub(super) fn since_reset<'a>(log: &'a [Value], session: &str) -> Vec<&'a Value>
     mine
 }
 
-pub(super) fn spoke(e: &Value) -> bool {
+fn spoke(e: &Value) -> bool {
     e.get("spoke").and_then(Value::as_bool) == Some(true)
 }
 

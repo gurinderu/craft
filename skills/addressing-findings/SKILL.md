@@ -131,7 +131,7 @@ subagent** — not "triage and fix the review", not "triage these findings": the
 the workflow, then briefs subagents with the fix work only (step 5).
 If `craft:triage-findings` or `craft:review` fails with `at workflow.js:<line>:<column>`,
 that place is in the bundled engine:
-`node "<this skill's base directory>/../../integrations/shared/engine-source-map.mjs" <engine> workflow.js:<line>:<column>`
+`sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" engine-map <engine> workflow.js:<line>:<column>`
 gives it in the plugin's source.
 Once a run of either has ended (completed, failed or stopped — not while you may still resume it),
 fold its real cost into the records it filed:

@@ -1,6 +1,7 @@
 .DS_Store
 .claude/settings.local.json
 node_modules/
+integrations/opencode/.installed-agents/
 .wft-*/
 .claude/worktrees/
 .stryker-tmp/

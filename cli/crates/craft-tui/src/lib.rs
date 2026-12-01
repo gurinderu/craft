@@ -2,6 +2,7 @@
 //! phases → agents tree with each agent's status, tokens and cost; [`run_plain`] prints one line
 //! per event for a pipe or CI. Both return the final [`Progress`] once the channel closes.
 
+pub mod dashboard;
 mod model;
 mod view;
 

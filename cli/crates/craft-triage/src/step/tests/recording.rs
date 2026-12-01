@@ -46,7 +46,8 @@ pub(super) fn recording() -> Recording {
 pub(super) const CASE: &str = "carry-forward of a prior ledger";
 
 #[test]
-fn a_recording_run_files_its_record_once_as_built_and_names_it_in_the_step_and_the_status() {
+fn a_recording_run_files_its_record_once_with_its_run_identity_and_names_it_in_the_step_and_the_status()
+ {
     let w = kept(Ok(
         json!({"ok": true, "reason": "", "file": "/store/r.json"}),
     ));
@@ -56,7 +57,12 @@ fn a_recording_run_files_its_record_once_as_built_and_names_it_in_the_step_and_t
         panic!("one write: {calls:?}")
     };
     assert_eq!((command.as_str(), root.as_str()), ("record", "/plugin"));
-    let built: Value = serde_json::from_str(&file(&record_path(dir.path()))).unwrap();
+    let mut built: Value = serde_json::from_str(&file(&record_path(dir.path()))).unwrap();
+    assert!(
+        built.get("cliRun").is_none(),
+        "the engine's record shape stays unchanged"
+    );
+    built["cliRun"] = json!(dir.path().canonicalize().unwrap().display().to_string());
     assert_eq!(req["record"], built);
     assert_eq!(
         (&req["retry"], &req["session"]),

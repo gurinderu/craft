@@ -2,8 +2,8 @@
 // shared skills/, integrations/shared/, content/, integrations/claude-code/src/ and README.md through symlinks, and the validator reads nothing inside a symlinked
 // directory (it warns, and --strict fails on the warning) — while an install copies the delivery with each link
 // dereferenced into a real directory (realm @nick/craft, #460). So the delivery is materialized the same way
-// (integrations/shared/materialize-claude-code.mjs, which also builds the release's symlink-free branch) into
-// a temporary directory, and that copy is what `claude plugin validate <copy>/.claude-plugin/plugin.json --strict`
+// (`cargo xtask materialize-claude-code --lay`, which also builds the release's symlink-free branch;
+// integrations/shared/laid-out.mjs) into a temporary directory, and that copy is what `claude plugin validate <copy>/.claude-plugin/plugin.json --strict`
 // reads (the plugin manifest path also reads hooks/hooks.json). The marketplace manifest stays the gate's own
 // `plugin validate . --strict` row.
 //
@@ -12,13 +12,10 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { DELIVERY, materialize } from './materialize-claude-code.mjs'
+import { DELIVERY, layOut } from './laid-out.mjs'
 import { outputLines, runIfMain } from './script-main.mjs'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-
-/** @typedef {(cmd: string, args: string[]) => number | null} Exec */
+/** @typedef {(cmd: string, args: string[]) => number | null} Exec @typedef {(into: string) => string} Lay */
 
 /** @type {Exec} */
 function spawnValidator(cmd, args) {
@@ -27,14 +24,14 @@ function spawnValidator(cmd, args) {
 
 /**
  * @param {string[]} _argv @param {NodeJS.ProcessEnv} _env  unused: the validator inherits the process environment
- * @param {{ root?: string, exec?: Exec }} [deps]  injected by tests
+ * @param {{ exec?: Exec, lay?: Lay }} [deps]  injected by tests
  * @returns {import('./script-main.mjs').ScriptResult}
  */
-export function run(_argv, _env, { root = ROOT, exec = spawnValidator } = {}) {
+export function run(_argv, _env, { exec = spawnValidator, lay = into => layOut('claude-code', into) } = {}) {
   const o = outputLines()
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-plugin-'))
   try {
-    const manifest = path.join(materialize(root, tmp), '.claude-plugin', 'plugin.json')
+    const manifest = path.join(lay(tmp), '.claude-plugin', 'plugin.json')
     o.stdout.push(`validate-plugin: ${DELIVERY} materialized at ${path.dirname(path.dirname(manifest))}`)
     const status = exec('npx', ['--yes', '@anthropic-ai/claude-code', 'plugin', 'validate', manifest, '--strict'])
     if (status !== 0) o.stderr.push(`validate-plugin: the validator failed on the materialized ${DELIVERY} (exit ${status ?? 'signal'})`)

@@ -11,8 +11,41 @@ binary the workflow drives, under the name `review` with `driver: 'cli'`; a stor
 ~/.craft/runs/
   index.jsonl              # append-only, one compact JSON line per run — load with jq/pandas
   <ts>-<kind>-<name>.json  # full per-run detail
+  executions/<id>.json    # retained native execution snapshots
   README.md                # generated on first run
 ```
+
+## Live execution snapshots
+
+`craft tui` and `craft runs tree [--watch]` read `executions/` alongside the old
+records. Each invocation of the native review/triage/audit driver owns one
+atomically replaced file. A resume allocates another execution ID; executions
+share the canonical run-directory identity. Finished records join through `cliRun`.
+Neither the run directory nor its checkout needs to survive for its saved attempts
+to remain visible. Snapshots have no automatic retention limit; the viewer's
+`--limit` and `--offset` page history without deleting it.
+
+Snapshot schema `schema_version: 1` stores `id`, `run`, `repo`, `kind`, `backend`,
+owner `pid` and `process_identity`, `started_ms`, `updated_ms`, `finished_ms`,
+`phase`, `status`, `verdict`, `report`, and `attempts`. An attempt records its task
+ID, label, phase, round and attempt number, requested `agent`, `model`, `tier`,
+host-observed `actual_agent`, `actual_models`, `identity_source`, timestamps,
+status, failure reason and measured tokens/cost when available. Prompts are not
+copied into snapshots. Delegated OpenCode reports collect model identities across
+its internal child retries; those retries belong to the driver's one task attempt.
+
+Publication precedes the bounded progress-event queue, so losing a stderr event
+does not erase attempt history. Publication failures are reported separately from
+the run's verdict. Readers check native process birth identity: a quiet living
+owner stays live, a dead or replaced owner is interrupted, and unavailable identity
+stays unknown. For an interrupted execution without a terminal timestamp, elapsed
+time ends at its last observation and is labelled accordingly. This is a local
+machine/user view, not a monitor of copied stores from other hosts.
+
+Missing stores are empty; corrupt snapshots/records are skipped with warnings;
+directory read failures fail the read. The viewer never writes snapshots or sends
+signals to their owners. The native drivers publish live snapshots; the separate
+Claude Code Workflow driver currently contributes finished records only.
 
 ## Record schema (`schemaVersion: 1`)
 
