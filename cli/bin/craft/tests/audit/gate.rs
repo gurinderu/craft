@@ -22,6 +22,7 @@ fn start(s: &Scratch, extra: &[&str]) -> Output {
         .args(extra)
         .env("HOME", &s.home)
         .env("PATH", path)
+        .env("CRAFT_CODE_GRAPH", "")
         .output()
         .unwrap()
 }

@@ -28,6 +28,8 @@ fn audit(dir: &Path, repo: &Path, phase: craft_audit::state::Phase) {
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
+        dimensions: None,
+        memory: None,
     };
     craft_audit::state::save(dir, &s).unwrap();
 }

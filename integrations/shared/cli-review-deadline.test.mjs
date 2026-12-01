@@ -91,6 +91,8 @@ test("each kind takes the engine's phase deadline; an answer in time comes back 
     ['scout', 'lens', 'criticLens', 'verify', 'dedup', 'adjudicate', 'critic', 'warmup', undefined].map(taskDeadlineMs),
     [900000, 5400000, 5400000, 1800000, 1800000, 1800000, 1800000, 900000, 1800000],
   )
+  assert.equal(taskDeadlineMs('dimension'), taskDeadlineMs('lens'), "an audit's dimension takes the lenses' deadline")
+  assert.notEqual(taskDeadlineMs('dimension'), taskDeadlineMs(undefined), 'not the default')
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     /** @type {Record<string, unknown>[]} */

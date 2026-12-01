@@ -2,12 +2,12 @@
 
 use serde_json::{Value, json};
 
-use super::{craft, ids, ok, scratch, start, submit};
+use super::{Scratch, attested, craft, ids, ok, scratch, start, submit};
 
-fn clean(step: &Value) {
+fn clean(s: &Scratch, step: &Value) {
     for t in step["tasks"].as_array().unwrap() {
         let file = t["answerFile"].as_str().unwrap();
-        std::fs::write(file, json!({"lens": "l", "findings": []}).to_string()).unwrap();
+        std::fs::write(file, attested(s, t["id"].as_str().unwrap()).to_string()).unwrap();
     }
 }
 
@@ -21,7 +21,7 @@ fn a_pass_the_budget_cuts_short_files_its_record_and_a_resume_reads_only_what_it
     assert_eq!(state["args"]["craftVersion"], "9.9.9");
     assert_eq!(state["args"]["record"]["session"], "s-9");
     assert_eq!(state["args"]["batchBytes"], 4);
-    clean(&first);
+    clean(&s, &first);
     let done = submit(&s, &[]);
     assert_eq!(done["verdict"], "INCOMPLETE", "{done}");
     let unread = std::fs::read_to_string(done["unread"]["file"].as_str().unwrap()).unwrap();

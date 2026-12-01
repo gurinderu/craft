@@ -31,7 +31,7 @@ pub(crate) struct RunArgs {
     pub(crate) start: crate::audit::StartArgs,
     /// Resume this audit: a stopped one goes on, a finished one reads what it left unread or
     /// unjudged; what it reads belongs to its start and cannot be replaced.
-    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root", "no_gate", "gate_budget"])]
+    #[arg(long, conflicts_with_all = ["run_dir", "path", "batch_bytes", "lens_agents", "record", "record_root", "no_gate", "gate_budget", "no_dimensions", "prior_decisions", "no_recall", "recall_degraded"])]
     pub(crate) run: Option<PathBuf>,
 }
 
@@ -40,6 +40,8 @@ struct InProcess {
     /// The start named its run directory (`--run-dir`): a start the gate's cut left there is
     /// started again in another.
     run_dir_given: bool,
+    /// The craft root this invocation runs, which a resumed audit binds its tasks against.
+    craft_root: PathBuf,
 }
 
 impl InProcess {
@@ -69,6 +71,10 @@ impl Protocol for InProcess {
         if let Some(gate) = start.gate.as_mut() {
             gate.cancel = cancel.clone();
         }
+        // And one during the graph's read stops the question running.
+        if let Some(d) = start.dimensions.as_mut() {
+            d.cancel = cancel.clone();
+        }
         craft_audit::step::start(&start, &crate::filing_worker::BoundedWriter).map_err(|e| {
             // A cut gate left its run directory holding the cut run: say how to start again.
             if let craft_audit::AuditError::GateCut(dir) = &e {
@@ -88,6 +94,7 @@ impl Protocol for InProcess {
             limit: said.limit.clone(),
             resume: said.resume,
             abandoned: said.abandoned.clone(),
+            craft_root: Some(self.craft_root.clone()),
         })
     }
 
@@ -170,6 +177,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     let proto = InProcess {
         start: p.start,
         run_dir_given,
+        craft_root: p.root.clone(),
     };
     let driver = Driver {
         proto: &proto,

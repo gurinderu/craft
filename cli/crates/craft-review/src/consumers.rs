@@ -31,7 +31,9 @@ mod symbols;
 mod tests;
 mod text;
 
-pub use graph::{GraphError, Measured, craft_project, graph_found, graph_of};
+pub use graph::{
+    GraphError, Measured, Whole, craft_project, graph_found, graph_of, is_test_file, whole_graph,
+};
 pub use make::{build, build_for_metrics, of_checkout};
 pub use save::{keep, prepare};
 pub use section::{gap_line, section};

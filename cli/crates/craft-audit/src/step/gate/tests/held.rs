@@ -36,6 +36,7 @@ fn a_passing_gate_caps_nothing_and_a_resume_never_runs_it_again() {
     let (s, tools) = (scratch(&NIX), tempfile::tempdir().unwrap());
     nix(tools.path(), "exit 0", "exit 0");
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: crate::state::Args {
@@ -63,6 +64,7 @@ fn a_passing_gate_caps_nothing_and_a_resume_never_runs_it_again() {
 fn a_gate_turned_off_is_named_skipped_where_a_gated_profile_took_part_and_caps_nothing() {
     let s = scratch(&["src/a.rs", "tool.py"]);
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: args(None),
@@ -92,6 +94,7 @@ fn a_gate_turned_off_is_named_skipped_where_a_gated_profile_took_part_and_caps_n
     );
     let py = scratch(&["tool.py"]);
     let opts = StartOptions {
+        dimensions: None,
         cwd: py.repo.clone(),
         run_dir: py.run.clone(),
         ..opts
@@ -102,5 +105,5 @@ fn a_gate_turned_off_is_named_skipped_where_a_gated_profile_took_part_and_caps_n
     assert!(!read(&report_path(&py.run)).contains("## Gate"));
     let rec: Value = serde_json::from_str(&read(&record_path(&py.run))).unwrap();
     assert_eq!(rec["gate"], Value::Null, "{rec}");
-    assert_eq!(rec["notRun"], json!([]));
+    assert_eq!(rec["notRun"], json!(["audit:dimensions-skipped"]));
 }

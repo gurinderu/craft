@@ -25,6 +25,8 @@ const FILES = [
   'integrations/claude-code/src/triage-findings.js',
   // triage-findings' prompts as content (triage-content.mjs, the JavaScript the binary replaced).
   ...listed('content/prompts', /^triage-.*\.md$/),
+  // The audit's dimensions, which run cargo over the checkout (realm @nick/craft, node #774).
+  ...listed('content/prompts', /^audit-dimension-.*\.md$/),
   'skills/rust-review/SKILL.md',
   'skills/rust-architecture-review/SKILL.md',
   'skills/rust-ml/SKILL.md',

@@ -110,3 +110,22 @@ test('the start runs in one foreground Bash call of 600000 ms, the most the Bash
   assert.ok(seconds * 1000 < 600000, 'the gate leaves the call time to list the files and print its step')
   assert.ok(timeout.includes(`up to ${seconds} s`), timeout)
 })
+
+test('dimensions is true when absent or null and false only as given; false starts the binary with --no-dimensions', () => {
+  assert.deepEqual([options({}).dimensions, options({ dimensions: null }).dimensions, options({ dimensions: false }).dimensions], [true, true, false])
+  assert.equal(
+    auditStart('/b/craft', options({ dimensions: false, gate: false, repo: '/w' }), '9.9.9', '', ''),
+    `/b/craft audit start --cwd '/w' --no-gate --no-dimensions --record '9.9.9'`,
+  )
+  for (const value of ['off', 0, []]) {
+    const read = readAuditOptions({ dimensions: value })
+    assert.ok('refused' in read, JSON.stringify(read))
+    assert.deepEqual(
+      read.refused.map(([, cls]) => cls),
+      ['`dimensions` refused — not true or false, nothing ran'],
+    )
+  }
+  const resumed = readAuditOptions({ run: '/r/run', dimensions: false })
+  assert.ok('refused' in resumed)
+  assert.match(resumed.refused[0]?.[0] ?? '', /`dimensions` beside run=/)
+})

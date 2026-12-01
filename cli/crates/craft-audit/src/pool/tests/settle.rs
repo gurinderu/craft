@@ -72,6 +72,7 @@ fn a_severity_rests_on_its_harm_alone_capped_to_what_its_level_allows() {
     let p = [Pooled {
         profile: "rust".into(),
         finding: f,
+        superseded: false,
     }];
     let tasks = [task(
         verify(vec![0]),

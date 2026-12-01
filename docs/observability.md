@@ -149,11 +149,13 @@ backend; the step commands and older state without that field keep `claude-code`
 `codex`, `pi` or `opencode` —, which a continuation keeps even on another backend; older state
 without the field keeps `claude-code`): its `verdict` (Approve / Warning / Block, `INCOMPLETE` when a
 file went unread or a finding at Medium or above went unjudged; Block when the mechanical gate was red,
-Warning at best when it stayed unknown), `findings` (total and severity mix of the settled findings,
+Warning at best when it stayed unknown or a dimension did not run though it could, `INCOMPLETE` beside it then), `findings` (total and severity mix of the settled findings,
 refuted ones aside, the gate's tool seeds among them), `audit {pass, paths, tracked, audited, outside,
-unread, batches, jobs, answered, tiers, heldUnverified}`, `gate` (`{status, tracks[{profile, status,
+unread, batches, jobs, answered, tiers, heldUnverified, dimensions[{name, status, findings?, why?}]}` (`status`
+`ran` with its findings, `not-run` or `not-needed` with why), `gate` (`{status, tracks[{profile, status,
 seeds}], skipped?}` — `status` the worst track's, `fail` / `unknown` / `pass` / `nothing`, or `skipped`
 for `--no-gate`; `null` when no profile of the audit has a gate) and `notRun[]` (`audit:gate-skipped`,
+`audit:dimensions-skipped` for `--no-dimensions`, `audit:dimension:<name>` for each other dimension not run,
 `audit:gate-red:<profile>:<lens>` for each lens a red gate kept from running, `audit:unread-files:<n>`,
 `audit:unjudged-findings:<n>`). A resumed pass files its own record of the whole audit so far. The Claude Code `audit`
 workflow starts it with `--record`, so the binary files these itself; the workflow requests an INCOMPLETE record

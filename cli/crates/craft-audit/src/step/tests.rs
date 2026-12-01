@@ -2,12 +2,15 @@
 //! answer files and the store's writer faked.
 
 mod budget;
+mod dimensions;
 mod ending;
 mod halt;
 mod kept;
 mod late;
 mod lifecycle;
+mod memory;
 mod refile;
+mod rubric;
 mod unjudged;
 
 use std::cell::RefCell;
@@ -25,6 +28,7 @@ pub(super) const RESUME: Said<'static> = Said {
     limit: None,
     resume: true,
     abandoned: &[],
+    craft_root: None,
 };
 
 /// A store writer that keeps each request and answers as told.
@@ -93,9 +97,11 @@ pub(super) fn scratch(files: &[&str]) -> Scratch {
 
 pub(super) fn args(lens_agents: Option<usize>) -> Args {
     Args {
+        no_recall: true,
         batch_bytes: 10,
         lens_agents,
         craft_version: "9.9.9".into(),
+        craft_root: Some(format!("{}/../../..", env!("CARGO_MANIFEST_DIR"))),
         record: Some(Recording::default()),
         ..Args::default()
     }
@@ -103,6 +109,7 @@ pub(super) fn args(lens_agents: Option<usize>) -> Args {
 
 pub(super) fn open(s: &Scratch, args: Args, w: &dyn Writer) -> Value {
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args,
@@ -128,6 +135,19 @@ pub(super) fn ids(step: &Value) -> Vec<String> {
 
 /// Writes `answer` as task `id`'s answer file.
 pub(super) fn answer(run: &Path, id: &str, answer: &Value) {
+    let mut answer = answer.clone();
+    if answer.get("rubricRead").is_none() {
+        let state = crate::state::load(run).unwrap();
+        let task = state.tasks.iter().find(|t| t.id == id).unwrap();
+        // This scripted host reads the installed files before attesting; explicit evidence is
+        // kept as given so refusal tests can submit absent or substituted paths.
+        for path in &task.marks.rubric_files {
+            std::fs::read_to_string(path).unwrap();
+        }
+        if task.schema["properties"].get("rubricRead").is_some() {
+            answer["rubricRead"] = json!(task.marks.rubric_files);
+        }
+    }
     std::fs::write(
         run.join("answers").join(format!("{id}.json")),
         answer.to_string(),

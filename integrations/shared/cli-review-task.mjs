@@ -16,6 +16,10 @@ import { shq } from './plugin-script.mjs'
 const TASK_AGENTS = new Map([
   ['rust-reviewer', { agentType: 'craft:rust-reviewer' }],
   ['nix-reviewer', { agentType: 'craft:nix-reviewer' }],
+  // The audit's Rust dimensions, on the agents the retired rust-audit workflow gave them (realm @nick/craft, node #774).
+  ['rust-security-scanner', { agentType: 'craft:rust-security-scanner' }],
+  ['rust-miri', { agentType: 'craft:rust-miri' }],
+  ['rust-architecture-reviewer', { agentType: 'craft:rust-architecture-reviewer' }],
 ])
 // A task naming no agent runs on craft's lean task agent (integrations/claude-code/agents/review-task.md: tools Read, Grep,
 // Glob and Bash, `omitClaudeMd: true`, no model — each task passes its own): with no Skill tool it gets no skill

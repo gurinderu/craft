@@ -37,6 +37,8 @@ fn run(phase: Phase) -> AuditState {
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
         gate_cut: false,
+        dimensions: None,
+        memory: None,
         phase,
         pass: 1,
         tasks: vec![done, live],

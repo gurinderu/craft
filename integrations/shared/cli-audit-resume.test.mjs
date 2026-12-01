@@ -35,10 +35,24 @@ const lostAfterLens = (submit, status, more = {}) =>
 
 test('run= resumes the run with the binary’s submit --resume, never a start', async () => {
   const run = await runEngine('audit', { args: { run: '/r/run-1', repo: '/work/repo' }, script: { 'step:resolve': RESOLVED, 'step:resume': done('/r/run-1') } })
-  assert.equal(command(run, 'step:resume'), "/b/craft audit submit --run '/r/run-1' --resume")
+  assert.equal(command(run, 'step:resume'), "/b/craft audit submit --run '/r/run-1' --resume --craft-root '/p/craft'")
   assert.ok(!run.calls.some(c => c.label === 'step:start'))
   assert.match(run.report, /^## Audit\n\nVerdict: Warning/)
 })
+
+for (const [name, args, script, tail] of /** @type {[string, Record<string, unknown>, Record<string, unknown>, string][]} */ ([
+  [
+    'a local build with its plugin root, checked',
+    { craftBin: '/b/craft', craftRoot: "/r/it's craft" },
+    { 'step:root': ran("root=/r/it's craft\n") },
+    " --craft-root '/r/it'\\''s craft'",
+  ],
+  ['a local build alone: the binary looks above itself', { craftBin: '/b/craft' }, { 'step:locate': ran('root=/l/craft\n') }, ''],
+]))
+  test(`a resume names the plugin root the prompts read the skills under, not the one its start froze — ${name}`, async () => {
+    const run = await runEngine('audit', { args: { run: '/r/run-1', repo: '/work/repo', ...args }, script: { ...script, 'step:resume': done('/r/run-1') } })
+    assert.equal(command(run, 'step:resume'), `/b/craft audit submit --run '/r/run-1' --resume${tail}`)
+  })
 
 test('a run the binary stopped on the usage limit says how to resume it and is filed by no one here', async () => {
   const stopped = ran({
@@ -80,7 +94,7 @@ test('a lost submit of a run still going stops it INCOMPLETE, filed by the binar
 
 test('a lost submit of a finished pass whose record did not land has it filed again', async () => {
   const run = await lostAfterLens(null, endedStatus(RUN, { filing: { pass: 1, record: 'failed', file: '', lost: ['x'] } }), { 'step:refile': done(RUN) })
-  assert.equal(command(run, 'step:refile'), `/b/craft audit submit --run '${RUN}' --resume`)
+  assert.equal(command(run, 'step:refile'), `/b/craft audit submit --run '${RUN}' --resume --craft-root '/p/craft'`)
   assert.doesNotMatch(run.report, /Telemetry lost/)
 })
 

@@ -40,4 +40,12 @@ pub struct Args {
     /// node #513).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime: Option<String>,
+    /// The launcher's records, read once before starting; an unreadable list is named, not fatal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prior_decisions: Option<Result<serde_json::Value, String>>,
+    /// Apply only the launcher's records, without a recall of our own.
+    pub no_recall: bool,
+    /// Why the launcher's recall was incomplete; meaningful only with `no_recall`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recall_degraded: Option<String>,
 }

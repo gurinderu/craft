@@ -41,6 +41,8 @@ pub fn status(dir: &Path) -> Result<Value, AuditError> {
             "recordFile",
             "unread",
             "unjudged",
+            "unverifiable",
+            "dimensionsNotRun",
             "resume",
             "unverifiedLow",
             "filing",

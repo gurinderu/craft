@@ -5,6 +5,8 @@ use super::{BATCH_SIZE, Pooled, batches, pool};
 use crate::kind::AuditKind;
 use crate::state::Task;
 
+mod dimension;
+mod partial;
 mod settle;
 mod unjudged;
 
@@ -51,6 +53,7 @@ pub(super) fn pooled(profile: &str, sev: &str) -> Pooled {
     Pooled {
         profile: profile.into(),
         finding: finding(sev),
+        superseded: false,
     }
 }
 
@@ -73,7 +76,7 @@ fn only_answered_lenses_pool_their_findings_in_task_order_each_naming_its_lens()
             Some(json!({"findings": [finding("Low"), finding("Medium")]})),
         ),
     ];
-    let got = pool(&[], &tasks);
+    let got = pool(&[], &tasks, &crate::scout::Scouted::default());
     let seen: Vec<(&str, &str, &str)> = got
         .iter()
         .map(|p| {
@@ -102,7 +105,7 @@ fn the_gates_seeds_lead_the_pool_each_its_own_profiles_and_keep_their_tool_as_so
         Some(json!({"findings": [finding("High")]})),
     )];
     let tool = json!({"severity": "Medium", "title": "s", "file": "a.nix", "line": 1, "source": "statix", "profile": "nix"});
-    let got = pool(&[tool], &tasks);
+    let got = pool(&[tool], &tasks, &crate::scout::Scouted::default());
     let seen: Vec<(&str, &str)> = got
         .iter()
         .map(|p| (p.profile.as_str(), p.finding["source"].as_str().unwrap()))

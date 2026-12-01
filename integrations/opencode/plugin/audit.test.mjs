@@ -62,6 +62,24 @@ const audit = (tools = TOOLS) => {
   return spec
 }
 
+test('memory flags reach the binary, including an explicit no-recall and a quoted prior file', async () => {
+  const dir = binary()
+  await audit().run(fakeHost(), { 'prior-decisions': "/it's priors.json", recall: 'false', 'recall-degraded': 'store down' }, {})
+  assert.deepEqual(argvOf(dir).slice(7), [
+    '--prior-decisions',
+    "/it's priors.json",
+    '--no-recall',
+    '--recall-degraded=store down',
+    '--agents',
+    'review-task,rust-reviewer',
+  ])
+  const refused = binary()
+  const answer = await audit().run(fakeHost(), { recall: 'off' }, {})
+  assert.ok(typeof answer === 'object')
+  assert.match(answer.output, /recall="off" refused/)
+  assert.ok(!fs.existsSync(path.join(refused, 'argv')))
+})
+
 test("the audit's arguments are the binary's flags, each path its own --path, a quoted one kept whole", async () => {
   const dir = binary()
   await audit().run(fakeHost(), { path: 'src "a b"', 'batch-bytes': '9000', 'lens-agents': '6', models: 'x/y' }, { sessionID: 'ses_caller' })
@@ -107,4 +125,24 @@ test('a stopped audit is titled stopped, and a resume passes only its run direct
   assert.ok(typeof answer === 'object')
   assert.equal(answer.title, 'craft audit: stopped')
   assert.deepEqual(argvOf(dir).slice(7), ['--run', '/r', '--agents', 'review-task,rust-reviewer'])
+})
+
+test('dimensions "false" is the binary\'s --no-dimensions, "true" or none passes nothing, anything else is refused before the binary', async () => {
+  for (const [given, tail] of /** @type {[string | undefined, string[]][]} */ ([
+    ['false', ['--no-dimensions']],
+    ['true', []],
+    [undefined, []],
+  ])) {
+    const dir = binary()
+    await audit().run(fakeHost(), given === undefined ? {} : { dimensions: given }, { sessionID: 'ses_caller' })
+    assert.deepEqual(argvOf(dir), [
+      ...['audit', 'run', '--backend', 'opencode', '--events', 'json', '--delegate'],
+      ...tail,
+      ...['--agents', 'review-task,rust-reviewer'],
+    ])
+  }
+  const dir = binary()
+  const answer = await audit().run(fakeHost(), { dimensions: 'off' }, { sessionID: 'ses_caller' })
+  assert.deepEqual(answer, { title: 'craft audit: INCOMPLETE', output: 'dimensions="off" refused: not "true" or "false". Nothing ran.' })
+  assert.ok(!fs.existsSync(path.join(dir, 'argv')), 'the binary never ran')
 })

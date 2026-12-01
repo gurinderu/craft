@@ -20,6 +20,7 @@ mod metrics;
 mod owner;
 mod sites;
 mod target;
+mod whole;
 
 pub use target::own as craft_project;
 
@@ -31,6 +32,7 @@ pub use error::GraphError;
 pub use found::{graph_found, graph_of};
 pub use metrics::Measured;
 pub(super) use sites::graph_sites;
+pub use whole::{Whole, is_test_file, whole_graph};
 
 /// The graph brought to `top` and found ready to ask: its program, craft's own project, that
 /// project's index and the deadline of the graph's budget.
