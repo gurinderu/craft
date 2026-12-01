@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fileUnfinished, unfinishedCommand } from './cli-step-unfinished.mjs'
+import { RECORD_WAITS } from './review-coverage.mjs'
 
 /** @type {import('./cli-step-unfinished.mjs').Unfinished} */
 const stopped = { run: '/run', repo: '/repo', version: '1.0.0', root: '/plugin', via: '', tokens: 12.4, cause: 'limit' }
@@ -46,6 +47,10 @@ test('filed, explicitly skipped, lost and partially filed outcomes retain their 
     [{ filed: false, lost: [], why: 'the run was filed already' }, []],
     [{ filed: false, lost: ['the run record — index refused'] }, [['the run record', 'index refused', false]]],
     [{ filed: true, lost: ['the run directory (the record itself landed) — missing'] }, [['the run directory (the record itself landed)', 'missing', true]]],
+    [
+      { filed: false, lost: [], pending: '/s/.filing-intents/r.json', why: 'waits at /s/.filing-intents/r.json — jq -j .record <intent> > <detail>' },
+      [[RECORD_WAITS, 'waits at /s/.filing-intents/r.json — jq -j .record <intent> > <detail>', true]],
+    ],
   ]) {
     /** @type {Array<[string, string, boolean]>} */
     const losses = []

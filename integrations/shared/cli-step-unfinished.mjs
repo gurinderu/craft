@@ -7,6 +7,7 @@
 import { shq } from './plugin-script.mjs'
 import { servicePrompt } from './cli-step-service.mjs'
 import { commandOutput, isObject } from './cli-review-step.mjs'
+import { RECORD_WAITS } from './review-coverage.mjs'
 
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-stop.mjs').StopCause} StopCause */
 /**
@@ -37,7 +38,11 @@ export function unfinishedCommand(bin, kind, u) {
   return `${bin} ${kind} unfinished${where}${why}${tokens}`
 }
 
-/** The binary's `{filed, lost}`, or null when `stdout` is not that. @param {string} stdout @returns {{ filed: boolean, lost: string[] } | null} */
+/**
+ * The binary's `{filed, lost, why?, pending?}`, or null when `stdout` is not that: `pending` the intent the run's own
+ * record waits in, retained over a conflicting record, `why` where and the store's remedy.
+ * @param {string} stdout @returns {{ filed: boolean, lost: string[], waitsIn: string, why: string } | null}
+ */
 function filedOf(stdout) {
   /** @type {unknown} */
   let v
@@ -50,8 +55,10 @@ function filedOf(stdout) {
   /** @type {unknown} */
   const lost = v['lost']
   if (!isLosses(lost)) return null
-  if (!v['filed'] && !lost.length && !(typeof v['why'] === 'string' && v['why'].trim())) return null
-  return { filed: v['filed'], lost }
+  const why = typeof v['why'] === 'string' ? v['why'].trim() : ''
+  if (!v['filed'] && !lost.length && !why) return null
+  const waitsIn = typeof v['pending'] === 'string' ? v['pending'].trim() : ''
+  return { filed: v['filed'], lost, waitsIn, why }
 }
 
 /** @param {unknown} value @returns {value is string[]} */
@@ -89,4 +96,6 @@ export async function fileUnfinished(serve, noteLoss, bin, kind, u) {
     return
   }
   for (const line of said.lost) noteLoss(...lossOf(line))
+  // Neither landed nor lost: said, with where it waits and how to let it land, never read as a loss.
+  if (said.waitsIn) noteLoss(RECORD_WAITS, said.why, true)
 }

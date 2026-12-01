@@ -12,7 +12,7 @@ use super::landed::{filed_already, kept, landed};
 use super::{args, rows, store_of, triage};
 
 /// The intent a writer killed after publishing it leaves for the record filing `identity`.
-fn intended(store: &Path, name: &str, identity: &str) {
+pub(super) fn intended(store: &Path, name: &str, identity: &str) {
     left(store, name, identity, false);
 }
 
@@ -52,7 +52,16 @@ fn a_write_left_after_its_intent_or_its_detail_files_no_incomplete_record_beside
             dir.path(),
             &json!({"record": "attempted", "file": "", "lost": []}),
         );
-        filed_already(&filed_by(Kind::Triage, &a, &w).unwrap());
+        let got = filed_by(Kind::Triage, &a, &w).unwrap();
+        filed_already(&got);
+        let replayed = store
+            .path()
+            .join("2026-12-01T10-00-00Z-workflow-triage-findings.json");
+        assert_eq!(
+            got["file"],
+            json!(replayed),
+            "detail {detail}: the replayed record"
+        );
         assert_eq!(
             identities(store.path()),
             [json!("run-7")],
@@ -121,32 +130,4 @@ fn an_audit_whose_pass_record_the_store_holds_files_none_under_a_torn_or_pending
     let got = filed_by(Kind::Audit, &a, &w).unwrap();
     assert_eq!(got["filed"], json!(true), "{got}");
     assert_eq!(rows(store.path()).len(), 2);
-}
-
-#[test]
-fn a_run_whose_record_waits_in_an_intent_retained_over_a_conflict_files_none_beside_it() {
-    let (dir, repo, store) = (
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
-    );
-    let (w, a) = (store_of(store.path()), args(Some(dir.path())));
-    triage(
-        dir.path(),
-        repo.path(),
-        craft_triage::run::Phase::Plan,
-        true,
-    );
-    intended(store.path(), "triage-findings", "run-7");
-    // A later writer's detail where the intent's record was to land: the intent is retained.
-    let detail = store
-        .path()
-        .join("2026-12-01T10-00-00Z-workflow-triage-findings.json");
-    std::fs::write(&detail, r#"{"a":"a later writer"}"#).unwrap();
-    kept(
-        dir.path(),
-        &json!({"record": "attempted", "file": "", "lost": []}),
-    );
-    filed_already(&filed_by(Kind::Triage, &a, &w).unwrap());
-    assert!(rows(store.path()).is_empty(), "{:?}", rows(store.path()));
 }

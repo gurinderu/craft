@@ -21,6 +21,18 @@
 // Each line ends up at the head of a human-facing report, and its text is model-authored (a service
 // agent quotes back what the binary printed). Flattened and bounded so a reply cannot forge report
 // structure — a heading, a verdict line — above the verdict the engine actually computed.
+/** What a lost line opens with when the run's record waits in a filing intent retained over a conflicting record: not
+ * lost — the store gives it its place once the conflict is cleared as the line says — and not landed either. */
+export const RECORD_WAITS = 'the run record (it waits in a conflicting filing intent)'
+
+/** The head of a section with no unconfirmed line: what waits, else what landed without its directory.
+ * @param {number} waiting @param {number} landed */
+function settledHead(waiting, landed) {
+  if (waiting)
+    return `This run's record waits in a filing intent retained over a conflicting record, so the store does not list it yet; the line below says where it waits and how to let it land. Read the verdict below for what this run actually did.`
+  return `This run's record is in the store, but ${landed} run director${landed === 1 ? 'y' : 'ies'} could not be folded into it, so what those held is not there. Read the verdict below for what this run actually did.`
+}
+
 /** @param {unknown} lost */
 export function telemetryLostSection(lost) {
   const lines = /** @type {unknown[]} */ (Array.isArray(lost) ? lost : []).filter(l => String(l ?? '').trim())
@@ -31,10 +43,11 @@ export function telemetryLostSection(lost) {
   // actually true — the section is still one section, because both mean the store is not the whole
   // story for this run.
   const landed = lines.filter(l => /^the run directory \(the record itself landed\)/.test(String(l)))
-  const unconfirmed = lines.length - landed.length
+  const waiting = lines.filter(l => String(l).startsWith(RECORD_WAITS))
+  const unconfirmed = lines.length - landed.length - waiting.length
   const head = unconfirmed
     ? `${unconfirmed} record write(s)/read(s) for this run could not be confirmed, so the run store may be missing or incomplete for it. Read the verdict below — not the store — for what this run actually did.`
-    : `This run's record is in the store, but ${landed.length} run director${landed.length === 1 ? 'y' : 'ies'} could not be folded into it, so what those held is not there. Read the verdict below for what this run actually did.`
+    : settledHead(waiting.length, landed.length)
   return [
     unconfirmed ? `## ⚠️ Telemetry lost` : `## ⚠️ Telemetry incomplete`,
     head,

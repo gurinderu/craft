@@ -2,7 +2,7 @@
 // its record landed when it did not, nor cry "lost" over a record sitting on disk.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { telemetryLostSection } from './review-coverage.mjs'
+import { RECORD_WAITS, telemetryLostSection } from './review-coverage.mjs'
 
 test('a landed record is not counted as one that could not be confirmed', () => {
   // A banner that cries "lost" over a record sitting on disk is a banner readers learn to skip —
@@ -28,4 +28,17 @@ test('a landed record is not counted as one that could not be confirmed', () => 
   assert.match(both, /## ⚠️ Telemetry lost/, 'a real loss in the mix keeps the louder heading')
   assert.match(both, /^1 record write/m, 'but only the unconfirmed ones are counted as unconfirmed')
   assert.ok(both.includes('- the run directory (the record itself landed) — refused'), 'and both lines are still listed')
+})
+
+test('a record waiting in a retained filing intent is said as such, neither landed nor lost', () => {
+  const line = `${RECORD_WAITS} — waits at /s/.filing-intents/r.json — jq -j .record <intent> > <detail>`
+  const waits = telemetryLostSection([line])
+  assert.match(waits, /## ⚠️ Telemetry incomplete/)
+  assert.ok(!/could not be confirmed/.test(waits), 'a waiting record is not an unconfirmed one')
+  assert.ok(!/record is in the store/.test(waits), 'nor one the store lists')
+  assert.match(waits, /waits in a filing intent retained over a conflicting record/)
+  assert.ok(waits.includes(`- ${line}`), 'the line, with where and the remedy, is listed')
+  const mixed = telemetryLostSection([line, 'the run record — gone'])
+  assert.match(mixed, /## ⚠️ Telemetry lost/)
+  assert.match(mixed, /^1 record write/m, 'only the lost one is counted')
 })

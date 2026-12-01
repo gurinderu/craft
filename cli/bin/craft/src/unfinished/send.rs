@@ -1,5 +1,6 @@
 //! A record sent to the run store's `record` write, and what the write did as the driver reads it:
-//! `{filed, file?, lost, why?}`, a write that did not land one line of `lost`.
+//! `{filed, file?, lost, why?, pending?}`, a write that did not land one line of `lost`, one held
+//! back by the run's own record waiting in a conflicting intent naming that intent in `pending`.
 
 use std::path::Path;
 
@@ -9,6 +10,9 @@ use serde_json::{Value, json};
 /// Why a run whose own record landed has no INCOMPLETE record filed beside it.
 pub(crate) const FILED_ALREADY: &str =
     "the run's own record was filed already: no INCOMPLETE record goes beside it";
+
+/// How a run whose own record waits in an intent retained over a conflict is said, before where.
+pub(crate) const WAITS: &str = "the run's own record waits in a conflicting filing intent";
 
 /// What the filing did: `{filed, file?, lost, why?}`.
 pub(crate) fn said(filed: bool, file: &str, lost: &[String], why: &str) -> Value {
@@ -70,7 +74,19 @@ fn answered(got: Result<Value, WriteError>) -> Value {
     };
     let (reason, file) = (text("reason"), text("file"));
     if a.get("held") == Some(&Value::Bool(true)) {
-        return said(false, &file, &[], FILED_ALREADY);
+        let pending = text("pending");
+        if pending.is_empty() {
+            return said(false, &file, &[], FILED_ALREADY);
+        }
+        let why = format!(
+            "{WAITS} at {pending}; no INCOMPLETE record goes beside it — {}",
+            text("conflict")
+        );
+        let mut answer = said(false, &file, &[], &why);
+        if let Some(fields) = answer.as_object_mut() {
+            fields.insert("pending".into(), json!(pending));
+        }
+        return answer;
     }
     if a.get("ok") != Some(&Value::Bool(true)) {
         let why = if reason.is_empty() {
