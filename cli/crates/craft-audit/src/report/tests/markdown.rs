@@ -6,6 +6,7 @@ use crate::report::{markdown, summary};
 use crate::scout::profiles;
 
 mod capped;
+mod dimensions;
 mod gate;
 
 #[test]

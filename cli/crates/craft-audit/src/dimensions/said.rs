@@ -20,7 +20,7 @@ pub enum Status {
     Ran {
         findings: usize,
     },
-    /// It did not run; `open` when it could have: it holds the verdict at Warning and a resume
+    /// It did not run; `open` when it could have: it holds an Approve at Warning and a resume
     /// buys it.
     NotRun {
         why: String,

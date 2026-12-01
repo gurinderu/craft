@@ -108,7 +108,7 @@ fn dimensions(dir: &Path, sum: &Summary) -> String {
         out.push_str(&format!("- {}\n", d.line()));
     }
     if sum.dimension_warning() {
-        out.push_str("\nA dimension NOT RUN holds the verdict at Warning. Unavailable tools need a new run after the environment changes.\n");
+        out.push_str("\nA dimension NOT RUN keeps this audit from approving: an Approve is held at Warning. Unavailable tools need a new run after the environment changes.\n");
     }
     if sum.dimension_open() {
         out.push_str(&format!(

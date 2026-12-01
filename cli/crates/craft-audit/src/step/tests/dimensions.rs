@@ -206,7 +206,7 @@ fn a_dimension_whose_agent_died_holds_warning_incomplete_and_a_resume_hands_out_
     );
     assert!(done["resume"].is_string(), "{done}");
     let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
-    assert!(report.contains("holds the verdict at Warning"), "{report}");
+    assert!(report.contains("an Approve is held at Warning"), "{report}");
     let record = w.calls.borrow()[0]["record"].clone();
     assert_eq!(
         record["notRun"],
@@ -255,7 +255,7 @@ fn a_dimension_that_said_it_could_not_run_is_not_run_in_its_own_words() {
     );
     assert_eq!(done["verdict"], "Warning");
     let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
-    assert!(report.contains("holds the verdict at Warning"), "{report}");
+    assert!(report.contains("an Approve is held at Warning"), "{report}");
     assert!(!report.contains("resume hands out"), "{report}");
     let again = crate::step::submit(&s.run, None, &RESUME, &w);
     assert!(
@@ -369,5 +369,8 @@ fn dimensions_turned_off_are_each_named_skipped_and_cap_nothing() {
         report.contains("- duplication: NOT RUN (skipped on request (`--no-dimensions`))"),
         "{report}"
     );
-    assert!(!report.contains("holds the verdict at Warning"), "{report}");
+    assert!(
+        !report.contains("an Approve is held at Warning"),
+        "{report}"
+    );
 }
