@@ -60,3 +60,24 @@ fn a_profile_this_craft_does_not_ship_whose_lenses_all_answered_is_read() {
     assert_eq!(sum.jobs, 0);
     assert_eq!(sum.verdict, "Approve");
 }
+
+#[test]
+fn an_unverifiable_finding_its_harm_capped_to_low_is_listed_not_held_apart() {
+    let sum = crate::report::Summary {
+        verdict: String::new(),
+        unread: Vec::new(),
+        jobs: 1,
+        answered: 1,
+        settled: vec![super::settled("Low", "unverified")],
+        unjudged: Vec::new(),
+        left: Vec::new(),
+        gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
+        gone: crate::report::gone::Gone {
+            unverifiable: vec![0],
+            lenses: Vec::new(),
+        },
+    };
+    assert!(sum.held().is_empty());
+    assert_eq!(sum.listed().len(), 1);
+}
