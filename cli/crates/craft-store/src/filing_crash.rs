@@ -80,6 +80,55 @@ fn details(store: &Path) -> usize {
         .count()
 }
 
+fn under(dir: &Path, what: impl Fn(&str) -> bool) -> usize {
+    std::fs::read_dir(dir).map_or(0, |d| {
+        d.filter(|e| what(&e.as_ref().unwrap().file_name().to_string_lossy()))
+            .count()
+    })
+}
+
+/// What a writer killed after `step` left: each step's leftover, and none of a later one's.
+fn left(step: &str, store: &Path) {
+    let at = STEPS.iter().position(|s| *s == step).unwrap();
+    let after = |s: &str| at >= STEPS.iter().position(|x| *x == s).unwrap();
+    assert_eq!(
+        under(&store.join(super::INTENTS), |n| n.ends_with(".json")),
+        1,
+        "{step}"
+    );
+    let marked = store
+        .join(".partial/run")
+        .join(crate::checkpoint::FINALIZED_MARKER);
+    assert_eq!(marked.exists(), after("marker"), "{step}: the marker");
+    let staged = std::fs::read_dir(store)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(".filing-stage-")
+        })
+        .any(|p| under(&p, |n| n.ends_with(".json")) == 1);
+    assert_eq!(
+        staged,
+        step == "verified",
+        "{step}: a detail staged, not linked"
+    );
+    assert_eq!(
+        details(store),
+        usize::from(after("detail")),
+        "{step}: the detail"
+    );
+    assert_eq!(
+        store.join("index.jsonl").exists(),
+        after("index"),
+        "{step}: the index"
+    );
+    let proofs = under(&store.join(".finalize-proofs"), |_| true);
+    assert_eq!(proofs > 0, after("proof"), "{step}: the proof");
+}
+
 fn killed_after(step: &str, store: &Path) {
     let out = Command::new(std::env::current_exe().unwrap())
         .args([
@@ -97,7 +146,7 @@ fn killed_after(step: &str, store: &Path) {
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(out.status.signal(), Some(9), "{step}: {out:?}");
     }
-    assert!(store.join(".filing-intents").exists(), "{step}");
+    left(step, store);
     // The dead child's lock, aged past stale as its owner never comes back to it.
     if let Ok(lock) = std::fs::File::options()
         .write(true)

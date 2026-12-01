@@ -66,6 +66,21 @@ mod tests {
     }
 
     #[test]
+    fn a_writer_names_the_store_it_writes_into_and_one_that_names_none_none() {
+        struct Elsewhere;
+        impl Writer for Elsewhere {
+            fn write(&self, _: &Call<'_>) -> Result<Value, WriteError> {
+                Err(WriteError::NoStore)
+            }
+        }
+        assert_eq!(Elsewhere.store(), None);
+        let w = StoreWriter {
+            store: Some("/s".into()),
+        };
+        assert_eq!(w.store(), Some(PathBuf::from("/s")));
+    }
+
+    #[test]
     fn a_write_no_store_answers_to_is_refused() {
         let w = StoreWriter::default();
         let call = Call {
