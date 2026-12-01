@@ -5,35 +5,23 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use regex::Regex;
-
-use super::github::{Comment, PrView};
 use super::options::{Opts, USAGE, options};
-use super::parse::{Options, detect_reviewer, posts_marks};
+use super::parse::Options;
 use super::patterns::Patterns;
 use super::pr::{Input, PrMatch, match_pr, tally, unmatched_decisions};
+use super::text::shown;
 use super::{Deps, fetch, render, runs};
+
+mod reviewer;
+
+use reviewer::{Chosen, choose};
 
 const TOP: usize = 4;
 
-/// The reviewers `--reviewer` named (`how` `None`), else the ones fluence-review's marks show, else every commenter
-/// but the PR author and bots.
-fn choose(
-    p: &Patterns,
-    named: Option<&Vec<String>>,
-    pr: &PrView,
-    comments: &[Comment],
-) -> (Vec<String>, bool, Option<&'static str>) {
-    if let Some(named) = named {
-        return (named.clone(), posts_marks(p, pr, comments, named), None);
-    }
-    let (reviewers, marked) = detect_reviewer(p, pr, comments);
-    let how = if marked {
-        "fluence-review marks"
-    } else {
-        "default: every commenter but the PR author and bots"
-    };
-    (reviewers, marked, Some(how))
+/// One line for a person to read: what GitHub, the run store or the decisions file put in it is shown with its
+/// control characters escaped, so it cannot move the cursor, rewrite the screen or fake another line.
+fn say(w: &mut dyn Write, line: &str) -> Result<(), String> {
+    writeln!(w, "{}", shown(line)).map_err(|e| e.to_string())
 }
 
 /// Every PR matched, its lines written to `out` as they are made.
@@ -44,7 +32,6 @@ fn match_all(
     err: &mut dyn Write,
 ) -> Result<(), String> {
     let p = Patterns::new().map_err(|e| e.to_string())?;
-    let io = |e: io::Error| e.to_string();
     let runs_dir = opt
         .runs_dir
         .as_ref()
@@ -53,17 +40,20 @@ fn match_all(
         .ok_or("cannot determine home directory; pass --runs-dir <dir>")?;
     let (records, skipped) = fetch::records(&runs_dir)?;
     if !skipped.records.is_empty() {
-        writeln!(
+        let n = skipped.records.len();
+        say(
             err,
-            "{} unreadable record(s) in {} skipped",
-            skipped.records.len(),
-            runs_dir.display()
-        )
-        .map_err(io)?;
+            &format!("{n} unreadable record(s) in {} skipped", runs_dir.display()),
+        )?;
     }
-    let projects = match opt.project.as_deref().filter(|p| !p.is_empty()) {
-        Some(project) => vec![(deps.repo_key)(project)],
-        None => runs::projects_of(&records, &opt.repo, deps.remotes_of),
+    let projects = if let Some(project) = opt.project.as_deref().filter(|p| !p.is_empty()) {
+        vec![(deps.repo_key)(project)]
+    } else {
+        let (found, skipped) = runs::projects_of(&records, &opt.repo, deps.remotes_of);
+        for s in skipped {
+            say(err, &format!("skipped project {s}"))?;
+        }
+        found
     };
     if projects.is_empty() {
         return Err(format!(
@@ -72,7 +62,7 @@ fn match_all(
             opt.repo
         ));
     }
-    writeln!(out, "projects: {}", projects.join(", ")).map_err(io)?;
+    say(out, &format!("projects: {}", projects.join(", ")))?;
     let decisions = opt
         .decisions
         .as_deref()
@@ -82,24 +72,31 @@ fn match_all(
     let mut prs: BTreeMap<u64, PrMatch> = BTreeMap::new();
     for &n in &opt.prs {
         let cache = opt.cache_dir.as_deref().filter(|c| !c.is_empty());
-        let (comments, pr) = fetch::pr(deps, &opt.repo, n, cache)?;
-        let (reviewers, marked, how) = choose(&p, opt.reviewers.as_ref(), &pr, &comments);
+        let mut notes = Vec::new();
+        let fetched = fetch::pr(deps, &opt.repo, n, cache, &mut notes);
+        for note in notes {
+            say(err, &note)?;
+        }
+        let (comments, pr) = fetched?;
+        let Chosen {
+            reviewers,
+            marked,
+            how,
+        } = choose(&p, opt.reviewers.as_ref(), &pr, &comments)
+            .map_err(|why| format!("PR {n}: no reviewer chosen — {why}"))?;
         // fluence-review's own vocabulary only under its format; its Pre-existing findings (not this PR's defects)
         // set aside unless --exclude-regex names what to drop.
-        let fallback: &Regex = if marked {
-            &p.fluence_severity
-        } else {
-            &p.default_severity
-        };
         let options = Options {
             reviewers: &reviewers,
+            marked: &marked,
             id_re: opt.id_re.as_ref(),
             ex_re: opt.ex_re.as_ref(),
-            sev_re: opt.sev_re.as_ref().unwrap_or(fallback),
-            marked,
-            aside_pre_existing: marked && opt.ex_re.is_none(),
+            sev_re: opt.sev_re.as_ref().unwrap_or(&p.default_severity),
+            marked_sev_re: opt.sev_re.as_ref().unwrap_or(&p.fluence_severity),
+            aside_pre_existing: !marked.is_empty() && opt.ex_re.is_none(),
         };
         let input = Input {
+            repo: &opt.repo,
             pr: &pr,
             comments: &comments,
             records: &records,
@@ -113,7 +110,7 @@ fn match_all(
         let mut lines = Vec::new();
         render::pr_lines(n, &matched, how, &mut lines);
         for line in lines {
-            writeln!(out, "{line}").map_err(io)?;
+            say(out, &line)?;
         }
         prs.insert(n, matched);
     }
@@ -122,17 +119,18 @@ fn match_all(
         .map(|d| unmatched_decisions(d, &prs))
         .unwrap_or_default();
     if decisions.is_some() {
-        writeln!(out, "\nCOUNTS (pr|severity|bucket):").map_err(io)?;
+        say(out, "")?;
+        say(out, "COUNTS (pr|severity|bucket):")?;
         for (k, v) in tally(&prs) {
-            writeln!(out, "{k} {v}").map_err(io)?;
+            say(out, &format!("{k} {v}"))?;
         }
     }
     for k in &unmatched {
-        writeln!(out, "WARNING: decision {k} matches no finding").map_err(io)?;
+        say(out, &format!("WARNING: decision {k} matches no finding"))?;
     }
     if let Some(json) = opt.json.as_deref().filter(|j| !j.is_empty()) {
         let text = render::result(&projects, &prs, &unmatched).indented(" ");
-        std::fs::write(json, text).map_err(|e| format!("{json}: {e}"))?;
+        fetch::publish(std::path::Path::new(json), &text)?;
     }
     Ok(())
 }
@@ -154,7 +152,7 @@ pub fn run(
     };
     match match_all(&opt, deps, out, err) {
         Ok(()) => Ok(0),
-        Err(why) => writeln!(err, "{why}").map(|()| 1),
+        Err(why) => writeln!(err, "{}", shown(&why)).map(|()| 1),
     }
 }
 

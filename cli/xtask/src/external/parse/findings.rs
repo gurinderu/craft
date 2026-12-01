@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use regex::Regex;
 
+use super::join::{Raw, joined};
 use super::{Finding, Options, Round, by_reviewer};
 use crate::external::github::{Comment, PrView, Review};
 use crate::external::patterns::{Patterns, severity_in, tier_of};
@@ -12,12 +13,15 @@ use crate::external::text::{date_ms, slice16};
 /// A review submitted within this long before the comment's creation still counts as its round.
 const ROUND_SLACK_MS: f64 = 120_000.0;
 
-/// The reviewer's earliest review on the comment's commit, submitted at or after it less the slack: the round.
+/// The comment author's own earliest review on the comment's commit, submitted at or after it less the slack: the
+/// round.
 fn round_of(c: &Comment, mine: &[&Review]) -> Round {
     let at = date_ms(&c.created_at) - ROUND_SLACK_MS;
     let mut on: Vec<&&Review> = mine
         .iter()
-        .filter(|r| r.commit == c.original_commit_id && date_ms(&r.submitted_at) >= at)
+        .filter(|r| {
+            r.login == c.login && r.commit == c.original_commit_id && date_ms(&r.submitted_at) >= at
+        })
         .collect();
     on.sort_by(|a, b| {
         date_ms(&a.submitted_at)
@@ -49,7 +53,7 @@ fn inline_finding(c: &Comment, o: &Options<'_>, mine: &[&Review]) -> Option<Find
             c.id.map_or_else(|| "undefined".to_owned(), craft_store::js::number_text)
         ),
     };
-    let sev = severity_in(&c.body, o.sev_re);
+    let sev = severity_in(&c.body, o.sev_for(&c.login));
     Some(Finding {
         id,
         path: c.path.clone(),
@@ -79,7 +83,7 @@ fn bullet_finding(
     }
     let id = matched_id(re, l)?;
     let loc = p.location.captures(l);
-    let sev = p.heading_severity(heading, o.sev_re);
+    let sev = p.heading_severity(heading, o.sev_for(&r.login));
     Some(Finding {
         id,
         path: loc
@@ -120,16 +124,16 @@ fn body_findings(p: &Patterns, mine: &[&Review], o: &Options<'_>) -> Vec<Finding
     out
 }
 
-/// One per id, at its earliest round.
-fn keep(found: &mut Vec<Finding>, f: Finding) {
-    let Some(have) = found.iter_mut().find(|x| x.id == f.id) else {
-        found.push(f);
-        return;
-    };
-    have.rounds += 1;
-    if date_ms(&f.round.at) < date_ms(&have.round.at) {
-        have.round = f.round;
-    }
+/// The reviewer's reviews that time rounds and hold body findings: a marked reviewer's only with fluence-review's
+/// marks, or with no body at all — an inline-only review, whose submission still times its comments.
+fn reviews_of<'a>(p: &Patterns, pr: &'a PrView, o: &Options<'_>) -> Vec<&'a Review> {
+    pr.reviews
+        .iter()
+        .filter(|r| {
+            let marks = if r.body.is_empty() { &[][..] } else { o.marked };
+            by_reviewer(p, &r.login, &r.body, o.reviewers, marks)
+        })
+        .collect()
 }
 
 /// What [`parse_findings`] read: the findings, and how many were excluded, had no id, or were set aside.
@@ -142,45 +146,48 @@ pub struct Parsed {
 }
 
 /// The reviewer's findings on one PR, one per id, each at its earliest round. With `id_re`, a root comment that
-/// carries no id is a status note (`unanchored`), and review bodies add findings that have no inline anchor;
-/// without it, a finding's id is its root comment's GitHub id. A comment craft posted is never one; with `marked`,
-/// only the reviewer's posts carrying fluence-review's marks count. `ex_re` drops a finding by its first line, and
+/// carries no id is a status note (`unanchored`), and review bodies add findings — and earlier rounds of inline
+/// ones; without it, a finding's id is its root comment's GitHub id. A comment craft posted is never one; of a
+/// `marked` reviewer only the posts carrying fluence-review's marks count. `ex_re` drops a finding by its first line, and
 /// every other one under the same id with it; `aside_pre_existing` sets a Pre-existing one (a defect the PR did not
 /// introduce) aside into its own count, out of the findings and the exclusions.
 pub fn parse_findings(p: &Patterns, pr: &PrView, comments: &[Comment], o: &Options<'_>) -> Parsed {
-    let mine: Vec<&Review> = pr
-        .reviews
-        .iter()
-        .filter(|r| !r.body.is_empty() && by_reviewer(p, &r.login, &r.body, o.reviewers, o.marked))
-        .collect();
+    let mine = reviews_of(p, pr, o);
     let roots = comments.iter().filter(|c| {
         c.in_reply_to.is_none() && by_reviewer(p, &c.login, &c.body, o.reviewers, o.marked)
     });
     let inline: Vec<Option<Finding>> = roots.map(|c| inline_finding(c, o, &mine)).collect();
     let unanchored = inline.iter().filter(|f| f.is_none()).count();
-    let mut raws: Vec<Finding> = inline.into_iter().flatten().collect();
-    if o.id_re.is_some() {
-        let more: Vec<Finding> = body_findings(p, &mine, o)
-            .into_iter()
-            .filter(|f| !raws.iter().any(|x| x.id == f.id))
-            .collect();
-        raws.extend(more);
-    }
-    let pre = |f: &&Finding| o.aside_pre_existing && f.sev.as_deref() == Some("pre-existing");
-    let aside: BTreeSet<String> = raws.iter().filter(pre).map(|f| f.id.clone()).collect();
-    let dropped: BTreeSet<String> = raws
-        .iter()
-        .filter(|f| !aside.contains(&f.id) && o.ex_re.is_some_and(|re| re.is_match(&f.ctx)))
-        .map(|f| f.id.clone())
+    let mut raws: Vec<Raw> = inline
+        .into_iter()
+        .flatten()
+        .map(|f| Raw { f, thread: true })
         .collect();
-    let mut findings = Vec::new();
-    for f in raws {
-        if !dropped.contains(&f.id) && !aside.contains(&f.id) {
-            keep(&mut findings, f);
-        }
+    if o.id_re.is_some() {
+        let body = body_findings(p, &mine, o).into_iter();
+        raws.extend(body.map(|f| Raw { f, thread: false }));
     }
+    // An id with an inline thread is judged by its threads alone: a later body listing it again under a heading
+    // ("Seen before") joins its rounds, never decides whether it counts.
+    let threaded: BTreeSet<&str> = raws
+        .iter()
+        .filter(|r| r.thread)
+        .map(|r| r.f.id.as_str())
+        .collect();
+    let judged: Vec<&Raw> = raws
+        .iter()
+        .filter(|r| r.thread || !threaded.contains(r.f.id.as_str()))
+        .collect();
+    let pre = |r: &&&Raw| o.aside_pre_existing && r.f.sev.as_deref() == Some("pre-existing");
+    let aside: BTreeSet<String> = judged.iter().filter(pre).map(|r| r.f.id.clone()).collect();
+    let dropped: BTreeSet<String> = judged
+        .iter()
+        .filter(|r| !aside.contains(&r.f.id) && o.ex_re.is_some_and(|re| re.is_match(&r.f.ctx)))
+        .map(|r| r.f.id.clone())
+        .collect();
+    raws.retain(|r| !dropped.contains(&r.f.id) && !aside.contains(&r.f.id));
     Parsed {
-        findings,
+        findings: joined(raws),
         excluded: dropped.len(),
         unanchored,
         pre_existing: aside.len(),

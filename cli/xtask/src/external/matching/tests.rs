@@ -10,6 +10,7 @@ use crate::external::parse::{Finding, Reply, Round};
 use crate::external::runs::{Run, branch_runs};
 
 mod evidence;
+mod fixes;
 
 pub fn view() -> PrView {
     PrView {
@@ -56,7 +57,7 @@ pub fn finding() -> Finding {
 }
 
 pub fn runs(records: &[Obj]) -> Vec<Run> {
-    branch_runs(records, &view(), &["/work/repo".to_owned()])
+    branch_runs(records, &view(), &["/work/repo".to_owned()], true)
 }
 
 /// The bucket of `f` under a decision written as JSON, over the records, with the reviewer's replies.

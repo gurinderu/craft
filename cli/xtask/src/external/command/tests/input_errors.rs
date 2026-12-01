@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, fs};
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{USAGE, args, base, comments, go, pr_view, store};
 
@@ -42,6 +42,14 @@ fn decisions_errors_name_the_file_and_distinguish_syntax_from_shape() {
         ("[]", "not an object of \"<pr>:<id>\" decisions"),
         (r#"{"7:x":null}"#, "7:x: not a decision"),
         (r#"{"7:x":{"matches":{}}}"#, "7:x: matches is not an array"),
+        (r#"{"7:x":"same guard"}"#, "7:x: not a decision"),
+        (r#"{"7:x":[]}"#, "7:x: not a decision"),
+        (r#"{"7:x":0}"#, "7:x: not a decision"),
+        (r#"{"7:x":{"matches":""}}"#, "7:x: matches is not an array"),
+        (
+            r#"{"7:x":{"matches":["fp000001"]}}"#,
+            "7:x: matches[0] is not an object",
+        ),
     ] {
         fs::write(&file, input).unwrap();
         let r = go(&argv, &comments(), &pr_view(), &calls, dir.path());
@@ -51,33 +59,41 @@ fn decisions_errors_name_the_file_and_distinguish_syntax_from_shape() {
     }
 }
 
-fn invalid_cache(kind: &str, input: &str, why: &str) {
+#[test]
+fn an_explicit_bucket_is_one_of_the_buckets_and_a_null_one_is_none() {
     let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("decisions.json");
     let mut argv = base(&store(dir.path()));
-    argv.extend(args(&["--cache-dir", dir.path().to_str().unwrap()]));
-    fs::write(dir.path().join("example_repo-7.comments.json"), "[]").unwrap();
-    fs::write(dir.path().join("example_repo-7.pr.json"), "{}").unwrap();
-    let file = dir.path().join(format!("example_repo-7.{kind}.json"));
-    fs::write(&file, input).unwrap();
-    let calls = RefCell::default();
-    let r = go(&argv, &Value::Null, &Value::Null, &calls, dir.path());
-    assert_eq!(r.code, 1, "{}", r.out);
-    assert_eq!(r.err, format!("{}: {why}\n", file.display()));
-    assert!(!r.out.contains("## PR"));
-    assert!(calls.borrow().is_empty());
-}
-
-#[test]
-fn cached_comments_must_be_a_flat_list_of_objects() {
-    invalid_cache("comments", "{}", "expected an array of comments");
-    for bad in ["[[{}]]", "[{},[]]", "[{},null]"] {
-        invalid_cache("comments", bad, "expected a comment object");
+    argv.extend(args(&["--decisions", file.to_str().unwrap()]));
+    let all = crate::external::matching::BUCKETS.join(", ");
+    for (bucket, shown) in [("\"\"", "\"\""), ("false", "false"), ("0", "0")] {
+        fs::write(&file, format!(r#"{{"7:x":{{"bucket":{bucket}}}}}"#)).unwrap();
+        let r = go(
+            &argv,
+            &comments(),
+            &pr_view(),
+            &RefCell::default(),
+            dir.path(),
+        );
+        assert_eq!(r.code, 1, "{bucket}: {}", r.out);
+        assert_eq!(
+            r.err,
+            format!(
+                "{}: 7:x: bucket {shown} is not one of {all}\n",
+                file.display()
+            )
+        );
+        assert!(!r.out.contains("## PR"), "{}", r.out);
     }
-}
-
-#[test]
-fn cached_pr_must_be_an_object() {
-    invalid_cache("pr", "[]", "expected a PR object");
+    fs::write(&file, r#"{"7:x":{"bucket":null,"matches":null}}"#).unwrap();
+    let r = go(
+        &argv,
+        &comments(),
+        &pr_view(),
+        &RefCell::default(),
+        dir.path(),
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
 }
 
 #[test]

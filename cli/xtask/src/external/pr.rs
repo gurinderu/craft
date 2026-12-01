@@ -43,9 +43,15 @@ pub struct CraftOnly {
 
 pub struct PrMatch {
     pub head: String,
+    /// The repository matched (`--repo`), and the head branch's own when gh names it.
+    pub repo: String,
+    pub head_repo: Option<String>,
+    /// Whether a run on the head branch's name counts as the PR's ([`branch_runs`]).
+    pub by_branch: bool,
     pub commits: usize,
     pub reviewers: Vec<String>,
-    pub marked: bool,
+    /// The reviewers read in fluence-review's format.
+    pub marked: Vec<String>,
     pub excluded: usize,
     pub unanchored: usize,
     pub pre_existing: usize,
@@ -81,6 +87,8 @@ pub fn craft_only(runs: &[Run], matched: &BTreeSet<String>) -> Vec<CraftOnly> {
 
 /// What one PR is matched over.
 pub struct Input<'a> {
+    /// `--repo`, `owner/name`.
+    pub repo: &'a str,
     pub pr: &'a PrView,
     pub comments: &'a [Comment],
     pub records: &'a [Obj],
@@ -96,7 +104,8 @@ pub struct Input<'a> {
 pub fn match_pr(p: &Patterns, i: &Input<'_>) -> PrMatch {
     let o = i.options;
     let parsed = parse_findings(p, i.pr, i.comments, o);
-    let runs = branch_runs(i.records, i.pr, i.projects);
+    let by_branch = i.pr.head_in(i.repo);
+    let runs = branch_runs(i.records, i.pr, i.projects, by_branch);
     let replies = status_replies(p, i.comments, o.reviewers, o.marked);
     let empty = Obj::new();
     let results: Vec<Matched> = parsed
@@ -144,9 +153,12 @@ pub fn match_pr(p: &Patterns, i: &Input<'_>) -> PrMatch {
         .collect();
     PrMatch {
         head: i.pr.head_ref.clone(),
+        repo: i.repo.to_owned(),
+        head_repo: i.pr.head_repo.clone(),
+        by_branch,
         commits: i.pr.commits.len(),
         reviewers: o.reviewers.to_vec(),
-        marked: o.marked,
+        marked: o.marked.to_vec(),
         excluded: parsed.excluded,
         unanchored: parsed.unanchored,
         pre_existing: parsed.pre_existing,

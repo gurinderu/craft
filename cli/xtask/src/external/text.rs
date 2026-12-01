@@ -61,9 +61,49 @@ pub fn dash_num(v: Option<f64>) -> String {
     v.map_or_else(|| "-".to_owned(), number_text)
 }
 
+/// `s` safe to print on a terminal: each control character (C0, DEL, C1), line or paragraph separator and
+/// bidirectional formatting character escaped as Rust writes it (`\n`, `\u{1b}`), every other character as it is.
+pub fn shown(s: &str) -> String {
+    let unsafe_char = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if unsafe_char(c) {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{date_ms, round3, run_time, slice16, to_fixed3};
+    use super::{date_ms, round3, run_time, shown, slice16, to_fixed3};
+
+    #[test]
+    fn shown_text_escapes_what_a_terminal_would_act_on_and_keeps_the_rest() {
+        assert_eq!(
+            shown("a\u{1b}[2Jb\tc\r\nd\u{7f}\u{9b}"),
+            "a\\u{1b}[2Jb\\tc\\r\\nd\\u{7f}\\u{9b}"
+        );
+        for c in [
+            '\u{061c}', '\u{200e}', '\u{200f}', '\u{2028}', '\u{2029}', '\u{202a}', '\u{202e}',
+            '\u{2066}', '\u{2069}',
+        ] {
+            assert_eq!(
+                shown(&c.to_string()),
+                c.escape_default().to_string(),
+                "{c:?}"
+            );
+        }
+        assert_eq!(
+            shown("é 😀 \\ ` ' \" \u{2027} \u{202f} \u{2065} \u{206a}"),
+            "é 😀 \\ ` ' \" \u{2027} \u{202f} \u{2065} \u{206a}"
+        );
+    }
 
     #[test]
     fn to_fixed_rounds_the_exact_value_and_a_tie_up() {
