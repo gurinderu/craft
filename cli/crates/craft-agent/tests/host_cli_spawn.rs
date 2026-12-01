@@ -293,3 +293,21 @@ echo 'boom' >&2; exit 3"#;
         "{err:?}"
     );
 }
+
+#[tokio::test]
+async fn pi_failing_exit_whose_stream_ends_in_an_error_keeps_pis_error_not_the_partial_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat <<'JSON'
+{"type":"message_end","message":{"role":"assistant","provider":"p","model":"m","stopReason":"error","errorMessage":"You have hit your usage limit","content":[{"type":"text","text":"partial text"}]}}
+JSON
+exit 1"#;
+    let err = pi(script(dir.path(), "pi", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AgentError::Quit { code: Some(1), stdout, .. }
+            if stdout == "You have hit your usage limit"),
+        "{err:?}"
+    );
+}
