@@ -122,7 +122,12 @@ fn skill_discovery_reports_a_file_type_error() {
 #[test]
 fn the_closure_reports_metadata_errors_on_either_import_candidate() {
     let root = dir();
-    put(root.path(), "entry.ts", "import './mod.js'\n");
+    // A type-only import, the one a declaration file may satisfy.
+    put(
+        root.path(),
+        "entry.ts",
+        "/** @type {import('./mod.js').T} */\nlet t\n",
+    );
     let entries = strings(&["entry.ts"]);
     let check_loop = |name: &str| {
         let candidate = root.path().join(name);
@@ -145,13 +150,91 @@ fn the_closure_reports_metadata_errors_on_either_import_candidate() {
 #[test]
 fn an_import_candidate_that_is_a_directory_is_not_a_file() {
     let root = dir();
-    put(root.path(), "entry.ts", "import './mod.js'\n");
+    put(root.path(), "entry.ts", "type T = import('./mod.js').T\n");
     std::fs::create_dir(root.path().join("mod.js")).unwrap();
     put(root.path(), "mod.d.ts", "export {};\n");
     assert_eq!(
         module_closure(root.path(), &strings(&["entry.ts"])).unwrap(),
         ["entry.ts", "mod.d.ts"]
     );
+}
+
+#[test]
+fn a_declaration_file_satisfies_only_a_type_only_import() {
+    let root = dir();
+    put(root.path(), "mod.d.ts", "export type T = number\n");
+    put(root.path(), "other.d.ts", "export type O = number\n");
+    put(root.path(), "decl.d.ts", "export * from './other.js'\n");
+    for (text, more) in [
+        ("/** @type {import('./mod.js').T} */\nlet t\n", "mod.d.ts"),
+        ("type T = import('./mod.js').T\n", "mod.d.ts"),
+        ("let q: typeof import('./mod.js')\n", "mod.d.ts"),
+        ("export * from './decl.js'\n", ""),
+    ] {
+        put(root.path(), "entry.ts", text);
+        let got = module_closure(root.path(), &strings(&["entry.ts"]));
+        if more.is_empty() {
+            // A value import of a module that is only declared stays refused even when its declarations re-export.
+            assert_eq!(
+                got.unwrap_err(),
+                "entry.ts imports ./decl.js, which is not in the checkout",
+                "{text}"
+            );
+        } else {
+            assert_eq!(got.unwrap(), ["entry.ts", more], "{text}");
+        }
+    }
+    put(
+        root.path(),
+        "entry.ts",
+        "/** @type {import('./decl.js').D} */\nlet d\n",
+    );
+    assert_eq!(
+        module_closure(root.path(), &strings(&["entry.ts"])).unwrap(),
+        ["decl.d.ts", "entry.ts", "other.d.ts"]
+    );
+    for text in [
+        "import './mod.js'\n",
+        "export { T } from './mod.js'\n",
+        "await import('./mod.js')\n",
+    ] {
+        put(root.path(), "entry.ts", text);
+        assert_eq!(
+            module_closure(root.path(), &strings(&["entry.ts"])).unwrap_err(),
+            "entry.ts imports ./mod.js, which is not in the checkout",
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn an_import_that_climbs_out_of_the_checkout_is_refused() {
+    let scratch = dir();
+    let root = scratch.path().join("checkout");
+    put(scratch.path(), "outside.mjs", "");
+    put(&root, "p/i.mjs", "import '../../outside.mjs'\n");
+    assert_eq!(
+        module_closure(&root, &strings(&["p/i.mjs"])).unwrap_err(),
+        "p/i.mjs imports ../../outside.mjs, which resolves outside the checkout"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_skill_marker_is_reported_not_skipped() {
+    let root = dir();
+    put(root.path(), "skills/sample/notes.md", "notes");
+    let marker = root.path().join("skills/sample/SKILL.md");
+    std::os::unix::fs::symlink("SKILL.md", &marker).unwrap();
+    let cause = std::fs::metadata(&marker).unwrap_err();
+    let err =
+        super::skill_files(root.path(), &mut Vec::new(), std::fs::DirEntry::file_type).unwrap_err();
+    assert_eq!(err, format!("{}: {cause}", marker.display()));
+    // A skill directory with no marker at all is still passed over.
+    std::fs::remove_file(&marker).unwrap();
+    let mut out = Vec::new();
+    super::skill_files(root.path(), &mut out, std::fs::DirEntry::file_type).unwrap();
+    assert!(out.is_empty(), "{out:?}");
 }
 
 #[test]

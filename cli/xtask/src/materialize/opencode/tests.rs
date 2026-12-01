@@ -193,6 +193,42 @@ fn a_rerun_keeps_the_commit_and_its_tag_and_a_tag_already_elsewhere_is_refused()
         moved.err
     );
     assert_eq!(tagged_commit(root), prior_tag);
+    assert_eq!(
+        git(root, &["rev-parse", "b"]),
+        first,
+        "a tag that cannot be set leaves the branch where it was"
+    );
+}
+
+#[test]
+fn a_package_input_linked_outside_the_checkout_is_refused_and_one_inside_ships() {
+    let r = repo("1.2.3");
+    let root = r.path();
+    std::os::unix::fs::symlink("SKILL.md", root.join("skills/rust-review/inside.md")).unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "inside link"]);
+    let ran = run(root, &["--branch", "b", "--message", "m"]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert_eq!(
+        git(root, &["show", "b:skills/rust-review/inside.md"]),
+        "skill"
+    );
+    let first = git(root, &["rev-parse", "b"]);
+    let outside = dir();
+    put(outside.path(), "secret.md", "secret");
+    let link = "skills/rust-review/outside.md";
+    std::os::unix::fs::symlink(outside.path().join("secret.md"), root.join(link)).unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "outside link"]);
+    let ran = run(root, &["--branch", "b", "--message", "m"]);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert!(
+        ran.err.contains(link) && ran.err.contains("outside the checkout"),
+        "{}",
+        ran.err
+    );
+    assert_eq!(git(root, &["rev-parse", "b"]), first);
+    assert_eq!(tagged_commit(root), first);
 }
 
 #[test]
@@ -223,6 +259,24 @@ fn a_manifest_without_a_version_is_refused_before_any_branch() {
     assert_eq!(git(r.path(), &["branch", "--list", "b"]), "");
     put(r.path(), ".release-please-manifest.json", "{\".\":\"\"}");
     release_version(r.path()).unwrap_err();
+}
+
+#[test]
+fn a_manifest_linked_outside_the_checkout_is_refused_before_any_branch() {
+    let r = repo("1.2.3");
+    let root = r.path();
+    let outside = dir();
+    put(outside.path(), "manifest.json", "{\".\":\"9.9.9\"}");
+    let manifest = root.join(".release-please-manifest.json");
+    fs::remove_file(&manifest).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("manifest.json"), &manifest).unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "outside manifest"]);
+    let ran = run(root, &["--branch", "b", "--message", "m"]);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert!(ran.err.contains("outside the checkout"), "{}", ran.err);
+    assert_eq!(git(root, &["branch", "--list", "b"]), "");
+    assert_eq!(git(root, &["tag", "--list"]), "");
 }
 
 #[test]

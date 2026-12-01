@@ -9,12 +9,12 @@
 //! validator and the tests that run the packages read. The package child stays outside the checkout and must be absent
 //! or an empty directory: anything else there, a package laid before included, is refused untouched.
 
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 mod claude_code;
 mod commit;
+mod inputs;
 mod opencode;
 mod output;
 
@@ -62,7 +62,8 @@ pub fn run_claude_code(
     let done = ask(argv, CLAUDE_CODE).and_then(|ask| match ask {
         Ask::Lay(dir) => claude_code::lay(root, &dir).map(|copy| copy.display().to_string()),
         Ask::Commit { branch, message } => {
-            let made = commit::commit_branch(root, &branch, &message, &claude_code::lay)?;
+            let made =
+                commit::commit_branch(root, &branch, &message, &claude_code::lay, &|_| Ok(()))?;
             let at = if made.changed { "at" } else { "unchanged at" };
             Ok(format!("{CLAUDE_CODE}: {branch} {at} {}", made.commit))
         }
@@ -85,7 +86,10 @@ pub fn run_opencode(
                 opencode::TAG_PREFIX,
                 opencode::release_version(root)?
             );
-            let made = commit::commit_branch(root, &branch, &message, &opencode::lay)?;
+            // The tag is checked before the branch moves, so a tag that cannot be set leaves both refs where they were.
+            let made = commit::commit_branch(root, &branch, &message, &opencode::lay, &|made| {
+                commit::tag_settable(root, &tag, made).map(|_| ())
+            })?;
             commit::tag_at(root, &tag, &made.commit)?;
             let at = if made.changed { "at" } else { "unchanged at" };
             Ok(format!(
@@ -108,40 +112,6 @@ fn said(
         Ok(line) => writeln!(out, "{line}").map(|()| 0),
         Err(why) => writeln!(err, "{name}: {why}").map(|()| 1),
     }
-}
-
-/// `src` copied to `dst` through every symlink; a file keeps its mode, so an executable stays one in the commit.
-pub fn copy_dereferenced(src: &Path, dst: &Path) -> Result<(), String> {
-    let meta = fs::metadata(src).map_err(|e| format!("{}: {e}", src.display()))?;
-    if !meta.is_dir() {
-        return fs::copy(src, dst)
-            .map(|_| ())
-            .map_err(|e| format!("copying {} to {}: {e}", src.display(), dst.display()));
-    }
-    fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
-    for name in names(src)? {
-        copy_dereferenced(&src.join(&name), &dst.join(&name))?;
-    }
-    Ok(())
-}
-
-/// The entries of the directory `dir`, by name.
-fn names(dir: &Path) -> Result<Vec<String>, String> {
-    let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut out = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
-        let name = entry.file_name().into_string();
-        out.push(name.map_err(|n| {
-            format!(
-                "{}: a name that is not UTF-8: {}",
-                dir.display(),
-                n.display()
-            )
-        })?);
-    }
-    out.sort();
-    Ok(out)
 }
 
 #[cfg(test)]

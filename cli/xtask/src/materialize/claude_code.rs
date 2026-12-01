@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{copy_dereferenced, names};
+use super::inputs::{checkout_of, copy_dereferenced, names};
 
 pub const DELIVERY: &str = "integrations/claude-code";
 
@@ -15,9 +15,10 @@ pub const DELIVERY: &str = "integrations/claude-code";
 pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
     let delivery = root.join(DELIVERY);
     super::output::lay(root, into, "claude-code", |copy| {
+        let checkout = checkout_of(root)?;
         for name in names(&delivery)? {
             if name != "src" {
-                copy_dereferenced(&delivery.join(&name), &copy.join(&name))?;
+                copy_dereferenced(&checkout, &delivery.join(&name), &copy.join(&name))?;
             }
         }
         Ok(())
