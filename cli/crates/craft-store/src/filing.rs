@@ -12,6 +12,21 @@ pub(super) use io::{publish, retire, sync};
 #[path = "filing_replay.rs"]
 mod replaying;
 use replaying::replay;
+#[cfg(test)]
+#[path = "filing_crash.rs"]
+mod crash;
+
+/// Kills this process after the filing step `step` when a crash test's child asks for it
+/// (`filing_crash.rs`).
+#[cfg(test)]
+fn crash_after(step: &str) {
+    if std::env::var(crash::AFTER).is_ok_and(|s| s == step) {
+        #[cfg(unix)]
+        let _killed =
+            nix::sys::signal::kill(nix::unistd::Pid::this(), nix::sys::signal::Signal::SIGKILL);
+        std::process::abort();
+    }
+}
 
 fn named(root: &Path, name: &str) -> Result<PathBuf, StoreError> {
     if name.is_empty() || Path::new(name).file_name().is_none_or(|n| n != name) {
@@ -94,9 +109,13 @@ pub(super) fn commit(
         return Err(StoreError::Refused(conflict(file, &log)));
     }
     publish(&log, &Js::Obj(intent.clone()).compact(), false)?;
+    #[cfg(test)]
+    crash_after("intent");
     if !replay(store, &intent)? {
         return Err(StoreError::Refused(conflict(file, &log)));
     }
+    #[cfg(test)]
+    crash_after("intent-unlink");
     std::fs::remove_file(&log).map_err(|e| StoreError::io(&log, &e))?;
     sync(&root)
 }

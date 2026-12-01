@@ -1,0 +1,130 @@
+//! A writer killed after each of its filing steps, then a retry replayed twice: one record, one
+//! index row, each retry answered `already filed` (realm @nick/craft, #555, #556, #559). The child
+//! is this test binary run again on [`child_files_until_killed`], killed by [`super::crash_after`].
+use crate::finalize::{Asked, Said, finalize};
+use crate::git::GitId;
+use crate::js::{Js, Obj};
+use crate::write::Writing;
+use std::path::Path;
+use std::process::Command;
+
+/// The step the child dies after.
+pub(super) const AFTER: &str = "CRAFT_STORE_CRASH_AFTER";
+/// The store the child files into; absent, the child test does nothing.
+const STORE: &str = "CRAFT_STORE_CRASH_STORE";
+
+const STEPS: [&str; 7] = [
+    "intent",
+    "marker",
+    "verified",
+    "detail",
+    "index",
+    "proof",
+    "intent-unlink",
+];
+
+fn raw() -> Obj {
+    Obj::new()
+        .with("kind", Js::str("workflow"))
+        .with("name", Js::str("review"))
+        .with("verdict", Js::str("Approve"))
+}
+
+fn writing(store: &Path) -> Writing {
+    Writing {
+        store: store.into(),
+        project: "/p".into(),
+        workdir: store.into(),
+        session: String::new(),
+        git_id: GitId::default(),
+        observe: false,
+        craft_commit: None,
+        now: 0,
+    }
+}
+
+fn filed(store: &Path, retry: bool) -> Result<Said, crate::StoreError> {
+    let dir = store.join(".partial/run");
+    let mut said = Said::default();
+    finalize(
+        &raw(),
+        &writing(store),
+        Asked {
+            dir: dir.to_str().unwrap(),
+            retry,
+            ..Asked::default()
+        },
+        &mut said,
+    )?;
+    Ok(said)
+}
+
+#[test]
+fn child_files_until_killed() {
+    let Ok(store) = std::env::var(STORE) else {
+        return;
+    };
+    drop(filed(Path::new(&store), false));
+}
+
+fn details(store: &Path) -> usize {
+    std::fs::read_dir(store)
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".json")
+        })
+        .count()
+}
+
+fn killed_after(step: &str, store: &Path) {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "write::filing::crash::child_files_until_killed",
+            "--exact",
+            "--test-threads=1",
+        ])
+        .env(AFTER, step)
+        .env(STORE, store)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{step}: the child was not killed");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(out.status.signal(), Some(9), "{step}: {out:?}");
+    }
+    assert!(store.join(".filing-intents").exists(), "{step}");
+    // The dead child's lock, aged past stale as its owner never comes back to it.
+    if let Ok(lock) = std::fs::File::options()
+        .write(true)
+        .open(store.join(crate::lock::LOCK))
+    {
+        let then = std::time::SystemTime::now() - 2 * crate::lock::STALE;
+        lock.set_modified(then).unwrap();
+    }
+}
+
+#[test]
+fn a_writer_killed_after_each_filing_step_is_replayed_to_one_record_twice() {
+    for step in STEPS {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
+        killed_after(step, d.path());
+        for _ in 0..2 {
+            let said = filed(d.path(), true).unwrap();
+            assert!(
+                said.out.iter().any(|s| s.starts_with("already filed")),
+                "{step}: {said:?}"
+            );
+        }
+        assert_eq!(details(d.path()), 1, "{step}");
+        let intents = std::fs::read_dir(d.path().join(".filing-intents")).unwrap();
+        assert_eq!(intents.count(), 0, "{step}: the replayed intent is cleared");
+        let index = std::fs::read_to_string(d.path().join("index.jsonl")).unwrap();
+        assert_eq!(index.lines().count(), 1, "{step}: {index}");
+    }
+}

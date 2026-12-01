@@ -74,6 +74,11 @@ fn publish_using(
             .ok_or_else(|| StoreError::Refused("filing has no name".into()))?,
     );
     let result = prepared(&tmp, text, write).and_then(|()| {
+        // Staged and read back, not yet linked: the detail's window only, not an intent's or a proof's.
+        #[cfg(test)]
+        if !root.ends_with(super::INTENTS) && !root.ends_with(".finalize-proofs") {
+            super::crash_after("verified");
+        }
         if replace {
             std::fs::rename(&tmp, file)
         } else {
