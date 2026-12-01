@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Fallback, Plan, TASK_AGENT, deadline_ms, floor_ms, is_shipped, plan, shipped};
+use super::{Fallback, Plan, TASK_AGENT, agents, deadline_ms, floor_ms, is_shipped, plan, shipped};
 
 fn none(_: &str) -> bool {
     false
@@ -177,5 +177,34 @@ fn shipped_names_the_plugins_agents_and_nothing_else() {
     }
     for name in ["rust-reviewer", "no-such-agent", "team.reviewer"] {
         assert!(!is_shipped(name), "{name}");
+    }
+}
+
+#[test]
+fn every_agent_a_plan_names_is_one_the_claude_code_plugin_registers() {
+    // The plugin registers each `integrations/claude-code/agents/<name>.md` as `craft:<name>` by
+    // its frontmatter's name; a plan naming any other fails at launch and runs on the default
+    // agent, its rubric lost.
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../integrations/claude-code/agents"
+    );
+    let names: Vec<_> = agents().collect();
+    assert_eq!(names.len(), 6, "{names:?}");
+    for agent in names {
+        let bare = agent
+            .strip_prefix("craft:")
+            .unwrap_or_else(|| panic!("{agent} is not under the plugin's prefix"));
+        let path = format!("{dir}/{bare}.md");
+        let body = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let front = body
+            .strip_prefix("---\n")
+            .and_then(|b| b.split_once("\n---\n"))
+            .map(|(f, _)| f)
+            .unwrap_or_else(|| panic!("{path} has no frontmatter"));
+        assert!(
+            front.lines().any(|l| l == format!("name: {bare}")),
+            "{path} does not register as {agent}"
+        );
     }
 }
