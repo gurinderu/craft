@@ -51,10 +51,26 @@ test('runIfMain: the script Node was given runs on the arguments after it, print
   assert.equal(code, 3)
 })
 
-test("runIfMain: from the command line, a script exits with its run's code", () => {
-  const r = spawnSync(process.execPath, [path.resolve('integrations/shared', 'check-mutation-floor.mjs'), '--base', 'no-such-ref'], { encoding: 'utf8' })
+/**
+ * A script launched through runIfMain, in a directory of its own: its run exits 1, saying its arguments on stderr.
+ * @param {string} dir @returns {string} the script's path
+ */
+function launched(dir) {
+  const script = path.join(dir, 'launched.mjs')
+  const main = pathToFileURL(path.resolve('integrations/shared', 'script-main.mjs')).href
+  fs.writeFileSync(
+    script,
+    `import { runIfMain } from ${JSON.stringify(main)}\nawait runIfMain(import.meta.url, argv => ({ exitCode: 1, stdout: [], stderr: ['FAIL ' + argv.join(' ')] }))\n`,
+  )
+  return script
+}
+
+test("runIfMain: from the command line, a script exits with its run's code", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-script-main-'))
+  t.onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const r = spawnSync(process.execPath, [launched(dir), '--base', 'no-such-ref'], { encoding: 'utf8' })
   assert.equal(r.status, 1)
-  assert.match(r.stderr, /^FAIL the base no-such-ref is not a commit/m)
+  assert.match(r.stderr, /^FAIL --base no-such-ref$/m)
   assert.equal(r.stdout, '')
 })
 
@@ -66,9 +82,12 @@ test('runIfMain: a script path that does not exist is not run, and does not thro
 test('runIfMain: a script reached through a symlinked directory still runs and exits with its code', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-script-main-'))
   t.onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const real = path.join(dir, 'real')
+  fs.mkdirSync(real)
+  const script = launched(real)
   const link = path.join(dir, 'checkout')
-  fs.symlinkSync(process.cwd(), link, 'dir')
-  const r = spawnSync(process.execPath, [path.join(link, 'integrations/shared', 'check-mutation-floor.mjs'), '--base', 'no-such-ref'], { encoding: 'utf8' })
+  fs.symlinkSync(real, link, 'dir')
+  const r = spawnSync(process.execPath, [path.join(link, path.basename(script)), '--base', 'no-such-ref'], { encoding: 'utf8' })
   assert.equal(r.status, 1)
   assert.equal(r.stdout, '')
   assert.notEqual(r.stderr, '')
@@ -81,17 +100,17 @@ test('realOrResolved: a path that cannot be resolved to a real file is resolved 
 })
 
 // A throw the script does not catch must not take the lines it already said with it: they are written as
-// they arise. A copy of the checker whose plugin manifest is unreadable throws after its parse lines.
+// they arise. A script that says a line and then throws, launched beside a copy of this module.
 test('runIfMain: lines a script said before an uncaught throw still reach the stream', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-script-throw-'))
   t.onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }))
-  for (const sub of ['integrations/shared', 'integrations/claude-code/workflows', 'integrations/claude-code/.claude-plugin'])
-    fs.mkdirSync(path.join(dir, sub), { recursive: true })
-  for (const f of fs.readdirSync('integrations/shared').filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs')))
-    fs.copyFileSync(path.join('integrations/shared', f), path.join(dir, 'integrations/shared', f))
-  fs.writeFileSync(path.join(dir, 'integrations', 'claude-code', 'workflows', 'a.js'), 'export const meta = {}\n')
-  fs.writeFileSync(path.join(dir, 'integrations', 'claude-code', '.claude-plugin', 'plugin.json'), '{')
-  const r = spawnSync(process.execPath, [path.join(dir, 'integrations/shared', 'check-workflows.mjs')], { encoding: 'utf8' })
+  fs.copyFileSync(path.join('integrations/shared', 'script-main.mjs'), path.join(dir, 'script-main.mjs'))
+  const script = path.join(dir, 'throws.mjs')
+  fs.writeFileSync(
+    script,
+    "import { outputLines, runIfMain } from './script-main.mjs'\nawait runIfMain(import.meta.url, () => {\n  const o = outputLines()\n  o.stdout.push('ok    a.js')\n  JSON.parse('{')\n  return { exitCode: 0, ...o }\n})\n",
+  )
+  const r = spawnSync(process.execPath, [script], { encoding: 'utf8' })
   assert.notEqual(r.status, 0)
   assert.match(r.stdout, /^ok {4}a\.js$/m)
   assert.match(r.stderr, /SyntaxError|JSON/)

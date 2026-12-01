@@ -1,11 +1,11 @@
 // The run record of a review run (integrations/claude-code/src/review.js, integrations/shared/cli-review-steps.mjs) in the store's own format, so the
-// run-store report (integrations/shared/analyze-runs.mjs) and the ledger readers read it as they read review's. The `craft` binary
+// run-store report (`craft runs retro`) and the ledger readers read it as they read review's. The `craft` binary
 // files it itself (realm @nick/craft, nodes #456, #539) with its own store writer (cli/crates/craft-store), which builds
 // the checkpoints and the record as this file does and writes them as integrations/shared/craft-log-run.mjs does
 // (content/parity/store-cases.json, written from integrations/shared/binary-filing-replay.mjs, holds the two together): one start checkpoint once the binary has
 // read the diff, one more as each of its phases ends, then `finalize`, which folds them and files the run under the
 // branch and head the first observed (integrations/shared/craft-log-run.mjs, startIdentity) — what the external-findings
-// matcher selects a branch's runs by (integrations/shared/match-external-runs.mjs). The driver files through a logger agent only the
+// matcher selects a branch's runs by (cargo xtask match-external-findings, cli/xtask/src/external/runs.rs). The driver files through a logger agent only the
 // record of a run the binary never finished, and an argument's refusal. The record holds what the shared readers need: the verdict, the findings counted by severity, the changed files
 // no profile covered, what did not run, the round of the branch's chain and the binary's ledger: a row per reported
 // finding and per prior finding the round carried, each with its disposition; and, as review's record keeps them, the
@@ -58,8 +58,8 @@ const ledgerRow = f => ({
 const keptRow = r => ({ fp: fingerprint(r), ...r })
 
 /**
- * The binary's count of the findings going against memory as the record keeps it (integrations/shared/memory-contradiction.mjs): each
- * finding fingerprinted over the fields the binary names (`key`) as its ledger row is, so analyze-runs finds it in the
+ * The binary's count of the findings going against memory as the record keeps it (as the JavaScript `memory-contradiction.mjs` the binary replaced did): each
+ * finding fingerprinted over the fields the binary names (`key`) as its ledger row is, so `craft runs retro` finds it in the
  * branch's later round; null when the binary sent none.
  * @param {Record<string, unknown> | null | undefined} m @returns {Record<string, unknown> | null}
  */
@@ -179,7 +179,7 @@ export function cliRecord(o, { craftVersion, depth, strict, via, outputTokens, o
     name: ENGINE,
     driver: DRIVER,
     // The binary's run directory: a run stopped and resumed files a record per part, each naming it, which the store's
-    // readers fold into the run's finished record (integrations/shared/run-duplicates.mjs; cli/crates/craft-store/src/parts.rs).
+    // readers fold into the run's finished record (cli/crates/craft-store/src/parts.rs).
     cliRun: o.run ?? '',
     nested: via !== null,
     via,
@@ -190,7 +190,7 @@ export function cliRecord(o, { craftVersion, depth, strict, via, outputTokens, o
     // round records to build the next round on, and the record keeps the same ledger for the store's readers — on the
     // binary's own filing path (cli/crates/craft-store); the host is printed no ledger (realm @nick/craft, node #522).
     // `lensScope` as the engine's record names it (integrations/shared/review-record.mjs): a round over the fix commits alone is `delta`,
-    // which the external-findings matcher does not count as coverage of the whole diff (integrations/shared/match-external-runs.mjs).
+    // which the external-findings matcher does not count as coverage of the whole diff (cli/xtask/src/external/runs.rs).
     round: o.round ?? 1,
     lensScope: o.lensScope ?? 'full',
     reReview: o.reReview ?? null,
@@ -246,7 +246,8 @@ export function settledNotes(finished, lost, noteLoss, driver) {
 /**
  * The driver's side of a run's telemetry: `at(root)` names the plugin root the logger is located in once the run has
  * one; `heard(step)` takes what the binary's own write after that step did — its run directory and every write that
- * did not land; `told(lines)` writes said lost where no step was read (a brief status); `settled(finished)` the notes a finished run's answer carries, saying aloud a record the binary did
+ * did not land; `named(run)` the run directory a first step's unread output named, kept only when no run is known
+ * yet (a resume keeps its `run=`); `told(lines)` writes said lost where no step was read (a brief status); `settled(finished)` the notes a finished run's answer carries, saying aloud a record the binary did
  * not file; `missing(why)` those of a run whose record no one can file; `file(outcome)` files the record of a run the binary never finished into the directory its checkpoints
  * went to, `refusal(record)` a refused argument's record as it stands, and `notes()` the telemetry section the answer
  * carries when a write did not land. A lost write never fails the run.
@@ -301,6 +302,10 @@ export function cliRecorder(sb, { craftVersion, repo: given, run = '', depth, st
       keyed = true
     },
     keyed: () => keyed,
+    // named: the run directory a first step's unread output named, for the record when no step was read.
+    named: (/** @type {string} */ r) => {
+      if (!seen.run) seen = { ...seen, run: r }
+    },
     heard,
     told: (/** @type {string[]} */ lines) => toldLosses(lines, lost, sb.log),
     settled,

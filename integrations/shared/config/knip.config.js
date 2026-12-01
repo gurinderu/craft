@@ -13,14 +13,18 @@ const PLUGIN = 'integrations/opencode/plugin/'
 export default {
   // An export also used in its own module is surplus `export`, not dead code: not worth a red gate.
   ignoreExportsUsedInFile: true,
+  // `npm run gate` calls just, the gate's runner: a system tool (the dev shell, CI's setup-just), never an npm package.
+  ignoreBinaries: ['just'],
   eslint: { config: ['integrations/shared/config/eslint.config.mjs'] },
   vitest: { config: ['integrations/shared/config/vitest.config.mjs'] },
   workspaces: {
     '.': {
+      // opencode-install.test.mjs uses the POSIX mkfifo utility to create a real named pipe.
+      ignoreBinaries: ['mkfifo'],
       entry: [
         'integrations/claude-code/src/*.js!',
-        // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime) and
-        // integrations/shared/analyze-runs.mjs (run by hand): not imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.
+        // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime): not
+        // imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.
         ...SHIPPED_NODE_ENTRIES.filter(p => !p.startsWith(PLUGIN)).map(p => `${p}!`),
         // Run by CI's quality-delta job and by hand (AGENTS.md, "Commands"): a signal, not a gate. CI-only
         // with every devDependency installed, so not a consumer-side entry (integrations/shared/shipped-entries.mjs).
@@ -31,17 +35,13 @@ export default {
         'integrations/shared/mutation-issue.mjs!',
         // The gate's own checkers (CI workflow, package.json scripts).
         'integrations/shared/check-*.mjs!',
-        // The gate as one call (`npm run gate`, CI's test job): run, not imported.
-        'integrations/shared/gate.mjs!',
+        // The floor file's form, imported by integrations/shared/config/stryker.config.mjs — a file knip's Stryker plugin
+        // reads only outside production mode, so its import is not followed there.
+        'integrations/shared/mutation-floor.mjs!',
         // The engine build (`npm run build:engines`, the gate's check:engines): run, not imported.
         'integrations/shared/build-engines.mjs!',
         // The Claude Code plugin manifest validated on a materialized copy (`npm run check:plugin`): run, not imported.
         'integrations/shared/validate-plugin.mjs!',
-        // The release job's symlink-free Claude Code branch (.github/workflows/release-please.yml): run, not imported
-        // there; validate-plugin imports its materialize.
-        'integrations/shared/materialize-claude-code.mjs!',
-        // The release job's OpenCode 2.x package (.github/workflows/opencode-plugin.yml): run, not imported.
-        'integrations/shared/materialize-opencode.mjs!',
         // The lint gate's prerequisite check, imported by integrations/shared/config/eslint.config.mjs — a file knip's ESLint plugin
         // reads only outside production mode, so its import is not followed there.
         'integrations/shared/lint-prerequisites.mjs!',
@@ -58,6 +58,12 @@ export default {
         '!integrations/shared/logger-replay.mjs!',
         '!integrations/shared/binary-filing-replay.mjs!',
         '!integrations/shared/write-executable.mjs!',
+        // The launch-side memory reading the triage engine ran, kept for the tests of memory-recall.mjs's rules.
+        '!integrations/shared/memory-recall-launch.mjs!',
+        // The scripted `craft audit` the audit engine's tests drive.
+        '!integrations/shared/audit-engine-script.mjs!',
+        // The record-filing and stamp readers the tests read engines with; the gate's own are cli/xtask's.
+        '!integrations/shared/workflow-version.mjs!',
       ],
       // pi supplies its TUI module to the extensions it loads (integrations/pi/pi-extension.mjs, integrations/pi/pi-tui.d.ts; realm
       // @nick/craft, node #504): no dependency of this repository.
@@ -67,6 +73,8 @@ export default {
       // Loaded by opencode from plugins/craft-rust (integrations/opencode/install.sh links it there), not imported.
       entry: SHIPPED_NODE_ENTRIES.filter(p => p.startsWith(PLUGIN)).map(p => `${p.slice(PLUGIN.length)}!`),
       project: ['**/*.{ts,mjs,js}!'],
+      // light-agent.test.mjs uses the POSIX mkfifo utility to create a real named pipe.
+      ignoreBinaries: ['mkfifo'],
       // Pinned exactly beside @opencode-ai/plugin on purpose, though nothing imports it directly
       // (realm @nick/craft, node #124).
       // The UI modules OpenCode 2.x supplies to the TUI plugin it loads (tui/tui.mjs, opentui.d.ts; realm @nick/craft,

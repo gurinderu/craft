@@ -1,14 +1,8 @@
-// Which workflows must carry a `const CRAFT_VERSION = '…'` stamp, and whether they do.
-//
-// The set is DERIVED, never listed: a workflow needs a stamp exactly when it files its own run
-// record, and it files one by calling `logRun(...)` (the persister every record-filing workflow
-// imports from integrations/shared/run-logging.mjs). A hardcoded list would reproduce the very defect this guards — a new
-// record-filing workflow would simply be absent from it and thus silently exempt.
-//
-// A workflow that files nothing calls no logRun and is legitimately skipped; a version const there would be
-// dead code.
-//
-// A missing stamp is a FAILURE, not a skip: silence must never be readable as a pass.
+// Whether a workflow files its own run record, and the CRAFT_VERSION stamp it carries, as the JavaScript tests read
+// them (the record-filing roster in run-logging.test.mjs, the stamp the build lifts). The gate that holds every
+// record-filing workflow to the manifest's version is `cargo xtask check-workflows` (cli/xtask/src/workflows/version.rs),
+// whose test holds these two readers to its own through Node. A workflow files a record by calling `logRun(...)`, the
+// persister it imports from integrations/shared/run-logging.mjs: derived from the source, never listed.
 
 const CALLS_LOG_RUN = /(^|[^\w.])logRun\s*\(/m
 const VERSION_STAMP = /^const CRAFT_VERSION = '([^']*)'/m
@@ -22,35 +16,4 @@ export function filesRunRecord(src) {
 export function versionStamp(src) {
   const m = src.match(VERSION_STAMP)
   return m ? m[1] : null
-}
-
-// files: [{ name, src }]. Returns { failures: string[], oks: string[], skipped: string[] }.
-/**
- * @param {{ name: string, src: string }[]} files
- * @param {string} manifestVersion
- */
-export function checkVersionStamps(files, manifestVersion) {
-  const failures = []
-  const oks = []
-  const skipped = []
-  for (const { name, src } of files) {
-    const stamp = versionStamp(src)
-    if (!filesRunRecord(src)) {
-      if (stamp === null) {
-        skipped.push(name)
-        continue
-      }
-      // Stamped but files no record: still hold it to the manifest rather than ignoring it.
-    }
-    if (stamp === null) {
-      failures.push(
-        `${name} :: files a run record but carries no CRAFT_VERSION stamp (expected \`const CRAFT_VERSION = '${manifestVersion}' // x-release-please-version\`)`,
-      )
-    } else if (stamp !== manifestVersion) {
-      failures.push(`${name} :: CRAFT_VERSION '${stamp}' != plugin.json version '${manifestVersion}'`)
-    } else {
-      oks.push(`${name} CRAFT_VERSION ${stamp} matches the manifest`)
-    }
-  }
-  return { failures, oks, skipped }
 }

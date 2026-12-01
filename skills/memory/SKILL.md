@@ -91,7 +91,8 @@ when `scope` is the finding's own file: under a directory or `.` scope only the 
 words count, so give the file as scope whenever the finding has one. A gate tool's finding (lens
 `tool` or the tool's name — clippy-pedantic, semgrep, statix…) matches outright only when `toolRule`
 is the same as well: a record with another `toolRule` is not a candidate at all (two different lints a
-line apart are two findings, even under one catalog ruleId), and one without `toolRule` goes to the judge.
+line apart are two findings, even under one catalog ruleId), and one without `toolRule` goes to the judge. With the same `toolRule`, any two tool lenses count as
+one, so a record of lens `tool` meets the same rule's finding printed under `clippy-pedantic`.
 A gate tool's finding without `toolRule` (deadnix and fmt always) is told apart by its title alone: when
 the judge gives no verdict, only a record from a tool lens (or with no lens) with the very
 same title (case and spacing aside) in its scope — and, when both lines compare in one file, within 15 lines — sets it aside, never
@@ -257,7 +258,10 @@ above) on every launch. Passing `priorDecisions` never replaces that recall — 
 are **added** to the recalled ones (one per `id`; on a clash the recalled record wins, being the
 store's current state; a passed record the store withdrew or superseded is held back and named, unless it is dated later), and the report's `memory:` line names both parts. A session recalls for its own work as below; it passes records only when it
 holds some the store may not — rejections just read from PR threads, say — and never relies on
-passing to stand in for the engine's recall.
+passing to stand in for the engine's recall. **OpenCode is the exception:** there the engine's recall runs on
+a delegated read-only agent that cannot read an MCP store (its memory line reads `not read`), so the session
+recalls itself and always passes what it recalled, as the `prior-decisions` file of the `triage-findings`
+tool (a JSON list of the records in the shape below, e.g. `[{"kind":"rule","title":"…","scope":".","body":"…","date":"2026-05-01","author":"…","links":[]}]`).
 
 1. `recall(<no topic>, <each path of the diff>)` — `git diff --name-only <base>...HEAD`. Decisions
    and questions (`kind: decision`, `kind: question`) for those paths, and every project rule

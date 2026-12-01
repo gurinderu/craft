@@ -1,6 +1,6 @@
 // The form of integrations/shared/mutation-floor.json: the weekly Stryker run's floor (`break`) and what it is measured over
-// (`mutate`). Its own module, not the checker's: integrations/shared/config/stryker.config.mjs reads it, and the checker imports that
-// config — were the parser in the checker, running the checker would import itself through the config.
+// (`mutate`), as integrations/shared/config/stryker.config.mjs reads it. `cargo xtask check-mutation-floor` (cli/xtask) holds
+// the same form and imports that config through Node to compare what Stryker reads.
 import { parseJsonObject } from './json-object.mjs'
 
 export const FLOOR_FILE = 'integrations/shared/mutation-floor.json'

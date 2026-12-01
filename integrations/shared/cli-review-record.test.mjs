@@ -9,12 +9,10 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { run as analyzeRuns } from './analyze-runs.mjs'
 import { runEngine } from './engine-harness.mjs'
 import { asBinaryFiling } from './logger-replay.mjs'
 import { repoKey } from './repo-key.mjs'
 import { fingerprint } from './run-record.mjs'
-import { branchRuns } from './match-external-runs.mjs'
 import { reviewResult, verdictLine } from './rust-audit-verdict.mjs'
 import { cliDegraded } from './rust-audit-nested.mjs'
 import { limitInReport } from './limit-report.mjs'
@@ -112,7 +110,7 @@ test('a finished review files one record under the branch and head it started on
   assert.ok(!engine.logs.some(l => /telemetry/.test(l)), engine.logs.join('\n'))
 })
 
-test('the record carries the findings by severity, a ledger row each and the uncovered files; the run-store report reads it', async () => {
+test('the record carries the findings by severity, a ledger row each and the uncovered files', async () => {
   const { store, runDir } = await cliRun({ args: { depth: 'light' } })
   const file = fs.readdirSync(store).find(f => f.endsWith('.json'))
   const rec = JSON.parse(fs.readFileSync(path.join(store, String(file)), 'utf8'))
@@ -128,8 +126,6 @@ test('the record carries the findings by severity, a ledger row each and the unc
   )
   assert.deepEqual([rec.uncoveredFiles, rec.notRun, rec.base, rec.depth], [['app.py'], [], 'origin/main', 'light'])
   assert.equal(rec.cliRun, runDir, "the record names the binary's run directory, which a stopped part of the run names too")
-  const out = analyzeRuns([store], process.env).stdout.join('\n')
-  assert.match(out, /- review \(cli\): 1 run\(s\)/, out)
 })
 
 test('the answer opens with a verdict block the report readers parse, naming why when nothing was reviewed', async () => {
@@ -269,21 +265,16 @@ test("a re-review round files its round, the binary's ledger with each row's dis
 test('a round over the fix commits alone files lensScope delta, which the external-findings matcher does not count as coverage', async () => {
   const delta = await cliRun({ over: { round: 2, lensScope: 'delta' } })
   const full = await cliRun()
-  /** @param {{ store: string, repo: string, first: string }} r */
-  const runOf = r => {
+  // What the matcher (cargo xtask match-external-findings, cli/xtask/src/external/runs.rs) selects a run by and reads
+  // its scope from: the review's name, the project key and `lensScope`.
+  /** @param {{ store: string, repo: string }} r */
+  const recOf = r => {
     const file = fs.readdirSync(r.store).find(f => f.endsWith('.json'))
     const rec = JSON.parse(fs.readFileSync(path.join(r.store, String(file)), 'utf8'))
-    return branchRuns([rec], { headRefName: 'feat/x', commits: [{ oid: r.first }], reviews: [] }, new Set([repoKey(r.repo)]))
+    return [['review', 'cli-review'].includes(rec.name), rec.project === repoKey(r.repo), rec.lensScope]
   }
-  assert.deepEqual(
-    runOf(delta).map(r => r.delta),
-    [true],
-  )
-  assert.deepEqual(
-    runOf(full).map(r => r.delta),
-    [false],
-    'a first round, or a full re-scan, covers the whole diff',
-  )
+  assert.deepEqual(recOf(delta), [true, true, 'delta'])
+  assert.deepEqual(recOf(full), [true, true, 'full'], 'a first round, or a full re-scan, covers the whole diff')
 })
 
 test('fresh, delta and fullEvery reach `craft review start`; the binary picks the round to build on; a bad one runs nothing', async () => {
@@ -513,7 +504,7 @@ test('a lost submit whose run the binary did not finish is filed INCOMPLETE by t
   // Where it stood is the binary's to say: the phase its status names, nothing when it says none (realm @nick/craft, node #479).
   for (const [status, at] of /** @type {Array<[unknown, string]>} */ ([
     [statusSays({ record: 'none', finished: false }, false), ' (the binary reports phase verify)'],
-    [{ exitCode: 1, stdout: '', stderr: 'craft: no run' }, ''],
+    [{ exitCode: 0, stdout: '{"run":"/tmp/run-x","done":false}', stderr: '' }, ''],
   ])) {
     const run = await lostSubmit({ 'step:status': status })
     assert.deepEqual(
@@ -628,6 +619,25 @@ test('a finished run read only briefly, whose record did not land, has it filed 
   assert.match(still.report, /## ⚠️ Telemetry lost\n/)
   assert.match(still.report, /The run record can be filed again/)
 })
+
+for (const brief of [false, true])
+  test(`a known ${brief ? 'brief' : 'full'} ending survives refused re-filing and a refused repeated status`, async () => {
+    const refused = { exitCode: 1, stdout: '', stderr: 'Permission for this action was denied. The command was not run.' }
+    let asked = 0
+    const run = await lostSubmit({
+      'step:status': brief ? cutStatus() : statusSays({ record: 'failed', lost: ['record write failed'] }, true),
+      'step:brief': () => (asked++ ? refused : briefSays('failed')),
+      'step:refile': refused,
+    })
+    const verdict = verdictLine(run.report)
+    assert.ok(verdict)
+    assert.match(verdict, /^⛔ Block/)
+    assert.match(run.report, /Telemetry lost/)
+    assert.match(run.report, /The run record can be filed again/)
+    assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
+    assert.equal(run.calls.filter(c => c.label === 'step:brief').length, brief ? 2 : 0)
+    assert.ok(!run.calls.some(c => c.label === 'log-run'))
+  })
 
 test('a lost submit whose status the service agent returned empty or not at all is asked in brief, and files no INCOMPLETE twin', async () => {
   for (const status of [{ exitCode: 0, stderr: '', stdout: '' }, { ok: true }]) {

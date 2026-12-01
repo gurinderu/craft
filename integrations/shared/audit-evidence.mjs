@@ -6,10 +6,10 @@
 // can only stay green by saying what it did.
 //
 // It lives here, not in integrations/claude-code/src/rust-audit.js, so the logic is tested here (integrations/shared/audit-evidence.test.mjs
-// drives it, and the stitch test pins its marker to the parity gate's); the engine imports it.
+// drives it, and the parity gate's own test pins its phrase to this marker); the engine imports it.
 
-// The marker a review agent must emit before a passing verdict. Held IDENTICAL to the parity gate's
-// EVIDENCE.field[0] (integrations/shared/check-delivery-parity.mjs) by a tripwire in the test — the static half that
+// The marker a review agent must emit before a passing verdict. Held IDENTICAL to the phrase of the parity
+// gate's EVIDENCE group (cli/xtask/src/delivery_parity/tables.rs) by a tripwire in its test — the static half that
 // makes the rubrics carry the line and this runtime half that reads it must never disagree on what
 // the marker IS. No shipped code reads it (the reader anchors with EVIDENCE_LINE below): it is the
 // canon the tests pin writer and reader to, hence `@internal` — Knip's production run skips it.
@@ -18,7 +18,7 @@ export const EVIDENCE_MARKER = 'Evidence:'
 
 // The pattern hasEvidence anchors the marker with, at the first non-decoration column. EVIDENCE_MARKER
 // stays the canonical spelling WRITERS emit (the agent rubrics, EVIDENCE_RULE, the parity gate's
-// EVIDENCE.field[0]); the READER is deliberately more forgiving, because models vary the LABEL in ways
+// EVIDENCE phrase); the READER is deliberately more forgiving, because models vary the LABEL in ways
 // that do not change its meaning — case ('EVIDENCE:', 'evidence:') and a stray space before the colon
 // ('Evidence :') — the same realistic variance the decoration tolerance (node #38) answers on one axis,
 // left unaddressed on this one. Reader-tolerant-of-writer is safe; the reverse would demote honest work.

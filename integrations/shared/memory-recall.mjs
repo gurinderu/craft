@@ -44,7 +44,7 @@ import { render } from './content.mjs'
 import { pathEntries } from './memory-bounds.mjs'
 import memoryRecallTpl from '../../content/prompts/memory-recall.md'
 import memoryRecallSchema from '../../content/schemas/memory-recall.schema.json' with { type: 'json' }
-import { failedWhy, memoryDegradedNotes, notRead, recallNote } from './recall-degraded.mjs'
+import { failedWhy, memoryDegradedNotes, notRead, pinnedUnavailableNote, recallNote } from './recall-degraded.mjs'
 
 // The most changed paths one recall prompt lists; past it they are listed by directory (pathEntries), and
 // the report says so. It keeps the read-only recall agent's prompt and its searches bounded.
@@ -83,9 +83,10 @@ export function memoryRecallPrompt(paths, base) {
  * `rules` the project rules among the records, `covered` the findings a rule covered (set by the engine once applied);
  * `externals` the external-system records recalled beside them, never among `count`.
  * `queryError` the backend call the recall named as possibly failed, `recallDied` why its agent gave no answer, `truncated` what
- * the backend held past what was read, `recallDegraded` why a launcher's recall may not have read the whole store: each
- * makes the memory degraded (integrations/shared/recall-degraded.mjs).
- * @typedef {{ source: 'recalled' | 'launcher' | 'none', count: number, why: string, questions?: number, rules?: number, externals?: number, covered?: number, passed?: number, added?: number, derived?: number, derivedNamed?: string[], backend?: string, queryError?: string, truncated?: string, recallDied?: string, recallDegraded?: string }} MemorySource
+ * the backend held past what was read, `recallDegraded` why a launcher's recall may not have read the whole store,
+ * `pinnedUnavailable` why its agent could not reach the pinned backend: each makes the memory degraded
+ * (integrations/shared/recall-degraded.mjs).
+ * @typedef {{ source: 'recalled' | 'launcher' | 'none', count: number, why: string, questions?: number, rules?: number, externals?: number, covered?: number, passed?: number, added?: number, derived?: number, derivedNamed?: string[], backend?: string, queryError?: string, truncated?: string, recallDied?: string, recallDegraded?: string, pinnedUnavailable?: string }} MemorySource
  */
 /** @param {unknown} v @returns {string} */
 export const recallText = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
@@ -227,15 +228,17 @@ const truncatedTail = t => (t ? `; truncated — the backend held more than was 
 /**
  * The agent's `why`, its failed query appended, and the answer's degraded notes as the source keeps them.
  * @param {Record<string, unknown>} r @param {boolean} found
- * @returns {{ why: string, notes: { queryError?: string, truncated?: string } }}
+ * @returns {{ why: string, notes: { queryError?: string, truncated?: string, pinnedUnavailable?: string } }}
  */
 function recallNotes(r, found) {
   const why = recallText(r['why']) || 'no reason given'
   const queryError = recallNote(r['queryError'])
   const truncated = recallNote(r['truncated'])
+  // A failed query already says the store was not read; one note says so, not two.
+  const pinnedUnavailable = found || queryError ? '' : pinnedUnavailableNote(why)
   return {
     why: queryError ? failedWhy(why, queryError, found) : why,
-    notes: { ...(queryError ? { queryError } : {}), ...(truncated ? { truncated } : {}) },
+    notes: { ...(queryError ? { queryError } : {}), ...(truncated ? { truncated } : {}), ...(pinnedUnavailable ? { pinnedUnavailable } : {}) },
   }
 }
 
@@ -557,83 +560,6 @@ export function mergeAndRead(recalled, passed, parse, inactive = []) {
     blocked: block.refused,
     overrides: block.overrides,
   }
-}
-
-/**
- * The recall's answer merged RAW with the launcher's `priorDecisions` (mergeAndRead), read once by
- * `parse` (parsePriorDecisions) under its one cap: the decisions to apply, every refusal (a launcher's
- * argument that is no list still named), the refusals not already logged at launch (the recall's and
- * the cap's, and the passed records an inactive one holds back), and the source — its new count the
- * launcher's records applied that the recall did not hold, its why naming each newer passed record
- * applied over an inactive one.
- * @template {{ id: string, kind?: string, derived?: boolean }} D
- * @param {{ decisions: unknown[], memory: MemorySource, inactive?: InactiveRecord[] }} r @param {unknown} passedRaw @param {ParseDecisions<D>} parse
- * @returns {{ prior: { decisions: D[], refused: string[] }, recalledRefused: string[], memory: MemorySource }}
- */
-export function mergeRecall(r, passedRaw, parse) {
-  const alone = parse(passedRaw)
-  const { read: m, blocked, overrides } = mergeAndRead(r.decisions, Array.isArray(passedRaw) ? /** @type {unknown[]} */ (passedRaw) : [], parse, r.inactive)
-  const memory = withDerived(withPassed(acceptedMemory(r.memory, m.recalled), alone.decisions.length, m.passed), m.prior.decisions)
-  return {
-    prior: { decisions: m.prior.decisions, refused: [...(Array.isArray(passedRaw) ? [] : alone.refused), ...m.prior.refused, ...blocked] },
-    recalledRefused: [...m.prior.refused.filter(x => !x.startsWith('passed decision #')), ...blocked],
-    memory: overrides.length ? { ...memory, why: `${memory.why}; ${overrides.join('; ')}` } : memory,
-  }
-}
-
-/**
- * How a launching audit's forwarded list splits (`_memoryParts`): the first `recalled` records its
- * recall's, the next `passed` its launcher's; `accepted`, the launcher's records the audit's reader
- * accepted — the K its own memory line prints, so the nested line counts the same, and without it the
- * line names no K (realm @nick/craft, node #244). Anything off-shape, or not adding up to the list, is
- * ignored; an off-shape `accepted` alone.
- * @param {unknown} parts @param {unknown} list @returns {{ recalled: number, passed: number, accepted?: number } | null}
- */
-export function memoryParts(parts, list) {
-  const p = /** @type {Record<string, unknown>} */ (parts && typeof parts === 'object' ? parts : {})
-  const [a, b, k] = [partCount(p['recalled']), partCount(p['passed']), partCount(p['accepted'])]
-  if (!Array.isArray(list) || a == null || b == null || a + b !== list.length) return null
-  return k == null ? { recalled: a, passed: b } : { recalled: a, passed: b, accepted: k }
-}
-
-/** A count of `_memoryParts`: a non-negative integer, else null. @param {unknown} x @returns {number | null} */
-export function partCount(x) {
-  return Number.isInteger(x) && /** @type {number} */ (x) >= 0 ? /** @type {number} */ (x) : null
-}
-
-/**
- * The `priorDecisions` argument read at launch, and the source before any recall. A launcher that
- * already recalled and says how its list splits (`partsArg`) gets each refusal and the memory line
- * named by part; otherwise the list is read as one.
- * @template {{ id: string, kind?: string, derived?: boolean }} D
- * @param {unknown} raw @param {boolean} recalled `_recalled` @param {unknown} note `_memory` @param {unknown} partsArg `_memoryParts`
- * @param {ParseDecisions<D>} parse @returns {{ prior: { decisions: D[], refused: string[] }, memory: MemorySource }}
- */
-export function readLaunch(raw, recalled, note, partsArg, parse) {
-  const parts = recalled ? memoryParts(partsArg, raw) : null
-  if (!parts) {
-    const prior = parse(raw)
-    return { prior, memory: withDerived(acceptedMemory(initialMemory(prior.decisions.length, recalled, note), prior.decisions), prior.decisions) }
-  }
-  const m = parseMerged(/** @type {unknown[]} */ (raw), parts.recalled, parse)
-  return {
-    prior: m.prior,
-    memory: withDerived(withPassed(acceptedMemory(initialMemory(0, true, note), m.prior.decisions), parts.accepted ?? 0, m.passed), m.prior.decisions),
-  }
-}
-
-/**
- * A recalled source (by this engine or the launching one) once parsePriorDecisions read its list: the
- * count is the records it accepted, the questions among them counted apart; the refused are named in their own section.
- * @param {MemorySource} m @param {Array<{ kind?: string }>} accepted @returns {MemorySource}
- */
-export function acceptedMemory(m, accepted) {
-  if (m.source === 'none') return m
-  /** @type {MemorySource} */
-  const out = { ...m, count: accepted.length }
-  delete out.questions
-  delete out.rules
-  return { ...out, ...kindCounts(accepted.filter(d => d.kind === 'question').length, accepted.filter(d => d.kind === 'rule').length) }
 }
 
 /**

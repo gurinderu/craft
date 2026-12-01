@@ -1,5 +1,5 @@
 // Cross-engine pin for the work-evidence gate (invariant #53). The delivery-parity gate
-// (integrations/shared/check-delivery-parity.mjs) compares the two agent RUBRIC deliveries, but nothing compared the
+// (`cargo xtask check-delivery-parity`, cli/xtask/src/delivery_parity.rs) compares the two agent RUBRIC deliveries, but nothing compared the
 // two runtime ENGINES — so the gate reached the Claude Code engine (workflows/rust-audit.js →
 // integrations/shared/audit-evidence.mjs) and not the opencode one (integrations/opencode/plugin/run-record.mjs), and CI stayed
 // green. This test drives ONE scenario — a self-reported green with no `Evidence:` line — through both

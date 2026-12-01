@@ -3,14 +3,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { ROOT } from './repo-root.mjs'
-import { materialize } from './materialize-claude-code.mjs'
+import { spawnSync } from 'node:child_process'
+import { layOut } from './laid-out.mjs'
 import { binaryName } from './craft-bin.mjs'
-import { layPackage } from './opencode-package.mjs'
-import { checkMutationFloor, floorProblems } from './check-mutation-floor.mjs'
 import { historicalIdentity, layoutPath } from './layout-paths.mjs'
-import { run as boundary } from './check-js-boundary.mjs'
 import { functionsFromMessages, isEngineFile, COMPLEXITY, VALUE } from './quality-tally.mjs'
 
 function temporary() {
@@ -20,7 +16,7 @@ function temporary() {
 }
 
 test('the isolated Claude Code package runs its commands and resolves every engine map source', () => {
-  const root = materialize(ROOT, temporary())
+  const root = layOut('claude-code', temporary())
   assert.equal(fs.existsSync(path.join(root, 'src')), false)
   assert.equal(fs.existsSync(path.join(root, 'lib')), false)
   const manifest = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin/plugin.json'), 'utf8'))
@@ -65,7 +61,7 @@ test('the isolated Claude Code package runs its commands and resolves every engi
 })
 
 test('the isolated OpenCode package includes the dynamically loaded writer lock and shell helpers', () => {
-  const root = layPackage(ROOT, temporary())
+  const root = layOut('opencode', temporary())
   const script = `
     import fs from 'node:fs';
     import path from 'node:path';
@@ -93,38 +89,6 @@ test('the isolated OpenCode package includes the dynamically loaded writer lock 
   for (const f of ['craft-fetch.sh', 'craft-fetch-http.sh']) assert.ok(fs.existsSync(path.join(root, 'integrations/shared', f)))
 })
 
-test('the historical floor is read from lib and still refuses a lower floor, missing pi or a new exclusion', async () => {
-  const root = temporary()
-  /** @param {string[]} args */
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-  git('init', '-q')
-  fs.mkdirSync(path.join(root, 'lib'))
-  const old = { break: 70, mutate: ['lib/**/*.mjs', '!lib/**/*.test.mjs'] }
-  fs.writeFileSync(path.join(root, 'lib/mutation-floor.json'), JSON.stringify(old))
-  git('add', '.')
-  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
-  fs.mkdirSync(path.join(root, 'integrations/shared/config'), { recursive: true })
-  const floor = {
-    break: 70,
-    mutate: [
-      'integrations/shared/**/*.mjs',
-      'integrations/pi/pi-extension.mjs',
-      '!integrations/shared/config/**',
-      '!integrations/shared/fixtures/**',
-      '!integrations/shared/**/*.test.mjs',
-    ],
-  }
-  fs.writeFileSync(path.join(root, 'integrations/shared/mutation-floor.json'), JSON.stringify(floor))
-  fs.writeFileSync(
-    path.join(root, 'integrations/shared/config/stryker.config.mjs'),
-    "import fs from 'node:fs'; const f = JSON.parse(fs.readFileSync(new URL('../mutation-floor.json', import.meta.url))); export default {mutate:f.mutate, thresholds:{break:f.break}}",
-  )
-  assert.deepEqual(await checkMutationFloor(root, 'HEAD'), [])
-  assert.ok(floorProblems({ ...floor, break: 69 }, old).length)
-  assert.ok(floorProblems({ ...floor, mutate: floor.mutate.filter(g => !g.includes('pi-extension')) }, old).length)
-  assert.ok(floorProblems({ ...floor, mutate: [...floor.mutate, '!integrations/shared/review-*.mjs'] }, old).length)
-})
-
 test('old and new checkouts select their own layout and known relocation identities compare alike', () => {
   const root = temporary()
   assert.equal(layoutPath(root, 'integrations/shared/config/eslint.config.mjs', 'eslint.config.mjs'), 'eslint.config.mjs')
@@ -144,14 +108,4 @@ test('old and new checkouts select their own layout and known relocation identit
     ).functions[0]?.key
   })
   assert.equal(keys[0], keys[1])
-})
-
-test('a tracked JavaScript file outside integrations fails the boundary assertion', () => {
-  const root = temporary()
-  execFileSync('git', ['init', '-q'], { cwd: root })
-  fs.writeFileSync(path.join(root, 'outside.js'), '')
-  execFileSync('git', ['add', 'outside.js'], { cwd: root })
-  assert.equal(boundary([], {}, root).exitCode, 1)
-  fs.rmSync(path.join(root, 'outside.js'))
-  assert.equal(boundary([], {}, root).exitCode, 1, 'a missing working file is still tracked until its deletion is staged')
 })
