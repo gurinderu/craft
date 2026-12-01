@@ -212,3 +212,98 @@ fn the_observations_of_one_submit_are_not_written_back_by_a_later_round_one_note
         "the resumed session's round 1 is kept"
     );
 }
+
+#[test]
+fn a_note_waits_while_another_holds_the_runs_lock_and_lands_once_it_is_let_go() {
+    let (r, first) = started();
+    let id = first_id(&first);
+    let fell = serde_json::json!([
+        {"id": id, "on": "named", "agent": RUST, "got": "empty"},
+        {"id": id, "on": "default", "agent": RUST},
+    ]);
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(r.run.join("host-observed.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let began = std::time::Instant::now();
+    let note = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args([
+            "triage",
+            "note",
+            "--run",
+            r.at(),
+            "--observed",
+            &obs(1, &fell),
+        ])
+        .env("HOME", &r.home)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        !r.run.join("host-observed.json").exists(),
+        "nothing written while the lock is held"
+    );
+    drop(lock);
+    let out = note.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(began.elapsed() >= std::time::Duration::from_millis(300));
+    assert!(
+        r.run.join("host-observed.json").exists(),
+        "kept once let go"
+    );
+    let kept: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(kept["kept"].as_array().unwrap().len(), 1, "{kept}");
+}
+
+#[test]
+fn a_submit_waits_while_another_holds_the_runs_lock_and_lands_once_it_is_let_go() {
+    let (r, first) = started();
+    let id = first_id(&first);
+    let late = serde_json::json!([{"id": id, "on": "named", "agent": LEAN, "got": "deadline"}]);
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(r.run.join("host-observed.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let submit = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args([
+            "triage",
+            "submit",
+            "--run",
+            r.at(),
+            "--observed",
+            &obs(1, &late),
+        ])
+        .env("HOME", &r.home)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(
+        r.task(&id)["state"],
+        "pending",
+        "nothing submitted while the lock is held"
+    );
+    drop(lock);
+    let out = submit.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(r.task(&id)["abandoned"], true, "{}", r.task(&id));
+}

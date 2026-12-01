@@ -9,24 +9,36 @@ use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use craft_step::claude::{self, Taken};
+use craft_step::claude;
 use serde_json::Value;
 
-/// What the driver's `observed` come to for the run in `run`, before its submit (a `resume`, in
-/// another Workflow session); observations it cannot read only add a note saying so.
+/// A kind's submit as the Claude Code driver runs it: what it saw of the round taken (`resume`, in
+/// another Workflow session — observations it cannot read only add a note saying so), the kind's
+/// `commit` given the tasks abandoned at their deadline, the observations forgotten and the next
+/// step's tasks planned. The run's lock is held throughout: a note step landing meanwhile waits,
+/// rather than write notes the kind's step takes nothing of and then forgets.
 ///
 /// # Errors
-/// When what they come to cannot be kept in the run.
-pub(crate) fn taken(run: &Path, observed: Option<&str>, resume: bool) -> Result<Taken> {
-    claude::submitting(run, observed, resume)
-        .with_context(|| format!("taking the driver's observations in {}", run.display()))
+/// When the run's lock or the observations cannot be taken, or as `commit`.
+pub(crate) fn submit(
+    run: &Path,
+    observed: Option<&str>,
+    resume: bool,
+    commit: impl FnOnce(&[String]) -> Result<Value>,
+) -> Result<Value> {
+    let held = claude::lock::hold(run)
+        .with_context(|| format!("taking the run's lock in {}", run.display()))?;
+    let taken = claude::submitting(&held, run, observed, resume)
+        .with_context(|| format!("taking the driver's observations in {}", run.display()))?;
+    let step = commit(&taken.abandoned)?;
+    claude::submitted(run);
+    let step = planned(step, false, taken.log);
+    drop(held);
+    Ok(step)
 }
 
-/// The submit's `step` with its observations forgotten, its tasks planned and `log` said.
-pub(crate) fn submitted(run: &Path, step: Value, log: Vec<String>) -> Value {
-    claude::submitted(run);
-    planned(step, false, log)
-}
+#[cfg(test)]
+mod tests;
 
 /// `step` with each pending task's plan, and `log` for the driver to say (`hostLog`); `fresh`, the
 /// run's first step. The step is in the run already: a launch-plan memo that cannot be saved is

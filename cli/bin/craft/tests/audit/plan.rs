@@ -150,6 +150,7 @@ fn a_resume_tries_again_the_agent_an_earlier_session_retired() {
         r#"{{"round":1,"tasks":[{{"id":"{id}","on":"named","agent":"craft:review-task","got":"threw","said":"Error: Agent type 'craft:review-task' not found"}},{{"id":"{id}","on":"default","agent":"craft:review-task","got":"empty"}}]}}"#
     );
     let retried = submit(&s, &["--observed", &fell]);
+    assert!(!plans(&retried).is_empty(), "{retried}");
     for (task, plan) in plans(&retried) {
         assert_eq!(plan["agent"], Value::Null, "{task}: {plan}");
         assert_eq!(plan["insteadOf"], "craft:review-task", "{task}: {plan}");

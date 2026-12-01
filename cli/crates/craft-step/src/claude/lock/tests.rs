@@ -80,16 +80,18 @@ fn a_child_process_holds_the_lock() {
 #[test]
 fn a_holder_that_dies_frees_the_lock() {
     let d = tempfile::tempdir().unwrap();
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "claude::lock::tests::a_child_process_holds_the_lock",
-            "--test-threads=1",
-        ])
-        .env(CHILD, d.path())
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut child = Killed(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "claude::lock::tests::a_child_process_holds_the_lock",
+                "--test-threads=1",
+            ])
+            .env(CHILD, d.path())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
     let began = Instant::now();
     while !d.path().join("held").exists() {
         assert!(
@@ -99,9 +101,19 @@ fn a_holder_that_dies_frees_the_lock() {
         std::thread::sleep(Duration::from_millis(10));
     }
     why(hold_within(d.path(), SHORT).unwrap_err());
-    child.kill().unwrap();
-    child.wait().unwrap();
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
     drop(hold_within(d.path(), Duration::from_secs(5)).unwrap());
+}
+
+/// A child process killed however the test ends, so a failing assertion leaves none behind.
+struct Killed(std::process::Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _gone = self.0.kill();
+        let _reaped = self.0.wait();
+    }
 }
 
 #[cfg(unix)]

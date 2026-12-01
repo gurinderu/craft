@@ -125,10 +125,18 @@ pub fn noting(
 /// may be weaker than it reads. A `resume` is another Workflow session: the agents an earlier one
 /// could not launch are tried again, and its rounds count from one.
 ///
+/// The caller holds the run's lock (`_held`) from here until the kind's step has taken the notes
+/// and [`submitted`] forgot the observations: a note landing in between would write what the step
+/// then forgets.
+///
 /// # Errors
 /// When the notes or the observations cannot be written.
-pub fn submitting(dir: &Path, observed: Option<&str>, resume: bool) -> Result<Taken, HostError> {
-    let _held = lock::hold(dir)?;
+pub fn submitting(
+    _held: &lock::Held,
+    dir: &Path,
+    observed: Option<&str>,
+    resume: bool,
+) -> Result<Taken, HostError> {
     let (given, unread) = read(observed);
     let mut memo = memo::load(dir);
     let was = memo.clone();
