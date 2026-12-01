@@ -191,3 +191,17 @@ fn a_later_simple_command_is_read_too_and_quotes_do_not_cut_it() {
     let t = hit("x=\"a \\\"q\\\" b\" gh pr comment 4 -b \"$x\"\n");
     assert_eq!(t.selector.as_deref(), Some("4"));
 }
+
+#[test]
+fn only_a_shell_variable_s_assignment_stands_in_front_of_gh() {
+    for command in ["_X=1 gh pr comment 7", "A_1=x env gh pr comment 7"] {
+        assert_eq!(hit(command), target(Some("7"), None), "{command}");
+    }
+    for command in [
+        "1X=2 gh pr comment 7",
+        "-X=1 gh pr comment 7",
+        "A-B=1 gh pr comment 7",
+    ] {
+        assert_eq!(recognize(command), None, "{command}: the command is not gh");
+    }
+}
