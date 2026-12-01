@@ -49,33 +49,36 @@ mod tests {
         serde_json::from_value::<Model>(json!("gpt")).unwrap_err();
     }
 
-    /// The Claude Code agent each kind must launch as: a variant added to the enum fails to
-    /// compile here until it is named, and then fails the walk below until it is in `EVERY`.
-    fn claude_code_name(kind: AgentKind) -> &'static str {
-        match kind {
-            AgentKind::RustReviewer => "craft:rust-reviewer",
-            AgentKind::NixReviewer => "craft:nix-reviewer",
-            AgentKind::RustSecurityScanner => "craft:rust-security-scanner",
-            AgentKind::RustMiri => "craft:rust-miri",
-            AgentKind::RustArchitectureReviewer => "craft:rust-architecture-reviewer",
-        }
+    /// Each kind with the Claude Code agent it must launch as, from one list of arms: the match it
+    /// makes has no wildcard, so a variant added to the enum fails to compile until it is named
+    /// here, and naming it puts it in `EVERY` too.
+    macro_rules! every_kind {
+        ($($kind:ident => $name:literal),+ $(,)?) => {
+            fn claude_code_name(kind: AgentKind) -> &'static str {
+                match kind {
+                    $(AgentKind::$kind => $name),+
+                }
+            }
+
+            const EVERY: &[AgentKind] = &[$(AgentKind::$kind),+];
+        };
     }
 
-    const EVERY: [AgentKind; 5] = [
-        AgentKind::RustReviewer,
-        AgentKind::NixReviewer,
-        AgentKind::RustSecurityScanner,
-        AgentKind::RustMiri,
-        AgentKind::RustArchitectureReviewer,
-    ];
+    every_kind! {
+        RustReviewer => "craft:rust-reviewer",
+        NixReviewer => "craft:nix-reviewer",
+        RustSecurityScanner => "craft:rust-security-scanner",
+        RustMiri => "craft:rust-miri",
+        RustArchitectureReviewer => "craft:rust-architecture-reviewer",
+    }
 
     #[test]
     fn every_agent_kind_is_planned_on_its_own_craft_agent_in_claude_code() {
         use craft_step::claude::plan::{Fallback, is_shipped, plan, shipped};
         let named: std::collections::BTreeSet<_> =
-            EVERY.into_iter().map(claude_code_name).collect();
+            EVERY.iter().copied().map(claude_code_name).collect();
         assert_eq!(named.len(), EVERY.len(), "each kind listed once");
-        for kind in EVERY {
+        for &kind in EVERY {
             let token = json!(kind);
             let token = token.as_str().unwrap();
             let name = claude_code_name(kind);
