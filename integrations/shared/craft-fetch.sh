@@ -97,8 +97,10 @@ craft_current() {
 
 # 0 when version $1 is above version $2, both <major>.<minor>.<patch> by number; 1 otherwise, or when either is not one.
 _cf_above() {
-  case $1 in '' | *[!0-9.]*) return 1 ;; esac
-  case $2 in '' | *[!0-9.]*) return 1 ;; esac
+  case $1$2 in
+    *[!0-9.]*) return 1 ;;
+  esac
+  [ -n "$1" ] && [ -n "$2" ] || return 1
   _cf_a=$1.
   _cf_b=$2.
   while [ -n "$_cf_a$_cf_b" ]; do
