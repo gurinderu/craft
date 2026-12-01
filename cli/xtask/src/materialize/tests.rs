@@ -6,6 +6,7 @@ use super::claude_code::lay as lay_claude_code;
 use super::{Ask, CLAUDE_CODE, ask, run_claude_code};
 use crate::scratch::{self, Ran, dir, git, put};
 
+mod ownership;
 mod release;
 
 /// A repository whose delivery reaches shared directories through symlinks, as integrations/claude-code does.
@@ -23,7 +24,7 @@ fn repo() -> tempfile::TempDir {
     put(
         root,
         "integrations/claude-code/.claude-plugin/plugin.json",
-        "{\"version\":\"1.0.0\"}",
+        "{\"name\":\"craft\",\"version\":\"1.0.0\"}",
     );
     put(
         root,

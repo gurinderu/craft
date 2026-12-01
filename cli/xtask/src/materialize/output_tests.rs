@@ -134,6 +134,34 @@ pub(super) fn retry(root: &Path, host: &str, needed: &str, manifest: &str, run: 
     assert_eq!(fs::read_dir(into).unwrap().count(), 1);
 }
 
+/// A destination this tool did not lay, `plant` filling it, is refused by its path, nothing in it or beside it touched.
+pub(super) fn foreign(root: &Path, host: &str, run: Run, plant: impl FnOnce(&Path)) {
+    let scratch = dir();
+    let into = scratch.path().join("into");
+    let package = into.join(host);
+    fs::create_dir_all(&package).unwrap();
+    plant(&package);
+    let before = snapshot(scratch.path());
+    let ran = run(root, &["--lay", into.to_str().unwrap()]);
+    assert_eq!(ran.code, 1, "unexpected success: {}", ran.out);
+    assert!(
+        ran.err.contains(&package.display().to_string()),
+        "{}",
+        ran.err
+    );
+    assert_eq!(snapshot(scratch.path()), before);
+}
+
+/// An empty directory at the destination is taken: there is nothing in it to lose.
+pub(super) fn empty(root: &Path, host: &str, manifest: &str, run: Run) {
+    let scratch = dir();
+    let into = scratch.path();
+    fs::create_dir(into.join(host)).unwrap();
+    laid(run, root, into, host);
+    assert!(into.join(host).join(manifest).is_file());
+    assert_eq!(fs::read_dir(into).unwrap().count(), 1, "no stage left");
+}
+
 pub(super) fn overlap(root: &Path, host: &str, run: Run) {
     let scratch = dir();
     let alias = scratch.path().join("alias");

@@ -11,7 +11,7 @@ fn checkout() -> &'static Path {
 }
 
 /// A repository with the smallest package the layout accepts, at release `version`.
-fn repo(version: &str) -> tempfile::TempDir {
+pub(in crate::materialize) fn repo(version: &str) -> tempfile::TempDir {
     let d = dir();
     let root = d.path();
     for (f, text) in [
