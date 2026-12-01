@@ -946,3 +946,22 @@ test('a plugin link naming some opencode/plugin directory is trusted only when i
   assert.equal(linkOf('plugins/craft-rust'), path.join(dotfiles, 'opencode', 'plugin'), "not a craft checkout: its link stays the user's")
   assert.doesNotMatch(output, /\(stale\)|no longer ships/)
 })
+
+test("this checkout's own pre-move agent link is craft's: a dropped agent is kept and named (issue 602)", () => {
+  put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+  // No plugin link names this checkout: its pre-move layout is craft's by itself.
+  preLink('agents/rust-older.md', path.join(at.repo, 'opencode', 'agents', 'rust-older.md'))
+  keeps(() => install(), ['agents/rust-older.md'])
+  assert.equal(linkOf('agents/rust-older.md'), path.join(at.repo, 'opencode', 'agents', 'rust-older.md'))
+})
+
+test('a previous checkout pulled past the move is still a craft checkout: its skill links are repointed (issue 602)', () => {
+  const previous = path.join(at.dir, 'previous')
+  put(path.join(previous, 'integrations', 'opencode', 'install.sh'))
+  put(path.join(previous, 'skills', 'tdd', 'SKILL.md'))
+  preLink('plugins/craft-rust', path.join(previous, 'opencode', 'plugin'))
+  preLink('skills/tdd', path.join(previous, 'skills', 'tdd'))
+  const output = both()
+  assert.equal(linkOf('skills/tdd'), path.join(at.repo, 'skills', 'tdd'))
+  assert.equal(linkOf('plugins/craft-rust'), null, output)
+})
