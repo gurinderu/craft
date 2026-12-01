@@ -26,8 +26,9 @@ else
   TARGET="$PWD/.opencode"
 fi
 
-# Idempotent symlink: repoint if wrong, leave alone if already correct, never clobber a real file.
-# An agent registration is never repointed: an editor may save its own agent there after the check (#828).
+# Idempotent symlink: repoint craft's own if wrong, leave alone if already correct, never clobber a real file or a
+# link that is not craft's (#831). An agent registration is never repointed: an editor may save its own agent there
+# after the check (#828).
 MADE=()  # every destination this run links, so the stale-link pass below knows what is current
 PENDING=()  # agent registrations this run would change: each is kept for its owner to remove
 link() {  # link <source> <destination>
@@ -43,11 +44,37 @@ link() {  # link <source> <destination>
         echo "  ! keeping custom agent link $dst" >&2; return; } ;; esac
       PENDING+=("$dst"); echo "  ! $dst: kept; craft's registration differs from $src" >&2; return
     fi
-    rm "$dst"
+    ours "$dst" || { echo "  ! keeping custom link $dst" >&2; return; }
+    relink "$src" "$dst"; return
   elif [ -e "$dst" ]; then
     echo "  ! $dst exists and is not our symlink — skipping" >&2; return
   fi
   ln -s "$src" "$dst"; echo "  + $dst -> $src"
+}
+
+# Remove a link of craft's without removing anything unread (#831): the entry is first moved aside into a fresh
+# directory beside it — one rename, so exactly one entry is taken — and is judged by <judge> only once taken. What the
+# judge refuses (a save that landed before the take) is given back. Plain rename calls, the same on Linux and macOS.
+take() {  # take <link> <judge>: 0 when the link was craft's and is removed
+  local dst="$1" judge="$2" stash taken
+  stash=$(mktemp -d "$(dirname "$dst")/.craft-relink.XXXXXX")
+  taken="$stash/${dst##*/}"
+  mv "$dst" "$stash/" 2>/dev/null || { rmdir "$stash"; return 1; }
+  if [[ -L $taken ]] && "$judge" "$taken" "$(dirname "$dst")"; then rm "$taken"; rmdir "$stash"; return 0; fi
+  if [[ -L $dst || -e $dst ]]; then echo "  ! $dst saved during installation is in $stash" >&2; return 1; fi
+  mv "$taken" "$dst"; rmdir "$stash"; return 1
+}
+
+# Repoint craft's link: taken first, then created where ln refuses a name saved in between — that save keeps the name.
+relink() {  # relink <source> <destination>
+  local src="$1" dst="$2"
+  take "$dst" ours || { echo "  ! keeping $dst saved during installation" >&2; return; }
+  if ln -s "$src" "$dst" 2>/dev/null && [[ -L $dst && $(readlink "$dst") = "$src" ]]; then
+    echo "  + $dst -> $src"; return
+  fi
+  # A directory saved under the name took the link inside it: remove only that link of ours.
+  [[ ! -L $dst/${src##*/} || $(readlink "$dst/${src##*/}") != "$src" ]] || rm "$dst/${src##*/}"
+  echo "  ! keeping $dst saved during installation" >&2
 }
 
 echo "Installing craft opencode adapters into: $TARGET  (scope: $SCOPE)"
@@ -63,6 +90,32 @@ TARGET=.
 for dir in agents skills commands plugins; do
   [[ ! -L $dir ]] || { echo "refusing redirected config directory: $dir" >&2; exit 1; }
 done
+
+# Resolve a link's existing directories, retaining the missing tail of a dead target (no readlink -f).
+resolved() {  # resolved <link> [<directory a relative target is read from>]
+  local p rest=""
+  p="$(readlink "$1")"
+  case "$p" in /*) ;; *) p="${2:-$(dirname "$1")}/$p" ;; esac
+  while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
+  echo "$(cd "$p" && pwd -P)$rest"
+}
+
+# Capture the previous checkout from the plugin link before replacing it, even if the checkout is gone.
+lens_dirs=("$SCRIPT_DIR_P")
+if [[ -L $TARGET/plugins/craft-rust.ts ]]; then
+  previous=$(resolved "$TARGET/plugins/craft-rust.ts")
+  case "$previous" in */integrations/opencode/plugin/index.ts) lens_dirs+=("${previous%/plugin/index.ts}") ;; esac
+fi
+# Whether a link is one craft made: into this checkout, or into the previous one the plugin link names (#831).
+ours() {  # ours <link> [<directory a relative target is read from>]
+  local target dir
+  target=$(resolved "$@")
+  case "$target" in "$REPO_ROOT_P"/skills/*) return 0 ;; esac
+  for dir in "${lens_dirs[@]}"; do
+    case "$target" in "$dir"/*|"${dir%/integrations/opencode}"/skills/*) return 0 ;; esac
+  done
+  return 1
+}
 
 # Skills — one symlink per skill dir (target dir may hold other skills).
 for d in "$REPO_ROOT"/skills/*/; do
@@ -103,21 +156,6 @@ digest() { # hash stdin, not a possibly escaped filename (GNU and BSD)
 }
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
-# Resolve a link's existing directories, retaining the missing tail of a dead target (no readlink -f).
-resolved() {  # resolved <link>
-  local p rest=""
-  p="$(readlink "$1")"
-  case "$p" in /*) ;; *) p="$(dirname "$1")/$p" ;; esac
-  while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
-  echo "$(cd "$p" && pwd -P)$rest"
-}
-
-# Capture the previous checkout from the plugin link before replacing it, even if the checkout is gone.
-lens_dirs=("$SCRIPT_DIR_P")
-if [[ -L $TARGET/plugins/craft-rust.ts ]]; then
-  previous=$(resolved "$TARGET/plugins/craft-rust.ts")
-  case "$previous" in */integrations/opencode/plugin/index.ts) lens_dirs+=("${previous%/plugin/index.ts}") ;; esac
-fi
 owned_lens_link() {  # owned_lens_link <link> <name>
   local target dir prefix="../.craft-rendered-${2%.md}-" sum
   target=$(readlink "$1") || return 1
@@ -245,6 +283,10 @@ for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/comma
 # Under agents/ such a link, or one an earlier checkout's install made, is kept and named instead of removed.
 # A link pointing anywhere else, and every real file, is left alone.
 made() { local d; for d in "${MADE[@]+"${MADE[@]}"}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
+stale() {  # stale <link> [<directory a relative target is read from>]
+  case "$(resolved "$@")" in "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) return 0 ;; esac
+  return 1
+}
 for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/plugins/*; do
   [ -L "$l" ] || continue
   made "$l" && continue
@@ -253,11 +295,8 @@ for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/pl
     case "$(resolved "$l")" in "$SCRIPT_DIR_P"/*) ;; *) owned_lens_link "$l" "${l##*/}" || continue ;; esac
     PENDING+=("$l"); echo "  ! $l: kept; craft no longer ships this agent" >&2; continue
   fi
-  case "$(resolved "$l")" in
-    "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;;
-    *) continue ;;
-  esac
-  rm "$l"; echo "  - $l (stale)"
+  stale "$l" || continue
+  take "$l" stale && echo "  - $l (stale)"
 done
 
 # Plugin dependencies — opencode 2.x does not install a plugin directory's package.json (1.x did, through Bun), so

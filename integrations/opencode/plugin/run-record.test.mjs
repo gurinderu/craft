@@ -16,6 +16,7 @@ import {
   EVIDENCE_LINE,
   auditDimensions,
   auditSynthesisInput,
+  reportOfRecord,
 } from './run-record.mjs'
 
 test('parseVerdict picks the worst signal in the text', () => {
@@ -591,4 +592,27 @@ test('an unconsolidated audit is partial in the record, at every severity', asyn
     synthesized: true,
   })
   assert.equal(whole.verdict, 'Warning', 'and a consolidated one is not')
+})
+
+test('reportOfRecord returns an agreeing report as it came and ends any other with the recorded verdict (issue 580)', () => {
+  const ran = { label: 'review', ok: true, text: 'Evidence: ran cargo clippy.\nVERDICT: WARNING' }
+  const agreed = buildAuditRecord({ results: [ran], synthesisText: 'merged\n\nVERDICT: WARNING' })
+  assert.equal(reportOfRecord('merged\n\nVERDICT: WARNING', agreed), 'merged\n\nVERDICT: WARNING')
+  // Every dimension covered, but the consolidation milder than a dimension: the record's Warning is the last word.
+  const milder = reportOfRecord('merged\n\nVERDICT: APPROVE', buildAuditRecord({ results: [ran], synthesisText: 'merged\n\nVERDICT: APPROVE' }))
+  assert.equal(parseVerdict(milder), 'Warning')
+  assert.match(milder, /^Every dimension ran and showed its work\.$/m)
+  // Not consolidated: a Warning stays the Warning, and the reader is told what the record says is missing.
+  const raw = 'raw blob\n\nVERDICT: APPROVE'
+  const died = buildAuditRecord({ results: [ran], synthesisText: raw, synthesized: false })
+  const shown = reportOfRecord(raw, died)
+  assert.ok(shown.startsWith(raw))
+  assert.match(shown, /^## Recorded verdict: Warning \(INCOMPLETE\)$/m)
+  assert.match(shown, /^- Not consolidated: /m)
+  assert.ok(shown.endsWith('\nVERDICT: WARNING'))
+  // A partial audit no dimension found fault with reads INCOMPLETE, never APPROVE.
+  const lost = buildAuditRecord({ results: [{ label: 'deps', ok: false, text: '' }], synthesisText: 'VERDICT: APPROVE' })
+  assert.ok(reportOfRecord('VERDICT: APPROVE', lost).endsWith('\n- Not run: deps\n\nVERDICT: INCOMPLETE'))
+  // The same verdict is not agreement when the report does not say what the record did not cover.
+  assert.ok(reportOfRecord('VERDICT: INCOMPLETE', lost).endsWith('\n- Not run: deps\n\nVERDICT: INCOMPLETE'))
 })
