@@ -27,8 +27,9 @@ pub const BATCH_SIZE: usize = 6;
 pub struct Pooled {
     pub profile: String,
     pub finding: Value,
-    /// A dimension's finding a later answer of that dimension replaced: kept at its place, so the
-    /// indices after it stay put, but never verified, settled or counted.
+    /// A dimension's finding a later answer of that dimension that ran replaced, or one an answer
+    /// that did not run repeated from an earlier standing copy: kept at its place, so the indices
+    /// after it stay put, but never verified, settled or counted.
     pub superseded: bool,
 }
 

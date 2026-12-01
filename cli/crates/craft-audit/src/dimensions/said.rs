@@ -77,8 +77,8 @@ impl Said {
     }
 }
 
-/// The answer of a dimension's task that ran: answered, naming its evidence.
-fn ran(t: &Task) -> Option<&Value> {
+/// The answer of a dimension's task that ran: answered, naming its evidence, its rubric read.
+pub(crate) fn ran(t: &Task) -> Option<&Value> {
     t.answer.as_ref().filter(|a| {
         t.state == TaskState::Answered
             && has_evidence(a)

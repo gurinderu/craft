@@ -6,6 +6,7 @@ use crate::kind::AuditKind;
 use crate::state::Task;
 
 mod dimension;
+mod partial;
 mod settle;
 mod unjudged;
 
