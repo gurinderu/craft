@@ -1,6 +1,7 @@
 //! What GitHub returns for a PR, read into the fields the matcher uses: the inline review comments
 //! (`gh api repos/<repo>/pulls/<n>/comments --paginate --slurp`, flattened) and the PR's view
-//! (`gh pr view <n> --json reviews,headRefName,commits,author`). A field that is absent or of another type reads as
+//! (`gh pr view <n> --json reviews,headRefName,commits,author,headRepository,headRepositoryOwner,isCrossRepository`).
+//! A field that is absent or of another type reads as
 //! absent, as a JavaScript reader's `undefined` would.
 
 use craft_store::js::{Js, Obj};
@@ -32,6 +33,10 @@ pub struct Review {
 pub struct PrView {
     pub author: Option<String>,
     pub head_ref: String,
+    /// The head branch's repository, `owner/name` lower-cased; `None` when gh names none (a deleted fork).
+    pub head_repo: Option<String>,
+    /// `isCrossRepository`; `None` when absent.
+    pub cross: Option<bool>,
     pub commits: Vec<String>,
     pub reviews: Vec<Review>,
 }
@@ -72,6 +77,17 @@ impl PrView {
         Self {
             author: login(o, "author"),
             head_ref: text(o, "headRefName").unwrap_or_default(),
+            head_repo: login(o, "headRepositoryOwner")
+                .zip(
+                    o.get("headRepository")
+                        .and_then(Js::as_obj)
+                        .and_then(|r| text(r, "name")),
+                )
+                .map(|(owner, name)| format!("{owner}/{name}").to_lowercase()),
+            cross: match o.get("isCrossRepository") {
+                Some(Js::Bool(b)) => Some(*b),
+                _ => None,
+            },
             commits: list("commits")
                 .iter()
                 .filter_map(Js::as_obj)
@@ -91,6 +107,18 @@ impl PrView {
                 })
                 .collect(),
         }
+    }
+}
+
+impl PrView {
+    /// Whether the head branch lives in `repo` (`owner/name`) itself — gh names that repository and no fork — so a
+    /// run on a branch of that name in a checkout of `repo` is on it.
+    pub fn head_in(&self, repo: &str) -> bool {
+        self.cross != Some(true)
+            && self
+                .head_repo
+                .as_deref()
+                .is_some_and(|h| h.eq_ignore_ascii_case(repo))
     }
 }
 

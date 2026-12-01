@@ -42,7 +42,7 @@ fn shell(script: &str) -> Command {
 }
 
 #[test]
-fn git_remote_stdout_is_preserved_and_a_missing_checkout_is_empty() {
+fn git_remote_stdout_is_preserved_and_a_failed_lookup_says_why() {
     let dir = tempfile::tempdir().unwrap();
     for args in [
         &["init", "-q", "--bare"][..],
@@ -59,11 +59,17 @@ fn git_remote_stdout_is_preserved_and_a_missing_checkout_is_empty() {
     }
     assert_eq!(
         super::super::remotes_of(dir.path().to_str().unwrap()),
-        "origin\tfixture:path (fetch)\norigin\tfixture:path (push)\n"
+        Ok("origin\tfixture:path (fetch)\norigin\tfixture:path (push)\n".to_owned())
     );
     assert_eq!(
         super::super::remotes_of(dir.path().join("absent").to_str().unwrap()),
-        ""
+        Err("the checkout is gone".to_owned())
+    );
+    let plain = tempfile::tempdir().unwrap();
+    let why = super::super::remotes_of(plain.path().to_str().unwrap()).unwrap_err();
+    assert!(
+        why.starts_with("git remote -v: ") && why.contains("not a git repository"),
+        "{why}"
     );
 }
 

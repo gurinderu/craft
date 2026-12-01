@@ -7,8 +7,9 @@ use regex::{Regex, RegexBuilder};
 /// Any reviewer's severity words: must-fix/should-fix/optional anywhere in the comment.
 pub const DEFAULT_SEVERITY: &str = r"(?i)(?-u:\b)(must-fix|should-fix|optional)(?-u:\b)";
 /// fluence-review's format adds its own `Critical:`/`Important:`/`Nit:` (and `Pre-existing:`, no tier) opening a
-/// line — only there: a human's "Important to note…" is no severity. The first capture group that matched is the word.
-pub const FLUENCE_SEVERITY: &str = r"(?im)^[ \t]*(critical|important|nit|pre-existing)(?-u:\b)|(?-u:\b)(must-fix|should-fix|optional)(?-u:\b)";
+/// line with its `:` delimiter — only there: a human's "Important to note…" or "Pre-existing callers…" is no
+/// severity. The first capture group that matched is the word.
+pub const FLUENCE_SEVERITY: &str = r"(?im)^[ \t]*(critical|important|nit|pre-existing):|(?-u:\b)(must-fix|should-fix|optional)(?-u:\b)";
 /// What JavaScript's `.` matches: anything but a line terminator.
 const DOT: &str = r"[^\n\r\x{2028}\x{2029}]";
 

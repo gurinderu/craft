@@ -8,6 +8,9 @@ use super::{
 use crate::external::fixtures::{comment, obj, patterns, pr, review, sha, strings};
 use crate::external::github::{Comment, PrView};
 
+mod formats;
+mod rounds;
+
 fn id_re() -> Regex {
     Regex::new("FR-[A-Z]+-[0-9a-f]{6}").unwrap()
 }
@@ -25,16 +28,18 @@ struct Knobs<'a> {
 fn parsed(pr: &PrView, comments: &[Comment], reviewers: &[&str], id: bool, k: Knobs<'_>) -> Parsed {
     let p = patterns();
     let (re, reviewers) = (id_re(), strings(reviewers));
+    let sev_re = if k.fluence {
+        &p.fluence_severity
+    } else {
+        &p.default_severity
+    };
     let o = Options {
         reviewers: &reviewers,
+        marked: if k.marked { &reviewers } else { &[] },
         id_re: id.then_some(&re),
         ex_re: k.ex,
-        sev_re: if k.fluence {
-            &p.fluence_severity
-        } else {
-            &p.default_severity
-        },
-        marked: k.marked,
+        sev_re,
+        marked_sev_re: sev_re,
         aside_pre_existing: k.aside,
     };
     parse_findings(&p, pr, comments, &o)
@@ -93,7 +98,7 @@ fn status_replies_are_keyed_by_their_root_comment() {
         reply(15, "Fixed in 9cc55d23.", 4),
         reply(16, "Still present at b743def687c0.\n\nThe gap remains.", 4),
     ];
-    let r = status_replies(&patterns(), &comments, &strings(&["ext-reviewer"]), false);
+    let r = status_replies(&patterns(), &comments, &strings(&["ext-reviewer"]), &[]);
     let key = |n: f64| n.to_bits();
     let of = |n: f64| {
         r[&key(n)]
@@ -129,7 +134,7 @@ fn a_number_in_a_reply_or_a_hex_word_not_right_after_its_status_is_no_sha() {
     .enumerate()
     .map(|(i, b)| comment(20 + i as u64, b, &json!({ "in_reply_to_id": 1 })))
     .collect();
-    assert!(status_replies(&patterns(), &comments, &strings(&["ext-reviewer"]), false).is_empty());
+    assert!(status_replies(&patterns(), &comments, &strings(&["ext-reviewer"]), &[]).is_empty());
 }
 
 #[test]
@@ -206,7 +211,8 @@ fn only_a_nonempty_first_match_is_a_finding_id() {
         id_re: Some(&id),
         ex_re: None,
         sev_re: &p.default_severity,
-        marked: false,
+        marked_sev_re: &p.default_severity,
+        marked: &[],
         aside_pre_existing: false,
     };
     let roots = [
@@ -375,7 +381,7 @@ fn fluence(id: u64, first: &str) -> Comment {
 }
 
 #[test]
-fn fluence_reviews_own_marks_name_the_reviewer_even_from_the_pr_authors_account() {
+fn fluence_reviews_own_marks_name_the_reviewer_but_never_the_pr_author() {
     let p = patterns();
     let comments = [
         fluence(1, "Important: the late reply is lost"),
@@ -398,7 +404,11 @@ fn fluence_reviews_own_marks_name_the_reviewer_even_from_the_pr_authors_account(
     );
     assert_eq!(
         detect_reviewer(&p, &view, &comments),
-        (strings(&["pr-author"]), true)
+        Err(
+            "fluence-review marks posted only by the PR author pr-author: pass --reviewer pr-author to measure them"
+                .to_owned()
+        ),
+        "never the PR author without --reviewer"
     );
     let poster =
         |body: &str, login: &str| [comment(5, body, &json!({ "user": { "login": login } }))];
@@ -409,14 +419,14 @@ fn fluence_reviews_own_marks_name_the_reviewer_even_from_the_pr_authors_account(
     ] {
         assert_eq!(
             detect_reviewer(&p, &pr(&[]), &poster(body, "bot-poster")),
-            (strings(&["bot-poster"]), true),
+            Ok((strings(&["bot-poster"]), true)),
             "{body}"
         );
     }
     let prose = [comment(5, "see FR-RACE-abc123 in the log", &none())];
     assert_eq!(
         detect_reviewer(&p, &pr(&[]), &prose),
-        (strings(&["ext-reviewer"]), false),
+        Ok((strings(&["ext-reviewer"]), false)),
         "a bare id in prose is no mark"
     );
     for body in [
@@ -425,7 +435,7 @@ fn fluence_reviews_own_marks_name_the_reviewer_even_from_the_pr_authors_account(
     ] {
         assert_eq!(
             detect_reviewer(&p, &pr(&[]), &poster(body, "quoter")),
-            (strings(&["quoter"]), false),
+            Ok((strings(&["quoter"]), false)),
             "{body}"
         );
     }
@@ -536,7 +546,8 @@ fn with_fluence_marks_only_marked_comments_are_the_reviewers() {
         )),
         ["r1"]
     );
-    let r = status_replies(&patterns(), &comments, &strings(&["pr-author"]), true);
+    let author = strings(&["pr-author"]);
+    let r = status_replies(&patterns(), &comments, &author, &author);
     let got: Vec<(&str, &str)> = r[&1f64.to_bits()]
         .iter()
         .map(|x| (x.status.as_str(), x.sha.as_str()))
@@ -653,10 +664,10 @@ fn fluence_reviews_real_comments_read_as_one_finding_with_its_marked_reply() {
     let mut view = pr(&[]);
     view.commits = vec!["da02edcead0aefab2ee0539807eb00c3f6ce0216".to_owned()];
     let p = patterns();
-    assert_eq!(
-        detect_reviewer(&p, &view, &comments),
-        (strings(&["pr-author"]), true)
-    );
+    assert_eq!(detect_reviewer(&p, &view, &comments), Err(
+            "fluence-review marks posted only by the PR author pr-author: pass --reviewer pr-author to measure them"
+                .to_owned()
+        ));
     let got = parsed(
         &view,
         &comments,
@@ -682,7 +693,8 @@ fn fluence_reviews_real_comments_read_as_one_finding_with_its_marked_reply() {
             Some(151.0)
         )]
     );
-    let r = status_replies(&p, &comments, &strings(&["pr-author"]), true);
+    let author = strings(&["pr-author"]);
+    let r = status_replies(&p, &comments, &author, &author);
     let got: Vec<(&str, &str)> = r[&4_579_538_408f64.to_bits()]
         .iter()
         .map(|x| (x.status.as_str(), x.sha.as_str()))

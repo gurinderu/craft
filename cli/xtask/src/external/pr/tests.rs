@@ -63,6 +63,7 @@ fn matched(
     let decisions = decisions.map(obj);
     let projects = strings(&["/work/repo"]);
     let input = Input {
+        repo: "example/repo",
         pr: &view(),
         comments: &comments,
         records,
@@ -101,7 +102,8 @@ fn one_pr_without_decisions_has_candidates_only_and_with_them_buckets_and_the_pr
         id_re: Some(&id),
         ex_re: None,
         sev_re: &p.default_severity,
-        marked: false,
+        marked_sev_re: &p.default_severity,
+        marked: &[],
         aside_pre_existing: false,
     };
     let bare = matched(7, std::slice::from_ref(&c), &records, &o, None);
@@ -146,7 +148,8 @@ fn tally_counts_findings_within_each_pr_and_across_prs() {
         id_re: None,
         ex_re: None,
         sev_re: &p.default_severity,
-        marked: false,
+        marked_sev_re: &p.default_severity,
+        marked: &[],
         aside_pre_existing: false,
     };
     let comment = |id| comment_json(id, "must-fix lock guard dropped", &json!({}));
@@ -177,7 +180,8 @@ fn tally_keeps_equivalent_labels_distinct_and_in_first_seen_order_per_pr_and_ove
         id_re: None,
         ex_re: None,
         sev_re: &severity,
-        marked: false,
+        marked_sev_re: &severity,
+        marked: &[],
         aside_pre_existing: false,
     };
     let decisions = json!({});
@@ -229,7 +233,8 @@ fn decision_keys_no_matched_finding_carries_are_named() {
         id_re: None,
         ex_re: None,
         sev_re: &p.default_severity,
-        marked: false,
+        marked_sev_re: &p.default_severity,
+        marked: &[],
         aside_pre_existing: false,
     };
     let c = crate::external::fixtures::comment_json(1, "x", &json!({}));
@@ -256,11 +261,12 @@ fn a_pr_in_fluence_reviews_format_shows_the_severity_as_written_beside_its_tier(
         id_re: None,
         ex_re: None,
         sev_re: &p.fluence_severity,
-        marked: true,
+        marked_sev_re: &p.fluence_severity,
+        marked: &reviewers,
         aside_pre_existing: false,
     };
     let got = matched(7, &comments, &[], &o, Some(&json!({})));
-    assert!(got.marked);
+    assert_eq!(got.marked, reviewers);
     let read: Vec<_> = got
         .results
         .iter()

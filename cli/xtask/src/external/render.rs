@@ -1,4 +1,6 @@
-//! A matched PR as the lines the command prints, and the whole result as the JSON `--json` writes.
+//! A matched PR as the lines the command prints, and the whole result as the JSON `--json` writes. A line holds no
+//! line break of its own: the command escapes what each line carries for the terminal
+//! ([`shown`](super::text::shown)), the JSON keeps it as it was.
 
 use craft_store::js::{Js, Obj};
 
@@ -47,40 +49,11 @@ fn finding(r: &Matched, out: &mut Vec<String>) {
     }
 }
 
-/// Which reviewer and format were chosen and what they yielded, so a zero is never silent; `None` when the reviewer
-/// was named (`how` `None`) and findings were found.
-fn choice_line(p: &PrMatch, how: Option<&str>) -> Option<String> {
-    let n = p.results.len();
-    if how.is_none() && n > 0 && p.pre_existing == 0 {
-        return None;
-    }
-    let who = if p.reviewers.is_empty() {
-        "none found".to_owned()
-    } else {
-        p.reviewers.join(",")
-    };
-    let sev = p.results.iter().filter(|r| r.finding.sev.is_some()).count();
-    let aside = if p.pre_existing > 0 {
-        format!(", {} pre-existing set aside", p.pre_existing)
-    } else {
-        String::new()
-    };
-    Some(format!(
-        "{}reviewer: {who} ({}), format {}: {n} finding(s) parsed, {sev} with a severity{aside}",
-        if n > 0 { "" } else { "WARNING: " },
-        how.unwrap_or("--reviewer"),
-        if p.marked {
-            "fluence-review"
-        } else {
-            "generic"
-        },
-    ))
-}
-
 /// One PR's lines.
 pub fn pr_lines(n: u64, p: &PrMatch, how: Option<&str>, out: &mut Vec<String>) {
+    out.push(String::new());
     out.push(format!(
-        "\n## PR {n} {} reviewers={} findings={} excluded={} skippedNoId={} runs={}",
+        "## PR {n} {} reviewers={} findings={} excluded={} skippedNoId={} runs={}",
         p.head,
         p.reviewers.join(","),
         p.results.len(),
@@ -89,6 +62,14 @@ pub fn pr_lines(n: u64, p: &PrMatch, how: Option<&str>, out: &mut Vec<String>) {
         p.runs.len()
     ));
     out.extend(choice_line(p, how));
+    if !p.by_branch {
+        out.push(format!(
+            "head branch {} is {}'s, not {}'s: runs matched by commit only",
+            p.head,
+            p.head_repo.as_deref().unwrap_or("an unnamed repository"),
+            p.repo
+        ));
+    }
     out.push(format!(
         "delta runs: {} (not counted as coverage)",
         p.delta_runs
@@ -142,6 +123,9 @@ fn obj(fields: Vec<(&str, Js)>) -> Js {
     Js::Obj(o)
 }
 
+mod choice;
 mod json;
+
+use choice::choice_line;
 
 pub use json::result;

@@ -61,11 +61,13 @@ fn coverage<'a>(f: &Finding, runs: &'a [Run], pr: &PrView, rep: &[Reply]) -> Cov
             .iter()
             .position(|c| Some(c) == f.round.head.as_ref()),
     );
-    // A "Fixed at" commit not on the PR (force-pushed away) bounds nothing.
+    // A "Fixed at" commit not on the PR (force-pushed away) bounds nothing: the first fix on the PR does.
     let fix_at = rep
         .iter()
-        .find(|x| x.status == "fixed")
-        .map_or(-1, |x| sha_idx(&x.sha));
+        .filter(|x| x.status == "fixed")
+        .map(|x| sha_idx(&x.sha))
+        .find(|i| *i >= 0)
+        .unwrap_or(-1);
     let fix_idx = if fix_at >= 0 {
         fix_at as f64
     } else {

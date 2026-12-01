@@ -5,6 +5,9 @@ use super::{Run, branch_runs, in_pathspec, projects_of, remote_repos, reviewed};
 use crate::external::fixtures::{merged, obj, sha};
 use crate::external::github::PrView;
 
+mod fork;
+mod remotes;
+
 fn view() -> PrView {
     PrView {
         head_ref: "feat/x".into(),
@@ -20,7 +23,7 @@ fn rec(ts: &str, head: u32, over: &Value) -> Obj {
 }
 
 fn runs(records: &[Obj]) -> Vec<Run> {
-    branch_runs(records, &view(), &["/work/repo".to_owned()])
+    branch_runs(records, &view(), &["/work/repo".to_owned()], true)
 }
 
 #[test]
@@ -50,9 +53,10 @@ fn the_projects_of_a_repository_are_the_recorded_checkouts_whose_remotes_name_it
         "/work/fork" => "origin\thttps://github.com/someone/repo (fetch)\n".to_owned(),
         _ => String::new(),
     };
+    let remotes = |d: &str| Ok(remotes(d));
     assert_eq!(
         projects_of(&records, "Example/Repo", &remotes),
-        ["/work/repo"]
+        (vec!["/work/repo".to_owned()], Vec::new())
     );
 }
 

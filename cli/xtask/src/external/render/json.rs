@@ -116,9 +116,12 @@ fn pr(p: &PrMatch) -> Js {
     });
     obj(vec![
         ("head", Js::str(&p.head)),
+        ("headRepository", text(p.head_repo.as_deref())),
+        ("byBranch", Js::Bool(p.by_branch)),
         ("commits", count(p.commits)),
         ("reviewers", strings(&p.reviewers)),
-        ("marked", Js::Bool(p.marked)),
+        ("marked", Js::Bool(!p.marked.is_empty())),
+        ("markedReviewers", strings(&p.marked)),
         ("excluded", count(p.excluded)),
         ("unanchored", count(p.unanchored)),
         ("preExisting", count(p.pre_existing)),

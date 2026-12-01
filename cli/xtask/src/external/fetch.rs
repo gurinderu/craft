@@ -12,6 +12,11 @@ use super::Deps;
 use super::github::{self, Comment, PrView};
 use super::matching::BUCKETS;
 
+mod cache;
+
+use cache::load;
+pub use cache::publish;
+
 /// The store's records and the ones that did not read; why when the store is not there or cannot be listed — a
 /// degraded read must not read as an empty store.
 pub fn records(dir: &Path) -> Result<(Vec<Obj>, Skipped), String> {
@@ -26,61 +31,41 @@ pub fn records(dir: &Path) -> Result<(Vec<Obj>, Skipped), String> {
     }
 }
 
-/// The decisions file: an object of `<pr>:<id>` entries, each bucket override one of [`BUCKETS`].
+/// The decisions file: an object of `<pr>:<id>` entries, each an object whose bucket override, when not null, is one
+/// of [`BUCKETS`] and whose matches, when not null, are an array of objects.
 pub fn decisions(file: &str) -> Result<Obj, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let Js::Obj(d) = craft_store::js::parse(&text).map_err(|e| format!("{file}: {e}"))? else {
         return Err(format!("{file}: not an object of \"<pr>:<id>\" decisions"));
     };
     for (k, e) in d.iter() {
-        let k = k.to_utf8_lossy();
-        let Js::Obj(e) = e else {
-            if matches!(e, Js::Null) {
-                return Err(format!("{file}: {k}: not a decision"));
-            }
-            continue;
-        };
-        if let Some(b) = e.get("bucket").filter(|b| b.truthy())
-            && !b.as_str().is_some_and(|b| BUCKETS.contains(&b))
-        {
-            let b = b.to_js_text().to_utf8_lossy();
-            return Err(format!(
-                "{file}: {k}: bucket {b} is not one of {}",
-                BUCKETS.join(", ")
-            ));
-        }
-        if e.get("matches")
-            .is_some_and(|m| m.truthy() && m.as_arr().is_none())
-        {
-            return Err(format!("{file}: {k}: matches is not an array"));
-        }
+        decision(e).map_err(|why| format!("{file}: {}: {why}", k.to_utf8_lossy()))?;
     }
     Ok(d)
 }
 
-/// One answer, from the cache when it holds it, else from `fetch` and kept there.
-fn load<T>(
-    file: Option<&Path>,
-    source: &str,
-    fetch: impl FnOnce() -> Result<Js, String>,
-    decode: impl FnOnce(&Js) -> Result<T, &'static str>,
-) -> Result<T, String> {
-    if let Some(f) = file
-        && f.exists()
+/// What is wrong with one decision entry, if anything.
+fn decision(e: &Js) -> Result<(), String> {
+    let Js::Obj(e) = e else {
+        return Err("not a decision".to_owned());
+    };
+    if let Some(b) = e.get("bucket").filter(|b| !matches!(b, Js::Null))
+        && !b.as_str().is_some_and(|b| BUCKETS.contains(&b))
     {
-        let text = fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
-        let value = craft_store::js::parse(&text).map_err(|e| format!("{}: {e}", f.display()))?;
-        return decode(&value).map_err(|e| format!("{}: {e}", f.display()));
+        return Err(format!(
+            "bucket {} is not one of {}",
+            b.compact(),
+            BUCKETS.join(", ")
+        ));
     }
-    let got = fetch()?;
-    let decoded = decode(&got).map_err(|e| format!("{source}: {e}"))?;
-    if let Some(f) = file {
-        if let Some(dir) = f.parent() {
-            fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        fs::write(f, got.compact()).map_err(|e| format!("{}: {e}", f.display()))?;
+    let Some(m) = e.get("matches").filter(|m| !matches!(m, Js::Null)) else {
+        return Ok(());
+    };
+    let m = m.as_arr().ok_or("matches is not an array")?;
+    match m.iter().position(|x| x.as_obj().is_none()) {
+        Some(i) => Err(format!("matches[{i}] is not an object")),
+        None => Ok(()),
     }
-    Ok(decoded)
 }
 
 /// One PR's comments and view.
@@ -89,6 +74,7 @@ pub fn pr(
     repo: &str,
     n: u64,
     cache: Option<&str>,
+    notes: &mut Vec<String>,
 ) -> Result<(Vec<Comment>, PrView), String> {
     let file = |kind: &str| {
         cache.map(|c| Path::new(c).join(format!("{}-{n}.{kind}.json", repo.replacen('/', "_", 1))))
@@ -105,6 +91,7 @@ pub fn pr(
         "gh api",
         || github::flatten((deps.gh)(&api)?).map_err(|e| format!("gh api: {e}")),
         github::comments,
+        notes,
     )?;
     let view = [
         "pr".to_owned(),
@@ -113,13 +100,15 @@ pub fn pr(
         "--repo".into(),
         repo.to_owned(),
         "--json".into(),
-        "reviews,headRefName,commits,author".into(),
+        "reviews,headRefName,commits,author,headRepository,headRepositoryOwner,isCrossRepository"
+            .into(),
     ];
     let pr = load(
         file("pr").as_deref(),
         "gh pr view",
         || (deps.gh)(&view),
         |v| v.as_obj().map(PrView::read).ok_or("expected a PR object"),
+        notes,
     )?;
     Ok((comments, pr))
 }

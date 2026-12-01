@@ -35,8 +35,8 @@ pub const NAME: &str = "match-external-findings";
 pub struct Deps<'a> {
     /// `gh` with an argument array (no shell), its stdout read as JSON.
     pub gh: &'a dyn Fn(&[String]) -> Result<Js, String>,
-    /// `git remote -v` in a recorded project's checkout; '' when it is gone or not a repository.
-    pub remotes_of: &'a dyn Fn(&str) -> String,
+    /// `git remote -v` in a recorded project's checkout; why not when it is gone or the lookup failed.
+    pub remotes_of: &'a dyn Fn(&str) -> Result<String, String>,
     /// The repository key the store files a checkout's runs under.
     pub repo_key: &'a dyn Fn(&str) -> String,
     /// The home whose `.craft/runs` is read when `--runs-dir` is not given.
@@ -70,18 +70,30 @@ fn gh_with(cmd: &mut Command, args: &[String]) -> Result<Js, String> {
         .map_err(|e| format!("gh {shown}: {e}"))
 }
 
-fn remotes_of(dir: &str) -> String {
-    process::output(
+fn remotes_of(dir: &str) -> Result<String, String> {
+    if !Path::new(dir).is_dir() {
+        return Err("the checkout is gone".to_owned());
+    }
+    let ran = process::output(
         Command::new("git")
             .args(["-C", dir, "remote", "-v"])
-            .stderr(Stdio::null()),
+            .stderr(Stdio::piped()),
         craft_store::git::BOUND,
         1 << 20,
     )
-    .ok()
-    .filter(|o| o.status.success())
-    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-    .unwrap_or_default()
+    .map_err(|e| format!("git remote -v: {e}"))?;
+    if ran.status.success() {
+        return Ok(String::from_utf8_lossy(&ran.stdout).into_owned());
+    }
+    let why = String::from_utf8_lossy(&ran.stderr).trim().to_owned();
+    Err(format!(
+        "git remote -v: {}",
+        if why.is_empty() {
+            format!("exit {:?}", ran.status.code())
+        } else {
+            why
+        }
+    ))
 }
 
 fn repo_key(dir: &str) -> String {

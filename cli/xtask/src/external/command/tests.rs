@@ -12,14 +12,21 @@ use crate::external::Deps;
 use crate::external::fixtures::{comment_json, merged, sha};
 use crate::external::options::USAGE;
 
+mod atomic;
+mod discovery;
 mod input_errors;
 mod json_report;
 mod pages;
+mod reviewers;
+mod terminal;
 
 fn pr_view() -> Value {
     json!({
         "author": { "login": "pr-author" },
         "headRefName": "feat/x",
+        "headRepository": { "name": "repo" },
+        "headRepositoryOwner": { "login": "example" },
+        "isCrossRepository": false,
         "commits": [{ "oid": sha(1) }, { "oid": sha(2) }],
         "reviews": [{ "author": { "login": "ext-reviewer" }, "body": "round", "submittedAt": "2026-10-02T12:01:00Z", "commit": { "oid": sha(2) } }],
     })
@@ -73,11 +80,11 @@ fn store(dir: &Path) -> String {
     runs.display().to_string()
 }
 
-fn remotes(d: &str) -> String {
-    if d == "/work/repo" {
-        "origin\tgit@github.com:example/repo.git (fetch)\n".to_owned()
-    } else {
-        "origin\thttps://github.com/example/other (fetch)\n".to_owned()
+fn remotes(d: &str) -> Result<String, String> {
+    match d {
+        "/work/repo" => Ok("origin\tgit@github.com:example/repo.git (fetch)\n".to_owned()),
+        "/work/gone" => Err("the checkout is gone".to_owned()),
+        _ => Ok("origin\thttps://github.com/example/other (fetch)\n".to_owned()),
     }
 }
 
@@ -237,7 +244,7 @@ fn without_decisions_each_finding_lists_its_ranked_candidates() {
                 "--repo",
                 "example/repo",
                 "--json",
-                "reviews,headRefName,commits,author"
+                "reviews,headRefName,commits,author,headRepository,headRepositoryOwner,isCrossRepository"
             ]),
         ]
     );
@@ -325,7 +332,7 @@ fn a_missing_decisions_file_a_bucket_that_is_not_one_or_no_run_store_fail_with_e
     fs::write(&list, "[]").unwrap();
     for (file, msg) in [
         (&none, "No such file"),
-        (&bad, "7:x: bucket SEEN is not one of SEEN_CONFIRMED, "),
+        (&bad, "7:x: bucket \"SEEN\" is not one of SEEN_CONFIRMED, "),
         (&list, "not an object of \"<pr>:<id>\" decisions"),
     ] {
         let mut argv = base(&runs);
@@ -468,9 +475,9 @@ fn no_external_finding_is_never_silent() {
     );
 }
 
-/// fluence-review posting from the PR author's own account: no flag needed to find it.
+/// fluence-review posting from the PR author's own account: measured only when --reviewer names that account.
 #[test]
-fn fluence_reviews_marks_choose_the_reviewer_and_set_pre_existing_aside() {
+fn fluence_reviews_marks_from_the_authors_account_need_reviewer_and_set_pre_existing_aside() {
     let dir = tempfile::tempdir().unwrap();
     let runs = store(dir.path());
     let author = |id, body: &str, over: Value| {
@@ -502,8 +509,22 @@ fn fluence_reviews_marks_choose_the_reviewer_and_set_pre_existing_aside() {
             json!({ "in_reply_to_id": 11, "created_at": "2026-10-02T12:03:00Z" })
         ),
     ]]);
-    let r = go(
+    let unnamed = go(
         &base(&runs),
+        &fluence,
+        &pr_view(),
+        &RefCell::new(Vec::new()),
+        dir.path(),
+    );
+    assert_eq!(unnamed.code, 1, "{}", unnamed.out);
+    assert_eq!(
+        unnamed.err,
+        "PR 7: no reviewer chosen — fluence-review marks posted only by the PR author pr-author: pass --reviewer pr-author to measure them\n"
+    );
+    let mut own = base(&runs);
+    own.extend(args(&["--reviewer", "pr-author"]));
+    let r = go(
+        &own,
         &fluence,
         &pr_view(),
         &RefCell::new(Vec::new()),
@@ -516,7 +537,7 @@ fn fluence_reviews_marks_choose_the_reviewer_and_set_pre_existing_aside() {
         "{}",
         r.out
     );
-    assert!(r.out.contains("\nreviewer: pr-author (fluence-review marks), format fluence-review: 1 finding(s) parsed, 1 with a severity, 1 pre-existing set aside\n"), "{}", r.out);
+    assert!(r.out.contains("\nreviewer: pr-author (--reviewer), format fluence-review: 1 finding(s) parsed, 1 with a severity, 1 pre-existing set aside\n"), "{}", r.out);
     assert!(
         r.out
             .contains("r11 [important(should-fix)] src/a.rs:41 — 1 candidate(s)"),
@@ -528,7 +549,6 @@ fn fluence_reviews_marks_choose_the_reviewer_and_set_pre_existing_aside() {
         "{}",
         r.out
     );
-    let mut own = base(&runs);
     own.extend(args(&["--exclude-regex", "lock guard"]));
     let r = go(
         &own,
