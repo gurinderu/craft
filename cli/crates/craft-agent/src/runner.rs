@@ -163,6 +163,7 @@ mod tests {
                 },
                 cost_usd: 0.5,
                 denials: Vec::new(),
+                identity: None,
             })
         }
     }

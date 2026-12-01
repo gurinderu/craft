@@ -96,13 +96,13 @@ pub fn retro(out: &mut dyn Write, slice: &Slice<'_>, r: &Retro, json: bool) -> i
             r.unattributed
         )?;
     }
-    table(
-        out,
-        &ranked(&r.engines)
+    let mut cells = vec![["RUNS", "ENGINE"].map(String::from).to_vec()];
+    cells.extend(
+        ranked(&r.engines)
             .iter()
-            .map(|(e, n)| vec![n.to_string(), (*e).clone()])
-            .collect::<Vec<_>>(),
-    )?;
+            .map(|(e, n)| vec![n.to_string(), (*e).clone()]),
+    );
+    table(out, &cells)?;
     for (v, revs) in noise::collisions(r) {
         let revs: Vec<&str> = revs.iter().map(|s| s.as_str()).collect();
         writeln!(
@@ -121,13 +121,13 @@ pub fn retro(out: &mut dyn Write, slice: &Slice<'_>, r: &Retro, json: bool) -> i
     flows::text(out, r, &flows.iter().map(|(g, _)| *g).collect::<Vec<_>>())?;
     kinds::text(out, r)?;
     writeln!(out, "\nNot run")?;
-    table(
-        out,
-        &ranked(&r.not_run)
+    let mut cells = vec![["RUNS", "WHAT"].map(String::from).to_vec()];
+    cells.extend(
+        ranked(&r.not_run)
             .iter()
-            .map(|(w, n)| vec![n.to_string(), (*w).clone()])
-            .collect::<Vec<_>>(),
-    )?;
+            .map(|(w, n)| vec![n.to_string(), (*w).clone()]),
+    );
+    table(out, &cells)?;
     signals::text(out, r)?;
     recall::text(out, r)?;
     cycles::text(out, r)?;

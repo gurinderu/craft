@@ -134,7 +134,18 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
 }
 
 pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
-    let sink = Sink::new(args.host.events == Some(EventFormat::Json));
+    // A resume runs in the audited repository its state names, not the caller's directory.
+    let recorded = args
+        .run
+        .as_deref()
+        .and_then(|dir| craft_audit::state::load(dir).ok())
+        .map(|s| s.cwd);
+    let sink = Sink::new(args.host.events == Some(EventFormat::Json)).monitoring(
+        "audit",
+        args.host.backend,
+        recorded.as_deref().unwrap_or(&args.start.cwd),
+        args.run.as_deref().or(args.start.run_dir.as_deref()),
+    );
     let run_dir_given = args.start.run_dir.is_some();
     let p = match prepare::prepare(args, &sink) {
         Ok(p) => p,
