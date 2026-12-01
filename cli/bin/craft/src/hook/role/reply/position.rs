@@ -35,9 +35,7 @@ pub fn gh_call(seg: &[String]) -> Option<(&[String], &[String])> {
 /// `gh` nor what a wrapper takes in front of its command — a further wrapper, an assignment, a
 /// number, an option and the value of one that takes it; `--` ends the options.
 fn wrapped(seg: &[String], at: usize) -> Option<usize> {
-    let mut by = seg.get(at)?.as_str();
-    let mut ended = false;
-    let mut i = at + 1;
+    let (mut by, mut ended, mut i) = ("", false, at);
     while let Some(w) = seg.get(i) {
         if is_gh(w) {
             return Some(i);
