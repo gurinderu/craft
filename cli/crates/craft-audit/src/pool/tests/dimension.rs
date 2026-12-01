@@ -93,3 +93,41 @@ fn only_a_dimensions_latest_answer_stands_its_earlier_findings_kept_in_place_unj
     let sevs: Vec<&Value> = settled.iter().map(|f| &f["severity"]).collect();
     assert_eq!(sevs, [&json!("High"), &json!("Medium")]);
 }
+
+#[test]
+fn a_verdict_after_a_superseded_finding_lands_on_its_own_finding() {
+    let scout = crate::report::tests::state(&["src/a.rs"]).scout;
+    let titled = |title: &str, sev: &str| {
+        let mut f = at("src/a.rs", "", sev);
+        f["title"] = json!(title);
+        f["harmLevel"] = json!("outage");
+        f
+    };
+    let judged = |i: usize, refuted: bool| {
+        task(
+            super::verify(vec![i]),
+            TaskState::Answered,
+            Some(json!({"verdicts": [super::vote(0, refuted)]})),
+        )
+    };
+    let tasks = [
+        dimension("architecture", &[titled("old", "High")]),
+        dimension(
+            "architecture",
+            &[titled("confirmed", "High"), titled("refuted", "Medium")],
+        ),
+        judged(1, false),
+        judged(2, true),
+    ];
+    let p = pool(&[], &tasks, &scout);
+    assert!(p[0].superseded);
+    let settled = crate::pool::settle(&p, &tasks);
+    let got: Vec<(&Value, &Value)> = settled.iter().map(|f| (&f["title"], &f["tier"])).collect();
+    assert_eq!(
+        got,
+        [
+            (&json!("confirmed"), &json!("confirmed")),
+            (&json!("refuted"), &json!("refuted"))
+        ]
+    );
+}
