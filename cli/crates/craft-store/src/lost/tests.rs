@@ -145,3 +145,30 @@ fn a_waiting_line_is_still_bounded_and_flat() {
     let item = section(&[remedy]).lines().nth(2).unwrap().to_owned();
     assert_eq!(item.chars().count(), 2 + 4000, "never past 4000");
 }
+
+#[test]
+fn a_waiting_line_is_kept_to_300_past_the_remedy_s_closing_backquote_exactly() {
+    let head = format!("{} — `a` {} ", super::RECORD_WAITS, "p".repeat(500));
+    let remedy = "`jq -j .record <intent> > <detail>`";
+    let line = format!("{head}{remedy}{}", "q".repeat(1000));
+    let end = head.chars().count() + remedy.len();
+    let item = section(std::slice::from_ref(&line))
+        .lines()
+        .nth(2)
+        .unwrap()
+        .to_owned();
+    let kept: String = line.chars().take(end + 300).collect();
+    assert_eq!(item, format!("- {kept}"));
+    let open = format!("{head}`jq never closed {}", "q".repeat(1000));
+    let item = section(std::slice::from_ref(&open))
+        .lines()
+        .nth(2)
+        .unwrap()
+        .to_owned();
+    let cut: String = open.chars().take(300).collect();
+    assert_eq!(
+        item,
+        format!("- {cut}"),
+        "an unclosed remedy: the ordinary cut"
+    );
+}

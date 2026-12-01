@@ -61,3 +61,13 @@ test("a waiting record keeps the store's remedy whole in the report, however lon
   assert.ok(forged.length < 4500, 'a waiting line without a remedy is still bounded')
   assert.ok(!/\n## Verdict/.test(forged), 'and cannot forge a heading')
 })
+
+test("a waiting line is kept to 300 past the remedy's closing backquote, exactly as the binary keeps it", () => {
+  const head = `${RECORD_WAITS} — \`a\` ${'p'.repeat(500)} `
+  const remedy = '`jq -j .record <intent> > <detail>`'
+  const line = `${head}${remedy}${'q'.repeat(1000)}`
+  const end = head.length + remedy.length
+  assert.ok(telemetryLostSection([line]).includes(`\n- ${line.slice(0, end + 300)}\n`))
+  const open = `${head}\`jq never closed ${'q'.repeat(1000)}`
+  assert.ok(telemetryLostSection([open]).includes(`\n- ${open.slice(0, 300)}\n`), 'an unclosed remedy: the ordinary cut')
+})
