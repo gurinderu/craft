@@ -1,4 +1,4 @@
-// The shape of a craft run record as the store's readers get it, and which records are a review run's. The craft
+// The shape of a craft run record as the store's readers get it, and what its `outputTokens` counts. The craft
 // binary writes every record (cli/crates/craft-store); these are what the JavaScript readers that remain share.
 
 /**
@@ -38,11 +38,3 @@
 // What a record's `outputTokens` counts (integrations/shared/run-budget.mjs).
 /** The `outputTokensScope` of a record whose `outputTokens` is the turn's pool grown while its engine ran. */
 export const TURN_DELTA = 'turn-delta'
-
-// A review run of either driver: craft:review's (`review` — the JS engine's, or the Rust CLI's once it carries the
-// name, stamped `driver: 'cli'`) or the CLI's under its interim name (`cli-review`). The readers of the review
-// population (external matches) count every one.
-/** @param {{ name?: unknown } | null | undefined} r @returns {boolean} */
-export function isReviewRun(r) {
-  return !!r && (r.name === 'review' || r.name === 'cli-review')
-}

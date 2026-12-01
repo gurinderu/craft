@@ -5,6 +5,7 @@ import { ChildSessionFailed, stringArgs, type ChildRequest, type Host, type Mode
 import type { V2Context, V2Event, V2Message, V2ModelRef, V2ToolDefinition } from './opencode-v2.js'
 import { shellIn } from './shell.mjs'
 import { progressChannel, withProgress, type Say } from './progress-rpc.ts'
+import { observeIdentity } from './child-identity.ts'
 
 export { ChildSessionFailed }
 
@@ -135,6 +136,7 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
       req.onSession?.(session.id)
       if (req.signal?.aborted) throw new Error(STOPPED)
       const unlisten = stopOnAbort(ctx, session.id, req.signal)
+      const unobserve = await observeIdentity(ctx, session.id, req.onIdentity)
       try {
         await ctx.session.prompt({ sessionID: session.id, text: req.prompt })
         return await awaitReply(ctx, session.id, p, req.signal)
@@ -144,6 +146,7 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
         throw e
       } finally {
         unlisten()
+        await unobserve()
       }
     },
     async agents() {

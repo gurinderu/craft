@@ -4,7 +4,7 @@
 //! Claude Code release branch holds the delivery with those links made real directories. On both, a
 //! review run by a stand-in `codex` (the smallest answer each task's schema allows) reaches its
 //! verdict, the tasks are told of skills that exist and given the agents' bodies, and the run is
-//! filed through the plugin's own `integrations/shared/`. The OpenCode 2.x package (`integrations/shared/opencode-package.mjs`) is
+//! filed through the plugin's own `integrations/shared/`. The OpenCode 2.x package (`cargo xtask materialize-opencode`) is
 //! a third layout: `bin/craft` hands the binary the package root, which holds the Claude Code
 //! manifest under `integrations/claude-code` and the shared parts at its own root.
 #![expect(
@@ -224,15 +224,17 @@ fn the_opencode_package_is_a_plugin_root_the_review_runs_over() {
     let tmp = tempfile::tempdir().unwrap();
     let laid = tmp.path().join("laid");
     std::fs::create_dir_all(&laid).unwrap();
-    let script = "const [lib, root, into] = process.argv.slice(1); \
-                  const { layPackage } = await import(lib); \
-                  process.stdout.write(layPackage(root, into))";
-    let lib = checkout().join("integrations/shared/opencode-package.mjs");
-    let out = Command::new("node")
-        .args(["--input-type=module", "-e", script])
-        .arg(url_of(&lib))
-        .arg(checkout())
+    // The release's own layout, `cargo xtask materialize-opencode --lay`, built in a target directory of its own: the
+    // `cargo test` running this one holds the workspace's.
+    let out = Command::new(env!("CARGO"))
+        .args(["run", "--quiet", "--locked", "--package", "xtask", "--"])
+        .args(["materialize-opencode", "--lay"])
         .arg(&laid)
+        .env(
+            "CARGO_TARGET_DIR",
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join("xtask"),
+        )
+        .current_dir(checkout().join("cli"))
         .output()
         .unwrap();
     assert!(
@@ -240,13 +242,8 @@ fn the_opencode_package_is_a_plugin_root_the_review_runs_over() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let root = PathBuf::from(String::from_utf8(out.stdout).unwrap());
+    let root = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
     let manifest = std::fs::read_to_string(root.join("package.json")).unwrap();
     assert!(!manifest.contains("\"dependencies\""), "{manifest}");
     assert_reviewed(tmp.path(), &root);
-}
-
-/// `path` as a `file://` URL, the form a dynamic `import()` of an absolute path takes.
-fn url_of(path: &Path) -> String {
-    format!("file://{}", std::fs::canonicalize(path).unwrap().display())
 }

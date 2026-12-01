@@ -7,7 +7,7 @@
 
 mod agents;
 mod count;
-pub(crate) mod date;
+pub mod date;
 pub mod fold;
 pub mod problem;
 mod run_dir;

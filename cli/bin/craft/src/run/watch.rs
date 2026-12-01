@@ -79,6 +79,14 @@ pub(crate) async fn watch(
     emit: &dyn Fn(Event),
 ) {
     while let Some(e) = events.recv().await {
+        if let RunEvent::Finished { index, reply } = &e
+            && let (Some(n), Some(identity)) = (named.get(*index), &reply.identity)
+        {
+            emit(Event::TaskIdentity {
+                id: n.id.clone(),
+                identity: identity.clone(),
+            });
+        }
         if let Some(event) = task_event(named, e) {
             emit(event);
         }
@@ -119,6 +127,7 @@ mod tests {
             },
             cost_usd,
             denials: Vec::new(),
+            identity: None,
         };
         assert_eq!(
             task_event(

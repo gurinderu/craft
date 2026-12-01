@@ -27,7 +27,7 @@ use super::task::Task;
 mod read;
 
 /// A reply: the task's text, or its failure's words.
-type Said = Result<String, String>;
+type Said = Result<(String, Option<craft_agent::Identity>), String>;
 type Pending = HashMap<u64, oneshot::Sender<Said>>;
 
 struct Shared {
@@ -144,7 +144,7 @@ impl Drop for Waiting<'_> {
 
 /// The reply as the round reads an agent's: an answer, no answer, or a failure's words.
 fn reply_of(said: Said) -> Result<AgentReply, AgentError> {
-    let text = said.map_err(|subtype| AgentError::Failed { subtype })?;
+    let (text, identity) = said.map_err(|subtype| AgentError::Failed { subtype })?;
     let Some(answer) = answer_of(&text) else {
         return Err(AgentError::NoAnswer {
             stderr: String::new(),
@@ -157,6 +157,7 @@ fn reply_of(said: Said) -> Result<AgentReply, AgentError> {
         usage: Usage::default(),
         cost_usd: 0.0,
         denials: Vec::new(),
+        identity,
     })
 }
 

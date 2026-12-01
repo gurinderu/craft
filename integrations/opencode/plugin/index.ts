@@ -8,9 +8,10 @@
 //   • and craft's hook at the moment of work (work-hook.ts): it only remembers subagent sessions, logs
 //     compactions, and adds lines to a review request in a repo that declares its roles or work rules —
 //     silent elsewhere, off with CRAFT_ROLE_HOOK=0 (realm @nick/craft, node #288)
-//   • intercepts NO permission and no tool call; it edits the review-task agent's model requests in place, leaving the
-//     repository's instructions out of them — on 2.x the system parts, messages and tools of a step's, a compaction's
-//     and a `generate` request (light-agent.ts), on 1.x the system text alone, which is all its hook sees
+//   • intercepts NO permission and no tool call; it edits the light agents' model requests in place, leaving the
+//     repository's instructions out of them — the review-task agent's and the four Rust lens agents' on 2.x, which
+//     lightens the system parts, messages and tools of a step's, a compaction's and a `generate` request
+//     (light-agent.ts), and the review-task agent's alone on 1.x, the system text alone, which is all its hook sees
 //     (light-agent-v1.ts)
 //   • talks only to the local opencode server; opens no ports, no outbound network, no telemetry; the hook
 //     writes one line per firing to ~/.craft/hooks.jsonl
@@ -39,7 +40,7 @@ const craft: PluginModule & { id: string; setup(ctx: V2Context): Promise<() => P
     const content = await registerOrSay(ctx)
     const tools = content.failed === undefined ? TOOLS : withoutContent(TOOLS, content.failed)
     const rest = await v2Setup(ctx, tools, workHook(ctx.location.directory, ENGINE_SESSIONS))
-    const lighten = await hookLightAgent(ctx)
+    const lighten = await hookLightAgent(ctx, undefined, content.packageLenses)
     return async () => {
       await lighten()
       await rest()

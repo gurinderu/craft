@@ -1523,7 +1523,7 @@
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"no-work-sign\",\"kind\":\"other-language\",\"reason\":\"no-work-sign\"}"
     },
     {
-      "name": "other language again, no work sign, 31 minutes after the text: reminder",
+      "name": "other language again, no work sign, 31 minutes after the text: silent",
       "command": "user-prompt",
       "files": {
         ".claude/agents/dev.md": ""
@@ -1550,7 +1550,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about review findings, PR comments or a review, the craft lines above apply: Skill(\\\"craft:addressing-findings\\\") first for findings; craft:develop or the review workflow for a review; recall memory before triage; before posting replies, run a light re-review of the fix commits only (base: the commit the review was made on; a merge since it, as trunk merged in, means ask the human first): craft:review { base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] } on any language.\"}}",
+      "stdout": "",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -1558,14 +1558,15 @@
         "event": "UserPromptSubmit",
         "harness": "claude-code",
         "session": "s1",
-        "spoke": true,
+        "spoke": false,
         "found": [
           ".claude/agents/dev.md"
         ],
-        "silent": null,
-        "reason": "language-reminder"
+        "silent": "no-work-sign",
+        "kind": "other-language",
+        "reason": "no-work-sign"
       },
-      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"reason\":\"language-reminder\"}"
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"no-work-sign\",\"kind\":\"other-language\",\"reason\":\"no-work-sign\"}"
     },
     {
       "name": "other language again, no work sign, 15 minutes after a reminder: silent",

@@ -126,7 +126,7 @@ export interface V2Context {
   location: { directory: string; project?: { directory?: string } }
   agent: {
     list(): Promise<{ data: { id: string }[] }>
-    transform: V2Transform<{ update(id: string, edit: (draft: V2AgentDraft) => void): void }>
+    transform: V2Transform<{ get(id: string): V2AgentDraft | undefined; update(id: string, edit: (draft: V2AgentDraft) => void): void }>
   }
   command: {
     transform: V2Transform<{ add(definition: V2CommandDefinition): void }>

@@ -48,6 +48,19 @@ pub struct AgentReply {
     pub cost_usd: f64,
     /// Refused tool uses as `Tool(command or path)`: what to allow when an answer came back empty.
     pub denials: Vec<String>,
+    /// Identity reported by the host, never the request's model or agent selection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<Identity>,
+}
+
+/// Host evidence of the identities that actually answered (realm @nick/craft, node #825).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Identity {
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub models: Vec<String>,
+    pub source: String,
 }
 
 #[derive(Deserialize)]
@@ -169,6 +182,11 @@ pub fn parse(stdout: &str, with_schema: bool) -> Result<AgentReply, AgentError> 
         return Err(AgentError::NoStructuredOutput);
     }
     Ok(AgentReply {
+        identity: (!raw.model_usage.is_empty()).then(|| Identity {
+            agent: None,
+            models: raw.model_usage.keys().cloned().collect(),
+            source: "claude.modelUsage".into(),
+        }),
         usage: raw.usage(),
         cost_usd: raw
             .total_cost_usd

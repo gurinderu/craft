@@ -49,11 +49,12 @@ pub fn json(out: &mut dyn Write, r: &Retro) -> io::Result<()> {
     Ok(())
 }
 
-fn ranking(out: &mut dyn Write, rows: &[Vec<String>]) -> io::Result<()> {
+fn ranking(out: &mut dyn Write, header: [&str; 2], mut rows: Vec<Vec<String>>) -> io::Result<()> {
     if rows.is_empty() {
         return writeln!(out, "none");
     }
-    table(out, rows)
+    rows.insert(0, header.map(String::from).to_vec());
+    table(out, &rows)
 }
 
 pub fn text(out: &mut dyn Write, r: &Retro) -> io::Result<()> {
@@ -66,7 +67,7 @@ pub fn text(out: &mut dyn Write, r: &Retro) -> io::Result<()> {
             .collect()
     };
     writeln!(out, "\nSaved (verifications deliberately not bought)")?;
-    ranking(out, &rows(&s.saved))?;
+    ranking(out, ["RUNS", "WHAT"], rows(&s.saved))?;
     if s.revoked_runs > 0 {
         writeln!(
             out,
@@ -85,7 +86,7 @@ pub fn text(out: &mut dyn Write, r: &Retro) -> io::Result<()> {
         "\nNot reviewed (files no language profile covered, {} run(s))",
         s.uncovered_runs
     )?;
-    ranking(out, &rows(&s.uncovered))?;
+    ranking(out, ["RUNS", "FILE"], rows(&s.uncovered))?;
     writeln!(
         out,
         "\nAgent unavailable (not registered; work on the generic subagent)"
@@ -102,5 +103,5 @@ pub fn text(out: &mut dyn Write, r: &Retro) -> io::Result<()> {
             format!("{a} answered by the generic subagent"),
         ]
     }));
-    ranking(out, &cells)
+    ranking(out, ["COUNT", "AGENT"], cells)
 }

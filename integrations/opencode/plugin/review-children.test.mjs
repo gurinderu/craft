@@ -44,8 +44,9 @@ test('a delegated task runs as one child session under the caller, on its agent 
   const marked = []
   const stop = new AbortController()
   assert.equal(await childTasks(host, 'ses_caller')(task({ model: 'p/m#v' }), stop.signal), 'reply')
-  const { onSession, ...asked } = host.asked[0] ?? {}
+  const { onSession, onIdentity, ...asked } = host.asked[0] ?? {}
   assert.ok(onSession)
+  assert.ok(onIdentity)
   assert.deepEqual(asked, {
     title: 'craft review: lens a',
     agent: 'review-task',

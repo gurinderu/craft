@@ -21,6 +21,7 @@ mod findings;
 mod host;
 mod limit;
 mod models;
+mod monitor;
 mod opencode;
 mod outcome;
 mod prepare;
@@ -138,8 +139,8 @@ fn say(out: &mut dyn Write, text: &str) -> Result<()> {
 /// with the rest, and the exit once what was offered is written or the exit wait is over (realm
 /// @nick/craft, node #690).
 fn ended(sink: &Sink, answer: &str, result: Event, code: u8) -> Result<ExitCode> {
-    say(&mut std::io::stdout().lock(), answer)?;
     sink.emit(result);
+    say(&mut std::io::stdout().lock(), answer)?;
     sink.finish();
     Ok(ExitCode::from(code))
 }
@@ -204,7 +205,12 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         args.start.prior_decisions_read = crate::steps::prior_decisions(&args.start);
     }
     let stop = stopping();
-    let sink = Sink::new(args.host.events == Some(EventFormat::Json));
+    let sink = Sink::new(args.host.events == Some(EventFormat::Json)).monitoring(
+        "review",
+        args.host.backend,
+        &args.start.cwd,
+        args.run.as_deref().or(args.start.run_dir.as_deref()),
+    );
     if args.run.is_some() && args.start.all_lenses {
         // A resume keeps the lenses its start chose: the flag would read as taken and not be.
         return refused(

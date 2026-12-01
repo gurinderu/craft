@@ -12,7 +12,7 @@
 //   • At most the cap of children run at once (`--concurrency`, else `CRAFT_OPENCODE_CONCURRENCY`, else 4), and a child
 //     that gave nothing back, or broke before its loop ended, is tried once more alone — no other child of this review
 //     running beside it: the plugin's own fan-out's mitigation of opencode's concurrent-child bugs (child-run.ts).
-import type { DelegatedTask } from '../../shared/craft-run-delegation.mjs'
+import type { DelegatedTask, Identity, TaskReply } from '../../shared/craft-run-delegation.mjs'
 import type { Kind } from '../../shared/craft-run-events.mjs'
 import { runChildSession } from './child-run.ts'
 import { ChildSessionFailed, type Host, type ModelRef } from './host.ts'
@@ -171,17 +171,24 @@ async function retriedAlone(run: () => Promise<string>, turn: Turns, signal: Abo
  */
 export function childTasks(host: Host, parent: string | undefined, fallback?: ModelRef, cap = childCap(), kind: Kind = 'review') {
   const turn = turns(cap)
-  return (task: DelegatedTask, signal: AbortSignal): Promise<string> => {
+  return async (task: DelegatedTask, signal: AbortSignal): Promise<string | TaskReply> => {
     const model = modelRef(task.model) ?? fallback
+    const identity: Identity = {}
+    const models = new Set<string>()
     const run = () =>
       runChildSession(host, {
         title: `craft ${kind}: ${task.label}`,
         agent: task.agent || TASK_AGENT,
         prompt: inRepository(task.cwd, task.prompt),
         signal,
+        onIdentity: observed => {
+          for (const name of observed.actual_models ?? []) models.add(name)
+          Object.assign(identity, observed, { actual_models: [...models] })
+        },
         ...(model ? { model } : {}),
         ...(parent ? { parentID: parent } : {}),
       })
-    return retriedAlone(run, turn, signal)
+    const text = await retriedAlone(run, turn, signal)
+    return identity.identity_source ? { text, ...identity } : text
   }
 }

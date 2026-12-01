@@ -103,6 +103,11 @@ Once per repository, `craft:review-init` (`craft init`) can record the external 
 which check of your CI runs what. The review then reads those systems' source at the version you deploy. It is
 optional.
 
+When a craft workflow fails in Claude Code with `at workflow.js:<line>:<column>`, that place is in the bundled
+engine. From the root of the craft plugin that ran it, use
+`sh integrations/shared/craft-cli.sh engine-map <engine> workflow.js:<line>:<column>` to find the line in craft's
+source. The workflow skills tell the agent to run this command.
+
 After a while of reviews, `craft:retro` reads your runs in that repository — where the minutes and tokens went,
 which lenses found nothing, what did not run — and proposes changes to that profile, written only on your word,
 and a draft issue about craft itself, sent only if you choose.
@@ -118,6 +123,37 @@ and a draft issue about craft itself, sent only if you choose.
 | The `craft:develop` cycle up to a PR | yes | no | no | no |
 
 Linux and macOS. On Windows the binary is built for x86_64, but craft has not been run there.
+
+### Live runs and history
+
+```sh
+craft tui
+craft runs tree
+craft runs tree --watch
+craft runs tree --history --project /path/to/repo
+craft runs tree --json
+```
+
+`craft tui` opens a live browser: project → run → execution → phase → agent attempt.
+Use ↑/↓ (or `j`/`k`) to select, ←/→ to fold, **Enter** for details, **Tab** for
+Active / History / All, `/` to search, `[`/`]` for history pages, and `r` to read a
+selected run's report. PgUp/PgDn scroll details; `q` or Ctrl-C closes the viewer
+while the runs keep working. Refresh is every half second; a viewer can attach after
+a run has started. `--watch` is a simpler refreshing tree; redirected output uses
+the static tree or NDJSON. Ordinary `runs` tables use comfy-table.
+
+All three views accept `--store`, `--project`, `--active` or `--history`, and
+`--limit` / `--offset` for history (100 runs per page by default). Live runs are
+never removed by the history limit. The store defaults to `~/.craft/runs`.
+
+Live snapshots cover native `review run`, `triage run` and `audit run` on Codex,
+pi and OpenCode, including the OpenCode plugin's delegated children. Claude Code's
+Workflow-driven runs appear through their finished records; they do not publish
+these live snapshots. Old records remain browsable with **agents / models: not
+recorded**. New attempts show requested agent/model separately from host-reported
+identity; an unreported identity says **unknown**, including Codex outputs that do
+not name a model. OpenCode 2.x identity names the model request observed by the
+host, not an independent attestation from the provider.
 
 ### Triage with the binary
 

@@ -94,6 +94,10 @@ fn send(
     retry: bool,
     w: &dyn Writer,
 ) -> Result<Value, WriteError> {
+    let mut record = record.clone();
+    if let Some(fields) = record.as_object_mut() {
+        fields.insert("cliRun".into(), json!(craft_store::monitor::path_name(dir)));
+    }
     let request = json!({
         "repo": s.cwd.display().to_string(),
         "session": at.session,

@@ -93,7 +93,23 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
 }
 
 pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
-    let sink = Sink::new(args.host.events == Some(EventFormat::Json));
+    // A resume runs in the repository its state names, not the caller's directory.
+    let recorded = args
+        .run
+        .as_deref()
+        .and_then(|dir| craft_triage::state::load(dir).ok())
+        .map(|s| s.cwd);
+    let repo = match &recorded {
+        Some(cwd) => cwd.as_path(),
+        None if args.start.repo.is_empty() => args.start.cwd.as_path(),
+        None => Path::new(&args.start.repo),
+    };
+    let sink = Sink::new(args.host.events == Some(EventFormat::Json)).monitoring(
+        "triage",
+        args.host.backend,
+        repo,
+        args.run.as_deref().or(args.start.run_dir.as_deref()),
+    );
     let prepared = match prepare::prepare(args, &sink) {
         Ok(p) => p,
         Err(e) => return refused(&sink, &e),

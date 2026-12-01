@@ -84,6 +84,8 @@ pub enum By {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum RunsCommand {
+    /// A tree of projects, runs, phases and agent attempts, including recorded history.
+    Tree(crate::monitor::TreeArgs),
     /// The runs the index holds, oldest first.
     Ls {
         #[command(flatten)]
@@ -238,7 +240,7 @@ fn said_skipped(skipped: &Skipped) {
 }
 
 pub fn runs(args: &RunsArgs) -> Result<ExitCode> {
-    match printed(args) {
+    match dispatched(args) {
         // A reader that stopped reading (`| head`) ends the listing, not as a failure.
         Err(e)
             if e.downcast_ref::<std::io::Error>()
@@ -250,11 +252,20 @@ pub fn runs(args: &RunsArgs) -> Result<ExitCode> {
     }
 }
 
+fn dispatched(args: &RunsArgs) -> Result<ExitCode> {
+    if let RunsCommand::Tree(tree) = &args.command {
+        crate::monitor::tree(tree, &store_of(args)?, args.at.json)
+    } else {
+        printed(args)
+    }
+}
+
 fn printed(args: &RunsArgs) -> Result<ExitCode> {
     let store = store_of(args)?;
     let mut out = std::io::stdout().lock();
     let mut skipped = Skipped::default();
     let code = match &args.command {
+        RunsCommand::Tree(_) => ExitCode::SUCCESS,
         RunsCommand::Ls { filter, limit } => {
             let rows = listed(&store, &filter.filter(), *limit, &mut skipped)?;
             render::ls(&mut out, &rows, args.at.json)?;

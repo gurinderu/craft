@@ -4,6 +4,7 @@ members = [
     "bin/craft",
     "crates/craft-agent",
     "crates/craft-audit",
+    "crates/craft-engine-map",
     "crates/craft-review",
     "crates/craft-step",
     "crates/craft-store",
@@ -22,6 +23,7 @@ publish = false
 [workspace.dependencies]
 anyhow = "1.0"
 clap = { version = "4.6", features = ["derive", "env"] }
+comfy-table = { version = "=8.0.1", default-features = false }
 crossterm = "0.29"
 jsonschema = { version = "0.58", default-features = false }
 regex = "1.13"
@@ -40,12 +42,16 @@ tree-sitter = { version = "0.25", default-features = false, features = ["std"] }
 tree-sitter-rust = "0.24"
 # The shipped engines' launch sites, read by structure in cargo xtask check-workflows (cli/xtask/src/workflows/launch.rs).
 tree-sitter-javascript = "0.25"
+# The OpenCode package's TypeScript modules, their imports read by structure in cargo xtask materialize-opencode
+# (cli/xtask/src/materialize/opencode/imports.rs).
+tree-sitter-typescript = "0.23"
 toml = { version = "0.9", default-features = false, features = ["parse", "display", "serde", "std"] }
 tokio = { version = "1.53", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 craft-agent = { path = "crates/craft-agent" }
 craft-audit = { path = "crates/craft-audit" }
+craft-engine-map = { path = "crates/craft-engine-map" }
 craft-review = { path = "crates/craft-review" }
 craft-step = { path = "crates/craft-step" }
 craft-store = { path = "crates/craft-store" }

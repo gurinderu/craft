@@ -23,6 +23,8 @@ export interface ChildRequest {
   parentID?: string
   // Called with the child session's id as soon as it exists, before the prompt runs.
   onSession?: (id: string) => void
+  // Evidence from a host model request or response, separate from the requested model above.
+  onIdentity?: (identity: { actual_agent?: string; actual_models?: string[]; identity_source: string }) => void
   // Aborted when the caller gives up (its deadline): the host stops the child session and gives up on its reply.
   signal?: AbortSignal
 }
@@ -45,13 +47,10 @@ export class ChildSessionFailed extends Error {
 
 // Where the workflows run and how they read it. `sh` runs one read-only probe through `bash -lc` in
 // `directory` and returns its trimmed stdout, or "" when it failed (shell.mjs; both sides share it).
-export interface Workspace {
+export interface Host {
   readonly directory: string
   readonly worktree: string
   sh(cmd: string): Promise<string>
-}
-
-export interface Host extends Workspace {
   // Run one child session to its end and return its final text ("" when it said nothing). Throws when the
   // runtime refuses the session; a hang is the caller's to bound (review-children.ts).
   runChild(req: ChildRequest): Promise<string>

@@ -2,10 +2,12 @@
 
 mod audit;
 mod comment;
+mod engine_map;
 mod filing_worker;
 mod hook;
 mod init;
 mod memory;
+mod monitor;
 mod noted;
 mod paged;
 mod post;
@@ -48,6 +50,8 @@ enum Command {
     /// The run store (`~/.craft/runs`): list its runs, show one, sum them, check the store, a
     /// version's retro.
     Runs(runs::RunsArgs),
+    /// Browse current runs and their agents, or stored history, without stopping their work.
+    Tui(monitor::TuiArgs),
     /// craft's records in the harness's project memory: its own index beside `MEMORY.md`.
     #[command(subcommand)]
     Memory(memory::MemoryCommand),
@@ -63,6 +67,9 @@ enum Command {
     /// the host is to run, and the next takes their answers.
     #[command(subcommand)]
     Audit(audit::AuditCommand),
+    /// A position the Workflow tool reports in a built engine (`workflow.js:<line>:<column>`), read
+    /// back to the source file and line it was written at.
+    EngineMap(engine_map::EngineMapArgs),
     #[command(name = "__craft-file-run", hide = true)]
     FileRun,
     /// The mutants' worker a review's start leaves running beside its lens rounds.
@@ -191,10 +198,12 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Init(args) => init::init(&args),
         Command::Hook(HookCommand::PrOpened(args)) => hook::pr_opened(&args),
         Command::Runs(args) => runs::runs(&args),
+        Command::Tui(args) => monitor::tui(&args),
         Command::Memory(cmd) => memory::memory(&cmd),
         Command::Pr(cmd) => pr::pr(&cmd),
         Command::Triage(cmd) => triage::triage(cmd).await,
         Command::Audit(cmd) => audit::audit(cmd).await,
+        Command::EngineMap(args) => engine_map::engine_map(&args),
         Command::FileRun => filing_worker::worker(),
         Command::Mutants { dir } => {
             craft_review::gate::mutants::work(&dir)?;

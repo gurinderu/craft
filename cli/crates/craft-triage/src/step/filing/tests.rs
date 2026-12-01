@@ -46,13 +46,17 @@ fn rec() -> Js {
 }
 
 #[test]
-fn a_first_filing_marks_its_attempt_and_sends_the_record_as_built() {
+fn a_first_filing_marks_its_attempt_and_sends_the_record_as_built_with_its_run() {
     let d = tempfile::tempdir().unwrap();
     let w = Asked(RefCell::new(Vec::new()));
     file(d.path(), &run(Some(Recording::default())), &rec(), &w).unwrap();
     let asked = w.0.borrow();
     assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0]["record"], json!({"name": "triage-findings"}));
+    let run = d.path().canonicalize().unwrap().display().to_string();
+    assert_eq!(
+        asked[0]["record"],
+        json!({"name": "triage-findings", "cliRun": run})
+    );
     assert_eq!(
         (&asked[0]["repo"], &asked[0]["retry"]),
         (&json!("/repo"), &json!(false))

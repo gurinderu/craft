@@ -114,5 +114,5 @@ resume it), fold its real cost into the records it filed:
 `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`,
 with the run id the Workflow completion names. Best-effort: if it fails, say so in one line and go
 on. If the workflow fails with `at workflow.js:<line>:<column>`, that place is in the bundled
-engine: `node "<this skill's base directory>/../../integrations/shared/engine-source-map.mjs" audit workflow.js:<line>:<column>`
+engine: `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" engine-map audit workflow.js:<line>:<column>`
 gives it in the plugin's source.

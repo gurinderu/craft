@@ -36,7 +36,7 @@ const SKILLS =
   '<available_skills>\n  <skill>\n    <name>rust-review</name>\n    <location>/stand/proj/.opencode/skills/rust-review/SKILL.md</location>\n  </skill>\n</available_skills>'
 const RULES_OF_THE_REPOSITORY = /MARKER-RULES|MARKER-GLOBAL|MARKER-NAMED|Instructions from:|PINEAPPLE/
 
-test("the agent's session is told by the opening of its file: a system text that opens with the file's prompt loses its rule file, and keeps the rest byte for byte", () => {
+test("the agent's session is told by the whole prompt of its file: a system text that opens with it loses its rule file, and keeps the rest byte for byte", () => {
   assert.ok(OPENING.length > 20 && PROMPT.length > OPENING.length, 'the file opens with a sentence of its own, before more')
   const system = [`${OWN}\n${RULES}\n`]
   lightenSystem(system)
@@ -44,10 +44,20 @@ test("the agent's session is told by the opening of its file: a system text that
   assert.doesNotMatch(/** @type {string} */ (system[0]), RULES_OF_THE_REPOSITORY)
 })
 
-test('the first sentence of the file is all it takes to tell the session', () => {
-  const system = [`${OPENING}\n\nA paragraph no file of ours spells.\n${ENV}\n${RULES}`]
-  lightenSystem(system)
-  assert.deepEqual(system, [`${OPENING}\n\nA paragraph no file of ours spells.\n${ENV}\n`])
+test("a consumer's review-task that keeps the file's opening but not its whole prompt keeps its repository instructions", () => {
+  // The shipped prompt as a whole tells the session, not its first sentence (realm @nick/craft, node #781).
+  const changed = PROMPT.replace('You change nothing.', 'You may fix what you find.')
+  assert.notEqual(changed, PROMPT)
+  const overrides = [
+    [`${OPENING}\n\nA paragraph no file of ours spells.\n${ENV}\n${RULES}`],
+    [`${changed}\n${MODEL}\n${ENV}\n${RULES}`],
+    [`${PROMPT.slice(0, PROMPT.lastIndexOf('\n'))}\n${MODEL}\n${ENV}\n${RULES}`],
+    [`${PROMPT} And one more rule of mine.\n${MODEL}\n${ENV}\n${RULES}`],
+    [PROMPT.slice(0, -1), RULES],
+  ]
+  const before = overrides.map(s => [...s])
+  for (const system of overrides) lightenSystem(system)
+  assert.deepEqual(overrides, before)
 })
 
 test('every rule file goes — the config folder’s, the project’s, one the config names — and nothing of their text stays', () => {

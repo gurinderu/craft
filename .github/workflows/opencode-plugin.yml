@@ -4,7 +4,7 @@ name: opencode-plugin
 # installs it. 2.x installs a git package with npm (scripts off) and refuses one whose package.json has a `prepare`
 # script — the repository root has one — so each release lays out a tree of its own, with its own package.json and no
 # scripts, as the next commit of the opencode-plugin branch, and tags that commit opencode-vX.Y.Z
-# (integrations/shared/materialize-opencode.mjs, integrations/shared/opencode-package.mjs). OpenCode 1.x keeps integrations/opencode/install.sh.
+# (`cargo xtask materialize-opencode`, cli/xtask/src/materialize/opencode.rs). OpenCode 1.x keeps integrations/opencode/install.sh.
 #
 # release-please.yml calls this with the tag of each release it cuts; the first release to carry this file creates the
 # branch. By hand (`gh workflow run opencode-plugin.yml -f ref=vX.Y.Z`) it only re-publishes from a release tag once
@@ -45,6 +45,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # The materializer is cli/xtask (`cargo xtask materialize-opencode`), so the job needs the CLI's toolchain — the
+      # same pin as ci.yml's rust job, which cli/rust-toolchain.toml names, with the components it lists, which rustup
+      # would otherwise have to add itself.
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.99.0'
+          components: rustfmt, clippy
       # Only a release tag is published: vX.Y.Z, a tag on the remote at the checked-out commit, and release-please's
       # manifest at that version. Anything else fails here, before the branch or the tag is touched.
       - name: require a release tag
@@ -56,9 +63,11 @@ jobs:
           tagged="$(git ls-remote --tags origin "refs/tags/$REF" "refs/tags/$REF^{}" | tail -n1 | cut -f1)"
           [ -n "$tagged" ] || fail "no tag '$REF' on origin"
           [ "$tagged" = "$(git rev-parse HEAD)" ] || fail "tag '$REF' ($tagged) is not the checked-out commit"
-          materializer=integrations/shared/materialize-opencode.mjs
-          [ -f "$materializer" ] || materializer=lib/materialize-opencode.mjs
-          [ -f "$materializer" ] || fail "tag '$REF' has no materializer"
+          # cli/xtask's since the move; a tag from before it re-publishes with its own JavaScript.
+          materializer=xtask
+          [ -f cli/xtask/src/materialize/opencode.rs ] || materializer=integrations/shared/materialize-opencode.mjs
+          [ "$materializer" = xtask ] || [ -f "$materializer" ] || materializer=lib/materialize-opencode.mjs
+          [ "$materializer" = xtask ] || [ -f "$materializer" ] || fail "tag '$REF' has no materializer"
           echo "MATERIALIZER=$materializer" >> "$GITHUB_ENV"
           version="$(node -p "require('./.release-please-manifest.json')['.']")"
           [ "$version" = "${REF#v}" ] || fail "tag '$REF' carries manifest version '$version', not '${REF#v}'"
@@ -79,7 +88,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          node "$MATERIALIZER" --branch "$BRANCH" --message "craft $REF ($(git rev-parse HEAD)): the OpenCode 2.x package"
+          message="craft $REF ($(git rev-parse HEAD)): the OpenCode 2.x package"
+          # The build goes outside the checkout: the materializer refuses a checkout with an untracked or ignored
+          # file, and cli/target would be one.
+          if [ "$MATERIALIZER" = xtask ]; then
+            (cd cli && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo xtask materialize-opencode --branch "$BRANCH" --message "$message")
+          else
+            node "$MATERIALIZER" --branch "$BRANCH" --message "$message"
+          fi
       # What is about to be pushed, read back out of the commit: no symlink, no scripts (2.x refuses a `prepare`), and
       # every entry the package.json exports is in the tree. A failure here pushes nothing.
       - name: validate the committed tree
