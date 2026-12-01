@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 use serde::Serialize;
 
-use super::copy_dereferenced;
+use super::inputs::{checkout_of, contained, copy_dereferenced};
 
 mod files;
 mod imports;
@@ -75,7 +75,8 @@ pub fn package_json(files: &[String], version: &str) -> Result<String, String> {
 /// The release version, release-please's manifest's.
 pub fn release_version(root: &Path) -> Result<String, String> {
     let file = ".release-please-manifest.json";
-    let text = fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))?;
+    let at = contained(&checkout_of(root)?, &root.join(file))?;
+    let text = fs::read_to_string(at).map_err(|e| format!("{file}: {e}"))?;
     let manifest: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
     if !manifest.is_object() {
@@ -96,12 +97,13 @@ pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
 }
 
 fn write_package(root: &Path, out: &Path, files: &[String]) -> Result<(), String> {
+    let checkout = checkout_of(root)?;
     for file in files {
         let to = out.join(file);
         if let Some(dir) = to.parent() {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        copy_dereferenced(&root.join(file), &to)?;
+        copy_dereferenced(&checkout, &root.join(file), &to)?;
     }
     let json = package_json(files, &release_version(root)?)?;
     let at = out.join("package.json");

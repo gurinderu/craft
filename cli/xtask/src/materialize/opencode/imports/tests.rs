@@ -147,3 +147,102 @@ fn javascript_is_read_with_its_own_grammar_and_typescript_with_its() {
         ["./x.js"]
     );
 }
+
+#[test]
+fn a_dynamic_import_with_options_or_a_comment_among_its_arguments_is_read() {
+    let got = imports(
+        "p/a.mjs",
+        &[
+            "await import('./json.mjs', { with: { type: 'json' } })",
+            "await import('./opts.mjs', opts)",
+            "await import(/* why */ './commented.mjs')",
+            "await import(name, { with: { type: 'json' } })",
+        ],
+    );
+    assert_eq!(got, ["./json.mjs", "./opts.mjs", "./commented.mjs"]);
+}
+
+#[test]
+fn an_escaped_specifier_is_refused_wherever_it_is_written() {
+    for (file, text, spec) in [
+        ("p/a.mjs", "import x from './a\\x2emjs'\n", "'./a\\x2emjs'"),
+        (
+            "p/a.mjs",
+            "export * from './e\\u002emjs'\n",
+            "'./e\\u002emjs'",
+        ),
+        (
+            "p/a.mjs",
+            "await import('./b\\u{2e}mjs')\n",
+            "'./b\\u{2e}mjs'",
+        ),
+        (
+            "p/a.mjs",
+            "/** @type {import('./c\\x2ejs').T} */\nlet c\n",
+            "./c\\x2ejs",
+        ),
+    ] {
+        let err = value_imports_of(file, text).unwrap_err();
+        assert_eq!(
+            err,
+            format!(
+                "{file}: the module specifier {spec} is written with an escape; write it plainly"
+            ),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn only_a_comment_a_type_position_or_a_declaration_files_import_is_type_only() {
+    let kinds = |file: &str, lines: &[&str]| -> Vec<(String, bool)> {
+        super::imports_of(file, &lines.join("\n"))
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.spec, i.value))
+            .collect()
+    };
+    let got = kinds(
+        "p/a.ts",
+        &[
+            "import { a } from './a.js'",
+            "export * from './b.js'",
+            "const c = await import('./c.js')",
+            "type X = import('./x.js').Z",
+            "let q: typeof import('./q.js')",
+            "const m: Map<string, import('./g.js').G> = new Map()",
+            "/** @type {import('./d.js').D} */",
+            "let d",
+        ],
+    );
+    let own = |s: &str, v: bool| (s.to_owned(), v);
+    assert_eq!(
+        got,
+        [
+            own("./a.js", true),
+            own("./b.js", true),
+            own("./c.js", true),
+            own("./x.js", false),
+            own("./q.js", false),
+            own("./g.js", false),
+            own("./d.js", false),
+        ]
+    );
+    assert_eq!(
+        kinds("p/a.d.ts", &["export * from './x.js'", "import './y.js'"]),
+        [own("./x.js", false), own("./y.js", false)]
+    );
+}
+
+#[test]
+fn a_comments_import_is_placed_by_where_it_stands_in_the_text() {
+    let got = imports(
+        "p/a.mjs",
+        &[
+            "let a = 1;",
+            "/* see below: import('./c.mjs') */",
+            "await import('./d.mjs')",
+        ],
+    );
+    assert_eq!(got, ["./c.mjs", "./d.mjs"]);
+}

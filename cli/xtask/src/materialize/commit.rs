@@ -54,9 +54,33 @@ fn commit_of(root: &Path, rev: &str) -> Option<String> {
     ok.then(|| stdout.trim().to_owned())
 }
 
+/// `reference` checked out in none of the repository's worktrees: moving it would leave that work tree and index
+/// describing the old commit, a change staged against the new one.
+fn unoccupied(root: &Path, reference: &str) -> Result<(), String> {
+    let listed = must(&["worktree", "list", "--porcelain"], root, &[])?;
+    let mut at = "";
+    for line in listed.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            at = path;
+        } else if line.strip_prefix("branch ") == Some(reference) {
+            return Err(format!(
+                "{reference} is checked out in the worktree {at}, refusing to move it"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The tree `lay` lays out of `root` committed as the next commit of `branch` in `root`'s repository: its parent the
-/// branch's current head, when there is one; nothing committed when the tree is the head's.
-pub fn commit_branch(root: &Path, branch: &str, message: &str, lay: &Lay) -> Result<Made, String> {
+/// branch's current head, when there is one; nothing committed when the tree is the head's. `ready` is given the new
+/// commit before the branch moves: its refusal, like a branch checked out in a worktree, leaves every ref as it was.
+pub fn commit_branch(
+    root: &Path,
+    branch: &str,
+    message: &str,
+    lay: &Lay,
+    ready: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<Made, String> {
     // Only what the tag tracks may ship: an untracked or ignored file in the checkout would be copied in too.
     let dirty = must(&["status", "--porcelain", "--ignored"], root, &[])?;
     if !dirty.is_empty() {
@@ -96,6 +120,8 @@ pub fn commit_branch(root: &Path, branch: &str, message: &str, lay: &Lay) -> Res
     }
     args.extend(["-m", message]);
     let commit = must(&args, root, &[])?;
+    ready(&commit)?;
+    unoccupied(root, &reference)?;
     // The old value guards a branch moved under this run.
     let old = parent.unwrap_or_else(|| "0".repeat(commit.len()));
     must(&["update-ref", &reference, &commit, &old], root, &[])?;
@@ -105,13 +131,18 @@ pub fn commit_branch(root: &Path, branch: &str, message: &str, lay: &Lay) -> Res
     })
 }
 
+/// Whether `tag` already names `commit` in `root`'s repository; a tag naming another commit is refused.
+pub fn tag_settable(root: &Path, tag: &str, commit: &str) -> Result<bool, String> {
+    match commit_of(root, &format!("refs/tags/{tag}^{{commit}}")) {
+        Some(now) if now != commit => Err(format!("tag {tag} already names {now}, not {commit}")),
+        now => Ok(now.is_some()),
+    }
+}
+
 /// `tag` set to `commit` in `root`'s repository, or left there when it already is; one elsewhere is refused.
 pub fn tag_at(root: &Path, tag: &str, commit: &str) -> Result<(), String> {
     let reference = format!("refs/tags/{tag}");
-    if let Some(now) = commit_of(root, &format!("{reference}^{{commit}}")) {
-        if now != commit {
-            return Err(format!("tag {tag} already names {now}, not {commit}"));
-        }
+    if tag_settable(root, tag, commit)? {
         return Ok(());
     }
     must(

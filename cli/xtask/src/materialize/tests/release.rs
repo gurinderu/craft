@@ -63,6 +63,78 @@ fn a_tracked_dangling_delivery_link_prevents_a_release() {
 }
 
 #[test]
+fn a_delivery_link_to_a_file_or_a_directory_outside_the_checkout_is_refused() {
+    let outside = super::dir();
+    put(outside.path(), "secret/key", "secret");
+    for (link, target) in [
+        (
+            "integrations/claude-code/key",
+            outside.path().join("secret/key"),
+        ),
+        (
+            "integrations/claude-code/secret",
+            outside.path().join("secret"),
+        ),
+        // Inside the checkout's directory, but git's own files are not the checkout's.
+        (
+            "integrations/claude-code/config",
+            "../../.git/config".into(),
+        ),
+    ] {
+        let r = repo();
+        let root = r.path();
+        symlink(&target, root.join(link)).unwrap();
+        git(root, &["add", link]);
+        git(root, &["commit", "-qm", "outside link"]);
+        let ran = release(root);
+        assert_eq!(ran.code, 1, "{}", ran.out);
+        assert!(
+            ran.err.contains(link) && ran.err.contains("outside the checkout"),
+            "{}",
+            ran.err
+        );
+        assert_no_release(root);
+    }
+}
+
+#[test]
+fn a_branch_checked_out_in_a_worktree_is_not_moved() {
+    let r = repo();
+    let root = r.path();
+    let main = git(root, &["rev-parse", "main"]);
+    let ran = run(root, &["--branch", "main", "--message", "publish"]);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert!(
+        ran.err.contains("refs/heads/main is checked out"),
+        "{}",
+        ran.err
+    );
+    assert_eq!(git(root, &["rev-parse", "main"]), main);
+    assert_eq!(git(root, &["status", "--porcelain"]), "");
+
+    git(root, &["branch", "release"]);
+    let scratch = super::dir();
+    let wt = scratch.path().join("wt");
+    git(
+        root,
+        &["worktree", "add", "-q", wt.to_str().unwrap(), "release"],
+    );
+    let ran = release(root);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert!(
+        ran.err.contains("refs/heads/release is checked out")
+            && ran
+                .err
+                .contains(&wt.canonicalize().unwrap().display().to_string()),
+        "{}",
+        ran.err
+    );
+    assert_eq!(git(root, &["rev-parse", "release"]), main);
+    assert_eq!(git(&wt, &["rev-parse", "HEAD"]), main);
+    assert_eq!(git(&wt, &["status", "--porcelain"]), "");
+}
+
+#[test]
 fn a_branch_advanced_after_the_parent_read_keeps_the_other_writers_commit() {
     const BIN: &str = ".git/xtask-release-test-bin";
     if Path::new(BIN).join("git").is_file() {

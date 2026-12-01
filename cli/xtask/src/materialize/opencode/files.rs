@@ -74,12 +74,22 @@ fn normalize(path: &str) -> String {
     }
 }
 
-/// `spec` from the file `from` (both relative to `root`): the file itself, or the declaration file a `.js` type
-/// import names. Neither there is refused, so a module the package needs is never silently left out.
-fn resolve_in(root: &Path, from: &str, spec: &str) -> Result<String, String> {
+/// `spec` from the file `from` (both relative to `root`): the file itself, or, for a type-only import, the declaration
+/// file a `.js` name stands for. Neither there is refused, so a module the package needs is never silently left out,
+/// and so is a name that climbs out of `root`: the package keeps the checkout's layout, so it would land outside it.
+fn resolve_in(root: &Path, from: &str, import: &imports::Import) -> Result<String, String> {
+    let spec = &import.spec;
     let dir = from.rsplit_once('/').map_or(".", |(d, _)| d);
     let rel = normalize(&format!("{dir}/{spec}"));
-    let declaration = rel.strip_suffix(".js").map(|stem| format!("{stem}.d.ts"));
+    if rel.starts_with("../") {
+        return Err(format!(
+            "{from} imports {spec}, which resolves outside the checkout"
+        ));
+    }
+    let declaration = rel
+        .strip_suffix(".js")
+        .filter(|_| !import.value)
+        .map(|stem| format!("{stem}.d.ts"));
     for candidate in [Some(rel), declaration].into_iter().flatten() {
         let path = root.join(&candidate);
         match fs::metadata(&path) {
@@ -108,11 +118,11 @@ pub fn module_closure(root: &Path, entries: &[String]) -> Result<Vec<String>, St
                 npm.join(", ")
             ));
         }
-        for spec in imports::value_imports_of(&file, &text)?
+        for import in imports::imports_of(&file, &text)?
             .iter()
-            .filter(|s| s.starts_with('.'))
+            .filter(|i| i.spec.starts_with('.'))
         {
-            let next = resolve_in(root, &file, spec)?;
+            let next = resolve_in(root, &file, import)?;
             if seen.insert(next.clone()) {
                 queue.push_back(next);
             }
@@ -150,9 +160,14 @@ fn skill_files(
         let entry = entry.map_err(|e| format!("{}: {e}", skills.display()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let kind = file_type(&entry).map_err(|e| format!("{}: {e}", entry.path().display()))?;
-        if kind.is_dir()
-            && !SKIPPED_SKILLS.contains(&name.as_str())
-            && skills.join(&name).join("SKILL.md").exists()
+        if !kind.is_dir() || SKIPPED_SKILLS.contains(&name.as_str()) {
+            continue;
+        }
+        // A marker that cannot be inspected is not a missing one: passing over it would drop a whole skill unsaid.
+        let marker = skills.join(&name).join("SKILL.md");
+        if marker
+            .try_exists()
+            .map_err(|e| format!("{}: {e}", marker.display()))?
         {
             files_under(root, &format!("skills/{name}"), out)?;
         }
