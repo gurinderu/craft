@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{HostError, Taken, memo, noted, noting, observed, planned, submitted, submitting};
+use super::{Taken, memo, noted, noting, observed, planned, submitted, submitting};
 
 const RUST: &str = "craft:rust-reviewer";
 const MISSING: &str = "Error: Agent type 'craft:rust-reviewer' not found";
@@ -161,21 +161,58 @@ fn a_submit_with_nothing_observed_writes_nothing() {
     assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
 }
 
+/// Observations the binary cannot read, each as the driver could send them: not JSON, not their
+/// shape, an escape JSON allows but Rust's strings refuse (a lone surrogate, as a throw's text cut
+/// inside a pair gives), and a line cut short.
+const UNREADABLE: [&str; 5] = [
+    "nope",
+    r#"{"tasks": []}"#,
+    r#"{"round": 1, "tasks": [{"id": "a", "on": "elsewhere"}]}"#,
+    r#"{"round": 1, "tasks": [{"id": "a", "on": "named", "agent": "craft:rust-reviewer", "got": "threw", "said": "Error: \ud83d"}]}"#,
+    r#"{"round": 1, "tasks": [{"id": "a", "on": "named""#,
+];
+
 #[test]
-fn observations_that_are_not_json_of_their_shape_are_refused() {
+fn a_submit_with_observations_it_cannot_read_goes_on_and_says_the_run_may_be_weaker() {
+    for bad in UNREADABLE {
+        let d = tempfile::tempdir().unwrap();
+        let taken = submitting(d.path(), Some(bad)).unwrap();
+        assert!(taken.abandoned.is_empty(), "{bad}: {taken:?}");
+        let kept = noted::kept(d.path());
+        assert_eq!(kept.len(), 1, "{bad}: {kept:?}");
+        assert!(
+            kept[0].starts_with(
+                "the observations the driver sent of this round's tasks could not be read ("
+            ),
+            "{bad}: {kept:?}"
+        );
+        assert!(
+            kept[0].ends_with("): part of this run may have run weaker than it reads."),
+            "{bad}: {kept:?}"
+        );
+        assert!(
+            !observed::file(d.path()).exists(),
+            "{bad}: nothing unread is kept"
+        );
+    }
+}
+
+#[test]
+fn a_note_with_observations_it_cannot_read_gives_that_note_and_keeps_what_the_run_held() {
     let d = tempfile::tempdir().unwrap();
-    for bad in [
-        "nope",
-        r#"{"tasks": []}"#,
-        r#"{"round": 1, "tasks": [{"id": "a", "on": "elsewhere"}]}"#,
-    ] {
+    let fell = json!([{"id": "a", "on": "named", "agent": RUST, "got": "empty"}, {"id": "a", "on": "default", "agent": RUST}]);
+    let (held, _) = noting(d.path(), &obs(1, fell)).unwrap();
+    for bad in UNREADABLE {
+        let (notes, before) = noting(d.path(), bad).unwrap();
+        assert_eq!(before, held, "{bad}: the kept observations' notes stand");
+        assert_eq!(notes.len(), 2, "{bad}: {notes:?}");
+        assert_eq!(notes[0], held[0], "{bad}");
         assert!(
-            matches!(submitting(d.path(), Some(bad)), Err(HostError::Observed(_))),
-            "{bad}"
+            notes[1].starts_with(
+                "the observations the driver sent of this round's tasks could not be read ("
+            ),
+            "{bad}: {notes:?}"
         );
-        assert!(
-            matches!(noting(d.path(), bad), Err(HostError::Observed(_))),
-            "{bad}"
-        );
+        assert_eq!(observed::kept(d.path()).len(), 1, "{bad}");
     }
 }

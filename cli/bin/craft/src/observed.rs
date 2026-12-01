@@ -11,10 +11,11 @@ use anyhow::{Context, Result};
 use craft_step::claude::{self, Taken};
 use serde_json::Value;
 
-/// What the driver's `observed` come to for the run in `run`, before its submit.
+/// What the driver's `observed` come to for the run in `run`, before its submit; observations it
+/// cannot read only add a note saying so.
 ///
 /// # Errors
-/// When they are not observations, or what they come to cannot be kept in the run.
+/// When what they come to cannot be kept in the run.
 pub(crate) fn taken(run: &Path, observed: Option<&str>) -> Result<Taken> {
     claude::submitting(run, observed)
         .with_context(|| format!("taking the driver's observations in {}", run.display()))

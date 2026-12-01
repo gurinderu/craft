@@ -75,5 +75,13 @@ pub fn unshipped_once(token: &str) -> String {
     )
 }
 
+/// The note of observations the driver sent that could not be read, `why` the reader's words.
+#[must_use]
+pub fn unread(why: &impl std::fmt::Display) -> String {
+    format!(
+        "the observations the driver sent of this round's tasks could not be read ({why}): part of this run may have run weaker than it reads."
+    )
+}
+
 #[cfg(test)]
 mod tests;

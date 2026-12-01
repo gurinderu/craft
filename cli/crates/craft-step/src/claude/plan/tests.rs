@@ -200,8 +200,7 @@ fn every_agent_a_plan_names_is_one_the_claude_code_plugin_registers() {
         let front = body
             .strip_prefix("---\n")
             .and_then(|b| b.split_once("\n---\n"))
-            .map(|(f, _)| f)
-            .unwrap_or_else(|| panic!("{path} has no frontmatter"));
+            .map_or_else(|| panic!("{path} has no frontmatter"), |(f, _)| f);
         assert!(
             front.lines().any(|l| l == format!("name: {bare}")),
             "{path} does not register as {agent}"

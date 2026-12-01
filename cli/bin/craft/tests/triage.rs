@@ -166,3 +166,48 @@ fn submit_takes_the_hosts_limit_a_resume_and_an_abandoned_task() {
         "{t}"
     );
 }
+
+#[test]
+fn a_submit_and_a_note_whose_observations_cannot_be_read_go_on_and_say_so() {
+    let d = tempfile::tempdir().unwrap();
+    let (home, repo, run) = (
+        d.path().join("home"),
+        d.path().join("repo"),
+        d.path().join("run"),
+    );
+    std::fs::create_dir_all(&repo).unwrap();
+    start(&home, &repo, &run, &[]);
+    // A throw's text cut inside a surrogate pair: JSON allows the escape, Rust's strings do not.
+    let lone = r#"{"round":1,"tasks":[{"id":"a","on":"named","agent":"craft:review-task","got":"threw","said":"Error: \ud83d"}]}"#;
+    let note = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(["triage", "note", "--run"])
+        .arg(&run)
+        .args(["--observed", lone])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    assert!(
+        note.status.success(),
+        "{}",
+        String::from_utf8_lossy(&note.stderr)
+    );
+    let said = "the observations the driver sent of this round's tasks could not be read (";
+    let kept: Value = serde_json::from_slice(&note.stdout).unwrap();
+    assert!(
+        kept["kept"][0].as_str().unwrap().starts_with(said),
+        "{kept}"
+    );
+    let step = submit(&home, &run, &["--observed", r#"{"round":1,"tasks":["#]);
+    assert!(step.get("stopped").is_none(), "{step}");
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap()).unwrap();
+    let degraded = state["degraded"].as_array().unwrap();
+    assert_eq!(
+        degraded
+            .iter()
+            .filter(|n| n.as_str().unwrap().starts_with(said))
+            .count(),
+        2,
+        "the note's and the submit's: {degraded:?}"
+    );
+}

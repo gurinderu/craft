@@ -20,11 +20,9 @@ use crate::handoff::HandoffError;
 use crate::noted;
 use observed::{Got, Observed};
 
-/// Why the driver's observations were refused.
+/// Why the driver's observations could not be kept.
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
-    #[error("--observed is not the driver's observations: {0}")]
-    Observed(serde_json::Error),
     #[error(transparent)]
     Handoff(#[from] HandoffError),
 }
@@ -84,35 +82,41 @@ pub fn planned(
 }
 
 /// A note step's `observed` laid over what the run kept: the notes they give and the ones the
-/// kept observations gave before, for the caller to keep in their place.
+/// kept observations gave before, for the caller to keep in their place. Observations it cannot
+/// read add a note saying so, the kept ones standing.
 ///
 /// # Errors
-/// When `observed` is not observations, or they cannot be kept.
+/// When the observations cannot be kept.
 pub fn noting(dir: &Path, observed: &str) -> Result<(Vec<String>, Vec<String>), HostError> {
-    let given = parse(observed)?;
+    let (given, unread) = read(Some(observed));
     let memo = memo::load(dir);
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
-    let merged = observed::merge(kept, Some(given));
+    let merged = observed::merge(kept, given);
     observed::keep(dir, &merged)?;
-    Ok((derive::derive(&merged, &memo).notes, before))
+    let mut notes = derive::derive(&merged, &memo).notes;
+    notes.extend(unread);
+    Ok((notes, before))
 }
 
 /// A submit's `observed` (none from an older driver, or a resume) laid over what the run kept:
 /// its notes kept for the submit in place of the ones the kept observations gave, the agents it
-/// showed could not launch remembered, and the tasks its deadlines abandoned.
+/// showed could not launch remembered, and the tasks its deadlines abandoned. Observations it
+/// cannot read never stop the step: it goes on with what the run kept, and a note says the run
+/// may be weaker than it reads.
 ///
 /// # Errors
-/// When `observed` is not observations, or the notes or memo cannot be written.
+/// When the notes or memo cannot be written.
 pub fn submitting(dir: &Path, observed: Option<&str>) -> Result<Taken, HostError> {
-    let given = observed.map(parse).transpose()?;
+    let (given, unread) = read(observed);
     let abandoned = given.as_ref().map(deadlines).unwrap_or_default();
     let mut memo = memo::load(dir);
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
     let merged = observed::merge(kept, given);
     let d = derive::derive(&merged, &memo);
-    noted::replace(dir, &d.notes, &before)?;
+    let notes: Vec<String> = d.notes.iter().cloned().chain(unread).collect();
+    noted::replace(dir, &notes, &before)?;
     observed::keep(dir, &merged)?;
     let was = memo.clone();
     memo.retired.extend(d.retired);
@@ -131,9 +135,15 @@ pub fn submitted(dir: &Path) {
     observed::forget(dir);
 }
 
-/// The driver's observations, as `--observed` carries them.
-fn parse(text: &str) -> Result<Observed, HostError> {
-    serde_json::from_str(text).map_err(HostError::Observed)
+/// The driver's observations, as `--observed` carries them, or the note saying they could not be
+/// read: a line the driver cut or garbled (realm @nick/craft, node #841) costs the run what they
+/// would have said, never the step.
+fn read(text: Option<&str>) -> (Option<Observed>, Option<String>) {
+    match text.map(serde_json::from_str::<Observed>) {
+        None => (None, None),
+        Some(Ok(o)) => (Some(o), None),
+        Some(Err(e)) => (None, Some(words::unread(&e))),
+    }
 }
 
 /// The tasks whose deadline fired, each once.
