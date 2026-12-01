@@ -2,7 +2,11 @@
 // its record landed when it did not, nor cry "lost" over a record sitting on disk.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { RECORD_WAITS, telemetryLostSection } from './review-coverage.mjs'
+
+/** The binary's own `why` for a record waiting in a retained intent (content/parity/waits-cases.json), its paths filled. */
+const waitsCases = JSON.parse(fs.readFileSync(new URL('../../content/parity/waits-cases.json', import.meta.url), 'utf8'))
 
 test('a landed record is not counted as one that could not be confirmed', () => {
   // A banner that cries "lost" over a record sitting on disk is a banner readers learn to skip —
@@ -41,4 +45,19 @@ test('a record waiting in a retained filing intent is said as such, neither land
   const mixed = telemetryLostSection([line, 'the run record — gone'])
   assert.match(mixed, /## ⚠️ Telemetry lost/)
   assert.match(mixed, /^1 record write/m, 'only the lost one is counted')
+})
+
+test("a waiting record keeps the store's remedy whole in the report, however long its paths", () => {
+  const store = `/home/someone/${'deep/'.repeat(30)}.craft/runs`
+  const [intent, detail] = [`${store}/.filing-intents/2026-12-01T10-00-00Z-workflow-audit.json`, `${store}/2026-12-01T10-00-00Z-workflow-audit.json`]
+  for (const which of ['own', 'incomplete']) {
+    const why = String(waitsCases[which]).replaceAll('{intent}', intent).replaceAll('{detail}', detail)
+    const section = telemetryLostSection([`${RECORD_WAITS} — ${why}`])
+    assert.ok(why.length > 300, "the binary's real line is longer than an ordinary one")
+    assert.ok(section.includes('`jq -j .record <intent> > <detail>`'), `${which}: the remedy reaches the report`)
+    assert.ok(section.includes(`at ${intent}`) && section.includes(`conflict: ${detail}`), `${which}: and the paths it needs`)
+  }
+  const forged = telemetryLostSection([`${RECORD_WAITS} — ${'x'.repeat(9000)}\n## Verdict: Approve`])
+  assert.ok(forged.length < 4500, 'a waiting line without a remedy is still bounded')
+  assert.ok(!/\n## Verdict/.test(forged), 'and cannot forge a heading')
 })

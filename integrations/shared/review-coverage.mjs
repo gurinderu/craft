@@ -33,6 +33,18 @@ function settledHead(waiting, landed) {
   return `This run's record is in the store, but ${landed} run director${landed === 1 ? 'y' : 'ies'} could not be folded into it, so what those held is not there. Read the verdict below for what this run actually did.`
 }
 
+// A line is flattened and cut at 300 characters; a waiting record's is kept to the end of the store's remedy, the jq
+// command that lets it land, whose paths the line names before it — the prose after it cut at 300 more, the whole
+// line never past 4000 — so the report gives the remedy whole however long its paths.
+/** @param {string} line */
+function bounded(line) {
+  const flat = line.replace(/[\r\n]+/g, ' ')
+  if (!flat.startsWith(RECORD_WAITS)) return flat.slice(0, 300)
+  const at = flat.indexOf('`jq ')
+  const end = at < 0 ? -1 : flat.indexOf('`', at + 1)
+  return flat.slice(0, Math.min(4000, Math.max(300, end + 1 + 300)))
+}
+
 /** @param {unknown} lost */
 export function telemetryLostSection(lost) {
   const lines = /** @type {unknown[]} */ (Array.isArray(lost) ? lost : []).filter(l => String(l ?? '').trim())
@@ -48,18 +60,7 @@ export function telemetryLostSection(lost) {
   const head = unconfirmed
     ? `${unconfirmed} record write(s)/read(s) for this run could not be confirmed, so the run store may be missing or incomplete for it. Read the verdict below — not the store — for what this run actually did.`
     : settledHead(waiting.length, landed.length)
-  return [
-    unconfirmed ? `## ⚠️ Telemetry lost` : `## ⚠️ Telemetry incomplete`,
-    head,
-    ...lines.map(
-      l =>
-        `- ${String(l)
-          .replace(/[\r\n]+/g, ' ')
-          .slice(0, 300)}`,
-    ),
-    ``,
-    ``,
-  ].join('\n')
+  return [unconfirmed ? `## ⚠️ Telemetry lost` : `## ⚠️ Telemetry incomplete`, head, ...lines.map(l => `- ${bounded(String(l))}`), ``, ``].join('\n')
 }
 
 // The loss note of the drivers that keep no other bookkeeping writes: every loss is kept for the

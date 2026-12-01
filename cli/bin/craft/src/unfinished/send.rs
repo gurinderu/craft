@@ -14,6 +14,19 @@ pub(crate) const FILED_ALREADY: &str =
 /// How a run whose own record waits in an intent retained over a conflict is said, before where.
 pub(crate) const WAITS: &str = "the run's own record waits in a conflicting filing intent";
 
+/// How the driver's own INCOMPLETE record waiting in an intent retained over a conflict is said.
+pub(crate) const WAITS_INCOMPLETE: &str =
+    "this run's INCOMPLETE record waits in a conflicting filing intent";
+
+/// A record waiting in the intent `pending`: not filed, not lost, said by `why`.
+fn waiting(pending: &str, why: &str) -> Value {
+    let mut answer = said(false, pending, &[], why);
+    if let Some(fields) = answer.as_object_mut() {
+        fields.insert("pending".into(), json!(pending));
+    }
+    answer
+}
+
 /// What the filing did: `{filed, file?, lost, why?}`.
 pub(crate) fn said(filed: bool, file: &str, lost: &[String], why: &str) -> Value {
     let mut o = serde_json::Map::new();
@@ -72,21 +85,20 @@ fn answered(got: Result<Value, WriteError>) -> Value {
             .unwrap_or_default()
             .to_owned()
     };
-    let (reason, file) = (text("reason"), text("file"));
-    if a.get("held") == Some(&Value::Bool(true)) {
-        let pending = text("pending");
-        if pending.is_empty() {
-            return said(false, &file, &[], FILED_ALREADY);
-        }
-        let why = format!(
-            "{WAITS} at {pending}; no INCOMPLETE record goes beside it — {}",
-            text("conflict")
-        );
-        let mut answer = said(false, &file, &[], &why);
-        if let Some(fields) = answer.as_object_mut() {
-            fields.insert("pending".into(), json!(pending));
-        }
-        return answer;
+    let (reason, file, pending) = (text("reason"), text("file"), text("pending"));
+    let held = a.get("held") == Some(&Value::Bool(true));
+    if held && pending.is_empty() {
+        return said(false, &file, &[], FILED_ALREADY);
+    }
+    if !pending.is_empty() {
+        // Held back by the run's own record, or this INCOMPLETE one refused: either waits in an
+        // intent retained over a conflict — neither filed nor lost.
+        let why = if held {
+            format!("{WAITS} at {pending}; no INCOMPLETE record goes beside it")
+        } else {
+            format!("{WAITS_INCOMPLETE} at {pending}")
+        };
+        return waiting(&pending, &format!("{why} — {}", text("conflict")));
     }
     if a.get("ok") != Some(&Value::Bool(true)) {
         let why = if reason.is_empty() {
