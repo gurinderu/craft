@@ -43,7 +43,7 @@ const failedOver = (seen, o) =>
  * Whether a throw says the agent's type is not registered, as the binary reads it (`words::is_missing`, realm
  * @nick/craft, node #152). @param {Observation} o
  */
-const missing = o => {
+const saysTypeMissing = o => {
   const said = o.said ?? ''
   const m = said.toLowerCase()
   return o.got === 'threw' && m.includes('not found') && (m.includes('agent type') || said.includes(String(o.agent)))
@@ -57,7 +57,7 @@ function readFailures(seen) {
     if (!failedOver(seen, o)) return
     const at = by.get(String(o.agent)) ?? { first: i, last: i, missing: -1 }
     at.last = i
-    if (at.missing < 0 && missing(o)) at.missing = i
+    if (at.missing < 0 && saysTypeMissing(o)) at.missing = i
     by.set(String(o.agent), at)
   })
   return new Set([...by.values()].flatMap(a => [a.first, a.last, a.missing]))
