@@ -26,7 +26,7 @@ export function fitsSchema(got, schema) {
  * schema, only `agentType` dropped — like every other non-default type in the engines (integrations/shared/agent-fallback.mjs,
  * realm @nick/craft #113, #116): when the typed agent threw, returned nothing, or answered off its schema.
  * A throw alone is not a failed launch: agent({schema}) also throws when a launched agent ends without its
- * structured answer (integrations/shared/run-logging.mjs, realm @nick/craft #247), so it reruns that one call only. The type is
+ * structured answer (realm @nick/craft #247), so it reruns that one call only. The type is
  * retired for the rest of the run — every later call on it straight to the default type (`route` does the same
  * for a dispatch made outside `run`), logged once — when a throw reads as an unregistered type
  * (isAgentTypeMissing), or, as a backstop since the sandbox's wording for that is unobserved (#152), on a second

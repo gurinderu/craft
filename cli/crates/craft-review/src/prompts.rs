@@ -147,7 +147,7 @@ impl ReScope {
     }
 }
 
-/// `s` single-quoted for a shell, as `shq` in `integrations/shared/run-logging.mjs`.
+/// `s` single-quoted for a shell, as `shq` in `integrations/shared/plugin-script.mjs`.
 fn shq(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
