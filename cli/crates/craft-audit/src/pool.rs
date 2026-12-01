@@ -16,11 +16,13 @@ use crate::state::Task;
 mod aside;
 mod gather;
 mod settle;
+mod waiting;
 
 use aside::same;
-pub use aside::{reported, set_aside};
+pub use aside::{Reported, reported, set_aside};
 pub use gather::pool;
 pub use settle::settle;
+pub use waiting::{judgeable, unjudged, unverifiable};
 
 /// How many Medium findings one verifier judges, as the review batches them.
 pub const BATCH_SIZE: usize = 6;
@@ -71,22 +73,6 @@ pub fn verdict(tasks: &[Task], i: usize) -> Option<&Value> {
             .iter()
             .find(|v| v.get("index").and_then(Value::as_u64) == Some(at))
     })
-}
-
-/// The pooled findings a verifier must judge — at Medium and above as their lens rated them, the
-/// severity that routes them, before their harm caps it — that no verifier gave a verdict: none
-/// was handed them yet, or theirs died — less those of `aside`. The report, the finished step and
-/// the resume read it less what the last memory sift set aside ([`set_aside`]), which need none
-/// as the run ended; a pass's verifiers ([`batches`]) less none, as that pass's sift comes after
-/// them and decides anew.
-#[must_use]
-pub fn unjudged(pool: &[Pooled], tasks: &[Task], aside: &[Value]) -> Vec<usize> {
-    pool.iter()
-        .enumerate()
-        .filter(|(i, p)| !p.superseded && verified(&p.finding) && verdict(tasks, *i).is_none())
-        .filter(|(_, p)| !aside.iter().any(|a| same(a, &p.finding)))
-        .map(|(i, _)| i)
-        .collect()
 }
 
 /// Whether a verifier still pending holds the pooled finding `i`.

@@ -46,10 +46,6 @@ fn seeds_in<'a>(seeds: &'a [Value], profile: &str, files: &[Tracked]) -> Vec<&'a
         .collect()
 }
 
-fn no_profile(profile: &str) -> Render {
-    Render::Gone(format!("this craft has no profile `{profile}`"))
-}
-
 /// The prompt of `job` over the files of its batch it reads, told the gate's seeds there; gone
 /// when the run's profiles or scout no longer hold its profile, lens or batch.
 pub(crate) fn lens(
@@ -58,23 +54,9 @@ pub(crate) fn lens(
     profiles: &[Profile],
     job: &Job,
 ) -> Result<Render, ContentError> {
-    let Some(p) = plan::profile(profiles, &job.profile) else {
-        return Ok(no_profile(&job.profile));
-    };
-    let Some(l) = p.lens(&job.lens) else {
-        let why = format!(
-            "this craft's profile `{}` has no lens `{}`",
-            job.profile, job.lens
-        );
-        return Ok(Render::Gone(why));
-    };
-    let Some(b) = plan::batch(&s.scout, job) else {
-        let why = format!(
-            "the run's scout holds no batch {} of `{}`",
-            job.batch + 1,
-            job.profile
-        );
-        return Ok(Render::Gone(why));
+    let (p, l, b) = match plan::resolve(profiles, &s.scout, job) {
+        Ok(found) => found,
+        Err(why) => return Ok(Render::Gone(why)),
     };
     let files = plan::read_by(p, &job.lens, b);
     let seeds = seeds_in(&s.seeds, &job.profile, &files);
@@ -106,7 +88,7 @@ pub(crate) fn verifier(
     (profile, group): (&str, &[usize]),
 ) -> Result<Render, ContentError> {
     let Some(p) = plan::profile(profiles, profile) else {
-        return Ok(no_profile(profile));
+        return Ok(Render::Gone(plan::no_profile(profile)));
     };
     let findings: Vec<&Value> = group
         .iter()

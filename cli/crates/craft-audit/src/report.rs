@@ -18,6 +18,7 @@ use crate::plan;
 use crate::state::AuditState;
 
 mod entry;
+pub mod gone;
 pub mod markdown;
 mod summary;
 pub mod unverified;
@@ -115,7 +116,7 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
     let gate = gate_said(s, &all);
     let todo = plan::unanswered(all, &s.tasks);
     let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
-    let (settled, unjudged) = crate::pool::reported(s, &pool);
+    let reported = crate::pool::reported(s, &pool);
     let unread = if gate.red() {
         Vec::new()
     } else {
@@ -126,8 +127,8 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
         unread,
         jobs,
         answered: jobs - todo.len(),
-        settled,
-        unjudged,
+        settled: reported.settled,
+        unjudged: reported.unjudged,
         left: s
             .scout
             .parts
@@ -137,13 +138,17 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
             .collect(),
         gate,
         dimensions: crate::dimensions::said(s),
+        gone: gone::Gone {
+            unverifiable: reported.unverifiable,
+            lenses: gone::lenses(s, profiles),
+        },
     };
     sum.verdict = if sum.gate.red() {
         BLOCK.to_owned()
-    } else if jobs == 0 {
+    } else if jobs == 0 && !sum.gone.holds() && !gone::lensed(s) {
         NOTHING.to_owned()
     } else {
-        let held = sum.gate.line.is_some() || sum.dimension_warning();
+        let held = sum.gate.line.is_some() || sum.dimension_warning() || sum.gone.holds();
         verdict(&sum.settled, sum.incomplete(), held)
     };
     sum

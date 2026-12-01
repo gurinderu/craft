@@ -47,26 +47,47 @@ fn places<'a>(list: &[Value], wanted: impl IntoIterator<Item = &'a Value>) -> Ve
     taken
 }
 
-/// The settled findings the report reads, and where among them each unjudged one stands: memory's
-/// list once its sift is complete, which leaves out what it set aside and moves the refuted last,
-/// each found there as itself; else the pool's, which leaves the superseded out, each at its live
-/// place.
+/// The settled findings the report reads, and where among them stands each one waiting for a
+/// verdict, apart by whether this craft can judge it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Reported {
+    pub settled: Vec<Value>,
+    /// Those a resume hands a verifier ([`super::unjudged`]).
+    pub unjudged: Vec<usize>,
+    /// Those no verifier of this craft can judge ([`super::unverifiable`]).
+    pub unverifiable: Vec<usize>,
+}
+
+/// The settled findings the report reads, and where among them each unjudged and unverifiable one
+/// stands: memory's list once its sift is complete, which leaves out what it set aside and moves
+/// the refuted last, each found there as itself; else the pool's, which leaves the superseded out,
+/// each at its live place.
 #[must_use]
-pub fn reported(s: &AuditState, pool: &[Pooled]) -> (Vec<Value>, Vec<usize>) {
+pub fn reported(s: &AuditState, pool: &[Pooled]) -> Reported {
     let open = super::unjudged(pool, &s.tasks, set_aside(s));
+    let gone = super::unverifiable(pool, &s.tasks, set_aside(s));
     if let Some(m) = s.memory.as_ref().filter(|m| m.complete) {
-        let at = places(
-            &m.findings,
-            open.iter().filter_map(|&i| pool.get(i)).map(|p| &p.finding),
-        );
-        return (m.findings.clone(), at);
+        let at = |of: &[usize]| {
+            let found = of.iter().filter_map(|&i| pool.get(i)).map(|p| &p.finding);
+            places(&m.findings, found)
+        };
+        return Reported {
+            settled: m.findings.clone(),
+            unjudged: at(&open),
+            unverifiable: at(&gone),
+        };
     }
     let live: Vec<usize> = (0..pool.len())
         .filter(|&i| pool.get(i).is_some_and(|p| !p.superseded))
         .collect();
-    let at = open
-        .into_iter()
-        .filter_map(|i| live.iter().position(|&j| j == i))
-        .collect();
-    (super::settle(pool, &s.tasks), at)
+    let at = |of: Vec<usize>| {
+        of.into_iter()
+            .filter_map(|i| live.iter().position(|&j| j == i))
+            .collect()
+    };
+    Reported {
+        settled: super::settle(pool, &s.tasks),
+        unjudged: at(open),
+        unverifiable: at(gone),
+    }
 }

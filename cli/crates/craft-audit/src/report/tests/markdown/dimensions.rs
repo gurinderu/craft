@@ -22,6 +22,7 @@ fn a_block_beside_a_dimension_not_run_is_not_said_to_be_held_at_warning() {
                 why: "it said it could not run: no test runner".into(),
             },
         }],
+        gone: crate::report::gone::Gone::default(),
     };
     let md = markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
     assert!(md.contains("\n**Block**\n"), "{md}");

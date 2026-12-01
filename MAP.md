@@ -467,6 +467,10 @@ cached-binary queries on macOS/Windows); `tests/lock_interop.rs` exercises both 
 Audit task criteria are bound at dispatch by `cli/crates/craft-audit/src/prompts/rubric.rs`:
 installed skill files and their local Markdown dependencies, retained in task marks for prompt
 rendering and answer validation. Its tests sit in `prompts/rubric/tests.rs` and `step/tests/rubric.rs`.
+What a run started under another craft planned that this one no longer ships — a profile or lens
+(`src/plan/gone.rs`), the findings no verifier of it can judge (`src/pool/waiting.rs`) — is named
+NOT RUN or unverifiable in the report and record, holds an Approve at Warning and is never resumed
+(`src/report/gone.rs`, `src/record/gone.rs`; tests in `report/tests/gone.rs` and `step/tests/rubric/gone/`).
 The toolchain is pinned in `cli/rust-toolchain.toml`;
 CI's `rust` job runs `cargo fmt --check`, `cargo clippy` at zero warnings and `cargo test`, and checks that the
 parity files the CLI owns (`verify-cases.json`, `plan-cases.json`, `prompt-cases.json`) regenerate unchanged, apart

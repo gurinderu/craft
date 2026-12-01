@@ -12,6 +12,8 @@ use crate::kind::AuditKind;
 use crate::step::submit;
 use crate::step::tests::{RESUME, Scratch};
 
+mod profile;
+
 /// A run over `tool.py` started on a copy of the installation, its dimensions on, the first
 /// pending task `pick` takes renamed by `rename` — as a run started under another craft holds it —:
 /// the renamed task's id.
@@ -90,18 +92,35 @@ fn a_pending_dimension_this_craft_no_longer_ships_fails_and_its_dimension_is_not
 fn a_pending_lens_this_craft_no_longer_holds_fails_and_the_run_goes_on() {
     let s = scratch(&["tool.py"]);
     let w = Fake::default();
-    let id = renamed(
-        &s,
-        &w,
-        |k| matches!(k, AuditKind::Lens { .. }),
-        |k| {
-            if let AuditKind::Lens { lens, .. } = k {
-                *lens = "retired".into();
-            }
-        },
-    );
+    // Beside the lenses this craft runs, one only the craft that started the run shipped.
+    let (_old, old_root) = installation();
+    opened(&s, &old_root, &w);
+    let mut state = crate::state::load(&s.run).unwrap();
+    let lens = state.tasks.iter().find(|t| t.id.starts_with("lens-"));
+    let mut task = lens.unwrap().clone();
+    task.id = "lens-1-general-retired-0".into();
+    task.kind = AuditKind::Lens {
+        profile: "general".into(),
+        lens: "retired".into(),
+        batch: 0,
+    };
+    let id = task.id.clone();
+    state.tasks.push(task);
+    crate::state::save(&s.run, &state).unwrap();
     let why = "this craft's profile `general` has no lens `retired`";
-    resumed_without(&s, &w, &id, why);
+    let done = resumed_without(&s, &w, &id, why);
     let state = crate::state::load(&s.run).unwrap();
     assert_eq!(state.phase, crate::state::Phase::Done);
+    // Named NOT RUN in the report and the record, its file not counted read, an Approve held.
+    assert_eq!(done["verdict"], "Warning", "{done}");
+    assert!(done.get("resume").is_none(), "{done}");
+    let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
+    let line = format!("- Lenses of general NOT RUN ({why}, so no resume runs them): retired;");
+    assert!(report.contains(&line), "{report}");
+    assert!(report.contains("- Files: 0 of 1 read"), "{report}");
+    let record = std::fs::read_to_string(crate::step::record_path(&s.run)).unwrap();
+    assert!(
+        record.contains("\"audit:lens-gone:general:retired\""),
+        "{record}"
+    );
 }

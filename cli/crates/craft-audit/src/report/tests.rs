@@ -7,6 +7,7 @@ use crate::plan::{Job, jobs};
 use crate::scout::{profiles, scout};
 use crate::state::{Args, AuditState, Phase, STATE_VERSION, Task};
 
+mod gone;
 mod held;
 mod markdown;
 mod memory;
@@ -169,6 +170,7 @@ fn the_tiers_are_counted_confirmed_suspected_refuted_unverified() {
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
         dimensions: Vec::new(),
+        gone: crate::report::gone::Gone::default(),
     };
     assert_eq!(sum.tiers(), [2, 1, 1, 2]);
 }

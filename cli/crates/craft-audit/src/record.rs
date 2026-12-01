@@ -11,6 +11,7 @@ use crate::state::AuditState;
 pub const NAME: &str = "audit";
 
 mod gate;
+mod gone;
 
 /// The severities a record counts, worst first.
 const SEVERITIES: [&str; 5] = ["Critical", "High", "Medium", "Low", "Info"];
@@ -35,7 +36,7 @@ fn findings(sum: &Summary) -> Value {
 
 /// What did not run: the gate turned off, every lens a red gate kept from running, the dimensions
 /// turned off, each other dimension not run, the files left unread, the findings at Medium and
-/// above left unjudged.
+/// above left unjudged, and what this craft cannot run.
 fn not_run(s: &AuditState, sum: &Summary) -> Vec<String> {
     let mut out = Vec::new();
     if !s.gate.skipped.is_empty() {
@@ -64,6 +65,7 @@ fn not_run(s: &AuditState, sum: &Summary) -> Vec<String> {
     if !sum.unjudged.is_empty() {
         out.push(format!("audit:unjudged-findings:{}", sum.unjudged.len()));
     }
+    out.extend(gone::not_run(sum));
     out
 }
 

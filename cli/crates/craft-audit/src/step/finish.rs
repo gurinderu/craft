@@ -124,6 +124,9 @@ fn step(dir: &Path, s: &AuditState, sum: &Summary, filed: Option<&filing::Filed>
     if !sum.unjudged.is_empty() {
         o.insert("unjudged".into(), json!(sum.unjudged.len()));
     }
+    if !sum.gone.unverifiable.is_empty() {
+        o.insert("unverifiable".into(), json!(sum.gone.unverifiable.len()));
+    }
     // The dimensions that did not run, each with why: one the run could have run holds it at Warning.
     let not_run: Vec<String> = sum
         .dimensions

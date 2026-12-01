@@ -56,7 +56,7 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
     let audited = s.scout.audited();
     let mut out = format!(
         "- Files: {} of {audited} read, of {} tracked; {} outside every profile (project configuration, prose, images).\n",
-        audited - sum.unread.len().min(audited),
+        audited - sum.not_read().min(audited),
         s.scout.tracked,
         s.scout.outside.len(),
     );
@@ -77,6 +77,7 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
             craft_step::stop::resume("audit", dir),
         ));
     }
+    out.push_str(&super::gone::lines(&sum.gone));
     out.push_str(&format!(
         "- Lens agents: {} of {} answered, in {} pass(es).\n",
         sum.answered, sum.jobs, s.pass

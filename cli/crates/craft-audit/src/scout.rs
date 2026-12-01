@@ -19,6 +19,12 @@ use crate::batch::{Batch, Tracked, batches};
 /// review but the runbook's, whose files are taken by a change touching a step.
 pub const PROFILES: [&str; 4] = ["rust", "nix", "sql", "general"];
 
+/// Whether this craft ships profile `id`: a run started under another may name one it does not.
+#[must_use]
+pub fn ships(id: &str) -> bool {
+    PROFILES.contains(&id)
+}
+
 /// One profile's files, in batches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Part {

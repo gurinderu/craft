@@ -23,6 +23,8 @@ pub struct Summary {
     pub gate: GateSaid,
     /// What each dimension came to (realm @nick/craft, node #774).
     pub dimensions: Vec<crate::dimensions::Said>,
+    /// What this craft cannot run of what the run planned (realm @nick/craft, #714).
+    pub gone: super::gone::Gone,
 }
 
 /// What the mechanical gate says of a pass's verdict (realm @nick/craft, nodes #759, #487).
@@ -68,7 +70,9 @@ impl Summary {
     /// Whether `settled[i]` is held apart: unverified at Low or Info, and never a verifier's to
     /// judge — one its harm capped there after its lens rated it Medium or above is unjudged.
     fn holds(&self, i: usize, f: &Value) -> bool {
-        craft_review::report::unverified::held(f) && !self.unjudged.contains(&i)
+        craft_review::report::unverified::held(f)
+            && !self.unjudged.contains(&i)
+            && !self.gone.unverifiable.contains(&i)
     }
 
     /// The unverified findings at Low and Info, held apart.
@@ -98,6 +102,19 @@ impl Summary {
     #[must_use]
     pub fn incomplete(&self) -> bool {
         !self.unread.is_empty() || !self.unjudged.is_empty() || self.dimension_open()
+    }
+
+    /// How many of the audited files no lens read: those unread, and those only a lens this craft
+    /// no longer ships was to read.
+    #[must_use]
+    pub fn not_read(&self) -> usize {
+        let mut all: Vec<&String> = self.unread.iter().collect();
+        for f in self.gone.lenses.iter().flat_map(|g| &g.files) {
+            if !all.contains(&f) {
+                all.push(f);
+            }
+        }
+        all.len()
     }
 
     /// Whether a dimension did not run though it could: it holds an Approve at Warning.
