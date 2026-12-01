@@ -12,7 +12,7 @@ use super::kinds::audit;
 use super::{args, rows, store_of, triage};
 
 /// The run's own record, landed in the store under `identity`.
-fn landed(w: &dyn Writer, run: &Path, repo: &Path, name: &str, identity: &str) {
+pub(super) fn landed(w: &dyn Writer, run: &Path, repo: &Path, name: &str, identity: &str) {
     let request = json!({
         "repo": repo.display().to_string(),
         "session": "",
@@ -31,11 +31,11 @@ fn landed(w: &dyn Writer, run: &Path, repo: &Path, name: &str, identity: &str) {
     assert_eq!(got["ok"], json!(true), "{got}");
 }
 
-fn kept(dir: &Path, filing: &Value) {
+pub(super) fn kept(dir: &Path, filing: &Value) {
     std::fs::write(dir.join("filing.json"), filing.to_string()).unwrap();
 }
 
-fn filed_already(got: &Value) {
+pub(super) fn filed_already(got: &Value) {
     assert_eq!(got["filed"], json!(false), "{got}");
     assert!(
         got["why"]

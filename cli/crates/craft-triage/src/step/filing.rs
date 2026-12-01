@@ -63,17 +63,19 @@ pub(super) fn file(
     Ok(Some(filed))
 }
 
-/// Whether the run's own record landed: its filing kept `filed`, or its attempt kept while
-/// `store`'s index names the run — a run killed between the store's write and keeping what it did.
+/// Whether the run's own record landed: its filing kept `filed`, or `store` holds the run's record
+/// — its index names it, or a pending intent carries it — however the run's own filing was left: an
+/// attempt, a torn `filing.json`, none (a run killed between the store's write and keeping what it
+/// did).
 #[must_use]
 pub fn landed(dir: &Path, s: &TriageState, store: Option<&Path>) -> bool {
-    let (Some(at), Some(kept)) = (&s.args.record, read(dir)) else {
+    let Some(at) = &s.args.record else {
         return false;
     };
-    kept.record == "filed"
+    read(dir).is_some_and(|kept| kept.record == "filed")
         || store.is_some_and(|st| {
             let id = craft_store::identity::run_identity(&at.id, dir);
-            craft_store::identity::filed(st, &id).is_some()
+            craft_store::identity::held(st, &id)
         })
 }
 

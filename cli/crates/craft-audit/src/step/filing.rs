@@ -43,17 +43,15 @@ pub fn filed(dir: &Path, pass: u32) -> bool {
     read(dir).is_some_and(|f| f.pass == pass && f.record == "filed")
 }
 
-/// Whether the record of the pass the run stands at landed: its filing kept `filed`, or its attempt
-/// kept while `store`'s index names the pass — a run killed between the store's write and keeping
-/// what it did.
+/// Whether the record of the pass the run stands at landed: its filing of that pass kept `filed`,
+/// or `store` holds the pass's record — its index names it, or a pending intent carries it — however
+/// the run's own filing was left: an attempt, a torn `filing.json`, none (a run killed between the
+/// store's write and keeping what it did).
 #[must_use]
 pub fn landed(dir: &Path, s: &AuditState, store: Option<&Path>) -> bool {
-    let Some(kept) = read(dir).filter(|f| f.pass == s.pass && s.args.record.is_some()) else {
-        return false;
-    };
-    kept.record == "filed"
-        || store
-            .is_some_and(|st| craft_store::identity::filed(st, &pass_identity(dir, s)).is_some())
+    s.args.record.is_some()
+        && (filed(dir, s.pass)
+            || store.is_some_and(|st| craft_store::identity::held(st, &pass_identity(dir, s))))
 }
 
 /// Files `record` for the run in `dir` when it records, the attempt kept first, and returns what

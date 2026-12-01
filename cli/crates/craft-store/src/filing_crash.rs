@@ -12,6 +12,8 @@ use std::process::Command;
 pub(super) const AFTER: &str = "CRAFT_STORE_CRASH_AFTER";
 /// The store the child files into; absent, the child test does nothing.
 const STORE: &str = "CRAFT_STORE_CRASH_STORE";
+/// The identity the child's record files under; absent, it carries none.
+const ID: &str = "CRAFT_STORE_CRASH_ID";
 
 const STEPS: [&str; 7] = [
     "intent",
@@ -44,10 +46,14 @@ fn writing(store: &Path) -> Writing {
 }
 
 fn filed(store: &Path, retry: bool) -> Result<Said, crate::StoreError> {
+    filed_as(&raw(), store, retry)
+}
+
+fn filed_as(raw: &Obj, store: &Path, retry: bool) -> Result<Said, crate::StoreError> {
     let dir = store.join(".partial/run");
     let mut said = Said::default();
     finalize(
-        &raw(),
+        raw,
         &writing(store),
         Asked {
             dir: dir.to_str().unwrap(),
@@ -64,7 +70,11 @@ fn child_files_until_killed() {
     let Ok(store) = std::env::var(STORE) else {
         return;
     };
-    drop(filed(Path::new(&store), false));
+    let raw = match std::env::var(ID) {
+        Ok(id) => raw().with(crate::identity::FIELD, Js::str(&id)),
+        Err(_) => raw(),
+    };
+    drop(filed_as(&raw, Path::new(&store), false));
 }
 
 fn details(store: &Path) -> usize {
@@ -130,16 +140,23 @@ fn left(step: &str, store: &Path) {
 }
 
 fn killed_after(step: &str, store: &Path) {
-    let out = Command::new(std::env::current_exe().unwrap())
+    killed_as(step, store, None);
+}
+
+fn killed_as(step: &str, store: &Path, id: Option<&str>) {
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
         .args([
             "write::filing::crash::child_files_until_killed",
             "--exact",
             "--test-threads=1",
         ])
         .env(AFTER, step)
-        .env(STORE, store)
-        .output()
-        .unwrap();
+        .env(STORE, store);
+    if let Some(id) = id {
+        child.env(ID, id);
+    }
+    let out = child.output().unwrap();
     assert!(!out.status.success(), "{step}: the child was not killed");
     #[cfg(unix)]
     {
@@ -200,5 +217,17 @@ fn a_writer_killed_after_each_filing_step_is_replayed_to_one_record_twice() {
             uninterrupted,
             "{step}: the replayed record and its row are the uninterrupted filing's"
         );
+    }
+}
+
+#[test]
+fn a_record_a_killed_writer_left_as_its_intent_is_held_before_its_index_row() {
+    for step in ["intent", "detail"] {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
+        killed_as(step, d.path(), Some("run-1#1"));
+        assert_eq!(crate::identity::filed(d.path(), "run-1#1"), None, "{step}");
+        assert!(crate::identity::held(d.path(), "run-1#1"), "{step}");
+        assert!(!crate::identity::held(d.path(), "run-1#2"), "{step}");
     }
 }

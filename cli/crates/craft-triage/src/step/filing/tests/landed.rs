@@ -19,6 +19,17 @@ fn indexed(store: &Path, id: &str) {
     .unwrap();
 }
 
+/// The intent a writer killed after publishing it leaves for the record filing `id`.
+fn intended(store: &Path, name: &str, id: &str) {
+    let record = serde_json::json!({"kind": "workflow", "name": name, "filingId": id});
+    let intent = serde_json::json!({"file": format!("2026-12-01T10-00-00Z-workflow-{name}.json"),
+        "before": null, "proofs": [], "finalizing": "",
+        "record": serde_json::to_string_pretty(&record).unwrap()});
+    let dir = store.join(".filing-intents");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{name}.json")), intent.to_string()).unwrap();
+}
+
 fn kept(dir: &Path, record: &str) {
     let filed = Filed {
         record: record.into(),
@@ -49,4 +60,19 @@ fn a_run_whose_record_landed_is_known_by_its_kept_filing_or_by_the_index() {
     assert!(!landed(dir, &s, at), "another run's row");
     indexed(store.path(), "run-9");
     assert!(landed(dir, &s, at), "an attempt the index names");
+    std::fs::write(super::super::filing_path(dir), "{\"record\": \"att").unwrap();
+    assert!(
+        landed(dir, &s, at),
+        "a torn filing, the record in the index"
+    );
+    assert!(!landed(dir, &s, None), "a torn filing, no store to ask");
+    std::fs::remove_file(store.path().join("index.jsonl")).unwrap();
+    assert!(!landed(dir, &s, at), "a torn filing, nothing in the store");
+    intended(store.path(), "triage-findings", "run-8");
+    assert!(!landed(dir, &s, at), "another run's intent");
+    intended(store.path(), "triage-findings", "run-9");
+    assert!(
+        landed(dir, &s, at),
+        "a torn filing, the record a pending intent"
+    );
 }
