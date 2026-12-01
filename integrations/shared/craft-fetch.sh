@@ -7,7 +7,7 @@
 # do not cover Windows (craft-hook.sh). integrations/shared/craft-bin.mjs ensure, the Node fallback where there is no sh,
 # hands the download to it only off win32: Node on win32, Git Bash included, keeps its own Node download.
 # The cache layout and the binary's name are integrations/shared/craft-bin.mjs's. With the binary there, ~/.craft/current
-# links to the highest version's (craft_current).
+# links to the highest version's run or fetched (craft_current).
 #
 #   sh integrations/shared/craft-fetch.sh <version> [--background | --failure]
 #
@@ -69,11 +69,11 @@ craft_bin_name() {
   esac
 }
 
-# ~/.craft/current, a link to the binary of the highest version in the cache for a person's shell (realm @nick/craft,
-# node #500): version $1's binary, once it is there, unless the link already names a higher one that is there too, or
-# is not craft's (a person's own link, a file). Relative to ~/.craft, swapped in by a rename. A Windows target makes
-# none: Git Bash may copy where it is asked to link, and Cygwin and MSYS find craft.exe by the name craft. It never
-# fails its caller.
+# ~/.craft/current, a link for a person's shell to the binary of the highest version craft has run or fetched here
+# (realm @nick/craft, node #500): version $1's binary, once it is there, unless the link already names a higher one that
+# is there too, or is not craft's (a person's own link, a file). Relative to ~/.craft, swapped in by a rename. A Windows
+# target makes none: Git Bash may copy where it is asked to link, and Cygwin and MSYS find craft.exe by the name craft.
+# It never fails its caller.
 craft_current() {
   [ "$(craft_bin_name)" = craft ] || return 0
   _cf_link=$HOME/.craft/current

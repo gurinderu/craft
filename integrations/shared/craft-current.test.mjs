@@ -1,6 +1,6 @@
-// ~/.craft/current, the link to the highest version's binary in the cache that bin/craft and the download leave for a
-// person's shell (realm @nick/craft, node #500): the wrapper run against a directory standing in for the GitHub release,
-// as craft-wrapper.test.mjs runs it.
+// ~/.craft/current, the link to the binary of the highest version run or fetched, that bin/craft and the download
+// leave for a person's shell (realm @nick/craft, node #500): the wrapper run against a directory standing in for the
+// GitHub release, as craft-wrapper.test.mjs runs it.
 import { beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
