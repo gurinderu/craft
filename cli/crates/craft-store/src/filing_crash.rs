@@ -157,8 +157,28 @@ fn killed_after(step: &str, store: &Path) {
     }
 }
 
+/// The one detail and the index a store holds, its own path written `<store>`.
+fn landed(store: &Path) -> (String, String) {
+    let detail = std::fs::read_dir(store)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|x| x == "json"))
+        .unwrap();
+    let own = |t: String| t.replace(&store.display().to_string(), "<store>");
+    let name = detail.file_name().unwrap().to_string_lossy().into_owned();
+    let index = std::fs::read_to_string(store.join("index.jsonl")).unwrap();
+    (
+        format!("{name}\n{}", own(std::fs::read_to_string(&detail).unwrap())),
+        own(index),
+    )
+}
+
 #[test]
 fn a_writer_killed_after_each_filing_step_is_replayed_to_one_record_twice() {
+    let whole = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(whole.path().join(".partial/run")).unwrap();
+    filed(whole.path(), false).unwrap();
+    let uninterrupted = landed(whole.path());
     for step in STEPS {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
@@ -175,5 +195,10 @@ fn a_writer_killed_after_each_filing_step_is_replayed_to_one_record_twice() {
         assert_eq!(intents.count(), 0, "{step}: the replayed intent is cleared");
         let index = std::fs::read_to_string(d.path().join("index.jsonl")).unwrap();
         assert_eq!(index.lines().count(), 1, "{step}: {index}");
+        assert_eq!(
+            landed(d.path()),
+            uninterrupted,
+            "{step}: the replayed record and its row are the uninterrupted filing's"
+        );
     }
 }
