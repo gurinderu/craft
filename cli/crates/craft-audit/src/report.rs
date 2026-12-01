@@ -106,6 +106,26 @@ fn gate_said(s: &AuditState, all: &[plan::Job]) -> GateSaid {
     }
 }
 
+/// What tells one settled finding from another once memory has sifted them: memory sets findings
+/// aside and moves the refuted last, but rewrites none of these.
+fn identity(f: &Value) -> [Option<&Value>; 6] {
+    ["file", "line", "title", "source", "severity", "tier"].map(|k| f.get(k))
+}
+
+/// Where in `sifted`, memory's list, each finding of `own` at the positions `at` stands, each
+/// place taken once; one memory set aside is in none and needs no verifier.
+fn sifted_at(sifted: &[Value], own: &[Value], at: &[usize]) -> Vec<usize> {
+    let mut taken: Vec<usize> = Vec::new();
+    for f in at.iter().filter_map(|&i| own.get(i)) {
+        let found = sifted
+            .iter()
+            .enumerate()
+            .position(|(j, g)| !taken.contains(&j) && identity(g) == identity(f));
+        taken.extend(found);
+    }
+    taken
+}
+
 /// The audit in `s` as it stands, its findings settled. A red gate ended it before any lens: its
 /// verdict is the gate's Block and nothing is left for a resume to read.
 #[must_use]
@@ -115,18 +135,22 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
     let gate = gate_said(s, &all);
     let todo = plan::unanswered(all, &s.tasks);
     let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
-    let settled = s.memory.as_ref().filter(|m| m.complete).map_or_else(
-        || crate::pool::settle(&pool, &s.tasks),
-        |m| m.findings.clone(),
-    );
-    // Where in `settled`, which leaves the superseded findings out, each unjudged one stands.
+    let own = crate::pool::settle(&pool, &s.tasks);
+    // Where in the pool's settled findings, which leave the superseded out, each unjudged one stands.
     let live: Vec<usize> = (0..pool.len())
         .filter(|&i| pool.get(i).is_some_and(|p| !p.superseded))
         .collect();
-    let unjudged = crate::pool::unjudged(&pool, &s.tasks)
+    let at: Vec<usize> = crate::pool::unjudged(&pool, &s.tasks)
         .into_iter()
         .filter_map(|i| live.iter().position(|&j| j == i))
         .collect();
+    let (settled, unjudged) = match s.memory.as_ref().filter(|m| m.complete) {
+        Some(m) => {
+            let unjudged = sifted_at(&m.findings, &own, &at);
+            (m.findings.clone(), unjudged)
+        }
+        None => (own, at),
+    };
     let unread = if gate.red() {
         Vec::new()
     } else {

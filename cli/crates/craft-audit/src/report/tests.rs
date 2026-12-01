@@ -9,6 +9,7 @@ use crate::state::{Args, AuditState, Phase, STATE_VERSION, Task};
 
 mod held;
 mod markdown;
+mod memory;
 mod superseded;
 
 pub(super) fn settled(sev: &str, tier: &str) -> Value {
