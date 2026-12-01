@@ -131,7 +131,11 @@ pub(super) fn keep(dir: &Path, filed: &Filed) -> Result<(), AuditError> {
         "{}\n",
         serde_json::to_string_pretty(filed).unwrap_or_default()
     );
-    std::fs::write(&path, text).map_err(|source| AuditError::Unwritable { path, source })
+    // Atomically, as the triage keeps its own: a kill mid-write leaves the last filing whole.
+    craft_store::write::write_atomically(&path, text).map_err(|e| AuditError::Unwritable {
+        path,
+        source: std::io::Error::other(e.to_string()),
+    })
 }
 
 /// The writer's `{ ok, reason, file }`, or why it gave none.

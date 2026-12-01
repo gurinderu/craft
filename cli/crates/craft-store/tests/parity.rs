@@ -17,8 +17,9 @@ use std::process::Command;
 use craft_store::adapter::Env;
 use craft_store::js::{Js, Obj, parse};
 
-/// The cases of one parity file: `store-cases.json`, which the JavaScript test writes, or
-/// `posthoc-store-cases.json`, the frozen cases of the writes only the binary makes now.
+/// The cases of one parity file: `store-cases.json`, the retired JavaScript writer's output, or
+/// `posthoc-store-cases.json`, the frozen cases of the writes only the binary makes now — both
+/// frozen and edited by hand.
 fn cases(name: &str) -> Js {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../content/parity")
