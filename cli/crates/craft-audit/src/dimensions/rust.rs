@@ -12,6 +12,7 @@ use super::facts::listed;
 use super::{RUST, Unneeded};
 
 mod comments;
+mod read;
 
 /// How many files and crates a fact names.
 const NAMED: usize = 20;
@@ -22,7 +23,8 @@ pub struct Survey {
     /// The audited `.rs` files with `unsafe` outside a line comment, and those that did not read,
     /// which may hold it.
     pub unsafe_files: Vec<String>,
-    /// The library crates meant for publishing: `name (manifest)`.
+    /// The library crates meant for publishing: `name (manifest)`, and the manifests that did not
+    /// read, or whose workspace manifest did not, which may declare one.
     pub published: Vec<String>,
 }
 
@@ -37,72 +39,108 @@ pub fn holds_unsafe(text: &str) -> bool {
 }
 
 /// The library crate the manifest `text` at `path` (under `root`) declares for publishing, as
-/// `name (path)`: a `[package]` that publishes and has a `[lib]` or a `src/lib.rs` beside it.
+/// `name (path)`: a `[package]` that publishes and has a `[lib]` or a `src/lib.rs` beside it. One
+/// that inherits `publish` from a workspace manifest that did not read may publish, and says so.
 #[must_use]
 pub fn published_lib(root: &Path, path: &str, text: &str) -> Option<String> {
     let doc: toml::Table = text.parse().ok()?;
     let package = doc.get("package")?.as_table()?;
     let dir = path.strip_suffix("Cargo.toml")?;
-    let roots = workspace_roots(root, dir);
-    if !craft_review::project::properties::propose::package_publishes(package, &roots, dir) {
+    let inherits = package
+        .get("publish")
+        .is_some_and(|v| v.get("workspace").is_some());
+    let (roots, unread) = match workspace_roots(root, dir) {
+        Ok(roots) => (roots, None),
+        Err(why) => (Vec::new(), inherits.then_some(why)),
+    };
+    if unread.is_none()
+        && !craft_review::project::properties::propose::package_publishes(package, &roots, dir)
+    {
         return None;
     }
     if !doc.contains_key("lib") && !root.join(dir).join("src/lib.rs").is_file() {
         return None;
     }
     let name = package.get("name").and_then(toml::Value::as_str)?;
-    Some(format!("{name} ({path})"))
+    Some(match unread {
+        Some(why) => format!("{name} ({path}; its workspace manifest {why}: may publish)"),
+        None => format!("{name} ({path})"),
+    })
 }
 
-/// Ancestor workspaces are inputs even when an audit selects only a member's path.
-fn workspace_roots(root: &Path, dir: &str) -> Vec<(String, toml::Table)> {
-    Path::new(dir)
-        .ancestors()
-        .filter_map(|at| {
-            let text = std::fs::read_to_string(root.join(at).join("Cargo.toml")).ok()?;
-            let doc: toml::Table = text.parse().ok()?;
-            if !doc.contains_key("workspace") {
-                return None;
-            }
-            let name = at.to_str()?.replace('\\', "/");
+/// Ancestor workspaces are inputs even when an audit selects only a member's path; one that did
+/// not read is why they are unknown.
+fn workspace_roots(root: &Path, dir: &str) -> Result<Vec<(String, toml::Table)>, String> {
+    let mut out = Vec::new();
+    for at in Path::new(dir).ancestors() {
+        let Some(name) = at.to_str().map(|n| n.replace('\\', "/")) else {
+            continue;
+        };
+        let manifest = at.join("Cargo.toml");
+        let text = read::bounded(&root.join(&manifest), read::MANIFEST_MAX)
+            .map_err(|why| format!("{} not read — {why}", manifest.display()))?;
+        let Some(doc) = text.and_then(|t| t.parse::<toml::Table>().ok()) else {
+            continue;
+        };
+        if doc.contains_key("workspace") {
             let name = if name.is_empty() {
                 name
             } else {
                 format!("{name}/")
             };
-            Some((name, doc))
-        })
-        .collect()
+            out.push((name, doc));
+        }
+    }
+    Ok(out)
+}
+
+/// What an audited `.rs` file or manifest at `f` adds to the survey.
+fn surveyed(root: &Path, f: &str, out: &mut Survey) {
+    let source = f.ends_with(".rs");
+    let manifest = Path::new(f).file_name().is_some_and(|n| n == "Cargo.toml");
+    if !source && !manifest {
+        return;
+    }
+    let max = if source {
+        read::SOURCE_MAX
+    } else {
+        read::MANIFEST_MAX
+    };
+    let text = match read::bounded(&root.join(f), max) {
+        Ok(Some(text)) => text,
+        Ok(None) => return,
+        Err(why) if source => {
+            out.unsafe_files
+                .push(format!("{f} (not read — {why}: may hold `unsafe`)"));
+            return;
+        }
+        Err(why) => {
+            out.published.push(format!(
+                "{f} (not read — {why}: may declare a library meant for publishing)"
+            ));
+            return;
+        }
+    };
+    if source && holds_unsafe(&text) {
+        out.unsafe_files.push(f.to_owned());
+    }
+    if manifest && let Some(lib) = published_lib(root, f, &text) {
+        out.published.push(lib);
+    }
 }
 
 /// The Rust track's files, read from the working tree at `root`.
 #[must_use]
 pub fn survey(root: &Path, scout: &Scouted) -> Survey {
-    let files: Vec<String> = scout
+    let mut out = Survey::default();
+    let files = scout
         .parts
         .iter()
         .filter(|p| p.profile == "rust")
         .flat_map(|p| &p.batches)
-        .flat_map(Batch::paths)
-        .collect();
-    let read = |p: &str| std::fs::read_to_string(root.join(p)).ok();
-    let mut out = Survey::default();
-    for f in &files {
-        let Some(text) = read(f) else {
-            if f.ends_with(".rs") {
-                out.unsafe_files
-                    .push(format!("{f} (did not read as text: may hold `unsafe`)"));
-            }
-            continue;
-        };
-        if f.ends_with(".rs") && holds_unsafe(&text) {
-            out.unsafe_files.push(f.clone());
-        }
-        if Path::new(f).file_name().is_some_and(|n| n == "Cargo.toml")
-            && let Some(lib) = published_lib(root, f, &text)
-        {
-            out.published.push(lib);
-        }
+        .flat_map(Batch::paths);
+    for f in files {
+        surveyed(root, &f, &mut out);
     }
     out
 }

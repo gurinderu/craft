@@ -1,3 +1,6 @@
+#[cfg(unix)]
+mod manifests;
+
 use super::{Survey, holds_unsafe, published_lib};
 
 #[test]
@@ -58,8 +61,9 @@ fn an_audited_rs_file_that_does_not_read_as_text_keeps_miri_selected() {
     let s = super::survey(d.path(), &scout);
     assert_eq!(s.unsafe_files.len(), 1, "{s:?}");
     assert!(s.unsafe_files[0].starts_with("bad.rs "), "{s:?}");
-    assert!(s.unsafe_files[0].contains("did not read"), "{s:?}");
-    assert!(s.published.is_empty(), "{s:?}");
+    assert!(s.unsafe_files[0].contains("not read"), "{s:?}");
+    assert_eq!(s.published.len(), 1, "{s:?}");
+    assert!(s.published[0].starts_with("Cargo.toml (not read"), "{s:?}");
     assert_eq!(s.unneeded("rust-miri"), None);
     assert!(s.facts()[0].1.contains("- bad.rs "), "{:?}", s.facts());
 }
