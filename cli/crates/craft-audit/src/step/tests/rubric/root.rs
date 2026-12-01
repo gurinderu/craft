@@ -82,6 +82,33 @@ fn an_unknown_root_hands_out_no_verifier_either() {
 }
 
 #[test]
+fn a_saved_root_whose_skills_are_gone_hands_out_no_verifier_and_says_so() {
+    let s = scratch(&["tool.py"]);
+    let w = Fake::default();
+    let (old, old_root) = installation();
+    let mut a = args(None);
+    a.craft_root = Some(old_root);
+    let step = open(&s, a, &w);
+    let tasks = ids(&step);
+    answer(&s.run, &tasks[0], &found(&[finding("High", "tool.py")]));
+    for id in &tasks[1..] {
+        answer(&s.run, id, &found(&[]));
+    }
+    std::fs::remove_dir_all(old.path().join("skills")).unwrap();
+    let done = next(&s.run, &w, &RESUME);
+    assert!(ids(&done).is_empty(), "{done}");
+    assert_eq!(done["verdict"], "INCOMPLETE", "{done}");
+    assert!(notes(&done).contains(UNKNOWN), "{done}");
+    let state = crate::state::load(&s.run).unwrap();
+    assert!(
+        !state
+            .tasks
+            .iter()
+            .any(|t| matches!(t.kind, crate::kind::AuditKind::Verify { .. }))
+    );
+}
+
+#[test]
 fn a_resume_binds_against_the_root_its_invocation_names_when_the_old_one_is_gone() {
     let s = scratch(&["tool.py", "lib.py"]);
     let w = Fake::default();

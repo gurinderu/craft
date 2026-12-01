@@ -4,20 +4,25 @@
 
 use std::path::Path;
 
-use craft_review::prompts::plugin_path;
+use craft_review::prompts::holds_skills;
 
 use crate::state::AuditState;
 
 /// What a run whose installation is unknown says, in its step and its report.
 pub const UNROOTED: &str = "INCOMPLETE: no agent was handed out — the craft installation root is \
-     unknown, and every task must read its rubrics from the installation. Resume naming it: \
+     unknown (none was named, or the one named holds no `skills/`), and every task must read its \
+     rubrics from the installation. Resume naming it: \
      `--craft-root <the craft plugin directory>` (or `CRAFT_ROOT`) on `craft audit submit --resume` \
      or `craft audit run --run`.";
 
-/// Whether the run knows where its installation is.
+/// Whether the run knows where its installation is: a root it names that holds the skills, as
+/// [`rehome`] and the prompts' skill files take one.
 #[must_use]
 pub fn known(s: &AuditState) -> bool {
-    s.args.craft_root.as_deref().is_some_and(|r| !r.is_empty())
+    s.args
+        .craft_root
+        .as_deref()
+        .is_some_and(|r| !r.is_empty() && holds_skills(Path::new(r)))
 }
 
 /// Whether nothing may be handed out, as the installation is unknown; says so in the run's notes.
@@ -36,9 +41,7 @@ pub(crate) fn rehome(s: &mut AuditState, given: Option<&str>) -> bool {
     let Some(root) = given.filter(|r| !r.is_empty()) else {
         return false;
     };
-    if s.args.craft_root.as_deref() == Some(root)
-        || !plugin_path(Path::new(root), "skills").is_dir()
-    {
+    if s.args.craft_root.as_deref() == Some(root) || !holds_skills(Path::new(root)) {
         return false;
     }
     s.args.craft_root = Some(root.to_owned());

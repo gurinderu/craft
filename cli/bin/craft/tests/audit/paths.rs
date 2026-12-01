@@ -31,6 +31,8 @@ fn a_given_plugin_root_wins_over_the_checkout_above_the_binary_and_names_the_lat
     let s = scratch(&["tool.py"]);
     let root = s.home.join("plugin");
     std::fs::create_dir_all(root.join(".claude-plugin")).unwrap();
+    // An installation holds its skills; a root without them is none.
+    std::fs::create_dir_all(root.join("skills")).unwrap();
     std::fs::write(
         root.join(".claude-plugin/plugin.json"),
         r#"{"name":"craft","version":"1.2.3"}"#,

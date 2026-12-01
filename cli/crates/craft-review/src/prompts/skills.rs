@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{PromptContext, plugin_candidates, plugin_path};
+use super::{PromptContext, holds_skills, plugin_candidates, plugin_path};
 use crate::state::Task;
 
 /// A skill named in prose: "the rust-review skill", "Load the sql-review skill".
@@ -57,11 +57,11 @@ fn file(root: &Path, name: &str) -> Option<PathBuf> {
 /// every name is left without a file.
 fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<String>) {
     let names = mentioned(prompt);
-    let skills = root(ctx).map(|r| plugin_path(r, "skills"));
     // A root that holds no skills at all is as good as none: every name is left without a file.
-    let (Some(root), Some(skills)) = (root(ctx), skills.filter(|s| s.is_dir())) else {
+    let Some(root) = root(ctx).filter(|r| holds_skills(r)) else {
         return (Vec::new(), names);
     };
+    let skills = plugin_path(root, "skills");
     let mut found = Vec::new();
     let mut missing = Vec::new();
     for name in names {

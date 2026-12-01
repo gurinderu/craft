@@ -214,6 +214,13 @@ pub fn plugin_root_at(dir: &Path) -> Option<PathBuf> {
         .find(|d| d.join(".claude-plugin/plugin.json").is_file())
 }
 
+/// Whether the plugin `root` holds the installation's skills: a root without them is no
+/// installation, as good as none.
+#[must_use]
+pub fn holds_skills(root: &Path) -> bool {
+    plugin_path(root, "skills").is_dir()
+}
+
 /// Where `rel` (`skills/…`, `agents`, `integrations/shared/…`) really is for the plugin `root`: under `root` itself when
 /// the requested path is there, else in the other half of a checkout's layout — the repository root's
 /// own `skills/`, `integrations/shared/`, `content/` beside the delivery `integrations/claude-code/agents/`. A copy
