@@ -98,7 +98,7 @@ function keeps(run, kept) {
   assert.throws(run, (/** @type {{ status: number, stderr: Buffer }} */ error) => {
     const text = error.stderr.toString()
     assert.equal(error.status, 1, text)
-    assert.match(text, new RegExp(`Kept ${kept.length} agent registration`))
+    assert.ok(text.includes(`Kept ${kept.length} agent registration`), text)
     for (const rel of kept) assert.ok(text.includes(`/${rel}\n`), `${rel} named: ${text}`)
     assert.match(text, /remove each one, then rerun install\.sh/)
     return true
