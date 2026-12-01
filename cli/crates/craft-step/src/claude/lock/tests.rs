@@ -45,3 +45,23 @@ fn where_there_is_no_run_nothing_is_held() {
     drop(hold(&none).unwrap());
     assert!(!none.exists(), "no directory made");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_lock_that_cannot_be_made_is_refused_at_once_saying_why() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let run = d.path().join("run");
+    std::fs::create_dir(&run).unwrap();
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let refused = hold_within(&run, Duration::from_millis(30)).unwrap_err();
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let crate::handoff::HandoffError::Unwritable { source, .. } = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(
+        source.kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "not a wait for a holder: {source}"
+    );
+}
