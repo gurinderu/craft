@@ -171,3 +171,21 @@ fn an_intent_is_a_json_file_by_its_name_for_replay_and_lookup_alike() {
     )));
     assert!(!super::is_intent(Path::new("/s/.filing-intents/a")));
 }
+
+#[test]
+fn a_plain_write_whose_own_record_waits_in_a_retained_intent_is_refused_never_said_written() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
+    killed_as("intent", d.path(), Some("run-1#1"));
+    let (path, detail) = intent(d.path());
+    std::fs::write(&detail, r#"{"a":"a later writer"}"#).unwrap();
+    let own = raw().with(crate::identity::FIELD, Js::str("run-1#1"));
+    let got = crate::write::write_record(&own, &writing(d.path()), &GitId::default(), None);
+    let error = got.unwrap_err().to_string();
+    assert!(
+        error.contains("filing conflict") && error.contains(&path.display().to_string()),
+        "{error}"
+    );
+    assert_eq!(details(d.path()), 1);
+    assert!(indexed(d.path()).is_empty());
+}

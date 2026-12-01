@@ -93,15 +93,19 @@ pub fn with_git(raw: &Obj, id: &GitId) -> Obj {
 /// published detail is unlinked on error. Explicit retry identity is supplied by `finalize`.
 ///
 /// # Errors
-/// When staging, intent, detail, index or proof publication fails, or the detail it writes is one a
-/// retained intent conflicts on.
+/// When staging, intent, detail, index or proof publication fails, the detail it writes is one a
+/// retained intent conflicts on, or its own record waits in an intent retained over a conflict —
+/// refused with that conflict's words, as a finalize refuses it: nothing was filed.
 pub fn write_record(
     input: &Obj,
     w: &Writing,
     git_id: &GitId,
     over: Option<&Path>,
 ) -> Result<(PathBuf, Obj), StoreError> {
-    write_proven(input, w, git_id, over, None).map(|(file, record, _)| (file, record))
+    match write_proven(input, w, git_id, over, None)? {
+        (_, _, Stand::Waits { conflict, .. }) => Err(StoreError::Refused(conflict)),
+        (file, record, _) => Ok((file, record)),
+    }
 }
 
 #[derive(Clone, Copy)]
