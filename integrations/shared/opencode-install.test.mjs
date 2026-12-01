@@ -420,7 +420,11 @@ test("review-task keeps a consumer's own link and a link into another checkout, 
   const own = path.join(at.dir, 'my-task.md')
   put(own)
   preLink('agents/review-task.md', own)
-  install()
+  const wrapper = path.join(at.dir, 'both.sh')
+  put(wrapper, `exec bash ${quote(path.join(at.oc, 'install.sh'))} "$@" 2>&1\n`)
+  const output = install(wrapper).toString()
+  assert.ok(output.includes(`! keeping custom agent link ./agents/review-task.md\n`), output)
+  assert.match(output, /Done\./)
   assert.equal(linkOf('agents/review-task.md'), own)
   fs.unlinkSync(path.join(at.project, '.opencode/agents/review-task.md'))
   const previous = path.join(at.dir, 'previous/integrations/opencode')
@@ -429,6 +433,18 @@ test("review-task keeps a consumer's own link and a link into another checkout, 
   preLink('agents/review-task.md', path.join(previous, 'agents/review-task.md'))
   keeps(() => install(), ['agents/review-task.md'])
   assert.equal(linkOf('agents/review-task.md'), path.join(previous, 'agents/review-task.md'))
+})
+
+test('review-task linked by another spelling of this checkout is current; one at another file of it is named', () => {
+  const alias = path.join(at.dir, 'alias')
+  fs.symlinkSync(at.repo, alias)
+  preLink('agents/review-task.md', path.join(alias, 'integrations/opencode/agents/review-task.md'))
+  install()
+  assert.equal(linkOf('agents/review-task.md'), path.join(alias, 'integrations/opencode/agents/review-task.md'))
+  fs.unlinkSync(path.join(at.project, '.opencode/agents/review-task.md'))
+  preLink('agents/review-task.md', path.join(at.oc, 'commands/craft-review.md'))
+  keeps(() => install(), ['agents/review-task.md'])
+  assert.equal(linkOf('agents/review-task.md'), path.join(at.oc, 'commands/craft-review.md'))
 })
 
 test('a dropped lens keeps its .installed-agents registration for its owner', () => {

@@ -37,6 +37,8 @@ link() {  # link <source> <destination>
   if [ -L "$dst" ]; then
     [ "$(readlink "$dst")" = "$src" ] && { echo "  = $dst"; return; }
     if [[ $dst = "$TARGET/agents/"* ]]; then
+      # The same file under another spelling of this checkout is current, not a registration to change.
+      [[ $(resolved "$dst") != "$(cd "$(dirname "$src")" && pwd -P)/${src##*/}" ]] || { echo "  = $dst"; return; }
       case "$(resolved "$dst")" in "$SCRIPT_DIR_P"/*) ;; *) owned_lens_link "$dst" "${dst##*/}" || {
         echo "  ! keeping custom agent link $dst" >&2; return; } ;; esac
       PENDING+=("$dst"); echo "  ! $dst: kept; craft's registration differs from $src" >&2; return
