@@ -11,26 +11,29 @@ use crate::scout::Scouted;
 use super::facts::listed;
 use super::{RUST, Unneeded};
 
+mod comments;
+
 /// How many files and crates a fact names.
 const NAMED: usize = 20;
 
 /// What a Rust track holds for its dimensions.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Survey {
-    /// The audited `.rs` files with `unsafe` outside a line comment.
+    /// The audited `.rs` files with `unsafe` outside a line comment, and those that did not read,
+    /// which may hold it.
     pub unsafe_files: Vec<String>,
     /// The library crates meant for publishing: `name (manifest)`.
     pub published: Vec<String>,
 }
 
-/// Whether `text` holds the word `unsafe` outside a line comment.
+/// Whether `text` holds the word `unsafe` outside a line comment. A `//` inside a string, raw
+/// string or char literal starts no comment; a literal's own text is searched too, erring toward
+/// `unsafe`.
 #[must_use]
 pub fn holds_unsafe(text: &str) -> bool {
-    text.lines().any(|l| {
-        let code = l.split("//").next().unwrap_or_default();
-        code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .any(|w| w == "unsafe")
-    })
+    comments::without_line_comments(text)
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|w| w == "unsafe")
 }
 
 /// The library crate the manifest `text` at `path` (under `root`) declares for publishing, as
@@ -85,7 +88,13 @@ pub fn survey(root: &Path, scout: &Scouted) -> Survey {
     let read = |p: &str| std::fs::read_to_string(root.join(p)).ok();
     let mut out = Survey::default();
     for f in &files {
-        let Some(text) = read(f) else { continue };
+        let Some(text) = read(f) else {
+            if f.ends_with(".rs") {
+                out.unsafe_files
+                    .push(format!("{f} (did not read as text: may hold `unsafe`)"));
+            }
+            continue;
+        };
         if f.ends_with(".rs") && holds_unsafe(&text) {
             out.unsafe_files.push(f.clone());
         }
