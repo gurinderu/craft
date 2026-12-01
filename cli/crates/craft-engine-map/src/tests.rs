@@ -2,8 +2,10 @@ use std::path::Path;
 
 use crate::harness::{Span, file_line, meta_span};
 use crate::place::report;
-use crate::vlq::{SourceMap, decode_mappings, decode_vlq, original_position};
+use crate::vlq::{Segment, SourceMap, decode_mappings, decode_vlq, original_position};
 use crate::{LookupError, ReadError, locate, position, read};
+
+mod integrity;
 
 /// The checkout: its engines ship in integrations/claude-code/workflows/ beside the sources their maps name.
 fn checkout() -> &'static Path {
@@ -30,9 +32,17 @@ fn base64_vlq_numbers_decode_with_their_sign_and_continuation_bits() {
 fn mappings_decode_to_absolute_positions_and_a_column_resolves_to_the_segment_at_or_before_it() {
     // line 0: nothing; line 1: col 0 -> src 0 line 0 col 0, col 4 -> src 1 line 2 col 3; line 2: col 2 -> src 1 line 3 col 0
     let mappings = ";AAAA,ICEG;EACH";
+    let mapped = |column, origin| Segment {
+        column,
+        origin: Some(origin),
+    };
     assert_eq!(
         decode_mappings(mappings).unwrap(),
-        [vec![], vec![[0, 0, 0, 0], [4, 1, 2, 3]], vec![[2, 1, 3, 0]]]
+        [
+            vec![],
+            vec![mapped(0, [0, 0, 0]), mapped(4, [1, 2, 3])],
+            vec![mapped(2, [1, 3, 0])]
+        ]
     );
     let map = SourceMap {
         sources: vec![Some("a.js".into()), Some("b.js".into())],
@@ -50,8 +60,19 @@ fn mappings_decode_to_absolute_positions_and_a_column_resolves_to_the_segment_at
     assert_eq!(at(3, 1), None, "before the first segment of its line");
     assert_eq!(at(9, 1), None);
     assert_eq!(at(0, 1), None);
-    // A segment of one field names no source, and one of four after it still counts from the last.
-    assert_eq!(decode_mappings("A,CAAA").unwrap(), [vec![[1, 0, 0, 0]]]);
+    // A segment of one field names no source and is kept, ending the span before it; one of four after it still
+    // counts its source fields from the last mapped one.
+    assert_eq!(
+        decode_mappings("CAAA,A,CCCC").unwrap(),
+        [vec![
+            mapped(1, [0, 0, 0]),
+            Segment {
+                column: 1,
+                origin: None
+            },
+            mapped(2, [1, 1, 1])
+        ]]
+    );
 }
 
 /// The 1-based line and column, in UTF-16 units, of the first `needle` in the shipped `engine`.
@@ -336,6 +357,28 @@ fn a_long_line_is_cut_to_a_window_of_utf16_units_around_the_column() {
     assert_eq!(start[1], format!("  const LONG = '{}…", "x".repeat(86)));
 }
 
+/// What the gate's JavaScript reader gives under `root` for each `[engine, line, column]`: `[file, line, column, text]`,
+/// or `[why]` where it throws.
+fn js_locate(root: &Path, asked: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let script = "const { pathToFileURL } = await import('node:url');\
+        const { locate } = await import(pathToFileURL(process.argv[1]).href);\
+        const [root, asked] = [process.argv[2], JSON.parse(process.argv[3])];\
+        console.log(JSON.stringify(asked.map(([e, l, c]) => { try { const a = locate(root, e, l, c); return [a.file, a.line, a.column, a.text]; } catch (err) { return [String(err.message)]; } })))";
+    let ran = std::process::Command::new("node")
+        .args(["--input-type=module", "-e", script])
+        .arg(checkout().join("integrations/shared/engine-locate.mjs"))
+        .arg(root)
+        .arg(serde_json::Value::from(asked.to_vec()).to_string())
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    serde_json::from_slice(&ran.stdout).unwrap()
+}
+
 /// The gate keeps a JavaScript reader of the same maps for its own messages (integrations/shared/engine-locate.mjs,
 /// read by built-sandbox-names.mjs): over sampled positions of every shipped map, the two read the same place.
 #[test]
@@ -355,21 +398,7 @@ fn the_gates_javascript_reader_reads_every_shipped_map_as_this_one() {
             }
         }
     }
-    let script = "import { locate } from './integrations/shared/engine-locate.mjs';\
-        const asked = JSON.parse(process.argv[1]);\
-        console.log(JSON.stringify(asked.map(([e, l, c]) => { try { const a = locate('.', e, l, c); return [a.file, a.line, a.column, a.text]; } catch (err) { return [String(err.message)]; } })))";
-    let ran = std::process::Command::new("node")
-        .args(["--input-type=module", "-e", script])
-        .arg(serde_json::Value::from(asked.clone()).to_string())
-        .current_dir(checkout())
-        .output()
-        .unwrap();
-    assert!(
-        ran.status.success(),
-        "{}",
-        String::from_utf8_lossy(&ran.stderr)
-    );
-    let js: Vec<serde_json::Value> = serde_json::from_slice(&ran.stdout).unwrap();
+    let js = js_locate(checkout(), &asked);
     assert!(asked.len() > 200, "{} positions", asked.len());
     for (a, j) in asked.iter().zip(&js) {
         let (e, l, c) = (

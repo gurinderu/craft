@@ -36,12 +36,11 @@ fn every_absolute_field_checks_both_ends_of_its_sum() {
                 .join(",")
         };
         for (deltas, expected) in [(&[MAX, "A"][..], i64::MAX), (&[NEG_MAX, "D"], i64::MIN)] {
-            assert_eq!(
-                decode_mappings(&mappings(deltas)).unwrap()[0]
-                    .last()
-                    .unwrap()[field],
-                expected
-            );
+            let decoded = decode_mappings(&mappings(deltas)).unwrap();
+            let last = decoded[0].last().unwrap();
+            let origin = last.origin.unwrap();
+            let fields = [last.column, origin[0], origin[1], origin[2]];
+            assert_eq!(fields[field], expected);
         }
         for deltas in [[MAX, "C"], [NEG_MAX, "F"]] {
             assert!(

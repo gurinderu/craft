@@ -18,8 +18,13 @@ pub struct SourceMap {
     pub source_root: Option<String>,
 }
 
-/// Generated column, source index, source line, source column — 0-based.
-pub type Segment = [i64; 4];
+/// A segment's generated column and, unless it is generated-only, its source index, source line and source column —
+/// 0-based.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub column: i64,
+    pub origin: Option<[i64; 3]>,
+}
 
 /// The Base64 VLQ numbers of one segment.
 pub fn decode_vlq(seg: &str) -> Result<Vec<i64>, LookupError> {
@@ -53,28 +58,47 @@ pub fn decode_vlq(seg: &str) -> Result<Vec<i64>, LookupError> {
     Ok(out)
 }
 
-/// Every mapped segment, per generated line, in absolute positions; a segment without a source is left out.
+/// Every segment, per generated line, in absolute positions; a generated-only one (a single field) is kept with no
+/// origin, as it ends the span of the segment before it. A segment of any other arity than 1, 4 or 5 is refused.
 pub fn decode_mappings(mappings: &str) -> Result<Vec<Vec<Segment>>, LookupError> {
-    let (mut src, mut line, mut col) = (0, 0, 0);
+    let mut last = [0; 3];
     mappings
         .split(';')
         .map(|text| {
-            let mut gen_col = 0;
+            let mut column = 0;
             let mut segs = Vec::new();
             for seg in text.split(',').filter(|s| !s.is_empty()) {
-                let v = decode_vlq(seg)?;
-                gen_col = add(gen_col, v.first().copied().unwrap_or(0))?;
-                let [_, s, l, c, ..] = v.as_slice() else {
-                    continue;
+                let (delta, deltas) = fields(seg)?;
+                column = add(column, delta)?;
+                let origin = match deltas {
+                    Some(deltas) => Some(advance(&mut last, deltas)?),
+                    None => None,
                 };
-                src = add(src, *s)?;
-                line = add(line, *l)?;
-                col = add(col, *c)?;
-                segs.push([gen_col, src, line, col]);
+                segs.push(Segment { column, origin });
             }
             Ok(segs)
         })
         .collect()
+}
+
+/// A segment's generated-column delta and its source deltas, if it has them; the fifth field, a name, is not read.
+fn fields(seg: &str) -> Result<(i64, Option<[i64; 3]>), LookupError> {
+    match decode_vlq(seg)?.as_slice() {
+        [g] => Ok((*g, None)),
+        [g, s, l, c] | [g, s, l, c, _] => Ok((*g, Some([*s, *l, *c]))),
+        other => Err(LookupError::SegmentArity {
+            segment: seg.to_owned(),
+            fields: other.len(),
+        }),
+    }
+}
+
+/// `last` moved by `deltas`, each field checked.
+fn advance(last: &mut [i64; 3], deltas: [i64; 3]) -> Result<[i64; 3], LookupError> {
+    for (at, d) in last.iter_mut().zip(deltas) {
+        *at = add(*at, d)?;
+    }
+    Ok(*last)
 }
 
 fn add(position: i64, delta: i64) -> Result<i64, LookupError> {
@@ -99,7 +123,7 @@ pub struct Original {
 }
 
 /// Where a 1-based line and column of the generated file was written: the last segment at or before it on its
-/// line; `None` where nothing is mapped.
+/// line; `None` where nothing is mapped, before the first segment or in the span of a generated-only one.
 pub fn original_position(
     map: &SourceMap,
     line: usize,
@@ -109,10 +133,14 @@ pub fn original_position(
     let Some(segs) = line.checked_sub(1).and_then(|i| lines.get(i)) else {
         return Ok(None);
     };
-    let Some(at) = segs.iter().rfind(|s| i128::from(s[0]) < column as i128) else {
+    let Some([index, line, col]) = segs
+        .iter()
+        .rfind(|s| i128::from(s.column) < column as i128)
+        .and_then(|s| s.origin)
+    else {
         return Ok(None);
     };
-    let source = usize::try_from(at[1])
+    let source = usize::try_from(index)
         .ok()
         .and_then(|i| map.sources.get(i))
         .cloned()
@@ -122,8 +150,8 @@ pub fn original_position(
     };
     Ok(Some(Original {
         source,
-        line: one_based(at[2])?,
-        column: one_based(at[3])?,
+        line: one_based(line)?,
+        column: one_based(col)?,
     }))
 }
 

@@ -46,6 +46,8 @@ pub enum LookupError {
     InvalidDigit(char),
     #[error("a VLQ number runs past the end of segment '{0}'")]
     IncompleteSegment(String),
+    #[error("source map segment '{segment}' has {fields} fields — a segment has 1, 4 or 5")]
+    SegmentArity { segment: String, fields: usize },
     #[error("a Base64 VLQ field exceeds 64 bits")]
     VlqOverflow,
     #[error("source map coordinate is out of range")]
@@ -68,6 +70,10 @@ pub enum LookupError {
         "workflow.js:{0} is the wrapper line that stands in for meta — the harness's own line, not the engine's"
     )]
     WrapperLine(usize),
+    #[error(
+        "{file} is absent beside its map — a workflow.js:<line> counts that file's lines with meta cut out, so it cannot be read without it: give the file's own <line>:<column>"
+    )]
+    MissingBundle { file: String },
     #[error("workflow.js:{0}: file line is out of range")]
     LineOverflow(usize),
 }

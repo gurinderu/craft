@@ -15,7 +15,7 @@ const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const engineName = engine => engine.replace(/^craft:/, '').replace(/\.js$/, '')
 
 /** @typedef {{ sources: string[], mappings: string, sourceRoot?: string }} SourceMap */
-/** @typedef {[number, number, number, number]} Segment  generated column, source index, source line, source column — 0-based */
+/** @typedef {[number] | [number, number, number, number]} Segment  generated column and, unless generated-only, source index, source line, source column — 0-based */
 
 /**
  * The Base64 VLQ numbers of one segment.
@@ -43,7 +43,19 @@ function decodeVlq(seg) {
 }
 
 /**
- * Every mapped segment, per generated line, in absolute positions; segments without a source are left out.
+ * One segment's fields: one (generated-only), four, or five (a name, not read); any other arity is refused.
+ * @param {string} seg @returns {number[]}
+ */
+function segmentFields(seg) {
+  const fields = decodeVlq(seg)
+  if (fields.length !== 1 && fields.length !== 4 && fields.length !== 5)
+    throw new Error(`source map segment '${seg}' has ${fields.length} fields — a segment has 1, 4 or 5`)
+  return fields
+}
+
+/**
+ * Every segment, per generated line, in absolute positions; a generated-only one is kept with its column alone, as it
+ * ends the span of the segment before it.
  * @param {string} mappings @returns {Segment[][]}
  */
 function decodeMappings(mappings) {
@@ -56,9 +68,12 @@ function decodeMappings(mappings) {
     const segs = []
     for (const seg of text.split(',')) {
       if (!seg) continue
-      const [g = 0, s, l, c] = decodeVlq(seg)
+      const [g = 0, s, l, c] = segmentFields(seg)
       gen += g
-      if (s === undefined || l === undefined || c === undefined) continue
+      if (s === undefined || l === undefined || c === undefined) {
+        segs.push([gen])
+        continue
+      }
       src += s
       line += l
       col += c
@@ -71,13 +86,29 @@ function decodeMappings(mappings) {
 /**
  * Where a 1-based line and column of the generated file was written: the last segment at or before it on its line.
  * @param {SourceMap} map @param {number} line @param {number} column
- * @returns {{ source: string, line: number, column: number } | null}  1-based; null where nothing is mapped
+ * @returns {{ source: string, line: number, column: number } | null}  1-based; null where nothing is mapped, before
+ *   the first segment or in the span of a generated-only one
  */
 function originalPosition(map, line, column) {
   const segs = decodeMappings(map.mappings)[line - 1] ?? []
   const at = segs.filter(s => s[0] <= column - 1).pop()
-  const source = at && map.sources[at[1]]
-  return at && source !== undefined ? { source, line: at[2] + 1, column: at[3] + 1 } : null
+  if (at?.length !== 4) return null
+  const source = map.sources[at[1]]
+  return source !== undefined ? { source, line: at[2] + 1, column: at[3] + 1 } : null
+}
+
+/**
+ * Line `line` of the source `file` names under `root`, read only when the file it resolves to — links followed — is
+ * inside `root`: a map's sources are its own say, and the gate's messages show none of a file outside it.
+ * @param {string} root @param {string} file @param {number} line @returns {string | null}
+ */
+function excerpt(root, file, line) {
+  const abs = path.join(root, file)
+  if (!fs.existsSync(abs)) return null
+  const real = fs.realpathSync(abs)
+  const rel = path.relative(fs.realpathSync(root), real)
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) || !fs.statSync(real).isFile()) return null
+  return fs.readFileSync(real, 'utf8').split('\n')[line - 1] ?? null
 }
 
 /**
@@ -100,7 +131,5 @@ export function locate(root, engine, line, column) {
   // A map's sources are relative to workflows/ in the installed layout, where the build places its outfile
   // (integrations/shared/engine-bundle.mjs), so the source's place under `root` is the same in an installed copy and in a checkout.
   const file = path.posix.normalize(path.posix.join('workflows', map.sourceRoot ?? '', at.source))
-  const abs = path.join(root, file)
-  const text = fs.existsSync(abs) ? (fs.readFileSync(abs, 'utf8').split('\n')[at.line - 1] ?? null) : null
-  return { file, line: at.line, column: at.column, text }
+  return { file, line: at.line, column: at.column, text: excerpt(root, file, at.line) }
 }
