@@ -259,10 +259,13 @@ inside the user's message text**, as if the user had written them, and stay in t
 `AGENTS.md` / `CLAUDE.md`. Each firing appends one line to `~/.craft/hooks.jsonl`. No permission
 interception, and one tool-call interception, on 2.x only: in the same repos and with the same switch, a shell
 call that replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) is refused
-through the plugin's `execute.before` hook while the PR's head carries fixes after its last review that no craft
-review has read; the refusal names the light re-review to run, and a command repeated with
-`CRAFT_REREVIEW_WAIVED=1` (your waiver) passes. It asks the cached binary (`craft hook pr-reply`), which asks
-GitHub through your `gh`; with no binary, or when it cannot check, the call runs. **1.x is not covered**: its
+through the plugin's `execute.before` hook — the call does not run — while the PR's head carries fixes after its
+last review that no craft review has read; the refusal names the light re-review to run on a clean tree, and a
+command repeated with `CRAFT_REREVIEW_WAIVED=1` in front of `gh` (your waiver) passes. `CRAFT_ROLE_HOOK=0` turns
+it off for you, a `craft-role-hook: off` line in AGENTS.md or CLAUDE.md for the repository. It asks the cached
+binary (`craft hook pr-reply`), which asks GitHub through your `gh`; with no binary, or when it cannot check, the
+call runs, and the plugin logs why and shows it as a toast through the review footer's TUI plugin (an absent or
+failing binary once per session, where the hooks speak). **1.x is not covered**: its
 `tool.execute.before` hook was never observed refusing a call, so the plugin adds none there. It talks only to
 the local opencode server and opens no ports. Its decision
 is the `craft` binary of the plugin's version (`craft hook opencode-message`), run from

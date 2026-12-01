@@ -80,6 +80,8 @@ test("the cached binary gets each publishing command's input, and its refusal is
     'gh api repos/o/r/pulls/7/comments/5/replies -f body=x',
     'gh api -X POST repos/o/r/issues/7/comments -F body=@b',
     'gh api repos/o/r/pulls/7/reviews --input r.json',
+    'gh pr \\\n  comment 7 -b ok',
+    'gh pr  review 7 --approve',
   ]
   for (const command of commands) assert.deepEqual(run(command), { code: 0, stdout: `${deny}\n` }, command)
   assert.equal(fs.readFileSync(path.join(HOME, 'args'), 'utf8'), 'hook pr-reply')

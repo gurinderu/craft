@@ -2,9 +2,9 @@
 # craft's PreToolUse hook on the Bash tool (integrations/claude-code/hooks/hooks.json, which the Codex manifest names
 # too): hands the hook input on stdin to `craft hook pr-reply`, which refuses a command publishing to a pull request
 # while its head carries fix commits no craft review has read (realm @nick/craft, node #838), and prints what it says.
-# Every Bash call passes through here, so a cheap text test comes first: the input must name `gh` and one of
-# `pr comment`, `pr review`, or an API route's `/comments` or `/reviews` before anything runs; the binary decides,
-# reading the command's words.
+# Every Bash call passes through here, so a cheap text test comes first: the input must name `gh` and `comment` or
+# `review` (whatever stands between `pr` and them: a line continuation, more spaces) before anything runs; the binary
+# decides, reading the command's words.
 #
 # It runs the binary of this plugin version from the cache (~/.craft/bin/<version>/craft), or CRAFT_BIN, and never
 # downloads it: a hook has its time limit. It fails open: when the binary is absent or fails, the command runs, and
@@ -21,7 +21,7 @@ case $input in
   *) exit 0 ;;
 esac
 case $input in
-  *'pr comment'* | *'pr review'* | *'/comments'* | *'/reviews'*) ;;
+  *comment* | *review*) ;;
   *) exit 0 ;;
 esac
 
