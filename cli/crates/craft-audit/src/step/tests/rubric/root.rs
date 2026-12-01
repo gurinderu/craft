@@ -56,6 +56,20 @@ fn an_unknown_root_hands_out_no_agent_and_ends_incomplete_saying_how_to_give_it(
 }
 
 #[test]
+fn a_started_root_holding_no_skills_hands_out_no_agent_and_the_report_says_so() {
+    let s = scratch(&["tool.py"]);
+    let w = Fake::default();
+    let empty = tempfile::tempdir().unwrap();
+    let mut a = args(None);
+    a.craft_root = Some(empty.path().display().to_string());
+    let step = open(&s, a, &w);
+    assert!(ids(&step).is_empty(), "{step}");
+    assert_eq!(step["verdict"], "INCOMPLETE", "{step}");
+    let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
+    assert!(report.contains(UNKNOWN), "{report}");
+}
+
+#[test]
 fn an_unknown_root_hands_out_no_verifier_either() {
     let s = scratch(&["tool.py"]);
     let w = Fake::default();
