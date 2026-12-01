@@ -34,6 +34,10 @@ pub enum LookupError {
     #[error("{0}")]
     Io(#[from] io::Error),
     #[error(
+        "'{0}' is not an engine name — a name, not a path, names a file under the plugin's workflows"
+    )]
+    BadEngine(String),
+    #[error(
         "{file}.map is absent — {file} is not bundled (or no such engine): read the position in that file itself"
     )]
     MissingMap { file: String, source: io::Error },

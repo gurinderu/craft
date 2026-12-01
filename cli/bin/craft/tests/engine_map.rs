@@ -184,3 +184,32 @@ fn an_oversized_coordinate_is_usage_but_an_overflowing_harness_shift_is_a_lookup
     );
     assert!(out.stdout.is_empty());
 }
+
+#[test]
+fn an_engine_named_by_a_path_reads_no_file_outside_the_workflows() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("plugin");
+    std::fs::create_dir_all(root.join("workflows")).unwrap();
+    std::fs::write(d.path().join("secret.js"), "secret line\n").unwrap();
+    for engine in [
+        "../../secret",
+        "../../secret.js",
+        "craft:../../secret",
+        "/etc/passwd",
+        "a\\b",
+    ] {
+        let out = craft(&[engine, "1:1"], Some(&root));
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{engine}: {}",
+            text(&out.stdout)
+        );
+        assert!(!text(&out.stdout).contains("secret"), "{engine}");
+        assert!(
+            text(&out.stderr).contains("not an engine name"),
+            "{engine}: {}",
+            text(&out.stderr)
+        );
+    }
+}

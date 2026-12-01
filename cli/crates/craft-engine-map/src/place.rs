@@ -20,6 +20,16 @@ fn engine_name(engine: &str) -> &str {
     name.strip_suffix(".js").unwrap_or(name)
 }
 
+/// The engine's shipped file under `root`; a name only — one that is a path is refused, so no file outside the
+/// workflows is read.
+fn engine_file(root: &Path, engine: &str) -> Result<String, LookupError> {
+    let name = engine_name(engine);
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
+        return Err(LookupError::BadEngine(engine.to_owned()));
+    }
+    Ok(format!("{}/{name}.js", workflows_dir(root)?))
+}
+
 /// The lines a file reads as, split on `\n` alone, as `text.split('\n')` splits them.
 fn lines(path: &Path) -> std::io::Result<Vec<String>> {
     let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
@@ -46,8 +56,7 @@ pub struct Place {
 /// # Errors
 /// When the engine ships no map, the map does not read, or the position maps to no source.
 pub fn locate(root: &Path, engine: &str, line: usize, column: usize) -> Result<Place, LookupError> {
-    let file = format!("{}/{}.js", workflows_dir(root)?, engine_name(engine));
-    locate_file(root, &file, line, column)
+    locate_file(root, &engine_file(root, engine)?, line, column)
 }
 
 fn locate_file(root: &Path, file: &str, line: usize, column: usize) -> Result<Place, LookupError> {
@@ -164,7 +173,7 @@ pub fn report(
     line: usize,
     column: usize,
 ) -> Result<Vec<String>, LookupError> {
-    let file = format!("{}/{}.js", workflows_dir(root)?, engine_name(engine));
+    let file = engine_file(root, engine)?;
     let shipped = root.join(&file);
     let line = if harness {
         harness_line(root, &file, line)?
