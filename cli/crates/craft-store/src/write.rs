@@ -161,11 +161,8 @@ pub(crate) fn write_proven(
     let seen = w.observed();
     with_index_lock(&w.store, || {
         // Retained conflicts are said by `finalize`; a write to one's own detail refuses in `commit`.
-        filing::recover(&w.store)?;
-        // Under the lock, the intents replayed: the record this one must not stand beside landed.
-        let unless = proof.and_then(|p| p.unless);
-        if let Some(file) = unless.and_then(|id| crate::identity::filed(&w.store, id)) {
-            return Ok((file.clone(), read_filed(&file)?, true));
+        if let Some((file, record)) = recovered_holding(&w.store, proof.and_then(|p| p.unless))? {
+            return Ok((file, record, true));
         }
         // Under the lock: another filing of the same identity, or a proven one, filed it already.
         let by_identity =
@@ -192,6 +189,25 @@ pub(crate) fn write_proven(
         ensure_readme(&w.store);
         Ok((file, record, false))
     })
+}
+
+/// Replays the pending intents, then the record `unless` names that holds a write back: one the
+/// index names — a killed writer's intent among them, replayed — or one an intent retained over a
+/// conflicting detail still carries, which lands once that detail is moved aside. Under the lock;
+/// the replay and the check are one step, so no check reads the store before its intents landed.
+fn recovered_holding(
+    store: &Path,
+    unless: Option<&str>,
+) -> Result<Option<(PathBuf, Obj)>, StoreError> {
+    filing::recover(store)?;
+    let Some(id) = unless else {
+        return Ok(None);
+    };
+    if let Some(file) = crate::identity::filed(store, id) {
+        let record = read_filed(&file)?;
+        return Ok(Some((file, record)));
+    }
+    Ok(filing::intended(store, id))
 }
 
 /// The record already filed in `file`.

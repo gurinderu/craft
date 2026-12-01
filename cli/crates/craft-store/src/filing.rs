@@ -15,6 +15,9 @@ use replaying::replay;
 #[cfg(test)]
 #[path = "filing_crash.rs"]
 mod crash;
+#[cfg(test)]
+#[path = "filing_held.rs"]
+mod held;
 
 /// Kills this process after the filing step `step` when a crash test's child asks for it
 /// (`filing_crash.rs`).
@@ -80,6 +83,23 @@ pub(super) fn recover(store: &Path) -> Result<Vec<String>, StoreError> {
         sync(&root)?;
     }
     Ok(retained)
+}
+
+/// The intent in `store` carrying a record filed under `id`, and that record. Under the lock after
+/// [`recover`] such an intent is one retained over a conflicting detail: its record lands once that
+/// detail is moved aside, as [`conflict`] tells, or is gone. An intent that cannot be read names
+/// nothing.
+pub(super) fn intended(store: &Path, id: &str) -> Option<(PathBuf, Obj)> {
+    let entries = std::fs::read_dir(store.join(INTENTS)).ok()?;
+    entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .find_map(|path| {
+            let intent = object(&std::fs::read_to_string(&path).ok()?).ok()?;
+            let record = object(intent.text("record").ok()?).ok()?;
+            (crate::identity::of(&record) == Some(id)).then_some((path, record))
+        })
 }
 
 pub(super) fn commit(

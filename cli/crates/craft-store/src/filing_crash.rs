@@ -25,14 +25,14 @@ const STEPS: [&str; 7] = [
     "intent-unlink",
 ];
 
-fn raw() -> Obj {
+pub(super) fn raw() -> Obj {
     Obj::new()
         .with("kind", Js::str("workflow"))
         .with("name", Js::str("review"))
         .with("verdict", Js::str("Approve"))
 }
 
-fn writing(store: &Path) -> Writing {
+pub(super) fn writing(store: &Path) -> Writing {
     Writing {
         store: store.into(),
         project: "/p".into(),
@@ -77,7 +77,7 @@ fn child_files_until_killed() {
     drop(filed_as(&raw, Path::new(&store), false));
 }
 
-fn details(store: &Path) -> usize {
+pub(super) fn details(store: &Path) -> usize {
     std::fs::read_dir(store)
         .unwrap()
         .filter(|e| {
@@ -143,7 +143,7 @@ fn killed_after(step: &str, store: &Path) {
     killed_as(step, store, None);
 }
 
-fn killed_as(step: &str, store: &Path, id: Option<&str>) {
+pub(super) fn killed_as(step: &str, store: &Path, id: Option<&str>) {
     let mut child = Command::new(std::env::current_exe().unwrap());
     child
         .args([
