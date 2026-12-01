@@ -37,7 +37,7 @@ fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
     let mut entry = base.clone();
     entry.kind = Some(kind.name().to_owned());
     let repeat = if entry.spoke {
-        repeat_of(&ctx.logged(), session, false, kind, prompt, ctx.now)
+        repeat_of(&ctx.logged(), session, false, kind, prompt)
     } else {
         None
     };
