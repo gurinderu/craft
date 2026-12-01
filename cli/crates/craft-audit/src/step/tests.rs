@@ -9,6 +9,7 @@ mod kept;
 mod late;
 mod lifecycle;
 mod memory;
+mod passes;
 mod refile;
 mod rubric;
 mod unjudged;
