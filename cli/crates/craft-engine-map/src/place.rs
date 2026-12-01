@@ -20,6 +20,16 @@ fn engine_name(engine: &str) -> &str {
     name.strip_suffix(".js").unwrap_or(name)
 }
 
+/// The engine's shipped file under `root`; a name only — one that is a path is refused, so no file outside the
+/// workflows is read.
+fn engine_file(root: &Path, engine: &str) -> Result<String, LookupError> {
+    let name = engine_name(engine);
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
+        return Err(LookupError::BadEngine(engine.to_owned()));
+    }
+    Ok(format!("{}/{name}.js", workflows_dir(root)?))
+}
+
 /// The lines a file reads as, split on `\n` alone, as `text.split('\n')` splits them.
 fn lines(path: &Path) -> std::io::Result<Vec<String>> {
     let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
@@ -46,8 +56,7 @@ pub struct Place {
 /// # Errors
 /// When the engine ships no map, the map does not read, or the position maps to no source.
 pub fn locate(root: &Path, engine: &str, line: usize, column: usize) -> Result<Place, LookupError> {
-    let file = format!("{}/{}.js", workflows_dir(root)?, engine_name(engine));
-    locate_file(root, &file, line, column)
+    locate_file(root, &engine_file(root, engine)?, line, column)
 }
 
 fn locate_file(root: &Path, file: &str, line: usize, column: usize) -> Result<Place, LookupError> {
@@ -79,15 +88,23 @@ fn locate_file(root: &Path, file: &str, line: usize, column: usize) -> Result<Pl
         map.source_root.as_deref().unwrap_or_default(),
         at.source
     ));
-    let text = lines(&root.join(&file))
-        .ok()
-        .and_then(|l| l.get(at.line.checked_sub(1)?).cloned());
+    let text = excerpt(root, &file, at.line);
     Ok(Place {
         file,
         line: at.line,
         column: at.column,
         text,
     })
+}
+
+/// Line `line` of the source `file` names under `root`, read only when the file it resolves to — links followed — is
+/// inside `root`: a map's sources are its own say, and the plugin's diagnostics show none of a file outside it.
+fn excerpt(root: &Path, file: &str, line: usize) -> Option<String> {
+    let real = root.join(file).canonicalize().ok()?;
+    if !real.starts_with(root.canonicalize().ok()?) {
+        return None;
+    }
+    lines(&real).ok()?.get(line.checked_sub(1)?).cloned()
 }
 
 /// A line of a map-less engine as the place to read: the shipped file's own line and column, its text cut to a
@@ -129,6 +146,25 @@ fn unmapped(
     ])
 }
 
+/// The line of the shipped `file` the Workflow tool calls `line`. Its numbering is read from that file, so without it
+/// there is none: refused where the map stands alone; with neither, the line is left for the lookup to find no map.
+fn harness_line(root: &Path, file: &str, line: usize) -> Result<usize, LookupError> {
+    let shipped = root.join(file);
+    if !shipped.try_exists()? {
+        if root.join(format!("{file}.map")).try_exists()? {
+            return Err(LookupError::MissingBundle {
+                file: file.to_owned(),
+            });
+        }
+        return Ok(line);
+    }
+    let all = lines(&shipped).map_err(|source| LookupError::ReadFile {
+        path: file.into(),
+        source,
+    })?;
+    harness::file_line(&all.join("\n"), line)
+}
+
 /// The lines to print for `engine` at a line and column; `harness` when the line is the Workflow tool's.
 pub fn report(
     root: &Path,
@@ -137,14 +173,10 @@ pub fn report(
     line: usize,
     column: usize,
 ) -> Result<Vec<String>, LookupError> {
-    let file = format!("{}/{}.js", workflows_dir(root)?, engine_name(engine));
+    let file = engine_file(root, engine)?;
     let shipped = root.join(&file);
-    let line = if harness && shipped.try_exists()? {
-        let all = lines(&shipped).map_err(|source| LookupError::ReadFile {
-            path: file.clone().into(),
-            source,
-        })?;
-        harness::file_line(&all.join("\n"), line)?
+    let line = if harness {
+        harness_line(root, &file, line)?
     } else {
         line
     };

@@ -94,6 +94,53 @@ fn a_bad_command_line_or_no_root_is_exit_2_and_an_unread_position_exit_1() {
     assert!(banner.stdout.is_empty());
 }
 
+/// The fixture of the library's refusals (`craft-engine-map`'s `tests/integrity.rs`): a map whose second segment is
+/// generated-only, with no bundle beside it.
+fn generated_only_span() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("workflows")).unwrap();
+    std::fs::write(
+        root.path().join("workflows/span.js.map"),
+        r#"{"version":3,"sources":["../source.js"],"names":[],"mappings":"AAAA,C,EAAE"}"#,
+    )
+    .unwrap();
+    std::fs::write(root.path().join("source.js"), "const first = 1;\n").unwrap();
+    root
+}
+
+#[test]
+fn a_generated_only_span_reads_to_no_source_and_a_harness_position_needs_the_bundle() {
+    let root = generated_only_span();
+    let at = |at: &str| craft(&["span", at], Some(root.path()));
+    for (column, expected) in [(1, "source.js:1:1"), (4, "source.js:1:3")] {
+        let out = at(&format!("1:{column}"));
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(
+            text(&out.stdout),
+            format!("{expected}\n  const first = 1;\n")
+        );
+    }
+    for column in [2, 3] {
+        let out = at(&format!("1:{column}"));
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            text(&out.stderr)
+                .starts_with(&format!("workflows/span.js:1:{column} maps to no source")),
+            "{}",
+            text(&out.stderr)
+        );
+        assert!(out.stdout.is_empty());
+    }
+    let harness = at("workflow.js:1:1");
+    assert_eq!(harness.status.code(), Some(1));
+    assert!(
+        text(&harness.stderr).starts_with("workflows/span.js is absent beside its map"),
+        "{}",
+        text(&harness.stderr)
+    );
+    assert!(harness.stdout.is_empty());
+}
+
 #[test]
 fn an_unreadable_engine_names_the_file_and_exits_1_in_both_coordinate_forms() {
     let root = tempfile::tempdir().unwrap();
@@ -136,4 +183,33 @@ fn an_oversized_coordinate_is_usage_but_an_overflowing_harness_shift_is_a_lookup
         format!("workflow.js:{max}: file line is out of range\n")
     );
     assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn an_engine_named_by_a_path_reads_no_file_outside_the_workflows() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("plugin");
+    std::fs::create_dir_all(root.join("workflows")).unwrap();
+    std::fs::write(d.path().join("secret.js"), "secret line\n").unwrap();
+    for engine in [
+        "../../secret",
+        "../../secret.js",
+        "craft:../../secret",
+        "/etc/passwd",
+        "a\\b",
+    ] {
+        let out = craft(&[engine, "1:1"], Some(&root));
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{engine}: {}",
+            text(&out.stdout)
+        );
+        assert!(!text(&out.stdout).contains("secret"), "{engine}");
+        assert!(
+            text(&out.stderr).contains("not an engine name"),
+            "{engine}: {}",
+            text(&out.stderr)
+        );
+    }
 }
