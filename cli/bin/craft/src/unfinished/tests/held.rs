@@ -114,9 +114,39 @@ fn an_audit_whose_pass_record_the_store_holds_files_none_under_a_torn_or_pending
     std::fs::remove_dir_all(store.path().join(".filing-intents")).unwrap();
     landed(&w, dir.path(), repo.path(), "audit", &format!("{run}#2"));
     filed_already(&filed_by(Kind::Audit, &a, &w).unwrap());
-    // Pass 1's record is not pass 2's.
+    // Pass 1's record, really in the index, is not pass 2's.
     std::fs::remove_file(store.path().join("index.jsonl")).unwrap();
-    intended(store.path(), "audit", &format!("{run}#1"));
+    landed(&w, dir.path(), repo.path(), "audit", &format!("{run}#1"));
+    assert_eq!(identities(store.path()), [json!(format!("{run}#1"))]);
     let got = filed_by(Kind::Audit, &a, &w).unwrap();
     assert_eq!(got["filed"], json!(true), "{got}");
+    assert_eq!(rows(store.path()).len(), 2);
+}
+
+#[test]
+fn a_run_whose_record_waits_in_an_intent_retained_over_a_conflict_files_none_beside_it() {
+    let (dir, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let (w, a) = (store_of(store.path()), args(Some(dir.path())));
+    triage(
+        dir.path(),
+        repo.path(),
+        craft_triage::run::Phase::Plan,
+        true,
+    );
+    intended(store.path(), "triage-findings", "run-7");
+    // A later writer's detail where the intent's record was to land: the intent is retained.
+    let detail = store
+        .path()
+        .join("2026-12-01T10-00-00Z-workflow-triage-findings.json");
+    std::fs::write(&detail, r#"{"a":"a later writer"}"#).unwrap();
+    kept(
+        dir.path(),
+        &json!({"record": "attempted", "file": "", "lost": []}),
+    );
+    filed_already(&filed_by(Kind::Triage, &a, &w).unwrap());
+    assert!(rows(store.path()).is_empty(), "{:?}", rows(store.path()));
 }
