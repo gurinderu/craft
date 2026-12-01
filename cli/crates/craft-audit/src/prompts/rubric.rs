@@ -17,6 +17,10 @@ pub struct Rubric {
     pub rubric_files: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rubric_missing: Vec<String>,
+    /// The skills craft's own template for the task names: required whether or not the
+    /// installation holds them, kept so a rebind against a moved installation requires them too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rubric_skills: Vec<String>,
 }
 
 /// Local Markdown links are rule dependencies; anchors are in the file already read.
@@ -73,17 +77,21 @@ fn read_files(mut todo: Vec<PathBuf>, allowed: &Path) -> Rubric {
     out
 }
 
-fn required(ctx: &PromptContext, prompt: &str) -> Rubric {
+/// What a task needs read: each skill `own` names — craft's own template's — and each skill the
+/// rest of `prompt` names that the installation holds, beside the review rules.
+fn required(ctx: &PromptContext, own: &[String], prompt: &str) -> Rubric {
     let Some(root) = ctx.craft_root.as_deref().filter(|s| !s.is_empty()) else {
         return Rubric {
             rubric_missing: vec!["craft installation root is unknown".into()],
+            rubric_skills: own.to_vec(),
             ..Rubric::default()
         };
     };
     let root = Path::new(root);
-    // Only the installation's skills: a finding's prose ("the owning skill") names no rubric,
-    // while a skill it holds whose file is gone stays required, and missing.
-    let mut names = skills::named(ctx, prompt);
+    // A finding's prose ("the owning skill") names a rubric only where the installation holds
+    // that skill; a skill the template names stays required, and missing, wherever it is gone.
+    let mut names = own.to_vec();
+    names.extend(skills::named(ctx, prompt));
     names.push("review-rules".into());
     let mut files: Vec<PathBuf> = names
         .iter()
@@ -94,20 +102,39 @@ fn required(ctx: &PromptContext, prompt: &str) -> Rubric {
     }
     let skills = plugin_path(root, "skills");
     let allowed = skills.canonicalize().unwrap_or(skills);
-    read_files(files, &allowed)
+    Rubric {
+        rubric_skills: own.to_vec(),
+        ..read_files(files, &allowed)
+    }
 }
 
-/// Bind before dispatch; named and unnamed agents have the same requirements.
-pub(crate) fn bind(ctx: &PromptContext, task: &mut Task) {
-    if matches!(
+/// Whether `task` reads no rubric: a memory task.
+fn unbound(task: &Task) -> bool {
+    matches!(
         task.kind,
         crate::kind::AuditKind::Recall { .. }
             | crate::kind::AuditKind::Match
             | crate::kind::AuditKind::Rule
-    ) {
+    )
+}
+
+/// Bind before dispatch; named and unnamed agents have the same requirements. `own` is the text
+/// craft's own template gave the prompt, without what agents and tools wrote into it.
+pub(crate) fn bind(ctx: &PromptContext, task: &mut Task, own: &str) {
+    if unbound(task) {
         return;
     }
-    task.marks = required(ctx, &task.prompt);
+    task.marks.rubric_skills = skills::mentioned(own);
+    rebind(ctx, task);
+}
+
+/// Binds `task` again against `ctx`'s installation, the skills its template named kept.
+pub(crate) fn rebind(ctx: &PromptContext, task: &mut Task) {
+    if unbound(task) {
+        return;
+    }
+    let own = std::mem::take(&mut task.marks.rubric_skills);
+    task.marks = required(ctx, &own, &task.prompt);
 }
 
 pub(super) fn block(rubric: &Rubric) -> String {

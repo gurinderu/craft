@@ -105,12 +105,12 @@ fn a_written_task_points_at_the_skill_files_it_names_and_at_saying_it_could_not_
     let mut task = Task::new(
         "l".into(),
         "l".into(),
-        prompt,
+        prompt.clone(),
         Model::Opus,
         lens_schema().unwrap(),
         kind,
     );
-    super::rubric::bind(&c, &mut task);
+    super::rubric::bind(&c, &mut task, &prompt);
     let w = written(&c, &task).unwrap();
     assert!(
         w.contains("SKILL FILES:") && w.contains("skills/rust-review/SKILL.md"),
@@ -132,7 +132,7 @@ fn an_audit_without_its_installation_does_not_offer_other_rubric_copies() {
             name: "rust-tests-cov".into(),
         },
     );
-    super::rubric::bind(&c, &mut task);
+    super::rubric::bind(&c, &mut task, "");
     let text = written(&c, &task).unwrap();
     assert!(!text.contains("CLAUDE_PLUGIN_ROOT"), "{text}");
     assert!(text.contains("INCOMPLETE"), "{text}");

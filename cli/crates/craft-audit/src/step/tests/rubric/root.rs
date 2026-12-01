@@ -9,7 +9,7 @@ use crate::step::tests::RESUME;
 const UNKNOWN: &str = "craft installation root is unknown";
 
 /// A copy of the checkout's skills, an installation the test may delete.
-fn installation() -> (tempfile::TempDir, String) {
+pub(super) fn installation() -> (tempfile::TempDir, String) {
     fn copy(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).unwrap();
         for entry in std::fs::read_dir(from).unwrap() {

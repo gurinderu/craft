@@ -51,7 +51,7 @@ pub fn submit(
     for task in s.tasks.iter_mut().filter(|t| t.pending()) {
         // A state written before installed rubrics were bound must not bypass their check.
         if task.marks.rubric_files.is_empty() && task.marks.rubric_missing.is_empty() {
-            crate::prompts::rubric::bind(&ctx, task);
+            crate::prompts::rubric::rebind(&ctx, task);
         }
     }
     if s.gate_cut {

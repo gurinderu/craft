@@ -75,7 +75,8 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
             job.kind(),
         );
         task.agent_type = p.agent_of(&job.lens);
-        prompts::rubric::bind(&ctx, &mut task);
+        let own = prompts::lens_prompt(&ctx, p, lens, &[], &[])?;
+        prompts::rubric::bind(&ctx, &mut task, &own);
         s.tasks.push(task);
     }
     open_dimensions(s)?;
@@ -101,6 +102,7 @@ fn open_dimensions(s: &mut AuditState) -> Result<(), AuditError> {
     let schema = prompts::dimension_schema()?;
     for name in todo {
         let (model, agent) = crate::dimensions::runs_on(&name);
+        let own = prompts::dimension_own(&ctx, &name)?;
         let mut task = Task::new(
             format!("dimension-{}-{name}", s.pass),
             format!("dimension {name} · whole scope"),
@@ -110,7 +112,7 @@ fn open_dimensions(s: &mut AuditState) -> Result<(), AuditError> {
             AuditKind::Dimension { name },
         );
         task.agent_type = agent;
-        prompts::rubric::bind(&ctx, &mut task);
+        prompts::rubric::bind(&ctx, &mut task, &own);
         s.tasks.push(task);
     }
     Ok(())
@@ -150,6 +152,7 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
         } else {
             ""
         };
+        let own = prompts::verify_own(&ctx, p, &findings, gate)?;
         let mut task = Task::new(
             format!("verify-{}-{k}", s.pass),
             format!("verify {} {id} finding(s)", group.len()),
@@ -161,7 +164,7 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
                 findings: group,
             },
         );
-        prompts::rubric::bind(&ctx, &mut task);
+        prompts::rubric::bind(&ctx, &mut task, &own);
         fresh.push(task);
     }
     if fresh.is_empty() {

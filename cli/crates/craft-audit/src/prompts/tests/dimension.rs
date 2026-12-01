@@ -115,7 +115,8 @@ fn a_dimensions_written_prompt_names_the_skill_files_its_rubric_lives_in() {
             name: "architecture".into(),
         },
     );
-    crate::prompts::rubric::bind(&c, &mut task);
+    let own = crate::prompts::dimension_own(&c, "architecture").unwrap();
+    crate::prompts::rubric::bind(&c, &mut task, &own);
     let w = written(&c, &task).unwrap();
     assert!(w.contains("skills/refactoring/SKILL.md"), "{w}");
 }

@@ -18,7 +18,7 @@ pub mod root;
 pub(crate) mod rubric;
 mod scope;
 
-pub use dimension::{dimension_prompt, dimension_schema, verify_unused_note};
+pub use dimension::{dimension_own, dimension_prompt, dimension_schema, verify_unused_note};
 
 const LENS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -130,6 +130,25 @@ pub fn verify_prompt(
     }
     let said = content::prompt("verify-gate", &vars([("provenance", gate.to_owned())]))?;
     Ok(format!("{body}\n{}\n", said.trim_end()))
+}
+
+/// What the verifier prompt of `group` holds of craft's own: [`verify_prompt`]'s, each finding
+/// kept only by its source, so no prose a lens wrote names a rubric.
+///
+/// # Errors
+/// As [`verify_prompt`].
+pub fn verify_own(
+    ctx: &PromptContext,
+    profile: &Profile,
+    group: &[&Value],
+    gate: &str,
+) -> Result<String, ContentError> {
+    let bare: Vec<Value> = group
+        .iter()
+        .map(|f| serde_json::json!({"source": f.get("source").cloned().unwrap_or_default()}))
+        .collect();
+    let bare: Vec<&Value> = bare.iter().collect();
+    verify_prompt(ctx, profile, &bare, gate)
 }
 
 /// The answer schema of a verifier.

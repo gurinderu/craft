@@ -54,6 +54,6 @@ pub(crate) fn rehome(s: &mut AuditState, given: Option<&str>) -> bool {
 pub(crate) fn rebind(s: &mut AuditState) {
     let ctx = super::context(s);
     for task in s.tasks.iter_mut().filter(|t| t.pending()) {
-        super::rubric::bind(&ctx, task);
+        super::rubric::rebind(&ctx, task);
     }
 }

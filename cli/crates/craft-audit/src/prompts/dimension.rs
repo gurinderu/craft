@@ -57,18 +57,37 @@ pub fn dimension_prompt(
     s: &AuditState,
     name: &str,
 ) -> Result<String, ContentError> {
+    let d = s.dimensions.clone().unwrap_or_default();
+    let graph = crate::dimensions::graph::block(&d, name);
+    let facts = crate::dimensions::graph::fact_block(&d, name);
+    rendered(ctx, name, super::scope::scope(s), graph, facts)
+}
+
+/// What dimension `name`'s prompt holds of craft's own: its template and the review rules, without
+/// the scope, the code graph's part or the facts read of the project.
+///
+/// # Errors
+/// As [`dimension_prompt`].
+pub fn dimension_own(ctx: &PromptContext, name: &str) -> Result<String, ContentError> {
+    rendered(ctx, name, String::new(), String::new(), String::new())
+}
+
+fn rendered(
+    ctx: &PromptContext,
+    name: &str,
+    scope: String,
+    graph: String,
+    facts: String,
+) -> Result<String, ContentError> {
     let template = TEMPLATES
         .iter()
         .find(|(n, _)| *n == name)
         .map(|(_, t)| *t)
         .ok_or_else(|| ContentError::UnknownFile(format!("audit-dimension-{name}.md")))?;
-    let d = s.dimensions.clone().unwrap_or_default();
-    let graph = crate::dimensions::graph::block(&d, name);
-    let facts = crate::dimensions::graph::fact_block(&d, name);
     let body = render(
         template,
         &vars([
-            ("scope", super::scope::scope(s)),
+            ("scope", scope),
             ("rules", prompts::rules(ctx)?),
             ("graph", graph),
             ("facts", facts),
