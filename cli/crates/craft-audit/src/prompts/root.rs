@@ -6,6 +6,7 @@ use std::path::Path;
 
 use craft_review::prompts::holds_skills;
 
+use crate::AuditError;
 use crate::state::AuditState;
 
 /// What a run whose installation is unknown says, in its step and its report.
@@ -49,11 +50,31 @@ pub(crate) fn rehome(s: &mut AuditState, given: Option<&str>) -> bool {
     true
 }
 
-/// Binds `tasks` still pending against the run's current installation, as they are handed out
-/// again under it.
-pub(crate) fn rebind(s: &mut AuditState) {
+/// Renders each task still pending again against the run's current installation and binds its
+/// rubric there, as it is handed out again under it: a memory task, whose prompt names no
+/// installation, only has its rubric bound again.
+///
+/// # Errors
+/// When a profile or a prompt cannot be rendered.
+pub(crate) fn rebind(s: &mut AuditState) -> Result<(), AuditError> {
     let ctx = super::context(s);
-    for task in s.tasks.iter_mut().filter(|t| t.pending()) {
-        super::rubric::rebind(&ctx, task);
+    let profiles = crate::scout::profiles()?;
+    let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
+    let mut fresh = Vec::new();
+    for (k, task) in s.tasks.iter().enumerate().filter(|(_, t)| t.pending()) {
+        fresh.push((k, super::task::of(s, &ctx, &profiles, &pool, &task.kind)?));
     }
+    for (k, rendered) in fresh {
+        let Some(task) = s.tasks.get_mut(k) else {
+            continue;
+        };
+        match rendered {
+            Some(r) => {
+                task.prompt = r.prompt;
+                super::rubric::bind(&ctx, task, &r.own);
+            }
+            None => super::rubric::rebind(&ctx, task),
+        }
+    }
+    Ok(())
 }

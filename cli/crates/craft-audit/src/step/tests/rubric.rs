@@ -5,6 +5,7 @@ use serde_json::json;
 use super::{Fake, answer, args, clean, finding, found, ids, next, open, scratch};
 use crate::step::{Said, report_path};
 
+mod moved;
 mod named;
 mod partial;
 mod resumed;

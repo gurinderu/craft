@@ -3,29 +3,13 @@
 
 use craft_review::profile::Profile;
 use craft_step::Model;
-use serde_json::Value;
 
 use crate::AuditError;
-use crate::batch::Tracked;
 use crate::kind::AuditKind;
 use crate::plan;
 use crate::pool;
 use crate::prompts;
 use crate::state::{AuditState, Phase, Task};
-
-/// The gate's seeds of `profile` in `files`: what the tools already reported where a lens reads.
-fn seeds_in<'a>(seeds: &'a [Value], profile: &str, files: &[Tracked]) -> Vec<&'a Value> {
-    let at = |f: &Value, k: &str| {
-        f.get(k)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    seeds
-        .iter()
-        .filter(|f| at(f, "profile") == profile && files.iter().any(|t| t.path == at(f, "file")))
-        .collect()
-}
 
 /// Hands out the lens agents the pass `s.pass` buys of the jobs no task answered yet.
 ///
@@ -58,8 +42,10 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
         let Some(lens) = p.lens(&job.lens) else {
             continue;
         };
-        let files = plan::read_by(p, &job.lens, b);
-        let seeds = seeds_in(&s.seeds, &job.profile, &files);
+        let files = plan::read_by(p, &job.lens, b).len();
+        let Some(r) = prompts::task::lens(s, &ctx, profiles, &job)? else {
+            continue;
+        };
         let mut task = Task::new(
             format!("lens-{}-{}-{}-{}", s.pass, job.profile, job.lens, job.batch),
             format!(
@@ -67,16 +53,15 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
                 job.profile,
                 job.lens,
                 job.batch + 1,
-                files.len()
+                files
             ),
-            prompts::lens_prompt(&ctx, p, lens, &files, &seeds)?,
+            r.prompt,
             lens.model,
             schema.clone(),
             job.kind(),
         );
         task.agent_type = p.agent_of(&job.lens);
-        let own = prompts::lens_prompt(&ctx, p, lens, &[], &[])?;
-        prompts::rubric::bind(&ctx, &mut task, &own);
+        prompts::rubric::bind(&ctx, &mut task, &r.own);
         s.tasks.push(task);
     }
     open_dimensions(s)?;
@@ -102,17 +87,17 @@ fn open_dimensions(s: &mut AuditState) -> Result<(), AuditError> {
     let schema = prompts::dimension_schema()?;
     for name in todo {
         let (model, agent) = crate::dimensions::runs_on(&name);
-        let own = prompts::dimension_own(&ctx, &name)?;
+        let r = prompts::task::dimension(s, &ctx, &name)?;
         let mut task = Task::new(
             format!("dimension-{}-{name}", s.pass),
             format!("dimension {name} · whole scope"),
-            prompts::dimension_prompt(&ctx, s, &name)?,
+            r.prompt,
             model,
             schema.clone(),
             AuditKind::Dimension { name },
         );
         task.agent_type = agent;
-        prompts::rubric::bind(&ctx, &mut task, &own);
+        prompts::rubric::bind(&ctx, &mut task, &r.own);
         s.tasks.push(task);
     }
     Ok(())
@@ -139,24 +124,13 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
     let schema = prompts::verify_schema()?;
     let mut fresh = Vec::new();
     for (k, (id, group)) in groups.into_iter().enumerate() {
-        let Some(p) = plan::profile(profiles, &id) else {
+        let Some(r) = prompts::task::verifier(s, &ctx, profiles, &found, (&id, &group))? else {
             continue;
         };
-        let findings: Vec<&Value> = group
-            .iter()
-            .filter_map(|&i| found.get(i).map(|f| &f.finding))
-            .collect();
-        // The seeds lead the pool: a group holding one is told how the gate ran its tool.
-        let gate = if group.iter().any(|&i| i < s.seeds.len()) {
-            s.gate.provenance(&id)
-        } else {
-            ""
-        };
-        let own = prompts::verify_own(&ctx, p, &findings, gate)?;
         let mut task = Task::new(
             format!("verify-{}-{k}", s.pass),
             format!("verify {} {id} finding(s)", group.len()),
-            prompts::verify_prompt(&ctx, p, &findings, gate)?,
+            r.prompt,
             Model::Opus,
             schema.clone(),
             AuditKind::Verify {
@@ -164,7 +138,7 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
                 findings: group,
             },
         );
-        prompts::rubric::bind(&ctx, &mut task, &own);
+        prompts::rubric::bind(&ctx, &mut task, &r.own);
         fresh.push(task);
     }
     if fresh.is_empty() {

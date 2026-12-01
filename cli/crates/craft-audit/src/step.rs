@@ -82,7 +82,7 @@ pub fn submit(
         said.limit
     };
     if moved {
-        crate::prompts::root::rebind(&mut s);
+        crate::prompts::root::rebind(&mut s)?;
     }
     let next = step(dir, &mut s, aside, limit, w)?;
     noted::forget(dir);

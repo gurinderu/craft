@@ -17,6 +17,7 @@ mod dimension;
 pub mod root;
 pub(crate) mod rubric;
 mod scope;
+pub(crate) mod task;
 
 pub use dimension::{dimension_own, dimension_prompt, dimension_schema, verify_unused_note};
 
