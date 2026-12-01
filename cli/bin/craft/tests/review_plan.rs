@@ -184,3 +184,53 @@ fn a_launch_plan_memo_that_cannot_be_saved_still_prints_the_started_step() {
         "said on stderr too"
     );
 }
+
+#[test]
+fn a_resume_tries_again_the_agent_an_earlier_session_retired() {
+    let r = scratch();
+    ok(&start(&r));
+    let run = r.run.to_str().unwrap();
+    let none = r.run.join("none.json");
+    std::fs::write(&none, "{}").unwrap();
+    let fell = r#"{"round":1,"tasks":[{"id":"scout-rust","on":"named","agent":"craft:review-task","got":"threw","said":"Error: Agent type 'craft:review-task' not found"},{"id":"scout-rust","on":"default","agent":"craft:review-task","got":"empty"}]}"#;
+    let answers = none.to_str().unwrap();
+    let retried = ok(&craft(
+        &r.home,
+        &[
+            "review",
+            "submit",
+            "--run",
+            run,
+            "--answers",
+            answers,
+            "--observed",
+            fell,
+        ],
+    ));
+    assert_eq!(ids(&retried), ["scout-rust"], "{retried}");
+    assert_eq!(
+        retried["tasks"][0]["plan"]["insteadOf"],
+        "craft:review-task"
+    );
+    let memo = || -> Value {
+        serde_json::from_str(&std::fs::read_to_string(r.run.join("host-plan.json")).unwrap())
+            .unwrap()
+    };
+    assert_eq!(memo()["submittedRound"], 1, "{}", memo());
+    let resumed = ok(&craft(
+        &r.home,
+        &[
+            "review",
+            "submit",
+            "--run",
+            run,
+            "--answers",
+            answers,
+            "--resume",
+        ],
+    ));
+    assert_eq!(ids(&resumed), ["scout-rust"], "{resumed}");
+    planned_on_the_lean_agent(&resumed);
+    assert!(memo().get("retired").is_none(), "{}", memo());
+    assert!(memo().get("submittedRound").is_none(), "{}", memo());
+}
