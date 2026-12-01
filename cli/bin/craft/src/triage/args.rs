@@ -66,6 +66,11 @@ pub struct SubmitArgs {
     /// not handed out again.
     #[arg(long)]
     pub abandoned: Vec<String>,
+    /// What the Claude Code driver saw of this round's tasks, as one JSON object
+    /// (`craft_step::claude::observed`): the binary derives from it the degraded notes, the tasks
+    /// abandoned at their deadline and the agents that could not launch.
+    #[arg(long)]
+    pub observed: Option<String>,
 }
 
 #[derive(Debug, clap::Args)]

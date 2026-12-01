@@ -1,7 +1,8 @@
 //! The JavaScript driver cut between a round's tasks and its submit, then resumed, over the freshly
-//! built CLI (realm @nick/craft, nodes #752, #762): a task that ran on a substitute agent keeps its
-//! degraded note in the run through the real `craft triage note`, and the resumed run's plan leads
-//! with DEGRADED though no submit of the cut round ever ran. Node and Bash are CI prerequisites.
+//! built CLI (realm @nick/craft, nodes #752, #762, #841): a task that ran on a substitute agent
+//! keeps the driver's observation of it in the run through the real `craft triage note`, the binary
+//! keeps the degraded note it gives, and the resumed run's plan leads with DEGRADED though no
+//! submit of the cut round ever ran. Node and Bash are CI prerequisites.
 
 use std::path::Path;
 use std::process::Command;
@@ -25,7 +26,7 @@ const base = {repo: home, craftBin: process.env.CRAFT_BIN, craftRoot: path.join(
 let reached = () => {};
 const cut = new Promise(r => (reached = r));
 const kinds = new Map();
-/** The agents of one Workflow: the service steps run for real; `typed` names an agent on every task the start hands out. */
+/** The agents of one Workflow: the service steps run for real; `typed` plans every task the start hands out onto a reviewer agent. */
 const sandbox = (args, {typed, cutAt}) => ({
   args, phase() {}, log() {}, parallel: jobs => Promise.all(jobs.map(f => f().catch(() => null))),
   agent: async (prompt, opts) => {
@@ -41,12 +42,13 @@ const sandbox = (args, {typed, cutAt}) => ({
       let stdout = out.stdout;
       if (typed && opts.label === 'step:start') {
         const step = JSON.parse(stdout);
-        for (const t of step.tasks) { t.agentType = 'rust-reviewer'; kinds.set(t.label, t.kind); }
+        // As the binary plans a task naming a shipped reviewer agent.
+        for (const t of step.tasks) { t.plan = {...t.plan, agent: 'craft:rust-reviewer', fallback: 'default-degraded'}; kinds.set(t.label, t.kind); }
         stdout = JSON.stringify(step);
       }
       return {exitCode: out.status, stdout, stderr: out.stderr};
     }
-    if (opts.agentType) return null;
+    if (opts.agentType === 'craft:rust-reviewer') return null;
     const file = /to (\/\S+\.json) \(create/.exec(prompt)?.[1];
     assert.ok(file, prompt);
     const kind = kinds.get(opts.label) ?? (/plan/.test(opts.label) ? 'plan' : 'gatherReport');
@@ -71,6 +73,7 @@ assert.ok(text.includes(kept[0]), text);
 const done = JSON.parse(fs.readFileSync(path.join(run, 'state.json'), 'utf8'));
 assert.deepEqual(done.degraded, kept);
 assert.ok(!fs.existsSync(path.join(run, 'host-degraded.json')), 'taken by the resume');
+assert.ok(!fs.existsSync(path.join(run, 'host-observed.json')), 'the observations it came from too');
 ";
 
 #[test]

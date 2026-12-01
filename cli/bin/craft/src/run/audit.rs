@@ -88,6 +88,7 @@ impl Protocol for InProcess {
             limit: said.limit.clone(),
             resume: said.resume,
             abandoned: said.abandoned.clone(),
+            observed: None,
         })
     }
 

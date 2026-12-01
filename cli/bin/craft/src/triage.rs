@@ -35,20 +35,35 @@ pub enum TriageCommand {
 pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
     match cmd {
         TriageCommand::Run(a) => crate::run::triage::run(*a).await,
-        TriageCommand::Start(a) => print(&start(&a)?),
-        TriageCommand::Submit(a) => print(&submit(&a)?),
+        TriageCommand::Start(a) => print(&crate::observed::planned(start(&a)?, true, Vec::new())?),
+        TriageCommand::Submit(a) => print(&submit_observed(&a)?),
         TriageCommand::Status(a) => print(&status(&a.run)?),
         TriageCommand::Note(a) => crate::noted::note(&a),
     }
 }
 
 pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
+    submit_abandoning(a, &a.abandoned)
+}
+
+/// The submit the Claude Code driver runs: what it saw of the round taken first
+/// ([`crate::observed`]), the next step's tasks planned.
+fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
+    let run = absolute(&a.run)?;
+    let taken = crate::observed::taken(&run, a.observed.as_deref())?;
+    let abandoned = [a.abandoned.as_slice(), &taken.abandoned].concat();
+    let step = submit_abandoning(a, &abandoned)?;
+    crate::observed::submitted(&run, step, taken.log)
+}
+
+/// [`submit`] with `abandoned` the tasks abandoned at their deadline.
+fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json::Value> {
     let given = a.answers.as_deref().map(given_answers).transpose()?;
     let said = step::Said {
         degraded: &a.degraded,
         limit: a.limit.as_deref(),
         resume: a.resume,
-        abandoned: &a.abandoned,
+        abandoned,
     };
     Ok(step::submit(
         &absolute(&a.run)?,

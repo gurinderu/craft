@@ -112,8 +112,8 @@ function unreadRow(answer) {
   ]
 }
 
-// A note the review driver hands the binary (integrations/shared/cli-review-task.mjs, degradedNote): tasks of one agent that ran
-// on the default type, or tasks naming an agent the plugin does not ship.
+// A note the binary derives from what the review driver saw (cli/crates/craft-step/src/claude/words.rs): tasks of one agent
+// that ran on the default type, or tasks naming an agent the plugin does not ship.
 const SHIPPED = /^round \d+: (\d+) task\(s\) on `([^`]+)` ran on the default agent type instead, without its rubric \((.*)\) — /
 const UNSHIPPED = /^round \d+: (\d+) task\(s\) named `([^`]+)`, which this plugin does not ship/
 // The binary's note that the run's record is not in the store (cli/crates/craft-review/src/filing/unfiled.rs; realm

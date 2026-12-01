@@ -196,6 +196,11 @@ pub struct SubmitArgs {
     /// agents all died names what most of them said rather than a guess.
     #[arg(long)]
     pub died: Vec<String>,
+    /// What the Claude Code driver saw of this round's tasks, as one JSON object
+    /// (`craft_step::claude::observed`): the binary derives from it the degraded notes, the tasks
+    /// abandoned at their deadline and the agents that could not launch.
+    #[arg(long)]
+    pub observed: Option<String>,
     /// For the run's telemetry (`start --record`): the task agents the host has dispatched so far.
     #[arg(long)]
     pub agents: Option<u64>,
@@ -291,7 +296,10 @@ fn run_dir_in(home: Option<PathBuf>) -> Result<PathBuf> {
 
 pub fn start(args: &StartCommand) -> Result<ExitCode> {
     let step = start_step(&args.start, &craft_review::cancel::Cancel::default())?;
-    crate::paged::print(&step, &args.paging)
+    crate::paged::print(
+        &crate::observed::planned(step, true, Vec::new())?,
+        &args.paging,
+    )
 }
 
 /// The step `start` prints, its telemetry opened when `--record` asks for it.
@@ -491,11 +499,22 @@ pub(crate) fn given_answers(path: &Path) -> Result<Map<String, Value>> {
 }
 
 pub fn submit(args: &SubmitArgs) -> Result<ExitCode> {
-    crate::paged::print(&submit_step(args)?, &args.paging)
+    let run = std::path::absolute(&args.run)
+        .with_context(|| format!("resolving {}", args.run.display()))?;
+    let taken = crate::observed::taken(&run, args.observed.as_deref())?;
+    let abandoned = [args.abandoned.as_slice(), &taken.abandoned].concat();
+    let step = submit_abandoning(args, &abandoned)?;
+    let step = crate::observed::submitted(&run, step, taken.log)?;
+    crate::paged::print(&step, &args.paging)
 }
 
 /// The step `submit` prints, with what its telemetry write did.
 pub(crate) fn submit_step(args: &SubmitArgs) -> Result<Value> {
+    submit_abandoning(args, &args.abandoned)
+}
+
+/// [`submit_step`] with `abandoned` the tasks abandoned at their deadline.
+fn submit_abandoning(args: &SubmitArgs, abandoned: &[String]) -> Result<Value> {
     let began = Instant::now();
     let given = args.answers.as_deref().map(given_answers).transpose()?;
     let run = std::path::absolute(&args.run)
@@ -523,7 +542,7 @@ pub(crate) fn submit_step(args: &SubmitArgs) -> Result<Value> {
         limit: args.limit.as_deref(),
         resume: args.resume,
         post: None,
-        abandoned: &args.abandoned,
+        abandoned,
         died: &args.died,
     };
     let stepped = step::submit_with(&run, given.as_ref(), &said).map_err(|e| {

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { parseJsonObject } from './json-object.mjs'
+import { withPlan } from './engine-harness.mjs'
 
 /** @typedef {{ calls: { label: string, prompt: string }[] }} EngineRun */
 
@@ -26,15 +27,16 @@ export const RESOLVED = ran('root=/p/craft\nbin=/b/craft\n')
 export const LENS_LABEL = 'rust errors · batch 1 (2 file(s))'
 
 /** A task as the binary prints it. @param {string} run @param {string} id @param {string} label @param {string} model @param {string} kind */
-const task = (run, id, label, model, kind) => ({
-  id,
-  label,
-  model,
-  kind,
-  promptFile: `${run}/tasks/${id}.md`,
-  schemaFile: `${run}/tasks/${id}.schema.json`,
-  answerFile: `${run}/answers/${id}.json`,
-})
+const task = (run, id, label, model, kind) =>
+  withPlan({
+    id,
+    label,
+    model,
+    kind,
+    promptFile: `${run}/tasks/${id}.md`,
+    schemaFile: `${run}/tasks/${id}.schema.json`,
+    answerFile: `${run}/answers/${id}.json`,
+  })
 
 /** The lens task of the first pass. @param {string} run */
 export const lens = run => task(run, 'lens-1-rust-errors-0', LENS_LABEL, 'sonnet', 'lens')

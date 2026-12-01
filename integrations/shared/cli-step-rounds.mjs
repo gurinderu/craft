@@ -1,9 +1,10 @@
 // The rounds of a kind of run on the CLI's step protocol that ends in files (integrations/shared/cli-step-driver.mjs;
 // realm @nick/craft, nodes #616, #588): the service step that runs one binary command, a step's tasks dispatched (their
-// degraded notes kept in the run as they arise, #762), their answers submitted with what the host saw of them, and a
+// observations kept in the run as a weaker run arises, #762, #841), their answers submitted with what the host saw of them, and a
 // lost step recovered by the binary's status before anything is filed.
 import { stepCommands } from './cli-step-commands.mjs'
 import { readStatusWith, readStepWith } from './cli-step-read.mjs'
+import { hostLogOf } from './cli-review-step.mjs'
 import { resumeHint } from './cli-step-answer.mjs'
 import { servicePrompt } from './cli-step-service.mjs'
 import { dispatchTasks } from './cli-step-loop.mjs'
@@ -45,8 +46,10 @@ export function roundsOf(k, sb, serve, bin, runDir, { tasks, limit }) {
     },
     submit: async (step, round) => {
       sb.phase('Submit')
-      const said = { degraded: await tasks.degraded(round), abandoned: tasks.abandoned(), limit: limit.seen() }
-      return readStepWith(await runCommand(serve, `step:submit:${round}`, 'Submit', submit(bin, step.run, said), SUBMIT_TIMEOUT), k.finished)
+      const said = { observed: await tasks.observed(round), limit: limit.seen() }
+      const got = await runCommand(serve, `step:submit:${round}`, 'Submit', submit(bin, step.run, said), SUBMIT_TIMEOUT)
+      for (const line of hostLogOf(got)) sb.log(line)
+      return readStepWith(got, k.finished)
     },
     heard: () => tasks.submitted(),
     lost: async lostRead => recovered(k, serve, bin, runDir, lostRead, limit),

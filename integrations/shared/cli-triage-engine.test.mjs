@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { filedRecord, runEngine } from './engine-harness.mjs'
+import { filedRecord, runEngine, withPlan } from './engine-harness.mjs'
 import { VERSION } from './audit-engine-script.mjs'
 
 let RUN = ''
@@ -22,15 +22,16 @@ afterEach(() => {
 })
 
 /** A task as the binary prints it. @param {string} id @param {string} label @param {string} model @param {string} kind */
-const task = (id, label, model, kind) => ({
-  id,
-  label,
-  model,
-  kind,
-  promptFile: `${RUN}/tasks/${id}.md`,
-  schemaFile: `${RUN}/tasks/${id}.schema.json`,
-  answerFile: `${RUN}/answers/${id}.json`,
-})
+const task = (id, label, model, kind) =>
+  withPlan({
+    id,
+    label,
+    model,
+    kind,
+    promptFile: `${RUN}/tasks/${id}.md`,
+    schemaFile: `${RUN}/tasks/${id}.schema.json`,
+    answerFile: `${RUN}/answers/${id}.json`,
+  })
 /** A service agent's answer carrying `value` as stdout. @param {unknown} value @param {number} [exitCode] @param {string} [stderr] */
 const ran = (value, exitCode = 0, stderr = '') => ({ exitCode, stdout: typeof value === 'string' ? value : JSON.stringify(value), stderr })
 const RESOLVED = ran('root=/p/craft\nbin=/b/craft\n')

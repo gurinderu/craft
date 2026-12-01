@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { filedRecord, runEngine } from './engine-harness.mjs'
+import { filedRecord, runEngine, withPlan } from './engine-harness.mjs'
 
 let RUN = ''
 /** The account's usage limit as a task agent says it (integrations/shared/cli-review-limit.mjs). */
@@ -27,7 +27,7 @@ const page = (text, from, count) =>
   ran(`craft-out ${RUN} ${String(text.length)} ${String(from)} ${String(count)}\n${text.slice(from, from + count)}\ncraft-page ${String(from + count)}\n`)
 /** A page command the binary refused, exiting `code`. @param {number} code */
 const failed = code => ({ exitCode: code, stdout: '', stderr: `craft: the page failed with ${String(code)}` })
-const TASK = () => ({ id: 'l', label: 'lens:a', model: 'opus', promptFile: `${RUN}/p.md`, schemaFile: `${RUN}/s.json`, answerFile: `${RUN}/a.json` })
+const TASK = () => withPlan({ id: 'l', label: 'lens:a', model: 'opus', promptFile: `${RUN}/p.md`, schemaFile: `${RUN}/s.json`, answerFile: `${RUN}/a.json` })
 const BASE = () => ({ 'step:root': ran('root=/plugin\n'), 'log-run': { ok: true, output: ['wrote /store/r.json'] } })
 const ARGS = { craftBin: '/opt/craft', craftRoot: '/plugin' }
 

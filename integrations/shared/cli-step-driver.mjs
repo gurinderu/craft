@@ -15,7 +15,7 @@ import { binAndRoot } from './cli-step-binary.mjs'
 import { serveWith, serviceOf } from './cli-step-service.mjs'
 import { stepRounds } from './cli-step-loop.mjs'
 import { keptTasks, noteStep } from './cli-step-noted.mjs'
-import { argumentRefused } from './cli-review-step.mjs'
+import { argumentRefused, hostLogOf } from './cli-review-step.mjs'
 import { UNKNOWN_COMPLETION, stopCause } from './cli-review-stop.mjs'
 
 /** @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox @typedef {import('./cli-step-service.mjs').Serve} Serve */
@@ -87,7 +87,7 @@ async function drive(k, sb, o, craftVersion, at) {
   sb.log(`${k.engine} ${craftVersion}: ${o.craftBin ?? `the released binary ${craftVersion}`} over ${o.repo || 'the session checkout'}`)
   const where = await binaryOf(k, sb, o, craftVersion, serve, at)
   if ('stopped' in where) return where
-  const first = await opening(k, serve, where, o, craftVersion, limit)
+  const first = await opening(k, serve, where, o, craftVersion, limit, sb.log)
   if (!('step' in first)) return first
   // A resumed run's repository, when none was given, is the one the binary names.
   if (!first.step.done && first.step.repo) at.repo ||= first.step.repo
@@ -118,16 +118,17 @@ async function binaryOf(k, sb, o, craftVersion, serve, at) {
  * @param {StepKind<O, F>} k @param {Serve} serve @param {{ bin: string, root: string, recordRoot?: string }} where  the binary, the plugin
  *   root its prompts name ('' to let it look above itself) and the one the run is filed through when only that was located
  * @param {O} o @param {string} craftVersion
- * @param {{ seen: () => string }} limit
+ * @param {{ seen: () => string }} limit @param {(message: string) => void} say  logs what the binary asks the driver to
  * @returns {Promise<{ step: KindPending | F } | Ending<F>>}
  */
-async function opening(k, serve, where, o, craftVersion, limit) {
+async function opening(k, serve, where, o, craftVersion, limit, say) {
   const { bin, root } = where
   const got = o.run
     ? await runCommand(serve, 'step:resume', 'Start', stepCommands(k.kind).submit(bin, o.run, { resume: true }), SUBMIT_TIMEOUT)
     : await runCommand(serve, 'step:start', 'Start', k.start(bin, o, craftVersion, where.recordRoot || root, root), k.startTimeout(o))
   const argument = o.run ? null : argumentRefused(got, k.kind)
   if (argument) return { argument }
+  for (const line of hostLogOf(got)) say(line)
   const first = readStepWith(got, k.finished)
   if (!('error' in first)) return first
   if (o.run) return recovered(k, serve, bin, o.run, first, limit)

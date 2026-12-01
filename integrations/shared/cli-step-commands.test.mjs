@@ -14,7 +14,11 @@ test("each command names the run kind's subcommand", () => {
 
 test('a submit says only what differs from the binary default', () => {
   assert.equal(
-    submitCommand('craft', '/r', { degraded: ['d'], abandoned: ['t'], limit: 'cap', resume: true, recordRoot: '/p' }, { agents: 3, tokens: 9 }),
-    "craft review submit --run '/r' --degraded 'd' --abandoned 't' --limit 'cap' --resume --record-root '/p' --agents 3 --output-tokens 9 --output-tokens-scope turn-delta --paged",
+    submitCommand('craft', '/r', { observed: '{"round":1,"tasks":[]}', limit: 'cap', resume: true, recordRoot: '/p' }, { agents: 3, tokens: 9 }),
+    `craft review submit --run '/r' --observed '{"round":1,"tasks":[]}' --limit 'cap' --resume --record-root '/p' --agents 3 --output-tokens 9 --output-tokens-scope turn-delta --paged`,
   )
+})
+
+test("a note hands the binary the round's observations, quoted for the shell", () => {
+  assert.equal(stepCommands('audit').note('craft', '/r', `{"said":"it's"}`), `craft audit note --run '/r' --observed '{"said":"it'\\''s"}'`)
 })

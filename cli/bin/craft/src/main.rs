@@ -9,6 +9,7 @@ mod init;
 mod memory;
 mod monitor;
 mod noted;
+mod observed;
 mod paged;
 mod post;
 mod pr;

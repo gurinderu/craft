@@ -44,7 +44,7 @@ const CASES: &[(&str, bool)] = &[
     ("agent('p', { agentType: pick() })", false),
     ("agent('p', { agentType })", false),
     // The consumer's own agent, named by its repository and marked at the launch (realm @nick/craft, node #295).
-    ("agent('p', { agentType: consumerAgentType(name) })", true),
+    ("agent('p', { agentType: plannedAgentType(name) })", true),
     ("agent('p', { agentType: otherAgentType(name) })", false),
     // A name bound once to a literal is that literal (realm @nick/craft, node #397).
     (

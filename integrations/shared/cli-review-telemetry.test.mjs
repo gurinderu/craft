@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { runClock } from './cli-review-clock.mjs'
-import { runEngine } from './engine-harness.mjs'
+import { runEngine, withPlan } from './engine-harness.mjs'
 import { asBinaryFiling } from './logger-replay.mjs'
 
 /** @type {string[]} */
@@ -82,15 +82,16 @@ async function telemetryRun() {
   git(['commit', '-q', '-m', 'a'], repo)
   const head = git(['rev-parse', 'HEAD'], repo)
   /** @param {string} id @param {string} kind */
-  const task = (id, kind) => ({
-    id,
-    label: `${id}:x`,
-    model: 'sonnet',
-    kind,
-    promptFile: `${runDir}/tasks/${id}.md`,
-    schemaFile: `${runDir}/tasks/${id}.schema.json`,
-    answerFile: `${runDir}/answers/${id}.json`,
-  })
+  const task = (id, kind) =>
+    withPlan({
+      id,
+      label: `${id}:x`,
+      model: 'sonnet',
+      kind,
+      promptFile: `${runDir}/tasks/${id}.md`,
+      schemaFile: `${runDir}/tasks/${id}.schema.json`,
+      answerFile: `${runDir}/answers/${id}.json`,
+    })
   /** @param {Record<string, unknown>} step @param {number} at @param {number} took */
   const printed = (step, at, took) => ({ run: runDir, head, repo, ...step, at: T0 + at, took })
   const steps = [
@@ -193,15 +194,16 @@ test("the clock: minutes per phase from the binary's stamps, a phase returned to
 test('once the usage limit is seen a task the watch answers without dispatching is not counted in runtimeStats.agents', async () => {
   const RUN = '/tmp/craft-run-limit'
   /** @param {string} id */
-  const task = id => ({
-    id,
-    label: `lens:${id}`,
-    model: 'sonnet',
-    kind: 'lens',
-    promptFile: `${RUN}/tasks/${id}.md`,
-    schemaFile: `${RUN}/tasks/${id}.schema.json`,
-    answerFile: `${RUN}/answers/${id}.json`,
-  })
+  const task = id =>
+    withPlan({
+      id,
+      label: `lens:${id}`,
+      model: 'sonnet',
+      kind: 'lens',
+      promptFile: `${RUN}/tasks/${id}.md`,
+      schemaFile: `${RUN}/tasks/${id}.schema.json`,
+      answerFile: `${RUN}/answers/${id}.json`,
+    })
   /** @param {Record<string, unknown>} step */
   const ran = step => ({ exitCode: 0, stderr: '', stdout: JSON.stringify({ run: RUN, ...step }) })
   const run = await runEngine('review', {

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runEngine } from './engine-harness.mjs'
+import { runEngine, withPlan } from './engine-harness.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -18,14 +18,15 @@ afterEach(() => {
 
 /** @param {unknown} value */
 const ran = value => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: '' })
-const lens = () => ({
-  id: 'lens-errors-r1',
-  label: 'lens:errors',
-  model: 'opus',
-  promptFile: `${RUN}/tasks/l.md`,
-  schemaFile: `${RUN}/tasks/l.schema.json`,
-  answerFile: `${RUN}/answers/l.json`,
-})
+const lens = () =>
+  withPlan({
+    id: 'lens-errors-r1',
+    label: 'lens:errors',
+    model: 'opus',
+    promptFile: `${RUN}/tasks/l.md`,
+    schemaFile: `${RUN}/tasks/l.schema.json`,
+    answerFile: `${RUN}/answers/l.json`,
+  })
 
 test("a resume over a moved HEAD is refused in the binary's words, with no resume offered", async () => {
   const moved = 'HEAD moved since this run stopped (aaaaaaaaaaaa → bbbbbbbbbbbb); start a new review'

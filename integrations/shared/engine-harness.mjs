@@ -299,6 +299,33 @@ function reportText(report) {
 // with a failure message blaming the calibration instead of naming the constant that drifted.
 export const CALL_SPEND = 1000
 
+/** The Claude Code agents a task's agent token names, as the binary maps them. @type {Record<string, string>} */
+const SHIPPED = { 'rust-reviewer': 'craft:rust-reviewer', 'nix-reviewer': 'craft:nix-reviewer' }
+
+/**
+ * `task` with the launch plan the binary hands the Claude Code driver beside it (cli/crates/craft-step/src/claude/plan.rs),
+ * for a scripted step: the binary's own rules for what the task names — a consumer's agent on its own, a shipped agent
+ * under the plugin prefix, one the plugin does not ship on the default agent from the start, a kind other than the
+ * memory's recall and warm-up on the lean task agent, the rest on the default — so a canned task runs as a real one does.
+ * The binary's own tests hold the rules; this is the scripted binary's copy of them.
+ * @template {{ model: string, kind?: string, agentType?: string, consumerAgent?: string }} T @param {T} task
+ * @returns {T & { plan: import('./cli-review-step.mjs').Plan }}
+ */
+export function withPlan(task) {
+  const { kind = '', agentType, consumerAgent } = task
+  const deadlineMs = ['scout', 'recall', 'warmup'].includes(kind) ? 900000 : ['lens', 'criticLens', 'extra', 'seam'].includes(kind) ? 5400000 : 1800000
+  const base = { model: task.model, deadlineMs, floorMs: Math.min(60000, Math.floor(deadlineMs / 2)) }
+  /** @param {object} p */
+  const planned = p => ({ ...task, plan: /** @type {import('./cli-review-step.mjs').Plan} */ ({ ...base, ...p }) })
+  if (consumerAgent) return planned({ agent: consumerAgent, model: null, fallback: 'none' })
+  if (agentType)
+    return SHIPPED[agentType]
+      ? planned({ agent: SHIPPED[agentType], fallback: 'default-degraded' })
+      : planned({ agent: null, fallback: 'default-degraded', insteadOf: agentType })
+  if (kind && kind !== 'recall' && kind !== 'warmup') return planned({ agent: 'craft:review-task', fallback: 'default-quiet' })
+  return planned({ agent: null, fallback: 'none' })
+}
+
 /**
  * Run one engine end to end.
  *
