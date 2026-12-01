@@ -85,6 +85,11 @@ enum HookCommand {
     /// After a Bash call opened a pull request: say when the run store holds no finished full
     /// craft review of its head. Prints the `PostToolUse` output or nothing, and always exits 0.
     PrOpened(hook::PrOpenedArgs),
+    /// Before a shell command publishes to a pull request (`gh pr comment`, `gh pr review`, a
+    /// `gh api` POST of a review or a comment): refuse it while the PR's head carries fix commits
+    /// no craft:review run has read. Prints the `PreToolUse` refusal, a line when it could not
+    /// check, or nothing, and always exits 0.
+    PrReply(hook::PrReplyArgs),
     /// At a session's start: what the repo's declared roles or work rules mean for craft's tools.
     /// Prints the `SessionStart` output or nothing, and always exits 0.
     SessionStart,
@@ -194,6 +199,7 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Review(ReviewCommand::Run(args)) => run::run(*args).await,
         Command::Init(args) => init::init(&args),
         Command::Hook(HookCommand::PrOpened(args)) => hook::pr_opened(&args),
+        Command::Hook(HookCommand::PrReply(args)) => hook::pr_reply(&args),
         Command::Runs(args) => runs::runs(&args),
         Command::Tui(args) => monitor::tui(&args),
         Command::Memory(cmd) => memory::memory(&cmd),
