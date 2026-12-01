@@ -107,12 +107,27 @@ for (const engine of RECORD_FILING_ENGINES) {
 // A stub that is wrong in the permissive direction is the worst outcome available here: tests go
 // green on an engine that would fail in production. These pin the two contracts the engines lean on.
 
+// engine -> what replaced it: a one-release stub of a retired workflow, which runs nothing — it files no record, reads no
+// option and has no budget to die on — and answers where the work went (integrations/shared/retired-rust-audit.mjs).
+// GROUNDED below: run, it dispatches nothing and names its replacement; it is in no other roster.
+/** @type {Record<string, string>} */
+const RETIRED = { 'rust-audit': 'craft:audit' }
+
+test('a retired engine runs nothing and names what replaced it', async () => {
+  for (const [engine, replacement] of Object.entries(RETIRED)) {
+    const { report, calls } = await runEngine(engine, { args: {}, script: ALL_DEAD })
+    assert.deepEqual(calls, [], `${engine}: a retired engine dispatches nothing`)
+    assert.ok(report.includes(replacement), `${engine}: its answer names ${replacement}`)
+    assert.ok(![...RECORD_FILING_ENGINES, ...OPTION_READING_ENGINES].includes(engine), `${engine}: retired, it is in no other roster`)
+  }
+})
+
 test('every engine on disk is claimed by a roster — none may be forgotten', () => {
   // The rosters are derived, and this is what makes deriving them worth anything: a new engine that
   // neither files a record nor reads options is almost certainly one of the two with a forgotten
   // wire-up, and it must fail here rather than be quietly excluded from every shared assertion.
   // Twice on this branch a fix reached the engines a hand-written list named and missed the rest.
-  const claimed = new Set([...RECORD_FILING_ENGINES, ...OPTION_READING_ENGINES])
+  const claimed = new Set([...RECORD_FILING_ENGINES, ...OPTION_READING_ENGINES, ...Object.keys(RETIRED)])
   const orphans = allEngines().filter(e => !claimed.has(e))
   assert.deepEqual(orphans, [], 'every workflow must be reachable by the shared assertions')
   assert.ok(allEngines().length >= 3, 'and the engine list must actually have been read from disk')
@@ -157,7 +172,7 @@ const BUDGET_DEATH_PINNED = {
 const BUDGET_DEATH_EXCUSED = {}
 
 test('every engine on disk has its budget-death behaviour pinned or excused — none may be forgotten', () => {
-  const claimed = new Set([...Object.keys(BUDGET_DEATH_PINNED), ...Object.keys(BUDGET_DEATH_EXCUSED)])
+  const claimed = new Set([...Object.keys(BUDGET_DEATH_PINNED), ...Object.keys(BUDGET_DEATH_EXCUSED), ...Object.keys(RETIRED)])
   const orphans = allEngines().filter(e => !claimed.has(e))
   assert.deepEqual(orphans, [], 'a new engine must be walled by a budget-death pin or explicitly excused with a reason — never silently uncovered')
   assert.ok(allEngines().length >= 3, 'and the engine list must actually have been read from disk')

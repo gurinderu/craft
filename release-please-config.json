@@ -22,6 +22,8 @@
         { "type": "generic", "path": "integrations/claude-code/workflows/audit.js" },
         { "type": "generic", "path": "integrations/claude-code/src/review.js" },
         { "type": "generic", "path": "integrations/claude-code/workflows/review.js" },
+        { "type": "generic", "path": "integrations/claude-code/src/rust-audit.js" },
+        { "type": "generic", "path": "integrations/claude-code/workflows/rust-audit.js" },
         { "type": "generic", "path": "integrations/claude-code/src/triage-findings.js" },
         { "type": "generic", "path": "integrations/claude-code/workflows/triage-findings.js" },
         { "type": "toml", "path": "cli/Cargo.toml", "jsonpath": "$.workspace.package.version" },

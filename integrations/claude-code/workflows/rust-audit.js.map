@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": ["../integrations/shared/retired-rust-audit.mjs", "../integrations/claude-code/src/rust-audit.js"],
+  "mappings": ";;;;;;;AAKO,SAAS,iBAAiB,QAAS,CACxC,MAAO,CACL,0BACA,GACA,SAAS,OAAO,2VAChB,GACA,yCACF,EAAE,KAAK;AAAA,CAAI,CACb,CCJA,eAAsB,OAAQ,CAG9B,WAAI,iDAAiD,EAC9C,iBAAiB,aAAa,CACrC",
+  "names": []
+}
