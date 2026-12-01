@@ -77,7 +77,7 @@ impl Repo {
     }
 
     /// `gh` answering the PR's `head` with `reviews`, and `comments` as the review comments'
-    /// commits, one per line.
+    /// authors and commits, `<login>\t<commit>` per line.
     fn gh_with(&self, head: &str, reviews: &Value, comments: &str) {
         let view = json!({"url": "https://github.com/o/r/pull/7", "headRefOid": head,
             "author": {"login": "me"}, "reviews": reviews});
@@ -171,8 +171,8 @@ fn a_reply_over_unreviewed_fixes_is_refused_and_passes_once_a_re_review_read_the
     assert_eq!(
         asked.lines().collect::<Vec<_>>(),
         [
-            "pr view 7 --json url,headRefOid,author,reviews",
-            "api --paginate repos/o/r/pulls/7/comments?per_page=100 --jq .[].original_commit_id",
+            "pr view --json url,headRefOid,baseRefName,author,reviews -- 7",
+            "api --paginate repos/o/r/pulls/7/comments?per_page=100 --jq .[] | [.user.login, .original_commit_id] | @tsv",
         ]
     );
     repo.file_run(
@@ -224,7 +224,11 @@ fn a_review_comment_s_commit_counts_and_the_author_s_own_review_does_not() {
     let repo = repo();
     // The author's reply in a thread files a review on the head of that moment (#838).
     let own = json!([{"author": {"login": "me"}, "commit": {"oid": repo.head}}]);
-    repo.gh_with(&repo.head, &own, &format!("{}\\n", repo.reviewed));
+    repo.gh_with(
+        &repo.head,
+        &own,
+        &format!("me\\t{}\\nyou\\t{}\\n", repo.head, repo.reviewed),
+    );
     let refused = repo.hook("gh pr comment 7 -b 'fixed'");
     let why = refused["hookSpecificOutput"]["permissionDecisionReason"]
         .as_str()
@@ -233,4 +237,25 @@ fn a_review_comment_s_commit_counts_and_the_author_s_own_review_does_not() {
     repo.gh_with(&repo.head, &own, "");
     assert_eq!(repo.hook("gh pr comment 7 -b 'fixed'"), Value::Null);
     assert_eq!(repo.logged(), ["refused", "no-review"]);
+}
+
+#[test]
+fn a_here_document_reply_to_the_branch_s_own_pr_is_read_and_its_body_is_no_command() {
+    let repo = repo();
+    let refused = repo.hook("gh pr comment -F - <<'EOF'\nfixed; gh pr comment 9 too\nEOF\n");
+    assert_eq!(
+        refused["hookSpecificOutput"]["permissionDecision"], "deny",
+        "{refused}"
+    );
+    let asked = std::fs::read_to_string(repo.path("args")).unwrap();
+    assert_eq!(
+        asked.lines().next(),
+        Some("pr view --json url,headRefOid,baseRefName,author,reviews"),
+        "the branch's own PR, no selector"
+    );
+    assert_eq!(
+        repo.hook("cat > b.md <<'EOF'\ngh pr comment 7 -b x\nEOF\ngit push 2>&1"),
+        Value::Null
+    );
+    assert_eq!(repo.logged(), ["refused"]);
 }

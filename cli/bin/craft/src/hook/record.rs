@@ -43,8 +43,21 @@ pub struct Detail {
 
 /// The detail file of the run `line` names, `None` when it is missing or unreadable.
 pub fn detail(store: &Path, line: &Line) -> Option<Detail> {
-    let bytes = std::fs::read(store.join(record_filename(line))).ok()?;
-    serde_json::from_slice(&bytes).ok()
+    detail_read(store, line).ok().flatten()
+}
+
+/// The detail file of the run `line` names: `None` when it is missing, why not when it cannot be
+/// read or parsed.
+pub fn detail_read(store: &Path, line: &Line) -> Result<Option<Detail>, String> {
+    let path = store.join(record_filename(line));
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// `recordFilename` in `integrations/shared/craft-log-run.mjs`.

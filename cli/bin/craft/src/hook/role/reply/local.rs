@@ -1,53 +1,99 @@
-//! The world the PR-reply check reads on this machine: git in the command's checkout, bounded, and
-//! the run store the record writer files into (`integrations/shared/craft-log-run.mjs`), read line
-//! by line with a malformed line passed over.
+//! The world the PR-reply check reads on this machine: gh and git in the command's checkout, each
+//! call bounded within one deadline for the whole check, and the run store ([`super::store`]).
 
-use std::fs::File;
-use std::io::{BufRead, BufReader, ErrorKind};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::time::Duration;
 
-use craft_review::git;
-
 use super::command::Target;
-use super::github;
+use super::deadline::{Deadline, TOTAL};
+use super::github::Gh;
 use super::judge::{Pr, World};
+use super::store::read_head;
 use super::view::sha;
 use crate::hook::bounded;
-use crate::hook::counts::{clean, lenses_ran};
-use crate::hook::record::{Detail, Line, detail};
 
 const GIT_LIMIT: Duration = Duration::from_secs(5);
 
-/// gh, git and the run store at `store` (none when no home names one).
+/// gh, git and the run store at `store` (none when no home names one), within `deadline`.
 pub struct Real {
     pub store: Option<PathBuf>,
+    pub deadline: Deadline,
+    pub gh: OsString,
+}
+
+impl Real {
+    /// This machine's `gh`, git and run store, the deadline starting now.
+    pub fn new(store: Option<PathBuf>) -> Self {
+        Self {
+            store,
+            deadline: Deadline::after(TOTAL),
+            gh: "gh".into(),
+        }
+    }
+
+    /// `git -C <dir> <args>`, local only (no lazy fetch, no prompt), within the deadline.
+    fn git(&self, dir: &Path, args: &[&str]) -> Result<Output, String> {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_NO_LAZY_FETCH", "1");
+        craft_review::cancel::no_prompt_env(&mut cmd);
+        bounded::output(cmd, self.deadline.bound(GIT_LIMIT)?)
+    }
+
+    /// Whether `rev` names a commit in the checkout at `dir`.
+    fn has(&self, dir: &Path, rev: &str) -> Result<bool, String> {
+        let rev = format!("{rev}^{{commit}}");
+        let out = self.git(dir, &["rev-parse", "--verify", "--quiet", &rev])?;
+        Ok(out.status.success())
+    }
 }
 
 impl World for Real {
     fn pr(&self, dir: &Path, target: &Target) -> Result<Option<Pr>, String> {
-        github::pr(dir, target)
+        let gh = Gh {
+            program: &self.gh,
+            deadline: &self.deadline,
+        };
+        gh.pr(dir, target)
     }
 
-    fn since(&self, dir: &Path, from: &str, head: &str) -> Result<Option<u64>, String> {
-        if !(sha(head) && git::has_commit(dir, head)) {
+    /// Without `origin/<base>` in the checkout (this hook fetches nothing), the base branch's
+    /// commits a merge brought in count as fixes; the merges themselves never do.
+    fn since(
+        &self,
+        dir: &Path,
+        from: &str,
+        head: &str,
+        base: Option<&str>,
+    ) -> Result<Option<u64>, String> {
+        if !(sha(head) && self.has(dir, head)?) {
             return Err(format!(
                 "the PR's head {} is not in the checkout {}",
                 short(head),
                 dir.display()
             ));
         }
-        if !(sha(from) && git::has_commit(dir, from)) {
+        if !(sha(from) && self.has(dir, from)?) {
             return Ok(None);
         }
-        let mut cmd = Command::new("git");
-        cmd.arg("-C")
-            .arg(dir)
-            .args(["rev-list", "--count", &format!("{from}..{head}")]);
-        craft_review::cancel::no_prompt_env(&mut cmd);
+        let mut args = vec![
+            "rev-list".to_owned(),
+            "--count".to_owned(),
+            "--no-merges".to_owned(),
+            format!("{from}..{head}"),
+        ];
+        if let Some(base) = base.map(|b| format!("refs/remotes/origin/{b}"))
+            && self.has(dir, &base)?
+        {
+            args.push(format!("^{base}"));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         // A failing git prints no count.
-        let out = bounded::output(cmd, GIT_LIMIT)?;
+        let out = self.git(dir, &args)?;
         let count = String::from_utf8_lossy(&out.stdout).trim().parse();
         count.map(Some).map_err(|e| {
             format!(
@@ -67,48 +113,6 @@ impl World for Real {
 
 pub fn short(sha: &str) -> &str {
     sha.get(..12).unwrap_or(sha)
-}
-
-/// Whether the store at `store` holds a finished craft:review run of `head`; an index not yet
-/// written holds none.
-pub fn read_head(store: &Path, head: &str) -> Result<bool, String> {
-    let index = store.join("index.jsonl");
-    let file = match File::open(&index) {
-        Ok(f) => f,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(format!("{}: {e}", index.display())),
-    };
-    let mut reader = BufReader::new(file);
-    let mut buf = Vec::new();
-    loop {
-        buf.clear();
-        match reader.read_until(b'\n', &mut buf) {
-            Ok(0) => return Ok(false),
-            Ok(_) => {}
-            Err(e) => return Err(format!("{}: {e}", index.display())),
-        }
-        let Ok(line) = serde_json::from_slice::<Line>(&buf) else {
-            continue;
-        };
-        if line.head.as_deref() == Some(head) && read(&line, detail(store, &line).as_ref()) {
-            return Ok(true);
-        }
-    }
-}
-
-/// Whether `line`, with its detail file `detail`, is a finished craft:review run that read its
-/// head: any depth and any scope, delta and light included, unlike the full review a PR's opening
-/// asks for (realm @nick/craft, node #541) — but not nested, not on a dirty tree, not partial, not
-/// INCOMPLETE or PARTIAL COVERAGE (a stopped run is INCOMPLETE), and with its lenses run.
-pub fn read(line: &Line, detail: Option<&Detail>) -> bool {
-    let Some(d) = detail else { return false };
-    matches!(line.name.as_deref(), Some("review" | "cli-review"))
-        && line.kind.as_deref() == Some("workflow")
-        && line.nested != Some(true)
-        && line.dirty != Some(true)
-        && clean(line.verdict.as_deref())
-        && d.partial != Some(true)
-        && lenses_ran(line.verdict.as_deref(), d.lens_rounds.as_deref())
 }
 
 #[cfg(test)]

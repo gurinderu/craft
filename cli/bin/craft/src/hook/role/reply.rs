@@ -8,10 +8,12 @@
 
 mod api;
 mod command;
+mod deadline;
 mod github;
 mod judge;
 pub mod local;
 mod said;
+mod store;
 mod view;
 mod words;
 

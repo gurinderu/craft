@@ -33,12 +33,11 @@ pub fn pr_reply(args: &PrReplyArgs) -> Result<ExitCode> {
         .read_to_string(&mut stdin)
         .unwrap_or_default();
     let ctx = ctx();
-    let world = role::reply::local::Real {
-        store: args
-            .store
+    let world = role::reply::local::Real::new(
+        args.store
             .clone()
             .or_else(|| ctx.home.as_ref().map(|h| h.join(".craft/runs"))),
-    };
+    );
     said(role::reply::run(&stdin, &ctx, &world, args.opencode), &ctx);
     Ok(ExitCode::SUCCESS)
 }

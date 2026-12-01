@@ -12,6 +12,8 @@ pub struct Pr {
     pub url: String,
     /// The commit its head is.
     pub head: String,
+    /// The branch it is to merge into, when gh named it.
+    pub base: Option<String>,
     /// The commits its reviews and review comments were made on, its author's own reviews (the
     /// replies in its threads among them) left out.
     pub reviewed: Vec<String>,
@@ -21,9 +23,16 @@ pub struct Pr {
 pub trait World {
     /// The PR `target` names; `Ok(None)` when it names no PR.
     fn pr(&self, dir: &Path, target: &Target) -> Result<Option<Pr>, String>;
-    /// How many commits `head` has that `from` does not (`git rev-list --count <from>..<head>`);
-    /// `Ok(None)` when `from` is not in the checkout.
-    fn since(&self, dir: &Path, from: &str, head: &str) -> Result<Option<u64>, String>;
+    /// How many fix commits `head` has after `from`: those `from` does not have, not merges and
+    /// not the base branch's `base` (`git rev-list --count --no-merges <from>..<head>
+    /// ^origin/<base>`); `Ok(None)` when `from` is not in the checkout.
+    fn since(
+        &self,
+        dir: &Path,
+        from: &str,
+        head: &str,
+        base: Option<&str>,
+    ) -> Result<Option<u64>, String>;
     /// Whether the run store holds a finished craft:review run of `head`.
     fn read_head(&self, head: &str) -> Result<bool, String>;
 }
@@ -98,7 +107,7 @@ pub fn judge(world: &dyn World, dir: &Path, target: &Target) -> Decision {
 fn nearest(world: &dyn World, dir: &Path, pr: &Pr) -> Result<(String, u64), String> {
     let mut best: Option<(String, u64)> = None;
     for from in &pr.reviewed {
-        if let Some(n) = world.since(dir, from, &pr.head)?
+        if let Some(n) = world.since(dir, from, &pr.head, pr.base.as_deref())?
             && best.as_ref().is_none_or(|(_, b)| n < *b)
         {
             best = Some((from.clone(), n));

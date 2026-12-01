@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{read, route, sha};
+use super::{commented, read, route, sha};
 
 const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -9,21 +9,35 @@ const H: &str = "cccccccccccccccccccccccccccccccccccccccc";
 #[test]
 fn the_author_s_own_reviews_are_left_out_and_the_others_kept() {
     let answer = json!({"url": "https://github.com/o/r/pull/7", "headRefOid": H,
-    "author": {"login": "me"},
+    "baseRefName": "main", "author": {"login": "me"},
     "reviews": [
         {"author": {"login": "bot"}, "commit": {"oid": A}},
         {"author": {"login": "me"}, "commit": {"oid": H}},
         {"author": {"login": "you"}, "commit": {"oid": B}},
         {"author": {"login": "you"}},
     ]});
-    let (url, head, reviewed) = read(answer.to_string().as_bytes()).unwrap();
+    let (pr, author) = read(answer.to_string().as_bytes()).unwrap();
     assert_eq!(
-        (url.as_str(), head.as_str()),
-        ("https://github.com/o/r/pull/7", H)
+        (pr.url.as_str(), pr.head.as_str(), pr.base.as_deref()),
+        ("https://github.com/o/r/pull/7", H, Some("main"))
     );
-    assert_eq!(reviewed, [A, B]);
-    let no_author = json!({"url": "u", "headRefOid": H, "reviews": [{"commit": {"oid": A}}]});
-    assert_eq!(read(no_author.to_string().as_bytes()).unwrap().2, [A]);
+    assert_eq!(pr.reviewed, [A, B]);
+    assert_eq!(author.as_deref(), Some("me"));
+    let no_author = json!({"url": "u", "headRefOid": H, "baseRefName": "",
+        "reviews": [{"commit": {"oid": A}}]});
+    let (pr, author) = read(no_author.to_string().as_bytes()).unwrap();
+    assert_eq!(
+        (pr.reviewed, pr.base, author),
+        (vec![A.to_owned()], None, None)
+    );
+}
+
+#[test]
+fn the_author_s_own_review_comments_are_left_out() {
+    let listed = format!("me\t{H}\nyou\t{A}\n\t{B}\n");
+    assert_eq!(commented(listed.as_bytes(), Some("me")), [A, B]);
+    assert_eq!(commented(listed.as_bytes(), None), [H, A, B]);
+    assert_eq!(commented(format!("{A}\n").as_bytes(), Some("me")), [A]);
 }
 
 #[test]

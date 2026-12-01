@@ -12,6 +12,8 @@ pub const NEWER: &str = "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn";
 /// absent is not in the checkout), `store` the heads a finished run read, or why it is unreadable.
 pub struct Fake {
     pub pr: Result<Option<Pr>, String>,
+    /// The base each `since` was asked with.
+    pub bases: std::cell::RefCell<Vec<Option<String>>>,
     pub since: HashMap<&'static str, u64>,
     pub git: Option<String>,
     pub store: Result<Vec<String>, String>,
@@ -23,8 +25,10 @@ impl Fake {
             pr: Ok(Some(Pr {
                 url: "https://github.com/o/r/pull/7".into(),
                 head: HEAD.into(),
+                base: Some("main".into()),
                 reviewed: reviewed.iter().map(|s| (*s).to_owned()).collect(),
             })),
+            bases: std::cell::RefCell::default(),
             since: HashMap::from([(OLD, 3), (NEWER, 1)]),
             git: None,
             store: Ok(Vec::new()),
@@ -42,7 +46,14 @@ impl World for Fake {
         self.pr.clone()
     }
 
-    fn since(&self, _: &Path, from: &str, _: &str) -> Result<Option<u64>, String> {
+    fn since(
+        &self,
+        _: &Path,
+        from: &str,
+        _: &str,
+        base: Option<&str>,
+    ) -> Result<Option<u64>, String> {
+        self.bases.borrow_mut().push(base.map(str::to_owned));
         match &self.git {
             Some(why) => Err(why.clone()),
             None => Ok(self.since.get(from).copied()),
@@ -86,6 +97,16 @@ fn fixes_after_the_newest_review_with_no_run_on_the_head_are_refused_naming_that
     assert_eq!(
         decide(&Fake::reviewed_on(&[OLD]).read(OLD)).name(),
         "refused"
+    );
+}
+
+#[test]
+fn fixes_are_counted_without_the_base_branch_gh_named() {
+    let world = Fake::reviewed_on(&[OLD, NEWER]);
+    decide(&world);
+    assert_eq!(
+        *world.bases.borrow(),
+        [Some("main".to_owned()), Some("main".to_owned())]
     );
 }
 

@@ -1,12 +1,9 @@
 use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
-use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::{Real, read_head};
-use crate::hook::role::reply::judge::World;
+use super::read_head;
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
 const OTHER: &str = "2222222222222222222222222222222222222222";
@@ -112,55 +109,55 @@ fn a_store_not_yet_written_holds_none_and_an_unreadable_one_is_said() {
         // Not as root, who opens it anyway.
         read_head(d.path(), HEAD).unwrap_err();
     }
-    let homeless = Real { store: None };
-    assert!(
-        homeless
-            .read_head(HEAD)
-            .unwrap_err()
-            .contains("no ~/.craft/runs")
-    );
-}
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@example.com")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@example.com")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}");
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
 #[test]
-fn git_counts_the_commits_after_a_review_and_names_what_the_checkout_lacks() {
-    let d = tempfile::tempdir().unwrap();
-    let r = d.path();
-    git(r, &["init", "-q", "-b", "main"]);
-    let mut commits = Vec::new();
-    for f in ["a", "b", "c"] {
-        std::fs::write(r.join(f), f).unwrap();
-        git(r, &["add", "."]);
-        git(r, &["commit", "-qm", f]);
-        commits.push(git(r, &["rev-parse", "HEAD"]));
-    }
-    let (first, head) = (&commits[0], &commits[2]);
-    let world = Real { store: None };
-    assert_eq!(world.since(r, first, head), Ok(Some(2)));
-    assert_eq!(world.since(r, head, head), Ok(Some(0)));
-    assert_eq!(
-        world.since(r, HEAD, head),
-        Ok(None),
-        "a commit the checkout lacks"
+fn a_detail_file_that_cannot_be_read_or_parsed_stops_the_check_unless_another_run_read_the_head() {
+    let ts = "2026-12-01T10-00-00Z";
+    let s = store(&[run(ts, HEAD)], &[], false);
+    let file = s.path().join(format!("{ts}-workflow-cli-review.json"));
+    std::fs::write(&file, "{truncated").unwrap();
+    let why = read_head(s.path(), HEAD).unwrap_err();
+    assert!(why.contains("workflow-cli-review.json"), "{why}");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    read_head(s.path(), HEAD).unwrap_err();
+    let mut other = run(ts, OTHER);
+    other["name"] = json!("review");
+    let later = store(
+        &[run(ts, HEAD), run("2026-12-01T11-00-00Z", HEAD)],
+        &[],
+        false,
     );
-    assert_eq!(world.since(r, "abc", head), Ok(None), "not a commit name");
-    let lost = world.since(r, first, HEAD).unwrap_err();
+    std::fs::write(
+        later.path().join(format!("{ts}-workflow-cli-review.json")),
+        "[",
+    )
+    .unwrap();
     assert!(
-        lost.contains("111111111111") && lost.contains("not in the checkout"),
-        "{lost}"
+        read_head(later.path(), HEAD).unwrap(),
+        "another run read it"
+    );
+    let elsewhere = store(&[other.clone()], &[], false);
+    std::fs::write(
+        elsewhere.path().join(format!("{ts}-workflow-review.json")),
+        "[",
+    )
+    .unwrap();
+    assert!(
+        !read_head(elsewhere.path(), HEAD).unwrap(),
+        "a run of another head is not read"
+    );
+    let mut audit = run(ts, HEAD);
+    audit["name"] = json!("rust-audit");
+    let audit = store(&[audit], &[], false);
+    std::fs::write(
+        audit.path().join(format!("{ts}-workflow-rust-audit.json")),
+        "[",
+    )
+    .unwrap();
+    assert!(
+        !read_head(audit.path(), HEAD).unwrap(),
+        "nor one that is no review"
     );
 }
