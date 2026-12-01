@@ -2,6 +2,7 @@
 import { ChildSessionFailed, type ChildRequest } from './host.ts'
 import type { V1Client } from './host-v1.ts'
 import { errorOf, extractText, field, turnError } from './host-v1-read.ts'
+import { responseIdentity } from './child-identity.ts'
 
 const STOPPED = 'the child session was stopped at its deadline'
 const STOP_MS = 10_000
@@ -59,6 +60,7 @@ async function prompted(client: V1Client, id: string, req: ChildRequest): Promis
   if (req.signal?.aborted) throw new Error(STOPPED)
   const failed = errorOf(res)
   if (failed) throw new Error(failed)
+  responseIdentity(res, req.onIdentity)
   const turn = turnError(res)
   if (turn) throw new ChildSessionFailed(turn.type, turn.message)
   return extractText(res)

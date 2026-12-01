@@ -203,6 +203,15 @@ OpenCode 1.x review notifications are in `integrations/opencode/plugin/host-v1-p
 `integrations/opencode/plugin/host-v1-child.ts` owns 1.x child creation, prompting, cancellation and bounded stopping; `host-v1-child.test.mjs` covers lifecycle and review-queue composition.
 
 ## Code conventions
+`craft tui` and `craft runs tree [--watch]` are detached observers. The CLI's
+`src/monitor/` joins snapshots and stored history; `craft-tui/src/dashboard/` owns
+input and rendering; `craft-store/src/monitor/` owns snapshots and liveness, fed by
+`bin/craft/src/run/monitor/`. Native driver invocations publish before event output.
+`cli/bin/craft/tests/monitor_tree.rs` covers the reader boundary; dashboard tests sit
+beside its model. `integrations/opencode/plugin/child-identity.ts` extracts identity
+evidence; the delegated reply carries it through `craft-run-delegation.mjs`.
+Ordinary tables use `comfy-table` through `runs/render.rs` and its focused tests.
+
 - **Meaning lives in the realm, code references it**: a comment carrying rationale, discarded alternatives or the shape of an integration is a node; in code — "(realm `@nick/craft`, node #N)", for the discarded too ("not cached: #N"). Mechanics — in words in place. Having cited a node, check it says that; it diverged — fix the node. This repo is public (MIT, marketplace): references belong in `integrations/shared/`, `integrations/claude-code/src/` and `cli/` code, not in `README.md`, `MAP.md` or skill bodies.
 - **A skill's or agent's `description` is delivery, not decoration**: a skill loads by its description, so a rule living only in the body never fires. Change a skill's behaviour — re-read its `description` in the same move.
 - **No runtime dependencies**: what ships rests on the Node standard library; the root `package.json` is `private` with devDependencies only — the test runner (Vitest, realm `@nick/craft`, #140) included (#124).

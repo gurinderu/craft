@@ -78,6 +78,9 @@ pub(crate) async fn steps<P: Protocol>(
     r: &mut Running,
 ) -> Ending {
     let name = P::Life::NAME;
+    d.emit(Event::Phase {
+        name: if resume.is_some() { "resume" } else { "start" }.into(),
+    });
     let first = match resume {
         Some(run) => d.proto.submit(
             run,
@@ -114,6 +117,14 @@ pub(crate) async fn steps<P: Protocol>(
         );
     };
     d.log(&format!("run={}", run.display()));
+    d.emit(Event::RunIdentified {
+        run: run.display().to_string(),
+        repo: Some(
+            step.get("repo")
+                .and_then(Value::as_str)
+                .map_or_else(|| d.round.repo.display().to_string(), str::to_owned),
+        ),
+    });
     r.run = Some(run.clone());
     r.lost.heard(&step, &|l| d.log(l));
     if let Some(line) = step.get("worktree").and_then(Value::as_str) {

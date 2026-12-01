@@ -6,6 +6,7 @@
 //! names the schema itself. The login and the default model are the pi session's own.
 
 pub mod answer;
+mod stream;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -45,6 +46,8 @@ impl Pi {
     pub fn argv(request: &AgentRequest) -> Vec<String> {
         let mut argv: Vec<String> = [
             "-p",
+            "--mode",
+            "json",
             "--no-session",
             "--no-context-files",
             "--no-skills",
@@ -88,7 +91,7 @@ impl AgentBackend for Pi {
         if !output.status.success() {
             return Err(subprocess::quit(&output));
         }
-        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let (text, identity) = stream::read(&String::from_utf8_lossy(&output.stdout));
         let Some(answer) = answer::answer_of(&text) else {
             return Err(subprocess::no_answer(&output));
         };
@@ -98,6 +101,7 @@ impl AgentBackend for Pi {
             usage: Usage::default(),
             cost_usd: 0.0,
             denials: Vec::new(),
+            identity,
         })
     }
 }
@@ -123,6 +127,8 @@ mod tests {
             argv,
             [
                 "-p",
+                "--mode",
+                "json",
                 "--no-session",
                 "--no-context-files",
                 "--no-skills",
