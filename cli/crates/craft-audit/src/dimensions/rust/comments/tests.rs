@@ -1,7 +1,7 @@
-use super::without_line_comments;
+use super::without_comments;
 
 fn cut(text: &str) -> String {
-    without_line_comments(text)
+    without_comments(text)
 }
 
 #[test]
@@ -50,4 +50,24 @@ fn an_r_or_br_ending_a_name_opens_no_raw_string() {
     assert_eq!(cut(r#"xr"\" // c"#), r#"xr"\" // c"#);
     assert_eq!(cut(r#"xbr"\" // c"#), r#"xbr"\" // c"#);
     assert_eq!(cut(r#"_r"\" // c"#), r#"_r"\" // c"#);
+}
+
+#[test]
+fn a_block_comment_is_cut_whole_its_quotes_and_slashes_inert_and_nested_ones_with_it() {
+    let quoted = cut(r#"/* say " */ let u = "http://x"; unsafe { g() }"#);
+    assert_eq!(quoted, r#"  let u = "http://x"; unsafe { g() }"#);
+    assert_eq!(cut("/* see http://x */ unsafe {}"), "  unsafe {}");
+    assert_eq!(cut("a /* b /* c */ d */ e // f"), "a   e ");
+    assert_eq!(cut("a/**/b"), "a b");
+    assert_eq!(cut("a /*/ b */ c"), "a   c");
+    assert_eq!(cut("a /* b"), "a  ", "unclosed: cut to the end");
+    assert_eq!(cut(r#""/*" x // c"#), r#""/*" x "#);
+}
+
+#[test]
+fn a_c_string_and_a_raw_c_string_are_literals() {
+    assert_eq!(cut(r#"x = c"a//b" // c"#), r#"x = c"a//b" "#);
+    assert_eq!(cut(r##"x = cr#"a\"# // c"##), r##"x = cr#"a\"# "##);
+    assert_eq!(cut(r#"x = cr"\" // c"#), r#"x = cr"\" "#);
+    assert_eq!(cut(r#"xcr"\" // c"#), r#"xcr"\" // c"#);
 }

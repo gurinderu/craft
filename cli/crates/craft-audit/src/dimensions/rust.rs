@@ -28,12 +28,12 @@ pub struct Survey {
     pub published: Vec<String>,
 }
 
-/// Whether `text` holds the word `unsafe` outside a line comment. A `//` inside a string, raw
-/// string or char literal starts no comment; a literal's own text is searched too, erring toward
-/// `unsafe`.
+/// Whether `text` holds the word `unsafe` outside a comment. A `//` or `/*` inside a string, raw
+/// string or char literal starts no comment, nor does a quote inside a comment start a literal; a
+/// literal's own text is searched too, erring toward `unsafe`.
 #[must_use]
 pub fn holds_unsafe(text: &str) -> bool {
-    comments::without_line_comments(text)
+    comments::without_comments(text)
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .any(|w| w == "unsafe")
 }

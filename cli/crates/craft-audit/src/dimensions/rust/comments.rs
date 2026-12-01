@@ -1,8 +1,9 @@
-//! A Rust file's text with its `//` comments cut, string, raw string and char literals kept
-//! whole, so a `//` inside one starts no comment.
+//! A Rust file's text with its comments cut, string, raw string and char literals kept whole, so a
+//! `//` or `/*` inside one starts no comment, and a quote inside a comment starts no literal.
 
-/// `text` with each `//` comment cut to its line's end, literals kept whole.
-pub(super) fn without_line_comments(text: &str) -> String {
+/// `text` with each `//` comment cut to its line's end and each `/* */` comment, its nested ones
+/// with it, cut to one space; literals kept whole.
+pub(super) fn without_comments(text: &str) -> String {
     let b = text.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -10,6 +11,11 @@ pub(super) fn without_line_comments(text: &str) -> String {
         let end = match c {
             b'/' if b.get(i + 1) == Some(&b'/') => {
                 i = find(b, i, b"\n").unwrap_or(b.len());
+                continue;
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                out.push(b' ');
+                i = block_end(b, i);
                 continue;
             }
             b'"' => string_end(b, i + 1),
@@ -21,6 +27,29 @@ pub(super) fn without_line_comments(text: &str) -> String {
         i = end;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Past the block comment opening at `i`, the comments nested in it included, or the text's end.
+fn block_end(b: &[u8], i: usize) -> usize {
+    let mut depth = 0_usize;
+    let mut j = i;
+    while let Some(&c) = b.get(j) {
+        match (c, b.get(j + 1)) {
+            (b'/', Some(b'*')) => {
+                depth += 1;
+                j += 2;
+            }
+            (b'*', Some(b'/')) => {
+                depth = depth.saturating_sub(1);
+                j += 2;
+                if depth == 0 {
+                    return j;
+                }
+            }
+            _ => j += 1,
+        }
+    }
+    b.len()
 }
 
 /// Where `pat` first starts at or after `from`.
@@ -72,11 +101,11 @@ fn char_end(b: &[u8], i: usize) -> usize {
     }
 }
 
-/// Whether the `r` at `i` opens a raw string (`r"`, `r#"`, `br"`), not ends a name.
+/// Whether the `r` at `i` opens a raw string (`r"`, `r#"`, `br"`, `cr"`), not ends a name.
 fn raw_start(b: &[u8], i: usize) -> bool {
     let before = |at: usize| at.checked_sub(1).and_then(|p| b.get(p).copied());
     let free = |at: usize| before(at).is_none_or(|c| !ident(c));
-    let prefixed = free(i) || (before(i) == Some(b'b') && free(i - 1));
+    let prefixed = free(i) || (matches!(before(i), Some(b'b' | b'c')) && free(i - 1));
     let hashes = hashes(b, i);
     prefixed && b.get(i + 1 + hashes) == Some(&b'"')
 }
