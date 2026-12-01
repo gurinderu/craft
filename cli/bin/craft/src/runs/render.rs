@@ -1,11 +1,14 @@
 //! What `craft runs` prints: an aligned table, or with `--json` one JSON object per line.
 
 mod retro;
+#[cfg(test)]
+mod tests;
 
 pub use retro::retro;
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 
+use comfy_table::{ContentArrangement, Table, presets::UTF8_FULL_CONDENSED};
 use craft_store::check::Found;
 use craft_store::js::{Js, Obj, number_text};
 use craft_store::record::SEVERITIES;
@@ -19,27 +22,36 @@ pub(super) fn opt(n: Option<f64>) -> String {
     n.map_or_else(|| "-".to_owned(), num)
 }
 
-/// Rows of cells, each column as wide as its widest cell.
+/// Header first; wrap to stdout's terminal width, keep redirected values whole.
+/// Formatting contract: (realm @nick/craft, node #826).
 pub(super) fn table(out: &mut dyn Write, rows: &[Vec<String>]) -> io::Result<()> {
-    let mut widths: Vec<usize> = Vec::new();
-    for row in rows {
-        for (i, cell) in row.iter().enumerate() {
-            let w = cell.chars().count();
-            match widths.get_mut(i) {
-                Some(have) => *have = (*have).max(w),
-                None => widths.push(w),
-            }
-        }
+    let width = if io::stdout().is_terminal() {
+        crossterm::terminal::size().ok().map(|(width, _)| width)
+    } else {
+        None
+    };
+    table_with_width(out, rows, width)
+}
+
+fn table_with_width(
+    out: &mut dyn Write,
+    rows: &[Vec<String>],
+    width: Option<u16>,
+) -> io::Result<()> {
+    let Some((header, rows)) = rows.split_first() else {
+        return Ok(());
+    };
+    let mut rendered = Table::new();
+    rendered
+        .load_style(UTF8_FULL_CONDENSED)
+        .set_header(header)
+        .add_rows(rows);
+    if let Some(width) = width {
+        rendered
+            .set_content_arrangement(ContentArrangement::Dynamic)
+            .set_width(width);
     }
-    for row in rows {
-        let cells: Vec<String> = row
-            .iter()
-            .enumerate()
-            .map(|(i, c)| format!("{c:<w$}", w = widths.get(i).copied().unwrap_or(0)))
-            .collect();
-        writeln!(out, "{}", cells.join("  ").trim_end())?;
-    }
-    Ok(())
+    writeln!(out, "{rendered}")
 }
 
 pub(super) fn line(out: &mut dyn Write, o: Obj) -> io::Result<()> {

@@ -333,10 +333,11 @@ fn a_profile_is_sliced_over_its_own_files_only() {
         .map(|i| format!("{}/m/f{i}.rs", if i % 2 == 0 { "a" } else { "b" }))
         .chain(["tools/x.py".into()])
         .collect();
+    // Enough lines that the Rust part is sliced at all (realm @nick/craft, node #633).
     for f in &files {
         let path = d.join(f);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "x = 1\n").unwrap();
+        std::fs::write(path, body(100)).unwrap();
     }
     git(d, &["add", "."]);
     git(d, &["commit", "-qm", "feat: x"]);
@@ -364,4 +365,146 @@ fn a_profile_is_sliced_over_its_own_files_only() {
         let p = prompt_of(task(&s, id));
         assert!(!p.contains(".rs'"), "{id}: {p}");
     }
+}
+
+/// A thin edit over many directories (realm @nick/craft, node #633): 60 files in 20 crates' worth
+/// of directories, six lines each, once got the six directory slices a large change gets, one
+/// dispatch per sliceable lens each; cut by its 360 lines it gets one dispatch per lens, each over
+/// the whole part.
+#[test]
+fn a_thin_edit_over_many_directories_sends_one_dispatch_per_lens() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("README.md"), "x\n").unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "init"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let files: Vec<String> = (0..60)
+        .map(|i| format!("crates/c{}/src/f{i}.rs", i % 20))
+        .collect();
+    for f in &files {
+        let path = d.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body(6)).unwrap();
+    }
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "fix: a thin edit everywhere"]);
+    let out = tempfile::tempdir().unwrap();
+    let run = out.path().join("run");
+    step::start(&opts(d, out.path())).unwrap();
+    let s = submit(&run, json!({"scout-rust": scout("medium", &["errors"])}));
+    let all = ids(&s);
+    let lenses: Vec<&String> = all.iter().filter(|id| id.starts_with("lens-")).collect();
+    assert!(
+        lenses.iter().all(|id| !id.contains("-r1-s")),
+        "no slice: {lenses:?}"
+    );
+    assert_eq!(lenses.len(), LENSES_ONCE, "{lenses:?}");
+    let p = prompt_of(task(&s, "lens-rust-errors-r1"));
+    assert!(
+        !p.contains("YOUR SLICE"),
+        "the whole part, not a slice: {p}"
+    );
+}
+
+/// The lens dispatches of the plan over that thin edit, one per lens.
+const LENSES_ONCE: usize = 5;
+
+/// The slices of the Rust part of the change `edit` makes on `before`, as the run's start cut them.
+fn slices_of(before: &[(String, String)], edit: impl Fn(&Path)) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    // The host's own settings must not do the reader's work: no rename detection unless it asks
+    // for it, and paths quoted unless it reads them unquoted.
+    git(d, &["config", "diff.renames", "false"]);
+    git(d, &["config", "core.quotePath", "true"]);
+    std::fs::write(d.join("README.md"), "x\n").unwrap();
+    for (f, text) in before {
+        let path = d.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "init"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    edit(d);
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "fix: the edit"]);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&opts(d, out.path())).unwrap();
+    craft_review::state::load(&out.path().join("run"))
+        .unwrap()
+        .units
+        .slices("rust")
+        .iter()
+        .map(|s| s.key.clone())
+        .collect()
+}
+
+/// The lines that cut a part are git's own count of the change (realm @nick/craft, node #633): a
+/// moved file counts its edit, not its whole text, so twenty files moved across directories with a
+/// line changed each are one dispatch per lens; a path git would quote, a non-ASCII one, counts
+/// its lines all the same, so a large change in such files is still sliced.
+#[test]
+fn a_move_counts_its_edit_and_a_quoted_path_its_lines() {
+    let old: Vec<(String, String)> = (0..20)
+        .map(|i| (format!("old/{}/f{i}.rs", i % 2), body(300)))
+        .collect();
+    let moved = slices_of(&old, |d| {
+        for i in 0..20 {
+            let to = d.join(format!("new/{}/f{i}.rs", i % 2));
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            let text = std::fs::read_to_string(d.join(format!("old/{}/f{i}.rs", i % 2))).unwrap();
+            std::fs::write(&to, text.replacen("f0()", "g0()", 1)).unwrap();
+            std::fs::remove_file(d.join(format!("old/{}/f{i}.rs", i % 2))).unwrap();
+        }
+    });
+    assert!(moved.is_empty(), "a move of 40 changed lines: {moved:?}");
+    let named = slices_of(&[], |d| {
+        for i in 0..14 {
+            let to = d.join(format!("é{}/src/fé{i}.rs", i % 2));
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::write(to, body(150)).unwrap();
+        }
+    });
+    assert!(named.len() >= 2, "2100 lines in non-ASCII paths: {named:?}");
+}
+
+/// Unit mode weighs its batches by the same count (realm @nick/craft, node #829): files moved
+/// inside two crates with a line changed each are one batch's worth, not their whole text.
+#[test]
+fn unit_mode_weighs_a_move_by_its_edit() {
+    let dir = workspace(7, 1);
+    let d = dir.path();
+    git(d, &["config", "diff.renames", "false"]);
+    // 300 lines a file, none a public signature, so only the change's lines weigh.
+    let text: String = (0..300).map(|i| format!("// line {i}\n")).collect();
+    for c in ["a", "b"] {
+        for i in 0..7 {
+            std::fs::write(d.join(format!("crates/{c}/src/f{i}.rs")), &text).unwrap();
+        }
+    }
+    git(d, &["commit", "-qam", "chore: bodies"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    for c in ["a", "b"] {
+        for i in 0..7 {
+            let from = d.join(format!("crates/{c}/src/f{i}.rs"));
+            let to = d.join(format!("crates/{c}/src/moved/f{i}.rs"));
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            let text = std::fs::read_to_string(&from).unwrap();
+            std::fs::write(&to, text.replacen("line 0", "first line", 1)).unwrap();
+            std::fs::remove_file(from).unwrap();
+        }
+    }
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "refactor: move"]);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&unit_opts(d, out.path())).unwrap();
+    let units = craft_review::state::load(&out.path().join("run"))
+        .unwrap()
+        .units;
+    let batches = units.slices("rust").len();
+    assert!(batches <= 1, "{batches} batches: {units:?}");
 }

@@ -6,6 +6,7 @@
 //! names the schema itself. The login and the default model are the pi session's own.
 
 pub mod answer;
+mod stream;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -45,6 +46,8 @@ impl Pi {
     pub fn argv(request: &AgentRequest) -> Vec<String> {
         let mut argv: Vec<String> = [
             "-p",
+            "--mode",
+            "json",
             "--no-session",
             "--no-context-files",
             "--no-skills",
@@ -85,10 +88,22 @@ impl AgentBackend for Pi {
         let output = tokio::time::timeout(self.timeout, subprocess::output(spawn))
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        // pi's own words only: the limit check reads them, and the stream quotes files.
+        let quit = |said: String| AgentError::Quit {
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            stdout: said,
+            errors: Vec::new(),
+        };
         if !output.status.success() {
-            return Err(subprocess::quit(&output));
+            return Err(quit(stream::words(&stdout)));
         }
-        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        // In JSON mode pi exits 0 on a failed response; it stops the run as a failed exit would.
+        if let Some(said) = stream::failure(&stdout) {
+            return Err(quit(said));
+        }
+        let (text, identity) = stream::read(&stdout);
         let Some(answer) = answer::answer_of(&text) else {
             return Err(subprocess::no_answer(&output));
         };
@@ -98,6 +113,7 @@ impl AgentBackend for Pi {
             usage: Usage::default(),
             cost_usd: 0.0,
             denials: Vec::new(),
+            identity,
         })
     }
 }
@@ -123,6 +139,8 @@ mod tests {
             argv,
             [
                 "-p",
+                "--mode",
+                "json",
                 "--no-session",
                 "--no-context-files",
                 "--no-skills",

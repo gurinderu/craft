@@ -209,10 +209,10 @@ fn a_kind_prices_its_usable_costs_and_counts_the_others_in_text_and_json() {
     let text = String::from_utf8(text.stdout).unwrap();
     let row = text
         .lines()
-        .find(|l| l.starts_with("review (cli) · light · delta"))
+        .find(|l| l.contains("review (cli) · light · delta"))
         .unwrap();
     let cells: Vec<&str> = row
-        .split("  ")
+        .split(['│', '┆'])
         .map(str::trim)
         .filter(|c| !c.is_empty())
         .collect();

@@ -137,6 +137,7 @@ fn reply_of(text: String, schema: Option<&Value>) -> AgentReply {
         usage: Usage::default(),
         cost_usd: 0.0,
         denials: Vec::new(),
+        identity: None,
     }
 }
 

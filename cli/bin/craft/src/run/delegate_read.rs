@@ -25,6 +25,40 @@ struct Reply {
     text: Option<String>,
     #[serde(default)]
     error: Option<String>,
+    #[serde(default)]
+    actual_agent: serde_json::Value,
+    #[serde(default)]
+    actual_models: serde_json::Value,
+    #[serde(default)]
+    identity_source: serde_json::Value,
+}
+
+impl Reply {
+    fn identity(&self) -> Option<craft_agent::Identity> {
+        let source = self
+            .identity_source
+            .as_str()
+            .filter(|s| !s.trim().is_empty())?;
+        let agent = self
+            .actual_agent
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
+        let models = self
+            .actual_models
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        (agent.is_some() || !models.is_empty()).then(|| craft_agent::Identity {
+            agent,
+            models,
+            source: source.into(),
+        })
+    }
 }
 
 /// One line of the input, its newline cut: `Some(true)` read whole, `Some(false)` over `max` and
@@ -112,9 +146,10 @@ impl Delegate {
         }
         let reply: Reply =
             serde_json::from_str(line).map_err(|e| format!("it is not a reply ({e})"))?;
+        let identity = reply.identity();
         let said: Said = match (reply.text, reply.error) {
             (_, Some(error)) => Err(error),
-            (Some(text), None) => Ok(text),
+            (Some(text), None) => Ok((text, identity)),
             (None, None) => {
                 return Err(format!(
                     "reply {} carries neither text nor error",

@@ -25,6 +25,8 @@ export interface ChildRequest {
   parentID?: string
   // Called with the child session's id as soon as it exists, before the prompt runs.
   onSession?: (id: string) => void
+  // Evidence from a host model request or response, separate from the requested model above.
+  onIdentity?: (identity: { actual_agent?: string; actual_models?: string[]; identity_source: string }) => void
   // Aborted when the caller gives up (its deadline): the host stops the child session and gives up on its reply.
   signal?: AbortSignal
 }
