@@ -86,6 +86,8 @@ test('a shell call the binary refuses throws its reason; the binary is asked wit
   await assert.rejects(check(call('gh pr \\\n  comment 7 -b ok')), /re-review first/)
   await assert.rejects(check(call('gh \\\n  pr comment 7 -b ok')), /re-review first/)
   await assert.rejects(check(call('cd x && /usr/bin/gh\tapi repos/o/r/pulls/7/reviews -f event=COMMENT')), /re-review first/)
+  for (const quoted of ['"gh" pr comment 7 -b ok', "gh 'pr' comment 7 -b ok", 'gh "pr" comment 7 -b ok', "gh 'api' repos/o/r/issues/7/comments -f body=x"])
+    await assert.rejects(check(call(quoted)), /re-review first/, quoted)
   const first = seen()[0]
   assert.ok(first)
   assert.equal(first.args, 'hook pr-reply --opencode')
@@ -116,8 +118,9 @@ test('a pass, a could-not-check line, a deny with no reason or a failing binary'
 test('other tools and commands never reach the binary, and an absent binary lets the call run', async () => {
   const { check, seen } = await setup(DENY)
   await check(call('gh pr comment 7', 'write'))
-  for (const command of ['git push', 'gh pr view 7', 'git commit -m "pr comment"', 'cargo test', 'git log --grep "high review"', 'ls review-gh'])
-    await check(call(command, 'shell', { description: 'gh pr comment 7, a review' }))
+  // Only the command is read: neither the description nor the workdir.
+  for (const command of ['git push', 'gh pr view 7', 'git commit -m "pr comment"', 'cargo test', 'ls'])
+    await check(call(command, 'shell', { description: 'gh pr comment 7, a review', workdir: 'gh-review' }))
   await check({ tool: 'shell', sessionID: 's', input: {} })
   await check({ tool: 'shell', sessionID: 's', input: { command: 7 } })
   for (const input of [undefined, null, 'gh pr comment 7']) {
