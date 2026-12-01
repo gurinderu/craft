@@ -13,6 +13,14 @@ use serde_json::Value;
 use crate::batch::Tracked;
 use crate::state::{AuditState, Task};
 
+mod dimension;
+pub mod root;
+pub(crate) mod rubric;
+mod scope;
+pub(crate) mod task;
+
+pub use dimension::{dimension_own, dimension_prompt, dimension_schema, ships, verify_unused_note};
+
 const LENS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../content/prompts/audit-lens.md"
@@ -25,6 +33,7 @@ pub fn context(s: &AuditState) -> PromptContext {
         repo: s.cwd.display().to_string(),
         craft_root: s.args.craft_root.clone(),
         craft_version: Some(s.args.craft_version.clone()).filter(|v| !v.is_empty()),
+        installed_only: true,
         ..PromptContext::default()
     }
 }
@@ -100,7 +109,8 @@ pub fn lens_schema() -> Result<Value, ContentError> {
     content::schema("findings")
 }
 
-/// The prompt of the verifier of `profile`'s findings `group`, each judged on its own; told how
+/// The prompt of the verifier of `profile`'s findings `group`, each judged on its own, told to try
+/// hard to refute an unused-crate candidate it holds; told how
 /// the gate invoked its tools (`gate`, its profile's provenance) when the group holds a tool's
 /// seed, which it repeats by running that tool again as the review's verifier does; '' none.
 ///
@@ -112,7 +122,10 @@ pub fn verify_prompt(
     group: &[&Value],
     gate: &str,
 ) -> Result<String, ContentError> {
-    let body = prompts::batch_verify_prompt(ctx, profile, group)?;
+    let mut body = prompts::batch_verify_prompt(ctx, profile, group)?;
+    if group.iter().any(|f| crate::pool::candidate(f)) {
+        body = format!("{body}\n{}\n", verify_unused_note());
+    }
     if gate.is_empty() {
         return Ok(body);
     }
@@ -120,12 +133,38 @@ pub fn verify_prompt(
     Ok(format!("{body}\n{}\n", said.trim_end()))
 }
 
+/// What the verifier prompt of `group` holds of craft's own: [`verify_prompt`]'s, each finding
+/// kept only by its source, so no prose a lens wrote names a rubric.
+///
+/// # Errors
+/// As [`verify_prompt`].
+pub fn verify_own(
+    ctx: &PromptContext,
+    profile: &Profile,
+    group: &[&Value],
+    gate: &str,
+) -> Result<String, ContentError> {
+    let bare: Vec<Value> = group
+        .iter()
+        .map(|f| serde_json::json!({"source": f.get("source").cloned().unwrap_or_default()}))
+        .collect();
+    let bare: Vec<&Value> = bare.iter().collect();
+    verify_prompt(ctx, profile, &bare, gate)
+}
+
 /// The answer schema of a verifier.
 ///
 /// # Errors
 /// When the schema cannot be read.
 pub fn verify_schema() -> Result<Value, ContentError> {
-    content::schema("batch-verdict")
+    let mut schema = content::schema("batch-verdict")?;
+    if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        props.insert("rubricRead".into(), serde_json::json!({
+            "type": "array", "items": {"type": "string"},
+            "description": "absolute paths of every installed rubric and related rule read whole"
+        }));
+    }
+    Ok(schema)
 }
 
 /// A task's prompt as its file holds it: its text (a retry's with why its last answer was
@@ -133,11 +172,11 @@ pub fn verify_schema() -> Result<Value, ContentError> {
 ///
 /// # Errors
 /// When the note's content file is missing.
-pub fn written(ctx: &PromptContext, task: &Task) -> Result<String, ContentError> {
+pub fn written(_ctx: &PromptContext, task: &Task) -> Result<String, ContentError> {
     Ok(format!(
         "{}{}{}",
         task.prompt_text(),
-        prompts::skills::block(ctx, &task.prompt),
+        rubric::block(&task.marks),
         craft_review::blocked::note(&task.schema)?
     ))
 }

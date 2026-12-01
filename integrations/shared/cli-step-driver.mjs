@@ -93,7 +93,7 @@ async function drive(k, sb, o, craftVersion, at) {
   if (!first.step.done && first.step.repo) at.repo ||= first.step.repo
   const keep = noteStep(serve, sb.log, k.kind, where.bin, first.step.run)
   const tasks = keptTasks({ ...sb, agent: limit.tasks(sb.agent) }, () => !!limit.seen(), keep)
-  return stepRounds(first.step, roundsOf(k, sb, serve, where.bin, first.step.run, { tasks, limit }))
+  return stepRounds(first.step, roundsOf(k, sb, serve, where, first.step.run, { tasks, limit }))
 }
 
 /**
@@ -124,12 +124,12 @@ async function binaryOf(k, sb, o, craftVersion, serve, at) {
 async function opening(k, serve, where, o, craftVersion, limit) {
   const { bin, root } = where
   const got = o.run
-    ? await runCommand(serve, 'step:resume', 'Start', stepCommands(k.kind).submit(bin, o.run, { resume: true }), SUBMIT_TIMEOUT)
+    ? await runCommand(serve, 'step:resume', 'Start', stepCommands(k.kind).submit(bin, o.run, { resume: true, craftRoot: root }), SUBMIT_TIMEOUT)
     : await runCommand(serve, 'step:start', 'Start', k.start(bin, o, craftVersion, where.recordRoot || root, root), k.startTimeout(o))
   const argument = o.run ? null : argumentRefused(got, k.kind)
   if (argument) return { argument }
   const first = readStepWith(got, k.finished)
   if (!('error' in first)) return first
-  if (o.run) return recovered(k, serve, bin, o.run, first, limit)
+  if (o.run) return recovered(k, serve, where, o.run, first, limit)
   return { stopped: `${k.kind} stopped: ${failureOf(k.kind, first)}`, cause: stopCause(first, 'start') }
 }

@@ -133,3 +133,24 @@ fn a_resume_the_binary_refused_says_why_and_exits_1_then_converges_once_it_can_s
     assert_eq!(read(&b.path("run/record.json"))["audit"]["pass"], 2);
     assert_eq!(b.index().len(), 2, "one record for the pass that converged");
 }
+
+#[test]
+fn a_resume_binds_against_the_craft_root_it_is_given_once_the_started_one_is_gone() {
+    let b = Bench::new();
+    b.expect(&b.start_with("codex", "ok", &["--lens-agents", "1"]), 1);
+    let at = b.path("run/state.json");
+    let mut state = read(&at);
+    state["args"]["craftRoot"] = json!(b.path("gone-craft"));
+    std::fs::write(&at, state.to_string()).unwrap();
+    // Each resume reads what the budget left; none fails a task on the gone installation.
+    for pass in 2.. {
+        assert!(pass < 20, "the resumes never read every file");
+        let out = b.resume("codex", "ok");
+        if out.status.code() == Some(0) {
+            assert_eq!(result(&out)["verdict"], "Approve");
+            break;
+        }
+        b.expect(&out, 1);
+    }
+    assert_ne!(read(&at)["args"]["craftRoot"], json!(b.path("gone-craft")));
+}

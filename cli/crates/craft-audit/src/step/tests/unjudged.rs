@@ -89,7 +89,7 @@ fn a_medium_its_harm_caps_whose_verifier_died_leaves_the_audit_incomplete_until_
     assert!(done["resume"].is_string(), "{done}");
     assert_eq!(
         w.calls.borrow()[0]["record"]["notRun"],
-        json!(["audit:unjudged-findings:1"])
+        json!(["audit:dimensions-skipped", "audit:unjudged-findings:1"])
     );
     assert!(
         done.get("unverifiedLow").is_none() && !unverified_path(&s.run).exists(),

@@ -87,6 +87,7 @@ fn a_fresh_start_over_notes_a_host_kept_is_refused_and_leaves_them() {
     std::fs::create_dir_all(&s.run).unwrap();
     noted::keep(&s.run, &[KEPT.to_owned()]).unwrap();
     let opts = StartOptions {
+        dimensions: None,
         cwd: s.repo.clone(),
         run_dir: s.run.clone(),
         args: args(None),

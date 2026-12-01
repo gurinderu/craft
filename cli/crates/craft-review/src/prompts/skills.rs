@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{PromptContext, plugin_candidates, plugin_path};
+use super::{PromptContext, holds_skills, plugin_candidates, plugin_path};
 use crate::state::Task;
 
 /// A skill named in prose: "the rust-review skill", "Load the sql-review skill".
@@ -17,7 +17,8 @@ static NAMED: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)\bthe ([a-z][a-z0-9-]*) skill\b").ok());
 
 /// The skill names `prompt` mentions, each once, in the order they first appear.
-fn mentioned(prompt: &str) -> Vec<String> {
+#[must_use]
+pub fn mentioned(prompt: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let Some(re) = NAMED.as_ref() else {
         return out;
@@ -56,11 +57,11 @@ fn file(root: &Path, name: &str) -> Option<PathBuf> {
 /// every name is left without a file.
 fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<String>) {
     let names = mentioned(prompt);
-    let skills = root(ctx).map(|r| plugin_path(r, "skills"));
     // A root that holds no skills at all is as good as none: every name is left without a file.
-    let (Some(root), Some(skills)) = (root(ctx), skills.filter(|s| s.is_dir())) else {
+    let Some(root) = root(ctx).filter(|r| holds_skills(r)) else {
         return (Vec::new(), names);
     };
+    let skills = plugin_path(root, "skills");
     let mut found = Vec::new();
     let mut missing = Vec::new();
     for name in names {
@@ -71,6 +72,14 @@ fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<St
         }
     }
     (found, missing)
+}
+
+/// The skills `prompt` names that the plugin holds, with their file or without one: a word that
+/// names no skill of the plugin ("the owning skill") is left out, as [`block`] leaves it out.
+#[must_use]
+pub fn named(ctx: &PromptContext, prompt: &str) -> Vec<String> {
+    let (found, missing) = resolve(ctx, prompt);
+    found.into_iter().map(|(n, _)| n).chain(missing).collect()
 }
 
 /// The block a task's prompt ends with: where each skill it names is, "" when it names none.

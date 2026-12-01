@@ -415,8 +415,17 @@ export function hasEvidence(text) {
 // dimension text still carrying `VERDICT: APPROVE`, so a false green survived in the report a human reads.
 /**
  * @typedef {{ ok?: boolean, label: string, text?: string | null }} AuditResult
- * @typedef {{ dimension: string, ran: boolean, verdict: string }} AuditDimension
+ * @typedef {{ dimension: string, ran: boolean, verdict: string, rubricNotRead?: string }} AuditDimension
  */
+
+const RUBRIC_NOT_READ = 'rubric not read:'
+
+/** What an opening `rubric not read:` line names, or undefined when the text does not open with one. @param {string | null | undefined} text */
+function unreadRubric(text) {
+  const opening = text?.trimStart() ?? ''
+  if (!opening.startsWith(RUBRIC_NOT_READ)) return undefined
+  return (opening.slice(RUBRIC_NOT_READ.length).split('\n')[0] ?? '').trim()
+}
 
 /**
  * @param {AuditResult[] | null | undefined} results
@@ -427,10 +436,14 @@ export function auditDimensions(results) {
   return rs.map(r => {
     if (!r.ok) return { dimension: r.label, ran: false, verdict: '' }
     const raw = parseVerdict(r.text)
+    const unread = unreadRubric(r.text)
     // The opening diagnostic means the rubric pass did not run, even if the lens lists other work (#714).
-    // A blocking finding can stand independently of that rubric (for example, a red CI check).
-    if (raw !== 'Block' && r.text?.trimStart().startsWith('rubric not read:')) {
-      return { dimension: r.label, ran: false, verdict: 'INCOMPLETE (not run)' }
+    // A blocking finding can stand independently of that rubric (for example, a red CI check): the Block stands, and
+    // the unread part of the dimension travels with it, so neither surface reads it as fully covered.
+    if (unread !== undefined) {
+      return raw === 'Block'
+        ? { dimension: r.label, ran: true, verdict: raw, rubricNotRead: unread }
+        : { dimension: r.label, ran: false, verdict: 'INCOMPLETE (not run)' }
     }
     const verdict = raw === 'Approve' && !hasEvidence(r.text) ? 'INCOMPLETE (no evidence — claimed Approve)' : raw
     return { dimension: r.label, ran: true, verdict }
@@ -449,16 +462,18 @@ export function auditDimensions(results) {
 export function auditSynthesisInput(results) {
   const rs = Array.isArray(results) ? results : []
   const dims = auditDimensions(rs)
-  const blob = rs
-    .map(
-      (r, i) =>
-        `### ${r.label} (${/** @type {AuditDimension} */ (dims[i]).ran ? /** @type {AuditDimension} */ (dims[i]).verdict : 'INCOMPLETE (not run)'})\n\n${r.text ?? ''}`,
-    )
-    .join('\n\n')
+  const blob = rs.map((r, i) => `### ${r.label} (${shownDimension(/** @type {AuditDimension} */ (dims[i]))})\n\n${r.text ?? ''}`).join('\n\n')
   const notRun = dims.filter(d => !d.ran).map(d => d.dimension)
   const couldNotRun = dims.filter(d => d.ran && d.verdict === 'INCOMPLETE (not run)').map(d => d.dimension)
   const noEvidence = dims.filter(d => d.ran && d.verdict.startsWith('INCOMPLETE (no evidence')).map(d => d.dimension)
-  return { blob, notRun, couldNotRun, noEvidence }
+  const rubricNotRead = dims.filter(d => d.rubricNotRead !== undefined).map(d => d.dimension)
+  return { blob, notRun, couldNotRun, noEvidence, rubricNotRead }
+}
+
+/** A dimension's gated verdict as its header shows it. @param {AuditDimension} d */
+function shownDimension(d) {
+  if (!d.ran) return 'INCOMPLETE (not run)'
+  return d.rubricNotRead === undefined ? d.verdict : `${d.verdict}; rubric not read`
 }
 
 // `synthesized: false` says the consolidation step never delivered. Without it the record read the
@@ -496,6 +511,8 @@ export function buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText, s
   // tell a reader "nothing was checked" when something may have been. This mirrors the Claude engine's
   // noEvidence bucket. Both still make the audit partial below.
   const noEvidence = dimensions.filter(d => d.ran && d.verdict.startsWith('INCOMPLETE (no evidence')).map(d => d.dimension)
+  // Dimensions whose Block stands although their rubric was not read: covered in part, so the audit is partial too.
+  const rubricNotRead = dimensions.filter(d => d.rubricNotRead !== undefined).map(d => d.dimension)
   // Worst-wins ranks INCOMPLETE below Warning, so partial coverage vanishes from the top-level
   // token whenever anything else is worse. The SUFFIXED form is the shape `craft runs retro`
   // already reads (`/INCOMPLETE/i` over the verdict string, severity-first bucketing), so emitting
@@ -506,7 +523,7 @@ export function buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText, s
   // because worst-wins only lifts the all-Approve case to INCOMPLETE by accident. The reader saw the
   // banner, the store said Warning. This also makes the fact reachable — every reader of the store
   // reads `verdict`, and none of them reads `synthesized`.
-  const partial = incomplete.length > 0 || noEvidence.length > 0 || notRun.length > 0 || !synthesized
+  const partial = [incomplete, noEvidence, notRun, rubricNotRead].some(l => l.length > 0) || !synthesized
   const verdict = partial && !/INCOMPLETE/.test(worst) ? `${worst} (INCOMPLETE)` : worst
   return {
     schemaVersion: 1,
@@ -532,7 +549,41 @@ export function buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText, s
     // Dimensions that RAN and claimed a green but showed no `Evidence:` line — demoted by the gate.
     // Kept apart from `incomplete`: this is "verdict not trusted", not "tooling absent".
     noEvidence,
+    // Dimensions that RAN and reported a Block without reading their rubric: the Block stands, the rubric's part of the
+    // dimension was not checked (the path is on the dimension's own entry).
+    rubricNotRead,
   }
+}
+
+/** The record's verdict as the `VERDICT:` token a reader of the report reads. @param {string} verdict */
+function verdictToken(verdict) {
+  if (verdict.startsWith('Block')) return 'BLOCK'
+  if (verdict.startsWith('Warning')) return 'WARNING'
+  return verdict === 'Approve' ? 'APPROVE' : 'INCOMPLETE'
+}
+
+/**
+ * The report an audit returns, held to the record it filed: a report the record agrees with — every dimension
+ * covered, consolidated, and the same verdict — is returned as it came; any other ends with the record's verdict and
+ * what it did not cover, so its last `VERDICT:` line is the record's.
+ * @param {string} report
+ * @param {ReturnType<typeof buildAuditRecord>} record
+ */
+export function reportOfRecord(report, record) {
+  const rubric = record.dimensions.filter(d => d.rubricNotRead !== undefined).map(d => `${d.dimension} (${d.rubricNotRead})`)
+  const gaps = /** @type {[string, string[]][]} */ ([
+    ['Not run', record.notRun],
+    ['Tooling absent', record.incomplete],
+    ['No evidence', record.noEvidence],
+    ['Rubric not read', rubric],
+  ])
+    .filter(([, list]) => list.length > 0)
+    .map(([what, list]) => `- ${what}: ${list.join(', ')}`)
+  if (!record.synthesized) gaps.push('- Not consolidated: the synthesis step did not return a report')
+  if (gaps.length === 0 && parseVerdict(report) === record.verdict) return report
+  const why = 'It is rolled up worst-wins from each dimension’s own result; where the text above says otherwise, this is the audit’s verdict.'
+  const coverage = gaps.length > 0 ? gaps.join('\n') : 'Every dimension ran and showed its work.'
+  return `${report}\n\n---\n\n## Recorded verdict: ${record.verdict}\n\n${why}\n\n${coverage}\n\nVERDICT: ${verdictToken(record.verdict)}`
 }
 
 /**

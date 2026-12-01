@@ -19,6 +19,8 @@ fn the_record_names_the_audit_its_verdict_what_it_left_unread_and_unjudged() {
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
         gate_cut: false,
+        dimensions: None,
+        memory: None,
         phase: Phase::Done,
         pass: 2,
         tasks: Vec::new(),
@@ -39,6 +41,8 @@ fn the_record_names_the_audit_its_verdict_what_it_left_unread_and_unjudged() {
         unjudged: vec![1],
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
+        gone: crate::report::gone::Gone::default(),
     };
     let r = run_record(&s, &sum);
     assert_eq!(
@@ -76,6 +80,8 @@ fn the_record_names_the_native_host_that_started_it_and_claude_code_otherwise() 
         gate: craft_review::gate::Gate::default(),
         seeds: Vec::new(),
         gate_cut: false,
+        dimensions: None,
+        memory: None,
         phase: Phase::Done,
         pass: 1,
         tasks: Vec::new(),
@@ -92,6 +98,8 @@ fn the_record_names_the_native_host_that_started_it_and_claude_code_otherwise() 
         unjudged: Vec::new(),
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
+        gone: crate::report::gone::Gone::default(),
     };
     assert_eq!(run_record(&s, &sum)["runtime"], "claude-code");
     s.args.runtime = Some("pi".into());

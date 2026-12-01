@@ -7,12 +7,14 @@ use crate::batch::Tracked;
 use crate::kind::AuditKind;
 use crate::state::Task;
 
+mod dimension;
 mod rendered;
 
 pub(super) fn ctx(root: Option<String>) -> PromptContext {
     PromptContext {
         repo: "/the/repo".into(),
         craft_root: root,
+        installed_only: true,
         ..PromptContext::default()
     }
 }
@@ -100,18 +102,39 @@ fn a_written_task_points_at_the_skill_files_it_names_and_at_saying_it_could_not_
         lens: "safety".into(),
         batch: 0,
     };
-    let task = Task::new(
+    let mut task = Task::new(
         "l".into(),
         "l".into(),
-        prompt,
+        prompt.clone(),
         Model::Opus,
         lens_schema().unwrap(),
         kind,
     );
+    super::rubric::bind(&c, &mut task, &prompt);
     let w = written(&c, &task).unwrap();
     assert!(
         w.contains("SKILL FILES:") && w.contains("skills/rust-review/SKILL.md"),
         "{w}"
     );
     assert!(w.contains("couldNotLook"), "{w}");
+}
+
+#[test]
+fn an_audit_without_its_installation_does_not_offer_other_rubric_copies() {
+    let c = ctx(None);
+    let mut task = Task::new(
+        "d".into(),
+        "d".into(),
+        "Load the rust-testing skill.".into(),
+        Model::Opus,
+        lens_schema().unwrap(),
+        AuditKind::Dimension {
+            name: "rust-tests-cov".into(),
+        },
+    );
+    super::rubric::bind(&c, &mut task, "");
+    let text = written(&c, &task).unwrap();
+    assert!(!text.contains("CLAUDE_PLUGIN_ROOT"), "{text}");
+    assert!(text.contains("INCOMPLETE"), "{text}");
+    assert!(text.contains("only from the craft installation"), "{text}");
 }

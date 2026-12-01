@@ -23,6 +23,9 @@ pub(super) struct Read<'a> {
     pub(super) dynamics: Vec<(usize, Import)>,
     /// The first specifier written with an escape, as written.
     pub(super) escaped: Option<String>,
+    /// The first `import()` argument that is no literal the scan can read (a name, an expression, a template with a
+    /// substitution or an escape), as written: the module it loads cannot be known, so it cannot be packaged.
+    pub(super) unreadable: Option<String>,
 }
 
 impl<'a> Read<'a> {
@@ -34,6 +37,7 @@ impl<'a> Read<'a> {
             statics: Vec::new(),
             dynamics: Vec::new(),
             escaped: None,
+            unreadable: None,
         }
     }
 
@@ -65,6 +69,35 @@ impl<'a> Read<'a> {
         let raw = self.of(node);
         let inner = raw.get(1..raw.len().checked_sub(1)?)?;
         (!inner.is_empty()).then(|| inner.to_owned())
+    }
+
+    /// A template literal of plain text alone, by its value: no substitution and no escape, so it is its source text.
+    fn template(&self, node: Node<'_>) -> Option<String> {
+        let mut cursor = node.walk();
+        if node
+            .named_children(&mut cursor)
+            .any(|c| c.kind() != "string_fragment")
+        {
+            return None;
+        }
+        let raw = self.of(node);
+        let inner = raw.get(1..raw.len().checked_sub(1)?)?;
+        (!inner.is_empty()).then(|| inner.to_owned())
+    }
+
+    /// The specifier an `import()` argument names; one the scan cannot read is kept aside to be refused.
+    fn specifier(&mut self, arg: Node<'_>) -> Option<String> {
+        if arg.kind() == "string" {
+            return self.literal(arg);
+        }
+        let read = (arg.kind() == "template_string")
+            .then(|| self.template(arg))
+            .flatten();
+        if read.is_none() {
+            let written = self.of(arg).to_owned();
+            self.unreadable.get_or_insert(written);
+        }
+        read
     }
 
     /// Whether the statement is `import type …` or `export type … from`.
@@ -134,7 +167,7 @@ impl<'a> Read<'a> {
         }
     }
 
-    /// `import('<literal>')` or `import('<literal>', <options>)`: a plain string first, comments aside.
+    /// `import(<specifier>)` or `import(<specifier>, <options>)`, comments aside: a string or a plain template first.
     fn dynamic(&mut self, node: Node<'_>) {
         let Some(callee) = node.child_by_field_name("function") else {
             return;
@@ -153,7 +186,7 @@ impl<'a> Read<'a> {
         if !(1..=2).contains(&given.len()) {
             return;
         }
-        if let Some(spec) = given.first().and_then(|a| self.literal(*a)) {
+        if let Some(spec) = given.first().and_then(|a| self.specifier(*a)) {
             let import = self.import(spec, !Self::in_type(node));
             self.dynamics.push((node.start_byte(), import));
         }

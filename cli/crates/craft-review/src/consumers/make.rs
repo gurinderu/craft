@@ -19,6 +19,16 @@ impl Consumers {
     }
 }
 
+/// Where the graph's index locks are kept: beside the profiles, `~/.craft/cbm-locks` for a
+/// review's `~/.craft/projects`; a scratch directory with none.
+pub(super) fn locks_beside(projects: Option<&Path>) -> std::path::PathBuf {
+    projects
+        .and_then(Path::parent)
+        .map_or_else(crate::consumers::cbm::scratch_locks, |h| {
+            h.join("cbm-locks")
+        })
+}
+
 /// The list for the change of the checkout `cwd` is in, the code graph asked when the reviewer's
 /// profiles in `projects` say it answers, its name search and the graph's questions run until
 /// `cancel` is; a list that says why it was not built when the checkout's top cannot be read.
@@ -29,12 +39,7 @@ pub fn of_checkout(
     diff: &crate::git::Diff,
     cancel: &Cancel,
 ) -> Consumers {
-    // Beside the profiles, `~/.craft/cbm-locks` for a review's `~/.craft/projects`.
-    let locks = projects
-        .and_then(Path::parent)
-        .map_or_else(crate::consumers::cbm::scratch_locks, |h| {
-            h.join("cbm-locks")
-        });
+    let locks = locks_beside(projects);
     match crate::git::toplevel(cwd) {
         Ok(top) => {
             let graph = (graph_found(projects, &top, probe), locks.as_path(), metrics);
@@ -126,4 +131,20 @@ fn build_until(
     out.unlisted = found.unlisted;
     out.unreadable = found.unreadable;
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::locks_beside;
+
+    #[test]
+    fn the_index_locks_sit_beside_the_profiles_or_in_a_scratch_directory_without_them() {
+        assert_eq!(
+            locks_beside(Some(Path::new("/h/.craft/projects"))),
+            Path::new("/h/.craft/cbm-locks")
+        );
+        assert_eq!(locks_beside(None), crate::consumers::cbm::scratch_locks());
+    }
 }

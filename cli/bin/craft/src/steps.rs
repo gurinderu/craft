@@ -613,7 +613,7 @@ pub(crate) fn status_step(run: &Path) -> Result<Value> {
 }
 
 /// A `--recall-degraded` text: refused when nothing but whitespace and control characters.
-fn recall_note(s: &str) -> Result<String, String> {
+pub(crate) fn recall_note(s: &str) -> Result<String, String> {
     if s.chars().any(|c| !c.is_control() && !c.is_whitespace()) {
         Ok(s.to_owned())
     } else {

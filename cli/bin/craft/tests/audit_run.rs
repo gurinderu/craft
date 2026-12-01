@@ -7,6 +7,9 @@ mod common;
 mod degraded;
 #[path = "audit_run/delegate.rs"]
 mod delegate;
+#[cfg(unix)]
+#[path = "audit_run/dimensions.rs"]
+mod dimensions;
 #[path = "audit_run/events.rs"]
 mod events;
 #[path = "audit_run/fixture.rs"]
@@ -27,6 +30,8 @@ mod late;
 #[cfg(unix)]
 #[path = "audit_run/listing.rs"]
 mod listing;
+#[path = "audit_run/memory.rs"]
+mod memory;
 #[path = "audit_run/output.rs"]
 mod output;
 #[path = "audit_run/passes.rs"]
@@ -34,6 +39,8 @@ mod passes;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[path = "audit_run/stdin.rs"]
+mod stdin;
 #[path = "../../../test-support/stream.rs"]
 mod stream;
 #[cfg(target_os = "linux")]
@@ -128,7 +135,20 @@ fn a_budget_cut_pass_is_incomplete_until_resumes_read_every_file() {
         }
         b.expect(&out, 1);
     }
-    assert!(b.calls().iter().all(|c| c["kind"] == "lens"));
+    // The budget buys lens agents alone: the dimensions run outside it, once, in the first pass.
+    let calls = b.calls();
+    assert!(
+        calls
+            .iter()
+            .all(|c| c["kind"] == "lens" || c["kind"] == "dimension" || c["kind"] == "recall")
+    );
+    let dimensions = calls.iter().filter(|c| c["kind"] == "dimension").count();
+    assert_eq!(dimensions, 4, "each language-independent dimension once");
+    assert_eq!(
+        calls.iter().filter(|c| c["kind"] == "recall").count(),
+        1,
+        "one recall across all passes"
+    );
 }
 
 #[test]

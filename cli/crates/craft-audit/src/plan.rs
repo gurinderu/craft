@@ -14,6 +14,10 @@ use crate::kind::AuditKind;
 use crate::scout::Scouted;
 use crate::state::Task;
 
+mod gone;
+
+pub use gone::{no_profile, resolve};
+
 /// One lens over one batch of a profile's part.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Job {

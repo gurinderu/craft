@@ -5,8 +5,8 @@
 // rust-reviewer (no per-crate / inter-crate-contract fan-out); see integrations/opencode/README.md parity caveats.
 import type { Host } from './host.ts'
 import { fanOut, runAnswering } from './orchestrator.ts'
-import { auditRubrics, type AuditJob } from './rubric.ts'
-import { auditSynthesisInput, buildAuditRecord, hasVerdictLine, writeRecord, EVIDENCE_MARKER } from './run-record.mjs'
+import { auditRubric, type AuditJob } from './rubric.ts'
+import { auditSynthesisInput, buildAuditRecord, hasVerdictLine, reportOfRecord, writeRecord, EVIDENCE_MARKER } from './run-record.mjs'
 
 // Every dimension — and the synthesis — ends with ONE machine-readable line from a closed
 // vocabulary. run-record.mjs's parseVerdict() reads the LAST such line, which is what keeps a
@@ -133,12 +133,12 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
   // it per job would be ten chances to forget one, and the one forgotten is the one that reports
   // Approve on a dead session. The predicate comes FROM the parser that will later read the same
   // line, so the gate and the reader cannot disagree about what an answer looks like.
-  const { ready, notRun: missingRubrics } = auditRubrics(jobs)
+  // Each check's rubric is looked up for that check alone: one that needs none starts at once, and a lookup that stalls
+  // or fails leaves only the checks that depend on it not run.
   const results = await fanOut(
     ctx,
-    ready.map(j => ({ ...j, answered: hasVerdictLine, requires: 'VERDICT: line' })),
+    jobs.map(j => auditRubric(j).then(r => ('prompt' in r ? { ...r, answered: hasVerdictLine, requires: 'VERDICT: line' } : r))),
   )
-  results.push(...missingRubrics)
 
   // Synthesize through a fresh child session (no agent → the session's default model/persona).
   // The blob and the coverage buckets come from auditSynthesisInput — the SAME evidence gate
@@ -147,22 +147,23 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
   // header carries its GATED verdict: a self-reported green with no `Evidence:` line reads as its demoted
   // INCOMPLETE here, not as a clean green. A dispatcher-detected death and a dimension's own not-run
   // self-report are the same fact to a reader — both surface as `INCOMPLETE (not run)`.
-  const { blob, notRun, couldNotRun, noEvidence } = auditSynthesisInput(results)
+  const { blob, notRun, couldNotRun, noEvidence, rubricNotRead } = auditSynthesisInput(results)
   // The blob ends with whatever VERDICT: line the LAST dimension wrote — commonly APPROVE. Handing
   // it over as the report when synthesis dies therefore hands the reader an approval nobody made.
   // The run record was already safe (worst-wins over dimensions); the text a human reads was not.
   const unsynthesized = (why: string) =>
-    `## ⚠️ INCOMPLETE (not run) — the audit was not consolidated\n\n${why}\n\nThe synthesis step did not return a report, so what follows is the raw per-dimension output. Nothing here is an approval: read each dimension's own verdict below, and note that any \`VERDICT:\` line at the very end belongs to the last dimension, not to the audit.\n\n${blob}`
+    `## ⚠️ INCOMPLETE (not run) — the audit was not consolidated\n\n${why}\n\nThe synthesis step did not return a report, so what follows is the raw per-dimension output. Nothing here is an approval: read each dimension's own verdict below; the audit's own verdict is the recorded one at the very end.\n\n${blob}`
   const synthPrompt = `You are consolidating a Rust audit. Below are the per-dimension results. Produce ONE markdown report — do not invent findings, only merge what is given:
 
 1. An **overall verdict** line — the worst case across dimensions. If any dimension's verdict LEADS with \`INCOMPLETE\` — it never executed or its tooling was absent (\`INCOMPLETE (not run)\`), or it claimed a green while showing no work (\`INCOMPLETE (no evidence …)\`) — the overall verdict line MUST contain the string \`INCOMPLETE\`.
-2. A **dimension → verdict** table, one row per dimension. A dimension listed under COULD NOT RUN below gets the verdict \`INCOMPLETE (not run)\` — written exactly that way, with a note naming what was missing. A dimension listed under NO EVIDENCE below gets \`INCOMPLETE (no evidence)\` — it claimed a green but showed no \`Evidence:\` line, so its verdict is not trusted (the tool may have run, so do NOT call it tooling-absent). NEVER render either as Approve or as a blank or green cell: a reader must be able to tell "ran, found nothing" from "never ran" from "claimed clean but showed nothing", and these exact strings are the ones that are machine-read.
+2. A **dimension → verdict** table, one row per dimension. A dimension listed under COULD NOT RUN below gets the verdict \`INCOMPLETE (not run)\` — written exactly that way, with a note naming what was missing. A dimension listed under NO EVIDENCE below gets \`INCOMPLETE (no evidence)\` — it claimed a green but showed no \`Evidence:\` line, so its verdict is not trusted (the tool may have run, so do NOT call it tooling-absent). NEVER render either as Approve or as a blank or green cell: a reader must be able to tell "ran, found nothing" from "never ran" from "claimed clean but showed nothing", and these exact strings are the ones that are machine-read. A dimension listed under RUBRIC NOT READ below keeps the verdict it reported, with a note that its rubric was not read, so that part of it was not checked.
 3. **Findings by severity** (Critical first), each tagged with its dimension and location + a one-line fix direction.
 4. A short **"Fix first"** list of the highest-leverage items.
 
 NOT RUN (the agent failed, was skipped or reported an unread rubric; use INCOMPLETE (not run) even if its raw output claims a pass): ${notRun.length ? notRun.join(', ') : 'none'}
 COULD NOT RUN (reported back, but its tooling was absent so nothing was checked; treat as uncovered, never a pass): ${couldNotRun.length ? couldNotRun.join(', ') : 'none'}
 NO EVIDENCE (claimed a green but showed no work, so the verdict is not trusted — the tool may have run; treat as uncovered, never a pass, but do NOT assert its tooling was absent): ${noEvidence.length ? noEvidence.join(', ') : 'none'}
+RUBRIC NOT READ (reported a Block without reading its rubric: the Block stands, the rubric's part was not checked): ${rubricNotRead.length ? rubricNotRead.join(', ') : 'none'}
 
 RESULTS:
 ${blob}${VERDICT_RULE}`
@@ -193,6 +194,9 @@ ${blob}${VERDICT_RULE}`
   // The record is told the synthesis died, rather than left to infer it from text: the fallback
   // report embeds the dimension blob, so reading a verdict out of it picks up the LAST dimension's
   // line and files an Approve for a run that was never consolidated.
-  await writeRecord(ctx, buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText: report, synthesized: synthesis.ok }))
-  return report
+  // The reader is handed what the record says: a report the record does not agree with ends with the record's verdict
+  // and what it did not cover, a model's passing consolidation of an incomplete or blocked audit included.
+  const record = buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText: report, synthesized: synthesis.ok })
+  await writeRecord(ctx, record)
+  return reportOfRecord(report, record)
 }

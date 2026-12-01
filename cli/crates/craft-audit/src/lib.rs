@@ -7,12 +7,15 @@
 //! of a file's profile that judges code as it stands ([`lenses`]) reads each batch whole, as many
 //! of those agents as the run's budget buys ([`plan`]); the findings at Medium and above
 //! are verified, the rest held apart by count ([`pool`]); the report says what was read and what
-//! was not ([`report`]), and the run files one record ([`record`]). Its tasks' kinds ([`kind`]),
+//! was not ([`report`]), and the run files one record ([`record`]). Beside the lenses, the
+//! dimensions each judge the whole scope once ([`dimensions`]). Its tasks' kinds ([`kind`]),
 //! prompts ([`prompts`]), state between steps ([`state`]) and steps ([`step`]).
 
 pub mod batch;
+pub mod dimensions;
 pub mod kind;
 pub mod lenses;
+pub mod memory;
 pub mod plan;
 pub mod pool;
 pub mod prompts;

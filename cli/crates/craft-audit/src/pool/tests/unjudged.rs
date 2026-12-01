@@ -11,7 +11,7 @@ fn a_finding_is_unjudged_until_an_answered_verifier_gives_its_place_a_verdict() 
         pooled("rust", "Medium"),
         pooled("rust", "Low"),
     ];
-    assert_eq!(unjudged(&p, &[]), [0, 1]);
+    assert_eq!(unjudged(&p, &[], &[]), [0, 1]);
     let tasks = [
         task(
             verify(vec![1]),
@@ -20,7 +20,7 @@ fn a_finding_is_unjudged_until_an_answered_verifier_gives_its_place_a_verdict() 
         ),
         task(verify(vec![0]), TaskState::Failed, None),
     ];
-    assert_eq!(unjudged(&p, &tasks), [0]);
+    assert_eq!(unjudged(&p, &tasks, &[]), [0]);
     assert_eq!(verdict(&tasks, 1).unwrap()["refuted"], true);
     // A verdict is read at the finding's place in its verifier's batch, not at its pool index.
     let shifted = [task(
@@ -28,13 +28,13 @@ fn a_finding_is_unjudged_until_an_answered_verifier_gives_its_place_a_verdict() 
         TaskState::Answered,
         Some(json!({"verdicts": [vote(1, true)]})),
     )];
-    assert_eq!(unjudged(&p, &shifted), [0]);
+    assert_eq!(unjudged(&p, &shifted, &[]), [0]);
     let pending = [task(
         verify(vec![0]),
         TaskState::Pending,
         Some(json!({"verdicts": [vote(0, true)]})),
     )];
-    assert_eq!(unjudged(&p, &pending), [0, 1]);
+    assert_eq!(unjudged(&p, &pending, &[]), [0, 1]);
 }
 
 #[test]
@@ -61,9 +61,10 @@ fn a_medium_its_harm_would_cap_to_low_is_still_unjudged_when_its_verifier_died()
     let p = [Pooled {
         profile: "rust".into(),
         finding: f,
+        superseded: false,
     }];
     let dead = [task(verify(vec![0]), TaskState::Failed, None)];
-    assert_eq!(unjudged(&p, &dead), [0]);
+    assert_eq!(unjudged(&p, &dead, &[]), [0]);
     assert_eq!(batches(&p, &dead), [("rust".to_owned(), vec![0])]);
 }
 

@@ -1,5 +1,5 @@
 //! The module specifiers a JavaScript or TypeScript module loads at run time, read from its syntax tree: static
-//! imports and re-exports (not type-only ones, which compile away), literal dynamic `import()`s, and the `import()`s
+//! imports and re-exports (not type-only ones, which compile away), dynamic `import()`s of a literal, and the `import()`s
 //! a comment names (`JSDoc` types, which a type checker resolves, so the module must be there).
 
 use regex::Regex;
@@ -39,7 +39,7 @@ pub fn value_imports_of(file: &str, text: &str) -> Result<Vec<String>, String> {
 /// The imports `text` (the module `file`) names, as `value_imports_of` orders them; every one in a declaration file,
 /// in a comment or in a type position is type-only. Refused when its syntax tree has an error, as an import in the
 /// part not read would go unseen, and when a specifier is written with an escape, as its source spelling is not the
-/// name the runtime resolves.
+/// name the runtime resolves, and when an `import()` names its module by anything but a literal.
 pub fn imports_of(file: &str, text: &str) -> Result<Vec<Import>, String> {
     let mut parser = Parser::new();
     parser
@@ -61,6 +61,11 @@ pub fn imports_of(file: &str, text: &str) -> Result<Vec<Import>, String> {
     if let Some(spec) = read.escaped {
         return Err(format!(
             "{file}: the module specifier {spec} is written with an escape; write it plainly"
+        ));
+    }
+    if let Some(written) = read.unreadable {
+        return Err(format!(
+            "{file}: import({written}) names no module the scan can read; write it as a plain string"
         ));
     }
     read.dynamics.sort_by_key(|(at, _)| *at);
