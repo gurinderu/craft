@@ -169,9 +169,12 @@ pub(crate) fn write_proven(
             return Ok(held);
         }
         // Under the lock: another filing of the same identity, or a proven one, filed it already —
-        // or it waits in an intent retained over a conflict, and a second copy would collide with it.
+        // the index first, as `recovered_holding` reads it — or it waits in an intent retained over
+        // a conflict, and a second copy would collide with it.
         let own = crate::identity::of(&raw);
-        if let Some(w) = own.and_then(|id| filing::intended(&w.store, id)) {
+        let by_identity = own.and_then(|id| crate::identity::filed(&w.store, id));
+        let waits = || own.and_then(|id| filing::intended(&w.store, id));
+        if let Some(w) = by_identity.is_none().then(waits).flatten() {
             return Ok((
                 w.intent,
                 w.record,
@@ -181,7 +184,6 @@ pub(crate) fn write_proven(
                 },
             ));
         }
-        let by_identity = own.and_then(|id| crate::identity::filed(&w.store, id));
         let proven = || {
             proof
                 .as_ref()

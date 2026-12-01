@@ -189,3 +189,23 @@ fn a_plain_write_whose_own_record_waits_in_a_retained_intent_is_refused_never_sa
     assert_eq!(details(d.path()), 1);
     assert!(indexed(d.path()).is_empty());
 }
+
+#[test]
+fn an_identity_the_index_names_answers_filed_though_an_intent_of_it_waits() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
+    killed_as("intent", d.path(), Some("run-1#1"));
+    let (_, detail) = intent(d.path());
+    std::fs::write(&detail, r#"{"a":"a later writer"}"#).unwrap();
+    // The same identity's record already in the index, filed under another name.
+    let row =
+        r#"{"ts":"2026-12-01T10-00-00Z","kind":"workflow","name":"review","filingId":"run-1#1"}"#;
+    let filed = d.path().join("2026-12-01T10-00-00Z-workflow-review.json");
+    std::fs::write(&filed, row).unwrap();
+    std::fs::write(d.path().join("index.jsonl"), format!("{row}\n")).unwrap();
+    let own = raw().with(crate::identity::FIELD, Js::str("run-1#1"));
+    let got = crate::write::write_record(&own, &writing(d.path()), &GitId::default(), None);
+    assert_eq!(got.unwrap().0, filed, "the index answers before the intent");
+    let (file, stand) = beside(d.path(), "run-1#1");
+    assert_eq!((file, stand), (filed, Stand::Held), "and so does `unless`");
+}
