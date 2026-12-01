@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Taken, memo, noted, noting, observed, planned, submitted, submitting};
+use super::{HostError, Taken, memo, noted, noting, observed, planned, submitted, submitting};
 
 const RUST: &str = "craft:rust-reviewer";
 const MISSING: &str = "Error: Agent type 'craft:rust-reviewer' not found";
@@ -254,14 +254,21 @@ fn notes_landing_together_keep_every_observation() {
     let notes = noted::kept(d.path());
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].starts_with("round 1: 80 task(s)"), "{notes:?}");
-    assert!(!super::lock::file(d.path()).exists());
+    drop(super::lock::bounded(
+        std::time::Duration::from_millis(50),
+        || super::lock::hold(d.path()).unwrap(),
+    ));
 }
 
 #[test]
 fn a_submit_with_nothing_observed_writes_nothing() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!(submitting(d.path(), None, false).unwrap(), Taken::default());
-    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
+    let left: Vec<_> = std::fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(left, [super::lock::file(d.path())], "only the run's lock");
 }
 
 /// Observations the binary cannot read, each as the driver could send them: not JSON, not their
@@ -355,4 +362,30 @@ fn a_submit_whose_memo_cannot_be_saved_goes_on_and_says_so() {
         1,
         "the round's note still kept"
     );
+}
+
+#[test]
+fn a_submit_and_a_note_wait_for_the_runs_lock_and_refuse_at_its_bound() {
+    let d = tempfile::tempdir().unwrap();
+    let held = super::lock::hold(d.path()).unwrap();
+    let wait = std::time::Duration::from_millis(50);
+    let fell = json!([{"id": "a", "on": "named", "agent": RUST, "got": "empty"}, {"id": "a", "on": "default", "agent": RUST}]);
+    let submit = super::lock::bounded(wait, || {
+        submitting(d.path(), Some(&obs(1, fell.clone())), false)
+    });
+    assert!(matches!(submit, Err(HostError::Handoff(_))), "{submit:?}");
+    let note = super::lock::bounded(wait, || {
+        noting(d.path(), Some(&obs(1, fell.clone())), &[], &[])
+    });
+    assert!(matches!(note, Err(HostError::Handoff(_))), "{note:?}");
+    assert!(
+        !observed::file(d.path()).exists(),
+        "neither wrote past the lock"
+    );
+    assert!(
+        !noted::file(d.path()).exists(),
+        "neither wrote past the lock"
+    );
+    drop(held);
+    submitting(d.path(), Some(&obs(1, fell)), false).unwrap();
 }
