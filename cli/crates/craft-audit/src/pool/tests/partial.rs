@@ -76,7 +76,7 @@ fn a_partial_answer_repeating_an_earlier_partial_answers_finding_counts_it_once(
     assert_eq!(stands(&tasks), [true, false, true]);
     let scout = crate::report::tests::state(&["src/a.rs"]).scout;
     let p = pool(&[], &tasks, &scout);
-    assert_eq!(unjudged(&p, &tasks), [2]);
+    assert_eq!(unjudged(&p, &tasks, &[]), [2]);
     assert_eq!(settle(&p, &tasks).len(), 2);
 }
 

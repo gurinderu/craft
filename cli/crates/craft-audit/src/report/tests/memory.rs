@@ -57,17 +57,18 @@ fn sifted(findings: &[Value], verifiers: Vec<Task>, aside: &[&str]) -> AuditStat
     let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
     let all = crate::pool::settle(&pool, &s.tasks);
     let refuted = |f: &Value| f["tier"] == "refuted";
-    let kept = all
-        .iter()
-        .filter(|f| !refuted(f) && !aside.iter().any(|t| f["title"] == *t));
-    s.memory = Some(AuditMemory {
+    let set_aside = |f: &&Value| aside.iter().any(|t| f["title"] == *t);
+    let kept = all.iter().filter(|f| !refuted(f) && !set_aside(f));
+    let mut m = AuditMemory {
         findings: kept
             .chain(all.iter().filter(|f| refuted(f)))
             .cloned()
             .collect(),
         complete: true,
         ..AuditMemory::default()
-    });
+    };
+    m.inner.set_aside = all.iter().filter(set_aside).cloned().collect();
+    s.memory = Some(m);
     s
 }
 

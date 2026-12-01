@@ -133,7 +133,7 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
     let groups = if prompts::root::unrooted(s) {
         Vec::new()
     } else {
-        pool::batches(&found, &s.tasks)
+        pool::batches(&found, &s.tasks, pool::set_aside(s))
     };
     let ctx = prompts::context(s);
     let schema = prompts::verify_schema()?;

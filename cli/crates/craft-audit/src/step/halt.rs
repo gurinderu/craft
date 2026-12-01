@@ -90,7 +90,8 @@ pub(super) fn finished_again(
     let red = s.gate.exit().is_some();
     let unread = !plan::unanswered(plan::jobs(&s.scout, &profiles), &s.tasks).is_empty();
     let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
-    let unjudged = !crate::pool::unjudged(&pool, &s.tasks).is_empty();
+    let aside = crate::pool::set_aside(s);
+    let unjudged = !crate::pool::unjudged(&pool, &s.tasks, aside).is_empty();
     let dimension = crate::dimensions::said(s)
         .iter()
         .any(crate::dimensions::Said::open);

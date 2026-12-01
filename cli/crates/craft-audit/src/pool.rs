@@ -13,9 +13,12 @@ use crate::dimensions::UNUSED_CRATES;
 use crate::kind::AuditKind;
 use crate::state::Task;
 
+mod aside;
 mod gather;
 mod settle;
 
+use aside::same;
+pub use aside::{reported, set_aside};
 pub use gather::pool;
 pub use settle::settle;
 
@@ -72,13 +75,15 @@ pub fn verdict(tasks: &[Task], i: usize) -> Option<&Value> {
 
 /// The pooled findings a verifier must judge — at Medium and above as their lens rated them, the
 /// severity that routes them, before their harm caps it — that no verifier gave a verdict: none
-/// was handed them yet, or theirs died. The report, the finished step and the resume read this one
-/// list.
+/// was handed them yet, or theirs died — less those the last memory sift set aside (`aside`,
+/// [`set_aside`]), which need none. The report, the finished step, the resume and the verifiers it
+/// hands out read this one list.
 #[must_use]
-pub fn unjudged(pool: &[Pooled], tasks: &[Task]) -> Vec<usize> {
+pub fn unjudged(pool: &[Pooled], tasks: &[Task], aside: &[Value]) -> Vec<usize> {
     pool.iter()
         .enumerate()
         .filter(|(i, p)| !p.superseded && verified(&p.finding) && verdict(tasks, *i).is_none())
+        .filter(|(_, p)| !aside.iter().any(|a| same(a, &p.finding)))
         .map(|(i, _)| i)
         .collect()
 }
@@ -95,10 +100,10 @@ fn pending(tasks: &[Task], i: usize) -> bool {
 /// with its profile: a Critical or High finding alone, Medium ones and lower candidates of a profile
 /// up to [`BATCH_SIZE`] together.
 #[must_use]
-pub fn batches(pool: &[Pooled], tasks: &[Task]) -> Vec<(String, Vec<usize>)> {
+pub fn batches(pool: &[Pooled], tasks: &[Task], aside: &[Value]) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     let mut medium: Vec<(String, Vec<usize>)> = Vec::new();
-    let unjudged = unjudged(pool, tasks);
+    let unjudged = unjudged(pool, tasks, aside);
     for (i, p) in pool.iter().enumerate() {
         if !unjudged.contains(&i) || pending(tasks, i) {
             continue;
