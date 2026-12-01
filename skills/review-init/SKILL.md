@@ -1,7 +1,7 @@
 ---
 name: review-init
 description: >-
-  Your own review profile of a repository for the craft CLI review — `craft init` — kept outside it (~/.craft/projects/<id>/review.toml), never committed. Integration points: the external systems this code talks to over the network or its API (kube-ovn, a cloud API), each with its source git URL and deployed tag or commit; it proposes the project memory's `external` records to confirm. CI map: which GitHub CI check runs clippy, tests, fmt or the build, on a command quoted from the workflow or its recipe — read when the gate cannot build. Lens composition: lenses held to the first round or turned off, offered by what they found here. Use before a repository's first review, on `not recorded: <system>`, when a deployed version changes, when the gate's build signal is unknown or its CI map missing or stale, or to turn off a lens that finds nothing. Triggers: craft init, set up my review profile, integration points, CI map, turn off a lens. Not for library dependencies, nor the project's shared memory (memory).
+  Your own review profile of a repository for the craft CLI review — `craft init` — in ~/.craft/projects/<id>/review.toml, never committed. Integration points: the external systems this code talks to (kube-ovn), each with its source git URL and deployed tag or commit; it proposes the project memory's `external` records to confirm. CI map: which GitHub CI check runs clippy, tests, fmt or the build, by the workflow's command — read when the gate cannot build. Lenses held to the first round or turned off, by what they found here. Project properties: published library, rule files, controllers, security paths, contracts. Use before a repository's first review, on `not recorded: <system>`, when a deployed version changes, when the gate's build signal is unknown or its CI map missing, or to turn off a lens that finds nothing. Triggers: craft init, set up my review profile, integration points, CI map, turn off a lens, mark security paths. Not for library dependencies, nor the project's shared memory (memory).
 ---
 
 # review-init — your review profile of a repository
@@ -47,7 +47,7 @@ them. With nothing recalled, drop the heredoc and `--memory-externals -`. A loca
 --release` in craft's `cli/`) can stand for `$CRAFT_BIN`. It prints one JSON object: `profile`
 (the file's path, outside the repository), `exists`, `integrations` (what the profile holds now:
 `name`, `repo`, `ref`), `memory`, `discovery`, `ci` (the CI map the profile holds now),
-`ciCandidates`, `lenses`, `mutants`, `codeGraph` (the code graph the profile holds) and `codeGraphSays`. It writes
+`ciCandidates`, `lenses`, `mutants`, `project`, `codeGraph` (the code graph the profile holds) and `codeGraphSays`. It writes
 nothing. Tell the user `codeGraphSays` as it is, in one line: whether codebase-memory answers,
 so the review indexes the checkout it reads and adds the graph's callers to the consumers list.
 
@@ -201,7 +201,8 @@ is still checked by a release's full review.
 
 ## 3d. The mutants of a change: show, then ask
 
-On a Rust change whose gate passed, a review runs `cargo mutants --in-diff` over the change beside
+On a Rust change whose gate's checks passed (a seed tool that did not answer leaves its track
+unknown and does not stop them), a review runs `cargo mutants --in-diff` over the change beside
 its lenses, where the gate's cargo runs, and its report says whether they ran and why not —
 cargo-mutants not installed included. `init` does not look for cargo-mutants itself. `mutants`
 says what the profile holds: `off` (they do not run on this repository), `budgetSecs` (how long
@@ -209,6 +210,25 @@ they may run; `null` or `0` is the review's `defaultBudgetSecs`), `flags` (the `
 `--mutants-budget` that write it again) and `unread` (why the section could not be read; a review
 then takes the defaults, and the next write replaces what is stored — say so before writing). Ask the reviewer in one line whether to keep it, turn the mutants off, or
 give them another budget; with nothing held and nothing asked for, say so and go on.
+
+## 3e. The project's properties: show, then ask
+
+`project` says what a review takes as given about the repository, so its scout need not guess it
+on every run:
+
+- `held` — what the profile holds: `library` (a published library, or not), `rules` (the rule
+  files the lenses are handed), `controllers` (the reconciler lens runs on every change),
+  `security_paths` (a change under one is security-sensitive) and `contracts` (a change to one
+  takes the compat lens), each a path or a glob; `flags` writes them again; `unread` says why the
+  section could not be read, and then a review takes its scouts' answers alone.
+- `offered` — what the tracked files say, each with the files it was read from: `library`,
+  `rules`, `controllers`, and `security_paths`, the directories named for security (`auth`,
+  `crypto`, `secrets` and the like; vendored code aside). No contract is offered: the ones craft knows it applies
+  anyway; the reviewer names any other. `offeredUnread` says why the files could not be listed.
+
+`library` and `rules` set aside what the scout says, either way; the other three only add risk —
+nothing here makes a change less sensitive or takes a lens away. Ask the reviewer in words, one
+numbered list: each offer with its files, and each held entry, to confirm, correct or drop.
 
 ## 4. Write
 
@@ -219,11 +239,13 @@ give them another budget; with nothing held and nothing asked for, say so and go
   --ci '{"check":"Rust","signal":"clippy","command":"cargo clippy --all-targets -- -D warnings","workflow":".github/workflows/ci.yml","sources":[]}' \
   --ci '{"check":"lint","signal":"clippy","command":"cargo clippy --workspace -- -D warnings","workflow":".github/workflows/ci.yml","sources":["justfile"]}' \
   --lens 'rust:money=off' --lens 'general:concurrency=first-round' \
-  --mutants-budget 900
+  --mutants-budget 900 \
+  --library no --rule AGENTS.md --security-path src/auth
 ```
 
 `--write` replaces the whole list: pass every point to keep, the ones already there included.
-The same holds for the CI map, one `--ci` per entry to keep, and for the mutants — `mutants.flags` as printed to keep them, none for the defaults; a budget
+The same holds for the CI map, one `--ci` per entry to keep, and for the project's properties — `project.flags` as printed to keep them (`--no-rules` for no rule file), none for none; a
+path is trimmed of a leading `./` and a trailing `/`, and one named twice is refused — and for the mutants — `mutants.flags` as printed to keep them, none for the defaults; a budget
 beside `--mutants off` is refused — and for the lenses: one `--lens` per
 entry to keep, a held one as `held` prints it — a write with none leaves the profile with no
 composition. A lens entry a review would refuse (the security or a safety lens, the concurrency
@@ -242,13 +264,13 @@ local `uses:` it does not list, or whose `hashes` miss one of its files, is refu
 is written.
 At most 8; a name is letters, digits, `.`, `_` or `-`. A confirmed memory record goes in as its
 `point`, as printed. A refused point is named on stderr and nothing is written; so is a profile
-written by a craft of another format. Report the file's path, the points, the CI map entries, the lenses and the mutants written,
+written by a craft of another format. Report the file's path, the points, the CI map entries, the lenses, the mutants and the project's properties written,
 and `codeGraphSays` in one line.
 
 ## Allowing the review's commands
 
 In Claude Code the review engine runs the binary through its service agent (`craft:engine-service`)
-in the harness's Bash: `<binary> review start | submit | status | gate | comment`, `<binary>` the
+in the harness's Bash: `<binary> review start | submit | status | note | gate | comment`, `<binary>` the
 path step 2 printed (`~/.craft/bin/<version>/craft`). Under auto mode or a strict permission set
 the harness may refuse one mid-run; the review then stops `INCOMPLETE`, names the refused command
 and the rule meant to allow it, `Bash(<binary> review:*)`, and keeps the run's steps. A plugin cannot
@@ -260,17 +282,20 @@ rule is added again after each plugin update.
 
 ## The mutants section
 
-On a Rust change whose gate passed, the review runs the branch's tests once per mutant of the
+On a Rust change whose gate's checks passed (a seed tool that did not answer leaves its track
+unknown and does not stop them), the review runs the branch's tests once per mutant of the
 changed lines with cargo-mutants (when `cargo mutants` answers), beside the lens rounds, for up
-to 10 minutes. `init` does not write this section and keeps it on every write; the reviewer adds
-it by hand to the profile when the test suite should not run, or not for that long:
+to 10 minutes. `init --write` writes this section from `--mutants off` or `--mutants-budget
+<seconds>` (step 4) and replaces it on every write, so `mutants.flags` as `--propose` prints them
+keep it; a write with neither writes the defaults over it. `--mutants off` writes
 
 ```toml
 [mutants]
 off = true
 ```
 
-turns them off on this project; `budget_secs = 300` in place of `off` bounds them instead.
+and turns them off on this project; `--mutants-budget 300` writes `budget_secs = 300` and bounds
+them instead.
 
 Name it to the reviewer when their suite has side effects (a database, the network) or is heavy.
 

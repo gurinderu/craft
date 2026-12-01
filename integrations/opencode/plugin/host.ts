@@ -1,7 +1,7 @@
 // The host interface: everything craft's OpenCode workflows need from OpenCode, and nothing else. Two sides
 // implement it — host-v1.ts on the 1.x plugin API (the SDK `client` and `tool()`), host-v2.ts on the 2.x one
 // (`ctx.tool`, `ctx.session`, `ctx.event`) — and index.ts hands each runtime its own side from one module.
-// The workflows (orchestrator, rust-audit, triage-findings, the review driver) and the work hook's core
+// The workflows (orchestrator, rust-audit, the binary's runs: binary-run.ts) and the work hook's core
 // see only these types, so they are tested once, against a fake host.
 
 // A model as both runtimes name it: OpenCode's `providerID/modelID`. Absent means the session's own model.
@@ -18,36 +18,53 @@ export interface ChildRequest {
   // An OpenCode agent's name; "" means the default agent of a new session.
   agent: string
   prompt: string
+  // Automatic Rust audit children (1.x) read only installed rubric files.
+  disableSkill?: boolean
   model?: ModelRef
   // The session the child nests under (OpenCode's parentID): the one that called the tool, when known.
   parentID?: string
   // Called with the child session's id as soon as it exists, before the prompt runs.
   onSession?: (id: string) => void
+  // Evidence from a host model request or response, separate from the requested model above.
+  onIdentity?: (identity: { actual_agent?: string; actual_models?: string[]; identity_source: string }) => void
   // Aborted when the caller gives up (its deadline): the host stops the child session and gives up on its reply.
   signal?: AbortSignal
 }
 
+/**
+ * A child session whose agent loop did not succeed: the runtime's error by its type and message when it failed
+ * (realm @nick/craft, node #626), else the outcome it ended with (2.x's `interrupted`, or one its reader does not know).
+ * Both sides throw it; the binary reads its wording (`cli/bin/craft/src/run/outcome.rs`), and a review's task that
+ * failed so is not tried again (review-children.ts).
+ */
+export class ChildSessionFailed extends Error {
+  constructor(
+    readonly type: string,
+    readonly detail: string,
+  ) {
+    super(`the child session failed (${type})${detail ? `: ${detail}` : ''}`)
+    this.name = 'ChildSessionFailed'
+  }
+}
+
 // Where the workflows run and how they read it. `sh` runs one read-only probe through `bash -lc` in
 // `directory` and returns its trimmed stdout, or "" when it failed (shell.mjs; both sides share it).
-export interface Workspace {
+export interface Host {
   readonly directory: string
   readonly worktree: string
   sh(cmd: string): Promise<string>
-}
-
-export interface Host extends Workspace {
   // Run one child session to its end and return its final text ("" when it said nothing). Throws when the
   // runtime refuses the session; a hang is the caller's to bound (orchestrator.ts).
   runChild(req: ChildRequest): Promise<string>
   // The model a session runs on, as the runtime records it; undefined when it records none (the runtime's default).
   callerModel(sessionID: string): Promise<ModelRef | undefined>
-  // The agents the runtime has, by id, where it lists them (2.x).
+  // The agents the runtime has, by id (2.x) or name (1.x).
   agents?(): Promise<string[]>
 }
 
 // The tool call as the runtime hands it over: the session that called the tool, the signal that aborts the call, and
-// where a running tool says how far it got (1.x shows it as the tool's title; 2.x as a line in the TUI's footer,
-// progress-rpc.ts).
+// where a running tool says how far it got (1.x shows a renewed TUI notification, host-v1-progress.ts;
+// 2.x a line in the TUI's footer, progress-rpc.ts).
 export interface ToolCall {
   sessionID?: string
   signal?: AbortSignal

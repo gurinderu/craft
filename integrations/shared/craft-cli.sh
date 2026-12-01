@@ -5,7 +5,7 @@
 # without sh uses craft-bin.mjs.
 set -u
 
-version=0.61.0 # x-release-please-version
+version=0.62.0 # x-release-please-version
 
 die() {
   printf 'craft: %s\n' "$1" >&2
@@ -54,6 +54,7 @@ fi
 . "$helpers/craft-fetch.sh" || die "cannot read $helpers/craft-fetch.sh"
 bin=$HOME/.craft/bin/$version/$(craft_bin_name)
 if [ -f "$bin" ] && [ -x "$bin" ]; then
+  craft_current "$version"
   exec "$bin" "$@"
 fi
 craft_fetch "$version"

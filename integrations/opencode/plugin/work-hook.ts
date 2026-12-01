@@ -5,7 +5,7 @@
 // `ctx.event`; each says how the lines reach the message (`deliver`) and whether they can (`placeable`). It runs the
 // cached binary of this plugin version (integrations/shared/craft-bin.mjs) and never waits for a download: while it is absent the
 // hook is silent and, where the repo has role signs and the switch is on (integrations/shared/craft-hook-repo.sh), starts
-// `bin/craft --ensure --background` at most once an hour and says a failed try once (integrations/shared/craft-review-run.mjs's wrapper). Any failure
+// `bin/craft --ensure --background` at most once an hour and says a failed try once (integrations/shared/craft-run.mjs's wrapper). Any failure
 // is silence: the hook must never cost the plugin its tools (realm @nick/craft, #276).
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -19,10 +19,10 @@ type Subagent = { parent: string; agent: string }
 // Within OpenCode's own message handling: past it the hook gives up and says nothing.
 const LIMIT_MS = 10_000
 
-type Modules = [typeof import('../../shared/craft-bin.mjs'), typeof import('../../shared/craft-review-run.mjs')]
+type Modules = [typeof import('../../shared/craft-bin.mjs'), typeof import('../../shared/craft-run.mjs')]
 let modules: Promise<Modules | null> | undefined
 const load = (): Promise<Modules | null> =>
-  (modules ??= Promise.all([import('../../shared/craft-bin.mjs'), import('../../shared/craft-review-run.mjs')]).catch(() => null))
+  (modules ??= Promise.all([import('../../shared/craft-bin.mjs'), import('../../shared/craft-run.mjs')]).catch(() => null))
 
 // The background try's own gate is integrations/shared/craft-fetch.sh's hour; the hook asks again no sooner either.
 const HOUR_MS = 60 * 60 * 1000
@@ -57,7 +57,7 @@ async function binary(where: Where, fetching: Fetching, say: boolean): Promise<F
 const REPO_TEST = fileURLToPath(new URL('../../shared/craft-hook-repo.sh', import.meta.url))
 
 /** Whether the hooks would speak in the hook's directory: integrations/shared/craft-hook-repo.sh, the repo test while the binary is absent. */
-function speaks(where: Where): Promise<boolean> {
+export function speaks(where: Where): Promise<boolean> {
   return new Promise(resolve => {
     const child = spawn('sh', [REPO_TEST, 'speaks', where.directory, 'opencode'], { stdio: 'ignore', env: { ...where.env, HOME: where.home } })
     child.on('error', () => resolve(false))
@@ -70,21 +70,29 @@ export function runHook(bin: string, name: string, input: object, where: Where):
   return output(bin, ['hook', name], input, { ...where.env, HOME: where.home })
 }
 
-/** `cmd args` with `input` as JSON on stdin (none when null): its stdout less the last newline, '' on any failure or past the limit. */
-function output(cmd: string, args: string[], input: object | null, env: Env): Promise<string> {
+/**
+ * `cmd args` with `input` as JSON on stdin (none when null): its stdout less the last newline, '' on any failure or past
+ * `limitMs`.
+ */
+export async function output(cmd: string, args: string[], input: object | null, env: Env, limitMs = LIMIT_MS): Promise<string> {
+  return (await outcome(cmd, args, input, env, limitMs)) ?? ''
+}
+
+/** As `output`, but null on a failure or past `limitMs`, so a silent success is told from one. */
+export function outcome(cmd: string, args: string[], input: object | null, env: Env, limitMs = LIMIT_MS): Promise<string | null> {
   return new Promise(resolve => {
     const child = spawn(cmd, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'ignore'], env })
     let out = ''
-    const timer = setTimeout(() => child.kill('SIGKILL'), LIMIT_MS)
+    const timer = setTimeout(() => child.kill('SIGKILL'), limitMs)
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => (out += chunk))
     child.on('error', () => {
       clearTimeout(timer)
-      resolve('')
+      resolve(null)
     })
     child.on('close', code => {
       clearTimeout(timer)
-      resolve(code === 0 ? out.replace(/\n$/, '') : '')
+      resolve(code === 0 ? out.replace(/\n$/, '') : null)
     })
     if (input) {
       child.stdin?.on('error', () => undefined)

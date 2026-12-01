@@ -15,7 +15,7 @@ it sends each changed Nix file to the Nix profile, scout-scales depth to the dif
 grounds findings in tool output, and verifies each one. This skill is the rubric its Nix lenses (on the review's task agent) and the
 `craft:nix-reviewer` agent, run by hand, apply.
 If the workflow fails with `at workflow.js:<line>:<column>`, that place is in the bundled engine:
-`node "<this skill's base directory>/../../integrations/shared/engine-source-map.mjs" review workflow.js:<line>:<column>`
+`sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" engine-map review workflow.js:<line>:<column>`
 gives it in the plugin's source.
 Once a workflow run has ended (completed, failed or stopped — not while you may still resume it),
 fold its real cost into the records it filed:

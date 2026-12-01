@@ -5,41 +5,27 @@
 import type { Hooks, PluginInput } from '@opencode-ai/plugin'
 import { tool } from '@opencode-ai/plugin'
 import type { Part, TextPart } from '@opencode-ai/sdk'
-import { stringArgs, type ChildRequest, type Host, type ToolSpec, type WorkHook } from './host.ts'
-import { errorOf, extractText, field, lastModel } from './host-v1-read.ts'
+import type { Host, ToolSpec, WorkHook } from './host.ts'
+import { agentNames, lastModel } from './host-v1-read.ts'
+import { runV1Child } from './host-v1-child.ts'
+import { runV1Tool, type V1Toast } from './host-v1-progress.ts'
+import { lightenSystem } from './light-agent-v1.ts'
+import { oncePerReason, reasonOf } from './light-agent-shared.ts'
+import { TASK_AGENT } from './review-children.ts'
 import { shellIn } from './shell.mjs'
-
-export { extractText, lastModel }
 
 type TextIn = { type: 'text'; text: string }
 export interface V1Client {
+  tui?: V1Toast
+  app: { agents(): Promise<unknown> }
   session: {
     create(req: { body: { title: string; parentID?: string } }): Promise<unknown>
     messages(req: { path: { id: string } }): Promise<unknown>
     abort(req: { path: { id: string } }): Promise<unknown>
-    prompt(req: { path: { id: unknown }; body: { agent: string; parts: TextIn[]; model?: { providerID: string; modelID: string } } }): Promise<unknown>
-  }
-}
-
-// The child's prompt, run to its reply; an abort (the caller's deadline) stops the session — `session.abort`, observed
-// on opencode 1.19.5 — and gives up on it. A prompt the server refused throws its error.
-async function prompted(client: V1Client, id: unknown, req: ChildRequest): Promise<string> {
-  const stop = () => {
-    if (typeof id === 'string') client.session.abort({ path: { id } }).catch(() => undefined)
-  }
-  req.signal?.addEventListener('abort', stop, { once: true })
-  try {
-    const model = req.model && { providerID: req.model.providerID, modelID: req.model.modelID }
-    const res = await client.session.prompt({
-      path: { id },
-      body: { agent: req.agent, parts: [{ type: 'text', text: req.prompt }], ...(model ? { model } : {}) },
-    })
-    if (req.signal?.aborted) throw new Error('the child session was stopped at its deadline')
-    const failed = errorOf(res)
-    if (failed) throw new Error(failed)
-    return extractText(res)
-  } finally {
-    req.signal?.removeEventListener('abort', stop)
+    prompt(req: {
+      path: { id: string }
+      body: { agent: string; parts: TextIn[]; model?: { providerID: string; modelID: string }; tools?: { skill: false } }
+    }): Promise<unknown>
   }
 }
 
@@ -49,25 +35,22 @@ export function v1Host(input: { client: V1Client; directory: string; worktree: s
     directory,
     worktree,
     sh: shellIn(directory),
-    async runChild(req) {
-      const session = await client.session.create({ body: { title: req.title, ...(req.parentID ? { parentID: req.parentID } : {}) } })
-      const id = field(session, 'id') ?? field(field(session, 'data'), 'id')
-      if (typeof id === 'string') req.onSession?.(id)
-      return prompted(client, id, req)
-    },
+    runChild: req => runV1Child(client, req),
     async callerModel(sessionID) {
       return lastModel(await client.session.messages({ path: { id: sessionID } }))
+    },
+    async agents() {
+      return agentNames(await client.app.agents())
     },
   }
 }
 
-function v1Tool(host: Host, spec: ToolSpec) {
+function v1Tool(host: Host, spec: ToolSpec, client: V1Client, log: (line: string) => void) {
   const args = Object.fromEntries(Object.entries(spec.args).map(([k, a]) => [k, a.optional ? tool.schema.string().optional() : tool.schema.string()]))
   return tool({
     description: spec.description,
     args,
-    execute: (raw, context) =>
-      spec.run(host, stringArgs(spec, raw), { sessionID: context.sessionID, signal: context.abort, progress: title => context.metadata({ title }) }),
+    execute: (raw, context) => runV1Tool(host, spec, raw, context, client.tui, log),
   })
 }
 
@@ -121,8 +104,27 @@ export function v1WorkHooks(work: WorkHook): Required<Pick<Hooks, 'event' | 'cha
   }
 }
 
-/** Everything the 1.x runtime gets from `server()`: the tools and the work hook. */
-export function v1Hooks(input: Pick<PluginInput, 'directory' | 'worktree'> & { client: unknown }, tools: readonly ToolSpec[], work: WorkHook): Hooks {
+// Everything the 1.x runtime gets from `server()`: the tools, the work hook and the review-task agent's system text
+// lightened in place (light-agent-v1.ts) — a throw inside that hook is caught and said once per reason on `log`
+// (realm @nick/craft, node #707).
+export function v1Hooks(
+  input: Pick<PluginInput, 'directory' | 'worktree'> & { client: unknown },
+  tools: readonly ToolSpec[],
+  work: WorkHook,
+  log: (line: string) => void = console.error,
+): Hooks {
   const host = v1Host({ client: input.client as V1Client, directory: input.directory, worktree: input.worktree })
-  return { ...v1WorkHooks(work), tool: Object.fromEntries(tools.map(t => [t.name, v1Tool(host, t)])) }
+  const say = oncePerReason(log, `${TASK_AGENT} agent's`)
+  return {
+    ...v1WorkHooks(work),
+    tool: Object.fromEntries(tools.map(t => [t.name, v1Tool(host, t, input.client as V1Client, log)])),
+    'experimental.chat.system.transform': (_input, output) => {
+      try {
+        lightenSystem(output.system)
+      } catch (e) {
+        say(reasonOf(e))
+      }
+      return Promise.resolve()
+    },
+  }
 }

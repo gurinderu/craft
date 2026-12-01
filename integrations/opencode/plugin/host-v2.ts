@@ -1,10 +1,13 @@
 // The 2.x side of the host (host.ts), on the surface opencode-v2.d.ts pins: `ctx.session` runs child sessions,
 // `ctx.tool` registers the tools with a JSON Schema input (no Effect, no zod: 2.2.7 accepts plain JSON Schema),
 // and the session `prompt` hook plus `ctx.event` feed the work hook.
-import { stringArgs, type ChildRequest, type Host, type ModelRef, type ToolSpec, type WorkHook } from './host.ts'
+import { ChildSessionFailed, stringArgs, type ChildRequest, type Host, type ModelRef, type ToolSpec, type WorkHook } from './host.ts'
 import type { V2Context, V2Event, V2Message, V2ModelRef, V2ToolDefinition } from './opencode-v2.js'
 import { shellIn } from './shell.mjs'
-import { progressChannel, withProgress, type Say } from './progress-rpc.ts'
+import { progressChannel, withProgress, type ProgressChannel, type Say } from './progress-rpc.ts'
+import { observeIdentity } from './child-identity.ts'
+
+export { ChildSessionFailed }
 
 // How long to wait between reads of a child session that is not yet done, and how many reads before giving
 // up. The orchestrator's own deadline (orchestrator.ts) is the real bound; this only keeps the loop from
@@ -13,20 +16,6 @@ const POLL_MS = 500
 const MAX_POLLS = 3 * 60 * 60 * 2
 
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-
-/**
- * A child session whose agent loop did not succeed: the runtime's error by its type and message when it failed
- * (realm @nick/craft, node #626), else the outcome it ended with (`interrupted`, or one this reader does not know).
- */
-export class ChildSessionFailed extends Error {
-  constructor(
-    readonly type: string,
-    readonly detail: string,
-  ) {
-    super(`the child session failed (${type})${detail ? `: ${detail}` : ''}`)
-    this.name = 'ChildSessionFailed'
-  }
-}
 
 const textOf = (message: V2Message | undefined) =>
   (message?.content ?? [])
@@ -147,6 +136,7 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
       req.onSession?.(session.id)
       if (req.signal?.aborted) throw new Error(STOPPED)
       const unlisten = stopOnAbort(ctx, session.id, req.signal)
+      const unobserve = await observeIdentity(ctx, session.id, req.onIdentity)
       try {
         await ctx.session.prompt({ sessionID: session.id, text: req.prompt })
         return await awaitReply(ctx, session.id, p, req.signal)
@@ -156,6 +146,7 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
         throw e
       } finally {
         unlisten()
+        await unobserve()
       }
     },
     async agents() {
@@ -216,10 +207,13 @@ async function hookWork(ctx: V2Context, work: WorkHook): Promise<() => Promise<v
   }
 }
 
-/** Everything the 2.x runtime gets from `setup()`: the tools and the work hook; resolves to their disposer. */
-export async function v2Setup(ctx: V2Context, tools: readonly ToolSpec[], work: WorkHook): Promise<() => Promise<void>> {
+/**
+ * Everything the 2.x runtime gets from `setup()`: the tools and the work hook; resolves to their disposer. The progress
+ * channel is `shared`'s when the caller passes one, which then disposes it; else its own.
+ */
+export async function v2Setup(ctx: V2Context, tools: readonly ToolSpec[], work: WorkHook, shared?: ProgressChannel): Promise<() => Promise<void>> {
   const host = v2Host(ctx)
-  const channel = await progressChannel(ctx)
+  const channel = shared ?? (await progressChannel(ctx))
   const toolReg = await ctx.tool.transform(editor => {
     for (const spec of tools) editor.add(v2Tool(host, spec, channel.say))
   })
@@ -227,6 +221,6 @@ export async function v2Setup(ctx: V2Context, tools: readonly ToolSpec[], work: 
   return async () => {
     await toolReg.dispose()
     await unhook()
-    await channel.dispose()
+    if (!shared) await channel.dispose()
   }
 }

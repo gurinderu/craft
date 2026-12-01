@@ -9,13 +9,17 @@ import { shq } from './plugin-script.mjs'
 
 // A task names its agent and model in host-neutral tokens (the binary's `AgentKind` and `Model`,
 // cli/crates/craft-review/src/agent.rs); this driver maps each to Claude Code's name. The plugin registers its agents
-// only under its prefix (integrations/shared/launch-names.mjs), so `rust-reviewer` is `craft:rust-reviewer` and `nix-reviewer` is
+// only under its prefix (`cargo xtask check-workflows`, cli/xtask/src/workflows/launch.rs), so `rust-reviewer` is `craft:rust-reviewer` and `nix-reviewer` is
 // `craft:nix-reviewer`, for a profile that names a lens agent (realm @nick/craft, node #465); no shipped profile names
 // one now: their lenses run on the lean task agent below, so they start without the consumer's CLAUDE.md; the model
 // tokens are Claude Code's own names.
 const TASK_AGENTS = new Map([
   ['rust-reviewer', { agentType: 'craft:rust-reviewer' }],
   ['nix-reviewer', { agentType: 'craft:nix-reviewer' }],
+  // The audit's Rust dimensions, on the agents the rust-audit workflow gives them (realm @nick/craft, node #774).
+  ['rust-security-scanner', { agentType: 'craft:rust-security-scanner' }],
+  ['rust-miri', { agentType: 'craft:rust-miri' }],
+  ['rust-architecture-reviewer', { agentType: 'craft:rust-architecture-reviewer' }],
 ])
 // A task naming no agent runs on craft's lean task agent (integrations/claude-code/agents/review-task.md: tools Read, Grep,
 // Glob and Bash, `omitClaudeMd: true`, no model — each task passes its own): with no Skill tool it gets no skill
@@ -36,7 +40,7 @@ const TASK_MODELS = new Map([
 ])
 
 // A consumer repository's own agent type, launched by the name its repository gives it: the one launch not under
-// craft's prefix, marked for integrations/shared/launch-names.mjs (realm @nick/craft, node #295), as integrations/shared/review-extra-lens-run.mjs
+// craft's prefix, marked for the launch-name check, cli/xtask/src/workflows/launch.rs (realm @nick/craft, node #295), as integrations/shared/review-extra-lens-run.mjs
 // marks it. Not the bare `return name`, which esbuild's syntax minifier would inline and the mark with it.
 /** @param {unknown} name  the task's agent name, as the binary's JSON gave it @returns {string} */
 function consumerAgentType(name) {
@@ -75,10 +79,13 @@ const whyFallen = x => (x.why ? `the first ${x.why}` : 'the agent is not registe
  * Every task races its kind's deadline, one budget shared by its re-run on the default type
  * (integrations/shared/cli-review-deadline.mjs): one past it is abandoned as dead and never re-run; `abandoned()` names those since
  * the last call, as the ids `craft review submit --abandoned` takes.
- * @param {Sandbox} sb @param {() => boolean} [stopped]
- * @returns {{ run: (t: Task) => Promise<unknown>, degraded: (round: number) => string[], abandoned: () => string[] }}
+ * `arose`: called as a task goes to the default type in its agent's place, before that agent runs, so the driver can
+ * keep the round's notes in the run as they arise (integrations/shared/cli-step-noted.mjs); `peek(round)` the notes
+ * `degraded(round)` would say now, counting nothing as said.
+ * @param {Sandbox} sb @param {() => boolean} [stopped] @param {() => void} [arose]
+ * @returns {{ run: (t: Task) => Promise<unknown>, degraded: (round: number) => string[], peek: (round: number) => string[], abandoned: () => string[] }}
  */
-export function taskRunner(sb, stopped = () => false) {
+export function taskRunner(sb, stopped = () => false, arose = () => {}) {
   /** @type {Map<string, number>} tasks of each agent this plugin does not ship, since the last `degraded` */
   const unknown = new Map()
   /** @type {Map<string, ReturnType<typeof typedFallback>>} */
@@ -91,9 +98,14 @@ export function taskRunner(sb, stopped = () => false) {
   let cutOff = []
   /** A deadline fire as the dead agent it counts as. @param {unknown} got */
   const settle = got => (deadlineFired(got) ? null : got)
+  /** The fallback's dispatch: a call with no type is the default type's, in the typed agent's place. @type {typeof dispatch} */
+  const fellBack = (p, o) => {
+    if (o.agentType === undefined) arose()
+    return dispatch(p, o)
+  }
   /** @param {{ agentType: string }} mapped  a TASK_AGENTS entry */
   const typedFallback = mapped =>
-    makeTypeFallback({ agentType: mapped.agentType, what: 'task', retireOnRepeat: false }, dispatch, sb.log, stopped, deadlineFired)
+    makeTypeFallback({ agentType: mapped.agentType, what: 'task', retireOnRepeat: false }, fellBack, sb.log, stopped, deadlineFired)
   /** @param {{ agentType: string }} mapped */
   const fallbackOf = mapped => {
     const got = typed.get(mapped.agentType) ?? typedFallback(mapped)
@@ -126,6 +138,7 @@ export function taskRunner(sb, stopped = () => false) {
     if (!mapped) {
       if (!unknown.has(t.agentType)) sb.log(`⚠️ task agent '${t.agentType}' is not one this plugin ships — its tasks run on the default agent type`)
       unknown.set(t.agentType, (unknown.get(t.agentType) ?? 0) + 1)
+      arose()
       return settle(await dispatch(taskPrompt(t), opts))
     }
     // On a throw or a null, once more on the default type; retired only on the missing-type wording (node #152).
@@ -140,27 +153,30 @@ export function taskRunner(sb, stopped = () => false) {
       return null
     }
   }
-  /** @returns {Fallen[]} */
-  function fallen() {
-    /** @type {Fallen[]} */
-    const out = []
-    for (const [type, fb] of typed) {
-      const total = fb.fallbacks().reduce((n, x) => n + x.count, 0)
-      const failures = fb.failures()
-      const last = seen.get(type) ?? { count: 0, failures: 0 }
-      seen.set(type, { count: total, failures: failures.length })
-      // The round's first failure; a round where the retired type failed nothing says what retired it.
-      const why = failures[last.failures] ?? failures.at(-1)
-      if (total > last.count) out.push({ agent: type, count: total - last.count, shipped: true, ...(why ? { why } : {}) })
-    }
+  /**
+   * What fell back from the typed agent `type` since the last `degraded`, counted as said when `said`.
+   * @param {string} type @param {ReturnType<typeof typedFallback>} fb @param {boolean} said @returns {Fallen[]}
+   */
+  function typedFallen(type, fb, said) {
+    const total = fb.fallbacks().reduce((n, x) => n + x.count, 0)
+    const failures = fb.failures()
+    const last = seen.get(type) ?? { count: 0, failures: 0 }
+    if (said) seen.set(type, { count: total, failures: failures.length })
+    // The round's first failure; a round where the retired type failed nothing says what retired it.
+    const why = failures[last.failures] ?? failures.at(-1)
+    return total > last.count ? [{ agent: type, count: total - last.count, shipped: true, ...(why ? { why } : {}) }] : []
+  }
+  /** What fell back since the last `degraded`, counted as said when `said`. @param {boolean} said @returns {Fallen[]} */
+  function fallen(said) {
+    const out = [...typed].flatMap(([type, fb]) => typedFallen(type, fb, said))
     for (const [type, count] of unknown) if (count > 0) out.push({ agent: type, count, shipped: false })
-    for (const type of unknown.keys()) unknown.set(type, 0)
+    if (said) for (const type of unknown.keys()) unknown.set(type, 0)
     return out
   }
   /** @param {number} round */
   // The lean task agent's fallback costs more and judges the same: a log line, never a degraded note.
   const degraded = round =>
-    fallen().flatMap(x => {
+    fallen(true).flatMap(x => {
       if (x.agent !== REVIEW_TASK_AGENT) return [degradedNote(round, x)]
       sb.log(
         `round ${round}: ${x.count} task(s) on \`${x.agent}\` ran on the default agent type instead (${whyFallen(x)}) — the same prompt, so no weaker, only costlier: each such agent also loaded the session's skill listing and project instructions.`,
@@ -172,7 +188,9 @@ export function taskRunner(sb, stopped = () => false) {
     cutOff = []
     return out
   }
-  return { run, degraded, abandoned }
+  /** @param {number} round */
+  const peek = round => fallen(false).flatMap(x => (x.agent === REVIEW_TASK_AGENT ? [] : [degradedNote(round, x)]))
+  return { run, degraded, peek, abandoned }
 }
 
 /**

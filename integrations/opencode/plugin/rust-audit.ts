@@ -4,8 +4,9 @@
 // review engine (the craft CLI driven through Claude Code's Workflow tool) has no opencode equivalent, so the "review" dimension is a single-pass
 // rust-reviewer (no per-crate / inter-crate-contract fan-out); see integrations/opencode/README.md parity caveats.
 import type { Host } from './host.ts'
-import { fanOut, runAnswering, type Job } from './orchestrator.ts'
-import { auditSynthesisInput, buildAuditRecord, hasVerdictLine, writeRecord, EVIDENCE_MARKER } from './run-record.mjs'
+import { fanOut, runAnswering } from './orchestrator.ts'
+import { auditRubric, type AuditJob } from './rubric.ts'
+import { auditSynthesisInput, buildAuditRecord, hasVerdictLine, reportOfRecord, writeRecord, EVIDENCE_MARKER } from './run-record.mjs'
 
 // Every dimension — and the synthesis — ends with ONE machine-readable line from a closed
 // vocabulary. run-record.mjs's parseVerdict() reads the LAST such line, which is what keeps a
@@ -56,20 +57,23 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
     ? `Diff base: \`${baseRef}\`.`
     : 'There is no clean base ref — review uncommitted changes, or the most recent commit if the tree is clean.'
 
-  const jobs: Job[] = [
+  const jobs: AuditJob[] = [
     {
       label: 'review',
       agent: 'rust-reviewer',
+      skills: ['rust-review', 'rust-testing', 'review-rules'],
       prompt: `Review the Rust diff for mergeability using the rust-review rubric. ${diffNote} Report every finding with severity and confidence (coverage, not filtering), then your Approve/Warning/Block verdict.${VERDICT_RULE}`,
     },
     {
       label: 'architecture',
       agent: 'rust-architecture-reviewer',
+      skills: ['rust-architecture-review'],
       prompt: `Audit the architecture of this whole Rust project: build the crate/module dependency graph and judge it in both directions (layer leaks/god modules vs ghost abstractions/over-layering). Return your Healthy/Concerns/At-risk rating and findings. If the graph could not be built at all — no manifest is readable and \`cargo metadata\` does not run — nothing was judged: return verdict "INCOMPLETE (not run)" naming what was missing, NOT Healthy.${VERDICT_RULE}`,
     },
     {
       label: 'security',
       agent: 'rust-security-scanner',
+      skills: ['rust-security'],
       prompt: `Run the Rust security toolchain (cargo-audit, cargo-deny, cargo-geiger, semgrep — whatever is installed) and consolidate into a severity-ranked verdict and findings. Note any absent tools. If NONE of the tools is installed, so nothing was actually scanned, return verdict "INCOMPLETE (not run)" and name the missing tools — a scan that ran nothing is not an Approve.${VERDICT_RULE}`,
     },
   ]
@@ -77,6 +81,7 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
     jobs.push({
       label: 'miri',
       agent: 'rust-miri',
+      skills: ['rust-unsafe'],
       prompt: `This workspace contains unsafe code. Run its tests under Miri and report any undefined behavior against the rust-unsafe rubric. Return a Clean / UB-found verdict, or "INCOMPLETE (not run)" if the nightly toolchain or miri itself is unavailable so nothing was executed under Miri — an unrun Miri is NOT Clean. Return findings.${VERDICT_RULE}`,
     })
   }
@@ -89,11 +94,13 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
   jobs.push(
     {
       label: 'crate-decomposition',
+      skills: ['rust-ecosystem'],
       agent: '',
       prompt: `Judge this Rust workspace's crate boundaries: recommend where code should be EXTRACTED into its own crate, or where an over-split crate should be MERGED back (build on the workspace graph from \`cargo metadata --locked --format-version 1\`; if \`--locked\` refuses (Cargo.lock missing or stale), read it from \`cargo metadata --no-deps --format-version 1\` instead, which does not resolve dependencies and so never writes Cargo.lock; never run it without one of those two flags). For each recommendation give the DRIVER, the BOUNDARY, and the HOW. Recommend only — do not move code. Load the rust-ecosystem skill (crate-extraction). Return a Healthy/Concerns/At-risk verdict and findings.${EVIDENCE_RULE}${VERDICT_RULE}`,
     },
     {
       label: 'semver',
+      skills: ['rust-ecosystem'],
       agent: '',
       prompt: `Check public-API semver compatibility across PUBLISHED crates: run \`cargo semver-checks check-release\` if installed. If cargo-semver-checks is absent, say so and return verdict "INCOMPLETE (not run)" with a one-line note naming what was missing — do NOT fail, and do NOT return Approve: nothing was checked. If the tool IS available but there is no published library crate to check, that is a real, complete answer — return "Approve" with a note that the workspace publishes no library. Load the rust-ecosystem skill. Report breaking changes vs the published baseline as findings.${EVIDENCE_RULE}${VERDICT_RULE}`,
     },
@@ -104,6 +111,7 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
     },
     {
       label: 'deps',
+      skills: ['rust-ecosystem'],
       agent: '',
       prompt: `Audit dependency HYGIENE (distinct from security vulns/licenses): \`cargo tree -d\` (duplicate/conflicting versions) and \`cargo outdated\` (out-of-date deps). Do NOT check unused dependencies here — the unused-crates dimension owns that. Skip any absent tool with a note — do NOT fail; but if NEITHER tool is installed, so no dependency hygiene was actually inspected, return verdict "INCOMPLETE (not run)" naming the missing tools rather than "Approve". Load the rust-ecosystem skill. Report duplicates and notably out-of-date deps as findings.${EVIDENCE_RULE}${VERDICT_RULE}`,
     },
@@ -114,6 +122,7 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
     },
     {
       label: 'tests-cov',
+      skills: ['rust-testing'],
       agent: '',
       prompt: `Assess test effectiveness and docs: \`cargo llvm-cov --summary-only\` if cargo-llvm-cov is installed; build docs cleanly (\`cargo doc --no-deps\`, flag broken intra-doc links) and run doctests (\`cargo test --doc\`). Skip any absent tool with a note — do NOT fail; but if NONE of them ran (no coverage tool, no doc build, no doctests), return verdict "INCOMPLETE (not run)" naming the missing tools rather than "Approve" — nothing was measured. Load the rust-testing skill. Report low-coverage hotspots, broken doc links, and failing doctests as findings.${EVIDENCE_RULE}${VERDICT_RULE}`,
     },
@@ -124,9 +133,11 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
   // it per job would be ten chances to forget one, and the one forgotten is the one that reports
   // Approve on a dead session. The predicate comes FROM the parser that will later read the same
   // line, so the gate and the reader cannot disagree about what an answer looks like.
+  // Each check's rubric is looked up for that check alone: one that needs none starts at once, and a lookup that stalls
+  // or fails leaves only the checks that depend on it not run.
   const results = await fanOut(
     ctx,
-    jobs.map(j => ({ ...j, answered: hasVerdictLine, requires: 'VERDICT: line' })),
+    jobs.map(j => auditRubric(j).then(r => ('prompt' in r ? { ...r, answered: hasVerdictLine, requires: 'VERDICT: line' } : r))),
   )
 
   // Synthesize through a fresh child session (no agent → the session's default model/persona).
@@ -136,22 +147,23 @@ export async function runRustAudit(ctx: Host, args: { base?: string }): Promise<
   // header carries its GATED verdict: a self-reported green with no `Evidence:` line reads as its demoted
   // INCOMPLETE here, not as a clean green. A dispatcher-detected death and a dimension's own not-run
   // self-report are the same fact to a reader — both surface as `INCOMPLETE (not run)`.
-  const { blob, notRun, couldNotRun, noEvidence } = auditSynthesisInput(results)
+  const { blob, notRun, couldNotRun, noEvidence, rubricNotRead } = auditSynthesisInput(results)
   // The blob ends with whatever VERDICT: line the LAST dimension wrote — commonly APPROVE. Handing
   // it over as the report when synthesis dies therefore hands the reader an approval nobody made.
   // The run record was already safe (worst-wins over dimensions); the text a human reads was not.
   const unsynthesized = (why: string) =>
-    `## ⚠️ INCOMPLETE (not run) — the audit was not consolidated\n\n${why}\n\nThe synthesis step did not return a report, so what follows is the raw per-dimension output. Nothing here is an approval: read each dimension's own verdict below, and note that any \`VERDICT:\` line at the very end belongs to the last dimension, not to the audit.\n\n${blob}`
+    `## ⚠️ INCOMPLETE (not run) — the audit was not consolidated\n\n${why}\n\nThe synthesis step did not return a report, so what follows is the raw per-dimension output. Nothing here is an approval: read each dimension's own verdict below; the audit's own verdict is the recorded one at the very end.\n\n${blob}`
   const synthPrompt = `You are consolidating a Rust audit. Below are the per-dimension results. Produce ONE markdown report — do not invent findings, only merge what is given:
 
 1. An **overall verdict** line — the worst case across dimensions. If any dimension's verdict LEADS with \`INCOMPLETE\` — it never executed or its tooling was absent (\`INCOMPLETE (not run)\`), or it claimed a green while showing no work (\`INCOMPLETE (no evidence …)\`) — the overall verdict line MUST contain the string \`INCOMPLETE\`.
-2. A **dimension → verdict** table, one row per dimension. A dimension listed under COULD NOT RUN below gets the verdict \`INCOMPLETE (not run)\` — written exactly that way, with a note naming what was missing. A dimension listed under NO EVIDENCE below gets \`INCOMPLETE (no evidence)\` — it claimed a green but showed no \`Evidence:\` line, so its verdict is not trusted (the tool may have run, so do NOT call it tooling-absent). NEVER render either as Approve or as a blank or green cell: a reader must be able to tell "ran, found nothing" from "never ran" from "claimed clean but showed nothing", and these exact strings are the ones that are machine-read.
+2. A **dimension → verdict** table, one row per dimension. A dimension listed under COULD NOT RUN below gets the verdict \`INCOMPLETE (not run)\` — written exactly that way, with a note naming what was missing. A dimension listed under NO EVIDENCE below gets \`INCOMPLETE (no evidence)\` — it claimed a green but showed no \`Evidence:\` line, so its verdict is not trusted (the tool may have run, so do NOT call it tooling-absent). NEVER render either as Approve or as a blank or green cell: a reader must be able to tell "ran, found nothing" from "never ran" from "claimed clean but showed nothing", and these exact strings are the ones that are machine-read. A dimension listed under RUBRIC NOT READ below keeps the verdict it reported, with a note that its rubric was not read, so that part of it was not checked.
 3. **Findings by severity** (Critical first), each tagged with its dimension and location + a one-line fix direction.
 4. A short **"Fix first"** list of the highest-leverage items.
 
-NOT RUN (no result — the agent failed or was skipped; treat as uncovered, never a pass): ${notRun.length ? notRun.join(', ') : 'none'}
+NOT RUN (the agent failed, was skipped or reported an unread rubric; use INCOMPLETE (not run) even if its raw output claims a pass): ${notRun.length ? notRun.join(', ') : 'none'}
 COULD NOT RUN (reported back, but its tooling was absent so nothing was checked; treat as uncovered, never a pass): ${couldNotRun.length ? couldNotRun.join(', ') : 'none'}
 NO EVIDENCE (claimed a green but showed no work, so the verdict is not trusted — the tool may have run; treat as uncovered, never a pass, but do NOT assert its tooling was absent): ${noEvidence.length ? noEvidence.join(', ') : 'none'}
+RUBRIC NOT READ (reported a Block without reading its rubric: the Block stands, the rubric's part was not checked): ${rubricNotRead.length ? rubricNotRead.join(', ') : 'none'}
 
 RESULTS:
 ${blob}${VERDICT_RULE}`
@@ -182,6 +194,9 @@ ${blob}${VERDICT_RULE}`
   // The record is told the synthesis died, rather than left to infer it from text: the fallback
   // report embeds the dimension blob, so reading a verdict out of it picks up the LAST dimension's
   // line and files an Approve for a run that was never consolidated.
-  await writeRecord(ctx, buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText: report, synthesized: synthesis.ok }))
-  return report
+  // The reader is handed what the record says: a report the record does not agree with ends with the record's verdict
+  // and what it did not cover, a model's passing consolidation of an incomplete or blocked audit included.
+  const record = buildAuditRecord({ results, baseRef, hasUnsafe, synthesisText: report, synthesized: synthesis.ok })
+  await writeRecord(ctx, record)
+  return reportOfRecord(report, record)
 }
