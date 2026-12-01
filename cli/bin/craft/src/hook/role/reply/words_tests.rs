@@ -91,3 +91,17 @@ fn a_flag_reads_its_value_written_in_as_gh_does() {
         assert_eq!(flag(w, &valued), read, "{w}");
     }
 }
+
+#[test]
+fn an_arithmetic_expansion_is_one_word_and_its_shift_no_here_document() {
+    assert_eq!(
+        words("x=$((1<<2)) y\ngh pr comment 7"),
+        [vec!["x=$((1<<2))", "y"], vec!["gh", "pr", "comment", "7"]]
+    );
+    assert_eq!(
+        words("echo $(( (1 << 2) > 3 ))>out; a"),
+        [vec!["echo", "$(( (1 << 2) > 3 ))"], vec!["a"]]
+    );
+    assert_eq!(words("a $((1<<2"), [vec!["a", "$((1<<2"]]);
+    assert_eq!(words("a $(b) $c"), [vec!["a", "$"], vec!["b"], vec!["$c"]]);
+}
