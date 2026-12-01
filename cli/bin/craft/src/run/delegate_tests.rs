@@ -150,11 +150,59 @@ async fn a_task_goes_out_as_an_event_and_its_reply_is_read_as_an_answer() {
     assert_eq!(reply.usage, Usage::default());
     assert_eq!(reply.cost_usd, 0.0);
     assert!(reply.denials.is_empty());
+    assert_eq!(reply.identity, None);
     assert_eq!(
         events.lock().unwrap().len(),
         1,
         "an answered task is not cancelled"
     );
+}
+
+#[tokio::test]
+async fn optional_host_identity_is_read_without_making_bad_metadata_an_invalid_answer() {
+    let payloads = [
+        (
+            json!({"actual_agent":"seen", "actual_models":["p/one", "q/two"], "identity_source":"assistant"}),
+            Some(craft_agent::Identity {
+                agent: Some("seen".into()),
+                models: vec!["p/one".into(), "q/two".into()],
+                source: "assistant".into(),
+            }),
+        ),
+        (
+            json!({"actual_agent":null, "actual_models":["p/one"], "identity_source":"context"}),
+            Some(craft_agent::Identity {
+                agent: None,
+                models: vec!["p/one".into()],
+                source: "context".into(),
+            }),
+        ),
+        (
+            json!({"actual_agent":5, "actual_models":"wrong", "identity_source":false}),
+            None,
+        ),
+        (
+            json!({"actual_agent":"", "actual_models":[null, " "], "identity_source":"assistant"}),
+            None,
+        ),
+        (
+            json!({"actual_agent":"requested", "actual_models":["requested"], "identity_source":null}),
+            None,
+        ),
+    ];
+    for (mut payload, expected) in payloads {
+        let (d, events) = kept();
+        let running = tokio::spawn({
+            let d = d.clone();
+            async move { d.run(&request("identity")).await }
+        });
+        payload["key"] = json!(key_of(&events, 1).await);
+        payload["text"] = json!("```craft-answer\n{\"findings\":[]}\n```");
+        d.deliver(&payload.to_string()).unwrap();
+        let reply = bounded(running).await.unwrap().unwrap();
+        assert_eq!(reply.identity, expected);
+        assert_eq!(reply.structured, Some(json!({"findings":[]})));
+    }
 }
 
 #[tokio::test]

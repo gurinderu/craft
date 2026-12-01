@@ -125,6 +125,37 @@ and a draft issue about craft itself, sent only if you choose.
 
 Linux and macOS. On Windows the binary is built for x86_64, but craft has not been run there.
 
+### Live runs and history
+
+```sh
+craft tui
+craft runs tree
+craft runs tree --watch
+craft runs tree --history --project /path/to/repo
+craft runs tree --json
+```
+
+`craft tui` opens a live browser: project → run → execution → phase → agent attempt.
+Use ↑/↓ (or `j`/`k`) to select, ←/→ to fold, **Enter** for details, **Tab** for
+Active / History / All, `/` to search, `[`/`]` for history pages, and `r` to read a
+selected run's report. PgUp/PgDn scroll details; `q` or Ctrl-C closes the viewer
+while the runs keep working. Refresh is every half second; a viewer can attach after
+a run has started. `--watch` is a simpler refreshing tree; redirected output uses
+the static tree or NDJSON. Ordinary `runs` tables use comfy-table.
+
+All three views accept `--store`, `--project`, `--active` or `--history`, and
+`--limit` / `--offset` for history (100 runs per page by default). Live runs are
+never removed by the history limit. The store defaults to `~/.craft/runs`.
+
+Live snapshots cover native `review run`, `triage run` and `audit run` on Codex,
+pi and OpenCode, including the OpenCode plugin's delegated children. Claude Code's
+Workflow-driven runs appear through their finished records; they do not publish
+these live snapshots. Old records remain browsable with **agents / models: not
+recorded**. New attempts show requested agent/model separately from host-reported
+identity; an unreported identity says **unknown**, including Codex outputs that do
+not name a model. OpenCode 2.x identity names the model request observed by the
+host, not an independent attestation from the provider.
+
 ### Triage with the binary
 
 `craft triage run` turns a review report, PR review threads, or both into a fix plan using Codex,

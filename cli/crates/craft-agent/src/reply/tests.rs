@@ -47,6 +47,14 @@ fn usage_sums_every_model_over_the_session_usage() {
             cache_write: 50
         }
     );
+    assert_eq!(
+        parse(&s, false).unwrap().identity,
+        Some(Identity {
+            agent: None,
+            models: vec!["a".into(), "b".into()],
+            source: "claude.modelUsage".into(),
+        })
+    );
 }
 
 #[test]
@@ -63,6 +71,7 @@ fn session_usage_when_no_model_is_listed() {
             cache_write: 18093
         }
     );
+    assert_eq!(parse(&s, false).unwrap().identity, None);
 }
 
 #[test]

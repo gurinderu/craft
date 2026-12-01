@@ -7,6 +7,7 @@ mod filing_worker;
 mod hook;
 mod init;
 mod memory;
+mod monitor;
 mod noted;
 mod paged;
 mod post;
@@ -49,6 +50,8 @@ enum Command {
     /// The run store (`~/.craft/runs`): list its runs, show one, sum them, check the store, a
     /// version's retro.
     Runs(runs::RunsArgs),
+    /// Browse current runs and their agents, or stored history, without stopping their work.
+    Tui(monitor::TuiArgs),
     /// craft's records in the harness's project memory: its own index beside `MEMORY.md`.
     #[command(subcommand)]
     Memory(memory::MemoryCommand),
@@ -191,6 +194,7 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Init(args) => init::init(&args),
         Command::Hook(HookCommand::PrOpened(args)) => hook::pr_opened(&args),
         Command::Runs(args) => runs::runs(&args),
+        Command::Tui(args) => monitor::tui(&args),
         Command::Memory(cmd) => memory::memory(&cmd),
         Command::Pr(cmd) => pr::pr(&cmd),
         Command::Triage(cmd) => triage::triage(cmd).await,

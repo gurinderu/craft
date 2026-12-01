@@ -5,7 +5,9 @@
 /** @typedef {import('./craft-run-events.mjs').Kind} Kind */
 /** @typedef {import('./craft-run-events.mjs').ReviewEvent} ReviewEvent */
 /** @typedef {{ key: number, id: string, label: string, agent: string | null, model: string | null, cwd: string, prompt: string }} DelegatedTask  a `task` event of `--delegate`: cwd the repository the task reviews */
-/** @typedef {(task: DelegatedTask, signal: AbortSignal) => Promise<string>} RunTask  the task's reply text; a rejection is its failure, said to the binary */
+/** @typedef {{actual_agent?: string, actual_models?: string[], identity_source?: string}} Identity  host evidence, never the requested configuration */
+/** @typedef {Identity & {text: string}} TaskReply */
+/** @typedef {(task: DelegatedTask, signal: AbortSignal) => Promise<string | TaskReply>} RunTask  legacy text or text with host identity; a rejection is its failure */
 
 /** @param {unknown} e @returns {string} */
 const messageOf = e => (e instanceof Error ? e.message : String(e))
@@ -52,8 +54,8 @@ export function delegation(onTask, reply, warn = () => {}, kind = 'review') {
     Promise.resolve()
       .then(() => onTask(task, stop.signal))
       .then(
-        text => {
-          reply(JSON.stringify({ key, text }))
+        result => {
+          reply(JSON.stringify(typeof result === 'string' ? { key, text: result } : { ...result, key }))
         },
         (/** @type {unknown} */ e) => {
           reply(JSON.stringify({ key, error: messageOf(e) }))

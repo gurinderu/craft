@@ -179,9 +179,15 @@ fn ls_filters_the_index_says_what_it_passed_over_and_prints_ndjson() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("passed over 1 index line(s)"), "{err}");
     let table = craft(d.path(), &["ls", "--since", "2026-11-02"]);
+    assert!(table.status.success());
     let text = String::from_utf8_lossy(&table.stdout);
-    assert_eq!(text.lines().count(), 2, "a header and one run: {text}");
+    assert_eq!(
+        text.lines().filter(|line| line.starts_with('│')).count(),
+        2,
+        "a header and one run: {text}"
+    );
     assert!(text.contains("review (cli)"), "{text}");
+    assert!(!text.contains('\x1b'), "piped output has no ANSI: {text}");
 }
 
 #[test]

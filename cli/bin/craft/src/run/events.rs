@@ -48,6 +48,14 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Event {
+    TaskIdentity {
+        id: String,
+        identity: craft_agent::Identity,
+    },
+    RunIdentified {
+        run: String,
+        repo: Option<String>,
+    },
     Log {
         line: String,
     },
@@ -252,7 +260,7 @@ fn to_stderr(line: &str) -> bool {
 
 /// Where the progress goes: human lines, or the event stream.
 #[derive(Debug, Clone)]
-pub(crate) struct Sink(Mode);
+pub(crate) struct Sink(Mode, Option<Arc<Mutex<super::monitor::Recorder>>>);
 
 #[derive(Debug, Clone)]
 enum Mode {
@@ -275,15 +283,37 @@ impl Sink {
         write: impl FnMut(&str) -> bool + Send + 'static,
     ) -> Self {
         if json {
-            Self(Mode::Events(Arc::new(Queue::with(capacity, wait, write))))
+            Self(
+                Mode::Events(Arc::new(Queue::with(capacity, wait, write))),
+                None,
+            )
         } else {
-            Self(Mode::Lines)
+            Self(Mode::Lines, None)
         }
     }
 
     /// Whether this is the event stream.
     pub(super) fn json(&self) -> bool {
         matches!(self.0, Mode::Events(_))
+    }
+
+    pub(super) fn monitoring(
+        mut self,
+        kind: &str,
+        backend: super::HostKind,
+        repo: &std::path::Path,
+        run: Option<&std::path::Path>,
+    ) -> Self {
+        match super::monitor::Recorder::new(kind, backend, repo, run, self.json()) {
+            Ok(recorder) => self.1 = Some(Arc::new(Mutex::new(recorder))),
+            Err(e) => super::monitor::warn(self.json(), &e.to_string()),
+        }
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) fn attach_monitor(&mut self, recorder: Arc<Mutex<super::monitor::Recorder>>) {
+        self.1 = Some(recorder);
     }
 
     /// A progress line: printed, or offered as a `log` event. One not written loses only progress.
@@ -308,6 +338,19 @@ impl Sink {
     /// An event offered to the event stream: whether the queue took it — what a delegated task's
     /// dispatch stands on (`delegate.rs`).
     pub(crate) fn emitted(&self, event: Event) -> bool {
+        if let Some(recorder) = &self.1 {
+            recorder
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .observe(&event);
+        }
+        // Internal location update: the existing host event stream keeps its wire shape.
+        if matches!(
+            event,
+            Event::RunIdentified { .. } | Event::TaskIdentity { .. }
+        ) {
+            return true;
+        }
         match &self.0 {
             Mode::Events(queue) => queue.offer(event),
             Mode::Lines => false,

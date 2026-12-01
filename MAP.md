@@ -359,6 +359,19 @@ its records in the harness's project memory directory, and moves the per-record 
 releases wrote out of the harness's `MEMORY.md`, leaving one pointer line; the memory skill's
 `backends.md` calls it after each record write.
 
+The detached run browser is `cli/bin/craft/src/monitor.rs` and `monitor/`: command
+arguments, snapshot/history joining, cached history summaries, tree projection and
+plain watch. `cli/crates/craft-tui/src/dashboard.rs` and `dashboard/` own keyed
+selection, folding/search, history page input, report viewing and ratatui rendering.
+`cli/crates/craft-store/src/monitor.rs` and `monitor/` own the persisted execution
+format, atomic publication and process-identity-aware reader; `cli/bin/craft/src/run/monitor.rs`
+and `run/monitor/` feed it from the shared native driver before lossy event output.
+`integrations/opencode/plugin/child-identity.ts` reads host identity evidence and
+`integrations/shared/craft-run-delegation.mjs` carries it in delegated replies.
+`cli/bin/craft/tests/monitor_tree.rs` exercises the CLI reader; dashboard tests sit
+beside its state model. Ordinary tables share comfy-table through
+`cli/bin/craft/src/runs/render.rs`, with focused tests in `runs/render/tests.rs`.
+
 `cli/` is a Cargo workspace for `craft review`, designed so the binary decides a review's work and
 a host (the `review` engine above) runs its agents. The step protocol was observed end to end
 in a live session (craft 0.41.0, a Rust diff, finished with Approve); the full-lens review it runs

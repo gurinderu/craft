@@ -291,6 +291,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 
 [[package]]
+name = "comfy-table"
+version = "8.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b96a46ad395a5e00676eddaca4a45ed78b29c08be5a878d35e4b071c625637dd"
+dependencies = [
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
 name = "compact_str"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -328,6 +338,7 @@ version = "0.61.0"
 dependencies = [
  "anyhow",
  "clap",
+ "comfy-table",
  "craft-agent",
  "craft-audit",
  "craft-engine-map",
@@ -336,6 +347,7 @@ dependencies = [
  "craft-store",
  "craft-triage",
  "craft-tui",
+ "crossterm",
  "jsonschema",
  "nix 0.31.3",
  "regex",
@@ -364,6 +376,7 @@ version = "0.61.0"
 dependencies = [
  "craft-review",
  "craft-step",
+ "craft-store",
  "serde",
  "serde_json",
  "tempfile",
@@ -422,6 +435,7 @@ dependencies = [
  "getrandom 0.3.4",
  "nix 0.31.3",
  "regex",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",
@@ -448,6 +462,7 @@ version = "0.61.0"
 dependencies = [
  "crossterm",
  "ratatui",
+ "tempfile",
  "tokio",
 ]
 

@@ -23,6 +23,7 @@ publish = false
 [workspace.dependencies]
 anyhow = "1.0"
 clap = { version = "4.6", features = ["derive", "env"] }
+comfy-table = { version = "=8.0.1", default-features = false }
 crossterm = "0.29"
 jsonschema = { version = "0.58", default-features = false }
 regex = "1.13"
