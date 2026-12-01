@@ -134,4 +134,9 @@ pub trait Writer {
     /// # Errors
     /// When it could not be run or printed no answer.
     fn write(&self, call: &Call<'_>) -> Result<Value, WriteError>;
+
+    /// The store it writes into, for a reader of what landed there; `None` when it names none.
+    fn store(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }

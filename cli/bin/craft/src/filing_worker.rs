@@ -40,6 +40,10 @@ impl Writer for BoundedWriter {
             serde_json::from_slice(&output).map_err(|e| WriteError::NoAnswer(e.to_string()))?;
         answer.map_err(WriteError::Store)
     }
+
+    fn store(&self) -> Option<PathBuf> {
+        StoreWriter::default().store()
+    }
 }
 
 pub fn worker() -> anyhow::Result<std::process::ExitCode> {

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::super::{Cause, Kind, UnfinishedArgs, filed_by};
 use super::{args, rows, store_of};
 
-fn audit(dir: &Path, repo: &Path, phase: craft_audit::state::Phase) {
+pub(super) fn audit(dir: &Path, repo: &Path, phase: craft_audit::state::Phase) {
     let s = craft_audit::state::AuditState {
         version: craft_audit::state::STATE_VERSION,
         cwd: repo.to_path_buf(),

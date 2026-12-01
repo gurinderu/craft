@@ -16,11 +16,7 @@ pub struct StoreWriter {
 
 impl Writer for StoreWriter {
     fn write(&self, call: &Call<'_>) -> Result<Value, WriteError> {
-        let store = self
-            .store
-            .clone()
-            .or_else(craft_store::read::home_store)
-            .ok_or(WriteError::NoStore)?;
+        let store = self.store().ok_or(WriteError::NoStore)?;
         // Opened before the craftCommit probe, so the record names it when it timed out.
         craft_store::begin_write();
         let commit = (!call.root.is_empty())
@@ -33,6 +29,10 @@ impl Writer for StoreWriter {
         };
         craft_store::answer(call.command, call.request, &env)
             .map_err(|e| WriteError::Store(e.to_string()))
+    }
+
+    fn store(&self) -> Option<PathBuf> {
+        self.store.clone().or_else(craft_store::read::home_store)
     }
 }
 

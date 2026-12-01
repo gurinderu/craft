@@ -24,6 +24,7 @@ use serde_json::{Map, Value, json};
 use crate::AuditError;
 use crate::state::{self, AuditState, Phase, Task};
 
+pub use filing::landed;
 pub use finish::{finished_path, record_path, report_path, unread_path, unverified_path};
 pub use gate::GATE_BUDGET;
 pub use halt::Said;

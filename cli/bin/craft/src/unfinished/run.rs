@@ -22,14 +22,17 @@ struct Kept {
     /// The plugin root, the session and the identity; `None` when it files no record.
     record: Option<(String, String, String)>,
     done: bool,
+    /// Its own record landed, its finished state not saved after it.
+    landed: bool,
 }
 
-fn kept(kind: Kind, dir: &Path) -> Result<Kept> {
+fn kept(kind: Kind, dir: &Path, store: Option<&Path>) -> Result<Kept> {
     Ok(match kind {
         Kind::Triage => {
             let s = craft_triage::state::load(dir)?;
             Kept {
                 done: s.phase == craft_triage::run::Phase::Done,
+                landed: craft_triage::step::landed(dir, &s, store),
                 record: s.args.record.map(|r| (r.root, r.session, r.id)),
                 cwd: s.cwd,
                 craft_version: s.args.craft_version,
@@ -40,6 +43,7 @@ fn kept(kind: Kind, dir: &Path) -> Result<Kept> {
             let s = craft_audit::state::load(dir)?;
             Kept {
                 done: s.phase == craft_audit::state::Phase::Done,
+                landed: craft_audit::step::landed(dir, &s, store),
                 record: s.args.record.map(|r| (r.root, r.session, r.id)),
                 cwd: s.cwd,
                 craft_version: s.args.craft_version,
@@ -76,10 +80,12 @@ pub(super) fn filed(
             ),
         });
     }
-    let k = kept(kind, dir)?;
-    let Some((root, session, id)) = k.record.filter(|_| !k.done) else {
+    let k = kept(kind, dir, w.store().as_deref())?;
+    let Some((root, session, id)) = k.record.filter(|_| !k.done && !k.landed) else {
         let why = if k.done {
             "the binary finished the run: it files the run's record itself"
+        } else if k.landed {
+            "the run's own record was filed already: no INCOMPLETE record goes beside it"
         } else {
             "the run was started without --record: it files no record"
         };

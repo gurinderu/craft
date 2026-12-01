@@ -63,6 +63,20 @@ pub(super) fn file(
     Ok(Some(filed))
 }
 
+/// Whether the run's own record landed: its filing kept `filed`, or its attempt kept while
+/// `store`'s index names the run — a run killed between the store's write and keeping what it did.
+#[must_use]
+pub fn landed(dir: &Path, s: &TriageState, store: Option<&Path>) -> bool {
+    let (Some(at), Some(kept)) = (&s.args.record, read(dir)) else {
+        return false;
+    };
+    kept.record == "filed"
+        || store.is_some_and(|st| {
+            let id = craft_store::identity::run_identity(&at.id, dir);
+            craft_store::identity::filed(st, &id).is_some()
+        })
+}
+
 /// What the run's filing did, when it filed.
 #[must_use]
 pub fn read(dir: &Path) -> Option<Filed> {
