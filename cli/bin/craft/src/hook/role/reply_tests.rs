@@ -61,6 +61,7 @@ fn unreviewed_fixes_are_refused_with_the_step_and_the_waiver() {
         "after the review made on nnnnnnnnnnnn",
         &format!("base: \"{NEWER}\", delta: true, fresh: true, depth: \"light\""),
         &format!("--base {NEWER} --delta --fresh --depth light"),
+        "on a clean tree (commit or stash first: a run over uncommitted changes does not count)",
         "CRAFT_REREVIEW_WAIVED=1",
     ] {
         assert!(why.contains(part), "{part} in {why}");

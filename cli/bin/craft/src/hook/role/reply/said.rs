@@ -20,7 +20,7 @@ pub fn refusal(url: &str, head: &str, reviewed: &str) -> String {
 /// One short paragraph: what is missing, the step that supplies it, and the human's way past it.
 pub fn reason(url: &str, head: &str, reviewed: &str) -> String {
     format!(
-        "craft: the head {} of {url} has fix commits after the review made on {}, and no craft review read them. Run a light re-review of the fix commits — the craft:review workflow {{ base: \"{reviewed}\", delta: true, fresh: true, depth: \"light\" }}, or on another host `craft review run --backend codex|pi|opencode --base {reviewed} --delta --fresh --depth light` — then repeat this command. If the human explicitly waived the re-review, repeat it with {WAIVER} in front.",
+        "craft: the head {} of {url} has fix commits after the review made on {}, and no craft review read them. Run a light re-review of the fix commits — the craft:review workflow {{ base: \"{reviewed}\", delta: true, fresh: true, depth: \"light\" }}, or on another host `craft review run --backend codex|pi|opencode --base {reviewed} --delta --fresh --depth light` — on a clean tree (commit or stash first: a run over uncommitted changes does not count), then repeat this command. If the human explicitly waived the re-review, repeat it with {WAIVER} in front.",
         short(head),
         short(reviewed),
     )
