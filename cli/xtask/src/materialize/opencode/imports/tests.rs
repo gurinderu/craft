@@ -75,18 +75,37 @@ fn a_type_position_import_is_read_in_typescript() {
 }
 
 #[test]
-fn an_import_in_a_string_or_a_computed_one_is_not_read() {
+fn an_import_in_a_string_is_not_read_and_a_plain_template_specifier_is_read_by_its_value() {
     let got = imports(
         "p/a.mjs",
         &[
             "const s = \"import('./in-a-string.mjs')\"",
             "const t = `import x from './in-a-template.mjs'`",
-            "await import(name)",
             "await import(`./template.mjs`)",
             "// a line comment names import('./named.mjs')",
         ],
     );
-    assert_eq!(got, ["./named.mjs"]);
+    assert_eq!(got, ["./template.mjs", "./named.mjs"]);
+}
+
+#[test]
+fn a_dynamic_import_the_scan_cannot_read_is_refused_not_skipped() {
+    for (text, written) in [
+        ("await import(name)\n", "name"),
+        ("await import(name, { with: { type: 'json' } })\n", "name"),
+        ("await import(`./${name}.mjs`)\n", "`./${name}.mjs`"),
+        ("await import('./a' + '.mjs')\n", "'./a' + '.mjs'"),
+        ("await import(`./a\\x2emjs`)\n", "`./a\\x2emjs`"),
+    ] {
+        let err = value_imports_of("p/a.mjs", text).unwrap_err();
+        assert_eq!(
+            err,
+            format!(
+                "p/a.mjs: import({written}) names no module the scan can read; write it as a plain string"
+            ),
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -156,7 +175,6 @@ fn a_dynamic_import_with_options_or_a_comment_among_its_arguments_is_read() {
             "await import('./json.mjs', { with: { type: 'json' } })",
             "await import('./opts.mjs', opts)",
             "await import(/* why */ './commented.mjs')",
-            "await import(name, { with: { type: 'json' } })",
         ],
     );
     assert_eq!(got, ["./json.mjs", "./opts.mjs", "./commented.mjs"]);
