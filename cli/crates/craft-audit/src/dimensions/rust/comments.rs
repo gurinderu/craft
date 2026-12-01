@@ -97,3 +97,6 @@ fn raw_end(b: &[u8], i: usize) -> usize {
     close.resize(1 + hashes, b'#');
     find(b, i + 2 + hashes, &close).map_or(b.len(), |n| n + close.len())
 }
+
+#[cfg(test)]
+mod tests;
