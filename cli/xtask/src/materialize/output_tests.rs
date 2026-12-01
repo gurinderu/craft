@@ -59,40 +59,6 @@ pub(super) fn fresh(root: &Path, host: &str, manifest: &str, run: Run) {
     assert_eq!(fs::read_dir(&into).unwrap().count(), 1, "no stage left");
 }
 
-/// A destination laid before is replaced whole: its stale files go, and no link in it is written through — neither
-/// `file` (in the package, then in the checkout), turned into a link to its source, nor `skills/`, a link outside.
-pub(super) fn reused(root: &Path, host: &str, file: (&str, &str), run: Run) {
-    let scratch = dir();
-    let into = scratch.path().join("into");
-    let package = into.join(host);
-    laid(run, root, &into, host);
-    let first = snapshot(&package);
-
-    fs::write(package.join("stale"), "stale").unwrap();
-    let source = root.join(file.1);
-    let source_before = fs::read(&source).unwrap();
-    fs::remove_file(package.join(file.0)).unwrap();
-    symlink(&source, package.join(file.0)).unwrap();
-    let outside = scratch.path().join("outside");
-    fs::create_dir(&outside).unwrap();
-    fs::write(outside.join("sentinel"), "untouched").unwrap();
-    fs::remove_dir_all(package.join("skills")).unwrap();
-    symlink(&outside, package.join("skills")).unwrap();
-
-    laid(run, root, &into, host);
-    assert_eq!(
-        snapshot(&package),
-        first,
-        "the layout is the first one again"
-    );
-    assert_eq!(
-        snapshot(&outside),
-        [("sentinel".to_owned(), b"untouched".to_vec())]
-    );
-    assert_eq!(fs::read(&source).unwrap(), source_before);
-    assert_eq!(fs::read_dir(&into).unwrap().count(), 1, "no stage left");
-}
-
 /// A destination that is itself a link is refused, its target untouched and nothing laid.
 pub(super) fn linked(root: &Path, host: &str, run: Run) {
     let scratch = dir();
@@ -114,42 +80,44 @@ pub(super) fn linked(root: &Path, host: &str, run: Run) {
     }
 }
 
-/// A layout that fails part way leaves the previous package byte for byte; the same command then succeeds.
+/// A layout that fails part way leaves nothing behind; the same command then succeeds.
 pub(super) fn retry(root: &Path, host: &str, needed: &str, manifest: &str, run: Run) {
     let scratch = dir();
     let into = scratch.path();
-    let package = into.join(host);
-    laid(run, root, into, host);
-    fs::write(package.join("stale"), "stale").unwrap();
-    let before = snapshot(into);
     let source = root.join(needed);
     let saved = fs::read(&source).unwrap();
     fs::remove_file(&source).unwrap();
     refused(run, root, into);
-    assert_eq!(snapshot(into), before);
+    assert_eq!(fs::read_dir(into).unwrap().count(), 0, "nothing left");
     fs::write(source, saved).unwrap();
     laid(run, root, into, host);
-    assert!(package.join(manifest).is_file());
-    assert!(!package.join("stale").exists());
+    assert!(into.join(host).join(manifest).is_file());
     assert_eq!(fs::read_dir(into).unwrap().count(), 1);
 }
 
-/// A destination this tool did not lay, `plant` filling it, is refused by its path, nothing in it or beside it touched.
+/// A destination that holds content, `plant` filling it, is refused by its path, nothing in it or beside it touched.
 pub(super) fn foreign(root: &Path, host: &str, run: Run, plant: impl FnOnce(&Path)) {
     let scratch = dir();
     let into = scratch.path().join("into");
     let package = into.join(host);
     fs::create_dir_all(&package).unwrap();
     plant(&package);
-    let before = snapshot(scratch.path());
+    occupied(run, root, scratch.path(), &into, host);
+}
+
+/// Laying under `into` is refused by the path of its `host` child, every entry under `keep` left byte for byte.
+pub(super) fn occupied(run: Run, root: &Path, keep: &Path, into: &Path, host: &str) {
+    let before = snapshot(keep);
     let ran = run(root, &["--lay", into.to_str().unwrap()]);
     assert_eq!(ran.code, 1, "unexpected success: {}", ran.out);
+    let package = into.join(host).display().to_string();
+    assert!(ran.err.contains(&package), "{}", ran.err);
     assert!(
-        ran.err.contains(&package.display().to_string()),
+        ran.err.contains("remove it or choose another directory"),
         "{}",
         ran.err
     );
-    assert_eq!(snapshot(scratch.path()), before);
+    assert_eq!(snapshot(keep), before);
 }
 
 /// An empty directory at the destination is taken: there is nothing in it to lose.

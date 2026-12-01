@@ -23,8 +23,6 @@ pub use files::package_files;
 pub const TAG_PREFIX: &str = "opencode-v";
 /// The plugin reads this name in the package root to know it runs from the package (plugin/package-content.ts).
 pub const PACKAGE_NAME: &str = "craft-opencode";
-/// The package's own manifest, `package_json`'s text, at its root.
-const MANIFEST: &str = "package.json";
 const PLUGIN: &str = "integrations/opencode/plugin";
 const SERVER: &str = "./integrations/opencode/plugin/index.ts";
 const TUI: &str = "./integrations/opencode/plugin/tui/tui.mjs";
@@ -92,11 +90,7 @@ pub fn release_version(root: &Path) -> Result<String, String> {
 /// The package laid out under `into`; its root.
 pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
     let files = package_files(root)?;
-    let mark = super::output::Mark {
-        file: MANIFEST,
-        name: PACKAGE_NAME,
-    };
-    super::output::lay(root, into, "opencode", &mark, |out| {
+    super::output::lay(root, into, "opencode", |out| {
         write_package(root, out, &files)
     })
 }
@@ -110,7 +104,7 @@ fn write_package(root: &Path, out: &Path, files: &[String]) -> Result<(), String
         copy_dereferenced(&root.join(file), &to)?;
     }
     let json = package_json(files, &release_version(root)?)?;
-    let at = out.join(MANIFEST);
+    let at = out.join("package.json");
     fs::write(&at, json).map_err(|e| format!("{}: {e}", at.display()))
 }
 

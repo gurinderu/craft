@@ -103,16 +103,6 @@ fn lay_makes_a_new_package_directory() {
 }
 
 #[test]
-fn lay_replaces_a_previous_package_without_following_its_links() {
-    crate::materialize::output_tests::reused(
-        repo("1.2.3").path(),
-        "opencode",
-        ("bin/craft", "bin/craft"),
-        run,
-    );
-}
-
-#[test]
 fn lay_refuses_a_package_directory_that_is_a_link() {
     crate::materialize::output_tests::linked(repo("1.2.3").path(), "opencode", run);
 }

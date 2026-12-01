@@ -24,7 +24,7 @@ fn repo() -> tempfile::TempDir {
     put(
         root,
         "integrations/claude-code/.claude-plugin/plugin.json",
-        "{\"name\":\"craft\",\"version\":\"1.0.0\"}",
+        "{\"version\":\"1.0.0\"}",
     );
     put(
         root,
@@ -61,16 +61,6 @@ fn lay_makes_a_new_package_directory() {
         repo().path(),
         "claude-code",
         ".claude-plugin/plugin.json",
-        run,
-    );
-}
-
-#[test]
-fn lay_replaces_a_previous_package_without_following_its_links() {
-    super::output_tests::reused(
-        repo().path(),
-        "claude-code",
-        ("README.md", "README.md"),
         run,
     );
 }

@@ -6,8 +6,8 @@
 //!
 //! Each runs in a clean checkout of a ref and prints the commit; a tree equal to the branch head's commits nothing.
 //! Pushing is the caller's. `--lay <dir>` only lays the tree out under `<dir>` and prints its root: what the plugin
-//! validator and the tests that run the packages read. The package child stays outside the checkout; one laid before is
-//! replaced whole, never written through.
+//! validator and the tests that run the packages read. The package child stays outside the checkout and must be absent
+//! or an empty directory: anything else there, a package laid before included, is refused untouched.
 
 use std::fs;
 use std::io::{self, Write};
