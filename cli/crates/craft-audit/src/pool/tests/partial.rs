@@ -95,3 +95,27 @@ fn a_partial_answer_after_one_that_ran_leaves_it_standing_its_repeats_pooled_onc
     let tasks = [answer(&[high("h")], true), answer(&[high("h")], false)];
     assert_eq!(stands(&tasks), [true, false]);
 }
+
+#[test]
+fn a_partial_answers_finding_stands_where_only_an_answer_replaced_since_held_it() {
+    let tasks = [
+        answer(&[high("h")], true),
+        answer(&[], true),
+        answer(&[high("h")], false),
+    ];
+    assert_eq!(stands(&tasks), [false, true]);
+}
+
+#[test]
+fn a_lens_named_as_a_dimension_holds_no_copy_of_that_dimensions_finding() {
+    let lens = task(
+        AuditKind::Lens {
+            profile: "rust".into(),
+            lens: "architecture".into(),
+            batch: 0,
+        },
+        TaskState::Answered,
+        Some(json!({"findings": [high("h")]})),
+    );
+    assert_eq!(stands(&[lens, answer(&[high("h")], false)]), [true, true]);
+}

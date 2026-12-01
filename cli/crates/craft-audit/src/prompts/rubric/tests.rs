@@ -274,3 +274,26 @@ fn a_skill_the_template_names_stays_required_where_the_installation_lacks_it_and
     let r = required(&ctx, &[], prompt);
     assert!(r.rubric_missing.is_empty(), "{r:?}");
 }
+
+#[test]
+fn a_task_bound_without_an_installation_keeps_its_templates_skills_for_a_later_rebind() {
+    let (d, ctx) = installation();
+    let mut t = Task::new(
+        "t".into(),
+        "t".into(),
+        "Load the rust-navigation skill.".into(),
+        Model::Opus,
+        crate::prompts::lens_schema().unwrap(),
+        AuditKind::Dimension {
+            name: "rust-tests-cov".into(),
+        },
+    );
+    bind(
+        &PromptContext::default(),
+        &mut t,
+        "Load the rust-navigation skill.",
+    );
+    super::rebind(&ctx, &mut t);
+    let absent = d.path().join("skills/rust-navigation/SKILL.md");
+    assert_eq!(t.marks.rubric_missing, [absent.display().to_string()]);
+}

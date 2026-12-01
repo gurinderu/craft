@@ -9,7 +9,9 @@ mod rust_completeness;
 
 use super::{checkout, ctx};
 use crate::dimensions::{Dimensions, GENERAL, RUST};
-use crate::prompts::{dimension_prompt, dimension_schema, verify_prompt, written};
+use crate::prompts::{
+    dimension_own, dimension_prompt, dimension_schema, verify_own, verify_prompt, written,
+};
 
 fn state(dims: Dimensions) -> crate::state::AuditState {
     let mut s = crate::report::tests::state(&["src/a.rs", "web/b.py"]);
@@ -138,4 +140,28 @@ fn a_verifier_holding_an_unused_crate_candidate_is_told_to_refute_it_and_no_othe
     assert!(told.contains("UNUSED-CRATE CANDIDATES"), "{told}");
     let plain = verify_prompt(&ctx(None), &rust, &[&other], "").unwrap();
     assert!(!plain.contains("UNUSED-CRATE CANDIDATES"), "{plain}");
+}
+
+#[test]
+fn a_dimensions_own_text_names_the_skills_its_template_names() {
+    use craft_review::prompts::skills::mentioned;
+    let c = ctx(Some(checkout()));
+    let s = state(Dimensions::default());
+    for name in GENERAL.iter().chain(RUST.iter()) {
+        let own = dimension_own(&c, name).unwrap();
+        let full = dimension_prompt(&c, &s, name).unwrap();
+        assert!(!mentioned(&own).is_empty(), "{name}: {own}");
+        assert_eq!(mentioned(&own), mentioned(&full), "{name}");
+    }
+}
+
+#[test]
+fn a_verifiers_own_text_is_its_template_without_the_findings_prose() {
+    let rust = Profile::load("rust").unwrap();
+    let f = json!({"severity": "High", "title": "t", "file": "a.rs", "line": 1, "source": "safety",
+        "why": "as the rust-review skill says"});
+    let own = verify_own(&ctx(None), &rust, &[&f], "").unwrap();
+    assert!(own.contains("FINDING 0"), "{own}");
+    assert!(own.contains("safety"), "{own}");
+    assert!(!own.contains("rust-review skill"), "{own}");
 }
