@@ -119,7 +119,14 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
         || crate::pool::settle(&pool, &s.tasks),
         |m| m.findings.clone(),
     );
-    let unjudged = crate::pool::unjudged(&pool, &s.tasks);
+    // Where in `settled`, which leaves the superseded findings out, each unjudged one stands.
+    let live: Vec<usize> = (0..pool.len())
+        .filter(|&i| pool.get(i).is_some_and(|p| !p.superseded))
+        .collect();
+    let unjudged = crate::pool::unjudged(&pool, &s.tasks)
+        .into_iter()
+        .filter_map(|i| live.iter().position(|&j| j == i))
+        .collect();
     let unread = if gate.red() {
         Vec::new()
     } else {

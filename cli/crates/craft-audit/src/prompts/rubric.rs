@@ -81,7 +81,9 @@ fn required(ctx: &PromptContext, prompt: &str) -> Rubric {
         };
     };
     let root = Path::new(root);
-    let mut names = skills::mentioned(prompt);
+    // Only the installation's skills: a finding's prose ("the owning skill") names no rubric,
+    // while a skill it holds whose file is gone stays required, and missing.
+    let mut names = skills::named(ctx, prompt);
     names.push("review-rules".into());
     let mut files: Vec<PathBuf> = names
         .iter()

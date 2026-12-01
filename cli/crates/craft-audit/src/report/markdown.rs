@@ -60,6 +60,9 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
         s.scout.tracked,
         s.scout.outside.len(),
     );
+    if !crate::prompts::root::known(s) {
+        out.push_str(&format!("- {}\n", crate::prompts::root::UNROOTED));
+    }
     if !sum.unread.is_empty() {
         out.push_str(&format!(
             "- Unread: {} file(s), listed in `{UNREAD}` beside this report — a lens agent the budget did not buy, or one that gave no answer. Resume the run to read them: `{}`.\n",

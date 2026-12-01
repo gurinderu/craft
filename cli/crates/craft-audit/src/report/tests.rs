@@ -9,6 +9,7 @@ use crate::state::{Args, AuditState, Phase, STATE_VERSION, Task};
 
 mod held;
 mod markdown;
+mod superseded;
 
 pub(super) fn settled(sev: &str, tier: &str) -> Value {
     json!({"severity": sev, "tier": tier, "title": "t", "file": "a.rs", "line": 2, "why": "w", "source": "errors"})

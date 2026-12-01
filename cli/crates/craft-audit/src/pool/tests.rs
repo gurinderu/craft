@@ -52,6 +52,7 @@ pub(super) fn pooled(profile: &str, sev: &str) -> Pooled {
     Pooled {
         profile: profile.into(),
         finding: finding(sev),
+        superseded: false,
     }
 }
 

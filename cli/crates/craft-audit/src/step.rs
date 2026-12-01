@@ -44,6 +44,9 @@ pub fn submit(
     w: &dyn Writer,
 ) -> Result<Value, AuditError> {
     let mut s = state::load(dir)?;
+    // The installation moved since the start: what is handed out from now on is bound to the one
+    // this invocation runs (realm @nick/craft, #714).
+    let moved = crate::prompts::root::rehome(&mut s, said.craft_root);
     let ctx = crate::prompts::context(&s);
     for task in s.tasks.iter_mut().filter(|t| t.pending()) {
         // A state written before installed rubrics were bound must not bypass their check.
@@ -78,6 +81,9 @@ pub fn submit(
         take::take_pending(dir, &mut s.tasks, given, hold, &mut aside)?;
         said.limit
     };
+    if moved {
+        crate::prompts::root::rebind(&mut s);
+    }
     let next = step(dir, &mut s, aside, limit, w)?;
     noted::forget(dir);
     Ok(next)

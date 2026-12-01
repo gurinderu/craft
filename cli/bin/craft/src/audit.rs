@@ -52,11 +52,14 @@ pub(crate) fn status(run: &Path) -> Result<serde_json::Value> {
 
 pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
     let given = a.answers.as_deref().map(given_answers).transpose()?;
+    // Only a root this invocation names; with none the run keeps the one it saved.
+    let root = a.craft_root.as_deref().and_then(|r| craft_root(Some(r)));
     let said = step::Said {
         degraded: &a.degraded,
         limit: a.limit.as_deref(),
         resume: a.resume,
         abandoned: &a.abandoned,
+        craft_root: root.as_deref(),
     };
     Ok(step::submit(
         &absolute(&a.run)?,

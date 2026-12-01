@@ -40,6 +40,8 @@ struct InProcess {
     /// The start named its run directory (`--run-dir`): a start the gate's cut left there is
     /// started again in another.
     run_dir_given: bool,
+    /// The craft root this invocation runs, which a resumed audit binds its tasks against.
+    craft_root: PathBuf,
 }
 
 impl InProcess {
@@ -92,6 +94,7 @@ impl Protocol for InProcess {
             limit: said.limit.clone(),
             resume: said.resume,
             abandoned: said.abandoned.clone(),
+            craft_root: Some(self.craft_root.clone()),
         })
     }
 
@@ -163,6 +166,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     let proto = InProcess {
         start: p.start,
         run_dir_given,
+        craft_root: p.root.clone(),
     };
     let driver = Driver {
         proto: &proto,

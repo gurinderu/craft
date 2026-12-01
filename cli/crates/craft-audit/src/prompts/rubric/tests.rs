@@ -241,3 +241,23 @@ fn a_related_rule_symlink_cannot_replace_installed_criteria() {
     assert!(r.rubric_missing[0].contains("outside installed skills"));
     assert!(!r.rubric_files.contains(&outside.display().to_string()));
 }
+
+#[test]
+fn a_word_naming_no_installed_skill_is_no_required_rubric() {
+    let (d, ctx) = installation();
+    let prompt =
+        "Finding: the owning skill decides, as the rust skill says. Load the rust-testing skill.";
+    let r = required(&ctx, prompt);
+    assert!(r.rubric_missing.is_empty(), "{r:?}");
+    assert_eq!(r.rubric_files.len(), 5, "{r:?}");
+    // A skill the installation holds whose rubric is gone stays required, and missing.
+    std::fs::remove_file(d.path().join("skills/rust-testing/SKILL.md")).unwrap();
+    let r = required(&ctx, prompt);
+    assert_eq!(
+        r.rubric_missing,
+        [d.path()
+            .join("skills/rust-testing/SKILL.md")
+            .display()
+            .to_string()]
+    );
+}

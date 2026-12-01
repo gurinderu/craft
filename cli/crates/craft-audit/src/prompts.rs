@@ -14,6 +14,7 @@ use crate::batch::Tracked;
 use crate::state::{AuditState, Task};
 
 mod dimension;
+pub mod root;
 pub(crate) mod rubric;
 mod scope;
 

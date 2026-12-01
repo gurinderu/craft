@@ -17,6 +17,8 @@ mod answers;
 mod common;
 #[path = "audit/gate.rs"]
 mod gate;
+#[path = "audit/moved.rs"]
+mod moved;
 #[path = "audit/pass.rs"]
 mod pass;
 #[path = "audit/paths.rs"]

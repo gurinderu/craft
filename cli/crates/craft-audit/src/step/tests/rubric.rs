@@ -5,36 +5,10 @@ use serde_json::json;
 use super::{Fake, answer, args, clean, finding, found, ids, next, open, scratch};
 use crate::step::{Said, report_path};
 
+mod named;
 mod partial;
-
-#[test]
-fn no_installation_cannot_turn_a_clean_answer_into_approve() {
-    let s = scratch(&["tool.py"]);
-    let w = Fake::default();
-    let mut a = args(None);
-    a.craft_root = None;
-    let step = open(&s, a, &w);
-    let state = crate::state::load(&s.run).unwrap();
-    let ctx = crate::prompts::context(&state);
-    for task in &state.tasks {
-        let prompt = crate::prompts::written(&ctx, task).unwrap();
-        assert!(!prompt.contains("CLAUDE_PLUGIN_ROOT"), "{prompt}");
-        assert!(
-            prompt.contains("only from the craft installation"),
-            "{prompt}"
-        );
-    }
-    clean(&s.run, &step);
-    let done = next(&s.run, &w, &Said::default());
-    assert_eq!(done["verdict"], "INCOMPLETE", "{done}");
-    let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
-    assert!(report.contains("INCOMPLETE"), "{report}");
-    let record = &w.calls.borrow()[0]["record"];
-    assert!(
-        record["verdict"].as_str().unwrap().contains("INCOMPLETE"),
-        "{record}"
-    );
-}
+mod resumed;
+mod root;
 
 #[test]
 fn a_project_copy_does_not_attest_to_the_installed_rules() {

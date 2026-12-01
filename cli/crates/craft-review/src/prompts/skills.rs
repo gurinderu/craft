@@ -74,6 +74,14 @@ fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<St
     (found, missing)
 }
 
+/// The skills `prompt` names that the plugin holds, with their file or without one: a word that
+/// names no skill of the plugin ("the owning skill") is left out, as [`block`] leaves it out.
+#[must_use]
+pub fn named(ctx: &PromptContext, prompt: &str) -> Vec<String> {
+    let (found, missing) = resolve(ctx, prompt);
+    found.into_iter().map(|(n, _)| n).chain(missing).collect()
+}
+
 /// The block a task's prompt ends with: where each skill it names is, "" when it names none.
 #[must_use]
 pub fn block(ctx: &PromptContext, prompt: &str) -> String {

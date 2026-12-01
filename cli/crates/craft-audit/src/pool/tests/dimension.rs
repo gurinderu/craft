@@ -73,3 +73,23 @@ fn an_unused_crate_candidate_is_verified_at_any_severity_and_batched_with_the_me
         ]
     );
 }
+
+#[test]
+fn only_a_dimensions_latest_answer_stands_its_earlier_findings_kept_in_place_unjudged_by_none() {
+    let scout = crate::report::tests::state(&["src/a.rs"]).scout;
+    let mut failed = dimension("architecture", &[at("src/a.rs", "", "High")]);
+    failed.state = TaskState::Failed;
+    let tasks = [
+        dimension("architecture", &[at("src/a.rs", "", "High")]),
+        dimension("dead-code", &[at("src/a.rs", "", "High")]),
+        dimension("architecture", &[at("src/a.rs", "", "Medium")]),
+        failed,
+    ];
+    let p = pool(&[], &tasks, &scout);
+    let superseded: Vec<bool> = p.iter().map(|f| f.superseded).collect();
+    assert_eq!(superseded, [true, false, false]);
+    assert_eq!(crate::pool::unjudged(&p, &tasks), [1, 2]);
+    let settled = crate::pool::settle(&p, &tasks);
+    let sevs: Vec<&Value> = settled.iter().map(|f| &f["severity"]).collect();
+    assert_eq!(sevs, [&json!("High"), &json!("Medium")]);
+}

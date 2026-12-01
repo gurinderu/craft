@@ -88,6 +88,10 @@ pub struct SubmitArgs {
     /// files stay unread until a resume.
     #[arg(long)]
     pub abandoned: Vec<String>,
+    /// The craft plugin directory this invocation runs: an audit whose installation moved since
+    /// its start binds its tasks from now on against this one; absent, the saved one is kept.
+    #[arg(long, env = "CRAFT_ROOT")]
+    pub craft_root: Option<PathBuf>,
 }
 
 #[derive(Debug, clap::Args)]

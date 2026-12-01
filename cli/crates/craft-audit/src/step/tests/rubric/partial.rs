@@ -122,6 +122,7 @@ fn one_incomplete_dimension_keeps_only_its_independently_verified_block() {
 fn assert_dimension_coverage(record: &serde_json::Value) {
     for dim in record["audit"]["dimensions"].as_array().unwrap() {
         if dim["name"] == "architecture" {
+            assert_eq!(dim["status"], "not-run", "{dim}");
             assert!(
                 dim["why"]
                     .as_str()

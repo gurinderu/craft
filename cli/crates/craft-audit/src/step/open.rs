@@ -179,7 +179,11 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         state::save(dir, &s)?;
         return Err(AuditError::GateCut(dir.clone()));
     }
-    // A red gate blocks before any lens, as the review's does.
+    // A red gate blocks before any lens, as the review's does; an unknown installation hands
+    // out no agent, not even the recall's.
+    if s.gate.exit().is_none() && crate::prompts::root::unrooted(&mut s) {
+        return step(dir, &mut s, Aside::default(), None, w);
+    }
     crate::memory::open(&mut s)?;
     if s.gate.exit().is_none() {
         advance::open_pass(&mut s, &profiles)?;

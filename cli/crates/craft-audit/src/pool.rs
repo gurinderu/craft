@@ -23,10 +23,13 @@ pub use settle::settle;
 pub const BATCH_SIZE: usize = 6;
 
 /// A pooled finding and the profile whose lens raised it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Pooled {
     pub profile: String,
     pub finding: Value,
+    /// A dimension's finding a later answer of that dimension replaced: kept at its place, so the
+    /// indices after it stay put, but never verified, settled or counted.
+    pub superseded: bool,
 }
 
 /// Whether `f` is an unused-crate candidate, which a verifier judges at any severity.
@@ -74,7 +77,7 @@ pub fn verdict(tasks: &[Task], i: usize) -> Option<&Value> {
 pub fn unjudged(pool: &[Pooled], tasks: &[Task]) -> Vec<usize> {
     pool.iter()
         .enumerate()
-        .filter(|(i, p)| verified(&p.finding) && verdict(tasks, *i).is_none())
+        .filter(|(i, p)| !p.superseded && verified(&p.finding) && verdict(tasks, *i).is_none())
         .map(|(i, _)| i)
         .collect()
 }

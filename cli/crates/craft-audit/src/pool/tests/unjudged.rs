@@ -61,6 +61,7 @@ fn a_medium_its_harm_would_cap_to_low_is_still_unjudged_when_its_verifier_died()
     let p = [Pooled {
         profile: "rust".into(),
         finding: f,
+        superseded: false,
     }];
     let dead = [task(verify(vec![0]), TaskState::Failed, None)];
     assert_eq!(unjudged(&p, &dead), [0]);

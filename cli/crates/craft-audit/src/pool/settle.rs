@@ -57,12 +57,13 @@ fn judged(tasks: &[Task], i: usize, f: &Value) -> Value {
     )
 }
 
-/// Every pooled finding settled: judged, then raised by a verified harm and capped by its harm,
-/// keeping as `lensSeverity` the severity its lens rated it when that moved it.
+/// Every pooled finding settled but those superseded: judged, then raised by a verified harm and
+/// capped by its harm, keeping as `lensSeverity` the severity its lens rated it when that moved it.
 #[must_use]
 pub fn settle(pool: &[Pooled], tasks: &[Task]) -> Vec<Value> {
     pool.iter()
         .enumerate()
+        .filter(|(_, p)| !p.superseded)
         .map(|(i, p)| {
             let mut f = finalize(&judged(tasks, i, &p.finding));
             let lens = p.finding.get("severity").cloned().unwrap_or(Value::Null);

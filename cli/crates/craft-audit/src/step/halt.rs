@@ -28,6 +28,9 @@ pub struct Said<'a> {
     /// The tasks whose agents it abandoned at their deadline: failed at once, never handed out
     /// again in this pass.
     pub abandoned: &'a [String],
+    /// Where the craft installation it runs is: a run whose installation moved binds its tasks
+    /// from now on against this one; `None`, or one holding no skills, keeps the saved root.
+    pub craft_root: Option<&'a str>,
 }
 
 /// Stops the run on the host's limit `text`, its pending tasks held for a resume.

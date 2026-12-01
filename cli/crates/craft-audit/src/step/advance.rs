@@ -35,6 +35,16 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
     if let Some(m) = s.memory.as_mut() {
         m.complete = false;
     }
+    s.phase = Phase::Lens;
+    // Every task would be INCOMPLETE before its agent ran: none is handed out.
+    if prompts::root::unrooted(s) {
+        return Ok(());
+    }
+    // A run its unknown installation kept from handing out anything recalls now, as its start
+    // would have.
+    if s.memory.is_none() && s.tasks.is_empty() {
+        crate::memory::open(s)?;
+    }
     let ctx = prompts::context(s);
     let schema = prompts::lens_schema()?;
     let todo = plan::unanswered(plan::jobs(&s.scout, profiles), &s.tasks);
@@ -69,7 +79,6 @@ pub(super) fn open_pass(s: &mut AuditState, profiles: &[Profile]) -> Result<(), 
         s.tasks.push(task);
     }
     open_dimensions(s)?;
-    s.phase = Phase::Lens;
     Ok(())
 }
 
@@ -119,7 +128,11 @@ pub(super) fn advance(s: &mut AuditState, profiles: &[Profile]) -> Result<bool, 
     }
     crate::memory::take(s);
     let found = pool::pool(&s.seeds, &s.tasks, &s.scout);
-    let groups = pool::batches(&found, &s.tasks);
+    let groups = if prompts::root::unrooted(s) {
+        Vec::new()
+    } else {
+        pool::batches(&found, &s.tasks)
+    };
     let ctx = prompts::context(s);
     let schema = prompts::verify_schema()?;
     let mut fresh = Vec::new();
