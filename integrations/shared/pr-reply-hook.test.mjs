@@ -38,9 +38,9 @@ beforeEach(() => {
   fs.writeFileSync(path.join(REPO, 'AGENTS.md'), 'Every pull request gets a review.\n')
 })
 
-/** The hook run on `command`; its exit code and stdout. @param {string} command @param {Record<string, string>} [extra] @param {string} [cwd] */
-function run(command, extra = {}, cwd = REPO) {
-  const input = JSON.stringify({ session_id: 's', cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } })
+/** The hook run on `command`; its exit code and stdout. @param {string} command @param {Record<string, string>} [extra] @param {string} [cwd] @param {string} [description] */
+function run(command, extra = {}, cwd = REPO, description = '') {
+  const input = JSON.stringify({ session_id: 's', cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, description } })
   const env = { PATH: process.env['PATH'] ?? '', HOME, CLAUDE_PLUGIN_ROOT: path.join(ROOT, 'integrations', 'claude-code'), ...extra }
   try {
     return { code: 0, stdout: execFileSync('sh', ['-c', prReply().command], { input, env, encoding: 'utf8' }) }
@@ -82,6 +82,9 @@ test("the cached binary gets each publishing command's input, and its refusal is
     'gh api repos/o/r/pulls/7/reviews --input r.json',
     'gh pr \\\n  comment 7 -b ok',
     'gh pr  review 7 --approve',
+    'gh \\\n  pr comment 7 -b ok',
+    'gh\tpr review 7 --approve',
+    'cd x && /usr/bin/gh  api repos/o/r/pulls/7/reviews -f event=COMMENT',
   ]
   for (const command of commands) assert.deepEqual(run(command), { code: 0, stdout: `${deny}\n` }, command)
   assert.equal(fs.readFileSync(path.join(HOME, 'args'), 'utf8'), 'hook pr-reply')
@@ -91,6 +94,15 @@ test("the cached binary gets each publishing command's input, and its refusal is
     .split('\n')
     .map(l => JSON.parse(l).tool_input.command)
   assert.deepEqual(seen, commands)
+})
+
+test('only the command is read: a gh and a review elsewhere in the input reach no binary and say nothing', () => {
+  const cwd = path.join(REPO, 'review-gh')
+  fs.mkdirSync(cwd)
+  for (const command of ['ls', 'git log --grep review', 'echo high review']) {
+    assert.deepEqual(run(command, {}, cwd, 'Show the high-level summary of the review'), { code: 0, stdout: '' }, command)
+  }
+  assert.ok(human(run('gh pr comment 7 -b ok', {}, cwd).stdout).startsWith(ABSENT))
 })
 
 test('with no binary cached it fails open: one line where the hooks speak, silence elsewhere, no download', () => {

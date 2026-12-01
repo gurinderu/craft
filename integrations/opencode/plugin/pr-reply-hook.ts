@@ -23,9 +23,12 @@ const SHELL = new Set(['shell', 'bash'])
 const LIMIT_MS = 30_000
 const LINE = 'craft: could not check this PR reply for a re-review of its fix commits'
 
-/** The cheap text test before the binary, as integrations/shared/pr-reply-hook.sh makes it. */
+// `gh` followed, past blanks and line continuations, by `pr` or `api`.
+const GH = /gh(?:[ \t]|\\\n)*(?:pr|api)/
+
+/** The cheap text test of the command before the binary, as integrations/shared/pr-reply-hook.sh makes it. */
 function mayPublish(command: string): boolean {
-  return command.includes('gh') && ['comment', 'review'].some(s => command.includes(s))
+  return GH.test(command) && ['comment', 'review'].some(s => command.includes(s))
 }
 
 type Said = { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string }; systemMessage?: unknown }
