@@ -5,7 +5,7 @@
 // (content/parity/store-cases.json, written from integrations/shared/binary-filing-replay.mjs, holds the two together): one start checkpoint once the binary has
 // read the diff, one more as each of its phases ends, then `finalize`, which folds them and files the run under the
 // branch and head the first observed (integrations/shared/craft-log-run.mjs, startIdentity) — what the external-findings
-// matcher selects a branch's runs by (integrations/shared/match-external-runs.mjs). The driver files through a logger agent only the
+// matcher selects a branch's runs by (cargo xtask match-external-findings, cli/xtask/src/external/runs.rs). The driver files through a logger agent only the
 // record of a run the binary never finished, and an argument's refusal. The record holds what the shared readers need: the verdict, the findings counted by severity, the changed files
 // no profile covered, what did not run, the round of the branch's chain and the binary's ledger: a row per reported
 // finding and per prior finding the round carried, each with its disposition; and, as review's record keeps them, the
@@ -190,7 +190,7 @@ export function cliRecord(o, { craftVersion, depth, strict, via, outputTokens, o
     // round records to build the next round on, and the record keeps the same ledger for the store's readers — on the
     // binary's own filing path (cli/crates/craft-store); the host is printed no ledger (realm @nick/craft, node #522).
     // `lensScope` as the engine's record names it (integrations/shared/review-record.mjs): a round over the fix commits alone is `delta`,
-    // which the external-findings matcher does not count as coverage of the whole diff (integrations/shared/match-external-runs.mjs).
+    // which the external-findings matcher does not count as coverage of the whole diff (cli/xtask/src/external/runs.rs).
     round: o.round ?? 1,
     lensScope: o.lensScope ?? 'full',
     reReview: o.reReview ?? null,

@@ -26,7 +26,7 @@ pub fn is_light(r: &Obj) -> bool {
     r.text_units("depth") == "light"
 }
 
-/// Whether the run is craft:review's, of either chain (`isReviewRun`).
+/// Whether the run is craft:review's, of either chain: `review`, or the CLI's interim `cli-review`.
 #[must_use]
 pub fn is_review(r: &Obj) -> bool {
     let name = r.text_units("name");

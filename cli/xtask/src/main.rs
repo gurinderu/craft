@@ -1,7 +1,8 @@
 //! `cargo xtask <command>` (run from cli/): the repository's own checks.
 //! - `gate [--base <ref>]` — runs the justfile's gate, every step, and exits 1 when any failed;
 //! - `gate-steps` — fails when a check the repository names is neither a gate step nor excluded with its reason;
-//! - `<check> [args]` — one of the repository checks in [`checks::CHECKS`].
+//! - `<check> [args]` — one of the repository checks in [`checks::CHECKS`];
+//! - `<tool> [args]` — one of the release and maintenance tools in [`tools::TOOLS`], which no gate step runs.
 
 mod allowlist;
 mod checks;
@@ -10,6 +11,7 @@ mod coverage;
 mod delivery_parity;
 mod evals;
 mod exclusions;
+mod external;
 // The workspace's one way to write an executable a test then runs.
 #[cfg(test)]
 #[path = "../../test-support/exe.rs"]
@@ -20,6 +22,7 @@ mod js;
 mod js_boundary;
 mod justfile;
 mod keys;
+mod materialize;
 mod mutation_floor;
 #[cfg(test)]
 mod repo_justfile;
@@ -27,6 +30,7 @@ mod repo_justfile;
 mod scratch;
 mod skills;
 mod sources;
+mod tools;
 mod workflow_size;
 mod workflows;
 mod wrappers;
@@ -42,6 +46,7 @@ enum Command<'a> {
     Gate(&'a [String]),
     GateSteps,
     Check(&'a str, &'a [String]),
+    Tool(&'a str, &'a [String]),
     Usage,
 }
 
@@ -50,6 +55,7 @@ fn command(args: &[String]) -> Command<'_> {
         Some((cmd, rest)) if cmd == "gate" => Command::Gate(rest),
         Some((cmd, rest)) if cmd == "gate-steps" && rest.is_empty() => Command::GateSteps,
         Some((cmd, rest)) if checks::find(cmd).is_some() => Command::Check(cmd, rest),
+        Some((cmd, rest)) if tools::find(cmd).is_some() => Command::Tool(cmd, rest),
         Some(_) | None => Command::Usage,
     }
 }
@@ -69,11 +75,15 @@ fn main() -> ExitCode {
         Command::Check(name, rest) => {
             checks::find(name).map_or(Ok(cli::USAGE), |run| run(&root(), rest, &mut out, &mut err))
         }
+        Command::Tool(name, rest) => {
+            tools::find(name).map_or(Ok(cli::USAGE), |run| run(&root(), rest, &mut out, &mut err))
+        }
         Command::Usage => writeln!(
             err,
             "usage: cargo xtask gate [--base <ref>] | cargo xtask gate-steps | cargo xtask <{}>",
             checks::CHECKS
                 .iter()
+                .chain(tools::TOOLS)
                 .map(|(n, _)| *n)
                 .collect::<Vec<_>>()
                 .join("|")
@@ -101,6 +111,11 @@ mod tests {
         assert_eq!(command(&args(&["gates"])), Command::Usage);
         let check = args(&["check-evals", "x"]);
         assert_eq!(command(&check), Command::Check("check-evals", &check[1..]));
+        let tool = args(&["materialize-opencode", "--lay", "x"]);
+        assert_eq!(
+            command(&tool),
+            Command::Tool("materialize-opencode", &tool[1..])
+        );
         assert_eq!(command(&args(&[])), Command::Usage);
     }
 
