@@ -447,3 +447,16 @@ fn a_note_waits_while_the_lock_is_held_and_goes_on_once_it_is_let_go() {
     assert!(took >= HOLD / 2, "it waited for the holder: {took:?}");
     assert!(observed::file(d.path()).exists(), "its observations kept");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_note_lock_that_fails_for_another_reason_is_not_said_as_a_submit() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let run = d.path().join("run");
+    std::fs::create_dir(&run).unwrap();
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let refused = super::note_lock(&run);
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(refused, Err(HostError::Handoff(_))), "{refused:?}");
+}
