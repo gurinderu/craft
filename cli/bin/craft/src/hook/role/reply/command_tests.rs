@@ -72,7 +72,7 @@ fn gh_api_posts_to_a_pr_s_reviews_and_comments_are_publications() {
         ("gh api repos/{owner}/r/pulls/7/comments -f body=x", None),
         ("gh api repos/o/{repo}/pulls/7/comments -f body=x", None),
         (
-            "gh api --silent -i repos/o/r/pulls/7/reviews -f event=COMMENT",
+            "gh api --silent repos/o/r/pulls/7/reviews -f event=COMMENT",
             Some("o/r"),
         ),
         ("gh api -X=POST repos/o/r/issues/7/comments", Some("o/r")),

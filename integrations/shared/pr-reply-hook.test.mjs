@@ -66,6 +66,8 @@ test('a command that names no publication to a pull request runs nothing and say
   for (const command of ['git push', 'gh pr view 7', 'gh pr create --fill', 'cargo test']) {
     assert.deepEqual(run(command), { code: 0, stdout: '' }, command)
   }
+  // A fixed directory, so no random letters spell `gh` in the input.
+  assert.deepEqual(run('echo pr comment', {}, '/x'), { code: 0, stdout: '' })
   assert.ok(!fs.existsSync(path.join(HOME, 'ran')))
 })
 
@@ -99,6 +101,14 @@ test('with no binary cached it fails open: one line where the hooks speak, silen
   fs.writeFileSync(path.join(REPO, 'AGENTS.md'), 'Every pull request gets a review.\n')
   assert.deepEqual(run('gh pr comment 7 -b ok', { CRAFT_ROLE_HOOK: '0' }), { code: 0, stdout: '' })
   assert.deepEqual(fs.readdirSync(HOME), [])
+})
+
+test("under Codex the project's role files are role signs for the fail-open line", () => {
+  fs.writeFileSync(path.join(REPO, 'AGENTS.md'), 'Build with cargo.\n')
+  fs.mkdirSync(path.join(REPO, '.codex', 'agents'), { recursive: true })
+  fs.writeFileSync(path.join(REPO, '.codex', 'agents', 'dev.toml'), '')
+  assert.deepEqual(run('gh pr comment 7 -b ok'), { code: 0, stdout: '' })
+  assert.ok(human(run('gh pr comment 7 -b ok', { PLUGIN_ROOT: '/p' }).stdout).startsWith(ABSENT))
 })
 
 test('a binary that fails is said and lets the command through', () => {
