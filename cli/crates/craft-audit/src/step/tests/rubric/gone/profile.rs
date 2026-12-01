@@ -85,6 +85,7 @@ fn a_pending_verifier_whose_profile_is_gone_leaves_its_findings_unverifiable_not
     retire(&s);
     let (_, done) = moved(&s, &w);
     failed(&s, &done, &verifier);
+    assert_eq!(done["unverifiable"], 1, "{done}");
     let (report, record) = finished(&s, &w, &done);
     let line = "- Unverifiable: 1 finding(s) at Medium or above no verifier can judge, as this \
                 craft no longer ships their profile (each names it); not judged, and no resume \

@@ -81,3 +81,58 @@ fn an_unverifiable_finding_its_harm_capped_to_low_is_listed_not_held_apart() {
     assert!(sum.held().is_empty());
     assert_eq!(sum.listed().len(), 1);
 }
+
+#[test]
+fn each_reason_a_lens_cannot_run_is_its_own_line() {
+    let mut s = retired();
+    for lens in ["one", "two"] {
+        let job = crate::plan::Job {
+            profile: "general".into(),
+            lens: lens.into(),
+            batch: 0,
+        };
+        let mut t = answered(&job, &json!([]));
+        t.state = craft_step::TaskState::Failed;
+        s.tasks.push(t);
+    }
+    let sum = summary(&s, &profiles().unwrap());
+    let general: Vec<_> = sum
+        .gone
+        .lenses
+        .iter()
+        .filter(|g| g.profile == "general")
+        .map(|g| (g.why.as_str(), g.lenses.clone()))
+        .collect();
+    assert_eq!(
+        general,
+        [
+            (
+                "this craft's profile `general` has no lens `one`",
+                vec!["one".to_owned()]
+            ),
+            (
+                "this craft's profile `general` has no lens `two`",
+                vec!["two".to_owned()]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn only_an_answered_lens_makes_a_run_with_no_job_one_that_read_something() {
+    let mut s = state(&[]);
+    let mut dimension = answered(
+        &crate::plan::Job {
+            profile: "general".into(),
+            lens: "l".into(),
+            batch: 0,
+        },
+        &json!([]),
+    );
+    dimension.kind = crate::kind::AuditKind::Dimension {
+        name: "architecture".into(),
+    };
+    s.tasks.push(dimension);
+    let sum = summary(&s, &profiles().unwrap());
+    assert_eq!(sum.verdict, super::NOTHING);
+}
