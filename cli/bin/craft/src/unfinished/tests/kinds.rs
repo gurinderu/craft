@@ -111,6 +111,20 @@ fn a_stopped_review_files_its_segment_once_through_its_own_filing() {
 #[test]
 fn a_run_with_no_directory_is_keyed_to_the_repository_named() {
     let (repo, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let leaf = repo
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert!(
+        !std::env::current_dir().unwrap().ends_with(&leaf),
+        "the process runs elsewhere than the repository named"
+    );
+    let keyed = |rec: &Value| {
+        let project = rec["project"].as_str().unwrap_or_default();
+        assert!(project.ends_with(&leaf), "keyed to --cwd: {rec}");
+    };
     let w = store_of(store.path());
     let a = UnfinishedArgs {
         cwd: repo.path().to_path_buf(),
@@ -140,6 +154,7 @@ fn a_run_with_no_directory_is_keyed_to_the_repository_named() {
     );
     assert_eq!(rec["notRun"], json!([a.refused.as_deref().unwrap()]));
     assert!(rec.get("filingId").is_none(), "{rec}");
+    keyed(&rec);
     let started = UnfinishedArgs {
         cwd: repo.path().into(),
         ..args(None)
@@ -154,6 +169,7 @@ fn a_run_with_no_directory_is_keyed_to_the_repository_named() {
         )
     );
     assert!(rec.get("driver").is_none(), "{rec}");
+    keyed(&rec);
 }
 
 #[test]
