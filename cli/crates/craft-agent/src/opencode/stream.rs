@@ -156,4 +156,10 @@ not json
         assert_eq!(s.errors, said);
         assert_eq!(s.text, "");
     }
+
+    #[test]
+    fn an_error_events_words_under_its_data_win_over_its_type() {
+        let out = r#"{"type":"error","error":{"type":"api_error","data":{"message":"Claude Max rate limit reached."}}}"#;
+        assert_eq!(read(out).errors, ["Claude Max rate limit reached."]);
+    }
 }
