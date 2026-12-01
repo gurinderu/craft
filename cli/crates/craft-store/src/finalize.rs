@@ -167,9 +167,9 @@ pub struct Asked<'a> {
     /// twice.
     pub first: Option<&'a Obj>,
     /// The identity of a record this one must not stand beside: when the index names it under the
-    /// lock, once pending intents are replayed, nothing is filed and the finalize says it `held`
-    /// (an unfinished run's INCOMPLETE record, its run's own record landed; realm @nick/craft,
-    /// node #684).
+    /// lock, once pending intents are replayed, or a retained intent carries it, nothing is filed
+    /// and the finalize says it `held` (an unfinished run's INCOMPLETE record, its run's own record
+    /// landed or waiting; realm @nick/craft, node #684).
     pub unless: Option<&'a str>,
 }
 
@@ -229,6 +229,7 @@ fn said_unfiled(stand: Stand, file: &Path, said: &mut Said) -> Option<Result<(),
             Some(Ok(()))
         }
         Stand::Waits { own, conflict } => {
+            said.out.push(format!("waits in {}", file.display()));
             said.pending = Some((file.to_path_buf(), conflict.clone()));
             if own {
                 return Some(Err(StoreError::Refused(conflict)));

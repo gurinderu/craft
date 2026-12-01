@@ -133,3 +133,41 @@ fn a_filing_whose_own_record_waits_in_a_retained_intent_files_no_second_copy_and
     );
     assert!(indexed(d.path()).is_empty());
 }
+
+#[test]
+fn a_finalize_held_by_a_waiting_record_says_where_it_waits_never_already_filed() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
+    killed_as("intent", d.path(), Some("run-1#1"));
+    let (path, detail) = intent(d.path());
+    std::fs::write(&detail, r#"{"a":"a later writer"}"#).unwrap();
+    let said = |raw: &crate::js::Obj, unless: Option<&str>| {
+        let mut said = crate::finalize::Said::default();
+        let asked = crate::finalize::Asked {
+            unless,
+            ..crate::finalize::Asked::default()
+        };
+        let done = crate::finalize::finalize(raw, &writing(d.path()), asked, &mut said);
+        (done.is_ok(), said)
+    };
+    let waits = format!("waits in {}", path.display());
+    let stop = raw().with(crate::identity::FIELD, Js::str("run-1#1#unfinished-1"));
+    let (ok, held) = said(&stop, Some("run-1#1"));
+    assert!(ok && held.held, "{held:?}");
+    assert_eq!(held.out, std::slice::from_ref(&waits), "{held:?}");
+    let own = raw().with(crate::identity::FIELD, Js::str("run-1#1"));
+    let (ok, refused) = said(&own, None);
+    assert!(!ok && !refused.held, "{refused:?}");
+    assert_eq!(refused.out, [waits], "{refused:?}");
+    assert_eq!(details(d.path()), 1);
+}
+
+#[test]
+fn an_intent_is_a_json_file_by_its_name_for_replay_and_lookup_alike() {
+    assert!(super::is_intent(Path::new("/s/.filing-intents/a.json")));
+    assert!(super::is_intent(Path::new("/s/.filing-intents/.json")));
+    assert!(!super::is_intent(Path::new(
+        "/s/.filing-intents/a.json.tmp"
+    )));
+    assert!(!super::is_intent(Path::new("/s/.filing-intents/a")));
+}

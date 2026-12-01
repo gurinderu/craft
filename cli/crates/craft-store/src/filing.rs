@@ -54,6 +54,13 @@ fn conflict(detail: &Path, intent: &Path) -> String {
     )
 }
 
+/// Whether `path` in the intents' directory is an intent: what [`recover`] replays and
+/// [`intended`] reads, one choice for both.
+fn is_intent(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().ends_with(".json"))
+}
+
 /// Replays every pending intent; a conflicting one is retained and skipped, so it never blocks a
 /// write to another detail — its warning is returned, and a write to its own detail refuses.
 pub(super) fn recover(store: &Path) -> Result<Vec<String>, StoreError> {
@@ -66,7 +73,7 @@ pub(super) fn recover(store: &Path) -> Result<Vec<String>, StoreError> {
     let mut files = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| StoreError::io(&root, &e))?;
-        if entry.file_name().to_string_lossy().ends_with(".json") {
+        if is_intent(&entry.path()) {
             files.push(entry.path());
         }
     }
@@ -94,7 +101,7 @@ pub(super) fn intended(store: &Path, id: &str) -> Option<Waiting> {
     entries
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter(|p| is_intent(p))
         .find_map(|path| {
             let intent = object(&std::fs::read_to_string(&path).ok()?).ok()?;
             let record = object(intent.text("record").ok()?).ok()?;
