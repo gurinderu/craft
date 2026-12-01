@@ -847,7 +847,7 @@ test('a save landing while a refused entry is given back is not overwritten, and
   const name = './commands/craft-review.md'
   // A foreign link swapped in after the ownership check, just before the take: the judge refuses it.
   const swap = `if [ "$1" = ${name} ] && [ ! -e ${quote(swapped)} ]; then : > ${quote(swapped)}; unlink "$1"; ${quote(realLn)} -s ${quote(foreign)} "$1"; fi`
-  // A save at the name landing just before whichever call gives the refused entry back.
+  /** A save at the name landing just before whichever call gives the refused entry back. @param {string} dst */
   const save = dst =>
     `if [ "${dst}" = ${name} ] && [ -e ${quote(swapped)} ] && [ ! -e ${quote(saved)} ]; then : > ${quote(saved)}; printf 'Consumer save\\n' > "${dst}"; fi`
   intercept('mv', `${swap}\n${save('$2')}`)
