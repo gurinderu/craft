@@ -106,10 +106,10 @@ test('a local build (CRAFT_BIN) leaves no link', async () => {
   assert.equal(fs.existsSync(path.join(HOME, '.craft')), false)
 })
 
-test('a Windows target (craft.exe) leaves no link: Git Bash may copy where it is asked to link', () => {
-  const exe = path.join(HOME, '.craft', 'bin', VERSION, 'craft.exe')
-  fs.mkdirSync(path.dirname(exe), { recursive: true })
-  writeExecutable(exe, FAKE)
+test('a Windows target leaves no link, even where the name craft finds craft.exe, as Cygwin and MSYS do', () => {
+  const dir = path.join(HOME, '.craft', 'bin', VERSION)
+  fs.mkdirSync(dir, { recursive: true })
+  for (const name of ['craft.exe', 'craft']) writeExecutable(path.join(dir, name), FAKE)
   const env = { PATH: process.env['PATH'] ?? '', HOME, CRAFT_TARGET: 'x86_64-pc-windows-msvc' }
   execFileSync('sh', ['-c', '. ./craft-fetch.sh; craft_current "$1"', 'sh', VERSION], { cwd: SHARED, env })
   assert.equal(target(), null)

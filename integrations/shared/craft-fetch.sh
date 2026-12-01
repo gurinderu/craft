@@ -71,9 +71,11 @@ craft_bin_name() {
 
 # ~/.craft/current, a link to the binary of the highest version in the cache for a person's shell (realm @nick/craft,
 # node #500): version $1's binary, once it is there, unless the link already names a higher one that is there too, or
-# is not craft's (a person's own link, a file). Relative to ~/.craft, swapped in by a rename. A Windows target, whose
-# binary is craft.exe, makes none: Git Bash may copy where it is asked to link. It never fails its caller.
+# is not craft's (a person's own link, a file). Relative to ~/.craft, swapped in by a rename. A Windows target makes
+# none: Git Bash may copy where it is asked to link, and Cygwin and MSYS find craft.exe by the name craft. It never
+# fails its caller.
 craft_current() {
+  [ "$(craft_bin_name)" = craft ] || return 0
   _cf_link=$HOME/.craft/current
   _cf_to=bin/$1/craft
   [ -f "$HOME/.craft/$_cf_to" ] && [ -x "$HOME/.craft/$_cf_to" ] || return 0
