@@ -1,7 +1,9 @@
 //! The run's lock on what the Claude Code driver's steps keep in it (`<run>/host-observed.lock`):
 //! a note step and a submit each read the kept observations and notes, lay theirs over them and
 //! write both back, and the driver may run a late note beside its round's submit (realm
-//! @nick/craft, node #841). The lock is the operating system's on that file (`File::try_lock`;
+//! @nick/craft, node #841). A note holds it for the few file operations that takes; a submit, from
+//! taking the observations through the kind's step — its record filing and a PR post included —
+//! to forgetting them, so a note landing meanwhile waits rather than write what the step forgets. The lock is the operating system's on that file (`File::try_lock`;
 //! on Unix `flock`, held by the open file and not the process), so it is freed when its holder
 //! drops it or dies, and never by another; the file itself is never deleted.
 
@@ -13,7 +15,8 @@ use std::time::{Duration, Instant};
 use crate::handoff::HandoffError;
 
 const WAIT: Duration = Duration::from_millis(5);
-/// How long a step waits for another to let the lock go: a live holder keeps it for milliseconds.
+/// How long a step waits for another to let the lock go: a note keeps it for milliseconds, a
+/// submit for its whole step, which a slow record filing or PR post can carry past this.
 const TIMEOUT: Duration = Duration::from_secs(45);
 
 /// The lock while held; released when its file is dropped, closed with it.

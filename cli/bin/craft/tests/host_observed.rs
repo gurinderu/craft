@@ -213,8 +213,9 @@ fn the_observations_of_one_submit_are_not_written_back_by_a_later_round_one_note
     );
 }
 
+/// Waiting, across processes, for a note step as for a submit.
 #[test]
-fn a_note_waits_while_another_holds_the_runs_lock_and_lands_once_it_is_let_go() {
+fn a_note_started_while_another_process_holds_the_lock_waits_then_lands() {
     let (r, first) = started();
     let id = first_id(&first);
     let fell = serde_json::json!([
@@ -265,8 +266,11 @@ fn a_note_waits_while_another_holds_the_runs_lock_and_lands_once_it_is_let_go() 
     assert_eq!(kept["kept"].as_array().unwrap().len(), 1, "{kept}");
 }
 
+/// Waiting, across processes: a submit started while another process holds the run's lock does
+/// nothing until it is let go, then lands. That it keeps the lock through the kind's step is
+/// pinned in process (`src/observed/tests.rs`).
 #[test]
-fn a_submit_waits_while_another_holds_the_runs_lock_and_lands_once_it_is_let_go() {
+fn a_submit_started_while_another_process_holds_the_lock_waits_then_lands() {
     let (r, first) = started();
     let id = first_id(&first);
     let late = serde_json::json!([{"id": id, "on": "named", "agent": LEAN, "got": "deadline"}]);

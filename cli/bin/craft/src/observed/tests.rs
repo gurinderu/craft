@@ -1,12 +1,27 @@
-//! A submit holds the run's lock from taking the driver's observations to forgetting them, so a
-//! note that lands meanwhile — a late one of the round being submitted — waits for it, and what
-//! the note says it kept is in the run once it is done, never taken and forgotten under it.
+//! A submit holds the run's lock from taking the driver's observations, through the kind's step,
+//! to forgetting them — pinned by trying the lock from another handle at each point — so a note
+//! that lands meanwhile — a late one of the round being submitted — waits for it, and what the
+//! note says it kept is in the run once it is done, never taken and forgotten under it.
 
 use std::time::Duration;
 
 use serde_json::json;
 
-use super::submit;
+use super::{submit, submit_then};
+
+/// Whether another handle on the run's lock finds it held.
+fn locked(run: &std::path::Path) -> bool {
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(craft_step::claude::lock::file(run))
+        .unwrap();
+    match lock.try_lock() {
+        Ok(()) => false,
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(std::fs::TryLockError::Error(e)) => panic!("{e}"),
+    }
+}
 
 #[test]
 fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run() {
@@ -19,24 +34,42 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
     .to_string();
     let late = "a word a host kept late".to_owned();
     let mut note = None;
-    let step = submit(run, Some(&round), false, |_| {
-        // The note step of the round still in flight: it lands now, in the submit's window.
-        let (dir, said, word) = (run.to_owned(), round.clone(), late.clone());
-        let lands = std::thread::spawn(move || {
-            craft_step::claude::noting(&dir, Some(&said), &[word], &[]).unwrap()
-        });
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(
-            !lands.is_finished(),
-            "the note waits while the submit holds the run"
-        );
-        note = Some(lands);
-        // The kind's step: it takes the notes the run kept, saves, and forgets them.
-        let taken = craft_step::noted::kept(run);
-        craft_step::noted::forget(run);
-        Ok(json!({"run": run.display().to_string(), "taken": taken}))
-    })
+    let mut forgot = false;
+    let step = submit_then(
+        run,
+        Some(&round),
+        false,
+        |_| {
+            assert!(locked(run), "the kind's step runs under the run's lock");
+            // The note step of the round still in flight: it lands now, in the submit's window.
+            let (dir, said, word) = (run.to_owned(), round.clone(), late.clone());
+            let lands = std::thread::spawn(move || {
+                let held = craft_step::claude::note_lock(&dir).unwrap();
+                craft_step::claude::noting(&held, &dir, Some(&said), &[word], &[]).unwrap()
+            });
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(
+                !lands.is_finished(),
+                "the note waits while the submit holds the run"
+            );
+            note = Some(lands);
+            // The kind's step: it takes the notes the run kept, saves, and forgets them.
+            let taken = craft_step::noted::kept(run);
+            craft_step::noted::forget(run);
+            Ok(json!({"run": run.display().to_string(), "taken": taken}))
+        },
+        |dir| {
+            assert!(
+                locked(dir),
+                "the observations are forgotten under the run's lock"
+            );
+            forgot = true;
+            craft_step::claude::submitted(dir);
+        },
+    )
     .unwrap();
+    assert!(forgot);
+    assert!(!locked(run), "let go once the submit is done");
     assert!(
         step["taken"].to_string().contains("round 1: 1 task(s)"),
         "{step}"

@@ -26,12 +26,23 @@ pub(crate) fn submit(
     resume: bool,
     commit: impl FnOnce(&[String]) -> Result<Value>,
 ) -> Result<Value> {
+    submit_then(run, observed, resume, commit, claude::submitted)
+}
+
+/// [`submit`] with `forget` forgetting the observations once the kind's step committed.
+fn submit_then(
+    run: &Path,
+    observed: Option<&str>,
+    resume: bool,
+    commit: impl FnOnce(&[String]) -> Result<Value>,
+    forget: impl FnOnce(&Path),
+) -> Result<Value> {
     let held = claude::lock::hold(run)
         .with_context(|| format!("taking the run's lock in {}", run.display()))?;
     let taken = claude::submitting(&held, run, observed, resume)
         .with_context(|| format!("taking the driver's observations in {}", run.display()))?;
     let step = commit(&taken.abandoned)?;
-    claude::submitted(run);
+    forget(run);
     let step = planned(step, false, taken.log);
     drop(held);
     Ok(step)

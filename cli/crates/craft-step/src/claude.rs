@@ -24,6 +24,12 @@ use observed::{Got, Observed};
 /// Why the driver's observations could not be kept.
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
+    /// A note step waited past its bound: what holds the run that long is the round's submit,
+    /// which carries the observations the note would have kept.
+    #[error(
+        "a submit held the run past this note's wait ({0}); it carries the round's observations itself, so they are lost only if the Workflow is cut before it lands"
+    )]
+    SubmitHeld(std::io::Error),
     #[error(transparent)]
     Handoff(#[from] HandoffError),
 }
@@ -84,21 +90,40 @@ fn saved(dir: &Path, memo: &memo::Memo) -> Option<String> {
         .map(|e| words::memo_unsaved(&memo::file(dir), &e))
 }
 
+/// The run's lock for a note step, waited for as [`lock::hold`] waits; a wait past its bound is
+/// said as the submit holding the run, which carries the note's observations itself.
+///
+/// # Errors
+/// When the lock cannot be taken, or is held past the wait.
+pub fn note_lock(dir: &Path) -> Result<lock::Held, HostError> {
+    match lock::hold(dir) {
+        Ok(held) => Ok(held),
+        Err(HandoffError::Unwritable { source, .. })
+            if source.kind() == std::io::ErrorKind::TimedOut =>
+        {
+            Err(HostError::SubmitHeld(source))
+        }
+        Err(e) => Err(HostError::Handoff(e)),
+    }
+}
+
 /// A note step: its `observed` laid over what the run kept, the notes they give kept in place of
 /// the ones the kept observations gave, beside `degraded` in place of `replaces`, and what the run
 /// holds then. The notes are written before the observations, so observations are never kept
 /// without the notes they give; observations of a round already submitted came late and are not
-/// kept; observations it cannot read add a note saying so, the kept ones standing.
+/// kept; observations it cannot read add a note saying so, the kept ones standing. The caller
+/// holds the run's lock (`_held`, [`note_lock`]), and checks under it that the run still takes
+/// notes.
 ///
 /// # Errors
 /// When the notes or the observations cannot be written.
 pub fn noting(
+    _held: &lock::Held,
     dir: &Path,
     observed: Option<&str>,
     degraded: &[String],
     replaces: &[String],
 ) -> Result<Vec<String>, HostError> {
-    let _held = lock::hold(dir)?;
     let (given, unread) = read(observed);
     let memo = memo::load(dir);
     let given = given.filter(|g| !memo.is_submitted(g.round));

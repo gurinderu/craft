@@ -6,6 +6,17 @@ use serde_json::{Value, json};
 
 use super::{HostError, Taken, memo, noted, noting, observed, planned, submitted, submitting};
 
+/// A note step, under the run's lock as the binary's note takes it.
+fn note_now(
+    dir: &std::path::Path,
+    observed: Option<&str>,
+    degraded: &[String],
+    replaces: &[String],
+) -> Result<Vec<String>, HostError> {
+    let held = super::note_lock(dir)?;
+    noting(&held, dir, observed, degraded, replaces)
+}
+
 /// A submit's taking of the observations, under the run's lock as the binary's submit holds it.
 fn submit_now(
     dir: &std::path::Path,
@@ -96,7 +107,7 @@ fn an_unshipped_agent_is_said_in_the_log_once_a_run() {
 fn a_note_said_again_replaces_the_one_its_earlier_observations_gave() {
     let d = tempfile::tempdir().unwrap();
     let first = json!([{"id": "a", "on": "named", "agent": RUST, "got": "empty"}, {"id": "a", "on": "default", "agent": RUST}]);
-    let held = noting(d.path(), Some(&obs(1, first)), &[], &[]).unwrap();
+    let held = note_now(d.path(), Some(&obs(1, first)), &[], &[]).unwrap();
     assert_eq!(held.len(), 1, "{held:?}");
     assert!(held[0].starts_with("round 1: 1 task(s)"), "{held:?}");
     let second = json!([
@@ -105,7 +116,7 @@ fn a_note_said_again_replaces_the_one_its_earlier_observations_gave() {
         {"id": "b", "on": "named", "agent": RUST, "got": "empty"},
         {"id": "b", "on": "default", "agent": RUST},
     ]);
-    let held = noting(d.path(), Some(&obs(1, second)), &[], &[]).unwrap();
+    let held = note_now(d.path(), Some(&obs(1, second)), &[], &[]).unwrap();
     assert_eq!(held.len(), 1, "the note it replaces is gone: {held:?}");
     assert!(held[0].starts_with("round 1: 2 task(s)"), "{held:?}");
     assert_eq!(observed::kept(d.path())[0].tasks.len(), 4);
@@ -115,7 +126,7 @@ fn a_note_said_again_replaces_the_one_its_earlier_observations_gave() {
 fn a_submit_keeps_the_rounds_notes_in_place_of_the_kept_ones_and_retires_the_missing_type() {
     let d = tempfile::tempdir().unwrap();
     let fell = json!([{"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING}, {"id": "a", "on": "default", "agent": RUST}]);
-    noting(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
+    note_now(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
     let whole = json!([
         {"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
         {"id": "a", "on": "default", "agent": RUST, "got": "answered"},
@@ -154,7 +165,7 @@ fn a_resumes_submit_takes_the_kept_round_abandons_its_deadlines_and_retires_noth
         {"id": "a", "on": "default", "agent": RUST},
         {"id": "z", "on": "default", "got": "deadline"},
     ]);
-    let notes = noting(d.path(), Some(&obs(3, cut)), &[], &[]).unwrap();
+    let notes = note_now(d.path(), Some(&obs(3, cut)), &[], &[]).unwrap();
     let taken = submit_now(d.path(), None, true).unwrap();
     assert_eq!(taken.abandoned, ["z"], "{taken:?}");
     assert!(taken.log.is_empty(), "nothing retired to say: {taken:?}");
@@ -205,7 +216,7 @@ fn a_resume_tries_again_the_agents_another_session_retired_keeping_their_last_fa
 fn the_deadlines_a_note_kept_are_abandoned_when_the_submits_own_cannot_be_read() {
     let d = tempfile::tempdir().unwrap();
     let late = json!([{"id": "z", "on": "named", "agent": RUST, "got": "deadline"}]);
-    noting(d.path(), Some(&obs(2, late)), &[], &[]).unwrap();
+    note_now(d.path(), Some(&obs(2, late)), &[], &[]).unwrap();
     let taken = submit_now(d.path(), Some("nope"), false).unwrap();
     assert_eq!(taken.abandoned, ["z"], "{taken:?}");
 }
@@ -218,16 +229,16 @@ fn a_note_of_a_round_already_submitted_is_not_kept_until_a_resume_starts_the_cou
     submitted(d.path());
     noted::forget(d.path());
     for round in [1, 2] {
-        let held = noting(d.path(), Some(&obs(round, fell.clone())), &[], &[]).unwrap();
+        let held = note_now(d.path(), Some(&obs(round, fell.clone())), &[], &[]).unwrap();
         assert!(held.is_empty(), "round {round}: {held:?}");
         assert!(!observed::file(d.path()).exists(), "round {round}");
     }
-    let held = noting(d.path(), Some(&obs(3, fell.clone())), &[], &[]).unwrap();
+    let held = note_now(d.path(), Some(&obs(3, fell.clone())), &[], &[]).unwrap();
     assert_eq!(held.len(), 1, "a later round is kept: {held:?}");
     submit_now(d.path(), None, true).unwrap();
     submitted(d.path());
     noted::forget(d.path());
-    let held = noting(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
+    let held = note_now(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
     assert_eq!(held.len(), 1, "the resuming session's round 1: {held:?}");
 }
 
@@ -236,10 +247,10 @@ fn a_note_whose_notes_cannot_be_written_keeps_none_of_its_observations() {
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(noted::file(d.path())).unwrap();
     let fell = json!([{"id": "a", "on": "named", "agent": RUST, "got": "empty"}, {"id": "a", "on": "default", "agent": RUST}]);
-    noting(d.path(), Some(&obs(1, fell.clone())), &[], &[]).unwrap_err();
+    note_now(d.path(), Some(&obs(1, fell.clone())), &[], &[]).unwrap_err();
     assert!(!observed::file(d.path()).exists());
     std::fs::remove_dir(noted::file(d.path())).unwrap();
-    let held = noting(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
+    let held = note_now(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
     assert!(held[0].starts_with("round 1: 1 task(s)"), "{held:?}");
 }
 
@@ -253,7 +264,7 @@ fn notes_landing_together_keep_every_observation() {
                 for i in 0..10 {
                     let id = format!("t{t}-{i}");
                     let seen = json!([{"id": id, "on": "named", "agent": RUST, "got": "empty"}, {"id": id, "on": "default", "agent": RUST}]);
-                    noting(dir, Some(&obs(1, seen)), &[], &[]).unwrap();
+                    note_now(dir, Some(&obs(1, seen)), &[], &[]).unwrap();
                 }
             });
         }
@@ -321,9 +332,9 @@ fn a_submit_with_observations_it_cannot_read_goes_on_and_says_the_run_may_be_wea
 fn a_note_with_observations_it_cannot_read_gives_that_note_and_keeps_what_the_run_held() {
     let d = tempfile::tempdir().unwrap();
     let fell = json!([{"id": "a", "on": "named", "agent": RUST, "got": "empty"}, {"id": "a", "on": "default", "agent": RUST}]);
-    let held = noting(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
+    let held = note_now(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
     for bad in UNREADABLE {
-        let notes = noting(d.path(), Some(bad), &[], &[]).unwrap();
+        let notes = note_now(d.path(), Some(bad), &[], &[]).unwrap();
         assert!(
             notes.contains(&held[0]),
             "{bad}: the kept observations' notes stand: {notes:?}"
@@ -381,9 +392,17 @@ fn a_note_waits_for_the_runs_lock_and_refuses_at_its_bound() {
     let wait = std::time::Duration::from_millis(50);
     let fell = json!([{"id": "a", "on": "named", "agent": RUST, "got": "empty"}, {"id": "a", "on": "default", "agent": RUST}]);
     let note = super::lock::bounded(wait, || {
-        noting(d.path(), Some(&obs(1, fell.clone())), &[], &[])
+        note_now(d.path(), Some(&obs(1, fell.clone())), &[], &[])
     });
-    assert!(matches!(note, Err(HostError::Handoff(_))), "{note:?}");
+    let Err(refused @ HostError::SubmitHeld(_)) = note else {
+        panic!("{note:?}");
+    };
+    let said = refused.to_string();
+    assert!(
+        said.starts_with("a submit held the run past this note's wait (")
+            && said.contains("it carries the round's observations itself"),
+        "{said}"
+    );
     assert!(
         !observed::file(d.path()).exists(),
         "nothing written past the lock"
@@ -393,7 +412,7 @@ fn a_note_waits_for_the_runs_lock_and_refuses_at_its_bound() {
         "nothing written past the lock"
     );
     drop(held);
-    noting(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
+    note_now(d.path(), Some(&obs(1, fell)), &[], &[]).unwrap();
     assert!(observed::file(d.path()).exists());
 }
 
@@ -422,7 +441,7 @@ fn a_note_waits_while_the_lock_is_held_and_goes_on_once_it_is_let_go() {
     let d = tempfile::tempdir().unwrap();
     let fell = json!([{"id": "a", "on": "named", "agent": RUST, "got": "empty"}, {"id": "a", "on": "default", "agent": RUST}]);
     let (note, took) = once_let_go(d.path(), || {
-        noting(d.path(), Some(&obs(1, fell.clone())), &[], &[])
+        note_now(d.path(), Some(&obs(1, fell.clone())), &[], &[])
     });
     assert_eq!(note.unwrap().len(), 1, "the note's notes kept");
     assert!(took >= HOLD / 2, "it waited for the holder: {took:?}");
