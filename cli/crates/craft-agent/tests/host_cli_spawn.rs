@@ -226,3 +226,47 @@ async fn opencode_error_events_are_its_words_and_no_block_is_no_answer() {
         "{err:?}"
     );
 }
+
+#[tokio::test]
+async fn pi_json_stream_gives_the_final_answer_and_the_model_that_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat <<'JSON'
+{"type":"message_end","message":{"role":"assistant","provider":"p","model":"m","stopReason":"toolUse","content":[{"type":"text","text":"looking"}]}}
+{"type":"message_end","message":{"role":"assistant","provider":"p","model":"m","stopReason":"stop","content":[{"type":"text","text":"Done.\n```craft-answer\n{\"a\": \"y\"}\n```"}]}}
+JSON"#;
+    let reply = pi(script(dir.path(), "pi", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap();
+    assert_eq!(reply.structured, Some(json!({"a": "y"})));
+    assert_eq!(reply.identity.unwrap().models, ["p/m"]);
+}
+
+#[tokio::test]
+async fn pi_json_stream_ending_in_an_error_is_a_failure_with_pis_words_despite_exit_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    for (reason, said) in [
+        ("error", "You have hit your usage limit"),
+        ("aborted", "pi stopped: aborted"),
+        ("length", "pi stopped: length"),
+    ] {
+        let message = if reason == "error" {
+            format!(r#","errorMessage":"{said}""#)
+        } else {
+            String::new()
+        };
+        let body = format!(
+            r#"cat <<'JSON'
+{{"type":"message_end","message":{{"role":"assistant","provider":"p","model":"m","stopReason":"{reason}"{message},"content":[{{"type":"text","text":"```craft-answer\n{{\"a\": \"partial\"}}\n```"}}]}}}}
+JSON"#
+        );
+        let err = pi(script(dir.path(), &format!("pi-{reason}"), &body).unwrap())
+            .run(&request(dir.path()))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, AgentError::Quit { stderr, .. } if stderr == said),
+            "{reason}: {err:?}"
+        );
+    }
+}

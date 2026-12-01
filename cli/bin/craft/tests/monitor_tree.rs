@@ -240,3 +240,33 @@ fn a_record_naming_its_run_through_a_symlink_joins_the_canonical_execution() {
     assert_eq!(got[0]["key"], format!("run:{}", real.display()));
     assert_eq!(got[0]["record"]["run"], real.display().to_string());
 }
+
+#[test]
+fn a_closed_pipe_ends_the_tree_quietly_in_json_and_text() {
+    let d = tempfile::tempdir().unwrap();
+    // Longer than stdout's line buffer, so the pipe breaks while a record is being serialized.
+    let project = format!("/{}", "p".repeat(4096));
+    for i in 0..200 {
+        let r = json!({"schemaVersion":1, "kind":"workflow", "name":"review",
+            "ts":"2026-11-30T10-00-00Z", "runtime":"claude-code", "project":project, "verdict":"Approve"});
+        std::fs::write(d.path().join(format!("r{i:04}.json")), r.to_string()).unwrap();
+    }
+    for args in [&["--json", "--limit", "10000"][..], &["--limit", "10000"]] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_craft"))
+            .args(["runs", "--store"])
+            .arg(d.path())
+            .arg("tree")
+            .args(args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

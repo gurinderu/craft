@@ -97,8 +97,9 @@ pub fn tree(args: &TreeArgs, store: &Path, json: bool) -> Result<ExitCode> {
     let mut out = std::io::stdout().lock();
     if json {
         for run in data.runs.iter().filter(|r| r.keeps(mode)) {
-            serde_json::to_writer(&mut out, run)?;
-            writeln!(out)?;
+            // Serialized first: a broken pipe then reaches `runs` as the io::Error it ends quietly on,
+            // not wrapped in serde_json's error.
+            writeln!(out, "{}", serde_json::to_string(run)?)?;
         }
     } else {
         let mut browser = Browser::new(mode);

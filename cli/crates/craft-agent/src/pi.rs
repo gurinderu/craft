@@ -91,7 +91,17 @@ impl AgentBackend for Pi {
         if !output.status.success() {
             return Err(subprocess::quit(&output));
         }
-        let (text, identity) = stream::read(&String::from_utf8_lossy(&output.stdout));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if let Some(said) = stream::failure(&stdout) {
+            // The failed exit pi gives without --mode json, so a usage limit still stops the run.
+            return Err(AgentError::Quit {
+                code: output.status.code(),
+                stderr: said,
+                stdout: stdout.trim().to_owned(),
+                errors: Vec::new(),
+            });
+        }
+        let (text, identity) = stream::read(&stdout);
         let Some(answer) = answer::answer_of(&text) else {
             return Err(subprocess::no_answer(&output));
         };

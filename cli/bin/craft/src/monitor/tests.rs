@@ -143,3 +143,45 @@ fn a_watching_reader_rereads_a_record_that_changed() {
         Some("Block-changed")
     );
 }
+
+#[test]
+fn the_requested_model_is_never_shown_as_the_one_that_ran() {
+    let mut requested_only = attempt(Some(5_000), "finished");
+    requested_only.model = Some("req/model".into());
+    let mut observed = requested_only.clone();
+    observed.id = "other".into();
+    observed.actual_agent = Some("reader".into());
+    observed.actual_models = vec!["host/actual".into()];
+    observed.identity_source = Some("pi.message_end".into());
+    let s = execution("finished", vec![requested_only, observed]);
+    let projects = nodes::projects(&[run("/p", false, vec![s])]);
+    let tasks = &projects[0].children[0].children[0].children[0].children;
+    let label = |id: &str| {
+        tasks
+            .iter()
+            .find(|t| t.key.contains(id))
+            .unwrap()
+            .label
+            .clone()
+    };
+    let unknown = label(":lint:");
+    assert!(
+        unknown.contains("agent=unknown · model=unknown"),
+        "{unknown}"
+    );
+    assert!(
+        unknown.contains("requested agent=review-task model=req/model"),
+        "{unknown}"
+    );
+    let seen = label(":other:");
+    assert!(seen.contains("agent=reader · model=host/actual"), "{seen}");
+    let detail = &tasks
+        .iter()
+        .find(|t| t.key.contains(":other:"))
+        .unwrap()
+        .detail;
+    assert!(
+        detail.contains("Identity source: pi.message_end"),
+        "{detail}"
+    );
+}

@@ -31,6 +31,27 @@ pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
     (text.unwrap_or_else(|| stdout.to_owned()), identity)
 }
 
+/// Why the final assistant message failed, when it did: in JSON mode pi exits 0 on a response
+/// that ended in an error, an abort or the length limit, and says so only in that message.
+pub(super) fn failure(stdout: &str) -> Option<String> {
+    let last = stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|e| e.get("type").and_then(Value::as_str) == Some("message_end"))
+        .filter_map(|e| e.get("message").cloned())
+        .rfind(|m| m["role"] == "assistant")?;
+    let reason = last.get("stopReason").and_then(Value::as_str)?;
+    if !matches!(reason, "error" | "aborted" | "length") {
+        return None;
+    }
+    let said = last
+        .get("errorMessage")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    Some(said.map_or_else(|| format!("pi stopped: {reason}"), str::to_owned))
+}
+
 fn message_text(message: &Value) -> String {
     message
         .get("content")

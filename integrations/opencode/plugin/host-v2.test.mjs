@@ -411,3 +411,20 @@ test('polling given up after its last read stops the session before it returns n
   assert.equal(await v2Host(f.ctx, 0, { maxPolls: 2 }).runChild({ title: 't', agent: '', prompt: 'p' }), '')
   assert.deepEqual(f.sent.at(-1), ['interrupt', { sessionID: 'ses_1' }])
 })
+
+test("a child's own context requests reach onIdentity while it runs, and the hook is let go when it ends", async () => {
+  const f = fakeCtx([answered('done')])
+  const session = f.ctx.session
+  const prompt = session.prompt.bind(session)
+  session.prompt = async (/** @type {any} */ input) => {
+    await f.hooks['context']?.({ sessionID: 'ses_other', model: { providerID: 'host', id: 'wrong' }, agent: 'build' })
+    await f.hooks['context']?.({ sessionID: 'ses_1', model: { providerID: 'host', id: 'actual' }, agent: 'reader' })
+    return prompt(input)
+  }
+  /** @type {unknown[]} */
+  const heard = []
+  const text = await v2Host(f.ctx, 0).runChild({ title: 't', agent: 'review-task', prompt: 'p', onIdentity: i => heard.push(i) })
+  assert.equal(text, 'done')
+  assert.deepEqual(heard, [{ actual_agent: 'reader', actual_models: ['host/actual'], identity_source: 'opencode context request' }])
+  assert.equal(f.disposed(), 1, 'the per-child context hook is disposed once the child ends')
+})
