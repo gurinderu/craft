@@ -131,17 +131,19 @@ if [[ -L $TARGET/plugins/craft-rust.ts ]]; then
   previous=$(resolved "$TARGET/plugins/craft-rust.ts")
   case "$previous" in */integrations/opencode/plugin/index.ts) lens_dirs+=("${previous%/plugin/index.ts}") ;; esac
 fi
-# An install from before the move to integrations/ linked plugins/craft-rust to <checkout>/opencode/plugin.
+# An install from before the move to integrations/ linked plugins/craft-rust to <checkout>/opencode/plugin. A link
+# into the config itself (<config>/plugin) names no checkout: the config's own links stay the user's.
+legacy_dirs=("$REPO_ROOT_P/opencode")
 if [[ -L $TARGET/plugins/craft-rust ]]; then
   previous=$(resolved "$TARGET/plugins/craft-rust")
-  case "$previous" in */opencode/plugin) lens_dirs+=("${previous%/plugin}") ;; esac
+  case "$previous" in "$config"/*) ;; */opencode/plugin) legacy_dirs+=("${previous%/plugin}") ;; esac
 fi
 # Whether a link is one craft made: into this checkout, or into the previous one the plugin link names (#831).
 ours() {  # ours <link> [<directory a relative target is read from>]
   local target dir
   target=$(resolved "$@")
-  case "$target" in "$REPO_ROOT_P"/skills/*|"$REPO_ROOT_P"/opencode/*) return 0 ;; esac
-  for dir in "${lens_dirs[@]}"; do
+  case "$target" in "$REPO_ROOT_P"/skills/*) return 0 ;; esac
+  for dir in "${lens_dirs[@]}" "${legacy_dirs[@]}"; do
     case "$target" in "$dir"/*|"${dir%/integrations/opencode}"/skills/*|"${dir%/opencode}"/skills/*) return 0 ;; esac
   done
   return 1
@@ -314,7 +316,13 @@ for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/comma
 # A link pointing anywhere else, and every real file, is left alone.
 made() { local d; for d in "${MADE[@]+"${MADE[@]}"}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
 stale() {  # stale <link> [<directory a relative target is read from>]
-  case "$(resolved "$@")" in "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) return 0 ;; esac
+  local target dir
+  target=$(resolved "$@")
+  case "$target" in "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) return 0 ;; esac
+  # A link a pre-move install made: into this checkout's or the previous one's opencode/ or skills/.
+  for dir in "${legacy_dirs[@]}"; do
+    case "$target" in "$dir"/*|"${dir%/opencode}"/skills/*) return 0 ;; esac
+  done
   return 1
 }
 for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/plugins/*; do

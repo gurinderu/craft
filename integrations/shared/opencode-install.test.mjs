@@ -874,6 +874,20 @@ test("links of an install from before the move to integrations/ are craft's, of 
     [path.join(at.repo, 'skills', 'tdd'), path.join(at.oc, 'commands', 'craft-review.md')],
   )
   assert.doesNotMatch(output, /keeping custom link/)
+  assert.equal(linkOf('plugins/craft-rust'), null, 'the pre-move plugin directory link is removed, so 2.x loads one plugin')
+  assert.ok(output.includes('- ./plugins/craft-rust (stale)'), output)
+})
+
+test('a plugin directory link into the config itself does not make the config a previous checkout (issue 602)', () => {
+  const config = path.join(at.dir, 'config', 'opencode')
+  const mine = path.join(config, 'mine', 'tool.ts')
+  put(mine)
+  fs.mkdirSync(path.join(config, 'plugins'), { recursive: true })
+  fs.symlinkSync(path.join(config, 'plugin'), path.join(config, 'plugins', 'craft-rust'))
+  fs.symlinkSync(mine, path.join(config, 'plugins', 'tool.ts'))
+  install(undefined, '--global')
+  assert.equal(fs.readlinkSync(path.join(config, 'plugins', 'tool.ts')), mine)
+  assert.equal(fs.readlinkSync(path.join(config, 'plugins', 'craft-rust')), path.join(config, 'plugin'))
 })
 
 test('a directory saved while a refused link is given back keeps nothing of craft inside it, and the link is kept and named (issue 602)', () => {
@@ -891,6 +905,7 @@ test('a directory saved while a refused link is given back keeps nothing of craf
   const output = both()
   assert.deepEqual(fs.readdirSync(file), [])
   const [stash] = stashes('commands')
+  assert.ok(stash, output)
   assert.equal(fs.readlinkSync(path.join(at.project, '.opencode/commands', stash, 'craft-review.md')), foreign)
   assert.ok(output.includes(`! ${name} saved during installation is in ./commands/${stash}`), output)
 })
