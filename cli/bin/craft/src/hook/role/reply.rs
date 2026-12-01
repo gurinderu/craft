@@ -12,6 +12,7 @@ mod deadline;
 mod github;
 mod judge;
 pub mod local;
+mod position;
 mod said;
 mod store;
 mod view;

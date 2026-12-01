@@ -205,3 +205,74 @@ fn only_a_shell_variable_s_assignment_stands_in_front_of_gh() {
         assert_eq!(recognize(command), None, "{command}: the command is not gh");
     }
 }
+
+#[test]
+fn a_reserved_word_puts_the_next_word_in_command_position() {
+    for command in [
+        "for n in 7; do gh pr comment 7 -b ok; done",
+        "if gh pr comment 7 -b ok; then echo y; fi",
+        "if true; then gh pr comment 7 -b ok; fi",
+        "if false; then :; else gh pr comment 7 -b ok; fi",
+        "if false; then :; elif gh pr comment 7 -b ok; then :; fi",
+        "{ gh pr comment 7 -b ok; }",
+        "! gh pr comment 7 -b ok",
+        "while gh pr review 7 --approve; do :; done",
+        "until gh pr review 7 --approve; do :; done",
+        "while true; do gh pr review 7 --approve; done",
+        "! CRAFT_X=1 gh pr comment 7 -b ok",
+    ] {
+        assert_eq!(hit(command), target(Some("7"), None), "{command}");
+    }
+    let waived = recognize("if true; then CRAFT_REREVIEW_WAIVED=1 gh pr comment 7; fi");
+    assert!(waived.is_some_and(|p| p.waived));
+}
+
+#[test]
+fn a_wrapper_s_options_and_their_values_stand_between_it_and_gh() {
+    for command in [
+        "env -i gh pr comment 7 -b ok",
+        "env -u X gh pr comment 7 -b ok",
+        "time -p gh pr comment 7 -b ok",
+        "exec -a n gh pr comment 7 -b ok",
+        "command -p gh pr comment 7 -b ok",
+        "timeout 30 gh pr comment 7 -b ok",
+        "timeout -s KILL 30 gh pr comment 7 -b ok",
+        "timeout 1.5s gh pr comment 7 -b ok",
+        "nice gh pr comment 7 -b ok",
+        "nice -n 5 gh pr comment 7 -b ok",
+        "ionice -c 2 gh pr comment 7 -b ok",
+        "sudo gh pr comment 7 -b ok",
+        "sudo -u x gh pr comment 7 -b ok",
+        "doas -u x gh pr comment 7 -b ok",
+        "stdbuf -o0 gh pr comment 7 -b ok",
+        "nohup gh pr comment 7 -b ok",
+        "xargs gh pr comment 7 -b",
+        "sudo -E env A=1 timeout 9 /usr/bin/gh pr comment 7 -b ok",
+    ] {
+        assert_eq!(hit(command), target(Some("7"), None), "{command}");
+    }
+    let waived = recognize("sudo env CRAFT_REREVIEW_WAIVED=1 gh pr comment 7 -b ok");
+    assert!(waived.is_some_and(|p| p.waived));
+}
+
+#[test]
+fn gh_as_an_argument_of_another_command_is_still_none() {
+    for command in [
+        "echo gh pr comment 7",
+        "git commit -m \"gh pr comment\"",
+        "xargs echo gh pr comment 7",
+        "sudo -u x echo gh pr comment 7",
+        "timeout 30 echo gh pr comment 7",
+        "sudo --preserve-env=A echo gh pr comment 7",
+        "if echo gh pr comment 7; then :; fi",
+        "do_it gh pr comment 7",
+    ] {
+        assert_eq!(recognize(command), None, "{command}");
+    }
+}
+
+#[test]
+fn an_arithmetic_shift_hides_no_later_command() {
+    let t = hit("x=$((1<<2))\ngh pr comment 7 -b ok");
+    assert_eq!(t, target(Some("7"), None));
+}

@@ -3,14 +3,11 @@
 //! review thread or a conversation comment. `craft review post` is none: it publishes a finding of
 //! the review that just ran, not a reply after fixes. A command the reading misses runs unchecked.
 
-use std::path::Path;
-
+use super::position::gh_call;
 use super::words::{flag, segments};
 
 /// The human's waiver, written in front of the command (realm @nick/craft, node #838).
 pub const WAIVER: &str = "CRAFT_REREVIEW_WAIVED=1";
-/// Commands that run the command after them, which is then in command position too.
-const WRAPPERS: [&str; 6] = ["rtk", "env", "command", "exec", "time", "nohup"];
 
 /// The pull request a command names, as `gh pr view` takes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -45,30 +42,6 @@ pub fn recognize(command: &str) -> Option<Publish> {
             .any(|s| exports(s));
         let waived = exported || front.iter().any(|w| w == WAIVER);
         Some(Publish { target, waived })
-    })
-}
-
-/// A simple command whose command is `gh`: the words in front of it (assignments and wrappers),
-/// and its arguments.
-fn gh_call(seg: &[String]) -> Option<(&[String], &[String])> {
-    let at = seg
-        .iter()
-        .position(|w| !(assignment(w) || WRAPPERS.contains(&w.as_str())))?;
-    let (front, call) = seg.split_at(at);
-    let (name, args) = call.split_first()?;
-    Path::new(name)
-        .file_name()
-        .is_some_and(|n| n == "gh")
-        .then_some((front, args))
-}
-
-/// `NAME=value`, a shell variable's assignment.
-fn assignment(w: &str) -> bool {
-    w.split_once('=').is_some_and(|(name, _)| {
-        name.chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     })
 }
 
