@@ -39,6 +39,8 @@ mod passes;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[path = "audit_run/stdin.rs"]
+mod stdin;
 #[path = "../../../test-support/stream.rs"]
 mod stream;
 #[cfg(target_os = "linux")]
