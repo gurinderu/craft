@@ -6,7 +6,8 @@
 use super::position::gh_call;
 use super::words::{flag, segments};
 
-/// The human's waiver, written in front of the command (realm @nick/craft, node #838).
+/// The human's waiver: an assignment in front of the `gh` call or of its wrapper, or exported
+/// before it (realm @nick/craft, node #838).
 pub const WAIVER: &str = "CRAFT_REREVIEW_WAIVED=1";
 
 /// The pull request a command names, as `gh pr view` takes it.

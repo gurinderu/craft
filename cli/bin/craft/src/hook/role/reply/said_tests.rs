@@ -14,18 +14,23 @@ fn shown(reason: &str) -> Vec<String> {
 
 #[test]
 fn the_waiver_the_refusal_shows_waives_a_reply_that_is_not_the_first_command() {
-    let before = "cd x && gh pr comment 7 -b ok";
-    assert!(recognize(before).is_some_and(|p| !p.waived));
-    let followed = shown(&reason("https://github.com/o/r/pull/7", "a", "b"));
-    assert_eq!(followed.len(), 2, "{followed:?}");
+    let said = reason("https://github.com/o/r/pull/7", "a", "b");
+    assert!(!said.contains("nowhere else"), "{said}");
+    let followed = shown(&said);
+    assert_eq!(followed.len(), 3, "{followed:?}");
+    assert!(
+        followed
+            .iter()
+            .any(|c| c.contains("CRAFT_REREVIEW_WAIVED=1 timeout 30 gh")),
+        "{followed:?}: the waiver in front of a wrapper"
+    );
     for command in followed {
         let unwaived = command
             .replace("CRAFT_REREVIEW_WAIVED=1 ", "")
             .replace("export CRAFT_REREVIEW_WAIVED=1; ", "");
-        assert_eq!(
-            unwaived, before,
-            "{command}: the instruction followed on {before}"
-        );
+        assert!(unwaived.starts_with("cd x && "), "{command}");
+        let before = recognize(&unwaived);
+        assert!(before.is_some_and(|p| !p.waived), "{unwaived}");
         assert!(recognize(&command).is_some_and(|p| p.waived), "{command}");
     }
 }

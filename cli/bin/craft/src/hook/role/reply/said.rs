@@ -21,7 +21,7 @@ pub fn refusal(url: &str, head: &str, reviewed: &str) -> String {
 /// the waiver exactly where `command::recognize` reads it.
 pub fn reason(url: &str, head: &str, reviewed: &str) -> String {
     format!(
-        "craft: the head {} of {url} has fix commits after the review made on {}, and no craft review read them. Run a light re-review of the fix commits — the craft:review workflow {{ base: \"{reviewed}\", delta: true, fresh: true, depth: \"light\" }}, or on another host `craft review run --backend codex|pi|opencode --base {reviewed} --delta --fresh --depth light` — on a clean tree (commit or stash first: a run over uncommitted changes does not count), then repeat this command. If the human explicitly waived the re-review, repeat it with {WAIVER} written directly in front of `gh` (`cd x && {WAIVER} gh pr comment …`) or exported before it (`export {WAIVER}; cd x && gh pr comment …`); nowhere else does it count.",
+        "craft: the head {} of {url} has fix commits after the review made on {}, and no craft review read them. Run a light re-review of the fix commits — the craft:review workflow {{ base: \"{reviewed}\", delta: true, fresh: true, depth: \"light\" }}, or on another host `craft review run --backend codex|pi|opencode --base {reviewed} --delta --fresh --depth light` — on a clean tree (commit or stash first: a run over uncommitted changes does not count), then repeat this command. If the human explicitly waived the re-review, repeat it with {WAIVER} at the start of the simple command that runs `gh`, in front of `gh` or of its wrapper (`cd x && {WAIVER} gh pr comment …`, `cd x && {WAIVER} timeout 30 gh pr comment …`), or exported before it (`export {WAIVER}; cd x && gh pr comment …`).",
         short(head),
         short(reviewed),
     )
