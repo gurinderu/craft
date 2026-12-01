@@ -126,6 +126,65 @@ fn the_waiver_is_a_word_of_the_command_not_a_word_inside_a_body() {
 }
 
 #[test]
+fn a_waiver_counts_only_in_front_of_the_gh_call_or_exported_before_it() {
+    let waived = |c: &str| recognize(c).is_some_and(|p| p.waived);
+    assert!(waived("env CRAFT_REREVIEW_WAIVED=1 gh pr comment 7 -b ok"));
+    assert!(waived(
+        "export CRAFT_REREVIEW_WAIVED=1 && cd x && gh pr comment 7 -b ok"
+    ));
+    for command in [
+        "gh pr comment 7 -b CRAFT_REREVIEW_WAIVED=1",
+        "gh pr comment 7 -F - <<'EOF'\nCRAFT_REREVIEW_WAIVED=1\nEOF",
+        "echo CRAFT_REREVIEW_WAIVED=1; gh pr comment 7 -b ok",
+        "gh pr comment 7 -b ok; export CRAFT_REREVIEW_WAIVED=1",
+        "gh pr comment 7 -b ok && CRAFT_REREVIEW_WAIVED=1 true",
+        "CRAFT_REREVIEW_WAIVED=1; gh pr comment 7 -b ok",
+    ] {
+        assert!(recognize(command).is_some(), "{command}");
+        assert!(!waived(command), "{command}");
+    }
+}
+
+#[test]
+fn redirections_and_here_documents_are_no_selector() {
+    for (command, selector) in [
+        ("gh pr comment -F - <<'EOF'\nfixed in abc\nEOF", None),
+        (
+            "gh pr comment -F - <<-EOF\n\tgh pr comment 9\n\tEOF\n",
+            None,
+        ),
+        ("gh pr review --comment -b x 2>&1", None),
+        ("gh pr comment -b x >/tmp/out 2>/dev/null", None),
+        ("gh pr comment -F - < body.md", None),
+        ("gh pr comment -F - <<< 'fixed'", None),
+        ("gh pr comment -b x &> log", None),
+        ("gh pr comment -b x 2>&1 | tee log", None),
+        ("gh pr comment -b x >| log 7", Some("7")),
+        ("gh pr comment <<EOF 7 -F -\nbody\nEOF", Some("7")),
+    ] {
+        assert_eq!(hit(command), target(selector, None), "{command}");
+    }
+}
+
+#[test]
+fn a_here_document_s_body_and_a_shell_comment_publish_nothing() {
+    for command in [
+        "cat > notes.md <<'EOF'\ngh pr comment 7 -b fixed\nEOF",
+        "cat <<EOF | wc -l\nthen gh api repos/o/r/pulls/7/comments -f body=x\nEOF\n",
+        "# later: gh pr comment 7\ngit push",
+        "git push # then gh pr comment 7 -b fixed",
+        "echo gh pr comment 7",
+        "printf '%s' x | xargs echo gh pr review 7 --approve",
+    ] {
+        assert_eq!(recognize(command), None, "{command}");
+    }
+    let after = hit("cat <<EOF > b.md\ngh pr comment 1\nEOF\ngh pr comment 7 -F b.md");
+    assert_eq!(after, target(Some("7"), None));
+    let hash = hit("gh pr comment 7 -b 'see #3' # a note");
+    assert_eq!(hash, target(Some("7"), None));
+}
+
+#[test]
 fn a_later_simple_command_is_read_too_and_quotes_do_not_cut_it() {
     let t = hit("git push && gh api repos/o/r/pulls/8/comments -f 'body=a && b' | cat");
     assert_eq!(t, target(Some("8"), Some("o/r")));

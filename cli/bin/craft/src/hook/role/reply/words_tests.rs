@@ -32,6 +32,48 @@ fn separators_cut_simple_commands_and_a_joined_line_makes_no_word() {
 }
 
 #[test]
+fn a_redirection_and_its_target_make_no_word() {
+    for (command, read) in [
+        ("a 2>&1 b", vec!["a", "b"]),
+        ("a >out b", vec!["a", "b"]),
+        ("a>>out b", vec!["a", "b"]),
+        ("a <in 12>err b", vec!["a", "b"]),
+        ("a &>log b", vec!["a", "b"]),
+        ("a &>>log b", vec!["a", "b"]),
+        ("a >&2 b", vec!["a", "b"]),
+        ("a <&- b", vec!["a", "b"]),
+        ("a >| x b", vec!["a", "b"]),
+        ("a <> x b", vec!["a", "b"]),
+        ("a <<< 'x y' b", vec!["a", "b"]),
+        ("a '2'>x b", vec!["a", "2", "b"]),
+        ("a x2>y b", vec!["a", "x2", "b"]),
+        ("a b>", vec!["a", "b"]),
+    ] {
+        assert_eq!(words(command), [read], "{command}");
+    }
+    assert_eq!(words("a > (b)"), [vec!["a"], vec!["b"]]);
+}
+
+#[test]
+fn a_here_document_s_body_is_no_command() {
+    assert_eq!(words("a <<E x\nb c\nE\nd"), [vec!["a", "x"], vec!["d"]]);
+    assert_eq!(
+        words("a <<-'E' <<\"F\"\n\tb\n\tE\nc\nF\nd"),
+        [vec!["a"], vec!["d"]]
+    );
+    assert_eq!(words("a <<E\n E\nE \nb"), [vec!["a"]], "unended");
+}
+
+#[test]
+fn a_comment_runs_to_the_end_of_its_line() {
+    assert_eq!(
+        words("a # b c\nd e#f '#' \\#g"),
+        [vec!["a"], vec!["d", "e#f", "#", "#g"]]
+    );
+    assert_eq!(words("#a\n#b"), Vec::<Vec<String>>::new());
+}
+
+#[test]
 fn a_flag_reads_its_value_written_in_as_gh_does() {
     let valued = ["-X", "-f"];
     for (w, read) in [
