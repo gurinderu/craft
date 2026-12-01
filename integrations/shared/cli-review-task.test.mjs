@@ -234,7 +234,8 @@ test("a throw's text is said folded and cut at a code point, never inside a pair
     said.push(String(s.runner.observed()[0]?.said))
   }
   const [cut, mended] = said
-  assert.ok(cut?.isWellFormed(), JSON.stringify(cut))
+  const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+  assert.ok(!LONE.test(String(cut)), JSON.stringify(cut))
   assert.equal(Array.from(String(cut)).length, 200, 'cut to 200 code points')
   assert.ok(String(cut).startsWith(`Error: ${'a'.repeat(190)} ${smile}`), 'its whitespace folded as the binary quotes it')
   assert.equal(mended, 'Error: half \ufffd of a pair')
