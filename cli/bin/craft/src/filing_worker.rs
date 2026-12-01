@@ -121,6 +121,13 @@ mod tests {
     use std::time::Instant;
 
     #[test]
+    fn the_bounded_writer_names_the_store_its_worker_writes_into() {
+        let home = craft_store::read::home_store();
+        assert!(home.is_some(), "the test runs with a home");
+        assert_eq!(BoundedWriter.store(), home);
+    }
+
+    #[test]
     fn a_stalled_writer_is_cut_at_the_deadline() {
         let mut command = Command::new("sleep");
         command.arg("2");
