@@ -6,7 +6,9 @@
 //! `unread.txt` beside the report, and a resume reads it. The unverified Low and Info findings are
 //! counted here and listed in `unverified.md`, as the review holds them apart. The mechanical
 //! gate the start ran speaks first (realm @nick/craft, nodes #759, #487): red, it is the verdict,
-//! Block, and no lens ran; left unknown, it holds an Approve at Warning and says why.
+//! Block, and no lens ran; left unknown, it holds an Approve at Warning and says why. A dimension
+//! that did not run holds an Approve at Warning too. Interrupted work stays INCOMPLETE for resume;
+//! unavailable tools require a new run after the environment changes (realm @nick/craft, node #774).
 
 use craft_review::profile::Profile;
 use craft_review::settle::Tier;
@@ -16,6 +18,7 @@ use crate::plan;
 use crate::state::AuditState;
 
 mod entry;
+pub mod gone;
 pub mod markdown;
 mod summary;
 pub mod unverified;
@@ -112,9 +115,8 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
     let jobs = all.len();
     let gate = gate_said(s, &all);
     let todo = plan::unanswered(all, &s.tasks);
-    let pool = crate::pool::pool(&s.seeds, &s.tasks);
-    let settled = crate::pool::settle(&pool, &s.tasks);
-    let unjudged = crate::pool::unjudged(&pool, &s.tasks);
+    let pool = crate::pool::pool(&s.seeds, &s.tasks, &s.scout);
+    let reported = crate::pool::reported(s, &pool);
     let unread = if gate.red() {
         Vec::new()
     } else {
@@ -125,8 +127,8 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
         unread,
         jobs,
         answered: jobs - todo.len(),
-        settled,
-        unjudged,
+        settled: reported.settled,
+        unjudged: reported.unjudged,
         left: s
             .scout
             .parts
@@ -135,17 +137,23 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
             .map(|p| (p.id.clone(), crate::lenses::left(p)))
             .collect(),
         gate,
+        dimensions: crate::dimensions::said(s),
+        gone: gone::Gone {
+            unverifiable: reported.unverifiable,
+            lenses: gone::lenses(s, profiles),
+            unlisted: gone::unlisted(s, profiles),
+        },
     };
     sum.verdict = if sum.gate.red() {
         BLOCK.to_owned()
-    } else if jobs == 0 {
+    } else if jobs == 0 && !sum.gone.holds() && !gone::lensed(s) {
         NOTHING.to_owned()
     } else {
-        let held = sum.gate.line.is_some();
+        let held = sum.gate.line.is_some() || sum.dimension_warning() || sum.gone.holds();
         verdict(&sum.settled, sum.incomplete(), held)
     };
     sum
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -198,7 +198,16 @@ Like the review's, it **builds and runs the project's code on your machine**; `-
 the report says so, and `--gate-budget <seconds>` bounds it (900 by default). clippy lints every
 package holding an audited file — a package it did not lint leaves the gate unknown, never a pass —
 and runs `--locked`, writing no tracked file of your checkout (its build output still goes to `target/`). A red gate is the verdict, Block, and no lens runs — the report names the lenses
-not run; a gate that could not be established holds a clean verdict at Warning. Progress goes to
+not run; a gate that could not be established holds a clean verdict at Warning. Beside the lenses,
+outside the `--lens-agents` budget, each **dimension** is one agent over the whole audited scope:
+architecture, dead code, duplication and test health in any language, and when the project has Rust,
+its security toolchain (cargo-audit, cargo-deny, cargo-geiger), Miri (only with `unsafe`), semver (only
+for a library meant for publishing), the build matrix, dependency hygiene, unused crates (each candidate
+verified) and crate decomposition. Three of them are given what `codebase-memory-mcp` says of the whole
+project when it answers, indexed as the review indexes it. A dimension that did not run — a tool it needs
+missing, an answer naming no evidence, an agent that died — is named NOT RUN in the report and holds a
+clean verdict at Warning until a continuation runs it; `--no-dimensions` runs none and the report names
+them skipped. Progress goes to
 stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
 findings left unjudged and unverified Low and Info findings. The command writes the report and
 its run record; it posts nothing. It exits 0 only when the audit read every file and judged
@@ -208,7 +217,7 @@ stopped or unfinished audit exits nonzero, and a refused argument exits 2 before
 Continue with `craft audit run --backend codex --run /path/to/run`: a stopped audit goes on, and
 a finished one reads what it left unread or unjudged. A continuation keeps the recorded repository
 and scope, and never runs the gate again; new `--path`, `--batch-bytes`, `--lens-agents`,
-`--no-gate`, `--gate-budget`, `--run-dir`, `--record` and `--record-root` arguments are refused, a
+`--no-gate`, `--gate-budget`, `--no-dimensions`, `--run-dir`, `--record` and `--record-root` arguments are refused, a
 resume of an audit its red gate ended runs no lens, and an audit a signal stopped during its gate
 is gone on with only by a new one. OpenCode's `/audit` runs this command with `--delegate`, each
 task a child session of the calling session. Installed-host behavior has not yet been observed.

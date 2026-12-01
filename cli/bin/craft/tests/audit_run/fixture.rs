@@ -73,6 +73,8 @@ impl Bench {
         .env("FIXTURE", self.0.path())
         .env("RUN_DIR", self.path("run"))
         .env("MODE", mode)
+        // No code graph is asked unless a test puts one in place.
+        .env("CRAFT_CODE_GRAPH", "")
         .env_remove("CRAFT_RUNS_DIR")
         .env_remove("CRAFT_ROOT")
         .current_dir(self.path("caller"));

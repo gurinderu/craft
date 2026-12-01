@@ -56,10 +56,13 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
     let audited = s.scout.audited();
     let mut out = format!(
         "- Files: {} of {audited} read, of {} tracked; {} outside every profile (project configuration, prose, images).\n",
-        audited - sum.unread.len().min(audited),
+        audited - sum.not_read().min(audited),
         s.scout.tracked,
         s.scout.outside.len(),
     );
+    if !crate::prompts::root::known(s) {
+        out.push_str(&format!("- {}\n", crate::prompts::root::UNROOTED));
+    }
     if !sum.unread.is_empty() {
         out.push_str(&format!(
             "- Unread: {} file(s), listed in `{UNREAD}` beside this report — a lens agent the budget did not buy, or one that gave no answer. Resume the run to read them: `{}`.\n",
@@ -74,6 +77,7 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
             craft_step::stop::resume("audit", dir),
         ));
     }
+    out.push_str(&super::gone::lines(&sum.gone));
     out.push_str(&format!(
         "- Lens agents: {} of {} answered, in {} pass(es).\n",
         sum.answered, sum.jobs, s.pass
@@ -92,6 +96,28 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
         out.push_str(&format!(
             "- Lenses of {profile} an audit does not run: {}.\n",
             left.join(", ")
+        ));
+    }
+    out
+}
+
+/// What each dimension came to, one line each, and which work a resume retries; "" for
+/// a run with none.
+fn dimensions(dir: &Path, sum: &Summary) -> String {
+    if sum.dimensions.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\n## Dimensions\n\n");
+    for d in &sum.dimensions {
+        out.push_str(&format!("- {}\n", d.line()));
+    }
+    if sum.dimension_warning() {
+        out.push_str("\nA dimension NOT RUN keeps this audit from approving: an Approve is held at Warning. Unavailable tools need a new run after the environment changes.\n");
+    }
+    if sum.dimension_open() {
+        out.push_str(&format!(
+            "\nResume the run to retry interrupted work or missing evidence: `{}`.\n",
+            craft_step::stop::resume("audit", dir)
         ));
     }
     out
@@ -126,6 +152,7 @@ pub fn markdown(
         out.push_str(&format!("{line}\n\n"));
     }
     out.push_str(&coverage(dir, s, sum));
+    out.push_str(&dimensions(dir, sum));
     let gate = craft_review::gate::section(&s.gate);
     if !gate.is_empty() {
         out.push_str(&format!("\n{}", gate.trim_end_matches('\n')));
@@ -138,5 +165,8 @@ pub fn markdown(
         "Unverified at Medium and above (their verifier gave no verdict)",
         Tier::Unverified,
     ));
+    if let Some(m) = &s.memory {
+        out.push_str(&m.report());
+    }
     out
 }

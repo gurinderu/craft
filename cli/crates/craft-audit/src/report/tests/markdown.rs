@@ -6,6 +6,7 @@ use crate::report::{markdown, summary};
 use crate::scout::profiles;
 
 mod capped;
+mod dimensions;
 mod gate;
 
 #[test]
@@ -73,6 +74,8 @@ fn findings_are_listed_worst_first_with_their_fix_and_no_line_counts_nothing() {
         unjudged: Vec::new(),
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
+        gone: crate::report::gone::Gone::default(),
     };
     let md = markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
     let at = |t: &str| md.find(t).unwrap();
@@ -99,6 +102,8 @@ fn a_finding_left_unjudged_is_named_with_how_to_hand_it_to_a_new_verifier() {
         unjudged: vec![0],
         left: Vec::new(),
         gate: crate::report::GateSaid::default(),
+        dimensions: Vec::new(),
+        gone: crate::report::gone::Gone::default(),
     };
     let md = markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
     assert!(

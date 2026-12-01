@@ -3,7 +3,7 @@
 use craft_review::settle::{finalize, tier_from_votes};
 use serde_json::{Map, Value};
 
-use super::{Pooled, verdict, verified};
+use super::{Pooled, judgeable, verdict, verified};
 use crate::kind::AuditKind;
 use crate::state::Task;
 
@@ -31,8 +31,9 @@ fn handed(tasks: &[Task], i: usize) -> bool {
         .any(|t| matches!(&t.kind, AuditKind::Verify { findings, .. } if findings.contains(&i)))
 }
 
-/// The finding `f`, pooled at `i`, as its verifier judged it.
-fn judged(tasks: &[Task], i: usize, f: &Value) -> Value {
+/// The finding `p`, pooled at `i`, as its verifier judged it.
+fn judged(tasks: &[Task], i: usize, p: &Pooled) -> Value {
+    let f = &p.finding;
     if !verified(f) {
         let sev = f
             .get("severity")
@@ -48,6 +49,13 @@ fn judged(tasks: &[Task], i: usize, f: &Value) -> Value {
     if let Some(v) = verdict(tasks, i) {
         return tier_from_votes(f, &[Some(v.clone())]);
     }
+    if !judgeable(p) {
+        let why = crate::plan::no_profile(&p.profile);
+        return unchecked(
+            f,
+            &format!("{why}, so no verifier can judge it, and no resume will"),
+        );
+    }
     if !handed(tasks, i) {
         return unchecked(f, "no verifier was handed it");
     }
@@ -57,14 +65,15 @@ fn judged(tasks: &[Task], i: usize, f: &Value) -> Value {
     )
 }
 
-/// Every pooled finding settled: judged, then raised by a verified harm and capped by its harm,
-/// keeping as `lensSeverity` the severity its lens rated it when that moved it.
+/// Every pooled finding settled but those superseded: judged, then raised by a verified harm and
+/// capped by its harm, keeping as `lensSeverity` the severity its lens rated it when that moved it.
 #[must_use]
 pub fn settle(pool: &[Pooled], tasks: &[Task]) -> Vec<Value> {
     pool.iter()
         .enumerate()
+        .filter(|(_, p)| !p.superseded)
         .map(|(i, p)| {
-            let mut f = finalize(&judged(tasks, i, &p.finding));
+            let mut f = finalize(&judged(tasks, i, p));
             let lens = p.finding.get("severity").cloned().unwrap_or(Value::Null);
             if let Some(o) = f
                 .as_object_mut()
