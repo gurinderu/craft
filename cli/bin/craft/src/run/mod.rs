@@ -199,9 +199,16 @@ fn stopping() -> tokio::sync::watch::Receiver<Option<u8>> {
 }
 
 pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
+    // Under --delegate stdin is the caller's reply channel, held open: a read to its end never returns.
+    let shares_stdin = args.host.delegate
+        && args
+            .start
+            .prior_decisions
+            .as_deref()
+            .is_some_and(|p| p.as_os_str() == "-");
     // Before the stop handler: a signal then ends an input held open, which no handler could
     // interrupt (realm @nick/craft, node #737).
-    if args.run.is_none() {
+    if args.run.is_none() && !shares_stdin {
         args.start.prior_decisions_read = crate::steps::prior_decisions(&args.start);
     }
     let stop = stopping();
@@ -211,6 +218,12 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         &args.start.cwd,
         args.run.as_deref().or(args.start.run_dir.as_deref()),
     );
+    if shares_stdin {
+        return refused(
+            &sink,
+            "--delegate cannot share stdin with --prior-decisions (-)",
+        );
+    }
     if args.run.is_some() && args.start.all_lenses {
         // A resume keeps the lenses its start chose: the flag would read as taken and not be.
         return refused(
