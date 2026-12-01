@@ -102,3 +102,15 @@ test("a resumed run stopped short files its record with the binary's round, scop
     'the fallback names the run it stands for, so a reader folds it with the record its resume files',
   )
 })
+
+test("a resume's step logs the lines the binary hands the driver, as a start's does", async () => {
+  const said =
+    "⚠️ the run's launch-plan memo could not be saved in /r/host-plan.json (denied) — an agent that could not launch may be tried again, each try only costlier"
+  const run = await runEngine('review', {
+    args: { craftBin: '/opt/craft', run: RUN },
+    script: {
+      'step:resume': ran({ run: RUN, done: true, report: `${RUN}/report.md`, verdict: 'Approve', line: 'Approve', hostLog: [said] }),
+    },
+  })
+  assert.ok(run.logs.includes(said), run.logs.join('\n'))
+})

@@ -405,6 +405,7 @@ const runOfStop = (started, o) => (started.refused ? '' : o.run)
 async function opening(sb, o, craftVersion, serve, where) {
   if (o.run) {
     const resumeGot = await submitStep(serve, 'step:resume', 'Start', where.bin, o.run, { resume: true, recordRoot: where.filedThrough }, spentSoFar(sb))
+    for (const line of hostLogOf(resumeGot)) sb.log(line)
     const resumeRead = resumed(o.run, resumeGot)
     // A resume whose first page named its run ran, though the harness refused a later page step.
     const named = unreadRun(resumeGot)
