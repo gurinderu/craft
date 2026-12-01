@@ -1,13 +1,18 @@
 //! What a run started under another craft planned that this one cannot run (realm @nick/craft,
 //! #714): its lenses of a profile or lens this craft no longer ships that no task answered, and
-//! the findings no verifier of this craft can judge. Like a dimension this craft does not ship,
-//! each is NOT RUN with its reason and holds an Approve at Warning, and no resume promises it.
+//! the findings no verifier of this craft can judge; and a profile it does not ship whose lenses
+//! it cannot list. Like a dimension this craft does not ship, each is named with its reason and
+//! holds an Approve at Warning, and no resume promises it.
 
 use craft_review::profile::Profile;
 
 use crate::kind::AuditKind;
 use crate::plan::{self, Job};
 use crate::state::AuditState;
+
+mod unlisted;
+
+pub use unlisted::{Unlisted, unlisted};
 
 /// The lenses of one profile this craft cannot run for one reason, and the files of the batches
 /// they were to read.
@@ -28,13 +33,16 @@ pub struct Gone {
     pub unverifiable: Vec<usize>,
     /// Profiles' lenses this craft no longer ships, which no task answered.
     pub lenses: Vec<GoneLenses>,
+    /// Profiles this craft does not ship whose lenses it cannot list, some of them handed out.
+    pub unlisted: Vec<Unlisted>,
 }
 
 impl Gone {
-    /// Whether something did not run that this craft cannot run: it holds an Approve at Warning.
+    /// Whether something did not run, or may not have, that this craft cannot run: it holds an
+    /// Approve at Warning.
     #[must_use]
     pub fn holds(&self) -> bool {
-        !self.unverifiable.is_empty() || !self.lenses.is_empty()
+        !self.unverifiable.is_empty() || !self.lenses.is_empty() || !self.unlisted.is_empty()
     }
 }
 
@@ -149,5 +157,6 @@ pub fn lines(gone: &Gone) -> String {
             g.files.len(),
         ));
     }
+    out.push_str(&unlisted::lines(&gone.unlisted));
     out
 }

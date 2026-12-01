@@ -59,8 +59,9 @@ fn not_run(s: &AuditState, sum: &Summary) -> Vec<String> {
                 .map(|l| format!("audit:gate-red:{profile}:{l}")),
         );
     }
-    if !sum.unread.is_empty() {
-        out.push(format!("audit:unread-files:{}", sum.unread.len()));
+    let unread = sum.not_read();
+    if unread > 0 {
+        out.push(format!("audit:unread-files:{unread}"));
     }
     if !sum.unjudged.is_empty() {
         out.push(format!("audit:unjudged-findings:{}", sum.unjudged.len()));
@@ -110,7 +111,7 @@ pub fn run_record(s: &AuditState, sum: &Summary) -> Value {
             "tracked": s.scout.tracked,
             "audited": s.scout.audited(),
             "outside": s.scout.outside.len(),
-            "unread": sum.unread.len(),
+            "unread": sum.not_read(),
             "batches": batches,
             "jobs": sum.jobs,
             "answered": sum.answered,

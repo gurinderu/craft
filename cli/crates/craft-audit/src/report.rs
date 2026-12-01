@@ -141,6 +141,7 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
         gone: gone::Gone {
             unverifiable: reported.unverifiable,
             lenses: gone::lenses(s, profiles),
+            unlisted: gone::unlisted(s, profiles),
         },
     };
     sum.verdict = if sum.gate.red() {

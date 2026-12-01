@@ -118,7 +118,7 @@ fn step(dir: &Path, s: &AuditState, sum: &Summary, filed: Option<&filing::Filed>
     if !sum.unread.is_empty() {
         o.insert(
             "unread".into(),
-            json!({"count": sum.unread.len(), "file": path(unread_path(dir))}),
+            json!({"count": sum.not_read(), "file": path(unread_path(dir))}),
         );
     }
     if !sum.unjudged.is_empty() {

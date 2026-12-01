@@ -13,6 +13,7 @@ use crate::step::submit;
 use crate::step::tests::{RESUME, Scratch};
 
 mod profile;
+mod unread;
 
 /// A run over `tool.py` started on a copy of the installation, its dimensions on, the first
 /// pending task `pick` takes renamed by `rename` — as a run started under another craft holds it —:

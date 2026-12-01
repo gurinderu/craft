@@ -89,9 +89,12 @@ fn a_pending_verifier_whose_profile_is_gone_leaves_its_findings_unverifiable_not
     let (report, record) = finished(&s, &w, &done);
     let line = "- Unverifiable: 1 finding(s) at Medium or above no verifier can judge, as this \
                 craft no longer ships their profile (each names it); not judged, and no resume \
-                will judge them.";
+                will judge them. An Approve is held at Warning.\n";
     assert!(report.contains(line), "{report}");
-    assert!(report.contains(&format!("NOT VERIFIED: {WHY}")), "{report}");
+    let why = format!(
+        "- Why: w (NOT VERIFIED: {WHY}, so no verifier can judge it, and no resume will)\n"
+    );
+    assert!(report.contains(&why), "{report}");
     assert!(!report.contains("Unjudged:"), "{report}");
     assert!(
         record.contains("\"audit:unverifiable-findings:1\""),
@@ -122,6 +125,15 @@ fn pending_lenses_whose_whole_profile_is_gone_are_named_not_run_and_their_files_
     let (report, record) = finished(&s, &w, &done);
     let line = format!("- Lenses of retired NOT RUN ({WHY}, so no resume runs them): ");
     assert!(report.contains(&line), "{report}");
+    let unlisted = format!(
+        "- Lenses of retired cannot be listed by this craft ({WHY}), so no resume runs any it \
+         planned: ran none; 1 file(s) of it."
+    );
+    assert!(report.contains(&unlisted), "{report}");
     assert!(report.contains("- Files: 0 of 1 read"), "{report}");
     assert!(record.contains("\"audit:lens-gone:retired:"), "{record}");
+    // Counted unread as the report counts it, though no resume reads it, so the step names none.
+    assert!(record.contains("\"audit:unread-files:1\""), "{record}");
+    assert!(done.get("unread").is_none(), "{done}");
+    assert!(!crate::step::unread_path(&s.run).exists());
 }
