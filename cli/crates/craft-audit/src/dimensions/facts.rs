@@ -31,14 +31,13 @@ pub(crate) fn listed(items: &[String], max: usize) -> String {
 
 /// What the graph left out of its answers, said once for each dimension: a question cut at its
 /// row cap, rows that did not read, files the index left out; the functions' question counted
-/// only `with_defined`.
+/// only `with_defined`. The dimensions that judge callers never reach it with cut calls.
 pub(crate) fn gaps(w: &Whole, calls: &Rows<Call>, with_defined: bool) -> String {
     let defined = w.defined.as_ref().ok().filter(|_| with_defined);
     let mut out = Vec::new();
     if defined.is_some_and(|d| d.cut) || calls.cut {
         out.push(format!(
-            "the graph's answers were cut at {} rows: what follows is partial, and a function \
-             listed may have callers the cut left out",
+            "the graph's answers were cut at {} rows: what follows is partial",
             craft_review::consumers::cbm::WHOLE_ROWS
         ));
     }

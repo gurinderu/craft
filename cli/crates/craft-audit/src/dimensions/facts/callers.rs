@@ -58,9 +58,18 @@ fn judged(defined: &[Defined], audited: &Audited) -> usize {
     set.len()
 }
 
-/// The functions and calls, or the line saying why the graph gave none.
+/// The functions and calls, or the line saying why the graph gave none. Calls cut at their row cap
+/// give none: a call row the cut left out makes a live function look uncalled.
 fn both(w: &Whole) -> Result<(&Rows<Defined>, &Rows<Call>), String> {
     let calls = calls_of(w)?;
+    if calls.cut {
+        return Err(format!(
+            "The graph's calls were cut at {} rows: a function whose call rows the cut left out \
+             would look uncalled, so the graph gives no uncalled functions and no counts here — \
+             build your own picture from the code.\n",
+            craft_review::consumers::cbm::WHOLE_ROWS
+        ));
+    }
     let defined = w
         .defined
         .as_ref()

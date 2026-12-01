@@ -151,8 +151,10 @@ fn the_dead_code_and_test_health_texts_count_what_they_list_and_name_the_graphs_
     assert!(h.contains("`src`: 1 function(s) no test file calls"), "{h}");
     w.unindexed = vec!["gen/".into()];
     if let Ok(c) = w.calls.as_mut() {
-        c.cut = true;
         c.unreadable = 2;
+    }
+    if let Ok(d) = w.defined.as_mut() {
+        d.cut = true;
     }
     let gaps = dead_code(&w, &files);
     assert!(
@@ -170,6 +172,36 @@ fn the_dead_code_and_test_health_texts_count_what_they_list_and_name_the_graphs_
     assert_eq!(
         test_health(&w, &files),
         "The graph's functions could not be read: no functions.\n"
+    );
+}
+
+#[test]
+fn cut_calls_give_dead_code_and_test_health_no_candidates_and_no_counts_only_the_cut() {
+    let (used, dead) = (def("used", "src/a.rs", 1), def("dead", "src/a.rs", 9));
+    let mut w = whole(vec![used.clone(), dead], vec![call(&used, "src/b.rs", 1)]);
+    if let Ok(c) = w.calls.as_mut() {
+        c.cut = true;
+    }
+    let files = audited(&["src/a.rs"]);
+    for (name, t) in [
+        ("dead code", dead_code(&w, &files)),
+        ("test health", test_health(&w, &files)),
+    ] {
+        assert!(
+            !t.contains("`dead`") && !t.contains("`used`"),
+            "{name}: {t}"
+        );
+        assert!(
+            !t.contains("Of ") && !t.contains("have none"),
+            "{name}: {t}"
+        );
+        assert!(t.contains("calls were cut at 40000 rows"), "{name}: {t}");
+        assert!(t.contains("build your own picture"), "{name}: {t}");
+    }
+    let arch = text(&w, &files);
+    assert!(
+        arch.starts_with("GAPS: the graph's answers were cut"),
+        "{arch}"
     );
 }
 
