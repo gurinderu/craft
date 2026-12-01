@@ -1,4 +1,4 @@
-//! pi's JSON assistant messages, selected by `--mode json` (realm @nick/craft, node #825).
+//! pi's JSON assistant messages, selected by `--mode json` (realm @nick/craft, nodes #825, #830).
 use serde_json::Value;
 
 use crate::reply::Identity;

@@ -218,3 +218,25 @@ fn an_unlistable_store_fails_loudly_rather_than_reading_as_empty_history() {
         String::from_utf8_lossy(&out.stdout)
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_record_naming_its_run_through_a_symlink_joins_the_canonical_execution() {
+    let d = tempfile::tempdir().unwrap();
+    let store = d.path().join("store");
+    let real = d.path().canonicalize().unwrap().join("real-run");
+    std::fs::create_dir(&real).unwrap();
+    let alias = d.path().join("alias-run");
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    snapshot(&store, "e", real.to_str().unwrap(), 1000, "finished");
+    record(
+        &store,
+        "r.json",
+        Some(alias.to_str().unwrap()),
+        "2026-11-30T10-00-00Z",
+    );
+    let got = rows(&tree(&store, &["--json"]));
+    assert_eq!(got.len(), 1, "{got:#?}");
+    assert_eq!(got[0]["key"], format!("run:{}", real.display()));
+    assert_eq!(got[0]["record"]["run"], real.display().to_string());
+}

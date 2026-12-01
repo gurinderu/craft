@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use anyhow::Result;
+use craft_store::monitor::path_name;
 use craft_store::{js::Obj, read, retro, time};
 use serde::Serialize;
 
@@ -73,7 +74,8 @@ fn summary(file: &str, r: &Obj) -> Result<Option<Record>> {
     Ok(Some(Record {
         file: file.into(),
         ts: text("ts")?,
-        run: optional("cliRun")?,
+        // A review files `cliRun` as given; snapshots name the canonical run directory.
+        run: optional("cliRun")?.map(|run| path_name(Path::new(&run))),
         project: text("project")?,
         kind: text("name")?,
         backend: text("runtime")?,
