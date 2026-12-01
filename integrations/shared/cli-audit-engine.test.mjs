@@ -36,7 +36,9 @@ test('a run gets the binary, starts with the engine’s arguments, runs the lens
     command(run, 'step:start'),
     `/b/craft audit start --cwd '/work/repo' --path='src' --path='lib dir' --batch-bytes '5000' --lens-agents '3' --gate-budget '540' --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`,
   )
-  assert.equal(command(run, 'step:submit:2'), `/b/craft audit submit --run '${RUN}'`)
+  // Each submit names the plugin root, so the binary binds a resumed step's rubrics against this installation.
+  assert.equal(command(run, 'step:submit:1'), `/b/craft audit submit --run '${RUN}' --craft-root '/p/craft'`)
+  assert.equal(command(run, 'step:submit:2'), `/b/craft audit submit --run '${RUN}' --craft-root '/p/craft'`)
   assert.equal(run.calls.find(c => c.label === LENS_LABEL)?.opts.model, 'sonnet', 'the lens task runs on the model the binary named')
   assert.equal(run.calls.find(c => c.label.startsWith('verify'))?.opts.model, 'opus', 'the verifier runs on the model the binary named')
   assert.match(run.report, new RegExp(`^## Audit\\n\\nVerdict: Warning\\n\\nThe report is ${RUN}/report\\.md — read that file for the findings`))
