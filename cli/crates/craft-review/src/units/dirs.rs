@@ -95,6 +95,18 @@ pub fn split_deep(
         .collect()
 }
 
+/// How many slices a part that changed `lines` lines is cut into at most: one per `budget` lines
+/// begun, at least one and at most `max`; `max` when git could not count them, as the slicing was
+/// before it counted lines. One means the part is not sliced.
+#[must_use]
+pub fn slice_count(lines: Option<u64>, budget: u64, max: usize) -> usize {
+    let Some(lines) = lines else {
+        return max;
+    };
+    let begun = lines.div_ceil(budget.max(1));
+    usize::try_from(begun).map_or(max, |n| n.clamp(1, max.max(1)))
+}
+
 /// Largest group first, then by key.
 fn largest_first(a: &(String, Vec<String>), b: &(String, Vec<String>)) -> std::cmp::Ordering {
     b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0))
