@@ -7,6 +7,9 @@
 //! and prints the hook's JSON output or nothing. Silence means that review exists or the call opened
 //! no PR; whatever stops the check from telling is said as a line, never as silence. It warns,
 //! never blocks: every way out is exit 0, a write to a closed stdout included.
+//!
+//! Beside it: the role hooks ([`role`]), and `craft hook pr-reply`, the `PreToolUse` refusal of a
+//! reply to a PR whose fix commits no craft review read ([`role::reply`], realm @nick/craft, #838).
 
 mod bounded;
 mod counts;
@@ -101,22 +104,65 @@ pub fn role_hook(hook: role::Hook) -> Result<ExitCode> {
     std::io::stdin()
         .read_to_string(&mut stdin)
         .unwrap_or_default();
-    let ctx = role::Ctx {
+    let ctx = ctx();
+    said(role::run(hook, &stdin, &ctx), &ctx);
+    Ok(ExitCode::SUCCESS)
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PrReplyArgs {
+    /// The run store to read; `~/.craft/runs`, where craft's record writer files, when absent.
+    #[arg(long)]
+    pub store: Option<PathBuf>,
+    /// Run for the OpenCode plugin: its project agents count as role signs.
+    #[arg(long)]
+    pub opencode: bool,
+}
+
+/// `craft hook pr-reply`: before a shell command runs, refuse a publication to a pull request
+/// whose head carries fix commits no craft:review run has read (realm @nick/craft, node #838;
+/// [`role::reply`]). Its output printed, its line appended to the hook log; it always exits 0.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "every subcommand returns Result to main"
+)]
+pub fn pr_reply(args: &PrReplyArgs) -> Result<ExitCode> {
+    let mut stdin = String::new();
+    // No input reads as an empty one: no command, nothing to check.
+    std::io::stdin()
+        .read_to_string(&mut stdin)
+        .unwrap_or_default();
+    let ctx = ctx();
+    let world = role::reply::local::Real {
+        store: args
+            .store
+            .clone()
+            .or_else(|| ctx.home.as_ref().map(|h| h.join(".craft/runs"))),
+    };
+    said(role::reply::run(&stdin, &ctx, &world, args.opencode), &ctx);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What a hook run is given besides its input, from this process.
+fn ctx() -> role::Ctx {
+    role::Ctx {
         env: std::env::vars().collect(),
         home: home(),
         fallback_cwd: std::env::current_dir().unwrap_or_default(),
         now: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)),
-    };
-    let run = role::run(hook, &stdin, &ctx);
+    }
+}
+
+/// A hook run's output printed and its line appended to the hook log; a reader gone stays silent.
+fn said(run: role::Run, ctx: &role::Ctx) {
     if !run.stdout.is_empty() {
         writeln!(std::io::stdout().lock(), "{}", run.stdout).unwrap_or_default();
     }
     if let (Some(entry), Some(home)) = (run.entry, ctx.home.as_deref()) {
         role::append(&entry, &role::log_path(home));
     }
-    Ok(ExitCode::SUCCESS)
 }
 
 pub use role::Hook as RoleHook;

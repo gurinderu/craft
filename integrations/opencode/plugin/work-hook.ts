@@ -70,12 +70,15 @@ export function runHook(bin: string, name: string, input: object, where: Where):
   return output(bin, ['hook', name], input, { ...where.env, HOME: where.home })
 }
 
-/** `cmd args` with `input` as JSON on stdin (none when null): its stdout less the last newline, '' on any failure or past the limit. */
-function output(cmd: string, args: string[], input: object | null, env: Env): Promise<string> {
+/**
+ * `cmd args` with `input` as JSON on stdin (none when null): its stdout less the last newline, '' on any failure or past
+ * `limitMs`.
+ */
+export function output(cmd: string, args: string[], input: object | null, env: Env, limitMs = LIMIT_MS): Promise<string> {
   return new Promise(resolve => {
     const child = spawn(cmd, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'ignore'], env })
     let out = ''
-    const timer = setTimeout(() => child.kill('SIGKILL'), LIMIT_MS)
+    const timer = setTimeout(() => child.kill('SIGKILL'), limitMs)
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => (out += chunk))
     child.on('error', () => {

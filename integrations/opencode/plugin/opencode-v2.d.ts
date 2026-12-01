@@ -97,6 +97,17 @@ export interface V2ContextHookInput {
   tools?: Record<string, unknown>
 }
 
+// A tool call on its way to run, as 2.2.7's `execute.before` gives it (#840): the tool's name (the shell tool is `shell`),
+// its session and the model's input (the shell tool's `command`), mutable.
+export interface V2ToolExecuteEvent {
+  tool: string
+  sessionID: string
+  agent?: string
+  messageID?: string
+  id?: string
+  input: Record<string, unknown>
+}
+
 export interface V2Event {
   type: string
   data: { sessionID: string; parentID?: string; agent?: string }
@@ -136,6 +147,10 @@ export interface V2Context {
   }
   tool: {
     transform(edit: (editor: { add(definition: V2ToolDefinition): void }) => void): Promise<V2Registration>
+    // Before a tool call runs; an Error the callback throws refuses the call, its message the tool's error the model reads
+    // (observed on 2.2.7, before any permission check: realm @nick/craft, node #840). Optional here: read from 2.2.7's
+    // promise-side plugin context (`packages/plugin/src/promise/tool.ts`), not from an older 2.x.
+    hook?(name: 'execute.before', callback: (event: V2ToolExecuteEvent) => Promise<void> | void): Promise<V2Registration>
   }
   session: {
     // A child (`parentID`) is made where its parent is: the plugin's `create` passes a `location` only to a session with
