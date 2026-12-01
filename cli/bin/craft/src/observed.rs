@@ -12,13 +12,13 @@ use anyhow::{Context, Result};
 use craft_step::claude::{self, Taken};
 use serde_json::Value;
 
-/// What the driver's `observed` come to for the run in `run`, before its submit; observations it
-/// cannot read only add a note saying so.
+/// What the driver's `observed` come to for the run in `run`, before its submit (a `resume`, in
+/// another Workflow session); observations it cannot read only add a note saying so.
 ///
 /// # Errors
 /// When what they come to cannot be kept in the run.
-pub(crate) fn taken(run: &Path, observed: Option<&str>) -> Result<Taken> {
-    claude::submitting(run, observed)
+pub(crate) fn taken(run: &Path, observed: Option<&str>, resume: bool) -> Result<Taken> {
+    claude::submitting(run, observed, resume)
         .with_context(|| format!("taking the driver's observations in {}", run.display()))
 }
 

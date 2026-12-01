@@ -6,6 +6,7 @@
 //! run`) plans for itself and never reads this.
 
 pub mod derive;
+pub mod lock;
 pub mod memo;
 pub mod observed;
 pub mod plan;
@@ -83,47 +84,86 @@ fn saved(dir: &Path, memo: &memo::Memo) -> Option<String> {
         .map(|e| words::memo_unsaved(&memo::file(dir), &e))
 }
 
-/// A note step's `observed` laid over what the run kept: the notes they give and the ones the
-/// kept observations gave before, for the caller to keep in their place. Observations it cannot
-/// read add a note saying so, the kept ones standing.
-///
-/// # Errors
-/// When the observations cannot be kept.
-pub fn noting(dir: &Path, observed: &str) -> Result<(Vec<String>, Vec<String>), HostError> {
-    let (given, unread) = read(Some(observed));
-    let memo = memo::load(dir);
-    let kept = observed::kept(dir);
-    let before = derive::derive(&kept, &memo).notes;
-    let merged = observed::merge(kept, given);
-    observed::keep(dir, &merged)?;
-    let mut notes = derive::derive(&merged, &memo).notes;
-    notes.extend(unread);
-    Ok((notes, before))
-}
-
-/// A submit's `observed` (none from an older driver, or a resume) laid over what the run kept:
-/// its notes kept for the submit in place of the ones the kept observations gave, the agents it
-/// showed could not launch remembered, and the tasks its deadlines abandoned. Observations it
-/// cannot read never stop the step: it goes on with what the run kept, and a note says the run
-/// may be weaker than it reads.
+/// A note step: its `observed` laid over what the run kept, the notes they give kept in place of
+/// the ones the kept observations gave, beside `degraded` in place of `replaces`, and what the run
+/// holds then. The notes are written before the observations, so observations are never kept
+/// without the notes they give; observations of a round already submitted came late and are not
+/// kept; observations it cannot read add a note saying so, the kept ones standing.
 ///
 /// # Errors
 /// When the notes or the observations cannot be written.
-pub fn submitting(dir: &Path, observed: Option<&str>) -> Result<Taken, HostError> {
+pub fn noting(
+    dir: &Path,
+    observed: Option<&str>,
+    degraded: &[String],
+    replaces: &[String],
+) -> Result<Vec<String>, HostError> {
+    let _held = lock::hold(dir)?;
     let (given, unread) = read(observed);
-    let abandoned = given.as_ref().map(deadlines).unwrap_or_default();
-    let mut memo = memo::load(dir);
+    let memo = memo::load(dir);
+    let given = given.filter(|g| !memo.is_submitted(g.round));
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
+    let fresh = given.is_some();
     let merged = observed::merge(kept, given);
+    let mut notes = derive::derive(&merged, &memo).notes;
+    notes.extend(unread);
+    notes.extend_from_slice(degraded);
+    let gone = [before.as_slice(), replaces].concat();
+    let held = noted::replace(dir, &notes, &gone)?;
+    if fresh {
+        observed::keep(dir, &merged)?;
+    }
+    Ok(held)
+}
+
+/// A submit's `observed` (none from an older driver, or a resume) laid over what the run kept of
+/// the round it submits: its notes kept for the submit in place of the ones the kept observations
+/// gave, the agents it showed could not launch remembered, the round marked submitted, and the
+/// tasks whose deadline fired abandoned — the ones a note kept as well as its own. Observations it
+/// cannot read never stop the step: it goes on with what the run kept, and a note says the run
+/// may be weaker than it reads. A `resume` is another Workflow session: the agents an earlier one
+/// could not launch are tried again, and its rounds count from one.
+///
+/// # Errors
+/// When the notes or the observations cannot be written.
+pub fn submitting(dir: &Path, observed: Option<&str>, resume: bool) -> Result<Taken, HostError> {
+    let _held = lock::hold(dir)?;
+    let (given, unread) = read(observed);
+    let mut memo = memo::load(dir);
+    let was = memo.clone();
+    if resume {
+        memo.retired.clear();
+    }
+    let kept = observed::kept(dir);
+    let before = derive::derive(&kept, &memo).notes;
+    // A resume's own observations are its session's; the kept ones are an earlier session's.
+    let own = given.clone().filter(|_| resume);
+    let merged = observed::merge(kept, given);
+    let abandoned = deadlines(&merged);
     let d = derive::derive(&merged, &memo);
     let notes: Vec<String> = d.notes.iter().cloned().chain(unread).collect();
     noted::replace(dir, &notes, &before)?;
     observed::keep(dir, &merged)?;
-    let was = memo.clone();
-    memo.retired.extend(d.retired);
+    let (retired, retired_log) = if resume {
+        let mine = own.map(|o| derive::derive(&[o], &memo)).unwrap_or_default();
+        (mine.retired, mine.retired_log)
+    } else {
+        (d.retired, d.retired_log)
+    };
+    memo.retired.extend(retired);
     memo.last_failure = d.last_failure;
+    memo.submitted_round = if resume {
+        None
+    } else {
+        merged
+            .iter()
+            .map(|r| r.round)
+            .chain(memo.submitted_round)
+            .max()
+    };
     let mut log = d.log;
+    log.extend(retired_log);
     if memo != was {
         log.extend(saved(dir, &memo));
     }
@@ -146,10 +186,11 @@ fn read(text: Option<&str>) -> (Option<Observed>, Option<String>) {
     }
 }
 
-/// The tasks whose deadline fired, each once.
-fn deadlines(o: &Observed) -> Vec<String> {
+/// The tasks whose deadline fired in `rounds`, each once.
+fn deadlines(rounds: &[Observed]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for e in o.tasks.iter().filter(|e| e.got == Some(Got::Deadline)) {
+    let events = rounds.iter().flat_map(|r| &r.tasks);
+    for e in events.filter(|e| e.got == Some(Got::Deadline)) {
         if !out.contains(&e.id) {
             out.push(e.id.clone());
         }

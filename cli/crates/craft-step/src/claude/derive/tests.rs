@@ -53,7 +53,10 @@ fn a_typed_fallback_is_noted_with_its_first_failure_and_remembered() {
         d.last_failure.get(RUST).map(String::as_str),
         Some("returned nothing")
     );
-    assert!(d.retired.is_empty() && d.log.is_empty(), "{d:?}");
+    assert!(
+        d.retired.is_empty() && d.log.is_empty() && d.retired_log.is_empty(),
+        "{d:?}"
+    );
 }
 
 #[test]
@@ -99,11 +102,13 @@ fn the_missing_type_wording_retires_the_agent_once_and_logs_it() {
     );
     let d = derive(std::slice::from_ref(&r), &Memo::default());
     assert_eq!(d.retired, [RUST]);
-    assert_eq!(d.log.len(), 1, "{:?}", d.log);
+    assert!(d.log.is_empty(), "{:?}", d.log);
+    assert_eq!(d.retired_log.len(), 1, "{:?}", d.retired_log);
     assert!(
-        d.log[0].starts_with("⚠️ agent 'a' as craft:rust-reviewer threw (Error: Agent type"),
+        d.retired_log[0]
+            .starts_with("⚠️ agent 'a' as craft:rust-reviewer threw (Error: Agent type"),
         "{:?}",
-        d.log
+        d.retired_log
     );
     let again = derive(
         &[r],
@@ -113,7 +118,7 @@ fn the_missing_type_wording_retires_the_agent_once_and_logs_it() {
         },
     );
     assert!(
-        again.retired.is_empty() && again.log.is_empty(),
+        again.retired.is_empty() && again.retired_log.is_empty(),
         "already retired: {again:?}"
     );
 }
@@ -155,7 +160,10 @@ fn a_throw_in_other_words_or_an_empty_answer_retires_nothing() {
         ]),
     );
     let d = derive(&[r], &Memo::default());
-    assert!(d.retired.is_empty() && d.log.is_empty(), "{d:?}");
+    assert!(
+        d.retired.is_empty() && d.log.is_empty() && d.retired_log.is_empty(),
+        "{d:?}"
+    );
     assert_eq!(d.notes.len(), 1);
 }
 

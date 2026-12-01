@@ -1,7 +1,7 @@
 //! What a run remembers between steps of how its tasks ran on Claude Code
 //! (`<run>/host-plan.json`): the agents that could not launch, so later tasks of theirs are
-//! planned straight onto the default agent (realm @nick/craft, node #152), and what each agent's
-//! last failure said. A run without the file — an older one, still in flight — remembers nothing.
+//! planned straight onto the default agent (realm @nick/craft, node #152) until another Workflow
+//! session resumes the run, what each agent's last failure said, and the last round submitted. A run without the file — an older one, still in flight — remembers nothing.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,10 @@ pub struct Memo {
     /// The agent tokens this plugin does not ship that the driver's log has named.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unshipped: Vec<String>,
+    /// The last of this Workflow session's rounds a submit took: a note of it or an earlier one
+    /// lands late and is not kept. A resume starts another session, whose rounds count from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submitted_round: Option<u32>,
 }
 
 impl Memo {
@@ -29,6 +33,12 @@ impl Memo {
     #[must_use]
     pub fn is_retired(&self, agent: &str) -> bool {
         self.retired.iter().any(|r| r == agent)
+    }
+
+    /// Whether the round `round` of this session was submitted already.
+    #[must_use]
+    pub fn is_submitted(&self, round: u32) -> bool {
+        self.submitted_round.is_some_and(|s| round <= s)
     }
 }
 

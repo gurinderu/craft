@@ -50,7 +50,7 @@ pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
 /// ([`crate::observed`]), the next step's tasks planned.
 fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
     let run = absolute(&a.run)?;
-    let taken = crate::observed::taken(&run, a.observed.as_deref())?;
+    let taken = crate::observed::taken(&run, a.observed.as_deref(), a.resume)?;
     let abandoned = [a.abandoned.as_slice(), &taken.abandoned].concat();
     let step = submit_abandoning(a, &abandoned)?;
     Ok(crate::observed::submitted(&run, step, taken.log))

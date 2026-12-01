@@ -14,10 +14,12 @@ use super::words;
 pub struct Derived {
     /// The report's notes of how the rounds ran weaker than asked.
     pub notes: Vec<String>,
-    /// The lines the driver logs: the lean agent's fallbacks and the agents retired.
+    /// The lines the driver logs of the lean agent's fallbacks.
     pub log: Vec<String>,
     /// The agents newly seen not to be registered, in order.
     pub retired: Vec<String>,
+    /// The lines the driver logs of the agents retired, one each.
+    pub retired_log: Vec<String>,
     /// What each agent's last failure said, the memo's updated.
     pub last_failure: BTreeMap<String, String>,
 }
@@ -109,7 +111,7 @@ fn retire(r: &Observed, memo: &Memo, d: &mut Derived) {
         let known = memo.is_retired(agent) || d.retired.iter().any(|a| a == agent);
         if !known && words::is_missing(said, agent) {
             d.retired.push(agent.to_owned());
-            d.log.push(words::retired(&e.id, agent, said));
+            d.retired_log.push(words::retired(&e.id, agent, said));
         }
     }
 }

@@ -47,14 +47,7 @@ pub fn note(a: &NoteArgs) -> Result<ExitCode> {
     if finished(&state) {
         bail!("the run in {} is done: no note was kept", run.display());
     }
-    let (notes, before) = match &a.observed {
-        Some(o) => craft_step::claude::noting(&run, o)
-            .with_context(|| format!("taking the driver's observations in {}", run.display()))?,
-        None => (Vec::new(), Vec::new()),
-    };
-    let notes = [notes.as_slice(), &a.degraded].concat();
-    let replaces = [before.as_slice(), &a.replaces].concat();
-    let kept = craft_step::noted::replace(&run, &notes, &replaces)
+    let kept = craft_step::claude::noting(&run, a.observed.as_deref(), &a.degraded, &a.replaces)
         .with_context(|| format!("keeping the degraded notes in {}", run.display()))?;
     print(&json!({"run": run.display().to_string(), "kept": kept}))
 }
