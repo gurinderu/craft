@@ -65,14 +65,38 @@ fn a_layout_of_the_other_host_is_refused_both_ways() {
         ("opencode", "claude-code", claude),
     ] {
         foreign(root.path(), host, run, |package| {
-            let elsewhere = dir();
-            let made = if laid == "opencode" {
-                opencode::lay(root.path(), elsewhere.path())
-            } else {
-                claude_code::lay(root.path(), elsewhere.path())
-            };
-            fs::remove_dir(package).unwrap();
-            fs::rename(made.unwrap(), package).unwrap();
+            own_layout(root.path(), laid, package);
+        });
+    }
+}
+
+/// The host's own layout, laid elsewhere and moved to `package`.
+fn own_layout(root: &Path, host: &str, package: &Path) {
+    let elsewhere = dir();
+    let made = if host == "opencode" {
+        opencode::lay(root, elsewhere.path())
+    } else {
+        claude_code::lay(root, elsewhere.path())
+    };
+    fs::remove_dir(package).unwrap();
+    fs::rename(made.unwrap(), package).unwrap();
+}
+
+#[test]
+fn a_layout_holding_a_git_checkout_is_refused() {
+    let root = opencode::tests::repo("1.2.3");
+    for (host, run) in [
+        ("opencode", open as fn(&Path, &[&str]) -> Ran),
+        ("claude-code", claude),
+    ] {
+        // A clone of the release branch, and a worktree of it, whose .git is a file.
+        foreign(root.path(), host, run, |package| {
+            own_layout(root.path(), host, package);
+            put(package, ".git/HEAD", "ref: refs/heads/opencode-plugin\n");
+        });
+        foreign(root.path(), host, run, |package| {
+            own_layout(root.path(), host, package);
+            put(package, ".git", "gitdir: /elsewhere/.git/worktrees/x\n");
         });
     }
 }

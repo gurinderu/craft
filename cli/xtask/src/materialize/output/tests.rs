@@ -92,6 +92,29 @@ fn a_previous_package_is_named_for_what_it_is() {
 }
 
 #[test]
+fn a_git_entry_that_cannot_be_looked_up_is_not_taken_for_absent() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let laid = scratch.path().join("laid");
+    fs::create_dir_all(laid.join("dir")).unwrap();
+    fs::write(laid.join(MARK.file), r#"{"name":"test"}"#).unwrap();
+    // Listable, not searchable: its entries can be named but not looked up.
+    fs::set_permissions(&laid, fs::Permissions::from_mode(0o400)).unwrap();
+    let enforced = fs::symlink_metadata(laid.join("dir")).is_err();
+    let why = previous(&laid, &MARK);
+    fs::set_permissions(&laid, fs::Permissions::from_mode(0o700)).unwrap();
+    if !enforced {
+        // Permissions are not enforced for this user (root): nothing here can fail a lookup.
+        return;
+    }
+    let why = why.unwrap_err();
+    assert!(
+        why.starts_with(&laid.join(".git").display().to_string()),
+        "{why}"
+    );
+}
+
+#[test]
 fn a_manifest_is_read_only_as_a_plain_file_naming_a_string() {
     let scratch = tempfile::tempdir().unwrap();
     let at = |name: &str, text: &str| {

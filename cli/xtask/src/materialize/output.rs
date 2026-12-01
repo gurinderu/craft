@@ -48,6 +48,18 @@ pub(super) fn manifest_name(file: &Path) -> Option<String> {
 /// A directory this tool may replace: empty, or an earlier layout of the same host; anything else is someone's.
 fn replaceable(package: &Path, mark: &Mark<'_>) -> Result<(), String> {
     let mut entries = fs::read_dir(package).map_err(|e| format!("{}: {e}", package.display()))?;
+    // A layout never writes .git: one there, a directory or a worktree's file, is a checkout with work of its own.
+    let git = package.join(".git");
+    match fs::symlink_metadata(&git) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{}: {e}", git.display())),
+        Ok(_) => {
+            return Err(format!(
+                "{}: holds a git checkout (.git), refusing to replace it",
+                package.display()
+            ));
+        }
+    }
     if entries.next().is_none()
         || manifest_name(&package.join(mark.file)).is_some_and(|name| name == mark.name)
     {
