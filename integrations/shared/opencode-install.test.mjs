@@ -93,12 +93,12 @@ function occupyRender(kind, out, external) {
   if (kind === 'directory') fs.mkdirSync(out)
 }
 
-/** An install that keeps lens registrations it would change and names the owner's transition (#828). @param {() => unknown} run @param {string[]} kept */
+/** An install that keeps agent registrations it would change and names the owner's transition (#828). @param {() => unknown} run @param {string[]} kept */
 function keeps(run, kept) {
   assert.throws(run, (/** @type {{ status: number, stderr: Buffer }} */ error) => {
     const text = error.stderr.toString()
     assert.equal(error.status, 1, text)
-    assert.match(text, new RegExp(`Kept ${kept.length} lens registration`))
+    assert.match(text, new RegExp(`Kept ${kept.length} agent registration`))
     for (const rel of kept) assert.ok(text.includes(`/${rel}\n`), `${rel} named: ${text}`)
     assert.match(text, /remove each one, then rerun install\.sh/)
     return true
@@ -403,6 +403,17 @@ test.each(lenses)('%s keeps a consumer save made between the ownership check and
   assert.doesNotMatch(output, /Kept/)
 })
 
+test('a dropped lens keeps its raw link into this or the previous checkout for its owner', () => {
+  put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
+  const previous = path.join(at.dir, 'previous/integrations/opencode')
+  preLink('plugins/craft-rust.ts', path.join(previous, 'plugin/index.ts'))
+  preLink('agents/rust-former.md', path.join(at.oc, 'agents/rust-former.md'))
+  preLink('agents/rust-older.md', path.join(previous, 'agents/rust-older.md'))
+  keeps(() => install(), ['agents/rust-former.md', 'agents/rust-older.md'])
+  assert.equal(linkOf('agents/rust-former.md'), path.join(at.oc, 'agents/rust-former.md'))
+  assert.equal(linkOf('agents/rust-older.md'), path.join(previous, 'agents/rust-older.md'))
+})
+
 test('a dropped lens keeps its .installed-agents registration for its owner', () => {
   put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
   const former = path.join(at.oc, '.installed-agents/rust-former.md')
@@ -436,7 +447,7 @@ for (const fault of ['ln', 'interrupt']) {
     intercept('ln', `case "$*" in *' ${id}.md') ${stop} ;; esac`)
     assert.throws(() => install())
     assert.equal(linkOf(rel), null)
-    if (fault === 'ln') assert.deepEqual(stages(path.join(at.project, '.opencode')), [])
+    assert.deepEqual(stages(path.join(at.project, '.opencode')), [])
     fs.unlinkSync(path.join(at.bin, 'ln'))
     install()
     assert.equal(fs.readFileSync(path.join(at.project, '.opencode', rel), 'utf8'), rendered(at.repo))
@@ -646,7 +657,7 @@ test('a rerun leaves a current tree alone and reinstalls one older than the lock
   assert.match(npmRuns()[2] ?? '', /^ci --prefix \S+ --no-audit --no-fund$/, 'a development tree keeps its dev dependencies')
 })
 
-test("an upgrade removes this checkout's stale links and touches no other link or file", () => {
+test("an upgrade removes this checkout's stale links, keeps and names a stale agent, and touches no other link or file", () => {
   const elsewhere = path.join(at.dir, 'elsewhere.md')
   put(elsewhere)
   preLink('plugins/craft-rust', path.join(at.oc, 'plugin'))
@@ -657,11 +668,9 @@ test("an upgrade removes this checkout's stale links and touches no other link o
   preLink('agents/foreign.md', elsewhere)
   preLink('commands/dead-foreign.md', path.join(at.dir, 'nowhere.md'))
   put(path.join(at.project, '.opencode', 'skills', 'mine', 'SKILL.md'))
-  install()
-  assert.deepEqual(
-    [linkOf('plugins/craft-rust'), linkOf('skills/codex-review'), linkOf('agents/gone.md'), linkOf('commands/review.md')],
-    [null, null, null, null],
-  )
+  keeps(() => install(), ['agents/gone.md'])
+  assert.deepEqual([linkOf('plugins/craft-rust'), linkOf('skills/codex-review'), linkOf('commands/review.md')], [null, null, null])
+  assert.equal(linkOf('agents/gone.md'), path.join(at.oc, 'agents', 'gone.md'))
   assert.equal(linkOf('agents/foreign.md'), elsewhere)
   assert.equal(linkOf('commands/dead-foreign.md'), path.join(at.dir, 'nowhere.md'))
   assert.ok(fs.existsSync(path.join(at.project, '.opencode', 'skills', 'mine', 'SKILL.md')))
@@ -695,6 +704,7 @@ test("links made through a symlinked checkout path are this checkout's when inst
   fs.symlinkSync(at.repo, alias)
   preLink('plugins/craft-rust', path.join(alias, 'integrations', 'opencode', 'plugin'))
   preLink('agents/gone.md', path.join(alias, 'integrations', 'opencode', 'agents', 'gone.md'))
-  install()
-  assert.deepEqual([linkOf('plugins/craft-rust'), linkOf('agents/gone.md')], [null, null])
+  keeps(() => install(), ['agents/gone.md'])
+  assert.equal(linkOf('plugins/craft-rust'), null)
+  assert.equal(linkOf('agents/gone.md'), path.join(alias, 'integrations', 'opencode', 'agents', 'gone.md'))
 })

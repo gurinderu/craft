@@ -236,16 +236,13 @@ for f in "$SCRIPT_DIR"/commands/*.md; do [ -e "$f" ] && link "$f" "$TARGET/comma
 # that this run did not make: its target is gone, or no longer installed (codex-review, the plugin's directory link).
 # A link pointing anywhere else, and every real file, is left alone.
 made() { local d; for d in "${MADE[@]+"${MADE[@]}"}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
-lens_format() {  # a lens's rendered or .installed-agents registration, as against a plain adapter link
-  local target
-  target=$(readlink "$1") || return 1
-  [[ $target = ../.craft-rendered-* || $(resolved "$1") = */integrations/opencode/.installed-agents/* ]]
-}
 for l in "$TARGET"/skills/* "$TARGET"/agents/* "$TARGET"/commands/* "$TARGET"/plugins/*; do
   [ -L "$l" ] || continue
   made "$l" && continue
-  if [[ $l = "$TARGET/agents/"* ]] && lens_format "$l" && owned_lens_link "$l" "${l##*/}"; then
-    PENDING+=("$l"); echo "  ! $l: kept; craft no longer ships this lens" >&2; continue
+  # An agent registration is never removed: an editor may save its own agent there after the check (#828).
+  if [[ $l = "$TARGET/agents/"* ]]; then
+    case "$(resolved "$l")" in "$SCRIPT_DIR_P"/*) ;; *) owned_lens_link "$l" "${l##*/}" || continue ;; esac
+    PENDING+=("$l"); echo "  ! $l: kept; craft no longer ships this agent" >&2; continue
   fi
   case "$(resolved "$l")" in
     "$REPO_ROOT_P"/skills/*|"$SCRIPT_DIR_P"/*) ;;
@@ -280,7 +277,7 @@ fi
 
 if ((${#PENDING[@]})); then
   echo "" >&2
-  echo "Kept ${#PENDING[@]} lens registration(s) that this install would change:" >&2
+  echo "Kept ${#PENDING[@]} agent registration(s) that this install would change:" >&2
   for l in "${PENDING[@]}"; do echo "  $config/${l#./}" >&2; done
   echo "Close any editor holding them, remove each one, then rerun install.sh with the same scope." >&2
   exit 1

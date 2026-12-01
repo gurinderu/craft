@@ -77,7 +77,8 @@ opencode. The links point into this checkout, but a checkout does not change wha
 - it renders the four Rust lens agents into the selected scope (`.craft-rendered-*` files beside `agents/`)
   and links each one only where its name in `agents/` is free. A lens link an earlier install made that
   this release would change is kept as it is: the run names it and exits with status 1, so close any
-  editor holding it, remove it and rerun. Your own file or link under a lens's name is never touched;
+  editor holding it, remove it and rerun. A link to an agent craft no longer ships is kept and named the
+  same way. Your own file or link under a lens's name is never touched;
   to customize a lens, replace its link with your own file;
 - it installs the plugin's locked dependencies again (`npm ci --omit=dev`) — opencode 2.x does not;
 - it links agents and commands added since the last install (`review-task`, `/craft-review`) — they are
