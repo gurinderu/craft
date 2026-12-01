@@ -237,6 +237,7 @@ fn record_inner(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
         rejoin: req.get("rejoin") == Some(&Js::Bool(true)),
         retry,
         first: (retry && kept.is_some()).then_some(&first),
+        unless: None,
     };
     let mut said = Said::default();
     let done = finalize(&rec, &w, asked, &mut said);

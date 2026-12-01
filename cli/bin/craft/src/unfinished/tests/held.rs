@@ -13,14 +13,52 @@ use super::{args, rows, store_of, triage};
 
 /// The intent a writer killed after publishing it leaves for the record filing `identity`.
 fn intended(store: &Path, name: &str, identity: &str) {
+    left(store, name, identity, false);
+}
+
+/// What a writer filing `identity` leaves killed after its intent, or after its detail too.
+fn left(store: &Path, name: &str, identity: &str, detail: bool) {
     let file = format!("2026-12-01T10-00-00Z-workflow-{name}.json");
     let record = json!({"ts": "2026-12-01T10-00-00Z", "kind": "workflow", "name": name,
         "verdict": "Approve", "filingId": identity});
+    let text = serde_json::to_string_pretty(&record).unwrap();
     let intent = json!({"file": file, "before": null, "proofs": [], "finalizing": "",
-        "record": serde_json::to_string_pretty(&record).unwrap()});
+        "record": text});
     let dir = store.join(".filing-intents");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(&file), intent.to_string()).unwrap();
+    if detail {
+        std::fs::write(store.join(&file), &text).unwrap();
+    }
+}
+
+#[test]
+fn a_write_left_after_its_intent_or_its_detail_files_no_incomplete_record_beside_it() {
+    for detail in [false, true] {
+        let (dir, repo, store) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let (w, a) = (store_of(store.path()), args(Some(dir.path())));
+        triage(
+            dir.path(),
+            repo.path(),
+            craft_triage::run::Phase::Plan,
+            true,
+        );
+        left(store.path(), "triage-findings", "run-7", detail);
+        kept(
+            dir.path(),
+            &json!({"record": "attempted", "file": "", "lost": []}),
+        );
+        filed_already(&filed_by(Kind::Triage, &a, &w).unwrap());
+        assert_eq!(
+            identities(store.path()),
+            [json!("run-7")],
+            "detail {detail}: replayed"
+        );
+    }
 }
 
 fn torn(dir: &Path) {

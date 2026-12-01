@@ -23,6 +23,7 @@ fn filed(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
     req.try_text("repo")?;
     req.try_text("session")?;
     let identity = req.try_text("identity")?;
+    let unless = req.try_text("unless")?;
     let Some(record) = req.get("record").and_then(Js::as_obj) else {
         return Ok(Obj::new()
             .with("ok", Js::Bool(false))
@@ -36,11 +37,17 @@ fn filed(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
     let w = writing(req, env, None)?;
     let asked = Asked {
         retry: req.get("retry") == Some(&Js::Bool(true)),
+        unless: (!unless.is_empty()).then_some(unless),
         ..Asked::default()
     };
     let mut said = Said::default();
     let done = finalize(&record, &w, asked, &mut said);
-    Ok(outcome(done, &said))
+    let answer = outcome(done, &said);
+    Ok(if said.held {
+        answer.with("held", Js::Bool(true))
+    } else {
+        answer
+    })
 }
 
 #[cfg(test)]
@@ -127,5 +134,35 @@ mod tests {
         let index = std::fs::read_to_string(store.path().join("index.jsonl")).unwrap();
         assert_eq!(index.lines().count(), 2, "{index}");
         assert!(index.contains(r#""filingId":"run-1#1""#), "{index}");
+    }
+
+    #[test]
+    fn a_filing_unless_an_identity_is_held_by_its_record_files_nothing() {
+        let (repo, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let env = Env {
+            store: store.path().into(),
+            craft_commit: None,
+            now: 1_700_000_000_000,
+        };
+        let at = repo.path().display().to_string();
+        let unless =
+            |id: &str| named(&at, "INCOMPLETE", "run-1#unfinished").with("unless", Js::str(id));
+        let elsewhere = tempfile::tempdir().unwrap();
+        let free = record(
+            &unless("run-1"),
+            &Env {
+                store: elsewhere.path().into(),
+                ..env.clone()
+            },
+        );
+        assert_eq!(free.get("held"), None, "nothing to stand beside: {free:?}");
+        assert!(free.text("file").unwrap().ends_with(".json"), "{free:?}");
+        let first = record(&named(&at, "Approve", "run-1"), &env);
+        let held = record(&unless("run-1"), &env);
+        assert_eq!(held.get("held"), Some(&Js::Bool(true)), "{held:?}");
+        assert_eq!(held.get("ok"), Some(&Js::Bool(true)), "{held:?}");
+        assert_eq!(held.get("file"), first.get("file"), "the run's own record");
+        let index = std::fs::read_to_string(store.path().join("index.jsonl")).unwrap();
+        assert_eq!(index.lines().count(), 1, "{index}");
     }
 }

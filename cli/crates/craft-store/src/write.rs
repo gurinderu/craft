@@ -101,7 +101,7 @@ pub fn write_record(
     git_id: &GitId,
     over: Option<&Path>,
 ) -> Result<(PathBuf, Obj), StoreError> {
-    write_proven(input, w, git_id, over, None)
+    write_proven(input, w, git_id, over, None).map(|(file, record, _)| (file, record))
 }
 
 #[derive(Clone, Copy)]
@@ -111,6 +111,9 @@ pub(crate) struct Proof<'a> {
     pub retry: bool,
     pub warnings: &'a [String],
     pub finalizing: Option<&'a Path>,
+    /// The identity whose record, when the index names it under the lock, files this one not at
+    /// all (`finalize::Asked::unless`).
+    pub unless: Option<&'a str>,
 }
 
 /// Replays the pending intents; the warning of each one retained over a conflicting detail.
@@ -152,13 +155,18 @@ pub(crate) fn write_proven(
     git_id: &GitId,
     over: Option<&Path>,
     proof: Option<Proof<'_>>,
-) -> Result<(PathBuf, Obj), StoreError> {
+) -> Result<(PathBuf, Obj, bool), StoreError> {
     std::fs::create_dir_all(&w.store).map_err(|e| StoreError::io(&w.store, &e))?;
     let raw = with_git(input, git_id);
     let seen = w.observed();
     with_index_lock(&w.store, || {
         // Retained conflicts are said by `finalize`; a write to one's own detail refuses in `commit`.
         filing::recover(&w.store)?;
+        // Under the lock, the intents replayed: the record this one must not stand beside landed.
+        let unless = proof.and_then(|p| p.unless);
+        if let Some(file) = unless.and_then(|id| crate::identity::filed(&w.store, id)) {
+            return Ok((file.clone(), read_filed(&file)?, true));
+        }
         // Under the lock: another filing of the same identity, or a proven one, filed it already.
         let by_identity =
             crate::identity::of(&raw).and_then(|id| crate::identity::filed(&w.store, id));
@@ -169,7 +177,7 @@ pub(crate) fn write_proven(
                 .map(|(file, _)| file)
         };
         if let Some(file) = by_identity.or_else(proven) {
-            return Ok((file.clone(), read_filed(&file)?));
+            return Ok((file.clone(), read_filed(&file)?, false));
         }
         let replaced = over.and_then(|o| replace_record_file(&raw, o, w, &seen));
         let (file, record, before) = match replaced {
@@ -182,7 +190,7 @@ pub(crate) fn write_proven(
         let finalizing = proof.as_ref().and_then(|p| p.finalizing);
         filing::commit(&w.store, &file, &record, before, proofs, finalizing)?;
         ensure_readme(&w.store);
-        Ok((file, record))
+        Ok((file, record, false))
     })
 }
 

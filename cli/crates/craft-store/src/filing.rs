@@ -5,7 +5,7 @@ use crate::{
 };
 use std::path::{Path, PathBuf};
 
-const INTENTS: &str = crate::identity::INTENTS;
+const INTENTS: &str = ".filing-intents";
 #[path = "filing_io.rs"]
 mod io;
 pub(super) use io::{publish, retire, sync};

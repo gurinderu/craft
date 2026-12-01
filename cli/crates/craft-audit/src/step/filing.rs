@@ -43,15 +43,19 @@ pub fn filed(dir: &Path, pass: u32) -> bool {
     read(dir).is_some_and(|f| f.pass == pass && f.record == "filed")
 }
 
-/// Whether the record of the pass the run stands at landed: its filing of that pass kept `filed`,
-/// or `store` holds the pass's record — its index names it, or a pending intent carries it — however
-/// the run's own filing was left: an attempt, a torn `filing.json`, none (a run killed between the
-/// store's write and keeping what it did).
+/// Whether the run kept the record of the pass it stands at filed: what the run itself knows; the
+/// store decides the rest under its lock ([`own_identity`]).
 #[must_use]
-pub fn landed(dir: &Path, s: &AuditState, store: Option<&Path>) -> bool {
-    s.args.record.is_some()
-        && (filed(dir, s.pass)
-            || store.is_some_and(|st| craft_store::identity::held(st, &pass_identity(dir, s))))
+pub fn landed(dir: &Path, s: &AuditState) -> bool {
+    s.args.record.is_some() && filed(dir, s.pass)
+}
+
+/// What the record of the pass the run stands at files under: what an INCOMPLETE record of the
+/// run's stop must not stand beside, which the store decides under its lock (realm @nick/craft,
+/// node #757); `None` when the run files no record.
+#[must_use]
+pub fn own_identity(dir: &Path, s: &AuditState) -> Option<String> {
+    s.args.record.as_ref().map(|_| pass_identity(dir, s))
 }
 
 /// Files `record` for the run in `dir` when it records, the attempt kept first, and returns what

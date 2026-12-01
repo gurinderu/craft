@@ -221,13 +221,41 @@ fn a_writer_killed_after_each_filing_step_is_replayed_to_one_record_twice() {
 }
 
 #[test]
-fn a_record_a_killed_writer_left_as_its_intent_is_held_before_its_index_row() {
+fn a_write_bound_not_to_stand_beside_a_killed_writers_record_files_nothing() {
     for step in ["intent", "detail"] {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join(".partial/run")).unwrap();
         killed_as(step, d.path(), Some("run-1#1"));
-        assert_eq!(crate::identity::filed(d.path(), "run-1#1"), None, "{step}");
-        assert!(crate::identity::held(d.path(), "run-1#1"), "{step}");
-        assert!(!crate::identity::held(d.path(), "run-1#2"), "{step}");
+        let stop = raw()
+            .with("verdict", Js::str("INCOMPLETE"))
+            .with(crate::identity::FIELD, Js::str("run-1#1#unfinished-1"));
+        let beside = |unless: &str| {
+            let mut said = Said::default();
+            let asked = Asked {
+                unless: Some(unless),
+                ..Asked::default()
+            };
+            finalize(&stop, &writing(d.path()), asked, &mut said).unwrap();
+            said
+        };
+        let said = beside("run-1#1");
+        assert!(said.held, "{step}: {said:?}");
+        assert!(
+            said.out[0].starts_with("already filed "),
+            "{step}: {said:?}"
+        );
+        assert_eq!(
+            details(d.path()),
+            1,
+            "{step}: the original replayed, nothing beside it"
+        );
+        let index = std::fs::read_to_string(d.path().join("index.jsonl")).unwrap();
+        assert!(index.contains(r#""filingId":"run-1#1""#), "{step}: {index}");
+        let said = beside("run-1#2");
+        assert!(
+            !said.held,
+            "{step}: another run's record holds nothing back"
+        );
+        assert_eq!(details(d.path()), 2, "{step}");
     }
 }

@@ -16,7 +16,11 @@ pub struct StoreWriter {
 
 impl Writer for StoreWriter {
     fn write(&self, call: &Call<'_>) -> Result<Value, WriteError> {
-        let store = self.store().ok_or(WriteError::NoStore)?;
+        let store = self
+            .store
+            .clone()
+            .or_else(craft_store::read::home_store)
+            .ok_or(WriteError::NoStore)?;
         // Opened before the craftCommit probe, so the record names it when it timed out.
         craft_store::begin_write();
         let commit = (!call.root.is_empty())
@@ -29,10 +33,6 @@ impl Writer for StoreWriter {
         };
         craft_store::answer(call.command, call.request, &env)
             .map_err(|e| WriteError::Store(e.to_string()))
-    }
-
-    fn store(&self) -> Option<PathBuf> {
-        self.store.clone().or_else(craft_store::read::home_store)
     }
 }
 
@@ -63,21 +63,6 @@ mod tests {
             "{got}"
         );
         assert!(Path::new(dir).join("00-start.json").is_file());
-    }
-
-    #[test]
-    fn a_writer_names_the_store_it_writes_into_and_one_that_names_none_none() {
-        struct Elsewhere;
-        impl Writer for Elsewhere {
-            fn write(&self, _: &Call<'_>) -> Result<Value, WriteError> {
-                Err(WriteError::NoStore)
-            }
-        }
-        assert_eq!(Elsewhere.store(), None);
-        let w = StoreWriter {
-            store: Some("/s".into()),
-        };
-        assert_eq!(w.store(), Some(PathBuf::from("/s")));
     }
 
     #[test]

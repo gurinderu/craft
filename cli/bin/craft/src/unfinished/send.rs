@@ -6,6 +6,10 @@ use std::path::Path;
 use craft_review::filing::{Call, WriteError, Writer};
 use serde_json::{Value, json};
 
+/// Why a run whose own record landed has no INCOMPLETE record filed beside it.
+pub(crate) const FILED_ALREADY: &str =
+    "the run's own record was filed already: no INCOMPLETE record goes beside it";
+
 /// What the filing did: `{filed, file?, lost, why?}`.
 pub(crate) fn said(filed: bool, file: &str, lost: &[String], why: &str) -> Value {
     let mut o = serde_json::Map::new();
@@ -28,6 +32,9 @@ pub(crate) struct Sending<'a> {
     pub root: &'a str,
     pub session: &'a str,
     pub identity: &'a str,
+    /// The identity of the run's own record: when the store holds it, under its lock, nothing is
+    /// filed (`craft_store::finalize::Asked::unless`); `""` none.
+    pub unless: &'a str,
 }
 
 /// `rec` filed through `w` as `at` says, and what that did.
@@ -39,6 +46,7 @@ pub(crate) fn sent(at: &Sending<'_>, rec: &Value, w: &dyn Writer) -> Value {
         "record": rec,
         "retry": false,
         "identity": at.identity,
+        "unless": at.unless,
     });
     answered(w.write(&Call {
         run: at.run,
@@ -61,6 +69,9 @@ fn answered(got: Result<Value, WriteError>) -> Value {
             .to_owned()
     };
     let (reason, file) = (text("reason"), text("file"));
+    if a.get("held") == Some(&Value::Bool(true)) {
+        return said(false, &file, &[], FILED_ALREADY);
+    }
     if a.get("ok") != Some(&Value::Bool(true)) {
         let why = if reason.is_empty() {
             "the writer gave no reason".to_owned()

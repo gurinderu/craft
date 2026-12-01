@@ -146,6 +146,7 @@ fn runless(kind: Kind, a: &UnfinishedArgs, not_run: &[String], w: &dyn Writer) -
         root: &root,
         session: &crate::steps::session(),
         identity: "",
+        unless: "",
     };
     Ok(sent(&at, &rec, w))
 }

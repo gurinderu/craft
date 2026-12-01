@@ -63,20 +63,20 @@ pub(super) fn file(
     Ok(Some(filed))
 }
 
-/// Whether the run's own record landed: its filing kept `filed`, or `store` holds the run's record
-/// — its index names it, or a pending intent carries it — however the run's own filing was left: an
-/// attempt, a torn `filing.json`, none (a run killed between the store's write and keeping what it
-/// did).
+/// Whether the run kept its own record filed: what the run itself knows; the store decides the rest
+/// under its lock ([`own_identity`]).
 #[must_use]
-pub fn landed(dir: &Path, s: &TriageState, store: Option<&Path>) -> bool {
-    let Some(at) = &s.args.record else {
-        return false;
-    };
-    read(dir).is_some_and(|kept| kept.record == "filed")
-        || store.is_some_and(|st| {
-            let id = craft_store::identity::run_identity(&at.id, dir);
-            craft_store::identity::held(st, &id)
-        })
+pub fn landed(dir: &Path, s: &TriageState) -> bool {
+    s.args.record.is_some() && read(dir).is_some_and(|kept| kept.record == "filed")
+}
+
+/// What the run's own record files under: what an INCOMPLETE record of the run's stop must not
+/// stand beside, which the store decides under its lock (realm @nick/craft, node #684); `None`
+/// when the run files no record.
+#[must_use]
+pub fn own_identity(dir: &Path, s: &TriageState) -> Option<String> {
+    let at = s.args.record.as_ref()?;
+    Some(craft_store::identity::run_identity(&at.id, dir))
 }
 
 /// What the run's filing did, when it filed.

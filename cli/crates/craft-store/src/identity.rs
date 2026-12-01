@@ -74,34 +74,6 @@ pub fn filed(store: &Path, id: &str) -> Option<PathBuf> {
         .find(|file| file.is_file())
 }
 
-/// Whether `store` holds a record filing `id`: one its index names, or one a pending filing intent
-/// carries — a writer killed after it published the intent and before its index row, whose record
-/// the next write replays. Read only: no lock taken, nothing replayed.
-#[must_use]
-pub fn held(store: &Path, id: &str) -> bool {
-    filed(store, id).is_some() || pending(store, id)
-}
-
-/// Whether a filing intent in `store` carries a record filing `id`; one that cannot be read proves
-/// nothing.
-fn pending(store: &Path, id: &str) -> bool {
-    let Ok(entries) = std::fs::read_dir(store.join(INTENTS)) else {
-        return false;
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .filter_map(|text| {
-            let intent = parse(&text).ok()?;
-            parse(intent.as_obj()?.text("record").ok()?).ok()
-        })
-        .any(|record| record.as_obj().is_some_and(|r| of(r) == Some(id)))
-}
-
-/// Where a write keeps its intents until it lands (`write::filing`).
-pub(crate) const INTENTS: &str = ".filing-intents";
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,33 +104,6 @@ mod tests {
         assert_eq!(filed(d.path(), "run#2"), Some(file));
         assert_eq!(filed(d.path(), "run#3"), None);
         assert_eq!(filed(&d.path().join("none"), "run#2"), None);
-    }
-
-    #[test]
-    fn the_store_holds_a_record_its_index_names_or_a_pending_intent_carries() {
-        let d = tempfile::tempdir().unwrap();
-        assert!(!held(d.path(), "run#2"), "an empty store holds nothing");
-        let intents = d.path().join(INTENTS);
-        std::fs::create_dir(&intents).unwrap();
-        let carrying = |id: &str| {
-            let record = format!("{{\n  \"kind\": \"workflow\",\n  \"filingId\": \"{id}\"\n}}");
-            crate::js::Js::Obj(
-                Obj::new()
-                    .with("file", crate::js::Js::str("x.json"))
-                    .with("record", crate::js::Js::str(record)),
-            )
-            .compact()
-        };
-        std::fs::write(intents.join("a.json"), carrying("run#1")).unwrap();
-        std::fs::write(intents.join("b.json"), "{\"record\": \"torn").unwrap();
-        std::fs::write(intents.join("c.tmp"), carrying("run#2")).unwrap();
-        assert!(
-            !held(d.path(), "run#2"),
-            "another identity, a torn intent, not an intent"
-        );
-        std::fs::write(intents.join("d.json"), carrying("run#2")).unwrap();
-        assert!(held(d.path(), "run#2"));
-        assert_eq!(filed(d.path(), "run#2"), None, "pending, not in the index");
     }
 
     #[test]
