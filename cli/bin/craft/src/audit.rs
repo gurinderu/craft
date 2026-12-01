@@ -41,7 +41,7 @@ pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
         AuditCommand::Run(a) => crate::run::audit::run(*a).await,
         AuditCommand::Start(a) => {
             let step = step::start(&options(&a)?, &BoundedWriter)?;
-            print(&crate::observed::planned(step, true, Vec::new())?)
+            print(&crate::observed::planned(step, true, Vec::new()))
         }
         AuditCommand::Submit(a) => print(&submit_observed(&a)?),
         AuditCommand::Status(a) => print(&status(&a.run)?),
@@ -64,7 +64,7 @@ fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
     let taken = crate::observed::taken(&run, a.observed.as_deref())?;
     let abandoned = [a.abandoned.as_slice(), &taken.abandoned].concat();
     let step = submit_abandoning(a, &abandoned)?;
-    crate::observed::submitted(&run, step, taken.log)
+    Ok(crate::observed::submitted(&run, step, taken.log))
 }
 
 /// [`submit`] with `abandoned` the tasks abandoned at their deadline.

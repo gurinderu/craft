@@ -26,7 +26,7 @@ fn each_pending_task_gets_its_plan_and_a_retired_type_goes_to_the_default() {
     let d = tempfile::tempdir().unwrap();
     let typed = json!([{"id": "a", "kind": "lens", "model": "opus", "agentType": "rust-reviewer"}]);
     let mut s = step(typed.clone());
-    planned(d.path(), &mut s, true, Vec::new()).unwrap();
+    assert_eq!(planned(d.path(), &mut s, true, Vec::new()), None);
     assert_eq!(s["tasks"][0]["plan"]["agent"], RUST);
     assert!(s.get("hostLog").is_none());
     assert!(memo::file(d.path()).exists(), "a fresh run writes its memo");
@@ -39,12 +39,15 @@ fn each_pending_task_gets_its_plan_and_a_retired_type_goes_to_the_default() {
     )
     .unwrap();
     let mut later = step(typed.clone());
-    planned(d.path(), &mut later, false, vec!["said".into()]).unwrap();
+    assert_eq!(
+        planned(d.path(), &mut later, false, vec!["said".into()]),
+        None
+    );
     assert_eq!(later["tasks"][0]["plan"]["agent"], Value::Null);
     assert_eq!(later["tasks"][0]["plan"]["insteadOf"], RUST);
     assert_eq!(later["hostLog"], json!(["said"]));
     let mut fresh = step(typed);
-    planned(d.path(), &mut fresh, true, Vec::new()).unwrap();
+    assert_eq!(planned(d.path(), &mut fresh, true, Vec::new()), None);
     assert_eq!(
         fresh["tasks"][0]["plan"]["agent"], RUST,
         "a start remembers no earlier use of the directory"
@@ -57,7 +60,7 @@ fn an_unshipped_agent_is_said_in_the_log_once_a_run() {
     let d = tempfile::tempdir().unwrap();
     let tasks = json!([{"id": "a", "agentType": "no-such"}, {"id": "b", "agentType": "no-such"}]);
     let mut s = step(tasks.clone());
-    planned(d.path(), &mut s, true, Vec::new()).unwrap();
+    assert_eq!(planned(d.path(), &mut s, true, Vec::new()), None);
     assert_eq!(
         s["hostLog"],
         json!([
@@ -65,14 +68,17 @@ fn an_unshipped_agent_is_said_in_the_log_once_a_run() {
         ])
     );
     let mut again = step(tasks.clone());
-    planned(d.path(), &mut again, false, Vec::new()).unwrap();
+    assert_eq!(planned(d.path(), &mut again, false, Vec::new()), None);
     assert!(again.get("hostLog").is_none(), "{again}");
     // A later step that first meets the token remembers it as well as a start does.
     std::fs::remove_file(memo::file(d.path())).unwrap();
-    planned(d.path(), &mut step(tasks.clone()), false, Vec::new()).unwrap();
+    assert_eq!(
+        planned(d.path(), &mut step(tasks.clone()), false, Vec::new()),
+        None
+    );
     assert_eq!(memo::load(d.path()).unshipped, ["no-such"]);
     let mut third = step(tasks);
-    planned(d.path(), &mut third, false, Vec::new()).unwrap();
+    assert_eq!(planned(d.path(), &mut third, false, Vec::new()), None);
     assert!(third.get("hostLog").is_none(), "{third}");
 }
 
@@ -215,4 +221,40 @@ fn a_note_with_observations_it_cannot_read_gives_that_note_and_keeps_what_the_ru
         );
         assert_eq!(observed::kept(d.path()).len(), 1, "{bad}");
     }
+}
+
+#[test]
+fn a_memo_that_cannot_be_saved_leaves_the_step_planned_and_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(memo::file(d.path())).unwrap();
+    let mut s = step(json!([{"id": "a", "kind": "lens", "model": "opus"}]));
+    let unsaved = planned(d.path(), &mut s, true, vec!["said".into()]);
+    let line = unsaved.unwrap();
+    assert!(
+        line.starts_with("⚠️ the run's launch-plan memo could not be saved in ")
+            && line.contains("host-plan.json"),
+        "{line}"
+    );
+    assert_eq!(s["tasks"][0]["plan"]["agent"], super::plan::TASK_AGENT);
+    assert_eq!(s["hostLog"], json!(["said", line]));
+}
+
+#[test]
+fn a_submit_whose_memo_cannot_be_saved_goes_on_and_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(memo::file(d.path())).unwrap();
+    let fell = json!([{"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING}, {"id": "a", "on": "default", "agent": RUST, "got": "answered"}]);
+    let taken = submitting(d.path(), Some(&obs(1, fell))).unwrap();
+    assert!(
+        taken
+            .log
+            .last()
+            .is_some_and(|l| l.starts_with("⚠️ the run's launch-plan memo could not be saved")),
+        "{taken:?}"
+    );
+    assert_eq!(
+        noted::kept(d.path()).len(),
+        1,
+        "the round's note still kept"
+    );
 }

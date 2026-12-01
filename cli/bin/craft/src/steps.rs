@@ -297,7 +297,7 @@ fn run_dir_in(home: Option<PathBuf>) -> Result<PathBuf> {
 pub fn start(args: &StartCommand) -> Result<ExitCode> {
     let step = start_step(&args.start, &craft_review::cancel::Cancel::default())?;
     crate::paged::print(
-        &crate::observed::planned(step, true, Vec::new())?,
+        &crate::observed::planned(step, true, Vec::new()),
         &args.paging,
     )
 }
@@ -504,7 +504,7 @@ pub fn submit(args: &SubmitArgs) -> Result<ExitCode> {
     let taken = crate::observed::taken(&run, args.observed.as_deref())?;
     let abandoned = [args.abandoned.as_slice(), &taken.abandoned].concat();
     let step = submit_abandoning(args, &abandoned)?;
-    let step = crate::observed::submitted(&run, step, taken.log)?;
+    let step = crate::observed::submitted(&run, step, taken.log);
     crate::paged::print(&step, &args.paging)
 }
 

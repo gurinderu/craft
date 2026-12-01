@@ -75,6 +75,16 @@ pub fn unshipped_once(token: &str) -> String {
     )
 }
 
+/// The log line of the run's launch-plan memo at `path` that could not be saved, `why` the
+/// writer's words.
+#[must_use]
+pub fn memo_unsaved(path: &std::path::Path, why: &impl std::fmt::Display) -> String {
+    format!(
+        "⚠️ the run's launch-plan memo could not be saved in {} ({why}) — an agent that could not launch may be tried again, each try only costlier",
+        path.display()
+    )
+}
+
 /// The note of observations the driver sent that could not be read, `why` the reader's words.
 #[must_use]
 pub fn unread(why: &impl std::fmt::Display) -> String {

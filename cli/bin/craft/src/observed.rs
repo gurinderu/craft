@@ -5,6 +5,7 @@
 //! drivers (`craft <kind> run`) call the steps in this process and plan for themselves — so no
 //! flag says which host prints.
 
+use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -22,24 +23,21 @@ pub(crate) fn taken(run: &Path, observed: Option<&str>) -> Result<Taken> {
 }
 
 /// The submit's `step` with its observations forgotten, its tasks planned and `log` said.
-///
-/// # Errors
-/// As [`planned`].
-pub(crate) fn submitted(run: &Path, step: Value, log: Vec<String>) -> Result<Value> {
+pub(crate) fn submitted(run: &Path, step: Value, log: Vec<String>) -> Value {
     claude::submitted(run);
     planned(step, false, log)
 }
 
 /// `step` with each pending task's plan, and `log` for the driver to say (`hostLog`); `fresh`, the
-/// run's first step.
-///
-/// # Errors
-/// When the run's memo cannot be written.
-pub(crate) fn planned(mut step: Value, fresh: bool, log: Vec<String>) -> Result<Value> {
+/// run's first step. The step is in the run already: a launch-plan memo that cannot be saved is
+/// said, on stderr and to the driver, and the step printed all the same.
+pub(crate) fn planned(mut step: Value, fresh: bool, log: Vec<String>) -> Value {
     let Some(run) = step.get("run").and_then(Value::as_str).map(str::to_owned) else {
-        return Ok(step);
+        return step;
     };
-    claude::planned(Path::new(&run), &mut step, fresh, log)
-        .with_context(|| format!("planning the tasks of {run}"))?;
-    Ok(step)
+    if let Some(unsaved) = claude::planned(Path::new(&run), &mut step, fresh, log) {
+        // A stderr that cannot be written leaves the driver's own line to say it.
+        let _unheard = writeln!(std::io::stderr().lock(), "craft: {unsaved}");
+    }
+    step
 }

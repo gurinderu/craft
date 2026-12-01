@@ -211,3 +211,24 @@ fn a_submit_and_a_note_whose_observations_cannot_be_read_go_on_and_say_so() {
         "the note's and the submit's: {degraded:?}"
     );
 }
+
+#[test]
+fn a_launch_plan_memo_that_cannot_be_saved_still_prints_the_started_step() {
+    let d = tempfile::tempdir().unwrap();
+    let (home, repo, run) = (
+        d.path().join("home"),
+        d.path().join("repo"),
+        d.path().join("run"),
+    );
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::create_dir_all(run.join("host-plan.json")).unwrap();
+    let step = start(&home, &repo, &run, &[]);
+    assert_eq!(
+        step["tasks"][0]["plan"]["agent"], "craft:review-task",
+        "{step}"
+    );
+    assert!(
+        step["hostLog"].to_string().contains("host-plan.json"),
+        "{step}"
+    );
+}

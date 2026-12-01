@@ -38,16 +38,9 @@ pub struct Taken {
 
 /// Each pending task of the printed `step` of the run in `dir` given its plan, and the lines the
 /// driver is to log beside them (`hostLog`, after `log`); `fresh`, a run's first step, which
-/// remembers nothing of a directory's earlier use.
-///
-/// # Errors
-/// When the run's memo cannot be written.
-pub fn planned(
-    dir: &Path,
-    step: &mut Value,
-    fresh: bool,
-    mut log: Vec<String>,
-) -> Result<(), HandoffError> {
+/// remembers nothing of a directory's earlier use. The step is already in the run, so a memo
+/// that cannot be saved never fails it: the line saying so is logged and returned.
+pub fn planned(dir: &Path, step: &mut Value, fresh: bool, mut log: Vec<String>) -> Option<String> {
     if fresh {
         observed::forget(dir);
     }
@@ -70,15 +63,24 @@ pub fn planned(
             t.insert("plan".into(), json!(p));
         }
     }
-    if fresh || memo != before {
-        memo::save(dir, &memo)?;
-    }
+    let unsaved = (fresh || memo != before)
+        .then(|| saved(dir, &memo))
+        .flatten();
+    log.extend(unsaved.clone());
     if !log.is_empty()
         && let Some(o) = step.as_object_mut()
     {
         o.insert("hostLog".into(), json!(log));
     }
-    Ok(())
+    unsaved
+}
+
+/// Saves `memo` as the run's; the line saying it could not be, if it could not. What the memo
+/// holds only spares the run a costlier try, so losing it never stops one.
+fn saved(dir: &Path, memo: &memo::Memo) -> Option<String> {
+    memo::save(dir, memo)
+        .err()
+        .map(|e| words::memo_unsaved(&memo::file(dir), &e))
 }
 
 /// A note step's `observed` laid over what the run kept: the notes they give and the ones the
@@ -106,7 +108,7 @@ pub fn noting(dir: &Path, observed: &str) -> Result<(Vec<String>, Vec<String>), 
 /// may be weaker than it reads.
 ///
 /// # Errors
-/// When the notes or memo cannot be written.
+/// When the notes or the observations cannot be written.
 pub fn submitting(dir: &Path, observed: Option<&str>) -> Result<Taken, HostError> {
     let (given, unread) = read(observed);
     let abandoned = given.as_ref().map(deadlines).unwrap_or_default();
@@ -121,13 +123,11 @@ pub fn submitting(dir: &Path, observed: Option<&str>) -> Result<Taken, HostError
     let was = memo.clone();
     memo.retired.extend(d.retired);
     memo.last_failure = d.last_failure;
+    let mut log = d.log;
     if memo != was {
-        memo::save(dir, &memo)?;
+        log.extend(saved(dir, &memo));
     }
-    Ok(Taken {
-        abandoned,
-        log: d.log,
-    })
+    Ok(Taken { abandoned, log })
 }
 
 /// The observations a submit took, forgotten once the run holds what they came to.
