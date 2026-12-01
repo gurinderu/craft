@@ -4,10 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { ROOT } from './repo-root.mjs'
-import { materialize } from './materialize-claude-code.mjs'
+import { layOut } from './laid-out.mjs'
 import { binaryName } from './craft-bin.mjs'
-import { layPackage } from './opencode-package.mjs'
 import { historicalIdentity, layoutPath } from './layout-paths.mjs'
 import { functionsFromMessages, isEngineFile, COMPLEXITY, VALUE } from './quality-tally.mjs'
 
@@ -18,7 +16,7 @@ function temporary() {
 }
 
 test('the isolated Claude Code package runs its commands and resolves every engine map source', () => {
-  const root = materialize(ROOT, temporary())
+  const root = layOut('claude-code', temporary())
   assert.equal(fs.existsSync(path.join(root, 'src')), false)
   assert.equal(fs.existsSync(path.join(root, 'lib')), false)
   const manifest = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin/plugin.json'), 'utf8'))
@@ -63,7 +61,7 @@ test('the isolated Claude Code package runs its commands and resolves every engi
 })
 
 test('the isolated OpenCode package includes the dynamically loaded writer lock and shell helpers', () => {
-  const root = layPackage(ROOT, temporary())
+  const root = layOut('opencode', temporary())
   const script = `
     import fs from 'node:fs';
     import path from 'node:path';

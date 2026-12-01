@@ -3,11 +3,11 @@
 // name that resolves to neither, and for the routes to the host that resolve cleanly (require, a dynamic
 // import, import.meta, eval, Function, a bare globalThis). It reads the shipped text, so it holds a bundled
 // engine and everything esbuild pulled into it from integrations/shared/ as one program. A position in a bundled engine is also
-// given in its source, through the map beside it (integrations/shared/engine-source-map.mjs).
+// given in its source, through the map beside it (integrations/shared/engine-locate.mjs).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { locate } from './engine-source-map.mjs'
+import { locate } from './engine-locate.mjs'
 import { compileAgainstSandbox, openProgramProblems, refusedIn } from './sandbox-program.mjs'
 
 /** @typedef {typeof import('../opencode/plugin/node_modules/typescript/lib/typescript.js')} TS */

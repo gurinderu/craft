@@ -208,7 +208,7 @@ record named first.
   no transient: show the human the refused command and the `Bash(<binary> review:*)` rule it names,
   which should let the run go on (not yet observed under auto mode); once they have added it, continue with `run=<the run directory it names>` — the same
   round, its steps so far kept; never add the rule yourself. A craft engine that died with `at workflow.js:<line>:<column>`:
-  `node "<this skill's base directory>/../../integrations/shared/engine-source-map.mjs" <engine> workflow.js:<line>:<column>`
+  `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" engine-map <engine> workflow.js:<line>:<column>`
   gives the place in the plugin's source (or, for an engine without a map, the line of
   `workflows/<engine>.js`) — quote it when you report the failure.
 

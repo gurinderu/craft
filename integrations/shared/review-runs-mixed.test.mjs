@@ -3,7 +3,7 @@
 // three; the chain readers keep the JS chain to itself.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { indexProjection, isReviewRun, reviewChain, selectPriorRounds } from './run-record.mjs'
+import { indexProjection, reviewChain, selectPriorRounds } from './run-record.mjs'
 
 /** @param {number} round @param {Record<string, unknown>} [over] @returns {Record<string, unknown>} */
 const round = (round, over = {}) => ({
@@ -48,12 +48,7 @@ const STORE = [
   round(1, { branch: 'feat/y', head: 'bbb', depth: 'light' }),
 ]
 
-test('isReviewRun takes either name; reviewChain tells the CLI chain from the JS one', () => {
-  assert.deepEqual(
-    ['review', 'cli-review', 'rust-audit', undefined].map(name => isReviewRun({ name })),
-    [true, true, false, false],
-  )
-  assert.equal(isReviewRun(null), false)
+test('reviewChain tells the CLI chain from the JS one', () => {
   assert.deepEqual([{ name: 'review' }, { name: 'cli-review' }, { name: 'review', driver: 'cli' }, null].map(reviewChain), ['js', 'cli', 'cli', 'js'])
 })
 

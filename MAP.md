@@ -346,6 +346,13 @@ the manifests read in place of the walk) calls that library. Library coverage is
 `externals/tests/`; binary-boundary coverage is in `cli/bin/craft/tests/externals.rs`
 and `externals/`. The embedded regex engine is pinned through `cli/Cargo.lock`.
 
+`craft engine-map <engine> workflow.js:<line>:<column>` (`cli/bin/craft/src/engine_map.rs` over `cli/crates/craft-engine-map`:
+the map's segments in `src/vlq.rs`, the harness's line numbering in `src/harness.rs`) reads a position the Workflow tool reports in
+a built engine back to its source line, the plugin root named by `CRAFT_ROOT` as `integrations/shared/craft-cli.sh` sets
+it; the skills that run engines tell the agent to run it on a failure. `integrations/shared/engine-source-map.mjs` is a
+one-release stub naming the command, and `integrations/shared/engine-locate.mjs` the gate's own reader of the same maps,
+held to the binary's by that crate's `src/tests.rs`.
+
 `craft memory reindex --dir <memory dir>` (`cli/bin/craft/src/memory.rs`, its pure text work in
 `memory/index.rs`, tests in `memory/tests.rs`) rebuilds `craft-memory.md`, craft's own index of
 its records in the harness's project memory directory, and moves the per-record lines earlier
@@ -458,7 +465,7 @@ settled verdicts carried, the noise classes and the issue class 1 files, the pla
 the run record, which `start --record` files in the run store itself before the plan is built, what it did kept in the
 run's `filing.json` (`src/step/filing.rs`) — held to the JavaScript engine it replaced by `content/parity/triage-cases.json`, frozen golden data edited by hand;
 the Claude Code engine drives it, `integrations/shared/cli-triage-steps.mjs` over `cli-step-driver.mjs`; the native `triage run` command uses the shared host driver and returns the plan file and summary, leaving fixes and issue filing to the calling session. Its records name the starting host in `runtime`; a resume preserves it, and older state without it keeps `claude-code`. `bin/craft/tests/triage_run.rs` and `triage_run/` exercise the native driver with controlled host processes; `bin/craft/tests/triage_driver.rs` runs the JavaScript-generated commands through the real binary to a plan, including resume and re-filing; `bin/craft/tests/triage_cut.rs` cuts the JavaScript driver before a round's submit and resumes it, its plan still DEGRADED; `bin/craft/tests/noted.rs` holds `craft review | triage | audit note`; `bin/craft/tests/triage_refused.rs` and `triage_refused/stdin.rs` exercise exit-code boundaries and stdin), `crates/craft-audit` (the audit of a whole project as the binary runs it — `craft audit start | submit | status` on the step protocol (`src/step.rs`, `src/state.rs`), the third kind beside the review and the triage: its scout lists the git-tracked files (only those under each `--path`), routes each to the Rust, Nix, SQL or general profile as the review would (`src/scout.rs`) and cuts each profile's files into batches of whole files under `--batch-bytes` (`src/batch.rs`); the start runs the mechanical gate of the Rust and Nix profiles once over the whole scope, before any lens (`src/step/gate.rs`, through `craft-review`'s `gate::run_whole` in `src/gate/whole.rs`: the review's own gate, every line of the audited files counted as changed; `--no-gate` runs none and the report names it skipped, `--gate-budget` bounds it; every package holding an audited file is linted, one clippy run over the members `cargo metadata --no-deps` lists per workspace and every other package by its own manifest, in `src/gate/whole_rust.rs`, and one no run selecting it finished clean leaves the track unknown; a stop during the gate ends the start, which no resume goes on with) — a red track is the verdict, Block, with no lens run and each lens named NOT RUN, and no resume runs one over it; an unknown track holds an Approve at Warning with its reason; the tool seeds lead the pool, named to the lenses of their files and, at Medium and above, to a verifier told the gate's provenance; each lens of the profile that judges code as it stands (no optional, conditional, whole-change or metrics lens, `src/lenses.rs`) reads each batch whole, as many of those agents as `--lens-agents` buys in order (`src/plan.rs`), with the prompt `content/prompts/audit-lens.md` (`src/prompts.rs`); the findings at Medium and above are verified by the review's batch verifier and settled by its vote and harm cap, the rest held apart (`src/pool.rs`); the finished pass writes `report.md` with its `## Verdict` block, `unread.txt` (the files no answered lens read: one the budget did not buy, or whose agent died — the verdict is then INCOMPLETE, and `submit --resume` opens a pass over just those) and `unverified.md` (`src/report.rs`, `src/step/finish.rs`), and with `start --record` files one record named `audit` per pass (`src/record.rs`, `src/step/filing.rs`); nothing is posted; the Claude Code `audit` engine drives it, `integrations/shared/cli-audit-steps.mjs`; `bin/craft/tests/audit.rs` runs the commands over a scratch repository and an isolated run store; the native `audit run` command uses the shared host driver and returns the verdict and report path, exiting 0 only for a pass that read every file and judged every finding it had to, or that its red gate ended Block before any lens; its records name the starting host in `runtime`, a resume preserves it, and older state without it keeps `claude-code`; `bin/craft/tests/audit_run.rs` and `audit_run/` exercise it with controlled host processes)
-and `crates/craft-tui` (progress as a phases → agents tree
+`crates/craft-engine-map` (`craft engine-map`'s reading of a built engine's position: its source map, the harness's line numbering, the shipped line of an engine with no map) and `crates/craft-tui` (progress as a phases → agents tree
 on a terminal, one line per event otherwise); `test-support/` holds the one copy of a helper every crate's tests
 include by path (an executable a test writes and runs; a line that parses as an event where none may be, one copy for the review's, the triage's and the audit's; whether a child sits blocked reading its stdin; a stderr nobody reads, a child's stream drained and its end awaited within a bound — the last two on Linux). In `craft-store`, `js/string.rs` holds lossless JavaScript
 strings, `js/coerce.rs` JavaScript's `Number()` and whitespace (the triage reads its values through the same `js`), `filing.rs` replays pending writes through `filing_io.rs`'s publication primitives, and `lock/turn.rs` coordinates local writers
@@ -519,7 +526,9 @@ names is neither a step nor excluded with its reason. Each step is `npm run --si
 eval corpus, mutation floor, skills, delivery parity and workflow scripts are xtask's (`cli/xtask/src/checks.rs`); the
 checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jscpd (`check-dup`), tsc and ESLint
 (`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`; gate-steps
-refuses any other (`cli/xtask/src/wrappers.rs`).
+refuses any other (`cli/xtask/src/wrappers.rs`). xtask also carries the project's own release and maintenance tools,
+which no gate step runs (`cli/xtask/src/tools.rs`): the two deliveries' materializers and `match-external-findings`
+(`cli/xtask/src/external/`), which compares an external reviewer's PR findings with the run store's ledgers.
 
 ## Dev shell
 
@@ -570,7 +579,7 @@ project the shared modules and authored engines at their canonical paths. The pa
 top-level `src`, so each engine source has one packaged home; a load in place (`--plugin-dir`) follows them into the checkout. The root
 marketplace (`.claude-plugin/marketplace.json`) installs it from the `claude-code-plugin` branch (a `url` source over
 HTTPS), which each release rebuilds from this directory with the links dereferenced into real files
-(`integrations/shared/materialize-claude-code.mjs`, run by `.github/workflows/claude-code-plugin.yml`, which release-please calls),
+(`cargo xtask materialize-claude-code`, `cli/xtask/src/materialize.rs`, run by `.github/workflows/claude-code-plugin.yml`, which release-please calls),
 so a clone without symlinks (Windows) installs it whole: on Linux with `core.symlinks=false` (the Windows default)
 the plugin installs with all its files. It has not been observed on Windows, where the hooks are POSIX shell
 commands run by Claude Code's shell; the released binary covers x86_64 Windows too
@@ -578,9 +587,11 @@ commands run by Claude Code's shell; the released binary covers x86_64 Windows t
 run there. Working from a checkout, `claude --plugin-dir integrations/claude-code` loads the delivery in place
 through its symlinks (Linux, macOS). `integrations/opencode/` is the OpenCode adapter; on 2.x it
 installs as a package from the `opencode-plugin` branch, each release's commit tagged `opencode-v<version>`
-(`integrations/shared/opencode-package.mjs` lays it out with its own `package.json`, no scripts and no dependencies — it refuses a
-shipped module that imports an npm package at run time —, `integrations/shared/materialize-opencode.mjs` commits
-and tags it, run by `.github/workflows/opencode-plugin.yml`, which release-please calls); `integrations/codex/` explains the
+(`cargo xtask materialize-opencode`, `cli/xtask/src/materialize/opencode.rs`, lays it out with its own `package.json`, no
+scripts and no dependencies — it refuses a shipped module that imports an npm package at run time, the imports read from
+each module's syntax tree —, commits and tags it, run by `.github/workflows/opencode-plugin.yml`, which release-please
+calls; `integrations/shared/laid-out.mjs` asks the same tool, `--lay`, for the copy the plugin validator and the package
+tests read); `integrations/codex/` explains the
 Codex delivery's place at the root, and `integrations/pi/` holds the pi package's `craft-review` skill: the repository is a pi
 package whose manifest, the root `package.json`'s `pi` key, loads that
 skill and one extension, `integrations/pi/pi-extension.mjs`, whose `craft_review` tool runs `bin/craft review run --backend pi

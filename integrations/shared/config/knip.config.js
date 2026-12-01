@@ -40,11 +40,6 @@ export default {
         'integrations/shared/build-engines.mjs!',
         // The Claude Code plugin manifest validated on a materialized copy (`npm run check:plugin`): run, not imported.
         'integrations/shared/validate-plugin.mjs!',
-        // The release job's symlink-free Claude Code branch (.github/workflows/release-please.yml): run, not imported
-        // there; validate-plugin imports its materialize.
-        'integrations/shared/materialize-claude-code.mjs!',
-        // The release job's OpenCode 2.x package (.github/workflows/opencode-plugin.yml): run, not imported.
-        'integrations/shared/materialize-opencode.mjs!',
         // The lint gate's prerequisite check, imported by integrations/shared/config/eslint.config.mjs — a file knip's ESLint plugin
         // reads only outside production mode, so its import is not followed there.
         'integrations/shared/lint-prerequisites.mjs!',
