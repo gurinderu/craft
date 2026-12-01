@@ -52,6 +52,28 @@ pub(super) fn failure(stdout: &str) -> Option<String> {
     Some(said.map_or_else(|| format!("pi stopped: {reason}"), str::to_owned))
 }
 
+/// What pi itself said on a failure: its error, else its final assistant text; the raw output only
+/// when it printed no JSON event. Never the stream, whose tool results quote whatever files say.
+pub(super) fn words(stdout: &str) -> String {
+    if let Some(said) = failure(stdout) {
+        return said;
+    }
+    let events = stdout
+        .lines()
+        .any(|l| serde_json::from_str::<Value>(l).is_ok_and(|v| v.is_object()));
+    if !events {
+        return stdout.trim().to_owned();
+    }
+    stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|e| e.get("type").and_then(Value::as_str) == Some("message_end"))
+        .filter_map(|e| e.get("message").cloned())
+        .rfind(|m| m["role"] == "assistant")
+        .map(|m| message_text(&m).trim().to_owned())
+        .unwrap_or_default()
+}
+
 fn message_text(message: &Value) -> String {
     message
         .get("content")

@@ -88,18 +88,20 @@ impl AgentBackend for Pi {
         let output = tokio::time::timeout(self.timeout, subprocess::output(spawn))
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
-        if !output.status.success() {
-            return Err(subprocess::quit(&output));
-        }
         let stdout = String::from_utf8_lossy(&output.stdout);
+        // pi's own words only: the limit check reads them, and the stream quotes files.
+        let quit = |said: String| AgentError::Quit {
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            stdout: said,
+            errors: Vec::new(),
+        };
+        if !output.status.success() {
+            return Err(quit(stream::words(&stdout)));
+        }
+        // In JSON mode pi exits 0 on a failed response; it stops the run as a failed exit would.
         if let Some(said) = stream::failure(&stdout) {
-            // The failed exit pi gives without --mode json, so a usage limit still stops the run.
-            return Err(AgentError::Quit {
-                code: output.status.code(),
-                stderr: said,
-                stdout: stdout.trim().to_owned(),
-                errors: Vec::new(),
-            });
+            return Err(quit(said));
         }
         let (text, identity) = stream::read(&stdout);
         let Some(answer) = answer::answer_of(&text) else {

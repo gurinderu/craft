@@ -255,8 +255,11 @@ async fn pi_json_stream_ending_in_an_error_is_a_failure_with_pis_words_despite_e
         } else {
             String::new()
         };
+        // A tool result quoting limit wording must not read as pi's own words.
         let body = format!(
-            r#"cat <<'JSON'
+            r#"echo 'pi own stderr' >&2
+cat <<'JSON'
+{{"type":"tool_execution_end","result":{{"content":[{{"type":"text","text":"You have hit your usage limit (quoted from a file)"}}]}}}}
 {{"type":"message_end","message":{{"role":"assistant","provider":"p","model":"m","stopReason":"{reason}"{message},"content":[{{"type":"text","text":"```craft-answer\n{{\"a\": \"partial\"}}\n```"}}]}}}}
 JSON"#
         );
@@ -265,8 +268,28 @@ JSON"#
             .await
             .unwrap_err();
         assert!(
-            matches!(&err, AgentError::Quit { stderr, .. } if stderr == said),
+            matches!(&err, AgentError::Quit { stderr, stdout, .. }
+                if stderr == "pi own stderr" && stdout == said),
             "{reason}: {err:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn pi_failing_exit_in_json_mode_keeps_only_its_own_words_not_the_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat <<'JSON'
+{"type":"tool_execution_end","result":{"content":[{"type":"text","text":"usage limit resets at noon (quoted)"}]}}
+{"type":"message_end","message":{"role":"assistant","provider":"p","model":"m","stopReason":"stop","content":[{"type":"text","text":"half"}]}}
+JSON
+echo 'boom' >&2; exit 3"#;
+    let err = pi(script(dir.path(), "pi", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AgentError::Quit { code: Some(3), stderr, stdout, .. }
+            if stderr == "boom" && stdout == "half"),
+        "{err:?}"
+    );
 }
