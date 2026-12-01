@@ -11,14 +11,15 @@ use crate::gate::tests::exe;
 use crate::project::CodeGraph;
 
 /// A stand-in graph ready at the fixture's root, answering the functions question with
-/// `defined` and the calls question with `calls` (shell: what each prints); with `moves`, its
-/// index reads as another run's once a question was asked.
-fn stand_in(t: &Path, defined: &str, calls: &str, moves: bool) -> CodeGraph {
+/// `defined` and the calls question with `calls` (shell: what each prints), its status carrying
+/// `lists` (JSON members, each led by a comma) beside its readiness; with `moves`, its index reads
+/// as another run's once a question was asked.
+fn stand_in(t: &Path, (defined, calls): (&str, &str), lists: &str, moves: bool) -> CodeGraph {
     let tool = t.join("cbm");
     let marker = t.join("asked");
     let at = |day: u8| {
         format!(
-            r#"{{"status":"ready","indexed_at":"2099-01-0{day}T00:00:00Z","root_path":"{}"}}"#,
+            r#"{{"status":"ready","indexed_at":"2099-01-0{day}T00:00:00Z","root_path":"{}"{lists}}}"#,
             repo_root(t)
         )
     };
@@ -41,8 +42,17 @@ fn stand_in(t: &Path, defined: &str, calls: &str, moves: bool) -> CodeGraph {
 }
 
 fn read(t: &Path, defined: &str, calls: &str, moves: bool) -> Result<super::Whole, String> {
+    read_listing(t, (defined, calls), "", moves)
+}
+
+fn read_listing(
+    t: &Path,
+    questions: (&str, &str),
+    lists: &str,
+    moves: bool,
+) -> Result<super::Whole, String> {
     let repo = fixture(t, "");
-    let g = stand_in(t, defined, calls, moves);
+    let g = stand_in(t, questions, lists, moves);
     let locks = t.join("locks");
     read_whole(&repo, (&g, &locks), &Cancel::default()).map_err(|e| e.to_string())
 }
@@ -90,6 +100,21 @@ fn an_index_that_moved_while_it_was_asked_gives_nothing() {
         why.contains("changed while the whole project's functions"),
         "{why}"
     );
+}
+
+#[test]
+fn the_files_the_index_left_out_are_carried_and_a_cut_list_said() {
+    let rows = r#"echo '{"rows":[]}'"#;
+    let lists = r#","not_indexed":{"files":["a.rs"],"dirs":["gen/"]},"skipped":{"files":["b.rs"]}"#;
+    let t = tempfile::tempdir().unwrap();
+    let w = read_listing(t.path(), (rows, rows), lists, false).unwrap();
+    assert_eq!(w.unindexed, vec!["a.rs", "gen/", "b.rs"]);
+    assert!(!w.unindexed_cut);
+    let cut = r#","not_indexed":{"files":["a.rs"],"dirs":[],"truncated":true}"#;
+    let t = tempfile::tempdir().unwrap();
+    let w = read_listing(t.path(), (rows, rows), cut, false).unwrap();
+    assert_eq!(w.unindexed, vec!["a.rs"]);
+    assert!(w.unindexed_cut, "a list the index cut is said cut");
 }
 
 #[test]
