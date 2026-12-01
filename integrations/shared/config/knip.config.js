@@ -57,7 +57,7 @@ export default {
         '!integrations/shared/write-executable.mjs!',
         // The scripted `craft audit` the audit engine's tests drive.
         '!integrations/shared/audit-engine-script.mjs!',
-        // The record-filing and stamp readers the tests read engines with; the gate's own are cli/xtask's.
+        // The stamp reader the tests read engines with; the gate's own is cli/xtask's.
         '!integrations/shared/workflow-version.mjs!',
       ],
       // pi supplies its TUI module to the extensions it loads (integrations/pi/pi-extension.mjs, integrations/pi/pi-tui.d.ts; realm
