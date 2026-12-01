@@ -34,6 +34,9 @@ fn gh_pr_comment_and_review_are_publications_with_their_pr() {
             None,
         ),
         ("gh pr comment -- 5", Some("5"), None),
+        ("gh pr comment -R=o/r 5 -b x", Some("5"), Some("o/r")),
+        ("gh pr review -Ro/r --approve 5", Some("5"), Some("o/r")),
+        ("gh pr comment \\\n  5 --body x", Some("5"), None),
     ] {
         assert_eq!(hit(command), target(selector, repo), "{command}");
     }
@@ -66,6 +69,13 @@ fn gh_api_posts_to_a_pr_s_reviews_and_comments_are_publications() {
             "gh api 'repos/{owner}/{repo}/pulls/7/comments' -fbody=x",
             None,
         ),
+        ("gh api repos/{owner}/r/pulls/7/comments -f body=x", None),
+        ("gh api repos/o/{repo}/pulls/7/comments -f body=x", None),
+        (
+            "gh api --silent -i repos/o/r/pulls/7/reviews -f event=COMMENT",
+            Some("o/r"),
+        ),
+        ("gh api -X=POST repos/o/r/issues/7/comments", Some("o/r")),
         (
             "gh api https://api.github.com/repos/o/r/issues/7/comments?x=1 --raw-field body=y",
             Some("o/r"),
@@ -83,6 +93,8 @@ fn reads_edits_other_routes_and_craft_s_own_post_are_not_publications() {
         "gh api repos/o/r/pulls/7/comments",
         "gh api --paginate repos/o/r/pulls/7/reviews --jq '.[].body'",
         "gh api -X GET repos/o/r/pulls/7/comments -f per_page=100",
+        "gh api --method GET repos/o/r/pulls/7/reviews --input q.json",
+        "gh api repos/o/r/pulls//comments -f body=x",
         "gh api -X PATCH repos/o/r/pulls/comments/5 -f body=x",
         "gh api repos/o/r/pulls/7/requested_reviewers -f reviewers[]=a",
         "gh api repos/o/r/issues/7/labels -f labels[]=bug",

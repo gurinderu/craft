@@ -5,6 +5,7 @@
 //! conversation (`issues/<n>/comments`). A GraphQL mutation is not read.
 
 use super::command::Target;
+use super::words::flag;
 
 /// The flags of `gh api` that take a value.
 const VALUED: [&str; 17] = [
@@ -59,38 +60,24 @@ fn read(args: &[String]) -> Call {
     let mut call = Call::default();
     let mut words = args.iter();
     while let Some(w) = words.next() {
-        let (flag, attached) = split(w);
-        if !flag.starts_with('-') || flag == "-" {
+        if !w.starts_with('-') {
             call.route = call.route.or_else(|| Some(w.clone()));
             continue;
         }
+        let (name, attached) = flag(w, &VALUED);
         let value = match attached {
-            Some(v) => Some(v),
-            None if VALUED.contains(&flag) => words.next().cloned(),
+            Some(v) => Some(v.to_owned()),
+            None if VALUED.contains(&name) => words.next().cloned(),
             None => None,
         };
-        call.body |= BODY.contains(&flag);
-        match flag {
+        call.body |= BODY.contains(&name);
+        match name {
             "-X" | "--method" => call.method = value,
             "--hostname" => call.host = value,
             _ => {}
         }
     }
     call
-}
-
-/// A flag and the value written into it: `--name=value`, or a short flag's `-Xvalue`.
-fn split(w: &str) -> (&str, Option<String>) {
-    if let Some((flag, value)) = w.split_once('=')
-        && flag.starts_with("--")
-    {
-        return (flag, Some(value.to_owned()));
-    }
-    let short = w.get(..2).filter(|f| VALUED.contains(f) && w.len() > 2);
-    match short {
-        Some(flag) => (flag, w.get(2..).map(str::to_owned)),
-        None => (w, None),
-    }
 }
 
 /// The repository (none for gh's `{owner}`/`{repo}` placeholders) and the PR's number of a route

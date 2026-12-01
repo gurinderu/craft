@@ -46,15 +46,15 @@ impl World for Real {
             .arg(dir)
             .args(["rev-list", "--count", &format!("{from}..{head}")]);
         craft_review::cancel::no_prompt_env(&mut cmd);
+        // A failing git prints no count.
         let out = bounded::output(cmd, GIT_LIMIT)?;
-        let count = String::from_utf8_lossy(&out.stdout).trim().parse().ok();
-        match count {
-            Some(n) if out.status.success() => Ok(Some(n)),
-            _ => Err(format!(
-                "git rev-list cannot count the commits after {}",
+        let count = String::from_utf8_lossy(&out.stdout).trim().parse();
+        count.map(Some).map_err(|e| {
+            format!(
+                "git rev-list cannot count the commits after {} ({e})",
                 short(from)
-            )),
-        }
+            )
+        })
     }
 
     fn read_head(&self, head: &str) -> Result<bool, String> {

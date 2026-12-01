@@ -1,4 +1,5 @@
 use std::fmt::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -103,6 +104,14 @@ fn a_store_not_yet_written_holds_none_and_an_unreadable_one_is_said() {
     assert!(!read_head(d.path(), HEAD).unwrap());
     std::fs::create_dir(d.path().join("index.jsonl")).unwrap();
     read_head(d.path(), HEAD).unwrap_err();
+    std::fs::remove_dir(d.path().join("index.jsonl")).unwrap();
+    std::fs::write(d.path().join("index.jsonl"), "").unwrap();
+    let locked = std::fs::Permissions::from_mode(0o000);
+    std::fs::set_permissions(d.path().join("index.jsonl"), locked).unwrap();
+    if std::fs::File::open(d.path().join("index.jsonl")).is_err() {
+        // Not as root, who opens it anyway.
+        read_head(d.path(), HEAD).unwrap_err();
+    }
     let homeless = Real { store: None };
     assert!(
         homeless

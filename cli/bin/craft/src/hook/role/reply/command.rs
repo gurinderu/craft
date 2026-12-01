@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::words::segments;
+use super::words::{flag, segments};
 
 /// The human's waiver, written in front of the command (realm @nick/craft, node #838).
 pub const WAIVER: &str = "CRAFT_REREVIEW_WAIVED=1";
@@ -60,20 +60,17 @@ fn pr(args: &[String]) -> Target {
             target.selector = target.selector.or_else(|| words.next().cloned());
             break;
         }
-        let (flag, attached) = match w.split_once('=') {
-            Some((f, v)) if f.starts_with("--") => (f, Some(v.to_owned())),
-            _ => (w.as_str(), None),
-        };
-        if !flag.starts_with('-') || flag == "-" {
+        if !w.starts_with('-') {
             target.selector = target.selector.or_else(|| Some(w.clone()));
             continue;
         }
-        let value = if VALUED.contains(&flag) && attached.is_none() {
-            words.next().cloned()
-        } else {
-            attached
+        let (name, attached) = flag(w, &VALUED);
+        let value = match attached {
+            Some(v) => Some(v.to_owned()),
+            None if VALUED.contains(&name) => words.next().cloned(),
+            None => None,
         };
-        if matches!(flag, "-R" | "--repo") {
+        if matches!(name, "-R" | "--repo") {
             target.repo = value;
         }
     }

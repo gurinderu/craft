@@ -14,9 +14,12 @@ pub fn segments(command: &str) -> Vec<Vec<String>> {
                 lexer.word.extend(chars.by_ref().take_while(|&d| d != '\''));
             }
             '"' => lexer.double_quoted(&mut chars),
+            // A backslash before a newline joins the lines and makes no word.
             '\\' => {
-                lexer.started = true;
-                lexer.word.extend(chars.next().filter(|&d| d != '\n'));
+                if let Some(d) = chars.next().filter(|&d| d != '\n') {
+                    lexer.started = true;
+                    lexer.word.push(d);
+                }
             }
             ';' | '&' | '|' | '\n' | '(' | ')' => lexer.cut(),
             c if c.is_whitespace() => lexer.end_word(),
@@ -28,6 +31,24 @@ pub fn segments(command: &str) -> Vec<Vec<String>> {
     }
     lexer.cut();
     lexer.segments
+}
+
+/// A word as an option of `gh`'s flag parser reads it: the flag and the value written into it —
+/// `--name=value`, a short flag's `-Xvalue` or `-X=value` when `valued` names the short flag.
+pub fn flag<'a>(w: &'a str, valued: &[&str]) -> (&'a str, Option<&'a str>) {
+    if w.starts_with("--") {
+        return match w.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (w, None),
+        };
+    }
+    match w.get(..2).filter(|f| valued.contains(f)) {
+        Some(short) => {
+            let rest = w.get(2..).filter(|r| !r.is_empty());
+            (short, rest.map(|r| r.strip_prefix('=').unwrap_or(r)))
+        }
+        None => (w, None),
+    }
 }
 
 #[derive(Default)]
@@ -72,3 +93,7 @@ impl Lexer {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "words_tests.rs"]
+mod tests;

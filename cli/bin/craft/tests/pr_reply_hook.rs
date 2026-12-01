@@ -72,11 +72,17 @@ impl Repo {
 
     /// `gh` answering the PR's `head` reviewed by another on `reviewed`, no review comments.
     fn gh(&self, head: &str, reviewed: &str) {
+        let reviews = json!([{"author": {"login": "you"}, "commit": {"oid": reviewed}}]);
+        self.gh_with(head, &reviews, "");
+    }
+
+    /// `gh` answering the PR's `head` with `reviews`, and `comments` as the review comments'
+    /// commits, one per line.
+    fn gh_with(&self, head: &str, reviews: &Value, comments: &str) {
         let view = json!({"url": "https://github.com/o/r/pull/7", "headRefOid": head,
-            "author": {"login": "me"},
-            "reviews": [{"author": {"login": "you"}, "commit": {"oid": reviewed}}]});
+            "author": {"login": "me"}, "reviews": reviews});
         let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase $1 in pr) printf '%s\\n' '{view}' ;; api) ;; esac\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase $1 in pr) printf '%s\\n' '{view}' ;; api) printf '{comments}' ;; esac\n",
             self.path("args").display()
         );
         let gh = self.path("bin/gh");
@@ -211,4 +217,20 @@ fn no_fixes_a_waiver_and_a_failing_gh_pass_the_last_said() {
     );
     assert!(said.get("hookSpecificOutput").is_none(), "never a refusal");
     assert_eq!(repo.logged(), ["passed-no-fixes", "waived", "not-checked"]);
+}
+
+#[test]
+fn a_review_comment_s_commit_counts_and_the_author_s_own_review_does_not() {
+    let repo = repo();
+    // The author's reply in a thread files a review on the head of that moment (#838).
+    let own = json!([{"author": {"login": "me"}, "commit": {"oid": repo.head}}]);
+    repo.gh_with(&repo.head, &own, &format!("{}\\n", repo.reviewed));
+    let refused = repo.hook("gh pr comment 7 -b 'fixed'");
+    let why = refused["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap();
+    assert!(why.contains(&repo.reviewed), "{why}");
+    repo.gh_with(&repo.head, &own, "");
+    assert_eq!(repo.hook("gh pr comment 7 -b 'fixed'"), Value::Null);
+    assert_eq!(repo.logged(), ["refused", "no-review"]);
 }
