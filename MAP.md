@@ -510,7 +510,7 @@ at the repository root, forwarding to `integrations/shared/craft-cli.sh`, the PO
 `~/.craft/bin/<version>/craft`, first downloading the release archive and its `.sha256` with `curl` or `wget` and
 checking it with `sha256sum` or `shasum` when the cache lacks it (no Windows), `CRAFT_BIN` naming a local build,
 and `CRAFT_ROOT` defaulting to the plugin root. The download itself is `integrations/shared/craft-fetch.sh` with `integrations/shared/craft-fetch-http.sh` — the release URL, the REST API fallback, the SHA-256,
-the lock and the cache layout in one place —, which `craft-cli.sh` sources (`--ensure` only fetches;
+the lock and the cache layout in one place —, which also points `~/.craft/current` at the highest version's binary in the cache once it is there (a link relative to `~/.craft`, left alone when it is a person's own; none for a Windows target), which `craft-cli.sh` sources (`--ensure` only fetches;
 `--ensure --print-path` also prints the executable path, used by the `review` engine and by `review-init`, `develop` and `addressing-findings` even in packages without `bin/`) and `integrations/shared/craft-bin.mjs ensure`
 runs (its own Node download kept for Windows only). `integrations/shared/craft-hook.sh <name>`
 runs the start, prompt, subagent and reviewer-dispatch hooks as `craft hook <name>` from the same cache, never waiting for

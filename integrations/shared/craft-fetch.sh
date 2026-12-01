@@ -6,7 +6,8 @@
 # uses it too and caches craft.exe; the review engine and the skills get the binary through craft-cli.sh as well; the hooks
 # do not cover Windows (craft-hook.sh). integrations/shared/craft-bin.mjs ensure, the Node fallback where there is no sh,
 # hands the download to it only off win32: Node on win32, Git Bash included, keeps its own Node download.
-# The cache layout and the binary's name are integrations/shared/craft-bin.mjs's.
+# The cache layout and the binary's name are integrations/shared/craft-bin.mjs's. With the binary there, ~/.craft/current
+# links to the highest version's (craft_current).
 #
 #   sh integrations/shared/craft-fetch.sh <version> [--background | --failure]
 #
@@ -40,7 +41,10 @@ craft_fetch() {
   _cf_dir=$HOME/.craft/bin/$_cf_version
   _cf_name=$(craft_bin_name)
   _cf_bin=$_cf_dir/$_cf_name
-  [ -f "$_cf_bin" ] && [ -x "$_cf_bin" ] && return 0
+  if [ -f "$_cf_bin" ] && [ -x "$_cf_bin" ]; then
+    craft_current "$_cf_version"
+    return 0
+  fi
   _cf_target=${CRAFT_TARGET:-$(_cf_target)} || exit 127
   _cf_tools
   mkdir -p "$_cf_dir" || _cf_die "cannot create $_cf_dir"
@@ -54,6 +58,7 @@ craft_fetch() {
   fi
   _cf_cleanup
   trap - INT TERM HUP
+  craft_current "$_cf_version"
 }
 
 # The binary's file name in the cache: craft.exe for a Windows target (craft-bin.mjs's binaryName), craft otherwise.
@@ -62,6 +67,47 @@ craft_bin_name() {
     *-windows-* | MINGW*_NT* | MSYS_NT* | CYGWIN_NT*) printf craft.exe ;;
     *) printf craft ;;
   esac
+}
+
+# ~/.craft/current, a link to the binary of the highest version in the cache for a person's shell (realm @nick/craft,
+# node #500): version $1's binary, once it is there, unless the link already names a higher one that is there too, or
+# is not craft's (a person's own link, a file). Relative to ~/.craft, swapped in by a rename. A Windows target, whose
+# binary is craft.exe, makes none: Git Bash may copy where it is asked to link. It never fails its caller.
+craft_current() {
+  _cf_link=$HOME/.craft/current
+  _cf_to=bin/$1/craft
+  [ -f "$HOME/.craft/$_cf_to" ] && [ -x "$HOME/.craft/$_cf_to" ] || return 0
+  if [ -L "$_cf_link" ]; then
+    _cf_was=$(readlink "$_cf_link" 2>/dev/null) || return 0
+    [ "$_cf_was" != "$_cf_to" ] || return 0
+    case $_cf_was in
+      bin/*/craft) _cf_old=${_cf_was#bin/} && _cf_old=${_cf_old%/craft} ;;
+      *) return 0 ;;
+    esac
+    [ ! -x "$_cf_link" ] || _cf_above "$1" "$_cf_old" || return 0
+  elif [ -e "$_cf_link" ]; then
+    return 0
+  fi
+  _cf_new=$HOME/.craft/.current.$$
+  { rm -f "$_cf_new" && ln -s "$_cf_to" "$_cf_new" && mv -f "$_cf_new" "$_cf_link" || rm -f "$_cf_new"; } 2>/dev/null
+  return 0
+}
+
+# 0 when version $1 is above version $2, both <major>.<minor>.<patch> by number; 1 otherwise, or when either is not one.
+_cf_above() {
+  case $1 in '' | *[!0-9.]*) return 1 ;; esac
+  case $2 in '' | *[!0-9.]*) return 1 ;; esac
+  _cf_a=$1.
+  _cf_b=$2.
+  while [ -n "$_cf_a$_cf_b" ]; do
+    _cf_x=${_cf_a%%.*}
+    _cf_y=${_cf_b%%.*}
+    [ "${_cf_x:-0}" -gt "${_cf_y:-0}" ] && return 0
+    [ "${_cf_x:-0}" -lt "${_cf_y:-0}" ] && return 1
+    _cf_a=${_cf_a#*.}
+    _cf_b=${_cf_b#*.}
+  done
+  return 1
 }
 
 # The state of version $1's download beside its directory: ~/.craft/bin/<version>.$2.

@@ -54,6 +54,7 @@ fi
 . "$helpers/craft-fetch.sh" || die "cannot read $helpers/craft-fetch.sh"
 bin=$HOME/.craft/bin/$version/$(craft_bin_name)
 if [ -f "$bin" ] && [ -x "$bin" ]; then
+  craft_current "$version"
   exec "$bin" "$@"
 fi
 craft_fetch "$version"
