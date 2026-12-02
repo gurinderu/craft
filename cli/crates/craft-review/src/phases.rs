@@ -346,10 +346,11 @@ fn join_mutants(run: &mut RunState) {
 
 /// The pool to the dedup; an empty one straight to the critic.
 fn to_pool(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
-    // A reopened prior no verifier judged joins the pool, unless no lens ran (realm @nick/craft,
-    // node #847): then it is carried, out of the verdict, to a round that verifies.
+    // A reopened prior no verifier judged joins the pool, unless the run ended before any lens —
+    // no coverage or a red gate (realm @nick/craft, node #847): then it is carried, out of the
+    // verdict, to a round that verifies.
     let mut reopened = Vec::new();
-    if run.exit.is_none() && run.gate.exit().is_none() {
+    if run.exit.is_none() {
         let note;
         (reopened, note) = rereview::reverify(&mut run.chain);
         run.notes.extend(note);

@@ -20,6 +20,17 @@ const TITLE: &str = "f returns 1, not 0";
 /// changes, and round 2 — its lenses finding nothing, its carry-check seeing the change — runs
 /// with each verifier refuting all when `refute`.
 fn reopened(refute: bool) -> (Value, Asked) {
+    reopened_after(refute, &|d| {
+        std::fs::write(
+            d.join("src/lib.rs"),
+            "pub fn f() -> u8 { 1 }\npub fn h() {}\n",
+        )
+        .unwrap();
+    })
+}
+
+/// As [`reopened`], `change` the edit round 2 reviews.
+fn reopened_after(refute: bool, change: &dyn Fn(&std::path::Path)) -> (Value, Asked) {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     let record = json!({
@@ -47,12 +58,9 @@ fn reopened(refute: bool) -> (Value, Asked) {
         (&json!("rejected"), &json!("skipped")),
         "{one}"
     );
-    std::fs::write(
-        repo.path().join("src/lib.rs"),
-        "pub fn f() -> u8 { 1 }\npub fn h() {}\n",
-    )
-    .unwrap();
-    git(repo.path(), &["commit", "-qam", "feat: add h"]);
+    change(repo.path());
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-qm", "feat: add h"]);
     drive_with(
         &runs.path().join("r2"),
         step::start(&start("r2")).unwrap(),
@@ -79,4 +87,24 @@ fn a_reopened_finding_no_verifier_judged_holds_no_verdict_until_one_confirms_it(
     let (done, asked) = reopened(false);
     assert!(asked.verifiers.contains(TITLE), "{:?}", asked.ids);
     assert_eq!(done["verdict"], json!("Block"), "{}", asked.report);
+}
+
+#[test]
+fn a_run_no_lens_reviews_carries_it_open_out_of_the_verdict_to_a_round_that_verifies() {
+    let (done, asked) = reopened_after(false, &|d| {
+        std::fs::write(d.join("logo.png"), [0u8, 159, 146, 150]).unwrap();
+    });
+    assert!(!asked.verifiers.contains(TITLE), "{:?}", asked.ids);
+    assert_ne!(done["verdict"], json!("Block"), "{}", asked.report);
+    let row = done["ledger"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["title"] == TITLE)
+        .unwrap();
+    assert_eq!(
+        (&row["disposition"], &row["tier"]),
+        (&json!("open"), &json!("skipped")),
+        "{done}"
+    );
 }
