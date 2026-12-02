@@ -1,5 +1,6 @@
 //! `cargo xtask check-js-scope`: every tracked JS/TS module under `integrations/` is reached from a host entry — one
-//! `policy` names, or a shared script a host's Markdown tells the model to run —
+//! `policy` names, or a direct `integrations/shared/*.mjs` script a host's Markdown tells the model to run (`markdown`;
+//! a script it names in any other shape is refused) —
 //! through literal relative imports that load it, or is one of the exceptions `policy` names — a test, a
 //! declaration file, a built engine, a tool config, a fixture or a listed development tool. A module that is
 //! neither turns the gate red, so logic in JavaScript cannot grow back unseen (realm @nick/craft, #562).
@@ -13,6 +14,7 @@ use crate::cli::{FAILED, PASSED};
 use crate::js::imports::reach::{self, Follow, Target};
 use crate::js_boundary::{is_script, tracked};
 
+mod markdown;
 mod policy;
 
 pub const NAME: &str = "check-js-scope";
@@ -25,7 +27,8 @@ fn permitted(dep: &str, exceptions: &BTreeSet<String>) -> bool {
 }
 
 /// What is wrong with the tracked files (`listed`, as `git ls-files -z` prints them) under `root`: an entry or
-/// exception naming no tracked file, a host's Markdown naming a script that is an exception or not there, a host
+/// exception naming no tracked file, a host's Markdown naming a script that is an exception, not there or outside
+/// `integrations/shared/<name>.mjs`, a host
 /// module loading an exception or what is not there, or a module neither reached nor excepted.
 fn problems(root: &Path, listed: &str) -> Result<Vec<String>, String> {
     let files: BTreeSet<&str> = listed.split_terminator('\0').collect();
@@ -37,8 +40,15 @@ fn problems(root: &Path, listed: &str) -> Result<Vec<String>, String> {
         .filter(|f| !files.contains(f.as_str()))
         .map(|f| format!("{NAME}: the policy names {f}, which git does not track; drop it from cli/xtask/src/js_scope/policy.rs"))
         .collect();
-    let named = policy::named_by_markdown(root, files.iter().copied())
+    let named = markdown::named_by_markdown(root, files.iter().copied())
         .map_err(|e| format!("{NAME}: {e}"))?;
+    let off_shape =
+        markdown::off_shape(root, files.iter().copied()).map_err(|e| format!("{NAME}: {e}"))?;
+    wrong.extend(off_shape.iter().map(|(md, script)| {
+        format!(
+            "{NAME}: {md} tells a host to run {script}, which is no direct integrations/shared/*.mjs script: a host may be told to run only such a script, the only kind the OpenCode package carries"
+        )
+    }));
     wrong.extend(named.iter().filter_map(|(md, script)| {
         let why = if !files.contains(script.as_str()) {
             "which git does not track"

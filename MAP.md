@@ -602,7 +602,10 @@ craft/
 `integrations/shared/config/` holds the five JS tool configs, `fixtures/semgrep/` the rule examples;
 `layout-paths.mjs` reconciles known historical paths for quality comparisons, `cargo xtask check-js-boundary`
 (`cli/xtask/src/js_boundary.rs`) holds the tracked-file boundary, `cargo xtask check-js-scope` (`cli/xtask/src/js_scope.rs`) holds every
-tracked module there to one a host entry loads or an exception `js_scope/policy.rs` lists with its reason, walking the imports
+tracked module there to one a host entry loads or an exception `js_scope/policy.rs` lists with its reason — the entries
+being the engines, the OpenCode package's entries, the `pi` manifest's extensions and every direct `integrations/shared/*.mjs`
+a host's Markdown names (`skills/`, `content/`, the OpenCode agents and commands, the Claude Code agents, the pi skills;
+`js_scope/markdown.rs`), a named script that is an exception, a test, untracked or of any other shape refused —, walking the imports
 `cli/xtask/src/js/imports.rs` reads by the walk OpenCode packaging shares (`js/imports/reach.rs`), and `audit-count.mjs` summarizes CI's development-dependency audit. `integrations/claude-code/` is the Claude Code plugin: its
 manifest, `agents/`, `hooks/` and the built `workflows/`, with `skills`, `content` and `README.md` as
 symlinks to the shared ones at the root; nested `integrations/shared` and `integrations/claude-code/src`

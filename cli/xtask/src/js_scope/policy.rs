@@ -1,8 +1,6 @@
 //! The host entries `check-js-scope` walks from, and the modules it excepts (realm @nick/craft, #562). Each exception
 //! is an exact file with the reason it is not reached; a sibling does not share it.
 
-use std::path::Path;
-
 /// The Claude Code engines: the Workflow tool loads each `src/<engine>.js` as built into `workflows/<engine>.js`.
 const ENGINES: [&str; 4] = ["audit", "review", "rust-audit", "triage-findings"];
 
@@ -24,30 +22,6 @@ pub fn host_roots() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(ROOTS.iter().map(|(f, _)| *f))
         .map(str::to_owned)
-}
-
-/// Whether `rel` is Markdown a host hands its model: what the OpenCode package and Claude Code ship, and pi's skills.
-fn declares(rel: &str) -> bool {
-    crate::materialize::host_markdown(rel)
-        || rel
-            .strip_prefix(PI_SKILLS)
-            .is_some_and(|r| r.starts_with('/'))
-}
-
-/// Each `(markdown, script)` pair where a tracked Markdown file of a host (`files`, under `root`) names a shared script
-/// to run: the host runs that script, so it is a root of the walk.
-pub fn named_by_markdown<'f>(
-    root: &Path,
-    files: impl IntoIterator<Item = &'f str>,
-) -> Result<Vec<(String, String)>, String> {
-    let mut pairs = Vec::new();
-    for md in files.into_iter().filter(|f| declares(f)) {
-        let md = md.to_owned();
-        for script in crate::materialize::scripts_named(root, std::slice::from_ref(&md))? {
-            pairs.push((md.clone(), script));
-        }
-    }
-    Ok(pairs)
 }
 
 /// Development tools, each run by a package script, a CI step, a config or a test, never by a host: `(files,
