@@ -605,7 +605,8 @@ craft/
 tracked module there to one a host entry loads or an exception `js_scope/policy.rs` lists with its reason — the entries
 being the engines, the OpenCode package's entries, the `pi` manifest's extensions and every direct `integrations/shared/*.mjs`
 a host's Markdown names (`skills/`, `content/`, the OpenCode agents and commands, the Claude Code agents, the pi skills;
-`js_scope/markdown.rs`), a named script that is an exception, a test, untracked or of any other shape refused —, walking the imports
+`js_scope/markdown.rs`), a named script that is an exception, a test or untracked refused, as is any other script name read
+there (up to the first whitespace, quote, backtick, parenthesis, bracket or angle bracket) —, walking the imports
 `cli/xtask/src/js/imports.rs` reads by the walk OpenCode packaging shares (`js/imports/reach.rs`), and `audit-count.mjs` summarizes CI's development-dependency audit. `integrations/claude-code/` is the Claude Code plugin: its
 manifest, `agents/`, `hooks/` and the built `workflows/`, with `skills`, `content` and `README.md` as
 symlinks to the shared ones at the root; nested `integrations/shared` and `integrations/claude-code/src`

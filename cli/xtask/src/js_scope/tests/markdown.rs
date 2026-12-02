@@ -4,7 +4,7 @@ use crate::scratch::{commit_all, git, put};
 
 /// Every place a host hands its model Markdown from: the trees the OpenCode package reads whole, every skill (the
 /// ones OpenCode skips too: Claude Code and Codex ship them) and the pi package's own skills.
-const DECLARING: [&str; 7] = [
+pub(super) const DECLARING: [&str; 7] = [
     "content/prompts/x.md",
     "integrations/opencode/agents/x.md",
     "integrations/opencode/commands/x.md",
@@ -103,7 +103,7 @@ fn a_script_a_host_markdown_names_may_not_be_an_exception_a_test_or_missing() {
     }
 }
 
-fn off_shape(md: &str, script: &str) -> String {
+pub(super) fn off_shape(md: &str, script: &str) -> String {
     format!(
         "check-js-scope: {md} tells a host to run {script}, which is no direct integrations/shared/*.mjs script: a host may be told to run only such a script, the only shape the OpenCode package roots from Markdown\n"
     )
@@ -134,6 +134,7 @@ fn a_host_markdown_may_name_no_script_outside_the_direct_shared_shape() {
             "integrations/shared/nested/gone.cjs",
             "integrations/shared/x.mts",
             "integrations/shared/x.mjsx",
+            "integrations/shared/.mjs",
             nested,
         ] {
             put(root, md, &tells(script));
@@ -171,127 +172,4 @@ fn a_host_markdown_may_name_no_script_outside_the_direct_shared_shape() {
         ran.err,
         format!("{}{}", off_shape(md, engine), off_shape(md, config))
     );
-}
-
-/// A name runs to the first character prose ends a name with — whitespace, a quote, a backtick, a parenthesis, a
-/// bracket or an angle bracket — and ends at its last script extension before it: what a character outside
-/// `integrations/shared/<name>.mjs`'s class makes of a name is refused, never passed over, whether git tracks the
-/// file, it is missing, or a host module imports it.
-#[test]
-fn a_name_with_a_character_outside_the_direct_class_is_refused() {
-    let repo = checkout();
-    let root = repo.path();
-    put(
-        root,
-        "integrations/pi/pi-extension.mjs",
-        "import './@scope/tool.js'\nimport '../shared/x+y.mjs'\nimport '../shared/a.mjs'\n",
-    );
-    put(root, "integrations/pi/@scope/tool.js", "");
-    put(root, "integrations/shared/x+y.mjs", "");
-    put(root, "integrations/shared/a.mjs", "");
-    commit_all(root);
-    let ran = check(root);
-    assert_eq!(ran.code, PASSED, "{}", ran.err);
-    for md in DECLARING {
-        for script in [
-            "integrations/shared/x+y.mjs",
-            "integrations/pi/@scope/tool.js",
-            "integrations/pi/{a,b}.js",
-            "integrations/shared/a~b.mjs",
-            "integrations/shared/a,b.mjs",
-            "integrations/shared/a.mjs,b.mjs",
-            "integrations/pi/x:y.js",
-            "integrations/shared/é.mjs",
-        ] {
-            put(root, md, &tells(script));
-            commit_all(root);
-            let ran = check(root);
-            assert_eq!(ran.code, FAILED, "{md} {script}");
-            assert_eq!(ran.err, off_shape(md, script), "{md} {script}");
-        }
-        git(root, &["rm", "-q", md]);
-    }
-}
-
-/// The prose around a name is not part of it: a sentence's full stop, a closing parenthesis, a comma, a colon and
-/// line, emphasis, quotes, backticks, a link's target and brackets each end the name where its extension does.
-#[test]
-fn prose_around_a_name_is_not_read_as_part_of_it() {
-    let repo = checkout();
-    let root = repo.path();
-    let direct = "integrations/shared/run-me.mjs";
-    put(root, direct, "");
-    commit_all(root);
-    let md = "skills/any/SKILL.md";
-    let forms = [
-        "see {}.",
-        "(see {})",
-        "{}, then",
-        "{}; then",
-        "at {}:12",
-        "run `{}`",
-        "[the script]({})",
-        "**{}**",
-        "'{}'",
-        "\"{}\"",
-        "<{}>",
-        "[{}]",
-        "{}!",
-        "{}?",
-    ];
-    for form in forms {
-        for (script, refused) in [
-            (direct, false),
-            ("integrations/pi/x.js", true),
-            ("integrations/shared/x+y.mjs", true),
-        ] {
-            put(root, md, &format!("{}\n", form.replace("{}", script)));
-            commit_all(root);
-            let ran = check(root);
-            if refused {
-                assert_eq!(ran.code, FAILED, "{form} {script}");
-                assert_eq!(ran.err, off_shape(md, script), "{form} {script}");
-            } else {
-                assert_eq!(ran.code, PASSED, "{form} {script}: {}", ran.err);
-            }
-        }
-    }
-}
-
-/// Only what prose ends a name with ends one: a script named right after a delimiter is a word of its own, not the
-/// tail of the name before it; `integrations/` inside a word starts no name; a name runs to its last extension, so a
-/// direct script with a script extension inside its name is read whole; and a name at the end of the file is read.
-#[test]
-fn a_delimiter_ends_a_name_and_a_word_starts_none() {
-    let repo = checkout();
-    let root = repo.path();
-    let direct = "integrations/shared/run-me.mjs";
-    put(root, direct, "");
-    commit_all(root);
-    let md = "skills/any/SKILL.md";
-    for c in [
-        ' ', '\t', '\n', '"', '\'', '`', '(', ')', '[', ']', '<', '>',
-    ] {
-        for before in ["integrations/pi/README.md", direct] {
-            put(root, md, &format!("{direct}\n{before}{c}x.js\n"));
-            commit_all(root);
-            let ran = check(root);
-            assert_eq!(ran.code, PASSED, "{before}{c:?}: {}", ran.err);
-        }
-    }
-    let inner = "integrations/shared/x.js.mjs";
-    put(root, inner, "");
-    put(
-        root,
-        md,
-        &format!("{direct} and {inner}, not notintegrations/pi/x.js\n"),
-    );
-    commit_all(root);
-    let ran = check(root);
-    assert_eq!(ran.code, PASSED, "{}", ran.err);
-    git(root, &["rm", "-q", inner]);
-    put(root, md, &format!("run {direct} or integrations/pi/x.js"));
-    commit_all(root);
-    let ran = check(root);
-    assert_eq!(ran.err, off_shape(md, "integrations/pi/x.js"));
 }

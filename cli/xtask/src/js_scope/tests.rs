@@ -1,4 +1,5 @@
 mod markdown;
+mod names;
 
 use std::collections::BTreeSet;
 use std::path::Path;

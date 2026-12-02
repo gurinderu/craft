@@ -1,6 +1,9 @@
 //! `cargo xtask check-js-scope`: every tracked JS/TS module under `integrations/` is reached from a host entry — one
 //! `policy` names, or a direct `integrations/shared/*.mjs` script a host's Markdown tells the model to run (`markdown`;
-//! a script it names in any other shape is refused) —
+//! any other script name it reads there is refused: a name read from `integrations/`, not after an ASCII letter or
+//! digit, to the first whitespace, quote, backtick, parenthesis, bracket or angle bracket, cut to its longest prefix
+//! ending in a script extension not followed by an ASCII letter or digit; a name holding one of those delimiters is
+//! read only up to it, and passes when that part ends in no script extension) —
 //! through literal relative imports that load it, or is one of the exceptions `policy` names — a test, a
 //! declaration file, a built engine, a tool config, a fixture or a listed development tool. A module that is
 //! neither turns the gate red, so logic in JavaScript cannot grow back unseen (realm @nick/craft, #562).
@@ -27,8 +30,8 @@ fn permitted(dep: &str, exceptions: &BTreeSet<String>) -> bool {
 }
 
 /// What is wrong with the tracked files (`listed`, as `git ls-files -z` prints them) under `root`: an entry or
-/// exception naming no tracked file, a host's Markdown naming a script that is an exception, not there or outside
-/// `integrations/shared/<name>.mjs`, a host
+/// exception naming no tracked file, a host's Markdown naming a script that is an exception or not there, or a name
+/// `markdown::off_shape` reads there outside `integrations/shared/<name>.mjs` or joined to an underscore, a host
 /// module loading an exception or what is not there, or a module neither reached nor excepted.
 fn problems(root: &Path, listed: &str) -> Result<Vec<String>, String> {
     let files: BTreeSet<&str> = listed.split_terminator('\0').collect();
@@ -45,9 +48,15 @@ fn problems(root: &Path, listed: &str) -> Result<Vec<String>, String> {
     let off_shape =
         markdown::off_shape(root, files.iter().copied()).map_err(|e| format!("{NAME}: {e}"))?;
     wrong.extend(off_shape.iter().map(|(md, script)| {
-        format!(
-            "{NAME}: {md} tells a host to run {script}, which is no direct integrations/shared/*.mjs script: a host may be told to run only such a script, the only shape the OpenCode package roots from Markdown"
-        )
+        if markdown::direct(script) {
+            format!(
+                "{NAME}: {md} tells a host to run {script} joined to an underscore, as `_` emphasis joins it, where the OpenCode package does not read it: set the name apart from the underscore, as in backticks"
+            )
+        } else {
+            format!(
+                "{NAME}: {md} tells a host to run {script}, which is no direct integrations/shared/*.mjs script: a host may be told to run only such a script, the only shape the OpenCode package roots from Markdown"
+            )
+        }
     }));
     wrong.extend(named.iter().filter_map(|(md, script)| {
         let why = if !files.contains(script.as_str()) {
