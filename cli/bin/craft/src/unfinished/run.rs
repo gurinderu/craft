@@ -62,7 +62,7 @@ fn kept(kind: Kind, dir: &Path) -> Result<Kept> {
 ///
 /// # Errors
 /// When `dir` holds no run's state, or its state cannot be read.
-pub(super) fn filed(
+pub(crate) fn filed(
     kind: Kind,
     dir: &Path,
     not_run: &[String],

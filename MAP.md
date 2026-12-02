@@ -486,7 +486,11 @@ with `lock/ticket.rs` validating immutable names. The writes made after a run �
 `crates/craft-store/tests/process_identity.rs` exercises live, stable and exited processes across native platforms.
 The JavaScript writer and its identity helper are retired. `bin/craft/src/unfinished.rs` and its `run.rs`/`send.rs`
 file unfinished records for all three kinds through Rust; `integrations/shared/cli-step-unfinished.mjs` is the shared
-command adapter for their sandboxed drivers. `bin/craft/tests/start_fold.rs` exercises a stopped review's record
+command adapter for their sandboxed drivers. `bin/craft/src/recover.rs` and `recover/` (`craft <kind> recover`) decide
+how a run ended whose step such a driver lost — its status read in-process, a record filed again or filed INCOMPLETE for
+the cause the binary chooses from the driver's flags (`unfinished/cause.rs`), an unreadable status answered unknown —
+and print that ending, which `integrations/shared/cli-step-recover.mjs` reads; `bin/craft/tests/recover.rs` runs it
+through the binary. `bin/craft/tests/start_fold.rs` exercises a stopped review's record
 folding into its resumed final record through the actual binary and store.
 Audit task criteria are bound at dispatch by `cli/crates/craft-audit/src/prompts/rubric.rs`:
 installed skill files and their local Markdown dependencies, retained in task marks for prompt

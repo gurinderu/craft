@@ -6,7 +6,7 @@ mod lifecycle;
 mod outcome;
 mod prepare;
 
-pub(crate) use lifecycle::Audit;
+pub(crate) use lifecycle::{Audit, refiles};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

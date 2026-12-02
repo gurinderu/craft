@@ -1,0 +1,113 @@
+//! How a review whose step was lost ended, as its status says it (realm @nick/craft, nodes #522,
+//! #731): the step the binary finished it with — its record filed again when it did not land —, a
+//! finished run that kept no step to file its record from, or where an unfinished run stands. The
+//! full status and the brief one (for a driver that could not copy the full one) are read alike;
+//! `craft review run`'s own recovery reads the full one through [`by_status`] too.
+
+use serde_json::Value;
+
+/// How the review ended, as its status says it.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Ended {
+    /// The binary ended the run: its finished step (the full status), or its brief status.
+    Finished(Value),
+    /// The binary finished the run but kept no finished step to file its record from.
+    Unrecorded { verdict: String, report: String },
+    /// The binary has not ended the run: where it stands, `round N, phase P` ("" when unnamed).
+    Standing(String),
+}
+
+fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn is_done(v: &Value) -> bool {
+    v.get("done").and_then(Value::as_bool) == Some(true)
+}
+
+/// Whether a run the binary finished has a record still to land.
+fn refiles(status: &Value, filing: &Value) -> bool {
+    is_done(status) && text(filing, "record") != "filed"
+}
+
+fn unrecorded(status: &Value) -> Ended {
+    Ended::Unrecorded {
+        verdict: text(status, "verdict").to_owned(),
+        report: text(status, "report").to_owned(),
+    }
+}
+
+/// The ending by the full `status`: a finished run whose record did not land filed again through
+/// `refile` (`--resume`), its step kept when that brings a finished one back — never a second,
+/// INCOMPLETE record of a run the binary finished.
+pub(crate) fn by_status(status: &Value, refile: impl FnOnce() -> Option<Value>) -> Ended {
+    let Some(filing) = status.get("filing").filter(|f| f.is_object()) else {
+        return Ended::Standing(standing(status));
+    };
+    let Some(finished) = filing.get("finished").filter(|f| f.is_object()) else {
+        return if is_done(status) {
+            unrecorded(status)
+        } else {
+            Ended::Standing(standing(status))
+        };
+    };
+    let again = refiles(status, filing)
+        .then(refile)
+        .flatten()
+        .filter(is_done);
+    Ended::Finished(again.unwrap_or_else(|| finished.clone()))
+}
+
+/// The ending by the brief status `brief`, which embeds no finished step: a finished run whose
+/// record did not land filed again through `refile`, then the brief status asked again through
+/// `again`, kept when it still names the run's end.
+pub(crate) fn by_brief(
+    brief: &Value,
+    refile: impl FnOnce(),
+    again: impl FnOnce() -> Option<Value>,
+) -> Ended {
+    let Some(filing) = brief.get("filing").filter(|f| f.is_object()) else {
+        return Ended::Standing(standing(brief));
+    };
+    if filing.get("kept") != Some(&Value::Bool(true)) {
+        return if is_done(brief) {
+            unrecorded(brief)
+        } else {
+            Ended::Standing(standing(brief))
+        };
+    }
+    if !names_end(brief) {
+        return Ended::Standing(standing(brief));
+    }
+    if !refiles(brief, filing) {
+        return Ended::Finished(brief.clone());
+    }
+    refile();
+    let kept = |b: &Value| b.pointer("/filing/kept") == Some(&Value::Bool(true)) && names_end(b);
+    Ended::Finished(again().filter(kept).unwrap_or_else(|| brief.clone()))
+}
+
+/// Whether a brief status names the run's end: its verdict.
+fn names_end(brief: &Value) -> bool {
+    brief.get("verdict").is_some_and(Value::is_string)
+}
+
+/// Where an unfinished run stands as its status says it — `round N, phase P`, each only when
+/// named — for a stop that claims no round or phase the binary does not report (realm
+/// @nick/craft, node #485).
+pub(crate) fn standing(status: &Value) -> String {
+    let round = status
+        .get("round")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
+        .map(|n| format!("round {n}"));
+    let phase = Some(text(status, "phase"))
+        .filter(|p| !p.is_empty() && p.encode_utf16().count() <= 60)
+        .filter(|p| !p.chars().any(char::is_control))
+        .map(|p| format!("phase {p}"));
+    [round, phase]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ")
+}

@@ -15,6 +15,9 @@ fn args(run: Option<&Path>) -> UnfinishedArgs {
         cwd: PathBuf::from("."),
         cause: Some(Cause::Limit),
         refused: None,
+        lost: None,
+        harness: false,
+        limit: None,
         output_tokens: Some(40),
         craft_version: None,
         record_root: None,
@@ -22,7 +25,7 @@ fn args(run: Option<&Path>) -> UnfinishedArgs {
     }
 }
 
-fn triage(dir: &Path, repo: &Path, phase: craft_triage::run::Phase, record: bool) {
+pub(crate) fn triage(dir: &Path, repo: &Path, phase: craft_triage::run::Phase, record: bool) {
     let s = craft_triage::state::TriageState {
         version: craft_triage::state::STATE_VERSION,
         cwd: repo.to_path_buf(),
@@ -44,7 +47,7 @@ fn triage(dir: &Path, repo: &Path, phase: craft_triage::run::Phase, record: bool
     craft_triage::state::save(dir, &s).unwrap();
 }
 
-fn rows(store: &Path) -> Vec<Value> {
+pub(crate) fn rows(store: &Path) -> Vec<Value> {
     std::fs::read_to_string(store.join("index.jsonl"))
         .unwrap_or_default()
         .lines()
@@ -52,7 +55,7 @@ fn rows(store: &Path) -> Vec<Value> {
         .collect()
 }
 
-fn store_of(store: &Path) -> StoreWriter {
+pub(crate) fn store_of(store: &Path) -> StoreWriter {
     StoreWriter {
         store: Some(store.to_path_buf()),
     }
@@ -196,5 +199,6 @@ fn a_write_the_store_refused_is_said_lost() {
 mod held;
 mod kinds;
 mod landed;
+mod lost;
 mod raced;
 mod waits;
