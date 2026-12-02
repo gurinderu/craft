@@ -9,8 +9,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { runEngine } from './engine-harness.mjs'
-import { filedUnfinished } from './engine-harness.mjs'
+import { filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 
 /** The first line under an answer's `## Verdict` heading, null when it has none. @param {unknown} report */
 const verdictLine = report => /^## Verdict[ \t]*\n+[ \t]*(\S.*)$/m.exec(String(report ?? ''))?.[1]?.trim() ?? null
@@ -293,14 +292,14 @@ test('comment reaches `craft review start` as --comment, and the answer says wha
 
 // A submit whose output the driver could not read may still have finished the run and filed its record
 // (integrations/shared/cli-review-steps.mjs, recovered): the binary's status is asked before the driver files anything.
-const TASK = {
+const TASK = withPlan({
   id: 'lens-a',
   label: 'lens:a',
   model: 'opus',
   promptFile: '/tmp/run-x/tasks/a.md',
   schemaFile: '/tmp/run-x/tasks/a.schema.json',
   answerFile: '/tmp/run-x/answers/a.json',
-}
+})
 /**
  * `craft review status` as the binary prints it (cli/crates/craft-review/src/status.rs, filing/said.rs): its `filing`
  * names the record, its file, the step the segment ended with — that step's own `filing` carrying what its writes lost

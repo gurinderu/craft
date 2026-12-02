@@ -13,6 +13,7 @@
         { "type": "json", "path": ".codex-plugin/plugin.json", "jsonpath": "$.version" },
         { "type": "generic", "path": "integrations/shared/craft-cli.sh" },
         { "type": "generic", "path": "integrations/shared/pr-opened-hook.sh" },
+        { "type": "generic", "path": "integrations/shared/pr-reply-hook.sh" },
         { "type": "generic", "path": "integrations/shared/craft-hook.sh" },
         { "type": "generic", "path": "README.md" },
         { "type": "generic", "path": "integrations/opencode/README.md" },

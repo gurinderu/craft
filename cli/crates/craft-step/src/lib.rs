@@ -4,9 +4,11 @@
 //! every kind shares — the task ([`Task`]), its files and how it travels ([`handoff`]), the answer
 //! taken back, checked against its schema and asked for again ([`take`], [`validate`]), the notes
 //! of a round its host could not submit ([`noted`]), the record of a run the binary never finished
-//! ([`unfinished`]), and the pending step ([`wire`]) —; a kind (the review, `craft-review`) brings its own phases, its task
+//! ([`unfinished`]), the pending step ([`wire`]), and the Claude Code Workflow driver's launch plans
+//! and observations ([`claude`]) —; a kind (the review, `craft-review`) brings its own phases, its task
 //! kinds, agents and fields ([`Kind`]) and its finished step.
 
+pub mod claude;
 pub mod handoff;
 mod kind;
 pub mod left;

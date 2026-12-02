@@ -28,7 +28,8 @@ Nix in full — testing, errors, ownership, concurrency, unsafe, flakes, packagi
 ## Install
 
 Pick your host. The `craft` binary the review runs is downloaded on first use into `~/.craft/bin/<version>/` (with
-`curl` or `wget`); what else a host needs is said under it.
+`curl` or `wget`); `~/.craft/current` links to the newest one run here, for running `craft` by hand (not on Windows). What
+else a host needs is said under it.
 
 ### Claude Code
 
@@ -43,7 +44,7 @@ OpenCode 2.x:
 
 <!-- x-release-please-start-version -->
 ```bash
-opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.61.0
+opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.62.0
 ```
 <!-- x-release-please-end -->
 
@@ -54,7 +55,7 @@ model strategy and what differs from Claude Code: [integrations/opencode/README.
 
 <!-- x-release-please-start-version -->
 ```
-codex plugin marketplace add gurinderu/craft --ref v0.61.0
+codex plugin marketplace add gurinderu/craft --ref v0.62.0
 codex plugin add craft@craft
 ```
 <!-- x-release-please-end -->
@@ -66,7 +67,7 @@ To move to a new release, remove the marketplace first — Codex refuses to add 
 <!-- x-release-please-start-version -->
 ```
 codex plugin marketplace remove craft
-codex plugin marketplace add gurinderu/craft --ref v0.61.0
+codex plugin marketplace add gurinderu/craft --ref v0.62.0
 codex plugin add craft@craft
 ```
 <!-- x-release-please-end -->
@@ -78,7 +79,7 @@ Why the tag is pinned, and the sandbox fix for Ubuntu 24.04:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.61.0
+pi install git:github.com/gurinderu/craft@v0.62.0
 ```
 <!-- x-release-please-end -->
 
@@ -251,7 +252,13 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
 - **Hooks** — in a repository that declares its own agent roles or review rules, craft tells the session how those
   run with craft's tools; these are silent elsewhere and off with `CRAFT_ROLE_HOOK=0`. One more hook speaks in any
   repository and has no switch: after `gh pr create` in Claude Code it warns when the new PR has no finished full
-  craft review. And in any repository where your reviews have piled up — 20 runs, the last 3 without a clean
+  craft review. In a repository with roles or rules, a hook refuses — the command does not run — a command that
+  replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) while the PR's head
+  carries fixes after its last review that no craft review has read (Claude Code, Codex and OpenCode 2.x; not
+  OpenCode 1.x). Run the light re-review it names on a clean tree; or, when you have waived the re-review, repeat
+  the command with `CRAFT_REREVIEW_WAIVED=1` in front of `gh`. It has the same switch as the role hooks:
+  `CRAFT_ROLE_HOOK=0` turns it off for you, a `craft-role-hook: off` line in AGENTS.md or CLAUDE.md for the
+  repository. And in any repository where your reviews have piled up — 20 runs, the last 3 without a clean
   verdict, or two weeks and 5 runs since the last retro — the session start offers `craft:retro`, at most once a
   day; it never runs it for you, and `CRAFT_RETRO_HOOK=0` turns the offer off.
 

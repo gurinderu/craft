@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { filedUnfinished, runEngine } from './engine-harness.mjs'
+import { filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -18,14 +18,15 @@ afterEach(() => {
 
 /** @param {unknown} value */
 const ran = value => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: '' })
-const lens = () => ({
-  id: 'lens-errors-r1',
-  label: 'lens:errors',
-  model: 'opus',
-  promptFile: `${RUN}/tasks/l.md`,
-  schemaFile: `${RUN}/tasks/l.schema.json`,
-  answerFile: `${RUN}/answers/l.json`,
-})
+const lens = () =>
+  withPlan({
+    id: 'lens-errors-r1',
+    label: 'lens:errors',
+    model: 'opus',
+    promptFile: `${RUN}/tasks/l.md`,
+    schemaFile: `${RUN}/tasks/l.schema.json`,
+    answerFile: `${RUN}/answers/l.json`,
+  })
 
 test("a resume over a moved HEAD is refused in the binary's words, with no resume offered", async () => {
   const moved = 'HEAD moved since this run stopped (aaaaaaaaaaaa → bbbbbbbbbbbb); start a new review'
@@ -85,4 +86,16 @@ test('a resumed run stopped short has its record filed from its run directory, w
     script: { step: ran(pending), lens: 'done' },
   })
   assert.equal(filedUnfinished(run)?.['run'], RUN, 'the record stands for that run, so a reader folds it with the record its resume files')
+})
+
+test("a resume's step logs the lines the binary hands the driver, as a start's does", async () => {
+  const said =
+    "⚠️ the run's launch-plan memo could not be saved in /r/host-plan.json (denied) — an agent that could not launch may be tried again, each try only costlier"
+  const run = await runEngine('review', {
+    args: { craftBin: '/opt/craft', run: RUN },
+    script: {
+      'step:resume': ran({ run: RUN, done: true, report: `${RUN}/report.md`, verdict: 'Approve', line: 'Approve', hostLog: [said] }),
+    },
+  })
+  assert.ok(run.logs.includes(said), run.logs.join('\n'))
 })

@@ -18,7 +18,7 @@ import { runClock } from './cli-review-clock.mjs'
 import { VALUE_REFUSED_CLASS, argumentProblem, viaName } from './cli-review-keys.mjs'
 import { readOptions } from './cli-review-options.mjs'
 import { MAX_ROUNDS, briefStatusCommand, commentCommand, startCommand, statusCommand, submitCommand } from './cli-review-commands.mjs'
-import { STOPPED, argumentRefused, isObject, readStep } from './cli-review-step.mjs'
+import { STOPPED, argumentRefused, hostLogOf, isObject, readStep } from './cli-review-step.mjs'
 import { briefOf, endedOf, standingOf, statusUnreadable } from './cli-review-ended.mjs'
 import { harnessRefused, harnessStop } from './cli-review-refusal.mjs'
 import { gateAnswer, gateCommand, gateShell } from './cli-review-gate.mjs'
@@ -76,8 +76,8 @@ function startIssued(o, where, version) {
 
 /**
  * The step that runs a submit or a comment (integrations/shared/cli-review-commands.mjs), `cmd` its command: with `--resume`
- * (`run=`) an answer still missing is handed out again, not counted as a failed attempt; an `--abandoned` task the
- * binary fails at once. @param {string} cmd @returns {string}
+ * (`run=`) an answer still missing is handed out again, not counted as a failed attempt; a task `--observed` past its
+ * deadline the binary fails at once. @param {string} cmd @returns {string}
  */
 const submitPrompt = cmd => servicePrompt(`Run exactly this one command, ${SUBMIT_TIMEOUT}:\n\n${cmd}`, STEP)
 
@@ -386,6 +386,7 @@ const runOfStop = (started, o) => (started.refused ? '' : o.run)
 async function opening(sb, o, craftVersion, serve, where) {
   if (o.run) {
     const resumeGot = await submitStep(serve, 'step:resume', 'Start', where.bin, o.run, { resume: true, recordRoot: where.filedThrough }, spentSoFar(sb))
+    for (const line of hostLogOf(resumeGot)) sb.log(line)
     const resumeRead = resumed(o.run, resumeGot)
     // A resume whose first page named its run ran, though the harness refused a later page step.
     const named = unreadRun(resumeGot)
@@ -400,6 +401,7 @@ async function opening(sb, o, craftVersion, serve, where) {
   )
   const argument = argumentRefused(got)
   if (argument) return { argument }
+  for (const line of hostLogOf(got)) sb.log(line)
   const read = readStep(got)
   // A start whose step was paged but not read whole still made its run.
   const run = unreadRun(got)
@@ -435,8 +437,8 @@ async function rounds(sb, bin, first, serve, recorder) {
   // Only the task agents are counted for the record's runtimeStats.agents: the work the review dispatched, as the
   // engine's agents are its review agents; the service steps that run the binary are not.
   // Counted inside the limit's watch, so a call it answers without dispatching once the limit is seen is not.
-  // A round's degraded notes are kept in the run as they arise, so a Workflow cut before its submit still reads as
-  // weaker than asked once resumed (integrations/shared/cli-step-noted.mjs; realm @nick/craft, node #762).
+  // A round's observations are kept in the run as a weaker run arises, so a Workflow cut before its submit still reads
+  // as weaker than asked once resumed (integrations/shared/cli-step-noted.mjs; realm @nick/craft, nodes #762, #841).
   const keep = noteStep(serve, sb.log, 'review', bin, first.run)
   const tasks = keptTasks({ ...sb, agent: sb.limit.tasks(sb.clock.counted(sb.agent)) }, () => !!sb.limit.seen(), keep)
   /** @type {Rounds} */
@@ -450,8 +452,10 @@ async function rounds(sb, bin, first, serve, recorder) {
       sb.phase('Submit')
       if (sb.limit.seen())
         sb.log(`\u26d4 usage limit reached (${sb.limit.seen()}) — no further review agents are dispatched; the run reports what it has as INCOMPLETE`)
-      const said = { degraded: await tasks.degraded(round), abandoned: tasks.abandoned(), limit: sb.limit.seen() }
-      return readStep(await submitStep(serve, `step:submit:${round}`, 'Submit', bin, step.run, said, spentSoFar(sb)))
+      const said = { observed: await tasks.observed(round), limit: sb.limit.seen() }
+      const got = await submitStep(serve, `step:submit:${round}`, 'Submit', bin, step.run, said, spentSoFar(sb))
+      for (const line of hostLogOf(got)) sb.log(line)
+      return readStep(got)
     },
     heard: step => {
       tasks.submitted()

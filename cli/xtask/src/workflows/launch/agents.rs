@@ -12,8 +12,10 @@ use super::tree::{calls, field, text};
 /// The keys that carry an agent type in the engines: the sandbox's `agentType`. A set, not a `…Agent` pattern, so
 /// `userAgent` is no launch; a test holds it equal to the keys the shipped engines use.
 pub const AGENT_KEYS: [&str; 1] = ["agentType"];
-/// The one function an engine wraps a consumer repository's own agent type in (realm @nick/craft, node #295).
-const CONSUMER_AGENT_MARK: &str = "consumerAgentType";
+/// The one function the CLI driver wraps the agent a task's launch plan names in: the binary planned it — one of this
+/// plugin's agents under its prefix, or a consumer repository's own (realm @nick/craft, nodes #295, #841) — so no
+/// literal in the engine can name it.
+const PLANNED_AGENT_MARK: &str = "plannedAgentType";
 
 impl Walk<'_> {
     /// The agent-type key a property sets and the value it sets it to, `None` for a shorthand.
@@ -55,7 +57,7 @@ impl Walk<'_> {
         };
         let read_of_another = v.kind() == "member_expression"
             && field(v, "property").is_some_and(|p| AGENT_KEYS.contains(&text(p, self.src)));
-        if read_of_another || calls(v, self.src, CONSUMER_AGENT_MARK) {
+        if read_of_another || calls(v, self.src, PLANNED_AGENT_MARK) {
             return;
         }
         let plugin = self.known.plugin.clone();

@@ -1,6 +1,6 @@
 //! What a task asks of the host's agent, in host-neutral tokens: which agent kind it runs on and
-//! which model. Each host's driver maps a token to its own name (the Claude Code driver,
-//! `integrations/shared/cli-review-task.mjs`: `rust-reviewer` is `craft:rust-reviewer`, `nix-reviewer` is
+//! which model. Each host maps a token to its own name (for the Claude Code driver the binary
+//! plans it, `craft_step::claude::plan`: `rust-reviewer` is `craft:rust-reviewer`, `nix-reviewer` is
 //! `craft:nix-reviewer`); a profile naming a token this enum lacks is refused when it is read.
 
 use serde::{Deserialize, Serialize};
@@ -47,5 +47,53 @@ mod tests {
         assert_eq!(json!(Model::Opus), json!("opus"));
         serde_json::from_value::<AgentKind>(json!("craft:rust-reviewer")).unwrap_err();
         serde_json::from_value::<Model>(json!("gpt")).unwrap_err();
+    }
+
+    /// Each kind with the Claude Code agent it must launch as, from one list of arms: the match it
+    /// makes has no wildcard, so a variant added to the enum fails to compile until it is named
+    /// here, and naming it puts it in `EVERY` too.
+    macro_rules! every_kind {
+        ($($kind:ident => $name:literal),+ $(,)?) => {
+            fn claude_code_name(kind: AgentKind) -> &'static str {
+                match kind {
+                    $(AgentKind::$kind => $name),+
+                }
+            }
+
+            const EVERY: &[AgentKind] = &[$(AgentKind::$kind),+];
+        };
+    }
+
+    every_kind! {
+        RustReviewer => "craft:rust-reviewer",
+        NixReviewer => "craft:nix-reviewer",
+        RustSecurityScanner => "craft:rust-security-scanner",
+        RustMiri => "craft:rust-miri",
+        RustArchitectureReviewer => "craft:rust-architecture-reviewer",
+    }
+
+    #[test]
+    fn every_agent_kind_is_planned_on_its_own_craft_agent_in_claude_code() {
+        use craft_step::claude::plan::{Fallback, is_shipped, plan, shipped};
+        let named: std::collections::BTreeSet<_> =
+            EVERY.iter().copied().map(claude_code_name).collect();
+        assert_eq!(named.len(), EVERY.len(), "each kind listed once");
+        for &kind in EVERY {
+            let token = json!(kind);
+            let token = token.as_str().unwrap();
+            let name = claude_code_name(kind);
+            assert_eq!(shipped(token), Some(name), "{token}");
+            assert!(is_shipped(name), "{name}");
+            let p = plan(
+                &json!({"kind": "dimension", "model": "opus", "agentType": token}),
+                |_| false,
+            );
+            assert_eq!(p.agent.as_deref(), Some(name), "{token}");
+            assert_eq!(
+                (p.fallback, p.instead_of),
+                (Fallback::DefaultDegraded, None),
+                "{token}"
+            );
+        }
     }
 }

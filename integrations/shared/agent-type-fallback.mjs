@@ -2,8 +2,8 @@ import { isAgentTypeMissing } from './agent-fallback.mjs'
 
 // The soft path a dispatch on a non-default agent type takes when that type fails: the call re-run once on the
 // default type, and the type retired for the rest of the run when it cannot launch. One implementation for every
-// such dispatch: the engines' service steps (integrations/shared/service-agent.mjs, realm @nick/craft, node #397) and the CLI
-// driver's typed tasks (integrations/shared/cli-review-task.mjs, node #465).
+// such dispatch: the engines' service steps (integrations/shared/service-agent.mjs, realm @nick/craft, node #397). The CLI
+// driver's tasks run by the binary's plan instead (cli/crates/craft-step/src/claude/plan.rs, node #841).
 
 /** @typedef {{ agentType?: string | undefined, schema?: object | undefined, label?: string | undefined }} TypedOpts */
 

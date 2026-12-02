@@ -6,7 +6,7 @@
 // pins (the model the binary names per task, the service steps' haiku) are covered by the `cli-review-*` tests.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { runEngine } from './engine-harness.mjs'
+import { runEngine, withPlan } from './engine-harness.mjs'
 
 /** @typedef {import('./engine-harness.mjs').Call} Call */
 
@@ -35,7 +35,8 @@ const modelOf = (r, label) => modelIn(r.calls.find(c => c.label === label || c.l
 /** A service agent's answer carrying `value` as stdout. @param {unknown} value */
 const ran = value => ({ exitCode: 0, stdout: typeof value === 'string' ? value : JSON.stringify(value), stderr: '' })
 /** A task of the triage's binary, on the model it names. @param {string} id @param {string} model @param {string} kind */
-const triageTask = (id, model, kind) => ({ id, label: id, model, kind, promptFile: `/r/${id}.md`, schemaFile: `/r/${id}.json`, answerFile: `/r/a/${id}.json` })
+const triageTask = (id, model, kind) =>
+  withPlan({ id, label: id, model, kind, promptFile: `/r/${id}.md`, schemaFile: `/r/${id}.json`, answerFile: `/r/a/${id}.json` })
 
 // The triage's agents are the binary's tasks, each on the model the binary names (craft-triage holds them to the engine's
 // table: sonnet for extraction and lookup, opus for the judgement against the code and the plan), and the service

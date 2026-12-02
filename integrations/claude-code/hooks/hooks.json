@@ -1,5 +1,5 @@
 {
-  "description": "craft: when the repo declares its own roles or work rules, tell the session how they run their cycle with craft's tools — at session start, on a request for review work, and to the subagent such work is handed to; and, when the main session dispatches the repo's own reviewer agent, tell it to run the same range through craft's review engine as well and fold both verdicts under the repo's rules; and, once a Bash call opens a pull request, say when its head has no full craft review.",
+  "description": "craft: when the repo declares its own roles or work rules, tell the session how they run their cycle with craft's tools — at session start, on a request for review work, and to the subagent such work is handed to; and, when the main session dispatches the repo's own reviewer agent, tell it to run the same range through craft's review engine as well and fold both verdicts under the repo's rules; once a Bash call opens a pull request, say when its head has no full craft review; and refuse a Bash call that publishes to a pull request (a comment, a review, a reply in a review thread) while the PR's head carries fix commits no craft review has read, unless the human waived it.",
   "hooks": {
     "PreToolUse": [
       {
@@ -9,6 +9,16 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/integrations/shared/craft-hook.sh\" reviewer-dispatch || true",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/integrations/shared/pr-reply-hook.sh\" || true",
+            "timeout": 30
           }
         ]
       }

@@ -23,6 +23,7 @@ import {
   allEngines,
   RECORD_FILING_ENGINES,
   OPTION_READING_ENGINES,
+  withPlan,
 } from './engine-harness.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -472,4 +473,30 @@ test('the harness shadows the clock and randomness the sandbox throws on, and no
   )()
   assert.deepEqual(fine, [true, '1970-01-01T00:00:00.000Z', 0, 0, 2, true])
   assert.equal(typeof Date.now(), 'number', "the shadow is the engine's alone: the test process keeps its clock")
+})
+
+// The scripted binary's plan is its copy of cli/crates/craft-step/src/claude/plan.rs, whose own tests hold the rules:
+// each kind's deadline and each shipped agent's Claude Code name as the binary gives them.
+test('a canned task is planned as the binary plans it: each kind its deadline, each shipped agent under the prefix', () => {
+  const task = (/** @type {{ kind?: string, agentType?: string }} */ t) => withPlan({ model: 'opus', ...t }).plan
+  for (const [kind, ms] of /** @type {const} */ ([
+    ['scout', 900000],
+    ['recall', 900000],
+    ['warmup', 900000],
+    ['lens', 5400000],
+    ['criticLens', 5400000],
+    ['extra', 5400000],
+    ['seam', 5400000],
+    ['dimension', 5400000],
+    ['verify', 1800000],
+    ['dedup', 1800000],
+  ]))
+    assert.equal(task({ kind }).deadlineMs, ms, kind)
+  for (const token of ['rust-reviewer', 'nix-reviewer', 'rust-security-scanner', 'rust-miri', 'rust-architecture-reviewer'])
+    assert.deepEqual(
+      [task({ kind: 'dimension', agentType: token }).agent, task({ kind: 'dimension', agentType: token }).fallback],
+      [`craft:${token}`, 'default-degraded'],
+      token,
+    )
+  assert.equal(task({ kind: 'lens', agentType: 'no-such-agent' }).agent, null)
 })

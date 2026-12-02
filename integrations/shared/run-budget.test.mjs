@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { CALL_SPEND, filedUnfinished, runEngine } from './engine-harness.mjs'
+import { CALL_SPEND, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 import { runBudget } from './run-budget.mjs'
 
 // What the session spent before the engine started: far above anything one scripted run dispatches.
@@ -47,14 +47,14 @@ test('a pool read below its start is null, said once; no sandbox budget is null'
 const ran = value => ({ exitCode: 0, stdout: typeof value === 'string' ? value : JSON.stringify(value), stderr: '' })
 
 test("review: each submit tells the binary the run's own tokens, not the session's", async () => {
-  const lens = {
+  const lens = withPlan({
     id: 'lens-intent',
     label: 'lens:intent',
     model: 'opus',
     promptFile: `${RUN}/tasks/lens-intent.md`,
     schemaFile: `${RUN}/tasks/lens-intent.schema.json`,
     answerFile: `${RUN}/answers/lens-intent.json`,
-  }
+  })
   const run = await runEngine('review', {
     args: { repo: '/work/repo', base: 'origin/main', craftBin: '/opt/craft' },
     budgetSpent: BEFORE,
@@ -86,14 +86,14 @@ test("review: each submit tells the binary the run's own tokens, not the session
 })
 
 test('review: a nested run (_via) tells the binary no tokens', async () => {
-  const lens = {
+  const lens = withPlan({
     id: 'lens-intent',
     label: 'lens:intent',
     model: 'opus',
     promptFile: `${RUN}/tasks/lens-intent.md`,
     schemaFile: `${RUN}/tasks/lens-intent.schema.json`,
     answerFile: `${RUN}/answers/lens-intent.json`,
-  }
+  })
   const run = await runEngine('review', {
     args: { repo: '/work/repo', base: 'origin/main', craftBin: '/opt/craft', _via: 'parent-engine' },
     budgetSpent: BEFORE,
@@ -116,14 +116,14 @@ test('review: a nested run (_via) tells the binary no tokens', async () => {
 })
 
 test("review: a nested run's resume tells the binary no tokens on any submit", async () => {
-  const lens = {
+  const lens = withPlan({
     id: 'lens-errors-r1',
     label: 'lens:errors',
     model: 'opus',
     promptFile: `${RUN}/tasks/l.md`,
     schemaFile: `${RUN}/tasks/l.schema.json`,
     answerFile: `${RUN}/answers/l.json`,
-  }
+  })
   const run = await runEngine('review', {
     args: { craftBin: '/opt/craft', run: RUN, _via: 'parent-engine' },
     budgetSpent: BEFORE,

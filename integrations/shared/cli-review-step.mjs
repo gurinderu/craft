@@ -1,6 +1,5 @@
 // The step the `craft` binary prints, as the review driver (integrations/shared/cli-review-steps.mjs) reads it:
 // a pending step's tasks, or a finished step's verdict, findings, publication and lens figures.
-import { isTaskModel } from './cli-review-task.mjs'
 import { millis } from './cli-review-clock.mjs'
 import { hasControl } from './cli-review-keys.mjs'
 import { harnessRefusal } from './cli-review-refusal.mjs'
@@ -8,7 +7,14 @@ import { chainOf, findingsOf, heldOf, isObject, publicationOf, roundOf, stepText
 
 export { isObject }
 
-/** @typedef {{ id: string, label: string, model: string, promptFile: string, schemaFile: string, answerFile: string, agentType?: string, consumerAgent?: string, kind?: string }} Task  consumerAgent: the reviewed repository's own agent, by the name it gives it; kind: what the task is for, by which its deadline is set */
+/**
+ * @typedef {{ agent: string | null, model: string | null, deadlineMs: number, floorMs: number, fallback: 'none' | 'default-degraded' | 'default-quiet', insteadOf?: string }} Plan
+ *   how the driver runs a task, as the binary plans it for Claude Code (cli/crates/craft-step/src/claude/plan.rs; realm
+ *   @nick/craft, node #841): the agent (null the default one) and model by Claude Code's names, the deadline and the
+ *   floor below which no fallback is launched, and what follows when the agent answers nothing or throws; a default
+ *   agent with a fallback stands in from the start for `insteadOf`
+ */
+/** @typedef {{ id: string, label: string, model: string, promptFile: string, schemaFile: string, answerFile: string, plan: Plan, agentType?: string, consumerAgent?: string, kind?: string }} Task  model, agentType, consumerAgent and kind: what the task names in the binary's own tokens, its plan their Claude Code reading */
 /** @typedef {import('./cli-review-record.mjs').Finding} Finding */
 /** @typedef {{ runDir: string, rejoin: boolean, lost: string[], record: string }} Filing  what the binary's telemetry write after this step did (cli/crates/craft-review/src/filing.rs): the run directory its checkpoints went to ('' none yet), whether a later write re-enters it, each write that did not land as `<what> — <why>`, and on a finished step the record: `filed`, `failed`, '' when none was attempted */
 /** @typedef {import('./cli-review-record.mjs').LedgerRow} LedgerRow */
@@ -22,6 +28,23 @@ export { isObject }
  */
 export const absolutePath = v => (typeof v === 'string' && (v.startsWith('/') || /^[A-Za-z]:[\\/]/.test(v)) && !hasControl(v) ? v : null)
 
+const FALLBACKS = new Set(['none', 'default-degraded', 'default-quiet'])
+
+/** Whether `p` is a task's plan. @param {unknown} p @returns {p is Plan} */
+function isPlan(p) {
+  if (!isObject(p)) return false
+  const nameOrNull = /** @param {string} k */ k => p[k] === null || (typeof p[k] === 'string' && p[k] !== '')
+  const ms = /** @param {string} k */ k => typeof p[k] === 'number' && Number.isFinite(p[k]) && p[k] >= 0
+  return (
+    nameOrNull('agent') &&
+    nameOrNull('model') &&
+    ms('deadlineMs') &&
+    ms('floorMs') &&
+    FALLBACKS.has(String(p['fallback'])) &&
+    (p['insteadOf'] === undefined || typeof p['insteadOf'] === 'string')
+  )
+}
+
 /** @param {unknown} t @returns {t is Task} */
 export function isTask(t) {
   if (!isObject(t)) return false
@@ -29,15 +52,10 @@ export function isTask(t) {
   const file = /** @param {string} k */ k => absolutePath(t[k]) !== null
   const optional = /** @param {string} k */ k => t[k] === undefined || s(k)
   return (
-    s('id') &&
-    s('label') &&
-    isTaskModel(t['model']) &&
-    file('promptFile') &&
-    file('schemaFile') &&
-    file('answerFile') &&
-    optional('agentType') &&
-    optional('consumerAgent') &&
-    optional('kind')
+    ['id', 'label', 'model'].every(s) &&
+    isPlan(t['plan']) &&
+    ['promptFile', 'schemaFile', 'answerFile'].every(file) &&
+    ['agentType', 'consumerAgent', 'kind'].every(optional)
   )
 }
 
@@ -93,6 +111,23 @@ export function argumentRefused(got, engine = 'review') {
     .replace(/^craft: /, '')
     .slice(0, 600)
   return why ? `${engine}: ${why}. Nothing ran.` : null
+}
+
+/**
+ * The lines the binary asks the driver to log beside a step it printed (`hostLog`: a fallback that made the run only
+ * costlier, an agent that could not launch); none when it printed no readable step.
+ * @param {unknown} got @returns {string[]}
+ */
+export function hostLogOf(got) {
+  const out = commandOutput(got)
+  if ('error' in out) return []
+  try {
+    /** @type {unknown} */
+    const v = JSON.parse(out.stdout)
+    return isObject(v) ? strings(v['hostLog']) : []
+  } catch {
+    return []
+  }
 }
 
 /**

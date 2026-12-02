@@ -57,7 +57,7 @@ async function binary(where: Where, fetching: Fetching, say: boolean): Promise<F
 const REPO_TEST = fileURLToPath(new URL('../../shared/craft-hook-repo.sh', import.meta.url))
 
 /** Whether the hooks would speak in the hook's directory: integrations/shared/craft-hook-repo.sh, the repo test while the binary is absent. */
-function speaks(where: Where): Promise<boolean> {
+export function speaks(where: Where): Promise<boolean> {
   return new Promise(resolve => {
     const child = spawn('sh', [REPO_TEST, 'speaks', where.directory, 'opencode'], { stdio: 'ignore', env: { ...where.env, HOME: where.home } })
     child.on('error', () => resolve(false))
@@ -70,21 +70,29 @@ export function runHook(bin: string, name: string, input: object, where: Where):
   return output(bin, ['hook', name], input, { ...where.env, HOME: where.home })
 }
 
-/** `cmd args` with `input` as JSON on stdin (none when null): its stdout less the last newline, '' on any failure or past the limit. */
-function output(cmd: string, args: string[], input: object | null, env: Env): Promise<string> {
+/**
+ * `cmd args` with `input` as JSON on stdin (none when null): its stdout less the last newline, '' on any failure or past
+ * `limitMs`.
+ */
+export async function output(cmd: string, args: string[], input: object | null, env: Env, limitMs = LIMIT_MS): Promise<string> {
+  return (await outcome(cmd, args, input, env, limitMs)) ?? ''
+}
+
+/** As `output`, but null on a failure or past `limitMs`, so a silent success is told from one. */
+export function outcome(cmd: string, args: string[], input: object | null, env: Env, limitMs = LIMIT_MS): Promise<string | null> {
   return new Promise(resolve => {
     const child = spawn(cmd, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'ignore'], env })
     let out = ''
-    const timer = setTimeout(() => child.kill('SIGKILL'), LIMIT_MS)
+    const timer = setTimeout(() => child.kill('SIGKILL'), limitMs)
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => (out += chunk))
     child.on('error', () => {
       clearTimeout(timer)
-      resolve('')
+      resolve(null)
     })
     child.on('close', code => {
       clearTimeout(timer)
-      resolve(code === 0 ? out.replace(/\n$/, '') : '')
+      resolve(code === 0 ? out.replace(/\n$/, '') : null)
     })
     if (input) {
       child.stdin?.on('error', () => undefined)

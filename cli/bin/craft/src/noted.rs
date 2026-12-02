@@ -22,6 +22,11 @@ pub struct NoteArgs {
     /// A note this host kept before and now says otherwise: it goes from the run.
     #[arg(long)]
     pub replaces: Vec<String>,
+    /// What the Claude Code driver saw of the round's tasks so far, as one JSON object
+    /// (`craft_step::claude::observed`): the notes they give are kept in place of the ones the
+    /// run's earlier observations gave.
+    #[arg(long)]
+    pub observed: Option<String>,
 }
 
 /// Keeps the notes in the run and prints what it holds then: `{run, kept}`. A directory with no
@@ -30,6 +35,11 @@ pub struct NoteArgs {
 /// # Errors
 /// When the directory holds no run, the run is done, or the notes cannot be written.
 pub fn note(a: &NoteArgs) -> Result<ExitCode> {
+    print(&noted(a)?)
+}
+
+/// What [`note`] prints, the notes kept.
+fn noted(a: &NoteArgs) -> Result<serde_json::Value> {
     let run =
         std::path::absolute(&a.run).with_context(|| format!("resolving {}", a.run.display()))?;
     let state = run.join("state.json");
@@ -39,12 +49,20 @@ pub fn note(a: &NoteArgs) -> Result<ExitCode> {
             run.display()
         );
     }
+    let done = || bail!("the run in {} is done: no note was kept", run.display());
     if finished(&state) {
-        bail!("the run in {} is done: no note was kept", run.display());
+        return done();
     }
-    let kept = craft_step::noted::replace(&run, &a.degraded, &a.replaces)
+    let held = craft_step::claude::note_lock(&run)
         .with_context(|| format!("keeping the degraded notes in {}", run.display()))?;
-    print(&json!({"run": run.display().to_string(), "kept": kept}))
+    // The run's last submit may have finished it while this note waited.
+    if finished(&state) {
+        return done();
+    }
+    let kept =
+        craft_step::claude::noting(&held, &run, a.observed.as_deref(), &a.degraded, &a.replaces)
+            .with_context(|| format!("keeping the degraded notes in {}", run.display()))?;
+    Ok(json!({"run": run.display().to_string(), "kept": kept}))
 }
 
 /// Whether the run's state says it is done: every kind keeps its phase in `state.json` and names
@@ -55,3 +73,6 @@ fn finished(state: &std::path::Path) -> bool {
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .is_some_and(|v| v.get("phase").and_then(serde_json::Value::as_str) == Some("done"))
 }
+
+#[cfg(test)]
+mod tests;

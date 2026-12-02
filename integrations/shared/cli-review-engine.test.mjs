@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { CALL_SPEND, runEngine } from './engine-harness.mjs'
+import { CALL_SPEND, runEngine, withPlan } from './engine-harness.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -19,14 +19,15 @@ afterEach(() => {
 })
 
 /** The task as the binary prints it: its files in the run directory. @param {string} id @param {string} label @param {string} model */
-const task = (id, label, model) => ({
-  id,
-  label,
-  model,
-  promptFile: `${RUN}/tasks/${id}.md`,
-  schemaFile: `${RUN}/tasks/${id}.schema.json`,
-  answerFile: `${RUN}/answers/${id}.json`,
-})
+const task = (id, label, model) =>
+  withPlan({
+    id,
+    label,
+    model,
+    promptFile: `${RUN}/tasks/${id}.md`,
+    schemaFile: `${RUN}/tasks/${id}.schema.json`,
+    answerFile: `${RUN}/answers/${id}.json`,
+  })
 const lens = () => task('lens-intent', 'lens:intent', 'opus')
 const verify = () => task('verify-0', 'verify:src/a.rs:3', 'sonnet')
 const FINDINGS = { lens: 'intent', findings: [{ severity: 'High', title: 't', file: 'src/a.rs', line: 3 }] }
@@ -250,9 +251,14 @@ test('a step that cannot be read ends the run INCOMPLETE, never as a verdict', a
     script: { 'step:resolve': resolved(), 'step:start': pending([{ ...lens(), answerFile: 'answers/x.json' }]) },
   })
   assert.match(verdictOf(relative), /^⚠️ INCOMPLETE — .*no well-formed tasks/, 'a task file that is not an absolute path is refused')
-  const model = await runEngine('review', { args: {}, script: { 'step:resolve': resolved(), 'step:start': pending([{ ...lens(), model: 'claude-opus' }]) } })
-  assert.match(verdictOf(model), /^⚠️ INCOMPLETE — .*no well-formed tasks/, 'a model token the driver cannot map is refused')
-  assert.ok(!model.calls.some(c => c.label === 'lens:intent'), 'no agent runs on an unmapped model')
+  const model = await runEngine('review', { args: {}, script: { 'step:resolve': resolved(), 'step:start': pending([{ ...lens(), plan: undefined }]) } })
+  assert.match(verdictOf(model), /^⚠️ INCOMPLETE — .*no well-formed tasks/, 'a task with no plan is refused')
+  assert.ok(!model.calls.some(c => c.label === 'lens:intent'), 'no agent runs a task the binary planned nothing for')
+  const fallback = await runEngine('review', {
+    args: {},
+    script: { 'step:resolve': resolved(), 'step:start': pending([{ ...lens(), plan: { ...lens().plan, fallback: 'elsewhere' } }]) },
+  })
+  assert.match(verdictOf(fallback), /^⚠️ INCOMPLETE — .*no well-formed tasks/, 'a fallback the driver does not know is refused')
   const refused = await runEngine('review', { args: { craftBin: 'craft' }, script: {} })
   assert.match(verdictOf(refused), /^⚠️ INCOMPLETE — review: craftBin="craft" is not an absolute path\. Nothing ran\./)
   assert.deepEqual(refused.calls, [], 'a refused argument runs nothing, and files nothing: no binary was got')

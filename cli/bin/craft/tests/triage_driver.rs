@@ -33,18 +33,23 @@ fs.writeFileSync(report, 'No findings.');
 const o = readTriageOptions({report, repo: process.env.HOME, priorLedger: [], priorDecisions: []}).options;
 let step = ok(triageStart(bin, o, '9.9.9', process.env.ROOT) + ' --run-dir ' + shq(run));
 const id = step.tasks[0].id;
+// The binary plans each task for the driver: the gatherer on the lean task agent, quiet on a fallback.
+assert.deepEqual(step.tasks[0].plan, {agent: 'craft:review-task', model: step.tasks[0].model, deadlineMs: 1800000, floorMs: 60000, fallback: 'default-quiet'});
+const observed = (round, tasks) => JSON.stringify({round, tasks});
 submit({resume: true});
 assert.equal(state().tasks.find(t => t.id === id).retries, 0);
 submit({});
 assert.equal(state().tasks.find(t => t.id === id).retries, 1);
-const limited = submit({limit: 'weekly limit', degraded: ['fallback agent']});
+const fell = [{id, on: 'named', agent: 'craft:rust-reviewer', got: 'empty'}, {id, on: 'default', agent: 'craft:rust-reviewer', got: 'empty'}];
+const limited = submit({limit: 'weekly limit', observed: observed(1, fell)});
+const note = 'round 1: 1 task(s) on `craft:rust-reviewer` ran on the default agent type instead, without its rubric (the first returned nothing) — this run is weaker than a normal one, not broken.';
 assert.equal(limited.stopped.text, 'weekly limit');
 assert.equal(ok(triageStatus(bin, run)).stopped.text, 'weekly limit');
 step = submit({resume: true});
 assert.equal(step.done, false);
 assert.equal(state().tasks.find(t => t.id === id).retries, 0);
 if (process.env.ABANDON === 'yes') {
-  step = submit({abandoned: [id]});
+  step = submit({observed: observed(2, [{id, on: 'named', agent: 'craft:review-task', got: 'deadline'}])});
   const task = state().tasks.find(t => t.id === id);
   assert.equal(task.state, 'failed');
   assert.equal(task.abandoned, true);
@@ -75,7 +80,8 @@ step = submit({resume: true});
 assert.equal(step.filing.record, 'filed');
 assert.equal(fs.readFileSync(step.recordFile, 'utf8'), before);
 assert.equal(fs.readFileSync(path.join(store, 'index.jsonl'), 'utf8').trim().split('\n').length, 1);
-assert.deepEqual(step.degraded, ['fallback agent']);
+assert.deepEqual(step.degraded, [note]);
+assert.ok(!fs.existsSync(path.join(run, 'host-observed.json')), 'the submit took the observations');
 if (process.env.ABANDON !== 'yes') {
   assert.ok(kinds.includes('plan'), JSON.stringify(kinds));
   assert.ok(read(step.planFile).plan_markdown.endsWith('BODY'));

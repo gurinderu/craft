@@ -42,8 +42,11 @@ pub enum AuditCommand {
 pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
     match cmd {
         AuditCommand::Run(a) => crate::run::audit::run(*a).await,
-        AuditCommand::Start(a) => print(&step::start(&options(&a)?, &BoundedWriter)?),
-        AuditCommand::Submit(a) => print(&submit(&a)?),
+        AuditCommand::Start(a) => {
+            let step = step::start(&options(&a)?, &BoundedWriter)?;
+            print(&crate::observed::planned(step, true, Vec::new()))
+        }
+        AuditCommand::Submit(a) => print(&submit_observed(&a)?),
         AuditCommand::Status(a) => print(&status(&a.run)?),
         AuditCommand::Note(a) => crate::noted::note(&a),
         AuditCommand::Unfinished(a) => {
@@ -57,6 +60,20 @@ pub(crate) fn status(run: &Path) -> Result<serde_json::Value> {
 }
 
 pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
+    submit_abandoning(a, &a.abandoned)
+}
+
+/// The submit the Claude Code driver runs: what it saw of the round taken first
+/// ([`crate::observed`]), the next step's tasks planned.
+fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
+    let run = absolute(&a.run)?;
+    crate::observed::submit(&run, a.observed.as_deref(), a.resume, |late| {
+        submit_abandoning(a, &[a.abandoned.as_slice(), late].concat())
+    })
+}
+
+/// [`submit`] with `abandoned` the tasks abandoned at their deadline.
+fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json::Value> {
     let given = a.answers.as_deref().map(given_answers).transpose()?;
     // Only a root this invocation names; with none the run keeps the one it saved.
     let root = a.craft_root.as_deref().and_then(|r| craft_root(Some(r)));
@@ -64,7 +81,7 @@ pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
         degraded: &a.degraded,
         limit: a.limit.as_deref(),
         resume: a.resume,
-        abandoned: &a.abandoned,
+        abandoned,
         craft_root: root.as_deref(),
     };
     Ok(step::submit(
