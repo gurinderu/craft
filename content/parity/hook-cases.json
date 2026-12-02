@@ -3796,6 +3796,38 @@
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"SubagentStart\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/checker.md\",\".claude/agents/designer.md\"],\"silent\":null,\"agent\":\"designer\"}"
     },
     {
+      "name": "subagent: a repo agent whose name says review and fix hears both lines",
+      "command": "subagent-start",
+      "files": {
+        ".claude/agents/fixer.md": "---\nname: review-fixer\ndescription: Works one file group of a triage plan.\n---\nBody.\n"
+      },
+      "input": {
+        "session_id": "s1",
+        "cwd": "<root>",
+        "hook_event_name": "SubagentStart",
+        "agent_type": "review-fixer",
+        "agent_id": "a1"
+      },
+      "log": [
+        {
+          "ts": "2026-10-30T11:00:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "UserPromptSubmit",
+          "harness": "claude-code",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/fixer.md"
+          ],
+          "silent": null,
+          "kind": "findings"
+        }
+      ],
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the craft:addressing-findings skill with the Skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"SubagentStart\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/fixer.md\"],\"silent\":null,\"agent\":\"review-fixer\"}"
+    },
+    {
       "name": "subagent after a silent prompt: nothing",
       "command": "subagent-start",
       "files": {
@@ -4695,6 +4727,44 @@
         "reason": "reviewer-dispatch"
       },
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"PreToolUse\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/checker.md\",\".claude/agents/designer.md\"],\"silent\":\"not-review\",\"agent\":\"designer\",\"reason\":\"reviewer-dispatch\"}"
+    },
+    {
+      "name": "a fixer whose name says review is no reviewer",
+      "command": "reviewer-dispatch",
+      "files": {
+        ".claude/agents/fixer.md": "---\nname: review-fixer\ndescription: Works one file group of a triage plan.\n---\nBody.\n"
+      },
+      "env": {
+        "CLAUDE_PLUGIN_ROOT": "<plugin>"
+      },
+      "input": {
+        "session_id": "s1",
+        "cwd": "<root>",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Agent",
+        "tool_input": {
+          "description": "Fix",
+          "prompt": "Fix only: patch this file group",
+          "subagent_type": "review-fixer"
+        }
+      },
+      "stdout": "",
+      "entry": {
+        "ts": "2026-10-30T12:00:00.000Z",
+        "repo": "<root>",
+        "source": "",
+        "event": "PreToolUse",
+        "harness": "claude-code",
+        "session": "s1",
+        "spoke": false,
+        "found": [
+          ".claude/agents/fixer.md"
+        ],
+        "silent": "not-review",
+        "agent": "review-fixer",
+        "reason": "reviewer-dispatch"
+      },
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"PreToolUse\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/fixer.md\"],\"silent\":\"not-review\",\"agent\":\"review-fixer\",\"reason\":\"reviewer-dispatch\"}"
     },
     {
       "name": "by file name when no name",
