@@ -29,12 +29,13 @@ pub(crate) fn plan_of(
     if let Some(allowed) = &ctx.allowed {
         let (said, emptied) = super::allow::cut(plan, allowed, &p.id, &mut asked);
         notes.extend(said);
-        // The contract lens runs beside the plan's first round, not in it: cut, or would be, all
-        // the same.
+        // The contract lens runs beside the plan's first round, not in it, and the seam pass after
+        // the rounds answers its questions: both cut with it, or would be, all the same.
         let contract = super::allow::CONTRACT;
         let named = allowed.names(&p.id, contract);
         if let Some(a) = plan.allowed.as_mut().filter(|_| units && !named) {
-            a.cut.push(contract.to_owned());
+            a.cut
+                .extend([contract, super::allow::SEAM].map(str::to_owned));
         }
         if emptied {
             track.dry = true;

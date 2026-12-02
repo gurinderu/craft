@@ -17,6 +17,10 @@ use crate::profile::Profile;
 /// `<profile>:contract` for a profile with units.
 pub const CONTRACT: &str = "contract";
 
+/// What the report names unit mode's seam pass by when the list cuts it with the contract lens
+/// whose questions it answers ([`crate::units::seam_tasks`]).
+pub const SEAM: &str = "seam";
+
 /// What a list names the repository's own reviewers under ([`crate::extra`]): `extra:<agent>`, the
 /// `source` their findings carry.
 pub const EXTRA: &str = "extra";
