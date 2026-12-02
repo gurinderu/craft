@@ -163,3 +163,36 @@ fn reviewers_run_alone_only_while_some_are_left_to_run_under_a_list() {
     run.extra.agents.clear();
     assert!(!alone(&run));
 }
+
+#[test]
+fn a_listed_reviewer_the_run_did_not_name_is_sought_beside_one_it_named() {
+    let mut e = request(Some("reviewer"), false);
+    allow(&mut e, &list(&["extra:reviewer", "extra:ghost"], false));
+    assert_eq!(e.agents, ["reviewer", "ghost"]);
+    assert_eq!(e.sought, ["ghost"], "the run vouched for reviewer alone");
+}
+
+#[test]
+fn reviewers_never_reached_say_only_what_the_list_cut() {
+    let mut e = request(Some("reviewer"), false);
+    allow(&mut e, &list(&["extra:reviewer"], false));
+    let run = ended(&["a.rs"], e);
+    assert_eq!(section(&run), "", "not reached and nothing cut");
+}
+
+#[test]
+fn a_discovered_reviewer_that_could_not_run_is_said_never_a_gap() {
+    let mut e = request(None, true);
+    e.reached = true;
+    e.failed.push(Failed {
+        agent: "critic".into(),
+        why: "died".into(),
+    });
+    let mut run = ended(&["a.rs"], e);
+    run.exit = None;
+    let text = section(&run);
+    assert!(
+        text.contains("- critic could not run: died (discovered, not named, so no coverage gap)."),
+        "{text}"
+    );
+}
