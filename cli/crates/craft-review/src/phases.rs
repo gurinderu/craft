@@ -80,6 +80,8 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
             let memory = &run.memory;
             let released = rereview::hold_deferrals(&mut run.chain, &|row| memory.holds(row));
             run.notes.extend(released);
+            let covered = run.memory.hold_covered(&mut run.chain);
+            run.notes.extend(covered);
             // A run that ended before its scouts (a red gate) plans no lens; its priors are
             // still adjudicated.
             if run.exit.is_none() {
@@ -401,12 +403,13 @@ fn dedup_answered(run: &mut RunState) {
 }
 
 /// Moves each finding whose line is past its file's end to its symbol's one line (realm
-/// @nick/craft, node #547), then hands the pool to its verifiers, or ends the run when none is to
-/// be spent.
+/// @nick/craft, node #547), sets aside what the memory answers with no model call (node #847),
+/// then hands the pool to its verifiers, or ends the run when none is to be spent.
 fn start_verify(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     run.telemetry.deduped(&run.findings);
     let moved = anchor::reanchor(run);
     run.notes.extend(moved);
+    memory::before_verify(run);
     run.notes.extend(verify::skipped_note(run));
     let mut tasks = verify::tasks(run)?;
     crate::critic::relabel(run, &mut tasks);

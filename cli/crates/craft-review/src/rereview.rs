@@ -18,12 +18,14 @@ mod absorb;
 pub mod branch;
 mod carry;
 mod carry_check;
+mod covered;
 mod judge;
 mod red_team;
 mod start;
 
 pub use absorb::absorb;
 pub use carry::ledger;
+pub(crate) use covered::live_repeat;
 pub use judge::{hold_deferrals, judge, tasks};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
 pub use start::{begin, scope};
@@ -54,6 +56,10 @@ pub enum Fate {
     /// Still open, but a remembered record sets it aside this round: it leaves the ledger as the
     /// author's word the memory writes (`Memory::ledger_rows`).
     SetAside,
+    /// Covered by a project rule last round, and its file and the lint configuration unchanged
+    /// since that round's head: carried with no adjudicator until the recall says whether its rule
+    /// still covers it unchanged (`Memory::hold_covered`; realm @nick/craft, node #847).
+    Covered,
 }
 
 /// One finding of the prior round and its fate here.
@@ -187,7 +193,7 @@ impl Chain {
             n(Fate::Resolved),
             n(Fate::StillOpen) + n(Fate::Pending),
             n(Fate::Regressed),
-            n(Fate::Carried) + n(Fate::Deferred) + n(Fate::SetAside),
+            n(Fate::Carried) + n(Fate::Deferred) + n(Fate::SetAside) + n(Fate::Covered),
             n(Fate::Unverified),
             n(Fate::Retired),
         ]

@@ -41,7 +41,7 @@ pub fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
                 why: format!("dismissed in round {}", chain.round),
                 ..p.row.clone()
             }),
-            Fate::Carried | Fate::Deferred => rows.push(p.row.clone()),
+            Fate::Carried | Fate::Deferred | Fate::Covered => rows.push(p.row.clone()),
             Fate::SetAside => {}
         }
     }

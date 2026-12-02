@@ -43,6 +43,7 @@ fn label(fate: Fate) -> &'static str {
         Fate::Unverified => "Carried unverified (never checked against the code)",
         Fate::Deferred => "Known and deferred (its question still holds)",
         Fate::SetAside => "Set aside by a remembered record (listed under its own section below)",
+        Fate::Covered => "Covered by a project rule last round (its rule not yet read again)",
     }
 }
 
