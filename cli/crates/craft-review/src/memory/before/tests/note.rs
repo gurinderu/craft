@@ -10,6 +10,7 @@ use crate::memory::PriorDecision;
 use crate::rereview::{self, Chain, Fate, PriorFinding};
 
 mod kept;
+mod quoted;
 
 /// The row a human's decision giving `reason` sets aside before verification.
 fn decided(reason: &str) -> LedgerRow {
@@ -122,17 +123,6 @@ fn a_rule_whose_id_holds_a_space_leaves_the_marks_after_its_note() {
     });
     let marks = [" — fix incomplete: y", " (reopened: z)"];
     assert_eq!(reopened(row, &marks), marked("w", &marks));
-}
-
-#[test]
-fn a_mark_quoting_a_notes_opening_stays_whole() {
-    let marks = [" — fix incomplete: it still says · REJECTED BEFORE: no (decision x)"];
-    assert_eq!(
-        reopened(decided("1 is intended"), &marks),
-        marked("w", &marks)
-    );
-    let marks = [" (reopened: · COVERED BY PROJECT RULE: t)"];
-    assert_eq!(reopened(covered(rule()), &marks), marked("w", &marks));
 }
 
 #[test]
