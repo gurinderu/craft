@@ -1,12 +1,15 @@
 //! craft's entry skill (realm @nick/craft, node #854): the checkout's `skills/craft/SKILL.md` switches between hosts,
 //! and each host's body — beside it, or in a delivery of its own — is what that host loads under the same name. Each
 //! body opens with the switch's frontmatter, so every host loads the skill by the same description, and names only
-//! skills, agents and workflows that exist.
+//! skills, agents and workflows that exist: by `craft:<slug>`, and in OpenCode's and pi's own words by what that host
+//! ships ([`routes`]).
 
 use std::path::Path;
 
 use super::scan::Scan;
 use super::{Report, SKILLS};
+
+pub mod routes;
 
 pub const SWITCH: &str = "skills/craft/SKILL.md";
 /// Each host's body: Claude Code's and Codex's beside the switch, OpenCode's and pi's in their deliveries.
@@ -42,6 +45,11 @@ pub fn check(scan: &Scan<'_>, report: &mut Report) {
             );
         }
         report.fail(body, scan.dangling(&src));
+        if let Some(host) = routes::HOSTS.iter().find(|h| h.body == body) {
+            scan.patterns
+                .routes
+                .dead(scan.root, host, &src, scan.skills, report);
+        }
         // A body under skills/ is walked with its skill's other files, foreign references included.
         if !body.starts_with(SKILLS) {
             report.fail(body, scan.foreign(&src));

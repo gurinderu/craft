@@ -37,6 +37,7 @@ pub const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json"
 pub struct Patterns {
     pub frontmatter: frontmatter::Frontmatter,
     pub refs: refs::Refs,
+    pub routes: entry::routes::Routes,
     pub access: access::Access,
     pub prose: Regex,
     pub strip: Regex,
@@ -48,6 +49,7 @@ impl Patterns {
         Ok(Self {
             frontmatter: frontmatter::Frontmatter::new()?,
             refs: refs::Refs::new()?,
+            routes: entry::routes::Routes::new()?,
             access: access::Access::new()?,
             prose: launch::prose_pattern()?,
             strip: Regex::new(r"\A---\r?\n(?s:.)*?\r?\n---(?:\r?\n)?")?,
