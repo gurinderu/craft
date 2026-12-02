@@ -136,3 +136,62 @@ fn a_run_ended_on_nothing_to_review_needs_no_extra_lens_held_or_not() {
         ("the diff is empty", false)
     );
 }
+
+/// A run of `files` the coverage exit ended before its lenses, with `extra` asked for.
+fn ended(files: &[&str], extra: Extra) -> RunState {
+    let mut s: RunState = serde_json::from_value(serde_json::json!({
+        "version": crate::state::STATE_VERSION,
+        "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "m", "head": "h", "dirty": false,
+                 "files": files, "stat": "", "log": ""},
+        "tracks": [], "light": false, "phase": "done", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": []
+    }))
+    .unwrap();
+    s.gate = crate::gate::Gate::not_asked();
+    s.exit = Some(crate::coverage::Exit {
+        verdict: "INCOMPLETE (no language profile)".into(),
+        line: String::new(),
+        not_run: None,
+        listed: None,
+    });
+    s.extra = extra;
+    s
+}
+
+#[test]
+fn a_run_ended_before_its_lenses_names_the_reviewers_the_allowed_list_cut() {
+    let list = |widened| Allowed {
+        lenses: vec!["extra:reviewer".into()],
+        widened,
+    };
+    let mut e = request(Some("reviewer, ghost"), false);
+    assert_eq!(allow(&mut e, &list(false)), None);
+    let mut run = ended(&["a.zig"], e);
+    not_reached(&mut run);
+    let text = section(&run);
+    assert!(
+        text.contains("Chosen: named by the caller (extraLenses).\nRan: none.\nCut by the reviewer's allowed list: extra:ghost.\n- \u{26a0}\u{fe0f} coverage gap: reviewer -- not run"),
+        "{text}"
+    );
+    assert!(!text.contains("coverage gap: ghost"), "{text}");
+
+    let mut e = request(None, true);
+    let note = allow(&mut e, &list(false));
+    assert!(note.is_some_and(|n| n.contains("not discovered")));
+    assert_eq!(e.how, How::Off, "no discovery under a list");
+
+    let mut e = request(Some("ghost"), false);
+    assert_eq!(allow(&mut e, &list(true)), None);
+    assert_eq!(e.agents, ["ghost"], "--all-lenses runs it");
+    let mut run = ended(&["a.zig"], e);
+    not_reached(&mut run);
+    assert!(
+        section(&run).contains(
+            "Run by `--all-lenses`, though the reviewer's allowed list would cut them: extra:ghost."
+        ),
+        "{}",
+        section(&run)
+    );
+}
