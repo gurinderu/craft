@@ -11,21 +11,10 @@ mod common;
 
 use std::path::Path;
 
-use common::allowed::{notes, start, state};
+use common::allowed::{declare_reviewer, notes, start, state};
 use common::{fixture, ids, lens, scout, submit, verdict};
 use craft_review::step::StartOptions;
 use serde_json::{Map, Value, json};
-
-/// A reviewer the project declares, which a light pass would discover.
-fn declare_reviewer(repo: &Path) {
-    let agents = repo.join(".claude").join("agents");
-    std::fs::create_dir_all(&agents).unwrap();
-    std::fs::write(
-        agents.join("reviewer.md"),
-        "---\nname: reviewer\ndescription: Cold review of a finished batch. Not for writing fixes.\ntools: Read, Grep, Bash\n---\nBody.\n",
-    )
-    .unwrap();
-}
 
 fn extras(s: &Value) -> Vec<String> {
     ids(s)
@@ -65,7 +54,7 @@ fn a_light_pass_under_a_list_discovers_no_reviewer() {
     assert!(extras(&s).is_empty(), "{:?}", ids(&s));
     let said = notes(&state(&run));
     assert!(
-        said.contains("the project's own reviewers are not discovered"),
+        said.contains("names none of the project's own reviewers: none is discovered or run"),
         "{said}"
     );
 }

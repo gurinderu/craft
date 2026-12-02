@@ -41,6 +41,16 @@ pub fn runbook_unread(named: &str, why: &str) -> String {
     )
 }
 
+/// The repository's own reviewer `agent`, which the reviewer's allowed list names, that did not run,
+/// and why (realm @nick/craft, node #844).
+#[must_use]
+pub fn listed_reviewer(agent: &str, why: &str) -> String {
+    entry(
+        &format!("extra lens {agent} the reviewer's allowed list names"),
+        &format!("{why}; its review did not happen"),
+    )
+}
+
 /// At most this many of a part's files a gap names, the rest counted.
 const FILES_NAMED: usize = 10;
 

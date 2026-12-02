@@ -186,6 +186,9 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     );
     // The prior round's open findings are adjudicated beside the scouts: neither waits on the other.
     let adjudicators = rereview::tasks(&run.context, &run.chain, &profiles)?;
+    // Read before the composition's line, which names only the lenses it lists, and on a run ending
+    // here too, whose report names the reviewers it cut (realm @nick/craft, node #844).
+    allowed::read(opts, &profiles, &mut run);
     if let Some(exit) = &run.exit {
         run.not_run.extend(exit.not_run.clone());
     } else {

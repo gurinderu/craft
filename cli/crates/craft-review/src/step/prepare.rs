@@ -33,26 +33,34 @@ pub(super) fn choose_units(cwd: &Path, asked: bool, run: &mut RunState, profiles
 /// asks for discovery and goes on to its lenses; a run ending here says they did not run.
 pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) {
     run.extra = extra::request(opts.extra_lenses.as_deref(), opts.light);
-    // The reviewer's allowed list, applied, cuts before anything is discovered or run; under
-    // `--all-lenses` it names what it would cut once discovery chose (realm @nick/craft, node #844).
+    // The reviewer's allowed list says what runs before anything is discovered or run, and names
+    // what it cuts, or under `--all-lenses` would cut, even of a run ending here (realm
+    // @nick/craft, node #844).
     let allowed = run.context.allowed.clone();
-    if let Some(a) = allowed.as_ref().filter(|a| !a.widened) {
+    if let Some(a) = &allowed {
         run.notes.extend(extra::allow(&mut run.extra, a));
     }
     if run.exit.is_some() {
         extra::not_reached(run);
         return;
     }
-    if run.extra.how == extra::How::Discovered {
-        let session = opts
-            .session
-            .clone()
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| cwd.to_path_buf());
-        let (agents, read) = extra::discover(&session, cwd);
-        run.extra.agents = agents;
-        run.extra.discovery = read;
+    let sought = !run.extra.sought.is_empty();
+    if run.extra.how != extra::How::Discovered && !sought {
+        return;
     }
+    let session = opts
+        .session
+        .clone()
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| cwd.to_path_buf());
+    let (agents, read) = extra::discover(&session, cwd);
+    if sought {
+        extra::seek(&mut run.extra, &agents, &read);
+        return;
+    }
+    run.extra.agents = agents;
+    run.extra.discovery = read;
+    // Under `--all-lenses` what discovery chose is named where the list would cut it.
     if let Some(a) = allowed.as_ref().filter(|a| a.widened) {
         extra::allow(&mut run.extra, a);
     }
@@ -81,9 +89,6 @@ pub(super) fn prepare(
     opts: &StartOptions,
     run: &mut RunState,
 ) {
-    // The list first: the composition's line names only the lenses it lists (realm @nick/craft,
-    // node #844).
-    super::allowed::read(opts, profiles, run);
     compose(opts, profiles, run);
     properties(opts, run);
     let taking_part = |p: &&Profile| run.tracks.iter().any(|t| t.profile == p.id);

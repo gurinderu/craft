@@ -127,7 +127,10 @@ fn split(id: &str) -> Option<(&str, &str)> {
 }
 
 /// The lenses of `profile` named in `names`.
-fn of_profile<'a>(names: &'a [String], profile: &'a str) -> impl Iterator<Item = &'a str> {
+pub(crate) fn of_profile<'a>(
+    names: &'a [String],
+    profile: &'a str,
+) -> impl Iterator<Item = &'a str> {
     names
         .iter()
         .filter_map(move |n| split(n).filter(|(p, _)| *p == profile).map(|(_, l)| l))

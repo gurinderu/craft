@@ -36,3 +36,14 @@ pub fn notes(state: &Value) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// A reviewer the project declares under `.claude/agents`, which discovery picks.
+pub fn declare_reviewer(repo: &Path) {
+    let agents = repo.join(".claude").join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(
+        agents.join("reviewer.md"),
+        "---\nname: reviewer\ndescription: Cold review of a finished batch. Not for writing fixes.\ntools: Read, Grep, Bash\n---\nBody.\n",
+    )
+    .unwrap();
+}

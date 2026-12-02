@@ -36,6 +36,17 @@ pub enum How {
     Off,
     Named,
     Discovered,
+    /// Named by the reviewer's allowed list as `extra:<agent>` (realm @nick/craft, node #844).
+    Listed,
+}
+
+impl How {
+    /// Whether the lenses were named, by the run or by the reviewer's allowed list: one that does
+    /// not run is a coverage gap.
+    #[must_use]
+    pub fn named(self) -> bool {
+        matches!(self, Self::Named | Self::Listed)
+    }
 }
 
 /// An extra lens that did not run, and why.
@@ -83,12 +94,18 @@ pub struct Extra {
     pub cut: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut_widened: bool,
+    /// Those the allowed list names that the run did not, to be found among the session project's
+    /// reviewers before they run; read only at the start.
+    #[serde(skip)]
+    pub sought: Vec<String>,
 }
 
-/// What the reviewer's allowed list makes of `extra` (realm @nick/craft, node #844): applied, no
-/// reviewer is discovered and a named one runs only when the list names it `extra:<agent>`, the
-/// rest cut; under `--all-lenses` every one runs, those the list would cut named. Returns the note
-/// of a discovery the list turned off.
+/// What the reviewer's allowed list makes of `extra` (realm @nick/craft, node #844). Applied, the
+/// list is the composition: the reviewers it names as `extra:<agent>` are the ones to run, whatever
+/// the run asked for — one the run names as named, any other once the session project's reviewers
+/// are found to hold it ([`seek`]) — and one the run names that the list does not is cut. Under
+/// `--all-lenses` every one the run asked for runs, those the list would cut named. Returns the
+/// note of what the list made of the reviewers.
 pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
     let named = |a: &String| allowed.names(EXTRA, a);
     extra.cut = extra
@@ -101,18 +118,66 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
     if allowed.widened {
         return None;
     }
-    extra.agents.retain(named);
-    (extra.how == How::Discovered).then(|| {
-        extra.how = How::Off;
-        "the reviewer's allowed list is the whole composition: the project's own reviewers are not discovered; one runs only when the list names it as `extra:<agent>`".to_owned()
-    })
+    // A name the run asked for that is no agent type is not on the list either: cut with the rest.
+    let malformed = extra
+        .failed
+        .drain(..)
+        .map(|f| format!("{EXTRA}:{}", f.agent));
+    extra.cut.extend(malformed.collect::<Vec<_>>());
+    let listed: Vec<String> = crate::composition::of_profile(&allowed.lenses, EXTRA)
+        .map(str::to_owned)
+        .collect();
+    let asked = extra.how;
+    extra.sought = listed
+        .iter()
+        .filter(|a| asked != How::Named || !extra.agents.contains(a))
+        .cloned()
+        .collect();
+    extra.how = if listed.is_empty() {
+        How::Off
+    } else {
+        How::Listed
+    };
+    let note = if listed.is_empty() {
+        (asked == How::Discovered).then(|| "the reviewer's allowed list is the whole composition and names none of the project's own reviewers: none is discovered or run".to_owned())
+    } else {
+        Some(format!(
+            "the reviewer's allowed list names the project's own reviewers {}: each runs whatever the run asked for — one the run names as named, any other when the session's project declares it as a reviewer",
+            listed.join(", ")
+        ))
+    };
+    extra.agents = listed;
+    note
+}
+
+/// The reviewers the allowed list names that the run did not, kept to those among `found`, the
+/// session project's reviewers, whose discovery read `read`; each other one did not run, a gap
+/// (realm @nick/craft, node #844).
+pub(crate) fn seek(extra: &mut Extra, found: &[String], read: &str) {
+    let why = if read == DISCOVERY_SKIPPED {
+        format!("not found: {DISCOVERY_SKIPPED}")
+    } else {
+        "not found among the session project's reviewing agents under .claude/agents".to_owned()
+    };
+    for a in std::mem::take(&mut extra.sought) {
+        if !found.contains(&a) {
+            extra.agents.retain(|x| *x != a);
+            extra.failed.push(Failed {
+                agent: a,
+                why: why.clone(),
+            });
+        }
+    }
 }
 
 /// Whether the reviewers the reviewer's allowed list names are still to run with no lens round to
 /// run beside, the list having left every part with no lens: they run alone, as a lens the list
 /// names never silently disappears (realm @nick/craft, node #844).
 pub(crate) fn alone(run: &RunState) -> bool {
-    run.context.allowed.is_some() && !run.extra.reached && !run.extra.agents.is_empty()
+    run.context.allowed.is_some()
+        && run.extra.how != How::Off
+        && !run.extra.reached
+        && !run.extra.agents.is_empty()
 }
 
 /// Each extra lens's task beside the first round, told what the pool holds and the rule files of
@@ -204,24 +269,27 @@ pub(crate) fn join(run: &mut RunState) {
             run.rounds.pool.push(f);
         }
     }
-    run.not_run.extend(gaps(&run.extra));
+    file_gaps(run);
 }
 
-/// The not-run line of each named lens that did not run.
-fn gaps(extra: &Extra) -> Vec<String> {
-    if extra.how != How::Named {
-        return Vec::new();
-    }
-    extra
-        .failed
-        .iter()
-        .map(|x| {
+/// Each named lens that did not run: one the run named is what the review needed, one the reviewer's
+/// allowed list named a coverage gap, holding the verdict at Warning (realm @nick/craft, node #844).
+fn file_gaps(run: &mut RunState) {
+    let failed = run.extra.failed.iter();
+    match run.extra.how {
+        How::Named => run.not_run.extend(failed.map(|x| {
             format!(
                 "extra lens {} -- {}, so its review did not happen",
                 x.agent, x.why
             )
-        })
-        .collect()
+        })),
+        How::Listed => run.capped.extend(
+            failed
+                .map(|x| crate::gaps::listed_reviewer(&x.agent, &x.why))
+                .collect::<Vec<_>>(),
+        ),
+        How::Off | How::Discovered => {}
+    }
 }
 
 /// A run that ended before its lenses: the extra lenses did not run either. A named one is a gap
@@ -231,8 +299,9 @@ pub(crate) fn not_reached(run: &mut RunState) {
         return;
     }
     run.extra.reached = true;
+    run.extra.sought.clear();
     let (reason, needed) = exit_reason(run);
-    if run.extra.how == How::Named && needed {
+    if run.extra.how.named() && needed {
         let why = format!("not run: {reason}");
         let named = run.extra.agents.iter().map(|a| Failed {
             agent: a.clone(),
@@ -244,7 +313,7 @@ pub(crate) fn not_reached(run: &mut RunState) {
         reason: reason.into(),
         needed,
     });
-    run.not_run.extend(gaps(&run.extra));
+    file_gaps(run);
 }
 
 /// Why the run ended before its lenses, and whether the diff carried anything to review.
