@@ -2,7 +2,7 @@ use super::*;
 use crate::extra::{not_reached, request, section};
 
 /// A run of `files` the coverage exit ended before its lenses, with `extra` asked for.
-fn ended(files: &[&str], extra: Extra) -> RunState {
+pub(super) fn ended(files: &[&str], extra: Extra) -> RunState {
     let mut s: RunState = serde_json::from_value(serde_json::json!({
         "version": crate::state::STATE_VERSION,
         "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
@@ -75,19 +75,6 @@ fn a_run_ended_before_its_lenses_names_the_reviewers_the_allowed_list_cut() {
     assert_eq!(
         section(&run),
         "\n\n## Extra lenses\nCut by the reviewer's allowed list: extra:ghost.\n"
-    );
-
-    let mut e = request(Some("ghost"), false);
-    assert_eq!(allow(&mut e, &list(&["extra:reviewer"], true)), None);
-    assert_eq!(e.agents, ["ghost"], "--all-lenses runs it");
-    let mut run = ended(&["a.zig"], e);
-    not_reached(&mut run);
-    assert!(
-        section(&run).contains(
-            "Run by `--all-lenses`, though the reviewer's allowed list would cut them: extra:ghost."
-        ),
-        "{}",
-        section(&run)
     );
 }
 

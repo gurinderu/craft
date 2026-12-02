@@ -110,12 +110,17 @@ pub fn section(run: &RunState) -> String {
     } else {
         run.tracks.first().map_or("", |t| t.profile.as_str())
     };
-    let mark = if e.how.named() { gap_mark } else { soft_mark };
     let mut lines = vec![
         format!("Chosen: {}.", chosen(e.how)),
         ran_line(&e.ran, rubric),
     ];
     lines.extend(cut_line(e));
-    lines.extend(e.failed.iter().map(mark));
+    lines.extend(e.failed.iter().map(|x| {
+        if e.named(&x.agent) {
+            gap_mark(x)
+        } else {
+            soft_mark(x)
+        }
+    }));
     format!("\n\n## Extra lenses\n{}\n", lines.join("\n"))
 }

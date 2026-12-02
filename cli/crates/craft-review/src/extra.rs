@@ -23,7 +23,7 @@ mod request;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use allowed::{allow, alone, seek};
+pub(crate) use allowed::{allow, alone, cut, discovered, seek};
 pub use discover::{DISCOVERY_SKIPPED, discover, may_edit, pick_reviewers};
 pub use frontmatter::{Definition, parse_definition};
 pub use report::section;
@@ -95,6 +95,10 @@ pub struct Extra {
     pub cut: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut_widened: bool,
+    /// Those the reviewer's allowed list names as `extra:<agent>`: one that does not run is a
+    /// coverage gap, whoever else asked for it (realm @nick/craft, node #844).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed: Vec<String>,
     /// Those the allowed list names that the run did not, to be found among the session project's
     /// reviewers before they run; read only at the start.
     #[serde(skip)]
@@ -196,20 +200,29 @@ pub(crate) fn join(run: &mut RunState) {
 /// Each named lens that did not run: one the run named is what the review needed, one the reviewer's
 /// allowed list named a coverage gap, holding the verdict at Warning (realm @nick/craft, node #844).
 fn file_gaps(run: &mut RunState) {
-    let failed = run.extra.failed.iter();
-    match run.extra.how {
-        How::Named => run.not_run.extend(failed.map(|x| {
+    let e = &run.extra;
+    let (listed, rest): (Vec<&Failed>, Vec<&Failed>) =
+        e.failed.iter().partition(|x| e.listed.contains(&x.agent));
+    run.capped.extend(
+        listed
+            .into_iter()
+            .map(|x| crate::gaps::listed_reviewer(&x.agent, &x.why)),
+    );
+    if e.how == How::Named {
+        run.not_run.extend(rest.into_iter().map(|x| {
             format!(
                 "extra lens {} -- {}, so its review did not happen",
                 x.agent, x.why
             )
-        })),
-        How::Listed => run.capped.extend(
-            failed
-                .map(|x| crate::gaps::listed_reviewer(&x.agent, &x.why))
-                .collect::<Vec<_>>(),
-        ),
-        How::Off | How::Discovered => {}
+        }));
+    }
+}
+
+impl Extra {
+    /// Whether `agent` was named, by the run or by the reviewer's allowed list: one that does not
+    /// run is a coverage gap.
+    fn named(&self, agent: &str) -> bool {
+        self.how.named() || self.listed.iter().any(|a| a == agent)
     }
 }
 
@@ -222,9 +235,10 @@ pub(crate) fn not_reached(run: &mut RunState) {
     run.extra.reached = true;
     run.extra.sought.clear();
     let (reason, needed) = exit_reason(run);
-    if run.extra.how.named() && needed {
+    if needed {
         let why = format!("not run: {reason}");
-        let named = run.extra.agents.iter().map(|a| Failed {
+        let e = &run.extra;
+        let named = e.agents.iter().filter(|a| e.named(a)).map(|a| Failed {
             agent: a.clone(),
             why: why.clone(),
         });

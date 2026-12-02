@@ -39,11 +39,16 @@ pub fn notes(state: &Value) -> String {
 
 /// A reviewer the project declares under `.claude/agents`, which discovery picks.
 pub fn declare_reviewer(repo: &Path) {
+    declare(repo, "reviewer");
+}
+
+/// A reviewer named `name` the project declares under `.claude/agents`, which discovery picks.
+pub fn declare(repo: &Path, name: &str) {
     let agents = repo.join(".claude").join("agents");
     std::fs::create_dir_all(&agents).unwrap();
     std::fs::write(
-        agents.join("reviewer.md"),
-        "---\nname: reviewer\ndescription: Cold review of a finished batch. Not for writing fixes.\ntools: Read, Grep, Bash\n---\nBody.\n",
+        agents.join(format!("{name}.md")),
+        format!("---\nname: {name}\ndescription: Cold review of a finished batch. Not for writing fixes.\ntools: Read, Grep, Bash\n---\nBody.\n"),
     )
     .unwrap();
 }

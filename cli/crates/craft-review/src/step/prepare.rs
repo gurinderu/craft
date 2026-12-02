@@ -44,8 +44,8 @@ pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) 
         extra::not_reached(run);
         return;
     }
-    let sought = !run.extra.sought.is_empty();
-    if run.extra.how != extra::How::Discovered && !sought {
+    let discovering = run.extra.how == extra::How::Discovered;
+    if !discovering && run.extra.sought.is_empty() {
         return;
     }
     let session = opts
@@ -54,15 +54,14 @@ pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) 
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| cwd.to_path_buf());
     let (agents, read) = extra::discover(&session, cwd);
-    if sought {
-        extra::seek(&mut run.extra, &agents, &read);
+    extra::seek(&mut run.extra, &agents, &read);
+    if !discovering {
         return;
     }
-    run.extra.agents = agents;
-    run.extra.discovery = read;
+    extra::discovered(&mut run.extra, agents, read);
     // Under `--all-lenses` what discovery chose is named where the list would cut it.
     if let Some(a) = allowed.as_ref().filter(|a| a.widened) {
-        extra::allow(&mut run.extra, a);
+        extra::cut(&mut run.extra, a);
     }
 }
 

@@ -224,8 +224,8 @@ Ask the reviewer in words whether they want a list. If they do, show the roster 
 this repository's changes take and let them name every lens to keep, in full — nothing is added for
 them, the security lens included; for a held list, whether to keep it as it is. Nothing is written
 without their word. `[lenses]` still applies to a listed lens: `first-round` holds it, `off`
-turns it off. A review started with `--all-lenses` runs every lens and names in its report what
-the list would have cut.
+turns it off. A review started with `--all-lenses` runs every lens — the reviewers the list names
+beside those the run asks for or discovers — and names in its report what the list would have cut.
 
 ## 3d. The mutants of a change: show, then ask
 

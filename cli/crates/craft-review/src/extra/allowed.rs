@@ -9,19 +9,17 @@ use crate::state::RunState;
 /// What the reviewer's allowed list makes of `extra` (realm @nick/craft, node #844). Applied, the
 /// list is the composition: the reviewers it names as `extra:<agent>` are the ones to run, whatever
 /// the run asked for — one the run names as named, any other once the session project's reviewers
-/// are found to hold it ([`seek`]) — and one the run names that the list does not is cut. Under
-/// `--all-lenses` every one the run asked for runs, those the list would cut named. Returns the
-/// note of what the list made of the reviewers.
+/// are found to hold it ([`seek`]) — and one the run names that the list does not is cut. Under `--all-lenses` every one the run asked for runs as
+/// it asked, those the list would cut named, and those the list names beside them ([`widen`]).
+/// Returns the note of what the list made of the reviewers.
 pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
-    let named = |a: &String| allowed.names(EXTRA, a);
-    extra.cut = extra
-        .agents
-        .iter()
-        .filter(|a| !named(a))
-        .map(|a| format!("{EXTRA}:{a}"))
+    let listed: Vec<String> = crate::composition::of_profile(&allowed.lenses, EXTRA)
+        .map(str::to_owned)
         .collect();
-    extra.cut_widened = allowed.widened;
+    extra.listed.clone_from(&listed);
+    cut(extra, allowed);
     if allowed.widened {
+        widen(extra, &listed);
         return None;
     }
     // A name the run asked for that is no agent type is not on the list either: cut with the rest.
@@ -30,9 +28,6 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
         .drain(..)
         .map(|f| format!("{EXTRA}:{}", f.agent));
     extra.cut.extend(malformed.collect::<Vec<_>>());
-    let listed: Vec<String> = crate::composition::of_profile(&allowed.lenses, EXTRA)
-        .map(str::to_owned)
-        .collect();
     let asked = extra.how;
     extra.sought = listed
         .iter()
@@ -54,6 +49,46 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
     };
     extra.agents = listed;
     note
+}
+
+/// Names, of the reviewers `extra` is to run, those the reviewer's allowed list does not: cut, or
+/// under `--all-lenses` run though the list would cut them.
+pub(crate) fn cut(extra: &mut Extra, allowed: &Allowed) {
+    let named = |a: &String| allowed.names(EXTRA, a);
+    extra.cut = extra
+        .agents
+        .iter()
+        .filter(|a| !named(a))
+        .map(|a| format!("{EXTRA}:{a}"))
+        .collect();
+    extra.cut_widened = allowed.widened;
+}
+
+/// Under `--all-lenses`, which widens and never narrows: the reviewers the run asked for run as it
+/// asked, and those the list names that it did not join them, each once the session project's
+/// reviewers are found to hold it ([`seek`]).
+fn widen(extra: &mut Extra, listed: &[String]) {
+    let named = extra.how == How::Named;
+    extra.sought = listed
+        .iter()
+        .filter(|a| !(named && extra.agents.contains(a)))
+        .cloned()
+        .collect();
+    extra.agents.extend(extra.sought.iter().cloned());
+    if extra.how == How::Off && !listed.is_empty() {
+        extra.how = How::Listed;
+    }
+}
+
+/// The reviewers discovery chose among the session project's, `found`, beside those `extra` already
+/// runs, and what it read.
+pub(crate) fn discovered(extra: &mut Extra, found: Vec<String>, read: String) {
+    for a in found {
+        if !extra.agents.contains(&a) {
+            extra.agents.push(a);
+        }
+    }
+    extra.discovery = read;
 }
 
 /// The reviewers the allowed list names that the run did not, kept to those among `found`, the
@@ -88,3 +123,5 @@ pub(crate) fn alone(run: &RunState) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod widened_tests;
