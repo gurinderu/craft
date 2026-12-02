@@ -43,9 +43,10 @@ fn watched(row: &LedgerRow) -> bool {
 }
 
 /// The paths among `pathspecs` changed in `top`'s repository since `head`, the working tree
-/// included, and those git does not track yet; `None` when git cannot tell.
+/// included, and those git does not track yet; `None` when git cannot tell. A rename is named by
+/// both its paths, so a file renamed away counts as changed.
 fn changed(top: &Path, head: &str, pathspecs: &[&str]) -> Option<Vec<String>> {
-    let mut diff = vec!["diff", "--name-only", "-z", head, "--"];
+    let mut diff = vec!["diff", "--name-only", "--no-renames", "-z", head, "--"];
     diff.extend(pathspecs);
     let mut new = vec!["ls-files", "-z", "--others", "--exclude-standard", "--"];
     new.extend(pathspecs);
@@ -62,6 +63,20 @@ fn changed(top: &Path, head: &str, pathspecs: &[&str]) -> Option<Vec<String>> {
     )
 }
 
+/// `file` as a path from the repository's top `top`, `.` for the whole tree; `None` when it
+/// cannot be read as one, a row then judged again.
+fn in_repo(file: &str, top: &str) -> Option<String> {
+    let file = if file.is_empty() {
+        "."
+    } else {
+        file.trim_end_matches('/')
+    };
+    if file == "." {
+        return Some(".".into());
+    }
+    crate::anchor::within(file, top)
+}
+
 /// Whether `path`, as git names it, lies at or under `file`, `.` for the whole tree.
 fn under(path: &str, file: &str) -> bool {
     file == "." || path == file || path.strip_prefix(file).is_some_and(|r| r.starts_with('/'))
@@ -70,7 +85,8 @@ fn under(path: &str, file: &str) -> bool {
 /// The places in `ledger` of the `covered` rows whose cover may be carried without an adjudicator:
 /// each names its rule and the digest of what was judged, its finding is a lens's or Clippy's, and
 /// its file and the lint configuration are unchanged since the prior round's `head`, the working
-/// tree included — a file git does not track yet counts as a change; none when git cannot tell.
+/// tree included — a file git does not track yet counts as a change, and a row whose file is no
+/// path in the repository is not carried; none when git cannot tell.
 /// One look at the lint configuration and one at the rows' files, whatever their number.
 pub(super) fn quiet(cwd: &Path, head: &str, ledger: &[LedgerRow]) -> BTreeSet<usize> {
     let rows: Vec<(usize, &str)> = ledger
@@ -80,16 +96,7 @@ pub(super) fn quiet(cwd: &Path, head: &str, ledger: &[LedgerRow]) -> BTreeSet<us
             r.disposition == "covered" && !r.covered_by.is_empty() && !r.rule_basis.is_empty()
         })
         .filter(|(_, r)| watched(r))
-        .map(|(i, r)| {
-            (
-                i,
-                if r.file.is_empty() {
-                    "."
-                } else {
-                    r.file.as_str()
-                },
-            )
-        })
+        .map(|(i, r)| (i, r.file.as_str()))
         .collect();
     if rows.is_empty() || head.is_empty() || head.starts_with('-') {
         return BTreeSet::new();
@@ -100,7 +107,12 @@ pub(super) fn quiet(cwd: &Path, head: &str, ledger: &[LedgerRow]) -> BTreeSet<us
     if changed(&top, head, &LINT_CONFIG).is_none_or(|c| !c.is_empty()) {
         return BTreeSet::new();
     }
-    let files: Vec<&str> = rows.iter().map(|(_, f)| *f).collect();
+    let root = top.to_string_lossy();
+    let rows: Vec<(usize, String)> = rows
+        .into_iter()
+        .filter_map(|(i, f)| Some((i, in_repo(f, &root)?)))
+        .collect();
+    let files: Vec<&str> = rows.iter().map(|(_, f)| f.as_str()).collect();
     let Some(touched) = changed(&top, head, &files) else {
         return BTreeSet::new();
     };

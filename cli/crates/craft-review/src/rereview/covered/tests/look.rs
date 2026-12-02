@@ -44,3 +44,44 @@ fn each_row_is_judged_by_its_own_file_in_one_look() {
     ];
     assert_eq!(quiet(t.path(), &head, &rows), [1, 5].into());
 }
+
+#[test]
+fn a_rows_file_is_read_from_the_repositorys_top_however_it_is_spelled() {
+    let (t, head) = repo();
+    let top = super::git(t.path(), &["rev-parse", "--show-toplevel"]);
+    write(t.path(), "src/a.rs", "1\n");
+    let rows = [
+        covered("./src/a.rs"),
+        covered("src/"),
+        covered(&format!("{top}/src/a.rs")),
+        covered("./src/b.rs"),
+        covered(&format!("{top}/src/b.rs")),
+        covered("sub/"),
+    ];
+    assert_eq!(quiet(t.path(), &head, &rows), [3, 4, 5].into());
+}
+
+#[test]
+fn a_row_outside_the_repository_is_judged_again_and_spares_the_rest() {
+    let (t, head) = repo();
+    let rows = [
+        covered("../elsewhere.rs"),
+        covered("/nowhere/src/b.rs"),
+        covered(":(glob)**"),
+        covered("src/b.rs"),
+    ];
+    assert_eq!(quiet(t.path(), &head, &rows), [3].into());
+}
+
+#[test]
+fn a_file_renamed_away_is_a_change() {
+    let (t, head) = repo();
+    super::git(t.path(), &["mv", "src/a.rs", "src/z.rs"]);
+    // Both names in one look: git would pair them as a rename and print only the new one.
+    let rows = [
+        covered("src/a.rs"),
+        covered("src/z.rs"),
+        covered("src/b.rs"),
+    ];
+    assert_eq!(quiet(t.path(), &head, &rows), [2].into());
+}
