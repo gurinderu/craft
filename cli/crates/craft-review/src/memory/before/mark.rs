@@ -12,7 +12,7 @@ pub(crate) const SKIPPED: &str = "skipped";
 
 /// `aside`, finding `f` with its record's note appended to its rationale, marked as set aside
 /// before verification, `why` naming the record and the reason. The note is kept as the exact
-/// text appended, so the round that reopens it takes that out and nothing else (`memoryNote`).
+/// text appended, so the round that reopens it takes that out and nothing else (`setAsideNote`).
 pub(super) fn skipped(f: &Value, aside: Value, why: &str) -> Value {
     let rationale = |v: &Value| {
         v.get("why")
@@ -27,7 +27,7 @@ pub(super) fn skipped(f: &Value, aside: Value, why: &str) -> Value {
         o.insert("priorTier".into(), Value::from(SKIPPED));
         o.insert("verifySkipped".into(), Value::from(why));
         if !note.is_empty() {
-            o.insert("memoryNote".into(), Value::from(note));
+            o.insert("setAsideNote".into(), Value::from(note));
         }
     }
     aside

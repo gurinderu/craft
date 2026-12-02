@@ -18,7 +18,7 @@ const SET_ASIDE_MARKS: [&str; 6] = [
     "coveredBy",
     "ruleBasis",
     "deferral",
-    "memoryNote",
+    "setAsideNote",
 ];
 
 /// `why` without `note`, the exact text the memory appended to it when it set the finding aside:
@@ -51,7 +51,7 @@ pub(crate) fn take(chain: &mut Chain) -> (Vec<Value>, Option<String>) {
             }
             o.insert(
                 "why".into(),
-                Value::from(without_note(&p.row.why, &p.row.memory_note)),
+                Value::from(without_note(&p.row.why, &p.row.set_aside_note)),
             );
         }
         p.fate = Fate::Reverify;

@@ -68,8 +68,8 @@ fn a_finding_set_aside_keeps_the_exact_note_its_record_appended() {
             " · COVERED BY PROJECT RULE: unwrap is fine",
         ),
     ] {
-        assert!(row.memory_note.starts_with(opening), "{row:?}");
-        assert_eq!(row.why, format!("w{}", row.memory_note));
+        assert!(row.set_aside_note.starts_with(opening), "{row:?}");
+        assert_eq!(row.why, format!("w{}", row.set_aside_note));
     }
 }
 

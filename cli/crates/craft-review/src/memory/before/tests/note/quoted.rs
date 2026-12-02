@@ -21,10 +21,10 @@ fn a_mark_quoting_the_whole_note_keeps_its_copy() {
         (decided("1 is intended"), " — fix incomplete: it still says"),
         (covered(rule()), " (reopened: it quotes"),
     ] {
-        let mark = format!("{opening}{}", row.memory_note);
+        let mark = format!("{opening}{}", row.set_aside_note);
         let marks = [mark.as_str()];
         let why = reopened(row.clone(), &marks);
         assert_eq!(why, marked("w", &marks), "{row:?}");
-        assert_eq!(why.matches(row.memory_note.as_str()).count(), 1, "{why}");
+        assert_eq!(why.matches(row.set_aside_note.as_str()).count(), 1, "{why}");
     }
 }
