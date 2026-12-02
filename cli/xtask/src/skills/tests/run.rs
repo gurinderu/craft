@@ -13,6 +13,7 @@ use super::super::run;
 
 mod entry;
 mod planted;
+mod routes;
 use crate::cli::{FAILED, PASSED, USAGE};
 use crate::scratch::{Ran, dir, put, run as check};
 
