@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use regex::Regex;
 use tree_sitter::Parser;
 
-use super::super::launch::{AGENT_KEYS, known, literal, named, sites};
+use super::super::launch::{AGENT_KEYS, known, literal, literal_bindings, named, sites};
 use super::launch::{engines, root};
 
 #[test]
@@ -18,6 +18,14 @@ fn every_engine_property_naming_a_plugin_agent_is_an_agent_type_key_the_check_re
     let mut used = BTreeSet::new();
     for (_, src) in engines() {
         let tree = parser.parse(&src, None).unwrap();
+        // A name bound once to a literal is that literal, as the check reads it (`SERVICE_AGENT_TYPE`).
+        let bound = literal_bindings(tree.root_node(), &src);
+        let named_by = |v: tree_sitter::Node<'_>| {
+            literal(v, &src).or_else(|| match bound.get(src.get(v.byte_range())?)?.as_slice() {
+                [Some(only)] if v.kind() == "identifier" => Some(only.clone()),
+                _ => None,
+            })
+        };
         let mut stack = vec![tree.root_node()];
         while let Some(n) = stack.pop() {
             stack.extend(named(n));
@@ -26,7 +34,7 @@ fn every_engine_property_naming_a_plugin_agent_is_an_agent_type_key_the_check_re
             else {
                 continue;
             };
-            let names_agent = literal(value, &src).and_then(|v| {
+            let names_agent = named_by(value).and_then(|v| {
                 v.strip_prefix(&format!("{}:", known.plugin))
                     .map(|a| known.agents.contains(a))
             });
