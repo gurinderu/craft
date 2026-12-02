@@ -2,6 +2,7 @@
 // with its fields, and anything else — not read, not JSON, an ending it does not name, or one off its form — as none.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { recoveredOf } from './cli-step-recover.mjs'
 
 /** @param {unknown} v */
@@ -40,4 +41,22 @@ test('an output that names no ending it knows, or one off its form, is none', ()
     ran({ step: {} }),
   ])
     assert.equal(recoveredOf(got), null, JSON.stringify(got))
+})
+
+/** @typedef {{ name: string, kind: string, printed: Record<string, unknown> }} ParityCase */
+/** The endings the binary prints (content/parity/recover-endings.json, written by cli/bin/craft/src/recover/tests/parity.rs). */
+const PARITY = /** @type {{ cases: ParityCase[] }} */ (JSON.parse(readFileSync(new URL('../../content/parity/recover-endings.json', import.meta.url), 'utf8')))
+
+test('each ending the binary prints is read, every field taken as the binary printed it', () => {
+  const endings = new Set()
+  for (const c of PARITY.cases) {
+    const read = recoveredOf(ran(c.printed))
+    assert.ok(read, `${c.name}: read`)
+    endings.add(read.ending)
+    for (const [field, value] of Object.entries(read)) assert.deepEqual(value, c.printed[field], `${c.name}: ${field}`)
+    // The run and the record's cause are the binary's to keep; every other field it prints the driver reads.
+    const unread = Object.keys(c.printed).filter(f => !(f in read) && f !== 'run' && f !== 'cause')
+    assert.deepEqual(unread, [], `${c.name}: printed but not read`)
+  }
+  assert.deepEqual([...endings].sort(), ['finished', 'stopped', 'unknown', 'unread', 'unrecorded'], 'every ending has its example')
 })

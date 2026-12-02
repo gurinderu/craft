@@ -489,7 +489,8 @@ file unfinished records for all three kinds through Rust; `integrations/shared/c
 command adapter for their sandboxed drivers. `bin/craft/src/recover.rs` and `recover/` (`craft <kind> recover`) decide
 how a run ended whose step such a driver lost — its status read in-process, a record filed again or filed INCOMPLETE for
 the cause the binary chooses from the driver's flags (`unfinished/cause.rs`), an unreadable status answered unknown —
-and print that ending, which `integrations/shared/cli-step-recover.mjs` reads; `bin/craft/tests/recover.rs` runs it
+and print that ending, which `integrations/shared/cli-step-recover.mjs` reads, the two held together by
+`content/parity/recover-endings.json` (written by `bin/craft/src/recover/tests/parity.rs`); `bin/craft/tests/recover.rs` runs it
 through the binary. `bin/craft/tests/start_fold.rs` exercises a stopped review's record
 folding into its resumed final record through the actual binary and store.
 Audit task criteria are bound at dispatch by `cli/crates/craft-audit/src/prompts/rubric.rs`:

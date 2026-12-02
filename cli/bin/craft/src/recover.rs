@@ -12,7 +12,8 @@
 //! too), `stopped` (`cause`, `standing`, `phase`, `gateCut`, `filed` as `unfinished` prints it) and
 //! `unknown` (`cause`, `failure`). A `stopped` ending's `cause` is the cause this call files, or
 //! would have filed: when an earlier recovery filed the stop, that record stands (`filed.filed`
-//! false) and keeps its own cause.
+//! false) and keeps its own cause. Held in step with the JavaScript reader by
+//! `content/parity/recover-endings.json`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
