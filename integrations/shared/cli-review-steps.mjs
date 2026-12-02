@@ -18,8 +18,9 @@ import { runClock } from './cli-review-clock.mjs'
 import { VALUE_REFUSED_CLASS, argumentProblem, viaName } from './cli-review-keys.mjs'
 import { readOptions } from './cli-review-options.mjs'
 import { MAX_ROUNDS, commentCommand, recoverCommand, startCommand, submitCommand } from './cli-review-commands.mjs'
-import { STOPPED, argumentRefused, finishedStep, hostLogOf, isObject, readStep } from './cli-review-step.mjs'
-import { briefOf, endingUnread, unrecordedWhy } from './cli-review-ended.mjs'
+import { STOPPED, argumentRefused, hostLogOf, isObject, readStep } from './cli-review-step.mjs'
+import { endingUnread } from './cli-review-ended.mjs'
+import { endedAs } from './cli-review-recovered.mjs'
 import { recoveredOf } from './cli-step-recover.mjs'
 import { harnessRefused, harnessStop } from './cli-review-refusal.mjs'
 import { gateAnswer, gateCommand, gateShell } from './cli-review-gate.mjs'
@@ -158,7 +159,7 @@ function stoppedAt(standing, read, run, bin) {
 /** @typedef {import('./cli-review-ended.mjs').Brief} Brief */
 /** @typedef {import('./cli-review-stop.mjs').Why} Why */
 /** @typedef {{ finished: Finished } | { stopped: string, why: Why } | { unknown: string } | { unrecorded: string } | { unread: Brief } | { refused: string }} Ending  stopped: why the run stopped, and how its record is filed; refused: the binary's start refused an argument, before any work; unknown: recovery failed without establishing completion; unrecorded: the binary finished the run but left nothing to file its record from; unread: the binary ended it, but only its brief status could be read */
-/** @typedef {{ finished: Finished } | { unrecorded: string } | { standing: string, why: Why } | { unread: Brief } | { failed: string }} Recovery  standing: where the run the binary did not end stands ('' unsaid), and how its record is filed */
+/** @typedef {import('./cli-review-recovered.mjs').Recovery} Recovery */
 /** @typedef {ReturnType<typeof cliRecorder>} Recorder */
 /** @typedef {import('./cli-step-loop.mjs').Rounds<Exclude<Step, Finished>, Finished, Ending>} Rounds  the review's part of the step rounds */
 
@@ -486,7 +487,8 @@ async function afterLost(sb, bin, run, serve, recorder, read) {
   const why = stopRead(read, sb.limit.seen())
   if ('failed' in truth) return { unknown: `${stoppedAt('', why, run, bin)}\n\nStatus recovery failed: ${truth.failed}` }
   if (!('standing' in truth)) return truth
-  return { stopped: stoppedAt(truth.standing, why, run, bin), why: truth.why }
+  // A run the binary holds stopped stands in its stop's own words, not in what the driver saw of the lost step.
+  return { stopped: stoppedAt(truth.standing, truth.stop ? { error: truth.stop } : why, run, bin), why: truth.why }
 }
 
 /**
@@ -514,51 +516,4 @@ async function recovered(sb, bin, run, serve, recorder, seen) {
   // The binary could not establish the run's ending: the command that said so is named (realm @nick/craft, node #731).
   if (v?.ending === 'unknown') return { failed: `\`${cmd}\`: ${v.failure}` }
   return endedAs(sb, recorder, v) ?? { standing: '', why: { lost: 'step', ...seen, limit: sb.limit.seen() || seen.limit } }
-}
-
-/**
- * The run as the binary's recovery says it ended, null when it printed none or its ending is off its form.
- * @param {Watched} sb @param {Pick<Recorder, 'heard' | 'told'>} recorder
- * @param {import('./cli-step-recover.mjs').Recovered | null} v @returns {Recovery | null}
- */
-function endedAs(sb, recorder, v) {
-  if (!v) return null
-  if (v.ending === 'finished') return finishedAs(sb, recorder, v.step)
-  if (v.ending === 'unread') return unreadAs(sb, recorder, v.brief) ?? heldAs(v.brief)
-  if (v.ending === 'unrecorded') return { unrecorded: unrecordedWhy(v) }
-  if (v.ending === 'stopped') return { standing: v.standing, why: { filed: v.filed } }
-  return { failed: v.failure }
-}
-
-/**
- * A run the binary holds stopped, read only by its brief status, which names no verdict of its own: it stands where
- * it stopped, to be resumed, and nothing is filed again — its stop is the binary's; null for any other brief status.
- * @param {Record<string, unknown>} brief @returns {Recovery | null}
- */
-const heldAs = brief => (brief['stopped'] === true && brief['done'] !== true ? { standing: '', why: { filed: { filed: false, lost: [] } } } : null)
-
-/**
- * A run the binary ended, its finished step heard; null when the step is off its form.
- * @param {Watched} sb @param {Pick<Recorder, 'heard'>} recorder @param {Record<string, unknown>} step @returns {Recovery | null}
- */
-function finishedAs(sb, recorder, step) {
-  const read = finishedStep(step)
-  if ('error' in read) return null
-  sb.log(`the run's last step could not be read; the binary says it ended: ${read.step.verdict}`)
-  recorder.heard(read.step)
-  return { finished: read.step }
-}
-
-/**
- * A run the binary ended, read only by its brief status: its telemetry's lost writes and waiting parts told; null when
- * the brief status names no run, report or verdict.
- * @param {Watched} sb @param {Pick<Recorder, 'told'>} recorder @param {Record<string, unknown>} brief @returns {Recovery | null}
- */
-function unreadAs(sb, recorder, brief) {
-  const ended = briefOf(brief)
-  if (!ended) return null
-  sb.log(`the run's last step and status could not be read whole; the binary's brief status says it ended: ${ended.verdict}`)
-  const waiting = ended.pending ? [`the records of ${ended.pending} stopped part(s) of the run — not landed yet; a resume sends them again`] : []
-  recorder.told([...ended.lost, ...waiting])
-  return { unread: ended }
 }

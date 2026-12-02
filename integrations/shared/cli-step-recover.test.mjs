@@ -47,14 +47,16 @@ test('an output that names no ending it knows, or one off its form, is none', ()
 /** The endings the binary prints (content/parity/recover-endings.json, written by cli/bin/craft/src/recover/tests/parity.rs). */
 const PARITY = /** @type {{ cases: ParityCase[] }} */ (JSON.parse(readFileSync(new URL('../../content/parity/recover-endings.json', import.meta.url), 'utf8')))
 
-test('each ending the binary prints is read, every field taken as the binary printed it', () => {
+// Only the reader's top-level copy is held here: an `unread` brief status or a `finished` step passes through whole, so
+// its nested fields are held where the drivers act on them (integrations/shared/cli-step-recover-drivers.test.mjs).
+test('each ending the binary prints is read, every top-level field taken as the binary printed it', () => {
   const endings = new Set()
   for (const c of PARITY.cases) {
     const read = recoveredOf(ran(c.printed))
     assert.ok(read, `${c.name}: read`)
     endings.add(read.ending)
     for (const [field, value] of Object.entries(read)) assert.deepEqual(value, c.printed[field], `${c.name}: ${field}`)
-    // The run and the record's cause are the binary's to keep; every other field it prints the driver reads.
+    // The run and the record's cause are the binary's to keep; every other top-level field it prints the reader takes.
     const unread = Object.keys(c.printed).filter(f => !(f in read) && f !== 'run' && f !== 'cause')
     assert.deepEqual(unread, [], `${c.name}: printed but not read`)
   }
