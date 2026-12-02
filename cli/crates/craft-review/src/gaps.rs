@@ -63,6 +63,16 @@ pub fn none_allowed(profile: &str, files: &[String]) -> String {
     )
 }
 
+/// `profile`'s contract lens, which the reviewer's allowed list names, on a part it left with no
+/// other lens (realm @nick/craft, node #844): it runs beside a part's lenses, never alone.
+#[must_use]
+pub fn contract_alone(profile: &str) -> String {
+    entry(
+        &format!("{profile} contract lens the reviewer's allowed list names"),
+        "not run: no ordinary lens runs on this part, and the contract lens runs only beside them",
+    )
+}
+
 /// Why a critic follow-up lens is named as not having answered.
 pub(crate) const CRITIC_DEAD: &str =
     "dispatched and returned no findings (died, or answered off-schema)";

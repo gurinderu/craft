@@ -9,15 +9,16 @@ use crate::state::Track;
 
 /// Composes `track`'s plan, the plan of `p`, as `ctx` says, `optional` the lenses the run bought,
 /// `units` whether unit mode runs the contract lens on its units: the notes of what gave way, and
-/// the coverage gap of a part the list left with no lens — no lens round goes to it.
+/// the coverage gaps of a part the list left with no lens — no lens round goes to it, nor the
+/// contract lens the list names.
 pub(crate) fn plan_of(
     track: &mut Track,
     p: &Profile,
     ctx: &PromptContext,
     (optional, units): (&[String], bool),
-) -> (Vec<String>, Option<String>) {
+) -> (Vec<String>, Vec<String>) {
     let mut notes = Vec::new();
-    let mut gap = None;
+    let mut gap = Vec::new();
     let Some(plan) = track.plan.as_mut() else {
         return (notes, gap);
     };
@@ -31,13 +32,16 @@ pub(crate) fn plan_of(
         // The contract lens runs beside the plan's first round, not in it: cut, or would be, all
         // the same.
         let contract = super::allow::CONTRACT;
-        let cut = units && !allowed.names(&p.id, contract);
-        if let Some(a) = plan.allowed.as_mut().filter(|_| cut) {
+        let named = allowed.names(&p.id, contract);
+        if let Some(a) = plan.allowed.as_mut().filter(|_| units && !named) {
             a.cut.push(contract.to_owned());
         }
         if emptied {
             track.dry = true;
-            gap = Some(crate::gaps::none_allowed(&p.id, &track.files));
+            gap.push(crate::gaps::none_allowed(&p.id, &track.files));
+            if units && named {
+                gap.push(crate::gaps::contract_alone(&p.id));
+            }
         }
     }
     let composition = listed_only(&ctx.composition, ctx.allowed.as_ref());

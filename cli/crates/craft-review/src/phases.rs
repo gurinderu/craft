@@ -256,6 +256,11 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
 /// Hands out the next lens round, of every track still live; after the last, ends the rounds.
 fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
     if !run.tracks.iter().any(state::Track::live) {
+        if extra::alone(run) {
+            run.tasks = extra::tasks(run)?;
+            run.phase = Phase::Lenses;
+            return Ok(());
+        }
         return end_rounds(dir, run, profiles);
     }
     run.rounds.round += 1;

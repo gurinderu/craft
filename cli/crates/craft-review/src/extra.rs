@@ -108,6 +108,13 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
     })
 }
 
+/// Whether the reviewers the reviewer's allowed list names are still to run with no lens round to
+/// run beside, the list having left every part with no lens: they run alone, as a lens the list
+/// names never silently disappears (realm @nick/craft, node #844).
+pub(crate) fn alone(run: &RunState) -> bool {
+    run.context.allowed.is_some() && !run.extra.reached && !run.extra.agents.is_empty()
+}
+
 /// Each extra lens's task beside the first round, told what the pool holds and the rule files of
 /// the first profile's plan; marks the lenses reached.
 ///
