@@ -34,6 +34,7 @@ const OPENINGS: [&str; 5] = [REOPENED, RULE_LET_GO, DEFERRAL_RELEASED, MARK, MOR
 pub(crate) fn opens_mark(s: &str) -> bool {
     SUFFIXES.iter().chain(&OPENINGS).any(|m| s.starts_with(m))
 }
+
 /// How many absorbed sites a prior names before the rest become a count, as `ABSORBED_MAX`.
 const ABSORBED_MAX: usize = 3;
 /// The caps of an absorbed site's path and title, as `ABSORB_FILE_MAX` and `ABSORB_TITLE_MAX`.

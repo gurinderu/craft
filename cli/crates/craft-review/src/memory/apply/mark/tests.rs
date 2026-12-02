@@ -149,6 +149,26 @@ fn notes_and_marks_interleaved_as_rounds_put_them_lose_only_the_notes() {
 }
 
 #[test]
+fn a_note_closes_on_its_own_kind_and_a_one_word_id() {
+    for inner in ["(rule )", "(rule a b)", "(rule a(b)", "(decision x)"] {
+        let why = format!("w · COVERED BY PROJECT RULE: t {inner} — fix incomplete: y (rule r)");
+        assert_eq!(without_notes(&why), "w", "{inner}");
+    }
+}
+
+#[test]
+fn a_note_followed_by_no_round_mark_ends_at_its_first_closing_and_one_unclosed_runs_to_the_end() {
+    assert_eq!(
+        without_notes(&format!("w · {NOTE} [metrics: x]")),
+        "w [metrics: x]"
+    );
+    assert_eq!(
+        without_notes("w · REJECTED BEFORE: r — fix incomplete: y"),
+        "w"
+    );
+}
+
+#[test]
 fn a_questions_pull_requests_and_scope_ride_its_deferral_and_none_is_written_without_them() {
     let pr = Pull {
         repo: "owner/repo".into(),
