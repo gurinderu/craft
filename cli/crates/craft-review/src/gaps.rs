@@ -41,6 +41,28 @@ pub fn runbook_unread(named: &str, why: &str) -> String {
     )
 }
 
+/// At most this many of a part's files a gap names, the rest counted.
+const FILES_NAMED: usize = 10;
+
+/// `profile`'s part, `files`, which the reviewer's allowed list left with no lens (realm
+/// @nick/craft, node #844): no lens read it.
+#[must_use]
+pub fn none_allowed(profile: &str, files: &[String]) -> String {
+    let mut named = files
+        .iter()
+        .take(FILES_NAMED)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if files.len() > FILES_NAMED {
+        named.push_str(&format!(" and {} more", files.len() - FILES_NAMED));
+    }
+    entry(
+        &format!("{profile} part the reviewer's allowed list left with no lens"),
+        &format!("NOT reviewed by any lens: {named}"),
+    )
+}
+
 /// Why a critic follow-up lens is named as not having answered.
 pub(crate) const CRITIC_DEAD: &str =
     "dispatched and returned no findings (died, or answered off-schema)";

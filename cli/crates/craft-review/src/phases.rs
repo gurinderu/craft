@@ -226,14 +226,9 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
             changed_lines: track.changed_lines,
             project: &run.context.project,
         }));
-        if let Some(plan) = track.plan.as_mut() {
-            let mut asked = crate::optional::bought(p, &run.optional);
-            if run.context.strict {
-                asked.push("maintainability".into());
-            }
-            let gave_way = crate::composition::hold(plan, &run.context.composition, &p.id, &asked);
-            run.notes.extend(gave_way);
-        }
+        let (gave_way, gap) = crate::composition::plan_of(track, p, &run.context, &run.optional);
+        run.notes.extend(gave_way);
+        run.capped.extend(gap);
     }
     // A lens the plan would run that could not look is a coverage gap, named once, under Not run;
     // one no plan picked leaves none.

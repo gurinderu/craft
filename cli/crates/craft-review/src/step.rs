@@ -23,6 +23,7 @@ use crate::state::{self, Phase, RunState, STATE_VERSION, Track};
 use crate::stop;
 use crate::units;
 
+mod allowed;
 mod answers;
 mod open;
 mod options;

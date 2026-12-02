@@ -53,6 +53,10 @@ pub struct Plan {
     /// The lenses the reviewer's profile turned off ([`crate::composition`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profile_off: Vec<String>,
+    /// What the reviewer's allowed list made of the plan ([`crate::composition::allow`]); `None`
+    /// with no list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<crate::composition::allow::PlanCut>,
 }
 
 impl Plan {
@@ -269,6 +273,7 @@ pub fn plan(input: PlanInput<'_>) -> Plan {
         metrics_dropped: Vec::new(),
         signal_skipped: Vec::new(),
         profile_off: Vec::new(),
+        allowed: None,
         data_skipped: Vec::new(),
         data_files: Vec::new(),
     };

@@ -42,6 +42,12 @@ pub fn scout_prompt(
         )?,
     };
     let json = |v: Vec<String>| serde_json::to_string(&v).unwrap_or_default();
+    // The scout chooses among the lenses the reviewer's allowed list names alone (realm
+    // @nick/craft, node #844).
+    let allowed = |l: &&crate::profile::Lens| {
+        crate::composition::allow::admits(ctx.allowed.as_ref(), &profile.id, &l.id)
+    };
+    let roster = profile.lenses.iter().filter(allowed);
     let is_library = if profile.uses_library {
         "true if this is a published library (has `[lib]`/looks publishable) — best effort."
     } else {
@@ -55,10 +61,10 @@ pub fn scout_prompt(
             ("base", format!("`{}`", flatten(Some(&Value::String(ctx.base.clone()))))),
             ("globs", globs),
             ("sizeStep", size_step),
-            ("lenses", json(profile.roster())),
+            ("lenses", json(roster.clone().map(|l| l.id.clone()).collect())),
             ("safetyLens", profile.safety_lens.clone()),
             ("securityHints", profile.security_hints.clone()),
-            ("conditionalLenses", json(profile.lenses.iter().filter(|l| l.conditional).map(|l| l.id.clone()).collect())),
+            ("conditionalLenses", json(roster.filter(|l| l.conditional).map(|l| l.id.clone()).collect())),
             ("scoutRules", content::text(&profile.scout_rules)?),
             ("strict", strict_line(ctx)?),
             ("isLibrary", is_library.into()),

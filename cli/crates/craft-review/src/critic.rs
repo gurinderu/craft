@@ -20,6 +20,8 @@ use crate::state::{RunState, Task, TaskKind, TaskState, finding_profile};
 
 mod admit;
 #[cfg(test)]
+mod allowed_tests;
+#[cfg(test)]
 mod marks_tests;
 #[cfg(test)]
 mod metrics_tests;
@@ -67,7 +69,8 @@ fn in_scope(plan: &Plan) -> bool {
 /// is no candidate while the run's code-metrics index is not ready (`metrics`), picked or not:
 /// nothing it would read is there; nor is a lens that reads nothing of the profile's part `files`,
 /// a per-file lens over a part of nothing but data. A lens held back for want of its diff signal is
-/// one (realm @nick/craft, node #625); one the reviewer's profile turned off is not (node #644).
+/// one (realm @nick/craft, node #625); one the reviewer's profile turned off is not (node #644),
+/// nor one its allowed list leaves out (node #844).
 pub(crate) fn candidates(
     profile: &Profile,
     plan: &Plan,
@@ -84,6 +87,8 @@ pub(crate) fn candidates(
                 // The reviewer's profile turned it off: no critic buys it back (realm
                 // @nick/craft, node #644).
                 && !plan.profile_off.contains(l)
+                // Nor one the reviewer's allowed list does not name (node #844).
+                && plan.allowed.as_ref().is_none_or(|a| a.widened || a.listed.contains(l))
                 && !profile.reads_nothing(l, files)
                 && !no_index.contains(l)
         })

@@ -317,6 +317,16 @@ fn held_back(plan: &crate::plan::Plan, whose: &str, out: &mut String) {
     for (names, why) in lines.into_iter().filter(|(n, _)| !n.is_empty()) {
         out.push_str(&format!("{why}{whose}: {}.\n", names.join(", ")));
     }
+    // What the plan would have run that the reviewer's allowed list cut (realm @nick/craft, node
+    // #844), or would have cut but for `--all-lenses`.
+    if let Some(a) = plan.allowed.as_ref().filter(|a| !a.cut.is_empty()) {
+        let why = if a.widened {
+            "Run by `--all-lenses`, though the reviewer's allowed list would cut them"
+        } else {
+            "Cut by the reviewer's allowed list"
+        };
+        out.push_str(&format!("{why}{whose}: {}.\n", a.cut.join(", ")));
+    }
 }
 
 /// The findings the verdict stands on: the priors going against memory and every settled finding

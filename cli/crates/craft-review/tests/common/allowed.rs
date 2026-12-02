@@ -1,0 +1,38 @@
+//! A run started with the reviewer's allowed lenses (realm @nick/craft, node #844), and what its
+//! state says.
+#![allow(dead_code, reason = "each test crate uses its own part of these")]
+
+use std::path::{Path, PathBuf};
+
+use craft_review::step::{self, StartOptions};
+use serde_json::Value;
+
+/// A run over `repo` started with `allowed` and as `with` sets the rest: its directory and the
+/// start's step.
+pub fn start(
+    repo: &Path,
+    out: &Path,
+    allowed: Option<&[&str]>,
+    with: impl FnOnce(StartOptions) -> StartOptions,
+) -> (PathBuf, Value) {
+    let s = step::start(&with(StartOptions {
+        allowed: allowed.map(|a| a.iter().map(|l| (*l).to_owned()).collect()),
+        ..super::opts(repo, out)
+    }))
+    .unwrap();
+    (out.join("run"), s)
+}
+
+pub fn state(run: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap()).unwrap()
+}
+
+pub fn notes(state: &Value) -> String {
+    state["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join("\n")
+}

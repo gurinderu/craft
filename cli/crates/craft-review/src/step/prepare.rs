@@ -73,6 +73,7 @@ pub(super) fn prepare(
     run: &mut RunState,
 ) {
     compose(opts, profiles, run);
+    super::allowed::read(opts, profiles, run);
     properties(opts, run);
     let taking_part = |p: &&Profile| run.tracks.iter().any(|t| t.profile == p.id);
     let metrics = profiles.iter().filter(taking_part).any(complexity::wanted);

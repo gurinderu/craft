@@ -5,7 +5,9 @@
 //! report. The security lens and a profile's safety lens are never touched, the concurrency lens is
 //! never off (held to the first round, it is taken): a composition breaking either is refused
 //! whole. A run started with `--all-lenses` (the release's full review) takes no composition and
-//! says so, and so rechecks what a reviewer turned off.
+//! says so, and so rechecks what a reviewer turned off. Where the profile holds an allowed list
+//! ([`allow`], node #844), it is the whole composition: these states hold over the lenses it names,
+//! and `off` still turns a listed lens off.
 
 use std::num::NonZeroU32;
 
@@ -46,6 +48,9 @@ pub enum Refused {
     /// The concurrency lens turned off.
     #[error("{0}: the concurrency lens is held to the first round at most")]
     ConcurrencyOff(String),
+    /// A lens the allowed list names twice ([`allow`]).
+    #[error("{0}: named twice")]
+    Twice(String),
 }
 
 /// The composition a run applies: each lens qualified by its profile, `rust:money`.
@@ -140,9 +145,12 @@ pub fn apply(profiles: &mut [Profile], c: &Composition) {
     }
 }
 
+pub mod allow;
 pub mod candidates;
 mod hold;
+mod track;
 pub(crate) use hold::hold;
+pub(crate) use track::plan_of;
 
 #[cfg(test)]
 mod tests;
