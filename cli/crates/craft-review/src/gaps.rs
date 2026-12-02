@@ -66,3 +66,19 @@ pub fn none_allowed(profile: &str, files: &[String]) -> String {
 /// Why a critic follow-up lens is named as not having answered.
 pub(crate) const CRITIC_DEAD: &str =
     "dispatched and returned no findings (died, or answered off-schema)";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_left_with_no_lens_names_ten_files_and_counts_the_rest() {
+        let files = |n: usize| (0..n).map(|i| format!("f{i}.rs")).collect::<Vec<_>>();
+        let ten = none_allowed("rust", &files(10));
+        assert!(ten.ends_with("f8.rs, f9.rs"), "{ten}");
+        let eleven = none_allowed("rust", &files(11));
+        assert!(eleven.ends_with("f9.rs and 1 more"), "{eleven}");
+        assert!(!eleven.contains("f10.rs"));
+        assert!(none_allowed("rust", &files(1)).contains("NOT reviewed by any lens: f0.rs"));
+    }
+}

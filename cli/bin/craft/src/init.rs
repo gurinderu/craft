@@ -12,8 +12,8 @@
 //! lenses it offers to hold or turn off, `--write --lens` records what the reviewer confirmed
 //! ([`lenses`]); the allowed lenses (node #844), the whole composition of an ordinary review:
 //! `--propose` prints every lens of every profile and the list held, `--write --allow` replaces it,
-//! `--no-allow` removes it, neither keeps it ([`allowed`]); beside it the `[mutants]` section, shown as held and written by `--mutants` and
-//! `--mutants-budget` ([`mutants`]); and the `[project]` properties, offered from the repository's
+//! `--no-allow` removes it, neither keeps it ([`allowed`]); beside it the `[mutants]` section,
+//! shown as held and written by `--mutants` and `--mutants-budget` ([`mutants`]); and the `[project]` properties, offered from the repository's
 //! files and written by `--library`, `--rule`, `--controllers`, `--security-path` and `--contract`
 //! ([`properties`]).
 
