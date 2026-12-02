@@ -14,6 +14,7 @@ fn prior(tier: &str, fate: Fate) -> PriorFinding {
     let mut row = LedgerRow::open(&f);
     row.tier = tier.into();
     row.verify_skipped = "set aside before verification by decision d".into();
+    row.memory_note = format!(" · {NOTE}");
     row.covered_by = "rule-1".into();
     row.rule_basis = "abc".into();
     row.deferral = Some(Deferral {
@@ -67,6 +68,7 @@ fn it_goes_to_verification_as_a_finding_of_its_own_and_leaves_the_priors_ledger(
         "coveredBy",
         "ruleBasis",
         "deferral",
+        "memoryNote",
     ] {
         assert!(found[0].get(k).is_none(), "{k}: {}", found[0]);
     }

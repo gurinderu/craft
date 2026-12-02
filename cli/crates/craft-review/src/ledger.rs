@@ -50,6 +50,11 @@ pub struct LedgerRow {
     /// `tier` is then `skipped`, never `confirmed` nor `unverified`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub verify_skipped: String,
+    /// The exact text the memory appended to `why` setting the row's finding aside before
+    /// verification, so a later round reopening it takes that text out and nothing else (node
+    /// #847); absent on any other row.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub memory_note: String,
 }
 
 /// A question's deferral as a ledger row carries it (`Deferral` in `integrations/shared/ledger-deferral.mjs`).
@@ -142,6 +147,7 @@ impl LedgerRow {
             covered_by: text("coveredBy"),
             rule_basis: text("ruleBasis"),
             verify_skipped: text("verifySkipped"),
+            memory_note: text("memoryNote"),
         }
     }
 
@@ -170,6 +176,7 @@ impl LedgerRow {
                 ("coveredBy", &self.covered_by),
                 ("ruleBasis", &self.rule_basis),
                 ("verifySkipped", &self.verify_skipped),
+                ("memoryNote", &self.memory_note),
             ] {
                 if !v.is_empty() {
                     obj.insert(k.into(), Value::String(v.clone()));
@@ -407,28 +414,42 @@ mod tests {
 
     #[test]
     fn a_covers_rule_its_digest_and_a_skipped_verification_ride_the_row() {
-        let f = json!({"file": "a.rs", "coveredBy": "rule-1", "ruleBasis": "ab", "verifySkipped": "why"});
+        let f = json!({"file": "a.rs", "coveredBy": "rule-1", "ruleBasis": "ab", "verifySkipped": "why",
+                       "memoryNote": " · n (rule r)"});
         let filed = serde_json::to_string(&LedgerRow::open(&f)).unwrap();
         let back: LedgerRow = serde_json::from_str(&filed).unwrap();
         assert_eq!(
-            (&*back.covered_by, &*back.rule_basis, &*back.verify_skipped),
-            ("rule-1", "ab", "why")
+            (
+                &*back.covered_by,
+                &*back.rule_basis,
+                &*back.verify_skipped,
+                &*back.memory_note
+            ),
+            ("rule-1", "ab", "why", " · n (rule r)")
         );
         let host = back.finding();
         assert_eq!(
             (
                 &host["coveredBy"],
                 &host["ruleBasis"],
-                &host["verifySkipped"]
+                &host["verifySkipped"],
+                &host["memoryNote"]
             ),
-            (&json!("rule-1"), &json!("ab"), &json!("why"))
+            (
+                &json!("rule-1"),
+                &json!("ab"),
+                &json!("why"),
+                &json!(" · n (rule r)")
+            )
         );
         let old: LedgerRow =
             serde_json::from_str(r#"{"file":"a.rs","disposition":"covered"}"#).unwrap();
-        assert!(old.covered_by.is_empty() && old.rule_basis.is_empty());
+        assert!(
+            old.covered_by.is_empty() && old.rule_basis.is_empty() && old.memory_note.is_empty()
+        );
         let plain = serde_json::to_value(LedgerRow::default()).unwrap();
         let finding = LedgerRow::default().finding();
-        for k in ["coveredBy", "ruleBasis", "verifySkipped"] {
+        for k in ["coveredBy", "ruleBasis", "verifySkipped", "memoryNote"] {
             assert!(plain.get(k).is_none() && finding.get(k).is_none(), "{k}");
         }
     }

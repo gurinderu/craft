@@ -5,79 +5,6 @@ use craft_store::js::JsStr;
 use serde_json::{Map, Value, json};
 
 use super::{PriorDecision, RecordKind, Scope, matching, or};
-use crate::absorbed::opens_mark;
-
-/// What [`noted`] puts between a finding's rationale and the note it appends.
-const SEP: &str = " · ";
-/// The openings of the notes a record setting a finding aside appends to its rationale: a decision's,
-/// a deferred question's and a project rule's.
-const REJECTED: &str = "REJECTED BEFORE: ";
-const DEFERRED: &str = "KNOWN AND DEFERRED: ";
-pub(in crate::memory) const COVERED: &str = "COVERED BY PROJECT RULE: ";
-
-/// Each note's opening with the kind its closing names, `(decision d)`, `(question q)`, `(rule r)`.
-const NOTES: [(&str, &str); 3] = [
-    (REJECTED, "decision"),
-    (DEFERRED, "question"),
-    (COVERED, "rule"),
-];
-
-/// `why` without the notes records setting its finding aside appended to it, and with the marks
-/// later rounds put around them: the rationale a verifier may judge the finding by afresh, and why
-/// it came back (realm @nick/craft, node #847).
-pub(crate) fn without_notes(why: &str) -> String {
-    let (mut out, mut rest) = (String::new(), why);
-    while let Some((at, end)) = next_note(rest) {
-        out.push_str(rest.get(..at).unwrap_or(""));
-        rest = rest.get(end..).unwrap_or("");
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Where the first note in `s` begins and ends.
-fn next_note(s: &str) -> Option<(usize, usize)> {
-    let (at, kind) = NOTES
-        .iter()
-        .filter_map(|(open, kind)| s.find(&format!("{SEP}{open}")).map(|at| (at, *kind)))
-        .min_by_key(|(at, _)| *at)?;
-    Some((at, at + note_len(s.get(at..)?, kind)))
-}
-
-/// How far the note `s` opens with runs: to the first closing of its `kind` that is followed by
-/// what follows a note in a row set aside unverified — the end, another note, a round's mark — so
-/// neither a closing in its own text nor one a mark echoes ends it; with none, to its first
-/// closing; with no closing, to the end.
-fn note_len(s: &str, kind: &str) -> usize {
-    let ends = closings(s, kind);
-    ends.iter()
-        .copied()
-        .find(|end| follows_note(s.get(*end..).unwrap_or("")))
-        .or_else(|| ends.first().copied())
-        .unwrap_or(s.len())
-}
-
-/// Where each `({kind} <id>)` in `s` ends.
-fn closings(s: &str, kind: &str) -> Vec<usize> {
-    let open = format!(" ({kind} ");
-    s.match_indices(open.as_str())
-        .filter_map(|(at, _)| {
-            let from = at + open.len();
-            let id = s.get(from..)?.find(')')?;
-            let ok = id > 0 && !s.get(from..from + id)?.contains([' ', '(']);
-            ok.then_some(from + id + 1)
-        })
-        .collect()
-}
-
-/// Whether `tail` is what may follow a note: nothing, another note, or a round's mark.
-fn follows_note(tail: &str) -> bool {
-    tail.is_empty()
-        || opens_mark(tail)
-        || NOTES
-            .iter()
-            .any(|(open, _)| tail.strip_prefix(SEP).is_some_and(|t| t.starts_with(open)))
-}
 
 /// The mark a set-aside finding carries (`priorDecisionMark`, `deferralMark`).
 fn mark(d: &PriorDecision) -> String {
@@ -88,12 +15,12 @@ fn mark(d: &PriorDecision) -> String {
     let link = or(&d.link, "no link");
     if d.kind == RecordKind::Question {
         return format!(
-            "{DEFERRED}{} — {who}, {when}, {link} (question {})",
+            "KNOWN AND DEFERRED: {} — {who}, {when}, {link} (question {})",
             d.reason, d.id
         );
     }
     format!(
-        "{REJECTED}{} — {who}, {when}, {link} ({} {})",
+        "REJECTED BEFORE: {} — {who}, {when}, {link} ({} {})",
         d.reason,
         d.kind.label(),
         d.id
@@ -168,7 +95,7 @@ pub(super) fn reraised_note(d: &PriorDecision, why: &str) -> String {
 pub(in crate::memory) fn noted(f: &Value, key: &str, note: &str, extra: &[(&str, Value)]) -> Value {
     let mut o: Map<String, Value> = f.as_object().cloned().unwrap_or_default();
     let was = o.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
-    o.insert(key.into(), Value::from(format!("{was}{SEP}{note}")));
+    o.insert(key.into(), Value::from(format!("{was} · {note}")));
     for (k, v) in extra {
         o.insert((*k).to_owned(), v.clone());
     }
@@ -203,4 +130,38 @@ pub(in crate::memory) fn set_aside(f: &Value, d: &PriorDecision, how: &str, key:
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use serde_json::json;
+
+    use super::{PriorDecision, RecordKind, set_aside};
+    use crate::memory::Pull;
+
+    #[test]
+    fn a_questions_pull_requests_and_scope_ride_its_deferral_and_none_is_written_without_them() {
+        let pr = Pull {
+            repo: "owner/repo".into(),
+            number: 7,
+        };
+        let mut q = PriorDecision {
+            id: "question-abcdef0123".into(),
+            kind: RecordKind::Question,
+            link: "https://github.com/owner/repo/issues/3".into(),
+            scope: "src/net".into(),
+            pulls: vec![pr],
+            ..PriorDecision::default()
+        };
+        let f = json!({"file": "a.rs", "why": "w"});
+        let aside = set_aside(&f, &q, "title", "why");
+        assert_eq!(
+            aside["deferral"]["pulls"],
+            json!([{"repo": "owner/repo", "number": 7}])
+        );
+        assert_eq!(aside["deferral"]["scope"], json!("src/net"));
+        q.pulls.clear();
+        q.scope.clear();
+        let aside = set_aside(&f, &q, "title", "why");
+        assert!(aside["deferral"].get("pulls").is_none(), "{aside}");
+        assert!(aside["deferral"].get("scope").is_none(), "{aside}");
+        assert_eq!(aside["deferral"]["link"], json!(q.link));
+    }
+}

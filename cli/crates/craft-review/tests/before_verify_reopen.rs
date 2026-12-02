@@ -88,8 +88,16 @@ fn a_reopened_finding_no_verifier_judged_holds_no_verdict_until_one_confirms_it(
     assert!(asked.verifiers.contains(TITLE), "{:?}", asked.ids);
     assert_eq!(done["verdict"], json!("Block"), "{}", asked.report);
     assert!(
-        !asked.verifiers.contains("REJECTED BEFORE"),
+        !asked.verifiers.contains("REJECTED BEFORE")
+            && !asked.verifiers.contains("1 is the intended value"),
         "the set-aside note does not reach the verifier: {}",
+        asked.verifiers
+    );
+    assert!(
+        asked
+            .verifiers
+            .contains("(reopened: set aside by the project memory before any verifier judged it"),
+        "the round's mark does: {}",
         asked.verifiers
     );
     let row = done["ledger"]

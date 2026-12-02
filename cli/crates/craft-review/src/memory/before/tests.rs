@@ -9,6 +9,7 @@ use crate::memory::{Memory, PriorDecision, RecordKind};
 use crate::rereview::Chain;
 
 mod digest;
+mod note;
 mod order;
 mod reopened;
 mod reuse;

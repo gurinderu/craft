@@ -10,14 +10,27 @@ use serde_json::Value;
 /// verdict until one confirms it (`rereview::reverify`).
 pub(crate) const SKIPPED: &str = "skipped";
 
-/// `f` marked as set aside before verification, `why` naming the record and the reason.
-pub(super) fn skipped(f: Value, why: &str) -> Value {
-    let mut f = f;
-    if let Some(o) = f.as_object_mut() {
+/// `aside`, finding `f` with its record's note appended to its rationale, marked as set aside
+/// before verification, `why` naming the record and the reason. The note is kept as the exact
+/// text appended, so the round that reopens it takes that out and nothing else (`memoryNote`).
+pub(super) fn skipped(f: &Value, aside: Value, why: &str) -> Value {
+    let rationale = |v: &Value| {
+        v.get("why")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let (was, now) = (rationale(f), rationale(&aside));
+    let note = now.strip_prefix(&was).unwrap_or("").to_owned();
+    let mut aside = aside;
+    if let Some(o) = aside.as_object_mut() {
         o.insert("priorTier".into(), Value::from(SKIPPED));
         o.insert("verifySkipped".into(), Value::from(why));
+        if !note.is_empty() {
+            o.insert("memoryNote".into(), Value::from(note));
+        }
     }
-    f
+    aside
 }
 
 /// The run's notes on what was set aside before verification, `left` how many go on to it; none

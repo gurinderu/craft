@@ -105,7 +105,7 @@ fn decided(f: &Value, plan: Option<&Plan>, prepared: &Prepared) -> Option<Value>
         d.id
     );
     let g = apply::set_aside(f, d, &format!("{} · {why}", sure.how), "why");
-    Some(mark::skipped(g, &why))
+    Some(mark::skipped(f, g, &why))
 }
 
 /// `f` covered by the first rule in force among `rules` naming its tool rule exactly: a gate
@@ -126,5 +126,5 @@ fn tooled(f: &Value, plan: Option<&Plan>, rules: &[&PriorDecision]) -> Option<Va
         r.id
     );
     let g = rules::covered_as(f, r, &why, "why");
-    Some(mark::skipped(basis::stamped(g, r), &why))
+    Some(mark::skipped(f, basis::stamped(g, r), &why))
 }
