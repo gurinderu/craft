@@ -87,7 +87,8 @@ fn under(path: &str, file: &str) -> bool {
 /// its file and the lint configuration are unchanged since the prior round's `head`, the working
 /// tree included — a file git does not track yet counts as a change, and a row whose file is no
 /// path in the repository is not carried; none when git cannot tell.
-/// One look at the lint configuration and one at the rows' files, whatever their number.
+/// One look at the lint configuration and one at the rows' files, whatever their number; none when
+/// no row names a path in the repository.
 pub(super) fn quiet(cwd: &Path, head: &str, ledger: &[LedgerRow]) -> BTreeSet<usize> {
     let rows: Vec<(usize, &str)> = ledger
         .iter()
@@ -104,14 +105,14 @@ pub(super) fn quiet(cwd: &Path, head: &str, ledger: &[LedgerRow]) -> BTreeSet<us
     let Ok(top) = git::toplevel(cwd) else {
         return BTreeSet::new();
     };
-    if changed(&top, head, &LINT_CONFIG).is_none_or(|c| !c.is_empty()) {
-        return BTreeSet::new();
-    }
     let root = top.to_string_lossy();
     let rows: Vec<(usize, String)> = rows
         .into_iter()
         .filter_map(|(i, f)| Some((i, in_repo(f, &root)?)))
         .collect();
+    if rows.is_empty() || changed(&top, head, &LINT_CONFIG).is_none_or(|c| !c.is_empty()) {
+        return BTreeSet::new();
+    }
     let files: Vec<&str> = rows.iter().map(|(_, f)| f.as_str()).collect();
     let Some(touched) = changed(&top, head, &files) else {
         return BTreeSet::new();
