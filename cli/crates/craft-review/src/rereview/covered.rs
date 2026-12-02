@@ -14,47 +14,95 @@ use serde_json::Value;
 use super::Chain;
 use crate::git;
 use crate::ledger::{self, LedgerRow};
+use crate::tool;
 
-/// The paths whose change may change what a lint reports or how a project rule reads it: every
-/// Cargo manifest (its `[lints]` table, the workspace's included), Clippy's own configuration
-/// and Cargo's, whose `rustflags` may set a lint's level.
-pub(crate) const LINT_CONFIG: [&str; 5] = [
+/// The paths whose change may change what Clippy reports or how a project rule reads it: every
+/// Cargo manifest (its `[lints]` table, the workspace's included), Clippy's own configuration,
+/// Cargo's, whose `rustflags` may set a lint's level, and the pinned toolchain, whose Clippy
+/// decides which lints there are.
+pub(crate) const LINT_CONFIG: [&str; 7] = [
     ":(glob)**/Cargo.toml",
     ":(glob)**/clippy.toml",
     ":(glob)**/.clippy.toml",
     ":(glob)**/.cargo/config.toml",
     ":(glob)**/.cargo/config",
+    ":(glob)**/rust-toolchain",
+    ":(glob)**/rust-toolchain.toml",
 ];
 
-/// Whether `file` and the lint configuration are unchanged in `cwd`'s repository since `head`, the
-/// working tree included — a configuration file git does not track yet counts as a change; false
-/// when git cannot tell.
-fn unchanged(cwd: &Path, head: &str, file: &str) -> bool {
-    let Ok(top) = git::toplevel(cwd) else {
-        return false;
-    };
-    if head.is_empty() || head.starts_with('-') {
-        return false;
-    }
-    let file = if file.is_empty() { "." } else { file };
-    let mut diff = vec!["diff", "--quiet", head, "--", file];
-    diff.extend(LINT_CONFIG);
-    let mut new = vec!["ls-files", "--others", "--exclude-standard", "--", file];
-    new.extend(LINT_CONFIG);
-    git::git(&top, &diff).is_ok() && git::git(&top, &new).is_ok_and(|out| out.trim().is_empty())
+/// Whether a cover of `row` may be carried on [`LINT_CONFIG`] alone: a lens's finding, or
+/// Clippy's. Another tool's configuration (statix, deadnix, rustfmt, semgrep, semver checks) is
+/// not watched, so its finding's cover is judged again.
+fn watched(row: &LedgerRow) -> bool {
+    tool::finding_lenses(&row.finding())
+        .iter()
+        .all(|l| !tool::is_tool_lens(l) || l.starts_with("clippy"))
+}
+
+/// The paths among `pathspecs` changed in `top`'s repository since `head`, the working tree
+/// included, and those git does not track yet; `None` when git cannot tell.
+fn changed(top: &Path, head: &str, pathspecs: &[&str]) -> Option<Vec<String>> {
+    let mut diff = vec!["diff", "--name-only", "-z", head, "--"];
+    diff.extend(pathspecs);
+    let mut new = vec!["ls-files", "-z", "--others", "--exclude-standard", "--"];
+    new.extend(pathspecs);
+    let (diff, new) = (
+        git::git_bytes(top, &diff).ok()?,
+        git::git_bytes(top, &new).ok()?,
+    );
+    let names = diff.split(|b| *b == 0).chain(new.split(|b| *b == 0));
+    Some(
+        names
+            .filter(|n| !n.is_empty())
+            .map(|n| String::from_utf8_lossy(n).into_owned())
+            .collect(),
+    )
+}
+
+/// Whether `path`, as git names it, lies at or under `file`, `.` for the whole tree.
+fn under(path: &str, file: &str) -> bool {
+    file == "." || path == file || path.strip_prefix(file).is_some_and(|r| r.starts_with('/'))
 }
 
 /// The places in `ledger` of the `covered` rows whose cover may be carried without an adjudicator:
-/// each names its rule and the digest of what was judged, and its file and the lint configuration
-/// are unchanged since the prior round's `head`.
+/// each names its rule and the digest of what was judged, its finding is a lens's or Clippy's, and
+/// its file and the lint configuration are unchanged since the prior round's `head`, the working
+/// tree included — a file git does not track yet counts as a change; none when git cannot tell.
+/// One look at the lint configuration and one at the rows' files, whatever their number.
 pub(super) fn quiet(cwd: &Path, head: &str, ledger: &[LedgerRow]) -> BTreeSet<usize> {
-    ledger
+    let rows: Vec<(usize, &str)> = ledger
         .iter()
         .enumerate()
         .filter(|(_, r)| {
             r.disposition == "covered" && !r.covered_by.is_empty() && !r.rule_basis.is_empty()
         })
-        .filter(|(_, r)| unchanged(cwd, head, &r.file))
+        .filter(|(_, r)| watched(r))
+        .map(|(i, r)| {
+            (
+                i,
+                if r.file.is_empty() {
+                    "."
+                } else {
+                    r.file.as_str()
+                },
+            )
+        })
+        .collect();
+    if rows.is_empty() || head.is_empty() || head.starts_with('-') {
+        return BTreeSet::new();
+    }
+    let Ok(top) = git::toplevel(cwd) else {
+        return BTreeSet::new();
+    };
+    if changed(&top, head, &LINT_CONFIG).is_none_or(|c| !c.is_empty()) {
+        return BTreeSet::new();
+    }
+    let files: Vec<&str> = rows.iter().map(|(_, f)| *f).collect();
+    let Some(touched) = changed(&top, head, &files) else {
+        return BTreeSet::new();
+    };
+    rows.into_iter()
+        .filter(|(_, f)| !touched.iter().any(|p| under(p, f)))
         .map(|(i, _)| i)
         .collect()
 }

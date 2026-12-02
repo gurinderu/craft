@@ -8,6 +8,8 @@ use super::super::{Chain, Fate, PriorFinding, take_ledger, tasks};
 use super::{live_repeat, quiet};
 use crate::ledger::LedgerRow;
 
+mod look;
+
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
@@ -78,7 +80,13 @@ fn a_cover_is_quiet_only_while_its_file_and_the_lint_configuration_are_unchanged
         quiet_after(&|d| write(d, "sub/Cargo.toml", "[lints]\n")).is_empty(),
         "a manifest's lints"
     );
-    for new in ["clippy.toml", "sub/.clippy.toml", ".cargo/config.toml"] {
+    for new in [
+        "clippy.toml",
+        "sub/.clippy.toml",
+        ".cargo/config.toml",
+        "rust-toolchain",
+        "rust-toolchain.toml",
+    ] {
         assert!(
             quiet_after(&|d| write(d, new, "x\n")).is_empty(),
             "{new}, not tracked yet"
