@@ -550,7 +550,7 @@ when any failed (`npm run gate` is its alias for one release). Its runner is `ca
 workspace member the release never builds: it builds `-p craft`); `cargo xtask gate-steps`, a step of its own, fails
 when a check `package.json`, `integrations/shared/check-*.mjs`, CI's `test` job, AGENTS.md "Commands" or the justfile
 names is neither a step nor excluded with its reason. Each step is `npm run --silent <package.json script>` or
-`cd cli && cargo xtask <check>`, nothing else. The repository's own checks of the JavaScript boundary, workflow size,
+`cd cli && cargo xtask <check>`, nothing else. The repository's own checks of the JavaScript boundary and scope, workflow size,
 eval corpus, mutation floor, skills, delivery parity and workflow scripts are xtask's (`cli/xtask/src/checks.rs`); the
 checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jscpd (`check-dup`), tsc and ESLint
 (`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`; gate-steps
@@ -600,7 +600,13 @@ craft/
 `integrations/` holds all tracked JavaScript and TypeScript: one directory per harness and `shared/` for cross-host modules.
 `integrations/shared/config/` holds the five JS tool configs, `fixtures/semgrep/` the rule examples;
 `layout-paths.mjs` reconciles known historical paths for quality comparisons, `cargo xtask check-js-boundary`
-(`cli/xtask/src/js_boundary.rs`) holds the tracked-file boundary, and `audit-count.mjs` summarizes CI's development-dependency audit. `integrations/claude-code/` is the Claude Code plugin: its
+(`cli/xtask/src/js_boundary.rs`) holds the tracked-file boundary, `cargo xtask check-js-scope` (`cli/xtask/src/js_scope.rs`) holds every
+tracked module there to one a host entry loads or an exception `js_scope/policy.rs` lists with its reason — the entries
+being the engines, the OpenCode package's entries, the `pi` manifest's extensions and every direct `integrations/shared/*.mjs`
+a host's Markdown names (`skills/`, `content/`, the OpenCode agents and commands, the Claude Code agents, the pi skills;
+`js_scope/markdown.rs`), a named script that is an exception, a test or untracked refused, as is any other script name read
+there (up to the first whitespace, quote, backtick, parenthesis, bracket or angle bracket) —, walking the imports
+`cli/xtask/src/js/imports.rs` reads by the walk OpenCode packaging shares (`js/imports/reach.rs`), and `audit-count.mjs` summarizes CI's development-dependency audit. `integrations/claude-code/` is the Claude Code plugin: its
 manifest, `agents/`, `hooks/` and the built `workflows/`, with `skills`, `content` and `README.md` as
 symlinks to the shared ones at the root; nested `integrations/shared` and `integrations/claude-code/src`
 project the shared modules and authored engines at their canonical paths. The package omits the checkout-only
@@ -617,7 +623,7 @@ through its symlinks (Linux, macOS). `integrations/opencode/` is the OpenCode ad
 installs as a package from the `opencode-plugin` branch, each release's commit tagged `opencode-v<version>`
 (`cargo xtask materialize-opencode`, `cli/xtask/src/materialize/opencode.rs`, lays it out with its own `package.json`, no
 scripts and no dependencies — it refuses a shipped module that imports an npm package at run time, the imports read from
-each module's syntax tree —, commits and tags it, run by `.github/workflows/opencode-plugin.yml`, which release-please
+each module's syntax tree and walked as `check-js-scope` walks them (`cli/xtask/src/js/imports/`) —, commits and tags it, run by `.github/workflows/opencode-plugin.yml`, which release-please
 calls; `integrations/shared/laid-out.mjs` asks the same tool, `--lay`, for the copy the plugin validator and the package
 tests read); `integrations/codex/` explains the
 Codex delivery's place at the root, and `integrations/pi/` holds the pi package's `craft-review` skill: the repository is a pi

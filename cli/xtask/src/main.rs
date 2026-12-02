@@ -20,6 +20,7 @@ mod gate;
 mod gate_steps;
 mod js;
 mod js_boundary;
+mod js_scope;
 mod justfile;
 mod keys;
 mod materialize;

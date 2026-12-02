@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{SKIPPED_SKILLS, module_closure, normalize, npm_imports_of, package_files};
+use super::{SKIPPED_SKILLS, module_closure, npm_imports_of, package_files};
 use crate::scratch::{dir, put};
 
 fn repo() -> &'static Path {
@@ -238,15 +238,6 @@ fn an_unreadable_skill_marker_is_reported_not_skipped() {
 }
 
 #[test]
-fn a_path_is_normalized_as_posix_normalize_does() {
-    assert_eq!(normalize("p/./x/../y.mjs"), "p/y.mjs");
-    assert_eq!(normalize("a/../../b"), "../b");
-    assert_eq!(normalize("../../x"), "../../x");
-    assert_eq!(normalize("a//b"), "a/b");
-    assert_eq!(normalize("a/.."), ".");
-}
-
-#[test]
 fn the_checkouts_package_carries_the_entries_what_they_reach_and_the_opencode_content() {
     let files = package_files(repo()).unwrap();
     for f in [
@@ -296,7 +287,7 @@ fn only_the_server_entry_reaches_the_1x_module_and_only_through_a_dynamic_import
         .filter(|f| code(f) && *f != entry)
     {
         let text = std::fs::read_to_string(repo().join(f)).unwrap();
-        let read = super::imports::value_imports_of(f, &text).unwrap();
+        let read = super::imports::specs_of(f, &text).unwrap();
         assert!(!read.iter().any(|s| s == "./host-v1.ts"), "{f}");
     }
     let text = std::fs::read_to_string(repo().join(entry)).unwrap();

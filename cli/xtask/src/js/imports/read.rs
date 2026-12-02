@@ -6,11 +6,14 @@ use tree_sitter::Node;
 use super::Import;
 
 /// The nodes whose whole subtree is a type: an `import()` under one is resolved by a checker, never loaded.
-const TYPE_CONTEXTS: [&str; 4] = [
+const TYPE_CONTEXTS: [&str; 7] = [
     "type_annotation",
     "type_alias_declaration",
     "type_query",
     "type_arguments",
+    "type_parameters",
+    "interface_declaration",
+    "implements_clause",
 ];
 
 pub(super) struct Read<'a> {
@@ -23,9 +26,10 @@ pub(super) struct Read<'a> {
     pub(super) dynamics: Vec<(usize, Import)>,
     /// The first specifier written with an escape, as written.
     pub(super) escaped: Option<String>,
-    /// The first `import()` argument that is no literal the scan can read (a name, an expression, a template with a
-    /// substitution or an escape), as written: the module it loads cannot be known, so it cannot be packaged.
-    pub(super) unreadable: Option<String>,
+    /// The first `import()` or `require()` (the callee) whose argument is no literal the scan can read (a name, an
+    /// expression, a template with a substitution or an escape), with the argument as written: the module it loads
+    /// cannot be known, so it can be neither packaged nor counted as reached.
+    pub(super) unreadable: Option<(&'static str, String)>,
 }
 
 impl<'a> Read<'a> {
@@ -85,8 +89,8 @@ impl<'a> Read<'a> {
         (!inner.is_empty()).then(|| inner.to_owned())
     }
 
-    /// The specifier an `import()` argument names; one the scan cannot read is kept aside to be refused.
-    fn specifier(&mut self, arg: Node<'_>) -> Option<String> {
+    /// The specifier an `import()` or `require()` argument names; one the scan cannot read is kept aside to be refused.
+    fn specifier(&mut self, callee: &'static str, arg: Node<'_>) -> Option<String> {
         if arg.kind() == "string" {
             return self.literal(arg);
         }
@@ -95,7 +99,7 @@ impl<'a> Read<'a> {
             .flatten();
         if read.is_none() {
             let written = self.of(arg).to_owned();
-            self.unreadable.get_or_insert(written);
+            self.unreadable.get_or_insert((callee, written));
         }
         read
     }
@@ -107,10 +111,19 @@ impl<'a> Read<'a> {
             .any(|c| !c.is_named() && c.kind() == "type")
     }
 
-    /// Whether `node` stands in a type: a checker resolves what it names, the runtime never loads it.
+    /// Whether `node` stands in a type: under a type context, or the type an `as` or `satisfies` names. A checker
+    /// resolves what it names; the runtime never loads it.
     fn in_type(node: Node<'_>) -> bool {
-        std::iter::successors(node.parent(), Node::parent)
-            .any(|n| TYPE_CONTEXTS.contains(&n.kind()))
+        let mut child = node;
+        while let Some(parent) = child.parent() {
+            let named_type = matches!(parent.kind(), "as_expression" | "satisfies_expression")
+                && parent.named_child(0) != Some(child);
+            if named_type || TYPE_CONTEXTS.contains(&parent.kind()) {
+                return true;
+            }
+            child = parent;
+        }
+        false
     }
 
     pub(super) fn visit(&mut self, root: Node<'_>) {
@@ -132,7 +145,14 @@ impl<'a> Read<'a> {
     fn read_node(&mut self, node: Node<'_>) {
         match node.kind() {
             "import_statement" | "export_statement" => {
-                if let Some(source) = node.child_by_field_name("source")
+                // TypeScript's `import x = require('…')` holds its source in a clause.
+                let source = node.child_by_field_name("source").or_else(|| {
+                    let mut cursor = node.walk();
+                    node.named_children(&mut cursor)
+                        .find(|c| c.kind() == "import_require_clause")?
+                        .child_by_field_name("source")
+                });
+                if let Some(source) = source
                     && !Self::type_only(node)
                     && let Some(spec) = self.literal(source)
                 {
@@ -167,7 +187,8 @@ impl<'a> Read<'a> {
         }
     }
 
-    /// `import(<specifier>)` or `import(<specifier>, <options>)`, comments aside: a string or a plain template first.
+    /// `import(<specifier>)`, `import(<specifier>, <options>)` or `require(<specifier>)`, comments aside: a string or a
+    /// plain template first. A `require()` is always a load; another function named so would be read as it.
     fn dynamic(&mut self, node: Node<'_>) {
         let Some(callee) = node.child_by_field_name("function") else {
             return;
@@ -175,19 +196,22 @@ impl<'a> Read<'a> {
         let Some(args) = node.child_by_field_name("arguments") else {
             return;
         };
-        if callee.kind() != "import" {
-            return;
-        }
+        let (name, most) = match callee.kind() {
+            "import" => ("import", 2),
+            "identifier" if self.of(callee) == "require" => ("require", 1),
+            _ => return,
+        };
         let mut cursor = args.walk();
         let given: Vec<Node<'_>> = args
             .named_children(&mut cursor)
             .filter(|a| a.kind() != "comment")
             .collect();
-        if !(1..=2).contains(&given.len()) {
+        if !(1..=most).contains(&given.len()) {
             return;
         }
-        if let Some(spec) = given.first().and_then(|a| self.specifier(*a)) {
-            let import = self.import(spec, !Self::in_type(node));
+        if let Some(spec) = given.first().and_then(|a| self.specifier(name, *a)) {
+            let value = name == "require" || !Self::in_type(node);
+            let import = self.import(spec, value);
             self.dynamics.push((node.start_byte(), import));
         }
     }
