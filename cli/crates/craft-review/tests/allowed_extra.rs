@@ -1,7 +1,7 @@
 //! The reviewer's allowed lenses and the repository's own reviewers (realm @nick/craft, node #844):
-//! under a list no reviewer is discovered, a named one runs only when the list names it as
-//! `extra:<agent>`, the report naming each it cut, and `--all-lenses` runs them all and names what
-//! the list would have cut.
+//! under a list naming none no reviewer is discovered, one the run names is cut unless the list
+//! names it as `extra:<agent>`, the report naming each it cut, and `--all-lenses` runs them all and
+//! names what the list would have cut.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers of these tests fail loudly, like the tests they serve"

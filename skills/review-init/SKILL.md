@@ -214,8 +214,11 @@ than the release that brought the list ignores it and chooses the lenses as with
   all: every part is named unread, until the list is written again or removed.
 - `roster` — every lens of every profile (`rust:tests`, `general:correctness`, the floor's
   `negative-space` too, and `rust:contract`, the lens unit mode runs on each crate), the names a
-  list is confirmed from. The repository's own reviewers are named as `extra:<agent>`: under a
-  list none is discovered, and one named in `extraLenses` runs only when the list names it.
+  list is confirmed from; unit mode's seam pass, which answers that lens's questions, runs under a
+  list only when it names `rust:contract`. The repository's own reviewers are named as
+  `extra:<agent>`: under a list each one it names runs on every review, light or full, when the
+  session's project declares it as a reviewer under `.claude/agents` (one it does not declare is
+  named unread), and no other runs — one named in `extraLenses` included.
 
 Ask the reviewer in words whether they want a list. If they do, show the roster of the profiles
 this repository's changes take and let them name every lens to keep, in full — nothing is added for
