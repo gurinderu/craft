@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::cli::{FAILED, PASSED};
@@ -267,6 +268,59 @@ fn every_engine_root_and_its_built_engine_are_named() {
     for wrapper in crate::wrappers::WRAPPERS {
         assert!(exceptions.iter().any(|x| x == wrapper.0), "{}", wrapper.0);
     }
+}
+
+/// The repository's `integrations/shared/shipped-entries.mjs` list, read from its literal.
+fn shipped_node_entries(repo: &Path) -> BTreeSet<String> {
+    let text = crate::js::read(&repo.join("integrations/shared/shipped-entries.mjs")).unwrap();
+    let (_, list) = text
+        .split_once("export const SHIPPED_NODE_ENTRIES = [")
+        .expect("shipped-entries.mjs exports SHIPPED_NODE_ENTRIES as an array literal");
+    let (list, _) = list.split_once(']').expect("the array literal closes");
+    list.split('\'')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// What the hosts declare they load without an import: the OpenCode package's entries, the pi manifest's
+/// extensions, and the `integrations/shared/*.mjs` scripts a skill tells the model to run.
+fn declared_by_hosts(repo: &Path) -> BTreeSet<String> {
+    let mut declared: BTreeSet<String> = crate::materialize::opencode_entries()
+        .map(str::to_owned)
+        .into();
+    let manifest: serde_json::Value =
+        serde_json::from_str(&crate::js::read(&repo.join("package.json")).unwrap()).unwrap();
+    let pi = manifest["pi"]["extensions"]
+        .as_array()
+        .expect("package.json has a pi manifest with extensions");
+    declared.extend(
+        pi.iter()
+            .map(|e| e.as_str().unwrap().trim_start_matches("./").to_owned()),
+    );
+    let listed = crate::js_boundary::tracked(repo).unwrap();
+    let skills: Vec<String> = listed
+        .split_terminator('\0')
+        .filter(|f| f.starts_with("skills/") && f.ends_with(".md"))
+        .map(str::to_owned)
+        .collect();
+    declared.extend(crate::materialize::scripts_named(repo, &skills).unwrap());
+    declared
+}
+
+/// A root no host loads any more would keep its closure green: the roots beside the engines are exactly what the
+/// hosts declare and the one list the Knip and dependency-cruiser configs share.
+#[test]
+fn the_host_roots_are_what_the_hosts_declare_and_the_configs_list() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let roots: BTreeSet<String> = super::policy::host_roots().collect();
+    assert_eq!(roots, declared_by_hosts(&repo), "policy roots vs the hosts");
+    assert_eq!(
+        roots,
+        shipped_node_entries(&repo),
+        "policy roots vs SHIPPED_NODE_ENTRIES"
+    );
 }
 
 #[test]

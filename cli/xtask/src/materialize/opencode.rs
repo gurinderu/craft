@@ -25,6 +25,17 @@ pub const PACKAGE_NAME: &str = "craft-opencode";
 const PLUGIN: &str = "integrations/opencode/plugin";
 const SERVER: &str = "./integrations/opencode/plugin/index.ts";
 const TUI: &str = "./integrations/opencode/plugin/tui/tui.mjs";
+/// The entry older skills ran with node, kept in the package for one release though no Markdown names it any more.
+const KEPT_STUB: &str = "integrations/shared/engine-source-map.mjs";
+
+/// What the package loads without an import, relative to the checkout: its two exports and the stub it keeps.
+pub fn entries() -> [&'static str; 3] {
+    [
+        SERVER.trim_start_matches("./"),
+        TUI.trim_start_matches("./"),
+        KEPT_STUB,
+    ]
+}
 
 #[derive(Serialize)]
 struct Exports {

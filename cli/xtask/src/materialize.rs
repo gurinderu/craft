@@ -18,6 +18,10 @@ mod inputs;
 mod opencode;
 mod output;
 
+pub use opencode::entries as opencode_entries;
+#[cfg(test)]
+pub use opencode::scripts_named;
+
 pub const CLAUDE_CODE: &str = "materialize-claude-code";
 pub const OPENCODE: &str = "materialize-opencode";
 

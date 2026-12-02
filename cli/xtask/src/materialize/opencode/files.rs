@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use super::{PLUGIN, SERVER, TUI, scripts_named};
+use super::{PLUGIN, TUI, scripts_named};
 #[cfg(test)]
 use crate::js::imports;
 use crate::js::imports::reach::{self, Edge, Follow, Target, is_relative};
@@ -156,12 +156,7 @@ pub fn package_files(root: &Path) -> Result<Vec<String>, String> {
         files_under(root, dir, &mut content)?;
     }
     skill_files(root, &mut content, fs::DirEntry::file_type)?;
-    let mut entries: Vec<String> = [SERVER, TUI]
-        .iter()
-        .map(|e| e.trim_start_matches("./").to_owned())
-        .collect();
-    // Keep the entry older skills named for one release, even though current Markdown no longer names it.
-    entries.push("integrations/shared/engine-source-map.mjs".to_owned());
+    let mut entries: Vec<String> = super::entries().map(str::to_owned).to_vec();
     entries.extend(scripts_named(root, &content)?);
     let mut all: BTreeSet<String> = module_closure(root, &entries)?.into_iter().collect();
     all.extend(content);

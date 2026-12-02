@@ -4,16 +4,10 @@
 /// The Claude Code engines: the Workflow tool loads each `src/<engine>.js` as built into `workflows/<engine>.js`.
 const ENGINES: [&str; 4] = ["audit", "review", "rust-audit", "triage-findings"];
 
-/// What a host loads without an import from another module, with who loads it.
-const ROOTS: [(&str, &str); 5] = [
-    (
-        "integrations/opencode/plugin/index.ts",
-        "the OpenCode plugin's server entry, the package's `./server` export",
-    ),
-    (
-        "integrations/opencode/plugin/tui/tui.mjs",
-        "the OpenCode plugin's TUI entry, the package's `./tui` export",
-    ),
+/// What a host loads without an import from another module beyond the OpenCode package's entries, which the
+/// package's own materializer names, with who loads it. A test holds these to the hosts' declarations and to the
+/// configs' `SHIPPED_NODE_ENTRIES`.
+const ROOTS: [(&str, &str); 2] = [
     (
         "integrations/pi/pi-extension.mjs",
         "the pi extension the root package.json's `pi` manifest loads",
@@ -22,11 +16,15 @@ const ROOTS: [(&str, &str); 5] = [
         "integrations/shared/craft-bin.mjs",
         "`node craft-bin.mjs ensure`, the skills' download of the binary where there is no sh",
     ),
-    (
-        "integrations/shared/engine-source-map.mjs",
-        "a one-release stub older skills run with node, naming `craft engine-map`; the OpenCode package keeps it",
-    ),
 ];
+
+/// The roots beside the engines: the OpenCode package's two exports and the stub it keeps, then `ROOTS`.
+pub fn host_roots() -> impl Iterator<Item = String> {
+    crate::materialize::opencode_entries()
+        .into_iter()
+        .chain(ROOTS.iter().map(|(f, _)| *f))
+        .map(str::to_owned)
+}
 
 /// Development tools, each run by a package script, a CI step, a config or a test, never by a host: `(files,
 /// why)`, the files relative to `integrations/shared/`.
@@ -88,7 +86,7 @@ pub fn roots() -> impl Iterator<Item = String> {
     ENGINES
         .iter()
         .map(|e| format!("integrations/claude-code/src/{e}.js"))
-        .chain(ROOTS.iter().map(|(f, _)| (*f).to_owned()))
+        .chain(host_roots())
 }
 
 /// The exact files excepted: the development tools, the configs and fixtures, the wrappers `wrappers.rs` lists and
