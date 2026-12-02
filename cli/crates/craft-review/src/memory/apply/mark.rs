@@ -37,7 +37,7 @@ pub(crate) fn without_notes(why: &str) -> String {
 /// with the note.
 fn marks_at(why: &str) -> usize {
     let mut end = why.len();
-    while let Some(at) = why.get(..end).and_then(last_mark) {
+    while let Some(at) = why.get(..end).and_then(last_mark).filter(|at| *at < end) {
         end = at;
     }
     end
@@ -245,7 +245,13 @@ mod tests {
 
     #[test]
     fn the_marks_a_later_round_put_after_the_notes_stay() {
-        for mark in [RULE_LET_GO, RELEASED, REOPENED, " — fix incomplete: y"] {
+        for mark in [
+            RULE_LET_GO,
+            RELEASED,
+            REOPENED,
+            " — fix incomplete: y",
+            " — fix incomplete: y (decision to cache it)",
+        ] {
             assert_eq!(
                 without_notes(&format!("w · {NOTE}{mark}")),
                 format!("w{mark}"),
