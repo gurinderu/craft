@@ -150,7 +150,7 @@ pub mod candidates;
 mod hold;
 mod track;
 pub(crate) use hold::hold;
-pub(crate) use track::plan_of;
+pub(crate) use track::{listed_only, plan_of};
 
 #[cfg(test)]
 mod tests;

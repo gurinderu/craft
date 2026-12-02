@@ -81,8 +81,10 @@ pub(super) fn prepare(
     opts: &StartOptions,
     run: &mut RunState,
 ) {
-    compose(opts, profiles, run);
+    // The list first: the composition's line names only the lenses it lists (realm @nick/craft,
+    // node #844).
     super::allowed::read(opts, profiles, run);
+    compose(opts, profiles, run);
     properties(opts, run);
     let taking_part = |p: &&Profile| run.tracks.iter().any(|t| t.profile == p.id);
     let metrics = profiles.iter().filter(taking_part).any(complexity::wanted);
@@ -202,7 +204,8 @@ fn compose(opts: &StartOptions, profiles: &[Profile], run: &mut RunState) {
             format!("every lens runs (`--all-lenses`), though {l}")
         })),
         Ok(c) => {
-            run.notes.extend(c.line());
+            let listed = crate::composition::listed_only(&c, run.context.allowed.as_ref());
+            run.notes.extend(listed.line());
             run.context.composition = c;
         }
     }

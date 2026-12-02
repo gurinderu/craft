@@ -49,15 +49,16 @@ pub(crate) fn plan_of(
     (notes, gap)
 }
 
-/// `c`'s lenses turned off, of those `allowed` names: a lens it does not name is cut, said cut, and
-/// never turned off as well. (`--all-lenses` takes no composition, so it reads no list here.)
-fn listed_only(c: &Composition, allowed: Option<&Allowed>) -> Composition {
+/// `c`'s lenses turned off or held, of those `allowed` names: a lens it does not name is cut, said
+/// cut, and never turned off or held as well. (`--all-lenses` takes no composition, so it reads no
+/// list here.)
+pub(crate) fn listed_only(c: &Composition, allowed: Option<&Allowed>) -> Composition {
     let Some(a) = allowed else {
         return c.clone();
     };
     let listed = |n: &&String| super::split(n).is_some_and(|(p, l)| a.names(p, l));
     Composition {
         off: c.off.iter().filter(listed).cloned().collect(),
-        ..c.clone()
+        first_round: c.first_round.iter().filter(listed).cloned().collect(),
     }
 }

@@ -119,3 +119,15 @@ fn first_round_holds_a_listed_lens_to_its_first_round() {
     let held = second_round(&listed, &[("rust:errors", State::FirstRound)]);
     assert!(!held.iter().any(|id| id.contains("-errors-")), "{held:?}");
 }
+
+#[test]
+fn the_start_note_names_only_the_listed_lenses_the_profile_turns_off() {
+    let listed = ["rust:errors", "rust:tests"];
+    for unlisted in [State::Off, State::FirstRound] {
+        let states = [("rust:intent", unlisted), ("rust:tests", State::Off)];
+        let (run, _s, _keep) = lens_step("small", &listed, &states);
+        let said = notes(&state(&run));
+        assert!(said.contains("turned off: rust:tests"), "{said}");
+        assert!(!said.contains("rust:intent"), "{said}");
+    }
+}
