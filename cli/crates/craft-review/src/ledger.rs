@@ -249,6 +249,14 @@ fn same_site(f: &Value, host: &Value) -> bool {
     line(f) > 0 && line(f) == line(host)
 }
 
+/// Whether `f` is the prior `host` reported again at the site `host` holds — its folded symbol
+/// when both name one, else its line — never on the file-and-rule key or the title alone: for a
+/// prior whose file is unchanged since its round, so its line is still where it was found.
+#[must_use]
+pub fn repeats_at(f: &Value, host: &Value) -> bool {
+    repeats(f, host, true) && same_site(f, host)
+}
+
 /// Whether `f` is the prior `host` reported again, as `findCarrier` matches it: never when a tool
 /// tells them apart; when both carry a rule, the same file and rule; the exact matcher otherwise.
 ///

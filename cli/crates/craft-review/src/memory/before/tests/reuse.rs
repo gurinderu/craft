@@ -58,6 +58,44 @@ fn a_repeat_of_a_held_cover_word_for_word_adds_nothing_to_judge() {
 }
 
 #[test]
+fn a_like_finding_at_another_line_or_from_a_lens_the_rule_does_not_name_goes_on_to_verification() {
+    let mut f = lint("");
+    f["source"] = json!("errors");
+    f["sources"] = json!(["errors"]);
+    let chain = covered_prior(&f, Fate::SetAside);
+    let mut elsewhere = f.clone();
+    elsewhere["line"] = json!(40);
+    let (m, kept) = look(vec![rule()], &elsewhere, &chain);
+    assert_eq!(
+        kept,
+        vec![elsewhere.clone()],
+        "another line is another site"
+    );
+    assert!(m.set_aside.is_empty());
+    let lensed = PriorDecision {
+        lens: "errors".into(),
+        ..rule()
+    };
+    let lensed_chain = {
+        let mut c = chain.clone();
+        c.priors[0].row.rule_basis = basis(&f, &lensed);
+        c
+    };
+    assert!(
+        look(vec![lensed.clone()], &f, &lensed_chain).1.is_empty(),
+        "the rule's own lens, at the prior's site, is the repeat"
+    );
+    let mut other_lens = f.clone();
+    other_lens["source"] = json!("security");
+    other_lens["sources"] = json!(["security"]);
+    assert_eq!(
+        look(vec![lensed], &other_lens, &lensed_chain).1,
+        vec![other_lens],
+        "a lens the rule does not name is not under its cover"
+    );
+}
+
+#[test]
 fn a_carried_cover_is_held_while_nothing_it_was_judged_on_changed_else_let_go() {
     let f = json!({"file": "src/a.rs", "line": 3, "title": "f returns 1", "severity": "Medium", "why": "w · COVERED"});
     let hold = |records: Vec<PriorDecision>| {

@@ -3,14 +3,14 @@
 //! configuration unchanged since that round's head — is held once the recall is in, when its rule
 //! is still in force and the digest of the finding and the rule is the one judged; else it is
 //! let go, kept still open, and the rule judge asked of it again. A candidate repeating a held one
-//! word for word adds nothing to judge.
+//! word for word at its site, under the same rule, adds nothing to judge.
 
 use serde_json::Value;
 
 use super::super::{Memory, PriorDecision, rules};
 use super::basis::{basis, named};
 use crate::absorbed::base_why;
-use crate::ledger::LedgerRow;
+use crate::ledger::{self, LedgerRow};
 use crate::rereview::{Chain, Fate};
 
 /// The rule among `rules` that still covers the prior `row`, as `f`, or why none does.
@@ -61,17 +61,21 @@ fn reused(f: Value, r: &PriorDecision, row: &LedgerRow) -> Value {
     f
 }
 
-/// Whether `f` repeats, word for word, a prior held as covered this round.
+/// Whether `f` repeats, word for word and at its very site, a prior held as covered this round,
+/// whose rule still applies to `f` — its scope and lens — as it applied to the prior. Such a
+/// repeat is the prior itself, which the covered section lists with its rule's id; held covered
+/// only while its file is unchanged since its round, the prior's line is still its site.
 pub(super) fn repeats_covered(f: &Value, rules: &[&PriorDecision], chain: &Chain) -> bool {
     chain
         .priors
         .iter()
         .filter(|p| p.fate == Fate::SetAside && !p.row.covered_by.is_empty())
+        .filter(|p| ledger::repeats_at(f, &p.row.finding()))
         .any(|p| {
             rules
                 .iter()
                 .find(|r| named(r, &p.row.covered_by))
-                .is_some_and(|r| basis(f, r) == p.row.rule_basis)
+                .is_some_and(|r| rules::candidate(f, r) && basis(f, r) == p.row.rule_basis)
         })
 }
 

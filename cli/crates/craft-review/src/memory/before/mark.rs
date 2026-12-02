@@ -30,7 +30,7 @@ pub(super) fn notes(decided: usize, tooled: usize, reused: usize, left: usize) -
         out.push(format!("project rules: {tooled} finding(s) covered before verification — a rule names each one's tool rule exactly; no verifier or rule judge spent on them"));
     }
     if reused > 0 {
-        out.push(format!("project rules: {reused} re-reported finding(s) left out — each repeats a prior finding its rule still covers, the finding, its file, the rule and the lint configuration unchanged since that cover; no verifier or rule judge spent on them"));
+        out.push(format!("project rules: {reused} re-reported finding(s) left out — each repeats at its site a prior finding its rule still covers (listed under that rule), the finding, its file, the rule and the lint configuration unchanged since that cover; no verifier or rule judge spent on them"));
     }
     let aside = decided + tooled + reused;
     if aside > 0 {
