@@ -38,3 +38,6 @@ pub fn refused(name: &str, profiles: &[Profile]) -> Option<Refused> {
     };
     (!known).then(|| Refused::NoSuchLens(name.to_owned()))
 }
+
+#[cfg(test)]
+mod tests;
