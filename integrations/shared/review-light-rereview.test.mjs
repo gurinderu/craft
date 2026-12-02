@@ -32,12 +32,55 @@ test('step 7, chained or fresh, and the review skills each host routes to run th
   const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
   const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
   assert.match(step7, /`\{ base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
-  assert.match(step7, /chain to that run with `\{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
-  // Codex's and pi's routes: their review skill's re-review flags, which the entry skill names.
+  assert.match(step7, /chain to that run with\s+`\{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
+  // Codex's and pi's review skills list the same flags; their re-review line sends the session through step 7.
   for (const rel of ['../../skills/codex-review/SKILL.md', '../pi/skills/craft-review/SKILL.md']) {
-    assert.match(fs.readFileSync(new URL(rel, import.meta.url), 'utf8'), /--full-every 0 --depth light --extra-lenses off/, rel)
+    const line =
+      fs
+        .readFileSync(new URL(rel, import.meta.url), 'utf8')
+        .split('\n')
+        .find(l => l.startsWith('- Re-review of fix commits:')) ?? ''
+    assert.match(line, /--fresh --delta --full-every 0 --depth light --extra-lenses off/, rel)
+    assert.match(
+      line,
+      /step 7 of `[^`]*addressing-findings[^`]*` says: if `git rev-list --merges <that commit>\.\.HEAD` lists a merge[^.]*ask the human first/,
+      rel,
+    )
   }
-  for (const rel of ['../../skills/craft/codex.md', '../pi/skills/craft/SKILL.md']) {
-    assert.match(fs.readFileSync(new URL(rel, import.meta.url), 'utf8'), /re-review of fix commits is the same/, rel)
+})
+
+// One route for a re-review on every host (realm @nick/craft, node #854): each host's entry body sends it to step 7,
+// and step 7 names each host's run and checks for a merge before any of them.
+test("every host's entry body routes a re-review of fix commits to step 7, which names each host's run after the merge check", () => {
+  const read = (/** @type {string} */ rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const bodies = {
+    '../../skills/craft/claude-code.md': '`craft:addressing-findings`',
+    '../../skills/craft/codex.md': '`craft:addressing-findings`',
+    '../opencode/skills/craft/SKILL.md': 'the `addressing-findings` skill',
+    '../pi/skills/craft/SKILL.md': '`skills/addressing-findings`',
   }
+  for (const [rel, skill] of Object.entries(bodies)) {
+    const rows = read(rel)
+      .split('\n')
+      .filter(l => /re-review of fix commits/i.test(l))
+    assert.deepEqual(rows.length, 1, `${rel}: one route for a re-review of fix commits`)
+    assert.ok(rows[0]?.startsWith(`| A re-review of fix commits | step 7 of ${skill}:`), `${rel}: ${String(rows[0])}`)
+  }
+  const skill = read('../../skills/addressing-findings/SKILL.md')
+  const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
+  const guard = step7.indexOf('`git rev-list --merges <that commit>..HEAD`')
+  assert.ok(guard > 0, 'the merge check')
+  assert.match(step7, /Both checks come first on every host\./)
+  const after = step7.slice(guard)
+  for (const run of [
+    /In Claude\s+Code run the\s+`craft:review` workflow/,
+    /`--fresh --delta --full-every 0 --depth light --extra-lenses off`/,
+    /in OpenCode the `review` tool, the flags\s+in its `args`/,
+    /in Codex the `craft:codex-review` command/,
+    /in pi the `craft_review`\s+tool/,
+    /Only when that run cannot start or fails/,
+  ]) {
+    assert.match(after, run)
+  }
+  assert.doesNotMatch(step7, /Without the Workflow\s+tool \(Codex, OpenCode\) the re-review is this session's own review pass/)
 })

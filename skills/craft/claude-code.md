@@ -15,6 +15,7 @@ a subagent.
 |---|---|
 | A review of a diff, a branch or a PR, in any language | the `craft:review` workflow — Rust, Nix and SQL under their profiles, other source under its general lenses, in one run. The rubric alone, without the engine: `craft:rust-review`, `craft:nix-review`, `craft:sql-review` |
 | Review findings or PR comments — triage, fixes, replies | `craft:addressing-findings`, which recalls memory, launches the triage, has the fixes made and re-reviews the fix commits before any reply |
+| A re-review of fix commits | step 7 of `craft:addressing-findings`: it checks for a merge since the reviewed commit before the light run |
 | Triage of findings into a fix plan | the `craft:triage-findings` workflow, launched here as `craft:addressing-findings` says ("Who triages") |
 | An audit of a whole project as it stands | the `craft:audit` workflow; load the `craft:audit` skill first for its arguments and how to read its report |
 | The reviewer profile — integration points, CI map, lenses | `craft:review-init` |
@@ -40,7 +41,7 @@ When you dispatch a reviewer agent this repository defines, it and the repositor
 and the same diff range also goes through the `craft:review` workflow here — at once, in parallel
 when the reviewer runs in the background: `{ base: <the same base>, fresh: true, fullEvery: 0 }`,
 with `delta: true` when that range is only the fix commits since an earlier review (so a clean run
-does not approve), and `repo: "<absolute path>"` when the branch lives in another checkout or
+does not approve; step 7 of `craft:addressing-findings` first checks for a merge since that review), and `repo: "<absolute path>"` when the branch lives in another checkout or
 worktree than this session's directory. When both are back, fold the engine's findings into the
 reviewer's verdict under the repository's rules: a Medium-or-higher finding from either side stays
 open until it is closed. Once the run has ended, fold its cost into its records as

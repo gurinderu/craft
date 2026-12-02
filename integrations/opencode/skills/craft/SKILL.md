@@ -14,7 +14,8 @@ are the plugin's tools, each with a command of its own; call them in this sessio
 |---|---|
 | A review of a diff, a branch or a PR, in any language | the `review` tool (`/craft-review`), the review's flags in its `args`; its description says which memory flags to pass after recalling with the `memory` skill. The rubric alone, without the run: the `rust-review`, `nix-review` or `sql-review` skill |
 | Review findings or PR comments — triage, fixes, replies | the `addressing-findings` skill |
-| Triage of findings into a fix plan | the `triage-findings` tool (`/triage-findings`), called in this session as `addressing-findings` says ("Who triages"), the records you recalled passed as `prior-decisions` |
+| A re-review of fix commits | step 7 of the `addressing-findings` skill: it checks for a merge since the reviewed commit, then calls the `review` tool with the re-review flags |
+| Triage of findings into a fix plan | the `triage-findings` tool (`/triage-findings`), called in this session as the `addressing-findings` skill says ("Who triages"), the records you recalled passed as `prior-decisions` |
 | An audit of a whole project as it stands | the `audit` tool (`/audit`); load the `audit` skill first for its arguments and how to read its report |
 | The reviewer profile — integration points, CI map, lenses | the `review-init` skill |
 | Project memory — decisions, rules, open questions, lessons | the `memory` skill |
@@ -32,12 +33,12 @@ go to a subagent, each with its line pasted verbatim into the brief:
   re-triage and never write memory: your launcher decides and records it."
 - a reviewer agent: "Review only: report findings only, change no code and record nothing; return
   each finding with its severity and file:line." Fixing the findings stays here, with
-  `addressing-findings`.
+  the `addressing-findings` skill.
 
 ## A role's cycle
 
 In a repository that declares its own roles or work rules, they win on every step they cover. The
 role that develops runs its cycle with craft: recall project memory (the `memory` skill) before the
-work; before a PR, craft's review, its findings worked with `addressing-findings` until no
+work; before a PR, craft's review, its findings worked with the `addressing-findings` skill until no
 Medium-or-higher finding is open. A role running as a subagent hands the review loop back to the
 main session.

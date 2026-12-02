@@ -11,8 +11,9 @@ your first other tool call on the request; reading the PR with `gh` first does n
 
 | The work | Where it goes |
 |---|---|
-| A review of a diff, a branch or a PR, in any language | `craft:codex-review`: one command, run in this session, never in a subagent; a re-review of fix commits is the same command with the re-review flags it lists. When the command cannot run or fails, review the diff yourself with the checklist of `craft:rust-review`, `craft:nix-review` or `craft:sql-review` |
+| A review of a diff, a branch or a PR, in any language | `craft:codex-review`: one command, run in this session, never in a subagent. When the command cannot run or fails, review the diff yourself with the checklist of `craft:rust-review`, `craft:nix-review` or `craft:sql-review` |
 | Review findings or PR comments — triage, fixes, replies | `craft:addressing-findings` |
+| A re-review of fix commits | step 7 of `craft:addressing-findings`: it checks for a merge since the reviewed commit, then runs `craft:codex-review`'s command with its re-review flags |
 | Triage of findings into a fix plan | no triage engine here yet: this session sifts and triages by hand, as `craft:addressing-findings` says where there is no triage engine ("Who triages": the main session sifts itself) — never a subagent |
 | An audit of a whole project as it stands | none here yet: say so plainly, and never present a review of a diff as an audit |
 | The reviewer profile — integration points, CI map, lenses | `craft:review-init` |
