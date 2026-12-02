@@ -122,10 +122,13 @@ blocks or numbered steps run commands against external systems; the SQL
 profile's `sql-migrations` and `sql-queries`, the latter also held by the Rust and general profiles behind
 the embedded-SQL signal; the general lenses, complexity among them behind a code-metrics index and
 `design` behind the structure signal or `optional=design`, which
-the Rust and Nix profiles `extends`, each lens of their own replacing the general one of its id or
-added, `exclude` leaving out those that do not fit, `securityFloor` naming what the security floor adds —
+the Rust and Nix profiles `extends`, each lens of their own refining the general one of its id
+(`refine`: the general brief kept, theirs added for their own files only, the general lens's settings
+kept unless they name their own), replacing it whole only when it says `replace`, or added,
+`exclude` leaving out those that do not fit, `securityFloor` naming what the security floor adds —
 resolved once at load by
-`cli/crates/craft-review/src/profile/inherit.rs`) — is data under `content/`, compiled into the Rust CLI;
+`cli/crates/craft-review/src/profile/inherit.rs`, its lens lists by `inherit/lenses.rs`, a refined lens's
+brief told by `profile/refine.rs` through `content/prompts/lens-refinement.md`) — is data under `content/`, compiled into the Rust CLI;
 `triage-findings`' prompts and answer schemas (`content/prompts/triage-*.md`, `content/schemas/triage-*.schema.json`)
 are the binary's, as the review's are.
 

@@ -253,9 +253,9 @@ others (higher recall than one broad pass):
 The workflow runs additional context-dependent lenses the scout selects — `reconciler` (controller
 correctness; reads the language-agnostic `distributed-races` catalogue) and `negative-space` (breakage the diff enables in unchanged code); the Rust profile,
 `content/profiles/rust.json`, extends the general profile (`content/profiles/general.json`): its
-lenses are the general ones — the Rust brief replacing the general one where both name a lens
-(`errors`, `concurrency`, `performance`, `maintainability`, `intent`, `negative-space`) — then
-Rust's own. The two files are the authoritative lens set. On a security-sensitive or large plan, or one the scout gave no
+lenses are the general ones — where both name a lens (`errors`, `concurrency`, `performance`,
+`maintainability`, `intent`), the general brief holds for every file and the Rust brief refines it
+for `.rs` files only — then Rust's own. The two files are the authoritative lens set. On a security-sensitive or large plan, or one the scout gave no
 pick for, the security floor adds only the profile's `securityFloor` lenses — for Rust security,
 safety, correctness, errors, concurrency, compat and invariants — beside the always set; `tests`
 still joins on any change to production code, and `complexity` stays the scout's pick. `money`,

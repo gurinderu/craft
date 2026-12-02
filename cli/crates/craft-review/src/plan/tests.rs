@@ -214,7 +214,7 @@ fn a_documented_invariant_has_an_owner_in_a_small_nix_or_general_plan() {
             "{id}: {:?}",
             got.lenses
         );
-        let brief = crate::content::text(&p.lens(owner).unwrap().brief).unwrap();
+        let brief = p.lens(owner).unwrap().brief_text().unwrap();
         assert!(brief.contains("documented invariant"), "{id}: {brief}");
     }
 }

@@ -5,12 +5,12 @@ use serde_json::{Value, json};
 use crate::content::ContentError;
 use crate::profile::Profile;
 
-fn lens(id: &str, brief: &str) -> Value {
+pub(super) fn lens(id: &str, brief: &str) -> Value {
     json!({"id": id, "brief": brief, "model": "opus"})
 }
 
 /// A whole profile `id`, every field its own, extending nothing.
-fn base(id: &str) -> Value {
+pub(super) fn base(id: &str) -> Value {
     json!({
         "id": id, "lang": "source", "detect": {"suffixes": [], "names": [], "rest": true},
         "diffGlobs": [], "rubricSkill": "review-rules", "fpRules": "", "ruleCatalog": false,
@@ -24,7 +24,7 @@ fn base(id: &str) -> Value {
 }
 
 /// A profile `id` extending `general`, with only what a child must say of itself plus `extra`.
-fn child(id: &str, extra: &Value) -> Value {
+pub(super) fn child(id: &str, extra: &Value) -> Value {
     let mut v = json!({
         "id": id, "lang": "Lang", "extends": "general",
         "detect": {"suffixes": [".x"], "names": []}
@@ -35,7 +35,7 @@ fn child(id: &str, extra: &Value) -> Value {
     v
 }
 
-fn load(id: &str, files: &[&Value]) -> Result<Profile, ContentError> {
+pub(super) fn load(id: &str, files: &[&Value]) -> Result<Profile, ContentError> {
     let by_id: BTreeMap<String, String> = files
         .iter()
         .map(|v| (v["id"].as_str().unwrap().to_owned(), v.to_string()))
@@ -48,52 +48,10 @@ fn load(id: &str, files: &[&Value]) -> Result<Profile, ContentError> {
     })
 }
 
-fn briefs(lenses: &[crate::profile::Lens]) -> Vec<(String, String)> {
-    lenses
-        .iter()
-        .map(|l| (l.id.clone(), l.brief.clone()))
-        .collect()
-}
-
-fn refused(id: &str, files: &[&Value]) -> String {
+pub(super) fn refused(id: &str, files: &[&Value]) -> String {
     let err = load(id, files).unwrap_err();
     assert!(matches!(err, ContentError::BadProfile(..)), "{err:?}");
     err.to_string()
-}
-
-#[test]
-fn the_lenses_are_the_bases_minus_excluded_each_own_replacing_in_place_or_appended() {
-    let general = base("general");
-    let x = child(
-        "x",
-        &json!({
-            "exclude": ["b"], "safetyLens": "c", "securityFloor": ["c"],
-            "lenses": [lens("d", "x-d"), lens("a", "x-a")]
-        }),
-    );
-    let p = load("x", &[&general, &x]).unwrap();
-    assert_eq!(
-        briefs(&p.lenses),
-        [("a", "x-a"), ("c", "base-c"), ("d", "x-d")].map(|(i, b)| (i.to_owned(), b.to_owned())),
-        "a replaced at its place, b excluded, d appended"
-    );
-    assert_eq!(
-        briefs(&p.floor_lenses),
-        [("negative-space".to_owned(), "base-ns".to_owned())],
-        "the floor inherited"
-    );
-}
-
-#[test]
-fn a_floor_lens_replaces_the_bases_floor_lens_of_its_id() {
-    let general = base("general");
-    let x = child(
-        "x",
-        &json!({"floorLenses": [lens("negative-space", "x-ns")]}),
-    );
-    let p = load("x", &[&general, &x]).unwrap();
-    assert_eq!(p.lens("negative-space").unwrap().brief, "x-ns");
-    assert_eq!(p.floor_lenses.len(), 1);
 }
 
 #[test]
@@ -133,23 +91,6 @@ fn the_rest_is_inherited_unless_said_and_the_identity_never() {
             .contains("detect"),
         "what files it takes is never inherited"
     );
-}
-
-#[test]
-fn a_chain_resolves_root_first() {
-    let general = base("general");
-    let mid = child(
-        "mid",
-        &json!({"lenses": [lens("b", "mid-b"), lens("m", "mid-m")]}),
-    );
-    let leaf = json!({
-        "id": "leaf", "lang": "Leaf", "extends": "mid", "detect": {"suffixes": [], "names": []},
-        "exclude": ["c"], "securityFloor": ["b"], "lenses": [lens("m", "leaf-m")]
-    });
-    let p = load("leaf", &[&general, &mid, &leaf]).unwrap();
-    assert_eq!(p.roster(), ["a", "b", "m"]);
-    assert_eq!(p.lens("b").unwrap().brief, "mid-b");
-    assert_eq!(p.lens("m").unwrap().brief, "leaf-m");
 }
 
 #[test]
@@ -198,35 +139,6 @@ fn excluding_a_lens_and_declaring_it_is_refused() {
     );
     let why = refused("x", &[&general, &x]);
     assert!(why.contains("excludes") && why.contains("\"c\""), "{why}");
-}
-
-#[test]
-fn a_replacement_flipping_metrics_is_refused() {
-    let mut general = base("general");
-    general["lenses"][2]["metrics"] = json!(true);
-    let x = child("x", &json!({"lenses": [lens("c", "x-c")]}));
-    let why = refused("x", &[&general, &x]);
-    assert!(why.contains("\"c\"") && why.contains("metrics"), "{why}");
-}
-
-#[test]
-fn a_replacement_dropping_the_bases_own_rubric_is_refused() {
-    let mut general = base("general");
-    general["lenses"][2]["rubric"] = json!("sql-review");
-    let x = child("x", &json!({"lenses": [lens("c", "x-c")]}));
-    let why = refused("x", &[&general, &x]);
-    assert!(why.contains("\"c\"") && why.contains("rubric"), "{why}");
-}
-
-#[test]
-fn a_replacement_moving_a_lens_between_roster_and_floor_is_refused() {
-    let general = base("general");
-    let x = child("x", &json!({"lenses": [lens("negative-space", "x-ns")]}));
-    let why = refused("x", &[&general, &x]);
-    assert!(
-        why.contains("negative-space") && why.contains("floorLenses"),
-        "{why}"
-    );
 }
 
 #[test]
