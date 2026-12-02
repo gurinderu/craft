@@ -74,6 +74,33 @@ fn a_row_outside_the_repository_is_judged_again_and_spares_the_rest() {
 }
 
 #[test]
+fn a_review_run_from_a_subdirectory_reads_each_rows_file_from_the_repositorys_top() {
+    let (t, head) = repo();
+    write(t.path(), "src/a.rs", "1\n");
+    write(t.path(), "src/c.rs", "new\n");
+    write(t.path(), "cli/new.rs", "new\n");
+    super::git(t.path(), &["mv", "src/b.rs", "src/z.rs"]);
+    let rows = [
+        covered("src/a.rs"),
+        covered("src/b.rs"),
+        covered("src/z.rs"),
+        covered("src/c.rs"),
+        covered("cli/new.rs"),
+        covered("cli/rust-toolchain.toml"),
+        covered("flake.lock"),
+    ];
+    let quiet_rows: std::collections::BTreeSet<usize> = [5, 6].into();
+    assert_eq!(quiet(t.path(), &head, &rows), quiet_rows, "from the top");
+    for sub in ["cli", "src"] {
+        assert_eq!(
+            quiet(&t.path().join(sub), &head, &rows),
+            quiet_rows,
+            "from {sub}/"
+        );
+    }
+}
+
+#[test]
 fn a_file_renamed_away_is_a_change() {
     let (t, head) = repo();
     super::git(t.path(), &["mv", "src/a.rs", "src/z.rs"]);
