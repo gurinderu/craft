@@ -10,8 +10,9 @@ use craft_review::filing::Writer;
 use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
+use super::ending::{Stop, cause, ending, stopped, unknown};
 use super::review::{Ended, by_brief, by_status};
-use super::{ReviewRecoverArgs, Stop, absolute, cause, ending, stopped, unknown};
+use super::{ReviewRecoverArgs, absolute};
 use crate::unfinished::Kind;
 
 /// The binary's side of a review's recovery.
@@ -22,7 +23,7 @@ pub(super) trait Binary {
     fn brief(&self, run: &Path) -> Result<Value>;
     /// The run's record filed again (`submit --resume`): the step it printed.
     fn refile(&self, run: &Path) -> Result<Value>;
-    /// The run's step lock ([`super::hold`]).
+    /// The run's step lock ([`super::lock::hold`]).
     fn hold(&self, run: &Path) -> Result<Held>;
 }
 
@@ -57,7 +58,7 @@ impl Binary for InProcess<'_> {
     }
 
     fn hold(&self, run: &Path) -> Result<Held> {
-        super::hold(run)
+        super::lock::hold(run)
     }
 }
 
@@ -69,7 +70,7 @@ pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Re
     let run = absolute(&a.lost.run)?;
     let cause = cause(&a.lost);
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
-    let _held = match b.hold(&run) {
+    let held = match b.hold(&run) {
         Ok(h) => h,
         Err(e) => return Ok(unknown(&run, cause, &e)),
     };
@@ -107,7 +108,7 @@ pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Re
                 phase: phase.unwrap_or_default(),
                 gate_cut: false,
             };
-            stopped(Kind::Review, &run, &stop, a.lost.output_tokens, w)
+            stopped(Kind::Review, &run, &stop, a.lost.output_tokens, w, &held)
         }
     })
 }

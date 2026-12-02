@@ -58,9 +58,9 @@ pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
 
 /// The submit the Claude Code driver runs: what it saw of the round taken first
 /// ([`crate::observed`]), the next step's tasks planned.
-fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
+pub(crate) fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
     let run = absolute(&a.run)?;
-    crate::observed::submit(&run, a.observed.as_deref(), a.resume, |late| {
+    crate::observed::submit(&run, "triage", a.observed.as_deref(), a.resume, |late| {
         submit_abandoning(a, &[a.abandoned.as_slice(), late].concat())
     })
 }

@@ -4,7 +4,7 @@
 //! cannot be read leaves completion unknown and files nothing (realm @nick/craft, node #731).
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
 use craft_review::filing::{Call, WriteError, Writer};
@@ -72,10 +72,20 @@ impl Writer for Unasked {
     }
 }
 
+thread_local! {
+    /// The run directory of this thread's tests: a directory of its own that holds no run.
+    static NOWHERE: tempfile::TempDir = tempfile::tempdir().unwrap();
+}
+
+/// This thread's run directory, which holds no run.
+pub(super) fn nowhere() -> PathBuf {
+    NOWHERE.with(|d| d.path().to_path_buf())
+}
+
 pub(super) fn args(harness: bool, limit: Option<&str>, brief: bool) -> ReviewRecoverArgs {
     ReviewRecoverArgs {
         lost: RecoverArgs {
-            run: "/tmp/run-r".into(),
+            run: nowhere(),
             harness,
             limit: limit.map(str::to_owned),
             output_tokens: None,
@@ -87,7 +97,7 @@ pub(super) fn args(harness: bool, limit: Option<&str>, brief: bool) -> ReviewRec
     }
 }
 
-fn finished(record: &str) -> Value {
+pub(super) fn finished(record: &str) -> Value {
     json!({"run": "/tmp/run-r", "done": true, "verdict": "Block", "report": "/tmp/run-r/report.md",
         "ledger": [{"title": "x"}], "filing": {"record": record}})
 }
@@ -96,156 +106,6 @@ pub(super) fn status(done: bool, record: &str, kept: Option<&Value>) -> Value {
     json!({"run": "/tmp/run-r", "done": done, "phase": if done { "done" } else { "verify" },
         "round": 2, "verdict": "Block", "report": "/tmp/run-r/report.md",
         "filing": {"record": record, "finished": kept}})
-}
-
-#[test]
-fn a_run_the_binary_finished_and_filed_ends_as_it_left_it_with_nothing_refiled() {
-    let f = Fake {
-        status: Some(status(true, "filed", Some(&finished("filed")))),
-        ..Fake::default()
-    };
-    let got = ended(&args(false, Some("weekly"), false), &f, &Unasked).unwrap();
-    assert_eq!(got["ending"], json!("finished"), "{got}");
-    assert_eq!(got["step"]["verdict"], json!("Block"));
-    assert!(
-        got["step"].get("ledger").is_none(),
-        "printed for the host: {got}"
-    );
-    assert_eq!(got["run"], json!("/tmp/run-r"));
-    assert_eq!(*f.asked.borrow(), ["hold", "status"]);
-}
-
-#[test]
-fn a_finished_run_whose_record_did_not_land_is_refiled_and_ends_as_the_refile_left_it() {
-    for (refiled, verdict, lost) in [
-        (
-            Some(json!({"done": true, "verdict": "Refiled"})),
-            "Refiled",
-            None,
-        ),
-        (Some(json!({"done": false, "tasks": []})), "Block", None),
-        (
-            None,
-            "Block",
-            Some("the record's refiling — the store is down"),
-        ),
-    ] {
-        let f = Fake {
-            status: Some(status(true, "failed", Some(&finished("failed")))),
-            refiled,
-            ..Fake::default()
-        };
-        let got = ended(&args(false, None, false), &f, &Unasked).unwrap();
-        assert_eq!(got["step"]["verdict"], json!(verdict), "{got}");
-        let said = got.pointer("/step/filing/lost/0").and_then(Value::as_str);
-        assert_eq!(said, lost, "a refile that failed says why: {got}");
-        assert_eq!(*f.asked.borrow(), ["hold", "status", "refile"]);
-    }
-}
-
-#[test]
-fn a_finished_run_with_no_filing_is_unrecorded_never_stopped() {
-    // No filing.json: a run recording nothing, or one whose filing is lost or unreadable.
-    let mut done = status(true, "none", None);
-    done.as_object_mut().unwrap().remove("filing");
-    let f = Fake {
-        status: Some(done),
-        ..Fake::default()
-    };
-    let got = ended(&args(false, Some("weekly"), false), &f, &Unasked).unwrap();
-    assert_eq!(
-        (&got["ending"], &got["verdict"]),
-        (&json!("unrecorded"), &json!("Block")),
-        "{got}"
-    );
-    assert_eq!(*f.asked.borrow(), ["hold", "status"]);
-}
-
-#[test]
-fn a_held_stop_is_never_refiled() {
-    let f = Fake {
-        status: Some(status(false, "none", Some(&finished("none")))),
-        ..Fake::default()
-    };
-    let got = ended(&args(false, None, false), &f, &Unasked).unwrap();
-    assert_eq!(got["ending"], json!("finished"), "{got}");
-    assert_eq!(*f.asked.borrow(), ["hold", "status"]);
-}
-
-#[test]
-fn a_finished_run_that_kept_no_step_is_unrecorded_and_files_nothing() {
-    let f = Fake {
-        status: Some(status(true, "none", None)),
-        ..Fake::default()
-    };
-    let got = ended(&args(false, None, false), &f, &Unasked).unwrap();
-    assert_eq!(
-        (&got["ending"], &got["verdict"], &got["report"]),
-        (
-            &json!("unrecorded"),
-            &json!("Block"),
-            &json!("/tmp/run-r/report.md")
-        )
-    );
-}
-
-#[test]
-fn a_status_that_cannot_be_read_leaves_completion_unknown_and_files_nothing() {
-    for (harness, limit, cause) in [
-        (false, None, "step"),
-        (false, Some("weekly"), "limit"),
-        (true, Some("weekly"), "harness"),
-    ] {
-        for brief in [false, true] {
-            let got = ended(&args(harness, limit, brief), &Fake::default(), &Unasked).unwrap();
-            assert_eq!(
-                (&got["ending"], &got["cause"]),
-                (&json!("unknown"), &json!(cause)),
-                "{got}"
-            );
-            let failure = got["failure"].as_str().unwrap();
-            assert!(failure.contains("reading the run state: gone"), "{got}");
-        }
-    }
-}
-
-#[test]
-fn a_run_the_binary_did_not_finish_stops_where_it_stands_and_is_filed_for_its_cause() {
-    for (harness, limit, cause) in [
-        (false, None, "step"),
-        (false, Some("weekly"), "limit"),
-        (true, Some("weekly"), "harness"),
-    ] {
-        for record in [None, Some(json!({"phase": "verify", "round": 2}))] {
-            let f = Fake {
-                status: Some(
-                    record
-                        .clone()
-                        .unwrap_or_else(|| status(false, "none", None)),
-                ),
-                ..Fake::default()
-            };
-            let got = ended(&args(harness, limit, false), &f, &Unasked).unwrap();
-            assert_eq!(
-                (
-                    &got["ending"],
-                    &got["cause"],
-                    &got["standing"],
-                    &got["phase"]
-                ),
-                (
-                    &json!("stopped"),
-                    &json!(cause),
-                    &json!("round 2, phase verify"),
-                    &json!("verify")
-                ),
-                "{got}"
-            );
-            // No state.json under the fake run: the filing says the record lost, never silently.
-            let lost = got["filed"]["lost"][0].as_str().unwrap();
-            assert!(lost.starts_with("the run record — "), "{got}");
-        }
-    }
 }
 
 #[test]
@@ -262,5 +122,27 @@ fn a_standing_names_only_the_round_and_phase_the_status_reports() {
     );
 }
 
+#[test]
+fn a_run_whose_lock_cannot_be_had_is_unknown_and_nothing_is_read_or_filed() {
+    for brief in [false, true] {
+        let f = Fake {
+            status: Some(status(false, "none", None)),
+            briefs: vec![json!({"done": false})].into(),
+            locked: true,
+            ..Fake::default()
+        };
+        let got = ended(&args(false, Some("weekly"), brief), &f, &Unasked).unwrap();
+        assert_eq!(
+            (&got["ending"], &got["cause"]),
+            (&json!("unknown"), &json!("limit")),
+            "{got}"
+        );
+        assert!(got["failure"].as_str().unwrap().contains("45s"), "{got}");
+        assert_eq!(*f.asked.borrow(), ["hold"]);
+    }
+}
+
 mod brief;
+mod finished;
 mod lock;
+mod stopped;

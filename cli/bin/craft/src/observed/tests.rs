@@ -37,6 +37,7 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
     let mut forgot = false;
     let step = submit_then(
         run,
+        "review",
         Some(&round),
         false,
         |_| {
@@ -102,7 +103,7 @@ fn a_submit_waits_while_another_holds_the_runs_lock_and_goes_on_once_it_is_let_g
         holds.recv().unwrap();
         let began = std::time::Instant::now();
         let mut ran = false;
-        let step = submit(run, None, false, |_| {
+        let step = submit(run, "review", None, false, |_| {
             ran = true;
             Ok(json!({"run": run.display().to_string()}))
         })

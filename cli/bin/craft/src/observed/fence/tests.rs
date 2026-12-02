@@ -1,0 +1,84 @@
+//! A run its recovery fenced refuses a plain submit, under the run's lock, before anything is taken;
+//! a `--resume` goes on and lifts the fence once its step committed, and one whose step failed
+//! leaves it.
+
+use std::cell::Cell;
+use std::path::Path;
+
+use anyhow::anyhow;
+use serde_json::json;
+
+use super::super::submit;
+use super::{file, mark};
+
+fn fenced(run: &Path) {
+    let held = craft_step::claude::lock::hold(run).unwrap();
+    mark(&held, run).unwrap();
+}
+
+#[test]
+fn a_plain_submit_of_a_fenced_run_is_refused_and_takes_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let run = d.path();
+    fenced(run);
+    for kind in ["review", "triage", "audit"] {
+        let ran = Cell::new(false);
+        let e = submit(
+            run,
+            kind,
+            Some(r#"{"round": 1, "tasks": []}"#),
+            false,
+            |_| {
+                ran.set(true);
+                Ok(json!({}))
+            },
+        )
+        .unwrap_err();
+        assert!(!ran.get(), "no step runs on a fenced run");
+        let said = format!("{e:#}");
+        assert!(said.contains("was recovered as stopped"), "{said}");
+        assert!(
+            said.contains(&format!("craft {kind} submit --run '")),
+            "{said}"
+        );
+        assert!(said.ends_with("' --resume`"), "{said}");
+        assert!(file(run).exists(), "the fence stays");
+    }
+    assert!(
+        craft_step::claude::observed::kept(run).is_empty(),
+        "the refused submit kept none of its observations"
+    );
+}
+
+#[test]
+fn a_resume_goes_on_and_lifts_the_fence_once_its_step_committed() {
+    let d = tempfile::tempdir().unwrap();
+    let run = d.path();
+    fenced(run);
+    drop(submit(run, "review", None, true, |_| Err(anyhow!("refused"))).unwrap_err());
+    assert!(file(run).exists(), "a resume whose step failed leaves it");
+    submit(run, "review", None, true, |_| Ok(json!({}))).unwrap();
+    assert!(!file(run).exists(), "lifted by the resume that committed");
+    let ran = Cell::new(false);
+    submit(run, "review", None, false, |_| {
+        ran.set(true);
+        Ok(json!({}))
+    })
+    .unwrap();
+    assert!(
+        ran.get(),
+        "a plain submit goes on once the resume lifted it"
+    );
+}
+
+#[test]
+fn an_unfenced_run_takes_a_plain_submit() {
+    let d = tempfile::tempdir().unwrap();
+    let ran = Cell::new(false);
+    submit(d.path(), "triage", None, false, |_| {
+        ran.set(true);
+        Ok(json!({}))
+    })
+    .unwrap();
+    assert!(ran.get());
+}

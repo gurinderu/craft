@@ -69,6 +69,33 @@
     },
     {
       "kind": "review",
+      "name": "a review read in brief whose writes did not all land",
+      "printed": {
+        "brief": {
+          "brief": true,
+          "done": true,
+          "filing": {
+            "kept": true,
+            "lost": [
+              "the run directory (the record itself landed) — disk full"
+            ],
+            "pending": 1,
+            "record": "filed"
+          },
+          "line": "Block — 1 High",
+          "phase": "done",
+          "report": "/tmp/run-r/report.md",
+          "round": 1,
+          "run": "/tmp/run-r",
+          "stopped": false,
+          "verdict": "Block"
+        },
+        "ending": "unread",
+        "run": "/tmp/run-r"
+      }
+    },
+    {
+      "kind": "review",
       "name": "a review held stopped, read in brief",
       "printed": {
         "brief": {
@@ -85,7 +112,35 @@
           "run": "/tmp/run-r",
           "stop": {
             "cause": "limit",
-            "text": "usage limit reached (weekly)"
+            "text": "weekly"
+          },
+          "stopped": true
+        },
+        "ending": "unread",
+        "run": "/tmp/run-r"
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review held stopped whose writes did not all land, read in brief",
+      "printed": {
+        "brief": {
+          "brief": true,
+          "done": false,
+          "filing": {
+            "kept": true,
+            "lost": [
+              "the run directory (the record itself landed) — disk full"
+            ],
+            "pending": 1,
+            "record": "filed"
+          },
+          "phase": "lenses",
+          "round": 2,
+          "run": "/tmp/run-r",
+          "stop": {
+            "cause": "limit",
+            "text": "weekly"
           },
           "stopped": true
         },
@@ -112,7 +167,7 @@
         "filed": {
           "filed": false,
           "lost": [
-            "the run record — /tmp/run-r holds no run (no state.json): No such file or directory (os error 2)"
+            "the run record — /tmp/run-r holds no run (no state.json): <the OS's error>"
           ]
         },
         "gateCut": false,
@@ -167,7 +222,7 @@
         "filed": {
           "filed": false,
           "lost": [
-            "the run record — /tmp/run-t holds no run (no state.json): No such file or directory (os error 2)"
+            "the run record — /tmp/run-t holds no run (no state.json): <the OS's error>"
           ]
         },
         "gateCut": true,
@@ -187,5 +242,5 @@
       }
     }
   ],
-  "note": "One example of each ending `craft <kind> recover` prints, as it prints it (cli/bin/craft/src/recover.rs). Written by `CRAFT_UPDATE_PARITY=1 cargo test -p craft recover::tests::parity`; read by integrations/shared/cli-step-recover.test.mjs."
+  "note": "One example of each ending `craft <kind> recover` prints, as it prints it (cli/bin/craft/src/recover.rs), its run named /tmp/run-r or /tmp/run-t and an operating system's error said alike. Written by `CRAFT_UPDATE_PARITY=1 cargo test -p craft recover::tests::parity`; read by integrations/shared/cli-step-recover.test.mjs."
 }

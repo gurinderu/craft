@@ -10,8 +10,9 @@ use craft_review::filing::{StopCause, Writer};
 use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
+use super::ending::{Stop, cause, ending, stopped, unknown};
 use super::stepped::{Ended, by_status};
-use super::{RecoverArgs, Stop, absolute, cause, ending, stopped, unknown};
+use super::{RecoverArgs, absolute};
 use crate::unfinished::Kind;
 
 /// The kind's side of a recovery: its status, whether a finished run's `--resume` files its
@@ -32,7 +33,7 @@ pub(super) fn ended(a: &RecoverArgs, k: &Steps<'_>, w: &dyn Writer) -> Result<Va
     let run = absolute(&a.run)?;
     let lost = cause(a);
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
-    let _held = match (k.hold)(&run) {
+    let held = match (k.hold)(&run) {
         Ok(h) => h,
         Err(e) => return Ok(unknown(&run, lost, &e)),
     };
@@ -64,7 +65,7 @@ pub(super) fn ended(a: &RecoverArgs, k: &Steps<'_>, w: &dyn Writer) -> Result<Va
                     phase: &phase,
                     gate_cut,
                 };
-                stopped(k.kind, &run, &stop, a.output_tokens, w)
+                stopped(k.kind, &run, &stop, a.output_tokens, w, &held)
             }
         },
     )

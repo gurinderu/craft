@@ -56,6 +56,6 @@ pub(crate) fn by_status(
     match refile() {
         Ok(again) if terminal(&again) => Ended::Finished(again),
         Ok(_) => Ended::Unrecorded(HANDED_OUT.to_owned()),
-        Err(e) => Ended::Finished(super::refile_lost(status, &e)),
+        Err(e) => Ended::Finished(super::filing::refile_lost(status, &e)),
     }
 }

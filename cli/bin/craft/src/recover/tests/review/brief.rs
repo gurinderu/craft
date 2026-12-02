@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::super::super::reviewed::ended;
 use super::{Fake, Unasked, args};
 
-fn brief(done: bool, record: &str, kept: bool) -> Value {
+pub(super) fn brief(done: bool, record: &str, kept: bool) -> Value {
     json!({"run": "/tmp/run-r", "brief": true, "phase": if done { "done" } else { "lenses" },
         "round": 2, "done": done, "stopped": false, "verdict": "Block", "line": "Block — 1 High",
         "report": "/tmp/run-r/report.md",
@@ -79,27 +79,6 @@ fn a_brief_status_with_no_step_kept_is_unrecorded_or_stopped() {
 }
 
 #[test]
-fn a_held_stop_read_in_brief_ends_on_that_stop_never_refiled_nor_filed_again() {
-    // Held on the usage limit: its stop step kept, the run not done, no verdict of its own.
-    let mut held = brief(false, "failed", true);
-    let o = held.as_object_mut().unwrap();
-    o.remove("verdict");
-    o.insert("stopped".into(), json!(true));
-    let f = Fake {
-        briefs: vec![held.clone()].into(),
-        ..Fake::default()
-    };
-    let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
-    assert_eq!(
-        got["ending"],
-        json!("unread"),
-        "as the full status ends it: {got}"
-    );
-    assert_eq!(got["brief"], held);
-    assert_eq!(*f.asked.borrow(), ["hold", "brief"]);
-}
-
-#[test]
 fn a_finished_kept_brief_status_that_names_no_verdict_stands_where_it_is() {
     let mut nameless = brief(true, "none", true);
     nameless.as_object_mut().unwrap().remove("verdict");
@@ -145,3 +124,5 @@ fn a_refile_that_failed_is_said_in_the_brief_status_it_ends_on() {
     );
     assert_eq!(*f.asked.borrow(), ["hold", "brief", "refile"]);
 }
+
+mod held;
