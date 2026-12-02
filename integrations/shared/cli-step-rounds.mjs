@@ -19,7 +19,7 @@ import { recoveredOf } from './cli-step-recover.mjs'
 /** @typedef {import('./cli-step-noted.mjs').keptTasks} KeptTasks */
 /** @template {KindOptions} O @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<O, F>} StepKind */
 /** @typedef {{ bin: string, root: string }} Where  the binary, and the plugin root its prompts name ('' the binary looks above itself) */
-/** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, why: import('./cli-review-stop.mjs').Why } | { unknown: string } | { argument: string }} Ending */
+/** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, why: import('./cli-review-stop.mjs').Why } | { unknown: string } | { unrecorded: string } | { argument: string }} Ending  unrecorded: the binary finished the run, but filing its record again handed out work instead — nothing filed */
 /** @typedef {{ seen: () => string, spent: () => number | null }} Watch  the usage limit the driver saw ('' none), and the output tokens it saw spent (null none) */
 
 // A submit may file the record, waiting at most 45 s on the store's index lock (cli/crates/craft-store/src/lock.rs):
@@ -69,7 +69,7 @@ export function roundsOf(k, sb, serve, where, runDir, { tasks, limit }) {
 /**
  * A submit whose output could not be read may still have ended the run: the binary's recovery (`craft <kind> recover`)
  * reads its status before anything is filed. A run it ended ends as it says, its record filed again when it did not
- * land; one it did not stops where it stands, filed INCOMPLETE there — its cause the binary's, from what the driver saw
+ * land — one whose refile handed out work instead stands unrecorded, nothing filed; one it did not stops where it stands, filed INCOMPLETE there — its cause the binary's, from what the driver saw
  * of the lost step —, to be resumed; a status it could not read, or a recovery that failed, leaves its completion
  * unknown; a recovery not read at all stops the run where it is, its record filed as a lost step's.
  * @template {KindOptions} O @template {KindFinished} F
@@ -84,10 +84,30 @@ export async function recovered(k, serve, where, runDir, lostRead, limit) {
   const v = recoveredOf(got)
   const ended = v ? endedAs(k, runDir, v) : null
   if (ended) return ended
-  // A limit first seen while recovering stops the run as one seen before it.
+  // A limit first seen while recovering is said in the answer as one seen before it; the record keeps the cause the
+  // binary's recovery filed, which an earlier recovery's filing outranks.
   const seen = seenOf(lostRead, limit.seen())
+  const read = stopRead(lostRead, seen.limit)
+  // A finished run whose refile handed out work instead is not finished, and nothing is filed for it.
+  if (v?.ending === 'unrecorded') return { unrecorded: stoppedText(k, runDir, { error: `${failureOf(k.kind, read)}; ${v.why ?? UNFILED}` }, null) }
+  return notEnded(k, runDir, { got, command, v }, read, seen)
+}
+
+/** Why a finished run with no record stands unrecorded when the binary named no reason. */
+const UNFILED = 'the binary finished the run, but its record was not filed'
+
+/**
+ * A run the binary did not end, or whose ending it did not establish: stopped where it stands, filed by the binary's
+ * recovery or as a lost step's; unknown when the recovery failed.
+ * @template {KindFinished} F
+ * @param {{ kind: string, engine: string }} k @param {string} runDir
+ * @param {{ got: unknown, command: string, v: import('./cli-step-recover.mjs').Recovered | null }} said  the recovery's output
+ * @param {Unread} read  the lost step's read, as the answer says it @param {import('./cli-review-stop.mjs').Seen} seen
+ * @returns {Ending<F>}
+ */
+function notEnded(k, runDir, { got, command, v }, read, seen) {
   const stood = v?.ending === 'stopped' ? v : null
-  const text = stoppedText(k, runDir, stopRead(lostRead, seen.limit), stood?.phase ?? null)
+  const text = stoppedText(k, runDir, read, stood?.phase ?? null)
   const failure = failureIn(k, got, command, v)
   if (failure !== null) return { unknown: `${text}\n\nStatus recovery failed: ${failure}` }
   return { stopped: text, why: stood ? { filed: stood.filed } : { lost: 'step', ...seen } }
@@ -114,7 +134,8 @@ function stoppedText(k, runDir, why, reported) {
 function failureIn(k, got, command, v) {
   const failed = recoveryFailure(got, command)
   if (failed) return failureOf(k.kind, failed)
-  return v?.ending === 'unknown' ? v.failure : null
+  // The binary could not establish the run's ending: the command that said so is named.
+  return v?.ending === 'unknown' ? `\`${command}\`: ${v.failure}` : null
 }
 
 /**

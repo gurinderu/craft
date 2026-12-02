@@ -68,6 +68,7 @@ async function endedAnswer(k, sb, recorder, ending) {
   // The `notRun` line of a run whose start the binary refused an argument of: a fixed line, tallied by exact text.
   if ('argument' in ending) return refusedAnswer(sb, recorder, [[ending.argument, `an argument value ${k.kind} cannot use was refused, nothing ran`]], true)
   if ('unknown' in ending) return withNotes(incompleteAnswer(k.title, ending.unknown), [UNKNOWN_COMPLETION, recorder.notes()])
+  if ('unrecorded' in ending) return withNotes(incompleteAnswer(k.title, ending.unrecorded), [recorder.notes()])
   sb.phase('Record')
   await recorder.unfinished(ending.why)
   return withNotes(incompleteAnswer(k.title, ending.stopped), [recorder.notes()])

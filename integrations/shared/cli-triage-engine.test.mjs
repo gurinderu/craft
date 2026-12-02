@@ -359,6 +359,35 @@ test('a start cut short during its gate stops on that, filed by the binary, and 
   assert.deepEqual(logged(run), [])
 })
 
+for (const resume of [false, true])
+  test(`a finished triage whose refile handed out work after a lost ${resume ? 'resume' : 'submit'} stops unrecorded and files nothing`, async () => {
+    const run = await runEngine('triage-findings', {
+      args: resume ? { run: RUN, repo: '/work/repo' } : { report: '/r/report.md' },
+      script: {
+        'step:resolve': RESOLVED,
+        'step:start': pending([PLAN()]),
+        plan: writes({}),
+        'step:submit:1': ran('cut JSON'),
+        'step:resume': ran('cut JSON'),
+        'step:recover': ran({
+          run: RUN,
+          ending: 'unrecorded',
+          verdict: '',
+          report: '/r/plan.json',
+          why: "filing the finished run's record again handed out new work instead, so the run is not finished",
+        }),
+        'step:unfinished': FILED,
+      },
+    })
+    assert.match(
+      run.report,
+      /INCOMPLETE — triage stopped: the command printed no JSON: cut JSON; filing the finished run's record again handed out new work instead/,
+    )
+    assert.ok(run.report.includes(`craft:triage-findings run=${RUN}`), run.report)
+    assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
+    assert.deepEqual(logged(run), [])
+  })
+
 /** @type {Array<[string, unknown, RegExp]>} */
 const RECOVERY_FAILURES = [
   [
@@ -370,7 +399,7 @@ const RECOVERY_FAILURES = [
   [
     'unknown',
     ran({ run: '/r', ending: 'unknown', cause: 'step', failure: 'reading the triage state: gone' }),
-    /Status recovery failed: reading the triage state: gone/,
+    /Status recovery failed: `[^`\n]* triage recover --run [^`\n]*`: reading the triage state: gone/,
   ],
 ]
 for (const resume of [false, true])

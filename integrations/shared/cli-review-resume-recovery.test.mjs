@@ -69,7 +69,7 @@ for (const [failed, recover, why] of /** @type {Array<[string, unknown, RegExp]>
   [
     'could not read the status',
     says({ ending: 'unknown', cause: 'step', failure: 'reading the run state: gone' }),
-    /Status recovery failed: reading the run state: gone/,
+    /Status recovery failed: `[^`\n]* review recover --run '\/tmp\/run-r'[^`\n]*`: reading the run state: gone/,
   ],
 ]))
   test(`a lost resume whose recovery ${failed} leaves completion unknown and files nothing`, async () => {

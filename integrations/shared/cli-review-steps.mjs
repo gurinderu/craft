@@ -481,7 +481,8 @@ async function rounds(sb, bin, first, serve, recorder) {
  */
 async function afterLost(sb, bin, run, serve, recorder, read) {
   const truth = await recovered(sb, bin, run, serve, recorder, seenOf(read, sb.limit.seen()))
-  // A limit first seen while recovering stops the run as one seen before it.
+  // A limit first seen while recovering is said in the answer as one seen before it; the record keeps the cause the
+  // binary's recovery filed, which an earlier recovery's filing outranks.
   const why = stopRead(read, sb.limit.seen())
   if ('failed' in truth) return { unknown: `${stoppedAt('', why, run, bin)}\n\nStatus recovery failed: ${truth.failed}` }
   if (!('standing' in truth)) return truth
@@ -509,7 +510,10 @@ async function recovered(sb, bin, run, serve, recorder, seen) {
   }
   const failed = recoveryFailure(said, cmd)
   if (failed) return { failed: failed.harness === undefined ? failed.error : harnessRefused(failed.harness, bin) }
-  return endedAs(sb, recorder, recoveredOf(said)) ?? { standing: '', why: { lost: 'step', ...seen, limit: sb.limit.seen() || seen.limit } }
+  const v = recoveredOf(said)
+  // The binary could not establish the run's ending: the command that said so is named (realm @nick/craft, node #731).
+  if (v?.ending === 'unknown') return { failed: `\`${cmd}\`: ${v.failure}` }
+  return endedAs(sb, recorder, v) ?? { standing: '', why: { lost: 'step', ...seen, limit: sb.limit.seen() || seen.limit } }
 }
 
 /**
@@ -520,11 +524,18 @@ async function recovered(sb, bin, run, serve, recorder, seen) {
 function endedAs(sb, recorder, v) {
   if (!v) return null
   if (v.ending === 'finished') return finishedAs(sb, recorder, v.step)
-  if (v.ending === 'unread') return unreadAs(sb, recorder, v.brief)
+  if (v.ending === 'unread') return unreadAs(sb, recorder, v.brief) ?? heldAs(v.brief)
   if (v.ending === 'unrecorded') return { unrecorded: unrecordedWhy(v) }
   if (v.ending === 'stopped') return { standing: v.standing, why: { filed: v.filed } }
   return { failed: v.failure }
 }
+
+/**
+ * A run the binary holds stopped, read only by its brief status, which names no verdict of its own: it stands where
+ * it stopped, to be resumed, and nothing is filed again — its stop is the binary's; null for any other brief status.
+ * @param {Record<string, unknown>} brief @returns {Recovery | null}
+ */
+const heldAs = brief => (brief['stopped'] === true && brief['done'] !== true ? { standing: '', why: { filed: { filed: false, lost: [] } } } : null)
 
 /**
  * A run the binary ended, its finished step heard; null when the step is off its form.

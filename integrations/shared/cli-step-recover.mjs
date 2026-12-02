@@ -8,12 +8,14 @@ import { stepText } from './cli-review-step-fields.mjs'
 
 /**
  * The ending `craft <kind> recover` printed: `finished` the step the binary ended the run with; `unread` a review's
- * brief status, the run ended; `unrecorded` a run finished with no step kept to file its record from; `stopped` a run
+ * brief status, the run ended (a review held stopped included, which names no verdict); `unrecorded` a run finished
+ * with no step kept to file its record from, or — a triage's or an audit's — whose refile handed out work instead
+ * (`why`); a refile that failed is a line of the step's or brief status's `filing.lost`; `stopped` a run
  * the binary did not end — where it stands (a review's `standing`, a triage's or an audit's `phase`; `gateCut` a start
  * cut short during its gate) and what filing its INCOMPLETE record did; `unknown` a status that could not be read.
  * @typedef {{ ending: 'finished', step: Record<string, unknown> }
  *   | { ending: 'unread', brief: Record<string, unknown> }
- *   | { ending: 'unrecorded', verdict: string, report: string }
+ *   | { ending: 'unrecorded', verdict: string, report: string, why?: string }
  *   | { ending: 'stopped', standing: string, phase: string, gateCut: boolean, filed: unknown }
  *   | { ending: 'unknown', failure: string }} Recovered
  */
@@ -22,7 +24,12 @@ import { stepText } from './cli-review-step-fields.mjs'
 const READ = {
   finished: v => (isObject(v['step']) ? { ending: 'finished', step: v['step'] } : null),
   unread: v => (isObject(v['brief']) ? { ending: 'unread', brief: v['brief'] } : null),
-  unrecorded: v => ({ ending: 'unrecorded', verdict: stepText(v['verdict']), report: stepText(v['report']) }),
+  unrecorded: v => ({
+    ending: 'unrecorded',
+    verdict: stepText(v['verdict']),
+    report: stepText(v['report']),
+    ...(typeof v['why'] === 'string' ? { why: v['why'] } : {}),
+  }),
   stopped: v => ({ ending: 'stopped', standing: stepText(v['standing']), phase: stepText(v['phase']), gateCut: v['gateCut'] === true, filed: v['filed'] }),
   unknown: v => ({ ending: 'unknown', failure: stepText(v['failure']) }),
 }

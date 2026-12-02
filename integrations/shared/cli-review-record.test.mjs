@@ -430,6 +430,26 @@ test('a finished run whose step and ending are too large to copy files no INCOMP
   assert.doesNotMatch(run.report, /did not finish the run|None reported/)
 })
 
+test('a held run read only in brief stands where it stopped, to be resumed, and files nothing again', async () => {
+  // Held on the usage limit: its stop step kept, the run not done, no verdict of its own (realm @nick/craft, node #731).
+  const held = briefSays('filed', { phase: 'lenses', done: false, stopped: true, verdict: undefined, line: undefined, report: undefined })
+  const run = await lostSubmit({ 'step:recover': cutEnding(), 'step:recover:brief': held })
+  assert.deepEqual(
+    run.calls.map(c => c.label),
+    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:recover', 'step:recover:brief'],
+    'its stop is the binary’s: no record filed by the driver',
+  )
+  assert.ok(run.report.includes('review stopped: the command printed no JSON'), run.report)
+  assert.ok(run.report.includes('craft:review run=/tmp/run-x'), run.report)
+  assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
+})
+
+test("a lost submit whose finished run's refile failed says why its record did not land", async () => {
+  const run = await lostSubmit({ 'step:recover': endedAs('failed', ["the record's refiling — the store is down"]) })
+  assert.ok(!run.calls.some(c => c.label === 'step:unfinished'), 'no INCOMPLETE record of a run the binary finished')
+  assert.match(run.report, /- the record's refiling — the store is down/)
+})
+
 test('a paged ending whose pages could not all be read falls back to the brief recovery, as one too large to copy does', async () => {
   const whole = endedAs('filed').stdout
   const page = `craft-out /tmp/run-x ${String(whole.length)} 0 10\n${whole.slice(0, 10)}\ncraft-page 10\n`
