@@ -82,6 +82,11 @@ fn a_notes_own_text_that_reads_like_a_round_mark_leaves_with_the_note() {
         REOPENED,
         " — fix incomplete: y",
         " — REGRESSED after fix",
+        " — UNVERIFIED (adjudicator could not tell): y",
+        " — still-open (adjudicator did not run; kept still-open by default)",
+        " — also reported at a.rs:1: t",
+        " — (+2 more report(s) at this site)",
+        " — fix incomplete: y (question q-2)",
     ] {
         let rejected =
             format!("w · REJECTED BEFORE: r{fake} — rev, 2026-05-01, no link (decision d)");
@@ -97,6 +102,50 @@ fn a_notes_own_text_that_reads_like_a_round_mark_leaves_with_the_note() {
             "{fake}"
         );
     }
+}
+
+const DEFERRED_NOTE: &str = "KNOWN AND DEFERRED: later — rev, 2026-05-01, no link (question q)";
+const COVERED_NOTE: &str = "COVERED BY PROJECT RULE: t (rule r)";
+
+#[test]
+fn a_round_mark_whose_text_ends_as_a_records_note_does_stays() {
+    let marks = [
+        (" — fix incomplete: y", ""),
+        (" — REGRESSED after fix: y", ""),
+        (" — UNVERIFIED (adjudicator could not tell): y", ""),
+        (" — also reported at a.rs:1: y", ""),
+        (" (reopened: y", ")"),
+    ];
+    for note in [NOTE, DEFERRED_NOTE, COVERED_NOTE] {
+        for echo in [" (decision x)", " (question q-2)", " (rule rule-1)"] {
+            for (open, close) in marks {
+                let mark = format!("{open}{echo}{close}");
+                assert_eq!(
+                    without_notes(&format!("w · {note}{mark}")),
+                    format!("w{mark}"),
+                    "{note} | {mark}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn notes_and_marks_interleaved_as_rounds_put_them_lose_only_the_notes() {
+    let site = " — also reported at a.rs:1: t (rule rule-1)";
+    let fix = " — fix incomplete: y (decision x)";
+    let why =
+        format!("w · {COVERED_NOTE}{site}{REOPENED} · {NOTE} · {DEFERRED_NOTE}{RULE_LET_GO}{fix}");
+    assert_eq!(
+        without_notes(&why),
+        format!("w{site}{REOPENED}{RULE_LET_GO}{fix}")
+    );
+    let echoed = format!("w · {NOTE} — fix incomplete: y · {NOTE}");
+    assert_eq!(
+        without_notes(&echoed),
+        "w — fix incomplete: y",
+        "a note a mark echoes is the record's text too"
+    );
 }
 
 #[test]

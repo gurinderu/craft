@@ -26,6 +26,14 @@ pub(crate) const DEFERRAL_RELEASED: &str = " (its deferral was released by a rec
 
 /// The mark that opens an absorbed site's clause.
 const MARK: &str = " — also reported at ";
+/// The marks a round puts after a prior's rationale besides its marker, by their openings: the
+/// reopening, a rule's cover let go, a deferral released, an absorbed site and their count.
+const OPENINGS: [&str; 5] = [REOPENED, RULE_LET_GO, DEFERRAL_RELEASED, MARK, MORE_HEAD];
+
+/// Whether `s` opens with a mark a round puts after a prior's rationale.
+pub(crate) fn opens_mark(s: &str) -> bool {
+    SUFFIXES.iter().chain(&OPENINGS).any(|m| s.starts_with(m))
+}
 /// How many absorbed sites a prior names before the rest become a count, as `ABSORBED_MAX`.
 const ABSORBED_MAX: usize = 3;
 /// The caps of an absorbed site's path and title, as `ABSORB_FILE_MAX` and `ABSORB_TITLE_MAX`.

@@ -5,7 +5,7 @@ use craft_store::js::JsStr;
 use serde_json::{Map, Value, json};
 
 use super::{PriorDecision, RecordKind, Scope, matching, or};
-use crate::absorbed::{DEFERRAL_RELEASED, REOPENED, RULE_LET_GO, SUFFIXES};
+use crate::absorbed::opens_mark;
 
 /// What [`noted`] puts between a finding's rationale and the note it appends.
 const SEP: &str = " · ";
@@ -15,58 +15,68 @@ const REJECTED: &str = "REJECTED BEFORE: ";
 const DEFERRED: &str = "KNOWN AND DEFERRED: ";
 pub(in crate::memory) const COVERED: &str = "COVERED BY PROJECT RULE: ";
 
-/// What every record's note ends with: its kind and id in parentheses.
-const NOTE_CLOSES: [&str; 3] = ["decision ", "question ", "rule "];
+/// Each note's opening with the kind its closing names, `(decision d)`, `(question q)`, `(rule r)`.
+const NOTES: [(&str, &str); 3] = [
+    (REJECTED, "decision"),
+    (DEFERRED, "question"),
+    (COVERED, "rule"),
+];
 
-/// `why` without the notes records setting its finding aside appended to it, from the first one
-/// on, and with the marks later rounds put after them: the rationale a verifier may judge the
-/// finding by afresh, and why it came back (realm @nick/craft, node #847).
+/// `why` without the notes records setting its finding aside appended to it, and with the marks
+/// later rounds put around them: the rationale a verifier may judge the finding by afresh, and why
+/// it came back (realm @nick/craft, node #847).
 pub(crate) fn without_notes(why: &str) -> String {
-    let end = marks_at(why);
-    let (body, tail) = (why.get(..end).unwrap_or(why), why.get(end..).unwrap_or(""));
-    let cut = [REJECTED, DEFERRED, COVERED]
-        .iter()
-        .filter_map(|m| body.find(&format!("{SEP}{m}")))
-        .min()
-        .unwrap_or(body.len());
-    format!("{}{tail}", body.get(..cut).unwrap_or(body))
-}
-
-/// Where the marks later rounds put at the end of `why` begin, each peeled off from the end while
-/// its text does not end as a record's note does, so a note whose own text reads like a mark leaves
-/// with the note.
-fn marks_at(why: &str) -> usize {
-    let mut end = why.len();
-    while let Some(at) = why.get(..end).and_then(last_mark).filter(|at| *at < end) {
-        end = at;
+    let (mut out, mut rest) = (String::new(), why);
+    while let Some((at, end)) = next_note(rest) {
+        out.push_str(rest.get(..at).unwrap_or(""));
+        rest = rest.get(end..).unwrap_or("");
     }
-    end
+    out.push_str(rest);
+    out
 }
 
-/// Where the last round's mark in `s` begins, when `s` ends with one: a mark's opening read from the
-/// end, whose text runs to the end without closing a record's note.
-fn last_mark(s: &str) -> Option<usize> {
-    let at = SUFFIXES
+/// Where the first note in `s` begins and ends.
+fn next_note(s: &str) -> Option<(usize, usize)> {
+    let (at, kind) = NOTES
         .iter()
-        .chain(&[REOPENED, RULE_LET_GO, DEFERRAL_RELEASED])
-        .filter_map(|m| s.rfind(m))
-        .max()?;
-    (!closes_note(s.get(at..)?)).then_some(at)
+        .filter_map(|(open, kind)| s.find(&format!("{SEP}{open}")).map(|at| (at, *kind)))
+        .min_by_key(|(at, _)| *at)?;
+    Some((at, at + note_len(s.get(at..)?, kind)))
 }
 
-/// Whether `tail` ends as a record's note does, `(decision d)`, `(question q)` or `(rule r)`.
-fn closes_note(tail: &str) -> bool {
-    let Some(inner) = tail
-        .strip_suffix(')')
-        .and_then(|t| t.rfind(" (").and_then(|at| t.get(at + 2..)))
-    else {
-        return false;
-    };
-    NOTE_CLOSES.iter().any(|k| {
-        inner
-            .strip_prefix(k)
-            .is_some_and(|id| !id.is_empty() && !id.contains([' ', '(', ')']))
-    })
+/// How far the note `s` opens with runs: to the first closing of its `kind` that is followed by
+/// what follows a note in a row set aside unverified — the end, another note, a round's mark — so
+/// neither a closing in its own text nor one a mark echoes ends it; with none, to its first
+/// closing; with no closing, to the end.
+fn note_len(s: &str, kind: &str) -> usize {
+    let ends = closings(s, kind);
+    ends.iter()
+        .copied()
+        .find(|end| follows_note(s.get(*end..).unwrap_or("")))
+        .or_else(|| ends.first().copied())
+        .unwrap_or(s.len())
+}
+
+/// Where each `({kind} <id>)` in `s` ends.
+fn closings(s: &str, kind: &str) -> Vec<usize> {
+    let open = format!(" ({kind} ");
+    s.match_indices(open.as_str())
+        .filter_map(|(at, _)| {
+            let from = at + open.len();
+            let id = s.get(from..)?.find(')')?;
+            let ok = id > 0 && !s.get(from..from + id)?.contains([' ', '(']);
+            ok.then_some(from + id + 1)
+        })
+        .collect()
+}
+
+/// Whether `tail` is what may follow a note: nothing, another note, or a round's mark.
+fn follows_note(tail: &str) -> bool {
+    tail.is_empty()
+        || opens_mark(tail)
+        || NOTES
+            .iter()
+            .any(|(open, _)| tail.strip_prefix(SEP).is_some_and(|t| t.starts_with(open)))
 }
 
 /// The mark a set-aside finding carries (`priorDecisionMark`, `deferralMark`).
