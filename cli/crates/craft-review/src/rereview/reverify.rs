@@ -27,9 +27,6 @@ const SET_ASIDE_MARKS: [&str; 6] = [
 /// `why` inside the note) is no longer there verbatim, and `why` is kept whole: a verifier reading
 /// the record's text is a lesser harm than a round's mark lost.
 fn without_note(why: &str, note: &str) -> String {
-    if note.is_empty() {
-        return why.to_owned();
-    }
     why.replacen(note, "", 1)
 }
 

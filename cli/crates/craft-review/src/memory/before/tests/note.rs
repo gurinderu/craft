@@ -9,6 +9,8 @@ use crate::ledger::LedgerRow;
 use crate::memory::PriorDecision;
 use crate::rereview::{self, Chain, Fate, PriorFinding};
 
+mod kept;
+
 /// The row a human's decision giving `reason` sets aside before verification.
 fn decided(reason: &str) -> LedgerRow {
     let (t, head) = repo();
@@ -149,25 +151,4 @@ fn a_let_go_or_released_mark_and_a_mark_after_it_stay() {
         reopened(decided("1 is intended"), &marks),
         marked("w", &marks)
     );
-}
-
-#[test]
-fn a_note_a_later_round_cut_into_stays_whole_with_every_mark() {
-    let row = decided("1 is intended — fix incomplete in the old code");
-    for mark in [" — fix incomplete: y", " (reopened: z (decision x))"] {
-        let why = marked(&row.why, &[mark]);
-        assert_eq!(why, format!("w · REJECTED BEFORE: 1 is intended{mark}"));
-        assert_eq!(reopened(row.clone(), &[mark]), why, "no mark lost");
-    }
-}
-
-#[test]
-fn a_row_naming_no_note_keeps_its_rationale_as_it_is() {
-    let why = "w · REJECTED BEFORE: r (decision d)";
-    let row: LedgerRow = serde_json::from_value(serde_json::json!(
-        {"file": "src/a.rs", "line": 3, "title": "t", "tier": "skipped", "why": why}
-    ))
-    .unwrap();
-    let marks = [" (reopened: z)"];
-    assert_eq!(reopened(row, &marks), marked(why, &marks));
 }
