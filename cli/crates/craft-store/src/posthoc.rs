@@ -1,8 +1,7 @@
-//! The writes made after a run, from the binary (`craft runs sorting-choice | develop-cycle |
-//! retro-done`), as
+//! The writes made after a run, from the binary (`craft runs sorting-choice | retro-done`), as
 //! requests answered `{ ok, reason, file }` — the shape `content/parity/posthoc-store-cases.json`
-//! holds them to: what the JavaScript writer's `sorting-choice` and `develop-cycle` verbs filed,
-//! frozen when they were removed.
+//! holds them to: what the JavaScript writer's `sorting-choice` verb filed, frozen when it was
+//! removed.
 
 use std::path::{Path, PathBuf};
 
@@ -21,22 +20,6 @@ fn answer(said: Said) -> Obj {
         .with("ok", Js::Bool(ok))
         .with("reason", Js::str(reason))
         .with("file", Js::str(file))
-}
-
-/// One craft:develop cycle (`cycle`) filed as a record of the repository at `repo`.
-///
-/// # Errors
-/// When the cycle does not fit, or the write does not land.
-pub fn develop_cycle(cycle: &Obj, req: &Obj, env: &Env) -> Said {
-    let record = crate::develop::cycle_record(cycle)?;
-    let w = writing(req, env, None).map_err(|e| e.to_string())?;
-    let (file, _) =
-        crate::write::write_record(&record, &w, &w.git_id, None).map_err(|e| e.to_string())?;
-    Ok((
-        file.clone(),
-        format!("wrote {}", file.display()),
-        Vec::new(),
-    ))
 }
 
 /// A finished retro of the repository the request names, filed as its `retro` record: from here
@@ -115,11 +98,6 @@ pub fn sorted_record(
 /// A request's answer, for the parity cases.
 pub(crate) fn answer_request(command: &str, req: &Obj, env: &Env) -> Option<Obj> {
     let said = match command {
-        "develop-cycle" => {
-            let none = Obj::new();
-            let cycle = req.get("cycle").and_then(Js::as_obj).unwrap_or(&none);
-            develop_cycle(cycle, req, env)
-        }
         "sorting-choice" => {
             let n = crate::publication::js_number(req.get("n"));
             let record = req.text_units("recordFile").to_utf8().unwrap_or_default();

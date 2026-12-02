@@ -54,8 +54,8 @@ pub(super) fn clean(verdict: Option<&str>) -> bool {
 
 /// Whether a review over `base` reviewed the PR's whole change: `base` is `origin/<the PR's base>`,
 /// or meets the PR's head where that ref does. A bare name is read as `origin/<name>` when this
-/// checkout has that ref, as the PR's base is: a local trunk may lag it, and `develop` passes the
-/// trunk's bare name. A base relative to the HEAD of its run (`HEAD~1`, `@`, `main~2`) cannot be
+/// checkout has that ref, as the PR's base is: a local trunk may lag it, and a review launched
+/// with `base: <trunk>` passes the trunk's bare name. A base relative to the HEAD of its run (`HEAD~1`, `@`, `main~2`) cannot be
 /// read again later, so it is not the PR's base.
 fn pr_base(base: &str, here: &Here, git: &dyn Git) -> bool {
     if base == here.trunk {

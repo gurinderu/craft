@@ -1,7 +1,7 @@
 //! The Rust writer held to the retired JavaScript one by frozen `content/parity/store-cases.json`,
 //! captured before its writer and replay harness were removed,
-//! and by `posthoc-store-cases.json`, frozen from it before the JavaScript sorting-choice and
-//! develop-cycle verbs were removed:
+//! and by `posthoc-store-cases.json`, frozen from it before the JavaScript sorting-choice verb was
+//! removed:
 //! each case's requests answered in a fresh repository and store, the answers and every file the
 //! store holds afterwards byte for byte, with the same placeholders put back.
 #![expect(
@@ -163,7 +163,7 @@ fn every_case_files_as_the_javascript_writer_filed_it() {
             .to_vec()
     };
     let (written, frozen) = (of(&store_cases), of(&posthoc));
-    assert!(written.len() >= 5 && frozen.len() >= 2);
+    assert!(written.len() >= 5 && !frozen.is_empty());
     for case in written.iter().chain(&frozen) {
         let case = case.as_obj().unwrap();
         let name = case.text("name").unwrap();

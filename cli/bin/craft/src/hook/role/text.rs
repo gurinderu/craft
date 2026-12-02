@@ -129,9 +129,9 @@ fn findings() -> String {
 fn review() -> String {
     [
         format!(
-            "craft: before your first tool call on this request, make one call, here in the main session: Skill(\"craft:develop\") for the review loop up to a PR; for one pass, the craft:review workflow {ROUTES}. Never hand either to a subagent: it has no Workflow tool."
+            "craft: before your first tool call on this request, make one call, here in the main session: the craft:review workflow {ROUTES}. Never hand it to a subagent: it has no Workflow tool."
         ),
-        "craft: why: craft:review runs the mechanical gate and a fan-out of review lenses per profile (Rust, Nix, and general lenses for other source), then verifies each finding into one report with a verdict; develop loops review → fix until no Medium-or-higher finding is open (at most 4 rounds, then it stops and tells you what is left), then one full review before the PR.".to_owned(),
+        "craft: why: craft:review runs the mechanical gate and a fan-out of review lenses per profile (Rust, Nix, and general lenses for other source), then verifies each finding into one report with a verdict; its findings are worked here with craft:addressing-findings, which re-reviews the fix commits until no Medium-or-higher finding is open.".to_owned(),
         launcher("craft:memory", MEMORY),
         format!(
             "craft: delegating a review to a reviewer agent is fine: paste this line verbatim into its brief: {} The fix loop stays here.",
@@ -147,7 +147,7 @@ fn other_language() -> String {
         if_request(
             &format!("make one call: {ADDRESS}"),
             &format!(
-                "make one call here in the main session: Skill(\"craft:develop\") for the review loop up to a PR, or for one pass the craft:review workflow {ROUTES}; never hand either to a subagent"
+                "make one call here in the main session: the craft:review workflow {ROUTES}; never hand it to a subagent"
             ),
         ),
         recall_line("Skill(\"craft:memory\") and", FOR_FINDINGS),
@@ -172,7 +172,7 @@ pub fn prompt(kind: Kind) -> String {
 pub fn reminder() -> String {
     reminder_line(
         ADDRESS,
-        "craft:develop or the review workflow",
+        "the craft:review workflow",
         "craft:review { base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] } on any language",
     )
 }
@@ -186,7 +186,7 @@ pub fn subagent() -> String {
         ),
         subagent_memory(),
         format!("craft: if your brief is only to review: {REVIEWER}."),
-        "craft: craft's workflow engines (Workflow tool: craft:review, craft:develop's loop) run only in the main session: report back and leave the review loop there.".to_owned(),
+        "craft: craft's workflow engines (Workflow tool: craft:review, craft:triage-findings, craft:audit) run only in the main session: report back and leave the review loop there.".to_owned(),
         off(),
     ]
     .join("\n")

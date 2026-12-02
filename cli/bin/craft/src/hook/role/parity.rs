@@ -12,7 +12,9 @@ use serde_json::Value;
 
 use super::kind::{Kind, prompt_kind};
 use super::readiness::{Probe, Probed};
-use super::{Ctx, Hook, Run, dispatch, entry, iso, opencode, start, work};
+use super::{
+    Ctx, Hook, Run, dispatch, entry, iso, opencode, start, text, text_codex, text_opencode, work,
+};
 
 const CASES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -228,4 +230,35 @@ fn every_prompt_takes_the_class_the_node_hook_gave_it() {
         failed.len(),
         failed.join("\n")
     );
+}
+
+/// The craft:develop skill is retired (realm @nick/craft, node #850): no hook text on any host,
+/// frozen or built, sends a session to it.
+#[test]
+fn no_hook_text_names_the_retired_develop_skill() {
+    let file: Value = serde_json::from_str(CASES).unwrap();
+    let frozen = ["cases", "opencode"]
+        .into_iter()
+        .flat_map(|k| file[k].as_array().unwrap())
+        .filter_map(|c| c["stdout"].as_str().map(str::to_owned));
+    let kinds = [Kind::Findings, Kind::Review, Kind::OtherLanguage];
+    let built = kinds
+        .into_iter()
+        .flat_map(|k| [text::prompt(k), text_opencode::prompt(k)])
+        .chain([false, true].map(text_codex::prompt))
+        .chain([false, true].map(text::nudge))
+        .chain(text_codex::cycle())
+        .chain([
+            text::reminder(),
+            text::subagent(),
+            text_opencode::reminder(),
+            text_opencode::subagent(),
+            text_codex::reminder(),
+            text_codex::subagent(),
+        ]);
+    let named: Vec<String> = frozen
+        .chain(built)
+        .filter(|t| t.contains("craft:develop"))
+        .collect();
+    assert!(named.is_empty(), "{named:#?}");
 }

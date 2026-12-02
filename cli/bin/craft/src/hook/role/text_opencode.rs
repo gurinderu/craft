@@ -1,6 +1,6 @@
 //! What the work hook says in OpenCode (realm @nick/craft, node #288): the same shape as the
-//! Claude Code texts per request kind, in OpenCode's words. It has no Workflow tool and no
-//! craft:develop; skills load with its skill tool by directory name, and its review is the
+//! Claude Code texts per request kind, in OpenCode's words. It has no Workflow tool; skills load
+//! with its skill tool by directory name, and its review is the
 //! rust-review skill with the review agents it dispatches, or the plugin's audit tool for a whole project.
 
 use super::kind::Kind;

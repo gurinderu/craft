@@ -268,15 +268,13 @@ fn the_checkouts_package_carries_the_entries_what_they_reach_and_the_opencode_co
             "{f}"
         );
     }
-    // Named here, not read from SKIPPED_SKILLS, so dropping one from the list reddens this: each drives craft's
-    // engines through a tool OpenCode lacks (Claude Code's Workflow tool, `codex exec`).
-    for s in ["develop", "codex-review"] {
-        assert!(SKIPPED_SKILLS.contains(&s));
-        assert!(
-            !files.iter().any(|f| f.starts_with(&format!("skills/{s}/"))),
-            "{s}"
-        );
-    }
+    // Named here, not read from SKIPPED_SKILLS, so dropping it from the list reddens this: it drives craft's
+    // engines through a tool OpenCode lacks (`codex exec`).
+    assert_eq!(SKIPPED_SKILLS, ["codex-review"]);
+    assert!(
+        !files.iter().any(|f| f.starts_with("skills/codex-review/")),
+        "codex-review"
+    );
 }
 
 #[test]

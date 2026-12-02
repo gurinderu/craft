@@ -1,8 +1,8 @@
-//! `craft runs develop-cycle`: one craft:develop cycle as a run record (realm @nick/craft, nodes
-//! #281, #278, #263, #39) — its rounds (each one's engine, whether it reviewed the whole branch diff
-//! or the fixed delta, its verdict and open Medium+ count), its outcome and every full review run
-//! after convergence — read strictly as the retired `readDevelopCycle` (`develop-cycle.mjs`)
-//! reads it (the record frozen in `content/parity/posthoc-store-cases.json`): a refusal names the first field that does not fit.
+//! An old craft:develop cycle record's cycle, read strictly as the retired `craft runs develop-cycle`
+//! filed it (realm @nick/craft, nodes #281, #278, #263, #39) — its rounds (each one's engine,
+//! whether it reviewed the whole branch diff or the fixed delta, its verdict and open Medium+
+//! count), its outcome and every full review run after convergence: a refusal names the first
+//! field that does not fit. The skill and its writer are gone; old stores still hold such records.
 
 use crate::js::{Js, JsString, Obj};
 
@@ -141,12 +141,11 @@ fn ends_clean(rounds: &[Obj], full: &[Obj]) -> bool {
     rounds.last().is_some_and(zero) && full_clean
 }
 
-/// The run record of a cycle: `kind` develop, the outcome as its verdict, its round count as
-/// `round`, the cycle under `develop`; the writer stamps the project, branch, head and time.
+/// The cycle as it was filed: the mode defaulted, texts trimmed and rounds numbered.
 ///
 /// # Errors
 /// Naming the first field of `payload` that does not fit.
-pub fn cycle_record(payload: &Obj) -> Result<Obj, String> {
+pub(super) fn read(payload: &Obj) -> Result<Obj, String> {
     let mode = one_of(
         Some(present(payload.get("mode")).unwrap_or(&Js::str("light"))),
         "mode",
@@ -176,24 +175,14 @@ pub fn cycle_record(payload: &Obj) -> Result<Obj, String> {
     if outcome.as_str() == Some("converged") && !ends_clean(&rounds, &full) {
         return Err("outcome \"converged\" needs the last round, and a full review after it, to leave no open Medium+".into());
     }
-    #[expect(clippy::cast_precision_loss, reason = "at most twelve rounds")]
-    let round = rounds.len() as f64;
-    let cycle = Obj::new()
+    Ok(Obj::new()
         .with("mode", mode)
-        .with("outcome", outcome.clone())
+        .with("outcome", outcome)
         .with("rounds", Js::Arr(rounds.into_iter().map(Js::Obj).collect()))
         .with(
             "fullReviews",
             Js::Arr(full.into_iter().map(Js::Obj).collect()),
-        );
-    Ok(Obj::new()
-        .with("schemaVersion", Js::Num(1.0))
-        .with("runtime", Js::str("claude-code"))
-        .with("kind", Js::str("develop"))
-        .with("name", Js::str("develop"))
-        .with("verdict", outcome)
-        .with("round", Js::Num(round))
-        .with("develop", Js::Obj(cycle)))
+        ))
 }
 
 #[cfg(test)]
