@@ -22,7 +22,7 @@ const NO_SIGN: &str = "no-work-sign";
 /// the reminder beside a sign of PR or review work, else nothing (`no-work-sign`: a message in
 /// another script with no such sign asks for no review work); `None` when the text is not there.
 pub fn repeat_of(log: &[Value], session: &str, kind: Kind, prompt: &str) -> Option<&'static str> {
-    if !said_in_session(log, session, None) {
+    if !said_in_session(log, session) {
         return None;
     }
     Some(match kind {

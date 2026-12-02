@@ -110,7 +110,7 @@ pub fn message(input: &str, ctx: &Ctx) -> Run {
 pub fn compacted(input: &str, ctx: &Ctx) -> Run {
     let fields = fields(input);
     let session = text_of(&fields, "session");
-    if !said_in_session(&ctx.logged(), session, None) {
+    if !said_in_session(&ctx.logged(), session) {
         return Run::default();
     }
     let bare = Ctx {

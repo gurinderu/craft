@@ -2811,7 +2811,7 @@
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"reason\":\"re-review-nudge\"}"
     },
     {
-      "name": "handback after review text only: not-human",
+      "name": "handback after review text only: nudge",
       "command": "user-prompt",
       "files": {
         ".claude/agents/dev.md": ""
@@ -2838,7 +2838,7 @@
           "kind": "review"
         }
       ],
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this report completes the fixes for review findings, the re-review of the fix commits comes before any reply is posted: follow the craft:craft skill.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2846,13 +2846,136 @@
         "event": "UserPromptSubmit",
         "harness": "claude-code",
         "session": "s1",
-        "spoke": false,
+        "spoke": true,
         "found": [
           ".claude/agents/dev.md"
         ],
-        "silent": "not-human"
+        "silent": null,
+        "reason": "re-review-nudge"
       },
-      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"not-human\"}"
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"reason\":\"re-review-nudge\"}"
+    },
+    {
+      "name": "handback after review text, then a findings prompt it hushed: nudge",
+      "command": "user-prompt",
+      "files": {
+        ".claude/agents/dev.md": ""
+      },
+      "input": {
+        "session_id": "s1",
+        "cwd": "<root>",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "<agent-message from=\"a1\">done with the fixes</agent-message>"
+      },
+      "log": [
+        {
+          "ts": "2026-10-30T11:00:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "UserPromptSubmit",
+          "harness": "claude-code",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/dev.md"
+          ],
+          "silent": null,
+          "kind": "review"
+        },
+        {
+          "ts": "2026-10-30T11:30:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "UserPromptSubmit",
+          "harness": "claude-code",
+          "session": "s1",
+          "spoke": false,
+          "found": [
+            ".claude/agents/dev.md"
+          ],
+          "silent": "already-said",
+          "kind": "findings"
+        }
+      ],
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this report completes the fixes for review findings, the re-review of the fix commits comes before any reply is posted: follow the craft:craft skill.\"}}",
+      "entry": {
+        "ts": "2026-10-30T12:00:00.000Z",
+        "repo": "<root>",
+        "source": "",
+        "event": "UserPromptSubmit",
+        "harness": "claude-code",
+        "session": "s1",
+        "spoke": true,
+        "found": [
+          ".claude/agents/dev.md"
+        ],
+        "silent": null,
+        "reason": "re-review-nudge"
+      },
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"reason\":\"re-review-nudge\"}"
+    },
+    {
+      "name": "codex handback after review text, then a findings prompt it hushed: nudge",
+      "command": "user-prompt",
+      "files": {
+        ".claude/agents/dev.md": ""
+      },
+      "input": {
+        "session_id": "s1",
+        "cwd": "<root>",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "<agent-message from=\"a1\">done with the fixes</agent-message>",
+        "turn_id": "t1"
+      },
+      "more": {
+        "turn_id": "t1"
+      },
+      "log": [
+        {
+          "ts": "2026-10-30T11:00:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "UserPromptSubmit",
+          "harness": "codex",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/dev.md"
+          ],
+          "silent": null,
+          "kind": "review"
+        },
+        {
+          "ts": "2026-10-30T11:30:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "UserPromptSubmit",
+          "harness": "codex",
+          "session": "s1",
+          "spoke": false,
+          "found": [
+            ".claude/agents/dev.md"
+          ],
+          "silent": "already-said",
+          "kind": "findings"
+        }
+      ],
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this report completes the fixes for review findings, the re-review of the fix commits comes before any reply is posted: follow the craft:craft skill.\"}}",
+      "entry": {
+        "ts": "2026-10-30T12:00:00.000Z",
+        "repo": "<root>",
+        "source": "",
+        "event": "UserPromptSubmit",
+        "harness": "codex",
+        "session": "s1",
+        "spoke": true,
+        "found": [
+          ".claude/agents/dev.md"
+        ],
+        "silent": null,
+        "reason": "re-review-nudge"
+      },
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"codex\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"reason\":\"re-review-nudge\"}"
     },
     {
       "name": "cross-session message: not-human",

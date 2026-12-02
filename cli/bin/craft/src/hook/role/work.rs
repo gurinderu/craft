@@ -43,7 +43,8 @@ fn decide(fields: &Map<String, Value>, ctx: &Ctx, event: &str) -> (Entry, Harnes
 }
 
 /// An agent's words the harness delivers as a prompt: the first subagent report in a session's
-/// context that heard the findings text (or the conditional one) gets one conditional line;
+/// context that heard the prompt text, for any kind of request (one text covers every kind and the
+/// session's later requests, so a findings request it hushed counts), gets one conditional line;
 /// anything else is a silence logged as `not-human`. A silent repo logs nothing.
 fn on_agent_words(prompt: &str, entry: Entry, ctx: &Ctx) -> Run {
     if !entry.spoke {
@@ -55,9 +56,7 @@ fn on_agent_words(prompt: &str, entry: Entry, ctx: &Ctx) -> Run {
     } else {
         Vec::new()
     };
-    if said_in_session(&log, &session, Some(&["findings", "other-language"]))
-        && !nudged_in_session(&log, &session)
-    {
+    if said_in_session(&log, &session) && !nudged_in_session(&log, &session) {
         return Run {
             stdout: context("UserPromptSubmit", &text::nudge()),
             entry: Some(entry.because(NUDGE)),
