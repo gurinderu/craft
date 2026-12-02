@@ -37,9 +37,20 @@ pub struct Asked {
 }
 
 /// Answers every task of `s` until the run is done: the recall answers `recall`, `errors` reports
-/// `found`, each verifier confirms all, each judge says its first pair is the record's and each
-/// adjudicator finds its prior still open.
-pub fn drive(run: &Path, mut s: Value, found: &[Value], recall: &Value) -> (Value, Asked) {
+/// `found`, each verifier confirms all, each judge says its first pair is the record's, each
+/// adjudicator finds its prior still open and each carry-check finds its code changed.
+pub fn drive(run: &Path, s: Value, found: &[Value], recall: &Value) -> (Value, Asked) {
+    drive_with(run, s, found, recall, false)
+}
+
+/// As [`drive`], each verifier refuting all when `refute`.
+pub fn drive_with(
+    run: &Path,
+    mut s: Value,
+    found: &[Value],
+    recall: &Value,
+    refute: bool,
+) -> (Value, Asked) {
     let mut asked = Asked::default();
     while s["done"] == json!(false) {
         let mut answers = serde_json::Map::new();
@@ -55,6 +66,8 @@ pub fn drive(run: &Path, mut s: Value, found: &[Value], recall: &Value) -> (Valu
                 super::lens(name, if mine { found } else { &[] })
             } else if id.starts_with("adjudicate-") {
                 json!({"status": "still-open", "currentLine": 0, "note": "", "invariant": "i", "attack": ""})
+            } else if id.starts_with("carry-") {
+                json!({"changed": true, "reason": "the code around it was edited"})
             } else if id.starts_with("rule-judge") {
                 json!({"verdicts": [{"pair": 0, "covered": true, "violates": false, "why": "the constant is the rule's"}]})
             } else if id == "match-judge" {
@@ -64,7 +77,11 @@ pub fn drive(run: &Path, mut s: Value, found: &[Value], recall: &Value) -> (Valu
             } else {
                 assert!(id.starts_with("verify-"), "{id}");
                 asked.verifiers.push_str(&super::prompt_of(&s["tasks"][i]));
-                let v: Vec<Value> = (0..found.len()).map(|i| json!({"index": i, "refuted": false, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"})).collect();
+                if !id.starts_with("verify-batch-") {
+                    answers.insert(id, super::verdict(refute));
+                    continue;
+                }
+                let v: Vec<Value> = (0..found.len().max(1)).map(|i| json!({"index": i, "refuted": refute, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"})).collect();
                 json!({"verdicts": v})
             };
             answers.insert(id, a);

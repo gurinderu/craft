@@ -346,12 +346,21 @@ fn join_mutants(run: &mut RunState) {
 
 /// The pool to the dedup; an empty one straight to the critic.
 fn to_pool(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
+    // A reopened prior no verifier judged joins the pool, unless no lens ran (realm @nick/craft,
+    // node #847): then it is carried, out of the verdict, to a round that verifies.
+    let mut reopened = Vec::new();
+    if run.exit.is_none() && run.gate.exit().is_none() {
+        let note;
+        (reopened, note) = rereview::reverify(&mut run.chain);
+        run.notes.extend(note);
+    }
     // Nothing to verify: the critic is still asked whether a lens that did not run should have.
-    if run.rounds.pool.is_empty() {
+    if run.rounds.pool.is_empty() && reopened.is_empty() {
         run.telemetry.nothing_pooled();
         return critic::ask(dir, run);
     }
-    let pool = run.rounds.pool.clone();
+    let mut pool = run.rounds.pool.clone();
+    pool.extend(reopened);
     to_dedup(dir, run, profiles, &pool)
 }
 

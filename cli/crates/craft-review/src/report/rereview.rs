@@ -44,6 +44,9 @@ fn label(fate: Fate) -> &'static str {
         Fate::Deferred => "Known and deferred (its question still holds)",
         Fate::SetAside => "Set aside by a remembered record (listed under its own section below)",
         Fate::Covered => "Covered by a project rule last round (its rule not yet read again)",
+        Fate::Reverify => {
+            "Reopened, never verified (its record set it aside before any verifier judged it): verified anew as this round's finding"
+        }
     }
 }
 

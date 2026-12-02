@@ -25,6 +25,7 @@ use crate::rereview::{self, Chain};
 use crate::tool;
 
 pub(in crate::memory) use basis::stamp_all;
+pub(crate) use mark::SKIPPED;
 
 /// What the look before verification did: the findings that go on, and its notes.
 #[derive(Debug, Clone, Default, PartialEq)]

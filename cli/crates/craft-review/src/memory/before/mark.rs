@@ -6,7 +6,8 @@ use serde_json::Value;
 /// The tier of a finding the memory set aside before any verifier judged it: neither `confirmed`,
 /// which no verifier said, nor `unverified`, which the next round would carry with no one to judge
 /// it. A `rejected` row of it is carry-checked there, a `covered` one adjudicated or its cover
-/// reused, and either one reopened counts and is adjudicated as any open prior.
+/// reused, and either one reopened goes to the verifiers as a finding of that round, out of the
+/// verdict until one confirms it (`rereview::reverify`).
 pub(crate) const SKIPPED: &str = "skipped";
 
 /// `f` marked as set aside before verification, `why` naming the record and the reason.
