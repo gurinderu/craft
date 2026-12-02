@@ -251,8 +251,11 @@ When you invoke a lens directly without a rubric path, it tries the project's co
 directory.
 The work hook only remembers which sessions are subagents' and notes compactions, and adds two short lines
 to a message asking for review work (findings, PR comments, a review), in a repo that declares its
-own agents or work rules, once per request kind (findings, review) per session: load the `craft` skill and
-follow it, and the off switch; a subagent's first message gets the fix-only or review-only line for its brief. On 1.x the lines
+own agents or work rules, once per session until a compaction — one text for every kind of request, which speaks
+for the session's later requests too: load the `craft` skill and follow it, and the off switch; a later request in
+another script hears a one-line reminder only beside a sign of PR or review work. A subagent's first message gets
+the review-only line when its brief is a review (the pasted "Review only:" line, or a review request that names no
+findings), the fix-only line when it carries the pasted "Fix only:" line, and both, each conditional, otherwise. On 1.x the lines
 arrive as a synthetic part after the message (`chat.message`). 2.x has no such hook, so they are
 appended to the prompt's own text through the session `prompt` hook: **on 2.x the lines appear
 inside the user's message text**, as if the user had written them, and stay in the history. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in

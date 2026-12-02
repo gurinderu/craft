@@ -950,7 +950,7 @@
         "hook_event_name": "UserPromptSubmit",
         "prompt": "address the review findings on #42"
       },
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -979,7 +979,7 @@
         "hook_event_name": "UserPromptSubmit",
         "prompt": "review this branch"
       },
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -1075,7 +1075,7 @@
         "hook_event_name": "UserPromptSubmit",
         "prompt": "исправь замечания ревью пожалуйста"
       },
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -1138,7 +1138,7 @@
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"already-said\",\"kind\":\"findings\"}"
     },
     {
-      "name": "review after findings: its own text",
+      "name": "review after findings: already-said, one text for every kind",
       "command": "user-prompt",
       "files": {
         ".claude/agents/dev.md": ""
@@ -1165,7 +1165,7 @@
           "kind": "findings"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -1173,14 +1173,14 @@
         "event": "UserPromptSubmit",
         "harness": "claude-code",
         "session": "s1",
-        "spoke": true,
+        "spoke": false,
         "found": [
           ".claude/agents/dev.md"
         ],
-        "silent": null,
+        "silent": "already-said",
         "kind": "review"
       },
-      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"kind\":\"review\"}"
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"already-said\",\"kind\":\"review\"}"
     },
     {
       "name": "findings after compact: said again",
@@ -1221,7 +1221,7 @@
           "silent": null
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -1730,7 +1730,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -1775,7 +1775,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -1910,7 +1910,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -1955,7 +1955,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2000,7 +2000,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2045,7 +2045,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2063,7 +2063,7 @@
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"reason\":\"language-reminder\"}"
     },
     {
-      "name": "findings after other-language: findings text",
+      "name": "findings after other-language: already-said, one text for every kind",
       "command": "user-prompt",
       "files": {
         ".claude/agents/dev.md": ""
@@ -2090,7 +2090,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2098,14 +2098,14 @@
         "event": "UserPromptSubmit",
         "harness": "claude-code",
         "session": "s1",
-        "spoke": true,
+        "spoke": false,
         "found": [
           ".claude/agents/dev.md"
         ],
-        "silent": null,
+        "silent": "already-said",
         "kind": "findings"
       },
-      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"kind\":\"findings\"}"
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"already-said\",\"kind\":\"findings\"}"
     },
     {
       "name": "another session said it: still said here",
@@ -2135,7 +2135,7 @@
           "kind": "findings"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2181,7 +2181,7 @@
           "reason": "re-review-nudge"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2226,7 +2226,7 @@
           "kind": "review"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2285,7 +2285,7 @@
           "kind": "review"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -2374,7 +2374,7 @@
           "kind": "findings"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3035,7 +3035,7 @@
       "more": {
         "turn_id": "t1"
       },
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, read the craft:craft skill's SKILL.md (its path is listed among your skills) before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, read the craft:craft skill's SKILL.md (its path is listed among your skills) before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3117,7 +3117,7 @@
       "more": {
         "turn_id": "t1"
       },
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, read the craft:craft skill's SKILL.md (its path is listed among your skills) before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, read the craft:craft skill's SKILL.md (its path is listed among your skills) before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3166,7 +3166,7 @@
           "kind": "other-language"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, read the craft:craft skill's SKILL.md (its path is listed among your skills) before your first tool call and follow it.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, read the craft:craft skill's SKILL.md (its path is listed among your skills) before your first tool call and follow it.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3297,7 +3297,7 @@
       "env": {
         "PLUGIN_ROOT": "<plugin>"
       },
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, read the craft:craft skill's SKILL.md (its path is listed among your skills) before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, read the craft:craft skill's SKILL.md (its path is listed among your skills) before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3363,7 +3363,7 @@
         "{\"repo\":\"<root>\",\"session\":\"s1\",\"event\":\"UserPromptSubmit\",\"kind\":\"findings\"}",
         ""
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3417,7 +3417,7 @@
           "silent": null
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3508,7 +3508,7 @@
           "agent": "x"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3566,7 +3566,7 @@
           "silent": null
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this request is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft:craft skill with the Skill tool before your first tool call and follow it.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3666,7 +3666,7 @@
           "kind": "findings"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is to fix review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the craft:addressing-findings skill with the Skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it.\\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the craft:addressing-findings skill with the Skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3682,6 +3682,72 @@
         "agent": "general-purpose"
       },
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"SubagentStart\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"general-purpose\"}"
+    },
+    {
+      "name": "subagent: the repo's own reviewer hears only the review line",
+      "command": "subagent-start",
+      "files": {
+        ".claude/agents/checker.md": "---\nname: code-checker\ndescription: Cold review of a finished batch — reads the diff.\n---\nBody.\n"
+      },
+      "input": {
+        "session_id": "s1",
+        "cwd": "<root>",
+        "hook_event_name": "SubagentStart",
+        "agent_type": "code-checker",
+        "agent_id": "a1"
+      },
+      "log": [
+        {
+          "ts": "2026-10-30T11:00:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "UserPromptSubmit",
+          "harness": "claude-code",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/checker.md"
+          ],
+          "silent": null,
+          "kind": "findings"
+        }
+      ],
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"SubagentStart\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/checker.md\"],\"silent\":null,\"agent\":\"code-checker\"}"
+    },
+    {
+      "name": "subagent: a project agent that is no reviewer hears both lines",
+      "command": "subagent-start",
+      "files": {
+        ".claude/agents/checker.md": "---\nname: code-checker\ndescription: Cold review of a finished batch — reads the diff.\n---\nBody.\n",
+        ".claude/agents/designer.md": "---\nname: designer\ndescription: Bulky judgment work — projecting files.\n---\nBody.\n"
+      },
+      "input": {
+        "session_id": "s1",
+        "cwd": "<root>",
+        "hook_event_name": "SubagentStart",
+        "agent_type": "designer",
+        "agent_id": "a1"
+      },
+      "log": [
+        {
+          "ts": "2026-10-30T11:00:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "UserPromptSubmit",
+          "harness": "claude-code",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/checker.md",
+            ".claude/agents/designer.md"
+          ],
+          "silent": null,
+          "kind": "findings"
+        }
+      ],
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the craft:addressing-findings skill with the Skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"SubagentStart\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/checker.md\",\".claude/agents/designer.md\"],\"silent\":null,\"agent\":\"designer\"}"
     },
     {
       "name": "subagent after a silent prompt: nothing",
@@ -3920,7 +3986,7 @@
           "kind": "findings"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is to fix review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, read craft:addressing-findings' SKILL.md (its path is listed among your skills) for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it.\\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, read craft:addressing-findings' SKILL.md (its path is listed among your skills) for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -3964,7 +4030,7 @@
           "kind": "review"
         }
       ],
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is to fix review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the craft:addressing-findings skill with the Skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it.\\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the craft:addressing-findings skill with the Skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.\"}}",
       "entry": {
         "ts": "2026-10-30T12:00:00.000Z",
         "repo": "<root>",
@@ -8209,7 +8275,7 @@
         "prompt": "address the review findings",
         "session": "s1"
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"kind\":\"findings\"}"
     },
     {
@@ -8222,7 +8288,7 @@
         "prompt": "review the branch",
         "session": "s1"
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"kind\":\"review\"}"
     },
     {
@@ -8235,7 +8301,7 @@
         "prompt": "исправь замечания ревью пожалуйста",
         "session": "s1"
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"kind\":\"other-language\"}"
     },
     {
@@ -8308,7 +8374,7 @@
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"already-said\",\"kind\":\"findings\"}"
     },
     {
-      "name": "other class after findings",
+      "name": "other class after findings: already-said, one text for every kind",
       "command": "opencode-message",
       "files": {
         ".claude/agents/dev.md": ""
@@ -8333,8 +8399,8 @@
         "prompt": "review it",
         "session": "s1"
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
-      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"kind\":\"review\"}"
+      "stdout": "",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"already-said\",\"kind\":\"review\"}"
     },
     {
       "name": "reminder on a PR sign",
@@ -8362,8 +8428,66 @@
         "prompt": "исправь замечания в PR #5",
         "session": "s1"
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.",
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"reason\":\"language-reminder\"}"
+    },
+    {
+      "name": "reminder on a PR sign after a review text",
+      "command": "opencode-message",
+      "files": {
+        ".claude/agents/dev.md": ""
+      },
+      "log": [
+        {
+          "ts": "2026-10-30T11:50:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "chat.message",
+          "harness": "opencode",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/dev.md"
+          ],
+          "silent": null,
+          "kind": "review"
+        }
+      ],
+      "input": {
+        "prompt": "исправь замечания в PR #5",
+        "session": "s1"
+      },
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"reason\":\"language-reminder\"}"
+    },
+    {
+      "name": "other language again, no work sign, after a findings text: silent",
+      "command": "opencode-message",
+      "files": {
+        ".claude/agents/dev.md": ""
+      },
+      "log": [
+        {
+          "ts": "2026-10-30T11:50:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "chat.message",
+          "harness": "opencode",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/dev.md"
+          ],
+          "silent": null,
+          "kind": "findings"
+        }
+      ],
+      "input": {
+        "prompt": "исправь замечания ревью пожалуйста",
+        "session": "s1"
+      },
+      "stdout": "",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"no-work-sign\",\"kind\":\"other-language\",\"reason\":\"no-work-sign\"}"
     },
     {
       "name": "other language again, no work sign: silent",
@@ -8445,7 +8569,7 @@
         "prompt": "more findings",
         "session": "s1"
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"kind\":\"findings\"}"
     },
     {
@@ -8475,7 +8599,7 @@
         "prompt": "more findings",
         "session": "s1"
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"kind\":\"findings\"}"
     },
     {
@@ -8518,7 +8642,7 @@
         "session": "s1",
         "placeable": false
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"no-part\",\"kind\":\"review\"}"
     },
     {
@@ -8549,7 +8673,7 @@
         "prompt": "review the branch",
         "session": "s1"
       },
-      "stdout": "craft: if this request is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if this or any later request in this session is about a review, review findings, PR comments or an audit, load the craft skill with the skill tool before your first tool call and follow it.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/a.md\",\".opencode/agents/dev.md\"],\"silent\":null,\"kind\":\"review\"}"
     },
     {
@@ -8564,8 +8688,39 @@
         "parent": "p",
         "agent": "general"
       },
-      "stdout": "craft: if your brief is to fix review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"p\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"general\",\"kind\":\"review\"}"
+    },
+    {
+      "name": "subagent whose brief is the pasted fix line",
+      "command": "opencode-message",
+      "files": {
+        ".claude/agents/dev.md": ""
+      },
+      "input": {
+        "prompt": "Fix only: patch this file group of the triage plan, its verdicts as given.",
+        "session": "c",
+        "parent": "s1",
+        "agent": "general"
+      },
+      "log": [
+        {
+          "ts": "2026-10-30T11:00:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "chat.message",
+          "harness": "opencode",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/dev.md"
+          ],
+          "silent": null,
+          "kind": "review"
+        }
+      ],
+      "stdout": "craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"general\"}"
     },
     {
       "name": "subagent of a parent that heard the lines",
@@ -8595,7 +8750,7 @@
           "kind": "review"
         }
       ],
-      "stdout": "craft: if your brief is to fix review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"general\"}"
     },
     {
@@ -8686,7 +8841,7 @@
         "session": "c",
         "parent": "p"
       },
-      "stdout": "craft: if your brief is to fix review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"p\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"\",\"kind\":\"review\"}"
     },
     {
@@ -8715,7 +8870,7 @@
         "agent": "general",
         "placeable": false
       },
-      "stdout": "craft: if your brief is to fix review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"p\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"no-part\",\"agent\":\"general\",\"kind\":\"review\"}"
     },
     {

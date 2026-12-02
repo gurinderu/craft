@@ -2,7 +2,7 @@
 //! the Claude Code text, in OpenCode's words — skills load with its skill tool by name, and the
 //! entry skill `craft` routes the work to the plugin's tools and skills.
 
-use super::text::{entry, off, subagent_lines};
+use super::text::{Brief, entry, off, subagent_lines};
 
 const LOAD: &str = "load the craft skill with the skill tool";
 
@@ -16,7 +16,10 @@ pub fn reminder() -> String {
     entry(LOAD)
 }
 
-/// What a subagent session hears on its first message.
-pub fn subagent() -> String {
-    subagent_lines("load the addressing-findings skill with the skill tool")
+/// What a subagent session hears on its first message, for `brief`.
+pub fn subagent(brief: Brief) -> String {
+    subagent_lines(
+        "load the addressing-findings skill with the skill tool",
+        brief,
+    )
 }

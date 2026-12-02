@@ -5,10 +5,13 @@
 
 use serde_json::{Map, Value};
 
+use super::declared::repo_root;
+use super::dispatch::project_agent;
 use super::entry::{Entry, event, field};
 use super::heard::{NUDGE, nudged_in_session, recent_kind, said_in_session};
 use super::kind::prompt_kind;
 use super::remind::{REMINDER, hushed, repeat_of};
+use super::text::Brief;
 use super::word::{continuation, not_human, subagent_report};
 use super::{Ctx, Harness, Run, context, cwd_of, declared, fields, text, text_codex, text_of};
 
@@ -74,9 +77,9 @@ fn work_text(who: Harness) -> String {
 }
 
 /// A `UserPromptSubmit` run: the repo test; a prompt of no class is a silence logged as `no-kind`,
-/// an agent's words `not-human`; the text of a class is said once per session until a compact or
-/// clear, and a later prompt in another script hears one reminder line beside a sign of PR or
-/// review work, nothing without one.
+/// an agent's words `not-human`; the text, one for every class, is said once per session until a
+/// compact or clear, and a later prompt in another script hears one reminder line beside a sign of
+/// PR or review work, nothing without one.
 pub fn prompt(input: &str, ctx: &Ctx) -> Run {
     const EVENT: &str = "UserPromptSubmit";
     let fields = fields(input);
@@ -103,13 +106,7 @@ pub fn prompt(input: &str, ctx: &Ctx) -> Run {
     let mut entry = base.clone();
     entry.kind = Some(kind.name().to_owned());
     let repeat = if entry.spoke && !entry.session.is_empty() {
-        repeat_of(
-            &ctx.logged(),
-            &entry.session,
-            who == Harness::Codex,
-            kind,
-            prompt,
-        )
+        repeat_of(&ctx.logged(), &entry.session, kind, prompt)
     } else {
         None
     };
@@ -136,9 +133,20 @@ pub fn prompt(input: &str, ctx: &Ctx) -> Run {
     }
 }
 
+/// What a Claude Code subagent's brief is: `SubagentStart` carries no brief, only the agent's type,
+/// so the repo's own reviewer (as the dispatch hook knows it) is a review, any other not known.
+fn brief_of_agent(fields: &Map<String, Value>, ctx: &Ctx, agent: &str) -> Brief {
+    let root = repo_root(&cwd_of(fields, ctx));
+    if project_agent(&root, agent).is_some_and(|(_, reviewer)| reviewer) {
+        Brief::Review
+    } else {
+        Brief::Either
+    }
+}
+
 /// A `SubagentStart` run: it speaks to the subagent only in a repo where the start hook would, in
 /// a session where the prompt hook spoke, and never to craft's own agents (not logged: a review
-/// run starts dozens of them).
+/// run starts dozens of them). In Claude Code the repo's own reviewer hears only the review line.
 pub fn subagent(input: &str, ctx: &Ctx) -> Run {
     const EVENT: &str = "SubagentStart";
     let fields = fields(input);
@@ -158,8 +166,10 @@ pub fn subagent(input: &str, ctx: &Ctx) -> Run {
         return Run::default();
     }
     let said = match who {
-        Harness::Codex => text_codex::subagent(),
-        Harness::ClaudeCode | Harness::OpenCode => text::subagent(),
+        Harness::Codex => text_codex::subagent(Brief::Either),
+        Harness::ClaudeCode | Harness::OpenCode => {
+            text::subagent(brief_of_agent(&fields, ctx, agent))
+        }
     };
     Run {
         stdout: context(EVENT, &said),

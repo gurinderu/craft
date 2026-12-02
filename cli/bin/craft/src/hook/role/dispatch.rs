@@ -18,7 +18,7 @@ const EVENT: &str = "PreToolUse";
 
 /// The repo's own agent dispatched as `kind` (by its frontmatter name, else its file name): its
 /// file and whether it is a reviewer.
-fn project_agent(root: &Path, kind: &str) -> Option<(String, bool)> {
+pub fn project_agent(root: &Path, kind: &str) -> Option<(String, bool)> {
     for file in declared::read(root, Harness::ClaudeCode).agents {
         let Ok(bytes) = std::fs::read(root.join(&file)) else {
             continue;

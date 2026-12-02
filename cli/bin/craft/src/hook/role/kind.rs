@@ -4,6 +4,7 @@
 
 use super::feedback::{feedback_worked, work_on_feedback};
 use super::js::{self, Re, compile};
+use super::text::Brief;
 use super::word::{continuation, not_human, other_language};
 
 /// A prompt's class.
@@ -128,6 +129,22 @@ pub fn prompt_kind(prompt: &str, recent: Option<Kind>) -> Option<Kind> {
         return Some(Kind::Review);
     }
     if continuation(prompt) { recent } else { None }
+}
+
+/// What a subagent's brief asks, read from its text: the line an entry skill has its launcher paste
+/// verbatim ("Fix only:", "Review only:") decides; else a brief of the review class is a review; any
+/// other is not known — a reviewer's brief that asks it to report findings is of the findings
+/// class, so that class does not make a fixer.
+pub fn brief_of(prompt: &str) -> Brief {
+    match (
+        prompt.contains("Fix only:"),
+        prompt.contains("Review only:"),
+    ) {
+        (true, false) => Brief::Fix,
+        (false, true) => Brief::Review,
+        (false, false) if prompt_kind(prompt, None) == Some(Kind::Review) => Brief::Review,
+        (true, true) | (false, false) => Brief::Either,
+    }
 }
 
 /// Whether a prompt holds a sign of PR or review work that reads the same in any script: Latin PR

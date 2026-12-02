@@ -245,15 +245,15 @@ fn no_hook_text_names_the_retired_develop_skill() {
         text::prompt(),
         text::reminder(),
         text::at_start(),
-        text::subagent(),
+        text::subagent(text::Brief::Either),
         text::nudge(),
         text_opencode::prompt(),
         text_opencode::reminder(),
-        text_opencode::subagent(),
+        text_opencode::subagent(text::Brief::Either),
         text_codex::prompt(),
         text_codex::reminder(),
         text_codex::at_start(),
-        text_codex::subagent(),
+        text_codex::subagent(text::Brief::Either),
     ];
     let named: Vec<String> = frozen
         .chain(built)

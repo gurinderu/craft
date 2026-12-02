@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::entry::{event, field, has};
 use super::heard::said_in_session;
 use super::js::{Re, compile};
-use super::kind::prompt_kind;
+use super::kind::{brief_of, prompt_kind};
 use super::remind::{REMINDER, hushed, repeat_of};
 use super::work::craft_agent;
 use super::{Ctx, Harness, Run, cwd_of, declared, fields, text_of, text_opencode};
@@ -24,7 +24,7 @@ const EVENT: &str = "chat.message";
 static WAKE: Re = Re::new(|| compile(r"(?i)^[{S}]*\[iskron\]"));
 
 /// A main session's message: silent and unlogged on a prompt of no class or an Iskron wake-up;
-/// otherwise the text of its class, once per class and session until a compaction, the reminder
+/// otherwise the text, the same for every class, once per session until a compaction, the reminder
 /// for a later prompt in another script beside a sign of PR or review work.
 fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
     if WAKE.is_match(prompt) {
@@ -37,7 +37,7 @@ fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
     let mut entry = base.clone();
     entry.kind = Some(kind.name().to_owned());
     let repeat = if entry.spoke {
-        repeat_of(&ctx.logged(), session, false, kind, prompt)
+        repeat_of(&ctx.logged(), session, kind, prompt)
     } else {
         None
     };
@@ -62,7 +62,7 @@ fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
 
 /// A subagent's first message: it speaks in a repo where the start hook would, when the brief asks
 /// for review work or its parent heard the prompt lines, never to craft's own agents (unlogged);
-/// logged under the parent session with the agent.
+/// logged under the parent session with the agent. It says the line for the brief (`brief_of`).
 fn subagent_message(prompt: &str, parent: &str, agent: &str, cwd: &Path, ctx: &Ctx) -> Run {
     if craft_agent(agent) {
         return Run::default();
@@ -81,7 +81,7 @@ fn subagent_message(prompt: &str, parent: &str, agent: &str, cwd: &Path, ctx: &C
         return Run::default();
     }
     Run {
-        stdout: text_opencode::subagent(),
+        stdout: text_opencode::subagent(brief_of(prompt)),
         entry: Some(entry),
     }
 }
