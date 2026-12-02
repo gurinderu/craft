@@ -65,6 +65,14 @@ fn a_humans_decision_matching_outright_spends_no_verifier_on_its_finding() {
             .unwrap()
             .starts_with("set aside before verification by decision decision-")
     );
+    // The lens's yield counts only what went on to its verifiers: the set-aside one is neither a
+    // unique finding nor a confirmed one of the round.
+    let round = &done["lensRounds"][0];
+    assert_eq!(
+        (&round["raw"], &round["newUnique"], &round["confirmed"]),
+        (&json!(2), &json!(1), &json!(1)),
+        "{round}"
+    );
     assert_contains_all(
         &asked.report,
         &[

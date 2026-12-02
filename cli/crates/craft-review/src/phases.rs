@@ -413,12 +413,14 @@ fn dedup_answered(run: &mut RunState) {
 
 /// Moves each finding whose line is past its file's end to its symbol's one line (realm
 /// @nick/craft, node #547), sets aside what the memory answers with no model call (node #847),
-/// then hands the pool to its verifiers, or ends the run when none is to be spent.
+/// then hands the pool to its verifiers, or ends the run when none is to be spent. The yield counts
+/// only what goes on to them: a set-aside finding is never settled, so it would add to a lens's
+/// unique findings and never to its confirmed ones.
 fn start_verify(dir: &Path, run: &mut RunState) -> Result<(), Error> {
-    run.telemetry.deduped(&run.findings);
     let moved = anchor::reanchor(run);
     run.notes.extend(moved);
     memory::before_verify(run);
+    run.telemetry.deduped(&run.findings);
     run.notes.extend(verify::skipped_note(run));
     let mut tasks = verify::tasks(run)?;
     crate::critic::relabel(run, &mut tasks);
