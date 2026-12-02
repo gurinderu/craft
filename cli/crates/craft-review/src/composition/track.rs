@@ -1,6 +1,8 @@
 //! What the reviewer's profile makes of one track's plan: the allowed list's cut (realm @nick/craft,
 //! node #844), then the `[lenses]` hold (node #644) over what the list kept.
 
+use super::Composition;
+use super::allow::Allowed;
 use crate::profile::Profile;
 use crate::prompts::PromptContext;
 use crate::state::Track;
@@ -38,6 +40,20 @@ pub(crate) fn plan_of(
             gap = Some(crate::gaps::none_allowed(&p.id, &track.files));
         }
     }
-    notes.extend(super::hold(plan, &ctx.composition, &p.id, &asked));
+    let composition = listed_only(&ctx.composition, ctx.allowed.as_ref());
+    notes.extend(super::hold(plan, &composition, &p.id, &asked));
     (notes, gap)
+}
+
+/// `c`'s lenses turned off, of those `allowed` names: a lens it does not name is cut, said cut, and
+/// never turned off as well. (`--all-lenses` takes no composition, so it reads no list here.)
+fn listed_only(c: &Composition, allowed: Option<&Allowed>) -> Composition {
+    let Some(a) = allowed else {
+        return c.clone();
+    };
+    let listed = |n: &&String| super::split(n).is_some_and(|(p, l)| a.names(p, l));
+    Composition {
+        off: c.off.iter().filter(listed).cloned().collect(),
+        ..c.clone()
+    }
 }
