@@ -2,7 +2,8 @@
 //! the Claude Code text, in OpenCode's words — skills load with its skill tool by name, and the
 //! entry skill `craft` routes the work to the plugin's tools and skills.
 
-use super::text::{Brief, entry, off, subagent_lines};
+use super::brief::Brief;
+use super::text::{entry, off, subagent_lines};
 
 const LOAD: &str = "load the craft skill with the skill tool";
 

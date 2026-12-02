@@ -3,7 +3,8 @@
 //! entry skill `craft:craft` routes it to Codex's own (#499). Its prompt text is the same for every
 //! kind of request.
 
-use super::text::{Brief, entry, entry_at_start, off, subagent_lines};
+use super::brief::Brief;
+use super::text::{entry, entry_at_start, off, subagent_lines};
 
 const READ: &str = "read the craft:craft skill's SKILL.md (its path is listed among your skills)";
 

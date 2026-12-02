@@ -11,10 +11,11 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::brief::brief_of;
 use super::entry::{event, field, has};
 use super::heard::said_in_session;
 use super::js::{Re, compile};
-use super::kind::{brief_of, prompt_kind};
+use super::kind::prompt_kind;
 use super::remind::{REMINDER, hushed, repeat_of};
 use super::work::craft_agent;
 use super::{Ctx, Harness, Run, cwd_of, declared, fields, text_of, text_opencode};

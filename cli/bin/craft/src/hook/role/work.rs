@@ -5,13 +5,13 @@
 
 use serde_json::{Map, Value};
 
+use super::brief::Brief;
 use super::declared::repo_root;
 use super::dispatch::project_agent;
 use super::entry::{Entry, event, field};
 use super::heard::{NUDGE, nudged_in_session, recent_kind, said_in_session};
 use super::kind::prompt_kind;
 use super::remind::{REMINDER, hushed, repeat_of};
-use super::text::Brief;
 use super::word::{continuation, not_human, subagent_report};
 use super::{Ctx, Harness, Run, context, cwd_of, declared, fields, text, text_codex, text_of};
 

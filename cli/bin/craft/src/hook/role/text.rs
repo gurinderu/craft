@@ -5,6 +5,7 @@
 //! the fix-only line; where it cannot, both, each conditional on the brief. The phrases Codex's and
 //! OpenCode's texts share are here too (`super::text_codex`, `super::text_opencode`).
 
+use super::brief::Brief;
 use super::declared::SWITCH_ENV;
 
 pub fn off() -> String {
@@ -29,17 +30,6 @@ pub fn entry_at_start(load: &str) -> String {
     format!(
         "craft: whenever a request in this session is about a review, review findings, PR comments or an audit, {load} before your first tool call and follow it."
     )
-}
-
-/// What a subagent's brief is, as far as the hook can tell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Brief {
-    /// Fixing, triaging or replying to review findings.
-    Fix,
-    /// Only reviewing.
-    Review,
-    /// Not known: the subagent hears both lines, each conditional on its brief.
-    Either,
 }
 
 /// The fix-only line, `load` how the subagent loads addressing-findings.
