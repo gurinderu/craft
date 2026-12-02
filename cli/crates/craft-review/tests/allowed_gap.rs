@@ -18,12 +18,27 @@ use serde_json::{Value, json};
 #[test]
 fn all_lenses_runs_every_lens_and_names_what_the_list_would_have_cut() {
     let (repo, out) = (fixture(true), tempfile::tempdir().unwrap());
-    let (run, _) = start(repo.path(), out.path(), Some(&["rust:tests"]), |o| {
+    let (run, s) = start(repo.path(), out.path(), Some(&["rust:tests"]), |o| {
         StartOptions {
             all_lenses: true,
             ..o
         }
     });
+    let rust = craft_review::profile::Profile::load("rust").unwrap();
+    let every = serde_json::to_string(&rust.roster()).unwrap();
+    let prompt = common::prompt_of(&s["tasks"][0]);
+    let conditional: Vec<&str> = rust
+        .lenses
+        .iter()
+        .filter(|l| l.conditional)
+        .map(|l| l.id.as_str())
+        .collect();
+    let conditional = serde_json::to_string(&conditional).unwrap();
+    assert!(
+        prompt.contains(&format!("choose from {every}."))
+            && prompt.contains(&format!("EXCEPT {conditional} —")),
+        "the scout is offered every lens: {prompt}"
+    );
     let s = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));
     assert_eq!(
         ids(&s),

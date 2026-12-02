@@ -110,6 +110,18 @@ fn the_scout_may_narrow_the_list_and_is_shown_only_its_lenses() {
 }
 
 #[test]
+fn the_scout_is_told_only_the_listed_lenses_among_those_the_engine_adds_itself() {
+    let (repo, out) = (fixture(true), tempfile::tempdir().unwrap());
+    let listed: &[&str] = &["rust:tests", "rust:performance"];
+    let (_, s) = start(repo.path(), out.path(), Some(listed), |o| o);
+    let prompt = common::prompt_of(&s["tasks"][0]);
+    let rust = craft_review::profile::Profile::load("rust").unwrap();
+    let conditional = rust.lenses.iter().filter(|l| l.conditional).count();
+    assert!(conditional > 1, "the profile has more than the one listed");
+    assert!(prompt.contains(r#"EXCEPT ["performance"] —"#), "{prompt}");
+}
+
+#[test]
 fn without_a_list_the_plan_and_the_context_are_as_before() {
     let (repo, out) = (fixture(true), tempfile::tempdir().unwrap());
     let (_, s) = common::small_run(repo.path(), out.path());
