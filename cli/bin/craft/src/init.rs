@@ -175,12 +175,14 @@ pub fn init(args: &InitArgs) -> Result<ExitCode> {
         let (graph, says) = graph::recorded(cbm::look(cbm::TOOL, &args.cwd), held);
         profile.code_graph.clone_from(&graph);
         project::save(&path, &profile)?;
+        let (listed, unread) = allowed::written(&path);
         return print(&json!({
             "profile": path,
             "integrations": profile.integrations,
             "ci": profile.ci,
             "lenses": profile.lenses,
-            "allowed": project::allowed::of(&path)?,
+            "allowed": listed,
+            "allowedUnread": unread,
             "mutants": mutants::proposed(&path),
             "project": properties::written(&profile.project),
             "codeGraph": graph,

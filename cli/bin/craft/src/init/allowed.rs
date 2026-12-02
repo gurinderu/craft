@@ -24,6 +24,16 @@ pub fn confirmed(names: &[String], remove: bool) -> Result<Allowing> {
     Ok(Allowing::Set(names.to_vec()))
 }
 
+/// The list a write left in the profile, `null` with none or when it could not be read, and why it
+/// could not (`null` when it could): a write naming no list keeps the one held as it is, readable or
+/// not, so it does not fail over it.
+pub fn written(profile: &Path) -> (Value, Value) {
+    match allowed::of(profile) {
+        Ok(list) => (json!(list), Value::Null),
+        Err(e) => (Value::Null, json!(e.to_string())),
+    }
+}
+
 /// What `--propose` says of the list: the one the profile holds, in the `--allow` form a write
 /// takes back (`null` with none), or why it could not be read; and every lens of each profile, the
 /// floor's too, a full list to confirm.
@@ -36,11 +46,15 @@ pub fn proposed(profile: &Path) -> Result<Value> {
     let roster: Map<String, Value> = profiles
         .iter()
         .map(|p| {
+            // A profile with units runs the contract lens on each, which a list names too.
+            let contract = p.units.as_ref().map(|_| allow::CONTRACT);
             let lenses: Vec<String> = p
                 .lenses
                 .iter()
                 .chain(&p.floor_lenses)
-                .map(|l| format!("{}:{}", p.id, l.id))
+                .map(|l| l.id.as_str())
+                .chain(contract)
+                .map(|l| format!("{}:{l}", p.id))
                 .collect();
             (p.id.clone(), json!(lenses))
         })

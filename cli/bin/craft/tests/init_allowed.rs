@@ -127,3 +127,27 @@ fn write_replaces_keeps_and_removes_the_list_and_refuses_a_name_of_no_lens() {
     assert_eq!(removed["allowed"], Value::Null);
     assert_eq!(allowed(t, &repo)["held"], Value::Null);
 }
+
+#[test]
+fn a_write_naming_no_list_over_a_broken_one_keeps_it_and_says_it_could_not_be_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (t, repo) = (tmp.path(), repo(tmp.path()));
+    let first = json_of(&write(t, &repo, &["--allow", "rust:tests"]));
+    let profile = first["profile"].as_str().unwrap().to_owned();
+    let text = std::fs::read_to_string(&profile).unwrap();
+    let broken = text.replace("lenses = [\"rust:tests\"]", "lenses = \"rust:tests\"");
+    assert_ne!(text, broken, "{text}");
+    std::fs::write(&profile, &broken).unwrap();
+    let out = json_of(&write(t, &repo, &["--lens", "rust:money=off"]));
+    assert_eq!(out["allowed"], Value::Null, "{out}");
+    assert!(
+        out["allowedUnread"].as_str().unwrap().contains("[allowed]"),
+        "{out}"
+    );
+    assert!(
+        std::fs::read_to_string(&profile)
+            .unwrap()
+            .contains("lenses = \"rust:tests\""),
+        "the section is kept as it was"
+    );
+}
