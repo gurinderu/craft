@@ -32,6 +32,9 @@ pub use craft_step::stop::{Cause, Stop, deaths, limit};
 /// How many of the dead agents' lines a stop names, the most said first.
 const SAID_SHOWN: usize = 3;
 
+/// The round of the repository's own reviewers running alone, as a stop names it.
+const ALONE_ROUND: &str = "the round of the repository's own reviewers";
+
 /// The dispatch round the run is in and whether any task of it answered: a lens round, the
 /// verification (all its waves one round, as the engine watches it), or none — the scouts, the dedup and the judges are single
 /// steps whose death the run already reports, as the engine leaves them out of its rounds.
@@ -50,8 +53,9 @@ pub struct Watch {
 fn round_of(run: &RunState) -> Option<String> {
     match run.phase {
         // The repository's own reviewers the allowed list names, running alone before any lens
-        // round (realm @nick/craft, node #844): no round, and their deaths are said as each not run.
-        Phase::Lenses if run.rounds.round == 0 => None,
+        // round (realm @nick/craft, node #844): a round of their own, which stops the run when it
+        // dies whole, as a lens round does.
+        Phase::Lenses if run.rounds.round == 0 => Some(ALONE_ROUND.into()),
         Phase::Lenses => Some(format!("lens round {}", run.rounds.round)),
         Phase::Verify => Some("the verification".into()),
         Phase::Scout

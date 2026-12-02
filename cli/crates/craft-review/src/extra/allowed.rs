@@ -8,8 +8,10 @@ use crate::state::RunState;
 
 /// What the reviewer's allowed list makes of `extra` (realm @nick/craft, node #844). Applied, the
 /// list is the composition: the reviewers it names as `extra:<agent>` are the ones to run, whatever
-/// the run asked for — one the run names as named, any other once the session project's reviewers
-/// are found to hold it ([`seek`]) — and one the run names that the list does not is cut. Under `--all-lenses` every one the run asked for runs as
+/// the run asked for, each once the session project's reviewers are found to hold it ([`seek`]) —
+/// one the run names too included, so a name no agent answers to is never handed out, nor dies
+/// again on every resume of a run its death stopped — and one the run names that the list does not
+/// is cut. Under `--all-lenses` every one the run asked for runs as
 /// it asked, those the list would cut named, and those the list names beside them ([`widen`]).
 /// Returns the note of what the list made of the reviewers.
 pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
@@ -29,11 +31,7 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
         .map(|f| format!("{EXTRA}:{}", f.agent));
     extra.cut.extend(malformed.collect::<Vec<_>>());
     let asked = extra.how;
-    extra.sought = listed
-        .iter()
-        .filter(|a| asked != How::Named || !extra.agents.contains(a))
-        .cloned()
-        .collect();
+    extra.sought.clone_from(&listed);
     extra.how = if listed.is_empty() {
         How::Off
     } else {
@@ -43,7 +41,7 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
         (asked == How::Discovered).then(|| "the reviewer's allowed list is the whole composition and names none of the project's own reviewers: none is discovered or run".to_owned())
     } else {
         Some(format!(
-            "the reviewer's allowed list names the project's own reviewers {}: each runs whatever the run asked for — one the run names as named, any other when the session's project declares it as a reviewer",
+            "the reviewer's allowed list names the project's own reviewers {}: each runs, whatever the run asked for, when the session's project declares it as a reviewer",
             listed.join(", ")
         ))
     };

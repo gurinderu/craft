@@ -113,7 +113,8 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
                 &profiles,
             ));
             let first = run.tracks.first().map(|t| t.profile.clone());
-            extra::take(&mut run.extra, &run.tasks, first.as_deref().unwrap_or(""));
+            let first = first.as_deref().unwrap_or("");
+            extra::take(&mut run.extra, &run.tasks, first, &run.watch.said);
             units::keep_questions(run);
             let added = run.rounds.absorb(&run.tasks);
             for (t, p) in run

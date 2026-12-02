@@ -6,6 +6,8 @@
 //! the first profile's rubric. A named one that cannot run is a coverage gap; a discovered one is
 //! said, never a gap (realm @nick/craft, node #178).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -151,8 +153,15 @@ pub(crate) fn tasks(run: &mut RunState) -> Result<Vec<Task>, ContentError> {
 }
 
 /// Takes the extra lenses' answers among `tasks`: each finding held for the pool, under `first`,
-/// the run's first profile, its `source` `extra:<agent>`; each lens with none named failed.
-pub(crate) fn take(extra: &mut Extra, tasks: &[Task], first: &str) {
+/// the run's first profile, its `source` `extra:<agent>`; each lens with none named failed — one
+/// the reviewer's allowed list names with what its agent last wrote, by task id in `said` (realm
+/// @nick/craft, node #844).
+pub(crate) fn take(
+    extra: &mut Extra,
+    tasks: &[Task],
+    first: &str,
+    said: &BTreeMap<String, String>,
+) {
     for t in tasks {
         let TaskKind::Extra { agent } = &t.kind else {
             continue;
@@ -162,14 +171,19 @@ pub(crate) fn take(extra: &mut Extra, tasks: &[Task], first: &str) {
             .and_then(|a| a.get("findings"))
             .and_then(Value::as_array)
         else {
-            let why = if t.refused.is_some() {
+            let mut why = if t.refused.is_some() {
                 "answered off-schema (no findings array)"
             } else {
                 "returned nothing (an unknown agent type on some runtimes, or a dead agent)"
-            };
+            }
+            .to_owned();
+            let wrote = said.get(&t.id).filter(|_| extra.listed.contains(agent));
+            if let Some(line) = wrote {
+                why.push_str(&format!("; it last wrote `{}`", line.replace('`', "'")));
+            }
             extra.failed.push(Failed {
                 agent: agent.clone(),
-                why: why.into(),
+                why,
             });
             continue;
         };

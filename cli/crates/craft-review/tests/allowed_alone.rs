@@ -12,7 +12,7 @@ mod common;
 
 use std::path::Path;
 
-use common::allowed::start;
+use common::allowed::{declare_reviewer, start};
 use common::workspace::workspace;
 use common::{fixture, ids, lens, submit, titled, verdict};
 use craft_review::step::StartOptions;
@@ -36,9 +36,12 @@ fn report(s: &Value) -> String {
 #[test]
 fn a_reviewer_the_list_names_runs_though_no_part_has_a_lens() {
     let (repo, out) = (fixture(true), tempfile::tempdir().unwrap());
+    declare_reviewer(repo.path());
+    let session = repo.path().to_path_buf();
     let (run, s) = start(repo.path(), out.path(), Some(&["extra:reviewer"]), |o| {
         StartOptions {
             extra_lenses: Some("reviewer".into()),
+            session: Some(session),
             ..o
         }
     });

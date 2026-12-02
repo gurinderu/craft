@@ -44,7 +44,11 @@ fn a_run_ended_before_its_lenses_names_the_reviewers_the_allowed_list_cut() {
         (e.how, e.agents.as_slice()),
         (How::Listed, ["reviewer".to_owned()].as_slice())
     );
-    assert!(e.sought.is_empty(), "the run named it: no search");
+    assert_eq!(
+        e.sought,
+        ["reviewer"],
+        "sought though the run named it: a name no agent answers to is never handed out"
+    );
     let mut run = ended(&["a.zig"], e);
     not_reached(&mut run);
     let text = section(&run);
@@ -152,11 +156,17 @@ fn reviewers_run_alone_only_while_some_are_left_to_run_under_a_list() {
 }
 
 #[test]
-fn a_listed_reviewer_the_run_did_not_name_is_sought_beside_one_it_named() {
+fn every_listed_reviewer_is_sought_one_the_run_names_too_included() {
     let mut e = request(Some("reviewer"), false);
     allow(&mut e, &list(&["extra:reviewer", "extra:ghost"], false));
     assert_eq!(e.agents, ["reviewer", "ghost"]);
-    assert_eq!(e.sought, ["ghost"], "the run vouched for reviewer alone");
+    assert_eq!(
+        e.sought,
+        ["reviewer", "ghost"],
+        "the run's naming vouches for none"
+    );
+    seek(&mut e, &[], "read");
+    assert!(e.agents.is_empty(), "neither declared: neither handed out");
 }
 
 #[test]

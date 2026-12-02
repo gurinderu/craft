@@ -62,10 +62,13 @@ fn a_light_pass_under_a_list_discovers_no_reviewer() {
 #[test]
 fn a_named_reviewer_runs_only_when_the_list_names_it_the_rest_cut_and_said() {
     let repo = fixture(true);
+    declare_reviewer(repo.path());
     let out = tempfile::tempdir().unwrap();
     let listed: &[&str] = &["rust:errors", "extra:reviewer"];
+    let session = repo.path().to_path_buf();
     let (run, _) = start(repo.path(), out.path(), Some(listed), |o| StartOptions {
         extra_lenses: Some("reviewer, ghost".into()),
+        session: Some(session),
         ..o
     });
     let s = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));

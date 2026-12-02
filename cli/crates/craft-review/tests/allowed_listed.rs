@@ -14,7 +14,7 @@ use std::path::Path;
 
 use common::allowed::{declare_reviewer, start};
 use common::{fixture, git, ids, lens, scout, submit, verdict};
-use craft_review::step::{self, StartOptions};
+use craft_review::step::StartOptions;
 use serde_json::{Map, Value, json};
 
 /// The run to its end, every task answered with nothing: the finished step.
@@ -124,27 +124,4 @@ fn a_run_ended_before_its_lenses_names_the_reviewers_the_list_cut_or_would_cut()
         let report = report(&s);
         assert!(report.contains(line), "{report}");
     }
-}
-
-#[test]
-fn reviewers_running_alone_that_die_are_said_not_run_never_a_stop() {
-    let out = tempfile::tempdir().unwrap();
-    let (_repo, run, s) = declared(&["general:correctness", "extra:reviewer"], out.path());
-    assert_eq!(ids(&s), ["extra-0-reviewer"], "{s}");
-    // No answer at all, on every retry: the agent died, as an unknown agent type does.
-    let mut s = submit(&run, json!({}));
-    for _ in 0..5 {
-        if s["done"] == json!(true) || !ids(&s).contains(&"extra-0-reviewer".to_owned()) {
-            break;
-        }
-        s = step::submit(&run, None).unwrap();
-    }
-    assert!(s.get("stopped").is_none(), "{s}");
-    let done = to_the_end(&run, s);
-    let report = report(&done);
-    assert_eq!(done["verdict"], json!("Warning"), "{done}");
-    assert!(
-        report.contains("extra lens reviewer the reviewer's allowed list names — returned nothing"),
-        "{report}"
-    );
 }
