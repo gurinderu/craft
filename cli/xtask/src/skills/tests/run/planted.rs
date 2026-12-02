@@ -104,24 +104,39 @@ fn an_entry_body_whose_frontmatter_differs_names_a_dangling_skill_or_is_gone_fai
     let p = root.path();
     let pi = "integrations/pi/skills/craft/SKILL.md";
     let text = fs::read_to_string(p.join(pi)).unwrap();
-    put(p, pi, &text.replacen("Load it before", "Load it after", 1));
-    append(p, "skills/craft/codex.md", "\nSee craft:no-such-skill.\n");
+    let foreign = "\nsuperpowers:brainstorming\n";
+    put(
+        p,
+        pi,
+        &format!(
+            "{}{foreign}",
+            text.replacen("Load it before", "Load it after", 1)
+        ),
+    );
+    append(
+        p,
+        "skills/craft/codex.md",
+        &format!("\nSee craft:no-such-skill.{foreign}"),
+    );
     fs::remove_file(p.join("integrations/opencode/skills/craft/SKILL.md")).unwrap();
     let r = check(run, p, &[]);
     assert_eq!(r.code, FAILED);
-    let got: Vec<&str> = r.err.lines().collect();
-    assert_eq!(got.len(), 3, "{}", r.err);
-    assert_eq!(
-        got[0],
-        "FAIL  skills/craft/codex.md :: dangling craft:no-such-skill"
-    );
+    let mut got: Vec<&str> = r.err.lines().collect();
+    got.sort_unstable();
+    assert_eq!(got.len(), 5, "{}", r.err);
     assert!(
-        got[1].starts_with("FAIL  integrations/opencode/skills/craft/SKILL.md :: cannot be read: "),
+        got[0].starts_with("FAIL  integrations/opencode/skills/craft/SKILL.md :: cannot be read: "),
         "{}",
         r.err
     );
+    // A foreign reference once each: the skill walk reads the body beside the switch, the entry check the other.
     assert_eq!(
-        got[2],
-        "FAIL  integrations/pi/skills/craft/SKILL.md :: frontmatter differs from skills/craft/SKILL.md's — every host must load the entry skill by the same name and description"
+        got[1..],
+        [
+            "FAIL  integrations/pi/skills/craft/SKILL.md :: foreign plugin ref superpowers:brainstorming (craft is self-contained)",
+            "FAIL  integrations/pi/skills/craft/SKILL.md :: frontmatter differs from skills/craft/SKILL.md's — every host must load the entry skill by the same name and description",
+            "FAIL  skills/craft/codex.md :: dangling craft:no-such-skill",
+            "FAIL  skills/craft/codex.md :: foreign plugin ref superpowers:brainstorming (craft is self-contained)",
+        ]
     );
 }

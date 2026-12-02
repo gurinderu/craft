@@ -329,6 +329,19 @@ fn an_own_skill_stands_in_for_the_checkouts_skill_of_its_name() {
 }
 
 #[test]
+fn own_skills_that_cannot_be_listed_are_refused_and_none_at_all_are_none() {
+    let root = dir();
+    assert!(super::own_skills(root.path()).unwrap().is_empty());
+    put(
+        root.path(),
+        "integrations/opencode/skills",
+        "a file, not a directory",
+    );
+    let err = super::own_skills(root.path()).unwrap_err();
+    assert!(err.contains("integrations/opencode/skills"), "{err}");
+}
+
+#[test]
 fn only_the_server_entry_reaches_the_1x_module_and_only_through_a_dynamic_import() {
     let entry = "integrations/opencode/plugin/index.ts";
     let code = |f: &str| [".ts", ".mjs", ".js"].iter().any(|e| f.ends_with(e));
