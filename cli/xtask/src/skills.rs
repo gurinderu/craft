@@ -1,7 +1,8 @@
 //! `cargo xtask check-skills`: the collection's authored config holds together. Every skill and agent has a valid
 //! frontmatter whose `name` is its directory's or file's; every `craft:<slug>` in a skill, an agent or an authored
 //! engine resolves to a skill, agent or workflow; no body or manifest names a plugin craft must stay decoupled from;
-//! every relative `.md` link in a skill resolves; a body names this plugin's workflows and agents to launch under the
+//! every relative `.md` link in a skill resolves; each host's body of the entry skill opens with its switch's
+//! frontmatter (#854); a body names this plugin's workflows and agents to launch under the
 //! plugin prefix (realm @nick/craft, node #83); an agent without the Skill tool reaches each skill it names by its
 //! file (#599). Catches what the unit tests cannot: a renamed skill leaving a dangling pointer, or a new skill shipped
 //! with a malformed or empty description.
@@ -18,6 +19,7 @@ use crate::js;
 
 mod access;
 mod docs;
+mod entry;
 mod frontmatter;
 pub mod inventory;
 pub mod launch;

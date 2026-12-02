@@ -129,7 +129,7 @@ finding or a fat `craft:audit` report. The sift, the noise classes and the not-t
 live in that workflow; triage done anywhere else skips them, and project memory then never fills.
 A subagent launched with the Agent tool has no Workflow tool, so triage is **never handed to a
 subagent** — not "triage and fix the review", not "triage these findings": the main session runs
-the workflow, then briefs subagents with the fix work only (step 5).
+the workflow, then briefs subagents with the fix work only (step 5); a subagent asked to triage reports that back and stops.
 If `craft:triage-findings` or `craft:review` fails with `at workflow.js:<line>:<column>`,
 that place is in the bundled engine:
 `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" engine-map <engine> workflow.js:<line>:<column>`

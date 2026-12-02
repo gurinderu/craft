@@ -164,6 +164,13 @@ for d in "$REPO_ROOT"/skills/*/; do
   # codex-review runs each review agent as `codex exec`, which only Codex has. OpenCode's review is the `review` tool
   # (/craft-review), its audit the `audit` tool (/audit).
   case "$(basename "$d")" in codex-review) continue ;; esac
+  # OpenCode's own skill of the same name stands in for it (below).
+  [ -f "$SCRIPT_DIR/skills/$(basename "$d")/SKILL.md" ] && continue
+  link "${d%/}" "$TARGET/skills/$(basename "$d")"
+done
+# OpenCode's own skills: the entry skill `craft`, whose checkout copy under skills/ is a switch between hosts.
+for d in "$SCRIPT_DIR"/skills/*/; do
+  [ -f "$d/SKILL.md" ] || continue
   link "${d%/}" "$TARGET/skills/$(basename "$d")"
 done
 

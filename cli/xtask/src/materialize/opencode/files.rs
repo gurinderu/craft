@@ -14,6 +14,10 @@ use crate::js::imports::reach::{self, Edge, Follow, Target, is_relative};
 /// The skills install.sh leaves out too: codex-review drives craft's engines through `codex exec`. The audit is
 /// OpenCode's `audit` tool (realm @nick/craft, node #562 B9).
 pub const SKIPPED_SKILLS: [&str; 1] = ["codex-review"];
+/// OpenCode's own skills, each standing in for the checkout's skill of its name and laid at `skills/<name>/` in the
+/// package, as install.sh links it: the entry skill `craft`, whose checkout copy is a switch between hosts and whose
+/// OpenCode body lives here (realm @nick/craft, node #854).
+pub const OWN_SKILLS: &str = "integrations/opencode/skills";
 /// Read whole at run time: the review's content, OpenCode's agents and commands, and the Claude Code agents whose
 /// prompts the binary puts before a task (its `rubric_of` reads `<root>/integrations/claude-code/agents`).
 const TREES: [&str; 4] = [
@@ -23,13 +27,13 @@ const TREES: [&str; 4] = [
     "integrations/claude-code/agents",
 ];
 /// Whether `rel`, relative to the checkout, is Markdown a host hands its model, so the scripts it names are scripts a
-/// host runs: what the package reads whole (`TREES`) and every skill — the package's, and those it skips, which
-/// Claude Code and Codex ship. The package's own Markdown is all of this kind; `check-js-scope` roots its walk here.
+/// host runs: what the package reads whole (`TREES`) and every skill — the package's, OpenCode's own (`OWN_SKILLS`),
+/// and those it skips, which Claude Code and Codex ship. The package's own Markdown is all of this kind; `check-js-scope` roots its walk here.
 pub fn host_markdown(rel: &str) -> bool {
     rel.ends_with(".md")
         && TREES
             .iter()
-            .chain(&["skills"])
+            .chain(&["skills", OWN_SKILLS])
             .any(|t| rel.strip_prefix(t).is_some_and(|r| r.starts_with('/')))
 }
 
@@ -134,18 +138,55 @@ fn files_under(root: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), Stri
     Ok(())
 }
 
-/// Every file of each skill directory OpenCode gets: a real directory with a SKILL.md, not a skipped one.
+/// The names of OpenCode's own skills: each directory under `OWN_SKILLS` with a SKILL.md; none when there is none.
+pub fn own_skills(root: &Path) -> Result<BTreeSet<String>, String> {
+    let dir = root.join(OWN_SKILLS);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    let mut names = BTreeSet::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let marker = dir.join(&name).join("SKILL.md");
+        if marker
+            .try_exists()
+            .map_err(|e| format!("{}: {e}", marker.display()))?
+        {
+            names.insert(name);
+        }
+    }
+    Ok(names)
+}
+
+/// The checkout file the package's `file` is copied from: a file of one of the `own` skills from `OWN_SKILLS`, any
+/// other from the same path.
+pub fn source_of(own: &BTreeSet<String>, file: &str) -> String {
+    file.strip_prefix("skills/")
+        .and_then(|rest| rest.split_once('/'))
+        .filter(|(name, _)| own.contains(*name))
+        .map_or_else(
+            || file.to_owned(),
+            |(name, rest)| format!("{OWN_SKILLS}/{name}/{rest}"),
+        )
+}
+
+/// Every file of each skill directory OpenCode gets: a real directory with a SKILL.md, not a skipped one, and each
+/// own skill's files in place of the checkout's skill of its name.
 fn skill_files(
     root: &Path,
     out: &mut Vec<String>,
     file_type: impl Fn(&fs::DirEntry) -> std::io::Result<fs::FileType>,
 ) -> Result<(), String> {
+    let own = own_skills(root)?;
     let skills = root.join("skills");
     for entry in fs::read_dir(&skills).map_err(|e| format!("{}: {e}", skills.display()))? {
         let entry = entry.map_err(|e| format!("{}: {e}", skills.display()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let kind = file_type(&entry).map_err(|e| format!("{}: {e}", entry.path().display()))?;
-        if !kind.is_dir() || SKIPPED_SKILLS.contains(&name.as_str()) {
+        if !kind.is_dir() || SKIPPED_SKILLS.contains(&name.as_str()) || own.contains(&name) {
             continue;
         }
         // A marker that cannot be inspected is not a missing one: passing over it would drop a whole skill unsaid.
@@ -156,6 +197,14 @@ fn skill_files(
         {
             files_under(root, &format!("skills/{name}"), out)?;
         }
+    }
+    for name in own {
+        let mut files = Vec::new();
+        files_under(root, &format!("{OWN_SKILLS}/{name}"), &mut files)?;
+        out.extend(files.into_iter().filter_map(|f| {
+            f.strip_prefix(OWN_SKILLS)
+                .map(|rest| format!("skills{rest}"))
+        }));
     }
     Ok(())
 }
@@ -168,7 +217,9 @@ pub fn package_files(root: &Path) -> Result<Vec<String>, String> {
     }
     skill_files(root, &mut content, fs::DirEntry::file_type)?;
     let mut entries: Vec<String> = super::entries().map(str::to_owned).to_vec();
-    entries.extend(scripts_named(root, &content)?);
+    let own = own_skills(root)?;
+    let sources: Vec<String> = content.iter().map(|f| source_of(&own, f)).collect();
+    entries.extend(scripts_named(root, &sources)?);
     let mut all: BTreeSet<String> = module_closure(root, &entries)?.into_iter().collect();
     all.extend(content);
     all.extend(FILES.iter().map(|f| (*f).to_owned()));

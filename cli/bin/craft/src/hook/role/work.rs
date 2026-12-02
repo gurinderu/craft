@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::entry::{Entry, event, field};
 use super::heard::{NUDGE, nudged_in_session, recent_kind, said_in_session};
-use super::kind::{Kind, prompt_kind};
+use super::kind::prompt_kind;
 use super::remind::{REMINDER, hushed, repeat_of};
 use super::word::{continuation, not_human, subagent_report};
 use super::{Ctx, Harness, Run, context, cwd_of, declared, fields, text, text_codex, text_of};
@@ -42,7 +42,7 @@ fn decide(fields: &Map<String, Value>, ctx: &Ctx, event: &str) -> (Entry, Harnes
 /// An agent's words the harness delivers as a prompt: the first subagent report in a session's
 /// context that heard the findings text (or the conditional one) gets one conditional line;
 /// anything else is a silence logged as `not-human`. A silent repo logs nothing.
-fn on_agent_words(prompt: &str, entry: Entry, who: Harness, ctx: &Ctx) -> Run {
+fn on_agent_words(prompt: &str, entry: Entry, ctx: &Ctx) -> Run {
     if !entry.spoke {
         return Run::default();
     }
@@ -56,7 +56,7 @@ fn on_agent_words(prompt: &str, entry: Entry, who: Harness, ctx: &Ctx) -> Run {
         && !nudged_in_session(&log, &session)
     {
         return Run {
-            stdout: context("UserPromptSubmit", &text::nudge(who == Harness::Codex)),
+            stdout: context("UserPromptSubmit", &text::nudge()),
             entry: Some(entry.because(NUDGE)),
         };
     }
@@ -66,10 +66,10 @@ fn on_agent_words(prompt: &str, entry: Entry, who: Harness, ctx: &Ctx) -> Run {
     }
 }
 
-fn work_text(who: Harness, kind: Kind) -> String {
+fn work_text(who: Harness) -> String {
     match who {
-        Harness::Codex => text_codex::prompt(kind == Kind::OtherLanguage),
-        Harness::ClaudeCode | Harness::OpenCode => text::prompt(kind),
+        Harness::Codex => text_codex::prompt(),
+        Harness::ClaudeCode | Harness::OpenCode => text::prompt(),
     }
 }
 
@@ -87,7 +87,7 @@ pub fn prompt(input: &str, ctx: &Ctx) -> Run {
     let prompt = text_of(&fields, "prompt");
     let (base, who) = decide(&fields, ctx, EVENT);
     if not_human(prompt) {
-        return on_agent_words(prompt, base, who, ctx);
+        return on_agent_words(prompt, base, ctx);
     }
     let recent = if continuation(prompt) {
         recent_kind(&ctx.logged(), &base.repo, &base.session, ctx.now)
@@ -128,7 +128,7 @@ pub fn prompt(input: &str, ctx: &Ctx) -> Run {
     }
     Run {
         stdout: if entry.spoke {
-            context(EVENT, &work_text(who, kind))
+            context(EVENT, &work_text(who))
         } else {
             String::new()
         },

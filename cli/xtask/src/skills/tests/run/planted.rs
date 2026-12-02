@@ -97,3 +97,31 @@ fn an_agent_without_the_skill_tool_and_a_manifest_that_is_no_json_fail() {
         r.err
     );
 }
+
+#[test]
+fn an_entry_body_whose_frontmatter_differs_names_a_dangling_skill_or_is_gone_fails() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let pi = "integrations/pi/skills/craft/SKILL.md";
+    let text = fs::read_to_string(p.join(pi)).unwrap();
+    put(p, pi, &text.replacen("Load it before", "Load it after", 1));
+    append(p, "skills/craft/codex.md", "\nSee craft:no-such-skill.\n");
+    fs::remove_file(p.join("integrations/opencode/skills/craft/SKILL.md")).unwrap();
+    let r = check(run, p, &[]);
+    assert_eq!(r.code, FAILED);
+    let got: Vec<&str> = r.err.lines().collect();
+    assert_eq!(got.len(), 3, "{}", r.err);
+    assert_eq!(
+        got[0],
+        "FAIL  skills/craft/codex.md :: dangling craft:no-such-skill"
+    );
+    assert!(
+        got[1].starts_with("FAIL  integrations/opencode/skills/craft/SKILL.md :: cannot be read: "),
+        "{}",
+        r.err
+    );
+    assert_eq!(
+        got[2],
+        "FAIL  integrations/pi/skills/craft/SKILL.md :: frontmatter differs from skills/craft/SKILL.md's — every host must load the entry skill by the same name and description"
+    );
+}

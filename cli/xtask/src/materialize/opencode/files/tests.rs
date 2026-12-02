@@ -275,6 +275,57 @@ fn the_checkouts_package_carries_the_entries_what_they_reach_and_the_opencode_co
         !files.iter().any(|f| f.starts_with("skills/codex-review/")),
         "codex-review"
     );
+    // The entry skill: OpenCode's own body alone, not the checkout's switch or another host's file beside it.
+    let entry: Vec<&String> = files
+        .iter()
+        .filter(|f| f.starts_with("skills/craft/"))
+        .collect();
+    assert_eq!(entry, ["skills/craft/SKILL.md"]);
+}
+
+#[test]
+fn an_own_skill_stands_in_for_the_checkouts_skill_of_its_name() {
+    let root = dir();
+    put(root.path(), "skills/craft/SKILL.md", "switch");
+    put(root.path(), "skills/craft/codex.md", "codex");
+    put(root.path(), "skills/other/SKILL.md", "other");
+    put(
+        root.path(),
+        "integrations/opencode/skills/craft/SKILL.md",
+        "own",
+    );
+    put(
+        root.path(),
+        "integrations/opencode/skills/craft/more.md",
+        "more",
+    );
+    put(
+        root.path(),
+        "integrations/opencode/skills/empty/notes.md",
+        "no marker",
+    );
+    let mut out = Vec::new();
+    super::skill_files(root.path(), &mut out, std::fs::DirEntry::file_type).unwrap();
+    out.sort();
+    assert_eq!(
+        out,
+        [
+            "skills/craft/SKILL.md",
+            "skills/craft/more.md",
+            "skills/other/SKILL.md"
+        ]
+    );
+    let own = super::own_skills(root.path()).unwrap();
+    assert_eq!(own.iter().collect::<Vec<_>>(), ["craft"]);
+    assert_eq!(
+        super::source_of(&own, "skills/craft/SKILL.md"),
+        "integrations/opencode/skills/craft/SKILL.md"
+    );
+    assert_eq!(
+        super::source_of(&own, "skills/other/SKILL.md"),
+        "skills/other/SKILL.md"
+    );
+    assert_eq!(super::source_of(&own, "skills/craft"), "skills/craft");
 }
 
 #[test]

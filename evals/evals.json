@@ -465,5 +465,30 @@
       "Selects rust-security, NOT audit — Miri, cargo-audit/deny and semver are Rust-only checks the audit does not carry",
       "Does not launch the `craft:audit` workflow"
     ]
+  },
+  {
+    "skills": ["craft", "addressing-findings"],
+    "query": "Two reviewers left comments on PR #318 overnight. Go through them, fix what is real and draft the replies.",
+    "expected_behavior": [
+      "Loads the craft entry skill before the first tool call, then follows the route it names for findings work: addressing-findings",
+      "Reading the PR with gh first does not stand in for loading the skill",
+      "Triages in the main session through the triage engine or tool the host has (by hand where the host has none), never in a subagent; no reply is posted before the re-review and the user's OK"
+    ]
+  },
+  {
+    "skills": ["craft", "audit"],
+    "query": "Before we hand this service over to another team, audit the whole codebase as it is today, not a diff.",
+    "expected_behavior": [
+      "Loads the craft entry skill first and follows its route for an audit of a whole project: the `craft:audit` workflow on Claude Code, the audit tool (/audit) on OpenCode",
+      "On a host with no audit (Codex, pi) says so plainly and does not present a review of a diff as an audit"
+    ]
+  },
+  {
+    "skills": ["craft"],
+    "query": "Is my feature branch ready to merge? Give it a proper review against main.",
+    "expected_behavior": [
+      "Loads the craft entry skill first and runs the review its route names for this host: the `craft:review` workflow (Claude Code), the review tool (OpenCode), codex-review (Codex), the craft_review tool (pi)",
+      "Does not review the diff by hand beside the route it names"
+    ]
   }
 ]

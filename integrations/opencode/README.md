@@ -92,7 +92,9 @@ opencode. The links point into this checkout, but a checkout does not change wha
 
 - **Skills** — auto-discovered; opencode's `skill` tool lists all of craft's skills and routes by description.
   `install.sh` leaves out `codex-review`, which drives craft's engines through `codex exec`; in OpenCode the
-  review is `/craft-review` and the audit `/audit`.
+  review is `/craft-review` and the audit `/audit`. The entry skill `craft`, which says where each kind of review
+  work goes in OpenCode, is OpenCode's own (`skills/craft/` here): `install.sh` links it and the 2.x package lays it
+  at `skills/craft/` in place of the checkout's, which switches between the other hosts.
 - **Agents** — `rust-reviewer`, `rust-architecture-reviewer`, `rust-security-scanner` and `rust-miri`
   are hidden subagents (they don't clutter `@`-autocomplete); the workflows dispatch them. Their
   external-directory allowance covers the installed craft `skills/` tree only. `install.sh` writes the
@@ -247,9 +249,10 @@ Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-
 `experimental.chat.system.transform` (`light-agent-v1.ts`); no other agent's request is touched.
 When you invoke a lens directly without a rubric path, it tries the project's copy first, then the `--global` skill
 directory.
-The work hook only remembers which sessions are subagents' and notes compactions, and adds a few short lines
+The work hook only remembers which sessions are subagents' and notes compactions, and adds two short lines
 to a message asking for review work (findings, PR comments, a review), in a repo that declares its
-own agents or work rules, once per request kind (findings, review) per session. On 1.x the lines
+own agents or work rules, once per request kind (findings, review) per session: load the `craft` skill and
+follow it, and the off switch; a subagent's first message gets the fix-only or review-only line for its brief. On 1.x the lines
 arrive as a synthetic part after the message (`chat.message`). 2.x has no such hook, so they are
 appended to the prompt's own text through the session `prompt` hook: **on 2.x the lines appear
 inside the user's message text**, as if the user had written them, and stay in the history. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in

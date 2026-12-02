@@ -32,8 +32,10 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 6] = [
+pub(super) const SHIPPED: [&str; 8] = [
     "skills",
+    "integrations/opencode/skills",
+    "integrations/pi/skills",
     "integrations/claude-code/agents",
     "integrations/claude-code/src",
     "integrations/claude-code/workflows",

@@ -52,7 +52,7 @@ fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
     }
     Run {
         stdout: if entry.spoke {
-            text_opencode::prompt(kind)
+            text_opencode::prompt()
         } else {
             String::new()
         },
