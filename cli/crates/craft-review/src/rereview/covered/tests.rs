@@ -31,12 +31,19 @@ fn write(dir: &Path, file: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A repository whose `HEAD` holds `src/a.rs`, `src/b.rs` and a crate manifest under `sub/`.
+/// A repository whose `HEAD` holds `src/a.rs`, `src/b.rs`, a crate manifest under `sub/`, a
+/// flake's lock and a toolchain pinned under `cli/`.
 fn repo() -> (tempfile::TempDir, String) {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
     git(d, &["init", "-q", "-b", "main"]);
-    for f in ["src/a.rs", "src/b.rs", "sub/Cargo.toml"] {
+    for f in [
+        "src/a.rs",
+        "src/b.rs",
+        "sub/Cargo.toml",
+        "flake.lock",
+        "cli/rust-toolchain.toml",
+    ] {
         write(d, f, "0\n");
     }
     git(d, &["add", "."]);
@@ -80,7 +87,16 @@ fn a_cover_is_quiet_only_while_its_file_and_the_lint_configuration_are_unchanged
         quiet_after(&|d| write(d, "sub/Cargo.toml", "[lints]\n")).is_empty(),
         "a manifest's lints"
     );
+    for changed in ["flake.lock", "cli/rust-toolchain.toml"] {
+        assert!(
+            quiet_after(&|d| write(d, changed, "1\n")).is_empty(),
+            "{changed}, which pins the Clippy the gate runs"
+        );
+    }
     for new in [
+        "flake.nix",
+        "sub/flake.lock",
+        "sub/rust-toolchain",
         "clippy.toml",
         "sub/.clippy.toml",
         ".cargo/config.toml",

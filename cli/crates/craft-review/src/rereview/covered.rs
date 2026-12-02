@@ -19,8 +19,9 @@ use crate::tool;
 /// The paths whose change may change what Clippy reports or how a project rule reads it: every
 /// Cargo manifest (its `[lints]` table, the workspace's included), Clippy's own configuration,
 /// Cargo's, whose `rustflags` may set a lint's level, and the pinned toolchain, whose Clippy
-/// decides which lints there are.
-pub(crate) const LINT_CONFIG: [&str; 7] = [
+/// decides which lints there are — a toolchain file's, or a flake's, whose dev shell the gate runs
+/// Clippy in.
+pub(crate) const LINT_CONFIG: [&str; 9] = [
     ":(glob)**/Cargo.toml",
     ":(glob)**/clippy.toml",
     ":(glob)**/.clippy.toml",
@@ -28,6 +29,8 @@ pub(crate) const LINT_CONFIG: [&str; 7] = [
     ":(glob)**/.cargo/config",
     ":(glob)**/rust-toolchain",
     ":(glob)**/rust-toolchain.toml",
+    ":(glob)**/flake.nix",
+    ":(glob)**/flake.lock",
 ];
 
 /// Whether a cover of `row` may be carried on [`LINT_CONFIG`] alone: a lens's finding, or
