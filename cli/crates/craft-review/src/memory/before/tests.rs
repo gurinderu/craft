@@ -90,6 +90,11 @@ fn a_decision_matching_outright_sets_its_finding_aside_unverified_naming_itself(
         ("rejected", SKIPPED)
     );
     assert_eq!(row.verify_skipped, why);
+    assert!(
+        out.notes[0].starts_with("prior decisions: 1 finding(s) set aside before verification"),
+        "{:?}",
+        out.notes
+    );
     assert_eq!(
         out.notes.last().map(String::as_str),
         Some("memory before verification: 1 candidate(s), 1 set aside, 0 go on to verification")

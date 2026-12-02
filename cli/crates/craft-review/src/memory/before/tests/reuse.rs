@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::super::basis::basis;
-use super::rules::{lint, look, rule};
+use super::rules::{lint, look, notes, rule};
 use crate::ledger::LedgerRow;
 use crate::memory::{Memory, PriorDecision};
 use crate::rereview::{Chain, Fate, PriorFinding};
@@ -31,6 +31,12 @@ fn a_repeat_of_a_held_cover_word_for_word_adds_nothing_to_judge() {
     let chain = covered_prior(&f, Fate::SetAside);
     let (m, kept) = look(vec![rule()], &f, &chain);
     assert!(kept.is_empty() && m.set_aside.is_empty());
+    let said = notes(vec![rule()], &f, &chain);
+    assert!(
+        said[0].starts_with("project rules: 1 re-reported finding(s) left out"),
+        "{said:?}"
+    );
+    assert_eq!(said.len(), 2, "{said:?}");
     let mut reworded = f.clone();
     reworded["title"] = json!("unwrap on an Option");
     assert_eq!(look(vec![rule()], &reworded, &chain).1.len(), 1);

@@ -32,11 +32,27 @@ pub(super) fn look(records: Vec<PriorDecision>, f: &Value, chain: &Chain) -> (Me
     (m, out.kept)
 }
 
+/// The notes the look before verification leaves over `f`.
+pub(super) fn notes(records: Vec<PriorDecision>, f: &Value, chain: &Chain) -> Vec<String> {
+    let mut m = Memory {
+        decisions: records,
+        ..Memory::default()
+    };
+    m.before_verify(std::path::Path::new("."), vec![f.clone()], chain, &[])
+        .notes
+}
+
 #[test]
 fn a_rule_naming_a_tool_warnings_own_rule_covers_it_with_no_judge() {
     let f = lint("clippy::unwrap_used");
     let (m, kept) = look(vec![rule()], &f, &Chain::default());
     assert!(kept.is_empty());
+    let said = notes(vec![rule()], &f, &Chain::default());
+    assert!(
+        said[0].starts_with("project rules: 1 finding(s) covered before verification"),
+        "{said:?}"
+    );
+    assert_eq!(said.len(), 2, "{said:?}");
     let aside = &m.set_aside[0];
     assert_eq!(
         (
@@ -103,6 +119,19 @@ fn another_lint_another_harm_or_a_rule_out_of_force_goes_on_to_verification() {
     assert!(
         kept(vec![rule(), answers], &lint("clippy::unwrap_used")),
         "superseded"
+    );
+    // A decision near it is a candidate the match judge decides after verification.
+    let near = PriorDecision {
+        id: "decision-0000000009".into(),
+        kind: RecordKind::Decision,
+        line: 10,
+        lens: "clippy".into(),
+        scope: "src/a.rs".into(),
+        ..rule()
+    };
+    assert!(
+        kept(vec![rule(), near], &lint("clippy::unwrap_used")),
+        "a decision's candidate"
     );
     // A revoked rule is refused as the records are read, so it covers nothing.
     let revoked = Memory::open(Some(Ok(json!([{

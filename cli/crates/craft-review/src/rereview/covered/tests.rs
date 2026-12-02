@@ -106,7 +106,13 @@ fn a_quiet_cover_waits_for_the_recall_with_no_adjudicator() {
     take_ledger(&mut chain, rows, &[0].into());
     let fates: Vec<Fate> = chain.priors.iter().map(|p| p.fate).collect();
     assert_eq!(fates, [Fate::Covered, Fate::Pending]);
-    assert_eq!(chain.tally()[3], 1, "counted with the carried");
+    let mut tallied = chain.clone();
+    for fate in [Fate::Carried, Fate::Deferred, Fate::SetAside] {
+        let mut p = tallied.priors[0].clone();
+        p.fate = fate;
+        tallied.priors.push(p);
+    }
+    assert_eq!(tallied.tally()[3], 4, "counted with the carried");
     let ctx = crate::prompts::PromptContext::default();
     let asked: Vec<String> = tasks(&ctx, &chain, &[])
         .unwrap()

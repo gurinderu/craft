@@ -51,12 +51,6 @@ impl Memory {
         chain: &Chain,
         focus: &[String],
     ) -> Before {
-        if self.decisions.is_empty() || findings.is_empty() {
-            return Before {
-                kept: findings,
-                notes: Vec::new(),
-            };
-        }
         let live: Vec<bool> = findings
             .iter()
             .map(|f| rereview::live_repeat(chain, f))
