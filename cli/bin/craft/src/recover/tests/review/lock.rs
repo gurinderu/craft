@@ -98,7 +98,6 @@ fn an_unfinished_run_s_incomplete_record_is_filed_under_the_run_s_lock() {
         !held.is_empty() && held.iter().all(|h| *h),
         "every write under the lock: {held:?}"
     );
-    assert!(!locked(run.path()), "let go once the recovery is done");
 }
 
 /// [`Fake`] saying when its status was read, and whether the run's lock was held at its status

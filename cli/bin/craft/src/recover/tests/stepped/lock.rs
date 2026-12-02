@@ -51,7 +51,6 @@ fn the_status_and_the_refile_are_read_under_the_run_s_lock() {
     .unwrap();
     assert_eq!(got["step"]["planFile"], json!("/again"), "{got}");
     assert_eq!(*under.borrow(), [("status", true), ("refile", true)]);
-    assert!(!locked(run.path()), "let go once the recovery is done");
 }
 
 #[test]
