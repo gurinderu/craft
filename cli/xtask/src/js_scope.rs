@@ -46,7 +46,7 @@ fn problems(root: &Path, listed: &str) -> Result<Vec<String>, String> {
         markdown::off_shape(root, files.iter().copied()).map_err(|e| format!("{NAME}: {e}"))?;
     wrong.extend(off_shape.iter().map(|(md, script)| {
         format!(
-            "{NAME}: {md} tells a host to run {script}, which is no direct integrations/shared/*.mjs script: a host may be told to run only such a script, the only kind the OpenCode package carries"
+            "{NAME}: {md} tells a host to run {script}, which is no direct integrations/shared/*.mjs script: a host may be told to run only such a script, the only shape the OpenCode package roots from Markdown"
         )
     }));
     wrong.extend(named.iter().filter_map(|(md, script)| {

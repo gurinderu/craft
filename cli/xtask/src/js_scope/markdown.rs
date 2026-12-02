@@ -32,26 +32,44 @@ pub fn named_by_markdown<'f>(
     Ok(pairs)
 }
 
-/// Each `(markdown, script)` pair where a tracked Markdown file of a host names a script under `integrations/` (by
-/// `is_script`'s extensions) that is not directly `integrations/shared/<name>.mjs`: `named_by_markdown` does not
-/// read it, so the walk would not root it, and the OpenCode package, which reads the same shape, would not carry it.
+/// Whether `c` ends a name in prose: whitespace, a quote, a backtick, a parenthesis, a bracket or an angle bracket.
+/// A brace, a comma or a colon does not: `{a,b}.js` is one name, and one ending in an extension ends before them.
+fn ends_name(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '<' | '>')
+}
+
+/// Each script name under `integrations/` (by `is_script`'s extensions) in `text`: from every `integrations/` at a
+/// word boundary to the last script extension before the character that ends the name, so a character outside
+/// `integrations/shared/<name>.mjs`'s class stays in the name rather than hiding it.
+fn script_names(text: &str) -> Result<BTreeSet<&str>, String> {
+    let start = Regex::new(r"(?-u:\b)integrations/").map_err(|e| e.to_string())?;
+    let script = Regex::new(r"\A.*\.[cm]?[jt]sx?(?-u:\b)").map_err(|e| e.to_string())?;
+    Ok(start
+        .find_iter(text)
+        .filter_map(|m| {
+            let name = text.get(m.start()..)?.split(ends_name).next()?;
+            script.find(name).map(|s| s.as_str())
+        })
+        .collect())
+}
+
+/// Each `(markdown, script)` pair where a tracked Markdown file of a host names a script under `integrations/` that
+/// `named_by_markdown` does not read from it as a direct `integrations/shared/<name>.mjs`: the walk would not root
+/// it, and the OpenCode package, which roots the same shape from Markdown, would not carry it.
 pub fn off_shape<'f>(
     root: &Path,
     files: impl IntoIterator<Item = &'f str>,
 ) -> Result<Vec<(String, String)>, String> {
-    let any = Regex::new(r"(?-u:\b)integrations/[A-Za-z0-9_./-]+\.[cm]?[jt]sx?(?-u:\b)")
-        .map_err(|e| e.to_string())?;
-    let direct =
-        Regex::new(r"\Aintegrations/shared/[A-Za-z0-9_.-]+\.mjs\z").map_err(|e| e.to_string())?;
     let mut pairs = Vec::new();
     for md in files.into_iter().filter(|f| declares(f)) {
-        let text = crate::js::read(&root.join(md)).map_err(|e| format!("{md}: {e}"))?;
-        let off: BTreeSet<&str> = any
-            .find_iter(&text)
-            .map(|m| m.as_str())
-            .filter(|s| !direct.is_match(s))
-            .collect();
-        pairs.extend(off.into_iter().map(|s| (md.to_owned(), s.to_owned())));
+        let md = md.to_owned();
+        let named = crate::materialize::scripts_named(root, std::slice::from_ref(&md))?;
+        let text = crate::js::read(&root.join(&md)).map_err(|e| format!("{md}: {e}"))?;
+        for name in script_names(&text)? {
+            if !named.iter().any(|n| n == name) {
+                pairs.push((md.clone(), name.to_owned()));
+            }
+        }
     }
     Ok(pairs)
 }
