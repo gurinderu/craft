@@ -155,7 +155,7 @@ fn reason(error: &str, r: &Running) -> String {
     )
 }
 
-fn unavailable<P: Protocol>(error: &str, state: &str, r: &Running) -> Ending {
+pub(crate) fn unavailable<P: Protocol>(error: &str, state: &str, r: &Running) -> Ending {
     Ending::Unrecorded(format!(
         "{}; {state}. The {}'s completion could not be established; no fallback record was filed",
         reason(error, r),

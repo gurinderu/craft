@@ -54,6 +54,8 @@ struct Fake {
     slow_start: Option<std::cell::Cell<bool>>,
     /// The start fails with this error once it returns.
     start_fails: Option<&'static str>,
+    /// The status fails with this error.
+    status_fails: Option<&'static str>,
 }
 
 impl Fake {
@@ -68,6 +70,7 @@ impl Fake {
             filed: RefCell::default(),
             slow_start: None,
             start_fails: None,
+            status_fails: None,
         }
     }
 
@@ -150,6 +153,9 @@ impl Protocol for Fake {
     }
 
     fn status(&self, _run: &Path) -> Result<Value> {
+        if let Some(why) = self.status_fails {
+            bail!("{why}");
+        }
         Ok(json!({"done": false, "round": 2, "phase": "lenses", "filing": {"finished": null}}))
     }
 
@@ -637,6 +643,9 @@ mod opencode;
 
 #[path = "start_stop_tests.rs"]
 mod start_stop;
+
+#[path = "unknown_drive_tests.rs"]
+mod unknown;
 
 #[path = "triage/recovery_tests.rs"]
 mod triage;
