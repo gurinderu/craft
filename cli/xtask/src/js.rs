@@ -6,6 +6,8 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+pub mod imports;
+
 /// A regexp class matching what a JavaScript `\s` matches: Unicode's `White_Space` without U+0085, with U+FEFF.
 pub const SPACE: &str = r"[[\s\x{FEFF}]--\x{85}]";
 

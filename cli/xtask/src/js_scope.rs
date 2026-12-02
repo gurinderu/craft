@@ -1,0 +1,102 @@
+//! `cargo xtask check-js-scope`: every tracked JS/TS module under `integrations/` is reached from a host entry
+//! through literal relative imports that load it, or is one of the exceptions `policy` names — a test, a
+//! declaration file, a built engine, a tool config, a fixture or a listed development tool. A module that is
+//! neither turns the gate red, so logic in JavaScript cannot grow back unseen (realm @nick/craft, #562).
+//! Exceptions never seed the walk: what a test or a tool imports is not thereby in scope.
+
+use std::collections::BTreeSet;
+use std::io::{self, Write};
+use std::path::Path;
+
+use crate::cli::{FAILED, PASSED};
+use crate::js::imports::reach::{self, Follow, Target};
+use crate::js_boundary::{is_script, tracked};
+
+mod policy;
+
+pub const NAME: &str = "check-js-scope";
+
+/// Whether a module a host entry reaches may load `dep`: data, or a runtime module under `integrations/`, never
+/// an exception (a test, a tool, a fixture, a built engine).
+fn permitted(dep: &str, exceptions: &BTreeSet<String>) -> bool {
+    !is_script(dep)
+        || (dep.starts_with("integrations/") && !exceptions.contains(dep) && !policy::test(dep))
+}
+
+/// What is wrong with the tracked files (`listed`, as `git ls-files -z` prints them) under `root`: an entry or
+/// exception naming no tracked file, a host module loading an exception or what is not there, or a module neither
+/// reached nor excepted.
+fn problems(root: &Path, listed: &str) -> Result<Vec<String>, String> {
+    let files: BTreeSet<&str> = listed.split_terminator('\0').collect();
+    let exceptions: BTreeSet<String> = policy::exceptions().collect();
+    let roots: Vec<String> = policy::roots().collect();
+    let stale: Vec<String> = roots
+        .iter()
+        .chain(&exceptions)
+        .filter(|f| !files.contains(f.as_str()))
+        .map(|f| format!("{NAME}: the policy names {f}, which git does not track; drop it from cli/xtask/src/js_scope/policy.rs"))
+        .collect();
+    if !stale.is_empty() {
+        return Ok(stale);
+    }
+    // The walk the OpenCode package is laid out by, over what git tracks, following what loads at run time.
+    let seen = reach::reach(
+        root,
+        roots,
+        Follow::Loads,
+        &mut |rel| Ok(files.contains(rel)),
+        &mut |file, edges| {
+            for (_, target) in edges {
+                if let Target::File(dep) = target
+                    && !permitted(dep, &exceptions)
+                {
+                    return Err(format!(
+                        "{file} imports {dep}, which no host module may load: a test, a tool, a fixture, a built engine or outside integrations/"
+                    ));
+                }
+            }
+            Ok(())
+        },
+    )
+    .map_err(|e| format!("{NAME}: {e}"))?;
+    Ok(files
+        .into_iter()
+        .filter(|f| {
+            f.starts_with("integrations/")
+                && is_script(f)
+                && !policy::exempt(f)
+                && !exceptions.contains(*f)
+                && !seen.contains(*f)
+        })
+        .map(|f| format!("{NAME}: {f} is reached from no host entry and is no listed exception: import it from the module that needs it, delete it if nothing does, or list it with its reason in cli/xtask/src/js_scope/policy.rs"))
+        .collect())
+}
+
+pub fn run(
+    root: &Path,
+    args: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<u8> {
+    if let Some(code) = crate::checks::no_arguments(NAME, args, err)? {
+        return Ok(code);
+    }
+    let result = tracked(root)
+        .ok_or_else(|| format!("{NAME}: git cannot list the tracked files"))
+        .and_then(|listed| problems(root, &listed));
+    let problems = result.unwrap_or_else(|e| vec![e]);
+    if problems.is_empty() {
+        writeln!(
+            out,
+            "{NAME}: every tracked JS/TS module under integrations/ is reached from a host entry or a listed exception"
+        )?;
+        return Ok(PASSED);
+    }
+    for p in problems {
+        writeln!(err, "{p}")?;
+    }
+    Ok(FAILED)
+}
+
+#[cfg(test)]
+mod tests;

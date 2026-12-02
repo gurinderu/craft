@@ -2,11 +2,14 @@
 //! OpenCode gets, the few files the binary needs to take the package as its plugin root, and every module the two
 //! entries and the scripts a shipped Markdown file names reach through their relative imports.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use super::{PLUGIN, SERVER, TUI, imports, scripts_named};
+use super::{PLUGIN, SERVER, TUI, scripts_named};
+#[cfg(test)]
+use crate::js::imports;
+use crate::js::imports::reach::{self, Edge, Follow, Target, is_relative};
 
 /// The skills install.sh leaves out too: develop drives craft's engines through Claude Code's Workflow tool,
 /// codex-review `codex exec`. The audit is OpenCode's `audit` tool (realm @nick/craft, node #562 B9).
@@ -44,91 +47,62 @@ fn host_supplied(file: &str) -> &'static [&'static str] {
     }
 }
 
-/// The npm packages `file` (relative to the package root) imports at run time that its host does not supply.
-pub fn npm_imports_of(file: &str, text: &str) -> Result<Vec<String>, String> {
+/// The npm packages among `specs` (imported by `file`, relative to the package root) that its host does not
+/// supply. A type-position or comment `import()` counts too: only an `import type` statement is left out.
+fn unsupplied<'s>(file: &str, specs: impl IntoIterator<Item = &'s str>) -> Vec<String> {
     let supplied = host_supplied(file);
-    Ok(imports::value_imports_of(file, text)?
+    specs
         .into_iter()
-        .filter(|s| {
-            !s.starts_with('.') && !s.starts_with("node:") && !supplied.contains(&s.as_str())
-        })
-        .collect())
+        .filter(|s| !is_relative(s) && !s.starts_with("node:") && !supplied.contains(s))
+        .map(str::to_owned)
+        .collect()
 }
 
-/// `a/b` joined and normalized as `path.posix.normalize(path.posix.join(a, b))`.
-fn normalize(path: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|p| *p != "..") => {
-                parts.pop();
-            }
-            other => parts.push(other),
-        }
-    }
-    if parts.is_empty() {
-        ".".to_owned()
-    } else {
-        parts.join("/")
+/// The npm packages `file` (relative to the package root) imports at run time that its host does not supply.
+#[cfg(test)]
+fn npm_imports_of(file: &str, text: &str) -> Result<Vec<String>, String> {
+    let specs = imports::specs_of(file, text)?;
+    Ok(unsupplied(file, specs.iter().map(String::as_str)))
+}
+
+/// Whether `rel` is a file under `root`. A directory is not; a path that cannot be inspected is refused.
+fn is_file_in(root: &Path, rel: &str) -> Result<bool, String> {
+    let path = root.join(rel);
+    match fs::metadata(&path) {
+        Ok(metadata) => Ok(metadata.is_file()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("{}: {e}", path.display())),
     }
 }
 
-/// `spec` from the file `from` (both relative to `root`): the file itself, or, for a type-only import, the declaration
-/// file a `.js` name stands for. Neither there is refused, so a module the package needs is never silently left out,
-/// and so is a name that climbs out of `root`: the package keeps the checkout's layout, so it would land outside it.
-fn resolve_in(root: &Path, from: &str, import: &imports::Import) -> Result<String, String> {
-    let spec = &import.spec;
-    let dir = from.rsplit_once('/').map_or(".", |(d, _)| d);
-    let rel = normalize(&format!("{dir}/{spec}"));
-    if rel.starts_with("../") {
-        return Err(format!(
-            "{from} imports {spec}, which resolves outside the checkout"
-        ));
-    }
-    let declaration = rel
-        .strip_suffix(".js")
-        .filter(|_| !import.value)
-        .map(|stem| format!("{stem}.d.ts"));
-    for candidate in [Some(rel), declaration].into_iter().flatten() {
-        let path = root.join(&candidate);
-        match fs::metadata(&path) {
-            Ok(metadata) if metadata.is_file() => return Ok(candidate),
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("{}: {e}", path.display())),
-        }
-    }
-    Err(format!(
-        "{from} imports {spec}, which is not in the checkout"
-    ))
-}
-
-/// Every file the `entries` reach through relative imports, the entries included, relative to `root`, sorted. One
-/// that imports an npm package at run time is refused: the package would not have it.
+/// Every file the `entries` reach through relative imports, type references included (the declaration files a
+/// checker resolves), the entries included, relative to `root`, sorted. One that imports an npm package at run
+/// time is refused: the package would not have it.
 pub fn module_closure(root: &Path, entries: &[String]) -> Result<Vec<String>, String> {
-    let mut seen: BTreeSet<String> = entries.iter().cloned().collect();
-    let mut queue: VecDeque<String> = entries.iter().cloned().collect();
-    while let Some(file) = queue.pop_front() {
-        let text = crate::js::read(&root.join(&file)).map_err(|e| format!("{file}: {e}"))?;
-        let npm = npm_imports_of(&file, &text)?;
-        if !npm.is_empty() {
-            return Err(format!(
-                "{file} imports {} at run time; the package installs no dependencies",
-                npm.join(", ")
-            ));
-        }
-        for import in imports::imports_of(&file, &text)?
-            .iter()
-            .filter(|i| i.spec.starts_with('.'))
-        {
-            let next = resolve_in(root, &file, import)?;
-            if seen.insert(next.clone()) {
-                queue.push_back(next);
+    let reached = reach::reach(
+        root,
+        entries.iter().cloned(),
+        Follow::LoadsAndTypes,
+        &mut |rel| is_file_in(root, rel),
+        &mut |file, edges: &[Edge]| {
+            let npm = unsupplied(
+                file,
+                edges
+                    .iter()
+                    .filter(|(_, t)| *t == Target::Package)
+                    .map(|(i, _)| i.spec.as_str()),
+            );
+            if npm.is_empty() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{file} imports {} at run time; the package installs no dependencies",
+                    npm.join(", ")
+                ))
             }
-        }
-    }
-    Ok(seen.into_iter().collect())
+        },
+    )?;
+    Ok(reached.into_iter().collect())
 }
 
 /// Every entry under `dir` that is not a directory (a symlink counts as one, as Node's recursive `readdir` lists

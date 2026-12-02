@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::cli::USAGE;
 use crate::{
-    delivery_parity, evals, js_boundary, mutation_floor, skills, workflow_size, workflows,
+    delivery_parity, evals, js_boundary, js_scope, mutation_floor, skills, workflow_size, workflows,
 };
 
 /// One check: the root, the arguments after its name, where its lines go; its exit code.
@@ -14,6 +14,7 @@ pub type Run = fn(&Path, &[String], &mut dyn Write, &mut dyn Write) -> io::Resul
 
 pub const CHECKS: &[(&str, Run)] = &[
     (js_boundary::NAME, js_boundary::run),
+    (js_scope::NAME, js_scope::run),
     (workflow_size::NAME, workflow_size::run),
     (evals::NAME, evals::run),
     (mutation_floor::NAME, mutation_floor::run),

@@ -16,7 +16,6 @@ use serde::Serialize;
 use super::inputs::{checkout_of, contained, copy_dereferenced};
 
 mod files;
-mod imports;
 
 pub use files::package_files;
 
