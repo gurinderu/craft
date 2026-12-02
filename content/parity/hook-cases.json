@@ -3345,6 +3345,52 @@
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[],\"silent\":\"off-env\",\"kind\":\"findings\"}"
     },
     {
+      "name": "off env after a spoken prompt in the session: still off-env, not already-said",
+      "command": "user-prompt",
+      "files": {
+        ".claude/agents/dev.md": ""
+      },
+      "input": {
+        "session_id": "s1",
+        "cwd": "<root>",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "fix the PR comments"
+      },
+      "env": {
+        "CRAFT_ROLE_HOOK": "false"
+      },
+      "stdout": "",
+      "entry": {
+        "ts": "2026-10-30T12:00:00.000Z",
+        "repo": "<root>",
+        "source": "",
+        "event": "UserPromptSubmit",
+        "harness": "claude-code",
+        "session": "s1",
+        "spoke": false,
+        "found": [],
+        "silent": "off-env",
+        "kind": "findings"
+      },
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"UserPromptSubmit\",\"harness\":\"claude-code\",\"session\":\"s1\",\"spoke\":false,\"found\":[],\"silent\":\"off-env\",\"kind\":\"findings\"}",
+      "log": [
+        {
+          "ts": "2026-10-30T11:00:00.000Z",
+          "repo": "<root>",
+          "source": "",
+          "event": "UserPromptSubmit",
+          "harness": "claude-code",
+          "session": "s1",
+          "spoke": true,
+          "found": [
+            ".claude/agents/dev.md"
+          ],
+          "silent": null,
+          "kind": "review"
+        }
+      ]
+    },
+    {
       "name": "torn log lines are skipped",
       "command": "user-prompt",
       "files": {
