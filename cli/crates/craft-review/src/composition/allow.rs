@@ -3,13 +3,23 @@
 //! safety lens, always lens, required lens, diff signal, run request or critic adds one back — and
 //! the scout chooses among the listed alone. A part the list leaves with no lens is a coverage gap.
 //! `--all-lenses` (the release's full review, node #644) reads the list without applying it and
-//! names what it would have cut. Without a list the plan is as before.
+//! names what it would have cut. Without a list the plan is as before. Beside the profiles' lenses
+//! a list names the contract lens of a profile with units (`rust:contract`) and the repository's
+//! own reviewers, each as `extra:<agent>`.
 
 use serde::{Deserialize, Serialize};
 
 use super::{Refused, split};
 use crate::plan::Plan;
 use crate::profile::Profile;
+
+/// The lens unit mode runs on each unit a change touches ([`crate::units`]), named in a list as
+/// `<profile>:contract` for a profile with units.
+pub const CONTRACT: &str = "contract";
+
+/// What a list names the repository's own reviewers under ([`crate::extra`]): `extra:<agent>`, the
+/// `source` their findings carry.
+pub const EXTRA: &str = "extra";
 
 /// The list a run applies, each lens qualified by its profile (`rust:tests`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +41,10 @@ pub struct PlanCut {
     pub cut: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub widened: bool,
+    /// The list left a plan that had lenses with none: its part is a coverage gap, which no critic
+    /// or seam coordinator reads either.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emptied: bool,
 }
 
 /// The first entry of `names` that is not a `profile:lens` of `profiles` (a floor lens counts), or
@@ -56,10 +70,23 @@ pub fn refused(name: &str, profiles: &[Profile]) -> Option<Refused> {
     let Some((profile, lens)) = split(name) else {
         return Some(Refused::NotQualified(name.to_owned()));
     };
-    let known = profiles
-        .iter()
-        .any(|p| p.id == profile && p.lens(lens).is_some());
+    let known = if profile == EXTRA {
+        crate::extra::agent_type_form(lens)
+    } else {
+        profiles.iter().any(|p| {
+            p.id == profile && (p.lens(lens).is_some() || (lens == CONTRACT && p.units.is_some()))
+        })
+    };
     (!known).then(|| Refused::NoSuchLens(name.to_owned()))
+}
+
+/// Whether `allowed`, applied, names no lens of `profile`'s roster or floors: its part gets no
+/// scout and no lens.
+#[must_use]
+pub fn names_none(allowed: Option<&Allowed>, profile: &Profile) -> bool {
+    allowed.is_some_and(|a| {
+        !a.widened && !super::of_profile(&a.lenses, &profile.id).any(|l| profile.lens(l).is_some())
+    })
 }
 
 impl Allowed {
@@ -104,6 +131,7 @@ pub(crate) fn cut(
         listed,
         cut,
         widened: allowed.widened,
+        emptied: false,
     });
     if allowed.widened {
         return (Vec::new(), false);
@@ -127,7 +155,11 @@ pub(crate) fn cut(
     ] {
         list.retain(|l| !out(l));
     }
-    (notes, had && plan.lenses.is_empty())
+    let emptied = had && plan.lenses.is_empty();
+    if let Some(a) = plan.allowed.as_mut() {
+        a.emptied = emptied;
+    }
+    (notes, emptied)
 }
 
 #[cfg(test)]

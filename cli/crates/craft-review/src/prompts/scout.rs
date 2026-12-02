@@ -48,6 +48,7 @@ pub fn scout_prompt(
         crate::composition::allow::admits(ctx.allowed.as_ref(), &profile.id, &l.id)
     };
     let roster = profile.lenses.iter().filter(allowed);
+    let (minimum, safety_pick) = small_pick(ctx, profile, roster.clone().count())?;
     let is_library = if profile.uses_library {
         "true if this is a published library (has `[lib]`/looks publishable) — best effort."
     } else {
@@ -62,7 +63,8 @@ pub fn scout_prompt(
             ("globs", globs),
             ("sizeStep", size_step),
             ("lenses", json(roster.clone().map(|l| l.id.clone()).collect())),
-            ("safetyLens", profile.safety_lens.clone()),
+            ("minimum", minimum),
+            ("safetyPick", safety_pick),
             ("securityHints", profile.security_hints.clone()),
             ("conditionalLenses", json(roster.filter(|l| l.conditional).map(|l| l.id.clone()).collect())),
             ("scoutRules", content::text(&profile.scout_rules)?),
@@ -73,6 +75,31 @@ pub fn scout_prompt(
         ]),
     )?;
     Ok(format!("{}{body}", repo_directive(&ctx.repo)))
+}
+
+/// What a small change's pick holds at least, of `listed` lenses the scout is shown, and the
+/// instruction to include the profile's safety lens: two and the lens, unless the reviewer's
+/// allowed list (realm @nick/craft, node #844) holds fewer or does not name it.
+fn small_pick(
+    ctx: &PromptContext,
+    profile: &Profile,
+    listed: usize,
+) -> Result<(String, String), ContentError> {
+    let applied = ctx.allowed.as_ref().filter(|a| !a.widened);
+    let minimum = applied.map_or(2, |_| listed.min(2));
+    let safety = applied.is_none_or(|a| a.names(&profile.id, &profile.safety_lens));
+    let pick = if safety {
+        content::prompt(
+            "scout-safety-pick",
+            &vars([
+                ("safetyLens", profile.safety_lens.clone()),
+                ("securityHints", profile.security_hints.clone()),
+            ]),
+        )?
+    } else {
+        String::new()
+    };
+    Ok((minimum.to_string(), pick))
 }
 
 /// The scout's SCOPE line under a scope (`path`), naming the directory it reviews; empty

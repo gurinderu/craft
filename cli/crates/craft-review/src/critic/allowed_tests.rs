@@ -37,3 +37,11 @@ fn a_critic_with_no_listed_lens_left_to_name_is_not_asked() {
     let run = run_with(&p);
     assert!(tasks(&run, &[Profile::rust().unwrap()]).unwrap().is_empty());
 }
+
+#[test]
+fn no_critic_is_asked_of_a_part_the_list_left_with_no_lens() {
+    let mut p = plan("large", false, &[], &[]);
+    p["allowed"] = json!({"listed": ["money"], "cut": ["errors"], "emptied": true});
+    let run = run_with(&p);
+    assert!(tasks(&run, &[Profile::rust().unwrap()]).unwrap().is_empty());
+}

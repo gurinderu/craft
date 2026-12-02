@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent::Model;
+use crate::composition::allow::{Allowed, EXTRA};
 use crate::content::{self, ContentError};
 use crate::prompts;
 use crate::rounds::key;
@@ -75,6 +76,36 @@ pub struct Extra {
     /// Their findings, held until the lens rounds end.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub found: Vec<Value>,
+    /// Those the reviewer's allowed list does not name, each `extra:<agent>`: cut, or with
+    /// `cut_widened` run by `--all-lenses` though the list would cut them (realm @nick/craft, node
+    /// #844).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_widened: bool,
+}
+
+/// What the reviewer's allowed list makes of `extra` (realm @nick/craft, node #844): applied, no
+/// reviewer is discovered and a named one runs only when the list names it `extra:<agent>`, the
+/// rest cut; under `--all-lenses` every one runs, those the list would cut named. Returns the note
+/// of a discovery the list turned off.
+pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
+    let named = |a: &String| allowed.names(EXTRA, a);
+    extra.cut = extra
+        .agents
+        .iter()
+        .filter(|a| !named(a))
+        .map(|a| format!("{EXTRA}:{a}"))
+        .collect();
+    extra.cut_widened = allowed.widened;
+    if allowed.widened {
+        return None;
+    }
+    extra.agents.retain(named);
+    (extra.how == How::Discovered).then(|| {
+        extra.how = How::Off;
+        "the reviewer's allowed list is the whole composition: the project's own reviewers are not discovered; one runs only when the list names it as `extra:<agent>`".to_owned()
+    })
 }
 
 /// Each extra lens's task beside the first round, told what the pool holds and the rule files of

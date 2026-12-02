@@ -33,6 +33,12 @@ pub(super) fn choose_units(cwd: &Path, asked: bool, run: &mut RunState, profiles
 /// asks for discovery and goes on to its lenses; a run ending here says they did not run.
 pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) {
     run.extra = extra::request(opts.extra_lenses.as_deref(), opts.light);
+    // The reviewer's allowed list, applied, cuts before anything is discovered or run; under
+    // `--all-lenses` it names what it would cut once discovery chose (realm @nick/craft, node #844).
+    let allowed = run.context.allowed.clone();
+    if let Some(a) = allowed.as_ref().filter(|a| !a.widened) {
+        run.notes.extend(extra::allow(&mut run.extra, a));
+    }
     if run.exit.is_some() {
         extra::not_reached(run);
         return;
@@ -46,6 +52,9 @@ pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) 
         let (agents, read) = extra::discover(&session, cwd);
         run.extra.agents = agents;
         run.extra.discovery = read;
+    }
+    if let Some(a) = allowed.as_ref().filter(|a| a.widened) {
+        extra::allow(&mut run.extra, a);
     }
 }
 
@@ -232,13 +241,17 @@ fn launch_mutants(cwd: &Path, dir: &Path, opts: &StartOptions, run: &mut RunStat
     run.notes.extend(line);
 }
 
-/// One scout per profile taking part of the change, each over its own files.
+/// One scout per profile taking part of the change, each over its own files; none for a part the
+/// reviewer's allowed list names no lens of, which no lens will read (realm @nick/craft, node #844).
 pub(super) fn scouts(run: &RunState, profiles: &[Profile]) -> Result<Vec<Task>, Error> {
     let mut tasks = Vec::new();
     for t in &run.tracks {
         let Some(p) = profiles.iter().find(|p| p.id == t.profile) else {
             continue;
         };
+        if crate::composition::allow::names_none(run.context.allowed.as_ref(), p) {
+            continue;
+        }
         tasks.push(Task::new(
             format!("scout-{}", p.id),
             format!("scout:{}", p.id),

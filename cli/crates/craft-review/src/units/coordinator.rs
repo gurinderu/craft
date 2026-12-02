@@ -24,7 +24,8 @@ fn open_questions(track: &UnitTrack) -> Vec<Value> {
         .collect()
 }
 
-/// The coordinator of each profile under unit mode whose change touched a unit.
+/// The coordinator of each profile under unit mode whose change touched a unit, but for a part the
+/// reviewer's allowed list left with no lens.
 ///
 /// # Errors
 /// When a prompt cannot be rendered or the schema read.
@@ -37,6 +38,11 @@ pub fn seam_tasks(run: &RunState, profiles: &[Profile]) -> Result<Vec<Task>, Con
         let (Some(words), Some(plan)) = (p.units.as_ref(), run.plan_of(&p.id)) else {
             continue;
         };
+        // A part the reviewer's allowed list left with no lens is a gap no coordinator reads
+        // (realm @nick/craft, node #844).
+        if plan.left_with_no_lens() {
+            continue;
+        }
         let open = open_questions(track);
         out.push(Task::new(
             format!("seam-{}", p.id),

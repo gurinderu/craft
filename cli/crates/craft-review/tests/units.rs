@@ -14,47 +14,10 @@ mod common;
 
 use std::path::Path;
 
+use common::workspace::{body, workspace};
 use common::{assert_contains_all, git, ids, lens, opts, prompt_of, scout, submit, verdict};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Map, Value, json};
-
-/// A body of `n` lines, so the numstat weighs each file.
-fn body(n: usize) -> String {
-    (0..n).map(|i| format!("pub fn f{i}() {{}}\n")).collect()
-}
-
-/// A workspace of `crates/a` (`core-a`) and `crates/b`, which depends on it, with `per_crate` files
-/// of `lines` lines changed in each after `origin/main`.
-fn workspace(per_crate: usize, lines: usize) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
-    git(d, &["init", "-q", "-b", "main"]);
-    let write = |p: &str, text: &str| {
-        let path = d.join(p);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    };
-    write(
-        "Cargo.toml",
-        "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\n",
-    );
-    write("crates/a/Cargo.toml", "[package]\nname = \"core-a\"\n");
-    write(
-        "crates/b/Cargo.toml",
-        "[package]\nname = \"b\"\n[dependencies]\ncore-a = { path = \"../a\" }\n",
-    );
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "init"]);
-    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    for c in ["a", "b"] {
-        for i in 0..per_crate {
-            write(&format!("crates/{c}/src/f{i}.rs"), &body(lines));
-        }
-    }
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "feat: f everywhere"]);
-    dir
-}
 
 fn unit_opts(repo: &Path, out: &Path) -> StartOptions {
     StartOptions {

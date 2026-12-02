@@ -147,3 +147,48 @@ fn a_lens_is_admitted_with_no_list_by_the_list_or_by_all_lenses() {
         "money"
     ));
 }
+
+#[test]
+fn a_list_names_the_contract_lens_of_a_profile_with_units_and_a_reviewer_as_extra() {
+    let ok = names(&["rust:contract", "extra:reviewer", "extra:team.security-v2"]);
+    assert_eq!(check(&ok, &profiles()), Ok(()));
+    let refused = |n: &[&str]| check(&names(n), &profiles()).unwrap_err();
+    assert_eq!(
+        refused(&["general:contract"]),
+        Refused::NoSuchLens("general:contract".into()),
+        "general has no units, so no contract lens"
+    );
+    assert_eq!(
+        refused(&["extra:no agent"]),
+        Refused::NoSuchLens("extra:no agent".into())
+    );
+    assert_eq!(refused(&["extra:"]), Refused::NotQualified("extra:".into()));
+}
+
+#[test]
+fn a_plan_the_list_left_with_no_lens_is_marked_and_one_with_a_lens_or_widened_is_not() {
+    let mut p = plan(&["errors"], &[]);
+    cut(
+        &mut p,
+        &allowed(&["rust:tests"], false),
+        "rust",
+        &mut Vec::new(),
+    );
+    assert!(p.allowed.unwrap().emptied);
+    let mut p = plan(&["errors", "tests"], &[]);
+    cut(
+        &mut p,
+        &allowed(&["rust:tests"], false),
+        "rust",
+        &mut Vec::new(),
+    );
+    assert!(!p.allowed.unwrap().emptied);
+    let mut p = plan(&["errors"], &[]);
+    cut(
+        &mut p,
+        &allowed(&["rust:tests"], true),
+        "rust",
+        &mut Vec::new(),
+    );
+    assert!(!p.allowed.unwrap().emptied);
+}

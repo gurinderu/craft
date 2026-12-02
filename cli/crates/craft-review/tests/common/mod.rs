@@ -14,6 +14,7 @@ pub mod exe;
 pub mod markdown;
 pub mod post;
 pub mod pr_gh;
+pub mod workspace;
 
 use std::path::Path;
 use std::process::Command;

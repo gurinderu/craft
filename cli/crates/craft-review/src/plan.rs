@@ -60,6 +60,13 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Whether the reviewer's allowed list left this plan, which had lenses, with none (realm
+    /// @nick/craft, node #844): its part is a coverage gap no other agent reads.
+    #[must_use]
+    pub fn left_with_no_lens(&self) -> bool {
+        self.allowed.as_ref().is_some_and(|a| a.emptied)
+    }
+
     /// The model its lenses run on, as the engine's `plan.lensModel`: its first lens's in
     /// `profile`, Opus when it plans none.
     #[must_use]

@@ -259,7 +259,13 @@ pub(crate) fn tracks_of(
 /// found, so nothing to post).
 fn first_step(dir: &Path, run: &mut RunState) -> Result<Value, Error> {
     if run.tasks.is_empty() {
-        settle_memory(dir, run)?;
+        if run.exit.is_some() {
+            settle_memory(dir, run)?;
+        } else {
+            // No scout to wait on: the reviewer's allowed list names no lens of any part (realm
+            // @nick/craft, node #844), so the plans are made at once.
+            crate::phases::advance(dir, run)?;
+        }
     }
     save_and_next(dir, run, &Said::default(), Aside::default())
 }

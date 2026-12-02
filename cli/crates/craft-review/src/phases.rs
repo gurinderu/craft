@@ -202,7 +202,10 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
         let scout = task
             .filter(|t| t.state == TaskState::Answered)
             .and_then(|t| t.answer.as_ref());
-        if scout.is_none() {
+        // A part the reviewer's allowed list names no lens of was given no scout (realm
+        // @nick/craft, node #844): its gap says so.
+        let unscouted = crate::composition::allow::names_none(run.context.allowed.as_ref(), p);
+        if scout.is_none() && !unscouted {
             run.not_run.push(format!(
                 "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds — 3 when its counted lines make it large), not a scouted one ({})",
                 p.id,
@@ -226,7 +229,9 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
             changed_lines: track.changed_lines,
             project: &run.context.project,
         }));
-        let (gave_way, gap) = crate::composition::plan_of(track, p, &run.context, &run.optional);
+        let units = run.units.track(&p.id).is_some_and(|u| !u.units.is_empty());
+        let (gave_way, gap) =
+            crate::composition::plan_of(track, p, &run.context, (&run.optional, units));
         run.notes.extend(gave_way);
         run.capped.extend(gap);
     }

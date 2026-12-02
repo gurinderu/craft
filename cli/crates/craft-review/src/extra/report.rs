@@ -32,6 +32,20 @@ fn ran_line(ran: &[String], rubric: &str) -> String {
     format!("Ran: {}.{verified}", ran.join(", "))
 }
 
+/// The line naming what the reviewer's allowed list cut, or would have but for `--all-lenses`
+/// (realm @nick/craft, node #844); none when it cut nothing.
+fn cut_line(e: &Extra) -> Option<String> {
+    if e.cut.is_empty() {
+        return None;
+    }
+    let why = if e.cut_widened {
+        "Run by `--all-lenses`, though the reviewer's allowed list would cut them"
+    } else {
+        "Cut by the reviewer's allowed list"
+    };
+    Some(format!("{why}: {}.", e.cut.join(", ")))
+}
+
 fn exit_section(e: &Extra, exit: &ExitNote) -> String {
     let mut lines: Vec<String> = if e.how == How::Discovered {
         vec![format!("Discovery did not run ({}).", exit.reason)]
@@ -46,6 +60,7 @@ fn exit_section(e: &Extra, exit: &ExitNote) -> String {
         };
         vec!["Chosen: named by the caller (extraLenses).".into(), ran]
     };
+    lines.extend(cut_line(e));
     lines.extend(e.failed.iter().map(gap_mark));
     format!("\n\n## Extra lenses\n{}\n", lines.join("\n"))
 }
@@ -94,6 +109,7 @@ pub fn section(run: &RunState) -> String {
         soft_mark
     };
     let mut lines = vec![format!("Chosen: {chosen}."), ran_line(&e.ran, rubric)];
+    lines.extend(cut_line(e));
     lines.extend(e.failed.iter().map(mark));
     format!("\n\n## Extra lenses\n{}\n", lines.join("\n"))
 }

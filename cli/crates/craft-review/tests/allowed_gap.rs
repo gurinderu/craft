@@ -67,7 +67,7 @@ fn a_part_the_list_leaves_with_no_lens_is_named_unread_and_holds_the_verdict() {
     let (run, _) = start(
         repo.path(),
         out.path(),
-        Some(&["general:correctness"]),
+        Some(&["rust:negative-space"]),
         |o| o,
     );
     let done = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));
@@ -112,19 +112,4 @@ fn a_later_round_keeps_to_the_list_the_run_started_with() {
         .collect();
     let s = step::submit(&run, Some(&first)).unwrap();
     assert_eq!(ids(&s), ["lens-rust-errors-r2"]);
-}
-
-#[test]
-fn a_list_that_could_not_be_read_is_said_and_the_lenses_are_chosen_as_without_one() {
-    let (repo, out) = (fixture(true), tempfile::tempdir().unwrap());
-    let (run, _) = start(repo.path(), out.path(), None, |o| StartOptions {
-        allowed_unread: "review.toml: [allowed]: bad".into(),
-        ..o
-    });
-    let s = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));
-    assert_eq!(ids(&s).len(), 3);
-    assert!(
-        notes(&state(&run))
-            .contains("[allowed] section could not be read (review.toml: [allowed]: bad)")
-    );
 }

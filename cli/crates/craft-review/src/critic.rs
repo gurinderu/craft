@@ -111,7 +111,13 @@ pub(crate) fn tasks(run: &RunState, profiles: &[Profile]) -> Result<Vec<Task>, C
     let mut out = Vec::new();
     let metrics = metrics_ready(run);
     for (track, p) in run.tracks.iter().zip(profiles) {
-        let Some(plan) = track.plan.as_ref().filter(|plan| in_scope(plan)) else {
+        // Nor of a part the reviewer's allowed list left with no lens: it stays the gap the report
+        // names (realm @nick/craft, node #844).
+        let Some(plan) = track
+            .plan
+            .as_ref()
+            .filter(|plan| in_scope(plan) && !plan.left_with_no_lens())
+        else {
             continue;
         };
         let candidates = candidates(p, plan, metrics, &track.read_paths());

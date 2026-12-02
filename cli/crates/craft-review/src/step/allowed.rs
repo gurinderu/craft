@@ -1,6 +1,7 @@
 //! The reviewer's allowed lenses a run takes at its start (realm @nick/craft, node #844), and the
 //! line the report says of them: the list it applies, an entry that allows nothing, that
-//! `--all-lenses` reads it without applying it, or why it could not be read — never silently.
+//! `--all-lenses` reads it without applying it, or why it could not be read, which allows nothing —
+//! never silently.
 
 use super::StartOptions;
 use crate::composition::allow::{Allowed, refused};
@@ -9,14 +10,19 @@ use crate::state::RunState;
 
 /// Sets the run's allowed list from `opts`, over `profiles`, and says what it is.
 pub(super) fn read(opts: &StartOptions, profiles: &[Profile], run: &mut RunState) {
-    if !opts.allowed_unread.is_empty() {
+    // A section that could not be read allows nothing, as a name of no lens does: the list fails
+    // closed, never open to every lens (realm @nick/craft, node #844).
+    let unread = !opts.allowed_unread.is_empty();
+    if unread {
         run.notes.push(format!(
-            "the reviewer's profile's [allowed] section could not be read ({}): no allowed list applies, the lenses are chosen as without one",
+            "the reviewer's profile's [allowed] section could not be read ({}): it allows nothing",
             opts.allowed_unread
         ));
     }
-    let Some(names) = &opts.allowed else {
-        return;
+    let names: &[String] = match &opts.allowed {
+        _ if unread => &[],
+        Some(names) => names,
+        None => return,
     };
     let (lenses, wrong): (Vec<String>, Vec<String>) = names
         .iter()
