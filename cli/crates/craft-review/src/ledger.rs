@@ -455,6 +455,25 @@ mod tests {
     }
 
     #[test]
+    fn a_set_aside_note_is_filed_under_its_own_key_never_the_triages() {
+        let row = LedgerRow {
+            set_aside_note: " · n (rule r)".into(),
+            ..LedgerRow::default()
+        };
+        let filed = serde_json::to_value(&row).unwrap();
+        assert_eq!(filed["setAsideNote"], json!(" · n (rule r)"), "{filed}");
+        assert!(filed.get("memoryNote").is_none(), "{filed}");
+        let read: LedgerRow =
+            serde_json::from_str(r#"{"file":"a.rs","setAsideNote":" · n (rule r)"}"#).unwrap();
+        assert_eq!(read.set_aside_note, " · n (rule r)");
+        let triaged = json!({"file": "a.rs", "memoryNote": " · n (rule r)"});
+        assert!(
+            LedgerRow::open(&triaged).set_aside_note.is_empty(),
+            "the triage's memoryNote is not the review's note"
+        );
+    }
+
+    #[test]
     fn a_deferrals_pull_requests_ride_its_row_and_a_row_written_before_them_reads() {
         let pulled = json!({"id": "q-1", "link": "https://x/issues/3",
                             "pulls": [{"repo": "owner/repo", "number": 7}]});
