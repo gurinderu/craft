@@ -14,7 +14,7 @@ use std::path::Path;
 
 use common::allowed::start;
 use common::workspace::workspace;
-use common::{fixture, ids, lens, submit};
+use common::{fixture, ids, lens, submit, titled, verdict};
 use craft_review::step::StartOptions;
 use serde_json::{Map, Value, json};
 
@@ -43,14 +43,33 @@ fn a_reviewer_the_list_names_runs_though_no_part_has_a_lens() {
         }
     });
     assert_eq!(ids(&s), ["extra-0-reviewer"], "{s}");
-    let (done, _) = to_the_end(&run, s);
-    let report = report(&done);
-    assert_eq!(done["verdict"], json!("Warning"), "{done}");
+    let found = [titled("Medium", 1, "f returns 1 where callers need 2")];
+    let mut s = submit(&run, json!({"extra-0-reviewer": lens("x", &found)}));
+    while s.get("done") == Some(&json!(false)) {
+        let all: Map<String, Value> = ids(&s)
+            .into_iter()
+            .map(|id| {
+                let a = if id.starts_with("verify-batch") {
+                    let mut v = verdict(false);
+                    v["index"] = json!(0);
+                    json!({"verdicts": [v]})
+                } else {
+                    verdict(false)
+                };
+                (id, a)
+            })
+            .collect();
+        s = submit(&run, Value::Object(all));
+    }
+    let report = report(&s);
     assert!(
         report.contains("Ran: reviewer.")
+            && report.contains("f returns 1 where callers need 2")
             && report.contains("rust part the reviewer's allowed list left with no lens"),
         "{report}"
     );
+    assert_eq!(s["verdict"], json!("Warning"), "{s}");
+    assert_eq!(s["findings"][0]["tier"], json!("confirmed"), "{s}");
 }
 
 /// A run over the workspace under `listed`, in unit mode when `units`, to its end: its report, and
