@@ -9,6 +9,7 @@ use std::path::Path;
 use super::scan::Scan;
 use super::{Report, SKILLS};
 
+pub mod hosts;
 pub mod routes;
 
 pub const SWITCH: &str = "skills/craft/SKILL.md";
@@ -45,7 +46,7 @@ pub fn check(scan: &Scan<'_>, report: &mut Report) {
             );
         }
         report.fail(body, scan.dangling(&src));
-        if let Some(host) = routes::HOSTS.iter().find(|h| h.body == body) {
+        if let Some(host) = hosts::HOSTS.iter().find(|h| h.body == body) {
             scan.patterns
                 .routes
                 .dead(scan.root, host, &src, scan.skills, report);

@@ -6,7 +6,7 @@ use std::fs;
 
 use super::super::super::run;
 use super::{SHIPPED, append, copy_of};
-use crate::cli::FAILED;
+use crate::cli::{FAILED, PASSED};
 use crate::scratch::{put, run as check};
 
 #[test]
@@ -134,4 +134,71 @@ fn a_host_whose_tools_cannot_be_read_fails_at_that_file() {
         got[1],
         "FAIL  integrations/pi/skills/craft/SKILL.md :: routes to the tool `craft_review`, which integrations/pi/pi-extension.mjs does not register"
     );
+}
+
+#[test]
+fn an_opencode_body_that_routes_to_a_skill_its_package_leaves_out_fails() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let opencode = "integrations/opencode/skills/craft/SKILL.md";
+    append(
+        p,
+        opencode,
+        "\nRun it with the `codex-review` skill, as `skills/codex-review` says.\n",
+    );
+    let r = check(run, p, &[]);
+    assert_eq!(r.code, FAILED);
+    let mut got: Vec<&str> = r.err.lines().collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        [
+            "FAIL  integrations/opencode/skills/craft/SKILL.md :: routes to `skills/codex-review`, which this host does not ship",
+            "FAIL  integrations/opencode/skills/craft/SKILL.md :: routes to the skill `codex-review`, which this host does not load",
+        ]
+    );
+}
+
+#[test]
+fn every_name_of_a_list_with_a_serial_comma_is_a_route() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let opencode = "integrations/opencode/skills/craft/SKILL.md";
+    swap(
+        p,
+        opencode,
+        &[(
+            "the `rust-review`, `nix-review` or `sql-review` skill",
+            "the `rust-reviews`, `nix-review`, or `sql-review` skill",
+        )],
+    );
+    append(
+        p,
+        opencode,
+        "\nSee the `no-such`, `memory`, and `retro` skills.\n",
+    );
+    let r = check(run, p, &[]);
+    assert_eq!(r.code, FAILED);
+    let mut got: Vec<&str> = r.err.lines().collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        [
+            "FAIL  integrations/opencode/skills/craft/SKILL.md :: routes to the skill `no-such`, which this host does not load",
+            "FAIL  integrations/opencode/skills/craft/SKILL.md :: routes to the skill `rust-reviews`, which this host does not load",
+        ]
+    );
+}
+
+#[test]
+fn an_opencode_body_may_name_the_hosts_own_tools_and_commands() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    append(
+        p,
+        "integrations/opencode/skills/craft/SKILL.md",
+        "\nHand it on with the `subagent` tool (the `task` tool on 1.x) after the `skill` tool; OpenCode's own `/review` is not craft's.\n",
+    );
+    let r = check(run, p, &[]);
+    assert_eq!((r.code, r.err.as_str()), (PASSED, ""));
 }

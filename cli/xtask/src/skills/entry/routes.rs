@@ -1,6 +1,7 @@
 //! The routes a host's body of the entry skill names in that host's own words, beside `craft:<slug>`: OpenCode's
 //! and pi's bodies name a skill bare ("the `memory` skill") or by its path (`skills/memory`), a tool ("the `review`
-//! tool") and a command (`/audit`), and each must be one the host ships, or a renamed skill leaves a dead route.
+//! tool") and a command (`/audit`), and each must be one the host ships, or a renamed skill leaves a dead route. A
+//! tool or command the host itself has is no route of craft's and passes.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -10,37 +11,8 @@ use regex::Regex;
 
 use super::super::inventory::names;
 use super::super::{Report, SKILLS};
+use super::hosts::Host;
 use crate::js;
-
-/// What one host ships for its body to route to.
-pub struct Host {
-    pub body: &'static str,
-    /// The host's own skills directory; a bare "`name` skill" is one of these, or of the checkout's when they load.
-    own_skills: &'static str,
-    /// Whether the host loads the checkout's skills as skills (pi reads them as files, by `skills/<name>`).
-    loads_skills: bool,
-    /// The file whose `name: '<tool>'` entries are the tools the host registers.
-    tools: &'static str,
-    /// The host's commands directory, `/name` → `<dir>/name.md`; none where a `/skill:<name>` is the only command.
-    commands: Option<&'static str>,
-}
-
-pub const HOSTS: [Host; 2] = [
-    Host {
-        body: "integrations/opencode/skills/craft/SKILL.md",
-        own_skills: "integrations/opencode/skills",
-        loads_skills: true,
-        tools: "integrations/opencode/plugin/tools.ts",
-        commands: Some("integrations/opencode/commands"),
-    },
-    Host {
-        body: "integrations/pi/skills/craft/SKILL.md",
-        own_skills: "integrations/pi/skills",
-        loads_skills: false,
-        tools: "integrations/pi/pi-extension.mjs",
-        commands: None,
-    },
-];
 
 pub struct Routes {
     skill_list: Regex,
@@ -68,7 +40,7 @@ impl Routes {
         let slug = "[a-z][a-z0-9-]*";
         Ok(Self {
             skill_list: Regex::new(&format!(
-                r"((?:`{slug}`(?:, | or | and ))*`{slug}`) skills?(?-u:\b)"
+                r"((?:`{slug}`(?:,? or |,? and |, ))*`{slug}`) skills?(?-u:\b)"
             ))?,
             ticked: Regex::new(&format!("`({slug})`"))?,
             tool: Regex::new(r"`([a-z][a-z0-9_-]*)` tool(?-u:\b)")?,
@@ -100,25 +72,28 @@ impl Routes {
             report.fail(host.own_skills, [format!("cannot be listed: {e}")]);
             BTreeSet::new()
         });
-        let loaded = |s: &String| own.contains(s) || host.loads_skills && checkout.contains(s);
+        let shipped = |s: &String| checkout.contains(s) && !host.skipped.contains(&s.as_str());
+        let loaded = |s: &String| own.contains(s) || host.loads_skills && shipped(s);
         for s in self.skills(src).iter().filter(|s| !loaded(s)) {
             dead.push(format!(
                 "routes to the skill `{s}`, which this host does not load"
             ));
         }
-        for s in set(&self.path, src)
-            .iter()
-            .filter(|s| !checkout.contains(s))
-        {
-            dead.push(format!("routes to `{SKILLS}/{s}`, which is no skill"));
+        for s in set(&self.path, src).iter().filter(|s| !shipped(s)) {
+            dead.push(if checkout.contains(s) {
+                format!("routes to `{SKILLS}/{s}`, which this host does not ship")
+            } else {
+                format!("routes to `{SKILLS}/{s}`, which is no skill")
+            });
         }
-        let tools = match js::read(&root.join(host.tools)) {
+        let mut tools = match js::read(&root.join(host.tools)) {
             Ok(text) => set(&self.tool_name, &text),
             Err(e) => {
                 report.fail(host.tools, [format!("cannot be read: {e}")]);
                 BTreeSet::new()
             }
         };
+        tools.extend(host.builtin_tools.iter().map(|t| (*t).to_owned()));
         for t in set(&self.tool, src).difference(&tools) {
             dead.push(format!(
                 "routes to the tool `{t}`, which {} does not register",
@@ -126,7 +101,10 @@ impl Routes {
             ));
         }
         let commands = set(&self.command, src);
-        for c in &commands {
+        for c in commands
+            .iter()
+            .filter(|c| !host.builtin_commands.contains(&c.as_str()))
+        {
             let file = host.commands.map(|d| root.join(d).join(format!("{c}.md")));
             if !file.is_some_and(|f| f.is_file()) {
                 dead.push(format!(
