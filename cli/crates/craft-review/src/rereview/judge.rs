@@ -152,6 +152,9 @@ pub fn judge(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
 }
 
 #[cfg(test)]
+mod hold_tests;
+
+#[cfg(test)]
 mod rubric_tests {
     use super::rubric_for;
     use crate::profile::Profile;

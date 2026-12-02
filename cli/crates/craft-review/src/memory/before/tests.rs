@@ -10,6 +10,7 @@ use crate::rereview::Chain;
 
 mod digest;
 mod order;
+mod reopened;
 mod reuse;
 mod rules;
 
