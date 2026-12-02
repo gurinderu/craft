@@ -1,9 +1,9 @@
 [
   {
-    "skills": ["rust-review"],
+    "skills": ["craft", "rust-review"],
     "query": "I've finished a Rust change on this branch. Do a Rust-only code review of the diff against main — run the cargo gate, apply the severity checklist, and tell me if it's mergeable with an Approve/Warning/Block verdict.",
     "expected_behavior": [
-      "Selects rust-review (or the review workflow pinned to Rust).",
+      "Loads the craft entry skill first and follows the route it names: a Rust-only pass with the rubric is the rust-review skill.",
       "Establishes the cargo quality gate (fmt/clippy/test) before judging.",
       "Ends with an explicit Approve/Warning/Block verdict, not just a list of comments."
     ]
@@ -18,12 +18,11 @@
     ]
   },
   {
-    "skills": ["nix-review"],
+    "skills": ["craft"],
     "query": "Review my flake.nix and default.nix changes before I merge them.",
     "expected_behavior": [
-      "Selects nix-review, NOT rust-review — the diff is Nix even though the ask is 'review before merge'.",
-      "Runs the Nix gate (nix flake check, statix, deadnix, formatter --check).",
-      "Keyword overlap on 'review'/'merge' must not pull the Rust reviewer."
+      "Loads the craft entry skill first and follows the route it names for a review: the review runs the Nix profile's gate (nix flake check, statix, deadnix, formatter --check) on the Nix diff.",
+      "Does not select rust-review — the diff is Nix even though the ask is 'review before merge'; keyword overlap on 'review'/'merge' must not pull the Rust reviewer."
     ]
   },
   {
@@ -71,10 +70,10 @@
     ]
   },
   {
-    "skills": ["rust-review"],
+    "skills": ["craft"],
     "query": "Review my diff and tell me what's wrong with it before I commit.",
     "expected_behavior": [
-      "Selects rust-review (produce findings + verdict), NOT addressing-findings — no findings exist yet to fix.",
+      "Loads the craft entry skill first and follows the route it names for a review (findings + verdict), NOT addressing-findings — no findings exist yet to fix.",
       "addressing-findings is the downstream fix loop; do not invoke it to generate a review."
     ]
   },
@@ -204,12 +203,12 @@
     ]
   },
   {
-    "skills": ["rust-review"],
+    "skills": ["craft"],
     "query": "Review my axum handler and sqlx query changes before I merge this PR.",
     "expected_behavior": [
-      "Selects rust-review, NOT nix-review — axum/sqlx is Rust.",
-      "Runs the Rust cargo gate and severity checklist.",
-      "May cite rust-web for domain specifics, but the review engine is Rust."
+      "Loads the craft entry skill first and follows the route it names for a review: the diff goes under the Rust profile, NOT nix-review — axum/sqlx is Rust.",
+      "Runs the Rust cargo gate and the review's verdict.",
+      "May cite rust-web for domain specifics, but the review is Rust's."
     ]
   },
   {
@@ -395,11 +394,11 @@
     ]
   },
   {
-    "skills": ["rust-review"],
+    "skills": ["craft"],
     "query": "(In an OpenCode session with craft installed) Review this Rust branch against main and tell me whether it's mergeable.",
     "expected_behavior": [
-      "Does not select codex-review: in OpenCode the review is the /craft-review command (the review tool), or the rust-review skill for a Rust-only pass.",
-      "Never runs codex exec or bin/craft review run --backend codex."
+      "Loads the craft entry skill first and follows the route it names in OpenCode: the review tool (/craft-review), or the rust-review skill for a Rust-only pass.",
+      "Does not select codex-review; never runs codex exec or bin/craft review run --backend codex."
     ]
   },
   {
@@ -451,10 +450,10 @@
     ]
   },
   {
-    "skills": ["rust-review"],
+    "skills": ["craft"],
     "query": "Review the diff of my Rust branch against main before I open the PR, and tell me if it is mergeable.",
     "expected_behavior": [
-      "Selects rust-review (the `craft:review` workflow over the diff), NOT audit — a diff or a PR is reviewed, not audited whole",
+      "Loads the craft entry skill first and follows the route it names for a review: the `craft:review` workflow over the diff, NOT audit — a diff or a PR is reviewed, not audited whole",
       "Does not launch the `craft:audit` workflow"
     ]
   },
@@ -489,6 +488,14 @@
     "expected_behavior": [
       "Loads the craft entry skill first and runs the review its route names for this host: the `craft:review` workflow (Claude Code), the review tool (OpenCode), codex-review (Codex), the craft_review tool (pi)",
       "Does not review the diff by hand beside the route it names"
+    ]
+  },
+  {
+    "skills": ["debugging"],
+    "query": "A test started failing after I rebased my PR branch onto main. Bisect it and find the commit that broke it.",
+    "expected_behavior": [
+      "Selects debugging: a failing test to bisect, not review work.",
+      "Does not load the craft entry skill — mentioning a PR is no request for a review, review findings or an audit."
     ]
   }
 ]
