@@ -29,7 +29,7 @@ mod protocol;
 mod report;
 mod round;
 mod stepped;
-pub(crate) use stepped::unfiled;
+pub(crate) use stepped::{terminal, unfiled};
 mod task;
 mod telemetry;
 #[cfg(test)]

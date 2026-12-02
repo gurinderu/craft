@@ -155,10 +155,16 @@ fn reason(error: &str, r: &Running) -> String {
     )
 }
 
-pub(crate) fn unavailable<P: Protocol>(error: &str, state: &str, r: &Running) -> Ending {
-    Ending::Unrecorded(format!(
+fn unavailable<P: Protocol>(error: &str, state: &str, r: &Running) -> Ending {
+    Ending::Unrecorded(unavailable_why::<P>(error, state, r))
+}
+
+/// Why a run whose `state` left its completion unknown ended after the lost step's `error`: no
+/// fallback record filed (realm @nick/craft, node #731).
+pub(crate) fn unavailable_why<P: Protocol>(error: &str, state: &str, r: &Running) -> String {
+    format!(
         "{}; {state}. The {}'s completion could not be established; no fallback record was filed",
         reason(error, r),
         P::Life::NAME
-    ))
+    )
 }

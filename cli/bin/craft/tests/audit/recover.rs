@@ -1,7 +1,9 @@
 //! `craft audit recover` over a finished pass whose record did not land: filed again through
 //! `submit --resume` bound against the plugin root given, its ending the step that re-file
-//! printed (realm @nick/craft, node #731).
+//! printed; over a pass the binary did not finish: filed INCOMPLETE as an audit, for the cause the
+//! driver saw (realm @nick/craft, node #731).
 
+use craft_review::filing::{StopCause, UNFINISHED};
 use serde_json::{Value, json};
 
 use super::{Scratch, attested, craft, ok, scratch, start, submit};
@@ -51,4 +53,32 @@ fn a_finished_pass_whose_record_did_not_land_is_filed_again_by_its_recovery() {
     assert_eq!(got["step"]["filing"]["record"], json!("filed"), "{got}");
     let index = std::fs::read_to_string(store.join("index.jsonl")).unwrap();
     assert_eq!(index.lines().count(), 1, "{index}");
+}
+
+#[test]
+fn an_unfinished_pass_is_filed_incomplete_as_an_audit_for_the_cause_the_driver_saw() {
+    let s = scratch(&["tool.py"]);
+    let first = start(&s, &[]);
+    assert_ne!(first["done"], json!(true), "{first}");
+    let run = s.run.display().to_string();
+    let got = ok(&craft(
+        &s,
+        &["audit", "recover", "--run", &run, "--limit", "weekly"],
+    ));
+    assert_eq!(
+        (&got["ending"], &got["cause"], &got["filed"]["filed"]),
+        (&json!("stopped"), &json!("limit"), &json!(true)),
+        "{got}"
+    );
+    let file = got["filed"]["file"].as_str().unwrap();
+    let rec: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(
+        (&rec["name"], &rec["verdict"], &rec["notRun"]),
+        (
+            &json!("audit"),
+            &json!("INCOMPLETE"),
+            &json!([UNFINISHED, StopCause::Limit.note()])
+        ),
+        "{rec}"
+    );
 }

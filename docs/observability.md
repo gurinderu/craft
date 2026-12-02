@@ -289,10 +289,12 @@ and the workflow puts every loss in its report. An explicit skip names why no wr
 A missing binary or an argument refused before obtaining it produces a “No run record was filed” notice.
 When the workflow lost a step of a run it started (a submit or resume it could not read), it runs
 `craft review|triage|audit recover` instead, telling it only whether the harness refused that step
-(`--harness`) and the usage limit it saw (`--limit`). The binary reads the run's status itself: a run
-it finished ends as it left it, its record filed again when that did not land; a run it did not finish
-is filed INCOMPLETE there, the cause chosen from those flags; a status it cannot read leaves the run's
-completion unknown and files nothing. Its `filed` answer is the `unfinished` one.
+(`--harness`) and the usage limit it saw (`--limit`). The binary takes the run's step lock first,
+waiting for a submit still running on that step, and reads the run's status itself: a run it finished
+ends as it left it, its record filed again when that did not land (a refile that fails is one line of
+the step's `filing.lost`); a run it did not finish is filed INCOMPLETE there, the cause chosen from
+those flags; a lock it cannot take in time or a status it cannot read leaves the run's completion
+unknown and files nothing. Its `filed` answer is the `unfinished` one.
 The removed JavaScript logger, transcript relay and record-parts fallback are no longer entry points.
 A review agent dispatched on its own writes nothing to the store.
 

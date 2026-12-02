@@ -215,14 +215,22 @@ pub(crate) fn review_recovered<P: Protocol>(
     let status = match d.proto.status(run) {
         Ok(s) => s,
         Err(e) => {
-            return stepped::unavailable::<P>(error, &format!("status unavailable: {e:#}"), r);
+            // The review's answer names no resume of its own: the run and how to resume it are
+            // said here, as a stop says them.
+            let why =
+                stepped::unavailable_why::<P>(error, &format!("status unavailable: {e:#}"), r);
+            return Ending::Unrecorded(format!(
+                "{why}. The run is in {}. {}",
+                run.display(),
+                d.hint(run)
+            ));
         }
     };
     let resume = Said {
         resume: true,
         ..Said::default()
     };
-    match by_status(&status, || d.proto.submit(run, &resume).ok()) {
+    match by_status(&status, || d.proto.submit(run, &resume)) {
         Ended::Finished(last) => {
             d.log(&format!(
                 "the run's last step could not be read; the binary says it ended: {}",

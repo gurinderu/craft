@@ -10,7 +10,8 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use serde_json::Value;
+use craft_review::filing::{StopCause, UNFINISHED};
+use serde_json::{Value, json};
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
@@ -99,6 +100,11 @@ fn a_review_the_binary_did_not_finish_is_filed_once_for_the_cause_the_driver_saw
     );
     assert!(!first["phase"].as_str().unwrap().is_empty(), "{first}");
     assert_eq!(first["filed"]["filed"], Value::Bool(true), "{first}");
+    assert_eq!(
+        incomplete(tmp.path())["notRun"],
+        json!([UNFINISHED, StopCause::Limit.note()]),
+        "the record's stop line is the cause the driver saw"
+    );
     let again = ending(
         &["review", "recover", "--run", &run, "--harness", "--brief"],
         tmp.path(),
@@ -114,6 +120,20 @@ fn a_review_the_binary_did_not_finish_is_filed_once_for_the_cause_the_driver_saw
         paged.starts_with(&format!("craft-out {run} ")),
         "the ending pages: {paged}"
     );
+}
+
+/// The one INCOMPLETE review record the store under `home` holds.
+fn incomplete(home: &Path) -> Value {
+    let store = home.join(".craft/runs");
+    let records: Vec<Value> = std::fs::read_dir(&store)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().ends_with("-workflow-review.json"))
+        .map(|p| serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap())
+        .filter(|r: &Value| r["verdict"] == json!("INCOMPLETE"))
+        .collect();
+    assert_eq!(records.len(), 1, "{records:?}");
+    records.into_iter().next().unwrap()
 }
 
 #[test]
@@ -136,6 +156,33 @@ fn a_run_whose_status_cannot_be_read_is_unknown_and_nothing_is_filed() {
         !tmp.path().join(".craft/runs/index.jsonl").exists(),
         "nothing filed"
     );
+}
+
+#[test]
+fn every_kind_s_recovery_waits_while_a_submit_holds_the_run_s_lock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = tmp.path().join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let lasting = std::time::Duration::from_millis(800);
+    for kind in ["review", "triage", "audit"] {
+        let (taken, began) = std::sync::mpsc::channel();
+        let dir = run.clone();
+        let submit = std::thread::spawn(move || {
+            let held = craft_step::claude::lock::hold(&dir).unwrap();
+            taken.send(std::time::Instant::now()).unwrap();
+            std::thread::sleep(lasting);
+            drop(held);
+        });
+        let held_at = began.recv().unwrap();
+        let got = ending(
+            &[kind, "recover", "--run", &run.display().to_string()],
+            tmp.path(),
+        );
+        let waited = held_at.elapsed();
+        submit.join().unwrap();
+        assert!(waited >= lasting, "{kind} waited for the lock: {got}");
+        assert_eq!(got["ending"], json!("unknown"), "{kind}: {got}");
+    }
 }
 
 #[test]
@@ -166,19 +213,34 @@ fn a_triage_the_binary_did_not_finish_is_filed_from_its_directory() {
         tmp.path(),
     );
     let got = ending(
-        &["triage", "recover", "--run", &run, "--output-tokens", "7"],
+        &[
+            "triage",
+            "recover",
+            "--run",
+            &run,
+            "--output-tokens",
+            "7",
+            "--harness",
+        ],
         tmp.path(),
     );
     assert_eq!(
         (&got["ending"], &got["cause"], &got["filed"]["filed"]),
         (
             &Value::from("stopped"),
-            &Value::from("step"),
+            &Value::from("harness"),
             &Value::Bool(true)
         ),
         "{got}"
     );
     let file = got["filed"]["file"].as_str().unwrap();
     let rec: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
-    assert_eq!(rec["outputTokens"], Value::from(7), "{rec}");
+    assert_eq!(
+        (&rec["outputTokens"], &rec["notRun"]),
+        (
+            &Value::from(7),
+            &json!([UNFINISHED, StopCause::Harness.note()])
+        ),
+        "{rec}"
+    );
 }

@@ -56,6 +56,10 @@ struct Fake {
     start_fails: Option<&'static str>,
     /// The status fails with this error.
     status_fails: Option<&'static str>,
+    /// What the status says, in place of a run standing in round 2.
+    status_says: Option<Value>,
+    /// What a resume prints, even of a broken binary.
+    refiled: Option<Value>,
 }
 
 impl Fake {
@@ -71,6 +75,8 @@ impl Fake {
             slow_start: None,
             start_fails: None,
             status_fails: None,
+            status_says: None,
+            refiled: None,
         }
     }
 
@@ -130,6 +136,10 @@ impl Protocol for Fake {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+        if let Some(step) = self.refiled.as_ref().filter(|_| said.resume) {
+            self.submits.borrow_mut().push(said.clone());
+            return Ok(step.clone());
+        }
         if self.broken {
             bail!("the step could not be read");
         }
@@ -155,6 +165,9 @@ impl Protocol for Fake {
     fn status(&self, _run: &Path) -> Result<Value> {
         if let Some(why) = self.status_fails {
             bail!("{why}");
+        }
+        if let Some(said) = &self.status_says {
+            return Ok(said.clone());
         }
         Ok(json!({"done": false, "round": 2, "phase": "lenses", "filing": {"finished": null}}))
     }
@@ -646,6 +659,9 @@ mod start_stop;
 
 #[path = "unknown_drive_tests.rs"]
 mod unknown;
+
+#[path = "recovered_drive_tests.rs"]
+mod recovered;
 
 #[path = "triage/recovery_tests.rs"]
 mod triage;

@@ -1,6 +1,7 @@
 //! A triage the binary did not finish, recovered from its real status: filed INCOMPLETE once for
 //! its stop however often recovered, the cause the driver's.
 
+use craft_review::filing::{StopCause, UNFINISHED};
 use serde_json::json;
 
 use super::super::super::stepped_run::{Steps, ended, triage_refile};
@@ -26,6 +27,7 @@ fn an_unfinished_triage_is_filed_once_for_its_stop() {
         status: &crate::triage::status,
         refiles: crate::run::unfiled,
         refile: &triage_refile,
+        hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
     };
     let w = store_of(store.path());
     let a = args(dir.path(), false, Some("weekly"));
@@ -40,5 +42,13 @@ fn an_unfinished_triage_is_filed_once_for_its_stop() {
     assert_eq!(again["filed"]["file"], first["filed"]["file"], "{again}");
     let rec = &rows(store.path())[0];
     assert_eq!(rec["verdict"], json!("INCOMPLETE"), "{rec}");
+    let file = first["filed"]["file"].as_str().unwrap();
+    let stored: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(
+        stored["notRun"],
+        json!([UNFINISHED, StopCause::Limit.note()]),
+        "the record's stop line is the cause the driver saw: {stored}"
+    );
     assert_eq!(rows(store.path()).len(), 1);
 }

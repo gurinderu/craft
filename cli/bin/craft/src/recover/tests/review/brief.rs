@@ -23,7 +23,7 @@ fn a_run_the_binary_ended_and_filed_is_answered_by_its_brief_status() {
     let got = ended(&args(false, None, true), &f, &Unasked).unwrap();
     assert_eq!(got["ending"], json!("unread"), "{got}");
     assert_eq!(got["brief"]["line"], json!("Block — 1 High"));
-    assert_eq!(*f.asked.borrow(), ["brief"]);
+    assert_eq!(*f.asked.borrow(), ["hold", "brief"]);
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn a_record_that_did_not_land_is_refiled_then_the_brief_status_asked_again() {
         let got = ended(&args(false, None, true), &f, &Unasked).unwrap();
         assert_eq!(got["ending"], json!("unread"), "{got}");
         assert_eq!(got["brief"]["filing"]["record"], json!(record), "{got}");
-        assert_eq!(*f.asked.borrow(), ["brief", "refile", "brief"]);
+        assert_eq!(*f.asked.borrow(), ["hold", "brief", "refile", "brief"]);
     }
 }
 
@@ -79,8 +79,29 @@ fn a_brief_status_with_no_step_kept_is_unrecorded_or_stopped() {
 }
 
 #[test]
-fn a_kept_brief_status_that_names_no_verdict_stands_where_it_is() {
-    let mut nameless = brief(false, "none", true);
+fn a_held_stop_read_in_brief_ends_on_that_stop_never_refiled_nor_filed_again() {
+    // Held on the usage limit: its stop step kept, the run not done, no verdict of its own.
+    let mut held = brief(false, "failed", true);
+    let o = held.as_object_mut().unwrap();
+    o.remove("verdict");
+    o.insert("stopped".into(), json!(true));
+    let f = Fake {
+        briefs: vec![held.clone()].into(),
+        ..Fake::default()
+    };
+    let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
+    assert_eq!(
+        got["ending"],
+        json!("unread"),
+        "as the full status ends it: {got}"
+    );
+    assert_eq!(got["brief"], held);
+    assert_eq!(*f.asked.borrow(), ["hold", "brief"]);
+}
+
+#[test]
+fn a_finished_kept_brief_status_that_names_no_verdict_stands_where_it_is() {
+    let mut nameless = brief(true, "none", true);
     nameless.as_object_mut().unwrap().remove("verdict");
     let f = Fake {
         briefs: vec![nameless].into(),
@@ -88,4 +109,39 @@ fn a_kept_brief_status_that_names_no_verdict_stands_where_it_is() {
     };
     let got = ended(&args(false, None, true), &f, &Unasked).unwrap();
     assert_eq!(got["ending"], json!("stopped"), "{got}");
+}
+
+#[test]
+fn a_finished_run_with_no_filing_ends_on_its_brief_status_never_stopped() {
+    for (verdict, ending) in [(true, "unread"), (false, "unrecorded")] {
+        let mut done = brief(true, "none", false);
+        let o = done.as_object_mut().unwrap();
+        o.remove("filing");
+        if !verdict {
+            o.remove("verdict");
+        }
+        let f = Fake {
+            briefs: vec![done].into(),
+            ..Fake::default()
+        };
+        let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
+        assert_eq!(got["ending"], json!(ending), "{got}");
+        assert_eq!(*f.asked.borrow(), ["hold", "brief"]);
+    }
+}
+
+#[test]
+fn a_refile_that_failed_is_said_in_the_brief_status_it_ends_on() {
+    let f = Fake {
+        briefs: vec![brief(true, "failed", true)].into(),
+        ..Fake::default()
+    };
+    let got = ended(&args(false, None, true), &f, &Unasked).unwrap();
+    assert_eq!(got["ending"], json!("unread"), "{got}");
+    assert_eq!(
+        got["brief"]["filing"]["lost"],
+        json!(["the record's refiling — the store is down"]),
+        "{got}"
+    );
+    assert_eq!(*f.asked.borrow(), ["hold", "brief", "refile"]);
 }

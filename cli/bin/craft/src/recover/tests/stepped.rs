@@ -26,17 +26,18 @@ fn args(run: &Path, harness: bool, limit: Option<&str>) -> RecoverArgs {
 
 fn steps<'a>(
     status: &'a dyn Fn(&Path) -> Result<Value>,
-    refile: &'a dyn Fn(&Path) -> Option<Value>,
+    refile: &'a dyn Fn(&Path) -> Result<Value>,
 ) -> Steps<'a> {
     Steps {
         kind: Kind::Triage,
         status,
         refiles: crate::run::unfiled,
         refile,
+        hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
     }
 }
 
-const NO_REFILE: &dyn Fn(&Path) -> Option<Value> = &|_| panic!("no refile is asked");
+const NO_REFILE: &dyn Fn(&Path) -> Result<Value> = &|_| panic!("no refile is asked");
 
 #[test]
 fn a_held_stop_ends_as_the_binary_holds_it() {
@@ -60,7 +61,7 @@ fn a_finished_run_is_refiled_only_when_its_record_did_not_land() {
     let asked = Cell::new(0);
     let refile = |_: &Path| {
         asked.set(asked.get() + 1);
-        Some(json!({"done": true, "planFile": "/again"}))
+        Ok(json!({"done": true, "planFile": "/again"}))
     };
     for (record, plan) in [("filed", "/plan"), ("failed", "/again")] {
         let status = move |_: &Path| {
@@ -77,21 +78,67 @@ fn a_finished_run_is_refiled_only_when_its_record_did_not_land() {
         assert_eq!(got["step"]["planFile"], json!(plan), "{got}");
     }
     assert_eq!(asked.get(), 1);
-    let pending = |_: &Path| Some(json!({"done": false, "tasks": []}));
+}
+
+/// What `recover` prints of a finished triage whose record did not land, refiled through `refile`.
+fn refiled(refile: &dyn Fn(&Path) -> Result<Value>) -> Value {
     let status = |_: &Path| {
         Ok(json!({"run": "/r", "done": true, "planFile": "/plan", "filing": {"record": "failed"}}))
     };
-    let got = ended(
+    ended(
         &args(Path::new("/r"), false, None),
-        &steps(&status, &pending),
+        &steps(&status, refile),
         &Unasked,
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn a_refile_is_read_as_the_host_driver_reads_it() {
+    // One that hands out work leaves the run unrecorded, nothing filed.
+    let got = refiled(&|_| Ok(json!({"done": false, "tasks": []})));
     assert_eq!(
-        got["step"]["planFile"],
-        json!("/plan"),
-        "a refile that hands out work is no end: {got}"
+        (&got["ending"], &got["report"]),
+        (&json!("unrecorded"), &json!("/plan")),
+        "{got}"
     );
+    assert!(
+        got["why"].as_str().unwrap().contains("handed out new work"),
+        "{got}"
+    );
+    // One that holds the run stopped ends on that stop.
+    let got = refiled(&|_| Ok(json!({"done": false, "stopped": {"cause": "limit"}})));
+    assert_eq!(
+        (&got["ending"], &got["step"]["stopped"]["cause"]),
+        (&json!("finished"), &json!("limit")),
+        "{got}"
+    );
+    // One that failed is said in the status's telemetry.
+    let got = refiled(&|_| Err(anyhow!("the store is down")));
+    assert_eq!(
+        (&got["ending"], &got["step"]["filing"]["lost"]),
+        (
+            &json!("finished"),
+            &json!(["the record's refiling — the store is down"])
+        ),
+        "{got}"
+    );
+}
+
+#[test]
+fn a_run_whose_lock_cannot_be_had_is_unknown_and_nothing_is_read_or_filed() {
+    let status = |_: &Path| -> Result<Value> { panic!("no status is read") };
+    let k = Steps {
+        hold: &|_| Err(anyhow!("another step held it for over 45s")),
+        ..steps(&status, NO_REFILE)
+    };
+    let got = ended(&args(Path::new("/r"), false, Some("w")), &k, &Unasked).unwrap();
+    assert_eq!(
+        (&got["ending"], &got["cause"]),
+        (&json!("unknown"), &json!("limit")),
+        "{got}"
+    );
+    assert!(got["failure"].as_str().unwrap().contains("45s"), "{got}");
 }
 
 #[test]

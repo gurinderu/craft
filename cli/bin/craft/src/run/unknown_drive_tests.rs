@@ -19,6 +19,9 @@ async fn a_lost_submit_whose_status_fails_files_nothing_and_says_completion_is_u
         "the step could not be read",
         "reading the run state: gone",
         "completion could not be established",
+        "no fallback record was filed",
+        &format!("The run is in {}.", bench.path("run").display()),
+        "craft review run --backend codex --run",
     ] {
         assert!(answer.text.contains(said), "{said}: {}", answer.text);
     }

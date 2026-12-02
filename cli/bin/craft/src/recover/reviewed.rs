@@ -7,6 +7,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use craft_review::filing::Writer;
+use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
 use super::review::{Ended, by_brief, by_status};
@@ -19,8 +20,10 @@ pub(super) trait Binary {
     fn status(&self, run: &Path) -> Result<Value>;
     /// The run's brief status.
     fn brief(&self, run: &Path) -> Result<Value>;
-    /// The run's record filed again (`submit --resume`): the step it printed, if any.
-    fn refile(&self, run: &Path) -> Option<Value>;
+    /// The run's record filed again (`submit --resume`): the step it printed.
+    fn refile(&self, run: &Path) -> Result<Value>;
+    /// The run's step lock ([`super::hold`]).
+    fn hold(&self, run: &Path) -> Result<Held>;
 }
 
 /// The binary's commands in this process.
@@ -35,7 +38,7 @@ impl Binary for InProcess<'_> {
         Ok(craft_review::status::brief(run)?)
     }
 
-    fn refile(&self, run: &Path) -> Option<Value> {
+    fn refile(&self, run: &Path) -> Result<Value> {
         crate::steps::submit_step(&crate::steps::SubmitArgs {
             run: run.to_path_buf(),
             answers: None,
@@ -51,7 +54,10 @@ impl Binary for InProcess<'_> {
             record_root: None,
             paging: crate::paged::Paging::default(),
         })
-        .ok()
+    }
+
+    fn hold(&self, run: &Path) -> Result<Held> {
+        super::hold(run)
     }
 }
 
@@ -62,6 +68,11 @@ impl Binary for InProcess<'_> {
 pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Result<Value> {
     let run = absolute(&a.lost.run)?;
     let cause = cause(&a.lost);
+    // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
+    let _held = match b.hold(&run) {
+        Ok(h) => h,
+        Err(e) => return Ok(unknown(&run, cause, &e)),
+    };
     let read = if a.brief {
         b.brief(&run)
     } else {
@@ -72,7 +83,7 @@ pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Re
         Err(e) => return Ok(unknown(&run, cause, &e)),
     };
     let ended = if a.brief {
-        by_brief(&status, || drop(b.refile(&run)), || b.brief(&run).ok())
+        by_brief(&status, || b.refile(&run), || b.brief(&run).ok())
     } else {
         by_status(&status, || b.refile(&run))
     };

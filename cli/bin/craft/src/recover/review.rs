@@ -39,50 +39,63 @@ fn unrecorded(status: &Value) -> Ended {
 
 /// The ending by the full `status`: a finished run whose record did not land filed again through
 /// `refile` (`--resume`), its step kept when that brings a finished one back — never a second,
-/// INCOMPLETE record of a run the binary finished.
-pub(crate) fn by_status(status: &Value, refile: impl FnOnce() -> Option<Value>) -> Ended {
-    let Some(filing) = status.get("filing").filter(|f| f.is_object()) else {
-        return Ended::Standing(standing(status));
-    };
-    let Some(finished) = filing.get("finished").filter(|f| f.is_object()) else {
+/// INCOMPLETE record of a run the binary finished; a refile that fails is said in the step's
+/// telemetry ([`super::refile_lost`]). A run the binary finished with no filing — one that records
+/// nothing, or whose filing cannot be read — keeps no step to answer by: unrecorded, nothing filed.
+pub(crate) fn by_status(status: &Value, refile: impl FnOnce() -> anyhow::Result<Value>) -> Ended {
+    let filing = status.get("filing").filter(|f| f.is_object());
+    let Some(finished) = filing
+        .and_then(|f| f.get("finished"))
+        .filter(|f| f.is_object())
+    else {
         return if is_done(status) {
             unrecorded(status)
         } else {
             Ended::Standing(standing(status))
         };
     };
-    let again = refiles(status, filing)
-        .then(refile)
-        .flatten()
-        .filter(is_done);
-    Ended::Finished(again.unwrap_or_else(|| finished.clone()))
+    if !filing.is_some_and(|f| refiles(status, f)) {
+        return Ended::Finished(finished.clone());
+    }
+    Ended::Finished(match refile() {
+        Ok(again) if is_done(&again) => again,
+        Ok(_) => finished.clone(),
+        Err(e) => super::refile_lost(finished.clone(), &e),
+    })
 }
 
 /// The ending by the brief status `brief`, which embeds no finished step: a finished run whose
 /// record did not land filed again through `refile`, then the brief status asked again through
-/// `again`, kept when it still names the run's end.
+/// `again`, kept when it still names the run's end — a refile that fails said in its telemetry. A
+/// run held stopped (a step kept, the run not done) ends on that stop as the full status ends it,
+/// never filed again; a finished run with no step kept ends on its brief status when that names its
+/// end, else unrecorded — nothing filed.
 pub(crate) fn by_brief(
     brief: &Value,
-    refile: impl FnOnce(),
+    refile: impl FnOnce() -> anyhow::Result<Value>,
     again: impl FnOnce() -> Option<Value>,
 ) -> Ended {
-    let Some(filing) = brief.get("filing").filter(|f| f.is_object()) else {
-        return Ended::Standing(standing(brief));
-    };
-    if filing.get("kept") != Some(&Value::Bool(true)) {
-        return if is_done(brief) {
-            unrecorded(brief)
-        } else {
-            Ended::Standing(standing(brief))
+    let filing = brief.get("filing").filter(|f| f.is_object());
+    let kept = filing.is_some_and(|f| f.get("kept") == Some(&Value::Bool(true)));
+    if !kept {
+        return match (is_done(brief), names_end(brief) && filing.is_none()) {
+            (false, _) => Ended::Standing(standing(brief)),
+            (true, true) => Ended::Finished(brief.clone()),
+            (true, false) => unrecorded(brief),
         };
+    }
+    if !is_done(brief) {
+        return Ended::Finished(brief.clone());
     }
     if !names_end(brief) {
         return Ended::Standing(standing(brief));
     }
-    if !refiles(brief, filing) {
+    if !filing.is_some_and(|f| refiles(brief, f)) {
         return Ended::Finished(brief.clone());
     }
-    refile();
+    if let Err(e) = refile() {
+        return Ended::Finished(super::refile_lost(brief.clone(), &e));
+    }
     let kept = |b: &Value| b.pointer("/filing/kept") == Some(&Value::Bool(true)) && names_end(b);
     Ended::Finished(again().filter(kept).unwrap_or_else(|| brief.clone()))
 }

@@ -8,6 +8,7 @@ use std::path::Path;
 
 use anyhow::{Result, anyhow};
 use craft_review::filing::{Call, WriteError, Writer};
+use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
 use super::super::reviewed::{Binary, ended};
@@ -19,7 +20,10 @@ pub(super) struct Fake {
     pub(super) status: Option<Value>,
     /// Each brief status in turn; none left, it cannot be read.
     pub(super) briefs: RefCell<Vec<Value>>,
+    /// What the refile printed; none, it failed.
     pub(super) refiled: Option<Value>,
+    /// The run's lock cannot be had.
+    pub(super) locked: bool,
     pub(super) asked: RefCell<Vec<&'static str>>,
 }
 
@@ -39,9 +43,19 @@ impl Binary for Fake {
             .ok_or_else(|| anyhow!("reading the run state: gone"))
     }
 
-    fn refile(&self, _: &Path) -> Option<Value> {
+    fn refile(&self, _: &Path) -> Result<Value> {
         self.asked.borrow_mut().push("refile");
-        self.refiled.clone()
+        self.refiled
+            .clone()
+            .ok_or_else(|| anyhow!("the store is down"))
+    }
+
+    fn hold(&self, run: &Path) -> Result<Held> {
+        self.asked.borrow_mut().push("hold");
+        if self.locked {
+            return Err(anyhow!("another step held it for over 45s"));
+        }
+        Ok(craft_step::claude::lock::hold(run)?)
     }
 }
 
@@ -78,7 +92,7 @@ fn finished(record: &str) -> Value {
         "ledger": [{"title": "x"}], "filing": {"record": record}})
 }
 
-fn status(done: bool, record: &str, kept: Option<&Value>) -> Value {
+pub(super) fn status(done: bool, record: &str, kept: Option<&Value>) -> Value {
     json!({"run": "/tmp/run-r", "done": done, "phase": if done { "done" } else { "verify" },
         "round": 2, "verdict": "Block", "report": "/tmp/run-r/report.md",
         "filing": {"record": record, "finished": kept}})
@@ -98,15 +112,23 @@ fn a_run_the_binary_finished_and_filed_ends_as_it_left_it_with_nothing_refiled()
         "printed for the host: {got}"
     );
     assert_eq!(got["run"], json!("/tmp/run-r"));
-    assert_eq!(*f.asked.borrow(), ["status"]);
+    assert_eq!(*f.asked.borrow(), ["hold", "status"]);
 }
 
 #[test]
 fn a_finished_run_whose_record_did_not_land_is_refiled_and_ends_as_the_refile_left_it() {
-    for (refiled, verdict) in [
-        (Some(json!({"done": true, "verdict": "Refiled"})), "Refiled"),
-        (Some(json!({"done": false, "tasks": []})), "Block"),
-        (None, "Block"),
+    for (refiled, verdict, lost) in [
+        (
+            Some(json!({"done": true, "verdict": "Refiled"})),
+            "Refiled",
+            None,
+        ),
+        (Some(json!({"done": false, "tasks": []})), "Block", None),
+        (
+            None,
+            "Block",
+            Some("the record's refiling — the store is down"),
+        ),
     ] {
         let f = Fake {
             status: Some(status(true, "failed", Some(&finished("failed")))),
@@ -115,8 +137,28 @@ fn a_finished_run_whose_record_did_not_land_is_refiled_and_ends_as_the_refile_le
         };
         let got = ended(&args(false, None, false), &f, &Unasked).unwrap();
         assert_eq!(got["step"]["verdict"], json!(verdict), "{got}");
-        assert_eq!(*f.asked.borrow(), ["status", "refile"]);
+        let said = got.pointer("/step/filing/lost/0").and_then(Value::as_str);
+        assert_eq!(said, lost, "a refile that failed says why: {got}");
+        assert_eq!(*f.asked.borrow(), ["hold", "status", "refile"]);
     }
+}
+
+#[test]
+fn a_finished_run_with_no_filing_is_unrecorded_never_stopped() {
+    // No filing.json: a run recording nothing, or one whose filing is lost or unreadable.
+    let mut done = status(true, "none", None);
+    done.as_object_mut().unwrap().remove("filing");
+    let f = Fake {
+        status: Some(done),
+        ..Fake::default()
+    };
+    let got = ended(&args(false, Some("weekly"), false), &f, &Unasked).unwrap();
+    assert_eq!(
+        (&got["ending"], &got["verdict"]),
+        (&json!("unrecorded"), &json!("Block")),
+        "{got}"
+    );
+    assert_eq!(*f.asked.borrow(), ["hold", "status"]);
 }
 
 #[test]
@@ -127,7 +169,7 @@ fn a_held_stop_is_never_refiled() {
     };
     let got = ended(&args(false, None, false), &f, &Unasked).unwrap();
     assert_eq!(got["ending"], json!("finished"), "{got}");
-    assert_eq!(*f.asked.borrow(), ["status"]);
+    assert_eq!(*f.asked.borrow(), ["hold", "status"]);
 }
 
 #[test]
@@ -221,3 +263,4 @@ fn a_standing_names_only_the_round_and_phase_the_status_reports() {
 }
 
 mod brief;
+mod lock;
