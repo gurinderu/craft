@@ -9,7 +9,7 @@ use anyhow::anyhow;
 use serde_json::json;
 
 use super::super::submit;
-use super::{file, mark};
+use super::{file, lift, mark};
 
 fn fenced(run: &Path) {
     let held = craft_step::claude::lock::hold(run).unwrap();
@@ -81,4 +81,18 @@ fn an_unfenced_run_takes_a_plain_submit() {
     })
     .unwrap();
     assert!(ran.get());
+}
+
+#[test]
+fn a_fence_is_lifted_silently_when_gone_and_said_when_it_cannot_be() {
+    let d = tempfile::tempdir().unwrap();
+    let run = d.path();
+    let held = craft_step::claude::lock::hold(run).unwrap();
+    assert_eq!(lift(&held, run), None, "no fence: nothing to say");
+    mark(&held, run).unwrap();
+    assert_eq!(lift(&held, run), None, "lifted");
+    assert!(!file(run).exists());
+    std::fs::create_dir(file(run)).unwrap();
+    let said = lift(&held, run).expect("a fence that cannot be removed is said");
+    assert!(said.contains("was not lifted"), "{said}");
 }

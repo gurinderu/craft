@@ -5,7 +5,6 @@
 //! that lock: a plain one is refused, and a `--resume` — which opens a new segment, as the stop's
 //! answer tells — goes on and lifts it once its step committed.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -41,18 +40,17 @@ pub(crate) fn check(_held: &Held, run: &Path, kind: &str, resume: bool) -> Resul
     )
 }
 
-/// Lifts the fence on `run` after a `--resume` committed, under its lock (`_held`); a fence that
-/// cannot be lifted is said on stderr and refuses the next plain submit, never this one's step.
-pub(crate) fn lift(_held: &Held, run: &Path) {
+/// Lifts the fence on `run` once a submit committed — on a fenced run only a `--resume` gets
+/// there —, under its lock (`_held`): what to say
+/// when it cannot be lifted, which refuses the next plain submit, never this one's step; `None`
+/// when it is gone or there was none.
+pub(crate) fn lift(_held: &Held, run: &Path) -> Option<String> {
     match std::fs::remove_file(file(run)) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            let _unheard = writeln!(
-                std::io::stderr().lock(),
-                "craft: the run's stop fence was not lifted ({e}): resume it again with --resume"
-            );
-        }
+        Ok(()) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(format!(
+            "the run's stop fence was not lifted ({e}): resume it again with --resume"
+        )),
     }
 }
 

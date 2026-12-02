@@ -47,8 +47,10 @@ fn submit_then(
     let taken = claude::submitting(&held, run, observed, resume)
         .with_context(|| format!("taking the driver's observations in {}", run.display()))?;
     let step = commit(&taken.abandoned)?;
-    if resume {
-        fence::lift(&held, run);
+    // Only a resume reaches here on a fenced run: a plain one was refused above.
+    if let Some(unlifted) = fence::lift(&held, run) {
+        // A stderr that cannot be written leaves the next plain submit's refusal to say it.
+        let _unheard = writeln!(std::io::stderr().lock(), "craft: {unlifted}");
     }
     forget(run);
     let step = planned(step, false, taken.log);
