@@ -3,7 +3,8 @@
 
 use serde_json::json;
 
-use super::{Allowed, Refused, admits, check, cut};
+use super::{Allowed, admits, check, cut};
+use crate::composition::Refused;
 use crate::plan::Plan;
 use crate::profile::Profile;
 

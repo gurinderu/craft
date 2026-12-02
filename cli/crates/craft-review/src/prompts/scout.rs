@@ -11,6 +11,9 @@ use crate::profile::Profile;
 /// How much of a finding's `why` the dedup listing carries.
 const DEDUP_WHY_MAX: usize = 160;
 
+mod pick;
+use pick::small_pick;
+
 /// The scout's prompt for `profile`'s part `files` of the diff: classify it and pick the lenses,
 /// without reviewing it. A part whose size the binary sets from its `changed_lines` is told it
 /// ([`crate::size::told`]; realm @nick/craft, node #655); otherwise — a runbook, or lines git could
@@ -75,31 +78,6 @@ pub fn scout_prompt(
         ]),
     )?;
     Ok(format!("{}{body}", repo_directive(&ctx.repo)))
-}
-
-/// What a small change's pick holds at least, of `listed` lenses the scout is shown, and the
-/// instruction to include the profile's safety lens: two and the lens, unless the reviewer's
-/// allowed list (realm @nick/craft, node #844) holds fewer or does not name it.
-fn small_pick(
-    ctx: &PromptContext,
-    profile: &Profile,
-    listed: usize,
-) -> Result<(String, String), ContentError> {
-    let applied = ctx.allowed.as_ref().filter(|a| !a.widened);
-    let minimum = applied.map_or(2, |_| listed.min(2));
-    let safety = applied.is_none_or(|a| a.names(&profile.id, &profile.safety_lens));
-    let pick = if safety {
-        content::prompt(
-            "scout-safety-pick",
-            &vars([
-                ("safetyLens", profile.safety_lens.clone()),
-                ("securityHints", profile.security_hints.clone()),
-            ]),
-        )?
-    } else {
-        String::new()
-    };
-    Ok((minimum.to_string(), pick))
 }
 
 /// The scout's SCOPE line under a scope (`path`), naming the directory it reviews; empty

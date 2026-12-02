@@ -10,12 +10,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent::Model;
-use crate::composition::allow::{Allowed, EXTRA};
 use crate::content::{self, ContentError};
 use crate::prompts;
 use crate::rounds::key;
 use crate::state::{RunState, Task, TaskKind, TaskState};
 
+mod allowed;
 mod discover;
 mod frontmatter;
 mod report;
@@ -23,6 +23,7 @@ mod request;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use allowed::{allow, alone, seek};
 pub use discover::{DISCOVERY_SKIPPED, discover, may_edit, pick_reviewers};
 pub use frontmatter::{Definition, parse_definition};
 pub use report::section;
@@ -98,86 +99,6 @@ pub struct Extra {
     /// reviewers before they run; read only at the start.
     #[serde(skip)]
     pub sought: Vec<String>,
-}
-
-/// What the reviewer's allowed list makes of `extra` (realm @nick/craft, node #844). Applied, the
-/// list is the composition: the reviewers it names as `extra:<agent>` are the ones to run, whatever
-/// the run asked for — one the run names as named, any other once the session project's reviewers
-/// are found to hold it ([`seek`]) — and one the run names that the list does not is cut. Under
-/// `--all-lenses` every one the run asked for runs, those the list would cut named. Returns the
-/// note of what the list made of the reviewers.
-pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
-    let named = |a: &String| allowed.names(EXTRA, a);
-    extra.cut = extra
-        .agents
-        .iter()
-        .filter(|a| !named(a))
-        .map(|a| format!("{EXTRA}:{a}"))
-        .collect();
-    extra.cut_widened = allowed.widened;
-    if allowed.widened {
-        return None;
-    }
-    // A name the run asked for that is no agent type is not on the list either: cut with the rest.
-    let malformed = extra
-        .failed
-        .drain(..)
-        .map(|f| format!("{EXTRA}:{}", f.agent));
-    extra.cut.extend(malformed.collect::<Vec<_>>());
-    let listed: Vec<String> = crate::composition::of_profile(&allowed.lenses, EXTRA)
-        .map(str::to_owned)
-        .collect();
-    let asked = extra.how;
-    extra.sought = listed
-        .iter()
-        .filter(|a| asked != How::Named || !extra.agents.contains(a))
-        .cloned()
-        .collect();
-    extra.how = if listed.is_empty() {
-        How::Off
-    } else {
-        How::Listed
-    };
-    let note = if listed.is_empty() {
-        (asked == How::Discovered).then(|| "the reviewer's allowed list is the whole composition and names none of the project's own reviewers: none is discovered or run".to_owned())
-    } else {
-        Some(format!(
-            "the reviewer's allowed list names the project's own reviewers {}: each runs whatever the run asked for — one the run names as named, any other when the session's project declares it as a reviewer",
-            listed.join(", ")
-        ))
-    };
-    extra.agents = listed;
-    note
-}
-
-/// The reviewers the allowed list names that the run did not, kept to those among `found`, the
-/// session project's reviewers, whose discovery read `read`; each other one did not run, a gap
-/// (realm @nick/craft, node #844).
-pub(crate) fn seek(extra: &mut Extra, found: &[String], read: &str) {
-    let why = if read == DISCOVERY_SKIPPED {
-        format!("not found: {DISCOVERY_SKIPPED}")
-    } else {
-        "not found among the session project's reviewing agents under .claude/agents".to_owned()
-    };
-    for a in std::mem::take(&mut extra.sought) {
-        if !found.contains(&a) {
-            extra.agents.retain(|x| *x != a);
-            extra.failed.push(Failed {
-                agent: a,
-                why: why.clone(),
-            });
-        }
-    }
-}
-
-/// Whether the reviewers the reviewer's allowed list names are still to run with no lens round to
-/// run beside, the list having left every part with no lens: they run alone, as a lens the list
-/// names never silently disappears (realm @nick/craft, node #844).
-pub(crate) fn alone(run: &RunState) -> bool {
-    run.context.allowed.is_some()
-        && run.extra.how != How::Off
-        && !run.extra.reached
-        && !run.extra.agents.is_empty()
 }
 
 /// Each extra lens's task beside the first round, told what the pool holds and the rule files of
