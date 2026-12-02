@@ -4,6 +4,7 @@
 //! own; the contract lens it names, which runs beside a part's lenses, is said not run, with why.
 #![expect(
     clippy::unwrap_used,
+    clippy::indexing_slicing,
     reason = "the helpers of these tests fail loudly, like the tests they serve"
 )]
 
