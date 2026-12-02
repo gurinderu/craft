@@ -49,6 +49,9 @@ pub struct Watch {
 /// The dispatch round the run's pending tasks belong to.
 fn round_of(run: &RunState) -> Option<String> {
     match run.phase {
+        // The repository's own reviewers the allowed list names, running alone before any lens
+        // round (realm @nick/craft, node #844): no round, and their deaths are said as each not run.
+        Phase::Lenses if run.rounds.round == 0 => None,
         Phase::Lenses => Some(format!("lens round {}", run.rounds.round)),
         Phase::Verify => Some("the verification".into()),
         Phase::Scout
