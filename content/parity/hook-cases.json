@@ -8723,7 +8723,7 @@
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"s1\",\"spoke\":true,\"found\":[\".claude/agents/a.md\",\".opencode/agents/dev.md\"],\"silent\":null,\"kind\":\"review\"}"
     },
     {
-      "name": "subagent whose brief asks for review",
+      "name": "subagent whose brief asks for review, with no pasted line: both lines",
       "command": "opencode-message",
       "files": {
         ".claude/agents/dev.md": ""
@@ -8734,7 +8734,37 @@
         "parent": "p",
         "agent": "general"
       },
-      "stdout": "craft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"p\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"general\",\"kind\":\"review\"}"
+    },
+    {
+      "name": "subagent whose fixer brief names a PR: both lines",
+      "command": "opencode-message",
+      "files": {
+        ".claude/agents/dev.md": ""
+      },
+      "input": {
+        "prompt": "Fix the null check in parser.rs that PR #42 asks for, then run the tests",
+        "session": "c",
+        "parent": "p",
+        "agent": "general"
+      },
+      "stdout": "craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"p\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"general\",\"kind\":\"review\"}"
+    },
+    {
+      "name": "subagent whose fixer brief names a review of a PR: both lines",
+      "command": "opencode-message",
+      "files": {
+        ".claude/agents/dev.md": ""
+      },
+      "input": {
+        "prompt": "Apply the rename the review of PR #42 suggested in parser.rs",
+        "session": "c",
+        "parent": "p",
+        "agent": "general"
+      },
+      "stdout": "craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"p\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"general\",\"kind\":\"review\"}"
     },
     {
@@ -8887,7 +8917,7 @@
         "session": "c",
         "parent": "p"
       },
-      "stdout": "craft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"p\",\"spoke\":true,\"found\":[\".claude/agents/dev.md\"],\"silent\":null,\"agent\":\"\",\"kind\":\"review\"}"
     },
     {
@@ -8916,7 +8946,7 @@
         "agent": "general",
         "placeable": false
       },
-      "stdout": "craft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
+      "stdout": "craft: if your brief is to fix, triage or reply to review findings: Fix only: patch this file group of the triage plan, its verdicts as given; before your first tool call, load the addressing-findings skill with the skill tool for how to fix and verify (its steps 5 and 6); report each planned fix you find wrong, with its reason, in your result; never re-triage and never write memory: your launcher decides and records it. A brief to triage or draft replies: report back to the main session and stop; replies are posted by the main session on the user's OK.\ncraft: if your brief is only to review: Review only: report findings only, change no code and record nothing; return each finding with its severity and file:line.\ncraft: the repo's own roles and rules still win; to silence this, set CRAFT_ROLE_HOOK=0 or add `craft-role-hook: off` to AGENTS.md or CLAUDE.md.",
       "entryLine": "{\"ts\":\"2026-10-30T12:00:00.000Z\",\"repo\":\"<root>\",\"source\":\"\",\"event\":\"chat.message\",\"harness\":\"opencode\",\"session\":\"p\",\"spoke\":false,\"found\":[\".claude/agents/dev.md\"],\"silent\":\"no-part\",\"agent\":\"general\",\"kind\":\"review\"}"
     },
     {
