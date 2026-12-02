@@ -1,7 +1,9 @@
 use serde_json::json;
 
 use super::take;
-use crate::ledger::LedgerRow;
+use crate::ledger::{Deferral, LedgerRow};
+
+const NOTE: &str = "REJECTED BEFORE: 1 is intended · see `f` — rev, 2026-05-01, no link (decision d) · COVERED BY PROJECT RULE: ones are fine (rule r)";
 use crate::rereview::{Chain, Fate, PriorFinding, ledger};
 
 fn prior(tier: &str, fate: Fate) -> PriorFinding {
@@ -12,6 +14,13 @@ fn prior(tier: &str, fate: Fate) -> PriorFinding {
     row.verify_skipped = "set aside before verification by decision d".into();
     row.covered_by = "rule-1".into();
     row.rule_basis = "abc".into();
+    row.deferral = Some(Deferral {
+        id: "question-1".into(),
+        ..Deferral::default()
+    });
+    row.why = format!(
+        "w · {NOTE} (reopened: dismissed as rejected, but the code around it changed — re-verify the justification)"
+    );
     if fate == Fate::Carried {
         row.disposition = "rejected".into();
     }
@@ -50,9 +59,22 @@ fn it_goes_to_verification_as_a_finding_of_its_own_and_leaves_the_priors_ledger(
     ]);
     let (found, note) = take(&mut c);
     assert_eq!(found.len(), 3);
-    for k in ["tier", "verifySkipped", "coveredBy", "ruleBasis"] {
+    for k in [
+        "tier",
+        "verifySkipped",
+        "coveredBy",
+        "ruleBasis",
+        "deferral",
+    ] {
         assert!(found[0].get(k).is_none(), "{k}: {}", found[0]);
     }
+    assert_eq!(
+        found[0]["why"],
+        json!(
+            "w (reopened: dismissed as rejected, but the code around it changed — re-verify the justification)"
+        ),
+        "the memory's notes leave, the round's mark stays"
+    );
     assert_eq!(found[0]["title"], json!("f returns 1"));
     assert!(
         note.unwrap()

@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use super::apply::noted;
+use super::apply::{COVERED, noted};
 use super::bounds;
 use super::judge::{self, CUT_NAMED_MAX, Judge, PAIRS_MAX, WHY_MAX};
 use super::matching::in_scope;
@@ -281,7 +281,7 @@ pub(super) fn covered_as(f: &Value, d: &PriorDecision, how: &str, key: &str) -> 
     noted(
         f,
         key,
-        &format!("COVERED BY PROJECT RULE: {} (rule {})", d.title, d.id),
+        &format!("{COVERED}{} (rule {})", d.title, d.id),
         &[
             ("priorTier", Value::from(tier)),
             ("priorDecision", Value::from(d.id.as_str())),

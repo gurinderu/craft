@@ -6,6 +6,28 @@ use serde_json::{Map, Value, json};
 
 use super::{PriorDecision, RecordKind, Scope, matching, or};
 
+/// What [`noted`] puts between a finding's rationale and the note it appends.
+const SEP: &str = " · ";
+/// The openings of the notes a record setting a finding aside appends to its rationale: a decision's,
+/// a deferred question's and a project rule's.
+const REJECTED: &str = "REJECTED BEFORE: ";
+const DEFERRED: &str = "KNOWN AND DEFERRED: ";
+pub(in crate::memory) const COVERED: &str = "COVERED BY PROJECT RULE: ";
+
+/// `why` without the notes records setting its finding aside appended to it, from the first one
+/// on, and with the mark a later round put after them (`absorbed::base_why`): the rationale a
+/// verifier may judge the finding by afresh (realm @nick/craft, node #847).
+pub(crate) fn without_notes(why: &str) -> String {
+    let base = crate::absorbed::base_why(why);
+    let tail = why.get(base.len()..).unwrap_or("");
+    let cut = [REJECTED, DEFERRED, COVERED]
+        .iter()
+        .filter_map(|m| base.find(&format!("{SEP}{m}")))
+        .min()
+        .unwrap_or(base.len());
+    format!("{}{tail}", base.get(..cut).unwrap_or(base))
+}
+
 /// The mark a set-aside finding carries (`priorDecisionMark`, `deferralMark`).
 fn mark(d: &PriorDecision) -> String {
     let (who, when) = (
@@ -15,12 +37,12 @@ fn mark(d: &PriorDecision) -> String {
     let link = or(&d.link, "no link");
     if d.kind == RecordKind::Question {
         return format!(
-            "KNOWN AND DEFERRED: {} — {who}, {when}, {link} (question {})",
+            "{DEFERRED}{} — {who}, {when}, {link} (question {})",
             d.reason, d.id
         );
     }
     format!(
-        "REJECTED BEFORE: {} — {who}, {when}, {link} ({} {})",
+        "{REJECTED}{} — {who}, {when}, {link} ({} {})",
         d.reason,
         d.kind.label(),
         d.id
@@ -95,7 +117,7 @@ pub(super) fn reraised_note(d: &PriorDecision, why: &str) -> String {
 pub(in crate::memory) fn noted(f: &Value, key: &str, note: &str, extra: &[(&str, Value)]) -> Value {
     let mut o: Map<String, Value> = f.as_object().cloned().unwrap_or_default();
     let was = o.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
-    o.insert(key.into(), Value::from(format!("{was} · {note}")));
+    o.insert(key.into(), Value::from(format!("{was}{SEP}{note}")));
     for (k, v) in extra {
         o.insert((*k).to_owned(), v.clone());
     }
@@ -133,8 +155,34 @@ pub(in crate::memory) fn set_aside(f: &Value, d: &PriorDecision, how: &str, key:
 mod tests {
     use serde_json::json;
 
-    use super::{PriorDecision, RecordKind, set_aside};
+    use super::{PriorDecision, RecordKind, set_aside, without_notes};
     use crate::memory::Pull;
+
+    #[test]
+    fn a_rationale_sheds_every_records_note_and_keeps_its_own_text() {
+        let q = PriorDecision {
+            id: "question-1".into(),
+            kind: RecordKind::Question,
+            reason: "later".into(),
+            ..PriorDecision::default()
+        };
+        let aside = set_aside(&json!({"why": "w · x"}), &q, "title", "why");
+        assert!(
+            aside["why"]
+                .as_str()
+                .unwrap()
+                .contains("KNOWN AND DEFERRED")
+        );
+        assert_eq!(without_notes(aside["why"].as_str().unwrap()), "w · x");
+        assert_eq!(
+            without_notes("w · x — fix incomplete: y"),
+            "w · x — fix incomplete: y"
+        );
+        assert_eq!(
+            without_notes("REJECTED BEFORE: r (decision d)"),
+            "REJECTED BEFORE: r (decision d)"
+        );
+    }
 
     #[test]
     fn a_questions_pull_requests_and_scope_ride_its_deferral_and_none_is_written_without_them() {

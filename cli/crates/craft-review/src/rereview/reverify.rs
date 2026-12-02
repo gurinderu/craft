@@ -8,9 +8,10 @@
 use serde_json::Value;
 
 use super::{Chain, Fate};
-use crate::memory::SKIPPED;
+use crate::memory::{SKIPPED, without_notes};
 
-/// The marks of the round that set the prior aside, which a finding of this round does not carry.
+/// The marks of the round that set the prior aside, which a finding of this round does not carry,
+/// nor the record's note in its rationale.
 const SET_ASIDE_MARKS: [&str; 5] = [
     "tier",
     "verifySkipped",
@@ -38,6 +39,7 @@ pub(crate) fn take(chain: &mut Chain) -> (Vec<Value>, Option<String>) {
             for k in SET_ASIDE_MARKS {
                 o.remove(k);
             }
+            o.insert("why".into(), Value::from(without_notes(&p.row.why)));
         }
         p.fate = Fate::Reverify;
         out.push(f);

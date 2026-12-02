@@ -87,6 +87,22 @@ fn a_reopened_finding_no_verifier_judged_holds_no_verdict_until_one_confirms_it(
     let (done, asked) = reopened(false);
     assert!(asked.verifiers.contains(TITLE), "{:?}", asked.ids);
     assert_eq!(done["verdict"], json!("Block"), "{}", asked.report);
+    assert!(
+        !asked.verifiers.contains("REJECTED BEFORE"),
+        "the set-aside note does not reach the verifier: {}",
+        asked.verifiers
+    );
+    let row = done["ledger"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["title"] == TITLE)
+        .unwrap();
+    assert_eq!(row["tier"], json!("confirmed"), "{done}");
+    assert!(
+        !row["why"].as_str().unwrap().contains("REJECTED BEFORE"),
+        "{row}"
+    );
 }
 
 #[test]
