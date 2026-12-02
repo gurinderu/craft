@@ -11,6 +11,7 @@ use tempfile::TempDir;
 
 use super::super::run;
 
+mod entry;
 mod planted;
 use crate::cli::{FAILED, PASSED, USAGE};
 use crate::scratch::{Ran, dir, put, run as check};
