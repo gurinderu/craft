@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::{Chain, Fate, carry_check};
-use crate::absorbed::base_why;
+use crate::absorbed::{DEFERRAL_RELEASED, base_why};
 use crate::agent::Model;
 use crate::content::{self, ContentError};
 use crate::coverage;
@@ -102,10 +102,7 @@ pub fn hold_deferrals(chain: &mut Chain, holds: &dyn Fn(&LedgerRow) -> bool) -> 
     {
         // Released by a record that answers its question, it counts again; no adjudicator was
         // asked for it beside the scouts, so it is kept still open and adjudicated next round.
-        p.row.why = format!(
-            "{} (its deferral was released by a record that answers its question; not adjudicated this round, kept still open)",
-            base_why(&p.row.why)
-        );
+        p.row.why = format!("{}{DEFERRAL_RELEASED}", base_why(&p.row.why));
         p.row.disposition = "open".into();
         p.fate = Fate::StillOpen;
         notes.push(format!(

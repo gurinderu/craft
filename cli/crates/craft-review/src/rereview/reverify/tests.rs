@@ -1,7 +1,9 @@
 use serde_json::json;
 
 use super::take;
+use crate::agent::Model;
 use crate::ledger::{Deferral, LedgerRow};
+use crate::state::{Task, TaskKind, TaskState};
 
 const NOTE: &str = "REJECTED BEFORE: 1 is intended · see `f` — rev, 2026-05-01, no link (decision d) · COVERED BY PROJECT RULE: ones are fine (rule r)";
 use crate::rereview::{Chain, Fate, PriorFinding, ledger};
@@ -19,7 +21,7 @@ fn prior(tier: &str, fate: Fate) -> PriorFinding {
         ..Deferral::default()
     });
     row.why = format!(
-        "w · {NOTE} (reopened: dismissed as rejected, but the code around it changed — re-verify the justification)"
+        "w · {NOTE} (reopened: set aside by the project memory before any verifier judged it, but the code around it changed — verify the finding afresh)"
     );
     if fate == Fate::Carried {
         row.disposition = "rejected".into();
@@ -71,7 +73,7 @@ fn it_goes_to_verification_as_a_finding_of_its_own_and_leaves_the_priors_ledger(
     assert_eq!(
         found[0]["why"],
         json!(
-            "w (reopened: dismissed as rejected, but the code around it changed — re-verify the justification)"
+            "w (reopened: set aside by the project memory before any verifier judged it, but the code around it changed — verify the finding afresh)"
         ),
         "the memory's notes leave, the round's mark stays"
     );
@@ -104,4 +106,28 @@ fn it_goes_to_verification_as_a_finding_of_its_own_and_leaves_the_priors_ledger(
     );
     assert_eq!(c.tally()[1], 4, "counted with the still open");
     assert_eq!(take(&mut c), (Vec::new(), None));
+}
+
+#[test]
+fn a_carry_check_reopening_it_tells_its_verifier_why_without_the_records_text() {
+    let mut c = chain(vec![prior("skipped", Fate::Carried)]);
+    c.priors[0].row.why = format!("w · {NOTE}");
+    let mut t = Task::new(
+        "carry-0".into(),
+        "carry:src/a.rs:3".into(),
+        "p".into(),
+        Model::Sonnet,
+        json!({}),
+        TaskKind::CarryCheck { prior: 0 },
+    );
+    t.state = TaskState::Answered;
+    t.answer = Some(json!({"changed": true, "reason": "r"}));
+    super::super::carry_check::judge(&mut c, &[t]);
+    let (found, _) = take(&mut c);
+    assert_eq!(
+        found[0]["why"],
+        json!(
+            "w (reopened: set aside by the project memory before any verifier judged it, but the code around it changed — verify the finding afresh)"
+        )
+    );
 }

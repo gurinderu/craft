@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::super::{Memory, PriorDecision, rules};
 use super::basis::{basis, named};
-use crate::absorbed::base_why;
+use crate::absorbed::{RULE_LET_GO, base_why};
 use crate::ledger::{self, LedgerRow};
 use crate::rereview::{Chain, Fate};
 
@@ -95,10 +95,7 @@ impl Memory {
                 }
                 Err(why) => {
                     notes.push(format!("project rules: the prior round's cover of {}:{} by rule {} no longer holds — {why}: kept still open, the rule judge asked again", p.row.file, p.row.line, p.row.covered_by));
-                    p.row.why = format!(
-                        "{} (its project rule's cover no longer holds: {why})",
-                        base_why(&p.row.why)
-                    );
+                    p.row.why = format!("{}{RULE_LET_GO}{why})", base_why(&p.row.why));
                     p.row.disposition = "open".into();
                     p.row.covered_by.clear();
                     p.row.rule_basis.clear();

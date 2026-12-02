@@ -5,6 +5,7 @@ use craft_store::js::JsStr;
 use serde_json::{Map, Value, json};
 
 use super::{PriorDecision, RecordKind, Scope, matching, or};
+use crate::absorbed::{DEFERRAL_RELEASED, REOPENED, RULE_LET_GO, SUFFIXES};
 
 /// What [`noted`] puts between a finding's rationale and the note it appends.
 const SEP: &str = " · ";
@@ -14,18 +15,58 @@ const REJECTED: &str = "REJECTED BEFORE: ";
 const DEFERRED: &str = "KNOWN AND DEFERRED: ";
 pub(in crate::memory) const COVERED: &str = "COVERED BY PROJECT RULE: ";
 
+/// What every record's note ends with: its kind and id in parentheses.
+const NOTE_CLOSES: [&str; 3] = ["decision ", "question ", "rule "];
+
 /// `why` without the notes records setting its finding aside appended to it, from the first one
-/// on, and with the mark a later round put after them (`absorbed::base_why`): the rationale a
-/// verifier may judge the finding by afresh (realm @nick/craft, node #847).
+/// on, and with the marks later rounds put after them: the rationale a verifier may judge the
+/// finding by afresh, and why it came back (realm @nick/craft, node #847).
 pub(crate) fn without_notes(why: &str) -> String {
-    let base = crate::absorbed::base_why(why);
-    let tail = why.get(base.len()..).unwrap_or("");
+    let end = marks_at(why);
+    let (body, tail) = (why.get(..end).unwrap_or(why), why.get(end..).unwrap_or(""));
     let cut = [REJECTED, DEFERRED, COVERED]
         .iter()
-        .filter_map(|m| base.find(&format!("{SEP}{m}")))
+        .filter_map(|m| body.find(&format!("{SEP}{m}")))
         .min()
-        .unwrap_or(base.len());
-    format!("{}{tail}", base.get(..cut).unwrap_or(base))
+        .unwrap_or(body.len());
+    format!("{}{tail}", body.get(..cut).unwrap_or(body))
+}
+
+/// Where the marks later rounds put at the end of `why` begin, each peeled off from the end while
+/// its text does not end as a record's note does, so a note whose own text reads like a mark leaves
+/// with the note.
+fn marks_at(why: &str) -> usize {
+    let mut end = why.len();
+    while let Some(at) = why.get(..end).and_then(last_mark) {
+        end = at;
+    }
+    end
+}
+
+/// Where the last round's mark in `s` begins, when `s` ends with one: a mark's opening read from the
+/// end, whose text runs to the end without closing a record's note.
+fn last_mark(s: &str) -> Option<usize> {
+    let at = SUFFIXES
+        .iter()
+        .chain(&[REOPENED, RULE_LET_GO, DEFERRAL_RELEASED])
+        .filter_map(|m| s.rfind(m))
+        .max()?;
+    (!closes_note(s.get(at..)?)).then_some(at)
+}
+
+/// Whether `tail` ends as a record's note does, `(decision d)`, `(question q)` or `(rule r)`.
+fn closes_note(tail: &str) -> bool {
+    let Some(inner) = tail
+        .strip_suffix(')')
+        .and_then(|t| t.rfind(" (").and_then(|at| t.get(at + 2..)))
+    else {
+        return false;
+    };
+    NOTE_CLOSES.iter().any(|k| {
+        inner
+            .strip_prefix(k)
+            .is_some_and(|id| !id.is_empty() && !id.contains([' ', '(', ')']))
+    })
 }
 
 /// The mark a set-aside finding carries (`priorDecisionMark`, `deferralMark`).
@@ -182,6 +223,70 @@ mod tests {
             without_notes("REJECTED BEFORE: r (decision d)"),
             "REJECTED BEFORE: r (decision d)"
         );
+    }
+
+    const NOTE: &str = "REJECTED BEFORE: r — rev, 2026-05-01, no link (decision d)";
+    const RULE_LET_GO: &str =
+        " (its project rule's cover no longer holds: the finding is no longer in its rule's scope)";
+    const RELEASED: &str = " (its deferral was released by a record that answers its question; not adjudicated this round, kept still open)";
+    const REOPENED: &str = " (reopened: set aside, but the code around it changed)";
+
+    #[test]
+    fn a_rule_covers_note_leaves_too() {
+        assert_eq!(
+            without_notes("w · COVERED BY PROJECT RULE: t (rule r)"),
+            "w"
+        );
+        assert_eq!(
+            without_notes(&format!("w · COVERED BY PROJECT RULE: t (rule r) · {NOTE}")),
+            "w"
+        );
+    }
+
+    #[test]
+    fn the_marks_a_later_round_put_after_the_notes_stay() {
+        for mark in [RULE_LET_GO, RELEASED, REOPENED, " — fix incomplete: y"] {
+            assert_eq!(
+                without_notes(&format!("w · {NOTE}{mark}")),
+                format!("w{mark}"),
+                "{mark}"
+            );
+        }
+        let marks = format!("{RULE_LET_GO}{REOPENED}");
+        assert_eq!(
+            without_notes(&format!("w · {NOTE}{marks}")),
+            format!("w{marks}")
+        );
+        let marks = format!("{RELEASED} — fix incomplete: y");
+        assert_eq!(
+            without_notes(&format!("w · {NOTE}{marks}")),
+            format!("w{marks}")
+        );
+    }
+
+    #[test]
+    fn a_notes_own_text_that_reads_like_a_round_mark_leaves_with_the_note() {
+        for fake in [
+            RULE_LET_GO,
+            RELEASED,
+            REOPENED,
+            " — fix incomplete: y",
+            " — REGRESSED after fix",
+        ] {
+            let rejected =
+                format!("w · REJECTED BEFORE: r{fake} — rev, 2026-05-01, no link (decision d)");
+            assert_eq!(without_notes(&rejected), "w", "{fake}");
+            let covered = format!("w · COVERED BY PROJECT RULE: t{fake} (rule r)");
+            assert_eq!(without_notes(&covered), "w", "{fake}");
+            let deferred = format!(
+                "w · KNOWN AND DEFERRED: later{fake} — rev, 2026-05-01, no link (question q){RULE_LET_GO}"
+            );
+            assert_eq!(
+                without_notes(&deferred),
+                format!("w{RULE_LET_GO}"),
+                "{fake}"
+            );
+        }
     }
 
     #[test]

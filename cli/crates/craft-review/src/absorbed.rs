@@ -10,12 +10,19 @@ use serde_json::Value;
 use crate::prompts::sanitize;
 
 /// The markers a re-review appends to a prior's rationale, the latest one replacing the last.
-const SUFFIXES: [&str; 4] = [
+pub(crate) const SUFFIXES: [&str; 4] = [
     " — fix incomplete",
     " — REGRESSED after fix",
     " — UNVERIFIED (adjudicator could not tell)",
     " — still-open (adjudicator did not run",
 ];
+
+/// The opening of the mark a round puts after a prior's rationale when it reopens it.
+pub(crate) const REOPENED: &str = " (reopened: ";
+/// The opening of the mark a prior carries once the project rule that covered it no longer does.
+pub(crate) const RULE_LET_GO: &str = " (its project rule's cover no longer holds: ";
+/// The mark a prior carries once a record answering its question releases its deferral.
+pub(crate) const DEFERRAL_RELEASED: &str = " (its deferral was released by a record that answers its question; not adjudicated this round, kept still open)";
 
 /// The mark that opens an absorbed site's clause.
 const MARK: &str = " — also reported at ";
@@ -31,7 +38,7 @@ const MORE_TAIL: &str = " more report(s) at this site)";
 /// ` (reopened: …)`, then the latest round marker.
 #[must_use]
 pub fn base_why(why: &str) -> &str {
-    let reopened = why.rfind(" (reopened: ").filter(|at| {
+    let reopened = why.rfind(REOPENED).filter(|at| {
         why.get(*at..)
             .is_some_and(|t| t.js_trim_end().ends_with(')') && t.matches(')').count() == 1)
     });
