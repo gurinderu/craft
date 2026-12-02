@@ -17,7 +17,7 @@ use super::inputs::{checkout_of, contained, copy_dereferenced};
 
 mod files;
 
-pub use files::package_files;
+pub use files::{host_markdown, package_files};
 
 pub const TAG_PREFIX: &str = "opencode-v";
 /// The plugin reads this name in the package root to know it runs from the package (plugin/package-content.ts).

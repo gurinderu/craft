@@ -20,7 +20,8 @@ mod output;
 
 pub use opencode::entries as opencode_entries;
 #[cfg(test)]
-pub use opencode::scripts_named;
+pub use opencode::package_files as opencode_package_files;
+pub use opencode::{host_markdown, scripts_named};
 
 pub const CLAUDE_CODE: &str = "materialize-claude-code";
 pub const OPENCODE: &str = "materialize-opencode";

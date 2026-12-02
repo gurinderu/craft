@@ -22,6 +22,17 @@ const TREES: [&str; 4] = [
     "integrations/opencode/commands",
     "integrations/claude-code/agents",
 ];
+/// Whether `rel`, relative to the checkout, is Markdown a host hands its model, so the scripts it names are scripts a
+/// host runs: what the package reads whole (`TREES`) and every skill — the package's, and those it skips, which
+/// Claude Code and Codex ship. The package's own Markdown is all of this kind; `check-js-scope` roots its walk here.
+pub fn host_markdown(rel: &str) -> bool {
+    rel.ends_with(".md")
+        && TREES
+            .iter()
+            .chain(&["skills"])
+            .any(|t| rel.strip_prefix(t).is_some_and(|r| r.starts_with('/')))
+}
+
 /// The binary takes `CRAFT_ROOT` (craft-cli.sh sets it to the package root) as a plugin root only when a Claude Code
 /// manifest is there or under integrations/claude-code (`plugin_root_at`), and reads the plugin version from it:
 /// without it `review run` stops at "no craft plugin root is known".

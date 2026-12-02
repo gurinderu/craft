@@ -1,4 +1,5 @@
-//! `cargo xtask check-js-scope`: every tracked JS/TS module under `integrations/` is reached from a host entry
+//! `cargo xtask check-js-scope`: every tracked JS/TS module under `integrations/` is reached from a host entry — one
+//! `policy` names, or a shared script a host's Markdown tells the model to run —
 //! through literal relative imports that load it, or is one of the exceptions `policy` names — a test, a
 //! declaration file, a built engine, a tool config, a fixture or a listed development tool. A module that is
 //! neither turns the gate red, so logic in JavaScript cannot grow back unseen (realm @nick/craft, #562).
@@ -24,21 +25,36 @@ fn permitted(dep: &str, exceptions: &BTreeSet<String>) -> bool {
 }
 
 /// What is wrong with the tracked files (`listed`, as `git ls-files -z` prints them) under `root`: an entry or
-/// exception naming no tracked file, a host module loading an exception or what is not there, or a module neither
-/// reached nor excepted.
+/// exception naming no tracked file, a host's Markdown naming a script that is an exception or not there, a host
+/// module loading an exception or what is not there, or a module neither reached nor excepted.
 fn problems(root: &Path, listed: &str) -> Result<Vec<String>, String> {
     let files: BTreeSet<&str> = listed.split_terminator('\0').collect();
     let exceptions: BTreeSet<String> = policy::exceptions().collect();
-    let roots: Vec<String> = policy::roots().collect();
-    let stale: Vec<String> = roots
+    let mut roots: Vec<String> = policy::roots().collect();
+    let mut wrong: Vec<String> = roots
         .iter()
         .chain(&exceptions)
         .filter(|f| !files.contains(f.as_str()))
         .map(|f| format!("{NAME}: the policy names {f}, which git does not track; drop it from cli/xtask/src/js_scope/policy.rs"))
         .collect();
-    if !stale.is_empty() {
-        return Ok(stale);
+    let named = policy::named_by_markdown(root, files.iter().copied())
+        .map_err(|e| format!("{NAME}: {e}"))?;
+    wrong.extend(named.iter().filter_map(|(md, script)| {
+        let why = if !files.contains(script.as_str()) {
+            "which git does not track"
+        } else if !permitted(script, &exceptions) {
+            "which no host module may load: a test, a tool, a fixture, a built engine or outside integrations/"
+        } else {
+            return None;
+        };
+        Some(format!("{NAME}: {md} tells a host to run {script}, {why}"))
+    }));
+    if !wrong.is_empty() {
+        return Ok(wrong);
     }
+    roots.extend(named.into_iter().map(|(_, script)| script));
+    roots.sort_unstable();
+    roots.dedup();
     // The walk the OpenCode package is laid out by, over what git tracks, following what loads at run time.
     let seen = reach::reach(
         root,

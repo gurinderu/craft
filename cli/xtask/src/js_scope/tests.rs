@@ -149,6 +149,8 @@ fn a_host_module_may_not_load_an_exception_a_test_or_what_is_not_there() {
     let repo = checkout();
     let root = repo.path();
     let entry = "integrations/shared/craft-bin.mjs";
+    put(root, entry, "");
+    put(root, "skills/s/SKILL.md", &tells(entry));
     put(root, "integrations/shared/yes.test.mjs", "");
     put(root, "outside.cjs", "");
     commit_all(root);
@@ -251,6 +253,103 @@ fn what_loads_reaches_as_the_package_reads_it() {
     );
 }
 
+/// Every place a host hands its model Markdown from: the trees the OpenCode package reads whole, every skill (the
+/// ones OpenCode skips too: Claude Code and Codex ship them) and the pi package's own skills.
+const DECLARING: [&str; 7] = [
+    "content/prompts/x.md",
+    "integrations/opencode/agents/x.md",
+    "integrations/opencode/commands/x.md",
+    "integrations/claude-code/agents/x.md",
+    "skills/any/references/x.md",
+    "skills/develop/SKILL.md",
+    "integrations/pi/skills/craft-review/SKILL.md",
+];
+
+fn tells(script: &str) -> String {
+    format!("run `node {script}` when there is no sh\n")
+}
+
+/// A script a host's Markdown names is a root: the host runs it, so it needs no importer, and a module that only the
+/// Markdown outside those places names is still unreached.
+#[test]
+fn a_script_a_host_markdown_names_is_a_root() {
+    let repo = checkout();
+    let root = repo.path();
+    let script = "integrations/shared/run-me.mjs";
+    put(root, script, "import './by-it.mjs'\n");
+    put(root, "integrations/shared/by-it.mjs", "");
+    for md in [
+        "AGENTS.md",
+        "docs/x.md",
+        "integrations/pi/README.md",
+        "skillset/x.md",
+        "contents/x.md",
+        "integrations/pi/skillset/x.md",
+    ] {
+        put(root, md, &tells(script));
+    }
+    commit_all(root);
+    let ran = check(root);
+    assert_eq!(ran.code, FAILED);
+    assert_eq!(
+        ran.err,
+        format!(
+            "{}\n{}\n",
+            unreached("integrations/shared/by-it.mjs"),
+            unreached(script)
+        )
+    );
+    for md in DECLARING {
+        put(root, md, &tells(script));
+        commit_all(root);
+        let ran = check(root);
+        assert_eq!(ran.code, PASSED, "{md}: {}", ran.err);
+        git(root, &["rm", "-q", md]);
+        assert_eq!(check(root).code, FAILED, "{md}");
+    }
+}
+
+/// A host runs what its Markdown names: a development tool, a test or a file git does not track there is refused,
+/// naming the Markdown and the script.
+#[test]
+fn a_script_a_host_markdown_names_may_not_be_an_exception_a_test_or_missing() {
+    let repo = checkout();
+    let root = repo.path();
+    put(root, "integrations/shared/yes.test.mjs", "");
+    commit_all(root);
+    for md in DECLARING {
+        for (script, why) in [
+            (
+                "integrations/shared/quality-delta.mjs",
+                "which no host module may load",
+            ),
+            (
+                "integrations/shared/yes.test.mjs",
+                "which no host module may load",
+            ),
+            (
+                "integrations/shared/missing.mjs",
+                "which git does not track",
+            ),
+        ] {
+            put(root, md, &tells(script));
+            commit_all(root);
+            let ran = check(root);
+            assert_eq!(ran.code, FAILED, "{md} {script}");
+            assert!(
+                ran.err.starts_with(&format!(
+                    "check-js-scope: {md} tells a host to run {script}, {why}"
+                )),
+                "{md} {script}: {}",
+                ran.err
+            );
+            assert_eq!(ran.err.lines().count(), 1, "{md} {script}: {}", ran.err);
+        }
+        git(root, &["rm", "-q", md]);
+        assert_eq!(check(root).code, PASSED, "{md}");
+    }
+}
+
 #[test]
 fn every_engine_root_and_its_built_engine_are_named() {
     let roots: Vec<String> = super::policy::roots().collect();
@@ -284,43 +383,64 @@ fn shipped_node_entries(repo: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// What the hosts declare they load without an import: the OpenCode package's entries, the pi manifest's
-/// extensions, and the `integrations/shared/*.mjs` scripts a skill tells the model to run.
-fn declared_by_hosts(repo: &Path) -> BTreeSet<String> {
+/// The root package.json's `pi` manifest's list under `key`, each path without its leading `./`.
+fn pi_manifest(repo: &Path, key: &str) -> BTreeSet<String> {
+    let manifest: serde_json::Value =
+        serde_json::from_str(&crate::js::read(&repo.join("package.json")).unwrap()).unwrap();
+    manifest["pi"][key]
+        .as_array()
+        .unwrap_or_else(|| panic!("package.json has a pi manifest with {key}"))
+        .iter()
+        .map(|e| e.as_str().unwrap().trim_start_matches("./").to_owned())
+        .collect()
+}
+
+fn repo() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A root no host loads any more would keep its closure green: the roots no Markdown names are exactly what the
+/// hosts declare (the OpenCode package's entries and the pi manifest's extensions), its skills are where the policy
+/// reads pi's Markdown, and with the scripts the hosts' Markdown names they are the one list the Knip and
+/// dependency-cruiser configs share.
+#[test]
+fn the_host_roots_are_what_the_hosts_declare_and_the_configs_list() {
+    let repo = repo();
+    let roots: BTreeSet<String> = super::policy::host_roots().collect();
     let mut declared: BTreeSet<String> = crate::materialize::opencode_entries()
         .map(str::to_owned)
         .into();
-    let manifest: serde_json::Value =
-        serde_json::from_str(&crate::js::read(&repo.join("package.json")).unwrap()).unwrap();
-    let pi = manifest["pi"]["extensions"]
-        .as_array()
-        .expect("package.json has a pi manifest with extensions");
-    declared.extend(
-        pi.iter()
-            .map(|e| e.as_str().unwrap().trim_start_matches("./").to_owned()),
+    declared.extend(pi_manifest(&repo, "extensions"));
+    assert_eq!(roots, declared, "policy roots vs the hosts");
+    assert_eq!(
+        pi_manifest(&repo, "skills"),
+        BTreeSet::from([super::policy::PI_SKILLS.to_owned()]),
+        "the policy's pi skills vs the pi manifest"
     );
-    let listed = crate::js_boundary::tracked(repo).unwrap();
-    let skills: Vec<String> = listed
-        .split_terminator('\0')
-        .filter(|f| f.starts_with("skills/") && f.ends_with(".md"))
-        .map(str::to_owned)
-        .collect();
-    declared.extend(crate::materialize::scripts_named(repo, &skills).unwrap());
-    declared
+    let listed = crate::js_boundary::tracked(&repo).unwrap();
+    let named = super::policy::named_by_markdown(&repo, listed.split_terminator('\0')).unwrap();
+    let mut all = roots;
+    all.extend(named.into_iter().map(|(_, script)| script));
+    assert_eq!(
+        all,
+        shipped_node_entries(&repo),
+        "policy roots and the Markdown's scripts vs SHIPPED_NODE_ENTRIES"
+    );
 }
 
-/// A root no host loads any more would keep its closure green: the roots beside the engines are exactly what the
-/// hosts declare and the one list the Knip and dependency-cruiser configs share.
+/// The gate reads at least every Markdown file the OpenCode package carries: a tree the package starts reading
+/// whole is one the gate roots its walk in.
 #[test]
-fn the_host_roots_are_what_the_hosts_declare_and_the_configs_list() {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let roots: BTreeSet<String> = super::policy::host_roots().collect();
-    assert_eq!(roots, declared_by_hosts(&repo), "policy roots vs the hosts");
-    assert_eq!(
-        roots,
-        shipped_node_entries(&repo),
-        "policy roots vs SHIPPED_NODE_ENTRIES"
-    );
+fn the_markdown_the_opencode_package_carries_is_markdown_the_gate_reads() {
+    let files = crate::materialize::opencode_package_files(&repo()).unwrap();
+    let md: Vec<&String> = files.iter().filter(|f| f.ends_with(".md")).collect();
+    assert!(md.iter().any(|f| f.starts_with("skills/")), "{md:?}");
+    for f in md {
+        assert!(crate::materialize::host_markdown(f), "{f}");
+    }
+    for f in ["skills/a/x.json", "content/x.mdx", "skills.md"] {
+        assert!(!crate::materialize::host_markdown(f), "{f}");
+    }
 }
 
 #[test]
