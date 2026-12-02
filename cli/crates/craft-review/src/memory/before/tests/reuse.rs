@@ -77,7 +77,7 @@ fn a_like_finding_at_another_line_or_from_a_lens_the_rule_does_not_name_goes_on_
         ..rule()
     };
     let lensed_chain = {
-        let mut c = chain.clone();
+        let mut c = chain;
         c.priors[0].row.rule_basis = basis(&f, &lensed);
         c
     };
