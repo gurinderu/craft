@@ -1,4 +1,4 @@
-//! A finished run's record, as `finalizeRun` in `integrations/shared/craft-log-run.mjs` files it: a proven retry
+//! A finished run's record, as `finalizeRun` in the retired JavaScript writer filed it: a proven retry
 //! answered with the file the first attempt filed; else the run's checkpoints folded in when their
 //! directory is proven this run's, the record filed under the identity its checkpoints observed near
 //! the start. Its durable intent marks the directory before publication; cleanup retires it outside
@@ -18,11 +18,17 @@ use crate::checkpoint::{
 use crate::git::GitId;
 use crate::js::{Js, JsString, Obj};
 use crate::proof::{self, ProofAt};
-use crate::write::{Proof, Writing, recover_filings, with_git, write_proven};
+use crate::write::{Proof, Stand, Writing, recover_filings, with_git, write_proven};
 
 #[cfg(test)]
 mod corrupt_rejoin_test {
     use super::*;
+
+    #[test]
+    fn a_filing_says_how_many_checkpoints_it_folded_and_none_when_it_folded_none() {
+        assert_eq!(folded_tail(0), "");
+        assert_eq!(folded_tail(2), " (folded 2 checkpoint(s))");
+    }
 
     #[test]
     fn marker_failure_refuses_before_filing() {
@@ -78,6 +84,7 @@ mod corrupt_rejoin_test {
             rejoin: true,
             retry: false,
             first: None,
+            unless: None,
         };
         let error = finalize(&Obj::new(), &w, asked, &mut Said::default()).unwrap_err();
         assert!(error.to_string().contains("01-bad.json"));
@@ -119,6 +126,7 @@ mod corrupt_rejoin_test {
                 rejoin: false,
                 retry: false,
                 first: None,
+                unless: None,
             },
             &mut said,
         )
@@ -137,6 +145,7 @@ mod corrupt_rejoin_test {
                 rejoin: false,
                 retry: true,
                 first: None,
+                unless: None,
             },
             &mut retry,
         )
@@ -157,6 +166,11 @@ pub struct Asked<'a> {
     /// stamped on it: that filing's proof is found under it, so a record that landed is not filed
     /// twice.
     pub first: Option<&'a Obj>,
+    /// The identity of a record this one must not stand beside: when the index names it under the
+    /// lock, once pending intents are replayed, or a retained intent carries it, nothing is filed
+    /// and the finalize says it `held` (an unfinished run's INCOMPLETE record, its run's own record
+    /// landed or waiting; realm @nick/craft, node #684).
+    pub unless: Option<&'a str>,
 }
 
 /// What a finalize did, and the lines it says: stdout's, then stderr's.
@@ -164,6 +178,12 @@ pub struct Asked<'a> {
 pub struct Said {
     pub out: Vec<String>,
     pub err: Vec<String>,
+    /// Nothing was filed: the store held the record `Asked::unless` names.
+    pub held: bool,
+    /// The intent a record waits in, retained over a conflicting detail, and the words of that
+    /// conflict, its remedy among them — `Asked::unless`'s when `held`, else this finalize's own,
+    /// refused.
+    pub pending: Option<(PathBuf, String)>,
 }
 
 pub(crate) fn safe_path(p: &str) -> String {
@@ -195,6 +215,52 @@ pub fn finalize(
             .map(|c| format!("craft-log-run WARNING: {c} — this write went on")),
     );
     done
+}
+
+/// Says a write that filed nothing, its record standing as `stand` says in `file`: `None` when it
+/// filed, else what the finalize answers — a record waiting in a retained intent of its own is
+/// refused with that conflict's words, so no caller reads it as landed.
+fn said_unfiled(stand: Stand, file: &Path, said: &mut Said) -> Option<Result<(), StoreError>> {
+    match stand {
+        Stand::Filed => None,
+        Stand::Held => {
+            said.held = true;
+            said.out.push(format!("already filed {}", file.display()));
+            Some(Ok(()))
+        }
+        Stand::Waits { own, conflict } => {
+            said.out.push(format!("waits in {}", file.display()));
+            said.pending = Some((file.to_path_buf(), conflict.clone()));
+            if own {
+                return Some(Err(StoreError::Refused(conflict)));
+            }
+            said.held = true;
+            Some(Ok(()))
+        }
+    }
+}
+
+/// The git identity a record is filed with: the run's start's, stamped on it, else the writer's.
+fn stamped<'a>(
+    record: &mut Obj,
+    start: Option<&Identity>,
+    own: &'a GitId,
+    fallback: &'a GitId,
+) -> &'a GitId {
+    let Some(start) = start else {
+        return own;
+    };
+    record.set("branch", Js::str(&start.branch));
+    record.set("head", Js::str(&start.head));
+    fallback
+}
+
+fn folded_tail(folded: usize) -> String {
+    if folded == 0 {
+        String::new()
+    } else {
+        format!(" (folded {folded} checkpoint(s))")
+    }
 }
 
 fn file_finalized(
@@ -244,15 +310,9 @@ fn file_finalized(
         record.set("phases", Js::Arr(folded.clone()));
     }
     let fallback = GitId::default();
-    let id = if let Some(start) = &start {
-        record.set("branch", Js::str(&start.branch));
-        record.set("head", Js::str(&start.head));
-        &fallback
-    } else {
-        &w.git_id
-    };
+    let id = stamped(&mut record, start.as_ref(), &w.git_id, &fallback);
     let finalizing = target.as_deref().filter(|_| mine && read_error.is_empty());
-    let (file, _) = write_proven(
+    let (file, _, stand) = write_proven(
         &record,
         w,
         id,
@@ -263,8 +323,12 @@ fn file_finalized(
             retry: asked.retry,
             warnings: &said.err,
             finalizing,
+            unless: asked.unless,
         }),
     )?;
+    if let Some(done) = said_unfiled(stand, &file, said) {
+        return done;
+    }
     say_slow_git(said);
     if !read_error.is_empty() {
         said.err.push(format!(
@@ -274,12 +338,11 @@ fn file_finalized(
     }
     proof::leave(raw, at, &file, &said.err)?;
     let unreadable = remove_folded(target.as_deref(), mine, &read_error, &w.store);
-    let tail = if folded.is_empty() {
-        String::new()
-    } else {
-        format!(" (folded {} checkpoint(s))", folded.len())
-    };
-    said.out.push(format!("wrote {}{tail}", file.display()));
+    said.out.push(format!(
+        "wrote {}{}",
+        file.display(),
+        folded_tail(folded.len())
+    ));
     if let (Some(t), false) = (&target, mine) {
         said.err.push(format!(
             "craft-log-run WARNING: {} does not match this run's identity — left for `recover`",
@@ -303,9 +366,15 @@ fn file_finalized(
     Ok(())
 }
 
-/// Whether a proof shows `raw` filed already — under it, or under the record a re-file's first
-/// filing sent (`asked.first`) — said when it does.
+/// Whether `raw` is filed already — by the identity it carries, found in the index whatever the
+/// proofs' age, or by a proof under it or under the record a re-file's first filing sent
+/// (`asked.first`) — said when it is.
 fn already_filed(raw: &Obj, at: ProofAt<'_>, asked: Asked<'_>, said: &mut Said) -> bool {
+    if let Some(file) = crate::identity::of(raw).and_then(|id| crate::identity::filed(at.store, id))
+    {
+        said.out.push(format!("already filed {}", file.display()));
+        return true;
+    }
     say_proven(raw, at, asked.retry, said)
         || asked
             .first

@@ -1,26 +1,15 @@
-//! The JavaScript tests keep their own readers of the record-filing call and the stamp
-//! (integrations/shared/workflow-version.mjs): the roster in run-logging.test.mjs is held to the gate through them,
-//! so they are held here to the gate's, over the shipped engines and every edge the gate's tests name.
+//! The JavaScript tests keep their own reader of the stamp (integrations/shared/workflow-version.mjs), so it is held
+//! here to the gate's, over the shipped engines and every edge the gate's tests name.
 
 use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::super::version::{files_run_record, version_stamp};
+use super::super::version::version_stamp;
 use crate::js;
 use crate::scratch::node;
 
 const EDGES: &[&str] = &[
-    "await logRun({})",
-    "async function logRun(record) {}",
-    "logRun({})",
-    "x\nlogRun ({})",
-    "x\nlogRun\u{FEFF}({})",
-    "x\nlogRun\u{85}({})",
-    "obj.logRun(1)",
-    "const notlogRun = 1",
-    "é.logRun(1); ålogRun(1)",
-    "logRun",
     "// const CRAFT_VERSION = '1.2.3'",
     "x\nconst CRAFT_VERSION = '1.2.3'",
     "x\r\nconst CRAFT_VERSION = '1.2.3'",
@@ -42,12 +31,12 @@ fn the_javascript_readers_agree_with_the_gates_over_the_engines_and_the_edges() 
     }
     let js = node(
         "integrations/shared/workflow-version.mjs",
-        "return words.map(s => [m.filesRunRecord(s), m.versionStamp(s)])",
+        "return words.map(s => m.versionStamp(s))",
         &json!(sources),
     );
     let rust: Vec<Value> = sources
         .iter()
-        .map(|s| json!([files_run_record(s).unwrap(), version_stamp(s).unwrap()]))
+        .map(|s| json!(version_stamp(s).unwrap()))
         .collect();
     for (i, src) in sources.iter().enumerate() {
         assert_eq!(

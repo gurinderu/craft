@@ -252,7 +252,7 @@ rule 3. Never put secrets, credentials or personal data in a record, whatever th
 
 ## Before a review — `priorDecisions`
 
-A craft review workflow (`review`, or `rust-audit`, which recalls once and hands the result to its nested reviews) **always recalls
+A craft review workflow (`review`) **always recalls
 itself**: one read-only agent runs this recall (or, if the skill is unavailable, the backend order
 above) on every launch. Passing `priorDecisions` never replaces that recall — the passed records
 are **added** to the recalled ones (one per `id`; on a clash the recalled record wins, being the

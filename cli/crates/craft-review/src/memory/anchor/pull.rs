@@ -1,4 +1,4 @@
-//! A record's pull requests (`pullLinks` in `integrations/shared/prior-decision-record.mjs`): the
+//! A record's pull requests (`pullLinks` in `prior-decision-record.mjs` (the JavaScript the binary replaced)): the
 //! GitHub pull request URLs among its links, and the merge on the trunk of the first that names
 //! this repository, which anchors a record that names no commit (realm @nick/craft, node #682).
 

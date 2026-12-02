@@ -24,6 +24,8 @@ mod tree;
 #[cfg(test)]
 pub use agents::AGENT_KEYS;
 #[cfg(test)]
+pub use bindings::literal_bindings;
+#[cfg(test)]
 pub use literal::literal;
 #[cfg(test)]
 pub use tree::named;

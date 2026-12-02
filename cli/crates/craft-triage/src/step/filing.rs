@@ -2,8 +2,8 @@
 //! node #616): the attempt is marked before the write, and what it did is kept, atomically, once
 //! the plan and record it leads are written ([`keep`]). A run that finishes again files nothing
 //! more once its filing is kept `filed`; any other — an attempt kept alone, or a filing kept
-//! `failed` — goes out again as a retry, which the store answers `already filed` when the first
-//! landed. A write that did not land is one line of `lost`, `<what> — <why>`, as
+//! `failed` — goes out again as a retry under the run's identity, which the store answers
+//! `already filed` when the first landed, however late (realm @nick/craft, node #684). A write that did not land is one line of `lost`, `<what> — <why>`, as
 //! `triage-findings.js` notes it.
 
 use std::path::{Path, PathBuf};
@@ -63,6 +63,22 @@ pub(super) fn file(
     Ok(Some(filed))
 }
 
+/// Whether the run kept its own record filed: what the run itself knows; the store decides the rest
+/// under its lock ([`own_identity`]).
+#[must_use]
+pub fn landed(dir: &Path, s: &TriageState) -> bool {
+    s.args.record.is_some() && read(dir).is_some_and(|kept| kept.record == "filed")
+}
+
+/// What the run's own record files under: what an INCOMPLETE record of the run's stop must not
+/// stand beside, which the store decides under its lock (realm @nick/craft, node #684); `None`
+/// when the run files no record.
+#[must_use]
+pub fn own_identity(dir: &Path, s: &TriageState) -> Option<String> {
+    let at = s.args.record.as_ref()?;
+    Some(craft_store::identity::run_identity(&at.id, dir))
+}
+
 /// What the run's filing did, when it filed.
 #[must_use]
 pub fn read(dir: &Path) -> Option<Filed> {
@@ -103,6 +119,7 @@ fn send(
         "session": at.session,
         "record": record,
         "retry": retry,
+        "identity": craft_store::identity::run_identity(&at.id, dir),
     });
     w.write(&Call {
         run: dir,

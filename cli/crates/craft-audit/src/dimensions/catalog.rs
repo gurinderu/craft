@@ -1,5 +1,5 @@
 //! Each dimension, its model and the agent it runs on: the language-independent ones on the host's
-//! task agent, the Rust ones on the agents the `rust-audit` workflow gives them where craft ships
+//! task agent, the Rust ones on the agents the retired `rust-audit` workflow gave them where craft ships
 //! one (a host lacking it runs the bare prompt and says so, as any task naming an agent).
 
 use craft_review::agent::AgentKind;

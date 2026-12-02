@@ -245,6 +245,8 @@ pub fn index_projection(r: &Obj) -> Obj {
     if let Some(d) = r.get("driver").filter(|d| **d != Js::Null) {
         o.set("driver", d.clone());
     }
+    // What the record files, so a later filing of the same finds it here (`identity.rs`).
+    as_is(&mut o, crate::identity::FIELD);
     o
 }
 

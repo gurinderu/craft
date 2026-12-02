@@ -1,6 +1,5 @@
-// The step the `craft` binary prints, as the review driver (integrations/shared/cli-review-steps.mjs) and the binary's own record
-// writer (cli/crates/craft-store, held to integrations/shared/binary-filing-replay.mjs) read it: a pending step's tasks, or a finished step's verdict, findings,
-// ledger, publication and lens figures, each field checked and defaulted the one way both read it.
+// The step the `craft` binary prints, as the review driver (integrations/shared/cli-review-steps.mjs) reads it:
+// a pending step's tasks, or a finished step's verdict, findings, publication and lens figures.
 import { millis } from './cli-review-clock.mjs'
 import { hasControl } from './cli-review-keys.mjs'
 import { harnessRefusal } from './cli-review-refusal.mjs'
@@ -72,7 +71,7 @@ export const STOPPED = 'stopped: '
  * @param {unknown} got @returns {{ stdout: string } | { error: string, harness?: string }}
  */
 export function commandOutput(got) {
-  // The note a parent reads a nested run's stop by (limitInReport, integrations/shared/limit-report.mjs).
+  // The note the answer says a run's stop by.
   if (isObject(got) && typeof got['limit'] === 'string') return { error: `${STOPPED}usage limit reached (${got['limit']})` }
   const refused = harnessRefusal(got)
   if (refused)

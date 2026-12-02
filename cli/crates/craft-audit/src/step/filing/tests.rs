@@ -74,3 +74,28 @@ fn a_pass_is_filed_only_by_a_filing_of_its_own_that_landed() {
     .unwrap();
     assert!(!filed(d.path(), 2));
 }
+
+#[test]
+fn a_filing_is_kept_by_replacing_the_file_whole_never_by_writing_into_it() {
+    let d = tempfile::tempdir().unwrap();
+    keep(d.path(), &base()).unwrap();
+    let before = d.path().join("before.json");
+    std::fs::hard_link(super::filing_path(d.path()), &before).unwrap();
+    let old = std::fs::read_to_string(&before).unwrap();
+    keep(
+        d.path(),
+        &Filed {
+            record: "filed".into(),
+            ..base()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&before).unwrap(),
+        old,
+        "the old file untouched"
+    );
+    assert!(filed(d.path(), 2), "the new one in its place");
+}
+
+mod landed;

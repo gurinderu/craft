@@ -1,4 +1,4 @@
-//! One record into the store, as `writeRecord` in `integrations/shared/craft-log-run.mjs` files it: the fields the
+//! One record into the store, as `writeRecord` in the retired JavaScript writer filed it: the fields the
 //! writer owns stamped over the caller's. A durable intent precedes publication; staged bytes are
 //! read back before an exclusive link or replacement. Detail, index and proof replay under the index
 //! lock; a conflicting detail is left untouched with its intent retained, and only a write to that
@@ -93,15 +93,19 @@ pub fn with_git(raw: &Obj, id: &GitId) -> Obj {
 /// published detail is unlinked on error. Explicit retry identity is supplied by `finalize`.
 ///
 /// # Errors
-/// When staging, intent, detail, index or proof publication fails, or the detail it writes is one a
-/// retained intent conflicts on.
+/// When staging, intent, detail, index or proof publication fails, the detail it writes is one a
+/// retained intent conflicts on, or its own record waits in an intent retained over a conflict —
+/// refused with that conflict's words, as a finalize refuses it: nothing was filed.
 pub fn write_record(
     input: &Obj,
     w: &Writing,
     git_id: &GitId,
     over: Option<&Path>,
 ) -> Result<(PathBuf, Obj), StoreError> {
-    write_proven(input, w, git_id, over, None)
+    match write_proven(input, w, git_id, over, None)? {
+        (_, _, Stand::Waits { conflict, .. }) => Err(StoreError::Refused(conflict)),
+        (file, record, _) => Ok((file, record)),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -111,6 +115,9 @@ pub(crate) struct Proof<'a> {
     pub retry: bool,
     pub warnings: &'a [String],
     pub finalizing: Option<&'a Path>,
+    /// The identity whose record, when the index names it under the lock, files this one not at
+    /// all (`finalize::Asked::unless`).
+    pub unless: Option<&'a str>,
 }
 
 /// Replays the pending intents; the warning of each one retained over a conflicting detail.
@@ -152,22 +159,39 @@ pub(crate) fn write_proven(
     git_id: &GitId,
     over: Option<&Path>,
     proof: Option<Proof<'_>>,
-) -> Result<(PathBuf, Obj), StoreError> {
+) -> Result<(PathBuf, Obj, Stand), StoreError> {
     std::fs::create_dir_all(&w.store).map_err(|e| StoreError::io(&w.store, &e))?;
     let raw = with_git(input, git_id);
     let seen = w.observed();
     with_index_lock(&w.store, || {
         // Retained conflicts are said by `finalize`; a write to one's own detail refuses in `commit`.
-        filing::recover(&w.store)?;
-        if let Some(p) = &proof
-            && let Some((file, _)) = crate::proof::filed_for(p.raw, p.at, p.retry)
-        {
-            let text = std::fs::read_to_string(&file).map_err(|e| StoreError::io(&file, &e))?;
-            let record = parse(&text)
-                .ok()
-                .and_then(|v| v.as_obj().cloned())
-                .ok_or_else(|| StoreError::Refused("invalid filed record".into()))?;
-            return Ok((file, record));
+        if let Some(held) = recovered_holding(&w.store, proof.and_then(|p| p.unless))? {
+            return Ok(held);
+        }
+        // Under the lock: another filing of the same identity, or a proven one, filed it already —
+        // the index first, as `recovered_holding` reads it — or it waits in an intent retained over
+        // a conflict, and a second copy would collide with it.
+        let own = crate::identity::of(&raw);
+        let by_identity = own.and_then(|id| crate::identity::filed(&w.store, id));
+        let waits = || own.and_then(|id| filing::intended(&w.store, id));
+        if let Some(w) = by_identity.is_none().then(waits).flatten() {
+            return Ok((
+                w.intent,
+                w.record,
+                Stand::Waits {
+                    own: true,
+                    conflict: w.conflict,
+                },
+            ));
+        }
+        let proven = || {
+            proof
+                .as_ref()
+                .and_then(|p| crate::proof::filed_for(p.raw, p.at, p.retry))
+                .map(|(file, _)| file)
+        };
+        if let Some(file) = by_identity.or_else(proven) {
+            return Ok((file.clone(), read_filed(&file)?, Stand::Filed));
         }
         let replaced = over.and_then(|o| replace_record_file(&raw, o, w, &seen));
         let (file, record, before) = match replaced {
@@ -180,8 +204,54 @@ pub(crate) fn write_proven(
         let finalizing = proof.as_ref().and_then(|p| p.finalizing);
         filing::commit(&w.store, &file, &record, before, proofs, finalizing)?;
         ensure_readme(&w.store);
-        Ok((file, record))
+        Ok((file, record, Stand::Filed))
     })
+}
+
+/// Replays the pending intents, then the record `unless` names that holds a write back: one the
+/// index names — a killed writer's intent among them, replayed — or one an intent retained over a
+/// conflicting detail still carries, which lands once that detail is moved aside. Under the lock;
+/// the replay and the check are one step, so no check reads the store before its intents landed.
+fn recovered_holding(
+    store: &Path,
+    unless: Option<&str>,
+) -> Result<Option<(PathBuf, Obj, Stand)>, StoreError> {
+    filing::recover(store)?;
+    let Some(id) = unless else {
+        return Ok(None);
+    };
+    if let Some(file) = crate::identity::filed(store, id) {
+        let record = read_filed(&file)?;
+        return Ok(Some((file, record, Stand::Held)));
+    }
+    Ok(filing::intended(store, id).map(|w| {
+        let waits = Stand::Waits {
+            own: false,
+            conflict: w.conflict,
+        };
+        (w.intent, w.record, waits)
+    }))
+}
+
+/// Where a write's record stands beside what it wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Stand {
+    /// Filed now, or found filed already under its own identity or proof.
+    Filed,
+    /// Not filed: the record `unless` names landed.
+    Held,
+    /// Not filed: a record waits in an intent retained over a conflicting detail — the one
+    /// `unless` names, or (`own`) this write's own — with the words of that conflict.
+    Waits { own: bool, conflict: String },
+}
+
+/// The record already filed in `file`.
+fn read_filed(file: &Path) -> Result<Obj, StoreError> {
+    let text = std::fs::read_to_string(file).map_err(|e| StoreError::io(file, &e))?;
+    parse(&text)
+        .ok()
+        .and_then(|v| v.as_obj().cloned())
+        .ok_or_else(|| StoreError::Refused("invalid filed record".into()))
 }
 
 /// Plans a fresh name under the lock, stepping the stamp on collision, sixty times at most.

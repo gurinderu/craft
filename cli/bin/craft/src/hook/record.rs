@@ -1,5 +1,5 @@
 //! The run store's records as this check reads them: an `index.jsonl` line, and the detail file
-//! beside it, `<ts>-<kind>-<name>.json` as `recordFilename` in `integrations/shared/craft-log-run.mjs` names it.
+//! beside it, `<ts>-<kind>-<name>.json` as `recordFilename` in the retired JavaScript writer named it.
 //! Only the fields the check reads; a detail file that does not parse in this shape is unread.
 
 use std::path::Path;
@@ -60,7 +60,7 @@ pub fn detail_read(store: &Path, line: &Line) -> Result<Option<Detail>, String> 
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// `recordFilename` in `integrations/shared/craft-log-run.mjs`.
+/// `recordFilename` in the retired JavaScript writer.
 fn record_filename(line: &Line) -> String {
     let safe = |s: Option<&str>| -> String {
         s.unwrap_or("unknown")

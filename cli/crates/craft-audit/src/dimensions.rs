@@ -1,6 +1,6 @@
 //! The audit's dimensions (realm @nick/craft, node #774): each one agent over the whole audited
 //! scope, not over a batch — the language-independent `architecture`, `dead-code`, `duplication`
-//! and `test-health`, and, when the scout found Rust, the Rust ones the `rust-audit` workflow runs
+//! and `test-health`, and, when the scout found Rust, the Rust ones the retired `rust-audit` workflow ran
 //! ([`rust`]). They run after the gate beside the lens agents, outside the lens-agent budget, and
 //! not at all over a red gate. Each answers as a lens does with what it read and ran beside
 //! (`evidence`); its findings join the pool and are verified from Medium up as a lens's are, an

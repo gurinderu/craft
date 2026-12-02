@@ -60,32 +60,8 @@ test('the isolated Claude Code package runs its commands and resolves every engi
   }
 })
 
-test('the isolated OpenCode package includes the dynamically loaded writer lock and shell helpers', () => {
+test('the isolated OpenCode package includes the shell helpers', () => {
   const root = layOut('opencode', temporary())
-  const script = `
-    import fs from 'node:fs';
-    import path from 'node:path';
-    import { syncBuiltinESMExports } from 'node:module';
-    let locked = 0;
-    const append = fs.appendFileSync;
-    fs.appendFileSync = (file, ...args) => {
-      if (String(file).endsWith('index.jsonl')) {
-        if (!fs.existsSync(path.join(path.dirname(file), 'index.jsonl.lock'))) throw new Error('unlocked append');
-        locked++;
-      }
-      return append(file, ...args);
-    };
-    syncBuiltinESMExports();
-    const { writeRecord } = await import('./integrations/opencode/plugin/run-record.mjs');
-    await writeRecord({directory: process.cwd(), sh: async () => ''}, {kind:'workflow', name:'relocation', verdict:'Warning'});
-    if (locked !== 1) throw new Error('the packaged writer did not acquire its lock');
-  `
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: root,
-    env: { ...process.env, HOME: temporary() },
-    encoding: 'utf8',
-  })
-  assert.equal(r.status, 0, r.stderr)
   for (const f of ['craft-fetch.sh', 'craft-fetch-http.sh']) assert.ok(fs.existsSync(path.join(root, 'integrations/shared', f)))
 })
 

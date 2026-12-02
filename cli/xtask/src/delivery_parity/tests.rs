@@ -13,7 +13,6 @@ mod pairs;
 mod reach;
 mod run;
 mod sweeps;
-mod vocabulary;
 
 /// What an OpenCode agent must end with: it enumerates all four tokens, which is what makes a token count blind.
 const MACHINE_LINE: &str = "End with `VERDICT: X` where X is exactly one of the four tokens `APPROVE`, `WARNING`, `BLOCK`, `INCOMPLETE`.";

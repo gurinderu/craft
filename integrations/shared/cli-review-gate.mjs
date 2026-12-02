@@ -1,9 +1,8 @@
 // The gate alone (`gateOnly`, integrations/shared/cli-review-steps.mjs): the `craft review gate` command and its answer. The binary
 // runs the mechanical gate a review start runs — clippy and semgrep for Rust, nix flake check, statix and deadnix for
 // Nix — over the whole change, with no run, no lens and no record (cli/crates/craft-review/src/gate/alone.rs), so a
-// parent that reviews a workspace crate by crate with `gate=false` gates it once (rust-audit; realm @nick/craft, node
-// #150). The answer is a `## Verdict` block in the form every reader of a review report parses
-// (integrations/shared/rust-audit-verdict.mjs, verdictLine), a red gate in the review's own words, then the report's `## Gate` section.
+// parent that reviews a workspace part by part with `gate=false` gates it once (realm @nick/craft, node #150). The
+// answer is a `## Verdict` block, a red gate in the review's own words, then the report's `## Gate` section.
 import { shq } from './plugin-script.mjs'
 import { absolutePath, commandOutput, isObject } from './cli-review-step.mjs'
 

@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writeExecutable } from '../../shared/write-executable.mjs'
-import { TOOLS, onV2 } from './tools.ts'
+import { TOOLS } from './tools.ts'
 
 const saved = process.env['CRAFT_BIN']
 afterEach(() => {
@@ -91,7 +91,7 @@ test("the audit's arguments are the binary's flags, each path its own --path, a 
 })
 
 test('on both lines each task runs as a child of the caller on the agent and model the binary named; the verdict titles a finished audit', async () => {
-  for (const tools of [TOOLS, onV2(TOOLS)]) {
+  for (const tools of [TOOLS]) {
     const dir = binary()
     const host = fakeHost()
     /** @type {string[]} */

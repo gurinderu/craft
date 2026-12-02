@@ -12,7 +12,6 @@ tools:
   question: false
   "*_*": false
   review: false
-  rust-audit: false
   triage-findings: false
   audit: false
   execute: false

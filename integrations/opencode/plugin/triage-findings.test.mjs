@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writeExecutable } from '../../shared/write-executable.mjs'
-import { TOOLS, onV2 } from './tools.ts'
+import { TOOLS } from './tools.ts'
 
 const saved = { bin: process.env['CRAFT_BIN'], models: process.env['CRAFT_OPENCODE_MODELS'] }
 // The caller's model reaches the flags only while the environment names none.
@@ -76,7 +76,7 @@ test("the triage's arguments are the binary's flags by name, blank ones left out
 })
 
 test('on both lines each delegated task is a child session of the caller, its reply the binary reads, the plan the answer', async () => {
-  for (const tools of [TOOLS, onV2(TOOLS)]) {
+  for (const tools of [TOOLS]) {
     const dir = binary()
     const host = fakeHost()
     /** @type {string[]} */

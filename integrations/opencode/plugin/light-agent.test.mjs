@@ -116,7 +116,7 @@ function changedByLighten(input) {
 function offStep(agent, kind) {
   const input = request(agent)
   input.options = kind === 'compaction' ? { maxTokens: 30000 } : {}
-  input.tools = { ...input.tools, audit: TOOL, review: TOOL, 'rust-audit': TOOL, 'triage-findings': TOOL }
+  input.tools = { ...input.tools, audit: TOOL, review: TOOL, 'triage-findings': TOOL }
   const answer = textMessage('assistant', 'DONE-SUB', { id: 'msg_3' })
   const last =
     kind === 'compaction'
@@ -390,7 +390,7 @@ test('a compaction request is lightened the same way: the rule file the host sto
   // the summarizer's instruction (node #697).
   const compaction = request()
   compaction.options = { maxTokens: 30000 }
-  compaction.tools = { ...compaction.tools, audit: TOOL, review: TOOL, 'rust-audit': TOOL, 'triage-findings': TOOL }
+  compaction.tools = { ...compaction.tools, review: TOOL, audit: TOOL, 'triage-findings': TOOL }
   const task = textMessage('user', 'Read the note in sub/ and report it.', { id: 'msg_1' })
   const call = {
     id: 'msg_2',
@@ -431,7 +431,7 @@ test('a `generate` request is lightened the same way: the rule file the host sto
   // the request's own prompt last, a user message without an id (node #697).
   const generate = request()
   generate.options = {}
-  generate.tools = { audit: TOOL, glob: TOOL, grep: TOOL, read: TOOL, review: TOOL, 'rust-audit': TOOL, shell: TOOL, skill: TOOL, 'triage-findings': TOOL }
+  generate.tools = { glob: TOOL, grep: TOOL, read: TOOL, review: TOOL, audit: TOOL, shell: TOOL, skill: TOOL, 'triage-findings': TOOL }
   const task = textMessage('user', 'Read the note in sub/ and report it.', { id: 'msg_1' })
   const answer = textMessage('assistant', 'DONE-SUB', { id: 'msg_3' })
   const ask = { role: 'user', content: [{ type: 'text', text: 'This is a keep-alive request. Reply with exactly: OK' }] }

@@ -3,12 +3,20 @@
 use serde::{Deserialize, Serialize};
 
 /// What the binary files the run's record with: the craft plugin root its `craftCommit` is read
-/// off ("" none) and the host session it names ("" none).
+/// off ("" none), the host session it names ("" none) and the run's identity.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Recording {
     pub root: String,
     pub session: String,
+    /// The run's identity, kept from its start: what its record files under, so a filing of it
+    /// again finds the record already filed (`craft_store::identity`); "" in a run started before
+    /// runs kept one, which its resolved directory names instead. That name finds only a record a
+    /// binary keeping identities filed under it, never one an older binary filed with no
+    /// `filingId`: such a run, refiled past its proof's hour, can file a second record (accepted,
+    /// realm @nick/craft, node #843).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
 }
 
 /// What an audit is run with.

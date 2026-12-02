@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 
 // The unit tests run on Vitest, a devDependency only: nothing shipped imports it (realm `@nick/craft`, #140, #124).
-// A content/ prompt template (integrations/shared/content.mjs) is imported as its raw text, as the engine build's text loader inlines it.
+// A content/ prompt template is imported as its raw text, as the engine build's text loader inlines it.
 const contentText = {
   name: 'craft-content-text',
   enforce: /** @type {const} */ ('pre'),

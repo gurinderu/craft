@@ -1,5 +1,5 @@
 //! The GitHub pull request URLs among a record's links (`pullLinks` in
-//! `integrations/shared/prior-decision-record.mjs`, realm @nick/craft, node #682).
+//! `prior-decision-record.mjs` (the JavaScript the binary replaced), realm @nick/craft, node #682).
 
 use serde_json::Value;
 

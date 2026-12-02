@@ -1,46 +1,57 @@
-// The run records a driver of the CLI's step protocol files itself (integrations/shared/cli-step-driver.mjs; realm
-// @nick/craft, nodes #616, #588): only for a run the craft binary never finished — an argument refused before anything
-// ran, a start or resume that did not go through, a step lost with no status to read, the round backstop. A run the
-// binary finished files its own record (`craft <kind> start --record`), and one it stopped on the usage limit files it
-// when the resumed run finishes, so it is never filed twice. Each is written by the shared logger
-// (integrations/shared/run-logging.mjs), a write that did not land said in the answer.
-import { argumentRefusal } from './run-record.mjs'
-import { makeRunLogger, quietly, telemetryLossNoter } from './run-logging.mjs'
-import { stopNotRun } from './cli-review-stop.mjs'
-import { telemetryLostSection } from './review-coverage.mjs'
+// The run records a driver of the CLI's step protocol has filed (integrations/shared/cli-step-driver.mjs; realm
+// @nick/craft, nodes #616, #588, #551): only for a run the craft binary never finished — a start or resume that did
+// not go through, a step lost with no status to read, the round backstop — and an argument the binary's start
+// refused. A run the binary finished files its own record (`craft <kind> start --record`), and one it stopped on the
+// usage limit files it when the resumed run finishes, so it is never filed twice. Each is filed by the binary itself
+// (`craft <kind> unfinished`, integrations/shared/cli-step-unfinished.mjs); an argument this driver refused before
+// the binary was got files nothing, and the answer says so. A write that did not land is said in the answer.
+import { telemetryLossNoter, telemetryLostSection } from './review-coverage.mjs'
+import { NO_BINARY, REFUSED_FIRST, fileUnfinished } from './cli-step-unfinished.mjs'
 
-/** @typedef {import('./cli-review-stop.mjs').StopCause} StopCause */
-/** @typedef {{ agent: (prompt: string, opts?: Record<string, unknown>) => Promise<unknown>, log: (message: string) => void, budget?: { spent: () => number | null } }} Filer */
+/** @typedef {import('./cli-review-stop.mjs').StopCause} StopCause @typedef {import('./cli-step-service.mjs').Serve} Serve */
+/** @typedef {{ log: (message: string) => void, budget?: { spent: () => number | null } }} Filer */
+/** @typedef {{ bin: string, run: string, repo: string, root: string }} Where  the binary ('' never got), the run's directory ('' none known), its repository and plugin root ('' none) */
+
+/** The answer to a refused argument, as every engine's refusal has said it. @param {string} why @returns {string} */
+export const refusalReport = why => [`## Verdict`, `⚠️ INCOMPLETE — ${why}`].join('\n')
 
 /**
- * The recorder of one run of the Workflow `engine`: its records keyed to `at().repo` and filed through
- * `at().craftRoot`, and the section the answer carries for any write that did not land.
- * @param {Filer} sb @param {string} engine @param {string} craftVersion @param {() => { craftRoot: string, repo: string }} at
+ * The recorder of one run of the kind `kind`, filed through `serve` where `at()` says, and the section the answer
+ * carries for any write that did not land.
+ * @param {Filer} sb @param {string} kind @param {string} craftVersion @param {Serve | null} serve
+ * @param {() => Where} at
  */
-export function stepRecorder(sb, engine, craftVersion, at) {
+export function stepRecorder(sb, kind, craftVersion, serve, at) {
   /** @type {string[]} */
   const lost = []
-  const logRun = makeRunLogger({ call: quietly(sb.agent), phase: 'Record', target: at, noteLoss: telemetryLossNoter(lost, sb.log) })
-  const spent = () => sb.budget?.spent() ?? null
+  /** @type {string[]} */
+  const said = []
+  const noteLoss = telemetryLossNoter(lost, sb.log)
+  const tokens = () => sb.budget?.spent() ?? null
+  /** @param {{ cause: StopCause } | { refused: string }} why */
+  async function file(why) {
+    const { bin, run, repo, root } = at()
+    if (!bin || !serve) {
+      said.push(NO_BINARY)
+      return
+    }
+    await fileUnfinished(serve, noteLoss, bin, kind, { run, repo, version: craftVersion, root, via: '', tokens: tokens(), ...why })
+  }
   return {
-    /** An argument refused before anything ran, its classes in `notRun`; the refusal's report. @param {Array<[string, string]>} refused */
-    refusal: async refused => {
-      const r = argumentRefusal({
-        engine,
-        why: refused.map(([why]) => why).join(' '),
-        notRun: refused.map(([, cls]) => cls),
-        craftVersion,
-        outputTokens: spent(),
-      })
-      await logRun(r.record)
-      return r.report
+    /**
+     * An argument refused, its class in `notRun`, and the refusal's report: filed by the binary when its start
+     * refused it (one argument, `byBinary`), else — refused here, before the binary was got — not at all.
+     * @param {Array<[string, string]>} refused @param {boolean} [byBinary]
+     */
+    refusal: async (refused, byBinary = false) => {
+      const cls = refused[0]?.[1]
+      if (byBinary && cls) await file({ refused: cls })
+      else said.push(REFUSED_FIRST)
+      return refusalReport(refused.map(([why]) => why).join(' '))
     },
     /** A run the binary never finished, INCOMPLETE with the cause's lines in `notRun`. @param {StopCause} cause */
-    unfinished: async cause => {
-      const { record } = argumentRefusal({ engine, why: '', notRun: stopNotRun(cause), craftVersion, outputTokens: spent() })
-      await logRun({ ...record, verdict: 'INCOMPLETE' })
-    },
-    /** The section naming each write that did not land, '' when all did. */
-    notes: () => telemetryLostSection(lost).trim(),
+    unfinished: cause => file({ cause }),
+    /** What was said of the records, and the section naming each write that did not land; '' when all did. */
+    notes: () => [...said, telemetryLostSection(lost).trim()].filter(Boolean).join('\n\n'),
   }
 }

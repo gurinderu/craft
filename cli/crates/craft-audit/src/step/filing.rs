@@ -1,8 +1,8 @@
 //! A finished pass's record filed in the store by the binary (`start --record`), as the triage files
 //! its own (`craft_store`'s `record` write): the attempt is kept before the write, and what it did
 //! once the report it leads is written. A pass whose filing is kept `filed` files nothing more; any
-//! other filing of it goes out again as a retry, which the store answers `already filed` when the
-//! first landed. A write that did not land is one line of `lost`, `<what> — <why>`.
+//! other filing of it goes out again as a retry under the pass's identity, which the store answers
+//! `already filed` when the first landed, however late (realm @nick/craft, node #757). A write that did not land is one line of `lost`, `<what> — <why>`.
 
 use std::path::{Path, PathBuf};
 
@@ -41,6 +41,21 @@ pub fn read(dir: &Path) -> Option<Filed> {
 #[must_use]
 pub fn filed(dir: &Path, pass: u32) -> bool {
     read(dir).is_some_and(|f| f.pass == pass && f.record == "filed")
+}
+
+/// Whether the run kept the record of the pass it stands at filed: what the run itself knows; the
+/// store decides the rest under its lock ([`own_identity`]).
+#[must_use]
+pub fn landed(dir: &Path, s: &AuditState) -> bool {
+    s.args.record.is_some() && filed(dir, s.pass)
+}
+
+/// What the record of the pass the run stands at files under: what an INCOMPLETE record of the
+/// run's stop must not stand beside, which the store decides under its lock (realm @nick/craft,
+/// node #757); `None` when the run files no record.
+#[must_use]
+pub fn own_identity(dir: &Path, s: &AuditState) -> Option<String> {
+    s.args.record.as_ref().map(|_| pass_identity(dir, s))
 }
 
 /// Files `record` for the run in `dir` when it records, the attempt kept first, and returns what
@@ -85,6 +100,7 @@ pub(super) fn file(
         "session": at.session,
         "record": record,
         "retry": retry,
+        "identity": pass_identity(dir, s),
     });
     let got = w.write(&Call {
         run: dir,
@@ -93,6 +109,16 @@ pub(super) fn file(
         request: &request,
     });
     Ok(Some(answered(&base, got)))
+}
+
+/// What a pass's record files under: the run's identity and the pass.
+fn pass_identity(dir: &Path, s: &AuditState) -> String {
+    let kept = s.args.record.as_ref().map_or("", |r| r.id.as_str());
+    format!(
+        "{}#{}",
+        craft_store::identity::run_identity(kept, dir),
+        s.pass
+    )
 }
 
 /// Keeps what the filing did beside the state.
@@ -105,7 +131,11 @@ pub(super) fn keep(dir: &Path, filed: &Filed) -> Result<(), AuditError> {
         "{}\n",
         serde_json::to_string_pretty(filed).unwrap_or_default()
     );
-    std::fs::write(&path, text).map_err(|source| AuditError::Unwritable { path, source })
+    // Atomically, as the triage keeps its own: a kill mid-write leaves the last filing whole.
+    craft_store::write::write_atomically(&path, text).map_err(|e| AuditError::Unwritable {
+        path,
+        source: std::io::Error::other(e.to_string()),
+    })
 }
 
 /// The writer's `{ ok, reason, file }`, or why it gave none.

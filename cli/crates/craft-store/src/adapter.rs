@@ -1,6 +1,5 @@
-//! The binary's three writes, answered as the JavaScript adapter answered them (kept as
-//! `integrations/shared/binary-filing-replay.mjs`, the parity cases' source) over
-//! `integrations/shared/craft-log-run.mjs` (realm @nick/craft, nodes #456, #539): a checkpoint's `{ phase, runDir }`
+//! The binary's three writes, answered as the retired JavaScript adapter answered them over the retired JavaScript
+//! writer, frozen in the parity cases (realm @nick/craft, nodes #456, #539): a checkpoint's `{ phase, runDir }`
 //! or `{ phase, error }`, or `{ skipped: true }` when no phase ended; the record's `{ ok, reason,
 //! file }`; a publication's `{ ok, reason, file }`. The request is the JSON object the binary
 //! builds (`craft-review`'s `filing/wire.rs`).
@@ -238,6 +237,7 @@ fn record_inner(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
         rejoin: req.get("rejoin") == Some(&Js::Bool(true)),
         retry,
         first: (retry && kept.is_some()).then_some(&first),
+        unless: None,
     };
     let mut said = Said::default();
     let done = finalize(&rec, &w, asked, &mut said);

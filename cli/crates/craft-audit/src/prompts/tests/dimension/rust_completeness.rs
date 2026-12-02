@@ -1,4 +1,4 @@
-//! The two remaining rust-audit briefs reach the agent as distinct whole-scope dimensions.
+//! The last two of the retired rust-audit's briefs reach the agent as distinct whole-scope dimensions.
 
 use super::{Dimensions, ctx, dimension_prompt, state};
 

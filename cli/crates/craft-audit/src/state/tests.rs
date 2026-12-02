@@ -14,6 +14,7 @@ fn state() -> AuditState {
             record: Some(super::Recording {
                 root: "/plugins/craft".into(),
                 session: "s-1".into(),
+                id: "run-1".into(),
             }),
             runtime: Some("codex".into()),
             ..super::Args::default()

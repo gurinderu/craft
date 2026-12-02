@@ -1,7 +1,7 @@
 ---
 name: addressing-findings
 description: >-
-  Fix loop for review findings — gather them from craft reviews, rust-audit reports and PR comments of any reviewer; triage always through the triage-findings workflow launched by the main session, never a subagent (it sifts out what project memory settled, files a finding the PR did not introduce as an issue); write each rejection or justification (PR-thread rejections included) as a decision (a project-wide stance, on the human's word, as a project rule) and each deferral as an open question at once, without asking; let the human post or record each doubtful finding a review held back; offer a lesson per finding recurring across branches; subagents only fix the plan's file groups; verify, re-review the fix commits until green before any reply is posted. OpenCode: the triage-findings tool; in Codex the main session sifts and validates by hand. Use after a review or audit, on PR comments, or to decide what to fix first. Triggers: address review comments, fix the findings, triage findings, what to fix first.
+  Fix loop for review findings — gather them from craft reviews, audit reports and PR comments of any reviewer; triage always through the triage-findings workflow launched by the main session, never a subagent (it sifts out what project memory settled, files a finding the PR did not introduce as an issue); write each rejection or justification (PR-thread rejections included) as a decision (a project-wide stance, on the human's word, as a project rule) and each deferral as an open question at once, without asking; let the human post or record each doubtful finding a review held back; offer a lesson per finding recurring across branches; subagents only fix the plan's file groups; verify, re-review the fix commits until green before any reply is posted. OpenCode: the triage-findings tool; in Codex the main session sifts and validates by hand. Use after a review or audit, on PR comments, or to decide what to fix first. Triggers: address review comments, fix the findings, triage findings, what to fix first.
 ---
 
 # Addressing Findings
@@ -12,9 +12,9 @@ concrete, Rust-aware process and points at the topic skills for *how* to fix eac
 
 ## When to use
 
-- After a review / `rust-audit` produces findings, or you're working through PR comments.
+- After a review / `craft:audit` produces findings, or you're working through PR comments.
 - Deciding what to fix first and proving each fix landed.
-- **Not** for *doing* the review (→ `rust-review`) or *running* the agents (→ `rust-audit`).
+- **Not** for *doing* the review (→ `rust-review`) or *running* an audit of the whole project (→ `audit`).
 
 ## The fix loop
 
@@ -30,7 +30,7 @@ not one of them: it is the main session's (→ "Who triages").
                a recall that fails or errors here is one line (`memory: recall failed — <why>`),
                never a reason to skip or replace the triage workflow, which recalls for itself
 1. Gather    — name the sources for the triage workflow, which reads them itself; at least one:
-               • a report: a review engine's report, a rust-audit report, a rust-reviewer
+               • a report: a review engine's report, an audit report, a rust-reviewer
                  verdict → whenever the findings live in one, written to a file in the
                  session's temporary directory if it lives only in the session, passed as
                  `report`
@@ -124,7 +124,7 @@ not one of them: it is the main session's (→ "Who triages").
 ## Who triages
 
 **The main session, through the `craft:triage-findings` workflow — whatever the batch size**, one
-finding or a fat `rust-audit` report. The sift, the noise classes and the not-this-PR issue list
+finding or a fat `craft:audit` report. The sift, the noise classes and the not-this-PR issue list
 live in that workflow; triage done anywhere else skips them, and project memory then never fills.
 A subagent launched with the Agent tool has no Workflow tool, so triage is **never handed to a
 subagent** — not "triage and fix the review", not "triage these findings": the main session runs
@@ -145,7 +145,7 @@ report's findings reach triage only through `report`); at least one — the work
 with neither — and `prBase` = the output of `git merge-base origin/<trunk> <reviewed head>` (the commit
 the PR forks from), only when the reviewed head is a branch diverging from trunk (that merge-base
 differs from the head), and with it `base` = the reviewed head's SHA: only there can a finding be
-shown not to be this PR's. On trunk or with no branch (a `rust-audit` of trunk) leave `prBase` out —
+shown not to be this PR's. On trunk or with no branch (a `craft:audit` of trunk) leave `prBase` out —
 the workflow counts it only beside a `base` it differs from, so one with no `base`, one equal to
 `base`, or `HEAD` is absent — and every such finding goes to you as `needs-decision`. `base` keeps
 its meaning — the ref the findings were generated against, the reviewed head, which validation pins to. When the

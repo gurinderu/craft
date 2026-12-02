@@ -1,4 +1,4 @@
-//! A list of records read (`parsePriorDecisions` in `integrations/shared/prior-decisions.mjs`; realm @nick/craft,
+//! A list of records read (`parsePriorDecisions` in `prior-decisions.mjs` (the JavaScript the binary replaced); realm @nick/craft,
 //! node #218): under one cap, the project rules counted apart under a cap of their own (node #273),
 //! each refusal named by its label, a repeated id refused. The cap keeps the run's state and the
 //! judges' prompts bounded; past it the decisions closest to the reviewed paths are kept

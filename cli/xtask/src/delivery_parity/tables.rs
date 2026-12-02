@@ -24,8 +24,7 @@ pub struct Tables<'a> {
 
 /// The outcomes an agent can reach, in its rubric's words: the uppercase tokens of OpenCode's machine-read
 /// `VERDICT: X` line are left out on purpose — the line enumerates all four, so counting a token would call a port
-/// that lost the outcome covered. `incomplete` is the rubric phrase that names the outcome. A test holds every word
-/// to the OpenCode parsers that read it (integrations/opencode/plugin/run-record.mjs).
+/// that lost the outcome covered. `incomplete` is the rubric phrase that names the outcome.
 pub const OUTCOMES: Group<'static> = &[
     ("ok", &["Approve", "Clean", "Healthy"]),
     ("concern", &["Warning", "Concerns"]),
@@ -33,8 +32,7 @@ pub const OUTCOMES: Group<'static> = &[
     ("incomplete", &["INCOMPLETE (not run)"]),
 ];
 
-/// The work-evidence line a review agent shows before a passing verdict (invariant #53): one fixed phrase, the one
-/// integrations/shared/audit-evidence.mjs reads at run time (a test holds the two identical).
+/// The work-evidence line a review agent shows before a passing verdict (invariant #53): one fixed phrase.
 pub const EVIDENCE: Group<'static> = &[("field", &["Evidence:"])];
 
 /// The groups both deliveries are held to; a new required piece of content is a sibling entry here, landed with its

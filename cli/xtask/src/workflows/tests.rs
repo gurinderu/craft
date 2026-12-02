@@ -16,8 +16,8 @@ mod version;
 mod version_js;
 
 /// The phrase in the string comes first: only the line-leading `export` is the wrapper's to strip.
-const A_JS: &str = "const note = 'see export const meta'\nexport const meta = { name: 'a' }\nconst CRAFT_VERSION = '1.0.0'\nfunction logRun(...a) { return a }\nlogRun(note, CRAFT_VERSION)\nreturn workflow('craft:a')\n";
-const B_JS: &str = "export const meta = { name: 'b' }\nreturn workflow('craft:b')\n";
+const A_JS: &str = "const note = 'see export const meta'\nexport const meta = { name: 'a' }\nconst CRAFT_VERSION = '1.0.0'\nreturn workflow('craft:a', { note, v: CRAFT_VERSION })\n";
+const B_JS: &str = "export const meta = { name: 'b' }\nconst CRAFT_VERSION = '1.0.0'\nreturn workflow('craft:b')\n";
 const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 const WF: &str = "integrations/claude-code/workflows";
 
@@ -62,6 +62,7 @@ fn a_clean_checkout_passes_every_check_printing_its_ok_line_in_order() {
         "",
         "2/2 workflow scripts parse",
         "ok    a.js CRAFT_VERSION 1.0.0 matches the manifest",
+        "ok    b.js CRAFT_VERSION 1.0.0 matches the manifest",
         "ok    2 launch site(s) name the harness's prefixed id",
     ];
     assert_eq!(r.out, format!("{}\n", lines.join("\n")));
@@ -98,7 +99,8 @@ fn each_check_fails_the_run_alone_and_beside_a_script_that_does_not_parse() {
     let b = format!("{WF}/b.js");
     let c = format!("{WF}/c.js");
     let stamp_off = A_JS.replace("'1.0.0'", "'0.9.0'");
-    let unprefixed = "export const meta = { name: 'b' }\nreturn workflow('b')\n";
+    let unstamped = B_JS.replace("const CRAFT_VERSION = '1.0.0'\n", "");
+    let unprefixed = B_JS.replace("'craft:b'", "'b'");
     let cases = [
         (
             a.as_str(),
@@ -108,8 +110,14 @@ fn each_check_fails_the_run_alone_and_beside_a_script_that_does_not_parse() {
         ),
         (
             b.as_str(),
-            unprefixed,
-            "FAIL  b.js:2 :: workflow('b') launches without the `craft:` prefix — the installed plugin registers engines only as craft:<name>\n",
+            unstamped.as_str(),
+            "FAIL  b.js :: carries no CRAFT_VERSION stamp, which every shipped engine must (expected `const CRAFT_VERSION = '1.0.0' // x-release-please-version`)\n",
+            "ok    b.js CRAFT_VERSION",
+        ),
+        (
+            b.as_str(),
+            unprefixed.as_str(),
+            "FAIL  b.js:3 :: workflow('b') launches without the `craft:` prefix — the installed plugin registers engines only as craft:<name>\n",
             "launch site(s)",
         ),
     ];

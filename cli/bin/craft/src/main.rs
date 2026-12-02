@@ -14,7 +14,6 @@ mod paged;
 mod post;
 mod pr;
 mod printed;
-mod process_identity;
 mod review;
 mod run;
 mod runs;
@@ -22,6 +21,7 @@ mod scratch;
 mod settle;
 mod steps;
 mod triage;
+mod unfinished;
 
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -73,8 +73,6 @@ enum Command {
     EngineMap(engine_map::EngineMapArgs),
     #[command(name = "__craft-file-run", hide = true)]
     FileRun,
-    #[command(name = "__craft-process-identity", hide = true)]
-    ProcessIdentity(process_identity::Args),
     /// The mutants' worker a review's start leaves running beside its lens rounds.
     #[command(name = "__craft-mutants", hide = true)]
     Mutants { dir: std::path::PathBuf },
@@ -119,6 +117,9 @@ enum ReviewCommand {
     Status(steps::StatusArgs),
     /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
     Note(noted::NoteArgs),
+    /// File the INCOMPLETE record of a run the binary never finished, for a driver that runs no
+    /// process of its own.
+    Unfinished(unfinished::UnfinishedArgs),
     /// Publish a finished run's findings on its branch's pull request, as `start --comment` does
     /// when the run finishes: the defects posted with `gh`, the doubtful ones listed in the report.
     Comment(comment::CommentArgs),
@@ -127,7 +128,7 @@ enum ReviewCommand {
     /// craft-finding marker, and record the choice in that record.
     Post(post::PostArgs),
     /// Run only the mechanical gate over the change and print how it came out: no run, no lens,
-    /// no record (rust-audit's one gate for a workspace whose crates it reviews with `--no-gate`).
+    /// no record (a launcher's one gate for a workspace whose parts it reviews with `--no-gate`).
     Gate(steps::GateArgs),
     /// Run one probe agent end to end through a backend, with the progress view.
     Probe(ReviewArgs),
@@ -192,6 +193,9 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Review(ReviewCommand::Submit(args)) => steps::submit(&args),
         Command::Review(ReviewCommand::Status(args)) => steps::status(&args),
         Command::Review(ReviewCommand::Note(args)) => noted::note(&args),
+        Command::Review(ReviewCommand::Unfinished(args)) => {
+            unfinished::unfinished(unfinished::Kind::Review, &args)
+        }
         Command::Review(ReviewCommand::Comment(args)) => comment::comment(&args),
         Command::Review(ReviewCommand::Post(args)) => post::post(&args),
         Command::Review(ReviewCommand::Gate(args)) => steps::gate(&args),
@@ -208,7 +212,6 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Audit(cmd) => audit::audit(cmd).await,
         Command::EngineMap(args) => engine_map::engine_map(&args),
         Command::FileRun => filing_worker::worker(),
-        Command::ProcessIdentity(args) => process_identity::run(&args),
         Command::Mutants { dir } => {
             craft_review::gate::mutants::work(&dir)?;
             Ok(std::process::ExitCode::SUCCESS)

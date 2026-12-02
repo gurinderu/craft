@@ -4,7 +4,7 @@
 // agents each step hands out and hands their answers back, holding none of the kind's logic. The sandbox reads no file
 // and spawns no process (#134), so a service agent runs the binary and returns its small JSON verbatim; prompts,
 // schemas, answers and what the run ends in travel as files in the run directory. The binary files the run's record
-// itself; this driver files only that of a run the binary never finished (integrations/shared/cli-step-record.mjs).
+// itself; this driver has it file only that of a run it never finished (integrations/shared/cli-step-record.mjs).
 import { normalizeArgs } from './workflow-args.mjs'
 import { stepCommands } from './cli-step-commands.mjs'
 import { readStepWith } from './cli-step-read.mjs'
@@ -23,10 +23,7 @@ import { UNKNOWN_COMPLETION, stopCause } from './cli-review-stop.mjs'
 /** @typedef {import('./cli-step-read.mjs').KindOptions} KindOptions */
 /** @template {KindOptions} O @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<O, F>} StepKind */
 /** @template {KindFinished} F @typedef {import('./cli-step-rounds.mjs').Ending<F>} Ending */
-/** @typedef {{ craftRoot: string, repo: string }} At  the record's keys */
-
-/** Why no record was filed for a resumed run with no repository named. */
-const UNKEYED = "No run record was filed: the resumed run's repository is unknown (no repo= was given)."
+/** @typedef {{ craftRoot: string, repo: string, bin: string, run: string }} At  where the record is filed: the plugin root, the repository, the binary ('' not got) and the run's directory ('' none known) */
 
 /**
  * One run of the kind `k`, then its answer: where what it ended in is, or why there is none.
@@ -35,62 +32,61 @@ const UNKEYED = "No run record was filed: the resumed run's repository is unknow
  */
 export async function runCliSteps(sb, craftVersion, k) {
   const read = k.readOptions(normalizeArgs(sb.args, sb.log))
+  const none = { craftRoot: '', repo: '', bin: '', run: '' }
   if ('refused' in read)
     return refusedAnswer(
       sb,
-      stepRecorder(sb, k.engine, craftVersion, () => ({ craftRoot: '', repo: '' })),
+      stepRecorder(sb, k.kind, craftVersion, null, () => ({ ...none, root: '' })),
       read.refused,
     )
   const o = read.options
-  const at = { craftRoot: o.craftRoot, repo: o.repo }
-  const recorder = stepRecorder(sb, k.engine, craftVersion, () => at)
-  return endedAnswer(k, sb, o, at, recorder, await drive(k, sb, o, craftVersion, at))
+  const { limit, service } = serviceOf(sb)
+  const serve = serveWith(service, limit)
+  const at = { ...none, craftRoot: o.craftRoot, repo: o.repo, run: o.run }
+  const recorder = stepRecorder(sb, k.kind, craftVersion, serve, () => ({ ...at, root: at.craftRoot }))
+  return endedAnswer(k, sb, recorder, await drive(k, sb, o, craftVersion, at, { limit, serve }))
 }
 
 /**
- * A refusal filed, then its report. @param {Sandbox} sb @param {ReturnType<typeof stepRecorder>} recorder
- * @param {Array<[string, string]>} refused @returns {Promise<string>}
+ * A refusal, filed when the binary's start refused it, then its report. @param {Sandbox} sb @param {ReturnType<typeof stepRecorder>} recorder
+ * @param {Array<[string, string]>} refused @param {boolean} [byBinary] @returns {Promise<string>}
  */
-async function refusedAnswer(sb, recorder, refused) {
+async function refusedAnswer(sb, recorder, refused, byBinary = false) {
   sb.phase('Record')
-  return withNotes(await recorder.refusal(refused), [recorder.notes()])
+  return withNotes(await recorder.refusal(refused, byBinary), [recorder.notes()])
 }
 
 /**
- * The answer of how the run ended; a run the binary never finished filed INCOMPLETE first — but a resumed run whose
- * repository was not named, which has none to key a record to: filed under the session's, it would sit in another
- * repository's history.
+ * The answer of how the run ended; a run the binary never finished filed INCOMPLETE first, by the binary, from its
+ * directory when it has one — whose state names the repository a resumed run is over.
  * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Sandbox} sb @param {O} o @param {At} at @param {ReturnType<typeof stepRecorder>} recorder @param {Ending<F>} ending
+ * @param {StepKind<O, F>} k @param {Sandbox} sb @param {ReturnType<typeof stepRecorder>} recorder @param {Ending<F>} ending
  * @returns {Promise<string>}
  */
-async function endedAnswer(k, sb, o, at, recorder, ending) {
+async function endedAnswer(k, sb, recorder, ending) {
   if ('finished' in ending) return k.answer(ending.finished)
   // The `notRun` line of a run whose start the binary refused an argument of: a fixed line, tallied by exact text.
-  if ('argument' in ending) return refusedAnswer(sb, recorder, [[ending.argument, `an argument value ${k.kind} cannot use was refused, nothing ran`]])
+  if ('argument' in ending) return refusedAnswer(sb, recorder, [[ending.argument, `an argument value ${k.kind} cannot use was refused, nothing ran`]], true)
   if ('unknown' in ending) return withNotes(incompleteAnswer(k.title, ending.unknown), [UNKNOWN_COMPLETION, recorder.notes()])
   sb.phase('Record')
-  const keyed = !o.run || !!at.repo
-  if (keyed) await recorder.unfinished(ending.cause)
-  return withNotes(incompleteAnswer(k.title, ending.stopped), [keyed ? '' : UNKEYED, recorder.notes()])
+  await recorder.unfinished(ending.cause)
+  return withNotes(incompleteAnswer(k.title, ending.stopped), [recorder.notes()])
 }
 
 /**
  * The binary got, the run started or resumed, then rounds of agents and submits until the binary is done.
  * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Sandbox} sb @param {O} o @param {string} craftVersion @param {At} at  the plugin root filled in
+ * @param {StepKind<O, F>} k @param {Sandbox} sb @param {O} o @param {string} craftVersion @param {At} at  the plugin root, the binary
+ *   and the run filled in @param {{ limit: ReturnType<typeof serviceOf>['limit'], serve: Serve }} with  the usage limit's watch and the service step
  * @returns {Promise<Ending<F>>}
  */
-async function drive(k, sb, o, craftVersion, at) {
-  const { limit, service } = serviceOf(sb)
-  const serve = serveWith(service, limit)
+async function drive(k, sb, o, craftVersion, at, { limit, serve }) {
   sb.log(`${k.engine} ${craftVersion}: ${o.craftBin ?? `the released binary ${craftVersion}`} over ${o.repo || 'the session checkout'}`)
   const where = await binaryOf(k, sb, o, craftVersion, serve, at)
   if ('stopped' in where) return where
   const first = await opening(k, serve, where, o, craftVersion, limit, sb.log)
   if (!('step' in first)) return first
-  // A resumed run's repository, when none was given, is the one the binary names.
-  if (!first.step.done && first.step.repo) at.repo ||= first.step.repo
+  at.run ||= first.step.run
   const keep = noteStep(serve, sb.log, k.kind, where.bin, first.step.run)
   const tasks = keptTasks({ ...sb, agent: limit.tasks(sb.agent) }, () => !!limit.seen(), keep)
   return stepRounds(first.step, roundsOf(k, sb, serve, where, first.step.run, { tasks, limit }))
@@ -108,6 +104,7 @@ async function binaryOf(k, sb, o, craftVersion, serve, at) {
   if ('incomplete' in where) return { stopped: where.incomplete, cause: where.cause }
   if (where.note) sb.log(where.note)
   at.craftRoot ||= where.recordRoot || where.root
+  at.bin = where.bin
   return where
 }
 

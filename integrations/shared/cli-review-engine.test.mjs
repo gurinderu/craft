@@ -9,7 +9,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { CALL_SPEND, runEngine, withPlan } from './engine-harness.mjs'
-import { verdictLine } from './rust-audit-verdict.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -55,8 +54,10 @@ const writes =
     return 'done'
   }
 /** The labels of the calls that run the review, the record's bookkeeping left out. @param {{ calls: { label: string }[] }} run */
-const work = run => run.calls.map(c => c.label).filter(l => !/^(checkpoint|log-run)/.test(l))
-/** The verdict line of a run's answer, as every reader of a review report parses it. @param {{ report: string }} run */
+const work = run => run.calls.map(c => c.label).filter(l => l !== 'step:unfinished')
+/** The first line under an answer's `## Verdict` heading, null when it has none. @param {unknown} report */
+const verdictLine = report => /^## Verdict[ \t]*\n+[ \t]*(\S.*)$/m.exec(String(report ?? ''))?.[1]?.trim() ?? null
+/** The verdict line of a run's answer. @param {{ report: string }} run */
 const verdictOf = run => verdictLine(run.report) ?? ''
 
 /** The answer file of task `id` as the binary would read it. @param {string} id @returns {unknown} */
@@ -258,17 +259,11 @@ test('a step that cannot be read ends the run INCOMPLETE, never as a verdict', a
     script: { 'step:resolve': resolved(), 'step:start': pending([{ ...lens(), plan: { ...lens().plan, fallback: 'elsewhere' } }]) },
   })
   assert.match(verdictOf(fallback), /^⚠️ INCOMPLETE — .*no well-formed tasks/, 'a fallback the driver does not know is refused')
-  const refused = await runEngine('review', { args: { craftBin: 'craft' }, script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } } })
+  const refused = await runEngine('review', { args: { craftBin: 'craft' }, script: {} })
   assert.match(verdictOf(refused), /^⚠️ INCOMPLETE — review: craftBin="craft" is not an absolute path\. Nothing ran\./)
-  assert.deepEqual(
-    refused.calls.map(c => c.label),
-    ['log-run'],
-    'a refused argument files only its refusal: nothing ran',
-  )
-  const depth = await runEngine('review', {
-    args: { craftBin: '/opt/craft', depth: 'deep' },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
-  })
+  assert.deepEqual(refused.calls, [], 'a refused argument runs nothing, and files nothing: no binary was got')
+  assert.match(refused.report, /No run record was filed: the argument was refused before the craft binary was got\./)
+  const depth = await runEngine('review', { args: { craftBin: '/opt/craft', depth: 'deep' }, script: {} })
   assert.match(verdictOf(depth), /^⚠️ INCOMPLETE — review: depth="deep" is not light or full\. Nothing ran\./)
 })
 
@@ -281,17 +276,17 @@ test("an argument the binary's start refuses (exit 2) files only its refusal, ne
     script: {
       'step:resolve': resolved(),
       'step:start': { exitCode: 2, stdout: '', stderr: `craft: ${why}\n` },
-      'log-run': (/** @type {{ prompt: string }} */ { prompt }) => {
+      'step:unfinished': (/** @type {{ prompt: string }} */ { prompt }) => {
         filed.push(prompt)
-        return { ok: true, output: ['wrote /store/r.json'] }
+        return { exitCode: 0, stdout: JSON.stringify({ filed: true, file: '/store/r.json', lost: [] }), stderr: '' }
       },
     },
   })
   assert.equal(verdictOf(run), `⚠️ INCOMPLETE — review: ${why}. Nothing ran.`)
   assert.deepEqual(work(run), ['step:resolve', 'step:start'], 'no agent ran past the refused start')
   assert.equal(filed.length, 1)
-  assert.match(String(filed[0]), /INCOMPLETE \(argument refused\)/)
-  assert.doesNotMatch(String(filed[0]), /did not finish the run/)
+  assert.match(String(filed[0]), /review unfinished --cwd '\/work\/repo' .*--refused 'an argument value review cannot use was refused, nothing ran'/)
+  assert.doesNotMatch(String(filed[0]), /--cause/)
 })
 
 test('a submit the harness refused says so, how to continue and what to allow, at the round and phase the binary reports', async () => {
@@ -471,9 +466,9 @@ test('a craftRoot check the harness refused says the root was not checked and wh
     args: { repo: '/work/repo', craftBin: '/opt/craft', craftRoot: '/opt/craft-plugin' },
     script: {
       'step:root': { exitCode: -1, stdout: '', stderr: `Permission for this action was denied. The command was not run. Denied command: ${denied}` },
-      'log-run': (/** @type {{ prompt: string }} */ { prompt }) => {
+      'step:unfinished': (/** @type {{ prompt: string }} */ { prompt }) => {
         filed.push(prompt)
-        return { ok: true, output: ['wrote /store/r.json'] }
+        return null
       },
     },
   })
@@ -482,7 +477,8 @@ test('a craftRoot check the harness refused says the root was not checked and wh
     `⚠️ INCOMPLETE — review: craftRoot="/opt/craft-plugin" was not checked as the plugin root: the harness's permission check refused the command, not craft — it was not run: \`${denied}\`. To allow it, approve the command when the harness asks, or add a Bash permission rule for it with \`/permissions\`.`,
   )
   assert.deepEqual(work(refused), ['step:root'], 'nothing runs past it')
-  assert.match(String(filed[0]), /stopped: the harness refused a service command/, 'the record carries the cause the line says')
+  assert.deepEqual(filed, [], 'a root never checked leaves no binary to file the record with')
+  assert.ok(refused.report.includes('No run record was filed: the craft binary that files it was never got.'), refused.report)
   // Auto mode's classifier quotes no command, and the check is a script, which names none: the line says what was
   // refused — the check of the root — never a fetch, which this path does not run (the fetch's own wording).
   const unquoted = await runEngine('review', {

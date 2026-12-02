@@ -1,14 +1,14 @@
 # Unified finding schema
 
-One schema for both sources. The first four fields reuse `rust-audit`'s finding fields
-(`workflows/rust-audit.js`) so a `rust-audit` report maps onto this schema **mechanically**; the
-rest are what the fix side needs.
+One schema for both sources. The first four fields are a craft report's finding fields
+(`severity · title · location · detail`), so a craft review or audit report maps onto this schema
+**mechanically**; the rest are what the fix side needs.
 
 ```
 {
   stable_id,      // source::location::title — durable identity (dedup, ledger, idempotent re-runs)
-  source,         // "rust-audit" | "rust-reviewer" | "rust-security-scanner" | "github-pr" | ...
-  severity,       // Critical | High | Medium | Low | Info   (same vocabulary as rust-audit)
+  source,         // "review" | "rust-reviewer" | "rust-security-scanner" | "github-pr" | "report" | ...
+  severity,       // Critical | High | Medium | Low | Info   (same vocabulary as craft's reports)
   title,          // short "what"
   location,       // "file:line" | "crate/module" | "PR-level" | "" (may be absent)
   detail,         // "why"
@@ -29,9 +29,9 @@ doesn't blow up on a large PR):
 
 ## Per-source mapping
 
-**craft agent / `rust-audit` report** — each report finding already has
-`severity · title · location · detail`; copy them verbatim. `source` = `rust-audit` (or the
-specific agent, e.g. `rust-reviewer`). `proposed_fix` / `thread_id` empty.
+**craft agent / review or audit report** — each report finding already has
+`severity · title · location · detail`; copy them verbatim. `source` = the engine the report names
+(or the specific agent, e.g. `rust-reviewer`; `report` when it names none). `proposed_fix` / `thread_id` empty.
 
 **GitHub PR review thread** — from the GraphQL `reviewThreads` gather (→ [github.md](github.md),
 "Gather PR comments"): `title` = a short summary of the thread's first comment, `location` =

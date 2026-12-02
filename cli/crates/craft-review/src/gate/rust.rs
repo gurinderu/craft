@@ -5,7 +5,7 @@
 //! repository's own rules over the changed files, each result a `semgrep` seed — not answered, it
 //! leaves the track unknown (realm @nick/craft, node #743). A run scoped to a
 //! package's directory (`path`) lints that package alone, by name: per-crate runs of one workspace
-//! (rust-audit's) then do not lint each other's packages. cargo runs inside the checkout's flake
+//! then do not lint each other's packages. cargo runs inside the checkout's flake
 //! dev shell when it has one (`gate/devshell.rs`).
 
 use std::path::Path;

@@ -1,5 +1,5 @@
-//! The Rust writer held to the JavaScript one by `content/parity/store-cases.json`, which
-//! `integrations/shared/store-parity.test.mjs` writes from `integrations/shared/binary-filing-replay.mjs` over `integrations/shared/craft-log-run.mjs`,
+//! The Rust writer held to the retired JavaScript one by frozen `content/parity/store-cases.json`,
+//! captured before its writer and replay harness were removed,
 //! and by `posthoc-store-cases.json`, frozen from it before the JavaScript sorting-choice and
 //! develop-cycle verbs were removed:
 //! each case's requests answered in a fresh repository and store, the answers and every file the
@@ -17,8 +17,9 @@ use std::process::Command;
 use craft_store::adapter::Env;
 use craft_store::js::{Js, Obj, parse};
 
-/// The cases of one parity file: `store-cases.json`, which the JavaScript test writes, or
-/// `posthoc-store-cases.json`, the frozen cases of the writes only the binary makes now.
+/// The cases of one parity file: `store-cases.json`, the retired JavaScript writer's output, or
+/// `posthoc-store-cases.json`, the frozen cases of the writes only the binary makes now — both
+/// frozen and edited by hand.
 fn cases(name: &str) -> Js {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../content/parity")
@@ -231,24 +232,40 @@ fn every_case_files_as_the_javascript_writer_filed_it() {
             want.get("answers").unwrap().pretty(),
             "{name}: answers"
         );
-        let mut files = BTreeMap::new();
-        files_under(&store, "", &mut files);
-        let files: BTreeMap<String, String> = files
-            .iter()
-            .map(|(k, v)| (real.back(k), real.back(v)))
-            .collect();
-        let want_files = want.get("files").unwrap().as_obj().unwrap();
-        let want_files: BTreeMap<String, String> = want_files
-            .iter()
-            .map(|(k, v)| (k.to_utf8().unwrap(), v.as_str().unwrap().to_owned()))
-            .collect();
-        assert_eq!(
-            files.keys().collect::<Vec<_>>(),
-            want_files.keys().collect::<Vec<_>>(),
-            "{name}: files"
+        let readme = store_cases.as_obj().unwrap().text("readme").unwrap();
+        assert_files(
+            &store,
+            &real,
+            (want.get("files").unwrap().as_obj().unwrap(), readme),
+            name,
         );
-        for (k, v) in &want_files {
-            assert_eq!(&files[k], v, "{name}: {k}");
-        }
+    }
+}
+
+/// `want`'s files, its README.md the frozen one the Rust writer lays (`store-cases.json`'s
+/// `readme`) in place of the JavaScript writer's.
+fn assert_files(store: &Path, real: &Real, (want, readme): (&Obj, &str), name: &str) {
+    let mut files = BTreeMap::new();
+    files_under(store, "", &mut files);
+    let files: BTreeMap<String, String> = files
+        .iter()
+        .map(|(k, v)| (real.back(k), real.back(v)))
+        .collect();
+    let want: BTreeMap<String, String> = want
+        .iter()
+        .map(|(k, v)| (k.to_utf8().unwrap(), v.as_str().unwrap().to_owned()))
+        .collect();
+    assert_eq!(
+        files.keys().collect::<Vec<_>>(),
+        want.keys().collect::<Vec<_>>(),
+        "{name}: files"
+    );
+    for (k, v) in &want {
+        let expected = if k == "README.md" { readme } else { v };
+        assert_eq!(
+            files.get(k).map(String::as_str),
+            Some(expected),
+            "{name}: {k}"
+        );
     }
 }

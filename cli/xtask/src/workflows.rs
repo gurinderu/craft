@@ -1,6 +1,6 @@
 //! `cargo xtask check-workflows`: what ships in integrations/claude-code/workflows/ (generated from
 //! integrations/claude-code/src/ by integrations/shared/build-engines.mjs) compiles in the sandbox's wrapper, carries
-//! the manifest's `CRAFT_VERSION` where it files a run record, and launches every engine and agent under the plugin
+//! the manifest's `CRAFT_VERSION` (every engine), and launches every engine and agent under the plugin
 //! prefix. What the TypeScript compiler says of the same scripts — every name resolving in the sandbox, and the
 //! bundled integrations/shared/ modules strictly typed — is integrations/shared/check-workflows-tsc.mjs, a wrapper
 //! of that tool.

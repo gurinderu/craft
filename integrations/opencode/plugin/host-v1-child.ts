@@ -57,7 +57,6 @@ async function prompted(client: V1Client, id: string, req: ChildRequest): Promis
           agent: req.agent,
           parts: [{ type: 'text', text: req.prompt }],
           ...(model ? { model } : {}),
-          ...(req.disableSkill ? { tools: { skill: false } } : {}),
         },
       }),
     req.signal,

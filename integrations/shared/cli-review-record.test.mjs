@@ -1,21 +1,18 @@
-// What a review run leaves behind for the rest of craft (integrations/shared/cli-review-record.mjs): the engine runs in the
-// harness with the binary's steps scripted, and the binary's own filing of the run (the start checkpoint, the record)
-// is replayed through the JavaScript writer the binary's own is held to, integrations/shared/binary-filing-replay.mjs, into the real craft-log-run against a real git
-// repository (integrations/shared/logger-replay.mjs, asBinaryFiling). The run-store report and the ledger then read what that filing
-// produced; the answer opens with a verdict block the report readers parse.
+// What a review run's driver does with the binary's steps (integrations/shared/cli-review-steps.mjs,
+// integrations/shared/cli-review-record.mjs): the engine runs in the harness with the binary's steps scripted; the
+// binary files the run itself (cli/crates/craft-store), so what is asserted here is what reaches the binary's start,
+// what the answer says, and whether the driver has the binary file an INCOMPLETE record — never a second one beside the
+// binary's own.
 import { afterAll, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { runEngine, withPlan } from './engine-harness.mjs'
-import { asBinaryFiling } from './logger-replay.mjs'
-import { repoKey } from './repo-key.mjs'
-import { fingerprint } from './run-record.mjs'
-import { reviewResult, verdictLine } from './rust-audit-verdict.mjs'
-import { cliDegraded } from './rust-audit-nested.mjs'
-import { limitInReport } from './limit-report.mjs'
+import { filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
+
+/** The first line under an answer's `## Verdict` heading, null when it has none. @param {unknown} report */
+const verdictLine = report => /^## Verdict[ \t]*\n+[ \t]*(\S.*)$/m.exec(String(report ?? ''))?.[1]?.trim() ?? null
 
 /** @type {string[]} */
 const made = []
@@ -42,8 +39,6 @@ const FINDINGS = [
   { severity: 'Low', file: 'src/lib.rs', line: 1, title: 'naming', ruleId: '', tier: 'unverified' },
 ]
 
-/** The engine's version, the one its record is filed under. */
-const VERSION = JSON.parse(fs.readFileSync(new URL('../claude-code/.claude-plugin/plugin.json', import.meta.url), 'utf8')).version
 /** The record as the binary says it filed it. */
 const FILED = { runDir: '', rejoin: false, lost: [], record: 'filed' }
 
@@ -69,13 +64,11 @@ const finished = (run, head, over = {}) => ({ exitCode: 0, stderr: '', stdout: J
 const startOf = engine => String(engine.calls.find(c => c.label === 'step:start')?.prompt)
 
 /**
- * One review of a one-commit repository whose binary is done at once, its filing replayed as the binary does it;
- * `args` add to the engine's.
+ * One review of a one-commit repository whose binary is done at once; `args` add to the engine's.
  * @param {{ args?: Record<string, unknown>, over?: Record<string, unknown> }} [o]
  */
 async function cliRun({ args = {}, over = {} } = {}) {
   const repo = tmp('craft-cli-repo-')
-  const store = tmp('craft-cli-store-')
   const runDir = tmp('craft-cli-run-')
   git(['init', '-q', '-b', 'feat/x'], repo)
   fs.writeFileSync(path.join(repo, 'lib.rs'), 'pub fn f() -> u8 { 1 }\n')
@@ -86,61 +79,29 @@ async function cliRun({ args = {}, over = {} } = {}) {
     args: { repo, craftBin: '/opt/craft', ...args },
     script: { 'step:locate': { exitCode: 0, stdout: 'root=/opt/plugin\n', stderr: '' }, 'step:start': finished(runDir, first, over) },
   })
-  const depth = typeof args['depth'] === 'string' ? args['depth'] : 'full'
-  await asBinaryFiling([[doneStep(runDir, first, over), 0]], { repo, store, craftVersion: VERSION, depth, strict: args['strict'] === true })
-  const lines = fs
-    .readFileSync(path.join(store, 'index.jsonl'), 'utf8')
-    .trim()
-    .split('\n')
-    .map(l => JSON.parse(l))
-  return { repo, store, first, engine, lines, runDir }
+  return { repo, first, engine, runDir }
 }
 
-test('a finished review files one record under the branch and head it started on', async () => {
-  const { repo, first, engine, lines } = await cliRun()
+test('a finished review is filed by the binary alone: the driver has nothing filed', async () => {
+  const { engine } = await cliRun()
   assert.deepEqual(
     engine.calls.map(c => c.label),
     ['step:locate', 'step:start'],
-    'the binary filed it: no logger agent',
+    'the binary filed it: no filing step',
   )
-  assert.equal(lines.length, 1)
-  assert.deepEqual([lines[0]?.['name'], lines[0]?.['kind'], lines[0]?.['verdict'], lines[0]?.['nested']], ['review', 'workflow', 'Block', false])
-  assert.deepEqual([lines[0]?.['branch'], lines[0]?.['head']], ['feat/x', first])
-  assert.equal(lines[0]?.['project'], repoKey(repo))
   assert.ok(!engine.logs.some(l => /telemetry/.test(l)), engine.logs.join('\n'))
-})
-
-test('the record carries the findings by severity, a ledger row each and the uncovered files', async () => {
-  const { store, runDir } = await cliRun({ args: { depth: 'light' } })
-  const file = fs.readdirSync(store).find(f => f.endsWith('.json'))
-  const rec = JSON.parse(fs.readFileSync(path.join(store, String(file)), 'utf8'))
-  assert.equal(rec.findings.total, 2)
-  assert.deepEqual([rec.findings.bySeverity.High, rec.findings.bySeverity.Low], [1, 1])
-  assert.deepEqual(
-    rec.ledger.map((/** @type {Record<string, unknown>} */ r) => [r['severity'], r['file'], r['line'], r['title'], r['tier']]),
-    FINDINGS.map(f => [f.severity, f.file, f.line, f.title, f.tier]),
-  )
-  assert.ok(
-    rec.ledger.every((/** @type {Record<string, unknown>} */ r) => /^[0-9a-f]{8}$/.test(String(r['fp']))),
-    "each row is fingerprinted as review's are",
-  )
-  assert.deepEqual([rec.uncoveredFiles, rec.notRun, rec.base, rec.depth], [['app.py'], [], 'origin/main', 'light'])
-  assert.equal(rec.cliRun, runDir, "the record names the binary's run directory, which a stopped part of the run names too")
 })
 
 test('the answer opens with a verdict block the report readers parse, naming why when nothing was reviewed', async () => {
   const red = await cliRun()
   assert.equal(verdictLine(red.engine.report), '⛔ Block')
-  assert.equal(reviewResult('d', red.engine.report).verdict, 'Block')
   const why = '⚠️ INCOMPLETE — NOTHING WAS REVIEWED — none of the 1 changed file(s) match a supported language profile (this engine reviews Rust only)'
   const none = await cliRun({ over: { verdict: 'INCOMPLETE (no language profile)', line: why, findings: [], uncovered: ['main.py'] } })
   assert.equal(verdictLine(none.engine.report), why, "the binary's own line, not a bare INCOMPLETE")
-  assert.equal(none.lines[0]?.['verdict'], 'INCOMPLETE (no language profile)')
   const partial =
     'Approve (PARTIAL COVERAGE) — 1 changed file(s) matched no language profile and were NOT reviewed (app.py): this verdict covers only the files the Rust profile reviewed'
   const some = await cliRun({ over: { verdict: 'Approve (PARTIAL COVERAGE)', line: partial, findings: [] } })
   assert.equal(verdictLine(some.engine.report), `⚠️ ${partial}`)
-  assert.equal(reviewResult('d', some.engine.report).verdict, 'Warning', 'a partial coverage voids a green verdict')
 })
 
 test("the caller's depth reaches `craft review start`; without one the binary's default stands", async () => {
@@ -148,56 +109,45 @@ test("the caller's depth reaches `craft review start`; without one the binary's 
   assert.match(startOf(light.engine), /review start --cwd '[^']+' --depth light --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
   const none = await cliRun()
   assert.doesNotMatch(startOf(none.engine), /--depth/)
-  const file = fs.readdirSync(none.store).find(f => f.endsWith('.json'))
-  assert.equal(JSON.parse(fs.readFileSync(path.join(none.store, String(file)), 'utf8')).depth, 'full', 'the record names the depth the binary ran at')
 })
 
-test('a binary fetch the usage limit stopped files the limit as its cause (realm @nick/craft, node #638)', async () => {
-  const run = await runEngine('review', {
-    args: {},
-    script: { 'step:resolve': { limit: "You've hit your weekly limit" }, 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
-  })
-  assert.deepEqual(filedNotRun(run), ['the craft binary did not finish the run', 'stopped: the usage limit was reached'])
-})
-
-test('a plugin-root check the usage limit stopped files the limit; a fetch that plainly failed files the start (realm @nick/craft, node #638)', async () => {
+test('a binary its fetch or its root check never got files nothing, whatever stopped it, and says so (realm @nick/craft, node #551)', async () => {
+  const limited = await runEngine('review', { args: {}, script: { 'step:resolve': { limit: "You've hit your weekly limit" } } })
   const root = await runEngine('review', {
     args: { craftBin: '/opt/craft', craftRoot: '/plugin' },
-    script: { 'step:root': { limit: "You've hit your weekly limit" }, 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    script: { 'step:root': { limit: "You've hit your weekly limit" } },
   })
-  assert.deepEqual(filedNotRun(root), ['the craft binary did not finish the run', 'stopped: the usage limit was reached'])
   const fetch = await runEngine('review', {
     args: {},
-    script: {
-      'step:resolve': { exitCode: 1, stdout: '', stderr: 'craft-bin: no released craft binary for freebsd/x64' },
-      'log-run': { ok: true, output: ['wrote /store/r.json'] },
-    },
+    script: { 'step:resolve': { exitCode: 1, stdout: '', stderr: 'craft-bin: no released craft binary for freebsd/x64' } },
   })
-  assert.deepEqual(filedNotRun(fetch), ['the craft binary did not finish the run', 'stopped: the run could not start or resume'])
+  for (const run of [limited, root, fetch]) {
+    assert.equal(filedUnfinished(run), null)
+    assert.ok(run.report.includes('No run record was filed: the craft binary that files it was never got.'), run.report)
+  }
 })
 
-test('a run the binary never finished files an INCOMPLETE record without a reviewed head', async () => {
+test('a run the binary never started has its INCOMPLETE record filed by the binary, keyed to the repository given', async () => {
   const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft' },
-    script: { 'step:start': { exitCode: 1, stdout: '', stderr: 'craft: no base' }, 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    args: { craftBin: '/opt/craft', repo: '/work/repo' },
+    script: {
+      'step:start': { exitCode: 1, stdout: '', stderr: 'craft: no base' },
+      'step:unfinished': { exitCode: 0, stdout: '{"filed":true,"lost":[]}', stderr: '' },
+    },
   })
-  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
-  assert.deepEqual(
-    [rec.name, rec.verdict, rec.notRun],
-    ['review', 'INCOMPLETE', ['the craft binary did not finish the run', 'stopped: the run could not start or resume']],
-  )
-  assert.ok(!run.calls.some(c => c.label.startsWith('checkpoint')), 'no checkpoint: the binary read no diff')
+  const filed = filedUnfinished(run)
+  assert.deepEqual([filed?.kind, filed?.['cwd'], filed?.['cause'], filed?.['run']], ['review', '/work/repo', 'start', undefined])
 })
 
 test('a record the binary could not file is said after the verdict block, which still parses, with how to file it again', async () => {
-  const failed = { runDir: '/store/.partial/run-A', rejoin: false, lost: ['the run record — craft-log-run FAILED: boom'], record: 'failed' }
+  const failed = { runDir: '/store/.partial/run-A', rejoin: false, lost: ['the run record — the store refused the write: boom'], record: 'failed' }
   const run = await runEngine('review', {
     args: { craftBin: '/opt/craft' },
     script: { 'step:locate': { exitCode: 0, stdout: 'root=/opt/plugin\n', stderr: '' }, 'step:start': finished('/tmp/run-x', 'abc1234', { filing: failed }) },
   })
   assert.equal(verdictLine(run.report), '⛔ Block')
   assert.match(run.report, /read that file for the findings \(run \/tmp\/run-x\)\.\n\n## Findings\n\n(- .*\n)+\n## ⚠️ Telemetry lost\n/)
-  assert.match(run.report, /- the run record — craft-log-run FAILED: boom/)
+  assert.match(run.report, /- the run record — the store refused the write: boom/)
   assert.match(run.report, /The run record can be filed again: the Workflow `craft:review run=\/tmp\/run-x`/)
   assert.deepEqual(
     run.calls.map(c => c.label),
@@ -215,68 +165,6 @@ test('a finished run whose binary reported no filing says its record is missing,
   assert.match(run.report, /- the run record — the craft binary reported no telemetry write/)
 })
 
-test("a re-review round files its round, the binary's ledger with each row's disposition and how it built on the last", async () => {
-  const ledger = [
-    {
-      file: 'src/lib.rs',
-      line: 4,
-      symbol: '',
-      severity: 'High',
-      tier: 'confirmed',
-      disposition: 'open',
-      source: 'errors',
-      ruleId: 'RS-Y',
-      title: 'Y',
-      why: 'w — fix incomplete: still',
-      toolRule: 'clippy::a',
-      sources: ['clippy', 'errors'],
-    },
-    {
-      file: 'src/lib.rs',
-      line: 1,
-      symbol: '',
-      severity: 'High',
-      tier: 'confirmed',
-      disposition: 'closed',
-      source: 'errors',
-      ruleId: 'RS-X',
-      title: 'X',
-      why: 'resolved in round 2',
-    },
-  ]
-  const reReview = { chained: true, priorRound: 1, scope: 'fixes', resolved: 1, stillOpen: 1 }
-  const { store, lines } = await cliRun({ over: { findings: [], round: 2, ledger, reReview } })
-  const file = fs.readdirSync(store).find(f => f.endsWith('.json'))
-  const rec = JSON.parse(fs.readFileSync(path.join(store, String(file)), 'utf8'))
-  assert.deepEqual([rec.round, lines[0]?.['round'], rec.findings.total], [2, 2, 0])
-  assert.deepEqual(
-    rec.ledger.map((/** @type {Record<string, unknown>} */ r) => [r['ruleId'], r['disposition'], r['why']]),
-    ledger.map(r => [r.ruleId, r.disposition, r.why]),
-  )
-  assert.ok(rec.ledger.every((/** @type {Record<string, unknown>} */ r) => /^[0-9a-f]{8}$/.test(String(r['fp']))))
-  assert.deepEqual(rec.reReview, reReview)
-  assert.deepEqual(
-    [rec.ledger[0].toolRule, rec.ledger[0].sources, 'toolRule' in rec.ledger[1]],
-    ['clippy::a', ['clippy', 'errors'], false],
-    "a tool's rule and the sources ride the ledger as the engine's do",
-  )
-})
-
-test('a round over the fix commits alone files lensScope delta, which the external-findings matcher does not count as coverage', async () => {
-  const delta = await cliRun({ over: { round: 2, lensScope: 'delta' } })
-  const full = await cliRun()
-  // What the matcher (cargo xtask match-external-findings, cli/xtask/src/external/runs.rs) selects a run by and reads
-  // its scope from: the review's name, the project key and `lensScope`.
-  /** @param {{ store: string, repo: string }} r */
-  const recOf = r => {
-    const file = fs.readdirSync(r.store).find(f => f.endsWith('.json'))
-    const rec = JSON.parse(fs.readFileSync(path.join(r.store, String(file)), 'utf8'))
-    return [['review', 'cli-review'].includes(rec.name), rec.project === repoKey(r.repo), rec.lensScope]
-  }
-  assert.deepEqual(recOf(delta), [true, true, 'delta'])
-  assert.deepEqual(recOf(full), [true, true, 'full'], 'a first round, or a full re-scan, covers the whole diff')
-})
-
 test('fresh, delta and fullEvery reach `craft review start`; the binary picks the round to build on; a bad one runs nothing', async () => {
   const chained = await cliRun({ args: { fresh: true, fullEvery: 0 } })
   assert.match(startOf(chained.engine), /review start --cwd '[^']+' --fresh --full-every 0 --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
@@ -290,19 +178,14 @@ test('fresh, delta and fullEvery reach `craft review start`; the binary picks th
   assert.match(startOf(lightDelta.engine), /review start --cwd '[^']+' --depth light --fresh --delta --full-every 0 --extra-lenses 'off' --record-root/m)
   const plain = await cliRun()
   assert.doesNotMatch(startOf(plain.engine), /--fresh|--delta|--full-every/)
-  const file = fs.readdirSync(plain.store).find(f => f.endsWith('.json'))
-  assert.equal(JSON.parse(fs.readFileSync(path.join(plain.store, String(file)), 'utf8')).round, 1, 'a binary that names no round files round 1')
   for (const bad of [{ fullEvery: -1 }, { fullEvery: 'often' }, { fresh: 'yes' }, { delta: 'yes' }]) {
-    const run = await runEngine('review', { args: { craftBin: '/opt/craft', ...bad }, script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } } })
-    assert.match(run.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: (fullEvery|fresh|delta)=.* Nothing ran\.$/, run.report)
-    assert.deepEqual(
-      run.calls.map(c => c.label),
-      ['log-run'],
-    )
+    const run = await runEngine('review', { args: { craftBin: '/opt/craft', ...bad }, script: {} })
+    assert.match(run.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: (fullEvery|fresh|delta)=.* Nothing ran\.$/m, run.report)
+    assert.deepEqual(run.calls, [])
   }
 })
 
-test("strict and the launcher's priorDecisions reach `craft review start`, the list on its stdin; the record keeps the memory and strict", async () => {
+test("strict and the launcher's priorDecisions reach `craft review start`, the list on its stdin", async () => {
   const rejected = [{ kind: 'decision', title: "it's fine", body: 'line one\nline two', scope: 'src', commit: 'abc1234' }]
   const memory = { source: 'none', count: 0, why: 'no memory configured (backend none)', backend: 'none', passed: 1, added: 1 }
   const run = await cliRun({ args: { strict: true, priorDecisions: rejected }, over: { memory, strict: true } })
@@ -312,16 +195,13 @@ test("strict and the launcher's priorDecisions reach `craft review start`, the l
     /review start --cwd '[^']+' --strict --record-root '\/opt\/plugin' --record '[^']+' --paged --prior-decisions - <<'CRAFT_PRIOR_DECISIONS'\n.*\nCRAFT_PRIOR_DECISIONS$/m,
   )
   assert.deepEqual(JSON.parse(String(/<<'CRAFT_PRIOR_DECISIONS'\n(.*)\n/.exec(prompt)?.[1])), rejected, 'the list reaches the binary whole, one line of JSON')
-  const file = fs.readdirSync(run.store).find(f => f.endsWith('.json'))
-  const rec = JSON.parse(fs.readFileSync(path.join(run.store, String(file)), 'utf8'))
-  assert.deepEqual([rec.memory, rec.strict], [memory, true])
   const plain = await cliRun()
   assert.doesNotMatch(startOf(plain.engine), /--strict|--prior-decisions/)
   const bad = await runEngine('review', {
     args: { craftBin: '/opt/craft', strict: 'yes' },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    script: {},
   })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: strict="yes" is not true or false\. Nothing ran\.$/, bad.report)
+  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: strict="yes" is not true or false\. Nothing ran\.$/m, bad.report)
 })
 
 test('allLenses reaches `craft review start` as --all-lenses only when true; anything but a boolean is refused', async () => {
@@ -331,9 +211,9 @@ test('allLenses reaches `craft review start` as --all-lenses only when true; any
   assert.doesNotMatch(startOf(off.engine), /--all-lenses/)
   const bad = await runEngine('review', {
     args: { craftBin: '/opt/craft', allLenses: 'yes' },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    script: {},
   })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: allLenses="yes" is not true or false\. Nothing ran\.$/, bad.report)
+  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: allLenses="yes" is not true or false\. Nothing ran\.$/m, bad.report)
 })
 
 test('unitScope reaches `craft review start` as --unit-scope only when true; anything but a boolean is refused', async () => {
@@ -343,9 +223,9 @@ test('unitScope reaches `craft review start` as --unit-scope only when true; any
   assert.doesNotMatch(startOf(off.engine), /--unit-scope/)
   const bad = await runEngine('review', {
     args: { craftBin: '/opt/craft', unitScope: 'yes' },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    script: {},
   })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: unitScope="yes" is not true or false\. Nothing ran\.$/, bad.report)
+  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: unitScope="yes" is not true or false\. Nothing ran\.$/m, bad.report)
 })
 
 test('extraLenses reaches `craft review start` as --extra-lenses: a list joined, false or [] as off, absent as nothing', async () => {
@@ -359,9 +239,9 @@ test('extraLenses reaches `craft review start` as --extra-lenses: a list joined,
   assert.doesNotMatch(startOf(plain.engine), /--extra-lenses/, 'absent: the binary decides, discovering on a light pass')
   const bad = await runEngine('review', {
     args: { craftBin: '/opt/craft', extraLenses: { a: 1 } },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    script: {},
   })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: extraLenses=\{"a":1\} is not a list of agent names\. Nothing ran\.$/, bad.report)
+  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: extraLenses=\{"a":1\} is not a list of agent names\. Nothing ran\.$/m, bad.report)
 })
 
 test('gate=false starts the binary with --no-gate, so no tool builds the branch; any other value is refused', async () => {
@@ -369,11 +249,11 @@ test('gate=false starts the binary with --no-gate, so no tool builds the branch;
   assert.match(startOf(off.engine), /review start --cwd '[^']+' --no-gate --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
   const on = await cliRun({ args: { gate: true } })
   assert.doesNotMatch(startOf(on.engine), /--no-gate/)
-  const bad = await runEngine('review', { args: { craftBin: '/opt/craft', gate: 'off' }, script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } } })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: gate="off" is not true or false\. Nothing ran\.$/, bad.report)
+  const bad = await runEngine('review', { args: { craftBin: '/opt/craft', gate: 'off' }, script: {} })
+  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: gate="off" is not true or false\. Nothing ran\.$/m, bad.report)
 })
 
-test('comment reaches `craft review start` as --comment; the record keeps the sorting, the fingerprinted contradictions and what was posted, and the answer says what landed', async () => {
+test('comment reaches `craft review start` as --comment, and the answer says what landed', async () => {
   const key = { file: 'src/lib.rs', symbol: 'fn f', ruleId: '', title: 'f returns 1 where 0 is claimed' }
   const sorting = {
     defect: 1,
@@ -396,10 +276,6 @@ test('comment reaches `craft review start` as --comment; the record keeps the so
   }
   const run = await cliRun({ args: { comment: true }, over: { sorting, memoryContradictions, prComments } })
   assert.match(startOf(run.engine), /review start --cwd '[^']+' --comment --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
-  const file = fs.readdirSync(run.store).find(f => f.endsWith('.json'))
-  const rec = JSON.parse(fs.readFileSync(path.join(run.store, String(file)), 'utf8'))
-  assert.deepEqual([rec.sorting, rec.prComments], [sorting, prComments])
-  assert.deepEqual(rec.memoryContradictions, { ...memoryContradictions, findings: [{ fp: fingerprint(key), ...item }] }, 'fingerprinted as the ledger rows are')
   assert.match(
     run.engine.report,
     /\n\n⚠️ PR comments: 0 of 1 defect\(s\) posted, 0 already on the PR — gh pr view failed: HTTP 401\.\n\nDoubtful: 1 finding\(s\) held back from the PR/,
@@ -409,9 +285,9 @@ test('comment reaches `craft review start` as --comment; the record keeps the so
   assert.doesNotMatch(plain.engine.report, /PR comments|Doubtful/)
   const bad = await runEngine('review', {
     args: { craftBin: '/opt/craft', comment: 'yes' },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    script: {},
   })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: comment="yes" is not true or false\. Nothing ran\.$/, bad.report)
+  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: comment="yes" is not true or false\. Nothing ran\.$/m, bad.report)
 })
 
 // A submit whose output the driver could not read may still have finished the run and filed its record
@@ -444,12 +320,8 @@ const statusSays = ({ record, lost = [], finished = true }, done) => {
   }
   return { exitCode: 0, stderr: '', stdout: JSON.stringify(status) }
 }
-/** The `notRun` of the INCOMPLETE record the driver filed. @param {{ calls: Array<{ label: string, prompt: string }> }} run @returns {unknown} */
-const filedNotRun = run => {
-  /** @type {{ notRun?: unknown } | null} */
-  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
-  return rec?.notRun
-}
+/** The cause of the INCOMPLETE record the driver had the binary file. @param {{ calls: import('./engine-harness.mjs').Call[] }} run @returns {unknown} */
+const filedCause = run => filedUnfinished(run)?.['cause']
 
 /** @param {Record<string, unknown>} script */
 const lostSubmit = script =>
@@ -460,7 +332,7 @@ const lostSubmit = script =>
       'step:start': { exitCode: 0, stderr: '', stdout: JSON.stringify({ run: '/tmp/run-x', done: false, phase: 'lenses', tasks: [TASK] }) },
       lens: 'done',
       'step:submit:1': { exitCode: 0, stderr: '', stdout: 'Error: the output was cut' },
-      'log-run': { ok: true, output: ['wrote /store/r.json'] },
+      'step:unfinished': { exitCode: 0, stdout: '{"filed":true,"lost":[]}', stderr: '' },
       ...script,
     },
   })
@@ -494,13 +366,13 @@ test("a lost submit whose finished run's record did not land has it filed again 
     'step:status': statusSays({ record: 'failed', lost: failed.lost }, true),
     'step:refile': { exitCode: 124, stdout: '', stderr: '' },
   })
-  assert.ok(!cut.calls.some(c => c.label === 'log-run'), 'no INCOMPLETE record of a run the binary finished')
+  assert.ok(!cut.calls.some(c => c.label === 'step:unfinished'), 'no INCOMPLETE record of a run the binary finished')
   assert.equal(verdictLine(cut.report), '⛔ Block')
   assert.match(cut.report, /- the run record — node is not on the PATH/)
   assert.match(cut.report, /The run record can be filed again/)
 })
 
-test('a lost submit whose run the binary did not finish is filed INCOMPLETE by the driver, as before', async () => {
+test('a lost submit whose run the binary did not finish has its INCOMPLETE record filed by the binary, from its directory', async () => {
   // Where it stood is the binary's to say: the phase its status names, nothing when it says none (realm @nick/craft, node #479).
   for (const [status, at] of /** @type {Array<[unknown, string]>} */ ([
     [statusSays({ record: 'none', finished: false }, false), ' (the binary reports phase verify)'],
@@ -509,10 +381,11 @@ test('a lost submit whose run the binary did not finish is filed INCOMPLETE by t
     const run = await lostSubmit({ 'step:status': status })
     assert.deepEqual(
       run.calls.map(c => c.label),
-      ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status', 'log-run'],
+      ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status', 'step:unfinished'],
     )
     assert.ok(run.report.includes(`review stopped${at}: the command printed no JSON`), run.report)
-    assert.deepEqual(filedNotRun(run), ['the craft binary did not finish the run', 'stopped: a step of the binary was lost'], 'an unreadable step is the cause')
+    assert.equal(filedCause(run), 'step', 'an unreadable step is the cause')
+    assert.equal(filedUnfinished(run)?.['run'], '/tmp/run-x', 'filed from the run directory')
   }
 })
 
@@ -521,7 +394,7 @@ test('a submit the usage limit stopped files the limit as its cause (realm @nick
     'step:submit:1': { limit: "You've hit your weekly limit" },
     'step:status': statusSays({ record: 'none', finished: false }, false),
   })
-  assert.deepEqual(filedNotRun(run), ['the craft binary did not finish the run', 'stopped: the usage limit was reached'])
+  assert.equal(filedCause(run), 'limit')
 })
 
 test('a lost submit whose run the binary finished without keeping its finished step says so, and files no INCOMPLETE record', async () => {
@@ -615,7 +488,7 @@ test('a finished run read only briefly, whose record did not land, has it filed 
   assert.doesNotMatch(run.report, /Telemetry lost/)
   asked = 0
   const still = await lostSubmit({ 'step:status': cutStatus(), 'step:brief': briefSays('failed'), 'step:refile': { exitCode: 124, stdout: '', stderr: '' } })
-  assert.ok(!still.calls.some(c => c.label === 'log-run'), 'no INCOMPLETE record of a run the binary finished')
+  assert.ok(!still.calls.some(c => c.label === 'step:unfinished'), 'no INCOMPLETE record of a run the binary finished')
   assert.match(still.report, /## ⚠️ Telemetry lost\n/)
   assert.match(still.report, /The run record can be filed again/)
 })
@@ -636,7 +509,7 @@ for (const brief of [false, true])
     assert.match(run.report, /The run record can be filed again/)
     assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
     assert.equal(run.calls.filter(c => c.label === 'step:brief').length, brief ? 2 : 0)
-    assert.ok(!run.calls.some(c => c.label === 'log-run'))
+    assert.ok(!run.calls.some(c => c.label === 'step:unfinished'))
   })
 
 test('a lost submit whose status the service agent returned empty or not at all is asked in brief, and files no INCOMPLETE twin', async () => {
@@ -644,13 +517,13 @@ test('a lost submit whose status the service agent returned empty or not at all 
     const run = await lostSubmit({ 'step:status': status, 'step:brief': briefSays('filed') })
     const labels = run.calls.map(c => c.label)
     assert.equal(labels.at(-1), 'step:brief', 'the brief status asked after the unread one')
-    assert.ok(!labels.includes('log-run'), 'one record, the binary’s: none filed by the driver')
+    assert.ok(!labels.includes('step:unfinished'), 'one record, the binary’s: none filed by the driver')
     assert.equal(verdictLine(run.report), '⛔ Block — 1 High')
     assert.doesNotMatch(run.report, /did not finish the run|INCOMPLETE/)
   }
 })
 
-test('a run read only briefly keeps what a parent reads a weaker run by: degraded notes, the stop and the worktree', async () => {
+test('a run read only briefly keeps what says it ran weaker: degraded notes, the stop and the worktree', async () => {
   const note = 'round 1: 2 task(s) on `rust-reviewer` ran on the default agent type instead, without its rubric (no type) — the report says so'
   const run = await lostSubmit({
     'step:status': cutStatus(),
@@ -664,8 +537,8 @@ test('a run read only briefly keeps what a parent reads a weaker run by: degrade
     }),
   })
   assert.match(run.report, /⚠️ Degraded: /)
-  assert.deepEqual(cliDegraded(run.report), [{ agent: 'rust-reviewer', count: 2, error: 'no type' }])
-  assert.match(limitInReport(run.report), /limit/i)
+  assert.ok(run.report.includes(`- ${note}`), run.report)
+  assert.match(run.report, /stopped: usage limit reached \(You've hit your session limit · resets 5pm\)/)
   assert.match(run.report, /reviewed in craft's own worktree \/w\./)
   assert.match(run.report, /⚠️ PR comments: 1 of 2 defect\(s\) posted/)
   assert.match(run.report, /Doubtful: 1 finding\(s\) held back/)
@@ -692,14 +565,4 @@ test('a run read only briefly whose re-file is read whole ends as the binary fin
   )
   assert.doesNotMatch(run.report, /not read back|Telemetry lost/)
   assert.match(run.report, /## Findings\n/)
-})
-
-test('a run confined to a path files that path, which the pre-PR check reads to tell it from a review of the whole change', async () => {
-  /** @param {{ store: string }} r */
-  const recordOf = r => {
-    const file = fs.readdirSync(r.store).find(f => f.endsWith('.json'))
-    return JSON.parse(fs.readFileSync(path.join(r.store, String(file)), 'utf8'))
-  }
-  assert.equal(recordOf(await cliRun({ over: { path: 'cli/a' } })).path, 'cli/a')
-  assert.equal(recordOf(await cliRun({ over: { path: null } })).path, '', 'the whole change')
 })

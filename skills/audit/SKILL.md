@@ -53,7 +53,7 @@ audit hands out one agent per **dimension**, each over the whole audited scope a
   directories and their cycles, dead-code the functions no caller outside a test file calls, and
   test-health those no test file calls — counts and short lists, leads to confirm in the code;
   without it, the prompt says so and the agent builds its picture itself;
-- with Rust, those `rust-audit` runs: **rust-security** (cargo-audit, cargo-deny, cargo-geiger, on
+- with Rust: **rust-security** (cargo-audit, cargo-deny, cargo-geiger, on
   the `craft:rust-security-scanner` agent), **rust-miri** (only when an audited file holds `unsafe`, on
   `craft:rust-miri`), **rust-semver** (only for a library crate meant for publishing),
   **rust-build-matrix**, **rust-deps**, **rust-unused-crates** (each candidate goes to a verifier
@@ -100,8 +100,6 @@ the configured store depends on that host. In particular, direct OpenCode uses i
 - Any language: one audit covers every profile the project's files fall under, in one run.
 - **Not** for a change: a branch or a PR goes to the `craft:review` workflow, which reads the
   diff and builds on earlier rounds.
-- **Not yet** for mutation testing or a per-crate review of a Rust workspace: those stay with
-  the `craft:rust-audit` workflow (mutation testing there is opt-in).
 
 ## Launch
 

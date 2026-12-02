@@ -22,6 +22,10 @@ pub const UNFINISHED: &str = "the craft binary did not finish the run";
 pub enum StopCause {
     /// The run could not be started or resumed.
     Start,
+    /// The account's usage limit was reached.
+    Limit,
+    /// The harness refused a command the driver ran the binary with.
+    Harness,
     /// The host could not run the tasks: not logged in, not in the run's checkout, or the process
     /// a delegated host hands its tasks to stopped answering.
     Host,
@@ -37,6 +41,8 @@ impl StopCause {
     pub const fn note(self) -> &'static str {
         match self {
             Self::Start => "stopped: the run could not start or resume",
+            Self::Limit => "stopped: the usage limit was reached",
+            Self::Harness => "stopped: the harness refused a service command",
             Self::Host => "stopped: the host could not run the tasks",
             Self::Step => "stopped: a step of the binary was lost",
             Self::Rounds => "stopped: the driver's round backstop was reached",
@@ -172,6 +178,8 @@ mod tests {
         assert_eq!(parity["unfinished"], json!(UNFINISHED));
         for (key, cause) in [
             ("start", StopCause::Start),
+            ("limit", StopCause::Limit),
+            ("harness", StopCause::Harness),
             ("host", StopCause::Host),
             ("step", StopCause::Step),
             ("rounds", StopCause::Rounds),

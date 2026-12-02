@@ -7,8 +7,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { filedRecord, runEngine } from './engine-harness.mjs'
-import { LENS_LABEL, RESOLVED, command, done, endedStatus, goingStatus, lens, logged, pending, ran, writes } from './audit-engine-script.mjs'
+import { filedUnfinished, runEngine } from './engine-harness.mjs'
+import { FILED, LENS_LABEL, RESOLVED, command, done, endedStatus, goingStatus, lens, logged, pending, ran, writes } from './audit-engine-script.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -28,7 +28,7 @@ const lostAfterLens = (submit, status, more = {}) =>
       [LENS_LABEL]: writes({}),
       'step:submit:1': submit,
       'step:status': status,
-      'log-run': { ok: true },
+      'step:unfinished': FILED,
       ...more,
     },
   })
@@ -84,12 +84,12 @@ test('a lost submit of a pass that left a finding unjudged reads INCOMPLETE from
   assert.deepEqual(logged(run), [])
 })
 
-test('a lost submit of a run still going stops it INCOMPLETE, filed under audit with the stop’s lines', async () => {
+test('a lost submit of a run still going stops it INCOMPLETE, filed by the binary from its directory with the stop’s cause', async () => {
   const run = await lostAfterLens(null, goingStatus(RUN))
   assert.match(run.report, /^## Audit\n\n⚠️ INCOMPLETE — audit stopped \(the binary reports the lens phase\): /)
-  const record = filedRecord(run)
-  assert.deepEqual([record?.name, record?.verdict], ['audit', 'INCOMPLETE'])
-  assert.deepEqual(record?.notRun, ['the craft binary did not finish the run', 'stopped: a step of the binary was lost'])
+  const filed = filedUnfinished(run)
+  assert.deepEqual([filed?.kind, filed?.['run'], filed?.['cause']], ['audit', RUN, 'step'])
+  assert.equal(command(run, 'step:unfinished'), `/b/craft audit unfinished --run '${RUN}' --cause 'step' --output-tokens 6000`)
 })
 
 test('a lost submit of a finished pass whose record did not land has it filed again', async () => {
@@ -104,17 +104,17 @@ test('a lost submit of a run the binary stopped on the limit ends stopped, filed
   assert.deepEqual(logged(run), [])
 })
 
-test('a resumed run with no repository named that stops files no record, and says why', async () => {
-  const run = await runEngine('audit', { args: { run: '/r/run-1' }, script: { 'step:resolve': RESOLVED, 'step:resume': null, 'log-run': { ok: true } } })
+test('a resumed run with no repository named that stops is filed from its directory, which names its repository', async () => {
+  const run = await runEngine('audit', { args: { run: '/r/run-1' }, script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:unfinished': FILED } })
   assert.match(run.report, /^## Audit\n\n⚠️ INCOMPLETE — audit stopped: .+\. The run is in \/r\/run-1\./)
-  assert.ok(run.report.includes("No run record was filed: the resumed run's repository is unknown"), run.report)
-  assert.deepEqual(logged(run), [])
+  assert.equal(filedUnfinished(run)?.['run'], '/r/run-1')
+  assert.equal(logged(run).length, 1)
 })
 
 test('run= on an audit its start cut short during the gate says to start a new one, and offers no resume', async () => {
   const run = await runEngine('audit', {
     args: { run: RUN },
-    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:status': goingStatus(RUN, { gateCut: true, tasks: [] }), 'log-run': { ok: true } },
+    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:status': goingStatus(RUN, { gateCut: true, tasks: [] }), 'step:unfinished': FILED },
   })
   assert.ok(run.report.includes('its start was cut short while the mechanical gate ran, so no lens ran'), run.report)
   assert.ok(run.report.includes('Start a new audit: launch `craft:audit` again without run=.'), run.report)

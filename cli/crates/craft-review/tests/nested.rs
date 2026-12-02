@@ -1,4 +1,4 @@
-//! A run a parent engine launched (`nested`, rust-audit's per-crate reviews) stays out of the
+//! A run a parent engine launched (`nested`, a per-crate review of its) stays out of the
 //! branch's chain of rounds: it builds on no earlier round and files none, so a second nested run
 //! of the same path is a first, whole review again.
 #![expect(

@@ -23,8 +23,7 @@ export default {
       ignoreBinaries: ['mkfifo'],
       entry: [
         'integrations/claude-code/src/*.js!',
-        // integrations/shared/craft-log-run.mjs (run by the engines through a shell line they build at runtime): not
-        // imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.
+        // The shipped Node entries: run, not imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.
         ...SHIPPED_NODE_ENTRIES.filter(p => !p.startsWith(PLUGIN)).map(p => `${p}!`),
         // Run by CI's quality-delta job and by hand (AGENTS.md, "Commands"): a signal, not a gate. CI-only
         // with every devDependency installed, so not a consumer-side entry (integrations/shared/shipped-entries.mjs).
@@ -55,14 +54,10 @@ export default {
         // Test infrastructure without a .test name: only tests reach it, by design.
         '!integrations/shared/engine-harness.mjs!',
         '!integrations/shared/sandbox-globals.mjs!',
-        '!integrations/shared/logger-replay.mjs!',
-        '!integrations/shared/binary-filing-replay.mjs!',
         '!integrations/shared/write-executable.mjs!',
-        // The launch-side memory reading the triage engine ran, kept for the tests of memory-recall.mjs's rules.
-        '!integrations/shared/memory-recall-launch.mjs!',
         // The scripted `craft audit` the audit engine's tests drive.
         '!integrations/shared/audit-engine-script.mjs!',
-        // The record-filing and stamp readers the tests read engines with; the gate's own are cli/xtask's.
+        // The stamp reader the tests read engines with; the gate's own is cli/xtask's.
         '!integrations/shared/workflow-version.mjs!',
       ],
       // pi supplies its TUI module to the extensions it loads (integrations/pi/pi-extension.mjs, integrations/pi/pi-tui.d.ts; realm

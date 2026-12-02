@@ -1,4 +1,4 @@
-//! The memory skill's record id (`skills/memory`, "Record shape"), as `integrations/shared/memory-record-id.mjs`
+//! The memory skill's record id (`skills/memory`, "Record shape"), as `memory-record-id.mjs` (the JavaScript the binary replaced)
 //! computes it: `<kind>-` and the first 10 hex characters of sha256 of `<kind>\n<title>\n<scope>`,
 //! the title trimmed, its inner whitespace collapsed and lower-cased, the scope without a leading
 //! `./` or a trailing `/` (realm @nick/craft, node #222). A legacy scope carrying a line is hashed
@@ -8,7 +8,7 @@
 use craft_store::js::JsStr;
 use sha2::{Digest, Sha256};
 
-/// A scope split from the line it carries, as `scopeLine` in `integrations/shared/memory-record-id.mjs`:
+/// A scope split from the line it carries, as `scopeLine` in `memory-record-id.mjs` (the JavaScript the binary replaced):
 /// `path:N` and `path:N-M` (earlier runs wrote such scopes; the line belongs in `line`, node #606)
 /// read as `path` and N, the start line; any other scope — one with a control character among
 /// them — as it is, trimmed, with line 0. Held to the JS by `content/parity/scope-line-cases.json`.
@@ -84,7 +84,7 @@ mod tests {
     }
 
     /// Ids and scope lines with JavaScript's whitespace — U+FEFF trimmed and collapsed, U+0085
-    /// kept — as `memoryRecordId` and `scopeLine` in `integrations/shared/memory-record-id.mjs`
+    /// kept — as `memoryRecordId` and `scopeLine` in `memory-record-id.mjs` (the JavaScript the binary replaced)
     /// give them for the same input (computed with Node).
     #[test]
     fn the_id_and_the_scope_line_trim_javascripts_whitespace() {

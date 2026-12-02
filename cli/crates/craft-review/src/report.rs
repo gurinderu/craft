@@ -341,8 +341,7 @@ fn in_verdict(state: &RunState) -> Vec<Value> {
 /// (the `prior decisions:` and `project rules:` notes the report lists under Notes — how many were
 /// given, set aside and raised again), what was refused, and the tools' finding titles. The finished
 /// step carries it (`memorySections`), so a parent engine that reads only the step's answer lifts
-/// each of its sections by heading (rust-audit's `liftPriorDecisionSections` and its memory line;
-/// realm @nick/craft, node #196).
+/// each of its sections by heading (realm @nick/craft, node #196).
 #[must_use]
 pub fn memory_sections(state: &RunState) -> String {
     let in_verdict = in_verdict(state);

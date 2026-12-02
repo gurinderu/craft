@@ -130,18 +130,31 @@ fn run_given(
     record: Option<crate::run::Recording>,
     w: &dyn craft_review::filing::Writer,
 ) -> (Js, tempfile::TempDir, Value) {
+    let repo = git_repo();
+    let (dir, step) = run_in(&c, repo.path(), degraded, record, w);
+    (c, dir, step)
+}
+
+/// [`run_given`] over the checkout `repo`, which outlives it.
+fn run_in(
+    c: &Js,
+    repo: &Path,
+    degraded: &[String],
+    record: Option<crate::run::Recording>,
+    w: &dyn craft_review::filing::Writer,
+) -> (tempfile::TempDir, Value) {
     let name = c.at("name").as_str().unwrap_or_default().to_owned();
-    let (repo, dir) = (git_repo(), tempfile::tempdir().unwrap());
-    let a = CaseAnswers::new(&c, None);
-    let mut opts = opts_of(&c, repo.path(), dir.path());
+    let dir = tempfile::tempdir().unwrap();
+    let a = CaseAnswers::new(c, None);
+    let mut opts = opts_of(c, repo, dir.path());
     opts.args.record = record;
     let mut step = start(&opts, w).unwrap();
     let mut s = state::load(dir.path()).unwrap();
-    s.seen = seen_of(&c);
+    s.seen = seen_of(c);
     state::save(dir.path(), &s).unwrap();
     for _ in 0..40 {
         if step["done"] == Value::Bool(true) {
-            return (c, dir, step);
+            return (dir, step);
         }
         let given = answers(dir.path(), &a);
         step = submit(
@@ -167,6 +180,7 @@ fn plan_of(step: &Value) -> Value {
 mod banners;
 mod halt;
 mod kept;
+mod late;
 mod pinned;
 mod recording;
 mod refile;

@@ -5,13 +5,12 @@
 // the binary and returns its small JSON verbatim; the prompts, schemas and answers themselves travel as files in the
 // run directory — each task's agent reads its prompt file and writes its answer file — so no model copies them.
 // The binary files the run's telemetry itself — a checkpoint as each of its phases ends, the record when the run
-// finishes, written by its own store writer byte for byte as integrations/shared/craft-log-run.mjs writes them (realm @nick/craft, nodes
-// #456, #539) — told by each submit what only the driver sees: the task agents dispatched and the output tokens spent. The
-// driver files only the record of a run the binary never finished (integrations/shared/cli-review-record.mjs); it gets the binary
-// and the plugin root as every kind's driver does (integrations/shared/cli-step-binary.mjs).
+// finishes, written by its own store writer (realm @nick/craft, nodes #456, #539, #551) — told by each submit what only
+// the driver sees: the task agents dispatched and the output tokens spent. The driver has the binary file only the
+// record of a run it never finished (integrations/shared/cli-review-record.mjs); it gets the binary and the plugin root
+// as every kind's driver does (integrations/shared/cli-step-binary.mjs).
 import { binAndRoot } from './cli-step-binary.mjs'
 import { servicePrompt, serveWith, serviceOf } from './cli-step-service.mjs'
-import { makeDefaultTypeFallback } from './service-agent.mjs'
 import { keptTasks, noteStep } from './cli-step-noted.mjs'
 import { cliRecorder } from './cli-review-record.mjs'
 import { finishedAnswer, resumeHint, stoppedAnswer, unreadAnswer } from './cli-review-verdict.mjs'
@@ -19,17 +18,16 @@ import { runClock } from './cli-review-clock.mjs'
 import { VALUE_REFUSED_CLASS, argumentProblem, viaName } from './cli-review-keys.mjs'
 import { readOptions } from './cli-review-options.mjs'
 import { MAX_ROUNDS, briefStatusCommand, commentCommand, startCommand, statusCommand, submitCommand } from './cli-review-commands.mjs'
-import { STOPPED, absolutePath, argumentRefused, hostLogOf, isObject, readStep } from './cli-review-step.mjs'
+import { STOPPED, argumentRefused, hostLogOf, isObject, readStep } from './cli-review-step.mjs'
 import { briefOf, endedOf, standingOf, statusUnreadable } from './cli-review-ended.mjs'
 import { harnessRefused, harnessStop } from './cli-review-refusal.mjs'
 import { gateAnswer, gateCommand, gateShell } from './cli-review-gate.mjs'
 import { dispatchTasks, stepRounds } from './cli-step-loop.mjs'
 import { pageCommand, readPaged, unreadRun } from './cli-review-paged.mjs'
 import { telemetryLostSection } from './review-coverage.mjs'
-import { argumentRefusal } from './run-record.mjs'
 import { normalizeArgs } from './workflow-args.mjs'
 import { runBudget } from './run-budget.mjs'
-import { UNKNOWN_COMPLETION, recoveryFailure, stopCause, stopNotRun, stopRead } from './cli-review-stop.mjs'
+import { UNKNOWN_COMPLETION, recoveryFailure, stopCause, stopRead } from './cli-review-stop.mjs'
 
 /** @typedef {import('./cli-review-options.mjs').Options} Options */
 /** @typedef {import('./cli-review-step.mjs').Step} Step */
@@ -175,41 +173,36 @@ export async function runCliReview(given, craftVersion) {
   const a = normalizeArgs(given.args, given.log)
   const sb = viaName(a['_via']) ? { ...given, budget: runBudget(undefined) } : given
   const problem = argumentProblem(a, readOptions)
-  if (problem) return refuse(sb, craftVersion, a, problem)
+  if (problem) return refuse(sb, craftVersion, problem)
   const o = /** @type {{ options: Options }} */ (readOptions(a)).options
   const { limit, service } = serviceOf(sb)
-  const one = oneStep(sb, o, craftVersion, serveWith(service, limit))
+  const serve = serveWith(service, limit)
+  const one = oneStep(sb, o, craftVersion, serve)
   if (one) return one
-  // The task agents counted for the binary's runtimeStats, and the binary's clock read off its steps for the record of
-  // a run it never finished.
+  // The task agents counted for the binary's runtimeStats, read off its steps.
   const clock = runClock()
-  const recorder = cliRecorder(sb, { craftVersion, repo: o.repo, run: o.run, depth: o.depth || 'full', strict: o.strict, via: o.via, service })
+  const recorder = cliRecorder(sb, { craftVersion, repo: o.repo, run: o.run, via: o.via, serve })
   const ending = await drive({ ...sb, limit, clock }, o, craftVersion, service, recorder)
-  if (!('stopped' in ending)) return endedAnswer(sb, ending, recorder, { craftVersion, via: o.via })
+  if (!('stopped' in ending)) return endedAnswer(sb, ending, recorder)
   sb.phase('Record')
-  // A resumed run whose resume ended before the binary named its repository, with none given, has no checkout to key
-  // a record to: filing it under the session's would put it in another repository's history.
-  const unkeyed = !!o.run && !recorder.keyed()
-  if (!unkeyed) await recorder.file({ verdict: 'INCOMPLETE', notRun: stopNotRun(ending.cause), runtimeStats: clock.stats() })
-  return withNotes(stoppedAnswer(ending.stopped), [
-    unkeyed ? "No run record was filed: the resumed run's repository is unknown (the resume ended before the binary named it, and no repo= was given)." : '',
-    recorder.notes(),
-  ])
+  // Filed from the run's directory when there is one: the binary keys it to the repository the run reviews.
+  await recorder.file(ending.cause)
+  return withNotes(stoppedAnswer(ending.stopped), [recorder.notes()])
 }
 
 /**
  * The answer of a run that did not stop short — finished, its last step lost, read only by its brief status, or an
  * argument its start refused — none of which is filed INCOMPLETE here.
  * @param {Sandbox} sb @param {Exclude<Ending, { stopped: string, cause: import('./cli-review-stop.mjs').StopCause }>} ending @param {Recorder} recorder
- * @param {{ craftVersion: string, via: string }} at @returns {Promise<string>}
+ * @returns {Promise<string>}
  */
-async function endedAnswer(sb, ending, recorder, at) {
+async function endedAnswer(sb, ending, recorder) {
   if ('finished' in ending) return withNotes(finishedAnswer(ending.finished), [recorder.settled(ending.finished)])
   if ('unknown' in ending) return withNotes(stoppedAnswer(ending.unknown), [UNKNOWN_COMPLETION, recorder.notes()])
   // Never an INCOMPLETE record of a run the binary finished: its record is said missing.
   if ('unrecorded' in ending) return withNotes(stoppedAnswer(`review lost the run's last step: ${ending.unrecorded}`), [recorder.missing(ending.unrecorded)])
   if ('unread' in ending) return withNotes(unreadAnswer(ending.unread), [unreadNotes(ending.unread, recorder)])
-  return refusedAnswer(sb, recorder, at, { why: ending.refused, cls: VALUE_REFUSED_CLASS })
+  return refusedAnswer(sb, recorder, { why: ending.refused, cls: VALUE_REFUSED_CLASS }, true)
 }
 
 /**
@@ -226,7 +219,7 @@ function unreadNotes(b, recorder) {
 /**
  * The gate alone (`gateOnly`): the binary got as for a review, then `craft review gate`, its answer the verdict block
  * and the gate's section. It opens no run, so nothing is filed: the parent that asked for it carries the gate in its own
- * record (rust-audit's `gate` dimension; realm @nick/craft, node #150).
+ * record (realm @nick/craft, node #150).
  * @param {Sandbox} sb @param {Options} o @param {string} craftVersion @param {Serve} serve @returns {Promise<string>}
  */
 async function gateAlone(sb, o, craftVersion, serve) {
@@ -311,35 +304,25 @@ function withNotes(answer, notes) {
 }
 
 /**
- * A refused argument: the logger the only agent, its record the engines' refusal (integrations/shared/run-record.mjs, argumentRefusal)
- * with the refusal's class in `notRun`, keyed to the repo given — the session's checkout when `repo` is itself the
- * refused argument, as the engines file theirs — then the answer saying what was refused.
- * @param {Sandbox} sb @param {string} craftVersion @param {Record<string, unknown>} a @param {{ why: string, cls: string }} problem
+ * A refused argument, before the binary was got: nothing is filed — the answer says what was refused and that no
+ * record was.
+ * @param {Sandbox} sb @param {string} craftVersion @param {{ why: string, cls: string }} problem
  * @returns {Promise<string>}
  */
-async function refuse(sb, craftVersion, a, { why, cls }) {
-  const via = viaName(a['_via']) ?? ''
-  const service = makeDefaultTypeFallback(
-    (/** @type {string} */ p, /** @type {Record<string, unknown>} */ opts) => sb.agent(p, opts),
-    sb.log,
-    () => false,
-  )
-  const recorder = cliRecorder(sb, { craftVersion, repo: absolutePath(a['repo']) ?? '', depth: 'full', strict: false, via, service })
-  return refusedAnswer(sb, recorder, { craftVersion, via }, { why, cls })
+async function refuse(sb, craftVersion, problem) {
+  return refusedAnswer(sb, cliRecorder(sb, { craftVersion, repo: '', serve: null }), problem, false)
 }
 
 /**
- * The refusal of an argument filed through `recorder` — the engines' refusal record, its class in `notRun` — then the
- * answer saying what was refused.
- * @param {Sandbox} sb @param {Recorder} recorder @param {{ craftVersion: string, via: string }} at
- * @param {{ why: string, cls: string }} problem @returns {Promise<string>}
+ * The refusal of an argument, filed by the binary when its start refused it (`byBinary`), its class in `notRun` — then
+ * the answer saying what was refused.
+ * @param {Sandbox} sb @param {Recorder} recorder @param {{ why: string, cls: string }} problem @param {boolean} byBinary
+ * @returns {Promise<string>}
  */
-async function refusedAnswer(sb, recorder, { craftVersion, via }, { why, cls }) {
-  const refused = argumentRefusal({ engine: 'review', why, notRun: [cls], craftVersion, outputTokens: sb.budget?.spent() ?? null, via })
+async function refusedAnswer(sb, recorder, { why, cls }, byBinary) {
   sb.phase('Record')
-  await recorder.refusal(refused.record)
-  const notes = recorder.notes()
-  return notes ? `${stoppedAnswer(why)}\n\n${notes}` : stoppedAnswer(why)
+  await recorder.refusal(cls, byBinary)
+  return withNotes(stoppedAnswer(why), [recorder.notes()])
 }
 
 /** @typedef {Sandbox & { limit: ReturnType<typeof import('./cli-review-limit.mjs').limitWatch>, clock: ReturnType<typeof runClock> }} Watched */
@@ -364,8 +347,6 @@ async function drive(sb, o, craftVersion, service, recorder) {
   if ('error' in started) return openingLost(sb, o, where.bin, serve, recorder, started)
   // The record is keyed to the repository the run reviews, which the binary names: a resumed run's, and a start's that
   // reviews elsewhere than the checkout given — craft's own worktree of the PR given (realm @nick/craft, node #517).
-  const reviews = started.step.repo
-  if (reviews && (o.run || reviews !== o.repo)) recorder.keyTo(reviews)
   sb.clock.observe(started.step)
   recorder.heard(started.step)
   return rounds(sb, where.bin, started.step, serve, recorder)
@@ -429,13 +410,13 @@ async function opening(sb, o, craftVersion, serve, where) {
 
 /**
  * The plugin root the run is filed through, handed to the recorder, and why none was located when it was not.
- * @param {Watched} sb @param {{ root: string, recordRoot?: string, note?: string }} where @param {Recorder} recorder
+ * @param {Watched} sb @param {{ bin: string, root: string, recordRoot?: string, note?: string }} where @param {Recorder} recorder
  * @returns {string}
  */
 function filedRoot(sb, where, recorder) {
   if (where.note) sb.log(where.note)
   const root = where.recordRoot || where.root
-  recorder.at(root)
+  recorder.at(root, where.bin)
   return root
 }
 

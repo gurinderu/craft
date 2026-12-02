@@ -19,6 +19,8 @@ fn current(file: &Path) -> Result<Option<String>, StoreError> {
 pub(super) fn replay(store: &Path, intent: &Obj) -> Result<bool, StoreError> {
     let file = named(store, intent.text("file")?)?;
     mark_finalizing(store, intent.text("finalizing")?)?;
+    #[cfg(test)]
+    super::crash_after("marker");
     let text = intent.text("record")?;
     let record = object(text)?;
     let before = intent.get("before").and_then(Js::as_str);
@@ -28,9 +30,13 @@ pub(super) fn replay(store: &Path, intent: &Obj) -> Result<bool, StoreError> {
             return Ok(false);
         }
         publish(&file, text, before.is_some())?;
+        #[cfg(test)]
+        super::crash_after("detail");
     }
     let row = Js::Obj(crate::record::index_projection(&record)).compact();
     super::super::replace_index_row_locked(store, &record, &row)?;
+    #[cfg(test)]
+    super::crash_after("index");
     sync(&store.join("index.jsonl"))?;
     sync(store)?;
     for proof in intent.get("proofs").and_then(Js::as_arr).unwrap_or(&[]) {
@@ -45,6 +51,8 @@ pub(super) fn replay(store: &Path, intent: &Obj) -> Result<bool, StoreError> {
             true,
         )?;
         sync(store)?;
+        #[cfg(test)]
+        super::crash_after("proof");
     }
     Ok(true)
 }

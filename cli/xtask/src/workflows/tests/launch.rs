@@ -77,10 +77,9 @@ fn the_shipped_engines_launch_only_under_the_prefix_and_every_engine_that_launch
         }
         kinds.extend(found.iter().map(|s| s.kind));
     }
-    assert!(
-        kinds.contains(&SiteKind::Launcher) && kinds.contains(&SiteKind::Agent),
-        "{kinds:?}"
-    );
+    // No shipped engine nests a workflow since the Rust audit went: the launcher's sites
+    // are held by the fixtures of `shapes.rs` and `edges.rs`.
+    assert!(kinds.contains(&SiteKind::Agent), "{kinds:?}");
     assert_eq!(problems(&engines(), &known).1, Vec::<String>::new());
 }
 
@@ -101,5 +100,7 @@ fn each_engine_launch_site_broken_alone_is_red_at_its_own_line() {
             n += 1;
         }
     }
-    assert!(n >= 10, "only {n} engine sites falsified");
+    // The service agent's two launches in each of the three engines that drive the binary; a task's agent is the
+    // binary's launch plan (`plannedAgentType`), named by no literal in the engine.
+    assert!(n >= 6, "only {n} engine sites falsified");
 }

@@ -84,7 +84,7 @@ function fakeCtx() {
 
 /** The four Rust lens agents, closed as the review-task agent is (realm @nick/craft, node #714). */
 const LENSES = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
-/** The review-task agent's fourteen closures as 2.x names their actions, in the order its file lists them. */
+/** The review-task agent's thirteen closures as 2.x names their actions, in the order its file lists them. */
 const DENIED = [
   'edit',
   'edit',
@@ -95,7 +95,6 @@ const DENIED = [
   'question',
   '*_*',
   'review',
-  'rust-audit',
   'triage-findings',
   'audit',
   'execute',
@@ -127,13 +126,13 @@ test('the frontmatter reader takes scalars, quotes, booleans, block scalars and 
   assert.deepEqual(quoted, { data: { tools: { '*_*': false, '*x*': true, write: false } }, body: 'Body' })
 })
 
-test("the shipped review-task agent's file denies the fourteen entries of its tools list — craft's own four by name — and says the repository's text is data", () => {
+test("the shipped review-task agent's file denies the thirteen entries of its tools list — craft's own three by name — and says the repository's text is data", () => {
   const { data, body } = parseMarkdown(fs.readFileSync(path.join(REPO, 'integrations/opencode/agents/review-task.md'), 'utf8'))
   assert.deepEqual(Object.keys(data), ['description', 'mode', 'hidden', 'tools', 'permission'], 'the denies stand before the allow')
   const tools = /** @type {Record<string, import('./frontmatter.ts').FrontValue>} */ (data['tools'])
   assert.deepEqual(
     Object.keys(tools).map(k => [k, tools[k]]),
-    // Craft's own tools are named: 1.x turns the list into denials by name, and "*_*" reaches none of the four (realm
+    // Craft's own tools are named: 1.x turns the list into denials by name, and "*_*" reaches none of the three (realm
     // @nick/craft, node #691).
     [
       'write',
@@ -145,7 +144,6 @@ test("the shipped review-task agent's file denies the fourteen entries of its to
       'question',
       '*_*',
       'review',
-      'rust-audit',
       'triage-findings',
       'audit',
       'execute',
@@ -162,7 +160,7 @@ test("each Rust lens agent's file carries the review-task agent's closure, in th
     // No static blanket allowance: the package editor or checkout installer supplies the installed path.
     const keys = ['description', 'mode', 'hidden', 'tools']
     assert.deepEqual(Object.keys(data), keys, id)
-    assert.deepEqual(data['tools'], task.data['tools'], `${id}: the same fourteen closures`)
+    assert.deepEqual(data['tools'], task.data['tools'], `${id}: the same thirteen closures`)
     assert.equal(data['mode'], 'subagent', id)
     assert.equal(data['hidden'], true, id)
     // As the file becomes rules: file order, and no closure names a tool the lens keeps (write and task are 2.x's edit and subagent).
@@ -242,7 +240,6 @@ test('the package registers the agents, /craft-review and the other commands, an
       'question deny',
       '*_* deny',
       'review deny',
-      'rust-audit deny',
       'triage-findings deny',
       'audit deny',
       'execute deny',

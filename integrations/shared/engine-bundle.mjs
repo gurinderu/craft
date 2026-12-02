@@ -20,7 +20,7 @@ export const FOOTER = '\nreturn await __run();\n'
 
 /**
  * An esbuild plugin: the entry is read with its banner blanked, and an import may reach only integrations/shared/ and, from integrations/shared/,
- * content/ — the review's prompt templates and schemas, inlined as text and JSON (integrations/shared/content.mjs, realm @nick/craft, node #452).
+ * content/ — the review's prompt templates and schemas, inlined as text and JSON (realm @nick/craft, node #452).
  * @param {string} root @param {string} entry  absolute @param {string} blanked @param {string} label
  * @returns {import('esbuild').Plugin}
  */

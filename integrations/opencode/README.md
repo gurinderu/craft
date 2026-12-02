@@ -17,7 +17,7 @@ opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.62.0
 `opencode plugin add` installs the release's package (the `opencode-plugin` branch, tagged
 `opencode-v<version>` by each release) — it has no npm dependencies, so nothing else is installed — and writes the spec into the global
 `~/.config/opencode/opencode.json` `plugins` list; the same spec as one line of a project's `plugins` works too.
-The plugin brings craft's tools, its agents, the `/craft-review`, `/audit`, `/rust-audit` and `/triage-findings` commands,
+The plugin brings craft's tools, its agents, the `/craft-review`, `/audit` and `/triage-findings` commands,
 the skills (all but `develop` and `codex-review`) and the review's footer line — 2.x reads no agents, commands
 or skills folder inside a package, so the plugin registers them itself. `opencode plugin list --builtin` lists
 it as `craft-rust` (a plain `opencode plugin list` does not). The spec names a fixed tag, so `opencode plugin update`
@@ -104,8 +104,8 @@ opencode. The links point into this checkout, but a checkout does not change wha
   subagent (it falls back to the default agent); `hidden` keeps it out of the agent picker. It may read
   outside the reviewed repository (`external_directory: allow`): its task's prompt file is in the
   run directory under `~/.craft`, and 1.19.5's `run` stops on the permission question otherwise.
-- **Workflows** — `/craft-review [flags ...]`, `/audit [path ...]`, `/triage-findings <report or PR>` and
-  `/rust-audit [base-ref]`. Each workflow's child sessions nest under the session that called it.
+- **Workflows** — `/craft-review [flags ...]`, `/audit [path ...]` and `/triage-findings <report or PR>`.
+  Each workflow's child sessions nest under the session that called it.
 
 ## Review
 
@@ -155,12 +155,10 @@ nothing of it reaches the model. The footer is a TUI plugin of its own: `install
 directories there). Without that link, or on a 2.x that lacks the plugin RPC, the review runs as before
 with no footer line.
 
-On OpenCode 2.x `/rust-audit` refuses up front, INCOMPLETE, and runs nothing: its child sessions never
-answered in testing (craft 0.50.0, OpenCode 2.2.7); use OpenCode 1.x, Claude Code, Codex or pi for it.
-`/craft-review`, `/audit` and `/triage-findings` are not refused: they run on the binary, their child
-sessions read by the reply reader fixed since (it reads past the session's `idle` entry and takes only a
-succeeded run's reply); the audit's and the triage's runs on it are tested against fake hosts only, not yet
-seen in a real OpenCode 2.x, nor is the refusal.
+On OpenCode 2.x `/craft-review`, `/audit` and `/triage-findings` run on the binary, their child sessions
+read by the reply reader (it reads past the session's `idle` entry and takes only a succeeded run's reply);
+the audit's and the triage's runs on it are tested against fake hosts only, not yet seen in a real OpenCode
+2.x.
 
 - Every task is read-only: on 2.x one that names `rust-reviewer` runs on the hidden `rust-reviewer` agent;
   on 1.x it runs on `review-task`. Other built-in tasks run on `review-task` (both have write and edit off), with the matching Claude Code agent's
@@ -179,7 +177,7 @@ seen in a real OpenCode 2.x, nor is the refusal.
   model line and the environment stay. That hook can change the system text only — it is shown no tool
   list and no tool result: on 1.19.5 a subdirectory's rule file still reaches the agent inside the result
   of a `read` under it. The agent's file denies the calls of the tools it names, craft's own `review`,
-  `rust-audit`, `triage-findings` and `audit` among them — its `"*_*"` reaches a name with an underscore only, so
+  `triage-findings` and `audit` among them — its `"*_*"` reaches a name with an underscore only, so
   they are named — and on 2.x the hooks remove every offer but the four, and the texts, which a deny does
   not; on 1.19.5 the agent's requests carry five tools: bash, glob, grep, read and todowrite.
 - Models: every tier runs on the calling session's model — the one that session recorded: on 1.x its
@@ -247,12 +245,8 @@ The plugin registers the workflow tools and narrow hooks: craft's hook at the mo
 the hooks that edit a light agent's model requests in place — `review-task`'s, and on 2.x the four
 Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-agent.ts`), on 1.x
 `experimental.chat.system.transform` (`light-agent-v1.ts`); no other agent's request is touched.
-On 1.x, `/rust-audit` takes rubric paths from the craft installation that supplies the plugin. Each job that uses
-skills receives its installed paths and instructions to read companion rules from that same directory. If a required
-rubric is unavailable, or its lookup does not answer within 30 seconds, its dimension is incomplete; a check that
-needs no rubric never waits for another's lookup. When the consolidated report and the saved run record disagree, or a
-dimension was not fully covered, the report ends with the recorded verdict and what was not covered. When you invoke
-a lens directly without a rubric path, it tries the project's copy first, then the `--global` skill directory.
+When you invoke a lens directly without a rubric path, it tries the project's copy first, then the `--global` skill
+directory.
 The work hook only remembers which sessions are subagents' and notes compactions, and adds a few short lines
 to a message asking for review work (findings, PR comments, a review), in a repo that declares its
 own agents or work rules, once per request kind (findings, review) per session. On 1.x the lines
@@ -291,13 +285,6 @@ is silent and the tools still work.
   assistant message before it when its outcome is `succeeded`, and any other outcome is the child's
   error. That shape
   was seen on opencode 2.2.7 by a probe; a craft review's child sessions have not been seen yet.
-- **`/rust-audit`'s review dimension is single-pass.** The CLI-driven review is `/craft-review` (above); in
-  `/rust-audit` the **review** dimension is a single-pass `rust-reviewer` agent — there is no per-crate review
-  fan-out and no inter-crate-contract dimension. The other audit dimensions (architecture,
-  security, miri, crate-decomposition, semver, build-matrix, deps, unused-crates, tests-cov) do run.
-- **Observability is a deterministic subset for `/rust-audit`.** It writes a run record to the shared
-  `~/.craft/runs/` store (`runtime: "opencode"`), straight from the plugin — no logger agent; the review's,
-  the audit's and the triage's records are the binary's own, as on every host. Because opencode agents return free text (not schema-validated JSON), the record
-  captures `ts`/`project`/`commit`/`dirty`, which dimensions ran vs `notRun`, and a `verdict` parsed
-  from the synthesis text — but NOT `findings.bySeverity` or `outputTokens` (`findings` is `null`).
-  The hidden review agents do not self-log, so a standalone hidden-agent invocation is not recorded.
+- **Observability.** The review's, the audit's and the triage's records in the shared `~/.craft/runs/` store
+  are the binary's own, as on every host. The hidden review agents do not self-log, so a standalone
+  hidden-agent invocation is not recorded.

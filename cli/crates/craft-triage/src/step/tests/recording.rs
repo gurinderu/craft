@@ -40,6 +40,7 @@ pub(super) fn recording() -> Recording {
     Recording {
         root: "/plugin".into(),
         session: "s-1".into(),
+        id: String::new(),
     }
 }
 
@@ -69,6 +70,14 @@ fn a_recording_run_files_its_record_once_with_its_run_identity_and_names_it_in_t
         (&json!(false), &json!("s-1"))
     );
     assert!(req["repo"].as_str().is_some_and(|r| !r.is_empty()), "{req}");
+    let kept = crate::state::load(dir.path())
+        .unwrap()
+        .args
+        .record
+        .unwrap()
+        .id;
+    assert_eq!(kept.len(), 32, "an identity made at the start: {kept}");
+    assert_eq!(req["identity"], json!(kept), "the record files under it");
     let filing = json!({"record": "filed", "file": "/store/r.json", "lost": []});
     assert_eq!(step["filing"], filing);
     assert_eq!(status(dir.path()).unwrap()["filing"], filing);

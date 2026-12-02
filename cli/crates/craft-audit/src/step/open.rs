@@ -133,6 +133,15 @@ fn opened(opts: &StartOptions) -> Result<PathBuf, AuditError> {
     Ok(root)
 }
 
+/// `args` with the identity its passes' records file under, made for this start when it records.
+fn identified(args: &crate::state::Args, dir: &std::path::Path) -> crate::state::Args {
+    let mut args = args.clone();
+    if let Some(r) = args.record.as_mut().filter(|r| r.id.is_empty()) {
+        r.id = craft_store::identity::new_run_id(dir);
+    }
+    args
+}
+
 /// Opens a run in `opts.run_dir`, runs its gate and hands out its first lens agents — none over a
 /// red gate, which ends the run at once; `w` files its record when it records and a pass ends.
 ///
@@ -154,7 +163,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         version: STATE_VERSION,
         scout: scouted.clone(),
         cwd: root,
-        args: opts.args.clone(),
+        args: identified(&opts.args, dir),
         gate: Gate::default(),
         seeds: Vec::new(),
         gate_cut: false,

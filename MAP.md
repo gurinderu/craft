@@ -123,15 +123,13 @@ the embedded-SQL signal; the general lenses, complexity among them behind a code
 the Rust and Nix profiles `extends`, each lens of their own replacing the general one of its id or
 added, `exclude` leaving out those that do not fit, `securityFloor` naming what the security floor adds —
 resolved once at load by
-`cli/crates/craft-review/src/profile/inherit.rs`) — is data under `content/`, compiled into the Rust CLI; the
-templates an engine still renders itself (rust-audit's memory recall among them) are inlined into it by the build;
+`cli/crates/craft-review/src/profile/inherit.rs`) — is data under `content/`, compiled into the Rust CLI;
 `triage-findings`' prompts and answer schemas (`content/prompts/triage-*.md`, `content/schemas/triage-*.schema.json`)
 are the binary's, as the review's are.
 
 | Workflow | Composes | Output |
 |---|---|---|
-| `review` | the review of a diff in any language, the driver of the Rust CLI's step protocol: the binary decides every step (each changed file to its profile — Rust, Nix, SQL or the general lenses —, the gate, the scouts, the lens rounds until dry or the run's agent budget, verification, memory, re-review rounds chained under `~/.craft/runs/cli`); the protocol was observed end to end in a live session (craft 0.41.0, a Rust diff, finished with Approve), the full-lens review that followed it not yet; by design `engine-service` runs `craft review start`/`submit`, the tasks each step hands out run in parallel, each reading its prompt file and writing its answer file in the run directory, and the engine holds no review logic of its own; the binary files the run's telemetry itself (`--record`: a checkpoint as each phase ends, the record when the run finishes, written by its own store writer, byte for byte as `integrations/shared/craft-log-run.mjs` writes them; not yet observed live), the engine only the INCOMPLETE record of a run the binary never finished | a `## Verdict` block with the verdict line the binary printed, and the path of the report it wrote |
-| `rust-audit` | gate once + per-crate CLI review (gate off) + inter-crate contracts + architecture + crate-decomposition + security + miri + semver + build-matrix + deps + unused-crates (verified) + tests-cov (parallel) | one synthesized severity-ranked report |
+| `review` | the review of a diff in any language, the driver of the Rust CLI's step protocol: the binary decides every step (each changed file to its profile — Rust, Nix, SQL or the general lenses —, the gate, the scouts, the lens rounds until dry or the run's agent budget, verification, memory, re-review rounds chained under `~/.craft/runs/cli`); the protocol was observed end to end in a live session (craft 0.41.0, a Rust diff, finished with Approve), the full-lens review that followed it not yet; by design `engine-service` runs `craft review start`/`submit`, the tasks each step hands out run in parallel, each reading its prompt file and writing its answer file in the run directory, and the engine holds no review logic of its own; the binary files the run's telemetry itself (`--record`: a checkpoint as each phase ends, the record when the run finishes, written by `crates/craft-store`, held to frozen parity data; not yet observed live), and the engine requests `craft review unfinished` for an INCOMPLETE record of a run the binary never finished | a `## Verdict` block with the verdict line the binary printed, and the path of the report it wrote |
 | `audit` | the audit of a whole project in any language, the driver of the Rust CLI's audit on the step protocol: the binary decides every step (the scout of the git-tracked files, each to its profile — Rust, Nix, SQL or the general lenses —, batches of whole files under `batchBytes`, the Rust and Nix mechanical gate once over the whole scope unless `gate=false` — red: Block, no lens —, the lens agents a pass buys under `lensAgents`, one agent per dimension over the whole scope unless `dimensions=false`, the verifiers of Medium and above) and files one record per pass itself; `engine-service` runs `craft audit start`/`submit`, the tasks each step hands out run in parallel; `run=` goes on with a stopped run or reads what a pass left unread or unjudged; not yet observed live | an `## Audit` block with the verdict, the path of `report.md` and the counts of unread files, unjudged findings and unverified Low and Info, with `unread.txt` and `unverified.md` beside it; nothing posted |
 | `triage-findings` | the driver of the Rust CLI's triage on the step protocol: the binary decides every step (gather → sift by project memory → validate, per finding → plan) and files the run's record itself; `engine-service` runs `craft triage start`/`submit`, the tasks each step hands out run in parallel, each reading its prompt file and writing its answer file in the run directory; not yet observed live | a `## Triage` block naming the plan file (`plan.json`: the ordered fix plan, the triage ledger, the issues to file) and the plan's summary; no edits |
 
@@ -166,12 +164,6 @@ check of the project's CI runs clippy, the tests, fmt or the build, on which com
 gate reads for the head when it cannot build the branch itself: a red check blocks, a green one is
 reported and never passes the gate.
 
-`integrations/claude-code/workflows/rust-audit.js` is the full pre-release audit: a scout detects the diff base, `unsafe`,
-the workspace crates and their dependency edges, then many dimensions run in parallel — per-crate
-review, inter-crate contracts, architecture, crate-decomposition, security, Miri (if `unsafe`),
-semver, build-matrix, deps, unused-crate detection (with verification), and test/doc health — and
-a final step synthesizes one severity-ranked report.
-
 `integrations/claude-code/workflows/audit.js` drives the craft binary's audit of a whole project (`integrations/shared/cli-audit-*.mjs`
 over the driver it shares with the triage, `integrations/shared/cli-step-driver.mjs`): the checkout as it stands, not a diff,
 or only the tracked files under `path=`; every file to the profile the review would give it, batches of whole files,
@@ -179,16 +171,20 @@ the review's mechanical gate of the Rust and Nix profiles run once over all of t
 track blocks before any lens, an unknown one holds a clean verdict at Warning; `gate=false` runs none), the lenses that
 judge code as it stands over each, and beside them one agent per dimension over the whole scope (architecture, dead
 code, duplication and test health, given the code graph's part where `codebase-memory-mcp` answers, and with Rust the
-dimensions rust-audit runs — security, Miri, semver, build matrix, deps, unused crates, crate decomposition,
+Rust dimensions — security, Miri, semver, build matrix, deps, unused crates, crate decomposition,
 coverage/rustdoc/doctests and inter-crate contracts; one not run
 holds a clean verdict at Warning until `run=` runs it; `dimensions=false` runs none), the findings at Medium and above
 verified, an unused-crate candidate at any severity. No sampling: a batch
 the budget did not buy or whose agent died is counted unread (`unread.txt`), the verdict is INCOMPLETE, and `run=`
 reads just those. It posts nothing; its findings go to `addressing-findings` by `report.md`. The `audit` skill says
-when to launch it and how to read it. `rust-audit` still runs its own dimensions beside it.
+when to launch it and how to read it.
 The `rust-tests-cov` and `rust-contracts` briefs live in
 `content/prompts/audit-dimension-rust-{tests-cov,contracts}.md`; their prompt and protocol
 regressions are `cli/crates/craft-audit/src/{prompts/tests/dimension,step/tests/dimensions}/rust_completeness.rs`.
+
+`integrations/claude-code/workflows/rust-audit.js` is a one-release stub of the retired Rust crate audit (its answer in
+`integrations/shared/retired-rust-audit.mjs`): it runs nothing, files no record and names `craft:audit`; dropped after one
+release.
 
 `integrations/claude-code/workflows/triage-findings.js` drives the craft binary's triage (`integrations/shared/cli-triage-*.mjs`): the
 binary gathers findings (craft agents + GitHub PR comments), sifts out what
@@ -206,14 +202,13 @@ The workflows and the standalone agents emit a structured run record after each 
 `docs/observability.md`.
 
 From a session in the repository to audit, run the workflow with the absolute path to the
-installed plugin root and a fixed diff base (replace `<plugin-root>` with that path):
+installed plugin root (replace `<plugin-root>` with that path):
 
 ```
-Workflow({ scriptPath: "<plugin-root>/workflows/rust-audit.js", args: { base: "origin/main", craftRoot: "<plugin-root>" } })
+Workflow({ scriptPath: "<plugin-root>/workflows/audit.js", args: { craftRoot: "<plugin-root>" } })
 ```
 
-`args.base` is optional — without it the scout falls back to
-`merge-base HEAD origin/main` → `main` → `HEAD~1`.
+`args.path` is optional — without it the whole project is audited.
 
 ## Hooks
 
@@ -226,12 +221,12 @@ What craft says into a session on its own, and when. The Claude Code hooks file 
 | `PreToolUse` on the Agent tool (Claude Code) | In the same repos and with the same off switch: when the session dispatches the repo's own reviewer agent, tells it to run the same diff range through craft's review engine too, in the main session. |
 | `PreToolUse` on the Bash tool (Claude Code, Codex; OpenCode 2.x through its plugin) | In the same repos and with the same off switch: refuses a command that publishes to a pull request — `gh pr comment`, `gh pr review`, or `gh api` posting a review, a review comment, a reply in a review thread or a conversation comment (not `craft review post`) — while the PR's head (the one the command names, else the branch's) carries fix commits — no merges, and none of `origin/<base>` where the checkout has it — after the newest commit a review or review comment was made on (the PR author's own reviews and review comments aside) and the run store holds no finished `craft:review` run of that head (any depth or scope, light and delta included; not nested, dirty, partial, INCOMPLETE or PARTIAL COVERAGE, its lenses run). It reads `gh` only in command position — after assignments, the reserved words that open a compound command (`do`, `then`, `if`, `{`, `!` …) and a wrapper with its options (`env`, `sudo`, `timeout`, `nice`, `xargs` …), not in a shell comment, a here-document's body or as another command's argument — and a redirection as no PR. The refusal names the light re-review of the fix commits (`base` the reviewed commit, delta, fresh, light) on a clean tree and the waiver: the human's word, the command repeated with `CRAFT_REREVIEW_WAIVED=1` at the start of the simple command that runs `gh`, in front of `gh` or of its wrapper (or exported earlier in the same command), as the refusal says. It passes when no fix came after the review, when nobody but the author reviewed, and when it could not check (no binary, `gh` missing or failing, the whole check past its 25 s, a commit not in the checkout, an unreadable store or run record) — then with one line for the human (an absent or failing binary once per session; on OpenCode 2.x logged and shown as a toast). Each decision is a line of `~/.craft/hooks.jsonl` (`reason: pr-reply`, the decision in `kind`). It runs the cached `craft` binary of its own version (`craft hook pr-reply`) and never downloads it; OpenCode 1.x is not covered. |
 | `PostToolUse` on the Bash tool (Claude Code) | In any repository, with no role test and no switch: when a command said `pr create` or `pr new` and printed a pull request's URL, asks `gh pr view` for the PR's head and base and warns when the run store holds no finished full `craft:review` of that head and the PR's whole change, and says when it could not check. It runs the cached `craft` binary of its own version and never downloads it. |
-| `chat.message`, `event` (OpenCode plugin) | The same request classes, repo test and off switch over OpenCode's plugin hooks: on a message asking for review work, appends a synthetic text part (eight lines for findings — with the recall before triage, triage in the session itself through the `triage-findings` tool (the binary's triage, sift included; the records the session recalled passed as `prior-decisions`), and the re-review before replies, its own pass or `rust-review`/`rust-audit` — five for a review) once per session for each kind of request (again after a compaction; the first message in a non-Latin script gets one conditional text covering both kinds as a standing rule for the session, each later one a reminder line, and neither stands in for the per-kind texts), shaped as the Claude Code lines but naming what the OpenCode delivery ships: `addressing-findings` for findings, `rust-review` or the `rust-audit` tool (`/rust-audit`) for a review, the `memory` skill held by the main session, and a ready brief line for a fixer (the fixes only) or a reviewer agent; a repo's own `.opencode/agents` count as declared roles, craft's installed links there do not; a subagent session hears its own five lines on its first message when its brief asks for review work or its parent heard the prompt lines; the sessions the plugin's workflows open and craft's own agents hear nothing (unlogged). Logged to `~/.craft/hooks.jsonl` as `chat.message` and `session.compacted`. OpenCode has no session-start hook here |
+| `chat.message`, `event` (OpenCode plugin) | The same request classes, repo test and off switch over OpenCode's plugin hooks: on a message asking for review work, appends a synthetic text part (eight lines for findings — with the recall before triage, triage in the session itself through the `triage-findings` tool (the binary's triage, sift included; the records the session recalled passed as `prior-decisions`), and the re-review before replies, its own pass or `rust-review` — five for a review) once per session for each kind of request (again after a compaction; the first message in a non-Latin script gets one conditional text covering both kinds as a standing rule for the session, each later one a reminder line, and neither stands in for the per-kind texts), shaped as the Claude Code lines but naming what the OpenCode delivery ships: `addressing-findings` for findings, `rust-review` or the `audit` tool (`/audit`) for a whole project, the `memory` skill held by the main session, and a ready brief line for a fixer (the fixes only) or a reviewer agent; a repo's own `.opencode/agents` count as declared roles, craft's installed links there do not; a subagent session hears its own five lines on its first message when its brief asks for review work or its parent heard the prompt lines; the sessions the plugin's workflows open and craft's own agents hear nothing (unlogged). Logged to `~/.craft/hooks.jsonl` as `chat.message` and `session.compacted`. OpenCode has no session-start hook here |
 
 ## Documentation
 
 - `docs/LESSONS.md` — operational lessons not derivable from the code: stable-numbered evidence entries folded into principles. Add one when something was learned at a cost.
-- `docs/observability.md` — run-record store (`~/.craft/runs/`) emitted by the `review` / `audit` / `rust-audit` / `triage-findings` workflows (the review's through the craft binary).
+- `docs/observability.md` — run-record store (`~/.craft/runs/`) emitted by the `review` / `audit` / `triage-findings` workflows (the review's through the craft binary); the records an earlier `rust-audit` filed are still read.
 
 ## Cross-cutting skills (language-agnostic)
 
@@ -249,9 +244,9 @@ What craft says into a session on its own, and when. The Claude Code hooks file 
 | `review-init` | ✅ | `craft init`: the reviewer's own profile of a repository, outside it (`~/.craft/projects/<id>/review.toml`) — the integration points (external systems the code talks to) with their source URL and deployed tag or commit; propose (the memory's `external` records with the revision each one's version file names, and manifest discovery) → ask the reviewer → write | library dependencies (a review finds them itself); the project's shared facts → `memory` |
 | `retro` | 🧪 new, not yet observed in a live session | a retro of the reviews in one repository: `craft runs retro` over the project's runs (a period, a branch) — runs by kind with minutes, agents and the usable cost, lens yield, what did not run — `runs recurring --unverified` and `init --propose`'s offers, read by the model into observations with their numbers; a profile proposal written through `review-init` on the reviewer's word, and a draft issue about craft itself, sent only on the person's word | the export of a feedback package |
 | `codex-review` | 🧪 new, not yet observed in a real Codex session | Codex only: the review from a Codex session — one command, `bin/craft review run --backend codex`, the `craft` binary's own driver with each task its own `codex exec`; the binary's flags (`--base`, `--depth`, `--run`, `--concurrency`, `--models`, …) | Claude Code (the `review` workflow); a review by hand (`rust-review`, `nix-review`) |
-| `develop` | ✅ | the development cycle up to a PR with craft's own tools: consumer roles first (a declared role or rule takes its phase, except the full review, where it runs beside craft's; one line per phase says whose) → `memory` recall → work → review loop (`review` → triage → `addressing-findings`), light by default — round 1 over the branch diff, each next over the fixed delta — until a round brings no open Medium+ finding, at most 4 rounds, then stop and tell the human → one full review (a strict fresh `review` over the whole branch diff for every diff, `rust-audit` only beside it for Rust, a declared reviewer or rule beside it too) → one `develop-cycle` record in the run store → PR; main session only | planning, test-first, debugging method → the project's own process; working findings alone → `addressing-findings`; a single review → the review workflows |
-| `audit` | 🧪 new, not yet observed in a live session | the audit of a whole project in any language through the `audit` workflow: when to launch it over the checkout or `path=`, its budgets (`batchBytes`, `lensAgents`), reading `report.md`, `unread.txt`, `unverified.md` and the verdict, INCOMPLETE gone on with `run=`; findings handed to `addressing-findings`, nothing posted | a diff or a PR → `review` workflow; tests coverage, inter-crate contracts and per-crate reviews → `rust-audit` |
-| `addressing-findings` | ✅ | the fix loop for review findings: gather (craft agents + GitHub PR comments) → normalize → triage (accept/reject/defer/needs-decision/conflict) → order → fix → verify → re-review → close the GitHub loop; triage always goes through the `triage-findings` workflow | the review *rubric* → `rust-review`; *running* the agents → `rust-audit`; *how* to fix → topic skills |
+| `develop` | ✅ | the development cycle up to a PR with craft's own tools: consumer roles first (a declared role or rule takes its phase, except the full review, where it runs beside craft's; one line per phase says whose) → `memory` recall → work → review loop (`review` → triage → `addressing-findings`), light by default — round 1 over the branch diff, each next over the fixed delta — until a round brings no open Medium+ finding, at most 4 rounds, then stop and tell the human → one full review (a strict fresh `review` over the whole branch diff for every diff, a declared reviewer or rule beside it too) → one `develop-cycle` record in the run store → PR; main session only | planning, test-first, debugging method → the project's own process; working findings alone → `addressing-findings`; a single review → the review workflows |
+| `audit` | 🧪 new, not yet observed in a live session | the audit of a whole project in any language through the `audit` workflow: when to launch it over the checkout or `path=`, its budgets (`batchBytes`, `lensAgents`), reading `report.md`, `unread.txt`, `unverified.md` and the verdict, INCOMPLETE gone on with `run=`; findings handed to `addressing-findings`, nothing posted | a diff or a PR → `review` workflow |
+| `addressing-findings` | ✅ | the fix loop for review findings: gather (craft agents + GitHub PR comments) → normalize → triage (accept/reject/defer/needs-decision/conflict) → order → fix → verify → re-review → close the GitHub loop; triage always goes through the `triage-findings` workflow | the review *rubric* → `rust-review`; *running* an audit of the whole project → `audit`; *how* to fix → topic skills |
 
 > **Out of scope:** the generic engineering-process method (systematic debugging, verification,
 > requesting/receiving review). craft names no external process skills and keeps only the
@@ -327,7 +322,7 @@ live-data/news tooling (crate/docs/changelog fetchers). LSP navigation is now co
 (skills shared verbatim by symlink; 4 translated agent files and `review-task`, the read-only agent of the review's tasks; one TS plugin for OpenCode 1.x and 2.x —
 its default export carries both entries, and a host layer (`host.ts`, with `host-v1.ts` and `host-v2.ts`)
 (`host-v1-child.ts` owns 1.x child creation, prompting, cancellation and bounded stopping, with lifecycle and review-queue tests beside it)
-gives the `rust-audit` workflow (`rust-audit.ts` over the plugin's own fan-out, `orchestrator.ts`, and its record, `run-record.mjs`), and the `review`, `triage-findings` and `audit` tools
+gives the `review`, `triage-findings` and `audit` tools
 (`bin/craft review|triage|audit run --backend opencode --events json` through `integrations/shared/craft-run.mjs` (with `craft-run-events.mjs`, `craft-run-delegation.mjs` and `craft-run-answer.mjs`), one runner for each kind, by `binary-run.ts`, the binary's resume line put in the tool's form by `resume-form.ts`; `triage-findings.ts` and `audit.ts` map their
 arguments to the binary's flags by name; on the calling session's model, on both lines with `--delegate`, each task handed back to the plugin and run as a child
 session of the calling session (`review-children.ts`, `child-run.ts`, the binary's `run/delegate.rs` and `run/delegate_read.rs`); the binary files their run records) and craft's work hook one surface on either runtime; `review-task` is kept light on both lines — on 2.x `light-agent.ts`, its
@@ -335,14 +330,16 @@ session of the calling session (`review-children.ts`, `child-run.ts`, the binary
 model requests; on 1.x `light-agent-v1.ts`, its `experimental.chat.system.transform` hook cutting the repository's instructions out of that agent's
 system text (`light-agent-shared.ts` is what the two share); on 1.x `host-v1-progress.ts` shows the review's, the triage's and the audit's progress in a renewed, finite native TUI notification;
 On 2.x `pr-reply-hook.ts` registers `execute.before`, which runs `craft hook pr-reply --opencode` on a shell call that may publish to a pull request and throws its refusal (1.x not covered).
-The four Rust lens agents use the `review-task` tool restrictions; on 2.x their requests also pass through `light-agent.ts`. On 1.x `rubric.ts` supplies rubric paths to `/rust-audit`; direct lens sessions try the project skill and then the global install.
+The four Rust lens agents use the `review-task` tool restrictions; on 2.x their requests also pass through `light-agent.ts`. On 1.x direct lens sessions try the project skill and then the global install.
 `install.sh` renders the checkout's `skills/**` allowance into those four files; `lens-permissions.ts` supplies the package editor's equivalent rule on 2.x.
 on 2.x the review's progress also
 reaches the TUI's prompt footer through the `craft.review` RPC — `progress-rpc.ts` emits it, `review-footer.mjs` draws it, loaded by the TUI
 from `plugin/tui/`, the directory `install.sh` links as `plugins/craft-review-footer`;
 a symlink `install.sh` that also installs the plugin's locked dependencies; on 2.x the package `opencode plugin add`
 installs, from the `opencode-plugin` branch's `opencode-v<version>` tag, whose plugin registers the agents, commands
-(`/craft-review`, `/audit`, `/rust-audit`, `/triage-findings`) and skills itself through `plugin-content.ts` and `frontmatter.ts`).
+(`/craft-review`, `/audit`, `/triage-findings`) and skills itself through `plugin-content.ts` and `frontmatter.ts`).
+`commands/rust-audit.md` is a one-release stub of the retired `/rust-audit`: it runs nothing and names `/audit`; dropped
+after one release.
 Single source of truth: the skills are not duplicated. The design spec
 that shaped this layer has been removed.
 
@@ -451,7 +448,7 @@ file is unchanged since the same anchor carried without an adjudicator (`cli/cra
 record and a finding decided by a match judge, then a finding a project rule covers set aside under its own,
 decided by a rule judge — past their bounds (60 recalled paths, 100 records, 40 pairs per judge) the paths are
 recalled by directory and the records and pairs closest to the reviewed paths kept, by
-`cli/crates/craft-review/src/memory/bounds.rs` and its JavaScript twin `integrations/shared/memory-bounds.mjs`
+`cli/crates/craft-review/src/memory/bounds.rs`
 (on a re-review a red team attacks each resolved Critical or High prior first;
 the reviewed repository's own reviewing agents run as extra lenses beside the first round — named, or discovered on a light
 pass among the session project's `.claude/agents`; on a large or security-sensitive plan a completeness critic names roster
@@ -466,8 +463,8 @@ then a Markdown report of the findings by tier (its unverified Low and Info ones
 from `content/`, which it compiles in, its plans, prompts and verification rules pinned by the shared cases in
 `content/parity/`, with the run's state in `state.json` of its run directory, each task's prompt and
 schema in its `tasks/` and each answer in its `answers/`, so no model copies them; with `start --record` the run files its own telemetry
-into the run store through `crates/craft-store`, which writes the checkpoints, the record and its index line byte for byte as
-`integrations/shared/craft-log-run.mjs` does, with no node, keeping what it needs between steps in `filing.json`, including the stopped parts whose
+into the run store through `crates/craft-store`, which writes the checkpoints, the record and its index line with no Node,
+held to the retired JavaScript writer's frozen `content/parity/store-cases.json`, keeping what it needs between steps in `filing.json`, including the stopped parts whose
 record has not landed, which every `--resume` files again first; `craft review status` carries that `filing` — the
 record, its file and the step the run ended with — for a host that lost the step that said it), `crates/craft-step` (the step protocol
 review and triage share: the task and its kind, its prompt, schema and answer files, the answer checked against
@@ -487,10 +484,11 @@ on a terminal, one line per event otherwise); `test-support/` holds the one copy
 include by path (an executable a test writes and runs; a line that parses as an event where none may be, one copy for the review's, the triage's and the audit's; whether a child sits blocked reading its stdin; a stderr nobody reads, a child's stream drained and its end awaited within a bound — the last two on Linux). In `craft-store`, `js/string.rs` holds lossless JavaScript
 strings, `js/coerce.rs` JavaScript's `Number()` and whitespace (the triage reads its values through the same `js`), `filing.rs` replays pending writes through `filing_io.rs`'s publication primitives, and `lock/turn.rs` coordinates local writers
 with `lock/ticket.rs` validating immutable names. The writes made after a run — `craft runs enrich-cost` (`cost/`: the harness's per-agent transcripts counted once per message and sliced per record; `cost/problem.rs` and `cost/fold.rs` are the readers' side, which stored costs are usable and what a run filed in parts sums to, which `craft runs retro`'s kinds and workflow costs price by, held to `content/parity/cost-problem-cases.json`; `retro/` holds the retro's sections, `retro/pairs.rs` the round pairs, `retro/unfinished.rs` the listing of the runs that did not finish), `sorting-choice` (`sorting.rs`) and `develop-cycle` (`develop.rs`), answered in `posthoc.rs` and rewritten under the lock by `amend.rs` — are what the skills and engines run through `integrations/shared/craft-cli.sh`; `content/parity/cost-cases.json` and `posthoc-store-cases.json` freeze what the JavaScript enrich-cost, sorting-choice and develop-cycle wrote. `process_identity.rs` and its native modules query boot and process incarnations;
-`bin/craft/src/process_identity.rs` exposes them through the hidden `__craft-process-identity` command.
-The JavaScript counterparts are `integrations/shared/filing-transaction.mjs`, `integrations/shared/index-turn.mjs` and `integrations/shared/process-identity.mjs` (direct Linux reads,
-cached-binary queries on macOS/Windows); `tests/lock_interop.rs` exercises both lock callers, and
-`bin/craft/tests/process_identity.rs` exercises the real helper and Node admission across native platforms.
+`crates/craft-store/tests/process_identity.rs` exercises live, stable and exited processes across native platforms.
+The JavaScript writer and its identity helper are retired. `bin/craft/src/unfinished.rs` and its `run.rs`/`send.rs`
+file unfinished records for all three kinds through Rust; `integrations/shared/cli-step-unfinished.mjs` is the shared
+command adapter for their sandboxed drivers. `bin/craft/tests/start_fold.rs` exercises a stopped review's record
+folding into its resumed final record through the actual binary and store.
 Audit task criteria are bound at dispatch by `cli/crates/craft-audit/src/prompts/rubric.rs`:
 installed skill files and their local Markdown dependencies, retained in task marks for prompt
 rendering and answer validation. Its tests sit in `prompts/rubric/tests.rs` and `step/tests/rubric.rs`.
@@ -539,9 +537,9 @@ the review footer's channel (`progress-rpc.ts`), an absent or failing binary onc
 `.codex-plugin/plugin.json` and the marketplace `.agents/plugins/marketplace.json` deliver the same
 `skills/` and hooks file (`integrations/claude-code/hooks/hooks.json`, named by the manifest's `hooks`) to the
 Codex CLI. Its plugin root is the repository root: Codex leaves symlinks out of the copy it installs
-(`integrations/codex/README.md`). Codex has no Workflow tool, so the `rust-audit` and `triage-findings`
+(`integrations/codex/README.md`). Codex has no Workflow tool, so the `triage-findings` and `audit`
 workflows and craft:develop's loop do not run there; `craft triage run --backend codex` is a separate
-binary command for triage. The review, new and not yet observed running in a real Codex session: the
+binary command for triage, `craft audit run --backend codex` for the audit. The review, new and not yet observed running in a real Codex session: the
 `codex-review` skill has the session run `bin/craft review run --backend codex`, the `craft` binary's own driver, which
 runs each task as its own `codex exec --ephemeral -s read-only` process, with the prompt body of the craft agent the
 task names (`integrations/claude-code/agents/`) before the task's prompt.

@@ -1,7 +1,7 @@
 //! What the binary reads of a Rust track for its dimensions, before any agent: the audited `.rs`
 //! files that hold `unsafe` — Miri runs only over a workspace that has some —, and the audited
 //! manifests of library crates meant for publishing — semver is checked only for those, as
-//! `rust-audit`'s prompts select them.
+//! the retired `rust-audit`'s prompts selected them.
 
 use std::path::Path;
 

@@ -1,8 +1,15 @@
 //! The section a run's answer leads with when a write of its telemetry could not be confirmed, as
 //! `telemetryLostSection` in `integrations/shared/review-coverage.mjs` words it: "" when every write
-//! landed; a landed record whose run directory did not fold is counted apart.
+//! landed; a landed record whose run directory did not fold, and a record waiting in a filing
+//! intent retained over a conflict, are counted apart, and the waiting one keeps the store's remedy
+//! whole as long as it ends within the line's 4000-unit ceiling.
 
 use crate::js::{JsStr, JsString};
+
+/// What a line opens with when the run's record waits in a filing intent retained over a
+/// conflicting record: not lost — it lands once the conflict is cleared as the line says — and not
+/// landed either (`RECORD_WAITS` in `review-coverage.mjs`).
+pub const RECORD_WAITS: &str = "the run record (it waits in a conflicting filing intent)";
 
 /// The section over `lost`, each `<what> — <why>`; "" when it holds none.
 #[must_use]
@@ -15,13 +22,19 @@ pub fn section(lost: &[String]) -> String {
         .iter()
         .filter(|l| l.starts_with("the run directory (the record itself landed)"))
         .count();
-    let unconfirmed = lines.len() - landed;
+    let waiting = lines.iter().filter(|l| l.starts_with(RECORD_WAITS)).count();
+    let unconfirmed = lines.len() - landed - waiting;
     let (title, head) = if unconfirmed > 0 {
         (
             "## ⚠️ Telemetry lost",
             format!(
                 "{unconfirmed} record write(s)/read(s) for this run could not be confirmed, so the run store may be missing or incomplete for it. Read the verdict below — not the store — for what this run actually did."
             ),
+        )
+    } else if waiting > 0 {
+        (
+            "## ⚠️ Telemetry incomplete",
+            "This run's record waits in a filing intent retained over a conflicting record, so the store does not list it yet; the line below says where it waits and how to let it land. Read the verdict below for what this run actually did.".to_owned(),
         )
     } else {
         let dirs = if landed == 1 {
@@ -37,13 +50,36 @@ pub fn section(lost: &[String]) -> String {
         )
     };
     let mut out = vec![title.to_owned(), head];
-    out.extend(lines.iter().map(|l| {
-        let cut = JsString::from_utf16(flat(l).encode_utf16().take(300).collect());
-        format!("- {}", cut.to_utf8_lossy())
-    }));
+    out.extend(lines.iter().map(|l| format!("- {}", bounded(l))));
     out.push(String::new());
     out.push(String::new());
     out.join("\n")
+}
+
+/// A line flattened and cut at 300 UTF-16 units; a waiting record's kept to the end of the store's
+/// remedy, the backquoted `jq` command, the prose after it cut at 300 more and the whole never past
+/// 4000 — `bounded` in `review-coverage.mjs`, unit for unit.
+fn bounded(l: &str) -> String {
+    let flat: Vec<u16> = flat(l).encode_utf16().collect();
+    let keep = if l.starts_with(RECORD_WAITS) {
+        let end = remedy_end(&flat).map_or(0, |e| e + 1);
+        (end + 300).clamp(300, 4000)
+    } else {
+        300
+    };
+    let cut = flat.into_iter().take(keep).collect();
+    JsString::from_utf16(cut).to_utf8_lossy()
+}
+
+/// Where the backquote closing the `` `jq `` command stands, in UTF-16 units.
+fn remedy_end(flat: &[u16]) -> Option<usize> {
+    let open: Vec<u16> = "`jq ".encode_utf16().collect();
+    let at = flat
+        .windows(open.len())
+        .position(|w| w == open.as_slice())?;
+    let tick = u16::from(b'`');
+    let after = flat.get(at + 1..)?;
+    after.iter().position(|&u| u == tick).map(|p| at + 1 + p)
 }
 
 /// `l.replace(/[\r\n]+/g, ' ')`: each run of line breaks one space.
@@ -63,75 +99,4 @@ fn flat(l: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::section;
-
-    fn lines(l: &[&str]) -> Vec<String> {
-        l.iter().map(|s| (*s).to_owned()).collect()
-    }
-
-    #[test]
-    fn nothing_lost_says_nothing_and_a_blank_line_counts_as_nothing() {
-        assert_eq!(section(&[]), "");
-        assert_eq!(section(&lines(&["  "])), "");
-    }
-
-    #[test]
-    fn each_unconfirmed_write_is_counted_and_a_landed_record_beside_it_is_listed() {
-        let got = section(&lines(&[
-            "the run record — x",
-            "the run directory (the record itself landed) — y",
-            "phase checkpoint 'start' — z",
-        ]));
-        assert_eq!(
-            got,
-            "## ⚠️ Telemetry lost\n2 record write(s)/read(s) for this run could not be confirmed, so the run store may be missing or incomplete for it. Read the verdict below — not the store — for what this run actually did.\n- the run record — x\n- the run directory (the record itself landed) — y\n- phase checkpoint 'start' — z\n\n"
-        );
-    }
-
-    #[test]
-    fn only_landed_records_read_incomplete_counting_their_directories() {
-        let one = section(&lines(&[
-            "the run directory (the record itself landed) — y",
-        ]));
-        assert!(one.starts_with("## ⚠️ Telemetry incomplete\nThis run's record is in the store, but 1 run directory could"), "{one}");
-        let two = section(&lines(&[
-            "the run directory (the record itself landed) — a",
-            "the run directory (the record itself landed) — b",
-        ]));
-        assert!(two.contains("but 2 run directories could"), "{two}");
-    }
-
-    #[test]
-    fn a_line_is_flattened_and_cut_at_300_characters() {
-        let long = format!("a\nb\rd{}", "c".repeat(400));
-        let got = section(&[long]);
-        let item = got.lines().nth(2).unwrap();
-        assert_eq!(item.chars().count(), 2 + 300, "{item}");
-        assert!(item.starts_with("- a b d"), "{item}");
-    }
-
-    #[test]
-    fn a_run_of_line_breaks_is_one_space_as_the_engine_flattens_it() {
-        // `telemetryLostSection(['a\r\n\r\nb\n\rc\rd'])`'s item, read from the engine.
-        let got = section(&lines(&["a\r\n\r\nb\n\rc\rd"]));
-        assert_eq!(got.lines().nth(2), Some("- a b c d"), "{got}");
-    }
-
-    #[test]
-    fn the_cut_counts_utf16_units_and_a_split_pair_reads_as_a_replacement() {
-        // The engine keeps 299 `x` and the emoji's high surrogate alone (`'\ud83d'`), which reaches
-        // a UTF-8 reader as U+FFFD.
-        let got = section(&[format!("{}\u{1F600}tail", "x".repeat(299))]);
-        assert_eq!(
-            got.lines().nth(2),
-            Some(format!("- {}\u{FFFD}", "x".repeat(299)).as_str()),
-            "{got}"
-        );
-    }
-
-    #[test]
-    fn a_line_of_what_javascript_trims_away_counts_as_nothing() {
-        assert_eq!(section(&lines(&["\u{FEFF}"])), "");
-    }
-}
+mod tests;

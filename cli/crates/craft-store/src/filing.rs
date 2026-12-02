@@ -12,6 +12,24 @@ pub(super) use io::{publish, retire, sync};
 #[path = "filing_replay.rs"]
 mod replaying;
 use replaying::replay;
+#[cfg(test)]
+#[path = "filing_crash.rs"]
+mod crash;
+#[cfg(test)]
+#[path = "filing_held.rs"]
+mod held;
+
+/// Kills this process after the filing step `step` when a crash test's child asks for it
+/// (`filing_crash.rs`).
+#[cfg(test)]
+fn crash_after(step: &str) {
+    if std::env::var(crash::AFTER).is_ok_and(|s| s == step) {
+        #[cfg(unix)]
+        let _killed =
+            nix::sys::signal::kill(nix::unistd::Pid::this(), nix::sys::signal::Signal::SIGKILL);
+        std::process::abort();
+    }
+}
 
 fn named(root: &Path, name: &str) -> Result<PathBuf, StoreError> {
     if name.is_empty() || Path::new(name).file_name().is_none_or(|n| n != name) {
@@ -36,6 +54,13 @@ fn conflict(detail: &Path, intent: &Path) -> String {
     )
 }
 
+/// Whether `path` in the intents' directory is an intent: what [`recover`] replays and
+/// [`intended`] reads, one choice for both.
+fn is_intent(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().ends_with(".json"))
+}
+
 /// Replays every pending intent; a conflicting one is retained and skipped, so it never blocks a
 /// write to another detail — its warning is returned, and a write to its own detail refuses.
 pub(super) fn recover(store: &Path) -> Result<Vec<String>, StoreError> {
@@ -48,7 +73,7 @@ pub(super) fn recover(store: &Path) -> Result<Vec<String>, StoreError> {
     let mut files = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| StoreError::io(&root, &e))?;
-        if entry.file_name().to_string_lossy().ends_with(".json") {
+        if is_intent(&entry.path()) {
             files.push(entry.path());
         }
     }
@@ -65,6 +90,36 @@ pub(super) fn recover(store: &Path) -> Result<Vec<String>, StoreError> {
         sync(&root)?;
     }
     Ok(retained)
+}
+
+/// The intent in `store` carrying a record filed under `id`: its path, its record and the words of
+/// its conflict. Under the lock after [`recover`] such an intent is one retained over a conflicting
+/// detail: its record lands once that detail is moved aside, as the words tell, or is gone. An
+/// intent that cannot be read names nothing.
+pub(super) fn intended(store: &Path, id: &str) -> Option<Waiting> {
+    let entries = std::fs::read_dir(store.join(INTENTS)).ok()?;
+    entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| is_intent(p))
+        .find_map(|path| {
+            let intent = object(&std::fs::read_to_string(&path).ok()?).ok()?;
+            let record = object(intent.text("record").ok()?).ok()?;
+            let detail = named(store, intent.text("file").ok()?).ok()?;
+            (crate::identity::of(&record) == Some(id)).then(|| Waiting {
+                conflict: conflict(&detail, &path),
+                intent: path,
+                record,
+            })
+        })
+}
+
+/// A record waiting in an intent retained over a conflicting detail.
+pub(crate) struct Waiting {
+    pub intent: PathBuf,
+    pub record: Obj,
+    /// The words of its conflict, the remedy among them.
+    pub conflict: String,
 }
 
 pub(super) fn commit(
@@ -94,9 +149,13 @@ pub(super) fn commit(
         return Err(StoreError::Refused(conflict(file, &log)));
     }
     publish(&log, &Js::Obj(intent.clone()).compact(), false)?;
+    #[cfg(test)]
+    crash_after("intent");
     if !replay(store, &intent)? {
         return Err(StoreError::Refused(conflict(file, &log)));
     }
+    #[cfg(test)]
+    crash_after("intent-unlink");
     std::fs::remove_file(&log).map_err(|e| StoreError::io(&log, &e))?;
     sync(&root)
 }

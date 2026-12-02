@@ -34,7 +34,7 @@ export const heldOf = v =>
     : null
 
 /**
- * The binary's stop as a parent reads it back from the answer (integrations/shared/limit-report.mjs: limitInReport, deathsInReport),
+ * The binary's stop as the answer says it,
  * '' when the run did not stop.
  * @param {unknown} s @returns {string}
  */
