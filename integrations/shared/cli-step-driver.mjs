@@ -16,7 +16,7 @@ import { serveWith, serviceOf } from './cli-step-service.mjs'
 import { stepRounds } from './cli-step-loop.mjs'
 import { keptTasks, noteStep } from './cli-step-noted.mjs'
 import { argumentRefused, hostLogOf } from './cli-review-step.mjs'
-import { UNKNOWN_COMPLETION, stopCause } from './cli-review-stop.mjs'
+import { UNKNOWN_COMPLETION, seenOf } from './cli-review-stop.mjs'
 
 /** @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox @typedef {import('./cli-step-service.mjs').Serve} Serve */
 /** @typedef {import('./cli-step-read.mjs').KindPending} KindPending @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
@@ -69,7 +69,7 @@ async function endedAnswer(k, sb, recorder, ending) {
   if ('argument' in ending) return refusedAnswer(sb, recorder, [[ending.argument, `an argument value ${k.kind} cannot use was refused, nothing ran`]], true)
   if ('unknown' in ending) return withNotes(incompleteAnswer(k.title, ending.unknown), [UNKNOWN_COMPLETION, recorder.notes()])
   sb.phase('Record')
-  await recorder.unfinished(ending.cause)
+  await recorder.unfinished(ending.why)
   return withNotes(incompleteAnswer(k.title, ending.stopped), [recorder.notes()])
 }
 
@@ -84,24 +84,25 @@ async function drive(k, sb, o, craftVersion, at, { limit, serve }) {
   sb.log(`${k.engine} ${craftVersion}: ${o.craftBin ?? `the released binary ${craftVersion}`} over ${o.repo || 'the session checkout'}`)
   const where = await binaryOf(k, sb, o, craftVersion, serve, at)
   if ('stopped' in where) return where
-  const first = await opening(k, serve, where, o, craftVersion, limit, sb.log)
+  const watch = { seen: limit.seen, spent: () => sb.budget?.spent() ?? null }
+  const first = await opening(k, serve, where, o, craftVersion, watch, sb.log)
   if (!('step' in first)) return first
   at.run ||= first.step.run
   const keep = noteStep(serve, sb.log, k.kind, where.bin, first.step.run)
   const tasks = keptTasks({ ...sb, agent: limit.tasks(sb.agent) }, () => !!limit.seen(), keep)
-  return stepRounds(first.step, roundsOf(k, sb, serve, where, first.step.run, { tasks, limit }))
+  return stepRounds(first.step, roundsOf(k, sb, serve, where, first.step.run, { tasks, limit: watch }))
 }
 
 /**
  * The binary to run and the plugin root the record is stamped with, filled into `at` — or why the binary was not got.
  * @template {KindOptions} O @template {KindFinished} F
  * @param {StepKind<O, F>} k @param {Sandbox} sb @param {O} o @param {string} craftVersion @param {Serve} serve @param {At} at
- * @returns {Promise<{ bin: string, root: string, recordRoot?: string } | { stopped: string, cause: import('./cli-review-stop.mjs').StopCause }>}
+ * @returns {Promise<{ bin: string, root: string, recordRoot?: string } | { stopped: string, why: import('./cli-review-stop.mjs').Why }>}
  */
 async function binaryOf(k, sb, o, craftVersion, serve, at) {
   sb.phase('Start')
   const where = await binAndRoot(k.kind, o, craftVersion, serve)
-  if ('incomplete' in where) return { stopped: where.incomplete, cause: where.cause }
+  if ('incomplete' in where) return { stopped: where.incomplete, why: { cause: where.cause } }
   if (where.note) sb.log(where.note)
   at.craftRoot ||= where.recordRoot || where.root
   at.bin = where.bin
@@ -115,7 +116,7 @@ async function binaryOf(k, sb, o, craftVersion, serve, at) {
  * @param {StepKind<O, F>} k @param {Serve} serve @param {{ bin: string, root: string, recordRoot?: string }} where  the binary, the plugin
  *   root its prompts name ('' to let it look above itself) and the one the run is filed through when only that was located
  * @param {O} o @param {string} craftVersion
- * @param {{ seen: () => string }} limit @param {(message: string) => void} say  logs what the binary asks the driver to
+ * @param {import('./cli-step-rounds.mjs').Watch} limit @param {(message: string) => void} say  logs what the binary asks the driver to
  * @returns {Promise<{ step: KindPending | F } | Ending<F>>}
  */
 async function opening(k, serve, where, o, craftVersion, limit, say) {
@@ -129,5 +130,6 @@ async function opening(k, serve, where, o, craftVersion, limit, say) {
   const first = readStepWith(got, k.finished)
   if (!('error' in first)) return first
   if (o.run) return recovered(k, serve, where, o.run, first, limit)
-  return { stopped: `${k.kind} stopped: ${failureOf(k.kind, first)}`, cause: stopCause(first, 'start') }
+  // The binary chooses the record's cause from what the driver saw of the start (realm @nick/craft, node #731).
+  return { stopped: `${k.kind} stopped: ${failureOf(k.kind, first)}`, why: { lost: 'start', ...seenOf(first, limit.seen()) } }
 }

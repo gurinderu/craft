@@ -519,19 +519,43 @@ export async function runEngine(name, { args = {}, script = {}, budgetTotal = 1e
 
 // The record an engine had the binary file — the `craft <kind> unfinished` command a service agent was asked to run
 // (integrations/shared/cli-step-unfinished.mjs) — its words read back as the shell reads them: the kind, and each flag's
-// value by its name (`run`, `cwd`, `cause`, `refused`, `craft-version`, `record-root`, `via`, `output-tokens`). The engine
+// value by its name (`run`, `cwd`, `cause`, `lost`, `harness`, `limit`, `refused`, `craft-version`, `record-root`, `via`, `output-tokens`). The engine
 // never touches the filesystem itself, so this is the only place what it asked filed is observable. Null when it asked
 // none.
 /** @param {{ calls: Call[] }} run @returns {{ kind: string, [flag: string]: string } | null} */
 export function filedUnfinished({ calls }) {
-  const call = [...calls].reverse().find(c => c.label === 'step:unfinished')
-  const line = call?.prompt.split('\n').find(l => / unfinished( |$)/.test(l))
+  return commandFlags(calls, 'step:unfinished', 'unfinished')
+}
+
+/**
+ * The flags of the last `craft <kind> recover` the engine asked a service step to run (`step:recover`, or its brief
+ * `step:recover:brief`), as `filedUnfinished` reads them; null when none was asked.
+ * @param {{ calls: Call[] }} run @returns {{ kind: string, [flag: string]: string } | null}
+ */
+export function askedRecover({ calls }) {
+  return commandFlags(calls, /^step:recover(:brief)?$/, 'recover')
+}
+
+/**
+ * The flags of the `craft <kind> <sub>` line in the last call labelled `label`: each `--flag value`, a flag with no
+ * value (`--harness`) read as 'true'.
+ * @param {Call[]} calls @param {string | RegExp} label @param {string} sub
+ * @returns {{ kind: string, [flag: string]: string } | null}
+ */
+function commandFlags(calls, label, sub) {
+  const call = [...calls].reverse().find(c => (typeof label === 'string' ? c.label === label : label.test(c.label)))
+  const line = call?.prompt.split('\n').find(l => new RegExp(` ${sub}( |$)`).test(l))
   if (!line) return null
   const words = shellWords(line)
-  const at = words.indexOf('unfinished')
+  const at = words.indexOf(sub)
   /** @type {{ kind: string, [flag: string]: string }} */
   const said = { kind: words[at - 1] ?? '' }
-  for (let i = at + 1; i < words.length; i += 2) said[(words[i] ?? '').replace(/^--/, '')] = words[i + 1] ?? ''
+  for (let i = at + 1; i < words.length; i++) {
+    const name = (words[i] ?? '').replace(/^--/, '')
+    const value = words[i + 1]
+    if (value === undefined || value.startsWith('--')) said[name] = 'true'
+    else said[name] = words[++i] ?? ''
+  }
   return said
 }
 

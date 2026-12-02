@@ -46,13 +46,11 @@ export function startCommand(o, { bin, root, recordRoot }, version) {
 }
 
 // Each command whose step can be large prints it in pages (integrations/shared/cli-review-paged.mjs; realm @nick/craft,
-// node #625); the brief status is bounded, and prints whole.
+// node #625); a brief recovery is bounded, and prints whole.
 const PAGED = ' --paged'
 
+// `craft review submit` and `craft review recover`, as every kind spells them (integrations/shared/cli-step-commands.mjs).
 const reviewSteps = stepCommands('review')
-// `craft review submit`, `craft review status` and its `--brief` (realm @nick/craft, node #522), as every kind spells
-// them (integrations/shared/cli-step-commands.mjs).
-export const briefStatusCommand = reviewSteps.briefStatus
 /**
  * The review's submit, with its telemetry and record root after the shared task flags.
  * @param {string} bin @param {string} run
@@ -61,8 +59,14 @@ export const briefStatusCommand = reviewSteps.briefStatus
  */
 export const submitCommand = (bin, run, said, { agents, tokens }) =>
   `${reviewSteps.submit(bin, run, said)}${said.recordRoot ? ` --record-root ${shq(said.recordRoot)}` : ''} --agents ${agents}${tokens === null ? '' : ` --output-tokens ${tokens} --output-tokens-scope ${TURN_DELTA}`}${PAGED}`
-/** @type {typeof reviewSteps.status} */
-export const statusCommand = (...a) => `${reviewSteps.status(...a)}${PAGED}`
+/**
+ * `craft review recover` (realm @nick/craft, node #731): what the driver saw of the lost step, the telemetry a re-file
+ * of the run's record carries, and whether only the brief status is read (#522) — else its ending is paged.
+ * @param {string} bin @param {string} run @param {import('./cli-review-stop.mjs').Seen} seen
+ * @param {{ agents: number, tokens: number | null }} spent @param {boolean} brief @returns {string}
+ */
+export const recoverCommand = (bin, run, seen, { agents, tokens }, brief) =>
+  `${reviewSteps.recover(bin, run, seen, {})} --agents ${agents}${tokens === null ? '' : ` --output-tokens ${tokens} --output-tokens-scope ${TURN_DELTA}`}${brief ? ' --brief' : PAGED}`
 
 /**
  * `craft review comment` over the run, with the pull request named and the plugin root the record is amended through.
