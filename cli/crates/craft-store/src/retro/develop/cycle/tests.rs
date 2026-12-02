@@ -3,15 +3,15 @@ use crate::js::parse;
 
 fn cycle(text: &str) -> Result<Obj, String> {
     let payload = parse(text).map_err(|e| e.to_string())?;
-    cycle_record(payload.as_obj().unwrap_or(&Obj::new()))
+    read(payload.as_obj().unwrap_or(&Obj::new()))
 }
 
 #[test]
-fn a_converged_cycle_is_filed_with_its_rounds_numbered_and_its_texts_trimmed() {
+fn a_converged_cycle_is_read_with_its_rounds_numbered_and_its_texts_trimmed() {
     let r = cycle(r#"{"outcome":"converged","rounds":[{"engine":" review ","scope":"full","verdict":"Block","mediumPlus":2},{"engine":"review","scope":"delta","verdict":"Approve","mediumPlus":0}],"fullReviews":[{"afterRound":2,"engine":"review","verdict":"Approve","mediumPlus":0}]}"#).unwrap();
     assert_eq!(
         Js::Obj(r).compact(),
-        r#"{"schemaVersion":1,"runtime":"claude-code","kind":"develop","name":"develop","verdict":"converged","round":2,"develop":{"mode":"light","outcome":"converged","rounds":[{"n":1,"engine":"review","scope":"full","verdict":"Block","mediumPlus":2},{"n":2,"engine":"review","scope":"delta","verdict":"Approve","mediumPlus":0}],"fullReviews":[{"afterRound":2,"engine":"review","verdict":"Approve","mediumPlus":0}]}}"#
+        r#"{"mode":"light","outcome":"converged","rounds":[{"n":1,"engine":"review","scope":"full","verdict":"Block","mediumPlus":2},{"n":2,"engine":"review","scope":"delta","verdict":"Approve","mediumPlus":0}],"fullReviews":[{"afterRound":2,"engine":"review","verdict":"Approve","mediumPlus":0}]}"#
     );
 }
 

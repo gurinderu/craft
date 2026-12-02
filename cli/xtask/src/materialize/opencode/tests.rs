@@ -51,7 +51,7 @@ pub(in crate::materialize) fn repo(version: &str) -> tempfile::TempDir {
         ("integrations/shared/check-other.mjs", String::new()),
         ("content/profiles/rust.json", "{}".to_owned()),
         ("skills/rust-review/SKILL.md", "skill".to_owned()),
-        ("skills/develop/SKILL.md", "claude code only".to_owned()),
+        ("skills/codex-review/SKILL.md", "codex only".to_owned()),
         ("skills/no-skill/notes.md", "no SKILL.md here".to_owned()),
         ("bin/craft", "#!/bin/sh\n".to_owned()),
         ("integrations/shared/craft-cli.sh", "#!/bin/sh\n".to_owned()),
@@ -351,7 +351,7 @@ fn the_laid_out_package_holds_what_the_binary_needs_to_take_it_as_its_root() {
     ] {
         assert!(out.join(f).is_file(), "{f}");
     }
-    assert!(!out.join("skills/develop").exists());
+    assert!(!out.join("skills/codex-review").exists());
     for f in scripts_named(checkout(), &package_files(checkout()).unwrap()).unwrap() {
         assert!(out.join(&f).is_file(), "{f}");
     }

@@ -59,7 +59,7 @@ An exported `CRAFT_BIN` selects a local build. None of the three writes anything
   why) and `surfaceGate` (whole-repo passes not bought). `signals` — the runs whose savings'
   premise did not hold, the harm cap, uncovered files (`saved`, `uncovered`, `agentUnavailable`,
   `agentFallback` list them); `memory`, `contradictions` (one line per chain), `sorting`,
-  `develop` and `depth` (light runs beside full ones, per chain); `unfinishedListed` and
+  `develop` (the cycles an older store still holds from the retired develop skill) and `depth` (light runs beside full ones, per chain); `unfinishedListed` and
   `unfinishedRun` — the runs that did not finish.
 
 `runs recurring --unverified` prints one JSON object: findings confirmed on more than one branch,

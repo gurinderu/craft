@@ -181,16 +181,6 @@ pub enum RunsCommand {
         #[arg(long, value_parser = path_value())]
         project: Option<PathBuf>,
     },
-    /// One craft:develop cycle, read from stdin (`{mode?, outcome, rounds, fullReviews?}`), filed
-    /// as a `develop` record of this repository.
-    DevelopCycle {
-        /// The repository (default: the working directory).
-        #[arg(long, value_parser = path_value())]
-        project: Option<PathBuf>,
-        /// The harness session the cycle ran in.
-        #[arg(long)]
-        session: Option<String>,
-    },
     /// A finished craft:retro of this repository, filed as its `retro` record: the session-start
     /// hook counts its runs anew from here.
     RetroDone {
@@ -352,9 +342,6 @@ fn printed(args: &RunsArgs) -> Result<ExitCode> {
             record,
             project,
         } => write::sorting_choice(&store, n, choice, record.as_deref(), project.as_deref())?,
-        RunsCommand::DevelopCycle { project, session } => {
-            write::develop_cycle(&store, project.as_deref(), session.as_deref())?
-        }
         RunsCommand::RetroDone { project, session } => {
             write::retro_done(&store, project.as_deref(), session.as_deref())?
         }
