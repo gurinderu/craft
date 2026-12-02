@@ -30,7 +30,7 @@ permissions:
 
 jobs:
   claude-code-plugin:
-    runs-on: ubuntu-latest
+    runs-on: fluence-4-eco
     permissions:
       contents: write
     concurrency:

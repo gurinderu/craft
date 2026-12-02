@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: fluence-8-eco
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -86,7 +86,7 @@ jobs:
   # step: `just gate` covers the Node side, and `cargo xtask gate-steps` reads only the `test` job.
   # The release builds for every target are native-builds.yml's, not every pull request's (realm @nick/craft, #671).
   rust:
-    runs-on: ubuntu-latest
+    runs-on: fluence-8-eco
     defaults:
       run:
         working-directory: cli
@@ -160,7 +160,7 @@ jobs:
   # .semgrep/child-process.yml covers `node:child_process`, the spelling the registry rule misses; its
   # fixtures run first, so a rule that stopped firing fails the job.
   semgrep:
-    runs-on: ubuntu-latest
+    runs-on: fluence-4-eco
     container:
       image: semgrep/semgrep:1.178.0
     steps:
@@ -184,7 +184,7 @@ jobs:
   # continue-on-error. No PR comment, so no permission beyond reading the code.
   quality-delta:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: fluence-4-eco
     permissions:
       contents: read
     steps:

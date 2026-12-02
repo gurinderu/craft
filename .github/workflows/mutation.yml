@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   mutation:
-    runs-on: ubuntu-latest
+    runs-on: fluence-4-eco
     # Both limits are extrapolated, not observed: a local full run's wall time times its worker count gives
     # worker-minutes, spread over the runner's four slower workers with headroom, then scaled by the mutant
     # count now over the count then (`npx stryker run --dryRunOnly` logs `Instrumented … with <N> mutant(s)`)
@@ -48,7 +48,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt, clippy
-      # ubuntu-latest has 4 vCPUs; four Vitest workers keep them busy while each test runner idles on
+      # The mutation runner has 4 vCPUs; four Vitest workers keep them busy while each test runner idles on
       # the child processes (git, tsc) its tests spawn.
       - name: Stryker over integrations/shared/
         id: stryker
@@ -94,7 +94,7 @@ jobs:
   report-lost-runner:
     needs: mutation
     if: ${{ !cancelled() && needs.mutation.result == 'failure' }}
-    runs-on: ubuntu-latest
+    runs-on: fluence-2-eco
     timeout-minutes: 10
     # actions: read lets `gh run view --json jobs` read the mutation job's step conclusions.
     permissions:

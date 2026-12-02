@@ -26,7 +26,7 @@ jobs:
   # to tagged — as AGENTS.md says under "Git workflow" (the way out read in release-please 17.3.0's source: realm
   # @nick/craft, #671). A push with no release pending passes at once.
   targets-built:
-    runs-on: ubuntu-latest
+    runs-on: fluence-2-eco
     timeout-minutes: 60
     permissions:
       actions: read
@@ -56,7 +56,7 @@ jobs:
 
   release-please:
     needs: targets-built
-    runs-on: ubuntu-latest
+    runs-on: fluence-2-eco
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -92,7 +92,7 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-musl
-            runner: ubuntu-latest
+            runner: fluence-8-eco
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
           - target: aarch64-apple-darwin
