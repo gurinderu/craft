@@ -2,7 +2,7 @@
 //! `telemetryLostSection` in `integrations/shared/review-coverage.mjs` words it: "" when every write
 //! landed; a landed record whose run directory did not fold, and a record waiting in a filing
 //! intent retained over a conflict, are counted apart, and the waiting one keeps the store's remedy
-//! whole however long its paths.
+//! whole as long as it ends within the line's 4000-unit ceiling.
 
 use crate::js::{JsStr, JsString};
 

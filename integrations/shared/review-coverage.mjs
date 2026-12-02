@@ -35,7 +35,7 @@ function settledHead(waiting, landed) {
 
 // A line is flattened and cut at 300 characters; a waiting record's is kept to the end of the store's remedy, the jq
 // command that lets it land, whose paths the line names before it — the prose after it cut at 300 more, the whole
-// line never past 4000 — so the report gives the remedy whole however long its paths.
+// line never past 4000 — so the report gives the remedy whole as long as it ends within that ceiling.
 /** @param {string} line */
 function bounded(line) {
   const flat = line.replace(/[\r\n]+/g, ' ')

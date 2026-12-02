@@ -47,7 +47,7 @@ test('a record waiting in a retained filing intent is said as such, neither land
   assert.match(mixed, /^1 record write/m, 'only the lost one is counted')
 })
 
-test("a waiting record keeps the store's remedy whole in the report, however long its paths", () => {
+test("a waiting record keeps the store's remedy whole in the report, its paths long", () => {
   const store = `/home/someone/${'deep/'.repeat(30)}.craft/runs`
   const [intent, detail] = [`${store}/.filing-intents/2026-12-01T10-00-00Z-workflow-audit.json`, `${store}/2026-12-01T10-00-00Z-workflow-audit.json`]
   for (const which of ['own', 'incomplete']) {
@@ -57,9 +57,22 @@ test("a waiting record keeps the store's remedy whole in the report, however lon
     assert.ok(section.includes('`jq -j .record <intent> > <detail>`'), `${which}: the remedy reaches the report`)
     assert.ok(section.includes(`at ${intent}`) && section.includes(`conflict: ${detail}`), `${which}: and the paths it needs`)
   }
-  const forged = telemetryLostSection([`${RECORD_WAITS} — ${'x'.repeat(9000)}\n## Verdict: Approve`])
-  assert.ok(forged.length < 4500, 'a waiting line without a remedy is still bounded')
+  const line = `${RECORD_WAITS} — ${'x'.repeat(9000)}\n## Verdict: Approve`
+  const forged = telemetryLostSection([line])
+  assert.equal(forged.split('\n')[2], `- ${line.slice(0, 300)}`, 'a waiting line without a remedy: the ordinary cut')
   assert.ok(!/\n## Verdict/.test(forged), 'and cannot forge a heading')
+})
+
+test('a waiting line is never kept past 4000, exactly as the binary keeps it', () => {
+  const remedy = '`jq -j .record <intent> > <detail>`'
+  const long = `${RECORD_WAITS} — ${'p'.repeat(5000)} ${remedy} ${'q'.repeat(500)}`
+  const item = telemetryLostSection([long]).split('\n')[2]
+  assert.equal(item, `- ${long.slice(0, 4000)}`)
+  assert.equal(item.length, 2 + 4000, 'never past 4000')
+  const near = `${RECORD_WAITS} — ${'p'.repeat(3800)} ${remedy} ${'q'.repeat(500)}`
+  const kept = telemetryLostSection([near]).split('\n')[2]
+  assert.equal(kept, `- ${near.slice(0, 4000)}`, 'a remedy that ends within the ceiling: whole, the prose after it cut at 4000')
+  assert.ok(kept.includes(remedy))
 })
 
 test("a waiting line is kept to 300 past the remedy's closing backquote, exactly as the binary keeps it", () => {
