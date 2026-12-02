@@ -94,8 +94,9 @@ not one of them: it is the main session's (→ "Who triages").
                binary refuses `delta` before anything runs when its base reaches back to or past
                where the branch leaves trunk, as no base does with no earlier round of the branch:
                `delta` needs a base after the merge-base); when they
-               did, chain as `develop` does (Phase 4, a later light round), which is a delta
-               round already. Add `repo` and `intent` as
+               did, chain to that run with `{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: [] }`
+               (no `fresh`: it scans the fix commits only and checks again every finding that
+               round left open), which is a delta round already. Add `repo` and `intent` as
                usual; one run per PR. The findings the fixes touch were checked in step 6;
                `craft:review` re-checks its previous round's where it chains. The whole diff only
                on the human's word, or as the final pass the repo's rules ask for. Never handed to a subagent (it has no Workflow tool). Without the Workflow
@@ -166,10 +167,10 @@ the PR body is recorded as a decision later, when that is written), files the `i
 (→ "Not this PR's — an issue"), and only then hands the plan's file groups to fixers.
 
 **Entered with a plan already made** — when the caller has already run the workflow, recorded its
-dispositions and filed its issues (`develop`'s round does this in its triage step), this skill is
+dispositions and filed its issues, this skill is
 entered at step 5 with the plan in hand: steps 0–4 are skipped — no second recall, sift, triage or
 memory write, since a second sift would see the first's fresh records and set its own findings
-aside — and steps 5–8 run as usual (`develop` stops after step 6). A disposition that changes while
+aside — and steps 5–8 run as usual. A disposition that changes while
 fixing (a planned fix turns out wrong) is re-decided and recorded then, once.
 
 **In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool

@@ -70,7 +70,6 @@ request while its head carries fixes no craft review has read (Codex's `Command 
 <reason>`). Run the light re-review it names on a clean tree; `CRAFT_REREVIEW_WAIVED=1` in front of `gh` is the
 human's waiver. It has the role hooks' switch: `CRAFT_ROLE_HOOK=0` turns it off for you, a `craft-role-hook: off`
 line in AGENTS.md or CLAUDE.md for the repository.
-Codex has no Workflow tool, so the review loop of `craft:develop` does not run there either.
 
 The review command runs its tasks in parallel, 4 at once by default (`--concurrency <n>`), on Codex's configured
 model unless `--models <model>` or `--models opus=<m>,sonnet=<m>,haiku=<m>` (or `CRAFT_CODEX_MODELS`) names one per

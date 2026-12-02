@@ -49,7 +49,7 @@ Claude Code Workflow driver currently contributes finished records only.
 
 ## Record schema (`schemaVersion: 1`)
 
-Common: `ts`, `runtime` (`"claude-code"` | `"codex"` | `"pi"` | `"opencode"`), `kind` (`workflow`|`agent`; `develop` for a craft:develop cycle, and `retro` for the mark `craft runs retro-done` files when a craft:retro ends — neither a run, the session-start hook's retro offer counting a repository's runs anew from the newest `retro`), `name`, `project`, `commit`, `dirty`, `verdict`,
+Common: `ts`, `runtime` (`"claude-code"` | `"codex"` | `"pi"` | `"opencode"`), `kind` (`workflow`|`agent`; `develop` for a cycle of the retired craft:develop skill, which no release files any more but `craft runs retro` still reads from older stores, and `retro` for the mark `craft runs retro-done` files when a craft:retro ends — neither a run, the session-start hook's retro offer counting a repository's runs anew from the newest `retro`), `name`, `project`, `commit`, `dirty`, `verdict`,
 `findings: {total, bySeverity:{Critical,High,Medium,Low,Info}}`, `nested`, `via`.
 
 **`branch` and `head` are computed, not carried.** `cli/crates/craft-store` reads them itself

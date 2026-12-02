@@ -8,9 +8,9 @@ use std::path::Path;
 
 use super::{PLUGIN, SERVER, TUI, imports, scripts_named};
 
-/// The skills install.sh leaves out too: develop drives craft's engines through Claude Code's Workflow tool,
-/// codex-review `codex exec`. The audit is OpenCode's `audit` tool (realm @nick/craft, node #562 B9).
-pub const SKIPPED_SKILLS: [&str; 2] = ["develop", "codex-review"];
+/// The skills install.sh leaves out too: codex-review drives craft's engines through `codex exec`. The audit is
+/// OpenCode's `audit` tool (realm @nick/craft, node #562 B9).
+pub const SKIPPED_SKILLS: [&str; 1] = ["codex-review"];
 /// Read whole at run time: the review's content, OpenCode's agents and commands, and the Claude Code agents whose
 /// prompts the binary puts before a task (its `rubric_of` reads `<root>/integrations/claude-code/agents`).
 const TREES: [&str; 4] = [

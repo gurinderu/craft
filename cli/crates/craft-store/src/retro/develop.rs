@@ -1,10 +1,13 @@
-//! How the craft:develop cycles ended (realm @nick/craft, nodes #263, #278, #281): converged,
-//! capped at the round limit or stopped without a verdict, light or full, their rounds, the open
-//! Medium+ left after each round and what the full reviews after convergence found. Each cycle is
-//! read as `craft runs develop-cycle` files it ([`crate::develop::cycle_record`]); one it would
-//! refuse is counted unreadable, never guessed at.
+//! How the craft:develop cycles in older stores ended (realm @nick/craft, nodes #263, #278, #281):
+//! converged, capped at the round limit or stopped without a verdict, light or full, their rounds,
+//! the open Medium+ left after each round and what the full reviews after convergence found. The
+//! skill and its `craft runs develop-cycle` writer are retired; each cycle a store still holds is
+//! read as that writer filed it ([`cycle::read`]); one it would have refused is counted
+//! unreadable, never guessed at.
 
 use crate::js::{Js, Obj};
+
+mod cycle;
 
 /// The develop sums over the cycles.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -54,12 +57,8 @@ impl Develop {
         let read = r
             .get("develop")
             .and_then(Js::as_obj)
-            .and_then(|c| crate::develop::cycle_record(c).ok());
-        let Some(cycle) = read
-            .as_ref()
-            .and_then(|c| c.get("develop"))
-            .and_then(Js::as_obj)
-        else {
+            .and_then(|c| cycle::read(c).ok());
+        let Some(cycle) = read.as_ref() else {
             self.unreadable += 1;
             return;
         };

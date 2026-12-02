@@ -117,11 +117,10 @@ and a draft issue about craft itself, sent only if you choose.
 
 | | Claude Code | OpenCode | Codex | pi |
 |---|---|---|---|---|
-| Skills | all | all but `develop` and `codex-review` | all | `craft-review` only |
+| Skills | all | all but `codex-review` | all | `craft-review` only |
 | Diff review | yes | yes | yes — new, not yet observed in a real session | yes — observed from a checkout, not yet as an installed package |
 | `triage-findings` workflow | yes | yes (`/triage-findings`, the binary's) — new, not yet observed in a real session | no | no |
 | `audit` workflow (the whole project) | yes — new, not yet observed in a real session | yes (`/audit`, the binary's) — new, not yet observed in a real session | no | no |
-| The `craft:develop` cycle up to a PR | yes | no | no | no |
 
 Linux and macOS. On Windows the binary is built for x86_64, but craft has not been run there.
 

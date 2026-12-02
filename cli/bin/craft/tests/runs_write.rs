@@ -1,6 +1,6 @@
-//! `craft runs enrich-cost | sorting-choice | develop-cycle` end to end, as a launcher or a skill
-//! runs them: a run's cost folded into its record (twice changes nothing), a reviewer's choice
-//! written into the run's record, and a develop cycle filed with its index line.
+//! `craft runs enrich-cost | sorting-choice` end to end, as a launcher or a skill runs them: a
+//! run's cost folded into its record (twice changes nothing) and a reviewer's choice written into
+//! the run's record; the retired `develop-cycle` writes nothing.
 #![expect(
     clippy::unwrap_used,
     reason = "the fixture fails the test loudly, like the tests it serves"
@@ -220,7 +220,7 @@ fn a_reviewers_choice_lands_in_the_newest_sorted_record_of_the_branch() {
 }
 
 #[test]
-fn a_develop_cycle_is_filed_with_its_index_line_and_a_bad_one_refused_by_name() {
+fn the_retired_develop_cycle_is_an_unknown_command_that_files_nothing() {
     let (repo, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let repo_dir = std::fs::canonicalize(repo.path()).unwrap();
     git(&repo_dir, &["init", "-q", "-b", "feat/d"]);
@@ -232,44 +232,12 @@ fn a_develop_cycle_is_filed_with_its_index_line_and_a_bad_one_refused_by_name() 
         &["develop-cycle", "--project", project, "--session", "s-9"],
         cycle,
     );
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let file = text(&out.stdout)
-        .trim()
-        .strip_prefix("wrote ")
-        .unwrap()
-        .to_owned();
-    let r: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(
-        (
-            r["kind"].as_str(),
-            r["verdict"].as_str(),
-            r["round"].as_u64()
-        ),
-        (Some("develop"), Some("capped"), Some(1))
-    );
-    assert_eq!(
-        (r["branch"].as_str(), r["session"].as_str()),
-        (Some("feat/d"), Some("s-9"))
-    );
-    let index = std::fs::read_to_string(store.path().join("index.jsonl")).unwrap();
-    assert_eq!(index.lines().count(), 1);
-    assert!(index.contains("\"kind\":\"develop\""), "{index}");
-    let bad = craft(
-        store.path(),
-        &["develop-cycle", "--project", project],
-        r#"{"outcome":"done"}"#,
-    );
-    assert_eq!(bad.status.code(), Some(1));
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
     assert!(
-        text(&bad.stderr)
-            .contains("outcome must be one of converged, capped, no-verdict, got \"done\""),
+        text(&out.stderr).contains("unrecognized subcommand 'develop-cycle'"),
         "{}",
-        text(&bad.stderr)
+        text(&out.stderr)
     );
-    let empty = craft(store.path(), &["develop-cycle", "--project", project], " ");
-    assert!(
-        text(&empty.stderr).contains("no record on stdin"),
-        "{}",
-        text(&empty.stderr)
-    );
+    assert!(out.stdout.is_empty(), "{}", text(&out.stdout));
+    assert!(!store.path().join("index.jsonl").exists());
 }

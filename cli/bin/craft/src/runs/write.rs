@@ -1,15 +1,14 @@
-//! `craft runs enrich-cost | sorting-choice | develop-cycle | retro-done`: the writes made into the run store
+//! `craft runs enrich-cost | sorting-choice | retro-done`: the writes made into the run store
 //! after a run, by the launcher or a skill, with the binary's own store writer and no node
-//! (`craft_store::cost`, `sorting`, `develop`; realm @nick/craft, nodes #393, #281, #39).
+//! (`craft_store::cost`, `sorting`; realm @nick/craft, nodes #393, #39).
 
-use craft_store::js::JsStr;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use craft_store::adapter::Env;
-use craft_store::js::{Js, Obj, parse};
+use craft_store::js::{Js, Obj};
 
 /// Says each warning on stderr.
 fn warn(verb: &str, warnings: &[String]) {
@@ -107,31 +106,6 @@ pub fn sorting_choice(
 /// A path flag against the working directory, as the JavaScript writer resolved it.
 pub(crate) fn repo_relative(p: &Path) -> PathBuf {
     std::env::current_dir().map_or_else(|_| p.to_path_buf(), |cwd| cwd.join(p))
-}
-
-pub fn develop_cycle(
-    store: &Path,
-    project: Option<&Path>,
-    session: Option<&str>,
-) -> Result<ExitCode> {
-    let mut text = String::new();
-    std::io::stdin()
-        .read_to_string(&mut text)
-        .context("reading the cycle on stdin")?;
-    if text.js_trim().is_empty() {
-        bail!("no record on stdin");
-    }
-    let Js::Obj(cycle) =
-        parse(&text).map_err(|e| anyhow!("the cycle on stdin is not JSON: {e}"))?
-    else {
-        bail!("the cycle on stdin is not a JSON object");
-    };
-    let repo = repo(project)?;
-    let (_, line, _) =
-        craft_store::posthoc::develop_cycle(&cycle, &request(&repo, session), &env(store))
-            .map_err(|why| anyhow!(why))?;
-    writeln!(std::io::stdout().lock(), "{line}")?;
-    Ok(ExitCode::SUCCESS)
 }
 
 /// A finished retro of the repository, filed as its `retro` record (realm @nick/craft, node #658).

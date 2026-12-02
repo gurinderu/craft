@@ -11,7 +11,6 @@ pub mod checkpoint;
 mod cli_record;
 mod clock;
 pub mod cost;
-pub mod develop;
 pub mod filter;
 pub mod finalize;
 pub mod gap;
@@ -65,7 +64,7 @@ impl From<js::Utf16Error> for StoreError {
 }
 
 /// Answers one of the binary's writes — `checkpoint`, `finalize`, `record` (a record filed as its run
-/// built it), `publication`, `sorting-choice` or `develop-cycle` — over the
+/// built it), `publication` or `sorting-choice` — over the
 /// request it built, as the JavaScript adapter answered it.
 ///
 /// # Errors
