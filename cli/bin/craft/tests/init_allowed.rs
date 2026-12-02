@@ -68,6 +68,7 @@ fn propose_prints_every_lens_of_every_profile_and_no_list_before_one_is_written(
         "rust:money",
         "rust:safety",
         "rust:negative-space",
+        "rust:contract",
     ] {
         assert!(rust.contains(&json!(lens)), "{lens}: {a}");
     }
@@ -76,6 +77,13 @@ fn propose_prints_every_lens_of_every_profile_and_no_list_before_one_is_written(
             .as_array()
             .unwrap()
             .contains(&json!("general:security"))
+    );
+    assert!(
+        !a["roster"]["general"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("general:contract")),
+        "a profile with no units runs no contract lens"
     );
 }
 

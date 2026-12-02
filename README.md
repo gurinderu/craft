@@ -234,7 +234,8 @@ then too. The reviewer's profile turns this off or bounds it: ask the `craft:rev
 off or give them a budget, and it writes the `[mutants]` section of `~/.craft/projects/<id>/review.toml` while
 keeping the rest. Do not run `craft init --write --mutants off` alone: a write rebuilds the whole profile from the
 flags it is given, so it would drop your integration points, CI map and lenses (an allowed list of lenses, the
-`[allowed]` section, is the one part a write keeps unless it names it). For a branch you do not trust, pass `gate=false`
+`[allowed]` section, is the one part a write keeps unless it names it; a craft binary older than the release that
+brought the list ignores it and chooses the lenses as without one). For a branch you do not trust, pass `gate=false`
 (`--no-gate` on the command line): it turns off both.
 
 On pi and OpenCode that is not enough. pi has no sandbox: a review task's shell runs with your permissions, so

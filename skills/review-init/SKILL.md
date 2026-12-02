@@ -206,13 +206,16 @@ is still checked by a release's full review.
 lens, a profile's safety lens, the always and required lenses and a lens the diff signals
 included. The scout chooses among the listed alone and may run fewer for a given change; a part of
 the change the list leaves with no lens is named unread in the report and holds the verdict at
-Warning. Without a list the lenses are chosen as before, `[lenses]` included.
+Warning. Without a list the lenses are chosen as before, `[lenses]` included. A craft binary older
+than the release that brought the list ignores it and chooses the lenses as without one.
 
 - `held` — the list the profile holds, each as the `--allow` that writes it again; `null` with
-  none. `heldUnread` says why the section could not be read, and then a review chooses the lenses
-  as without one.
+  none. `heldUnread` says why the section could not be read, and then a review allows no lens at
+  all: every part is named unread, until the list is written again or removed.
 - `roster` — every lens of every profile (`rust:tests`, `general:correctness`, the floor's
-  `negative-space` too), the names a list is confirmed from.
+  `negative-space` too, and `rust:contract`, the lens unit mode runs on each crate), the names a
+  list is confirmed from. The repository's own reviewers are named as `extra:<agent>`: under a
+  list none is discovered, and one named in `extraLenses` runs only when the list names it.
 
 Ask the reviewer in words whether they want a list. If they do, show the roster of the profiles
 this repository's changes take and let them name every lens to keep, in full — nothing is added for
