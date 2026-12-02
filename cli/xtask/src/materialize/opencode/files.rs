@@ -209,6 +209,14 @@ fn skill_files(
     Ok(())
 }
 
+/// The `integrations/shared/*.mjs` scripts the package's Markdown `content` names, each file read where it is copied
+/// from: an own skill's text, not the checkout's skill it stands in for.
+fn scripts_of(root: &Path, content: &[String]) -> Result<Vec<String>, String> {
+    let own = own_skills(root)?;
+    let sources: Vec<String> = content.iter().map(|f| source_of(&own, f)).collect();
+    scripts_named(root, &sources)
+}
+
 /// Every file the package carries, relative to `root`, sorted.
 pub fn package_files(root: &Path) -> Result<Vec<String>, String> {
     let mut content = Vec::new();
@@ -217,9 +225,7 @@ pub fn package_files(root: &Path) -> Result<Vec<String>, String> {
     }
     skill_files(root, &mut content, fs::DirEntry::file_type)?;
     let mut entries: Vec<String> = super::entries().map(str::to_owned).to_vec();
-    let own = own_skills(root)?;
-    let sources: Vec<String> = content.iter().map(|f| source_of(&own, f)).collect();
-    entries.extend(scripts_named(root, &sources)?);
+    entries.extend(scripts_of(root, &content)?);
     let mut all: BTreeSet<String> = module_closure(root, &entries)?.into_iter().collect();
     all.extend(content);
     all.extend(FILES.iter().map(|f| (*f).to_owned()));

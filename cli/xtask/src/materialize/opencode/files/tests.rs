@@ -329,6 +329,34 @@ fn an_own_skill_stands_in_for_the_checkouts_skill_of_its_name() {
 }
 
 #[test]
+fn the_scripts_a_package_carries_are_those_its_own_skill_bodies_name_not_the_switch() {
+    let root = dir();
+    put(
+        root.path(),
+        "skills/craft/SKILL.md",
+        "switch: integrations/shared/switch.mjs",
+    );
+    put(
+        root.path(),
+        "skills/other/SKILL.md",
+        "run integrations/shared/other.mjs",
+    );
+    put(
+        root.path(),
+        "integrations/opencode/skills/craft/SKILL.md",
+        "own: integrations/shared/own.mjs",
+    );
+    let content = strings(&["skills/craft/SKILL.md", "skills/other/SKILL.md"]);
+    assert_eq!(
+        super::scripts_of(root.path(), &content).unwrap(),
+        [
+            "integrations/shared/other.mjs",
+            "integrations/shared/own.mjs"
+        ]
+    );
+}
+
+#[test]
 fn own_skills_that_cannot_be_listed_are_refused_and_none_at_all_are_none() {
     let root = dir();
     assert!(super::own_skills(root.path()).unwrap().is_empty());
