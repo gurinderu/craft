@@ -84,3 +84,15 @@ test("every host's entry body routes a re-review of fix commits to step 7, which
   }
   assert.doesNotMatch(step7, /Without the Workflow\s+tool \(Codex, OpenCode\) the re-review is this session's own review pass/)
 })
+
+// The runs of OpenCode, Codex and pi read project memory through their own agents, which may not reach an MCP store
+// (pi starts them with --no-mcp): step 7 passes what the session recalled, as /craft-review's tool says.
+test("step 7 passes the recalled records to the other hosts' re-review when the memory store is MCP", () => {
+  const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
+  const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
+  const others = step7.slice(step7.indexOf('On the other hosts'))
+  assert.match(others, /MCP\s+memory\s+store/)
+  assert.match(others, /`--no-recall --prior-decisions <file>`/)
+  assert.match(others, /`--recall-degraded=<why>`/)
+  assert.ok(others.indexOf('--no-recall') < others.indexOf('Only when that run cannot start or fails'))
+})

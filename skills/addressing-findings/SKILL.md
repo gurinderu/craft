@@ -100,21 +100,24 @@ not one of them: it is the main session's (→ "Who triages").
                handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
                `--fresh --delta --full-every 0 --depth light --extra-lenses off` (chained:
                `--base <trunk>`, without `--fresh --delta`): in OpenCode the `review` tool, the flags
-               in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review`
-               tool (its `craft-review` skill). Only when that run cannot start or fails, say so and
-               review `git diff <that commit>..HEAD` in this session, with the `rust-review` or
-               `nix-review` rubric where it applies. Once the `craft:review` run has ended
-               (completed, failed or stopped — not while you may still resume it), fold its real cost
-               into the records it filed:
+               in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review` tool
+               (its `craft-review` skill). Their agents may not reach an MCP memory store (pi's run
+               without MCP): with one, recall for the fix commits' paths, write the records (`[]` if none,
+               `priorDecisions` shape) to a file and add `--no-recall --prior-decisions <file>`, and
+               `--recall-degraded=<why>` if that recall failed or was cut short; else no memory flags.
+               Only when that run cannot start or fails, say so and review `git diff <that commit>..HEAD`
+               in this session, with the `rust-review` or `nix-review` rubric where it applies. Once the
+               `craft:review` run has ended (completed, failed or stopped — not while you may still resume
+               it), fold its real cost into the records it filed:
                `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`,
                with the run id the Workflow completion names. Best-effort: if it fails, say so in one
                line and go on. PR-thread rejections recorded again; the review workflow recalls the
                active decisions and questions itself on every launch — `priorDecisions` (an object
-               argument, each record with its `kind`, `title` and `scope`; the `id` may be left out,
-               the engine derives it by the memory skill's rule) only ADDS records the store may not
-               hold yet, never replaces that recall (→ `memory`, "Before a review"); new findings go
-               back through the triage workflow (steps 2–4), then steps 5–6; the ledger dedups;
-               repeat until no Medium-or-higher finding is open (→ rust.md)
+               argument, each record with its `kind`, `title` and `scope`; the `id` may be left out, the
+               engine derives it by the memory skill's rule) only ADDS records the store may not hold
+               yet, never replaces that recall (→ `memory`, "Before a review"); new findings go back
+               through the triage workflow (steps 2–4), then steps 5–6; the ledger dedups; repeat until
+               no Medium-or-higher finding is open (→ rust.md)
 8. Close loop— (GitHub) draft replies (what was fixed / why rejected + commit); drafts may be
                written during step 7, but none is posted before the re-review is green (or
                the human waives it), and a reply may cite that run. Post & resolve ONLY after
@@ -129,8 +132,7 @@ live in that workflow; triage done anywhere else skips them, and project memory 
 A subagent launched with the Agent tool has no Workflow tool, so triage is **never handed to a
 subagent** — not "triage and fix the review", not "triage these findings": the main session runs
 the workflow, then briefs subagents with the fix work only (step 5); a subagent asked to triage reports that back and stops.
-If `craft:triage-findings` or `craft:review` fails with `at workflow.js:<line>:<column>`,
-that place is in the bundled engine:
+If `craft:triage-findings` or `craft:review` fails with `at workflow.js:<line>:<column>`, that place is in the bundled engine:
 `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" engine-map <engine> workflow.js:<line>:<column>`
 gives it in the plugin's source.
 Once a run of either has ended (completed, failed or stopped — not while you may still resume it),
@@ -449,8 +451,7 @@ Where craft's fix loop fans out across subagents:
 - **Triage (2–4)** — not a fan-out of yours: the main session launches the `craft:triage-findings`
   workflow, which fans its own validators out (→ "Who triages").
 - **Fix (5)** — the workflow's plan is grouped by file so **independent groups run concurrently**,
-  one subagent per group, each briefed with its group's verdicts and recalled records; worktree isolation only when groups could touch shared files. Within a
-  group, serial.
+  one subagent per group, each briefed with its group's verdicts and recalled records; worktree isolation only when groups could touch shared files. Within a group, serial.
 - **Re-review (7)** — not a fan-out of yours: the main session launches the review workflow, which
   fans its own lenses out.
 
