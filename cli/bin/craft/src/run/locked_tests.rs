@@ -6,6 +6,8 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::time::Duration;
 
+use super::protocol::{InProcess, Protocol, Said, locked};
+
 thread_local! {
     /// Whether another handle found the run's lock held as each locked step on this thread began
     /// and ended ([`super::protocol::locked`]).
@@ -52,7 +54,7 @@ pub(crate) fn waits_for_the_lock<T: Send + 'static>(
 /// A plain native `submit` on a run a recovery marked stopped is refused before the kind's step
 /// takes anything, the state left as it was; a resume goes on to the kind's step.
 pub(crate) fn refuses_a_marked_run(
-    submit: impl Fn(&Path, &super::protocol::Said) -> anyhow::Result<serde_json::Value>,
+    submit: impl Fn(&Path, &Said) -> anyhow::Result<serde_json::Value>,
 ) {
     use crate::observed::fence::Refused;
     let run = tempfile::tempdir().unwrap();
@@ -63,13 +65,13 @@ pub(crate) fn refuses_a_marked_run(
     )
     .unwrap();
     let before = std::fs::read(&state).unwrap();
-    let e = submit(run.path(), &super::protocol::Said::default()).unwrap_err();
+    let e = submit(run.path(), &Said::default()).unwrap_err();
     let refused = e.downcast_ref::<Refused>();
     assert!(refused.is_some_and(|r| r.0 == run.path()), "{e:#}");
     assert_eq!(std::fs::read(&state).unwrap(), before, "nothing was taken");
-    let resume = super::protocol::Said {
+    let resume = Said {
         resume: true,
-        ..super::protocol::Said::default()
+        ..Said::default()
     };
     if let Err(e) = submit(run.path(), &resume) {
         assert!(
@@ -79,14 +81,14 @@ pub(crate) fn refuses_a_marked_run(
     }
 }
 
-fn review() -> super::protocol::InProcess {
+fn review() -> InProcess {
     #[derive(clap::Parser)]
     struct Started {
         #[command(flatten)]
         start: crate::steps::StartArgs,
     }
     let start = <Started as clap::Parser>::try_parse_from(["craft"]).unwrap();
-    super::protocol::InProcess {
+    InProcess {
         start: start.start,
         record_root: std::path::PathBuf::new(),
     }
@@ -94,7 +96,6 @@ fn review() -> super::protocol::InProcess {
 
 #[test]
 fn a_native_review_s_saving_steps_wait_for_the_run_s_lock() {
-    use super::protocol::{Protocol, Said};
     let p = review();
     waits_for_the_lock(move |run| p.submit(run, &Said::default()).is_ok());
     let p = review();
@@ -118,14 +119,12 @@ fn the_claude_code_driver_s_comment_waits_for_the_run_s_lock() {
 
 #[test]
 fn a_native_review_submit_refuses_a_run_a_recovery_marked_stopped() {
-    use super::protocol::Protocol;
     let p = review();
     refuses_a_marked_run(|run, said| p.submit(run, said));
 }
 
 #[test]
 fn a_lock_that_cannot_be_had_fails_the_step_and_runs_none_of_it() {
-    use super::protocol::{Protocol, Said, locked};
     let run = tempfile::tempdir().unwrap();
     // A lock file that cannot be opened for writing: no lock is had.
     std::fs::create_dir(craft_step::claude::lock::file(run.path())).unwrap();
