@@ -16,8 +16,9 @@ use crate::state::RunState;
 /// files not read, the reviewed repository not the session's project) that the host lacks dies:
 /// running alone, its death stops the run once, and dying whole again on that stop's resume ends
 /// the run INCOMPLETE rather than stopping it on every resume ([`crate::stop::died`]). Under
-/// `--all-lenses` every one the run asked for runs as it asked, those the list would cut named,
-/// and those the list names beside them ([`widen`]). Returns the note of what the list made of the
+/// `--all-lenses` every one the run itself named runs as it asked, unchecked, those the list would
+/// cut named; those only the list names and those discovery picks join them, each checked against
+/// the session project's agent files ([`widen`]). Returns the note of what the list made of the
 /// reviewers.
 pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
     let listed: Vec<String> = crate::composition::of_profile(&allowed.lenses, EXTRA)
@@ -52,7 +53,7 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
         (asked == How::Discovered).then(|| "the reviewer's allowed list is the whole composition and names none of the project's own reviewers: none is discovered or run".to_owned())
     } else {
         Some(format!(
-            "the reviewer's allowed list names the project's own reviewers {}: each runs, whatever the run asked for, when the session's project has an agent file of that name under .claude/agents that cannot edit, or, where those files are not read (the reviewed repo is not the session's project), as the run asked",
+            "the reviewer's allowed list names the project's own reviewers {}: each runs, whatever the run asked for, when the session's project has an agent file of that name under .claude/agents and none of that name can edit; where those files are not read (the reviewed repo is not the session's project), one the run itself named runs as asked and one only the list names is a gap",
             listed.join(", ")
         ))
     };
@@ -73,11 +74,11 @@ pub(crate) fn cut(extra: &mut Extra, allowed: &Allowed) {
     extra.cut_widened = allowed.widened;
 }
 
-/// Under `--all-lenses`, which widens and never narrows: the reviewers the run asked for run as it
-/// asked, unchecked as without a list — a plugin or the user's own agents may provide one the
-/// project's agent files lack, and one the host lacks dies as the run's own does — and those the
-/// list names that it did not join them, each once the session's project is found to declare it
-/// ([`seek`]).
+/// Under `--all-lenses`, which widens and never narrows: the reviewers the run itself named run as
+/// it asked, unchecked — a plugin or the user's own agents may provide one the project's agent
+/// files lack, and one the host lacks dies as the run's own does — and those the list names that
+/// it did not join them, each once the session's project is found to declare it ([`seek`]); those
+/// discovery picks on a light pass are held to the same files ([`discovered`], [`editing`]).
 fn widen(extra: &mut Extra, listed: &[String]) {
     extra.sought = listed.iter().filter(|a| !extra.asked(a)).cloned().collect();
     for a in listed {

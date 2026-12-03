@@ -37,7 +37,7 @@ fn a_run_ended_before_its_lenses_names_the_reviewers_the_allowed_list_cut() {
     let mut e = request(Some("reviewer, ghost, bad/name"), false);
     let note = allow(&mut e, &listed).unwrap();
     assert!(
-        note.contains("names the project's own reviewers reviewer, solo: each runs, whatever the run asked for, when the session's project has an agent file of that name under .claude/agents that cannot edit, or, where those files are not read (the reviewed repo is not the session's project), as the run asked"),
+        note.contains("names the project's own reviewers reviewer, solo: each runs, whatever the run asked for, when the session's project has an agent file of that name under .claude/agents and none of that name can edit; where those files are not read (the reviewed repo is not the session's project), one the run itself named runs as asked and one only the list names is a gap"),
         "{note}"
     );
     assert_eq!(

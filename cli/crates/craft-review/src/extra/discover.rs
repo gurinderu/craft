@@ -3,7 +3,8 @@
 //! definitions directly under `.claude/agents` at the top of the project the session runs in — read
 //! by the binary itself, where the engine asks an agent to list them — kept when their description
 //! says they review or audit, names no editing duty, they are not craft's own, and they hold no
-//! edit tool. Only on that project: a reviewed repository of another git common dir runs none.
+//! edit tool, nor does another file of their name (realm @nick/craft, node #844). Only on that
+//! project: a reviewed repository of another git common dir runs none.
 
 use craft_store::js::JsStr;
 use std::path::{Path, PathBuf};
