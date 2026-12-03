@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use craft_review::cancel::Cancel;
 use craft_review::filing;
 use serde_json::Value;
@@ -100,6 +100,22 @@ impl Lifecycle for Review {
     }
 }
 
+/// `step` on `run` under the run's lock, as the Claude Code driver's submit holds it
+/// ([`crate::observed::submit`]; realm @nick/craft, node #841): a recovery run by hand on the run
+/// marks its stop in the state this step saves, so each waits for the other rather than one save
+/// drop the other's. Held over the kind's step alone, never over its agents' work; a lock not had
+/// within its bound fails the step, as any step's failure.
+///
+/// # Errors
+/// When the run's lock cannot be had, or as `step`.
+pub(crate) fn locked<T>(run: &Path, step: impl FnOnce() -> Result<T>) -> Result<T> {
+    let held = craft_step::claude::lock::hold(run)
+        .with_context(|| format!("taking the run's lock in {}", run.display()))?;
+    let stepped = step();
+    drop(held);
+    stepped
+}
+
 /// The protocol in this process: the commands' own functions.
 pub(crate) struct InProcess {
     /// The start's arguments, `--record` set.
@@ -116,21 +132,23 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        submit_step(&SubmitArgs {
-            run: run.to_path_buf(),
-            answers: None,
-            degraded: said.degraded.clone(),
-            limit: said.limit.clone(),
-            resume: said.resume,
-            abandoned: said.abandoned.clone(),
-            died: said.died.clone(),
-            observed: None,
-            agents: Some(said.agents),
-            // Neither host prints what its tasks spent in output tokens alone.
-            output_tokens: None,
-            output_tokens_scope: None,
-            record_root: Some(self.record_root.clone()),
-            paging: crate::paged::Paging::default(),
+        locked(run, || {
+            submit_step(&SubmitArgs {
+                run: run.to_path_buf(),
+                answers: None,
+                degraded: said.degraded.clone(),
+                limit: said.limit.clone(),
+                resume: said.resume,
+                abandoned: said.abandoned.clone(),
+                died: said.died.clone(),
+                observed: None,
+                agents: Some(said.agents),
+                // Neither host prints what its tasks spent in output tokens alone.
+                output_tokens: None,
+                output_tokens_scope: None,
+                record_root: Some(self.record_root.clone()),
+                paging: crate::paged::Paging::default(),
+            })
         })
     }
 
@@ -139,15 +157,25 @@ impl Protocol for InProcess {
     }
 
     fn comment(&self, run: &Path) -> Result<Value> {
-        comment_step(&CommentArgs {
-            run: run.to_path_buf(),
-            pr: self.start.pr,
-            record_root: Some(self.record_root.clone()),
-            paging: crate::paged::Paging::default(),
+        locked(run, || {
+            comment_step(&CommentArgs {
+                run: run.to_path_buf(),
+                pr: self.start.pr,
+                record_root: Some(self.record_root.clone()),
+                paging: crate::paged::Paging::default(),
+            })
         })
     }
 
     fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
-        filing::unfinished(run, not_run, &crate::filing_worker::BoundedWriter)
+        // Its filing saves a note in the run's state when its record does not land.
+        let filed = locked(run, || {
+            Ok(filing::unfinished(
+                run,
+                not_run,
+                &crate::filing_worker::BoundedWriter,
+            ))
+        });
+        filed.unwrap_or_else(|e| Some(vec![format!("the run record — {e:#}")]))
     }
 }

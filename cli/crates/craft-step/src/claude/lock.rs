@@ -5,7 +5,9 @@
 //! taking the observations through the kind's step — its record filing and a PR post included —
 //! to forgetting them, so a note landing meanwhile waits rather than write what the step forgets. The lock is the operating system's on that file (`File::try_lock`;
 //! on Unix `flock`, held by the open file and not the process), so it is freed when its holder
-//! drops it or dies, and never by another; the file itself is never deleted.
+//! drops it or dies, and never by another; the file itself is never deleted. The native host
+//! drivers (`craft <kind> run`) hold it over each step that saves the run's state too, so a
+//! recovery run by hand on such a run and its step wait for each other.
 
 use std::fs::{File, TryLockError};
 use std::io::ErrorKind;

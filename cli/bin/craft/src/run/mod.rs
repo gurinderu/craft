@@ -20,6 +20,8 @@ mod events;
 mod findings;
 mod host;
 mod limit;
+#[cfg(test)]
+mod locked_tests;
 mod models;
 mod monitor;
 mod opencode;

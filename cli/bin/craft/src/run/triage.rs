@@ -53,14 +53,16 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        crate::triage::submit(&crate::triage::SubmitArgs {
-            run: run.to_owned(),
-            answers: None,
-            degraded: said.degraded.clone(),
-            limit: said.limit.clone(),
-            resume: said.resume,
-            abandoned: said.abandoned.clone(),
-            observed: None,
+        super::protocol::locked(run, || {
+            crate::triage::submit(&crate::triage::SubmitArgs {
+                run: run.to_owned(),
+                answers: None,
+                degraded: said.degraded.clone(),
+                limit: said.limit.clone(),
+                resume: said.resume,
+                abandoned: said.abandoned.clone(),
+                observed: None,
+            })
         })
     }
 
@@ -167,4 +169,14 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         },
         code,
     )
+}
+
+#[cfg(test)]
+#[test]
+fn a_native_triage_submit_waits_for_the_run_s_lock() {
+    super::locked_tests::waits_for_the_lock(|run| {
+        InProcess { start: None }
+            .submit(run, &Said::default())
+            .is_ok()
+    });
 }

@@ -87,15 +87,17 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        crate::audit::submit(&crate::audit::SubmitArgs {
-            run: run.to_owned(),
-            answers: None,
-            degraded: said.degraded.clone(),
-            limit: said.limit.clone(),
-            resume: said.resume,
-            abandoned: said.abandoned.clone(),
-            observed: None,
-            craft_root: Some(self.craft_root.clone()),
+        super::protocol::locked(run, || {
+            crate::audit::submit(&crate::audit::SubmitArgs {
+                run: run.to_owned(),
+                answers: None,
+                degraded: said.degraded.clone(),
+                limit: said.limit.clone(),
+                resume: said.resume,
+                abandoned: said.abandoned.clone(),
+                observed: None,
+                craft_root: Some(self.craft_root.clone()),
+            })
         })
     }
 
@@ -204,4 +206,17 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         result(answer.step.as_ref(), answer.run, code),
         code,
     )
+}
+
+#[cfg(test)]
+#[test]
+fn a_native_audit_submit_waits_for_the_run_s_lock() {
+    super::locked_tests::waits_for_the_lock(|run| {
+        let proto = InProcess {
+            start: None,
+            run_dir_given: false,
+            craft_root: PathBuf::new(),
+        };
+        proto.submit(run, &Said::default()).is_ok()
+    });
 }
