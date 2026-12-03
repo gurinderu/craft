@@ -1,0 +1,79 @@
+//! What an agent's process wrote, as a terminal may show it: its escape sequences and other
+//! control characters dropped, a whitespace control read as a space, a carriage return starting
+//! the line over — what it wrote reaches the run's answer and log (realm @nick/craft, node #858).
+
+use std::iter::Peekable;
+use std::str::Chars;
+
+/// The lines of `text`, each plain and trimmed: a carriage return ends a line as a newline does,
+/// so a line rewritten in place is read as it was left.
+pub(super) fn lines(text: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
+    text.split(['\n', '\r']).map(|l| plain(l).trim().to_owned())
+}
+
+/// `text` with its escape sequences and control characters dropped, a whitespace control (a tab,
+/// a newline) read as a space.
+pub(super) fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => escape(&mut chars),
+            '\u{9b}' => csi(&mut chars),
+            '\u{90}' | '\u{98}' | '\u{9d}' | '\u{9e}' | '\u{9f}' => string(&mut chars),
+            c if c.is_control() && c.is_whitespace() => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The rest of an escape sequence after its ESC: a control sequence, a control string, or an
+/// escape of intermediates and one final character.
+fn escape(chars: &mut Peekable<Chars<'_>>) {
+    match chars.peek() {
+        Some('[') => {
+            chars.next();
+            csi(chars);
+        }
+        Some(']' | 'P' | 'X' | '^' | '_') => {
+            chars.next();
+            string(chars);
+        }
+        _ => {
+            while chars
+                .next_if(|c| ('\u{20}'..='\u{2f}').contains(c))
+                .is_some()
+            {}
+            chars.next_if(|c| ('\u{30}'..='\u{7e}').contains(c));
+        }
+    }
+}
+
+/// A control sequence's parameters and intermediates, then its final character.
+fn csi(chars: &mut Peekable<Chars<'_>>) {
+    while chars
+        .next_if(|c| ('\u{20}'..='\u{3f}').contains(c))
+        .is_some()
+    {}
+    chars.next_if(|c| ('\u{40}'..='\u{7e}').contains(c));
+}
+
+/// A control string (a title, a hyperlink) to its terminator: BEL or ST.
+fn string(chars: &mut Peekable<Chars<'_>>) {
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{7}' | '\u{9c}' => return,
+            '\u{1b}' => {
+                chars.next_if_eq(&'\\');
+                return;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "plain_tests.rs"]
+mod tests;

@@ -85,6 +85,62 @@ fn a_reply_ending_on_a_fence_said_its_last_words_before_it() {
             no_answer("", "done \u{1b}]0;x\u{7}here")
         )
         .as_deref(),
-        Some("done ]0;xhere")
+        Some("done here")
     );
+}
+
+/// Every arm a task's words reach the run's answer and log by is plain: an escape sequence and a
+/// carriage return written to stderr, an error event or a reply are not passed to a terminal
+/// (realm @nick/craft, node #858).
+#[test]
+fn what_an_agent_wrote_reaches_the_summary_plain() {
+    let raw = "10%\rfailed: \u{1b}[31mno route\u{1b}[0m\u{1b}]0;pwned\u{7}\r\n";
+    let clean = Some("failed: no route");
+    let no_answer = |stderr: &str, stdout: &str| AgentError::NoAnswer {
+        stderr: stderr.into(),
+        stdout: stdout.into(),
+    };
+    // opencode's reply text, then its stderr when the reply says nothing.
+    assert_eq!(
+        said(HostKind::OpenCode, no_answer("", raw)).as_deref(),
+        clean
+    );
+    assert_eq!(
+        said(HostKind::OpenCode, no_answer(raw, "")).as_deref(),
+        clean
+    );
+    assert_eq!(wrote(no_answer(raw, "")).as_deref(), clean);
+    // Another host's stderr.
+    for kind in [HostKind::Codex, HostKind::Pi] {
+        assert_eq!(said(kind, no_answer(raw, "")).as_deref(), clean, "{kind:?}");
+    }
+    // A failed exit: its stderr, its error event, and the reason the log says.
+    let quit = AgentError::Quit {
+        code: Some(1),
+        stderr: raw.into(),
+        stdout: String::new(),
+        errors: vec!["\u{1b}[1mAPIError\u{1b}[0m:\r\n upstream".into()],
+    };
+    let o = quit_or(HostKind::Codex, quit);
+    let Outcome::Unanswered {
+        why,
+        said,
+        wrote: error,
+    } = o
+    else {
+        panic!("{o:?}")
+    };
+    assert_eq!(said.as_deref(), clean);
+    assert_eq!(error.as_deref(), Some("APIError: upstream"));
+    assert!(!why.contains(['\u{1b}', '\u{7}', '\r']), "{why:?}");
+    // A failed exit craft saw only as an exit, and a delegated runtime error.
+    let exit = AgentError::Exit {
+        code: Some(2),
+        stderr: raw.into(),
+    };
+    assert_eq!(wrote(exit).as_deref(), clean);
+    let delegated = AgentError::Failed {
+        subtype: "the child session failed (unknown): \u{1b}[2Jgone\r".into(),
+    };
+    assert_eq!(wrote(delegated).as_deref(), Some("gone"));
 }

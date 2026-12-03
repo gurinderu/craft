@@ -11,6 +11,7 @@ use craft_review::blocked;
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
+use super::plain;
 use super::task::Task;
 
 /// One task's outcome.
@@ -57,31 +58,24 @@ impl Outcome {
     }
 }
 
-/// The last non-empty line of `text`, cut to 300 characters.
+/// `line` cut to 300 characters.
+fn cap(line: &str) -> String {
+    line.chars().take(300).collect()
+}
+
+/// The last non-empty line of `text`, plain as it reaches a terminal ([`plain`]), cut to 300
+/// characters.
 fn last_line(text: &str) -> Option<String> {
-    text.lines()
-        .map(str::trim)
-        .rfind(|l| !l.is_empty())
-        .map(|l| l.chars().take(300).collect())
+    plain::lines(text).rfind(|l| !l.is_empty()).map(|l| cap(&l))
 }
 
 /// The last line of an agent's reply text that says something — a code fence, a rule or a lone
-/// bracket says nothing — its control characters dropped, as it reaches a terminal; cut to 300
-/// characters.
+/// bracket says nothing — plain as it reaches a terminal ([`plain`]), cut to 300 characters.
 fn last_said(text: &str) -> Option<String> {
     let says = |l: &str| {
-        let l = l.trim();
         !l.starts_with("```") && !l.starts_with("~~~") && l.chars().any(char::is_alphanumeric)
     };
-    text.lines().rfind(|l| says(l)).map(|l| {
-        l.chars()
-            .filter(|c| !c.is_control())
-            .collect::<String>()
-            .trim()
-            .chars()
-            .take(300)
-            .collect()
-    })
+    plain::lines(text).rfind(|l| says(l)).map(|l| cap(&l))
 }
 
 /// What a process that exited cleanly with no answer last said, for the run's summary: an opencode
@@ -101,13 +95,14 @@ fn tail(stderr: &str, stdout: &str) -> String {
     let lines: Vec<&str> = all.trim().lines().collect();
     let from = lines.len().saturating_sub(3);
     let joined = lines.get(from..).unwrap_or_default().join(" ");
-    joined.chars().take(300).collect()
+    cap(&plain::plain(&joined))
 }
 
-/// `text` as one line, capped at 300 characters; `None` when it is blank.
+/// `text` as one plain line ([`plain`]), capped at 300 characters; `None` when it is blank.
 fn one_line(text: &str) -> Option<String> {
-    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!one.is_empty()).then(|| one.chars().take(300).collect())
+    let plain = plain::plain(text);
+    let one = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!one.is_empty()).then(|| cap(&one))
 }
 
 /// What a failed exit wrote of why: its last error event's message, as the backend read it
