@@ -56,6 +56,16 @@ How to run it:
   `--backend codex`).
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
 
+Project memory: recall with `craft:memory` as usual (read its SKILL.md). If its memory backend is
+an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line in AGENTS.md or CLAUDE.md, or
+found by capability — the review's own agents (`codex exec`) cannot reach it: recall in this
+session for the diff's paths, write the records to a JSON file in the session's temporary
+directory (a list in the `priorDecisions` shape, `[]` when there are none) and add
+`--no-recall --prior-decisions <file>`; if that recall failed or was cut short, also add
+`'--recall-degraded=<why>'`, quoted as one word. If the backend is not MCP (harness memory, repo
+files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass
+no memory flags.
+
 Flags:
 - `--cwd <repository>` (default: the current directory), `--base <ref>` (default: the
   merge-base with origin's default branch), `--depth light|full`, `--path <directory>`.

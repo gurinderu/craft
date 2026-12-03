@@ -52,6 +52,8 @@ pub(in crate::materialize) fn repo(version: &str) -> tempfile::TempDir {
         ("content/profiles/rust.json", "{}".to_owned()),
         ("skills/rust-review/SKILL.md", "skill".to_owned()),
         ("skills/codex-review/SKILL.md", "codex only".to_owned()),
+        ("skills/codex-triage/SKILL.md", "codex only".to_owned()),
+        ("skills/codex-audit/SKILL.md", "codex only".to_owned()),
         ("skills/craft/SKILL.md", "switch".to_owned()),
         ("skills/craft/codex.md", "codex body".to_owned()),
         (
@@ -363,7 +365,9 @@ fn the_laid_out_package_holds_what_the_binary_needs_to_take_it_as_its_root() {
     ] {
         assert!(out.join(f).is_file(), "{f}");
     }
-    assert!(!out.join("skills/codex-review").exists());
+    for skill in ["codex-review", "codex-triage", "codex-audit"] {
+        assert!(!out.join("skills").join(skill).exists(), "{skill}");
+    }
     for f in scripts_named(checkout(), &package_files(checkout()).unwrap()).unwrap() {
         assert!(out.join(&f).is_file(), "{f}");
     }

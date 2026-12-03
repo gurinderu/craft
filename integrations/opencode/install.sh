@@ -161,9 +161,9 @@ ours() {  # ours <link> [<directory a relative target is read from>]
 # Skills — one symlink per skill dir (target dir may hold other skills).
 for d in "$REPO_ROOT"/skills/*/; do
   [ -f "$d/SKILL.md" ] || continue
-  # codex-review runs each review agent as `codex exec`, which only Codex has. OpenCode's review is the `review` tool
-  # (/craft-review), its audit the `audit` tool (/audit).
-  case "$(basename "$d")" in codex-review) continue ;; esac
+  # codex-review, codex-triage and codex-audit run each agent as `codex exec`, which only Codex has. OpenCode's review
+  # is the `review` tool (/craft-review), its triage the `triage-findings` tool, its audit the `audit` tool (/audit).
+  case "$(basename "$d")" in codex-review|codex-triage|codex-audit) continue ;; esac
   # OpenCode's own skill of the same name stands in for it (below).
   [ -f "$SCRIPT_DIR/skills/$(basename "$d")/SKILL.md" ] && continue
   link "${d%/}" "$TARGET/skills/$(basename "$d")"

@@ -1,7 +1,7 @@
 ---
 name: addressing-findings
 description: >-
-  Fix loop for review findings — gather them from craft reviews, audit reports and PR comments of any reviewer; triage always through the triage-findings workflow launched by the main session, never a subagent (it sifts out what project memory settled, files a finding the PR did not introduce as an issue); write each rejection or justification (PR-thread rejections included) as a decision (a project-wide stance, on the human's word, as a project rule) and each deferral as an open question at once, without asking; let the human post or record each doubtful finding a review held back; offer a lesson per finding recurring across branches; subagents only fix the plan's file groups; verify, re-review the fix commits until green before any reply is posted. OpenCode: the triage-findings tool; in Codex the main session sifts and validates by hand. Use after a review or audit, on PR comments, or to decide what to fix first. Triggers: address review comments, fix the findings, triage findings, what to fix first.
+  Fix loop for review findings — gather them from craft reviews, audit reports and PR comments of any reviewer; triage always through the triage-findings workflow launched by the main session, never a subagent (it sifts out what project memory settled, files a finding the PR did not introduce as an issue); write each rejection or justification (PR-thread rejections included) as a decision (a project-wide stance, on the human's word, as a project rule) and each deferral as an open question at once, without asking; let the human post or record each doubtful finding a review held back; offer a lesson per finding recurring across branches; subagents only fix the plan's file groups; verify, re-review the fix commits until green before any reply is posted. OpenCode: the triage-findings tool; Codex: the codex-triage skill's command. Use after a review or audit, on PR comments, or to decide what to fix first. Triggers: address review comments, fix the findings, triage findings, what to fix first.
 ---
 
 # Addressing Findings
@@ -36,12 +36,11 @@ not one of them: it is the main session's (→ "Who triages").
                  `report`
                • GitHub: whenever there is a PR, its number, passed as `pr` (it reads the
                  inline thread comments only; → github.md)
-               the PR-thread rejections are read here too (step 0). Only without the Workflow
-               tool does the session collect the findings itself, a subagent per source if
-               they are many
+               the PR-thread rejections are read here too (step 0). Only with no triage engine
+               does the session collect the findings itself, a subagent per source if many
    Steps 2–4 are the `craft:triage-findings` workflow, launched by the main session
    (→ "Who triages"); the lines below say what it does, and what the main session does
-   itself only where there is no Workflow tool.
+   itself only when no triage engine runs.
 2. Normalize — to the unified schema; tag source; compute stable_id        (→ schema.md)
 2b. Sift     — before any validator: repeats in the batch collapse onto one; a finding an
                active decision, deferred question or project rule (step 0) already answers is
@@ -178,9 +177,10 @@ fixing (a planned fix turns out wrong) is re-decided and recorded then, once.
 (`craft triage run --backend opencode`, each task a child session): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. Its
 delegated agents cannot read an MCP store, so the session's own recall (step 0) is the triage's memory: write
 its records to a JSON file, a list in the `priorDecisions` shape — `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]` — passed as `prior-decisions`; a failed recall there is never "launch anyway" (the triage would settle nothing, its memory line `not read`).
-**Without either** (Codex) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule
+**In Codex** the main session runs the same triage as the `craft:codex-triage` command (`craft triage run --backend codex`, each task its own `codex exec`), the arguments above by the binary's flag names, its answer the `plan.json` to read, `--run <dir>` alone to resume. Its agents cannot read an MCP store either: with one, the session's recall (step 0) goes in as `--prior-decisions <file>`, and a failed recall is put to the human before a triage without memory; with any other backend, no memory flag.
+**When no triage engine runs** (the Codex command cannot start or fails) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule
 answers, citing it; raise again every Critical one, every High that neither a human's decision nor a project rule answers, and every one whose record's code changed since its commit; collapse repeats.
-Then it validates the rest inline, names each noise class and turns a finding the PR did not introduce into an issue; it says in one line that the sift ran by hand because there is no Workflow tool.
+Then it validates the rest inline, names each noise class and turns a finding the PR did not introduce into an issue; it says in one line that the sift ran by hand because no triage engine ran.
 
 ## The sift before triage (step 2b)
 
@@ -446,8 +446,8 @@ After **Triage (step 3)** and again after **Verify (step 6)**, write disposition
 Where craft's fix loop fans out across subagents:
 
 - **Gather (1)** — not a fan-out where the Workflow tool exists: the triage workflow reads `pr` and
-  `report` itself, as OpenCode's `triage-findings` tool does. Only without either (Codex) may independent sources go to one subagent per
-  source, whose output the main session then sifts and triages.
+  `report` itself, as OpenCode's `triage-findings` tool and Codex's `craft:codex-triage` command do. Only when no
+  triage engine runs may independent sources go to one subagent per source, which the main session then triages.
 - **Triage (2–4)** — not a fan-out of yours: the main session launches the `craft:triage-findings`
   workflow, which fans its own validators out (→ "Who triages").
 - **Fix (5)** — the workflow's plan is grouped by file so **independent groups run concurrently**,
