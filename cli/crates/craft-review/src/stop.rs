@@ -24,13 +24,16 @@ use serde_json::{Value, json};
 use crate::Error;
 use crate::finished;
 use crate::report;
-use crate::state::{Phase, RunState, TaskState};
+use crate::state::{Phase, RunState, TaskKind, TaskState};
 
 use craft_step::stop::TEXT_MAX as LIMIT_TEXT_MAX;
 pub use craft_step::stop::{Cause, Stop, deaths, limit};
 
 /// How many of the dead agents' lines a stop names, the most said first.
 const SAID_SHOWN: usize = 3;
+
+/// The round of the repository's own reviewers running alone, as a stop names it.
+const ALONE_ROUND: &str = "the round of the repository's own reviewers";
 
 /// The dispatch round the run is in and whether any task of it answered: a lens round, the
 /// verification (all its waves one round, as the engine watches it), or none — the scouts, the dedup and the judges are single
@@ -49,6 +52,10 @@ pub struct Watch {
 /// The dispatch round the run's pending tasks belong to.
 fn round_of(run: &RunState) -> Option<String> {
     match run.phase {
+        // The repository's own reviewers the allowed list names, running alone before any lens
+        // round (realm @nick/craft, node #844): a round of their own, which stops the run when it
+        // dies whole, as a lens round does.
+        Phase::Lenses if run.rounds.round == 0 => Some(ALONE_ROUND.into()),
         Phase::Lenses => Some(format!("lens round {}", run.rounds.round)),
         Phase::Verify => Some("the verification".into()),
         Phase::Scout
@@ -147,6 +154,35 @@ pub(crate) fn round_died(run: &RunState) -> Option<Stop> {
         },
         None => deaths(text),
     })
+}
+
+/// A round that died whole, `stop`: the run held for a resume ([`hold`]) — but the repository's own
+/// reviewers running alone, which no lens round follows, that die whole again on the resume of
+/// their own stop would die on every resume: the run goes on to its end INCOMPLETE instead, naming
+/// them and what they last wrote (realm @nick/craft, node #844). Returns whether the run goes on.
+pub(crate) fn died(run: &mut RunState, stop: Stop) -> bool {
+    if run.watch.round.as_deref() != Some(ALONE_ROUND) || !run.extra.alone_stopped {
+        run.extra.alone_stopped |= run.watch.round.as_deref() == Some(ALONE_ROUND);
+        hold(run, stop);
+        return false;
+    }
+    let agents: Vec<&str> = run
+        .tasks
+        .iter()
+        .filter_map(|t| {
+            if let TaskKind::Extra { agent } = &t.kind {
+                Some(agent.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    run.not_run.push(format!(
+        "{}, again on the resume of its stop ({}): their review did not happen, and the run ends rather than stopping once more",
+        stop.text,
+        agents.join(", ")
+    ));
+    true
 }
 
 /// Stops the run: every task not answered is held as first handed out, to be handed out again —

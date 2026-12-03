@@ -6,6 +6,7 @@ use super::claude_code::lay as lay_claude_code;
 use super::{Ask, CLAUDE_CODE, ask, run_claude_code};
 use crate::scratch::{self, Ran, dir, git, put};
 
+mod entry;
 mod ownership;
 mod release;
 
@@ -14,6 +15,9 @@ fn repo() -> tempfile::TempDir {
     let d = dir();
     let root = d.path();
     put(root, "skills/a/SKILL.md", "body");
+    put(root, "skills/craft/SKILL.md", "switch");
+    put(root, "skills/craft/claude-code.md", "claude code body");
+    put(root, "skills/craft/codex.md", "codex body");
     put(root, "integrations/shared/hook.mjs", "// hook");
     fs::set_permissions(
         root.join("integrations/shared/hook.mjs"),
@@ -119,7 +123,8 @@ fn the_branchs_commit_holds_the_delivery_with_no_symlink_and_keeps_the_executabl
             ".claude-plugin/plugin.json",
             "README.md",
             "integrations/shared/hook.mjs",
-            "skills/a/SKILL.md"
+            "skills/a/SKILL.md",
+            "skills/craft/SKILL.md"
         ]
     );
     assert!(

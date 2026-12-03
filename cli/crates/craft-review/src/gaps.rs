@@ -41,6 +41,64 @@ pub fn runbook_unread(named: &str, why: &str) -> String {
     )
 }
 
+/// The repository's own reviewer `agent`, which the reviewer's allowed list names, that did not run,
+/// and why (realm @nick/craft, node #844).
+#[must_use]
+pub fn listed_reviewer(agent: &str, why: &str) -> String {
+    entry(
+        &format!("extra lens {agent} the reviewer's allowed list names"),
+        &format!("{why}; its review did not happen"),
+    )
+}
+
+/// At most this many of a part's files a gap names, the rest counted.
+const FILES_NAMED: usize = 10;
+
+/// `profile`'s part, `files`, which the reviewer's allowed list left with no lens (realm
+/// @nick/craft, node #844): no lens read it.
+#[must_use]
+pub fn none_allowed(profile: &str, files: &[String]) -> String {
+    let mut named = files
+        .iter()
+        .take(FILES_NAMED)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if files.len() > FILES_NAMED {
+        named.push_str(&format!(" and {} more", files.len() - FILES_NAMED));
+    }
+    entry(
+        &format!("{profile} part the reviewer's allowed list left with no lens"),
+        &format!("NOT reviewed by any lens: {named}"),
+    )
+}
+
+/// `profile`'s contract lens, which the reviewer's allowed list names, on a part it left with no
+/// other lens (realm @nick/craft, node #844): it runs beside a part's lenses, never alone.
+#[must_use]
+pub fn contract_alone(profile: &str) -> String {
+    entry(
+        &format!("{profile} contract lens the reviewer's allowed list names"),
+        "not run: no ordinary lens runs on this part, and the contract lens runs only beside them",
+    )
+}
+
 /// Why a critic follow-up lens is named as not having answered.
 pub(crate) const CRITIC_DEAD: &str =
     "dispatched and returned no findings (died, or answered off-schema)";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_left_with_no_lens_names_ten_files_and_counts_the_rest() {
+        let files = |n: usize| (0..n).map(|i| format!("f{i}.rs")).collect::<Vec<_>>();
+        let ten = none_allowed("rust", &files(10));
+        assert!(ten.ends_with("f8.rs, f9.rs"), "{ten}");
+        let eleven = none_allowed("rust", &files(11));
+        assert!(eleven.ends_with("f9.rs and 1 more"), "{eleven}");
+        assert!(!eleven.contains("f10.rs"));
+        assert!(none_allowed("rust", &files(1)).contains("NOT reviewed by any lens: f0.rs"));
+    }
+}

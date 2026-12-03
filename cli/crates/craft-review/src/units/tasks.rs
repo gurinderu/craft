@@ -5,13 +5,15 @@
 use serde_json::{Map, Value};
 
 use super::UnitTrack;
+use crate::composition::allow;
 use crate::content::{self, ContentError};
 use crate::plan::Plan;
 use crate::profile::Profile;
 use crate::prompts::{self, PromptContext};
 use crate::state::{RunState, Task, TaskKind, TaskState};
 
-/// The contract lens of each unit `track` touches, in the first round only.
+/// The contract lens of each unit `track` touches, in the first round only, when the reviewer's
+/// allowed list admits it.
 ///
 /// # Errors
 /// When a prompt cannot be rendered or the schema read.
@@ -26,6 +28,11 @@ pub fn contract_tasks(
     let Some(words) = profile.units.as_ref().filter(|_| round == 1) else {
         return Ok(Vec::new());
     };
+    // Under the reviewer's allowed list it runs only when the list names it (realm @nick/craft,
+    // node #844).
+    if !allow::admits(ctx.allowed.as_ref(), &profile.id, allow::CONTRACT) {
+        return Ok(Vec::new());
+    }
     let mut out = Vec::new();
     for (i, unit) in track.units.iter().enumerate() {
         let slice = format!("unit:{unit}");
@@ -37,7 +44,7 @@ pub fn contract_tasks(
             content::schema("unit-findings")?,
             TaskKind::Lens {
                 profile: profile.id.clone(),
-                lens: "contract".into(),
+                lens: allow::CONTRACT.into(),
                 round,
                 slice: Some(slice),
             },

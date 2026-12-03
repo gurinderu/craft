@@ -348,7 +348,20 @@ fn the_markdown_the_opencode_package_carries_is_markdown_the_gate_reads() {
     for f in md {
         assert!(crate::materialize::host_markdown(f), "{f}");
     }
-    for f in ["skills/a/x.json", "content/x.mdx", "skills.md"] {
+    // The package carries OpenCode's own skills under skills/, but the gate reads them where the checkout keeps them.
+    let own = crate::materialize::opencode_own_skills(&repo()).unwrap();
+    assert!(own.contains("craft"), "{own:?}");
+    for name in own {
+        let f = format!("integrations/opencode/skills/{name}/SKILL.md");
+        assert!(crate::materialize::host_markdown(&f), "{f}");
+    }
+    for f in [
+        "skills/a/x.json",
+        "content/x.mdx",
+        "skills.md",
+        "integrations/opencode/skills.md",
+        "integrations/opencode/skillset/a/SKILL.md",
+    ] {
         assert!(!crate::materialize::host_markdown(f), "{f}");
     }
 }

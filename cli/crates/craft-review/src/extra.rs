@@ -9,23 +9,26 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::agent::Model;
-use crate::content::{self, ContentError};
-use crate::prompts;
-use crate::rounds::key;
-use crate::state::{RunState, Task, TaskKind, TaskState};
-
+mod allowed;
 mod discover;
+mod dispatch;
 mod frontmatter;
+mod missed;
 mod report;
 mod request;
+mod taken;
 #[cfg(test)]
 mod tests;
 
-pub use discover::{DISCOVERY_SKIPPED, discover, may_edit, pick_reviewers};
+pub(crate) use allowed::{allow, alone, cut, discovered, editing, seek};
+pub use discover::{DISCOVERY_SKIPPED, may_edit, pick_reviewers};
+pub(crate) use discover::{chosen, declared};
+pub(crate) use dispatch::tasks;
 pub use frontmatter::{Definition, parse_definition};
+pub(crate) use missed::not_reached;
 pub use report::section;
 pub use request::{agent_type_form, request};
+pub(crate) use taken::{join, take};
 
 /// How the extra lenses were chosen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +38,17 @@ pub enum How {
     Off,
     Named,
     Discovered,
+    /// Named by the reviewer's allowed list as `extra:<agent>` (realm @nick/craft, node #844).
+    Listed,
+}
+
+impl How {
+    /// Whether the lenses were named, by the run or by the reviewer's allowed list: one that does
+    /// not run is a coverage gap.
+    #[must_use]
+    pub fn named(self) -> bool {
+        matches!(self, Self::Named | Self::Listed)
+    }
 }
 
 /// An extra lens that did not run, and why.
@@ -75,151 +89,61 @@ pub struct Extra {
     /// Their findings, held until the lens rounds end.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub found: Vec<Value>,
+    /// Those the reviewer's allowed list does not name, each `extra:<agent>`: cut, or with
+    /// `cut_widened` run by `--all-lenses` though the list would cut them (realm @nick/craft, node
+    /// #844).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_widened: bool,
+    /// Those the reviewer's allowed list names as `extra:<agent>`: one that does not run is a
+    /// coverage gap — but one the run itself named too ([`Extra::asked`]) that dies, which is what
+    /// the review needed, as without a list (realm @nick/craft, node #844).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed: Vec<String>,
+    /// Under the reviewer's allowed list, those the run itself named, written even when none: one
+    /// that dies is what the review needed, as without a list (realm @nick/craft, node #844).
+    /// `None` without a list, or in a state saved before it was kept ([`Extra::asked`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Vec<String>>,
+    /// Running alone, they all died once and stopped the run: dying whole again on its resume ends
+    /// the run INCOMPLETE rather than stopping it once more ([`crate::stop::died`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alone_stopped: bool,
+    /// Those the allowed list names, to be checked against the agent files of the session's
+    /// project before they run; read only at the start.
+    #[serde(skip)]
+    pub sought: Vec<String>,
 }
 
-/// Each extra lens's task beside the first round, told what the pool holds and the rule files of
-/// the first profile's plan; marks the lenses reached.
-///
-/// # Errors
-/// When a prompt cannot be rendered or the findings schema read.
-pub(crate) fn tasks(run: &mut RunState) -> Result<Vec<Task>, ContentError> {
-    if run.extra.reached || run.extra.how == How::Off {
-        return Ok(Vec::new());
+impl Extra {
+    /// Whether `agent` was named, by the run or by the reviewer's allowed list: one that does not
+    /// run is a coverage gap.
+    fn named(&self, agent: &str) -> bool {
+        self.how.named() || self.listed.iter().any(|a| a == agent)
     }
-    run.extra.reached = true;
-    let prior = prompts::prior_found_summary(&run.rounds.pool);
-    let rules = run
-        .tracks
-        .first()
-        .and_then(|t| t.plan.as_ref())
-        .map(|p| p.repo_rules.clone())
-        .unwrap_or_default();
-    let mut out = Vec::new();
-    for (i, agent) in run.extra.agents.iter().enumerate() {
-        let safe: String = agent
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        let mut task = Task::new(
-            format!("extra-{i}-{safe}"),
-            format!("extra-lens:{agent}"),
-            prompts::extra_lens_prompt(&run.context, agent, &prior, &rules)?,
-            Model::Opus,
-            content::schema("findings")?,
-            TaskKind::Extra {
-                agent: agent.clone(),
-            },
-        );
-        task.consumer_agent = Some(agent.clone());
-        out.push(task);
-    }
-    Ok(out)
-}
 
-/// Takes the extra lenses' answers among `tasks`: each finding held for the pool, under `first`,
-/// the run's first profile, its `source` `extra:<agent>`; each lens with none named failed.
-pub(crate) fn take(extra: &mut Extra, tasks: &[Task], first: &str) {
-    for t in tasks {
-        let TaskKind::Extra { agent } = &t.kind else {
-            continue;
-        };
-        let answer = t.answer.as_ref().filter(|_| t.state == TaskState::Answered);
-        let Some(found) = answer
-            .and_then(|a| a.get("findings"))
-            .and_then(Value::as_array)
-        else {
-            let why = if t.refused.is_some() {
-                "answered off-schema (no findings array)"
-            } else {
-                "returned nothing (an unknown agent type on some runtimes, or a dead agent)"
-            };
-            extra.failed.push(Failed {
-                agent: agent.clone(),
-                why: why.into(),
-            });
-            continue;
-        };
-        extra.ran.push(agent.clone());
-        for f in found {
-            let mut f = f.as_object().cloned().unwrap_or_default();
-            f.insert("source".into(), Value::String(format!("extra:{agent}")));
-            f.insert("profile".into(), Value::String(first.to_owned()));
-            f.insert("foundInRound".into(), Value::from(1));
-            f.insert("foundBy".into(), Value::from("extra"));
-            extra.found.push(Value::Object(f));
+    /// Whether the run itself named `agent`, under the reviewer's allowed list. A state saved with
+    /// a list but before the run's own were kept apart has lost the run's request: each agent of
+    /// a run that named any, or whose list replaced its request, counts as its own — a death the
+    /// review needed is never read as a mere gap.
+    fn asked(&self, agent: &str) -> bool {
+        match &self.asked {
+            Some(asked) => asked.iter().any(|a| a == agent),
+            None => !self.listed.is_empty() && matches!(self.how, How::Named | How::Listed),
         }
     }
-}
 
-/// After the rounds: the held findings into the pool, each whose key it lacks; and each named lens
-/// that did not run as a coverage gap.
-pub(crate) fn join(run: &mut RunState) {
-    for f in std::mem::take(&mut run.extra.found) {
-        let k = key(&f);
-        if !run.rounds.pool.iter().any(|g| key(g) == k) {
-            run.rounds.pool.push(f);
-        }
+    /// Whether `agent` is one the reviewer's allowed list added, the run not naming it.
+    fn listed_only(&self, agent: &str) -> bool {
+        self.listed.iter().any(|a| a == agent) && !self.asked(agent)
     }
-    run.not_run.extend(gaps(&run.extra));
-}
 
-/// The not-run line of each named lens that did not run.
-fn gaps(extra: &Extra) -> Vec<String> {
-    if extra.how != How::Named {
-        return Vec::new();
-    }
-    extra
-        .failed
-        .iter()
-        .map(|x| {
-            format!(
-                "extra lens {} -- {}, so its review did not happen",
-                x.agent, x.why
-            )
-        })
-        .collect()
-}
-
-/// A run that ended before its lenses: the extra lenses did not run either. A named one is a gap
-/// when the diff had something to review; a discovery that never ran is said in the report.
-pub(crate) fn not_reached(run: &mut RunState) {
-    if run.extra.reached || run.extra.how == How::Off || run.exit.is_none() {
-        return;
-    }
-    run.extra.reached = true;
-    let (reason, needed) = exit_reason(run);
-    if run.extra.how == How::Named && needed {
-        let why = format!("not run: {reason}");
-        let named = run.extra.agents.iter().map(|a| Failed {
-            agent: a.clone(),
-            why: why.clone(),
-        });
-        run.extra.failed.extend(named.collect::<Vec<_>>());
-    }
-    run.extra.exit = Some(ExitNote {
-        reason: reason.into(),
-        needed,
-    });
-    run.not_run.extend(gaps(&run.extra));
-}
-
-/// Why the run ended before its lenses, and whether the diff carried anything to review.
-fn exit_reason(run: &RunState) -> (&'static str, bool) {
-    if run.gate.exit().is_some() {
-        ("the mechanical gate is red", true)
-    } else if run.diff.files.is_empty() {
-        ("the diff is empty", false)
-    } else if run.exit.as_ref().is_some_and(|e| {
-        e.verdict.starts_with("Approve") || e.verdict == crate::coverage::NOTHING_TO_REVIEW_HELD
-    }) {
-        ("nothing reviewable changed", false)
-    } else {
-        ("no language profile covers the diff", true)
+    /// Whether `agent`, which did not run, was what the review needed: one the run named — as
+    /// without a list — unless the check of the list's names refused it before it ran.
+    fn needed(&self, agent: &str) -> bool {
+        let listed = self.listed.iter().any(|a| a == agent);
+        let refused = listed && !self.agents.iter().any(|a| a == agent);
+        !refused && (self.asked(agent) || (self.how == How::Named && !listed))
     }
 }

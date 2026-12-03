@@ -115,7 +115,8 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
                 &profiles,
             ));
             let first = run.tracks.first().map(|t| t.profile.clone());
-            extra::take(&mut run.extra, &run.tasks, first.as_deref().unwrap_or(""));
+            let first = first.as_deref().unwrap_or("");
+            extra::take(&mut run.extra, &run.tasks, first, &run.watch.said);
             units::keep_questions(run);
             let added = run.rounds.absorb(&run.tasks);
             for (t, p) in run
@@ -204,7 +205,10 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
         let scout = task
             .filter(|t| t.state == TaskState::Answered)
             .and_then(|t| t.answer.as_ref());
-        if scout.is_none() {
+        // A part the reviewer's allowed list names no lens of was given no scout (realm
+        // @nick/craft, node #844): its gap says so.
+        let unscouted = crate::composition::allow::names_none(run.context.allowed.as_ref(), p);
+        if scout.is_none() && !unscouted {
             run.not_run.push(format!(
                 "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds — 3 when its counted lines make it large), not a scouted one ({})",
                 p.id,
@@ -228,14 +232,11 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
             changed_lines: track.changed_lines,
             project: &run.context.project,
         }));
-        if let Some(plan) = track.plan.as_mut() {
-            let mut asked = crate::optional::bought(p, &run.optional);
-            if run.context.strict {
-                asked.push("maintainability".into());
-            }
-            let gave_way = crate::composition::hold(plan, &run.context.composition, &p.id, &asked);
-            run.notes.extend(gave_way);
-        }
+        let units = run.units.track(&p.id).is_some_and(|u| !u.units.is_empty());
+        let (gave_way, gap) =
+            crate::composition::plan_of(track, p, &run.context, (&run.optional, units));
+        run.notes.extend(gave_way);
+        run.capped.extend(gap);
     }
     // A lens the plan would run that could not look is a coverage gap, named once, under Not run;
     // one no plan picked leaves none.
@@ -258,6 +259,15 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
 /// Hands out the next lens round, of every track still live; after the last, ends the rounds.
 fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
     if !run.tracks.iter().any(state::Track::live) {
+        // None left to run is reached with no task: a round of none would never settle.
+        if extra::alone(run) {
+            let tasks = extra::tasks(run)?;
+            if !tasks.is_empty() {
+                run.tasks = tasks;
+                run.phase = Phase::Lenses;
+                return Ok(());
+            }
+        }
         return end_rounds(dir, run, profiles);
     }
     run.rounds.round += 1;

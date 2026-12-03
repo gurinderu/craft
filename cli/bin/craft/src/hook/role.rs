@@ -7,6 +7,7 @@
 //! gives the same output as the Node hooks they replace, which `content/parity/hook-cases.json`
 //! holds. None of them ever fails a session: what goes wrong inside is silence (#276).
 
+mod brief;
 mod declared;
 mod dispatch;
 mod entry;

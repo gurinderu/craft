@@ -8,6 +8,7 @@
 use serde_json::{Map, Value};
 
 use super::{Seam, UnitTrack, seam};
+use crate::composition::allow;
 use crate::content::{self, ContentError};
 use crate::profile::Profile;
 use crate::prompts;
@@ -24,7 +25,8 @@ fn open_questions(track: &UnitTrack) -> Vec<Value> {
         .collect()
 }
 
-/// The coordinator of each profile under unit mode whose change touched a unit.
+/// The coordinator of each profile under unit mode whose change touched a unit, but for a part the
+/// reviewer's allowed list left with no lens or a list that does not name the contract lens.
 ///
 /// # Errors
 /// When a prompt cannot be rendered or the schema read.
@@ -37,6 +39,13 @@ pub fn seam_tasks(run: &RunState, profiles: &[Profile]) -> Result<Vec<Task>, Con
         let (Some(words), Some(plan)) = (p.units.as_ref(), run.plan_of(&p.id)) else {
             continue;
         };
+        // A part the reviewer's allowed list left with no lens is a gap no coordinator reads, and
+        // under a list the pass runs only when it names the contract lens whose questions the pass
+        // answers (realm @nick/craft, node #844).
+        let contract = allow::admits(run.context.allowed.as_ref(), &p.id, allow::CONTRACT);
+        if plan.left_with_no_lens() || !contract {
+            continue;
+        }
         let open = open_questions(track);
         out.push(Task::new(
             format!("seam-{}", p.id),

@@ -1,7 +1,9 @@
-//! What a request hears when its text is already in the session's context (realm @nick/craft,
-//! node #288): nothing for a per-kind text; for the conditional text of a prompt in another
-//! script, one reminder line beside a sign of PR or review work, else a logged silence — never on
-//! time alone, which would put the line on every message of a long conversation.
+//! What a request hears when the prompt text is already in the session's context (realm
+//! @nick/craft, nodes #288, #854): the text is one line for every kind of request, this and any
+//! later one of the session, so once said it covers every kind until a compact or clear — nothing
+//! for an English request; for a prompt in another script, one reminder line beside a sign of PR or
+//! review work, else a logged silence — never on time alone, which would put the line on every
+//! message of a long conversation.
 
 use serde_json::Value;
 
@@ -15,28 +17,12 @@ pub const REMINDER: &str = "language-reminder";
 /// keeps it from counting as the request a bare continuation takes its kind from.
 const NO_SIGN: &str = "no-work-sign";
 
-/// The kinds whose text, once said, makes the text for `kind` unneeded: each covers its own;
-/// Codex's one English text names both English kinds.
-fn covered_by(codex: bool, kind: Kind) -> Vec<&'static str> {
-    if codex && kind != Kind::OtherLanguage {
-        vec!["findings", "review"]
-    } else {
-        vec![kind.name()]
-    }
-}
-
-/// What `prompt`, of `kind`, hears when its text was already said: nothing for a per-kind text
-/// (`already-said`); for the conditional one the reminder beside a sign of PR or review work, else
-/// nothing (`no-work-sign`: a message in another script with no such sign asks for no review
-/// work); `None` when that text is not there.
-pub fn repeat_of(
-    log: &[Value],
-    session: &str,
-    codex: bool,
-    kind: Kind,
-    prompt: &str,
-) -> Option<&'static str> {
-    if !said_in_session(log, session, Some(&covered_by(codex, kind))) {
+/// What `prompt`, of `kind`, hears when the text was already said in the session's context, for a
+/// request of any kind: nothing for an English request (`already-said`); for one in another script
+/// the reminder beside a sign of PR or review work, else nothing (`no-work-sign`: a message in
+/// another script with no such sign asks for no review work); `None` when the text is not there.
+pub fn repeat_of(log: &[Value], session: &str, kind: Kind, prompt: &str) -> Option<&'static str> {
+    if !said_in_session(log, session) {
         return None;
     }
     Some(match kind {
@@ -54,3 +40,7 @@ pub fn hushed(entry: Entry, why: &str) -> Entry {
         entry
     }
 }
+
+#[cfg(test)]
+#[path = "remind_tests.rs"]
+mod tests;

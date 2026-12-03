@@ -1,4 +1,6 @@
+use super::missed::exit_reason;
 use super::*;
+use crate::state::RunState;
 
 fn def(name: &str, description: &str, tools: &str, disallowed: &str) -> Definition {
     Definition {
@@ -55,6 +57,20 @@ fn reviewers_are_those_that_review_and_cannot_edit() {
 }
 
 #[test]
+fn a_reviewer_another_file_of_its_name_lets_edit_is_not_picked() {
+    let read_only = def("foo", "Reviews code.", "Read", "");
+    let editing = def("foo", "Mechanical execution.", "Read, Edit", "");
+    let other = def("bar", "Reviews code.", "Read", "");
+    let both = [read_only.clone(), editing.clone(), other];
+    assert_eq!(pick_reviewers(&both), ["bar"]);
+    assert_eq!(
+        pick_reviewers(&[editing, read_only.clone()]),
+        [] as [&str; 0]
+    );
+    assert_eq!(pick_reviewers(&[read_only.clone(), read_only]), ["foo"]);
+}
+
+#[test]
 fn frontmatter_reads_scalars_blocks_and_lists() {
     let text = "---\nname: \"team.rev\"\ndescription: >\n  Reviews the change,\n  read-only.\ntools:\n  - Read\n  - Grep\ndisallowedTools: [Edit, 'Write']\nmodel: opus\n---\nBody: not read.\n";
     let d = parse_definition(text, "file");
@@ -72,6 +88,12 @@ fn frontmatter_reads_scalars_blocks_and_lists() {
         parse_definition("---\ndescription: x\n---\n", "stem").name,
         "stem"
     );
+}
+
+/// What discovery chooses in the session's project `session` for a review of `repo`.
+fn discover(session: &std::path::Path, repo: &std::path::Path) -> (Vec<String>, String) {
+    let c = chosen(declared(session, repo).as_deref());
+    (c.agents, c.read)
 }
 
 #[test]
@@ -135,4 +157,20 @@ fn a_run_ended_on_nothing_to_review_needs_no_extra_lens_held_or_not() {
         exit_reason(&run(&[], "INCOMPLETE (empty diff)")),
         ("the diff is empty", false)
     );
+}
+
+/// A state saved before the run's own reviewers were kept apart (no `asked`): under a list, each
+/// agent of a run that named any, or whose list replaced its request, counts as the run's own; one
+/// a discovering run's list added stays the list's own.
+#[test]
+fn a_state_saved_without_the_runs_own_reviewers_counts_them_by_how_they_were_chosen() {
+    let saved = |v: serde_json::Value| serde_json::from_value::<Extra>(v).unwrap();
+    for how in ["named", "listed"] {
+        let e = saved(serde_json::json!({"how": how, "agents": ["r"], "listed": ["r"]}));
+        assert!(e.needed("r") && !e.listed_only("r"), "{how}");
+    }
+    let e = saved(serde_json::json!({"how": "discovered", "agents": ["r"], "listed": ["r"]}));
+    assert!(!e.needed("r") && e.listed_only("r"));
+    let e = saved(serde_json::json!({"how": "named", "agents": ["r"]}));
+    assert!(e.needed("r") && !e.listed_only("r"), "no list: as before");
 }
