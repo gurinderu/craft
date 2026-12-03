@@ -45,7 +45,7 @@ impl std::error::Error for Refused {}
 
 /// Refuses a plain submit on a `run` whose state carries a recovery's stop mark, under its lock
 /// (`_held`); a `resume` goes on. The native drivers' submit asks it too
-/// ([`crate::run::protocol::submitting`]).
+/// ([`crate::run::lock::submitting`]).
 ///
 /// # Errors
 /// When the run is marked and the submit is no `resume`.

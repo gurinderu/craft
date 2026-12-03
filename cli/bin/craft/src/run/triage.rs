@@ -53,7 +53,7 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        super::protocol::submitting(run, said.resume, || {
+        super::lock::submitting(run, said.resume, || {
             crate::triage::submit(&crate::triage::SubmitArgs {
                 run: run.to_owned(),
                 answers: None,

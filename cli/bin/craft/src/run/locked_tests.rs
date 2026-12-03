@@ -6,11 +6,12 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::time::Duration;
 
-use super::protocol::{InProcess, Protocol, Said, locked};
+use super::lock::locked;
+use super::protocol::{InProcess, Protocol, Said};
 
 thread_local! {
     /// Whether another handle found the run's lock held as each locked step on this thread began
-    /// and ended ([`super::protocol::locked`]).
+    /// and ended ([`super::lock::locked`]).
     static SEEN: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
 }
 

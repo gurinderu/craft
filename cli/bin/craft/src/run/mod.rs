@@ -20,6 +20,8 @@ mod events;
 mod findings;
 mod host;
 mod limit;
+mod lock;
+pub(crate) use lock::locked;
 #[cfg(test)]
 pub(crate) mod locked_tests;
 #[cfg(test)]
@@ -30,7 +32,6 @@ mod opencode;
 mod outcome;
 mod prepare;
 mod protocol;
-pub(crate) use protocol::locked;
 mod report;
 mod round;
 mod stepped;
