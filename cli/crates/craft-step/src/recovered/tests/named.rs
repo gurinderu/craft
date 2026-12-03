@@ -31,8 +31,18 @@ fn a_mark_named_by_a_cause_or_set_before_marks_named_one_comes_off_whole() {
             assert_eq!(got.cause(), cause, "{set}");
         }
     }
-    let unset_mark = plain.replace("\n  ]\n}", "\n  ],\n  \"recoveredStop\": false\n}");
-    assert_eq!(unmarked(unset_mark.as_bytes()), unset_mark.as_bytes());
+    let last = plain.replace("\n  ]\n}", "\n  ],\n  \"recoveredStop\": false\n}");
+    let mid = plain.replace(
+        "  \"version\": 1,",
+        "  \"recoveredStop\": false,\n  \"version\": 1,",
+    );
+    for no_mark in [last, mid] {
+        assert_eq!(
+            unmarked(no_mark.as_bytes()),
+            no_mark.as_bytes(),
+            "{no_mark}"
+        );
+    }
 }
 
 #[test]
