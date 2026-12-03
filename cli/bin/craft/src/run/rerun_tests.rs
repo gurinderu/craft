@@ -9,6 +9,9 @@ struct Cli {
     run: RunArgs,
 }
 
+/// Where a test's run starts its tasks.
+const REPO: &str = "/r/repo";
+
 fn host(argv: &[&str]) -> HostArgs {
     Cli::try_parse_from([&["craft"], argv].concat())
         .unwrap()
@@ -21,22 +24,25 @@ fn host(argv: &[&str]) -> HostArgs {
 /// @nick/craft, nodes #855, #856).
 #[test]
 fn a_resume_is_given_the_flags_that_shape_how_tasks_run() {
-    let bare = driven(&host(&["--backend", "codex"]));
+    let bare = driven(&host(&["--backend", "codex"]), Path::new(REPO));
     assert_eq!((bare.backend.as_str(), bare.flags.len()), ("codex", 0));
-    let all = driven(&host(&[
-        "--backend",
-        "pi",
-        "--concurrency",
-        "2",
-        "--host-bin",
-        "/h/pi",
-        "--thinking",
-        "max",
-        "--models",
-        "a/b",
-        "--events",
-        "json",
-    ]));
+    let all = driven(
+        &host(&[
+            "--backend",
+            "pi",
+            "--concurrency",
+            "2",
+            "--host-bin",
+            "/h/pi",
+            "--thinking",
+            "max",
+            "--models",
+            "a/b",
+            "--events",
+            "json",
+        ]),
+        Path::new(REPO),
+    );
     let flags: Vec<(&str, &str)> = all
         .flags
         .iter()
@@ -51,29 +57,52 @@ fn a_resume_is_given_the_flags_that_shape_how_tasks_run() {
             ("--concurrency", "2")
         ]
     );
-    let delegated = driven(&host(&[
-        "--backend",
-        "opencode",
-        "--events",
-        "json",
-        "--delegate",
-        "--models",
-        "a/b",
-    ]));
+    let delegated = driven(
+        &host(&[
+            "--backend",
+            "opencode",
+            "--events",
+            "json",
+            "--delegate",
+            "--models",
+            "a/b",
+        ]),
+        Path::new(REPO),
+    );
     assert!(delegated.flags.is_empty(), "{delegated:?}");
 }
 
-/// A host binary named by a path is resumed by that path made absolute, so the line runs from any
-/// directory; one named bare is found on the PATH again, as at the start.
+/// A host binary named by a path is resumed by that path made absolute where the run's tasks
+/// start it — inside the repository on Unix, never the directory craft was started in — so the
+/// line runs from any directory; one named bare is found on the PATH again, as at the start.
 #[test]
-fn a_host_bin_path_is_resumed_absolute_and_a_bare_name_as_given() {
-    let flag = |argv: &[&str]| driven(&host(argv)).flags[0].1.clone();
+fn a_host_bin_path_is_resumed_absolute_where_the_tasks_start_it() {
+    let repo = tempfile::tempdir().unwrap();
     let here = std::env::current_dir().unwrap();
+    assert_ne!(repo.path(), here);
+    let flag = |argv: &[&str]| driven(&host(argv), repo.path()).flags[0].1.clone();
+    let started = if cfg!(windows) {
+        here.clone()
+    } else {
+        repo.path().to_owned()
+    };
     assert_eq!(
-        flag(&["--backend", "pi", "--host-bin", "bin/pi"]),
-        here.join("bin/pi").display().to_string()
+        flag(&[
+            "--backend",
+            "pi",
+            "--cwd",
+            "elsewhere",
+            "--host-bin",
+            "bin/pi"
+        ]),
+        started.join("bin/pi").display().to_string()
     );
     assert_eq!(flag(&["--backend", "pi", "--host-bin", "pi"]), "pi");
+    let absolute = here.join("pi").display().to_string();
+    assert_eq!(
+        flag(&["--backend", "pi", "--host-bin", &absolute]),
+        absolute
+    );
 }
 
 /// A resume that runs its tasks in another root than the one its run saved says which and why;

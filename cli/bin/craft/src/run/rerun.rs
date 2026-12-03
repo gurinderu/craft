@@ -63,20 +63,25 @@ pub(super) fn redriven(dir: &Path, driven: &Driven, note: &[String]) -> Result<(
     craft_review::state::save(dir, &state).map_err(|e| e.to_string())
 }
 
-/// `--host-bin` as a resume runs it from any directory: a path made absolute against this one, a
-/// bare name kept for the PATH, which is how it was found.
-fn host_bin(given: &Path) -> PathBuf {
-    if given.components().count() > 1 {
+/// `--host-bin` as a resume runs it from any directory: a path made absolute where the run's tasks
+/// start it — in `repo` on Unix, where the host is started inside the repository; against this
+/// directory on Windows, which resolves a program before the child's directory — and a bare name
+/// kept for the PATH, which is how it was found.
+fn host_bin(given: &Path, repo: &Path) -> PathBuf {
+    if given.components().count() <= 1 {
+        given.to_owned()
+    } else if cfg!(windows) {
         std::path::absolute(given).unwrap_or_else(|_| given.to_owned())
     } else {
-        given.to_owned()
+        repo.join(given)
     }
 }
 
 /// How a run this command drives is resumed: its backend and each flag shaping how its tasks run
 /// that the resume reads from its arguments alone, as given (realm @nick/craft, nodes #855, #856).
-/// A delegated run's resume is its host tool's, which gives its own.
-pub(super) fn driven(args: &HostArgs) -> Driven {
+/// A delegated run's resume is its host tool's, which gives its own. `repo`: the absolute directory
+/// the run's tasks are started in.
+pub(super) fn driven(args: &HostArgs, repo: &Path) -> Driven {
     let backend = args
         .backend
         .to_possible_value()
@@ -95,7 +100,7 @@ pub(super) fn driven(args: &HostArgs) -> Driven {
             "--host-bin",
             args.host_bin
                 .as_deref()
-                .map(|p| host_bin(p).display().to_string()),
+                .map(|p| host_bin(p, repo).display().to_string()),
         ),
         ("--concurrency", args.concurrency.map(|n| n.to_string())),
     ]

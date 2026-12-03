@@ -245,7 +245,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         Ok(s) => s,
         Err(why) => return refused(&sink, &why),
     };
-    let rerun = driven(&args.host);
+    let rerun = driven(&args.host, &repo);
     let note = rerun::root_note(&root, saved.as_deref(), given.is_some());
     if let Some(Err(why)) = args
         .run

@@ -34,7 +34,6 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         bail!("--delegate cannot share stdin with --prior-decisions (-)");
     }
     let resume = a.run.as_deref().map(std::path::absolute).transpose()?;
-    let driven = crate::run::rerun::driven(&a.host);
     let (mut start, resumed, repo) = if let Some(dir) = &resume {
         let s = craft_audit::state::load(dir)?;
         let repo = s.cwd.clone();
@@ -49,10 +48,11 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
             .backend
             .to_possible_value()
             .map(|v| v.get_name().to_owned());
-        opts.args.driven = Some(driven.clone());
         let repo = craft_audit::step::check_start(&opts)?;
         (Some(opts), None, repo)
     };
+    // The host's tasks start in `repo`, which a relative `--host-bin` is found in.
+    let driven = crate::run::rerun::driven(&a.host, &repo);
     // A resume runs in the plugin root its start saved, unless given another, which its submit
     // binds the tasks against (realm @nick/craft, nodes #714, #855).
     let saved =
@@ -71,6 +71,7 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         }
     }
     if let Some(s) = start.as_mut() {
+        s.args.driven = Some(driven.clone());
         // The prompts name the skills under the root the host's tasks are told.
         s.args.craft_root = Some(root.display().to_string());
         if let Some(record) = s.args.record.as_mut()
