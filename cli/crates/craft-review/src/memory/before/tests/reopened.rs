@@ -1,0 +1,87 @@
+//! A finding set aside before verification, reopened by a later round, reaches its verifier with
+//! the mark saying why it came back and none of its record's text (realm @nick/craft, node #847).
+
+use super::rules::{lint, look, rule};
+use super::{before, decision, finding, repo};
+use crate::absorbed::{DEFERRAL_RELEASED, RULE_LET_GO};
+use crate::ledger::LedgerRow;
+use crate::memory::{Memory, PriorDecision, RecordKind};
+use crate::profile::Profile;
+use crate::prompts::{PromptContext, verify_prompt};
+use crate::rereview::{self, Chain, Fate, PriorFinding};
+
+/// The chain whose one prior is `row`, carried as `fate`.
+fn carried(row: LedgerRow, fate: Fate) -> Chain {
+    Chain {
+        priors: vec![PriorFinding {
+            row,
+            fate,
+            located: false,
+            contradicts: None,
+        }],
+        ..Chain::default()
+    }
+}
+
+/// The prompt of the verifier the one prior of `chain` reopened unverified goes to.
+fn verifier(chain: &mut Chain) -> String {
+    let (found, _) = rereview::reverify(chain);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let general = Profile::load("general").unwrap();
+    verify_prompt(&PromptContext::default(), &general, &found[0], 0, "").unwrap()
+}
+
+#[test]
+fn a_cover_let_go_reaches_the_verifier_with_its_mark_and_not_the_rules_text() {
+    let (m, _) = look(
+        vec![rule()],
+        &lint("clippy::unwrap_used"),
+        &Chain::default(),
+    );
+    let row = m.ledger_rows()[0].clone();
+    assert!(row.why.contains("COVERED BY PROJECT RULE"), "{}", row.why);
+    let mut chain = carried(row, Fate::Covered);
+    Memory::default().hold_covered(&mut chain);
+    let prompt = verifier(&mut chain);
+    assert!(
+        prompt.contains(&format!(
+            "w{RULE_LET_GO}its rule is not in force this round"
+        )),
+        "{prompt}"
+    );
+    assert!(
+        !prompt.contains("COVERED BY PROJECT RULE") && !prompt.contains(&rule().title),
+        "{prompt}"
+    );
+}
+
+#[test]
+fn a_deferral_released_reaches_the_verifier_with_its_mark_and_not_the_questions_text() {
+    let (t, head) = repo();
+    let question = PriorDecision {
+        id: "question-0000000001".into(),
+        kind: RecordKind::Question,
+        deferred: true,
+        ..decision(&head, true)
+    };
+    let (m, out) = before(
+        t.path(),
+        vec![question],
+        &[finding("Medium")],
+        &Chain::default(),
+    );
+    assert!(out.kept.is_empty(), "{out:?}");
+    let row = m.ledger_rows()[0].clone();
+    assert!(row.why.contains("KNOWN AND DEFERRED"), "{}", row.why);
+    let mut chain = carried(row, Fate::Deferred);
+    rereview::hold_deferrals(&mut chain, &|_| false);
+    let prompt = verifier(&mut chain);
+    assert!(
+        prompt.contains(&format!("w{DEFERRAL_RELEASED}")),
+        "{prompt}"
+    );
+    assert!(
+        !prompt.contains("KNOWN AND DEFERRED") && !prompt.contains("1 is intended"),
+        "{prompt}"
+    );
+}

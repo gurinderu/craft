@@ -15,7 +15,8 @@ use crate::step::StepError;
 
 /// The prior round's rows: tombstones apart, every other row a prior finding with its starting fate.
 /// `quiet` names, by their place in `ledger`, the `deferred` rows whose deferral may be carried
-/// without an adjudicator ([`quiet_deferrals`]).
+/// without an adjudicator ([`quiet_deferrals`]) and the `covered` rows whose cover may be
+/// ([`super::covered::quiet`]).
 pub(super) fn take_ledger(chain: &mut Chain, ledger: Vec<LedgerRow>, quiet: &BTreeSet<usize>) {
     for (i, row) in ledger.into_iter().enumerate() {
         let fate = match row.disposition.as_str() {
@@ -34,6 +35,9 @@ pub(super) fn take_ledger(chain: &mut Chain, ledger: Vec<LedgerRow>, quiet: &BTr
             // Known and deferred, as the engine's carry-check carries it; whether its question still
             // holds is settled once the memory is recalled (`hold_deferrals`).
             "deferred" if quiet.contains(&i) => Fate::Deferred,
+            // A `covered` row whose rule's verdict may be reused ([`super::covered::quiet`]) waits
+            // for the recall, with no adjudicator (realm @nick/craft, node #847).
+            "covered" if quiet.contains(&i) => Fate::Covered,
             // Everything else is adjudicated and counted by its answer: `open`; a `deferred` row with
             // no deferral, Critical or High, whose code changed since its question's anchor or whose
             // anchor git cannot find (the engine adjudicates it once its carry-check sees the
@@ -136,12 +140,13 @@ pub fn begin(
                     "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
                 ));
             }
+            let mut quiet = quiet_deferrals(cwd, &record.ledger);
+            quiet.extend(super::covered::quiet(cwd, &record.head, &record.ledger));
             chain.prior = Some(PriorRun {
                 dir: dir.display().to_string(),
                 round: record.round,
                 head: record.head,
             });
-            let quiet = quiet_deferrals(cwd, &record.ledger);
             take_ledger(&mut chain, record.ledger, &quiet);
         }
     }

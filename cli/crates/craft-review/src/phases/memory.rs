@@ -13,6 +13,18 @@ use crate::Error;
 use crate::rereview;
 use crate::state::{Phase, RunState, TaskState};
 
+/// Before verification: what a record answers with no model call leaves the pool for the
+/// memory's own sections (realm @nick/craft, node #847); the rest goes on to the verifiers.
+pub(super) fn before_verify(run: &mut RunState) {
+    let repo = PathBuf::from(&run.context.repo);
+    let findings = std::mem::take(&mut run.findings);
+    let before = run
+        .memory
+        .before_verify(&repo, findings, &run.chain, &run.diff.files);
+    run.findings = before.kept;
+    run.notes.extend(before.notes);
+}
+
 /// Once verification settled: a lens finding repeating a live prior is absorbed into it, then the
 /// project's memory is applied — the match judge handed out first when a near miss needs it.
 ///

@@ -13,7 +13,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::anchor::{Repo, today};
-use super::{Memory, PriorDecision, RecordKind, apply, matching, rules};
+use super::{Memory, PriorDecision, RecordKind, apply, before, matching, rules};
 use crate::content::ContentError;
 use crate::git;
 use crate::ledger::{Deferral, LedgerRow};
@@ -109,7 +109,9 @@ impl Memory {
             apply::prepare(&judged, &self.decisions, &check, focus)
         };
         let out = apply::apply(judged, &prepared, answer, REVIEW_NOTE);
-        self.set_aside = commit(settled, chain, out.kept, out.set_aside);
+        // Beside what the look before verification set aside (realm @nick/craft, node #847).
+        let aside = commit(settled, chain, out.kept, out.set_aside);
+        self.set_aside.extend(aside);
         notes.extend(out.notes.iter().map(|n| format!("prior decisions: {n}")));
         self.refused.extend(out.refused);
     }
@@ -155,7 +157,9 @@ impl Memory {
             return;
         }
         let out = rules::apply(judged, &pairs, answers, REVIEW_NOTE);
-        let covered = commit(settled, chain, out.kept, out.covered);
+        // Each cover names its rule and what was judged, for the next round to reuse (node #847).
+        let covered = before::stamp_all(out.covered, &self.decisions);
+        let covered = commit(settled, chain, out.kept, covered);
         self.set_aside.extend(covered);
         self.rule_notices = out.notices;
         notes.extend(out.notes.iter().map(|n| format!("project rules: {n}")));

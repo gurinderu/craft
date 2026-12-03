@@ -18,14 +18,18 @@ mod absorb;
 pub mod branch;
 mod carry;
 mod carry_check;
+mod covered;
 mod judge;
 mod red_team;
+mod reverify;
 mod start;
 
 pub use absorb::absorb;
 pub use carry::ledger;
+pub(crate) use covered::live_repeat;
 pub use judge::{hold_deferrals, judge, tasks};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
+pub(crate) use reverify::take as reverify;
 pub use start::{begin, scope};
 #[cfg(test)]
 use {carry::TOMBSTONES_MAX, start::take_ledger};
@@ -54,6 +58,14 @@ pub enum Fate {
     /// Still open, but a remembered record sets it aside this round: it leaves the ledger as the
     /// author's word the memory writes (`Memory::ledger_rows`).
     SetAside,
+    /// Covered by a project rule last round, and its file and the lint configuration unchanged
+    /// since that round's head: carried with no adjudicator until the recall says whether its rule
+    /// still covers it unchanged (`Memory::hold_covered`; realm @nick/craft, node #847).
+    Covered,
+    /// Reopened, but set aside before any verifier judged it (its tier `skipped`): handed to this
+    /// round's verifiers as a finding of its own, which holds the verdict only once confirmed
+    /// ([`reverify`]; realm @nick/craft, node #847).
+    Reverify,
 }
 
 /// One finding of the prior round and its fate here.
@@ -70,10 +82,13 @@ pub struct PriorFinding {
 }
 
 impl PriorFinding {
-    /// Whether it still holds this run's verdict: open or regressed, and checked against the code.
+    /// Whether it still holds this run's verdict: open or regressed, and checked against the code
+    /// — neither carried unverified nor set aside before any verifier judged it.
     #[must_use]
     pub fn gates(&self) -> bool {
-        matches!(self.fate, Fate::StillOpen | Fate::Regressed) && self.row.tier != "unverified"
+        matches!(self.fate, Fate::StillOpen | Fate::Regressed)
+            && self.row.tier != "unverified"
+            && !reverify::reopened_unverified(self.fate, &self.row.tier)
     }
 }
 
@@ -185,9 +200,9 @@ impl Chain {
         let n = |f: Fate| self.priors.iter().filter(|p| p.fate == f).count();
         [
             n(Fate::Resolved),
-            n(Fate::StillOpen) + n(Fate::Pending),
+            n(Fate::StillOpen) + n(Fate::Pending) + n(Fate::Reverify),
             n(Fate::Regressed),
-            n(Fate::Carried) + n(Fate::Deferred) + n(Fate::SetAside),
+            n(Fate::Carried) + n(Fate::Deferred) + n(Fate::SetAside) + n(Fate::Covered),
             n(Fate::Unverified),
             n(Fate::Retired),
         ]

@@ -52,7 +52,7 @@ fn severity_reason(f: &Value, d: &PriorDecision) -> String {
 }
 
 /// Why record `d` cannot set finding `f` aside; '' when it can (`reraiseReason`).
-pub(super) fn reraise_reason(f: &Value, d: &PriorDecision, scope: &Scope) -> String {
+pub(in crate::memory) fn reraise_reason(f: &Value, d: &PriorDecision, scope: &Scope) -> String {
     if matching::reraised_by_rank(f, d) {
         return severity_reason(f, d);
     }
@@ -103,7 +103,7 @@ pub(in crate::memory) fn noted(f: &Value, key: &str, note: &str, extra: &[(&str,
 }
 
 /// `f` set aside by `d`, matched as `how`, its mark appended to its field `key`.
-pub(super) fn set_aside(f: &Value, d: &PriorDecision, how: &str, key: &str) -> Value {
+pub(in crate::memory) fn set_aside(f: &Value, d: &PriorDecision, how: &str, key: &str) -> Value {
     let tier = f.get("tier").and_then(Value::as_str).unwrap_or("confirmed");
     let mut extra = vec![
         ("priorTier", Value::from(tier)),
