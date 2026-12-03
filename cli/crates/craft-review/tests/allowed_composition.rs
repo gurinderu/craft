@@ -49,9 +49,21 @@ fn report(run: &Path, s: &Value) -> String {
 
 #[test]
 fn off_turns_a_listed_lens_off() {
-    let listed = ["rust:errors", "rust:intent", "rust:tests"];
+    let listed = [
+        "rust:errors",
+        "rust:correctness",
+        "rust:intent",
+        "rust:tests",
+    ];
     let (run, s, _keep) = lens_step("small", &listed, &[("rust:errors", State::Off)]);
-    assert_eq!(ids(&s), ["lens-rust-intent-r1", "lens-rust-tests-r1"]);
+    assert_eq!(
+        ids(&s),
+        [
+            "lens-rust-correctness-r1",
+            "lens-rust-intent-r1",
+            "lens-rust-tests-r1"
+        ]
+    );
     let plan = &state(&run)["tracks"][0]["plan"];
     assert_eq!(plan["profileOff"], json!(["errors"]), "{plan}");
     assert!(plan["allowed"].get("cut").is_none(), "{plan}");
@@ -62,8 +74,9 @@ fn a_part_off_would_empty_keeps_only_its_listed_lenses() {
     let listed = ["rust:errors", "rust:tests"];
     let off = [("rust:errors", State::Off), ("rust:tests", State::Off)];
     let (run, s, _keep) = lens_step("small", &listed, &off);
-    // Cut first, the plan is errors and tests, both off: they run. Held first, intent would be all
-    // that was left, and the list would cut it — a part with no lens.
+    // Cut first, the plan is errors and tests, both off: they run. Held first, correctness and
+    // intent would be all
+    // that was left, and the list would cut them — a part with no lens.
     assert_eq!(ids(&s), ["lens-rust-errors-r1", "lens-rust-tests-r1"]);
     let st = state(&run);
     assert!(
@@ -73,7 +86,10 @@ fn a_part_off_would_empty_keeps_only_its_listed_lenses() {
         "{}",
         notes(&st)
     );
-    assert_eq!(st["tracks"][0]["plan"]["allowed"]["cut"], json!(["intent"]));
+    assert_eq!(
+        st["tracks"][0]["plan"]["allowed"]["cut"],
+        json!(["correctness", "intent"])
+    );
 }
 
 #[test]
@@ -83,11 +99,15 @@ fn an_unlisted_lens_turned_off_or_held_is_cut_and_said_cut_never_held_back_in() 
         let (run, s, _keep) = lens_step("small", &listed, &[("rust:intent", state_of_intent)]);
         assert_eq!(ids(&s), ["lens-rust-errors-r1", "lens-rust-tests-r1"]);
         let plan = state(&run)["tracks"][0]["plan"].clone();
-        assert_eq!(plan["allowed"]["cut"], json!(["intent"]), "{plan}");
+        assert_eq!(
+            plan["allowed"]["cut"],
+            json!(["correctness", "intent"]),
+            "{plan}"
+        );
         assert!(plan.get("profileOff").is_none(), "{plan}");
         let report = report(&run, &s);
         assert!(
-            report.contains("Cut by the reviewer's allowed list: intent.")
+            report.contains("Cut by the reviewer's allowed list: correctness, intent.")
                 && !report.contains("Turned off by the reviewer's profile"),
             "{report}"
         );

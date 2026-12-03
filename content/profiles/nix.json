@@ -10,7 +10,7 @@
   "navSkill": "",
   "securityHints": "secrets handling (agenix/sops-nix), fetchers/hashes, module security options, or build-script interpolation",
   "usesLibrary": false,
-  "alwaysLenses": ["intent"],
+  "alwaysLenses": ["correctness", "intent"],
   "safetyLens": "injection",
   "securityFloor": ["security", "injection", "correctness", "compat"],
   "scoutRules": "scout-rules-nix",

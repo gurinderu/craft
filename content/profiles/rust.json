@@ -9,7 +9,7 @@
   "navSkill": "rust-navigation",
   "securityHints": "auth, crypto, input parsing, unsafe, FFI, or dependencies",
   "usesLibrary": true,
-  "alwaysLenses": ["intent"],
+  "alwaysLenses": ["correctness", "intent"],
   "safetyLens": "safety",
   "securityFloor": ["security", "safety", "correctness", "errors", "concurrency", "compat", "invariants"],
   "scoutRules": "scout-rules-rust",

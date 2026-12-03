@@ -21,6 +21,7 @@
         "sizeBucket": "small",
         "lenses": [
           "errors",
+          "correctness",
           "intent",
           "tests"
         ],
@@ -66,6 +67,7 @@
         "lenses": [
           "errors",
           "safety",
+          "correctness",
           "intent"
         ],
         "maxRounds": 1,
@@ -147,9 +149,9 @@
         "sizeBucket": "medium",
         "lenses": [
           "errors",
+          "correctness",
           "intent",
           "tests",
-          "correctness",
           "security",
           "concurrency",
           "compat",
@@ -204,9 +206,9 @@
           "errors",
           "concurrency",
           "invariants",
+          "correctness",
           "intent",
           "tests",
-          "correctness",
           "security",
           "compat",
           "negative-space"
@@ -253,6 +255,7 @@
         "lenses": [
           "reconciler",
           "errors",
+          "correctness",
           "intent",
           "tests",
           "failure-windows"
@@ -301,6 +304,7 @@
         "sizeBucket": "small",
         "lenses": [
           "failure-windows",
+          "correctness",
           "intent",
           "tests"
         ],
@@ -351,9 +355,9 @@
         "sizeBucket": "large",
         "lenses": [
           "errors",
+          "correctness",
           "intent",
           "tests",
-          "correctness",
           "security",
           "concurrency",
           "safety"
@@ -407,6 +411,7 @@
         "sizeBucket": "small",
         "lenses": [
           "errors",
+          "correctness",
           "intent",
           "tests",
           "compat"
@@ -459,6 +464,7 @@
         "sizeBucket": "medium",
         "lenses": [
           "errors",
+          "correctness",
           "intent",
           "tests"
         ],
@@ -512,9 +518,9 @@
         "lenses": [
           "safety",
           "errors",
+          "correctness",
           "intent",
           "tests",
-          "correctness",
           "security",
           "concurrency"
         ],
@@ -563,6 +569,7 @@
         "sizeBucket": "medium",
         "lenses": [
           "reconciler",
+          "correctness",
           "intent",
           "tests",
           "failure-windows"
@@ -608,6 +615,7 @@
         "sizeBucket": "medium",
         "lenses": [
           "failure-windows",
+          "correctness",
           "intent",
           "tests"
         ],
@@ -651,14 +659,7 @@
       "expected": {
         "sizeBucket": "small",
         "lenses": [
-          "correctness",
-          "security",
-          "concurrency",
-          "errors",
-          "tests",
-          "complexity",
-          "safety",
-          "reconciler"
+          "correctness"
         ],
         "maxRounds": 1,
         "verifyVotes": 1,
@@ -706,6 +707,7 @@
         "lenses": [
           "purity",
           "injection",
+          "correctness",
           "intent"
         ],
         "maxRounds": 1,
@@ -778,8 +780,8 @@
         "sizeBucket": "medium",
         "lenses": [
           "modules",
-          "intent",
           "correctness",
+          "intent",
           "security",
           "compat",
           "injection",
@@ -826,8 +828,8 @@
           "purity",
           "reproducibility",
           "packaging",
-          "intent",
           "correctness",
+          "intent",
           "security",
           "compat",
           "injection",
@@ -875,8 +877,8 @@
         "sizeBucket": "large",
         "lenses": [
           "purity",
-          "intent",
           "correctness",
+          "intent",
           "security",
           "compat",
           "injection"
@@ -923,8 +925,8 @@
         "lenses": [
           "purity",
           "dev-env",
-          "intent",
           "correctness",
+          "intent",
           "security",
           "injection"
         ],
@@ -967,6 +969,7 @@
         "sizeBucket": "small",
         "lenses": [
           "errors",
+          "correctness",
           "intent",
           "tests",
           "maintainability"
@@ -1012,6 +1015,7 @@
         "sizeBucket": "small",
         "lenses": [
           "errors",
+          "correctness",
           "intent",
           "tests",
           "sql-queries"
@@ -1241,6 +1245,7 @@
         "isLibrary": false,
         "lenses": [
           "errors",
+          "correctness",
           "intent",
           "tests",
           "performance"

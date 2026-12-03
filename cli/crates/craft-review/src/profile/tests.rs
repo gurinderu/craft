@@ -248,7 +248,7 @@ fn rust_and_nix_extend_the_general_lenses_and_sql_stays_narrow() {
             rust.rule_catalog
         ),
         (
-            ["intent".to_owned()].as_slice(),
+            ["correctness".to_owned(), "intent".to_owned()].as_slice(),
             "safety",
             "rust-review",
             true

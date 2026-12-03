@@ -260,6 +260,7 @@ pub fn small_run(repo: &Path, out: &Path) -> (std::path::PathBuf, Value) {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]

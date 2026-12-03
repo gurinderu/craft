@@ -436,6 +436,8 @@ fn light(
     plan.max_rounds = 1;
 }
 
+#[cfg(test)]
+mod always_tests;
 mod gate;
 #[cfg(test)]
 mod gate_tests;
