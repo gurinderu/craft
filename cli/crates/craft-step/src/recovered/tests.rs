@@ -108,3 +108,11 @@ fn the_mark_is_written_whole_into_the_state_as_it_stands() {
     assert!(mark(d.path()).is_err());
     assert_eq!(std::fs::read(&state).unwrap(), b"{", "left as it was");
 }
+
+#[test]
+fn a_state_that_cannot_be_read_is_said_not_passed_over() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir(d.path().join("state.json")).unwrap();
+    let e = mark(d.path()).unwrap_err();
+    assert!(matches!(e, super::MarkError::Unreadable { .. }), "{e}");
+}
