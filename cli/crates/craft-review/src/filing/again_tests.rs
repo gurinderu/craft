@@ -388,3 +388,22 @@ fn a_finished_record_filed_again_never_sends_a_kept_identity() {
     assert_eq!(records.len(), 2, "{records:?}");
     assert!(records[1].get("identity").is_none(), "{records:?}");
 }
+
+/// A run directory a later run starts in again names that run's stop apart from the earlier
+/// run's, though both stopped at their first step: each run's segment is its own.
+#[test]
+fn a_run_started_again_in_the_same_directory_files_its_own_stop() {
+    let (run, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let w = real(store.path());
+    for _ in 0..2 {
+        opened_in(run.path(), repo.path(), &w);
+        assert_eq!(unfinished(run.path(), &["stopped"], &w), Some(Vec::new()));
+    }
+    let rows = indexed(store.path());
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_ne!(rows[0]["filingId"], rows[1]["filingId"], "{rows:?}");
+}
