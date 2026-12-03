@@ -52,7 +52,7 @@ fn the_parent_is_an_engine_name_of_at_most_64_word_characters_dots_colons_and_da
         Some("craft:rust-audit.v2_x")
     );
     assert_eq!(
-        via(Some(&Js::str(&"a".repeat(64)))).map(|s| s.len()),
+        via(Some(&Js::str("a".repeat(64)))).map(|s| s.len()),
         Some(64)
     );
     for bad in [

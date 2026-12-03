@@ -13,7 +13,7 @@ use super::{
 };
 use crate::steps::Depth;
 
-#[derive(Parser)]
+#[derive(Parser, Debug)]
 struct Cli<T: clap::Args> {
     #[command(flatten)]
     c: T,
@@ -37,8 +37,9 @@ fn path_of(f: &tempfile::NamedTempFile) -> &str {
     f.path().to_str().unwrap()
 }
 
-#[test]
-fn a_review_start_takes_every_option_from_the_engines_arguments() {
+/// `craft review start` given every review option in the engine's arguments, beside the driver's
+/// own flags.
+fn started_with_every_option() -> crate::steps::StartCommand {
     let f = args_file(
         r#"{"repo":"/w","base":"main","depth":"light","fresh":true,"delta":true,"fullEvery":2,"strict":true,"allLenses":true,"gateFrom":"/g","priorDecisions":[{"id":"d"}],"extraLenses":["a","b"],"unitScope":true,"path":" crates/a ","comment":true,"optional":"all","_via":"audit","_recalled":true,"_recallDegraded":"cut","pr":7}"#,
     );
@@ -51,22 +52,41 @@ fn a_review_start_takes_every_option_from_the_engines_arguments() {
         "/p",
     ]);
     review_start(&mut c).unwrap().unwrap();
+    c
+}
+
+#[test]
+fn a_review_start_takes_every_switch_from_the_engines_arguments() {
+    let c = started_with_every_option();
+    let s = &c.start;
+    let switches = [
+        s.fresh,
+        s.delta,
+        s.strict,
+        s.all_lenses,
+        s.unit_scope,
+        s.comment,
+        s.nested,
+        s.no_recall,
+    ];
+    assert_eq!(switches, [true; 8]);
+    assert!(!s.no_gate);
+    assert_eq!(s.depth, Depth::Light);
+    assert_eq!(s.full_every, 2);
+    assert_eq!(s.pr, Some(7));
+    assert_eq!(
+        (s.record.as_deref(), s.craft_root.clone()),
+        (Some("1.0.0"), Some(PathBuf::from("/p"))),
+        "the driver's own flags stand"
+    );
+}
+
+#[test]
+fn a_review_start_takes_every_value_from_the_engines_arguments() {
+    let c = started_with_every_option();
     let s = &c.start;
     assert_eq!(s.cwd, PathBuf::from("/w"));
     assert_eq!(s.base.as_deref(), Some("main"));
-    assert_eq!(s.depth, Depth::Light);
-    assert!(
-        s.fresh
-            && s.delta
-            && s.strict
-            && s.all_lenses
-            && s.unit_scope
-            && s.comment
-            && s.nested
-            && s.no_recall
-    );
-    assert_eq!(s.full_every, 2);
-    assert!(!s.no_gate);
     assert_eq!(s.gate_from, Some(PathBuf::from("/g")));
     assert_eq!(
         s.prior_decisions_read,
@@ -77,12 +97,6 @@ fn a_review_start_takes_every_option_from_the_engines_arguments() {
     assert_eq!(s.optional.as_deref(), Some("all"));
     assert_eq!(s.via.as_deref(), Some("audit"));
     assert_eq!(s.recall_degraded.as_deref(), Some("cut"));
-    assert_eq!(s.pr, Some(7));
-    assert_eq!(
-        (s.record.as_deref(), s.craft_root.clone()),
-        (Some("1.0.0"), Some(PathBuf::from("/p"))),
-        "the driver's own flags stand"
-    );
 }
 
 #[test]
@@ -112,7 +126,7 @@ fn a_command_refuses_arguments_asking_for_another_ones_work() {
         "review: its arguments ask for a resumed run (run=), which `craft review start` does not run. Nothing ran."
     );
     let mut gate: crate::steps::GateArgs = parsed(&["--engine-args", path_of(&resume)]);
-    assert!(review_gate(&mut gate).unwrap().is_err());
+    review_gate(&mut gate).unwrap().unwrap_err();
     let other: Resumed<crate::steps::SubmitArgs> = parsed(&[
         "--run",
         "/other",
@@ -120,7 +134,7 @@ fn a_command_refuses_arguments_asking_for_another_ones_work() {
         "--engine-args",
         path_of(&resume),
     ]);
-    assert!(review_resume(&other).unwrap().is_err(), "another run");
+    review_resume(&other).unwrap().expect_err("another run");
     let same: Resumed<crate::steps::SubmitArgs> =
         parsed(&["--run", "/r", "--resume", "--engine-args", path_of(&resume)]);
     review_resume(&same).unwrap().unwrap();
@@ -142,7 +156,7 @@ fn the_gate_and_a_publication_take_theirs() {
     assert_eq!(c.comment.pr, Some(9));
     let mut elsewhere: crate::comment::CommentCommand =
         parsed(&["--run", "/x", "--engine-args", path_of(&publish)]);
-    assert!(review_comment(&mut elsewhere).unwrap().is_err());
+    review_comment(&mut elsewhere).unwrap().unwrap_err();
 }
 
 #[test]
@@ -229,78 +243,55 @@ fn the_engines_arguments_stand_in_for_the_flags_and_are_refused_beside_them() {
         &["--engine-args", "-", "--prior-decisions", "-"],
         &["--engine-args", "-", "--pr", "3"],
     ] {
-        assert!(
-            Cli::<crate::steps::StartCommand>::try_parse_from(
-                std::iter::once("craft").chain(argv.iter().copied())
-            )
-            .is_err(),
-            "{argv:?}"
-        );
+        Cli::<crate::steps::StartCommand>::try_parse_from(
+            std::iter::once("craft").chain(argv.iter().copied()),
+        )
+        .unwrap_err();
     }
-    assert!(
-        Cli::<crate::triage::StartCommand>::try_parse_from([
-            "craft",
-            "--engine-args",
-            "-",
-            "--report",
-            "/r"
-        ])
-        .is_err()
-    );
-    assert!(
-        Cli::<crate::audit::StartCommand>::try_parse_from([
-            "craft",
-            "--engine-args",
-            "-",
-            "--path",
-            "a"
-        ])
-        .is_err()
-    );
-    assert!(
-        Cli::<crate::audit::StartCommand>::try_parse_from([
-            "craft",
-            "--engine-args",
-            "-",
-            "--gate-budget",
-            "540"
-        ])
-        .is_ok(),
-        "the driver's own budget stands beside them"
-    );
-    assert!(
-        Cli::<Resumed<crate::triage::SubmitArgs>>::try_parse_from([
-            "craft",
-            "--run",
-            "/r",
-            "--engine-args",
-            "-"
-        ])
-        .is_err(),
-        "only a resume takes them"
-    );
-    assert!(
-        Cli::<crate::comment::CommentCommand>::try_parse_from([
-            "craft",
-            "--run",
-            "/r",
-            "--engine-args",
-            "-",
-            "--pr",
-            "2"
-        ])
-        .is_err()
-    );
-    assert!(
-        Cli::<crate::steps::GateArgs>::try_parse_from([
-            "craft",
-            "--engine-args",
-            "-",
-            "--base",
-            "x"
-        ])
-        .is_err()
-    );
+    Cli::<crate::triage::StartCommand>::try_parse_from([
+        "craft",
+        "--engine-args",
+        "-",
+        "--report",
+        "/r",
+    ])
+    .unwrap_err();
+    Cli::<crate::audit::StartCommand>::try_parse_from([
+        "craft",
+        "--engine-args",
+        "-",
+        "--path",
+        "a",
+    ])
+    .unwrap_err();
+    Cli::<crate::audit::StartCommand>::try_parse_from([
+        "craft",
+        "--engine-args",
+        "-",
+        "--gate-budget",
+        "540",
+    ])
+    .expect("the driver's own budget stands beside them");
+    Cli::<Resumed<crate::triage::SubmitArgs>>::try_parse_from([
+        "craft",
+        "--run",
+        "/r",
+        "--engine-args",
+        "-",
+    ])
+    .expect_err("only a resume takes them");
+    Cli::<crate::comment::CommentCommand>::try_parse_from([
+        "craft",
+        "--run",
+        "/r",
+        "--engine-args",
+        "-",
+        "--pr",
+        "2",
+    ])
+    .unwrap_err();
+    Cli::<crate::steps::GateArgs>::try_parse_from(["craft", "--engine-args", "-", "--base", "x"])
+        .unwrap_err();
 }
 
 #[test]
@@ -314,5 +305,5 @@ fn arguments_that_are_no_object_are_refused_and_a_file_that_cannot_be_read_is_an
     );
     let mut missing: crate::triage::StartCommand =
         parsed(&["--engine-args", "/nonexistent/args.json"]);
-    assert!(triage_start(&mut missing).is_err());
+    triage_start(&mut missing).unwrap_err();
 }

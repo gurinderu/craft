@@ -44,7 +44,7 @@ fn the_base_is_a_ref_name_of_the_characters_git_refs_hold() {
         );
     }
     let long = "x".repeat(201);
-    assert!(read(&obj(&format!(r#"{{"base":"{long}"}}"#))).is_err());
+    read(&obj(&format!(r#"{{"base":"{long}"}}"#))).unwrap_err();
 }
 
 #[test]

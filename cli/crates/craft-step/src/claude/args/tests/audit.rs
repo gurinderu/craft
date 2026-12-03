@@ -31,6 +31,16 @@ fn one_path_a_list_of_paths_or_none_each_as_given_a_number_read_as_its_digits() 
 }
 
 #[test]
+fn a_number_that_is_no_finite_one_is_no_path() {
+    use craft_store::js::{Js, Obj};
+    let r = read(&Obj::new().with("path", Js::Num(f64::INFINITY))).unwrap_err();
+    assert_eq!(
+        r[0].class,
+        "`path` refused — not a path an agent can quote, nothing ran"
+    );
+}
+
+#[test]
 fn a_path_given_empty_or_unquotable_is_refused() {
     for value in [
         r#""""#,
@@ -143,10 +153,7 @@ fn a_resume_keeps_its_repository_and_binary_options_and_a_null_start_option_is_a
         r#""batchBytes":null"#,
         r#""lensAgents":null"#,
     ] {
-        assert!(
-            read(&obj(&format!(r#"{{"run":"/r/run",{extra}}}"#))).is_ok(),
-            "{extra}"
-        );
+        read(&obj(&format!(r#"{{"run":"/r/run",{extra}}}"#))).unwrap();
     }
     assert_eq!(options("{}").mode(), Mode::Start);
 }

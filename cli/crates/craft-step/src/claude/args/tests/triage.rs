@@ -166,8 +166,5 @@ fn a_path_given_as_nothing_is_none_and_a_quotable_one_is_absolute_with_no_contro
             format!("craftRoot={value} refused: not an absolute path. Nothing ran.")
         );
     }
-    assert!(
-        read(&obj(r#"{"craftRoot":"/a\u007fb"}"#)).is_err(),
-        "DEL is a control character"
-    );
+    read(&obj(r#"{"craftRoot":"/a\u007fb"}"#)).expect_err("DEL is a control character");
 }
