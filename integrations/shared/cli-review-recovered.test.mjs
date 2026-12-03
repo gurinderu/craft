@@ -1,7 +1,8 @@
 // What a review's driver makes of a brief status the binary's recovery says holds the run stopped
 // (integrations/shared/cli-review-recovered.mjs, heldAs through endedAs): it stands where it stopped in its stop's own
-// words, its stop's record said as the binary's filing says it — filed, failed, or none attempted —, and the
-// telemetry's lost writes and waiting parts told; any other brief status of a run not done is none of the binary's.
+// words, its stop's record said as the binary's filing says it — filed, failed (said once, in the binary's own words
+// when its lost writes carry them), or none attempted —, and the telemetry's lost writes and waiting parts told; any
+// other brief status of a run not done is none of the binary's.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { endedAs } from './cli-review-recovered.mjs'
@@ -35,10 +36,19 @@ test('a held run’s lost writes and waiting parts are told, and a stop record t
   assert.match(notes, /the record of the run's stop did not land; a resume files it again/)
 })
 
-test('a held run that files no record says nothing of one, and with no stop of its own keeps the driver’s words', async () => {
-  const { got, notes } = await acted(held({ record: '', kept: true, pending: 0, lost: [] }))
+test('a held run whose record the binary failed is said once, in the binary’s own words', async () => {
+  const lost = ['the run record — the writer gave no reason']
+  const { notes } = await acted(held({ record: 'failed', kept: true, pending: 0, lost }))
+  assert.equal(notes.split('the run record').length - 1, 1, notes)
+  assert.match(notes, /the writer gave no reason/)
+  assert.doesNotMatch(notes, /the record of the run's stop did not land/)
+})
+
+test('a held run whose filing attempted no record says so, and with no stop of its own keeps the driver’s words', async () => {
+  const { got, notes } = await acted(held({ record: 'none', kept: true, pending: 0, lost: [] }))
   assert.ok(got && 'standing' in got && !('stop' in got), JSON.stringify(got))
-  assert.equal(notes, '')
+  assert.match(notes, /## ⚠️ Telemetry lost/)
+  assert.match(notes, /the run record[^\n]*the craft binary attempted no record/)
 })
 
 test('a brief status of a run not done and not held is none of the binary’s endings', async () => {
