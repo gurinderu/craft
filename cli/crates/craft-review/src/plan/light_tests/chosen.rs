@@ -101,3 +101,29 @@ fn an_optional_lens_the_run_bought_is_chosen() {
     );
     assert_eq!(got.lenses, ["correctness", "api-idioms"]);
 }
+
+/// Strict mode makes no other lens automatic: the security floor a scout that picked nothing leaves
+/// is still chosen, and strict mode only adds its maintainability to it.
+#[test]
+fn strict_mode_leaves_the_security_floor_chosen() {
+    let (p, files) = rust_tests();
+    let got = planned(
+        &p,
+        &files,
+        &Ask {
+            strict: true,
+            ..LIGHT
+        },
+    );
+    assert_eq!(
+        got.lenses,
+        [
+            "correctness",
+            "security",
+            "concurrency",
+            "errors",
+            "safety",
+            "maintainability"
+        ]
+    );
+}

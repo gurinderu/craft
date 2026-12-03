@@ -320,10 +320,9 @@ pub fn plan(input: PlanInput<'_>) -> Plan {
         light::fallback(input, scope, &mut plan);
     }
     // What the plan holds in the end is not named skipped: the data rule may put back an always
-    // lens a light pass skipped.
-    for skipped in [&mut plan.light_skipped, &mut plan.data_skipped] {
-        skipped.retain(|l| !plan.lenses.contains(l));
-    }
+    // lens a light pass skipped. Nothing it holds was skipped for the data: the data rule and the
+    // fallback put back only lenses that read it.
+    plan.light_skipped.retain(|l| !plan.lenses.contains(l));
     plan
 }
 

@@ -75,13 +75,12 @@ pub(super) fn trim(scope: &Scope, plan: &mut Plan) {
 
 /// The scoped roster joined to a light plan, signals and data judged, that holds nothing chosen for
 /// the change: every lens of it an always one the scout did not pick, or strict mode's own
-/// `maintainability`, none of them bought. The roster is filtered as the plan was: no metrics lens
+/// `maintainability` it did not — an optional lens the run bought is neither. The roster is filtered as the plan was: no metrics lens
 /// without a code-metrics index, none that reads nothing of the part. It takes no conditional lens,
 /// so no signal-gated one: a gated lens is conditional, or its profile is refused at load.
 pub(super) fn fallback(input: PlanInput<'_>, scope: &Scope, plan: &mut Plan) {
     let p = input.profile;
-    let mut chosen = scout_strings(input.scout, "lenses");
-    chosen.extend(crate::optional::bought(p, input.optional));
+    let chosen = scout_strings(input.scout, "lenses");
     let automatic = |l: &String| {
         !chosen.contains(l)
             && (p.always_lenses.contains(l) || (input.strict && l == "maintainability"))
