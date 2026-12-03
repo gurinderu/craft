@@ -144,3 +144,35 @@ fn a_driven_review_resumes_in_its_saved_root_naming_its_latest_command() {
     std::fs::write(b.path("run/state.json"), state.to_string()).unwrap();
     b.stopped_naming(&resumed("3"), "3");
 }
+
+/// A publication of a run by `--comment` runs no task: the run keeps the command that drove it
+/// and the root its start saved, and notes no root it never ran its tasks in.
+#[test]
+fn a_publication_keeps_the_command_and_root_that_drove_the_run() {
+    let b = Bench::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let (repo, run) = (b.path("repo"), b.path("run"));
+    let mut start = words(&["--no-recall", "--no-gate", "--depth", "light"]);
+    start.extend(words(&["--base", "origin/main", "--concurrency", "1"]));
+    for (flag, path) in [
+        ("--cwd", &repo),
+        ("--run-dir", &run),
+        ("--craft-root", &root),
+    ] {
+        start.extend([flag.to_owned(), path.display().to_string()]);
+    }
+    b.stopped_naming(&b.review(&start), "1");
+    let before = b.state();
+    let other = b.path("other-root");
+    std::fs::create_dir_all(other.join(".claude-plugin")).unwrap();
+    std::fs::write(other.join(".claude-plugin/plugin.json"), "{}").unwrap();
+    let mut publish = words(&["--run", run.to_str().unwrap(), "--comment"]);
+    publish.extend(words(&["--concurrency", "5", "--craft-root"]));
+    publish.push(other.display().to_string());
+    let out = b.review(&publish);
+    let after = b.state();
+    let said = String::from_utf8_lossy(&out.stderr);
+    for key in ["driven", "notes", "context"] {
+        assert_eq!(after[key], before[key], "{key}: {said}");
+    }
+}
