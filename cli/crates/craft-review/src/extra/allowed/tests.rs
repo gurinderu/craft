@@ -1,5 +1,5 @@
 use super::*;
-use crate::extra::{not_reached, request, section};
+use crate::extra::{DISCOVERY_SKIPPED, Definition, Failed, not_reached, request, section};
 
 /// A run of `files` the coverage exit ended before its lenses, with `extra` asked for.
 pub(super) fn ended(files: &[&str], extra: Extra) -> RunState {

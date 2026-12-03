@@ -3,7 +3,7 @@
 
 use super::tests::{ended, list};
 use super::*;
-use crate::extra::{not_reached, request, section};
+use crate::extra::{Definition, not_reached, request, section};
 
 /// A reviewing agent file named `name` that cannot edit.
 fn reviewer(name: &str) -> Definition {
