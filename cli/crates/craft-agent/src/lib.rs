@@ -84,13 +84,15 @@ pub enum AgentError {
     #[error("gave no answer")]
     NoAnswer { stderr: String, stdout: String },
     /// A host CLI that exited cleanly with no answer after the host refused tool uses its agent
-    /// made (`denials`); `looked`, another of its tool uses went through. Whether it could not look
-    /// — asked again, it meets the same refusal — or a refusal was incidental to why it gave none
-    /// is the caller's to judge, which knows the task's own files (realm @nick/craft, node #857).
+    /// made (`denials`); `looked`, another of its tool uses went through; `cwd`, the directory its
+    /// tool uses ran in, against which a relative target is read. Whether it could not look — asked
+    /// again, it meets the same refusal — or a refusal was incidental to why it gave none is the
+    /// caller's to judge, which knows the task's own files (realm @nick/craft, node #857).
     #[error("gave no answer; the host denied {}", opencode::stream::said_once(denials).join("; "))]
     Denied {
         denials: Vec<opencode::stream::Denial>,
         looked: bool,
+        cwd: PathBuf,
         stderr: String,
         stdout: String,
     },

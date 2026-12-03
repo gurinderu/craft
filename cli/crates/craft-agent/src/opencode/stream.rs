@@ -6,16 +6,16 @@
 //! under `error.data` (opencode 1.19.6), else `error.type`. A tool use the agent's permissions
 //! refuse is a `tool_use` event whose `part.state` has `status` `error`, its `error`
 //! `Permission denied: <permission>` and the tool's `input` (opencode 2.4.3, observed; realm
-//! @nick/craft, nodes #502, #857); one that went through has `status` `completed` (the SDK's
-//! `ToolStateCompleted`, `@opencode-ai/sdk` types, not observed in a stream). The reply is the
-//! text of the last step: earlier steps are the agent's work before it, not its answer.
+//! @nick/craft, nodes #502, #857); one that went through has `status` `completed`, its `input`
+//! and `output` beside it (opencode 2.4.3, observed). The reply is the text of the last step:
+//! earlier steps are the agent's work before it, not its answer.
 
 use serde_json::Value;
 
 use crate::Usage;
 
 use super::denial::denial_of;
-pub use super::denial::{Denial, said_once};
+pub use super::denial::{Denial, each_once, said_once};
 
 /// What one run printed, read.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -91,7 +91,7 @@ fn error_of(event: &Value) -> String {
     .map_or_else(|| event.to_string(), str::to_owned)
 }
 
-/// Whether a `tool_use` event's tool use went through (the SDK's `ToolStateCompleted`).
+/// Whether a `tool_use` event's tool use went through (`status` `completed`).
 fn went_through(part: &Value) -> bool {
     str_at(part.get("state").unwrap_or(&Value::Null), "status") == "completed"
 }
@@ -179,7 +179,8 @@ not json
     }
 
     /// A run on `rust-reviewer` whose two reads OpenCode 2.4.3 refused, as it printed it (paths
-    /// renamed; realm @nick/craft, node #857).
+    /// renamed; realm @nick/craft, node #857), with a read that went through before them — the
+    /// `completed` event of another 2.4.3 run, its path, ids and times renamed to this one's.
     const DENIED_RUN: &str = include_str!("fixtures/denied-2.4.3.jsonl");
 
     #[test]
@@ -205,7 +206,7 @@ not json
             s.text
         );
         assert!(s.errors.is_empty());
-        assert_eq!(s.looked, 0, "no tool use of it went through");
+        assert_eq!(s.looked, 1, "its first read went through");
         let others = r#"{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"path":"/a"}}}}
 {"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/b"},"error":"File not found: /b"}}}
 {"type":"tool_use","part":{"tool":"read"}}
@@ -215,6 +216,12 @@ not json
         let s = read(others);
         assert!(s.denials.is_empty());
         assert_eq!(s.looked, 1, "only the completed tool use went through");
+    }
+
+    #[test]
+    fn each_once_keeps_the_first_of_each_in_order() {
+        assert_eq!(each_once(["b", "a", "b", "c", "a"]), ["b", "a", "c"]);
+        assert!(each_once(Vec::<u8>::new()).is_empty());
     }
 
     #[test]

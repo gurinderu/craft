@@ -243,18 +243,16 @@ async fn opencode_refusing_the_tool_uses_of_a_run_with_no_answer_is_a_denial_not
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::Denied { denials, looked: false, stdout, .. }
-            if said_once(denials) == [
+        matches!(&err, AgentError::Denied { denials, looked: true, cwd, stdout, .. }
+            if denials.len() == 4 && said_once(denials) == [
             "external_directory for /work/outside/note.txt",
             "external_directory for /home/user/.craft/runs/cli/1796230324-816816/tasks/dimension-1-rust-contracts.md",
-        ] && stdout.starts_with("Neither file could be read.")),
+        ] && cwd == dir.path() && stdout.starts_with("Neither file could be read.")),
         "{err:?}"
     );
-    assert!(
-        err.to_string().starts_with(
-            "gave no answer; the host denied external_directory for /work/outside/note.txt; "
-        ),
-        "{err}"
+    assert_eq!(
+        err.to_string(),
+        "gave no answer; the host denied external_directory for /work/outside/note.txt; external_directory for /home/user/.craft/runs/cli/1796230324-816816/tasks/dimension-1-rust-contracts.md"
     );
 }
 
@@ -274,7 +272,7 @@ echo 'warn: slow' >&2"#;
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::Denied { denials, looked: true, stderr, stdout }
+        matches!(&err, AgentError::Denied { denials, looked: true, stderr, stdout, .. }
             if said_once(denials) == ["external_directory for /x"]
                 && stderr == "warn: slow" && stdout == "Out of turns."),
         "{err:?}"

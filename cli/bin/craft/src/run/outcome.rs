@@ -227,6 +227,7 @@ pub(crate) fn outcome_of(
             looked,
             stderr,
             stdout,
+            ..
         }) => refused::no_answer(task, (&denials, looked), (&stderr, &stdout), host),
         Err(AgentError::NoAnswer { stderr, stdout }) => Outcome::Unanswered {
             why: format!("{} gave no answer: {}", host.name(), tail(&stderr, &stdout)),

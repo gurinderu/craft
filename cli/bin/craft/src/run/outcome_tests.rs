@@ -202,6 +202,7 @@ fn denied(targets: &[&str], looked: bool) -> AgentError {
     AgentError::Denied {
         denials: targets.iter().map(|t| refusal(t)).collect(),
         looked,
+        cwd: PathBuf::from("/work/repo"),
         stderr: "warn: slow".into(),
         stdout: "Out of turns.".into(),
     }

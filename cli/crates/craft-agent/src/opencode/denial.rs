@@ -43,13 +43,19 @@ impl Denial {
 /// Each refusal of `denials` in words ([`Denial::said`]), a refusal met again named once.
 #[must_use]
 pub fn said_once(denials: &[Denial]) -> Vec<String> {
-    let mut said: Vec<String> = Vec::new();
-    for d in denials.iter().map(Denial::said) {
-        if !said.contains(&d) {
-            said.push(d);
+    each_once(denials.iter().map(Denial::said))
+}
+
+/// `items` in order, one met again left out.
+#[must_use]
+pub fn each_once<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut once: Vec<T> = Vec::new();
+    for item in items {
+        if !once.contains(&item) {
+            once.push(item);
         }
     }
-    said
+    once
 }
 
 /// The words a refused tool use's error opens with.

@@ -106,6 +106,7 @@ impl AgentBackend for OpenCode {
                 AgentError::Denied {
                     denials: read.denials,
                     looked: read.looked > 0,
+                    cwd: request.cwd.clone(),
                     stderr,
                     stdout,
                 }
