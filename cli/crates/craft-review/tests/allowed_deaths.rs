@@ -76,6 +76,33 @@ fn a_reviewer_the_run_named_that_dies_under_a_list_leaves_the_run_incomplete() {
     }
 }
 
+/// A run saved before the run's own reviewers were kept apart (no `asked` in its state), resumed on
+/// this binary: a listed reviewer the run named that dies is still what its review needed.
+#[test]
+fn a_run_saved_without_the_reviewers_it_named_reads_a_listed_one_that_dies_as_needed() {
+    for all in [false, true] {
+        let out = tempfile::tempdir().unwrap();
+        let listed: &[&str] = &["rust:errors", "extra:reviewer"];
+        let (_repo, run, s) = run(out.path(), Some(listed), Some("reviewer"), all);
+        let path = run.join("state.json");
+        let mut state: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let extra = state["extra"].as_object_mut().unwrap();
+        assert!(extra.remove("asked").is_some(), "{extra:?}");
+        std::fs::write(&path, state.to_string()).unwrap();
+        let s = kill(&run, s, "extra-0-reviewer");
+        let (done, report) = finish(&run, s);
+        assert!(
+            done["verdict"].as_str().unwrap().starts_with("INCOMPLETE"),
+            "all: {all}: {done}"
+        );
+        assert!(
+            report.contains("extra lens reviewer -- returned nothing"),
+            "all: {all}: {report}"
+        );
+    }
+}
+
 #[test]
 fn a_reviewer_only_the_list_added_that_dies_beside_a_lens_round_is_a_gap_with_its_last_words() {
     for (named, dead) in [

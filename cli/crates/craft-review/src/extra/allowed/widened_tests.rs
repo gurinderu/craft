@@ -51,7 +51,7 @@ fn all_lenses_seeks_the_listed_reviewers_beside_what_the_run_asked() {
     allow(&mut e, &widened);
     assert_eq!(e.agents, ["a", "b"]);
     assert_eq!(e.sought, ["a", "b"], "the run's naming vouches for none");
-    assert_eq!(e.asked, ["a"]);
+    assert_eq!(e.asked.as_deref(), Some(["a".to_owned()].as_slice()));
     seek(&mut e, Some(&[reviewer("b")]));
     assert_eq!(e.agents, ["b"], "a named but undeclared: never handed out");
     assert_eq!(e.failed[0].why, "no agent file `a` under .claude/agents");

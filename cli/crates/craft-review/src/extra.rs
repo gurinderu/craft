@@ -100,10 +100,11 @@ pub struct Extra {
     /// coverage gap, whoever else asked for it (realm @nick/craft, node #844).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listed: Vec<String>,
-    /// Under the reviewer's allowed list, those the run itself named: one that dies is what the
-    /// review needed, as without a list (realm @nick/craft, node #844).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub asked: Vec<String>,
+    /// Under the reviewer's allowed list, those the run itself named, written even when none: one
+    /// that dies is what the review needed, as without a list (realm @nick/craft, node #844).
+    /// `None` without a list, or in a state saved before it was kept ([`Extra::asked`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Vec<String>>,
     /// Those the allowed list names, to be checked against the agent files of the session's
     /// project before they run; read only at the start.
     #[serde(skip)]
@@ -117,9 +118,20 @@ impl Extra {
         self.how.named() || self.listed.iter().any(|a| a == agent)
     }
 
+    /// Whether the run itself named `agent`, under the reviewer's allowed list. A state saved with
+    /// a list but before the run's own were kept apart has lost the run's request: each agent of
+    /// a run that named any, or whose list replaced its request, counts as its own — a death the
+    /// review needed is never read as a mere gap.
+    fn asked(&self, agent: &str) -> bool {
+        match &self.asked {
+            Some(asked) => asked.iter().any(|a| a == agent),
+            None => !self.listed.is_empty() && matches!(self.how, How::Named | How::Listed),
+        }
+    }
+
     /// Whether `agent` is one the reviewer's allowed list added, the run not naming it.
     fn listed_only(&self, agent: &str) -> bool {
-        self.listed.iter().any(|a| a == agent) && !self.asked.iter().any(|a| a == agent)
+        self.listed.iter().any(|a| a == agent) && !self.asked(agent)
     }
 
     /// Whether `agent`, which did not run, was what the review needed: one the run named — as
@@ -127,7 +139,6 @@ impl Extra {
     fn needed(&self, agent: &str) -> bool {
         let listed = self.listed.iter().any(|a| a == agent);
         let refused = listed && !self.agents.iter().any(|a| a == agent);
-        let asked = self.asked.iter().any(|a| a == agent);
-        !refused && (asked || (self.how == How::Named && !listed))
+        !refused && (self.asked(agent) || (self.how == How::Named && !listed))
     }
 }

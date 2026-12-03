@@ -20,9 +20,12 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
         .map(str::to_owned)
         .collect();
     extra.listed.clone_from(&listed);
-    if extra.how == How::Named {
-        extra.asked.clone_from(&extra.agents);
-    }
+    let asked = if extra.how == How::Named {
+        extra.agents.clone()
+    } else {
+        Vec::new()
+    };
+    extra.asked = Some(asked);
     cut(extra, allowed);
     if allowed.widened {
         widen(extra, &listed);
@@ -101,7 +104,7 @@ pub(crate) fn seek(extra: &mut Extra, declared: Option<&[Definition]>) {
     for a in std::mem::take(&mut extra.sought) {
         let refused = match declared {
             Some(defs) => refusal(defs, &a),
-            None if extra.asked.contains(&a) => None,
+            None if extra.asked(&a) => None,
             None => Some(format!("not found: {DISCOVERY_SKIPPED}")),
         };
         if let Some(why) = refused {
