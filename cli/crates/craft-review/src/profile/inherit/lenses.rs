@@ -6,9 +6,10 @@
 //! - `"replace": true` drops the base's lens and takes its place whole — the only way to drop a
 //!   general requirement, besides `exclude`, which drops the lens.
 //!
-//! Neither is refused, as is either on a lens the base lacks, a refinement naming a brief too, a
-//! refined metrics lens (its brief is its whole prompt), a lens moved between the roster and the
-//! floors, and a result that flips `metrics` or drops the base lens's own rubric.
+//! Neither is refused, as is either on a lens the base lacks, a `replace` that is no boolean, a
+//! refinement naming a brief too, a refined metrics lens (its brief is its whole prompt), a lens
+//! moved between the roster and the floors, a lens the profile names twice, and a result that flips
+//! `metrics` or drops the base lens's own rubric.
 
 use serde_json::{Map, Value, json};
 
@@ -26,8 +27,9 @@ pub(super) struct Refiner<'a> {
 }
 
 impl<'a> Refiner<'a> {
-    /// The profile `id` whose own JSON is `own`: its files are its diff globs, unquoted, or, it
-    /// naming none, the suffixes and names it detects.
+    /// The profile `id` whose JSON, its base's keys merged in, is `own`: its files are the diff
+    /// globs its lenses read — its own or, it naming none, its base's — unquoted, or, there being
+    /// none, the suffixes and names it detects.
     pub(super) fn of(id: &'a str, own: &'a Map<String, Value>) -> Self {
         let strings = |v: Option<&Value>| -> Vec<String> {
             v.and_then(Value::as_array)
@@ -58,6 +60,18 @@ impl<'a> Refiner<'a> {
         let lang = own.get("lang").and_then(Value::as_str).unwrap_or("");
         Self { id, lang, files }
     }
+}
+
+/// The profile's own lenses, `lenses` and `floorLenses` together, each named once.
+pub(super) fn named_once(id: &str, own: &[&[Value]]) -> Result<(), ContentError> {
+    let mut seen: Vec<&str> = Vec::new();
+    for lid in own.iter().copied().flatten().map(lens_id) {
+        if seen.contains(&lid) {
+            return Err(bad(id, format!("lens {lid:?} is named twice")));
+        }
+        seen.push(lid);
+    }
+    Ok(())
 }
 
 /// One lens list: `base` less `excluded`, each of `own` refining or replacing its id in place, or
@@ -98,7 +112,16 @@ pub(super) fn merge(
 /// The base's lens `base` as the profile's `own` of its id leaves it.
 fn onto(who: &Refiner<'_>, base: &Value, own: &Value) -> Result<Value, ContentError> {
     let lid = lens_id(own);
-    let replace = own.get(REPLACE).and_then(Value::as_bool).unwrap_or(false);
+    let replace = match own.get(REPLACE) {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            return Err(bad(
+                who.id,
+                format!("lens {lid:?} says replace, but not true or false"),
+            ));
+        }
+    };
     let merged = match (own.get(REFINE), replace) {
         (Some(_), true) => {
             return Err(bad(

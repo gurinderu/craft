@@ -12,7 +12,8 @@ use crate::content::{self, ContentError, vars};
 pub struct Refinement {
     /// The language of the profile that refines, as its prompts name it (`Rust`).
     pub lang: String,
-    /// The files it applies to: that profile's diff globs, unquoted, or what it detects.
+    /// The files it applies to: the diff globs that profile's lenses read, its own or inherited,
+    /// unquoted, or what it detects.
     pub files: Vec<String>,
     /// Its brief, `content/prompts/<brief>.md`.
     pub brief: String,

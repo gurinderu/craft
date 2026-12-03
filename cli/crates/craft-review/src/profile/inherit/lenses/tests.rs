@@ -262,3 +262,66 @@ fn a_chain_refines_root_first() {
     assert_eq!(m.brief, "mid-m");
     assert_eq!(m.refinements, [refinement("Leaf", &["*.l"], "leaf-m")]);
 }
+
+#[test]
+fn a_replace_drops_the_refinements_a_middle_profile_made() {
+    let general = base("general");
+    let mid = child(
+        "mid",
+        &json!({"diffGlobs": ["'*.m'"], "lenses": [refine("b", "mid-b")]}),
+    );
+    let leaf = json!({
+        "id": "leaf", "lang": "Leaf", "extends": "mid", "detect": {"suffixes": [".l"], "names": []},
+        "lenses": [replace("b", "leaf-b")]
+    });
+    let p = load("leaf", &[&general, &mid, &leaf]).unwrap();
+    let b = p.lens("b").unwrap();
+    assert_eq!(b.brief, "leaf-b");
+    assert!(b.refinements.is_empty(), "{:?}", b.refinements);
+}
+
+#[test]
+fn a_refinement_applies_to_the_globs_its_profile_inherits() {
+    let general = base("general");
+    let mid = child("mid", &json!({"diffGlobs": ["'*.m'"]}));
+    let leaf = json!({
+        "id": "leaf", "lang": "Leaf", "extends": "mid", "detect": {"suffixes": [".l"], "names": []},
+        "lenses": [refine("a", "leaf-a")]
+    });
+    let p = load("leaf", &[&general, &mid, &leaf]).unwrap();
+    assert_eq!(p.diff_globs, ["'*.m'"], "the globs its lens reads");
+    assert_eq!(
+        p.lens("a").unwrap().refinements,
+        [refinement("Leaf", &["*.m"], "leaf-a")]
+    );
+}
+
+#[test]
+fn a_lens_named_twice_by_one_profile_is_refused() {
+    let general = base("general");
+    for lists in [
+        json!({"lenses": [refine("a", "x-a"), refine("a", "y-a")]}),
+        json!({"lenses": [lens("d", "x-d"), lens("d", "y-d")]}),
+        json!({"lenses": [lens("d", "x-d")], "floorLenses": [lens("d", "y-d")]}),
+    ] {
+        let x = child("x", &lists);
+        let why = refused("x", &[&general, &x]);
+        assert!(why.contains("twice"), "{lists}: {why}");
+    }
+}
+
+#[test]
+fn a_replace_that_is_no_boolean_is_refused() {
+    let general = base("general");
+    for l in [
+        json!({"id": "a", "refine": "x-a", "replace": "yes"}),
+        json!({"id": "a", "brief": "x-a", "model": "opus", "replace": 1}),
+    ] {
+        let x = child("x", &json!({"lenses": [l]}));
+        let why = refused("x", &[&general, &x]);
+        assert!(
+            why.contains("\"a\"") && why.contains("replace") && why.contains("true or false"),
+            "{why}"
+        );
+    }
+}

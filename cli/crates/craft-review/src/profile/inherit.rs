@@ -14,8 +14,8 @@
 //!
 //! Refused with [`ContentError::BadProfile`]: a cycle of `extends`, a base that does not exist, an
 //! `exclude` without a base or naming a lens the base lacks, a lens both excluded and declared, a
-//! lens of its base's id that neither refines nor replaces it, and what [`lenses`] refuses of one
-//! that does; and, once merged, an always, safety or security-floor lens the roster lacks, or a
+//! lens of its base's id that neither refines nor replaces it, a lens the profile names twice, and
+//! what [`lenses`] refuses of one that does; and, once merged, an always, safety or security-floor lens the roster lacks, or a
 //! lens gated on a signal that is unknown, unconditional or always run.
 
 use serde_json::{Map, Value};
@@ -106,7 +106,8 @@ fn merge(
         }
     }
     let [own_roster, own_floors] = LISTS.map(|k| lenses_of(own, k));
-    let who = lenses::Refiner::of(id, own);
+    lenses::named_once(id, &[&own_roster, &own_floors])?;
+    let who = lenses::Refiner::of(id, &out);
     let merged = [
         lenses::merge(&who, (&roster, &floors), &own_roster, &excluded)?,
         lenses::merge(&who, (&floors, &roster), &own_floors, &excluded)?,
