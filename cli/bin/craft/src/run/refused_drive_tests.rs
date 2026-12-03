@@ -48,8 +48,7 @@ async fn ends_stopped_filing_nothing<L: Lifecycle>() {
     let name = L::NAME;
     assert!(!a.finished, "{name}: {}", a.text);
     assert!(
-        a.text
-            .contains("was recovered as stopped after its driver lost a step"),
+        a.text.contains("a recovery marked the run in "),
         "{name}: the refusal's words: {}",
         a.text
     );

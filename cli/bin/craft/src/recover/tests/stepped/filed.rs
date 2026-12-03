@@ -87,7 +87,10 @@ fn a_triage_recovered_stopped_takes_no_plain_submit_and_goes_on_by_resume() {
         })
     };
     let refused = format!("{:#}", submit(false).unwrap_err());
-    assert!(refused.contains("was recovered as stopped"), "{refused}");
+    assert!(
+        refused.contains("a recovery marked the run in "),
+        "{refused}"
+    );
     assert!(refused.contains("craft triage submit --run '"), "{refused}");
     assert_eq!(
         rows(store.path()).len(),
@@ -99,7 +102,7 @@ fn a_triage_recovered_stopped_takes_no_plain_submit_and_goes_on_by_resume() {
     let said = resumed
         .as_ref()
         .map_or_else(|e| format!("{e:#}"), ToString::to_string);
-    assert!(!said.contains("recovered as stopped"), "{said}");
+    assert!(!said.contains("a recovery marked the run in "), "{said}");
     assert!(resumed.is_ok(), "the resume goes on as before: {said}");
     assert_ne!(
         std::fs::read(dir.path().join("state.json")).unwrap(),

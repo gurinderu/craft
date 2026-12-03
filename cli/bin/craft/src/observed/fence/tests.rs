@@ -38,7 +38,13 @@ fn a_plain_submit_of_a_marked_run_is_refused_and_takes_nothing() {
         .unwrap_err();
         assert!(!ran.get(), "no step runs on a marked run");
         let said = format!("{e:#}");
-        assert!(said.contains("was recovered as stopped"), "{said}");
+        assert!(
+            said.starts_with(&format!(
+                "a recovery marked the run in {} stopped: ",
+                run.display()
+            )),
+            "{said}"
+        );
         assert!(
             !said.contains("record is filed"),
             "no claim of the filing: {said}"

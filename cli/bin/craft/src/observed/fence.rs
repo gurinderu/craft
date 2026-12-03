@@ -35,7 +35,7 @@ impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "the run in {} was recovered as stopped after its driver lost a step: a plain submit would go on past that stop, so nothing was taken",
+            "a recovery marked the run in {} stopped: a plain submit would go on past that stop, so nothing was taken",
             self.0.display()
         )
     }

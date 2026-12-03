@@ -94,7 +94,7 @@ fn a_pass_recovered_stopped_refuses_a_plain_submit_and_goes_on_by_resume() {
     let plain = craft(&s, &["audit", "submit", "--run", &run]);
     let said = String::from_utf8_lossy(&plain.stderr);
     assert!(!plain.status.success(), "{said}");
-    assert!(said.contains("was recovered as stopped"), "{said}");
+    assert!(said.contains("a recovery marked the run in "), "{said}");
     assert!(
         said.contains(&format!("`craft audit submit --run '{run}' --resume`")),
         "the refusal names the audit's own resume: {said}"

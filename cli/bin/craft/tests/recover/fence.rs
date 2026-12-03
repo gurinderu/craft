@@ -26,7 +26,7 @@ fn a_review_recovered_stopped_refuses_a_plain_submit_and_goes_on_by_resume() {
     let plain = run_craft(&["review", "submit", "--run", &run], tmp.path());
     let said = String::from_utf8_lossy(&plain.stderr);
     assert!(!plain.status.success(), "{said}");
-    assert!(said.contains("was recovered as stopped"), "{said}");
+    assert!(said.contains("a recovery marked the run in "), "{said}");
     assert!(
         said.contains(&format!("`craft review submit --run '{run}' --resume`")),
         "the refusal names the review's own resume: {said}"
@@ -66,5 +66,5 @@ fn a_review_whose_incomplete_record_did_not_land_still_refuses_a_plain_submit() 
     let plain = run_craft(&["review", "submit", "--run", &run], tmp.path());
     let said = String::from_utf8_lossy(&plain.stderr);
     assert!(!plain.status.success(), "{said}");
-    assert!(said.contains("was recovered as stopped"), "{said}");
+    assert!(said.contains("a recovery marked the run in "), "{said}");
 }
