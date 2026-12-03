@@ -113,10 +113,10 @@ fn rounds(a: &Obj) -> Result<(bool, bool, Option<u32>), String> {
     Ok((fresh, delta, every))
 }
 
-/// A whole number of rounds a `u32` holds (`-0` is `0`).
+/// A whole number of rounds a `u32` holds, read off its text as JavaScript spells it (`-0` is
+/// `0`; a fraction, a sign or an exponent is none).
 fn rounds_every(n: f64) -> Option<u32> {
-    let whole = n.fract() == 0.0 && n >= 0.0 && n <= f64::from(u32::MAX);
-    whole.then(|| string_of(&Js::Num(n)).parse().ok()).flatten()
+    string_of(&Js::Num(n)).parse().ok()
 }
 
 fn every_refused(a: &Obj) -> String {
@@ -137,7 +137,6 @@ fn extra_lenses(a: &Obj) -> Result<String, String> {
     let v = match get(a, "extraLenses") {
         None | Some(Js::Null) => return Ok(String::new()),
         Some(Js::Bool(false)) => return Ok("off".into()),
-        Some(Js::Arr(items)) if items.is_empty() => return Ok("off".into()),
         Some(v) => v,
     };
     match names(v) {
