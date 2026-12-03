@@ -33,7 +33,7 @@ fn audit_again(run: &Path) -> anyhow::Result<Value> {
     audit_refile(run, None)
 }
 
-fn steps(kind: Kind) -> Steps<'static> {
+pub(super) fn steps(kind: Kind) -> Steps<'static> {
     let audit = kind == Kind::Audit;
     Steps {
         kind,
