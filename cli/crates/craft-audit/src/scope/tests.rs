@@ -94,7 +94,7 @@ fn an_absolute_file_under_a_root_reached_through_a_symlink_is_in_scope() {
     assert_eq!(outside(&s, &named(&real)), None);
     assert_eq!(outside(&s, &named(&link)), None);
     // The run's root resolved, the file named through the link.
-    s.cwd = real.clone();
+    s.cwd = real;
     assert_eq!(outside(&s, &named(&link)), None);
     let why = outside(
         &s,

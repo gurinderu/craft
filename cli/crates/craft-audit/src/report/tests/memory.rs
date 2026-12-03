@@ -188,3 +188,19 @@ fn a_kept_finding_already_holding_its_lens_severity_keeps_it_when_capped() {
         sum.settled[0]
     );
 }
+
+#[test]
+fn a_kept_finding_the_cap_leaves_alone_gains_no_lens_severity() {
+    let s = sifted(
+        &[finding("High", "outage", "outage")],
+        vec![verifier(0, false)],
+        &[],
+    );
+    let sum = summary(&s, &profiles().unwrap());
+    assert_eq!(sum.settled[0]["severity"], "High", "{}", sum.settled[0]);
+    assert!(
+        sum.settled[0].get("lensSeverity").is_none(),
+        "{}",
+        sum.settled[0]
+    );
+}
