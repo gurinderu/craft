@@ -89,13 +89,13 @@ fn last_words(host: &Host, stderr: &str, stdout: &str) -> Option<String> {
     }
 }
 
-/// The last lines of what a process said, as one line.
+/// The last lines of what a process said, as one plain line ([`plain`]): a carriage return ends a
+/// line, so a progress line rewritten in place is not one line that fills the cap.
 fn tail(stderr: &str, stdout: &str) -> String {
     let all = format!("{stderr}\n{stdout}");
-    let lines: Vec<&str> = all.trim().lines().collect();
+    let lines: Vec<String> = plain::lines(&all).filter(|l| !l.is_empty()).collect();
     let from = lines.len().saturating_sub(3);
-    let joined = lines.get(from..).unwrap_or_default().join(" ");
-    cap(&plain::plain(&joined))
+    cap(&lines.get(from..).unwrap_or_default().join(" "))
 }
 
 /// `text` as one plain line ([`plain`]), capped at 300 characters; `None` when it is blank.

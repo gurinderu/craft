@@ -107,3 +107,19 @@ fn a_failure_read_as_craft_s_error_is_said_plain() {
         no_escape(&o.log_line().unwrap_or_default());
     }
 }
+
+/// A progress line rewritten in place by carriage returns is as many lines, so the real error
+/// after it is in the reason a failed exit logs, not cut off by the cap.
+#[test]
+fn a_progress_line_rewritten_in_place_leaves_the_error_in_the_reason() {
+    let progress: String = (0..200).map(|n| format!("{n}% done\r")).collect();
+    let stderr = format!("{progress}error: no route to the provider\n");
+    let o = quit_or(HostKind::Codex, quit(&stderr, "", &[]));
+    let Outcome::Unanswered { why, .. } = o else {
+        panic!("{o:?}")
+    };
+    assert!(
+        why.ends_with(" exited 1: 198% done 199% done error: no route to the provider"),
+        "{why:?}"
+    );
+}
