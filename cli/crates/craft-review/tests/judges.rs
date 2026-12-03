@@ -49,6 +49,7 @@ fn verified(
         &run,
         json!({
             "lens-rust-errors-r1": lens("errors", found),
+            "lens-rust-correctness-r1": lens("correctness", &[]),
             "lens-rust-intent-r1": lens("intent", &[]),
             "lens-rust-tests-r1": lens("tests", &[]),
         }),

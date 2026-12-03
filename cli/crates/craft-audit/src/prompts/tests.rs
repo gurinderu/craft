@@ -67,6 +67,19 @@ fn a_lens_prompt_names_its_whole_files_its_brief_and_rubric_and_no_diff() {
     assert!(!p.contains("git diff") && !p.contains("{{"), "{p}");
 }
 
+/// A lens the Rust profile refines carries the general brief and the Rust refinement (realm
+/// @nick/craft, node #845).
+#[test]
+fn a_refined_lens_carries_the_general_brief_and_its_refinement() {
+    let rust = Profile::load("rust").unwrap();
+    let lens = rust.lens("errors").unwrap();
+    let p = lens_prompt(&ctx(None), &rust, lens, &files(), &[]).unwrap();
+    for brief in ["lens-briefs/general-errors", "lens-briefs/rust-errors"] {
+        let text = craft_review::content::text(brief).unwrap();
+        assert!(p.contains(&text), "{brief}: {p}");
+    }
+}
+
 #[test]
 fn a_lens_with_a_catalogue_carries_it_and_a_profile_without_a_rule_catalog_says_so() {
     let rust = Profile::load("rust").unwrap();

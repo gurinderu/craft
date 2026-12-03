@@ -15,7 +15,7 @@ const NOTE: &str = "round 1: 3 task(s) named `consumer-x`, whose prompt body the
 
 /// The round's answers written to their files, as its agents wrote them before the signal.
 fn answers_landed(step: &Value) {
-    for name in ["errors", "intent", "tests"] {
+    for name in ["errors", "correctness", "intent", "tests"] {
         let id = format!("lens-rust-{name}-r1");
         write_answer(step, &id, &lens(name, &[]).to_string());
     }

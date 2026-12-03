@@ -83,6 +83,7 @@ fn a_section_that_could_not_be_read_is_named_and_the_scout_is_taken() {
         lenses,
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]
