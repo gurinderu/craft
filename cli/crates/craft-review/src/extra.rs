@@ -21,7 +21,7 @@ mod taken;
 mod tests;
 
 pub(crate) use allowed::{allow, alone, cut, discovered, seek};
-pub use discover::{DISCOVERY_SKIPPED, discover, may_edit, pick_reviewers};
+pub use discover::{DISCOVERY_SKIPPED, may_edit, pick_reviewers};
 pub(crate) use discover::{chosen, declared};
 pub(crate) use dispatch::tasks;
 pub use frontmatter::{Definition, parse_definition};

@@ -76,6 +76,11 @@ fn frontmatter_reads_scalars_blocks_and_lists() {
     );
 }
 
+/// What discovery chooses in the session's project `session` for a review of `repo`.
+fn discover(session: &std::path::Path, repo: &std::path::Path) -> (Vec<String>, String) {
+    chosen(declared(session, repo).as_deref())
+}
+
 #[test]
 fn discovery_reads_the_session_project_and_skips_a_foreign_repository() {
     let project = tempfile::tempdir().unwrap();

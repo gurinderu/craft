@@ -46,13 +46,6 @@ const EDIT_OBJECTS: &[&str] = &[
 ];
 const EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
-/// The session project's reviewing agents for a review of `repo`, and what discovery read when it
-/// chose none.
-#[must_use]
-pub fn discover(session: &Path, repo: &Path) -> (Vec<String>, String) {
-    chosen(declared(session, repo).as_deref())
-}
-
 /// The agent definitions the session's project declares directly under `.claude/agents`, for a
 /// review of `repo`; none read when `repo` is not that project.
 pub(crate) fn declared(session: &Path, repo: &Path) -> Option<Vec<Definition>> {
