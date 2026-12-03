@@ -1,0 +1,70 @@
+//! A prior the memory set aside before any verifier judged it (its tier `skipped`), reopened this
+//! round — its carry-check saw the code around it change, its rule's cover was let go, or its
+//! adjudicator found it still there — was never confirmed, so it is no prior to count by its
+//! severity (realm @nick/craft, node #847). It goes to this round's verifiers as a finding of its
+//! own and holds the verdict only once one confirms it; a run that verifies nothing carries it
+//! open, out of the verdict, for the next round to send.
+
+use serde_json::Value;
+
+use super::{Chain, Fate};
+use crate::memory::SKIPPED;
+
+/// The marks of the round that set the prior aside, which a finding of this round does not carry,
+/// nor the record's note in its rationale.
+const SET_ASIDE_MARKS: [&str; 6] = [
+    "tier",
+    "verifySkipped",
+    "coveredBy",
+    "ruleBasis",
+    "deferral",
+    "setAsideNote",
+];
+
+/// `why` without `note`, the exact text the memory appended to it when it set the finding aside:
+/// its first occurrence, which is where it was appended, the rationale before it and every round's
+/// mark after it kept whatever their text. A note a later round cut into (its marker trimming
+/// `why` inside the note) is no longer there verbatim, and `why` is kept whole: a verifier reading
+/// the record's text is a lesser harm than a round's mark lost.
+fn without_note(why: &str, note: &str) -> String {
+    why.replacen(note, "", 1)
+}
+
+/// Whether `fate` and `tier` are those of a prior set aside unverified and reopened.
+pub(super) fn reopened_unverified(fate: Fate, tier: &str) -> bool {
+    tier == SKIPPED && matches!(fate, Fate::Pending | Fate::StillOpen | Fate::Regressed)
+}
+
+/// Takes each reopened prior no verifier judged out of `chain`'s priors, as a finding for this
+/// round's verifiers, and the note saying so; `None` when there is none.
+pub(crate) fn take(chain: &mut Chain) -> (Vec<Value>, Option<String>) {
+    let mut out = Vec::new();
+    for p in chain
+        .priors
+        .iter_mut()
+        .filter(|p| reopened_unverified(p.fate, &p.row.tier))
+    {
+        let mut f = p.row.finding();
+        if let Some(o) = f.as_object_mut() {
+            for k in SET_ASIDE_MARKS {
+                o.remove(k);
+            }
+            o.insert(
+                "why".into(),
+                Value::from(without_note(&p.row.why, &p.row.set_aside_note)),
+            );
+        }
+        p.fate = Fate::Reverify;
+        out.push(f);
+    }
+    let note = (!out.is_empty()).then(|| {
+        format!(
+            "{} prior finding(s) the memory set aside before verification were reopened: sent to this round's verifiers as findings of their own, since no verifier ever judged them",
+            out.len()
+        )
+    });
+    (out, note)
+}
+
+#[cfg(test)]
+mod tests;

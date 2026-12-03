@@ -13,6 +13,7 @@
 mod anchor;
 mod apply;
 mod asked;
+mod before;
 mod bounds;
 mod deferral;
 mod degraded;
@@ -42,6 +43,7 @@ use serde_json::Value;
 pub use anchor::Pull;
 pub use apply::{Applied, Scope};
 pub use asked::{Asked, MatchAsked};
+pub(crate) use before::SKIPPED;
 pub use matching::SURE_WINDOW;
 pub use open::{Ask, RecallCut, git_scope};
 pub use record::{PriorDecision, RecordKind};

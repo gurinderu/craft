@@ -94,9 +94,9 @@ fn to_check<'a>(
 /// candidates and the pairs the judge is asked about.
 #[derive(Debug, Clone, Default)]
 pub(in crate::memory) struct Prepared {
-    pub(super) ds: Vec<PriorDecision>,
-    pub(super) scope: Scope,
-    pub(super) plans: Vec<Plan>,
+    pub(in crate::memory) ds: Vec<PriorDecision>,
+    pub(in crate::memory) scope: Scope,
+    pub(in crate::memory) plans: Vec<Plan>,
     pub(super) asked: Asked,
     pub(super) notes: Vec<String>,
 }

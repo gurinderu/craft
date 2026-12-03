@@ -38,6 +38,23 @@ pub struct LedgerRow {
     /// node #204): the next round reads the deferral here, never from the mark in `why`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deferral: Option<Deferral>,
+    /// The project rule that covered a `covered` row's finding, by its id, and the digest of what
+    /// was judged — the finding's text and the rule's — so the next round may reuse that verdict
+    /// while neither changed (realm @nick/craft, node #847); absent on any other row, and in a
+    /// record written before them, whose cover is judged again.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub covered_by: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub rule_basis: String,
+    /// Why no verifier judged a row the memory set aside before verification (node #847); its
+    /// `tier` is then `skipped`, never `confirmed` nor `unverified`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub verify_skipped: String,
+    /// The exact text the memory appended to `why` setting the row's finding aside before
+    /// verification, so a later round reopening it takes that text out and nothing else (node
+    /// #847); absent on any other row.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub set_aside_note: String,
 }
 
 /// A question's deferral as a ledger row carries it (`Deferral` in `integrations/shared/ledger-deferral.mjs`).
@@ -127,6 +144,10 @@ impl LedgerRow {
             tool_rule: text("toolRule"),
             sources: f.get("sources").and_then(Value::as_array).cloned(),
             deferral: Deferral::on(f.get("deferral")),
+            covered_by: text("coveredBy"),
+            rule_basis: text("ruleBasis"),
+            verify_skipped: text("verifySkipped"),
+            set_aside_note: text("setAsideNote"),
         }
     }
 
@@ -150,6 +171,16 @@ impl LedgerRow {
                     "deferral".into(),
                     serde_json::to_value(d).unwrap_or(Value::Null),
                 );
+            }
+            for (k, v) in [
+                ("coveredBy", &self.covered_by),
+                ("ruleBasis", &self.rule_basis),
+                ("verifySkipped", &self.verify_skipped),
+                ("setAsideNote", &self.set_aside_note),
+            ] {
+                if !v.is_empty() {
+                    obj.insert(k.into(), Value::String(v.clone()));
+                }
             }
         }
         f
@@ -223,6 +254,14 @@ fn same_site(f: &Value, host: &Value) -> bool {
     }
     let line = |v: &Value| v.get("line").and_then(Value::as_i64).unwrap_or(0);
     line(f) > 0 && line(f) == line(host)
+}
+
+/// Whether `f` is the prior `host` reported again at the site `host` holds — its folded symbol
+/// when both name one, else its line — never on the file-and-rule key or the title alone: for a
+/// prior whose file is unchanged since its round, so its line is still where it was found.
+#[must_use]
+pub fn repeats_at(f: &Value, host: &Value) -> bool {
+    repeats(f, host, true) && same_site(f, host)
 }
 
 /// Whether `f` is the prior `host` reported again, as `findCarrier` matches it: never when a tool
@@ -371,6 +410,67 @@ mod tests {
         );
         let plain = serde_json::to_value(LedgerRow::default()).unwrap();
         assert!(plain.get("toolRule").is_none() && plain.get("sources").is_none());
+    }
+
+    #[test]
+    fn a_covers_rule_its_digest_and_a_skipped_verification_ride_the_row() {
+        let f = json!({"file": "a.rs", "coveredBy": "rule-1", "ruleBasis": "ab", "verifySkipped": "why",
+                       "setAsideNote": " · n (rule r)"});
+        let filed = serde_json::to_string(&LedgerRow::open(&f)).unwrap();
+        let back: LedgerRow = serde_json::from_str(&filed).unwrap();
+        assert_eq!(
+            (
+                &*back.covered_by,
+                &*back.rule_basis,
+                &*back.verify_skipped,
+                &*back.set_aside_note
+            ),
+            ("rule-1", "ab", "why", " · n (rule r)")
+        );
+        let host = back.finding();
+        assert_eq!(
+            (
+                &host["coveredBy"],
+                &host["ruleBasis"],
+                &host["verifySkipped"],
+                &host["setAsideNote"]
+            ),
+            (
+                &json!("rule-1"),
+                &json!("ab"),
+                &json!("why"),
+                &json!(" · n (rule r)")
+            )
+        );
+        let old: LedgerRow =
+            serde_json::from_str(r#"{"file":"a.rs","disposition":"covered"}"#).unwrap();
+        assert!(
+            old.covered_by.is_empty() && old.rule_basis.is_empty() && old.set_aside_note.is_empty()
+        );
+        let plain = serde_json::to_value(LedgerRow::default()).unwrap();
+        let finding = LedgerRow::default().finding();
+        for k in ["coveredBy", "ruleBasis", "verifySkipped", "setAsideNote"] {
+            assert!(plain.get(k).is_none() && finding.get(k).is_none(), "{k}");
+        }
+    }
+
+    #[test]
+    fn a_set_aside_note_is_filed_under_its_own_key_never_the_triages() {
+        let row = LedgerRow {
+            set_aside_note: " · n (rule r)".into(),
+            ..LedgerRow::default()
+        };
+        let filed = serde_json::to_value(&row).unwrap();
+        assert_eq!(filed["setAsideNote"], json!(" · n (rule r)"), "{filed}");
+        assert!(filed.get("memoryNote").is_none(), "{filed}");
+        let read: LedgerRow =
+            serde_json::from_str(r#"{"file":"a.rs","setAsideNote":" · n (rule r)"}"#).unwrap();
+        assert_eq!(read.set_aside_note, " · n (rule r)");
+        let triaged = json!({"file": "a.rs", "memoryNote": " · n (rule r)"});
+        assert!(
+            LedgerRow::open(&triaged).set_aside_note.is_empty(),
+            "the triage's memoryNote is not the review's note"
+        );
     }
 
     #[test]

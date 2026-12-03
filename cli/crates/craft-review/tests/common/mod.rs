@@ -14,6 +14,7 @@ pub mod exe;
 pub mod markdown;
 pub mod post;
 pub mod pr_gh;
+pub mod remembered;
 pub mod workspace;
 
 use std::path::Path;
