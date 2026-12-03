@@ -47,3 +47,29 @@ fn a_stop_whose_recovery_filing_failed_is_filed_again_once_for_its_cause() {
         }
     }
 }
+
+/// A recovery that marked the run and died before its filing, then a second recovery that marks it
+/// for another cause and whose filing fails: the refused submit files the second one's cause.
+#[test]
+fn a_stop_marked_again_by_a_later_recovery_is_filed_for_that_recovery_s_cause() {
+    for kind in KINDS {
+        let (dir, repo, store) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let w = store_of(store.path());
+        marked(kind, (dir.path(), repo.path()), &w, StopCause::Limit);
+        let later = StopCause::Harness;
+        craft_step::recovered::mark(dir.path(), crate::unfinished::cause::key(later)).unwrap();
+        let failed = recovered(kind, dir.path(), &Down, later);
+        assert_eq!(failed["filed"], json!(false), "{kind:?}: {failed}");
+        let filed = refile(kind, dir.path(), &w);
+        assert_eq!(filed.line, landed(kind), "{kind:?}: {filed:?}");
+        assert_eq!(
+            not_run(store.path()),
+            [json!([UNFINISHED, later.note()])],
+            "{kind:?}: the cause of the recovery that filed last"
+        );
+    }
+}

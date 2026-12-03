@@ -74,12 +74,35 @@ fn the_mark_set_on_any_saved_state_comes_off_to_its_very_bytes() {
             assert_eq!(back["recoveredStop"], json!(cause), "{state}");
             assert_eq!(unmarked(&set), state.as_bytes(), "{cause}: {state}");
             assert_eq!(
-                with_mark(&set, "limit").unwrap(),
+                with_mark(&set, cause).unwrap(),
                 set,
-                "a marked state is left as it is"
+                "a state marked for the same cause is left as it is"
             );
+            for other in CAUSES.iter().filter(|c| **c != cause) {
+                let renamed = with_mark(&set, other).unwrap();
+                let back: Value = serde_json::from_slice(&renamed).unwrap();
+                assert_eq!(back["recoveredStop"], json!(other), "{cause} → {other}");
+                assert_eq!(unmarked(&renamed), state.as_bytes(), "{cause} → {other}");
+            }
         }
     }
+}
+
+#[test]
+fn a_mark_set_before_marks_named_a_cause_is_named_by_the_next_recovery() {
+    for state in saved() {
+        let Some(body) = state.trim_end().strip_suffix("\n}") else {
+            continue;
+        };
+        let tail = if state.ends_with('\n') { "\n" } else { "" };
+        let flagged = format!("{body},\n  \"recoveredStop\": true\n}}{tail}");
+        let named = with_mark(flagged.as_bytes(), "host").unwrap();
+        let back: Value = serde_json::from_slice(&named).unwrap();
+        assert_eq!(back["recoveredStop"], json!("host"), "{state}");
+        assert_eq!(unmarked(&named), state.as_bytes(), "{state}");
+    }
+    // A mark that cannot be taken off where it stands is not doubled.
+    assert!(with_mark(br#"{"version": 1, "recoveredStop": true}"#, "host").is_err());
 }
 
 #[test]
@@ -109,8 +132,15 @@ fn the_mark_is_written_whole_into_the_state_as_it_stands() {
     assert!(!d.path().join("state.json.tmp").exists());
     let set = std::fs::read(&state).unwrap();
     assert_eq!(unmarked(&set), before.as_bytes());
-    mark(d.path(), "harness").unwrap();
+    mark(d.path(), "limit").unwrap();
     assert_eq!(std::fs::read(&state).unwrap(), set, "marked once");
+    mark(d.path(), "harness").unwrap();
+    assert_eq!(
+        read(d.path()),
+        Some(Recovered::Cause("harness".into())),
+        "the latest recovery's cause"
+    );
+    assert_eq!(unmarked(&std::fs::read(&state).unwrap()), before.as_bytes());
     std::fs::write(&state, "{").unwrap();
     assert!(mark(d.path(), "step").is_err());
     assert_eq!(std::fs::read(&state).unwrap(), b"{", "left as it was");
