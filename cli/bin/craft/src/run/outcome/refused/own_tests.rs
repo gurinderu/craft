@@ -94,3 +94,33 @@ fn a_path_with_a_space_names_the_tasks_own_file_whole() {
         "{prompt}"
     );
 }
+
+/// A command names the task's file by a quoted path with a space in it, as a shell reads it: in
+/// single quotes, in double quotes, or with a quote escaped in it; a file named after it, quoted
+/// alike, is another file.
+#[test]
+fn a_quoted_path_with_a_space_in_a_command_names_the_tasks_own_file() {
+    let home = tempfile::tempdir().unwrap();
+    let task = task_under(&home.path().join("it's my runs"));
+    let own = Own::of(&task);
+    let cwd = PathBuf::from("/work/repo");
+    let prompt = task.prompt_file.display().to_string();
+    let schema = task.schema_file.display().to_string();
+    let single = |p: &str| format!("'{}'", p.replace('\'', r"'\''"));
+    let double = |p: &str| format!("\"{}\"", p.replace('"', "\\\""));
+    for target in [
+        format!("cat {}", single(&prompt)),
+        format!("head -1 {}", double(&prompt)),
+        format!("wc -l {} | sort", double(&schema)),
+        format!("cat {}", prompt.replace(' ', r"\ ").replace('\'', r"\'")),
+    ] {
+        assert!(own.named_in(&target, &cwd, None), "{target}");
+    }
+    for target in [
+        format!("cat {}", single(&format!("{prompt}.bak"))),
+        format!("cat {}", double(&format!("{prompt}.bak"))),
+        format!("cat {} x", single(&schema).replace(".json", ".json.tmp")),
+    ] {
+        assert!(!own.named_in(&target, &cwd, None), "{target}");
+    }
+}
