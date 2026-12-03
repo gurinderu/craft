@@ -23,7 +23,7 @@ const COULD_NOT_LOOK: &str = "couldNotLook";
 const WHAT: &str = "what";
 
 /// The reason of an agent that said it could not look without saying what failed.
-const UNSAID: &str = "the agent said it could not look";
+pub const UNSAID: &str = "the agent said it could not look";
 
 /// Why the agent of `answer` could not look, one line; `None` when it did not say so (the flag
 /// anything but `true`: false, null, absent, or the field not an object).

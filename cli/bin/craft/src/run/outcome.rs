@@ -242,7 +242,7 @@ pub(crate) fn outcome_of(
             let why = e.to_string();
             Outcome::Unanswered {
                 said: last_line(&why),
-                why,
+                why: plain::plain(&why),
                 wrote,
             }
         }
@@ -250,18 +250,28 @@ pub(crate) fn outcome_of(
 }
 
 /// Why the agent of `reply` said it could not look: its shaped answer, else its text read as
-/// JSON; `None` when it did not say so.
+/// JSON, plain as it reaches a terminal ([`plain`]) — a JSON string decodes to real escape
+/// sequences; `None` when it did not say so.
 pub(crate) fn blocked_in(reply: &AgentReply) -> Option<String> {
     let parsed = || {
         let t = reply.text.as_deref()?;
         serde_json::from_str(t.trim()).ok()
     };
-    reply
+    let why = reply
         .structured
         .clone()
         .or_else(parsed)
         .as_ref()
-        .and_then(blocked::reason)
+        .and_then(blocked::reason)?;
+    let line = plain::plain(&why)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(if line.is_empty() {
+        blocked::UNSAID.to_owned()
+    } else {
+        line
+    })
 }
 
 /// The answer written to the task's file: the shaped one as JSON, else the text as it stands, for

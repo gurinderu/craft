@@ -169,3 +169,6 @@ fn a_delegated_failure_is_read_by_the_runtime_error_alone() {
 
 #[path = "outcome_words_tests.rs"]
 mod words;
+
+#[path = "outcome_plain_tests.rs"]
+mod plain_words;

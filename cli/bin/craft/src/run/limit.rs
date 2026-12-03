@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::plain;
+
 /// `hit your <word> limit`, the word kept to rule out `rate`.
 static HIT: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)\bhit your (?:([\w-]+) )?limit\b").ok());
@@ -34,10 +36,10 @@ fn says_limit(line: &str) -> bool {
     hit || OTHERS.iter().any(|re| re.is_match(line))
 }
 
-/// The line of `text` that says the usage limit, whitespace folded and cut to 200 characters;
-/// `None` when no line does.
+/// The line of `text` that says the usage limit, plain as it reaches a terminal ([`plain`]),
+/// whitespace folded and cut to 200 characters; `None` when no line does.
 pub(crate) fn usage_limit_text(text: &str) -> Option<String> {
-    text.lines()
+    plain::lines(text)
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
         .find(|l| says_limit(l))
         .map(|l| l.chars().take(200).collect())
