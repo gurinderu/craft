@@ -19,6 +19,7 @@ mod ending;
 mod events;
 mod findings;
 mod host;
+mod host_bin;
 mod limit;
 mod models;
 mod monitor;
@@ -245,7 +246,10 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         Ok(s) => s,
         Err(why) => return refused(&sink, &why),
     };
-    let rerun = driven(&args.host, &repo);
+    // The tasks start in the repository the run reviews: on a resume, the one it recorded
+    // (drive.rs), wherever the resume is started from.
+    let tasks = rerun::review_repo(args.run.as_deref());
+    let rerun = driven(&args.host, tasks.as_deref().unwrap_or(&repo));
     let comment = args.start.comment;
     let saved = (saved.as_deref(), given.is_some());
     if let Some(warning) = rerun::resumed(args.run.as_deref(), comment, (&rerun, &root), saved) {
@@ -256,7 +260,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         .record
         .get_or_insert_with(|| env!("CARGO_PKG_VERSION").to_owned());
     start.craft_root = Some(root.clone());
-    start.driven = Some(rerun.clone());
+    start.driven = Some(rerun);
     start.runtime = args
         .host
         .backend
@@ -271,16 +275,11 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         host.command.display(),
         repo.display()
     ));
-    let again = move |run: &str| {
-        format!(
-            "this command again, `{}`",
-            rerun.command("review", Path::new(run))
-        )
-    };
-    let proto = InProcess {
-        start,
-        record_root: root.clone(),
-    };
+    let warn = sink.clone();
+    let proto = InProcess::new(start, root.clone(), args.host.host_bin.clone(), move |l| {
+        warn.log(l);
+    });
+    let again = |run: &str| proto.again(run);
     let driver = Driver {
         proto: &proto,
         round: RoundCtx {

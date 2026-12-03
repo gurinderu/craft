@@ -3,15 +3,19 @@
 //! ([`InProcess`]) rather than through a shell, so the loop and the commands cannot drift apart.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::Result;
 use craft_review::cancel::Cancel;
 use craft_review::filing;
+use craft_step::stop::{Driven, resume_of};
 use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done};
 use super::ending::{Answer, Ending};
+use super::host_bin::rehomed;
 use super::report::resume_hint;
+use super::rerun::unsaid;
 use crate::comment::{CommentArgs, comment_step};
 use crate::steps::{StartArgs, SubmitArgs, start_step, status_step, submit_step};
 
@@ -106,13 +110,64 @@ pub(crate) struct InProcess {
     pub(crate) start: StartArgs,
     /// The plugin root the run's telemetry is filed through.
     pub(crate) record_root: PathBuf,
+    /// `--host-bin` as given, resolved again where the start lays the run's tasks.
+    host_bin: Option<PathBuf>,
+    /// The command the start told its run when its tasks start elsewhere than craft did.
+    moved: OnceLock<Driven>,
+    /// Where a run's state that could not be told so is said.
+    log: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+impl InProcess {
+    /// The protocol of a start with `start`, its run filed through `record_root`, the host binary
+    /// `host_bin` as given, a run that could not be told its command said to `log`.
+    pub(crate) fn new(
+        start: StartArgs,
+        record_root: PathBuf,
+        host_bin: Option<PathBuf>,
+        log: impl Fn(&str) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            start,
+            record_root,
+            host_bin,
+            moved: OnceLock::new(),
+            log: Box::new(log),
+        }
+    }
+
+    /// The command that resumes the run: the one the start told it, else the one it started with.
+    pub(crate) fn driven(&self) -> Option<&Driven> {
+        self.moved.get().or(self.start.driven.as_ref())
+    }
+
+    /// How a stop says to resume `run`: this command again, as [`InProcess::driven`] names it.
+    pub(crate) fn again(&self, run: &str) -> String {
+        let command = resume_of("review", Path::new(run), self.driven());
+        format!("this command again, `{command}`")
+    }
+
+    /// The run the start `step` opened told the command that resolves the host binary where its
+    /// tasks start — `--pr` may lay craft's own worktree, where they then start (realm
+    /// @nick/craft, nodes #517, #856) — or why it could not be told.
+    fn tell(&self, step: &Value) {
+        match rehomed(step, self.start.driven.as_ref(), self.host_bin.as_deref()) {
+            Ok(Some(driven)) => {
+                let _set = self.moved.set(driven);
+            }
+            Ok(None) => {}
+            Err(why) => (self.log)(&unsaid(&why)),
+        }
+    }
 }
 
 impl Protocol for InProcess {
     type Life = Review;
 
     fn start(&self, cancel: &Cancel) -> Result<Value> {
-        start_step(&self.start, cancel)
+        let step = start_step(&self.start, cancel)?;
+        self.tell(&step);
+        Ok(step)
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
@@ -151,3 +206,7 @@ impl Protocol for InProcess {
         filing::unfinished(run, not_run, &crate::filing_worker::BoundedWriter)
     }
 }
+
+#[cfg(test)]
+#[path = "protocol_tests.rs"]
+mod tests;

@@ -8,6 +8,7 @@ use craft_review::prompts::plugin_root_at;
 use craft_step::stop::Driven;
 
 use super::HostArgs;
+use super::host_bin::resolved;
 
 /// The plugin root a resumed run saved, as a resume takes it: an empty one is none, never the
 /// directory craft runs in (realm @nick/craft, node #855).
@@ -20,6 +21,13 @@ pub(super) fn saved_root(saved: Option<&str>) -> Option<PathBuf> {
 pub(super) fn review_root(run: Option<&Path>) -> Option<PathBuf> {
     let state = craft_review::state::load(run?).ok()?;
     saved_root(state.context.craft_root.as_deref())
+}
+
+/// The repository the review in `run`, when one is resumed, recorded: its tasks start there
+/// (drive.rs), whichever directory the resume is started in; none when its state cannot be read.
+pub(super) fn review_repo(run: Option<&Path>) -> Option<PathBuf> {
+    let state = craft_review::state::load(run?).ok()?;
+    Some(PathBuf::from(state.context.repo))
 }
 
 /// What a resume notes in its run when it runs its tasks in another plugin root than the one its
@@ -84,20 +92,6 @@ pub(super) fn resumed(
         .map(|why| unsaid(&why))
 }
 
-/// `--host-bin` as a resume runs it from any directory: a path made absolute where the run's tasks
-/// start it — in `repo` on Unix, where the host is started inside the repository; against this
-/// directory on Windows, which resolves a program before the child's directory — and a bare name
-/// kept for the PATH, which is how it was found.
-fn host_bin(given: &Path, repo: &Path) -> PathBuf {
-    if given.components().count() <= 1 {
-        given.to_owned()
-    } else if cfg!(windows) {
-        std::path::absolute(given).unwrap_or_else(|_| given.to_owned())
-    } else {
-        repo.join(given)
-    }
-}
-
 /// How a run this command drives is resumed: its backend and each flag shaping how its tasks run
 /// that the resume reads from its arguments alone, as given (realm @nick/craft, nodes #855, #856).
 /// A delegated run's resume is its host tool's, which gives its own. `repo`: the absolute directory
@@ -121,7 +115,7 @@ pub(super) fn driven(args: &HostArgs, repo: &Path) -> Driven {
             "--host-bin",
             args.host_bin
                 .as_deref()
-                .map(|p| host_bin(p, repo).display().to_string()),
+                .map(|p| resolved(p, repo).display().to_string()),
         ),
         ("--concurrency", args.concurrency.map(|n| n.to_string())),
     ]

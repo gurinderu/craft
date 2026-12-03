@@ -242,3 +242,14 @@ fn a_publication_is_told_nothing_and_a_failed_save_is_warned_of() {
         "{warning}"
     );
 }
+
+/// A resumed review's tasks start in the repository it recorded, which its resume reads; with no
+/// run, or one whose state cannot be read, there is none.
+#[test]
+fn a_resumed_review_names_the_repository_its_tasks_start_in() {
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(review_repo(Some(d.path())), None);
+    review_in(d.path(), "/p/craft");
+    assert_eq!(review_repo(Some(d.path())), Some(PathBuf::from("/r")));
+    assert_eq!(review_repo(None), None);
+}

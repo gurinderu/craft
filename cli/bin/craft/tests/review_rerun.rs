@@ -80,9 +80,15 @@ impl Bench {
 
     /// `craft review run` on codex with `flags`, under the bench's HOME and no `CRAFT_ROOT`.
     fn review(&self, flags: &[String]) -> Output {
+        self.review_at(self.tmp.path(), &self.path("codex"), flags)
+    }
+
+    /// [`Bench::review`] started in `dir`, its host binary `host_bin`.
+    fn review_at(&self, dir: &Path, host_bin: &Path, flags: &[String]) -> Output {
         Command::new(&self.exe)
+            .current_dir(dir)
             .args(["review", "run", "--backend", "codex", "--host-bin"])
-            .arg(self.path("codex"))
+            .arg(host_bin)
             .args(flags)
             .env("HOME", self.path("home"))
             .env("CRAFT_CODE_GRAPH", "")
@@ -186,4 +192,24 @@ fn a_resume_that_cannot_tell_its_run_its_command_says_so() {
         log.contains("could not be told which command drives it now (writing "),
         "{log}"
     );
+}
+
+/// A resume started from another directory with a relative `--host-bin` saves the binary its tasks
+/// run: the one found in the repository they start in, not where the resume was started (realm
+/// @nick/craft, node #856).
+#[test]
+fn a_resume_from_elsewhere_saves_the_host_bin_its_tasks_run() {
+    let (b, run) = Bench::started();
+    let repo = b.path("repo").canonicalize().unwrap();
+    std::fs::create_dir_all(repo.join("bin")).unwrap();
+    std::fs::copy(b.path("codex"), repo.join("bin/codex")).unwrap();
+    let elsewhere = b.path("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let resume = words(&["--run", run.to_str().unwrap()]);
+    let out = b.review_at(&elsewhere, Path::new("bin/codex"), &resume);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    let host = repo.join("bin/codex").display().to_string();
+    assert_eq!(b.state()["driven"]["flags"], json!([["--host-bin", host]]));
+    assert!(said.contains(&format!("--host-bin '{host}'")), "{said}");
 }
