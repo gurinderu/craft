@@ -112,4 +112,7 @@ fn a_fence_that_cannot_be_read_refuses_until_a_resume_lifts_it() {
     assert!(!plain_goes_on(d.path()));
     submit(d.path(), "review", None, true, |_| Ok(json!({}))).unwrap();
     assert!(plain_goes_on(d.path()));
+    // One that cannot be read at all (a directory in its place) guards the run as well.
+    std::fs::create_dir(file(d.path())).unwrap();
+    assert!(!plain_goes_on(d.path()));
 }
