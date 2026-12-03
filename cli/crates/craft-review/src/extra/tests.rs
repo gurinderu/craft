@@ -61,7 +61,7 @@ fn a_reviewer_another_file_of_its_name_lets_edit_is_not_picked() {
     let read_only = def("foo", "Reviews code.", "Read", "");
     let editing = def("foo", "Mechanical execution.", "Read, Edit", "");
     let other = def("bar", "Reviews code.", "Read", "");
-    let both = [read_only.clone(), editing.clone(), other.clone()];
+    let both = [read_only.clone(), editing.clone(), other];
     assert_eq!(pick_reviewers(&both), ["bar"]);
     assert_eq!(
         pick_reviewers(&[editing, read_only.clone()]),
