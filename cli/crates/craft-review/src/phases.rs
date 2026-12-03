@@ -77,6 +77,9 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
         Phase::Scout => {
             let focus = Memory::focus(&run.diff.files, &run.chain);
             run.memory.take_recall(&run.tasks, &focus);
+            // The records each lens is handed, their history read once (realm @nick/craft, node #874).
+            let repo = std::path::Path::new(&run.context.repo);
+            run.context.memory = run.memory.slot(repo, &run.diff.files);
             let memory = &run.memory;
             let released = rereview::hold_deferrals(&mut run.chain, &|row| memory.holds(row));
             run.notes.extend(released);

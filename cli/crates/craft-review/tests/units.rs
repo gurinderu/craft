@@ -131,7 +131,7 @@ fn a_two_crate_change_is_sliced_judged_by_contract_and_seam_and_its_questions_de
             "CRATE SCOPE — this OVERRIDES",
             "you judge and READ the crate rooted at `crates/b/`",
             "':(literal)crates/b/src/f0.rs'",
-            "Return {lens, findings[], questions[]}.",
+            "Return {lens, findings[], questions[], setAside[]}.",
         ],
     );
     assert!(!prompt_of(confined).contains("BLOCKING QUESTION"));
@@ -148,7 +148,7 @@ fn a_two_crate_change_is_sliced_judged_by_contract_and_seam_and_its_questions_de
     let mut found = Map::new();
     found.insert(
         "lens-rust-errors-r1-s1".into(),
-        json!({"lens": "errors", "findings": [in_b(dropped, 1), in_b(kept, 2)], "questions": [question(dropped), question(kept)]}),
+        json!({"lens": "errors", "findings": [in_b(dropped, 1), in_b(kept, 2)], "questions": [question(dropped), question(kept)], "setAside": []}),
     );
     let mut s = submit(&run, answer_all(&s, &found));
     // A large plan sends the lens that found something round after round first; answered empty.

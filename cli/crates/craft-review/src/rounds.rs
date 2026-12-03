@@ -218,12 +218,16 @@ pub(crate) fn answer_schema(
     units: bool,
 ) -> Result<Value, ContentError> {
     if profile.metrics_only(lens) {
-        crate::complexity::findings_schema()
-    } else if units {
-        content::schema("unit-findings")
-    } else {
-        content::schema("findings")
+        return crate::complexity::findings_schema();
     }
+    let schema = content::schema(if units { "unit-findings" } else { "findings" })?;
+    // A lens handed the memory's records says what it set aside, [] for nothing (realm
+    // @nick/craft, node #874); the negative-space lens is handed none.
+    Ok(if lens == "negative-space" {
+        schema
+    } else {
+        crate::memory::requiring_set_aside(schema)
+    })
 }
 
 /// One lens dispatch: over its profile's whole part, or over the `i`-th slice.

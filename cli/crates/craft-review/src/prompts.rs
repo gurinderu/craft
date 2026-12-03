@@ -23,6 +23,8 @@ mod fixture;
 mod floor_tests;
 mod lens;
 #[cfg(test)]
+mod memory_tests;
+#[cfg(test)]
 mod parity;
 mod red_team;
 #[cfg(test)]
@@ -119,6 +121,10 @@ pub struct PromptContext {
     /// review of the whole change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    /// The memory's records the lenses are handed, read once after the recall (realm
+    /// @nick/craft, node #874). Optional, so a state written before it reads as a run with none.
+    #[serde(default, skip_serializing_if = "crate::memory::Slot::is_empty")]
+    pub memory: crate::memory::Slot,
 }
 
 impl PromptContext {

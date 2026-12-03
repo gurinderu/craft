@@ -34,6 +34,7 @@ mod priors;
 mod recall;
 mod record;
 mod rules;
+mod slot;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,7 @@ pub use matching::SURE_WINDOW;
 pub use open::{Ask, RecallCut, git_scope};
 pub use record::{PriorDecision, RecordKind};
 pub use rules::Covered;
+pub use slot::{Slot, SlotRecord, lens_block, requiring_set_aside};
 pub use source::MemorySource;
 
 pub(crate) use deferral::unchanged_deferrals;

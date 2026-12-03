@@ -1,0 +1,82 @@
+{
+  "type": "array",
+  "description": "each finding you did NOT raise because a record of the PROJECT MEMORY block answers it; [] when you set none aside",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "record",
+      "finding",
+      "groundCheckedAt",
+      "groundHolds",
+      "intent"
+    ],
+    "properties": {
+      "record": {
+        "type": "string",
+        "description": "the id of the record, exactly as the PROJECT MEMORY block names it"
+      },
+      "finding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "title",
+          "file",
+          "line",
+          "why"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "Critical",
+              "High",
+              "Medium",
+              "Low",
+              "Info"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
+      "groundCheckedAt": {
+        "type": "string",
+        "description": "the file:line you opened and read that shows the record's ground still holds; empty when you checked none"
+      },
+      "groundHolds": {
+        "type": "boolean",
+        "description": "true only when the code you opened at groundCheckedAt shows the record's ground holds"
+      },
+      "intent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim",
+          "checkedAgainst"
+        ],
+        "properties": {
+          "claim": {
+            "type": "string",
+            "description": "the intent the record's ground states (this change is a step of something, ships only with something); empty when its ground states none"
+          },
+          "checkedAgainst": {
+            "type": "string",
+            "description": "the record's History line the intent was checked against, quoted; empty when claim is empty"
+          }
+        }
+      }
+    }
+  }
+}

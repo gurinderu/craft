@@ -211,9 +211,9 @@ pub fn scout(size: &str, lenses: &[&str]) -> Value {
            "intent": "add f, which never fails", "churn": ["src/lib.rs"], "repoRules": ["AGENTS.md"], "notes": "n"})
 }
 
-/// A lens's answer of `findings`.
+/// A lens's answer of `findings`, setting nothing aside.
 pub fn lens(name: &str, findings: &[Value]) -> Value {
-    json!({"lens": name, "findings": findings, "rubricRead": ["/plugin/skills/rubric/SKILL.md"]})
+    json!({"lens": name, "findings": findings, "setAside": [], "rubricRead": ["/plugin/skills/rubric/SKILL.md"]})
 }
 
 /// Past the completeness critic a large or security-sensitive plan asks: each critic answers that
