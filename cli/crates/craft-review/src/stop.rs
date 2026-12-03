@@ -169,9 +169,12 @@ pub(crate) fn died(run: &mut RunState, stop: Stop) -> bool {
     let agents: Vec<&str> = run
         .tasks
         .iter()
-        .filter_map(|t| match &t.kind {
-            TaskKind::Extra { agent } => Some(agent.as_str()),
-            _ => None,
+        .filter_map(|t| {
+            if let TaskKind::Extra { agent } = &t.kind {
+                Some(agent.as_str())
+            } else {
+                None
+            }
         })
         .collect();
     run.not_run.push(format!(

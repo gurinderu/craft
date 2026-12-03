@@ -3,7 +3,7 @@
 //! more they would die on every resume, so the run ends INCOMPLETE, naming them and what they last
 //! wrote. A lens round dying whole stops the run on each resume, as before.
 #![expect(
-    clippy::unwrap_used,
+    clippy::indexing_slicing,
     reason = "the helpers of these tests fail loudly, like the tests they serve"
 )]
 
