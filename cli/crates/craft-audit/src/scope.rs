@@ -1,8 +1,11 @@
 //! The scope an audit was asked for, `--path`, and a finding placed outside it (realm @nick/craft,
-//! node #860). The dimensions judge the whole scope and read past it as context, and a lens traces
+//! node #877). The dimensions judge the whole scope and read past it as context, and a lens traces
 //! callers beyond its files, so a finding may name a file under none of the paths given: it stays
-//! in the report, marked as outside the requested scope with the reason it is there, and is
-//! verified and counted in the verdict as one inside it is — the mark changes neither.
+//! in the report, marked as outside the requested scope with the reason it is there, and is judged
+//! as one inside it is — Medium and above verified, all counted in the verdict as usual: the mark
+//! changes neither.
+
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
@@ -22,13 +25,52 @@ pub fn under(path: &str, file: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// The repository path of a finding's `file`: as given, or relative to `root` when the agent named
-/// it absolute.
-fn relative<'a>(root: &str, file: &'a str) -> &'a str {
-    let root = root.trim_end_matches('/');
-    file.strip_prefix(root)
+/// `p` with `/` for every separator.
+fn slashed(p: &str) -> String {
+    p.replace('\\', "/")
+}
+
+/// `file` relative to `root` when it lies under it.
+fn within(root: &str, file: &str) -> Option<String> {
+    let root = slashed(root);
+    file.strip_prefix(root.trim_end_matches('/'))
         .and_then(|rest| rest.strip_prefix('/'))
-        .unwrap_or(file)
+        .map(str::to_owned)
+}
+
+/// The absolute `file` resolved: itself, or its directory when no such file is there.
+fn resolve(file: &Path) -> Option<PathBuf> {
+    file.canonicalize().ok().or_else(|| {
+        let dir = file.parent()?.canonicalize().ok()?;
+        Some(dir.join(file.file_name()?))
+    })
+}
+
+/// The repository path of a finding's `file` under the repository at `root`: `/` its separator, no
+/// leading `./`, and relative to the root when the agent named it absolute — the root as given or
+/// as resolved, and the file as given or resolved ([`resolve`]), so a root reached through a symlink (`/var`
+/// and `/private/var`) still holds it.
+fn relative(root: &Path, file: &str) -> String {
+    let file = slashed(file);
+    let mut rest = file.as_str();
+    while let Some(r) = rest.strip_prefix("./") {
+        rest = r;
+    }
+    let roots: Vec<String> = [Some(root.to_owned()), root.canonicalize().ok()]
+        .into_iter()
+        .flatten()
+        .map(|r| r.display().to_string())
+        .collect();
+    let resolved = Some(Path::new(rest))
+        .filter(|p| p.is_absolute())
+        .and_then(resolve)
+        .map(|p| slashed(&p.display().to_string()));
+    let files = std::iter::once(rest.to_owned()).chain(resolved);
+    files
+        .flat_map(|f| roots.iter().map(move |r| within(r, &f)))
+        .flatten()
+        .next()
+        .unwrap_or_else(|| rest.to_owned())
 }
 
 /// Why the finding `f` of the run `s` is reported though it lies outside the paths the run was
@@ -36,8 +78,8 @@ fn relative<'a>(root: &str, file: &'a str) -> &'a str {
 #[must_use]
 pub fn outside(s: &AuditState, f: &Value) -> Option<String> {
     let file = f.get("file").and_then(Value::as_str).unwrap_or_default();
-    let root = s.cwd.display().to_string();
-    let file = relative(&root, file);
+    let file = relative(&s.cwd, file);
+    let file = file.as_str();
     if s.args.paths.is_empty() || file.is_empty() || s.args.paths.iter().any(|p| under(p, file)) {
         return None;
     }
@@ -49,7 +91,7 @@ pub fn outside(s: &AuditState, f: &Value) -> Option<String> {
     };
     let paths: Vec<String> = s.args.paths.iter().map(|p| format!("`{p}`")).collect();
     Some(format!(
-        "`{file}` is under none of the paths given ({}); {who}, and placed it there. Kept, verified and counted in the verdict as a finding in scope is.",
+        "`{file}` is under none of the paths given ({}); {who}, and placed it there. Kept and judged as a finding in scope is: Medium and above verified, all counted in the verdict as usual.",
         paths.join(", ")
     ))
 }

@@ -39,7 +39,7 @@ fn a_finding_outside_every_path_given_says_why_it_is_reported_by_who_placed_it()
     let dim = outside(&s, &at("src/provision.rs", "architecture")).unwrap();
     assert_eq!(
         dim,
-        "`src/provision.rs` is under none of the paths given (`src/provision`, `lib`); the architecture dimension judges the whole scope and reads past it as context, and placed it there. Kept, verified and counted in the verdict as a finding in scope is."
+        "`src/provision.rs` is under none of the paths given (`src/provision`, `lib`); the architecture dimension judges the whole scope and reads past it as context, and placed it there. Kept and judged as a finding in scope is: Medium and above verified, all counted in the verdict as usual."
     );
     let lens = outside(&s, &at("Cargo.toml", "errors")).unwrap();
     assert!(
@@ -64,4 +64,41 @@ fn marking_adds_why_to_the_findings_outside_and_leaves_the_rest_as_they_are() {
     let mut want = out.clone();
     want[OUTSIDE] = json!(outside(&s, &out).unwrap());
     assert_eq!(got[1], want);
+}
+
+#[test]
+fn a_file_named_with_a_leading_dot_or_backslashes_is_read_as_its_repository_path() {
+    let mut s = state(&["src/a.rs"]);
+    s.args.paths = vec!["src".into()];
+    for named in ["./src/a.rs", "././src/a.rs", "src\\a.rs", ".\\src\\a.rs"] {
+        assert_eq!(outside(&s, &at(named, "errors")), None, "{named}");
+    }
+    let why = outside(&s, &at(".\\lib\\b.rs", "errors")).unwrap();
+    assert!(why.starts_with("`lib/b.rs` is under none"), "{why}");
+}
+
+#[test]
+fn an_absolute_file_under_a_root_reached_through_a_symlink_is_in_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir_all(real.join("src")).unwrap();
+    std::fs::write(real.join("src/a.rs"), "").unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let real = real.canonicalize().unwrap();
+    let mut s = state(&["src/a.rs"]);
+    s.args.paths = vec!["src".into()];
+    let named = |p: &std::path::Path| at(&p.join("src/a.rs").display().to_string(), "errors");
+    // The run's root as reached through the link, the file named resolved.
+    s.cwd = link.clone();
+    assert_eq!(outside(&s, &named(&real)), None);
+    assert_eq!(outside(&s, &named(&link)), None);
+    // The run's root resolved, the file named through the link.
+    s.cwd = real.clone();
+    assert_eq!(outside(&s, &named(&link)), None);
+    let why = outside(
+        &s,
+        &at(&link.join("Cargo.toml").display().to_string(), "errors"),
+    );
+    assert!(why.unwrap().starts_with("`Cargo.toml` is under none"));
 }
