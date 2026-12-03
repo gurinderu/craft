@@ -38,7 +38,8 @@ fn a_target_from_the_home_directory_names_the_tasks_own_file() {
         assert!(own.named_in(target, &cwd, Some(home.path())), "{target}");
         assert!(!own.named_in(target, &cwd, None), "{target}: no home");
     }
-    for target in ["~", "~/run", "~/run/tasks/t", "~other/run/tasks/t.md", ""] {
+    // `~run/…` is the home of a user named `run`, not this one's.
+    for target in ["~", "~/run", "~/run/tasks/t", "~run/tasks/t.md", ""] {
         assert!(!own.named_in(target, &cwd, Some(home.path())), "{target}");
     }
 }

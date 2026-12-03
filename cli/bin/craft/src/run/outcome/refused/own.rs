@@ -44,10 +44,10 @@ fn words(target: &str) -> impl Iterator<Item = &str> {
         .filter(|w| !w.is_empty())
 }
 
-/// The path `word` spells: `~` or `~/…` under `home`, a relative one under `cwd`.
+/// The path `word` spells: `~/…` under `home`, a relative one under `cwd`. `~` alone is a directory,
+/// never a task's file.
 fn spelled(word: &str, cwd: &Path, home: Option<&Path>) -> PathBuf {
     match (word.strip_prefix('~'), home) {
-        (Some(""), Some(home)) => home.to_path_buf(),
         (Some(rest), Some(home)) if rest.starts_with('/') => {
             home.join(rest.trim_start_matches('/'))
         }
