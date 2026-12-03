@@ -24,7 +24,7 @@ pub(super) fn ended(files: &[&str], extra: Extra) -> RunState {
     s
 }
 
-fn list(lenses: &[&str], widened: bool) -> Allowed {
+pub(super) fn list(lenses: &[&str], widened: bool) -> Allowed {
     Allowed {
         lenses: lenses.iter().map(|l| (*l).to_owned()).collect(),
         widened,
@@ -33,20 +33,23 @@ fn list(lenses: &[&str], widened: bool) -> Allowed {
 
 #[test]
 fn a_run_ended_before_its_lenses_names_the_reviewers_the_allowed_list_cut() {
-    let listed = list(&["extra:reviewer"], false);
+    let listed = list(&["extra:reviewer", "extra:solo"], false);
     let mut e = request(Some("reviewer, ghost, bad/name"), false);
     let note = allow(&mut e, &listed).unwrap();
     assert!(
-        note.contains("names the project's own reviewers reviewer"),
+        note.contains("names the project's own reviewers reviewer, solo"),
         "{note}"
     );
     assert_eq!(
         (e.how, e.agents.as_slice()),
-        (How::Listed, ["reviewer".to_owned()].as_slice())
+        (
+            How::Listed,
+            ["reviewer".to_owned(), "solo".to_owned()].as_slice()
+        )
     );
     assert_eq!(
         e.sought,
-        ["reviewer"],
+        ["reviewer", "solo"],
         "sought though the run named it: a name no agent answers to is never handed out"
     );
     let mut run = ended(&["a.zig"], e);
@@ -57,16 +60,18 @@ fn a_run_ended_before_its_lenses_names_the_reviewers_the_allowed_list_cut() {
         "{text}"
     );
     assert!(!text.contains("coverage gap: ghost"), "{text}");
-    assert!(
-        run.not_run.iter().all(|n| !n.contains("reviewer")),
-        "{:?}",
-        run.not_run
+    // The run named `reviewer`: what its review needed, as without a list; `solo` the list alone
+    // added, a coverage gap.
+    assert_eq!(
+        run.not_run,
+        [
+            "extra lens reviewer -- not run: no language profile covers the diff, so its review did not happen"
+        ],
     );
     assert!(
-        run.capped
-            .iter()
-            .any(|c| c
-                .starts_with("extra lens reviewer the reviewer's allowed list names — not run")),
+        run.capped.len() == 1
+            && run.capped[0]
+                .starts_with("extra lens solo the reviewer's allowed list names — not run"),
         "{:?}",
         run.capped
     );
@@ -114,30 +119,63 @@ fn a_list_is_the_composition_of_the_reviewers_whatever_the_run_asked() {
     );
 }
 
+/// An agent file named `name`, its `tools` and `disallowedTools` as given, describing no review.
+fn def(name: &str, tools: &str, disallowed: &str) -> Definition {
+    Definition {
+        name: name.into(),
+        description: "Checks things.".into(),
+        tools: tools.into(),
+        disallowed: disallowed.into(),
+    }
+}
+
 #[test]
-fn a_listed_reviewer_the_project_lacks_does_not_run_and_says_why() {
+fn a_listed_reviewer_runs_on_its_agent_file_and_one_failing_the_check_says_which() {
     let mut e = request(None, true);
+    allow(
+        &mut e,
+        &list(&["extra:a", "extra:b", "extra:c", "extra:d"], false),
+    );
+    let defs = [
+        def("a", "Read, Grep", ""),
+        def("c", "", ""),
+        def("d", "", "Edit, Write, MultiEdit, NotebookEdit"),
+    ];
+    seek(&mut e, Some(&defs));
+    assert_eq!(e.agents, ["a", "d"]);
+    assert_eq!(
+        e.failed,
+        [
+            Failed {
+                agent: "b".into(),
+                why: "no agent file `b` under .claude/agents".into()
+            },
+            Failed {
+                agent: "c".into(),
+                why: "the agent `c` can edit files".into()
+            }
+        ]
+    );
+    assert!(e.sought.is_empty());
+}
+
+#[test]
+fn discovery_skipped_hands_out_only_what_the_run_itself_named() {
+    let mut e = request(Some("a"), false);
     allow(&mut e, &list(&["extra:a", "extra:b"], false));
-    seek(&mut e, &["a".to_owned()], "read");
+    seek(&mut e, None);
     assert_eq!(e.agents, ["a"]);
     assert_eq!(
         e.failed,
         [Failed {
             agent: "b".into(),
-            why: "not found among the session project's reviewing agents under .claude/agents"
-                .into()
+            why: format!("not found: {DISCOVERY_SKIPPED}")
         }]
     );
-    assert!(e.sought.is_empty());
-    let mut e = request(None, true);
-    allow(&mut e, &list(&["extra:a"], false));
-    seek(&mut e, &[], DISCOVERY_SKIPPED);
-    assert!(e.agents.is_empty());
-    assert_eq!(e.failed[0].why, format!("not found: {DISCOVERY_SKIPPED}"));
 }
 
 #[test]
-fn reviewers_run_alone_only_while_some_are_left_to_run_under_a_list() {
+fn reviewers_are_reached_alone_only_until_reached_under_a_list() {
     let mut run = ended(&["a.rs"], request(Some("reviewer"), false));
     assert!(!alone(&run), "no list");
     run.context.allowed = Some(list(&["extra:reviewer"], false));
@@ -152,7 +190,10 @@ fn reviewers_run_alone_only_while_some_are_left_to_run_under_a_list() {
     assert!(!alone(&run));
     run.extra.reached = false;
     run.extra.agents.clear();
-    assert!(!alone(&run));
+    assert!(
+        alone(&run),
+        "none left to run: still reached, so the report says each that did not"
+    );
 }
 
 #[test]
@@ -165,7 +206,7 @@ fn every_listed_reviewer_is_sought_one_the_run_names_too_included() {
         ["reviewer", "ghost"],
         "the run's naming vouches for none"
     );
-    seek(&mut e, &[], "read");
+    seek(&mut e, Some(&[]));
     assert!(e.agents.is_empty(), "neither declared: neither handed out");
 }
 

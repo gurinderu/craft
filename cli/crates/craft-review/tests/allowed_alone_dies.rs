@@ -159,7 +159,12 @@ fn a_reviewer_the_run_names_too_that_the_project_lacks_is_never_handed_out() {
     assert_eq!(done["verdict"], json!("Warning"), "{done}");
     let report = report(&done);
     assert!(
-        report.contains("extra lens reviewer the reviewer's allowed list names — not found among the session project's reviewing agents under .claude/agents"),
+        report.contains("extra lens reviewer the reviewer's allowed list names — no agent file `reviewer` under .claude/agents"),
+        "{report}"
+    );
+    // The section says it too, though no reviewer was handed out.
+    assert!(
+        report.contains("## Extra lenses\nChosen: named by the reviewer's allowed list.\nRan: none.\n- \u{26a0}\u{fe0f} coverage gap: reviewer -- no agent file `reviewer` under .claude/agents; its review did not happen."),
         "{report}"
     );
 }

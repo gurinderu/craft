@@ -1,17 +1,18 @@
 //! What the reviewer's allowed list makes of the repository's own reviewers (realm @nick/craft, node
-//! #844): those it names as `extra:<agent>`, sought among the session project's reviewers, are the
-//! ones that run; it cuts the rest, and they run alone when no part has a lens to run beside.
+//! #844): those it names as `extra:<agent>`, each checked against the agent files of the session's
+//! project, are the ones that run; it cuts the rest, and they run alone when no part has a lens to
+//! run beside.
 
-use super::{DISCOVERY_SKIPPED, Extra, Failed, How};
+use super::discover::may_edit;
+use super::{DISCOVERY_SKIPPED, Definition, Extra, Failed, How};
 use crate::composition::allow::{Allowed, EXTRA};
 use crate::state::RunState;
 
 /// What the reviewer's allowed list makes of `extra` (realm @nick/craft, node #844). Applied, the
 /// list is the composition: the reviewers it names as `extra:<agent>` are the ones to run, whatever
-/// the run asked for, each once the session project's reviewers are found to hold it ([`seek`]) —
-/// one the run names too included, so a name no agent answers to is never handed out, nor dies
-/// again on every resume of a run its death stopped — and one the run names that the list does not
-/// is cut. Under `--all-lenses` every one the run asked for runs as
+/// the run asked for, each once the session's project is found to declare it ([`seek`]) — one the
+/// run names too included, so a name no agent answers to is never handed out — and one the run
+/// names that the list does not is cut. Under `--all-lenses` every one the run asked for runs as
 /// it asked, those the list would cut named, and those the list names beside them ([`widen`]).
 /// Returns the note of what the list made of the reviewers.
 pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
@@ -19,6 +20,9 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
         .map(str::to_owned)
         .collect();
     extra.listed.clone_from(&listed);
+    if extra.how == How::Named {
+        extra.asked.clone_from(&extra.agents);
+    }
     cut(extra, allowed);
     if allowed.widened {
         widen(extra, &listed);
@@ -63,16 +67,15 @@ pub(crate) fn cut(extra: &mut Extra, allowed: &Allowed) {
 }
 
 /// Under `--all-lenses`, which widens and never narrows: the reviewers the run asked for run as it
-/// asked, and those the list names that it did not join them, each once the session project's
-/// reviewers are found to hold it ([`seek`]).
+/// asked, and those the list names that it did not join them; each the list names, one the run
+/// names too included, runs once the session's project is found to declare it ([`seek`]).
 fn widen(extra: &mut Extra, listed: &[String]) {
-    let named = extra.how == How::Named;
-    extra.sought = listed
-        .iter()
-        .filter(|a| !(named && extra.agents.contains(a)))
-        .cloned()
-        .collect();
-    extra.agents.extend(extra.sought.iter().cloned());
+    listed.clone_into(&mut extra.sought);
+    for a in listed {
+        if !extra.agents.contains(a) {
+            extra.agents.push(a.clone());
+        }
+    }
     if extra.how == How::Off && !listed.is_empty() {
         extra.how = How::Listed;
     }
@@ -89,34 +92,43 @@ pub(crate) fn discovered(extra: &mut Extra, found: Vec<String>, read: String) {
     extra.discovery = read;
 }
 
-/// The reviewers the allowed list names that the run did not, kept to those among `found`, the
-/// session project's reviewers, whose discovery read `read`; each other one did not run, a gap
-/// (realm @nick/craft, node #844).
-pub(crate) fn seek(extra: &mut Extra, found: &[String], read: &str) {
-    let why = if read == DISCOVERY_SKIPPED {
-        format!("not found: {DISCOVERY_SKIPPED}")
-    } else {
-        "not found among the session project's reviewing agents under .claude/agents".to_owned()
-    };
+/// The reviewers the allowed list names, kept to those whose agent file the session's project
+/// declares, `declared`, and that cannot edit — the list is the reviewer's explicit choice, never
+/// held to discovery's reading of their descriptions; each other one does not run, a gap saying
+/// which check it failed (realm @nick/craft, node #844). Where the reviewed repository is not the
+/// session's project (`declared` none), one the run itself names is handed out as asked.
+pub(crate) fn seek(extra: &mut Extra, declared: Option<&[Definition]>) {
     for a in std::mem::take(&mut extra.sought) {
-        if !found.contains(&a) {
+        let refused = match declared {
+            Some(defs) => refusal(defs, &a),
+            None if extra.asked.contains(&a) => None,
+            None => Some(format!("not found: {DISCOVERY_SKIPPED}")),
+        };
+        if let Some(why) = refused {
             extra.agents.retain(|x| *x != a);
-            extra.failed.push(Failed {
-                agent: a,
-                why: why.clone(),
-            });
+            extra.failed.push(Failed { agent: a, why });
         }
     }
 }
 
-/// Whether the reviewers the reviewer's allowed list names are still to run with no lens round to
-/// run beside, the list having left every part with no lens: they run alone, as a lens the list
-/// names never silently disappears (realm @nick/craft, node #844).
+/// Why the agent `name` may not run as a reviewer among `defs`: no agent file names it, or it can
+/// edit; none when it may.
+fn refusal(defs: &[Definition], name: &str) -> Option<String> {
+    match defs.iter().find(|d| d.name == name) {
+        None => Some(format!("no agent file `{name}` under .claude/agents")),
+        Some(d) if may_edit(&d.tools, &d.disallowed) => {
+            Some(format!("the agent `{name}` can edit files"))
+        }
+        Some(_) => None,
+    }
+}
+
+/// Whether the reviewers the reviewer's allowed list names are still to be reached with no lens
+/// round to run beside, the list having left every part with no lens: they run alone, as a lens the
+/// list names never silently disappears — or, none left to run, are reached with none, so the report
+/// says each that did not (realm @nick/craft, node #844).
 pub(crate) fn alone(run: &RunState) -> bool {
-    run.context.allowed.is_some()
-        && run.extra.how != How::Off
-        && !run.extra.reached
-        && !run.extra.agents.is_empty()
+    run.context.allowed.is_some() && run.extra.how != How::Off && !run.extra.reached
 }
 
 #[cfg(test)]

@@ -44,11 +44,56 @@ pub fn declare_reviewer(repo: &Path) {
 
 /// A reviewer named `name` the project declares under `.claude/agents`, which discovery picks.
 pub fn declare(repo: &Path, name: &str) {
+    declare_as(
+        repo,
+        name,
+        "description: Cold review of a finished batch. Not for writing fixes.\ntools: Read, Grep, Bash",
+    );
+}
+
+/// An agent named `name` the project declares under `.claude/agents`, its frontmatter beside its
+/// name `fields`.
+pub fn declare_as(repo: &Path, name: &str, fields: &str) {
     let agents = repo.join(".claude").join("agents");
     std::fs::create_dir_all(&agents).unwrap();
     std::fs::write(
         agents.join(format!("{name}.md")),
-        format!("---\nname: {name}\ndescription: Cold review of a finished batch. Not for writing fixes.\ntools: Read, Grep, Bash\n---\nBody.\n"),
+        format!("---\nname: {name}\n{fields}\n---\nBody.\n"),
     )
     .unwrap();
+}
+
+/// One submit answering `given`, each of `died` (`<task id>=<line>`) saying what its agent last
+/// wrote.
+pub fn died(run: &Path, given: &Value, died: &[&str]) -> Value {
+    let died: Vec<String> = died.iter().map(|d| (*d).to_owned()).collect();
+    step::submit_with(
+        run,
+        given.as_object(),
+        &step::Said {
+            died: &died,
+            ..step::Said::default()
+        },
+    )
+    .unwrap()
+}
+
+/// The run to its end, every task answered with nothing: the finished step and its report.
+pub fn finish(run: &Path, mut s: Value) -> (Value, String) {
+    while s.get("done") == Some(&serde_json::json!(false)) {
+        let all: serde_json::Map<String, Value> = super::ids(&s)
+            .into_iter()
+            .map(|id| {
+                let a = if id.starts_with("verify-") {
+                    super::verdict(false)
+                } else {
+                    super::lens("x", &[])
+                };
+                (id, a)
+            })
+            .collect();
+        s = super::submit(run, Value::Object(all));
+    }
+    let report = std::fs::read_to_string(s.get("report").and_then(Value::as_str).unwrap()).unwrap();
+    (s, report)
 }

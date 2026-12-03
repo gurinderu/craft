@@ -257,10 +257,14 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
 /// Hands out the next lens round, of every track still live; after the last, ends the rounds.
 fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
     if !run.tracks.iter().any(state::Track::live) {
+        // None left to run is reached with no task: a round of none would never settle.
         if extra::alone(run) {
-            run.tasks = extra::tasks(run)?;
-            run.phase = Phase::Lenses;
-            return Ok(());
+            let tasks = extra::tasks(run)?;
+            if !tasks.is_empty() {
+                run.tasks = tasks;
+                run.phase = Phase::Lenses;
+                return Ok(());
+            }
         }
         return end_rounds(dir, run, profiles);
     }

@@ -87,8 +87,8 @@ fn all_lenses_says_a_listed_reviewer_the_project_lacks_not_run() {
     assert!(extras(&s).is_empty(), "{s}");
     let (done, report) = to_the_end(&run, s);
     assert!(
-        report.contains("coverage gap: foo -- not found among the session project's reviewing agents under .claude/agents")
-            && report.contains("extra lens foo the reviewer's allowed list names — not found"),
+        report.contains("coverage gap: foo -- no agent file `foo` under .claude/agents")
+            && report.contains("extra lens foo the reviewer's allowed list names — no agent file"),
         "{report}"
     );
     assert_eq!(done["verdict"], json!("Warning"), "{done}");
@@ -126,8 +126,8 @@ fn all_lenses_on_a_light_pass_says_a_listed_reviewer_discovery_lacks_not_run() {
     assert!(
         report.contains(
             "Run by `--all-lenses`, though the reviewer's allowed list would cut them: extra:critic."
-        ) && report.contains("- \u{26a0}\u{fe0f} coverage gap: foo -- not found among the session project's reviewing agents")
-            && report.contains("extra lens foo the reviewer's allowed list names — not found"),
+        ) && report.contains("- \u{26a0}\u{fe0f} coverage gap: foo -- no agent file `foo` under .claude/agents")
+            && report.contains("extra lens foo the reviewer's allowed list names — no agent file"),
         "{report}"
     );
     assert_eq!(done["verdict"], json!("Warning"), "{done}");

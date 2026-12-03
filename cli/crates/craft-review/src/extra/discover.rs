@@ -50,12 +50,25 @@ const EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// chose none.
 #[must_use]
 pub fn discover(session: &Path, repo: &Path) -> (Vec<String>, String) {
+    chosen(declared(session, repo).as_deref())
+}
+
+/// The agent definitions the session's project declares directly under `.claude/agents`, for a
+/// review of `repo`; none read when `repo` is not that project.
+pub(crate) fn declared(session: &Path, repo: &Path) -> Option<Vec<Definition>> {
     if !applies(session, repo) {
-        return (Vec::new(), DISCOVERY_SKIPPED.into());
+        return None;
     }
     let root = git::toplevel(session).unwrap_or_else(|_| session.to_path_buf());
-    let defs = read_definitions(&root.join(".claude").join("agents"));
-    let agents = pick_reviewers(&defs);
+    Some(read_definitions(&root.join(".claude").join("agents")))
+}
+
+/// The reviewing agents discovery chooses among `declared`, and what it read when it chose none.
+pub(crate) fn chosen(declared: Option<&[Definition]>) -> (Vec<String>, String) {
+    let Some(defs) = declared else {
+        return (Vec::new(), DISCOVERY_SKIPPED.into());
+    };
+    let agents = pick_reviewers(defs);
     let read = if defs.is_empty() {
         "the session's project declares no agent under .claude/agents".to_owned()
     } else {

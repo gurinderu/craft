@@ -53,11 +53,12 @@ pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) 
         .clone()
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| cwd.to_path_buf());
-    let (agents, read) = extra::discover(&session, cwd);
-    extra::seek(&mut run.extra, &agents, &read);
+    let declared = extra::declared(&session, cwd);
+    extra::seek(&mut run.extra, declared.as_deref());
     if !discovering {
         return;
     }
+    let (agents, read) = extra::chosen(declared.as_deref());
     extra::discovered(&mut run.extra, agents, read);
     // Under `--all-lenses` what discovery chose is named where the list would cut it.
     if let Some(a) = allowed.as_ref().filter(|a| a.widened) {

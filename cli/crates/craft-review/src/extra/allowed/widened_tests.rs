@@ -1,15 +1,17 @@
 //! `--all-lenses` under the reviewer's allowed list widens the repository's own reviewers, never
 //! narrows them (realm @nick/craft, node #844).
 
-use super::tests::ended;
+use super::tests::{ended, list};
 use super::*;
-use crate::composition::allow::Allowed;
 use crate::extra::{not_reached, request, section};
 
-fn list(lenses: &[&str], widened: bool) -> Allowed {
-    Allowed {
-        lenses: lenses.iter().map(|l| (*l).to_owned()).collect(),
-        widened,
+/// A reviewing agent file named `name` that cannot edit.
+fn reviewer(name: &str) -> Definition {
+    Definition {
+        name: name.into(),
+        description: "Cold review.".into(),
+        tools: "Read".into(),
+        disallowed: String::new(),
     }
 }
 
@@ -32,7 +34,8 @@ fn all_lenses_seeks_the_listed_reviewers_beside_what_the_run_asked() {
     allow(&mut e, &widened);
     assert_eq!(e.how, How::Discovered, "discovery still runs beside them");
     assert_eq!(e.sought, ["a", "b"]);
-    seek(&mut e, &["a".to_owned(), "c".to_owned()], "read");
+    let declared = [reviewer("a"), reviewer("c")];
+    seek(&mut e, Some(&declared));
     discovered(&mut e, vec!["a".to_owned(), "c".to_owned()], "read".into());
     cut(&mut e, &widened);
     assert_eq!(
@@ -47,7 +50,11 @@ fn all_lenses_seeks_the_listed_reviewers_beside_what_the_run_asked() {
     let mut e = request(Some("a"), false);
     allow(&mut e, &widened);
     assert_eq!(e.agents, ["a", "b"]);
-    assert_eq!(e.sought, ["b"], "the run vouched for a");
+    assert_eq!(e.sought, ["a", "b"], "the run's naming vouches for none");
+    assert_eq!(e.asked, ["a"]);
+    seek(&mut e, Some(&[reviewer("b")]));
+    assert_eq!(e.agents, ["b"], "a named but undeclared: never handed out");
+    assert_eq!(e.failed[0].why, "no agent file `a` under .claude/agents");
     let none = list(&["rust:errors"], true);
     let mut e = request(None, false);
     allow(&mut e, &none);
@@ -92,5 +99,27 @@ fn all_lenses_on_a_run_ended_before_its_lenses_names_both_the_cut_and_the_listed
             && run.capped.iter().all(|c| !c.contains("ghost")),
         "{:?}",
         run.capped
+    );
+}
+
+#[test]
+fn all_lenses_on_a_light_run_ended_before_its_lenses_says_the_listed_reviewer_a_gap() {
+    let mut e = request(None, true);
+    allow(&mut e, &list(&["extra:reviewer"], true));
+    assert_eq!(e.how, How::Discovered);
+    let mut run = ended(&["a.zig"], e);
+    not_reached(&mut run);
+    assert!(
+        run.capped.len() == 1
+            && run.capped[0]
+                .starts_with("extra lens reviewer the reviewer's allowed list names — not run"),
+        "{:?}",
+        run.capped
+    );
+    assert!(run.not_run.is_empty(), "{:?}", run.not_run);
+    assert!(
+        section(&run).contains("coverage gap: reviewer -- not run"),
+        "{}",
+        section(&run)
     );
 }

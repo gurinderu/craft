@@ -74,8 +74,9 @@ fn a_reviewer_the_list_names_that_the_project_lacks_is_said_not_run() {
     let done = to_the_end(&run, s);
     let report = report(&done);
     assert!(
-        report.contains("coverage gap: ghost -- not found among the session project's reviewing agents under .claude/agents")
-            && report.contains("extra lens ghost the reviewer's allowed list names — not found"),
+        report.contains("coverage gap: ghost -- no agent file `ghost` under .claude/agents")
+            && report
+                .contains("extra lens ghost the reviewer's allowed list names — no agent file"),
         "{report}"
     );
     assert_eq!(done["verdict"], json!("Warning"), "{done}");

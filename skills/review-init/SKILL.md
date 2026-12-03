@@ -217,8 +217,12 @@ than the release that brought the list ignores it and chooses the lenses as with
   list is confirmed from; unit mode's seam pass, which answers that lens's questions, runs under a
   list only when it names `rust:contract`. The repository's own reviewers are named as
   `extra:<agent>`: under a list each one it names runs on every review, light or full, when the
-  session's project declares it as a reviewer under `.claude/agents` (one it does not declare is
-  named unread), and no other runs — one named in `extraLenses` included.
+  session's project has its agent file under `.claude/agents` and the agent cannot edit, whatever
+  its description says (one that fails either check is named unread, with which; where the reviewed
+  repository is not the session's project, one only the list names is named unread and one
+  `extraLenses` names too runs as asked), and no other runs — one named in `extraLenses` included.
+  One named in `extraLenses` that dies leaves the review INCOMPLETE, as without a list; one only the
+  list adds that dies is named unread, with what its agent last wrote.
 
 Ask the reviewer in words whether they want a list. If they do, show the roster of the profiles
 this repository's changes take and let them name every lens to keep, in full — nothing is added for

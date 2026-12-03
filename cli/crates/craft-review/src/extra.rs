@@ -27,6 +27,7 @@ mod tests;
 
 pub(crate) use allowed::{allow, alone, cut, discovered, seek};
 pub use discover::{DISCOVERY_SKIPPED, discover, may_edit, pick_reviewers};
+pub(crate) use discover::{chosen, declared};
 pub use frontmatter::{Definition, parse_definition};
 pub use report::section;
 pub use request::{agent_type_form, request};
@@ -101,8 +102,12 @@ pub struct Extra {
     /// coverage gap, whoever else asked for it (realm @nick/craft, node #844).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listed: Vec<String>,
-    /// Those the allowed list names that the run did not, to be found among the session project's
-    /// reviewers before they run; read only at the start.
+    /// Under the reviewer's allowed list, those the run itself named: one that dies is what the
+    /// review needed, as without a list (realm @nick/craft, node #844).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<String>,
+    /// Those the allowed list names, to be checked against the agent files of the session's
+    /// project before they run; read only at the start.
     #[serde(skip)]
     pub sought: Vec<String>,
 }
@@ -177,7 +182,7 @@ pub(crate) fn take(
                 "returned nothing (an unknown agent type on some runtimes, or a dead agent)"
             }
             .to_owned();
-            let wrote = said.get(&t.id).filter(|_| extra.listed.contains(agent));
+            let wrote = said.get(&t.id).filter(|_| extra.listed_only(agent));
             if let Some(line) = wrote {
                 why.push_str(&format!("; it last wrote `{}`", line.replace('`', "'")));
             }
@@ -211,24 +216,21 @@ pub(crate) fn join(run: &mut RunState) {
     file_gaps(run);
 }
 
-/// Each named lens that did not run: one the run named is what the review needed, one the reviewer's
-/// allowed list named a coverage gap, holding the verdict at Warning (realm @nick/craft, node #844).
+/// Each named lens that did not run: one the run named is what the review needed, as without a
+/// list; one the reviewer's allowed list named — refused by its agent file's check, or added by the
+/// list alone — a coverage gap, holding the verdict at Warning (realm @nick/craft, node #844).
 fn file_gaps(run: &mut RunState) {
     let e = &run.extra;
-    let (listed, rest): (Vec<&Failed>, Vec<&Failed>) =
-        e.failed.iter().partition(|x| e.listed.contains(&x.agent));
-    run.capped.extend(
-        listed
-            .into_iter()
-            .map(|x| crate::gaps::listed_reviewer(&x.agent, &x.why)),
-    );
-    if e.how == How::Named {
-        run.not_run.extend(rest.into_iter().map(|x| {
-            format!(
+    for x in &e.failed {
+        if e.needed(&x.agent) {
+            run.not_run.push(format!(
                 "extra lens {} -- {}, so its review did not happen",
                 x.agent, x.why
-            )
-        }));
+            ));
+        } else if e.listed.contains(&x.agent) {
+            run.capped
+                .push(crate::gaps::listed_reviewer(&x.agent, &x.why));
+        }
     }
 }
 
@@ -237,6 +239,20 @@ impl Extra {
     /// run is a coverage gap.
     fn named(&self, agent: &str) -> bool {
         self.how.named() || self.listed.iter().any(|a| a == agent)
+    }
+
+    /// Whether `agent` is one the reviewer's allowed list added, the run not naming it.
+    fn listed_only(&self, agent: &str) -> bool {
+        self.listed.iter().any(|a| a == agent) && !self.asked.iter().any(|a| a == agent)
+    }
+
+    /// Whether `agent`, which did not run, was what the review needed: one the run named — as
+    /// without a list — unless the check of the list's names refused it before it ran.
+    fn needed(&self, agent: &str) -> bool {
+        let listed = self.listed.iter().any(|a| a == agent);
+        let refused = listed && !self.agents.iter().any(|a| a == agent);
+        let asked = self.asked.iter().any(|a| a == agent);
+        !refused && (asked || (self.how == How::Named && !listed))
     }
 }
 
