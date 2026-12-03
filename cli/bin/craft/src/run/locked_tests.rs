@@ -121,3 +121,13 @@ fn a_lock_that_cannot_be_had_fails_the_step_and_runs_none_of_it() {
         "{said:#}"
     );
 }
+
+#[test]
+fn a_native_review_files_a_refused_run_s_stop_as_a_review() {
+    let p = review();
+    super::marked_tests::refiles_as_its_kind(
+        super::marked_tests::review,
+        |run| p.refiled(run),
+        "the run files no record, or its record was filed already",
+    );
+}

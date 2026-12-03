@@ -196,3 +196,13 @@ fn a_native_triage_submit_refuses_a_run_a_recovery_marked_stopped() {
         InProcess { start: None }.submit(run, said)
     });
 }
+
+#[cfg(test)]
+#[test]
+fn a_native_triage_files_a_refused_run_s_stop_as_a_triage() {
+    super::marked_tests::refiles_as_its_kind(
+        super::marked_tests::triage,
+        |run| InProcess { start: None }.refiled(run),
+        "the run was started without --record: it files no record",
+    );
+}

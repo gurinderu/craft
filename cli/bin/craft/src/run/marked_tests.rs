@@ -93,3 +93,21 @@ pub(crate) fn audit(dir: &Path, repo: &Path) {
     s.args.record = None;
     craft_audit::state::save(dir, &s).unwrap();
 }
+
+/// A kind's own `refiled` files the stop of a run `lay` laid out as that kind: on a run that files
+/// no record it says the kind's own reason (`why`), never another kind's or a lost filing.
+pub(crate) fn refiles_as_its_kind(
+    lay: impl Fn(&Path, &Path),
+    refiled: impl Fn(&Path) -> super::refiled::Refiled,
+    why: &str,
+) {
+    let (run, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    lay(run.path(), repo.path());
+    let got = refiled(run.path());
+    assert!(got.lost.is_empty(), "{got:?}");
+    assert_eq!(
+        got.line,
+        format!("No INCOMPLETE record of the stop was filed now: {why}."),
+        "{got:?}"
+    );
+}
