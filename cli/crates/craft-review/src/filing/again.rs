@@ -2,8 +2,10 @@
 //! have landed — a plain submit refused on a run that recovery marked stopped: the record is
 //! filed when no attempt was made, sent again as a retry when the last one failed, under the stop's
 //! identity, so the store answers `already filed` for an attempt that did land however late, and
-//! left alone once it is filed. Unlike [`super::unfinished`], which files a segment's stop once and
-//! leaves a failed record to the resume, it says which of these it found.
+//! left alone once it is filed. Unlike [`super::unfinished`], which files a segment's stop once,
+//! it says which of these it found. A resume does not file a failed stop record again: it opens a
+//! new segment and the failed one is dropped (realm @nick/craft, node #875) — this filing, before
+//! any resume, is the only one that sends it again.
 
 use std::path::Path;
 
