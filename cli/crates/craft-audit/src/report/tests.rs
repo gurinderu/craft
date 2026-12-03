@@ -11,6 +11,8 @@ mod gone;
 mod held;
 mod markdown;
 mod memory;
+mod outside;
+mod repo_rule;
 mod superseded;
 
 pub(super) fn settled(sev: &str, tier: &str) -> Value {
