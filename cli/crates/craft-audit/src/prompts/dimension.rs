@@ -1,6 +1,7 @@
 //! A dimension's prompt (realm @nick/craft, node #774), rendered from its own
 //! `content/prompts/audit-dimension-<name>.md` with the scope it judges — every audited file, by
-//! profile and by directory, bounded —, the review rules and harm cap, and what the code graph says
+//! profile and by directory, bounded —, the review rules and harm cap with the audit's own line on
+//! a broken repository rule ([`super::rules`]), and what the code graph says
 //! to it ([`crate::dimensions::graph::block`]) or what the binary read of a Rust track; its answer
 //! schema, the lens's with a required `evidence` beside; and the note a verifier of an unused-crate
 //! candidate is given.
@@ -95,7 +96,7 @@ fn rendered(
         template,
         &vars([
             ("scope", scope),
-            ("rules", prompts::rules(ctx)?),
+            ("rules", super::rules(ctx)?),
             ("graph", graph),
             ("facts", facts),
         ]),

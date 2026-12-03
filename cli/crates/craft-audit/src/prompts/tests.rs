@@ -10,6 +10,11 @@ use crate::state::Task;
 mod dimension;
 mod rendered;
 
+/// What every judging prompt of an audit says of a broken repository rule (realm @nick/craft,
+/// node #859).
+const REPO_RULE_LINE: &str =
+    "allows at most Medium here, never High, and alone never blocks the audit";
+
 pub(super) fn ctx(root: Option<String>) -> PromptContext {
     PromptContext {
         repo: "/the/repo".into(),
@@ -64,6 +69,7 @@ fn a_lens_prompt_names_its_whole_files_its_brief_and_rubric_and_no_diff() {
         "{p}"
     );
     assert!(p.contains("REVIEW RULES (all languages)"), "{p}");
+    assert!(p.contains(REPO_RULE_LINE), "{p}");
     assert!(!p.contains("git diff") && !p.contains("{{"), "{p}");
 }
 

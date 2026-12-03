@@ -28,6 +28,10 @@ fn noted(f: &Value, note: &str) -> String {
     if !fix.is_empty() {
         e.push_str(&format!("  - Fix: {}\n", fix.replace('\n', " ")));
     }
+    let outside = field(f, crate::scope::OUTSIDE);
+    if !outside.is_empty() {
+        e.push_str(&format!("  - Outside the requested scope: {outside}\n"));
+    }
     e
 }
 
