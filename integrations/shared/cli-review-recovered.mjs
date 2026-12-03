@@ -35,6 +35,8 @@ export function endedAs(sb, recorder, v) {
 const HELD_UNFILED = "the run record — the record of the run's stop did not land; a resume files it again"
 /** A held run whose filing attempted no record, said as a finished run's is (cli-review-record.mjs, settledNotes). */
 const HELD_NONE = 'the run record — the craft binary attempted no record'
+/** A held run whose brief status carries no filing at all, said as a finished run's is (settledNotes). */
+const HELD_UNREPORTED = 'the run record — the craft binary reported no telemetry write'
 
 /**
  * A run the binary holds stopped, read only by its brief status, which names no verdict of its own: it stands where
@@ -45,23 +47,25 @@ const HELD_NONE = 'the run record — the craft binary attempted no record'
  */
 function heldAs(sb, recorder, brief) {
   if (brief['stopped'] !== true || brief['done'] === true) return null
-  const filing = isObject(brief['filing']) ? brief['filing'] : {}
+  const given = brief['filing']
+  const filing = isObject(given) ? given : {}
   const stop = stopNoteOf(brief['stop'])
   sb.log(`the run's last step could not be read; the binary's brief status says it holds the run stopped${stop ? ` (${stop})` : ''}`)
   toldFiling(recorder, filing)
-  return { standing: '', why: { filed: heldFiled(filing) }, ...(stop ? { stop } : {}) }
+  return { standing: '', why: { filed: heldFiled(filing, isObject(given)) }, ...(stop ? { stop } : {}) }
 }
 
 /**
  * A held run's stop record as the recorder notes it: filed; failed — said once, by the binary's own `the run record — `
- * line among the lost writes already told, else by HELD_UNFILED —; or, for any other record ("none", the binary's
- * filing attempted none), said as a record the binary attempted none of, as a finished run's is.
- * @param {Record<string, unknown>} filing @returns {Record<string, unknown>}
+ * line among the lost writes already told, else by HELD_UNFILED —; for any other record ("none", the binary's filing
+ * attempted none), said as a record the binary attempted none of; and with no filing `reported` at all, as one the
+ * binary reported no telemetry write for — each as a finished run's is.
+ * @param {Record<string, unknown>} filing @param {boolean} reported @returns {Record<string, unknown>}
  */
-function heldFiled(filing) {
+function heldFiled(filing, reported) {
   const record = filing['record']
   if (record === 'filed') return { filed: true, lost: [] }
-  if (record !== 'failed') return { filed: false, lost: [HELD_NONE] }
+  if (record !== 'failed') return { filed: false, lost: [reported ? HELD_NONE : HELD_UNREPORTED] }
   const told = strings(filing['lost']).some(l => l.startsWith('the run record — '))
   return told ? { filed: false, lost: [], why: 'its loss is told' } : { filed: false, lost: [HELD_UNFILED] }
 }

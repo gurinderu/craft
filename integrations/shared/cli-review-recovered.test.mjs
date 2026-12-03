@@ -1,8 +1,8 @@
 // What a review's driver makes of a brief status the binary's recovery says holds the run stopped
 // (integrations/shared/cli-review-recovered.mjs, heldAs through endedAs): it stands where it stopped in its stop's own
 // words, its stop's record said as the binary's filing says it — filed, failed (said once, in the binary's own words
-// when its lost writes carry them), or none attempted —, and the telemetry's lost writes and waiting parts told; any
-// other brief status of a run not done is none of the binary's.
+// when its lost writes carry them), none attempted, or no telemetry reported at all —, and the telemetry's lost writes
+// and waiting parts told; any other brief status of a run not done is none of the binary's.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { endedAs } from './cli-review-recovered.mjs'
@@ -49,6 +49,12 @@ test('a held run whose filing attempted no record says so, and with no stop of i
   assert.ok(got && 'standing' in got && !('stop' in got), JSON.stringify(got))
   assert.match(notes, /## ⚠️ Telemetry lost/)
   assert.match(notes, /the run record[^\n]*the craft binary attempted no record/)
+})
+
+test('a held run whose brief status carries no filing says the binary reported no telemetry write', async () => {
+  const { notes } = await acted({ ...held({}), filing: undefined })
+  assert.match(notes, /the run record[^\n]*the craft binary reported no telemetry write/)
+  assert.doesNotMatch(notes, /attempted no record/)
 })
 
 test('a brief status of a run not done and not held is none of the binary’s endings', async () => {
