@@ -236,19 +236,16 @@ fn a_run_whose_every_tool_use_was_refused_could_not_look_in_the_hosts_words() {
     );
 }
 
-/// A refusal aimed at the task's own files — its prompt, its schema or the run's folder — kept it
-/// from looking, whatever else of it went through (realm @nick/craft, node #857).
+/// A refusal aimed at the task's own files — its prompt or its schema — kept it from looking,
+/// whatever else of it went through (realm @nick/craft, node #857).
 #[test]
 fn a_refusal_of_the_tasks_own_files_could_not_look_though_another_tool_use_went_through() {
     let dir = tempfile::tempdir().unwrap();
     let task = task_in(dir.path(), &blockable());
-    let run = dir.path().join("run");
-    let in_run = run.join("consumers.json").display().to_string();
     let prompt = task.prompt_file.display().to_string();
     let schema = task.schema_file.display().to_string();
-    let run_itself = run.display().to_string();
     let command = format!("cat {prompt}");
-    for target in [&in_run, &prompt, &schema, &run_itself, &command] {
+    for target in [&prompt, &schema, &command] {
         let got = outcome_of(
             &task,
             Err(denied(&["/elsewhere", target], true)),
@@ -289,6 +286,62 @@ fn an_incidental_refusal_with_no_answer_is_unanswered_and_named_to_be_asked_agai
         }
     );
     assert!(!task.answer_file.exists(), "nothing is written for it");
+}
+
+/// A refusal of the task's prompt file alone, beside a look that went through, could not look: its
+/// answer says so in the host's words and the binary fails it, not handing it out again (realm
+/// @nick/craft, node #857).
+#[test]
+fn a_refusal_of_the_prompt_file_could_not_look_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let task = task_in(dir.path(), &blockable());
+    let prompt = task.prompt_file.display().to_string();
+    let what = format!("OpenCode denied external_directory for {prompt}");
+    assert_eq!(
+        outcome_of(
+            &task,
+            Err(denied(&[&prompt], true)),
+            &host(HostKind::OpenCode)
+        ),
+        Outcome::Blocked(what.clone())
+    );
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&task.answer_file).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({"blocked": {"couldNotLook": true, "what": what}})
+    );
+}
+
+/// A refusal of another file in the run's folder — the consumers list a lens is pointed at as extra
+/// context, or the folder itself — is incidental: the task's brief and schema reach its agent
+/// without the folder, so asked again it may answer (realm @nick/craft, node #857).
+#[test]
+fn a_refusal_of_another_file_in_the_run_folder_is_unanswered_to_be_asked_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let task = task_in(dir.path(), &blockable());
+    let run = dir.path().join("run");
+    let consumers = run.join("consumers.json").display().to_string();
+    let run_itself = run.display().to_string();
+    for target in [&consumers, &run_itself] {
+        let got = outcome_of(
+            &task,
+            Err(denied(&[target], true)),
+            &host(HostKind::OpenCode),
+        );
+        assert_eq!(
+            got,
+            Outcome::Unanswered {
+                why: format!(
+                    "OpenCode gave no answer: warn: slow Out of turns.; it also refused external_directory for {target}, none of them the task's own files"
+                ),
+                said: Some("warn: slow".into()),
+                wrote: Some("warn: slow".into()),
+            },
+            "{target}"
+        );
+        assert!(!task.answer_file.exists(), "{target}: nothing is written");
+    }
 }
 
 /// A task whose schema cannot say it could not look is left unanswered, as one that gave no

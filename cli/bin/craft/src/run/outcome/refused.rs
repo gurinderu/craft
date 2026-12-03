@@ -1,9 +1,7 @@
 //! What came of a run whose tool uses the host refused (realm @nick/craft, node #857): with no
 //! answer, it could not look — nothing it tried went through, or a refusal was aimed at the task's
-//! own files — or the refusal was incidental and it is handed out again; with an answer, the
-//! answer stands and is said degraded.
-
-use std::path::Path;
+//! own files, its prompt or its schema — or the refusal was incidental and it is handed out again;
+//! with an answer, the answer stands and is said degraded.
 
 use craft_agent::AgentReply;
 use craft_agent::opencode::stream::{Denial, said_once};
@@ -40,26 +38,18 @@ pub(super) fn no_answer(
 
 /// Whether a run with no answer whose tool uses `denials` the host refused could not look: none of
 /// its tool uses went through (`looked` false), or one refused was aimed at the task's own files —
-/// its prompt, its schema or the run's folder they lie in. Otherwise a refusal was incidental to
-/// why it gave none, and asked again it may answer.
+/// its prompt or its schema. Otherwise a refusal was incidental to why it gave none — another file
+/// of the run's folder too, such as the consumers list a lens is pointed at as extra context — and
+/// asked again it may answer.
 fn could_not_look(task: &Task, denials: &[Denial], looked: bool) -> bool {
     !looked || denials.iter().any(|d| aimed_at_own(task, &d.target))
 }
 
-/// Whether `target` — a path, a command or a pattern — names `task`'s prompt or schema, or the
-/// run's folder (`<run>/tasks/<id>.md`'s), which is never the file system's root.
+/// Whether `target` — a path, a command or a pattern — names `task`'s prompt or schema file.
 fn aimed_at_own(task: &Task, target: &str) -> bool {
-    let files = [&task.prompt_file, &task.schema_file].map(|p| p.display().to_string());
-    let run = task
-        .prompt_file
-        .parent()
-        .and_then(Path::parent)
-        .filter(|r| r.parent().is_some())
-        .map(|r| r.display().to_string());
-    files.iter().any(|f| target.contains(f.as_str()))
-        || run.is_some_and(|r| {
-            target == r || target.contains(&format!("{r}{}", std::path::MAIN_SEPARATOR))
-        })
+    [&task.prompt_file, &task.schema_file]
+        .iter()
+        .any(|f| target.contains(f.display().to_string().as_str()))
 }
 
 /// The degraded note of `task`, answered though the host refused it the tool uses `denials`, each
