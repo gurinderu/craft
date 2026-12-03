@@ -2,6 +2,7 @@ use clap::Parser;
 
 use super::*;
 use crate::run::RunArgs;
+use crate::run::rerun::driven;
 
 #[derive(Parser)]
 struct Cli {

@@ -37,7 +37,7 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
     // node #855).
     let mut saved = None;
-    let driven = crate::run::args::driven(&a.host);
+    let driven = crate::run::rerun::driven(&a.host);
     let (mut start, repo) = if let Some(dir) = &resume {
         let s = craft_audit::state::load(dir)?;
         saved = s.args.craft_root.map(PathBuf::from);

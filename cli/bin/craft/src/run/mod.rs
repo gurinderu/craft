@@ -6,7 +6,7 @@
 //! had nothing to review), 1 on one cut short or stopped, 2 on an argument or a host refused
 //! before anything ran.
 
-pub(crate) mod args;
+mod args;
 pub(crate) mod audit;
 #[cfg(test)]
 mod blocked_tests;
@@ -27,6 +27,7 @@ mod outcome;
 mod prepare;
 mod protocol;
 mod report;
+mod rerun;
 mod round;
 mod stepped;
 mod task;
@@ -50,12 +51,13 @@ use std::process::ExitCode;
 
 use crate::steps::StartArgs;
 use anyhow::Result;
-use args::{concurrency_of, driven, host_of, root_of};
+use args::{concurrency_of, host_of, root_of};
 use clap::ValueEnum;
 use drive::Driver;
 use events::{Event, Sink};
 use host::Host;
 use protocol::InProcess;
+use rerun::driven;
 use round::RoundCtx;
 
 /// The host CLI a review's tasks run in.
