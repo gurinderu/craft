@@ -13,6 +13,11 @@ use std::process::{Command, Output};
 use craft_review::filing::{StopCause, UNFINISHED};
 use serde_json::{Value, json};
 
+#[path = "recover/fence.rs"]
+mod fence;
+#[path = "recover/held.rs"]
+mod held;
+
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
         .arg("-C")

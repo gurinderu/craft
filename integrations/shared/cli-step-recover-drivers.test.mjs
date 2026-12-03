@@ -2,9 +2,12 @@
 // cli/bin/craft/src/recover/tests/parity.rs) fed through the driver that acts on it — the review's and the triage's
 // engines run end to end in the harness, their lost step recovered by that printed ending — and what each does with it
 // pinned: the ending it answers with, that no record is filed beside the binary's, and the words it answers in, each
-// read from the field of the printed ending the driver must read it from. A nested field the binary renames or
-// reshapes (a brief status's `stopped`, a step's `filing.lost`) leaves the driver acting on another ending, or its
-// words missing from the answer, and the case turns red.
+// read from the field of the printed ending the driver must read it from. The file's statuses are built by hand in
+// cli/bin/craft/src/recover/tests/parity/cases.rs, so a field the binary's own status renames reaches this file only
+// where a Rust test holds the hand-built shape to the real one: the held brief status is (cli/bin/craft/tests/recover/
+// held.rs, against a review the binary held on the usage limit), the other nested fields are not. A nested field the
+// file renames or reshapes (a brief status's `stopped`, a step's `filing.lost`) leaves the driver acting on another
+// ending, or its words missing from the answer, and the case turns red.
 import { afterAll, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

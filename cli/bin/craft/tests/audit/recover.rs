@@ -82,3 +82,34 @@ fn an_unfinished_pass_is_filed_incomplete_as_an_audit_for_the_cause_the_driver_s
         "{rec}"
     );
 }
+
+#[test]
+fn a_pass_recovered_stopped_refuses_a_plain_submit_and_goes_on_by_resume() {
+    let s = scratch(&["tool.py"]);
+    start(&s, &[]);
+    let run = s.run.display().to_string();
+    let got = ok(&craft(&s, &["audit", "recover", "--run", &run]));
+    assert_eq!(got["filed"]["filed"], json!(true), "{got}");
+    let state = std::fs::read(s.run.join("state.json")).unwrap();
+    let plain = craft(&s, &["audit", "submit", "--run", &run]);
+    let said = String::from_utf8_lossy(&plain.stderr);
+    assert!(!plain.status.success(), "{said}");
+    assert!(said.contains("was recovered as stopped"), "{said}");
+    assert!(
+        said.contains(&format!("`craft audit submit --run '{run}' --resume`")),
+        "the refusal names the audit's own resume: {said}"
+    );
+    assert_eq!(
+        std::fs::read(s.run.join("state.json")).unwrap(),
+        state,
+        "nothing taken"
+    );
+    let index = s.home.join(".craft/runs/index.jsonl");
+    let records = || std::fs::read_to_string(&index).unwrap().lines().count();
+    assert_eq!(records(), 1, "the INCOMPLETE record alone");
+    let resumed = submit(&s, &["--resume"]);
+    assert_ne!(resumed["done"], json!(true), "{resumed}");
+    assert!(!s.run.join("host-recovered-stop").exists(), "lifted");
+    submit(&s, &[]);
+    assert_eq!(records(), 1);
+}
