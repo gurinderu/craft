@@ -123,17 +123,4 @@ fn denied(task: &Task, denials: &[String], host: &Host) -> Outcome {
 }
 
 #[cfg(test)]
-#[path = "refused_tests/answered.rs"]
-mod answered_tests;
-#[cfg(test)]
-#[path = "refused_tests/could_not_look.rs"]
-mod could_not_look_tests;
-#[cfg(test)]
-#[path = "refused_tests/home.rs"]
-mod home_tests;
-#[cfg(test)]
-#[path = "refused_tests/incidental.rs"]
-mod incidental_tests;
-#[cfg(test)]
-#[path = "refused_tests/support.rs"]
-mod support;
+mod tests;

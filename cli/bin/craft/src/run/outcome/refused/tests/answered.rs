@@ -1,9 +1,8 @@
 //! A run that answered despite refusals, and how much of what it was refused is kept (realm
 //! @nick/craft, node #857).
 
-use super::super::tests::host;
-use super::super::*;
-use super::support::*;
+use super::super::super::tests::host;
+use super::*;
 use crate::run::HostKind;
 
 /// An answer given though the host refused some of the run's tool uses stands, and is said

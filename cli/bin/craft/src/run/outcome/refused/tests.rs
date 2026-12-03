@@ -1,4 +1,5 @@
-//! What the refusal tests share: a task laid out as the binary lays it, a refused run, a reply.
+//! The refusal tests, by what they judge, and what they share: a task laid out as the binary lays
+//! it, a refused run, a reply.
 
 use std::path::Path;
 
@@ -65,3 +66,8 @@ pub(super) fn reply(denials: &[&str]) -> AgentReply {
         identity: None,
     }
 }
+
+mod answered;
+mod could_not_look;
+mod home;
+mod incidental;

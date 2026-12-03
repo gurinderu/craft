@@ -1,9 +1,8 @@
 //! A run with no answer whose refusals were incidental: left unanswered, to be asked again (realm
 //! @nick/craft, node #857).
 
-use super::super::tests::host;
-use super::super::*;
-use super::support::*;
+use super::super::super::tests::host;
+use super::*;
 use crate::run::HostKind;
 
 /// A refusal of nothing the task needs, beside a look that went through, is incidental to why the

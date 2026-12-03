@@ -3,16 +3,22 @@
 
 use std::path::Path;
 
-use super::super::tests::host;
-use super::super::*;
-use super::support::*;
+use super::super::super::tests::host;
+use super::*;
 use crate::run::HostKind;
 
 /// Set in the child: the home it runs with.
 const CHILD: &str = "CRAFT_TEST_REFUSED_HOME";
-/// This test's full name, for the child to run it alone.
-const NAME: &str =
-    "run::outcome::refused::home_tests::a_refusal_of_the_tasks_own_file_from_home_could_not_look";
+/// This test's name.
+const TEST: &str = "a_refusal_of_the_tasks_own_file_from_home_could_not_look";
+
+/// This test's full name as the test binary lists it — its module's path past the crate's name — for
+/// the child to run it alone wherever the test moves.
+fn full_name() -> String {
+    let module = module_path!();
+    let path = module.split_once("::").map_or(module, |(_, rest)| rest);
+    format!("{path}::{TEST}")
+}
 
 #[test]
 fn a_refusal_of_the_tasks_own_file_from_home_could_not_look() {
@@ -22,7 +28,7 @@ fn a_refusal_of_the_tasks_own_file_from_home_could_not_look() {
     }
     let home = tempfile::tempdir().unwrap();
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", NAME, "--nocapture", "--test-threads=1"])
+        .args(["--exact", &full_name(), "--nocapture", "--test-threads=1"])
         .env(CHILD, home.path())
         .env("HOME", home.path())
         .output()
