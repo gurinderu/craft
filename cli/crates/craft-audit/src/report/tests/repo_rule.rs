@@ -6,16 +6,24 @@ use crate::report::verdict;
 fn ruled(sev: &str, tier: &str) -> Value {
     let mut f = settled(sev, tier);
     f["harmLevel"] = json!("repo-rule");
-    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no function over 60 lines"});
+    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no function over 60 lines", "form": true});
     f
 }
 
 #[test]
-fn a_broken_repository_rule_alone_never_blocks_an_audit() {
+fn a_broken_form_rule_alone_never_blocks_an_audit() {
     let v = |f: &[Value]| verdict(f, false, false);
     assert_eq!(v(&[ruled("High", "confirmed")]), "Warning");
     assert_eq!(v(&[ruled("Critical", "confirmed")]), "Warning");
     assert_eq!(v(&[ruled("High", "suspected")]), "Approve");
+    let mut reversible = ruled("High", "confirmed");
+    reversible["repoRule"] =
+        json!({"file": "AGENTS.md", "text": "every migration must be reversible"});
+    assert_eq!(
+        v(&[reversible]),
+        "Block",
+        "a rule of what the code must do still blocks"
+    );
     let mut outage = settled("High", "confirmed");
     outage["harmLevel"] = json!("outage");
     assert_eq!(v(&[ruled("High", "confirmed"), outage]), "Block");
@@ -26,7 +34,7 @@ fn a_broken_repository_rule_alone_never_blocks_an_audit() {
 }
 
 #[test]
-fn a_confirmed_broken_repository_rule_a_lens_rated_high_settles_the_audit_at_warning() {
+fn a_confirmed_broken_form_rule_a_lens_rated_high_settles_the_audit_at_warning() {
     use craft_step::{Model, TaskState};
 
     use super::{answered, state};

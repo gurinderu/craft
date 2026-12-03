@@ -32,7 +32,8 @@ const REPO_RULE: &str = include_str!(concat!(
 ));
 
 /// The review rules and harm cap every judging prompt of an audit carries, with the audit's own
-/// line: a broken repository rule at most Medium (realm @nick/craft, node #859).
+/// line: a broken form rule of the repository at most Medium, any other judged as usual (realm
+/// @nick/craft, node #876).
 ///
 /// # Errors
 /// When the review rules' content file is missing.

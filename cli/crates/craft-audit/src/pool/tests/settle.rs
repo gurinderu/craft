@@ -88,7 +88,7 @@ fn a_severity_rests_on_its_harm_alone_capped_to_what_its_level_allows() {
 fn ruled(sev: &str) -> Pooled {
     let mut f = finding(sev);
     f["harmLevel"] = json!("repo-rule");
-    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines"});
+    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines", "form": true});
     Pooled {
         profile: "rust".into(),
         finding: f,
@@ -134,5 +134,14 @@ fn a_confirmed_high_of_another_must_fix_harm_stays_high() {
     let mut f = ruled("High");
     f.finding["harmLevel"] = json!("security");
     let got = &settle(&[f], &[confirmed_as("security")])[0];
+    assert_eq!(got["severity"], "High", "{got}");
+}
+
+#[test]
+fn a_confirmed_high_breaking_a_rule_of_what_the_code_must_do_stays_high() {
+    let mut f = ruled("High");
+    f.finding["repoRule"] =
+        json!({"file": "AGENTS.md", "text": "every migration must be reversible"});
+    let got = &settle(&[f], &[confirmed_as("repo-rule")])[0];
     assert_eq!(got["severity"], "High", "{got}");
 }

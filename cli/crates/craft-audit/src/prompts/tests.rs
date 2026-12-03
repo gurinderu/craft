@@ -10,10 +10,9 @@ use crate::state::Task;
 mod dimension;
 mod rendered;
 
-/// What every judging prompt of an audit says of a broken repository rule (realm @nick/craft,
-/// node #859).
-const REPO_RULE_LINE: &str =
-    "allows at most Medium here, never High, and alone never blocks the audit";
+/// What every judging prompt of an audit says of a broken form rule of the repository, and the
+/// route of any other written rule (realm @nick/craft, node #876).
+const REPO_RULE_LINE: &str = "allows at most Medium here and alone never blocks the audit: name its `harmLevel` `repo-rule`, cite the rule in `repoRule` and set `repoRule.form` to true. Any other written rule — what the code must do, such as a migration that must be reversible or an input that must be validated — is judged as HARM says: `repo-rule` citing it in `repoRule` with `form` false or left out, and it may be High.";
 
 pub(super) fn ctx(root: Option<String>) -> PromptContext {
     PromptContext {
@@ -42,6 +41,18 @@ fn files() -> Vec<Tracked> {
             bytes: 2,
         },
     ]
+}
+
+#[test]
+fn a_cited_rule_may_say_it_is_a_form_rule_and_need_not() {
+    let schema = lens_schema().unwrap();
+    let rule = &schema["properties"]["findings"]["items"]["properties"]["repoRule"];
+    assert_eq!(rule["properties"]["form"]["type"], "boolean", "{rule}");
+    assert_eq!(
+        rule["required"],
+        serde_json::json!(["file", "text"]),
+        "{rule}"
+    );
 }
 
 #[test]
