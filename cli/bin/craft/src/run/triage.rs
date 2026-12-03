@@ -184,7 +184,7 @@ fn a_native_triage_submit_waits_for_the_run_s_lock() {
 #[cfg(test)]
 #[test]
 fn a_native_triage_submit_refuses_a_run_a_recovery_marked_stopped() {
-    super::locked_tests::refuses_a_marked_run(|run, said| {
+    super::marked_tests::refuses_a_marked_run(super::marked_tests::triage, |run, said| {
         InProcess { start: None }.submit(run, said)
     });
 }

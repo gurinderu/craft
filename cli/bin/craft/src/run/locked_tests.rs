@@ -51,36 +51,6 @@ pub(crate) fn waits_for_the_lock<T: Send + 'static>(
     );
 }
 
-/// A plain native `submit` on a run a recovery marked stopped is refused before the kind's step
-/// takes anything, the state left as it was; a resume goes on to the kind's step.
-pub(crate) fn refuses_a_marked_run(
-    submit: impl Fn(&Path, &Said) -> anyhow::Result<serde_json::Value>,
-) {
-    use crate::observed::fence::Refused;
-    let run = tempfile::tempdir().unwrap();
-    let state = run.path().join("state.json");
-    std::fs::write(
-        &state,
-        "{\n  \"version\": 1,\n  \"recoveredStop\": true\n}\n",
-    )
-    .unwrap();
-    let before = std::fs::read(&state).unwrap();
-    let e = submit(run.path(), &Said::default()).unwrap_err();
-    let refused = e.downcast_ref::<Refused>();
-    assert!(refused.is_some_and(|r| r.0 == run.path()), "{e:#}");
-    assert_eq!(std::fs::read(&state).unwrap(), before, "nothing was taken");
-    let resume = Said {
-        resume: true,
-        ..Said::default()
-    };
-    if let Err(e) = submit(run.path(), &resume) {
-        assert!(
-            e.downcast_ref::<Refused>().is_none(),
-            "a resume goes on: {e:#}"
-        );
-    }
-}
-
 fn review() -> InProcess {
     #[derive(clap::Parser)]
     struct Started {
@@ -120,7 +90,9 @@ fn the_claude_code_driver_s_comment_waits_for_the_run_s_lock() {
 #[test]
 fn a_native_review_submit_refuses_a_run_a_recovery_marked_stopped() {
     let p = review();
-    refuses_a_marked_run(|run, said| p.submit(run, said));
+    super::marked_tests::refuses_a_marked_run(super::marked_tests::review, |run, said| {
+        p.submit(run, said)
+    });
 }
 
 #[test]

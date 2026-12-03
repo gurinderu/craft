@@ -229,5 +229,7 @@ fn a_native_audit_submit_refuses_a_run_a_recovery_marked_stopped() {
         run_dir_given: false,
         craft_root: PathBuf::new(),
     };
-    super::locked_tests::refuses_a_marked_run(|run, said| proto.submit(run, said));
+    super::marked_tests::refuses_a_marked_run(super::marked_tests::audit, |run, said| {
+        proto.submit(run, said)
+    });
 }

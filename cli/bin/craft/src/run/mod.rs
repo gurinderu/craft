@@ -22,6 +22,8 @@ mod host;
 mod limit;
 #[cfg(test)]
 pub(crate) mod locked_tests;
+#[cfg(test)]
+mod marked_tests;
 mod models;
 mod monitor;
 mod opencode;
