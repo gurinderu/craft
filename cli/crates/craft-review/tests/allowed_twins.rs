@@ -1,7 +1,8 @@
-//! A name two of the session project's agent files declare, one read-only and one that can edit,
-//! under the reviewer's allowed list (realm @nick/craft, node #844): which of the two the host runs
-//! is not known, so it is never handed out — neither by the list's check nor by discovery beside it
-//! on a light pass, `--all-lenses` or not — and is said with why.
+//! A name two of the session project's agent files declare, one read-only and one that can edit
+//! (realm @nick/craft, node #844): which of the two the host runs is not known, so it is never
+//! handed out — not by the allowed list's check, not by discovery beside it on a light pass under
+//! `--all-lenses` (the one way discovery runs under a list), and not by discovery without a list.
+//! Under a list it is said with why; without one, as discovery says any agent it does not pick.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers of these tests fail loudly, like the tests they serve"
@@ -30,10 +31,22 @@ fn twins(repo: &Path, name: &str) {
 /// A light run over a Rust change under `listed`, the project declaring `foo` twice, `--all-lenses`
 /// as `widened`: its directory and the step after the scout.
 fn light(out: &Path, listed: &[&str], widened: bool) -> (tempfile::TempDir, PathBuf, Value) {
+    light_with(out, Some(listed), widened, twins)
+}
+
+/// A light run over a Rust change under `listed` (none: no list), the project's agent files laid
+/// by `declared` for `foo`, `--all-lenses` as `widened`: its directory and the step after the
+/// scout.
+fn light_with(
+    out: &Path,
+    listed: Option<&[&str]>,
+    widened: bool,
+    declared: fn(&Path, &str),
+) -> (tempfile::TempDir, PathBuf, Value) {
     let repo = fixture(true);
-    twins(repo.path(), "foo");
+    declared(repo.path(), "foo");
     let session = repo.path().to_path_buf();
-    let (run, s) = start(repo.path(), out, Some(listed), |o| StartOptions {
+    let (run, s) = start(repo.path(), out, listed, |o| StartOptions {
         session: Some(session),
         all_lenses: widened,
         light: true,
@@ -91,4 +104,20 @@ fn all_lenses_on_a_light_pass_does_not_hand_out_a_discovered_reviewer_one_twin_l
         report.contains("- foo could not run: the agent `foo` can edit files (discovered, not named, so no coverage gap)."),
         "{report}"
     );
+}
+
+#[test]
+fn without_a_list_discovery_does_not_hand_out_a_reviewer_one_twin_lets_edit() {
+    let out = tempfile::tempdir().unwrap();
+    let (_repo, run, s) = light_with(out.path(), None, false, twins);
+    assert!(!handed_out(&s, "foo"), "discovery handed it out: {s}");
+    let (_, report) = finish(&run, s);
+    assert!(!report.contains("can edit files"), "{report}");
+}
+
+#[test]
+fn without_a_list_discovery_hands_out_a_reviewer_with_one_read_only_file() {
+    let out = tempfile::tempdir().unwrap();
+    let (_repo, _run, s) = light_with(out.path(), None, false, declare);
+    assert!(handed_out(&s, "foo"), "{s}");
 }

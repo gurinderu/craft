@@ -56,12 +56,26 @@ pub(crate) fn declared(session: &Path, repo: &Path) -> Option<Vec<Definition>> {
     Some(read_definitions(&root.join(".claude").join("agents")))
 }
 
+/// What discovery chose among the session project's agents.
+#[derive(Debug, Default)]
+pub(crate) struct Chosen {
+    /// The reviewing agents it picked.
+    pub agents: Vec<String>,
+    /// What it read, said when it picked none.
+    pub read: String,
+    /// Those it would have picked but for another agent file of their name that can edit.
+    pub editing: Vec<String>,
+}
+
 /// The reviewing agents discovery chooses among `declared`, and what it read when it chose none.
-pub(crate) fn chosen(declared: Option<&[Definition]>) -> (Vec<String>, String) {
+pub(crate) fn chosen(declared: Option<&[Definition]>) -> Chosen {
     let Some(defs) = declared else {
-        return (Vec::new(), DISCOVERY_SKIPPED.into());
+        return Chosen {
+            read: DISCOVERY_SKIPPED.into(),
+            ..Chosen::default()
+        };
     };
-    let agents = pick_reviewers(defs);
+    let (agents, editing) = reviewers(defs);
     let read = if defs.is_empty() {
         "the session's project declares no agent under .claude/agents".to_owned()
     } else {
@@ -70,7 +84,11 @@ pub(crate) fn chosen(declared: Option<&[Definition]>) -> (Vec<String>, String) {
             defs.len()
         )
     };
-    (agents, read)
+    Chosen {
+        agents,
+        read,
+        editing,
+    }
 }
 
 /// Whether `repo` is the session's project: the same directory, or one git common dir.
@@ -86,22 +104,46 @@ fn applies(session: &Path, repo: &Path) -> bool {
     }
 }
 
-/// The agents among `defs` that review and do not edit, each once.
+/// The agents among `defs` that review and do not edit, each once: none of whose name another
+/// file can edit ([`name_edits`]).
 #[must_use]
 pub fn pick_reviewers(defs: &[Definition]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for d in defs {
-        let duty = unnegated(&d.description);
-        let picked = agent_type_form(&d.name)
-            && !d.name.to_lowercase().starts_with("craft:")
-            && has_word(&duty, REVIEW_WORDS)
-            && !edits(&duty)
-            && !may_edit(&d.tools, &d.disallowed);
-        if picked && !out.contains(&d.name) {
+    reviewers(defs).0
+}
+
+/// The agents among `defs` whose file reviews and does not edit, each once: those no file of that
+/// name can edit, then those one can.
+fn reviewers(defs: &[Definition]) -> (Vec<String>, Vec<String>) {
+    let (mut picked, mut editing) = (Vec::new(), Vec::new());
+    for d in defs.iter().filter(|d| reviews(d)) {
+        let out = if name_edits(defs, &d.name) {
+            &mut editing
+        } else {
+            &mut picked
+        };
+        if !out.contains(&d.name) {
             out.push(d.name.clone());
         }
     }
-    out
+    (picked, editing)
+}
+
+/// Whether the file `d` describes a reviewer that does not edit and holds no edit tool.
+fn reviews(d: &Definition) -> bool {
+    let duty = unnegated(&d.description);
+    agent_type_form(&d.name)
+        && !d.name.to_lowercase().starts_with("craft:")
+        && has_word(&duty, REVIEW_WORDS)
+        && !edits(&duty)
+        && !may_edit(&d.tools, &d.disallowed)
+}
+
+/// Whether an agent file among `defs` that names `name` can edit: which of two files of one name
+/// the host runs is not known, so one is enough to keep the name from running as a reviewer
+/// (realm @nick/craft, node #844).
+pub(crate) fn name_edits(defs: &[Definition], name: &str) -> bool {
+    defs.iter()
+        .any(|d| d.name == name && may_edit(&d.tools, &d.disallowed))
 }
 
 /// The words of `s`, lower-cased, as `\b` bounds them: runs of letters, digits and `_`.

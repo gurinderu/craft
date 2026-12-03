@@ -3,7 +3,7 @@
 //! project, are the ones that run; it cuts the rest, and they run alone when no part has a lens to
 //! run beside.
 
-use super::discover::may_edit;
+use super::discover::name_edits;
 use super::{DISCOVERY_SKIPPED, Definition, Extra, Failed, How};
 use crate::composition::allow::{Allowed, EXTRA};
 use crate::state::RunState;
@@ -101,29 +101,16 @@ pub(crate) fn discovered(extra: &mut Extra, found: Vec<String>, read: String) {
     extra.discovery = read;
 }
 
-/// Of the reviewers discovery chose among `declared`, `found`, those that may run under the
-/// reviewer's allowed list: each passes the check a listed one does ([`refusal`]), so a name one
-/// read-only file gives discovery while another of that name can edit is never handed out — nor
-/// put back where the list's check refused it — and is said with why, once (realm @nick/craft, node
-/// #844).
-pub(crate) fn checked(
-    extra: &mut Extra,
-    found: Vec<String>,
-    declared: Option<&[Definition]>,
-) -> Vec<String> {
-    let defs = declared.unwrap_or_default();
-    let mut kept = Vec::new();
-    for a in found {
-        match refusal(defs, &a) {
-            None => kept.push(a),
-            Some(why) => {
-                if !extra.failed.iter().any(|f| f.agent == a) {
-                    extra.failed.push(Failed { agent: a, why });
-                }
-            }
+/// The reviewers discovery would have picked but for another agent file of their name that can
+/// edit, `editing`, said under the reviewer's allowed list with why, each once: one the list's own
+/// check refused already is not said again (realm @nick/craft, node #844).
+pub(crate) fn editing(extra: &mut Extra, editing: Vec<String>) {
+    for agent in editing {
+        if !extra.failed.iter().any(|f| f.agent == agent) {
+            let why = can_edit(&agent);
+            extra.failed.push(Failed { agent, why });
         }
     }
-    kept
 }
 
 /// The reviewers the allowed list names, kept to those whose agent file the session's project
@@ -148,13 +135,15 @@ pub(crate) fn seek(extra: &mut Extra, declared: Option<&[Definition]>) {
 /// Why the agent `name` may not run as a reviewer among `defs`: no agent file names it, or one that
 /// does can edit — which of two files of one name the host runs is not known; none when it may.
 fn refusal(defs: &[Definition], name: &str) -> Option<String> {
-    let mut named = defs.iter().filter(|d| d.name == name).peekable();
-    if named.peek().is_none() {
+    if !defs.iter().any(|d| d.name == name) {
         return Some(format!("no agent file `{name}` under .claude/agents"));
     }
-    named
-        .any(|d| may_edit(&d.tools, &d.disallowed))
-        .then(|| format!("the agent `{name}` can edit files"))
+    name_edits(defs, name).then(|| can_edit(name))
+}
+
+/// Why the agent `name` may not run as a reviewer when a file of its name can edit.
+fn can_edit(name: &str) -> String {
+    format!("the agent `{name}` can edit files")
 }
 
 /// Whether the reviewers the reviewer's allowed list names are still to be reached with no lens

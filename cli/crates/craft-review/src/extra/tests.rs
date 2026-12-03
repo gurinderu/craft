@@ -57,6 +57,20 @@ fn reviewers_are_those_that_review_and_cannot_edit() {
 }
 
 #[test]
+fn a_reviewer_another_file_of_its_name_lets_edit_is_not_picked() {
+    let read_only = def("foo", "Reviews code.", "Read", "");
+    let editing = def("foo", "Mechanical execution.", "Read, Edit", "");
+    let other = def("bar", "Reviews code.", "Read", "");
+    let both = [read_only.clone(), editing.clone(), other.clone()];
+    assert_eq!(pick_reviewers(&both), ["bar"]);
+    assert_eq!(
+        pick_reviewers(&[editing, read_only.clone()]),
+        [] as [&str; 0]
+    );
+    assert_eq!(pick_reviewers(&[read_only.clone(), read_only]), ["foo"]);
+}
+
+#[test]
 fn frontmatter_reads_scalars_blocks_and_lists() {
     let text = "---\nname: \"team.rev\"\ndescription: >\n  Reviews the change,\n  read-only.\ntools:\n  - Read\n  - Grep\ndisallowedTools: [Edit, 'Write']\nmodel: opus\n---\nBody: not read.\n";
     let d = parse_definition(text, "file");
@@ -78,7 +92,8 @@ fn frontmatter_reads_scalars_blocks_and_lists() {
 
 /// What discovery chooses in the session's project `session` for a review of `repo`.
 fn discover(session: &std::path::Path, repo: &std::path::Path) -> (Vec<String>, String) {
-    chosen(declared(session, repo).as_deref())
+    let c = chosen(declared(session, repo).as_deref());
+    (c.agents, c.read)
 }
 
 #[test]

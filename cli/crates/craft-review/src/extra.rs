@@ -20,7 +20,7 @@ mod taken;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use allowed::{allow, alone, checked, cut, discovered, seek};
+pub(crate) use allowed::{allow, alone, cut, discovered, editing, seek};
 pub use discover::{DISCOVERY_SKIPPED, may_edit, pick_reviewers};
 pub(crate) use discover::{chosen, declared};
 pub(crate) use dispatch::tasks;

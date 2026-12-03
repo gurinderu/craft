@@ -58,12 +58,13 @@ pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) 
     if !discovering {
         return;
     }
-    let (mut agents, read) = extra::chosen(declared.as_deref());
-    // Under the list, what discovery chose passes the check the list's own names do.
+    let chosen = extra::chosen(declared.as_deref());
+    // Under the list, a reviewer discovery left out for a file of its name that can edit is said
+    // with why, as the list's own check says it; without one, as any agent discovery leaves out.
     if allowed.is_some() {
-        agents = extra::checked(&mut run.extra, agents, declared.as_deref());
+        extra::editing(&mut run.extra, chosen.editing);
     }
-    extra::discovered(&mut run.extra, agents, read);
+    extra::discovered(&mut run.extra, chosen.agents, chosen.read);
     // Under `--all-lenses` what discovery chose is named where the list would cut it.
     if let Some(a) = allowed.as_ref().filter(|a| a.widened) {
         extra::cut(&mut run.extra, a);
