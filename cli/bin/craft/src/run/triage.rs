@@ -77,6 +77,14 @@ impl Protocol for InProcess {
     fn unfinished(&self, _run: &Path, _not_run: &[&str]) -> Option<Vec<String>> {
         None
     }
+
+    fn refiled(&self, run: &Path) -> super::refiled::Refiled {
+        super::refiled::refiled(
+            crate::unfinished::Kind::Triage,
+            run,
+            &crate::filing_worker::BoundedWriter,
+        )
+    }
 }
 
 /// A refusal before anything ran: its answer and the last event, exit 2.

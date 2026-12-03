@@ -180,6 +180,10 @@ impl Protocol for Fake {
         self.filed.borrow_mut().push(not_run.join(" | "));
         Some(Vec::new())
     }
+
+    fn refiled(&self, _run: &Path) -> super::refiled::Refiled {
+        panic!("no submit of this fake is refused")
+    }
 }
 
 /// The stand-in host CLI's script: `read` puts the task's prompt in `$input`, `answer` answers.
@@ -273,11 +277,11 @@ impl Bench {
         Fake::new(&self.path("run"), tasks)
     }
 
-    async fn drive(&self, fake: &impl Protocol) -> Answer {
+    async fn drive<P: Protocol>(&self, fake: &P) -> Answer {
         self.drive_from(fake, None).await
     }
 
-    async fn drive_from(&self, fake: &impl Protocol, resume: Option<&Path>) -> Answer {
+    async fn drive_from<P: Protocol>(&self, fake: &P, resume: Option<&Path>) -> Answer {
         let models: ModelTable = [("opus".to_owned(), "big".to_owned())]
             .into_iter()
             .collect();
@@ -291,8 +295,10 @@ impl Bench {
             delegate: self.delegate.clone(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));
+        // The kind's own command, as each kind's run names it.
+        let name = <P::Life as super::protocol::Lifecycle>::NAME;
         let again = |run: &str| {
-            format!("this command again, `craft review run --backend codex --run '{run}'`")
+            format!("this command again, `craft {name} run --backend codex --run '{run}'`")
         };
         let round = RoundCtx {
             host: &host,

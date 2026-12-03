@@ -256,7 +256,13 @@ async fn rounds<P: Protocol>(
                 // run, taken once by the resume (or the recovery's refiling) that comes next.
                 keep(d, run, &said.0.degraded);
                 if let Some(refused) = e.downcast_ref::<Refused>() {
-                    return Ending::Refused(refused.to_string());
+                    // The recovery that marked the run may not have filed its stop: filed again,
+                    // once.
+                    let filed = d.proto.refiled(run);
+                    for line in filed.lost {
+                        r.lost.note_line(line, &|l| d.log(l));
+                    }
+                    return Ending::Refused(refused.to_string(), filed.line);
                 }
                 return recovered(d, run, &format!("{e:#}"), r);
             }

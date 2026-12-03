@@ -112,6 +112,14 @@ impl Protocol for InProcess {
     fn unfinished(&self, _run: &Path, _not_run: &[&str]) -> Option<Vec<String>> {
         None
     }
+
+    fn refiled(&self, run: &Path) -> super::refiled::Refiled {
+        super::refiled::refiled(
+            crate::unfinished::Kind::Audit,
+            run,
+            &crate::filing_worker::BoundedWriter,
+        )
+    }
 }
 
 /// The last event: the finished step's verdict and report when it established them.
