@@ -51,6 +51,17 @@ fn the_architecture_dimension_rates_a_broken_repository_rule_at_most_medium() {
 }
 
 #[test]
+fn the_rust_security_dimension_rates_a_denied_license_by_its_own_harm_not_as_a_repo_rule() {
+    let p = dimension_prompt(&ctx(None), &state(Dimensions::default()), "rust-security").unwrap();
+    assert!(
+        p.contains("A license the project's policy denies (its `deny.toml`, or a policy it writes down) is no form rule of the repository and no `repo-rule` finding"),
+        "{p}"
+    );
+    assert!(p.contains("`harmLevel` `irreversible`"), "{p}");
+    assert!(!p.contains("denies breaks a repository rule"), "{p}");
+}
+
+#[test]
 fn the_scope_counts_files_by_profile_and_names_their_directories() {
     let p = dimension_prompt(&ctx(None), &state(Dimensions::default()), "duplication").unwrap();
     assert!(p.contains("2 file(s): rust 1, general 1"), "{p}");
