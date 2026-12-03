@@ -225,10 +225,20 @@ pub(crate) fn outcome_of(
         Err(AgentError::Denied {
             denials,
             looked,
+            cwd,
             stderr,
             stdout,
-            ..
-        }) => refused::no_answer(task, (&denials, looked), (&stderr, &stdout), host),
+        }) => refused::no_answer(
+            task,
+            &refused::Refusal {
+                denials: &denials,
+                looked,
+                cwd: &cwd,
+                stderr: &stderr,
+                stdout: &stdout,
+            },
+            host,
+        ),
         Err(AgentError::NoAnswer { stderr, stdout }) => Outcome::Unanswered {
             why: format!("{} gave no answer: {}", host.name(), tail(&stderr, &stdout)),
             said: last_line(&stderr),

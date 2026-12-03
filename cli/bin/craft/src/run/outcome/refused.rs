@@ -3,69 +3,100 @@
 //! own files, its prompt or its schema — or the refusal was incidental and it is handed out again;
 //! with an answer, the answer stands and is said degraded.
 
+mod own;
+
+use std::path::{Path, PathBuf};
+
 use craft_agent::AgentReply;
-use craft_agent::opencode::stream::{Denial, said_once};
+use craft_agent::opencode::stream::{Denial, each_once, said_once};
 use craft_review::blocked;
 
 use super::super::host::Host;
 use super::super::task::Task;
 use super::{Outcome, last_line, one_line, tail, write_answer};
 
-/// The outcome of `task`'s run that gave no answer after the host refused it `denials`; `looked`,
-/// another of its tool uses went through; `said`, its stderr and reply text.
-pub(super) fn no_answer(
-    task: &Task,
-    (denials, looked): (&[Denial], bool),
-    (stderr, stdout): (&str, &str),
-    host: &Host,
-) -> Outcome {
-    let said = said_once(denials);
-    if could_not_look(task, denials, looked) {
+/// How many characters of one refused tool use a note keeps.
+const KEPT: usize = 200;
+/// How many refused tool uses a note lists.
+const LISTED: usize = 10;
+
+/// A run that gave no answer after the host refused it `denials`: `looked`, another of its tool
+/// uses went through; `cwd`, where they ran; `stderr` and `stdout`, what it said.
+pub(super) struct Refusal<'a> {
+    pub(super) denials: &'a [Denial],
+    pub(super) looked: bool,
+    pub(super) cwd: &'a Path,
+    pub(super) stderr: &'a str,
+    pub(super) stdout: &'a str,
+}
+
+/// The outcome of `task`'s run that gave no answer after the host refused it.
+pub(super) fn no_answer(task: &Task, r: &Refusal<'_>, host: &Host) -> Outcome {
+    let said = listed(&said_once(r.denials));
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if could_not_look(task, r, home.as_deref()) {
         return denied(task, &said, host);
     }
+    let refused = said.join("; ");
+    // opencode writes nothing on stderr: the refusal is then the words it gave no answer with.
+    let words =
+        || last_line(r.stderr).or_else(|| one_line(&format!("{} refused {refused}", host.name())));
     Outcome::Unanswered {
         why: format!(
-            "{} gave no answer: {}; it also refused {}, none of them the task's own files",
+            "{} gave no answer: {}; it also refused {refused}, none of them the task's own files",
             host.name(),
-            tail(stderr, stdout),
-            said.join("; ")
+            tail(r.stderr, r.stdout),
         ),
-        said: last_line(stderr),
+        said: words(),
         // Its stdout is the agent's reply text, not why it gave none.
-        wrote: last_line(stderr),
+        wrote: words(),
     }
 }
 
-/// Whether a run with no answer whose tool uses `denials` the host refused could not look: none of
-/// its tool uses went through (`looked` false), or one refused was aimed at the task's own files —
-/// its prompt or its schema. Otherwise a refusal was incidental to why it gave none — another file
-/// of the run's folder too, such as the consumers list a lens is pointed at as extra context — and
-/// asked again it may answer.
-fn could_not_look(task: &Task, denials: &[Denial], looked: bool) -> bool {
-    !looked || denials.iter().any(|d| aimed_at_own(task, &d.target))
+/// Whether a run with no answer could not look: none of its tool uses went through, or one refused
+/// was aimed at the task's own files ([`own::Own`]). Otherwise a refusal was incidental to why it
+/// gave none — another file of the run's folder too, such as the consumers list a lens is pointed
+/// at as extra context, or the folder itself — and asked again it may answer.
+fn could_not_look(task: &Task, r: &Refusal<'_>, home: Option<&Path>) -> bool {
+    if !r.looked {
+        return true;
+    }
+    let own = own::Own::of(task);
+    r.denials
+        .iter()
+        .any(|d| own.named_in(&d.target, r.cwd, home))
 }
 
-/// Whether `target` — a path, a command or a pattern — names `task`'s prompt or schema file.
-fn aimed_at_own(task: &Task, target: &str) -> bool {
-    [&task.prompt_file, &task.schema_file]
-        .iter()
-        .any(|f| target.contains(f.display().to_string().as_str()))
+/// `text` as one line, cut to [`KEPT`] characters with an ellipsis.
+fn kept(text: &str) -> String {
+    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() <= KEPT {
+        return one;
+    }
+    let mut cut: String = one.chars().take(KEPT).collect();
+    cut.push('…');
+    cut
+}
+
+/// `refusals` each [`kept`], the first [`LISTED`] of them and how many more.
+fn listed(refusals: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = refusals.iter().take(LISTED).map(|r| kept(r)).collect();
+    let more = refusals.len().saturating_sub(LISTED);
+    if more > 0 {
+        out.push(format!("and {more} more"));
+    }
+    out
 }
 
 /// The degraded note of `task`, answered though the host refused it the tool uses `denials`, each
-/// named once.
+/// named once and [`kept`], [`LISTED`] of them.
 pub(super) fn refused_note(task: &Task, denials: &[String], host: &Host) -> String {
-    let mut once: Vec<&str> = Vec::new();
-    for d in denials {
-        if !once.contains(&d.as_str()) {
-            once.push(d);
-        }
-    }
+    let once = each_once(denials.iter().map(|d| kept(d)));
     format!(
         "task {}: {} refused it {} and it answered anyway — its answer may rest on less than its task asked it to read.",
         task.label,
         host.name(),
-        once.join(", ")
+        listed(&once).join(", ")
     )
 }
 
@@ -97,3 +128,7 @@ fn denied(task: &Task, denials: &[String], host: &Host) -> Outcome {
         wrote: one_line(&what),
     }
 }
+
+#[cfg(test)]
+#[path = "refused_tests.rs"]
+mod tests;

@@ -143,10 +143,16 @@ fn pi_prompt_file(task: &Task, prompt: &str, root: &Path) -> Result<PathBuf, Str
     if spelled == prompt {
         return Ok(task.prompt_file.clone());
     }
-    let file = task.prompt_file.with_extension("pi.md");
+    let file = prompt_copy(&task.prompt_file);
     std::fs::write(&file, spelled)
         .map_err(|e| format!("{} could not be written: {e}", file.display()))?;
     Ok(file)
+}
+
+/// Where [`pi_prompt_file`] writes its copy of the prompt file `prompt_file`: the task's own file
+/// too, which its agent is pointed at in place of the prompt file.
+pub(crate) fn prompt_copy(prompt_file: &Path) -> PathBuf {
+    prompt_file.with_extension("pi.md")
 }
 
 /// The message a pi or opencode task is given: the agent's body, if any, then the task, which reads its prompt
