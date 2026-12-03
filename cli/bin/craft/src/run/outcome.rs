@@ -8,6 +8,7 @@
 use craft_agent::{AgentError, AgentReply};
 use craft_review::blocked;
 
+use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
 use super::task::Task;
@@ -23,7 +24,8 @@ pub(crate) enum Outcome {
     Login(String),
     /// Why the process a delegated run hands its tasks to stopped answering (delegate.rs).
     Gone(String),
-    /// `said`: the last line the process wrote on stderr, when it wrote one. `wrote`: what the
+    /// `said`: the last line the process wrote — on stderr, or, when it gave no answer, where its
+    /// words are ([`last_words`]) — when it wrote one. `wrote`: what the
     /// agent's process said of why it gave no answer, as one line — its last error event, else its
     /// last stderr line; a delegated task's runtime error — never craft's own reason, `None` when
     /// it said nothing — for the stop on a round that died whole (realm @nick/craft, node #666).
@@ -60,6 +62,17 @@ fn last_line(text: &str) -> Option<String> {
         .map(str::trim)
         .rfind(|l| !l.is_empty())
         .map(|l| l.chars().take(300).collect())
+}
+
+/// What a process that exited cleanly with no answer last said, for the run's summary: an opencode
+/// task's stdout is its agent's reply text (`opencode run` read from its stream, a delegated child's
+/// text), where its words are, its stderr only opencode's own log; another host's stdout is its own
+/// stream, so its stderr (realm @nick/craft, node #858).
+fn last_words(host: &Host, stderr: &str, stdout: &str) -> Option<String> {
+    match host.kind {
+        HostKind::OpenCode => last_line(stdout).or_else(|| last_line(stderr)),
+        HostKind::Codex | HostKind::Pi => last_line(stderr),
+    }
 }
 
 /// The last lines of what a process said, as one line.
@@ -205,8 +218,8 @@ pub(crate) fn outcome_of(
         }
         Err(AgentError::NoAnswer { stderr, stdout }) => Outcome::Unanswered {
             why: format!("{} gave no answer: {}", host.name(), tail(&stderr, &stdout)),
-            said: last_line(&stderr),
-            // Its stdout is the agent's reply text, not why it gave none.
+            said: last_words(host, &stderr, &stdout),
+            // The binary is told only stderr: the reply text is not why it gave none (#666).
             wrote: last_line(&stderr),
         },
         Err(e) => {

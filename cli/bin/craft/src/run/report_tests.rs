@@ -71,14 +71,32 @@ fn only_work_cut_short_counts_as_incomplete() {
 
 #[test]
 fn the_agents_said_section_names_the_most_frequent_three() {
-    assert_eq!(said_section(&HashMap::new()), "");
+    let none = HashMap::new();
+    assert_eq!(said_section(&none, &none), "");
     let said: HashMap<String, u64> = [("a `x`", 1), ("b", 3), ("c", 2), ("d", 1)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
         .collect();
     assert_eq!(
-        said_section(&said),
+        said_section(&said, &none),
         "## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n- 3 task(s): `b`\n- 2 task(s): `c`\n- 1 task(s): `a 'x'`"
+    );
+}
+
+/// A task that answered it could not look is named apart, never among the tasks that gave no
+/// answer (realm @nick/craft, node #858).
+#[test]
+fn the_agents_said_section_names_the_tasks_that_could_not_look_apart() {
+    let none = HashMap::new();
+    let blocked: HashMap<String, u64> = [("cargo-audit not installed".to_owned(), 1)].into();
+    assert_eq!(
+        said_section(&none, &blocked),
+        "## What the agents said\n\nThe tasks that answered they could not look said:\n\n- 1 task(s): `cargo-audit not installed`"
+    );
+    let said: HashMap<String, u64> = [("Then I'll carry out the brief.".to_owned(), 3)].into();
+    assert_eq!(
+        said_section(&said, &blocked),
+        "## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n- 3 task(s): `Then I'll carry out the brief.`\n\nThe tasks that answered they could not look said:\n\n- 1 task(s): `cargo-audit not installed`"
     );
 }
 

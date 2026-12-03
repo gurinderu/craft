@@ -81,7 +81,7 @@ fn finished<P: Protocol>(
                     "\n\nTo read what it left: {}.",
                     (d.again)(text(&step, "run"))
                 ));
-                let said = said_section(&r.said);
+                let said = said_section(&r.said, &r.blocked);
                 if !said.is_empty() {
                     body.push_str(&format!("\n\n{said}"));
                 }

@@ -131,7 +131,7 @@ pub(crate) fn incomplete<P: Protocol>(
     Answer {
         text: format!(
             "{title} incomplete: {why}.\n\n{hint}\n\n{none}\n{}{}",
-            said_section(&r.said),
+            said_section(&r.said, &r.blocked),
             r.lost.section()
         ),
         finished: false,

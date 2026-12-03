@@ -102,7 +102,7 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
         Ending::Finished(step) => {
             let cut = cut_short(text(&step, "verdict"));
             let said = if cut || r.all_died {
-                said_section(&r.said)
+                said_section(&r.said, &r.blocked)
             } else {
                 String::new()
             };
@@ -119,7 +119,10 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             r.lost.note("the run record", &why, &log);
             let answer = stopped_answer(&format!("review lost the run's last step: {why}"));
             Answer {
-                text: with_notes(&answer, &[said_section(&r.said), r.lost.section()]),
+                text: with_notes(
+                    &answer,
+                    &[said_section(&r.said, &r.blocked), r.lost.section()],
+                ),
                 finished: false,
                 step: None,
                 run,
@@ -137,7 +140,7 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             Answer {
                 text: with_notes(
                     &stopped_answer(&why),
-                    &[said_section(&r.said), r.lost.section()],
+                    &[said_section(&r.said, &r.blocked), r.lost.section()],
                 ),
                 finished: false,
                 step: None,

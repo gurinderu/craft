@@ -175,12 +175,8 @@ pub(crate) fn cut_short(verdict: &str) -> bool {
 /// How many distinct error lines the section names.
 const SAID_SHOWN: usize = 3;
 
-/// What the run's dead agents last wrote: the distinct lines, the most frequent first, at most
-/// three, each with its count; "" when none was heard.
-pub(crate) fn said_section(said: &HashMap<String, u64>) -> String {
-    if said.is_empty() {
-        return String::new();
-    }
+/// The distinct lines of `said`, the most frequent first, at most three, each with its count.
+fn said_rows(said: &HashMap<String, u64>) -> String {
     let mut lines: Vec<(&String, &u64)> = said.iter().collect();
     lines.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     let rows: Vec<String> = lines
@@ -188,10 +184,24 @@ pub(crate) fn said_section(said: &HashMap<String, u64>) -> String {
         .take(SAID_SHOWN)
         .map(|(line, n)| format!("- {n} task(s): `{}`", line.replace('`', "'")))
         .collect();
-    format!(
-        "## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n{}",
-        rows.join("\n")
-    )
+    rows.join("\n")
+}
+
+/// What the run's dead agents last wrote, and apart from them why the agents that answered they
+/// could not look could not (realm @nick/craft, node #858); "" when none was heard.
+pub(crate) fn said_section(said: &HashMap<String, u64>, blocked: &HashMap<String, u64>) -> String {
+    let parts: Vec<String> = [
+        ("The tasks that gave no answer last wrote", said),
+        ("The tasks that answered they could not look said", blocked),
+    ]
+    .into_iter()
+    .filter(|(_, lines)| !lines.is_empty())
+    .map(|(title, lines)| format!("{title}:\n\n{}", said_rows(lines)))
+    .collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!("## What the agents said\n\n{}", parts.join("\n\n"))
 }
 
 #[cfg(test)]
