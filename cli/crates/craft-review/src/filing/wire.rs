@@ -79,7 +79,8 @@ pub(super) struct RecordAsked<'a> {
     pub(super) output_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) output_tokens_scope: Option<&'a str>,
-    /// What a stopped segment's record files ([`super::Filing::identity`]); none, left out.
+    /// What a stopped segment's record files ([`super::Filing::identity`]); none — every other
+    /// record —, left out.
     #[serde(skip_serializing_if = "str::is_empty")]
     pub(super) identity: &'a str,
 }

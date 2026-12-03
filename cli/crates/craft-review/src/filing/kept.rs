@@ -149,11 +149,18 @@ pub struct Filing {
     pub finished: Option<Value>,
     #[serde(default)]
     pub attempts: u32,
-    /// What a stopped segment's INCOMPLETE record files (`filingId`), named at its first attempt
-    /// and sent with every one after, so the store finds a record that landed however late; empty
-    /// for a finished run's record, and for one first attempted before stops were named.
+    /// What this segment's stop record last filed under (`filingId`, [`super::unfinished`]),
+    /// derived again at each attempt from the segment and where it stands, never sent with a
+    /// finished record and cleared once the segment moves on; empty, too, for a stop first
+    /// attempted before stops were named, which is sent again under none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub identity: String,
+    /// This segment's own identity, minted as it opens — the run's start, or a resume — and kept
+    /// with its first step, before anything of it is filed: what its stop's record is named by,
+    /// the same in every process, distinct for each segment of each run. Empty for a segment
+    /// opened before segments were named.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub segment: String,
     /// What the writes after the segment's last step lost, `<what> — <why>`, so a host that lost
     /// that step reads why from `status`.
     #[serde(default)]

@@ -97,12 +97,13 @@ fn ended_maybe(steps: &[Told]) -> Option<String> {
     ended.then(|| before.phase.clone())
 }
 
-/// The run's record from the finished `step`: filed, landed with a warning, or failed. Whether the
-/// store found it filed already under its identity, filing nothing now.
+/// The run's record from the finished `step`, filed under `identity` — a stop's record only, `""`
+/// none: filed, landed with a warning, or failed. Whether the store found it filed already,
+/// filing nothing now.
 pub(super) fn record(
     run: &Path,
     filing: &mut Filing,
-    step: &Value,
+    (step, identity): (&Value, &str),
     retry: bool,
     lost: &mut Vec<String>,
     w: &dyn Writer,
@@ -116,7 +117,7 @@ pub(super) fn record(
         via: &filing.ctx.via,
         output_tokens: filing.output_tokens,
         output_tokens_scope: filing.output_tokens_scope.as_deref(),
-        identity: &filing.identity,
+        identity,
     };
     let done = exchange::<_, RecordDone>(run, filing, "finalize", &asked, w).unwrap_or_else(|e| {
         RecordDone {

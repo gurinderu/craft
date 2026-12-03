@@ -51,6 +51,7 @@ pub fn open(run: &Path, ctx: Ctx, session: &str, step: &Value, w: &dyn Writer) -
     let filing = Filing {
         ctx,
         session: session.into(),
+        segment: craft_store::identity::new_run_id(run),
         ..Filing::default()
     };
     record_step(run, filing, step, 0, Vec::new(), w)
@@ -72,6 +73,7 @@ pub fn submitted(
             ctx: filing.ctx,
             session: host.session.clone(),
             pending: filing.pending,
+            segment: craft_store::identity::new_run_id(run),
             ..Filing::default()
         };
     } else if filing.finished.is_some() {
@@ -100,7 +102,7 @@ pub fn republished(run: &Path, step: &Value, w: &dyn Writer) -> Option<Value> {
     // The record holds the review's work, not this command's: no later cost is enriched into it.
     filing.refiled = true;
     if let Some(first) = unfiled(&filing) {
-        file_record(run, &mut filing, &first, &mut lost, w);
+        file_record(run, &mut filing, (&first, ""), &mut lost, w);
     }
     if filing.record == Record::Filed && !filing.record_file.is_empty() {
         filing.finished = Some(step.clone());
@@ -143,7 +145,7 @@ fn file_again(run: &Path, mut lost: Vec<String>, w: &dyn Writer) -> Option<Value
     let mut filing = load(run)?;
     let step = unfiled(&filing)?;
     filing.refiled = true;
-    file_record(run, &mut filing, &step, &mut lost, w);
+    file_record(run, &mut filing, (&step, ""), &mut lost, w);
     keep(run, &mut filing, &mut lost);
     Some(with_filing(step, outcome(run, &filing, &lost, true)))
 }
@@ -168,30 +170,32 @@ fn record_step(
     w: &dyn Writer,
 ) -> Value {
     filing.steps.push(Told::of(step, agents));
+    // The segment moved on: a stop filed before names no record of it from here.
+    filing.identity.clear();
     let start = filing.steps.len() == 1;
     write::checkpoint(run, &mut filing, start, &mut lost, w);
     let done = is_done(step);
     if done {
         filing.finished = Some(step.clone());
-        file_record(run, &mut filing, step, &mut lost, w);
+        file_record(run, &mut filing, (step, ""), &mut lost, w);
     }
     keep(run, &mut filing, &mut lost);
     outcome(run, &filing, &lost, done)
 }
 
-/// One attempt at the record, counted and kept before it is made; whether the store found it filed
-/// already ([`write::record`]).
+/// One attempt at the record, counted and kept before it is made, filed under `identity` (a stop's
+/// only; `""` none); whether the store found it filed already ([`write::record`]).
 fn file_record(
     run: &Path,
     filing: &mut Filing,
-    step: &Value,
+    (step, identity): (&Value, &str),
     lost: &mut Vec<String>,
     w: &dyn Writer,
 ) -> bool {
     let retry = filing.attempts > 0;
     filing.attempts += 1;
     save(run, filing, lost);
-    write::record(run, filing, step, retry, lost, w)
+    write::record(run, filing, (step, identity), retry, lost, w)
 }
 
 /// Whether `step` is the run's last: finished, or stopped to be resumed.

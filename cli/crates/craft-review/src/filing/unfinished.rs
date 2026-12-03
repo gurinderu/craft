@@ -70,19 +70,20 @@ pub(super) struct Stopped {
 }
 
 /// One attempt at the INCOMPLETE record of the stopped segment `filing` keeps — a retry when one
-/// was made before —, kept with what it did. The record files under the identity of this stop,
-/// named at its first attempt ([`stop_identity`]) and kept for every one after, so a retry the
-/// store answers by its index, not only by the content's proof, which lives an hour: a late
-/// retry of a record that landed files no second one.
+/// was made before —, kept with what it did. The record files under the identity of this stop
+/// ([`stop_identity`]), derived the same at every attempt, so a retry the store answers by its
+/// index, not only by the content's proof, which lives an hour: a late retry of a record that
+/// landed files no second one, even when the save that counted its first attempt was lost.
 pub(super) fn file_stop(
     run: &Path,
     filing: &mut Filing,
     not_run: &[&str],
     w: &dyn Writer,
 ) -> Stopped {
-    if filing.attempts == 0 && filing.identity.is_empty() {
-        filing.identity = stop_identity(run);
+    if let Some(identity) = stop_identity(run, filing) {
+        filing.identity = identity;
     }
+    let identity = filing.identity.clone();
     let mut step = json!({
         "run": run.display().to_string(), "done": true,
         "report": run.join("report.md").display().to_string(),
@@ -95,21 +96,29 @@ pub(super) fn file_stop(
         crate::finished::name_chain(&mut step, &state);
     }
     let mut lost = Vec::new();
-    let found = file_record(run, filing, &step, &mut lost, w);
+    let found = file_record(run, filing, (&step, &identity), &mut lost, w);
     keep(run, filing, &mut lost);
     Stopped { lost, found }
 }
 
-/// The identity of the stop of the run in `run` this segment's record files: where its state
-/// stands, a recovery's mark aside, as a triage's or an audit's stop is named, under an identity
-/// of its own, since a review keeps none from its start — so another segment's stop, filed at the
-/// same state after a resume that moved nothing, files its own record.
-fn stop_identity(run: &Path) -> String {
-    let state = std::fs::read(run.join("state.json")).unwrap_or_default();
-    craft_store::identity::stop_identity(
-        &craft_store::identity::new_run_id(run),
-        &craft_step::recovered::unmarked(&state),
-    )
+/// The identity of the stop of the run in `run` this segment's record files: the segment's own,
+/// kept from its opening ([`Filing::segment`]; for one opened before segments were named, the run's
+/// directory, as a run that kept no identity is named), and how far it went — the steps it kept —,
+/// so every attempt at one stop, in any process, names it alike, a segment that moved on past a stop
+/// names its next one apart, and another segment's stop, after a resume that moved nothing, files
+/// its own record. `None` for a stop first attempted before stops were named: it is sent again
+/// under none, so the store matches it to that attempt by the content's proof.
+fn stop_identity(run: &Path, filing: &Filing) -> Option<String> {
+    let legacy = filing.segment.is_empty() && filing.attempts > 0 && filing.identity.is_empty();
+    if legacy {
+        return None;
+    }
+    let segment = craft_store::identity::run_identity(&filing.segment, run);
+    let steps = filing.steps.len().to_string();
+    Some(craft_store::identity::stop_identity(
+        &segment,
+        steps.as_bytes(),
+    ))
 }
 
 #[cfg(test)]

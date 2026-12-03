@@ -46,7 +46,7 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         };
         part.attempts += 1;
         let mut said = Vec::new();
-        write::record(run, &mut part, &step, true, &mut said, w);
+        write::record(run, &mut part, (&step, ""), true, &mut said, w);
         lost.extend(said.into_iter().map(|l| {
             l.replacen(
                 "the run record",
