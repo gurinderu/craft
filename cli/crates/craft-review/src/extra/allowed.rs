@@ -70,10 +70,12 @@ pub(crate) fn cut(extra: &mut Extra, allowed: &Allowed) {
 }
 
 /// Under `--all-lenses`, which widens and never narrows: the reviewers the run asked for run as it
-/// asked, and those the list names that it did not join them; each the list names, one the run
-/// names too included, runs once the session's project is found to declare it ([`seek`]).
+/// asked, unchecked as without a list — a plugin or the user's own agents may provide one the
+/// project's agent files lack, and one the host lacks dies as the run's own does — and those the
+/// list names that it did not join them, each once the session's project is found to declare it
+/// ([`seek`]).
 fn widen(extra: &mut Extra, listed: &[String]) {
-    listed.clone_into(&mut extra.sought);
+    extra.sought = listed.iter().filter(|a| !extra.asked(a)).cloned().collect();
     for a in listed {
         if !extra.agents.contains(a) {
             extra.agents.push(a.clone());

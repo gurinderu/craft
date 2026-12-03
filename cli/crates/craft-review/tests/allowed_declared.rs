@@ -85,18 +85,26 @@ fn a_listed_reviewer_that_can_edit_or_has_no_agent_file_is_a_gap_naming_which() 
 }
 
 #[test]
-fn all_lenses_hands_out_no_listed_reviewer_the_project_lacks_though_the_run_names_it() {
+fn all_lenses_hands_out_a_reviewer_the_run_names_as_asked_and_checks_one_only_the_list_names() {
     let repo = fixture(true);
     declare(repo.path(), "reviewer");
     let out = tempfile::tempdir().unwrap();
     let session = repo.path().to_path_buf();
-    let listed: &[&str] = &["rust:errors", "extra:reviewer", "extra:ghost"];
+    let listed: &[&str] = &[
+        "rust:errors",
+        "extra:reviewer",
+        "extra:ghost",
+        "extra:other",
+    ];
     let named = Some("reviewer, ghost");
     let (run, s) = run(repo.path(), out.path(), (listed, named, true), session);
-    assert_eq!(extras(&s), ["extra-0-reviewer"], "{s}");
+    // `ghost` has no agent file here, but a plugin or the user's own agents may provide it: the
+    // run named it, so `--all-lenses` hands it out as the run would without a list.
+    assert_eq!(extras(&s), ["extra-0-reviewer", "extra-1-ghost"], "{s}");
     let (done, report) = finish(&run, s);
     assert!(
-        report.contains("coverage gap: ghost -- no agent file `ghost` under .claude/agents"),
+        report.contains("coverage gap: other -- no agent file `other` under .claude/agents")
+            && !report.contains("coverage gap: ghost"),
         "{report}"
     );
     assert_eq!(done["verdict"], json!("Warning"), "{done}");

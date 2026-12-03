@@ -50,11 +50,23 @@ fn all_lenses_seeks_the_listed_reviewers_beside_what_the_run_asked() {
     let mut e = request(Some("a"), false);
     allow(&mut e, &widened);
     assert_eq!(e.agents, ["a", "b"]);
-    assert_eq!(e.sought, ["a", "b"], "the run's naming vouches for none");
+    assert_eq!(
+        e.sought,
+        ["b"],
+        "the run's own is handed out as asked, as without a list; the list's own is checked"
+    );
     assert_eq!(e.asked.as_deref(), Some(["a".to_owned()].as_slice()));
-    seek(&mut e, Some(&[reviewer("b")]));
-    assert_eq!(e.agents, ["b"], "a named but undeclared: never handed out");
-    assert_eq!(e.failed[0].why, "no agent file `a` under .claude/agents");
+    seek(&mut e, Some(&[reviewer("c")]));
+    assert_eq!(e.agents, ["a"], "a named though undeclared: run as asked");
+    assert_eq!(
+        (
+            e.failed.len(),
+            e.failed[0].agent.as_str(),
+            e.failed[0].why.as_str()
+        ),
+        (1, "b", "no agent file `b` under .claude/agents"),
+        "b only the list names: checked"
+    );
     let none = list(&["rust:errors"], true);
     let mut e = request(None, false);
     allow(&mut e, &none);
