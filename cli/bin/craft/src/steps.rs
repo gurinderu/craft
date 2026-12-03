@@ -318,6 +318,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         None => default_run_dir()?,
     };
     let lenses = lenses_of(&args.cwd);
+    let allowed = profile_section(&args.cwd, craft_review::project::allowed::of);
     let project = profile_section(&args.cwd, craft_review::project::properties::of);
     let opts = step::StartOptions {
         cwd: args.cwd.clone(),
@@ -336,6 +337,8 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         all_lenses: args.all_lenses,
         lenses: lenses.clone().unwrap_or_default(),
         lenses_unread: lenses.err().unwrap_or_default(),
+        allowed: allowed.clone().unwrap_or_default(),
+        allowed_unread: allowed.err().unwrap_or_default(),
         project: project.clone().unwrap_or_default(),
         project_unread: project.err().unwrap_or_default(),
         recall: !args.no_recall,

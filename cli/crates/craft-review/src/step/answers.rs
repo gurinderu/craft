@@ -10,8 +10,8 @@ use crate::state::{Phase, RunState, TaskState};
 use crate::stop;
 
 /// Moves the run on once this submit's answers are in: stopped on the host's limit (after
-/// advancing when nothing is left to wait for) or on a round that died whole — never read from a
-/// resume, whose missing answers are held — else advanced.
+/// advancing when nothing is left to wait for) or on a round that died whole ([`stop::died`]) —
+/// never read from a resume, whose missing answers are held — else advanced.
 pub(super) fn move_on(dir: &Path, run: &mut RunState, said: &Said<'_>) -> Result<(), Error> {
     if let Some(text) = said.limit {
         if run.tasks.iter().all(|t| t.state != TaskState::Pending) {
@@ -22,9 +22,12 @@ pub(super) fn move_on(dir: &Path, run: &mut RunState, said: &Said<'_>) -> Result
         }
         return Ok(());
     }
-    match stop::round_died(run).filter(|_| !said.resume) {
-        Some(stop) => stop::hold(run, stop),
-        None => advance(dir, run)?,
+    let goes_on = match stop::round_died(run).filter(|_| !said.resume) {
+        Some(stop) => stop::died(run, stop),
+        None => true,
+    };
+    if goes_on {
+        advance(dir, run)?;
     }
     Ok(())
 }

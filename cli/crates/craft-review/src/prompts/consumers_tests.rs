@@ -21,6 +21,7 @@ fn ctx() -> PromptContext {
     PromptContext {
         mutants: false,
         composition: crate::composition::Composition::default(),
+        allowed: None,
         project: crate::project::properties::Properties::new(),
         repo: "/work/repo".into(),
         base: "origin/main".into(),
@@ -64,6 +65,7 @@ fn plan() -> Plan {
         metrics_dropped: Vec::new(),
         signal_skipped: Vec::new(),
         profile_off: Vec::new(),
+        allowed: None,
         data_skipped: Vec::new(),
         data_files: Vec::new(),
     }

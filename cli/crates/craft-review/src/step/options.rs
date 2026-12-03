@@ -44,6 +44,11 @@ pub struct StartOptions {
     /// ([`crate::composition`]); empty with `lenses_unread` naming why when it could not be read.
     pub lenses: Vec<(String, crate::composition::State)>,
     pub lenses_unread: String,
+    /// The reviewer's profile's allowed lenses, `[allowed]` ([`crate::composition::allow`], realm
+    /// @nick/craft, node #844): `None` with no list, and with `allowed_unread` naming why when it
+    /// could not be read.
+    pub allowed: Option<Vec<String>>,
+    pub allowed_unread: String,
     /// The reviewer's profile's `[project]` section ([`crate::project::properties`]); none set,
     /// with `project_unread` naming why, when it could not be read.
     pub project: crate::project::properties::Properties,

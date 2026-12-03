@@ -16,6 +16,9 @@ use sha2::{Digest, Sha256};
 use crate::git;
 use crate::sources::spec::SYSTEMS_MAX;
 
+pub mod allowed;
+#[cfg(test)]
+mod allowed_tests;
 pub mod candidates;
 mod check_claim;
 mod check_claim_propose;
@@ -133,6 +136,11 @@ pub struct ProjectProfile {
     /// [`properties::of`] when a review starts, never here.
     #[serde(default, skip_deserializing)]
     pub project: properties::Properties,
+    /// The `[allowed]` lenses the reviewer confirmed (realm @nick/craft, node #844): kept on a write
+    /// unless it says to replace or remove them, so a write that does not name them never widens a
+    /// review; read by [`allowed::of`] when a review starts, never here.
+    #[serde(skip)]
+    pub allowed: allowed::Allowing,
 }
 
 impl ProjectProfile {
@@ -155,6 +163,7 @@ impl ProjectProfile {
             lenses: std::collections::BTreeMap::new(),
             mutants: mutants::MutantsSection::default(),
             project: properties::Properties::new(),
+            allowed: allowed::Allowing::Keep,
         };
         p.check().map_err(ProjectError::Invalid)?;
         Ok(p)
@@ -301,6 +310,7 @@ pub fn save(path: &Path, profile: &ProjectProfile) -> Result<(), ProjectError> {
     let mut table = kept(path)?;
     same_format(path, &table)?;
     table.extend(toml::Table::try_from(profile).map_err(|e| invalid(&e))?);
+    allowed::write(&mut table, &profile.allowed).map_err(|e| invalid(&e))?;
     let body = toml::to_string(&table).map_err(|e| invalid(&e))?;
     let text = format!(
         "# craft's review profile for one repository, kept by its reviewer (`craft init`); never \

@@ -32,6 +32,29 @@ fn ran_line(ran: &[String], rubric: &str) -> String {
     format!("Ran: {}.{verified}", ran.join(", "))
 }
 
+/// The line naming what the reviewer's allowed list cut, or would have but for `--all-lenses`
+/// (realm @nick/craft, node #844); none when it cut nothing.
+fn cut_line(e: &Extra) -> Option<String> {
+    if e.cut.is_empty() {
+        return None;
+    }
+    let why = if e.cut_widened {
+        "Run by `--all-lenses`, though the reviewer's allowed list would cut them"
+    } else {
+        "Cut by the reviewer's allowed list"
+    };
+    Some(format!("{why}: {}.", e.cut.join(", ")))
+}
+
+/// How the lenses were chosen, as the section says it.
+fn chosen(how: How) -> &'static str {
+    match how {
+        How::Listed => "named by the reviewer's allowed list",
+        How::Named => "named by the caller (extraLenses)",
+        How::Discovered | How::Off => "discovered among the session project's agents",
+    }
+}
+
 fn exit_section(e: &Extra, exit: &ExitNote) -> String {
     let mut lines: Vec<String> = if e.how == How::Discovered {
         vec![format!("Discovery did not run ({}).", exit.reason)]
@@ -44,8 +67,9 @@ fn exit_section(e: &Extra, exit: &ExitNote) -> String {
                 exit.reason
             )
         };
-        vec!["Chosen: named by the caller (extraLenses).".into(), ran]
+        vec![format!("Chosen: {}.", chosen(e.how)), ran]
     };
+    lines.extend(cut_line(e));
     lines.extend(e.failed.iter().map(gap_mark));
     format!("\n\n## Extra lenses\n{}\n", lines.join("\n"))
 }
@@ -65,12 +89,15 @@ fn none_section(discovery: &str) -> String {
     )
 }
 
-/// The section, once the lenses were reached; empty when they were off or never reached.
+/// The section, once the lenses were reached; when they were off or never reached, only what the
+/// reviewer's allowed list cut, and empty when it cut nothing.
 #[must_use]
 pub fn section(run: &RunState) -> String {
     let e = &run.extra;
     if e.how == How::Off || !e.reached {
-        return String::new();
+        return cut_line(e)
+            .map(|l| format!("\n\n## Extra lenses\n{l}\n"))
+            .unwrap_or_default();
     }
     if let Some(exit) = &e.exit {
         return exit_section(e, exit);
@@ -78,22 +105,22 @@ pub fn section(run: &RunState) -> String {
     if e.how == How::Discovered && e.ran.is_empty() && e.failed.is_empty() {
         return none_section(&e.discovery);
     }
-    let chosen = if e.how == How::Named {
-        "named by the caller (extraLenses)"
-    } else {
-        "discovered among the session project's agents"
-    };
     let rubric = if e.ran.is_empty() {
         ""
     } else {
         run.tracks.first().map_or("", |t| t.profile.as_str())
     };
-    let mark = if e.how == How::Named {
-        gap_mark
-    } else {
-        soft_mark
-    };
-    let mut lines = vec![format!("Chosen: {chosen}."), ran_line(&e.ran, rubric)];
-    lines.extend(e.failed.iter().map(mark));
+    let mut lines = vec![
+        format!("Chosen: {}.", chosen(e.how)),
+        ran_line(&e.ran, rubric),
+    ];
+    lines.extend(cut_line(e));
+    lines.extend(e.failed.iter().map(|x| {
+        if e.named(&x.agent) {
+            gap_mark(x)
+        } else {
+            soft_mark(x)
+        }
+    }));
     format!("\n\n## Extra lenses\n{}\n", lines.join("\n"))
 }

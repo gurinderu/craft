@@ -5,6 +5,7 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+pub mod allowed;
 pub mod cbm;
 pub mod commits;
 pub mod consumers;
@@ -13,6 +14,7 @@ pub mod exe;
 pub mod markdown;
 pub mod post;
 pub mod pr_gh;
+pub mod workspace;
 
 use std::path::Path;
 use std::process::Command;
@@ -88,6 +90,8 @@ pub fn opts(repo: &Path, run: &Path) -> StartOptions {
         all_lenses: false,
         lenses: Vec::new(),
         lenses_unread: String::new(),
+        allowed: None,
+        allowed_unread: String::new(),
         project: craft_review::project::properties::Properties::new(),
         project_unread: String::new(),
         prior_decisions: None,

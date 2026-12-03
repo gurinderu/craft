@@ -23,6 +23,7 @@ use crate::state::{self, Phase, RunState, STATE_VERSION, Track};
 use crate::stop;
 use crate::units;
 
+mod allowed;
 mod answers;
 mod open;
 mod options;
@@ -185,13 +186,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     );
     // The prior round's open findings are adjudicated beside the scouts: neither waits on the other.
     let adjudicators = rereview::tasks(&run.context, &run.chain, &profiles)?;
-    if let Some(exit) = &run.exit {
-        run.not_run.extend(exit.not_run.clone());
-    } else {
-        prepare(&cwd, (dir, &profiles), opts, &mut run);
-        // A red gate blocks before any lens, as `gateFailedExit` does.
-        run.exit = run.gate.exit();
-    }
+    prepare_or_end(&cwd, (dir, &profiles), opts, &mut run);
     choose_units(&cwd, opts.unit_scope, &mut run, &profiles);
     choose_extra(&cwd, opts, &mut run);
     if run.exit.is_none() {
@@ -204,6 +199,25 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     }
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
+}
+
+/// What a run going on to its lenses prepares, or what a run ending at its coverage exit did not
+/// run; the reviewer's allowed list read first either way, as the composition's line and the report
+/// of a run ending here name what it cuts (realm @nick/craft, node #844).
+fn prepare_or_end(
+    cwd: &Path,
+    (dir, profiles): (&Path, &[Profile]),
+    opts: &StartOptions,
+    run: &mut RunState,
+) {
+    allowed::read(opts, profiles, run);
+    if let Some(exit) = &run.exit {
+        run.not_run.extend(exit.not_run.clone());
+        return;
+    }
+    prepare(cwd, (dir, profiles), opts, run);
+    // A red gate blocks before any lens, as `gateFailedExit` does.
+    run.exit = run.gate.exit();
 }
 
 /// The coverage exit of a new `run` over `profiles`, `based` when its base was given or it
@@ -258,7 +272,13 @@ pub(crate) fn tracks_of(
 /// found, so nothing to post).
 fn first_step(dir: &Path, run: &mut RunState) -> Result<Value, Error> {
     if run.tasks.is_empty() {
-        settle_memory(dir, run)?;
+        if run.exit.is_some() {
+            settle_memory(dir, run)?;
+        } else {
+            // No scout to wait on: the reviewer's allowed list names no lens of any part (realm
+            // @nick/craft, node #844), so the plans are made at once.
+            crate::phases::advance(dir, run)?;
+        }
     }
     save_and_next(dir, run, &Said::default(), Aside::default())
 }

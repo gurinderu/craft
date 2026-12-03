@@ -33,19 +33,41 @@ pub(super) fn choose_units(cwd: &Path, asked: bool, run: &mut RunState, profiles
 /// asks for discovery and goes on to its lenses; a run ending here says they did not run.
 pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) {
     run.extra = extra::request(opts.extra_lenses.as_deref(), opts.light);
+    // The reviewer's allowed list says what runs before anything is discovered or run, and names
+    // what it cuts, or under `--all-lenses` would cut, even of a run ending here (realm
+    // @nick/craft, node #844).
+    let allowed = run.context.allowed.clone();
+    if let Some(a) = &allowed {
+        run.notes.extend(extra::allow(&mut run.extra, a));
+    }
     if run.exit.is_some() {
         extra::not_reached(run);
         return;
     }
-    if run.extra.how == extra::How::Discovered {
-        let session = opts
-            .session
-            .clone()
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| cwd.to_path_buf());
-        let (agents, read) = extra::discover(&session, cwd);
-        run.extra.agents = agents;
-        run.extra.discovery = read;
+    let discovering = run.extra.how == extra::How::Discovered;
+    if !discovering && run.extra.sought.is_empty() {
+        return;
+    }
+    let session = opts
+        .session
+        .clone()
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| cwd.to_path_buf());
+    let declared = extra::declared(&session, cwd);
+    extra::seek(&mut run.extra, declared.as_deref());
+    if !discovering {
+        return;
+    }
+    let chosen = extra::chosen(declared.as_deref());
+    // Under the list, a reviewer discovery left out for a file of its name that can edit is said
+    // with why, as the list's own check says it; without one, as any agent discovery leaves out.
+    if allowed.is_some() {
+        extra::editing(&mut run.extra, chosen.editing);
+    }
+    extra::discovered(&mut run.extra, chosen.agents, chosen.read);
+    // Under `--all-lenses` what discovery chose is named where the list would cut it.
+    if let Some(a) = allowed.as_ref().filter(|a| a.widened) {
+        extra::cut(&mut run.extra, a);
     }
 }
 
@@ -192,7 +214,8 @@ fn compose(opts: &StartOptions, profiles: &[Profile], run: &mut RunState) {
             format!("every lens runs (`--all-lenses`), though {l}")
         })),
         Ok(c) => {
-            run.notes.extend(c.line());
+            let listed = crate::composition::listed_only(&c, run.context.allowed.as_ref());
+            run.notes.extend(listed.line());
             run.context.composition = c;
         }
     }
@@ -231,13 +254,17 @@ fn launch_mutants(cwd: &Path, dir: &Path, opts: &StartOptions, run: &mut RunStat
     run.notes.extend(line);
 }
 
-/// One scout per profile taking part of the change, each over its own files.
+/// One scout per profile taking part of the change, each over its own files; none for a part the
+/// reviewer's allowed list names no lens of, which no lens will read (realm @nick/craft, node #844).
 pub(super) fn scouts(run: &RunState, profiles: &[Profile]) -> Result<Vec<Task>, Error> {
     let mut tasks = Vec::new();
     for t in &run.tracks {
         let Some(p) = profiles.iter().find(|p| p.id == t.profile) else {
             continue;
         };
+        if crate::composition::allow::names_none(run.context.allowed.as_ref(), p) {
+            continue;
+        }
         tasks.push(Task::new(
             format!("scout-{}", p.id),
             format!("scout:{}", p.id),
