@@ -163,6 +163,7 @@ fn a_nix_only_diff_runs_the_nix_lenses_on_the_hosts_task_agent() {
         ids(&s),
         [
             "lens-nix-purity-r1",
+            "lens-nix-correctness-r1",
             "lens-nix-intent-r1",
             "lens-nix-design-r1"
         ]
@@ -184,13 +185,14 @@ fn a_nix_only_diff_runs_the_nix_lenses_on_the_hosts_task_agent() {
     }
     let s = submit(
         &run,
-        json!({"lens-nix-purity-r1": lens("purity", &[]), "lens-nix-intent-r1": lens("intent", &[]),
+        json!({"lens-nix-purity-r1": lens("purity", &[]), "lens-nix-correctness-r1": lens("correctness", &[]),
+               "lens-nix-intent-r1": lens("intent", &[]),
                "lens-nix-design-r1": lens("design", &[])}),
     );
     assert_eq!(s["verdict"], json!("Approve"));
     let report = std::fs::read_to_string(s["report"].as_str().unwrap()).unwrap();
     assert!(
-        report.contains("Plan: small diff, full review, at most 1 round(s). Lenses planned: purity, intent, design; ran: purity, intent, design."),
+        report.contains("Plan: small diff, full review, at most 1 round(s). Lenses planned: purity, correctness, intent, design; ran: purity, correctness, intent, design."),
         "{report}"
     );
     assert!(
@@ -255,11 +257,13 @@ fn a_mixed_diff_plans_each_profile_over_its_own_files_and_settles_one_pool() {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1",
             "lens-rust-design-r1",
             "lens-rust-maintainability-r1",
             "lens-nix-purity-r1",
+            "lens-nix-correctness-r1",
             "lens-nix-intent-r1",
             "lens-nix-design-r1",
             "lens-general-security-r1",

@@ -102,7 +102,7 @@ pub fn lens_prompt(
                     String::new()
                 },
             ),
-            ("brief", content::text(&lens.brief)?),
+            ("brief", lens.brief_text()?),
             ("catalogue", prompts::catalogue_line(ctx, lens)?),
             ("rules", rules(ctx)?),
             ("count", files.len().to_string()),

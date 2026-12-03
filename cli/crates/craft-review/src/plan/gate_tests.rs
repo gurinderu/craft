@@ -179,7 +179,13 @@ fn a_light_pass_over_only_data_still_has_a_lens_to_read_it() {
         light: true,
         ..input(&p, &files, Some(&[]))
     });
-    assert_eq!(got.lenses, ["intent"]);
+    // The scout's one pick, correctness, reads no data, so the data rule leaves only the always
+    // intent lens, which reads it, as in the full plan (realm @nick/craft, node #880).
+    assert_eq!(got.lenses, ["intent"], "{got:?}");
+    assert!(
+        got.lenses.iter().all(|l| !p.reads_nothing(l, &files)),
+        "{got:?}"
+    );
 }
 
 #[test]

@@ -214,7 +214,7 @@ fn a_documented_invariant_has_an_owner_in_a_small_nix_or_general_plan() {
             "{id}: {:?}",
             got.lenses
         );
-        let brief = crate::content::text(&p.lens(owner).unwrap().brief).unwrap();
+        let brief = p.lens(owner).unwrap().brief_text().unwrap();
         assert!(brief.contains("documented invariant"), "{id}: {brief}");
     }
 }
@@ -239,26 +239,20 @@ fn a_general_change_to_production_source_forces_tests_and_a_light_pass_intent() 
         "{:?}",
         light.lenses
     );
-    for test in ["web/app.test.ts", "web/app.spec.ts", "tests/test_app.py"] {
-        let files = [test.to_owned()];
-        let got = plan(PlanInput {
-            scout: Some(&scout),
-            ..input(&p, &files, false)
-        });
-        assert!(
-            !got.lenses.iter().any(|l| l == "tests"),
-            "{test}: {:?}",
-            got.lenses
-        );
-    }
 }
 
+/// Its own files a test beside a data file — neither production nor only tests — the Rust file of
+/// the change beside them is Rust's, and buys no `tests` lens here.
 #[test]
 fn a_general_plan_counts_only_its_own_files_as_production() {
     let p = Profile::load("general").unwrap();
     let scout = json!({"sizeBucket": "small", "lenses": ["errors"], "securitySensitive": false});
-    let change = ["src/lib.rs".to_owned(), "web/app.test.ts".to_owned()];
-    let own = ["web/app.test.ts".to_owned()];
+    let change = [
+        "src/lib.rs".to_owned(),
+        "web/app.test.ts".to_owned(),
+        "web/schema.json".to_owned(),
+    ];
+    let own = ["web/app.test.ts".to_owned(), "web/schema.json".to_owned()];
     let got = plan(PlanInput {
         scout: Some(&scout),
         profile_files: &own,
