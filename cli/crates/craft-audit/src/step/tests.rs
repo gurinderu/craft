@@ -3,6 +3,7 @@
 
 mod budget;
 mod dimensions;
+mod driven;
 mod ending;
 mod halt;
 mod kept;
