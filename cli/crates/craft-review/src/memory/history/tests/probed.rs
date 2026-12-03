@@ -2,7 +2,9 @@ use craft_store::git::Probe;
 
 use super::{linked, merged_repo};
 use crate::memory::anchor::Repo;
-use crate::memory::history::{History, of};
+use std::cell::Cell;
+
+use crate::memory::history::{History, of, tags_once_slow};
 use crate::memory::priors::scope_check_on;
 
 /// [`of`] over the fixture with `run` answering every bounded probe.
@@ -37,4 +39,25 @@ fn a_tag_lookup_or_a_dating_that_fails_shows_nothing() {
     assert_eq!(tags, History::unknown("git failed listing the tags"));
     let dated = probed(&|_: &[&str]| Probe::TimedOut);
     assert_eq!(dated, History::unknown("git could not date the merge"));
+}
+
+#[test]
+fn once_a_tag_lookup_timed_out_the_rest_are_not_run() {
+    let calls = Cell::new(0);
+    let slow = |args: &[&str]| {
+        calls.set(calls.get() + 1);
+        if args.first() == Some(&"tag") {
+            Probe::TimedOut
+        } else {
+            Probe::Said("x".into())
+        }
+    };
+    let gave_up = Cell::new(false);
+    let run = tags_once_slow(&slow, &gave_up);
+    assert_eq!(run(&["log"]), Probe::Said("x".into()));
+    assert!(!gave_up.get());
+    assert_eq!(run(&["tag", "--contains", "c"]), Probe::TimedOut);
+    assert_eq!(run(&["tag", "--contains", "d"]), Probe::TimedOut);
+    assert_eq!(run(&["log"]), Probe::Said("x".into()));
+    assert_eq!(calls.get(), 3);
 }

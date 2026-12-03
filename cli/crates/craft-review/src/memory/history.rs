@@ -4,6 +4,7 @@
 //! #682). A lens checks a record's intent only against this line; one the history cannot show
 //! sets nothing aside.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::time::Duration;
 
@@ -14,14 +15,14 @@ use super::PriorDecision;
 use super::anchor::Repo;
 use super::apply::Scope;
 use crate::git;
+use line::{changed, tagged};
 
+mod line;
 #[cfg(test)]
 pub(in crate::memory) mod tests;
 
 /// How long one history probe may take: a `git tag --contains` over a large repository is slow.
 const BOUND: Duration = craft_store::git::BOUND;
-/// How many of the release tags holding a merge the line names.
-const TAGS_NAMED: usize = 3;
 
 /// A record's history line, and whether it shows anything: `known` false when it cannot (no
 /// `Links:`, a shallow clone, no trunk, git failing or timing out).
@@ -53,11 +54,32 @@ pub(super) type Run<'a> = &'a dyn Fn(&[&str]) -> Probe;
 
 /// The history of each of `ds` in `repo`, `scope` their scope check.
 pub(super) fn of_all(repo: &Path, ds: &[&PriorDecision], scope: &Scope) -> Vec<History> {
-    let run = |args: &[&str]| craft_store::git::bounded("git", args, repo, BOUND);
+    let bounded = |args: &[&str]| craft_store::git::bounded("git", args, repo, BOUND);
+    let gave_up = Cell::new(false);
+    let run = tags_once_slow(&bounded, &gave_up);
     let shallow =
         matches!(run(&["rev-parse", "--is-shallow-repository"]), Probe::Said(s) if s == "true");
     let r = Repo::new(repo);
     ds.iter().map(|d| of(&r, d, scope, shallow, &run)).collect()
+}
+
+/// `run`, giving up on the tag lookups for the rest of the run once one timed out (`gave_up`): a
+/// repository slow to list them is slow for every record, and each lookup would spend its bound.
+pub(super) fn tags_once_slow<'a>(
+    run: Run<'a>,
+    gave_up: &'a Cell<bool>,
+) -> impl Fn(&[&str]) -> Probe + 'a {
+    move |args: &[&str]| {
+        let tags = args.first() == Some(&"tag");
+        if tags && gave_up.get() {
+            return Probe::TimedOut;
+        }
+        let p = run(args);
+        if tags && p == Probe::TimedOut {
+            gave_up.set(true);
+        }
+        p
+    }
 }
 
 /// The history of `d` in `repo`, `scope` its scope check, `shallow` whether the clone is one,
@@ -100,39 +122,4 @@ pub(super) fn of(
     };
     let since = changed(d, scope, "the merge");
     History::known(&format!("PR #{n} merged {day}, {tags}; {since}"))
-}
-
-/// The release tags `listed` (one a line, oldest first), as the line says them.
-fn tagged(listed: &str) -> String {
-    let tags: Vec<&str> = listed
-        .lines()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .collect();
-    match tags.as_slice() {
-        [] => "in no release tag".into(),
-        [first, ..] if tags.len() > TAGS_NAMED => format!(
-            "first in release tag {first} ({} tags hold it: {} …)",
-            tags.len(),
-            tags.iter()
-                .take(TAGS_NAMED)
-                .copied()
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        [first, ..] => format!("first in release tag {first} (held by {})", tags.join(", ")),
-    }
-}
-
-/// Whether `d`'s scope changed, as its scope check observed it, since `base`.
-fn changed(d: &PriorDecision, scope: &Scope, base: &str) -> String {
-    if scope.unchanged.contains(&d.id) {
-        format!("scope unchanged since {base}")
-    } else if scope.between.contains(&d.id) {
-        "scope changed on the trunk outside the pull request before its merge".into()
-    } else if scope.missing.contains(&d.id) {
-        "whether the scope changed could not be checked".into()
-    } else {
-        format!("scope changed since {base}")
-    }
 }
