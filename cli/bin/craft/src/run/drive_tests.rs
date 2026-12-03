@@ -663,6 +663,9 @@ mod unknown;
 #[path = "recovered_drive_tests.rs"]
 mod recovered;
 
+#[path = "refused_drive_tests.rs"]
+mod refused;
+
 #[path = "triage/recovery_tests.rs"]
 mod triage;
 

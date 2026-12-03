@@ -3,12 +3,13 @@
 //! submit of the lost step that takes the lock after the recovery let it go would go on past the
 //! stop and file a finished record beside its INCOMPLETE one. The recovery marks the state before
 //! its filing, so a recovery that dies after filing leaves no stop unmarked, and a save that
-//! filing makes keeps the mark (a review's note reloads the state); every submit the Claude Code
-//! driver runs reads it under that lock — a plain one is refused while it stands, and a
-//! `--resume`, which opens a new segment as the stop's answer tells, goes on. The kind's step that
-//! moves the run on, whichever driver runs it, clears the mark in the save that commits it.
+//! filing makes keeps the mark (a review's note reloads the state); every submit, the Claude Code
+//! driver's and the native drivers', reads it under that lock — a plain one is refused while it
+//! stands, and a `--resume`, which opens a new segment as the stop's answer tells, goes on. The
+//! kind's step that moves the run on, whichever driver runs it, clears the mark in the save that
+//! commits it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use craft_step::claude::lock::Held;
@@ -25,20 +26,47 @@ pub(crate) fn mark(_held: &Held, run: &Path) -> Result<()> {
         .with_context(|| format!("marking the stop in {}", run.display()))
 }
 
-/// Refuses a plain submit of `kind` on a `run` whose state carries a recovery's stop mark, under
-/// its lock (`_held`); a `resume` goes on.
+/// A plain submit refused on the run in its directory, which a recovery marked stopped: nothing
+/// was taken. Each driver says how to go on from it in its own words.
+#[derive(Debug)]
+pub(crate) struct Refused(pub(crate) PathBuf);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the run in {} was recovered as stopped after its driver lost a step: a plain submit would go on past that stop, so nothing was taken",
+            self.0.display()
+        )
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Refuses a plain submit on a `run` whose state carries a recovery's stop mark, under its lock
+/// (`_held`); a `resume` goes on. The native drivers' submit asks it too
+/// ([`crate::run::protocol::submitting`]).
 ///
 /// # Errors
 /// When the run is marked and the submit is no `resume`.
-pub(crate) fn check(_held: &Held, run: &Path, kind: &str, resume: bool) -> Result<()> {
+pub(crate) fn refused(_held: &Held, run: &Path, resume: bool) -> Result<(), Refused> {
     if resume || !craft_step::recovered::marked(run) {
         return Ok(());
     }
-    anyhow::bail!(
-        "the run in {} was recovered as stopped after its driver lost a step: a plain submit would go on past that stop, so nothing was taken; continue it with `{}`",
-        run.display(),
-        craft_step::stop::resume(kind, run)
-    )
+    Err(Refused(run.to_owned()))
+}
+
+/// [`refused`] for the Claude Code driver's submit of `kind`, saying the binary's own resume.
+///
+/// # Errors
+/// When the run is marked and the submit is no `resume`.
+pub(crate) fn check(held: &Held, run: &Path, kind: &str, resume: bool) -> Result<()> {
+    refused(held, run, resume).map_err(|refused| {
+        anyhow::anyhow!(
+            "{refused}; continue it with `{}`",
+            craft_step::stop::resume(kind, run)
+        )
+    })
 }
 
 #[cfg(test)]

@@ -98,7 +98,7 @@ pub(crate) fn recovered<P: Protocol>(
 pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, String> {
     match ending {
         Ending::Finished(step) => Ok(step),
-        Ending::Stopped(why, _) | Ending::Unrecorded(why) => Err(why),
+        Ending::Stopped(why, _) | Ending::Unrecorded(why) | Ending::Refused(why) => Err(why),
         Ending::Signalled(code, caught) => {
             let where_at = if matches!(caught, Caught::Starting(_)) {
                 " while it started"

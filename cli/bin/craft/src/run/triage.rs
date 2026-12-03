@@ -53,7 +53,7 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        super::protocol::locked(run, || {
+        super::protocol::submitting(run, said.resume, || {
             crate::triage::submit(&crate::triage::SubmitArgs {
                 run: run.to_owned(),
                 answers: None,
@@ -178,5 +178,13 @@ fn a_native_triage_submit_waits_for_the_run_s_lock() {
         InProcess { start: None }
             .submit(run, &Said::default())
             .is_ok()
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn a_native_triage_submit_refuses_a_run_a_recovery_marked_stopped() {
+    super::locked_tests::refuses_a_marked_run(|run, said| {
+        InProcess { start: None }.submit(run, said)
     });
 }

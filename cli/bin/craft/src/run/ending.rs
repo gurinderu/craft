@@ -26,6 +26,9 @@ pub(crate) enum Ending {
     Signalled(u8, Caught),
     /// The binary finished the run but kept no finished step to file its record from.
     Unrecorded(String),
+    /// A plain submit refused on a run a recovery run by hand marked stopped, the refusal's
+    /// words: that recovery filed the run's stop, so nothing more is filed.
+    Refused(String),
 }
 
 /// Where a stopping signal caught the run.
@@ -128,6 +131,18 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             }
         }
         Ending::Signalled(code, caught) => signalled(d, code, &caught, r),
+        Ending::Refused(why) => {
+            let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
+            Answer {
+                text: with_notes(
+                    &stopped_answer(&why),
+                    &[hint, said_section(&r.said), r.lost.section()],
+                ),
+                finished: false,
+                step: None,
+                run,
+            }
+        }
         Ending::Stopped(why, cause) => {
             let filed = r
                 .run

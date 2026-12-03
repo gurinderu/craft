@@ -21,6 +21,7 @@ use super::protocol::{Lifecycle, Protocol, Said};
 use super::round::{RoundCtx, RoundResult, run_round};
 use super::task::{Task, tasks_of};
 use super::telemetry::Lost;
+use crate::observed::fence::Refused;
 
 /// A backstop only — the binary decides when the run is done: sixteen steps, each asked at most
 /// three times, and three spare (integrations/shared/cli-review-commands.mjs, `MAX_ROUNDS`).
@@ -254,6 +255,9 @@ async fn rounds<P: Protocol>(
                 // The submit may have failed before its state held the notes: they wait in the
                 // run, taken once by the resume (or the recovery's refiling) that comes next.
                 keep(d, run, &said.0.degraded);
+                if let Some(refused) = e.downcast_ref::<Refused>() {
+                    return Ending::Refused(refused.to_string());
+                }
                 return recovered(d, run, &format!("{e:#}"), r);
             }
         }
