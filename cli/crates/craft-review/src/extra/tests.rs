@@ -1,4 +1,6 @@
+use super::missed::exit_reason;
 use super::*;
+use crate::state::RunState;
 
 fn def(name: &str, description: &str, tools: &str, disallowed: &str) -> Definition {
     Definition {
