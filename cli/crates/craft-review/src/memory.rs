@@ -19,6 +19,7 @@ mod deferral;
 mod degraded;
 #[cfg(test)]
 mod high_tests;
+mod history;
 mod id;
 mod judge;
 mod matching;
@@ -44,6 +45,7 @@ pub use anchor::Pull;
 pub use apply::{Applied, Scope};
 pub use asked::{Asked, MatchAsked};
 pub(crate) use before::SKIPPED;
+pub use history::History;
 pub use matching::SURE_WINDOW;
 pub use open::{Ask, RecallCut, git_scope};
 pub use record::{PriorDecision, RecordKind};

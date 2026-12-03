@@ -51,7 +51,7 @@ impl<'p> Repo<'p> {
     /// before an `@` in an `https://` host and one trailing `/` dropped, is `https://github.com/`,
     /// `git@github.com:` or `ssh://git@github.com/` followed by the repository, `.git` after it or
     /// not. An ssh host alias or `www.github.com` names none: the record falls back to its date.
-    fn ours<'a>(&self, pulls: &'a [Pull]) -> Option<&'a Pull> {
+    pub(in crate::memory) fn ours<'a>(&self, pulls: &'a [Pull]) -> Option<&'a Pull> {
         let url = self.origin.get_or_init(|| git::origin_url(self.path));
         let rest = named(url.as_deref()?)?;
         pulls
