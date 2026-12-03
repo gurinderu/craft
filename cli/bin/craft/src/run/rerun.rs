@@ -50,15 +50,23 @@ pub(super) fn unsaid(why: &dyn std::fmt::Display) -> String {
     )
 }
 
-/// The review in `dir` told, before any step, that `driven` drives it now — so its report, its
-/// steps and this command's answer name one resume, the latest driver's — with `note` among its
-/// notes (realm @nick/craft, node #856). A state this binary cannot read is left for the step,
-/// which refuses it in its own words and files what it kept.
-pub(super) fn redriven(dir: &Path, driven: &Driven, note: &[String]) -> Result<(), String> {
+/// The review in `dir` told, before any step, that `driven` drives it now, in the plugin `root` —
+/// so its report, its steps and this command's answer name one resume, the latest driver's, and
+/// the prompts it renders from here on name the skills under the root its tasks run in, as a
+/// triage's and an audit's resume do — with `note` among its notes (realm @nick/craft, nodes #855,
+/// #856). A state this binary cannot read is left for the step, which refuses it in its own words
+/// and files what it kept.
+pub(super) fn redriven(
+    dir: &Path,
+    driven: &Driven,
+    root: &Path,
+    note: &[String],
+) -> Result<(), String> {
     let Ok(mut state) = craft_review::state::load(dir) else {
         return Ok(());
     };
     state.driven = Some(driven.clone());
+    state.context.craft_root = Some(root.display().to_string());
     craft_step::take::note(&mut state.notes, note);
     craft_review::state::save(dir, &state).map_err(|e| e.to_string())
 }

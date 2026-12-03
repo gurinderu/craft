@@ -142,16 +142,61 @@ fn an_empty_saved_root_is_none() {
     );
 }
 
-/// A resume whose run's state cannot be saved says so, naming why, and that its resume lines may
-/// name an earlier command; the run is not refused for it.
+/// A review's state in `dir` that saved the plugin root `root`.
+fn review_in(dir: &Path, root: &str) {
+    let state = serde_json::json!({
+        "version": craft_review::state::STATE_VERSION,
+        "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": root, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false,
+                 "files": ["src/lib.rs"], "stat": "", "log": ""},
+        "tracks": [], "uncovered": [], "light": false, "phase": "lenses", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": []
+    });
+    std::fs::write(dir.join("state.json"), state.to_string()).unwrap();
+}
+
+/// A resumed review is told, before any step, which command drives it, the root its tasks run in
+/// — its prompts then name the skills there, not under the root its start saved — and why that is
+/// another root (realm @nick/craft, nodes #855, #856).
+#[test]
+fn a_resumed_review_is_told_its_command_and_its_root() {
+    let d = tempfile::tempdir().unwrap();
+    review_in(d.path(), "/gone/craft");
+    let by = driven(
+        &host(&["--backend", "pi", "--concurrency", "2"]),
+        Path::new(REPO),
+    );
+    let note = "this resume ran its tasks in /new/craft".to_owned();
+    assert_eq!(
+        redriven(d.path(), &by, Path::new("/new/craft"), &[note.clone()]),
+        Ok(())
+    );
+    let state = craft_review::state::load(d.path()).unwrap();
+    assert_eq!(state.driven, Some(by));
+    assert_eq!(state.context.craft_root.as_deref(), Some("/new/craft"));
+    assert_eq!(state.notes, [note]);
+}
+
+/// A resume whose run's state cannot be saved is told why, which its driver says with the warning
+/// that its resume lines may name an earlier command; a state it cannot read is left for the step.
 #[test]
 fn a_state_that_cannot_be_told_its_driver_is_said() {
     let d = tempfile::tempdir().unwrap();
-    std::fs::create_dir(d.path().join("state.json.tmp")).unwrap();
+    let root = Path::new("/p/craft");
     assert_eq!(
-        redriven(d.path(), &Driven::default(), &[]),
+        redriven(d.path(), &Driven::default(), root, &[]),
         Ok(()),
         "no state: left for the step"
+    );
+    review_in(d.path(), "/p/craft");
+    std::fs::create_dir(d.path().join("state.json.tmp")).unwrap();
+    let why = redriven(d.path(), &Driven::default(), root, &[]).unwrap_err();
+    assert!(why.contains("state.json.tmp"), "{why}");
+    assert_eq!(
+        craft_review::state::load(d.path()).unwrap().driven,
+        None,
+        "the state as it was"
     );
     assert_eq!(
         unsaid(&"disk full"),

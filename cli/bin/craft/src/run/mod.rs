@@ -250,7 +250,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     if let Some(Err(why)) = args
         .run
         .as_deref()
-        .map(|d| redriven(d, &rerun, note.as_slice()))
+        .map(|d| redriven(d, &rerun, &root, note.as_slice()))
     {
         sink.log(&rerun::unsaid(&why));
     }
