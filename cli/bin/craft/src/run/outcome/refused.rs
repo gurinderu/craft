@@ -4,12 +4,16 @@
 //! with an answer, the answer stands and is said degraded, each refusal once over the round's
 //! tasks.
 
+mod notes;
 mod own;
+
+pub(crate) use notes::refused_notes;
+pub(super) use notes::refused_once;
 
 use std::path::{Path, PathBuf};
 
 use craft_agent::AgentReply;
-use craft_agent::opencode::stream::{Denial, each_once, said_once};
+use craft_agent::opencode::stream::{Denial, said_once};
 use craft_review::blocked;
 
 use super::super::host::Host;
@@ -89,59 +93,6 @@ fn listed(refusals: &[String]) -> Vec<String> {
     out
 }
 
-/// What a run answered despite refusals was refused, each refusal once and [`kept`].
-pub(super) fn refused_once(denials: &[String]) -> Vec<String> {
-    each_once(denials.iter().map(|d| kept(d)))
-}
-
-/// The degraded notes of a round's tasks answered though the host refused them tool uses, each
-/// task's label with what it was refused ([`refused_once`]): one note per refused tool use, naming
-/// every task it was refused to, the first [`LISTED`] of them, and one for the rest.
-pub(crate) fn refused_notes(host: &str, answered: &[(&str, &[String])]) -> Vec<String> {
-    let mut by: Vec<(&str, Vec<&str>)> = Vec::new();
-    for &(label, refused) in answered {
-        for r in refused {
-            match by.iter_mut().find(|(t, _)| t == r) {
-                Some((_, labels)) => labels.push(label),
-                None => by.push((r, vec![label])),
-            }
-        }
-    }
-    let mut notes: Vec<String> = by
-        .iter()
-        .take(LISTED)
-        .map(|(target, labels)| note(host, target, labels))
-        .collect();
-    let rest = by.get(LISTED..).unwrap_or_default();
-    if !rest.is_empty() {
-        let labels = each_once(rest.iter().flat_map(|(_, ls)| ls.iter().copied()));
-        notes.push(format!(
-            "{host} refused {} more tool uses to tasks that answered anyway: {}.",
-            rest.len(),
-            labels.join(", ")
-        ));
-    }
-    notes
-}
-
-/// The note of one tool use refused to the tasks `labels`, which answered anyway.
-fn note(host: &str, target: &str, labels: &[&str]) -> String {
-    let (count, whose) = match labels {
-        [_] => (
-            "1 task".to_owned(),
-            "it answered anyway, and its answer may rest on less than its task asked it to read",
-        ),
-        _ => (
-            format!("{} tasks", labels.len()),
-            "they answered anyway, and their answers may rest on less than their tasks asked them to read",
-        ),
-    };
-    format!(
-        "{host} refused {target} to {count}: {} — {whose}.",
-        labels.join(", ")
-    )
-}
-
 /// A run with no answer that could not look ([`could_not_look`]; `denials`, in words): asked again
 /// it meets the same refusal. Where the task's schema lets an answer say so, that is its answer, in
 /// the host's words, for the binary to fail the task with; elsewhere it is left unanswered with
@@ -172,5 +123,14 @@ fn denied(task: &Task, denials: &[String], host: &Host) -> Outcome {
 }
 
 #[cfg(test)]
-#[path = "refused_tests.rs"]
-mod tests;
+#[path = "refused_tests/answered.rs"]
+mod answered_tests;
+#[cfg(test)]
+#[path = "refused_tests/could_not_look.rs"]
+mod could_not_look_tests;
+#[cfg(test)]
+#[path = "refused_tests/incidental.rs"]
+mod incidental_tests;
+#[cfg(test)]
+#[path = "refused_tests/support.rs"]
+mod support;
