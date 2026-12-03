@@ -218,3 +218,27 @@ fn every_attempt_at_a_stop_names_the_same_identity_and_a_finished_record_none() 
         "{records:?}"
     );
 }
+
+/// A stop first attempted before stops were named — attempted, its identity empty — is sent again
+/// with none, so the store matches it to that attempt by its content's proof.
+#[test]
+fn a_stop_first_attempted_before_stops_were_named_is_retried_with_none() {
+    let run = tempfile::tempdir().unwrap();
+    let w = Store::default();
+    opened(run.path(), &w);
+    let mut kept = super::kept::load(run.path()).unwrap();
+    kept.attempts = 1;
+    kept.record = Record::Failed;
+    let mut said = Vec::new();
+    super::kept::save(run.path(), &kept, &mut said);
+    assert!(said.is_empty(), "{said:?}");
+    assert_eq!(
+        unfinished_again(run.path(), &["stopped"], &w),
+        Again::Landed(Vec::new())
+    );
+    let records = w.records.borrow();
+    let sent = records.last().unwrap();
+    assert_eq!(sent["retry"], json!(true), "{sent}");
+    assert!(sent.get("identity").is_none(), "{sent}");
+    assert!(super::kept::load(run.path()).unwrap().identity.is_empty());
+}
