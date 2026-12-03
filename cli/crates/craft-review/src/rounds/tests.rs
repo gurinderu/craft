@@ -22,6 +22,7 @@ fn profile_task(profile: &str, lens: &str, round: u32, answer: Option<Value>) ->
             lens: lens.into(),
             round,
             slice: None,
+            with: Vec::new(),
         },
     );
     if let Some(a) = answer {

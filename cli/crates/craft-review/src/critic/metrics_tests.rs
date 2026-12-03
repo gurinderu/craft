@@ -13,13 +13,13 @@ fn a_complexity_lens_the_critic_admits_answers_with_the_metrics_schema_and_is_si
     let rust = Profile::rust().unwrap();
     let run = run_with(&plan("large", false, &["errors"], &[]));
     let p = run.tracks[0].plan.clone().unwrap();
-    let mut task = lens_task(&run, &rust, &p, "complexity").unwrap();
+    let mut task = lens_task(&run, &[(&rust, &p)], "complexity").unwrap();
     let metrics = "/properties/findings/items/properties/metrics";
     assert!(
         task.schema == crate::complexity::findings_schema().unwrap(),
         "a critic-admitted complexity lens answers with the metrics schema, which carries `metrics`"
     );
-    let plain = lens_task(&run, &rust, &p, "maintainability").unwrap();
+    let plain = lens_task(&run, &[(&rust, &p)], "maintainability").unwrap();
     assert!(plain.schema.pointer(metrics).is_none());
 
     assert!(matches!(task.kind, TaskKind::CriticLens { .. }));
@@ -43,8 +43,8 @@ fn only_a_metrics_only_follow_up_of_the_same_profile_names_its_unmeasured_part()
     let (rust, general) = (Profile::rust().unwrap(), Profile::load("general").unwrap());
     let run = run_with(&plan("large", false, &["errors"], &[]));
     let p = run.tracks[0].plan.clone().unwrap();
-    let complexity = lens_task(&run, &rust, &p, "complexity").unwrap();
-    let plain = lens_task(&run, &rust, &p, "maintainability").unwrap();
+    let complexity = lens_task(&run, &[(&rust, &p)], "complexity").unwrap();
+    let plain = lens_task(&run, &[(&rust, &p)], "maintainability").unwrap();
     assert!(admits_metrics(std::slice::from_ref(&complexity), &rust));
     assert!(
         !admits_metrics(std::slice::from_ref(&complexity), &general),

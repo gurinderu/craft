@@ -115,6 +115,12 @@ pub struct Lens {
     /// @nick/craft, node #845). Written by the merge, never by a profile.
     #[serde(default)]
     pub refinements: Vec<Refinement>,
+    /// The profile that declared it — the one it was inherited or refined from, or the profile
+    /// itself for a lens of its own or one it replaced whole: two profiles' dispatches of a lens
+    /// over one part of the change are one check only when this is the same (realm @nick/craft,
+    /// node #845). Written by the merge, never by a profile; `None` only for a lens built by hand.
+    #[serde(default)]
+    pub base: Option<String>,
 }
 
 fn with_catalog() -> bool {

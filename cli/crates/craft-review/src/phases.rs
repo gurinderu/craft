@@ -118,7 +118,8 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
             let first = first.as_deref().unwrap_or("");
             extra::take(&mut run.extra, &run.tasks, first, &run.watch.said);
             units::keep_questions(run);
-            let added = run.rounds.absorb(&run.tasks);
+            let owners = run.owners();
+            let added = run.rounds.absorb_owned(&run.tasks, &owners);
             for (t, p) in run
                 .tracks
                 .iter_mut()
@@ -273,43 +274,48 @@ fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<()
     run.rounds.round += 1;
     // The consumer's own agents run once, beside the first round, over the whole change.
     let mut tasks = extra::tasks(run)?;
-    // Each live track's lens dispatches, then its units' contracts, which run beside the first
-    // round alone.
+    // The live tracks' lens dispatches, one task per check (realm @nick/craft, node #845), then
+    // their units' contracts, which run beside the first round alone.
     let mut parts = Vec::new();
+    let mut contracts = Vec::new();
     for (track, p) in run.tracks.iter().zip(profiles).filter(|(t, _)| t.live()) {
         let plan = track.plan.as_ref().ok_or(StepError::NoPlan)?;
-        let slices = run.units.slices(&p.id);
-        let lenses = rounds::tasks(
-            &run.context,
-            (p, plan),
-            &track.read_paths(),
-            slices,
-            &run.rounds,
-        )?;
-        let mut contracts = Vec::new();
         if let Some(unit) = run.units.track(&p.id) {
             let prior = prompts::prior_found_summary(&run.rounds.pool);
             let round = run.rounds.round;
-            contracts = units::contract_tasks(&run.context, p, plan, unit, round, &prior)?;
+            contracts.extend(units::contract_tasks(
+                &run.context,
+                p,
+                plan,
+                unit,
+                round,
+                &prior,
+            )?);
         }
-        parts.push((p, plan.max_rounds > 1, lenses, contracts));
+        parts.push(((p, plan), track.read_paths(), run.units.slices(&p.id)));
     }
+    let views: Vec<rounds::Part<'_>> = parts
+        .iter()
+        .map(|(at, files, slices)| (*at, files.as_slice(), *slices))
+        .collect();
+    let lenses = rounds::round_tasks(&run.context, &views, &run.rounds)?;
     // A later round over the agent budget is not bought: the rounds end on what they found (realm
     // @nick/craft, node #634).
-    // Every lens dispatch spends the budget; only those a later round may send again — a lens
-    // past neither its own limit nor its plan's rounds — make its default base.
-    let sent = || parts.iter().flat_map(|(_, _, l, _)| l);
+    // Every lens task spends the budget once, whatever dispatches it carries; only those a later
+    // round may send again — one of its lenses past neither its own limit nor its plan's rounds —
+    // make its default base.
     let base = || {
-        parts
-            .iter()
-            .filter(|(_, later, _, _)| *later)
-            .flat_map(|(p, _, l, _)| {
-                l.iter().filter(
-                |t| matches!(&t.kind, TaskKind::Lens { lens, .. } if rounds::resendable(p, lens)),
-            )
+        lenses.iter().filter(|t| {
+            t.kind.lens_members().is_some_and(|(lens, members)| {
+                parts.iter().any(|((p, plan), _, _)| {
+                    members.contains(&p.id.as_str())
+                        && plan.max_rounds > 1
+                        && rounds::resendable(p, lens)
+                })
             })
+        })
     };
-    if let Some(note) = run.rounds.over_budget(sent()) {
+    if let Some(note) = run.rounds.over_budget(&lenses) {
         run.rounds.round -= 1;
         run.notes.push(note);
         for t in &mut run.tracks {
@@ -317,11 +323,9 @@ fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<()
         }
         return end_rounds(dir, run, profiles);
     }
-    run.rounds.count_sent(sent(), base());
-    for (_, _, lenses, contracts) in parts {
-        tasks.extend(lenses);
-        tasks.extend(contracts);
-    }
+    run.rounds.count_sent(&lenses, base());
+    tasks.extend(lenses);
+    tasks.extend(contracts);
     run.tasks = tasks;
     run.phase = Phase::Lenses;
     Ok(())

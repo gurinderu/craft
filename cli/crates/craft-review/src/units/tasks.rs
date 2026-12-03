@@ -47,6 +47,7 @@ pub fn contract_tasks(
                 lens: allow::CONTRACT.into(),
                 round,
                 slice: Some(slice),
+                with: Vec::new(),
             },
         );
         task.agent_type = profile.lens_agent;

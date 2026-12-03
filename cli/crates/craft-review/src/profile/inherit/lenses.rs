@@ -21,6 +21,8 @@ use onto::onto;
 
 const REFINE: &str = "refine";
 pub(super) const REPLACE: &str = "replace";
+/// Who declared a lens, written by the merge alone ([`declared_by`]).
+const BASE: &str = "base";
 
 /// The profile merging, and what its refinements are for: its language and its files.
 pub(super) struct Refiner<'a> {
@@ -94,10 +96,21 @@ pub(super) fn merge(
                     format!("lens {lid:?} refines or replaces a lens its base lacks"),
                 ));
             }
-            None => out.push(l.clone()),
+            None => {
+                let mut own = l.clone();
+                declared_by(&mut own, who.id);
+                out.push(own);
+            }
         }
     }
     Ok(out)
+}
+
+/// Names `id` as the profile that declared the lens `l`, whatever `l` said itself.
+pub(super) fn declared_by(l: &mut Value, id: &str) {
+    if let Some(o) = l.as_object_mut() {
+        o.insert(BASE.to_owned(), Value::String(id.to_owned()));
+    }
 }
 
 #[cfg(test)]

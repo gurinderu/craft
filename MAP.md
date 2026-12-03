@@ -438,7 +438,9 @@ naming which sources built it and why the graph was not asked; the whole list
 saved as `consumers.json` in the run directory, each lens task given its own scope's part of it — a directory slice the symbols its files declare, a unit batch the lines under its units — cut to a budget, the rest left in that file (`src/consumers/scope.rs`), to go through line by line; `craft
 init` probes codebase-memory and writes `[code_graph]` into the profile, keeping a usable one it held while the graph
 does not answer, a section of a shape it does not read taken as unusable rather than as an unreadable profile), the
-lenses round after round until each profile's round finds nothing new or its plan's rounds are spent, the
+lenses round after round until each profile's round finds nothing new or its plan's rounds are spent — the
+dispatches profiles make of one lens over one part one task (`src/rounds/merge.rs`, its prompt `src/prompts/merged.rs`), each
+finding the profile's whose part holds its file —, the
 floor, roll-up and dedup of their one pool, the mechanical re-anchor step (`src/anchor.rs`: a finding whose line is past
 its file's end in the head, naming a symbol the file holds on exactly one line, is moved to that line, the report saying
 which line it was corrected from), then verification as the plan buys it — a batch vote per file group of Mediums, one

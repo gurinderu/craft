@@ -33,7 +33,7 @@ fn read_one(answer: &Value) -> bool {
 pub fn unread(ctx: &PromptContext, tasks: &[Task], profiles: &[Profile]) -> Option<String> {
     let mut names = Vec::new();
     for t in tasks.iter().filter(|t| t.state == TaskState::Answered) {
-        let (TaskKind::Lens { profile, lens, .. } | TaskKind::CriticLens { profile, lens }) =
+        let (TaskKind::Lens { profile, lens, .. } | TaskKind::CriticLens { profile, lens, .. }) =
             &t.kind
         else {
             continue;

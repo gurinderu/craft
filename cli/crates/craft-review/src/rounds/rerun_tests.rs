@@ -22,6 +22,7 @@ fn dispatch(lens: &str, round: u32, slice: Option<&str>, found: &[&str]) -> Task
             lens: lens.into(),
             round,
             slice: slice.map(str::to_owned),
+            with: Vec::new(),
         },
     );
     let findings: Vec<Value> = found.iter().map(|x| f(x)).collect();

@@ -20,6 +20,7 @@ fn shown(lens: &str, consumers: &[&str], answered: bool) -> Task {
             lens: lens.into(),
             round: 1,
             slice: Some("crates/a".into()),
+            with: Vec::new(),
         },
     );
     t.marks.consumers = consumers.iter().map(|s| (*s).to_owned()).collect();

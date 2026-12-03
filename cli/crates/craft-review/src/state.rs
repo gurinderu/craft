@@ -115,6 +115,10 @@ pub enum TaskKind {
         /// The key of the slice it judges under unit mode; `None`, its profile's whole part.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         slice: Option<String>,
+        /// The other profiles whose dispatch of the same lens over the same part this one task
+        /// carries, in their tracks' order (realm @nick/craft, node #845); empty, `profile`'s alone.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        with: Vec<String>,
     },
     /// The coordinator of `profile`'s units after the lens rounds (realm @nick/craft, #321).
     Seam {
@@ -164,6 +168,9 @@ pub enum TaskKind {
     CriticLens {
         profile: String,
         lens: String,
+        /// The other profiles whose critic admitted the same lens, carried by this one task.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        with: Vec<String>,
     },
     /// The consumer's own agent `agent`, run as an extra lens beside the first round.
     Extra {
@@ -366,6 +373,16 @@ impl RunState {
     #[must_use]
     pub fn plan_of(&self, profile: &str) -> Option<&Plan> {
         self.track(profile).and_then(|t| t.plan.as_ref())
+    }
+
+    /// Each path a track reads, by the profile of that track: whose a finding of one check over
+    /// several profiles' parts is (realm @nick/craft, node #845).
+    #[must_use]
+    pub fn owners(&self) -> std::collections::BTreeMap<String, String> {
+        self.tracks
+            .iter()
+            .flat_map(|t| t.read_paths().into_iter().map(|f| (f, t.profile.clone())))
+            .collect()
     }
 }
 
