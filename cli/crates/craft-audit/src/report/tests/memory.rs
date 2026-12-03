@@ -146,3 +146,45 @@ fn two_alike_unjudged_findings_are_each_named_at_a_place_of_their_own() {
     assert_eq!(at, [0, 1], "{sum:?}");
     assert!(sum.held().is_empty(), "{sum:?}");
 }
+
+#[test]
+fn a_form_rule_finding_an_older_binary_kept_uncapped_reads_at_medium_in_the_report_and_record() {
+    let mut f = finding("High", "long", "repo-rule");
+    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines", "form": true});
+    let mut s = sifted(&[f], vec![verifier(0, false)], &[]);
+    // As an older binary settled it: confirmed at High, before the form-rule cap.
+    let m = s.memory.as_mut().unwrap();
+    m.findings[0]["severity"] = json!("High");
+    m.findings[0]
+        .as_object_mut()
+        .unwrap()
+        .remove("lensSeverity");
+    let sum = summary(&s, &profiles().unwrap());
+    assert_eq!(sum.settled[0]["severity"], "Medium", "{}", sum.settled[0]);
+    assert_eq!(sum.settled[0]["lensSeverity"], "High", "{}", sum.settled[0]);
+    // Only one lens of the profile answered, so the run is also INCOMPLETE; never Block.
+    assert_eq!(sum.verdict, "Warning (INCOMPLETE)");
+    let md = crate::report::markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
+    assert!(md.contains("- **Medium** `a.rs:1` — long"), "{md}");
+    assert!(!md.contains("**High**"), "{md}");
+    let record = crate::record::run_record(&s, &sum);
+    assert_eq!(record["findings"]["bySeverity"]["High"], 0, "{record}");
+    assert_eq!(record["findings"]["bySeverity"]["Medium"], 1, "{record}");
+}
+
+#[test]
+fn a_kept_finding_already_holding_its_lens_severity_keeps_it_when_capped() {
+    let mut f = finding("Medium", "raised", "repo-rule");
+    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines", "form": true});
+    let mut s = sifted(&[f], vec![verifier(0, false)], &[]);
+    let m = s.memory.as_mut().unwrap();
+    m.findings[0]["severity"] = json!("High");
+    m.findings[0]["lensSeverity"] = json!("Medium");
+    let sum = summary(&s, &profiles().unwrap());
+    assert_eq!(sum.settled[0]["severity"], "Medium", "{}", sum.settled[0]);
+    assert_eq!(
+        sum.settled[0]["lensSeverity"], "Medium",
+        "{}",
+        sum.settled[0]
+    );
+}

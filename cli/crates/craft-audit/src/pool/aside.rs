@@ -58,10 +58,28 @@ pub struct Reported {
     pub unverifiable: Vec<usize>,
 }
 
+/// A finding memory kept, as settling would leave it now: one an older binary settled before the
+/// form-rule cap ([`crate::repo_rule::cap`]) is lowered, keeping as `lensSeverity` the severity it
+/// stood at when no lens severity was kept beside it.
+fn kept(f: &Value) -> Value {
+    let mut out = crate::repo_rule::cap(f);
+    let moved = out.get("severity") != f.get("severity");
+    if let Some(o) = out
+        .as_object_mut()
+        .filter(|o| moved && !o.contains_key("lensSeverity"))
+    {
+        o.insert(
+            "lensSeverity".into(),
+            f.get("severity").cloned().unwrap_or(Value::Null),
+        );
+    }
+    out
+}
+
 /// The settled findings the report reads, and where among them each unjudged and unverifiable one
 /// stands: memory's list once its sift is complete, which leaves out what it set aside and moves
-/// the refuted last, each found there as itself; else the pool's, which leaves the superseded out,
-/// each at its live place.
+/// the refuted last, each found there as itself and capped as settling caps it now ([`kept`]);
+/// else the pool's, which leaves the superseded out, each at its live place.
 #[must_use]
 pub fn reported(s: &AuditState, pool: &[Pooled]) -> Reported {
     let open = super::unjudged(pool, &s.tasks, set_aside(s));
@@ -72,7 +90,7 @@ pub fn reported(s: &AuditState, pool: &[Pooled]) -> Reported {
             places(&m.findings, found)
         };
         return Reported {
-            settled: m.findings.clone(),
+            settled: m.findings.iter().map(kept).collect(),
             unjudged: at(&open),
             unverifiable: at(&gone),
         };
