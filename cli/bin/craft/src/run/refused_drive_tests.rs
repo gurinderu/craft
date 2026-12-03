@@ -84,8 +84,8 @@ async fn ends_stopped_filing_the_stop_again<L: Lifecycle>() {
         a.text
     );
     assert_eq!(
-        *f.refiled.borrow(),
-        [run.clone()],
+        f.refiled.borrow().as_slice(),
+        std::slice::from_ref(&run),
         "{name}: filed again once"
     );
     for said in [

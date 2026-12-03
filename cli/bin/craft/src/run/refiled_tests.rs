@@ -26,7 +26,7 @@ fn marked(kind: Kind, dir: &Path, repo: &Path, w: &dyn craft_review::filing::Wri
         }
         Kind::Triage => triage(dir, repo, craft_triage::run::Phase::Validate, true),
         Kind::Audit => {
-            crate::unfinished::tests::kinds::audit(dir, repo, craft_audit::state::Phase::Lens)
+            crate::unfinished::tests::kinds::audit(dir, repo, craft_audit::state::Phase::Lens);
         }
     }
     craft_step::recovered::mark(dir).unwrap();
