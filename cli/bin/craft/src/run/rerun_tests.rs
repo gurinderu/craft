@@ -112,3 +112,20 @@ fn an_empty_saved_root_is_none() {
         Some(PathBuf::from("/p/craft"))
     );
 }
+
+/// A resume whose run's state cannot be saved says so, naming why, and that its resume lines may
+/// name an earlier command; the run is not refused for it.
+#[test]
+fn a_state_that_cannot_be_told_its_driver_is_said() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir(d.path().join("state.json.tmp")).unwrap();
+    assert_eq!(
+        redriven(d.path(), &Driven::default(), &[]),
+        Ok(()),
+        "no state: left for the step"
+    );
+    assert_eq!(
+        unsaid(&"disk full"),
+        "⚠️ the run's state could not be told which command drives it now (disk full); its resume lines may name an earlier one"
+    );
+}
