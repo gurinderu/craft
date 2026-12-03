@@ -127,7 +127,8 @@ the Rust and Nix profiles `extends`, each lens of their own refining the general
 kept unless they name their own), replacing it whole only when it says `replace`, or added,
 `exclude` leaving out those that do not fit, `securityFloor` naming what the security floor adds —
 resolved once at load by
-`cli/crates/craft-review/src/profile/inherit.rs`, its lens lists by `inherit/lenses.rs`, a refined lens's
+`cli/crates/craft-review/src/profile/inherit.rs`, its lens lists by `inherit/lenses.rs` (one lens over its base's by
+`inherit/lenses/onto.rs`), a refined lens's
 brief told by `profile/refine.rs` through `content/prompts/lens-refinement.md`) — is data under `content/`, compiled into the Rust CLI;
 `triage-findings`' prompts and answer schemas (`content/prompts/triage-*.md`, `content/schemas/triage-*.schema.json`)
 are the binary's, as the review's are.
