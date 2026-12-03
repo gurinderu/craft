@@ -181,7 +181,7 @@ fn signalled<P: Protocol>(d: &Driver<'_, P>, code: u8, caught: &Caught, r: &mut 
         Caught::Starting(_) => FRESH.to_owned(),
         Caught::Running => run
             .as_deref()
-            .map(|run| resume_hint(run, &(d.again)(run)))
+            .map(|run| resume_hint(&(d.again)(run)))
             .unwrap_or_default(),
     };
     Answer {

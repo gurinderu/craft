@@ -6,27 +6,10 @@
 //! above it. It names the plugin root it needs, takes Claude Code's installed copy of its version,
 //! and the resume line it prints, copied as it is, goes on with the run (realm @nick/craft, node
 //! #855).
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use super::fixture::{Bench, read, stdout};
-
-/// The built binary copied to the bench's `cache/bin/9.9.9/craft`, as the fetcher lays it out. A
-/// `cp` child makes the copy, so no write handle of this process leaks into another test's child
-/// (the reason is in `craft_root.rs`).
-fn fetched(b: &Bench) -> PathBuf {
-    let bin = b.path("cache/bin/9.9.9/craft");
-    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
-    let ok = Command::new("cp")
-        .arg(env!("CARGO_BIN_EXE_craft"))
-        .arg(&bin)
-        .status()
-        .unwrap();
-    assert!(ok.success(), "cp of the built binary");
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    bin
-}
 
 fn checkout_plugin() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -57,7 +40,7 @@ fn resume_line(said: &str) -> String {
 #[test]
 fn with_no_plugin_known_it_refuses_naming_the_flag_and_the_variable() {
     let b = Bench::new();
-    let exe = fetched(&b);
+    let exe = crate::fetched::fetched(&b.path(""));
     let out = start(&b, &exe, "ok", &[]);
     b.expect(&out, 2);
     let said = stdout(&out);
@@ -72,7 +55,7 @@ fn with_no_plugin_known_it_refuses_naming_the_flag_and_the_variable() {
 #[test]
 fn it_takes_claude_codes_installed_copy_of_its_version() {
     let b = Bench::new();
-    let exe = fetched(&b);
+    let exe = crate::fetched::fetched(&b.path(""));
     let copy = b
         .path("home/.claude/plugins/cache/craft/craft")
         .join(env!("CARGO_PKG_VERSION"));
@@ -87,7 +70,7 @@ fn it_takes_claude_codes_installed_copy_of_its_version() {
 #[test]
 fn its_resume_line_copied_as_it_is_goes_on_with_the_run() {
     let b = Bench::new();
-    let exe = fetched(&b);
+    let exe = crate::fetched::fetched(&b.path(""));
     let root = checkout_plugin();
     let root = root.to_str().unwrap();
     let out = start(

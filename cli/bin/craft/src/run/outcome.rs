@@ -24,8 +24,9 @@ pub(crate) enum Outcome {
     Login(String),
     /// Why the process a delegated run hands its tasks to stopped answering (delegate.rs).
     Gone(String),
-    /// `said`: the last line the process wrote — on stderr, or, when it gave no answer, where its
-    /// words are ([`last_words`]) — when it wrote one. `wrote`: what the
+    /// `said`: the last line the process wrote when it wrote one — on stderr, but for an opencode
+    /// task that gave no answer the last line of its reply text that says something, on stdout
+    /// ([`last_words`]). `wrote`: what the
     /// agent's process said of why it gave no answer, as one line — its last error event, else its
     /// last stderr line; a delegated task's runtime error — never craft's own reason, `None` when
     /// it said nothing — for the stop on a round that died whole (realm @nick/craft, node #666).
@@ -64,13 +65,32 @@ fn last_line(text: &str) -> Option<String> {
         .map(|l| l.chars().take(300).collect())
 }
 
+/// The last line of an agent's reply text that says something — a code fence, a rule or a lone
+/// bracket says nothing — its control characters dropped, as it reaches a terminal; cut to 300
+/// characters.
+fn last_said(text: &str) -> Option<String> {
+    let says = |l: &str| {
+        let l = l.trim();
+        !l.starts_with("```") && !l.starts_with("~~~") && l.chars().any(char::is_alphanumeric)
+    };
+    text.lines().rfind(|l| says(l)).map(|l| {
+        l.chars()
+            .filter(|c| !c.is_control())
+            .collect::<String>()
+            .trim()
+            .chars()
+            .take(300)
+            .collect()
+    })
+}
+
 /// What a process that exited cleanly with no answer last said, for the run's summary: an opencode
 /// task's stdout is its agent's reply text (`opencode run` read from its stream, a delegated child's
 /// text), where its words are, its stderr only opencode's own log; another host's stdout is its own
 /// stream, so its stderr (realm @nick/craft, node #858).
 fn last_words(host: &Host, stderr: &str, stdout: &str) -> Option<String> {
     match host.kind {
-        HostKind::OpenCode => last_line(stdout).or_else(|| last_line(stderr)),
+        HostKind::OpenCode => last_said(stdout).or_else(|| last_line(stderr)),
         HostKind::Codex | HostKind::Pi => last_line(stderr),
     }
 }

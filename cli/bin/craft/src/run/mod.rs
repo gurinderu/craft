@@ -57,7 +57,7 @@ use drive::Driver;
 use events::{Event, Sink};
 use host::Host;
 use protocol::InProcess;
-use rerun::driven;
+use rerun::{driven, redriven};
 use round::RoundCtx;
 
 /// The host CLI a review's tasks run in.
@@ -178,12 +178,12 @@ fn ready(
             move |e| events.emitted(e),
             move |l| lines.log(l),
         ));
-        return Ok((concurrency, host, root));
-    }
-    if host.kind == HostKind::OpenCode {
+    } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
         (host.agents, host.archived) = (ready.agents, ready.archived);
     }
+    // Said once the host is ready, so a refusal before it stays the stream's one event.
+    sink.log(&format!("craft plugin root: {}", root.display()));
     Ok((concurrency, host, root))
 }
 
@@ -237,25 +237,28 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     let repo = std::path::absolute(&args.start.cwd)?;
     // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
     // node #855).
-    let saved = args
-        .run
-        .as_deref()
-        .and_then(|dir| craft_review::state::load(dir).ok())
-        .and_then(|s| s.context.craft_root)
-        .map(PathBuf::from);
+    let saved = rerun::review_root(args.run.as_deref());
     let given = args.start.craft_root.as_deref();
     let (concurrency, host, root) = match ready(&args.host, (given, saved.as_deref()), &repo, &sink)
     {
         Ok(s) => s,
         Err(why) => return refused(&sink, &why),
     };
+    let rerun = driven(&args.host);
+    let note = rerun::root_note(&root, saved.as_deref(), given.is_some());
+    if let Some(Err(why)) = args
+        .run
+        .as_deref()
+        .map(|d| redriven(d, &rerun, note.as_slice()))
+    {
+        sink.log(&rerun::unsaid(&why));
+    }
     let comment = args.start.comment;
     let mut start = args.start;
     start
         .record
         .get_or_insert_with(|| env!("CARGO_PKG_VERSION").to_owned());
     start.craft_root = Some(root.clone());
-    let rerun = driven(&args.host);
     start.driven = Some(rerun.clone());
     start.runtime = args
         .host

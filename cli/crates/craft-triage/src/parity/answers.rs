@@ -46,6 +46,7 @@ pub(crate) fn args_of(case: &Js) -> Args {
         record: None,
         runtime: None,
         driven: None,
+        craft_root: None,
     }
 }
 

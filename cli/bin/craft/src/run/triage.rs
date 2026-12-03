@@ -117,8 +117,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     // (realm @nick/craft, node #735)
     let stop = super::stopping();
     let p = prepared;
-    let rerun = p.driven.clone();
-    let again = |dir: &str| format!("`{}`", rerun.command("triage", Path::new(dir)));
+    let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
     let proto = InProcess { start: p.start };

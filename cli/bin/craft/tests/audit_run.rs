@@ -15,6 +15,9 @@ mod dimensions;
 mod direct;
 #[path = "audit_run/events.rs"]
 mod events;
+#[cfg(unix)]
+#[path = "common/fetched.rs"]
+mod fetched;
 #[path = "audit_run/fixture.rs"]
 mod fixture;
 #[path = "audit_run/gate.rs"]
@@ -42,6 +45,8 @@ mod passes;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[path = "audit_run/rerun.rs"]
+mod rerun;
 #[path = "audit_run/stdin.rs"]
 mod stdin;
 #[path = "../../../test-support/stream.rs"]

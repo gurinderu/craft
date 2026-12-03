@@ -1,0 +1,146 @@
+//! A review `craft review run` drives keeps its command in its state, and a resume by `craft review
+//! run --run` — with no plugin root named, by a binary that has none above it — runs in the root the
+//! run saved and names its own command everywhere it says how to resume, even for a run an older
+//! binary started (realm @nick/craft, nodes #855, #856).
+#![cfg(unix)]
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "the fixture helpers fail the test loudly, like the tests they serve"
+)]
+
+mod common;
+#[path = "common/fetched.rs"]
+mod fetched;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+/// A repository whose branch changes `src/lib.rs` over `origin/main`.
+fn branch(code: &Path) {
+    let git = |args: &[&str]| {
+        let mut c = Command::new("git");
+        c.arg("-C")
+            .arg(code)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+        assert!(
+            c.args(args).output().unwrap().status.success(),
+            "git {args:?}"
+        );
+    };
+    std::fs::create_dir_all(code.join("src")).unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(code.join("src/lib.rs"), "pub fn f() -> u8 { 0 }\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "init"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    std::fs::write(code.join("src/lib.rs"), "pub fn f() -> u8 { 1 }\n").unwrap();
+    git(&["commit", "-qam", "feat: f"]);
+}
+
+struct Bench {
+    tmp: tempfile::TempDir,
+    exe: PathBuf,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        branch(&tmp.path().join("repo"));
+        let script = "#!/bin/sh\ncat > /dev/null\necho 'the stand-in host refuses' >&2\nexit 1\n";
+        common::write_executable(&tmp.path().join("codex"), script).unwrap();
+        let exe = fetched::fetched(tmp.path());
+        Self { tmp, exe }
+    }
+
+    fn path(&self, p: &str) -> PathBuf {
+        self.tmp.path().join(p)
+    }
+
+    /// `craft review run` on codex with `flags`, under the bench's HOME and no `CRAFT_ROOT`.
+    fn review(&self, flags: &[String]) -> Output {
+        Command::new(&self.exe)
+            .args(["review", "run", "--backend", "codex", "--host-bin"])
+            .arg(self.path("codex"))
+            .args(flags)
+            .env("HOME", self.path("home"))
+            .env("CRAFT_CODE_GRAPH", "")
+            .env_remove("CLAUDE_PLUGIN_ROOT")
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CRAFT_ROOT")
+            .output()
+            .unwrap()
+    }
+
+    /// The resume of the bench's run with `concurrency`.
+    fn resume(&self, concurrency: &str) -> String {
+        format!(
+            "craft review run --backend codex --run '{}' --host-bin '{}' --concurrency '{concurrency}'",
+            self.path("run").display(),
+            self.path("codex").display()
+        )
+    }
+
+    fn state(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(self.path("run/state.json")).unwrap()).unwrap()
+    }
+
+    /// The run stopped, its answer, its report and its state naming the resume with
+    /// `concurrency`, never the step protocol's.
+    fn stopped_naming(&self, out: &Output, concurrency: &str) {
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{said}");
+        let resume = self.resume(concurrency);
+        let hint =
+            format!("To resume it once agents can answer again: this command again, `{resume}`.");
+        assert!(said.lines().any(|l| l == hint), "{said}");
+        assert!(
+            said.contains(&format!("Resume once agents answer again: `{resume}`")),
+            "{said}"
+        );
+        assert!(!said.contains("craft review submit"), "{said}");
+        let report = std::fs::read_to_string(self.path("run/report.md")).unwrap();
+        assert!(report.contains(&format!("`{resume}`")), "{report}");
+        assert!(!report.contains("craft review submit"), "{report}");
+        let flags = json!([
+            ["--host-bin", self.path("codex")],
+            ["--concurrency", concurrency]
+        ]);
+        assert_eq!(
+            self.state()["driven"],
+            json!({"backend": "codex", "flags": flags})
+        );
+    }
+}
+
+fn words(w: &[&str]) -> Vec<String> {
+    w.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[test]
+fn a_driven_review_resumes_in_its_saved_root_naming_its_latest_command() {
+    let b = Bench::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let (repo, run) = (b.path("repo"), b.path("run"));
+    let mut start = words(&["--no-recall", "--no-gate", "--depth", "light"]);
+    start.extend(words(&["--base", "origin/main", "--concurrency", "1"]));
+    for (flag, path) in [
+        ("--cwd", &repo),
+        ("--run-dir", &run),
+        ("--craft-root", &root),
+    ] {
+        start.extend([flag.to_owned(), path.display().to_string()]);
+    }
+    b.stopped_naming(&b.review(&start), "1");
+    // No root named, none above the binary, none installed: the one the run saved.
+    let at = run.to_str().unwrap();
+    let resumed = |n: &str| b.review(&words(&["--run", at, "--concurrency", n]));
+    b.stopped_naming(&resumed("2"), "2");
+    // A run an older binary started kept no command: this one names its own.
+    let mut state = b.state();
+    state.as_object_mut().unwrap().remove("driven");
+    std::fs::write(b.path("run/state.json"), state.to_string()).unwrap();
+    b.stopped_naming(&resumed("3"), "3");
+}

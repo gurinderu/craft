@@ -9,6 +9,8 @@
 //! one refused for a moved checkout — files each pending record again the same way ([`resuming`]),
 //! and the step names any still pending.
 
+#[cfg(test)]
+mod driven_tests;
 mod kept;
 #[cfg(test)]
 mod old_format_tests;
@@ -102,9 +104,10 @@ pub fn republished(run: &Path, step: &Value, w: &dyn Writer) -> Option<Value> {
         filing.finished = Some(step.clone());
         write::publication(run, &filing, step, &mut lost, w);
     } else {
-        lost.push(
-            "the publication in the run record — the record itself is not filed: publish again once `craft review submit --run <dir> --resume` has filed it".into(),
-        );
+        lost.push(format!(
+            "the publication in the run record — the record itself is not filed: publish again once `{}` has filed it",
+            crate::stop::resume_in(run)
+        ));
     }
     keep(run, &mut filing, &mut lost);
     Some(outcome(run, &filing, &lost, true))

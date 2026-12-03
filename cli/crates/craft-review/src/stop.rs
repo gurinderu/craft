@@ -195,13 +195,14 @@ pub(crate) fn hold(run: &mut RunState, stop: Stop) {
 }
 
 /// How to resume the run in `dir`, as what drives it resumes it.
-fn resume(dir: &Path, run: &RunState) -> String {
+pub(crate) fn resume(dir: &Path, run: &RunState) -> String {
     craft_step::stop::resume_of("review", dir, run.driven.as_ref())
 }
 
 /// How to resume the run in `dir`, as what its state says drives it; the step protocol's own when
 /// its state cannot be read.
-pub(crate) fn resume_in(dir: &Path) -> String {
+#[must_use]
+pub fn resume_in(dir: &Path) -> String {
     let driven = crate::state::load(dir).ok().and_then(|s| s.driven);
     craft_step::stop::resume_of("review", dir, driven.as_ref())
 }

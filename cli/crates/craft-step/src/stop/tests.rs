@@ -64,6 +64,23 @@ fn a_driven_run_is_resumed_by_its_own_command() {
     );
 }
 
+/// A backend or flag name read back from a state edited by hand is printed as one quoted word, so
+/// the line runs craft alone; a plain one is printed as it is.
+#[test]
+fn a_backend_or_flag_holding_more_than_a_word_is_quoted() {
+    let odd = Driven {
+        backend: "x; sh".into(),
+        flags: vec![
+            ("--a$(b)".into(), "v".into()),
+            ("--concurrency".into(), "2".into()),
+        ],
+    };
+    assert_eq!(
+        odd.command("triage", std::path::Path::new("/r")),
+        r"craft triage run --backend 'x; sh' --run '/r' '--a$(b)' 'v' --concurrency '2'"
+    );
+}
+
 #[test]
 fn held_tasks_go_pending_again_and_answered_or_abandoned_ones_stay() {
     let mut failed = task();

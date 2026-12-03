@@ -617,10 +617,10 @@ fn refuse_folded(run: &Path, args: &SubmitArgs) -> Result<()> {
     let recording = filing::state_path(run).exists();
     let stopped = || craft_review::state::load(run).is_ok_and(|s| s.stopped.is_some());
     if recording && !args.resume && args.limit.is_none() && stopped() {
-        let d = run.display().to_string().replace('\'', r"'\''");
         anyhow::bail!(
-            "the run in {} stopped and files its telemetry by segment: resume it with `craft review submit --run '{d}' --resume`",
-            run.display()
+            "the run in {} stopped and files its telemetry by segment: resume it with `{}`",
+            run.display(),
+            craft_review::stop::resume_in(run)
         );
     }
     Ok(())

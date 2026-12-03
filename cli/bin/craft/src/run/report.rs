@@ -52,12 +52,10 @@ pub(crate) fn stopped_answer(why: &str) -> String {
     block(&format!("INCOMPLETE — {why}"), &[])
 }
 
-/// How to resume the stopped run in `run`: this command again, or the binary's own submit.
-pub(crate) fn resume_hint(run: &str, again: &str) -> String {
-    let quoted = run.replace('\'', r"'\''");
-    format!(
-        "To resume it once agents can answer again: {again}, or the binary `craft review submit --run '{quoted}' --resume`."
-    )
+/// How to resume a stopped run: `again`, this command on it — never the step protocol's submit,
+/// which no one at a terminal goes on with (realm @nick/craft, node #856).
+pub(crate) fn resume_hint(again: &str) -> String {
+    format!("To resume it once agents can answer again: {again}.")
 }
 
 /// What came of publishing on the PR; nothing for a run that published nothing.
@@ -147,7 +145,7 @@ pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
         rest.push(format!("{stopped}."));
     }
     if step.get("stopped").is_some_and(Value::is_object) {
-        rest.push(resume_hint(run, again));
+        rest.push(resume_hint(again));
     }
     let memory = text(step, "memorySections").js_trim();
     let memory = if memory.is_empty() {

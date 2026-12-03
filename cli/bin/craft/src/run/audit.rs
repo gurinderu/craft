@@ -160,8 +160,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     };
     // No input is read from stdin before the loop: a signal finds the handler in place.
     let stop = super::stopping();
-    let rerun = p.driven.clone();
-    let again = |dir: &str| format!("`{}`", rerun.command("audit", Path::new(dir)));
+    let again = |dir: &str| format!("`{}`", p.driven.command("audit", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
     let proto = InProcess {

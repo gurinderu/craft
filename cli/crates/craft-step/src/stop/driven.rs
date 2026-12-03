@@ -18,8 +18,19 @@ pub struct Driven {
 }
 
 /// `text` as one word for sh: single-quoted, each single quote within closed, escaped and opened.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// A word of the command read back from the run's state — the backend, a flag's name — as it is
+/// when it holds only what a backend or a flag is spelled with, else quoted, so a state edited by
+/// hand never prints a command that runs more than craft.
+fn word(text: &str) -> String {
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if plain { text.to_owned() } else { quoted(text) }
 }
 
 impl Driven {
@@ -28,11 +39,11 @@ impl Driven {
     pub fn command(&self, kind: &str, dir: &Path) -> String {
         let mut line = format!(
             "craft {kind} run --backend {} --run {}",
-            self.backend,
+            word(&self.backend),
             quoted(&dir.display().to_string())
         );
         for (flag, value) in &self.flags {
-            line.push_str(&format!(" {flag} {}", quoted(value)));
+            line.push_str(&format!(" {} {}", word(flag), quoted(value)));
         }
         line
     }

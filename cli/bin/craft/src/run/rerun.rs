@@ -1,10 +1,77 @@
 //! The command a run `craft <kind> run` drives is resumed by, as its answer, report and state name
-//! it (realm @nick/craft, nodes #855, #856).
+//! it, and the plugin root a resume runs its tasks in (realm @nick/craft, nodes #855, #856).
+
+use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
+use craft_review::prompts::plugin_root_at;
 use craft_step::stop::Driven;
 
 use super::HostArgs;
+
+/// The plugin root a resumed run saved, as a resume takes it: an empty one is none, never the
+/// directory craft runs in (realm @nick/craft, node #855).
+pub(super) fn saved_root(saved: Option<&str>) -> Option<PathBuf> {
+    saved.filter(|r| !r.is_empty()).map(PathBuf::from)
+}
+
+/// The plugin root the review in `run`, when one is resumed, saved at its start; none when its
+/// state cannot be read, which its first step refuses in its own words.
+pub(super) fn review_root(run: Option<&Path>) -> Option<PathBuf> {
+    let state = craft_review::state::load(run?).ok()?;
+    saved_root(state.context.craft_root.as_deref())
+}
+
+/// What a resume notes in its run when it runs its tasks in another plugin root than the one its
+/// start `saved`: which, and why — one `given` (`--craft-root`, `CRAFT_ROOT`), or the saved one no
+/// longer a plugin root; `None` when it runs in the saved one, or the run saved none.
+pub(super) fn root_note(root: &Path, saved: Option<&Path>, given: bool) -> Option<String> {
+    let saved = saved?;
+    if plugin_root_at(saved).as_deref() == Some(root) {
+        return None;
+    }
+    let why = if given {
+        "another was named (--craft-root or CRAFT_ROOT)"
+    } else {
+        "it is no longer a craft plugin root"
+    };
+    Some(format!(
+        "this resume ran its tasks in the craft plugin root {}, not {} its start saved: {why}",
+        root.display(),
+        saved.display()
+    ))
+}
+
+/// What a resume says when its run's state could not be told that this command drives it: the
+/// step that follows says its own failure to save, as it did before.
+pub(super) fn unsaid(why: &dyn std::fmt::Display) -> String {
+    format!(
+        "⚠️ the run's state could not be told which command drives it now ({why}); its resume lines may name an earlier one"
+    )
+}
+
+/// The review in `dir` told, before any step, that `driven` drives it now — so its report, its
+/// steps and this command's answer name one resume, the latest driver's — with `note` among its
+/// notes (realm @nick/craft, node #856). A state this binary cannot read is left for the step,
+/// which refuses it in its own words and files what it kept.
+pub(super) fn redriven(dir: &Path, driven: &Driven, note: &[String]) -> Result<(), String> {
+    let Ok(mut state) = craft_review::state::load(dir) else {
+        return Ok(());
+    };
+    state.driven = Some(driven.clone());
+    craft_step::take::note(&mut state.notes, note);
+    craft_review::state::save(dir, &state).map_err(|e| e.to_string())
+}
+
+/// `--host-bin` as a resume runs it from any directory: a path made absolute against this one, a
+/// bare name kept for the PATH, which is how it was found.
+fn host_bin(given: &Path) -> PathBuf {
+    if given.components().count() > 1 {
+        std::path::absolute(given).unwrap_or_else(|_| given.to_owned())
+    } else {
+        given.to_owned()
+    }
+}
 
 /// How a run this command drives is resumed: its backend and each flag shaping how its tasks run
 /// that the resume reads from its arguments alone, as given (realm @nick/craft, nodes #855, #856).
@@ -26,7 +93,9 @@ pub(super) fn driven(args: &HostArgs) -> Driven {
         ("--thinking", args.thinking.clone()),
         (
             "--host-bin",
-            args.host_bin.as_ref().map(|p| p.display().to_string()),
+            args.host_bin
+                .as_deref()
+                .map(|p| host_bin(p).display().to_string()),
         ),
         ("--concurrency", args.concurrency.map(|n| n.to_string())),
     ]
@@ -35,3 +104,7 @@ pub(super) fn driven(args: &HostArgs) -> Driven {
     .collect();
     Driven { backend, flags }
 }
+
+#[cfg(test)]
+#[path = "rerun_tests.rs"]
+mod tests;

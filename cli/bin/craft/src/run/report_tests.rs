@@ -53,7 +53,13 @@ fn a_stopped_degraded_published_run_says_each_and_how_to_resume() {
         got.contains("stopped: usage limit reached (You've hit your usage limit)."),
         "{got}"
     );
-    assert!(got.contains("To resume it once agents can answer again: this command again, or the binary `craft review submit --run '/r/x' --resume`."), "{got}");
+    // A run the binary drives goes on by its own command alone (realm @nick/craft, node #856).
+    assert!(
+        got.lines()
+            .any(|l| l == "To resume it once agents can answer again: this command again."),
+        "{got}"
+    );
+    assert!(!got.contains("submit"), "{got}");
     assert!(
         got.contains("## Memory\n\nnone\n\n## Findings\n\nNone reported."),
         "{got}"
