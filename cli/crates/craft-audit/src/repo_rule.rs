@@ -2,9 +2,10 @@
 //! holds a broken repository rule must-fix, as the change under review brought it; an audit reads
 //! code as it stands, all of it old, so there a rule of the code's form — file or function size,
 //! layout, naming, style, marked `repoRule.form` — allows at most Medium and alone never gives
-//! Block. Any other written rule is judged as the review judges it. Settling caps the finding
-//! ([`cap`]), so does the report reading a finding an older binary kept in a run's memory
-//! ([`crate::pool::reported`]), and the verdict counts it no higher ([`counted`]).
+//! Block. Any other written rule is judged as the review judges it, and so is a rule that does not
+//! say it is one of form — every rule an older binary settled, which never wrote `form`. Settling
+//! caps the finding ([`cap`]), before the decision memory keeps it, so the report reads it capped
+//! from either list; the verdict counts it no higher ([`counted`]) whichever it reads.
 
 use serde_json::{Map, Value};
 

@@ -148,17 +148,11 @@ fn two_alike_unjudged_findings_are_each_named_at_a_place_of_their_own() {
 }
 
 #[test]
-fn a_form_rule_finding_an_older_binary_kept_uncapped_reads_at_medium_in_the_report_and_record() {
+fn a_form_rule_finding_this_binary_settled_reaches_the_report_capped_from_memory() {
     let mut f = finding("High", "long", "repo-rule");
     f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines", "form": true});
-    let mut s = sifted(&[f], vec![verifier(0, false)], &[]);
-    // As an older binary settled it: confirmed at High, before the form-rule cap.
-    let m = s.memory.as_mut().unwrap();
-    m.findings[0]["severity"] = json!("High");
-    m.findings[0]
-        .as_object_mut()
-        .unwrap()
-        .remove("lensSeverity");
+    let s = sifted(&[f], vec![verifier(0, false)], &[]);
+    assert_eq!(s.memory.as_ref().unwrap().findings[0]["severity"], "Medium");
     let sum = summary(&s, &profiles().unwrap());
     assert_eq!(sum.settled[0]["severity"], "Medium", "{}", sum.settled[0]);
     assert_eq!(sum.settled[0]["lensSeverity"], "High", "{}", sum.settled[0]);
@@ -173,34 +167,13 @@ fn a_form_rule_finding_an_older_binary_kept_uncapped_reads_at_medium_in_the_repo
 }
 
 #[test]
-fn a_kept_finding_already_holding_its_lens_severity_keeps_it_when_capped() {
-    let mut f = finding("Medium", "raised", "repo-rule");
-    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines", "form": true});
-    let mut s = sifted(&[f], vec![verifier(0, false)], &[]);
-    let m = s.memory.as_mut().unwrap();
-    m.findings[0]["severity"] = json!("High");
-    m.findings[0]["lensSeverity"] = json!("Medium");
-    let sum = summary(&s, &profiles().unwrap());
-    assert_eq!(sum.settled[0]["severity"], "Medium", "{}", sum.settled[0]);
-    assert_eq!(
-        sum.settled[0]["lensSeverity"], "Medium",
-        "{}",
-        sum.settled[0]
-    );
-}
-
-#[test]
-fn a_kept_finding_the_cap_leaves_alone_gains_no_lens_severity() {
-    let s = sifted(
-        &[finding("High", "outage", "outage")],
-        vec![verifier(0, false)],
-        &[],
-    );
+fn a_repo_rule_finding_an_older_binary_kept_says_no_form_so_it_stays_high() {
+    let mut f = finding("High", "long", "repo-rule");
+    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines"});
+    let s = sifted(&[f], vec![verifier(0, false)], &[]);
     let sum = summary(&s, &profiles().unwrap());
     assert_eq!(sum.settled[0]["severity"], "High", "{}", sum.settled[0]);
-    assert!(
-        sum.settled[0].get("lensSeverity").is_none(),
-        "{}",
-        sum.settled[0]
-    );
+    assert_eq!(sum.verdict, "Block (INCOMPLETE)");
+    let record = crate::record::run_record(&s, &sum);
+    assert_eq!(record["findings"]["bySeverity"]["High"], 1, "{record}");
 }
