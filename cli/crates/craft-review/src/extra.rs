@@ -97,7 +97,8 @@ pub struct Extra {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut_widened: bool,
     /// Those the reviewer's allowed list names as `extra:<agent>`: one that does not run is a
-    /// coverage gap, whoever else asked for it (realm @nick/craft, node #844).
+    /// coverage gap — but one the run itself named too ([`Extra::asked`]) that dies, which is what
+    /// the review needed, as without a list (realm @nick/craft, node #844).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listed: Vec<String>,
     /// Under the reviewer's allowed list, those the run itself named, written even when none: one

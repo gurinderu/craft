@@ -10,8 +10,8 @@ use crate::state::{RunState, Task, TaskKind, TaskState};
 
 /// Takes the extra lenses' answers among `tasks`: each finding held for the pool, under `first`,
 /// the run's first profile, its `source` `extra:<agent>`; each lens with none named failed — one
-/// the reviewer's allowed list names with what its agent last wrote, by task id in `said` (realm
-/// @nick/craft, node #844).
+/// only the reviewer's allowed list names, the run not, with what its agent last wrote, by task id
+/// in `said` (realm @nick/craft, node #844).
 pub(crate) fn take(
     extra: &mut Extra,
     tasks: &[Task],
