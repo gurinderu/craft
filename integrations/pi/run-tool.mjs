@@ -6,6 +6,7 @@
 import { Text } from '@earendil-works/pi-tui'
 import { runCraft } from '../shared/craft-run.mjs'
 import { answerText, endOf, summaryOf } from '../shared/craft-run-answer.mjs'
+import { inToolForm } from '../shared/craft-run-resume.mjs'
 import { START, progressLine } from '../shared/craft-run-events.mjs'
 
 /** @typedef {import('../shared/craft-run-events.mjs').Kind} Kind */
@@ -58,7 +59,7 @@ const endLines = (kind, end, answer, expanded, theme) => [
 
 /** What a run of `kind` answers once it ended. @param {Kind} kind @param {import('../shared/craft-run.mjs').Outcome} outcome @returns {ToolResult} */
 function ended(kind, outcome) {
-  const content = [{ type: /** @type {const} */ ('text'), text: answerText(outcome, kind) }]
+  const content = [{ type: /** @type {const} */ ('text'), text: inToolForm(answerText(outcome, kind), 'pi') }]
   const failed = outcome.result ? {} : { isError: true }
   if (kind !== 'review') return { content, details: { kind, progress: outcome.progress, summary: null, end: endOf(outcome, kind) }, ...failed }
   return { content, details: { progress: outcome.progress, summary: outcome.result ? summaryOf(outcome) : null }, ...failed }
