@@ -46,6 +46,23 @@ fn a_lens_no_profile_refines_carries_no_refinement() {
 }
 
 #[test]
+fn a_lens_the_language_does_not_refine_carries_the_general_brief_alone_in_its_profile() {
+    let got = render("rust", "money");
+    assert!(got.contains(&text("general-money")), "{got}");
+    assert!(!got.contains("REFINEMENT"), "{got}");
+}
+
+#[test]
+fn the_general_profiles_lens_of_a_refined_id_carries_no_languages_refinement() {
+    let got = render("general", "errors");
+    assert!(got.contains(&text("general-errors")), "{got}");
+    assert!(
+        !got.contains("REFINEMENT") && !got.contains(&text("rust-errors")),
+        "{got}"
+    );
+}
+
+#[test]
 fn the_negative_space_lens_carries_its_brief_and_refinement_too() {
     let rust = render("rust", "negative-space");
     assert!(rust.contains(&text("general-negative-space")), "{rust}");
