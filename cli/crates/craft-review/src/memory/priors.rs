@@ -13,7 +13,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::anchor::{Repo, today};
-use super::{Memory, PriorDecision, RecordKind, apply, before, matching, rules};
+use super::{Memory, PriorDecision, RecordKind, against, apply, before, matching, rules};
 use crate::content::ContentError;
 use crate::git;
 use crate::ledger::{Deferral, LedgerRow};
@@ -74,7 +74,7 @@ impl Memory {
         focus: &[String],
     ) -> Result<Option<Task>, ContentError> {
         self.asked.matched = None;
-        let judged = pool(settled, chain);
+        let (judged, _) = against::split(pool(settled, chain));
         if self.decisions.is_empty() || judged.is_empty() {
             return Ok(None);
         }
@@ -98,8 +98,10 @@ impl Memory {
         (answer, focus): (Option<&Value>, &[String]),
     ) {
         let kept = self.asked.matched.take();
-        let judged = pool(settled, chain);
-        if self.decisions.is_empty() || judged.is_empty() {
+        // One a lens raised against a record goes against it, set aside by none (node #874).
+        let (judged, raised) = against::split(pool(settled, chain));
+        let raised = against::marked(raised, &self.decisions);
+        if self.decisions.is_empty() || (judged.is_empty() && raised.is_empty()) {
             return;
         }
         let prepared = if let Some(asked) = &kept {
@@ -108,7 +110,8 @@ impl Memory {
             let check = |ds: &[&PriorDecision]| scope_check(repo, ds);
             apply::prepare(&judged, &self.decisions, &check, focus)
         };
-        let out = apply::apply(judged, &prepared, answer, REVIEW_NOTE);
+        let mut out = apply::apply(judged, &prepared, answer, REVIEW_NOTE);
+        out.kept.extend(raised);
         // Beside what the look before verification set aside (realm @nick/craft, node #847).
         let aside = commit(settled, chain, out.kept, out.set_aside);
         self.set_aside.extend(aside);
@@ -127,7 +130,7 @@ impl Memory {
         chain: &Chain,
         focus: &[String],
     ) -> Result<Vec<Task>, ContentError> {
-        let judged = pool(settled, chain);
+        let (judged, _) = against::split(pool(settled, chain));
         let pairs = rules::Pairs::new(&judged, &self.decisions, focus);
         self.asked.ruled = Some(pairs.pairs().to_vec());
         pairs.tasks(&judged)
@@ -144,7 +147,7 @@ impl Memory {
         (answers, focus): (&[Option<Value>], &[String]),
     ) {
         let kept = self.asked.ruled.take();
-        let judged = pool(settled, chain);
+        let (judged, raised) = against::split(pool(settled, chain));
         if !self.decisions.iter().any(|d| d.kind == RecordKind::Rule) || judged.is_empty() {
             return;
         }
@@ -156,7 +159,8 @@ impl Memory {
         if !pairs.any() {
             return;
         }
-        let out = rules::apply(judged, &pairs, answers, REVIEW_NOTE);
+        let mut out = rules::apply(judged, &pairs, answers, REVIEW_NOTE);
+        out.kept.extend(raised);
         // Each cover names its rule and what was judged, for the next round to reuse (node #847).
         let covered = before::stamp_all(out.covered, &self.decisions);
         let covered = commit(settled, chain, out.kept, covered);

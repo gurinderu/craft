@@ -10,6 +10,7 @@
 //! what was not applied; the ledger carries what was set aside as the author's word, so the next
 //! round carries it.
 
+mod against;
 mod anchor;
 mod apply;
 mod asked;
@@ -87,6 +88,14 @@ pub struct Memory {
     /// What its judges were asked when their tasks were handed out, read back with their answers.
     #[serde(skip_serializing_if = "Asked::is_empty")]
     pub asked: Asked,
+    /// What the lenses set aside on a record's word, taken from their answers and not yet judged
+    /// before verification (realm @nick/craft, node #874).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lens_aside: Vec<Value>,
+    /// The records a lens's set-aside rested on for an intent their history cannot show: a
+    /// question for the owner each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub owner_questions: Vec<String>,
 }
 
 impl Memory {
@@ -114,6 +123,8 @@ impl Memory {
             rule_notices: Vec::new(),
             unread,
             asked: Asked::default(),
+            lens_aside: Vec::new(),
+            owner_questions: Vec::new(),
         };
         out.set_refused(m.refused);
         out
@@ -222,12 +233,20 @@ impl Memory {
     /// came from, what was refused.
     #[must_use]
     pub fn report(&self, carried: &[Value], findings: &[Value]) -> String {
-        let listed: Vec<Value> = self.set_aside.iter().chain(carried).cloned().collect();
+        // What a lens set aside is listed under its own section (realm @nick/craft, node #874).
+        let (lens, own): (Vec<Value>, Vec<Value>) = self
+            .set_aside
+            .iter()
+            .cloned()
+            .partition(before::is_lens_aside);
+        let listed: Vec<Value> = own.iter().chain(carried).cloned().collect();
         format!(
-            "{}{}{}\n\n## Memory\n- {}\n{}",
+            "{}{}{}{}{}\n\n## Memory\n- {}\n{}",
             apply::section(&listed),
-            rules::section(&self.set_aside, &self.rule_notices),
+            rules::section(&own, &self.rule_notices),
+            before::section(&lens),
             judge::contradiction_section(findings),
+            before::owner_section(&self.owner_questions),
             self.source.line(),
             apply::refused_section(&self.refused)
         )

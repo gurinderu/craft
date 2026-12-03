@@ -11,6 +11,7 @@ pub mod commits;
 pub mod consumers;
 #[path = "../../../../test-support/exe.rs"]
 pub mod exe;
+pub mod flag;
 pub mod markdown;
 pub mod post;
 pub mod pr_gh;

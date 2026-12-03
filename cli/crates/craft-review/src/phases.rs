@@ -110,6 +110,7 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
         }
         Phase::Lenses => {
             run.telemetry.dispatched(&run.tasks);
+            run.memory.take_lens_aside(&run.tasks);
             let sifted = complexity::sift(&mut run.tasks, &profiles);
             run.notes.extend(sifted);
             run.degraded.extend(crate::rubric_read::unread(
@@ -162,6 +163,7 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
         Phase::Critic => critic::answered(dir, run, &profiles),
         Phase::CriticLenses => {
             run.telemetry.dispatched(&run.tasks);
+            run.memory.take_lens_aside(&run.tasks);
             let sifted = complexity::sift(&mut run.tasks, &profiles);
             run.notes.extend(sifted);
             run.degraded.extend(crate::rubric_read::unread(
@@ -369,7 +371,8 @@ fn to_pool(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), E
         run.notes.extend(note);
     }
     // Nothing to verify: the critic is still asked whether a lens that did not run should have.
-    if run.rounds.pool.is_empty() && reopened.is_empty() {
+    // A lens's set-aside is judged before verification even when the pool is empty (node #874).
+    if run.rounds.pool.is_empty() && reopened.is_empty() && run.memory.lens_aside.is_empty() {
         run.telemetry.nothing_pooled();
         return critic::ask(dir, run);
     }
