@@ -1,8 +1,8 @@
-//! The plan of a profile's review from its scout's answer, as `planFromScout` and
-//! `applyLightProfile` in `integrations/shared/review-plan.mjs` build it: rigor by size, the scout's picks, the
-//! required lenses, the rigor floors, the surface gate, the light pass, the signal and data gates and
-//! the light pass's fallback, in that order.
-//! `content/parity/plan-cases.json` holds both ports to the same plans.
+//! The plan of a profile's review from its scout's answer: rigor by size, the scout's picks, the
+//! required lenses, the rigor floors, the surface gate, the light pass's cut, and the signal and data
+//! gates, in that order. A light plan is the full plan of the same change less the whole-diff lenses
+//! the change does not call for, never more (realm @nick/craft, node #880).
+//! `content/parity/plan-cases.json` holds the plans this crate makes.
 
 use craft_store::js::JsStr;
 use serde::{Deserialize, Serialize};
@@ -316,18 +316,21 @@ pub fn plan(input: PlanInput<'_>) -> Plan {
     }
     gate::signals(p, (input.signals, input.strict), &mut plan);
     gate::data(p, (input.profile_files, input.read_paths), &mut plan);
-    if let Some(scope) = &light {
-        light::fallback(input, scope, &mut plan);
-    }
-    // What the plan holds in the end is not named skipped: the data rule may put back an always
-    // lens a light pass skipped. Nothing it holds was skipped for the data: the data rule and the
-    // fallback put back only lenses that read it.
+    // What the plan holds in the end is not named skipped: the signal gate may put back a gated lens
+    // and the data rule an always one a light pass cut, each one the full plan runs too. Nothing it
+    // holds was skipped for the data: the data rule puts back only lenses that read it.
     plan.light_skipped.retain(|l| !plan.lenses.contains(l));
     plan
 }
 
+/// Whether `own`, the files `p` was assigned, call for the `tests` lens: they change its production
+/// code, or every one of them is a test ([`is_test_path`]; realm @nick/craft, nodes #296, #881).
+fn calls_for_tests(p: &Profile, own: &[String]) -> bool {
+    production(p, own) || (!own.is_empty() && own.iter().all(|f| is_test_path(f)))
+}
+
 /// The lenses the plan carries whatever the scout picked: the always set, `tests` on a change to
-/// production code, `reconciler` and `failure-windows` on controller code (the scout's pick or the
+/// production code or of only tests, `reconciler` and `failure-windows` on controller code (the scout's pick or the
 /// reviewer's profile's `controllers`), `sql-queries` on embedded SQL, `design`
 /// on new structure — the signal buys it though it is optional.
 fn required(
@@ -344,7 +347,7 @@ fn required(
     for l in &p.always_lenses {
         offer(l);
     }
-    if production(p, own) {
+    if calls_for_tests(p, own) {
         offer("tests");
     }
     if controllers {
@@ -414,3 +417,5 @@ mod light_tests;
 mod parity;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_lens_tests;
