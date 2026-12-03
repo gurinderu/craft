@@ -58,3 +58,39 @@ fn a_relative_target_is_read_from_the_tool_uses_directory() {
     assert!(!own.named_in("../run/tasks/t.md", &home.path().join("run/tasks"), None));
     assert!(!own.named_in("t.md", &repo, None));
 }
+
+/// A file whose name opens with one of the task's is another file; the task's own, named as a word
+/// of a command, is its own.
+#[test]
+fn a_file_named_after_the_tasks_own_is_not_its_own() {
+    let home = tempfile::tempdir().unwrap();
+    let task = task_under(home.path());
+    let own = Own::of(&task);
+    let cwd = PathBuf::from("/work/repo");
+    let prompt = task.prompt_file.display().to_string();
+    let schema = task.schema_file.display().to_string();
+    for target in [
+        format!("{prompt}.bak"),
+        format!("{schema}.tmp"),
+        format!("{prompt}.orig/x"),
+        format!("cat {prompt}.bak"),
+    ] {
+        assert!(!own.named_in(&target, &cwd, None), "{target}");
+    }
+    for target in [format!("cat {prompt}"), format!("head -1 '{schema}'")] {
+        assert!(own.named_in(&target, &cwd, None), "{target}");
+    }
+}
+
+/// A path with a space in it is one target: it names the task's file whole.
+#[test]
+fn a_path_with_a_space_names_the_tasks_own_file_whole() {
+    let home = tempfile::tempdir().unwrap();
+    let task = task_under(&home.path().join("my runs"));
+    let own = Own::of(&task);
+    let prompt = task.prompt_file.display().to_string();
+    assert!(
+        own.named_in(&prompt, Path::new("/work/repo"), None),
+        "{prompt}"
+    );
+}

@@ -1,16 +1,15 @@
 //! Whether a refused tool use was aimed at a task's own files — its prompt, the copy of it the
-//! task's agent is pointed at, its schema — however its target spells them: as written, inside a
-//! command, from `~`, relative to the directory its tool uses ran in, or through a symlink (realm
-//! @nick/craft, node #857).
+//! task's agent is pointed at, its schema — however its target spells them: whole, as a word of a
+//! command, from `~`, relative to the directory its tool uses ran in, or through a symlink; never a
+//! file whose name merely opens with one of theirs (realm @nick/craft, node #857).
 
 use std::path::{Component, Path, PathBuf};
 
 use super::super::super::host::prompt_copy;
 use super::super::super::task::Task;
 
-/// A task's own files, as written and as resolved.
+/// A task's own files, resolved.
 pub(super) struct Own {
-    written: Vec<String>,
     resolved: Vec<PathBuf>,
 }
 
@@ -22,16 +21,18 @@ impl Own {
             task.schema_file.clone(),
         ];
         Self {
-            written: files.iter().map(|f| f.display().to_string()).collect(),
             resolved: files.iter().map(|f| resolved(f)).collect(),
         }
     }
 
-    /// Whether `target` — a path, a command or a pattern — names one of them; `cwd`, where its tool
+    /// Whether `target` — a path, a command or a pattern — names one of them, whole or by one of
+    /// its words (a path with a space in it is one target, not its words); `cwd`, where its tool
     /// use ran; `home`, what `~` stands for.
     pub(super) fn named_in(&self, target: &str, cwd: &Path, home: Option<&Path>) -> bool {
-        self.written.iter().any(|f| target.contains(f.as_str()))
-            || words(target).any(|w| self.resolved.contains(&resolved(&spelled(w, cwd, home))))
+        std::iter::once(target.trim())
+            .chain(words(target))
+            .filter(|w| !w.is_empty())
+            .any(|w| self.resolved.contains(&resolved(&spelled(w, cwd, home))))
     }
 }
 
