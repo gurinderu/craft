@@ -108,3 +108,43 @@ fn a_triage_recovered_stopped_takes_no_plain_submit_and_goes_on_by_resume() {
     );
     submit(false).expect("a plain submit after the resume goes on");
 }
+
+#[test]
+fn a_triage_a_driver_of_the_binary_s_own_moved_on_sheds_its_stale_fence() {
+    let (dir, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    triage(
+        dir.path(),
+        repo.path(),
+        craft_triage::run::Phase::Validate,
+        true,
+    );
+    let k = Steps {
+        kind: Kind::Triage,
+        status: &crate::triage::status,
+        refiles: crate::run::unfiled,
+        refile: &triage_refile,
+        hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
+    };
+    ended(&args(dir.path(), false, None), &k, &store_of(store.path())).unwrap();
+    let fence = dir.path().join("host-recovered-stop");
+    assert!(fence.exists());
+    let a = |resume| crate::triage::SubmitArgs {
+        run: dir.path().to_path_buf(),
+        answers: None,
+        degraded: Vec::new(),
+        limit: None,
+        resume,
+        abandoned: Vec::new(),
+        observed: None,
+    };
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // `craft triage run`'s own step, which neither checks nor lifts the fence.
+    crate::triage::submit(&a(false)).unwrap();
+    assert!(fence.exists(), "left by the in-process step");
+    crate::triage::submit_observed(&a(false)).expect("the run moved past its stop");
+    assert!(!fence.exists(), "the stale fence is shed");
+}
