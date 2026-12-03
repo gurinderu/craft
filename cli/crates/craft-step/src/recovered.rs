@@ -19,6 +19,11 @@ use serde::{Deserialize, Serialize};
 /// The mark as a kind's state holds it: the cause the recovery filed the stop for, by the name
 /// `craft <kind> unfinished --cause` gives it, or `true` as a mark set before marks named one left
 /// it (`false` is no mark). Kept as it was read, so a kind's state saved again keeps its bytes.
+///
+/// Neither form moves a kind's `STATE_VERSION`, which refuses every state of another format: no
+/// released craft knows `recoveredStop` (the boolean was never released) and none refuses a member
+/// it does not know, so a released binary reads a marked state as it read it before, and a bump
+/// would only refuse every run in flight. `true` is read for a build that set it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Recovered {
