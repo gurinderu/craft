@@ -251,8 +251,7 @@ fn record_inner(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
     let mut answer = outcome(done, &said);
     // A filing under an identity is told whether it found its record filed rather than filed it:
     // the frozen answers of a filing with none stay as the JavaScript writer gave them.
-    let found = said.out.iter().any(|l| l.starts_with("already filed "));
-    if !identity.is_empty() && found && answer.get("ok") == Some(&Js::Bool(true)) {
+    if !identity.is_empty() && said.found && answer.get("ok") == Some(&Js::Bool(true)) {
         answer.set("already", Js::Bool(true));
     }
     Ok(answer)
