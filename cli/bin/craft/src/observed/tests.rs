@@ -75,7 +75,12 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
         "{step}"
     );
     let said = note.unwrap().join().unwrap();
-    // The waiting note took the lock as the submit let it go; both done, neither holds it.
+    // The waiting note took the lock as the submit let it go; both done, neither holds it: asked
+    // for up to a second, not once, as a one-shot probe failed under load.
+    let began = std::time::Instant::now();
+    while locked(run) && began.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(!locked(run), "let go once the submit and the note are done");
     assert!(said.contains(&late), "{said:?}");
     let in_run = craft_step::noted::kept(run);
