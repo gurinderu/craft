@@ -102,7 +102,11 @@ fn a_mark_set_before_marks_named_a_cause_is_named_by_the_next_recovery() {
         assert_eq!(unmarked(&named), state.as_bytes(), "{state}");
     }
     // A mark that cannot be taken off where it stands is not doubled.
-    assert!(with_mark(br#"{"version": 1, "recoveredStop": true}"#, "host").is_err());
+    let compact = br#"{"version": 1, "recoveredStop": true}"#;
+    assert_eq!(
+        with_mark(compact, "host"),
+        Err("its mark for another cause cannot be taken off where it stands")
+    );
 }
 
 #[test]

@@ -65,8 +65,8 @@ fn a_stop_marked_again_by_a_later_recovery_is_filed_for_that_recovery_s_cause() 
         craft_step::recovered::mark(dir.path(), crate::unfinished::cause::key(later)).unwrap();
         let failed = recovered(kind, dir.path(), &Down, later);
         assert_eq!(failed["filed"], json!(false), "{kind:?}: {failed}");
-        let filed = refile(kind, dir.path(), &w);
-        assert_eq!(filed.line, landed(kind), "{kind:?}: {filed:?}");
+        let refiled = refile(kind, dir.path(), &w);
+        assert_eq!(refiled.line, landed(kind), "{kind:?}: {refiled:?}");
         assert_eq!(
             not_run(store.path()),
             [json!([UNFINISHED, later.note()])],
