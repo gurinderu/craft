@@ -14,9 +14,11 @@
 //!
 //! Refused with [`ContentError::BadProfile`]: a cycle of `extends`, a base that does not exist, an
 //! `exclude` without a base or naming a lens the base lacks, a lens both excluded and declared, a
-//! lens of its base's id that neither refines nor replaces it, a lens the profile names twice, and
-//! what [`lenses`] refuses of one that does; and, once merged, an always, safety or security-floor lens the roster lacks, or a
-//! lens gated on a signal that is unknown, unconditional or always run.
+//! lens of its base's id that neither refines nor replaces it, and what [`lenses`] refuses of one
+//! that does; on every profile, a root one too, what [`own`] refuses of its own lenses (one naming
+//! no id, one named twice, a `replace` that is no boolean); and, once merged, an always, safety or
+//! security-floor lens the roster lacks, or a lens gated on a signal that is unknown, unconditional
+//! or always run.
 
 use serde_json::{Map, Value};
 
@@ -31,6 +33,7 @@ const RUBRIC: [&str; 3] = ["rubricSkill", "fpRules", "ruleCatalog"];
 const LISTS: [&str; 2] = ["lenses", "floorLenses"];
 
 mod lenses;
+mod own;
 
 fn bad(id: &str, why: impl Into<String>) -> ContentError {
     ContentError::BadProfile(id.to_owned(), why.into())
@@ -62,6 +65,7 @@ fn resolve_from(
     let Some(own) = own.as_object() else {
         return Err(ContentError::NotJson(path, "not an object".into()));
     };
+    own::checked(id, own)?;
     let Some(base_id) = own.get("extends") else {
         if own.contains_key("exclude") {
             return Err(bad(
@@ -106,7 +110,6 @@ fn merge(
         }
     }
     let [own_roster, own_floors] = LISTS.map(|k| lenses_of(own, k));
-    lenses::named_once(id, &[&own_roster, &own_floors])?;
     let who = lenses::Refiner::of(id, &out);
     let merged = [
         lenses::merge(&who, (&roster, &floors), &own_roster, &excluded)?,

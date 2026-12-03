@@ -10,16 +10,8 @@ use crate::content::ContentError;
 /// The base's lens `base` as the profile's `own` of its id leaves it.
 pub(super) fn onto(who: &Refiner<'_>, base: &Value, own: &Value) -> Result<Value, ContentError> {
     let lid = lens_id(own);
-    let replace = match own.get(REPLACE) {
-        None => false,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => {
-            return Err(bad(
-                who.id,
-                format!("lens {lid:?} says replace, but not true or false"),
-            ));
-        }
-    };
+    // A `replace` that is no boolean was refused before the merge ([`super::super::own`]).
+    let replace = own.get(REPLACE) == Some(&Value::Bool(true));
     let merged = match (own.get(REFINE), replace) {
         (Some(_), true) => {
             return Err(bad(

@@ -295,33 +295,3 @@ fn a_refinement_applies_to_the_globs_its_profile_inherits() {
         [refinement("Leaf", &["*.m"], "leaf-a")]
     );
 }
-
-#[test]
-fn a_lens_named_twice_by_one_profile_is_refused() {
-    let general = base("general");
-    for lists in [
-        json!({"lenses": [refine("a", "x-a"), refine("a", "y-a")]}),
-        json!({"lenses": [lens("d", "x-d"), lens("d", "y-d")]}),
-        json!({"lenses": [lens("d", "x-d")], "floorLenses": [lens("d", "y-d")]}),
-    ] {
-        let x = child("x", &lists);
-        let why = refused("x", &[&general, &x]);
-        assert!(why.contains("twice"), "{lists}: {why}");
-    }
-}
-
-#[test]
-fn a_replace_that_is_no_boolean_is_refused() {
-    let general = base("general");
-    for l in [
-        json!({"id": "a", "refine": "x-a", "replace": "yes"}),
-        json!({"id": "a", "brief": "x-a", "model": "opus", "replace": 1}),
-    ] {
-        let x = child("x", &json!({"lenses": [l]}));
-        let why = refused("x", &[&general, &x]);
-        assert!(
-            why.contains("\"a\"") && why.contains("replace") && why.contains("true or false"),
-            "{why}"
-        );
-    }
-}

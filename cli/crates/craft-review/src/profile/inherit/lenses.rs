@@ -6,10 +6,10 @@
 //! - `"replace": true` drops the base's lens and takes its place whole — the only way to drop a
 //!   general requirement, besides `exclude`, which drops the lens.
 //!
-//! Neither is refused, as is either on a lens the base lacks, a `replace` that is no boolean, a
-//! refinement naming a brief too, a refined metrics lens (its brief is its whole prompt), a lens
-//! moved between the roster and the floors, a lens the profile names twice, and a result that flips
-//! `metrics` or drops the base lens's own rubric.
+//! Neither is refused, as is either on a lens the base lacks, a refinement naming a brief too, a
+//! refined metrics lens (its brief is its whole prompt), a lens moved between the roster and the
+//! floors, and a result that flips `metrics` or drops the base lens's own rubric; what any profile
+//! says wrong of its own lenses is refused before the merge ([`super::own`]).
 
 use serde_json::{Map, Value};
 
@@ -20,7 +20,7 @@ mod onto;
 use onto::onto;
 
 const REFINE: &str = "refine";
-const REPLACE: &str = "replace";
+pub(super) const REPLACE: &str = "replace";
 
 /// The profile merging, and what its refinements are for: its language and its files.
 pub(super) struct Refiner<'a> {
@@ -63,18 +63,6 @@ impl<'a> Refiner<'a> {
         let lang = own.get("lang").and_then(Value::as_str).unwrap_or("");
         Self { id, lang, files }
     }
-}
-
-/// The profile's own lenses, `lenses` and `floorLenses` together, each named once.
-pub(super) fn named_once(id: &str, own: &[&[Value]]) -> Result<(), ContentError> {
-    let mut seen: Vec<&str> = Vec::new();
-    for lid in own.iter().copied().flatten().map(lens_id) {
-        if seen.contains(&lid) {
-            return Err(bad(id, format!("lens {lid:?} is named twice")));
-        }
-        seen.push(lid);
-    }
-    Ok(())
 }
 
 /// One lens list: `base` less `excluded`, each of `own` refining or replacing its id in place, or
