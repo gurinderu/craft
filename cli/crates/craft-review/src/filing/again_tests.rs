@@ -112,3 +112,109 @@ fn a_segment_the_binary_ended_or_a_run_with_no_telemetry_sends_nothing() {
     assert_eq!(unfinished_again(run.path(), &["x"], &w), Again::Ended);
     assert_eq!(w.records.borrow().len(), sent);
 }
+
+/// Writes into a real store, and loses the answer of a write that landed while `lose` is set, as
+/// a writer cut off after its commit does.
+struct Lossy {
+    store: super::StoreWriter,
+    lose: Cell<bool>,
+}
+
+impl Writer for Lossy {
+    fn write(&self, call: &Call<'_>) -> Result<Value, WriteError> {
+        let answer = self.store.write(call)?;
+        if self.lose.get() && call.command == "finalize" {
+            return Err(WriteError::Broken("the answer was lost".into()));
+        }
+        Ok(answer)
+    }
+}
+
+fn indexed(store: &std::path::Path) -> Vec<Value> {
+    std::fs::read_to_string(store.join("index.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+/// A retry of a stop whose first attempt landed, its answer lost, finds that record by the stop's
+/// identity once every proof is gone, as an hour's age leaves them, and says it found it.
+#[test]
+fn a_late_retry_of_a_stop_that_landed_finds_it_by_its_identity() {
+    let (run, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let w = Lossy {
+        store: super::StoreWriter {
+            store: Some(store.path().to_path_buf()),
+        },
+        lose: Cell::new(false),
+    };
+    let ctx = Ctx {
+        repo: repo.path().display().to_string(),
+        root: Some(String::new()),
+        craft_version: "0.62.0".into(),
+        ..Ctx::default()
+    };
+    let step = json!({"run": run.path(), "done": false, "tasks": [], "phase": "verify"});
+    open(run.path(), ctx, "", &step, &w);
+    w.lose.set(true);
+    let lost = unfinished(run.path(), &["stopped"], &w).unwrap();
+    assert!(
+        lost.iter().any(|l| l.contains("the answer was lost")),
+        "{lost:?}"
+    );
+    assert_eq!(record_of(run.path()), Record::Failed);
+    let first = indexed(store.path());
+    assert_eq!(first.len(), 1, "the record landed: {first:?}");
+    let id = first[0]["filingId"].as_str().unwrap_or_default().to_owned();
+    assert!(id.contains("#unfinished-"), "named by its stop: {first:?}");
+    w.lose.set(false);
+    std::fs::remove_dir_all(store.path().join(".finalize-proofs")).unwrap();
+    assert_eq!(
+        unfinished_again(run.path(), &["stopped"], &w),
+        Again::Found(Vec::new()),
+        "found with every proof gone"
+    );
+    let rows = indexed(store.path());
+    assert_eq!(rows.len(), 1, "no second record: {rows:?}");
+    assert_eq!(rows[0]["filingId"], json!(id));
+}
+
+/// Every attempt at a stop's record sends the identity its first attempt named; a finished run's
+/// record sends none.
+#[test]
+fn every_attempt_at_a_stop_names_the_same_identity_and_a_finished_record_none() {
+    let run = tempfile::tempdir().unwrap();
+    let w = Store::default();
+    opened(run.path(), &w);
+    w.down.set(true);
+    unfinished(run.path(), &["stopped"], &w);
+    unfinished_again(run.path(), &["stopped"], &w);
+    w.down.set(false);
+    unfinished_again(run.path(), &["stopped"], &w);
+    let records = w.records.borrow();
+    let id = records[0]["identity"].as_str().unwrap_or_default();
+    assert!(id.contains("#unfinished-"), "{records:?}");
+    assert!(
+        records.iter().all(|r| r["identity"] == json!(id)),
+        "{records:?}"
+    );
+    drop(records);
+    let done = tempfile::tempdir().unwrap();
+    let ended = json!({"run": "/run", "done": true, "verdict": "Approve", "findings": []});
+    let ctx = Ctx {
+        repo: "/r".into(),
+        root: Some("/plugin".into()),
+        ..Ctx::default()
+    };
+    open(done.path(), ctx, "", &ended, &w);
+    let records = w.records.borrow();
+    assert!(
+        records.last().unwrap().get("identity").is_none(),
+        "{records:?}"
+    );
+}

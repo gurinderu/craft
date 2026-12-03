@@ -179,18 +179,19 @@ fn record_step(
     outcome(run, &filing, &lost, done)
 }
 
-/// One attempt at the record, counted and kept before it is made.
+/// One attempt at the record, counted and kept before it is made; whether the store found it filed
+/// already ([`write::record`]).
 fn file_record(
     run: &Path,
     filing: &mut Filing,
     step: &Value,
     lost: &mut Vec<String>,
     w: &dyn Writer,
-) {
+) -> bool {
     let retry = filing.attempts > 0;
     filing.attempts += 1;
     save(run, filing, lost);
-    write::record(run, filing, step, retry, lost, w);
+    write::record(run, filing, step, retry, lost, w)
 }
 
 /// Whether `step` is the run's last: finished, or stopped to be resumed.

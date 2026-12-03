@@ -4,8 +4,9 @@
 use craft_review::filing::{StopCause, UNFINISHED, Writer};
 use serde_json::{Value, json};
 
-use super::super::NOT_LANDED;
+use super::super::{FILED_ALREADY, NOT_LANDED};
 use super::{KINDS, landed, marked, not_run, recovered, refile};
+use crate::unfinished::Kind;
 use crate::unfinished::tests::{rows, store_of};
 
 /// A writer whose store is down.
@@ -72,4 +73,50 @@ fn a_stop_marked_again_by_a_later_recovery_is_filed_for_that_recovery_s_cause() 
             "{kind:?}: the cause of the recovery that filed last"
         );
     }
+}
+
+/// Writes into a real store, and loses each record's answer once it landed.
+struct Lossy(craft_review::filing::StoreWriter);
+
+impl Writer for Lossy {
+    fn write(
+        &self,
+        call: &craft_review::filing::Call<'_>,
+    ) -> Result<Value, craft_review::filing::WriteError> {
+        let answer = self.0.write(call)?;
+        if call.command == "finalize" {
+            return Err(craft_review::filing::WriteError::Broken(
+                "the answer was lost".into(),
+            ));
+        }
+        Ok(answer)
+    }
+}
+
+/// A review's stop whose recovery's record landed, its answer lost, is said filed already by the
+/// refused submit, however late, and not filed twice.
+#[test]
+fn a_review_s_stop_that_landed_unanswered_is_said_filed_already_however_late() {
+    let (dir, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let w = store_of(store.path());
+    marked(
+        Kind::Review,
+        (dir.path(), repo.path()),
+        &w,
+        StopCause::Limit,
+    );
+    let lossy = Lossy(store_of(store.path()));
+    let failed = recovered(Kind::Review, dir.path(), &lossy, StopCause::Limit);
+    assert_eq!(failed["filed"], json!(false), "{failed}");
+    assert_eq!(rows(store.path()).len(), 1, "it landed");
+    // Every proof gone, as an hour's age leaves them.
+    std::fs::remove_dir_all(store.path().join(".finalize-proofs")).unwrap();
+    let again = refile(Kind::Review, dir.path(), &w);
+    assert_eq!(rows(store.path()).len(), 1, "no second record");
+    assert_eq!(again.line, FILED_ALREADY, "{again:?}");
+    assert!(again.lost.is_empty(), "{again:?}");
 }

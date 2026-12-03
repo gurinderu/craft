@@ -4,8 +4,9 @@
 //! and the refused submit is where the driver meets it. It is filed under the hold of the run's
 //! lock that refused the submit ([`super::lock::submitting`]), so no resume lands between the
 //! refusal and the filing, for the cause the mark names, and files a stop once: a review's sends
-//! its segment's record when none landed — again, as a retry, when the recovery's attempt failed
-//! —, a triage's or an audit's files under its stop's identity, the mark aside.
+//! its segment's record when none landed — again, as a retry under the identity its first attempt
+//! named, when the recovery's attempt failed, said filed already when the store finds that attempt
+//! landed —, a triage's or an audit's files under its stop's identity, the mark aside.
 
 use std::path::Path;
 
@@ -67,6 +68,7 @@ pub(crate) fn refiled(_held: &Held, kind: Kind, run: &Path, w: &dyn Writer) -> R
 fn reviewed(again: Again) -> Refiled {
     let (line, lost) = match again {
         Again::Landed(lost) => (FILED_NOW.to_owned(), lost),
+        Again::Found(lost) => (FILED_ALREADY.to_owned(), lost),
         Again::Failed(lost) => (NOT_LANDED.to_owned(), lost),
         Again::FiledAlready => (FILED_ALREADY.to_owned(), Vec::new()),
         Again::Ended => (

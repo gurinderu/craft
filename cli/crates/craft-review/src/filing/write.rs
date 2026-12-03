@@ -97,7 +97,8 @@ fn ended_maybe(steps: &[Told]) -> Option<String> {
     ended.then(|| before.phase.clone())
 }
 
-/// The run's record from the finished `step`: filed, landed with a warning, or failed.
+/// The run's record from the finished `step`: filed, landed with a warning, or failed. Whether the
+/// store found it filed already under its identity, filing nothing now.
 pub(super) fn record(
     run: &Path,
     filing: &mut Filing,
@@ -105,7 +106,7 @@ pub(super) fn record(
     retry: bool,
     lost: &mut Vec<String>,
     w: &dyn Writer,
-) {
+) -> bool {
     let asked = RecordAsked {
         common: Common::of(filing, filing.rejoin),
         step,
@@ -115,12 +116,13 @@ pub(super) fn record(
         via: &filing.ctx.via,
         output_tokens: filing.output_tokens,
         output_tokens_scope: filing.output_tokens_scope.as_deref(),
+        identity: &filing.identity,
     };
     let done = exchange::<_, RecordDone>(run, filing, "finalize", &asked, w).unwrap_or_else(|e| {
         RecordDone {
             ok: false,
             reason: e.to_string(),
-            file: String::new(),
+            ..RecordDone::default()
         }
     });
     filing.record_file = done.file;
@@ -142,6 +144,7 @@ pub(super) fn record(
             done.reason
         ));
     }
+    done.ok && done.already
 }
 
 /// The sorting and what was posted, from the finished `step`, amended in the record already filed:

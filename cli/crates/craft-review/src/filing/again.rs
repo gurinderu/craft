@@ -1,9 +1,9 @@
 //! The INCOMPLETE record of a stopped segment filed again where a recovery's own filing may not
 //! have landed — a plain submit refused on a run that recovery marked stopped: the record is
-//! filed when no attempt was made, sent again as a retry when the last one failed, so the store
-//! answers `already filed` for an attempt that did land, and left alone once it is filed. Unlike
-//! [`super::unfinished`], which files a segment's stop once and leaves a failed record to the
-//! resume, it says which of these it found.
+//! filed when no attempt was made, sent again as a retry when the last one failed, under the stop's
+//! identity, so the store answers `already filed` for an attempt that did land however late, and
+//! left alone once it is filed. Unlike [`super::unfinished`], which files a segment's stop once and
+//! leaves a failed record to the resume, it says which of these it found.
 
 use std::path::Path;
 
@@ -16,6 +16,9 @@ use super::{Record, Writer};
 pub enum Again {
     /// It landed now, first or as a retry of a failed attempt; what its write said beside it.
     Landed(Vec<String>),
+    /// The retry found the record an earlier attempt landed, its failure only said: nothing was
+    /// filed now; what its write said beside it.
+    Found(Vec<String>),
     /// It did not land, again or at its first attempt: why.
     Failed(Vec<String>),
     /// The segment's record was in the store already: nothing was sent.
@@ -39,10 +42,12 @@ pub fn unfinished_again(run: &Path, not_run: &[&str], w: &dyn Writer) -> Again {
     if filing.record == Record::Filed {
         return Again::FiledAlready;
     }
-    let lost = file_stop(run, &mut filing, not_run, w);
-    if filing.record == Record::Filed {
-        Again::Landed(lost)
+    let stopped = file_stop(run, &mut filing, not_run, w);
+    if filing.record != Record::Filed {
+        Again::Failed(stopped.lost)
+    } else if stopped.found {
+        Again::Found(stopped.lost)
     } else {
-        Again::Failed(lost)
+        Again::Landed(stopped.lost)
     }
 }
