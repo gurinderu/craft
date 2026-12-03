@@ -55,6 +55,25 @@ impl Bench {
         Self { tmp, exe }
     }
 
+    /// A bench whose review started from this checkout's plugin root and stopped at its first
+    /// round, with the run's directory.
+    fn started() -> (Self, PathBuf) {
+        let b = Self::new();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let (repo, run) = (b.path("repo"), b.path("run"));
+        let mut start = words(&["--no-recall", "--no-gate", "--depth", "light"]);
+        start.extend(words(&["--base", "origin/main", "--concurrency", "1"]));
+        for (flag, path) in [
+            ("--cwd", &repo),
+            ("--run-dir", &run),
+            ("--craft-root", &root),
+        ] {
+            start.extend([flag.to_owned(), path.display().to_string()]);
+        }
+        b.stopped_naming(&b.review(&start), "1");
+        (b, run)
+    }
+
     fn path(&self, p: &str) -> PathBuf {
         self.tmp.path().join(p)
     }
@@ -121,19 +140,7 @@ fn words(w: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_driven_review_resumes_in_its_saved_root_naming_its_latest_command() {
-    let b = Bench::new();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let (repo, run) = (b.path("repo"), b.path("run"));
-    let mut start = words(&["--no-recall", "--no-gate", "--depth", "light"]);
-    start.extend(words(&["--base", "origin/main", "--concurrency", "1"]));
-    for (flag, path) in [
-        ("--cwd", &repo),
-        ("--run-dir", &run),
-        ("--craft-root", &root),
-    ] {
-        start.extend([flag.to_owned(), path.display().to_string()]);
-    }
-    b.stopped_naming(&b.review(&start), "1");
+    let (b, run) = Bench::started();
     // No root named, none above the binary, none installed: the one the run saved.
     let at = run.to_str().unwrap();
     let resumed = |n: &str| b.review(&words(&["--run", at, "--concurrency", n]));
@@ -149,19 +156,7 @@ fn a_driven_review_resumes_in_its_saved_root_naming_its_latest_command() {
 /// and the root its start saved, and notes no root it never ran its tasks in.
 #[test]
 fn a_publication_keeps_the_command_and_root_that_drove_the_run() {
-    let b = Bench::new();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let (repo, run) = (b.path("repo"), b.path("run"));
-    let mut start = words(&["--no-recall", "--no-gate", "--depth", "light"]);
-    start.extend(words(&["--base", "origin/main", "--concurrency", "1"]));
-    for (flag, path) in [
-        ("--cwd", &repo),
-        ("--run-dir", &run),
-        ("--craft-root", &root),
-    ] {
-        start.extend([flag.to_owned(), path.display().to_string()]);
-    }
-    b.stopped_naming(&b.review(&start), "1");
+    let (b, run) = Bench::started();
     let before = b.state();
     let other = b.path("other-root");
     std::fs::create_dir_all(other.join(".claude-plugin")).unwrap();
@@ -175,4 +170,20 @@ fn a_publication_keeps_the_command_and_root_that_drove_the_run() {
     for key in ["driven", "notes", "context"] {
         assert_eq!(after[key], before[key], "{key}: {said}");
     }
+}
+
+/// A resume whose run's state cannot be told which command drives it says so before its step
+/// runs (realm @nick/craft, node #856).
+#[test]
+fn a_resume_that_cannot_tell_its_run_its_command_says_so() {
+    let (b, run) = Bench::started();
+    let blocker = b.path("run/state.json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let out = b.review(&words(&["--run", run.to_str().unwrap()]));
+    std::fs::remove_dir(&blocker).unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        log.contains("could not be told which command drives it now (writing "),
+        "{log}"
+    );
 }
