@@ -75,8 +75,7 @@ fn a_part_off_would_empty_keeps_only_its_listed_lenses() {
     let off = [("rust:errors", State::Off), ("rust:tests", State::Off)];
     let (run, s, _keep) = lens_step("small", &listed, &off);
     // Cut first, the plan is errors and tests, both off: they run. Held first, correctness and
-    // intent would be all
-    // that was left, and the list would cut them — a part with no lens.
+    // intent would be all that was left, and the list would cut them — a part with no lens.
     assert_eq!(ids(&s), ["lens-rust-errors-r1", "lens-rust-tests-r1"]);
     let st = state(&run);
     assert!(

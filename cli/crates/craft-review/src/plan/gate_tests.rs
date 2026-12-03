@@ -179,9 +179,9 @@ fn a_light_pass_over_only_data_still_has_a_lens_to_read_it() {
         light: true,
         ..input(&p, &files, Some(&[]))
     });
-    // The scout chose only an always lens, so the light pass falls back to the scoped roster, of
-    // which the data keeps the lenses that read it: security among them, and the always intent
-    // lens that read the data before the fallback still does.
+    // The scout's one pick, correctness, reads no data, so the data rule leaves only the always
+    // intent lens, which reads it; with nothing chosen for the change left, the light pass falls
+    // back to the scoped roster's lenses that read the data: security among them.
     for l in ["intent", "security"] {
         assert!(got.lenses.iter().any(|x| x == l), "{l}: {got:?}");
     }
