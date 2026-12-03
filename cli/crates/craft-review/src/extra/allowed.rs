@@ -120,16 +120,16 @@ pub(crate) fn seek(extra: &mut Extra, declared: Option<&[Definition]>) {
     }
 }
 
-/// Why the agent `name` may not run as a reviewer among `defs`: no agent file names it, or it can
-/// edit; none when it may.
+/// Why the agent `name` may not run as a reviewer among `defs`: no agent file names it, or one that
+/// does can edit — which of two files of one name the host runs is not known; none when it may.
 fn refusal(defs: &[Definition], name: &str) -> Option<String> {
-    match defs.iter().find(|d| d.name == name) {
-        None => Some(format!("no agent file `{name}` under .claude/agents")),
-        Some(d) if may_edit(&d.tools, &d.disallowed) => {
-            Some(format!("the agent `{name}` can edit files"))
-        }
-        Some(_) => None,
+    let mut named = defs.iter().filter(|d| d.name == name).peekable();
+    if named.peek().is_none() {
+        return Some(format!("no agent file `{name}` under .claude/agents"));
     }
+    named
+        .any(|d| may_edit(&d.tools, &d.disallowed))
+        .then(|| format!("the agent `{name}` can edit files"))
 }
 
 /// Whether the reviewers the reviewer's allowed list names are still to be reached with no lens

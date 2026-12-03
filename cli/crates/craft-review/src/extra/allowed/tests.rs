@@ -130,6 +130,25 @@ fn def(name: &str, tools: &str, disallowed: &str) -> Definition {
 }
 
 #[test]
+fn a_name_two_agent_files_declare_runs_only_when_neither_can_edit() {
+    let read = def("a", "Read", "");
+    assert_eq!(
+        refusal(&[read.clone(), def("a", "Read, Grep", "")], "a"),
+        None
+    );
+    for defs in [
+        [read.clone(), def("a", "Edit", "")],
+        [def("a", "Edit", ""), read],
+    ] {
+        assert_eq!(
+            refusal(&defs, "a").as_deref(),
+            Some("the agent `a` can edit files"),
+            "{defs:?}"
+        );
+    }
+}
+
+#[test]
 fn a_listed_reviewer_runs_on_its_agent_file_and_one_failing_the_check_says_which() {
     let mut e = request(None, true);
     allow(
