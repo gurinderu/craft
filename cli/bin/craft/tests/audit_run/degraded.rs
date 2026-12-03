@@ -68,7 +68,7 @@ fn an_answer_despite_a_refused_read_is_said_degraded_and_one_without_is_not() {
             .unwrap();
         b.expect(&out, 0);
         let said = stdout(&out);
-        let refused = "OpenCode refused it read(/elsewhere/x) and it answered anyway";
+        let refused = "OpenCode refused read(/elsewhere/x) to ";
         assert_eq!(said.contains(refused), refuse, "{said}");
         assert_eq!(
             said.contains("Part of the audit ran weaker than asked:"),

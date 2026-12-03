@@ -10,6 +10,8 @@
 
 mod refused;
 
+pub(crate) use refused::refused_notes;
+
 use craft_agent::{AgentError, AgentReply};
 use craft_review::blocked;
 
@@ -21,10 +23,10 @@ use super::task::Task;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Answered,
-    /// It answered though the host refused some of its tool uses: its answer is written, and this
-    /// is the degraded note that says it may rest on less than its task asked it to read (realm
-    /// @nick/craft, node #857).
-    AnsweredRefused(String),
+    /// It answered though the host refused some of its tool uses: its answer is written, and these
+    /// are the refused tool uses, each once, for the round's degraded note that says it may rest on
+    /// less than its task asked it to read (realm @nick/craft, node #857).
+    AnsweredRefused(Vec<String>),
     Abandoned,
     /// The usage limit, as the host said it.
     Limit(String),
@@ -204,7 +206,7 @@ pub(crate) fn outcome_of(
         Ok(r) => {
             let written = write_answer(task, &r);
             if written == Outcome::Answered && !r.denials.is_empty() {
-                Outcome::AnsweredRefused(refused::refused_note(task, &r.denials, host))
+                Outcome::AnsweredRefused(refused::refused_once(&r.denials))
             } else {
                 written
             }

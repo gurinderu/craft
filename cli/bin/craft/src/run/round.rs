@@ -19,7 +19,7 @@ use craft_review::blocked;
 use super::deadline::deadline_of;
 use super::events::Event;
 use super::host::Host;
-use super::outcome::{Outcome, outcome_of};
+use super::outcome::{Outcome, outcome_of, refused_notes};
 use super::prepare::{Prepared, prepare};
 use super::task::Task;
 use super::watch::{Named, watch};
@@ -150,7 +150,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
             outcomes.insert(i, outcome_of(task, reply, ctx.host));
         }
     }
-    let r = gather(tasks, &outcomes, notes, ctx.log);
+    let r = gather(tasks, &outcomes, notes, ctx.host.name(), ctx.log);
     for note in &r.degraded {
         (ctx.emit)(Event::Degraded { note: note.clone() });
     }
@@ -160,11 +160,13 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     r
 }
 
-/// The round's result from each task's outcome, the tasks never started left out.
+/// The round's result from each task's outcome, the tasks never started left out; the tasks that
+/// answered though `host` refused them tool uses said degraded together, each refusal once.
 fn gather(
     tasks: &[Task],
     outcomes: &BTreeMap<usize, Outcome>,
     degraded: Vec<String>,
+    host: &str,
     log: &dyn Fn(&str),
 ) -> RoundResult {
     let mut r = RoundResult {
@@ -172,6 +174,7 @@ fn gather(
         ..RoundResult::default()
     };
     let mut answered = false;
+    let mut refused: Vec<(&str, &[String])> = Vec::new();
     for (i, o) in outcomes {
         let Some(task) = tasks.get(*i) else { continue };
         if !matches!(o, Outcome::NotStarted) {
@@ -182,9 +185,9 @@ fn gather(
         }
         match o {
             Outcome::Answered => answered = true,
-            Outcome::AnsweredRefused(note) => {
+            Outcome::AnsweredRefused(denials) => {
                 answered = true;
-                r.degraded.push(note.clone());
+                refused.push((&task.label, denials));
             }
             Outcome::Abandoned => r.abandoned.push(task.id.clone()),
             Outcome::Limit(text) => {
@@ -204,6 +207,7 @@ fn gather(
             Outcome::NotStarted => {}
         }
     }
+    r.degraded.extend(refused_notes(host, &refused));
     if let Some(limit) = &r.limit {
         log(&format!(
             "⛔ usage limit reached ({limit}) — no further task is started; the run reports what it has as INCOMPLETE"

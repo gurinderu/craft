@@ -150,7 +150,7 @@ async fn an_answer_despite_a_refused_read_is_kept_and_said_degraded() {
     let answer = bench.drive(&fake).await;
     assert!(answer.finished, "{}", answer.text);
     assert_eq!(bench.answer("a"), json!({"answer": "ok"}));
-    let note = "task a: OpenCode refused it read(/home/u/.cargo/registry/x.rs) and it answered anyway — its answer may rest on less than its task asked it to read.";
+    let note = "OpenCode refused read(/home/u/.cargo/registry/x.rs) to 1 task: a — it answered anyway, and its answer may rest on less than its task asked it to read.";
     let submits = fake.submits.borrow();
     assert_eq!(submits.len(), 1);
     assert_eq!(submits[0].degraded, [note]);

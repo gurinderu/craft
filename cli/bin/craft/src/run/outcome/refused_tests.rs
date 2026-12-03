@@ -249,9 +249,7 @@ fn an_answer_despite_refusals_stands_and_is_said_degraded() {
     );
     assert_eq!(
         got,
-        Outcome::AnsweredRefused(
-            "task lens:t: OpenCode refused it read(/x), bash(cat /y) and it answered anyway — its answer may rest on less than its task asked it to read.".into()
-        )
+        Outcome::AnsweredRefused(vec!["read(/x)".into(), "bash(cat /y)".into()])
     );
     assert_eq!(got.log_line(), None);
     let written: serde_json::Value =
@@ -384,13 +382,11 @@ fn refused_targets_are_kept_short_and_few() {
         Ok(reply(&["read(/x)", &format!("read({long})"), "read(/x)"])),
         &host(HostKind::OpenCode),
     );
-    let Outcome::AnsweredRefused(note) = answered else {
+    let Outcome::AnsweredRefused(refused) = answered else {
         panic!("{answered:?}")
     };
-    assert!(
-        note.starts_with("task lens:t: OpenCode refused it read(/x), read(/a b"),
-        "{note}"
-    );
-    assert!(note.contains("b… and it answered anyway"), "{note}");
-    assert!(!note.contains('\n'), "{note}");
+    assert_eq!(refused.len(), 2);
+    assert_eq!(refused[0], "read(/x)");
+    assert!(refused[1].ends_with('…') && !refused[1].contains('\n'));
+    assert_eq!(refused[1].chars().count(), 201);
 }

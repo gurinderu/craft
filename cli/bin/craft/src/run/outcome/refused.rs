@@ -1,7 +1,8 @@
 //! What came of a run whose tool uses the host refused (realm @nick/craft, node #857): with no
 //! answer, it could not look — nothing it tried went through, or a refusal was aimed at the task's
 //! own files, its prompt or its schema — or the refusal was incidental and it is handed out again;
-//! with an answer, the answer stands and is said degraded.
+//! with an answer, the answer stands and is said degraded, each refusal once over the round's
+//! tasks.
 
 mod own;
 
@@ -88,15 +89,56 @@ fn listed(refusals: &[String]) -> Vec<String> {
     out
 }
 
-/// The degraded note of `task`, answered though the host refused it the tool uses `denials`, each
-/// named once and [`kept`], [`LISTED`] of them.
-pub(super) fn refused_note(task: &Task, denials: &[String], host: &Host) -> String {
-    let once = each_once(denials.iter().map(|d| kept(d)));
+/// What a run answered despite refusals was refused, each refusal once and [`kept`].
+pub(super) fn refused_once(denials: &[String]) -> Vec<String> {
+    each_once(denials.iter().map(|d| kept(d)))
+}
+
+/// The degraded notes of a round's tasks answered though the host refused them tool uses, each
+/// task's label with what it was refused ([`refused_once`]): one note per refused tool use, naming
+/// every task it was refused to, the first [`LISTED`] of them, and one for the rest.
+pub(crate) fn refused_notes(host: &str, answered: &[(&str, &[String])]) -> Vec<String> {
+    let mut by: Vec<(&str, Vec<&str>)> = Vec::new();
+    for &(label, refused) in answered {
+        for r in refused {
+            match by.iter_mut().find(|(t, _)| t == r) {
+                Some((_, labels)) => labels.push(label),
+                None => by.push((r, vec![label])),
+            }
+        }
+    }
+    let mut notes: Vec<String> = by
+        .iter()
+        .take(LISTED)
+        .map(|(target, labels)| note(host, target, labels))
+        .collect();
+    let rest = by.get(LISTED..).unwrap_or_default();
+    if !rest.is_empty() {
+        let labels = each_once(rest.iter().flat_map(|(_, ls)| ls.iter().copied()));
+        notes.push(format!(
+            "{host} refused {} more tool uses to tasks that answered anyway: {}.",
+            rest.len(),
+            labels.join(", ")
+        ));
+    }
+    notes
+}
+
+/// The note of one tool use refused to the tasks `labels`, which answered anyway.
+fn note(host: &str, target: &str, labels: &[&str]) -> String {
+    let (count, whose) = match labels {
+        [_] => (
+            "1 task".to_owned(),
+            "it answered anyway, and its answer may rest on less than its task asked it to read",
+        ),
+        _ => (
+            format!("{} tasks", labels.len()),
+            "they answered anyway, and their answers may rest on less than their tasks asked them to read",
+        ),
+    };
     format!(
-        "task {}: {} refused it {} and it answered anyway — its answer may rest on less than its task asked it to read.",
-        task.label,
-        host.name(),
-        listed(&once).join(", ")
+        "{host} refused {target} to {count}: {} — {whose}.",
+        labels.join(", ")
     )
 }
 
