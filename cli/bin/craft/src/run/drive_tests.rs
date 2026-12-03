@@ -185,6 +185,8 @@ case "$input" in
   *LIMIT*) echo "ERROR: You've hit your usage limit. Try again in 3 hours." >&2; exit 1;;
   *BLOCKED*) blocked=1;;
   *DENIED*) denied=1;;
+  *REFUSED*) refused=1;;
+  *INCIDENTAL*) incidental=1;;
 esac
 {answer}
 "#
@@ -199,6 +201,8 @@ const PI_ANSWER: &str = r#"printf 'Done.\n```craft-answer\n{"answer": "ok"}\n```
 /// A message that names no prompt file carries its prompt itself.
 const OPENCODE_READ: &str = r#"msg=$(cat); printf '%s' "$msg" > "$0.msg-$$"; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); if [ -n "$file" ]; then input=$(cat "$file"); else input="$msg"; fi"#;
 const OPENCODE_ANSWER: &str = r#"if [ -n "$denied" ]; then printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/run/x"},"error":"Permission denied: external_directory"}}}' '{"type":"text","part":{"id":"p","text":"I could not read it."}}'; exit 0; fi
+if [ -n "$refused$incidental" ]; then printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"path":"src/a.rs"}}}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/home/u/.cargo/registry/x.rs"},"error":"Permission denied: external_directory"}}}'; fi
+if [ -n "$incidental" ]; then printf '%s\n' '{"type":"text","part":{"id":"p","text":"Out of turns."}}'; exit 0; fi
 printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"text","part":{"id":"p","text":"Done.\n```craft-answer\n{\"answer\": \"ok\"}\n```"}}' '{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":5,"output":2}}}'"#;
 
 struct Bench {

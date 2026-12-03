@@ -122,6 +122,46 @@ async fn a_task_whose_reads_are_refused_could_not_look_and_is_not_handed_out_aga
     );
 }
 
+/// A task whose run looked at the code but had one read outside it refused, and gave no answer, is
+/// handed out again as one that gave none is: the refusal did not keep it from looking (realm
+/// @nick/craft, node #857).
+#[tokio::test]
+async fn a_task_with_an_incidental_refusal_and_no_answer_is_handed_out_again() {
+    let mut bench = Bench::new(HostKind::OpenCode);
+    bench.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let fake = bench.fake(vec![Spec("a", "INCIDENTAL", Some("rust-reviewer"))]);
+    bench.drive(&fake).await;
+    assert_eq!(bench.calls().len(), 3, "asked again each round it was");
+    assert!(!bench.path("run/answers/a.json").exists());
+    assert!(fake.submits.borrow().iter().all(|s| s.degraded.is_empty()));
+}
+
+/// A task that answered though a read was refused keeps its answer, and the submit says it ran
+/// weaker than asked — the task and the refusal named — so the report's Degraded section does
+/// (realm @nick/craft, node #857).
+#[tokio::test]
+async fn an_answer_despite_a_refused_read_is_kept_and_said_degraded() {
+    let mut bench = Bench::new(HostKind::OpenCode);
+    bench.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let fake = bench.fake(vec![
+        Spec("a", "REFUSED", Some("rust-reviewer")),
+        Spec("b", "do b", Some("rust-reviewer")),
+    ]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    assert_eq!(bench.answer("a"), json!({"answer": "ok"}));
+    let note = "task a: OpenCode refused it read(/home/u/.cargo/registry/x.rs) and it answered anyway — its answer may rest on less than its task asked it to read.";
+    let submits = fake.submits.borrow();
+    assert_eq!(submits.len(), 1);
+    assert_eq!(submits[0].degraded, [note]);
+    assert!(
+        bench
+            .events
+            .borrow()
+            .contains(&Event::Degraded { note: note.into() })
+    );
+}
+
 #[tokio::test]
 async fn a_usage_limit_stops_the_round_and_is_an_event() {
     let mut bench = Bench::new(HostKind::OpenCode);

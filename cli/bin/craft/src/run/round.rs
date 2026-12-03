@@ -182,6 +182,10 @@ fn gather(
         }
         match o {
             Outcome::Answered => answered = true,
+            Outcome::AnsweredRefused(note) => {
+                answered = true;
+                r.degraded.push(note.clone());
+            }
             Outcome::Abandoned => r.abandoned.push(task.id.clone()),
             Outcome::Limit(text) => {
                 r.limit.get_or_insert_with(|| text.clone());

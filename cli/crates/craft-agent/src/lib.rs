@@ -84,10 +84,16 @@ pub enum AgentError {
     #[error("gave no answer")]
     NoAnswer { stderr: String, stdout: String },
     /// A host CLI that exited cleanly with no answer after the host refused tool uses its agent
-    /// made, each as `<permission> for <target>`: asked again, the agent meets the same refusal
-    /// (realm @nick/craft, node #857).
-    #[error("gave no answer; the host denied {}", denials.join("; "))]
-    Denied { denials: Vec<String> },
+    /// made (`denials`); `looked`, another of its tool uses went through. Whether it could not look
+    /// — asked again, it meets the same refusal — or a refusal was incidental to why it gave none
+    /// is the caller's to judge, which knows the task's own files (realm @nick/craft, node #857).
+    #[error("gave no answer; the host denied {}", opencode::stream::said_once(denials).join("; "))]
+    Denied {
+        denials: Vec<opencode::stream::Denial>,
+        looked: bool,
+        stderr: String,
+        stdout: String,
+    },
     /// The process a delegated run hands its tasks to stopped answering — its input ended or a
     /// task could not be handed to it: no later task can answer either.
     #[error("the process that runs the tasks stopped answering: {0}")]

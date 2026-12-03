@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use craft_agent::codex::Codex;
 use craft_agent::opencode::OpenCode;
+use craft_agent::opencode::stream::said_once;
 use craft_agent::pi::Pi;
 use craft_agent::{AgentBackend, AgentError, AgentRequest};
 use serde_json::json;
@@ -242,10 +243,11 @@ async fn opencode_refusing_the_tool_uses_of_a_run_with_no_answer_is_a_denial_not
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::Denied { denials } if denials == &[
+        matches!(&err, AgentError::Denied { denials, looked: false, stdout, .. }
+            if said_once(denials) == [
             "external_directory for /work/outside/note.txt",
             "external_directory for /home/user/.craft/runs/cli/1796230324-816816/tasks/dimension-1-rust-contracts.md",
-        ]),
+        ] && stdout.starts_with("Neither file could be read.")),
         "{err:?}"
     );
     assert!(
@@ -253,6 +255,29 @@ async fn opencode_refusing_the_tool_uses_of_a_run_with_no_answer_is_a_denial_not
             "gave no answer; the host denied external_directory for /work/outside/note.txt; "
         ),
         "{err}"
+    );
+}
+
+/// A run with no answer whose other tool uses went through says so beside its refusals: its
+/// caller judges whether the refusal kept it from looking (realm @nick/craft, node #857).
+#[tokio::test]
+async fn opencode_refusing_one_tool_use_of_a_run_that_looked_elsewhere_says_it_looked() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat > /dev/null
+printf '%s\n' '{"type":"step_start","part":{}}'
+printf '%s\n' '{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"path":"/repo/a.rs"}}}}'
+printf '%s\n' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/x"},"error":"Permission denied: external_directory"}}}'
+printf '%s\n' '{"type":"text","part":{"id":"a","text":"Out of turns."}}'
+echo 'warn: slow' >&2"#;
+    let err = opencode(script(dir.path(), "opencode", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AgentError::Denied { denials, looked: true, stderr, stdout }
+            if said_once(denials) == ["external_directory for /x"]
+                && stderr == "warn: slow" && stdout == "Out of turns."),
+        "{err:?}"
     );
 }
 

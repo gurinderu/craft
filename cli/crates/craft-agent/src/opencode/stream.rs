@@ -6,15 +6,16 @@
 //! under `error.data` (opencode 1.19.6), else `error.type`. A tool use the agent's permissions
 //! refuse is a `tool_use` event whose `part.state` has `status` `error`, its `error`
 //! `Permission denied: <permission>` and the tool's `input` (opencode 2.4.3, observed; realm
-//! @nick/craft, nodes #502, #857). The reply is the text of the last step: earlier steps are the
-//! agent's work before it, not its answer.
+//! @nick/craft, nodes #502, #857); one that went through has `status` `completed` (the SDK's
+//! `ToolStateCompleted`, `@opencode-ai/sdk` types, not observed in a stream). The reply is the
+//! text of the last step: earlier steps are the agent's work before it, not its answer.
 
 use serde_json::Value;
 
 use crate::Usage;
 
-pub use super::denial::Denial;
 use super::denial::denial_of;
+pub use super::denial::{Denial, said_once};
 
 /// What one run printed, read.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -28,6 +29,8 @@ pub struct Stream {
     pub errors: Vec<String>,
     /// Each tool use the host refused, in order.
     pub denials: Vec<Denial>,
+    /// How many tool uses went through (`part.state.status` `completed`).
+    pub looked: usize,
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
@@ -88,6 +91,11 @@ fn error_of(event: &Value) -> String {
     .map_or_else(|| event.to_string(), str::to_owned)
 }
 
+/// Whether a `tool_use` event's tool use went through (the SDK's `ToolStateCompleted`).
+fn went_through(part: &Value) -> bool {
+    str_at(part.get("state").unwrap_or(&Value::Null), "status") == "completed"
+}
+
 /// The run as its events tell it; a line that is not a JSON event is passed over.
 #[must_use]
 pub fn read(out: &str) -> Stream {
@@ -103,7 +111,11 @@ pub fn read(out: &str) -> Stream {
             "text" => step.add(part),
             "step_finish" => spent(&mut s, part),
             "error" => s.errors.push(error_of(&event)),
-            "tool_use" => s.denials.extend(denial_of(part)),
+            "tool_use" => match denial_of(part) {
+                Some(d) => s.denials.push(d),
+                None if went_through(part) => s.looked += 1,
+                None => {}
+            },
             _ => {}
         }
     }
@@ -193,11 +205,16 @@ not json
             s.text
         );
         assert!(s.errors.is_empty());
+        assert_eq!(s.looked, 0, "no tool use of it went through");
         let others = r#"{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"path":"/a"}}}}
 {"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/b"},"error":"File not found: /b"}}}
 {"type":"tool_use","part":{"tool":"read"}}
+{"type":"tool_use","part":{"tool":"read","state":{"status":"running"}}}
+{"type":"text","part":{"state":{"status":"completed"}}}
 {"type":"text","part":{"state":{"status":"error","error":"Permission denied: x"}}}"#;
-        assert!(read(others).denials.is_empty());
+        let s = read(others);
+        assert!(s.denials.is_empty());
+        assert_eq!(s.looked, 1, "only the completed tool use went through");
     }
 
     #[test]

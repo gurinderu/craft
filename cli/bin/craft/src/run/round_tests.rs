@@ -65,6 +65,23 @@ fn one_answer_keeps_the_round_alive() {
     assert!(!gather(&tasks, &outcomes, Vec::new(), &|_| {}).all_died);
 }
 
+/// An answer given despite refused tool uses keeps the round alive and is said among its degraded
+/// notes, after the round's own (realm @nick/craft, node #857).
+#[test]
+fn an_answer_despite_refusals_is_an_answer_and_a_degraded_note() {
+    let tasks = vec![task("a"), task("b")];
+    let outcomes: BTreeMap<usize, Outcome> = [
+        (0, Outcome::AnsweredRefused("refused a".into())),
+        (1, Outcome::Abandoned),
+    ]
+    .into_iter()
+    .collect();
+    let r = gather(&tasks, &outcomes, vec!["note".into()], &|_| {});
+    assert!(!r.all_died);
+    assert_eq!(r.degraded, ["note", "refused a"]);
+    assert_eq!(r.dispatched, 2);
+}
+
 /// A task whose agent wrote nothing tells the binary nothing, so the stop keeps its guess rather
 /// than naming craft's own words (realm @nick/craft, node #666).
 #[test]

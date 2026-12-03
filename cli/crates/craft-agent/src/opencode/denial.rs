@@ -40,6 +40,18 @@ impl Denial {
     }
 }
 
+/// Each refusal of `denials` in words ([`Denial::said`]), a refusal met again named once.
+#[must_use]
+pub fn said_once(denials: &[Denial]) -> Vec<String> {
+    let mut said: Vec<String> = Vec::new();
+    for d in denials.iter().map(Denial::said) {
+        if !said.contains(&d) {
+            said.push(d);
+        }
+    }
+    said
+}
+
 /// The words a refused tool use's error opens with.
 const DENIED: &str = "Permission denied";
 

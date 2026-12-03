@@ -4,8 +4,8 @@
 //! task is read-only by its agent's own permissions, which the caller chooses. The reply is the
 //! text of the last step ([`stream::read`]); its answer is the last ```` ```craft-answer ```` block
 //! in it, read as pi's is ([`crate::pi::answer::answer_of`]). A run with no answer whose tool uses
-//! the agent's permissions refused is [`AgentError::Denied`], not one that merely gave none. The
-//! login and the default model are opencode's own.
+//! the agent's permissions refused is [`AgentError::Denied`], with whether any other went through,
+//! for its caller to judge. The login and the default model are opencode's own.
 
 mod denial;
 pub mod stream;
@@ -72,18 +72,6 @@ fn said(errors: &[String], stdout: &[u8]) -> String {
     }
 }
 
-/// A run with no answer whose tool uses were refused, each refusal named once; `None` when none
-/// was.
-fn denied(denials: &[stream::Denial]) -> Option<AgentError> {
-    let mut said: Vec<String> = Vec::new();
-    for d in denials.iter().map(stream::Denial::said) {
-        if !said.contains(&d) {
-            said.push(d);
-        }
-    }
-    (!said.is_empty()).then_some(AgentError::Denied { denials: said })
-}
-
 impl AgentBackend for OpenCode {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
         let argv = Self::argv(request, self.archived);
@@ -110,12 +98,18 @@ impl AgentBackend for OpenCode {
             });
         }
         let Some(answer) = answer else {
-            return Err(
-                denied(&read.denials).unwrap_or_else(|| AgentError::NoAnswer {
-                    stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-                    stdout: read.text.trim().to_owned(),
-                }),
-            );
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            let stdout = read.text.trim().to_owned();
+            return Err(if read.denials.is_empty() {
+                AgentError::NoAnswer { stderr, stdout }
+            } else {
+                AgentError::Denied {
+                    denials: read.denials,
+                    looked: read.looked > 0,
+                    stderr,
+                    stdout,
+                }
+            });
         };
         Ok(AgentReply {
             structured: Some(Value::Object(answer)),
