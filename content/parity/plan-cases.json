@@ -664,7 +664,6 @@
           "concurrency",
           "errors",
           "tests",
-          "complexity",
           "safety",
           "reconciler"
         ],
@@ -716,8 +715,7 @@
           "security",
           "concurrency",
           "errors",
-          "tests",
-          "complexity"
+          "tests"
         ],
         "maxRounds": 1,
         "verifyVotes": 1,

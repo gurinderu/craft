@@ -311,7 +311,7 @@ pub fn plan(input: PlanInput<'_>) -> Plan {
     }
     if input.light {
         light(
-            (p, input.optional),
+            (p, input.optional, input.metrics),
             (scout, controllers),
             (contract, input.profile_files),
             &mut plan,
@@ -394,7 +394,7 @@ fn surface_gate(p: &Profile, scout: Option<&Value>, forced: bool, plan: &mut Pla
 
 /// The light pass: the diff-scoped lenses and those the diff calls for, one round.
 fn light(
-    (p, optional): (&Profile, &[String]),
+    (p, optional, metrics): (&Profile, &[String], bool),
     (scout, controllers): (Option<&Value>, bool),
     (contract, own): (bool, &[String]),
     plan: &mut Plan,
@@ -420,11 +420,20 @@ fn light(
     }
     let whole = p.flagged(|l| l.whole_diff);
     let scoped = |l: &String| !whole.contains(l) || forced.contains(l);
+    // The roster leaves out what the plan dropped for want of a code-metrics index.
+    let unindexed = if metrics {
+        Vec::new()
+    } else {
+        p.flagged(|l| l.metrics)
+    };
     let mut kept: Vec<String> = plan.lenses.iter().filter(|l| scoped(l)).cloned().collect();
     // Nothing chosen for the change itself beyond the lenses every plan carries: the scoped
     // roster, joined to them.
     if kept.iter().all(|l| p.always_lenses.contains(l)) {
-        for l in blanket(p, optional).into_iter().filter(|l| scoped(l)) {
+        for l in blanket(p, optional)
+            .into_iter()
+            .filter(|l| scoped(l) && !unindexed.contains(l))
+        {
             push_missing(&mut kept, &l);
         }
     }

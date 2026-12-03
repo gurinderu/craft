@@ -123,3 +123,43 @@ fn the_allowed_list_still_cuts_the_light_fallback() {
         assert!(a.cut.iter().any(|x| x == l), "{l}: {a:?}");
     }
 }
+
+/// The light fallback leaves out the metrics-or-nothing lenses a plan without a code-metrics index
+/// drops, as the plan it falls back from does; with an index it may take them.
+#[test]
+fn the_light_fallback_takes_no_metrics_lens_without_a_metrics_index() {
+    let p = Profile::load("rust").unwrap();
+    let files = ["tests/a.rs".to_owned()];
+    let scout =
+        json!({"sizeBucket": "small", "lenses": ["invariants"], "securitySensitive": false});
+    let light = |metrics| {
+        plan(PlanInput {
+            profile: &p,
+            scout: Some(&scout),
+            changed_files: &files,
+            profile_files: &files,
+            read_paths: &files,
+            spec: "feat: x",
+            light: true,
+            strict: false,
+            metrics,
+            optional: &[],
+            embedded_sql: false,
+            design: false,
+            signals: Some(&[]),
+            changed_lines: None,
+            project: &crate::project::properties::NONE,
+        })
+    };
+    let without = light(false);
+    assert!(
+        without.lenses.iter().any(|l| l == "tests"),
+        "the fallback still ran: {without:?}"
+    );
+    assert!(
+        !without.lenses.iter().any(|l| l == "complexity"),
+        "{without:?}"
+    );
+    let with = light(true);
+    assert!(with.lenses.iter().any(|l| l == "complexity"), "{with:?}");
+}
