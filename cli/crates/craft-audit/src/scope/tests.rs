@@ -77,8 +77,9 @@ fn a_file_named_with_a_leading_dot_or_backslashes_is_read_as_its_repository_path
     assert!(why.starts_with("`lib/b.rs` is under none"), "{why}");
 }
 
+#[cfg(unix)]
 #[test]
-fn an_absolute_file_under_a_root_reached_through_a_symlink_is_in_scope() {
+fn an_absolute_file_under_a_root_reached_through_a_symlink_is_in_scope_and_no_file_is_opened() {
     let dir = tempfile::tempdir().unwrap();
     let real = dir.path().join("real");
     std::fs::create_dir_all(real.join("src")).unwrap();
@@ -89,16 +90,66 @@ fn an_absolute_file_under_a_root_reached_through_a_symlink_is_in_scope() {
     let mut s = state(&["src/a.rs"]);
     s.args.paths = vec!["src".into()];
     let named = |p: &std::path::Path| at(&p.join("src/a.rs").display().to_string(), "errors");
-    // The run's root as reached through the link, the file named resolved.
+    // The run's root as reached through the link: a file named under either is in scope.
     s.cwd = link.clone();
     assert_eq!(outside(&s, &named(&real)), None);
     assert_eq!(outside(&s, &named(&link)), None);
-    // The run's root resolved, the file named through the link.
+    // The run's root resolved: a file named through the link is not opened to find it is the
+    // same one, so it reads as outside.
     s.cwd = real;
-    assert_eq!(outside(&s, &named(&link)), None);
-    let why = outside(
-        &s,
-        &at(&link.join("Cargo.toml").display().to_string(), "errors"),
+    let why = outside(&s, &named(&link)).unwrap();
+    assert!(
+        why.starts_with(&format!("`{}/src/a.rs`", link.display())),
+        "{why}"
     );
-    assert!(why.unwrap().starts_with("`Cargo.toml` is under none"));
+}
+
+#[test]
+fn a_path_given_with_a_leading_dot_a_trailing_slash_or_backslashes_scopes_as_written_plainly() {
+    for path in ["src", "./src", "src/", "././src//", ".\\src\\"] {
+        assert!(under(path, "src/a.rs"), "{path}");
+        assert!(under(path, "src"), "{path}");
+        assert!(!under(path, "lib/b.rs"), "{path}");
+        assert!(!under(path, "srcx/a.rs"), "{path}");
+    }
+    for root in [".", "./", ""] {
+        assert!(under(root, "lib/b.rs"), "{root:?} is the whole repository");
+    }
+    let mut s = state(&["src/a.rs"]);
+    s.args.paths = vec!["./src/".into()];
+    assert_eq!(outside(&s, &at("src/a.rs", "errors")), None);
+    assert!(outside(&s, &at("lib/b.rs", "errors")).is_some());
+    s.args.paths = vec![".".into()];
+    assert_eq!(outside(&s, &at("lib/b.rs", "errors")), None);
+}
+
+#[test]
+fn a_dot_dot_in_a_findings_file_is_resolved_before_the_check() {
+    let mut s = state(&["src/a.rs"]);
+    s.args.paths = vec!["src".into()];
+    assert_eq!(outside(&s, &at("src/x/../a.rs", "errors")), None);
+    assert_eq!(outside(&s, &at("src/./x/a.rs", "errors")), None);
+    for (named, read) in [
+        ("src/../lib/b.rs", "lib/b.rs"),
+        ("/r/src/../lib/b.rs", "lib/b.rs"),
+        ("src/../../up.rs", "../up.rs"),
+        ("/r/../../etc/x", "/etc/x"),
+    ] {
+        let why = outside(&s, &at(named, "errors")).unwrap();
+        assert!(
+            why.starts_with(&format!("`{read}` is under none")),
+            "{named}: {why}"
+        );
+    }
+}
+
+#[test]
+fn a_network_path_is_read_as_written_never_opened() {
+    let mut s = state(&["src/a.rs"]);
+    s.args.paths = vec!["src".into()];
+    let why = outside(&s, &at("\\\\host\\share\\src\\a.rs", "errors")).unwrap();
+    assert!(
+        why.starts_with("`/host/share/src/a.rs` is under none"),
+        "{why}"
+    );
 }

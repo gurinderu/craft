@@ -5,7 +5,7 @@
 //! as one inside it is — Medium and above verified, all counted in the verdict as usual: the mark
 //! changes neither.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
@@ -14,63 +14,61 @@ use crate::state::AuditState;
 /// The field a settled finding outside the requested scope carries: why it is reported.
 pub const OUTSIDE: &str = "outsideScope";
 
+/// `p` as a repository path: `/` its separator, `.` and `..` resolved lexically — a `..` past the
+/// start of a relative path kept, as it leaves the root — and no empty part, so `./src/` reads
+/// `src` and `.` reads "", the whole repository. Nothing is opened: an absolute path stays one.
+fn normal(p: &str) -> String {
+    let p = p.replace('\\', "/");
+    let absolute = p.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in p.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|l| *l != "..") => {
+                parts.pop();
+            }
+            ".." if absolute => {}
+            other => parts.push(other),
+        }
+    }
+    let joined = parts.join("/");
+    if absolute {
+        format!("/{joined}")
+    } else {
+        joined
+    }
+}
+
 /// Whether the repository path `file` lies under `path`, a path from the repository root as
-/// `--path` takes it: the path itself, or a file in the directory it names.
+/// `--path` takes it ([`normal`] first): the path itself, or a file in the directory it names;
+/// every file when it names the root.
 #[must_use]
 pub fn under(path: &str, file: &str) -> bool {
-    let path = path.trim_end_matches('/');
-    file == path
+    let path = normal(path);
+    path.is_empty()
+        || file == path
         || file
-            .strip_prefix(path)
+            .strip_prefix(path.as_str())
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// `p` with `/` for every separator.
-fn slashed(p: &str) -> String {
-    p.replace('\\', "/")
-}
-
-/// `file` relative to `root` when it lies under it.
-fn within(root: &str, file: &str) -> Option<String> {
-    let root = slashed(root);
-    file.strip_prefix(root.trim_end_matches('/'))
-        .and_then(|rest| rest.strip_prefix('/'))
-        .map(str::to_owned)
-}
-
-/// The absolute `file` resolved: itself, or its directory when no such file is there.
-fn resolve(file: &Path) -> Option<PathBuf> {
-    file.canonicalize().ok().or_else(|| {
-        let dir = file.parent()?.canonicalize().ok()?;
-        Some(dir.join(file.file_name()?))
-    })
-}
-
-/// The repository path of a finding's `file` under the repository at `root`: `/` its separator, no
-/// leading `./`, and relative to the root when the agent named it absolute — the root as given or
-/// as resolved, and the file as given or resolved ([`resolve`]), so a root reached through a symlink (`/var`
-/// and `/private/var`) still holds it.
+/// The repository path of a finding's `file` under the repository at `root` ([`normal`]), made
+/// relative to the root when the agent named it absolute — the root as given or as resolved, so a
+/// run whose root was reached through a symlink still holds a file named under its target. Only
+/// the root is resolved: a file is never opened, so one named through another alias of the root
+/// reads as outside it.
 fn relative(root: &Path, file: &str) -> String {
-    let file = slashed(file);
-    let mut rest = file.as_str();
-    while let Some(r) = rest.strip_prefix("./") {
-        rest = r;
-    }
-    let roots: Vec<String> = [Some(root.to_owned()), root.canonicalize().ok()]
+    let file = normal(file);
+    [Some(root.to_owned()), root.canonicalize().ok()]
         .into_iter()
         .flatten()
-        .map(|r| r.display().to_string())
-        .collect();
-    let resolved = Some(Path::new(rest))
-        .filter(|p| p.is_absolute())
-        .and_then(resolve)
-        .map(|p| slashed(&p.display().to_string()));
-    let files = std::iter::once(rest.to_owned()).chain(resolved);
-    files
-        .flat_map(|f| roots.iter().map(move |r| within(r, &f)))
-        .flatten()
-        .next()
-        .unwrap_or_else(|| rest.to_owned())
+        .map(|r| normal(&r.display().to_string()))
+        .find_map(|r| {
+            file.strip_prefix(r.as_str())
+                .and_then(|rest| rest.strip_prefix('/'))
+                .map(str::to_owned)
+        })
+        .unwrap_or(file)
 }
 
 /// Why the finding `f` of the run `s` is reported though it lies outside the paths the run was
