@@ -54,9 +54,9 @@ fn unread(s: &AuditState, profiles: &[Profile], todo: &[plan::Job]) -> Vec<Strin
     out
 }
 
-/// The verdict the confirmed findings give, a broken repository rule counted at most Medium
-/// ([`crate::repo_rule::counted`]), an Approve held at Warning when `held` (a gate left unknown,
-/// as the review holds it), then made INCOMPLETE when `incomplete`.
+/// The verdict the confirmed findings give, a broken form rule of the repository counted at most
+/// Medium ([`crate::repo_rule::counted`]), an Approve held at Warning when `held` (a gate left
+/// unknown, as the review holds it), then made INCOMPLETE when `incomplete`.
 #[must_use]
 pub fn verdict(settled: &[Value], incomplete: bool, held: bool) -> String {
     let mut worst = "Approve";
