@@ -152,7 +152,9 @@ boundary, format, dependency direction or engine) and runs by itself when the di
 crate, public type or format, or on `optional=design` (not yet observed live); the Rust and Nix profiles extend them with their own lenses, Nix leaving out those that
 do not fit) — the mechanical gate runs, a scout per profile picks lenses, the lenses
 loop until dry or until the next round would pass the run's agent budget, the findings are deduplicated and verified, and the binary writes one report with a
-verdict; the workflow only runs the agents each step hands out, each by the launch plan the binary gives it — the agent
+verdict; the workflow hands the binary the arguments it was launched with whole (`--engine-args`, which the binary
+judges and refuses in `cli/crates/craft-step/src/claude/args.rs` and `args/`, and applies in `cli/bin/craft/src/engine_args.rs`;
+`integrations/shared/cli-step-args.mjs` for every kind's driver), only runs the agents each step hands out, each by the launch plan the binary gives it — the agent
 and model by Claude Code's names, the deadline and the fallback (`cli/crates/craft-step/src/claude/`) — and says what it saw
 of each run; the binary derives the degraded notes, the tasks abandoned at their deadline and the agents that could not
 launch. A task that ran weaker than asked — on the default agent type in a shipped agent's place, or naming one the plugin
@@ -470,7 +472,7 @@ held to the retired JavaScript writer's frozen `content/parity/store-cases.json`
 record has not landed, which every `--resume` files again first; `craft review status` carries that `filing` — the
 record, its file and the step the run ended with — for a host that lost the step that said it), `crates/craft-step` (the step protocol
 review and triage share: the task and its kind, its prompt, schema and answer files, the answer checked against
-its schema and asked for again, the notes on a refused answer file left in place (`src/left.rs`), the stop on the account's usage limit (`src/stop.rs`), the pending step and a task's status line, and the Claude Code Workflow driver's part (`src/claude.rs`, `src/claude/`: each task's launch plan, the driver's observations kept in the run, and the notes, abandoned tasks and retired agents derived from them, `host-plan.json` remembering the retired ones); the review is its first kind, its phases, lenses,
+its schema and asked for again, the notes on a refused answer file left in place (`src/left.rs`), the stop on the account's usage limit (`src/stop.rs`), the pending step and a task's status line, and the Claude Code Workflow driver's part (`src/claude.rs`, `src/claude/`: each task's launch plan, the driver's observations kept in the run, and the notes, abandoned tasks and retired agents derived from them, `host-plan.json` remembering the retired ones; the engines' arguments judged in `src/claude/args.rs` and `args/` — each kind's, read as JavaScript read them through `craft-store`'s `js`, or every refusal with the class its record files); the review is its first kind, its phases, lenses,
 memory and verification its own), `crates/craft-store` (the run store's writer and its streaming reader — a record filed as its
 run built it, a triage's (`src/ready.rs`), and the section a run's answer leads with when a telemetry write did not land
 (`src/lost.rs`) among them — its output held to the JavaScript writer's by `content/parity/store-cases.json`), `crates/craft-triage` (the triage of findings as the binary

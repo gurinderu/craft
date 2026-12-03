@@ -13,11 +13,11 @@ import { recoveryFailure, stopCause, stopRead } from './cli-review-stop.mjs'
 
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox */
 /** @typedef {import('./cli-step-read.mjs').KindPending} KindPending @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
-/** @typedef {import('./cli-step-read.mjs').KindOptions} KindOptions @typedef {import('./cli-step-read.mjs').Unread} Unread */
+/** @typedef {import('./cli-step-read.mjs').Unread} Unread */
 /** @typedef {import('./cli-step-noted.mjs').keptTasks} KeptTasks */
-/** @template {KindOptions} O @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<O, F>} StepKind */
+/** @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<F>} StepKind */
 /** @typedef {{ bin: string, root: string }} Where  the binary, and the plugin root its prompts name ('' the binary looks above itself) */
-/** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, cause: import('./cli-review-stop.mjs').StopCause } | { unknown: string } | { argument: string }} Ending */
+/** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, cause: import('./cli-review-stop.mjs').StopCause } | { unknown: string } | { argument: Array<[string, string]> }} Ending  argument: what the binary refused, each with its class */
 
 // A submit may file the record, waiting at most 45 s on the store's index lock (cli/crates/craft-store/src/lock.rs):
 // past a Bash call's default two minutes, so five with headroom.
@@ -32,8 +32,8 @@ export const failureOf = (kind, read) => (read.harness === undefined ? read.erro
 /**
  * The kind's part of the step rounds: its tasks dispatched, their answers submitted with what the host saw of them,
  * a lost step recovered by the binary's status.
- * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Sandbox} sb @param {Serve} serve @param {Where} where @param {string} runDir
+ * @template {KindFinished} F
+ * @param {StepKind<F>} k @param {Sandbox} sb @param {Serve} serve @param {Where} where @param {string} runDir
  * @param {{ tasks: ReturnType<KeptTasks>, limit: { seen: () => string } }} with_
  * @returns {import('./cli-step-loop.mjs').Rounds<KindPending, F, Ending<F>>}
  */
@@ -66,8 +66,8 @@ export function roundsOf(k, sb, serve, where, runDir, { tasks, limit }) {
 /**
  * A submit whose output could not be read may still have ended the run: the binary's status is asked before anything
  * is filed. A run it ended ends as it says; one it did not, stops where it stands, to be resumed.
- * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Serve} serve @param {Where} where @param {string} runDir @param {Unread} lostRead
+ * @template {KindFinished} F
+ * @param {StepKind<F>} k @param {Serve} serve @param {Where} where @param {string} runDir @param {Unread} lostRead
  * @param {{ seen: () => string }} limit
  * @returns {Promise<Ending<F>>}
  */
@@ -95,8 +95,8 @@ export async function recovered(k, serve, where, runDir, lostRead, limit) {
 /**
  * A finished run read back from its status, its record filed again when it did not land (`--resume`), as the binary's
  * re-file ends it; a re-file that cannot be read leaves the run as the status said, never filed a second way.
- * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Serve} serve @param {Where} where @param {F} step @returns {Promise<F>}
+ * @template {KindFinished} F
+ * @param {StepKind<F>} k @param {Serve} serve @param {Where} where @param {F} step @returns {Promise<F>}
  */
 async function refiled(k, serve, where, step) {
   if (step.stopped || !step.filing || step.filing.record === 'filed') return step

@@ -3,12 +3,12 @@
 // #456, #539, #551) with its own store writer (cli/crates/craft-store): a checkpoint as each of its phases ends, then the
 // record when the run finishes; each submit says what its writes did, and what did not land is said in the answer. The
 // driver has the binary file only the INCOMPLETE record of a run it never finished — from the run's directory, into
-// its checkpoints, as `craft review run` files a run it stopped — and that of an argument the binary's start refused
-// (`craft review unfinished`, integrations/shared/cli-step-unfinished.mjs). A run whose binary was never got, and an
-// argument the driver refused before getting it, file nothing: the answer says why.
+// its checkpoints, as `craft review run` files a run it stopped — and that of the engine's arguments the binary
+// refused, apart from any run (`craft review unfinished`, integrations/shared/cli-step-unfinished.mjs; realm
+// @nick/craft, node #562). A run whose binary was never got files nothing: the answer says why.
 import { telemetryLossNoter, telemetryLostSection } from './review-coverage.mjs'
 import { resumeHint } from './cli-review-verdict.mjs'
-import { NO_BINARY, REFUSED_FIRST, fileUnfinished } from './cli-step-unfinished.mjs'
+import { NO_BINARY, fileUnfinished } from './cli-step-unfinished.mjs'
 
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-stop.mjs').StopCause} StopCause */
 /** @typedef {{ severity: string, file: string, line: number, title: string, ruleId: string, tier: string }} Finding  as the finished step names it */
@@ -58,7 +58,7 @@ export function settledNotes(finished, lost, noteLoss, driver) {
  * resume keeps its `run=`); `told(lines)` writes said lost where no step was read (a brief status); `settled(finished)`
  * the notes a finished run's answer carries, saying aloud a record the binary did not file; `missing(why)` those of a
  * run whose record no one can file; `file(cause)` has the binary file the record of a run it never finished, and
- * `refusal(cls, byBinary)` that of an argument its start refused — none for one the driver refused before getting it;
+ * `refusal(cls)` that of the engine's arguments it refused, apart from any run, so a refused resume never files into its run;
  * `notes()` what was said of the records and the telemetry section the answer carries when a write did not land. A
  * lost write never fails the run.
  * @param {{ log: (line: string) => void, budget?: { spent: () => number | null } }} sb
@@ -93,7 +93,8 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
       return
     }
     const tokens = sb.budget?.spent() ?? null
-    await fileUnfinished(serve, noteLoss, bin, 'review', { run: known, repo, version: craftVersion, root: craftRoot, via, tokens, ...why })
+    const runDir = 'refused' in why ? '' : known
+    await fileUnfinished(serve, noteLoss, bin, 'review', { run: runDir, repo, version: craftVersion, root: craftRoot, via, tokens, ...why })
   }
   return {
     at: (/** @type {string} */ root, /** @type {string} */ b) => {
@@ -109,11 +110,7 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
     settled,
     missing,
     file: (/** @type {StopCause} */ cause) => file({ cause }),
-    /** @param {string} cls @param {boolean} byBinary */
-    refusal: async (cls, byBinary) => {
-      if (byBinary) await file({ refused: cls })
-      else said.push(REFUSED_FIRST)
-    },
+    refusal: (/** @type {string} */ cls) => file({ refused: cls }),
     notes: () => [...said, telemetryLostSection(lost)].filter(Boolean).join('\n\n'),
   }
 }

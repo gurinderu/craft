@@ -95,24 +95,6 @@ const unread = got => (isObject(got) && typeof got['cut'] === 'string' ? `${UNRE
 /** Why a paged step's answer carries no output: its pages could not all be read (integrations/shared/cli-review-paged.mjs). */
 export const UNREAD_WHOLE = "the command's output could not be read whole"
 
-/** The exit of a `craft` command that refused an argument before any work, as clap's own usage errors exit (main.rs). */
-const ARGUMENT_REFUSED = 2
-
-/**
- * Why the binary refused an argument it was given — the command ran and exited 2, its reason on stderr — said as the
- * driver says its own refused arguments; null for any other outcome, a harness refusal included (realm @nick/craft,
- * node #523).
- * @param {unknown} got @param {string} [engine]  the engine whose start refused it, as its answers name it @returns {string | null}
- */
-export function argumentRefused(got, engine = 'review') {
-  if (!isObject(got) || got['exitCode'] !== ARGUMENT_REFUSED || harnessRefusal(got)) return null
-  const why = String(got['stderr'] ?? '')
-    .trim()
-    .replace(/^craft: /, '')
-    .slice(0, 600)
-  return why ? `${engine}: ${why}. Nothing ran.` : null
-}
-
 /**
  * The lines the binary asks the driver to log beside a step it printed (`hostLog`: a fallback that made the run only
  * costlier, an agent that could not launch); none when it printed no readable step.

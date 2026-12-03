@@ -9,8 +9,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runEngine, withPlan } from './engine-harness.mjs'
-import { LENS_LABEL, RESOLVED, VERSION, command, done, lens, logged, pending, ran, verify, writes } from './audit-engine-script.mjs'
+import { engineArgsOf, runEngine, withPlan } from './engine-harness.mjs'
+import { command, done, issued, lens, LENS_LABEL, logged, pending, ran, RESOLVED, verify, VERSION, writes } from './audit-engine-script.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -21,8 +21,9 @@ afterEach(() => {
 })
 
 test('a run gets the binary, starts with the engine’s arguments, runs the lens then verifier tasks and names the report', async () => {
+  const args = { path: ['src', 'lib dir'], batchBytes: 5000, lensAgents: '3', repo: '/work/repo' }
   const run = await runEngine('audit', {
-    args: { path: ['src', 'lib dir'], batchBytes: 5000, lensAgents: '3', repo: '/work/repo' },
+    args,
     script: {
       'step:resolve': RESOLVED,
       'step:start': pending(RUN, [lens(RUN)]),
@@ -32,10 +33,8 @@ test('a run gets the binary, starts with the engine’s arguments, runs the lens
       'step:submit:2': done(RUN, { unverifiedLow: { count: 2, file: `${RUN}/unverified.md` } }),
     },
   })
-  assert.equal(
-    command(run, 'step:start'),
-    `/b/craft audit start --cwd '/work/repo' --path='src' --path='lib dir' --batch-bytes '5000' --lens-agents '3' --gate-budget '540' --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`,
-  )
+  assert.equal(issued(run, 'step:start'), `/b/craft audit start --gate-budget '540' --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`)
+  assert.deepEqual(engineArgsOf(run, 'step:start'), args, 'the arguments whole, for the binary to judge and take')
   // Each submit names the plugin root, so the binary binds a resumed step's rubrics against this installation.
   assert.equal(command(run, 'step:submit:1'), `/b/craft audit submit --run '${RUN}' --craft-root '/p/craft'`)
   assert.equal(command(run, 'step:submit:2'), `/b/craft audit submit --run '${RUN}' --craft-root '/p/craft'`)
@@ -66,7 +65,7 @@ for (const [name, args, script, tail] of /** @type {[string, Record<string, unkn
 ]))
   test(`the start names the plugin root its prompts read the skills under — ${name}`, async () => {
     const run = await runEngine('audit', { args, script: { 'step:resolve': RESOLVED, ...script, 'step:start': done(RUN, { verdict: 'Approve' }) } })
-    assert.equal(command(run, 'step:start'), `/b/craft audit start${tail}`)
+    assert.equal(issued(run, 'step:start'), `/b/craft audit start${tail}`)
     assert.match(run.report, /^## Audit\n\nVerdict: Approve\n\n/)
   })
 
@@ -106,19 +105,13 @@ test('the gate’s line follows the verdict: a red gate’s Block, run with no l
   assert.doesNotMatch(run.report, /INCOMPLETE/)
 })
 
-test('gate=false starts the binary with --no-gate', async () => {
-  const run = await runEngine('audit', { args: { gate: false }, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Approve' }) } })
-  assert.equal(command(run, 'step:start'), `/b/craft audit start --no-gate --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`)
-})
-
-test('dimensions=false starts the binary with --no-dimensions; absent, none is passed', async () => {
-  const off = await runEngine('audit', { args: { dimensions: false }, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Approve' }) } })
-  assert.equal(
-    command(off, 'step:start'),
-    `/b/craft audit start --gate-budget '540' --no-dimensions --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`,
-  )
-  const on = await runEngine('audit', { args: {}, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Approve' }) } })
-  assert.doesNotMatch(command(on, 'step:start'), /--no-dimensions/)
+test("gate=false and dimensions=false reach the binary in the engine's arguments; the start keeps the gate's budget for a gate it may run", async () => {
+  const run = await runEngine('audit', {
+    args: { gate: false, dimensions: false },
+    script: { 'step:resolve': RESOLVED, 'step:start': done(RUN, { verdict: 'Approve' }) },
+  })
+  assert.equal(issued(run, 'step:start'), `/b/craft audit start --gate-budget '540' --craft-root '/p/craft' --record '${VERSION}' --record-root '/p/craft'`)
+  assert.deepEqual(engineArgsOf(run, 'step:start'), { gate: false, dimensions: false })
 })
 
 /** A dimension task as the binary prints it. @param {string} name @param {string} model @param {string} [agentType] */
