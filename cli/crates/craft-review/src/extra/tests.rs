@@ -143,3 +143,19 @@ fn a_run_ended_on_nothing_to_review_needs_no_extra_lens_held_or_not() {
         ("the diff is empty", false)
     );
 }
+
+/// A state saved before the run's own reviewers were kept apart (no `asked`): under a list, each
+/// agent of a run that named any, or whose list replaced its request, counts as the run's own; one
+/// a discovering run's list added stays the list's own.
+#[test]
+fn a_state_saved_without_the_runs_own_reviewers_counts_them_by_how_they_were_chosen() {
+    let saved = |v: serde_json::Value| serde_json::from_value::<Extra>(v).unwrap();
+    for how in ["named", "listed"] {
+        let e = saved(serde_json::json!({"how": how, "agents": ["r"], "listed": ["r"]}));
+        assert!(e.needed("r") && !e.listed_only("r"), "{how}");
+    }
+    let e = saved(serde_json::json!({"how": "discovered", "agents": ["r"], "listed": ["r"]}));
+    assert!(!e.needed("r") && e.listed_only("r"));
+    let e = saved(serde_json::json!({"how": "named", "agents": ["r"]}));
+    assert!(e.needed("r") && !e.listed_only("r"), "no list: as before");
+}
