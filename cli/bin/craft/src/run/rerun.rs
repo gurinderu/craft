@@ -56,12 +56,7 @@ pub(super) fn unsaid(why: &dyn std::fmt::Display) -> String {
 /// triage's and an audit's resume do — with `note` among its notes (realm @nick/craft, nodes #855,
 /// #856). A state this binary cannot read is left for the step, which refuses it in its own words
 /// and files what it kept.
-pub(super) fn redriven(
-    dir: &Path,
-    driven: &Driven,
-    root: &Path,
-    note: &[String],
-) -> Result<(), String> {
+fn redriven(dir: &Path, driven: &Driven, root: &Path, note: &[String]) -> Result<(), String> {
     let Ok(mut state) = craft_review::state::load(dir) else {
         return Ok(());
     };
@@ -69,6 +64,24 @@ pub(super) fn redriven(
     state.context.craft_root = Some(root.display().to_string());
     craft_step::take::note(&mut state.notes, note);
     craft_review::state::save(dir, &state).map_err(|e| e.to_string())
+}
+
+/// What the review a `craft review run --run` resumes is told before any step ([`redriven`]): the
+/// command `driven`, the plugin `root` its tasks run in and, when that is not the one its start
+/// `saved`, why ([`root_note`]; `given`: one was named); the warning its driver logs when the state
+/// could not be saved. A publication (`comment`) runs no task, so its run keeps the command and
+/// the root that drove it, and no note of a root it ran nothing in.
+pub(super) fn resumed(
+    run: Option<&Path>,
+    comment: bool,
+    (driven, root): (&Driven, &Path),
+    (saved, given): (Option<&Path>, bool),
+) -> Option<String> {
+    let dir = run.filter(|_| !comment)?;
+    let note = root_note(root, saved, given);
+    redriven(dir, driven, root, note.as_slice())
+        .err()
+        .map(|why| unsaid(&why))
 }
 
 /// `--host-bin` as a resume runs it from any directory: a path made absolute where the run's tasks

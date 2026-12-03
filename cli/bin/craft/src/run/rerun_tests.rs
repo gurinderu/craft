@@ -169,7 +169,12 @@ fn a_resumed_review_is_told_its_command_and_its_root() {
     );
     let note = "this resume ran its tasks in /new/craft".to_owned();
     assert_eq!(
-        redriven(d.path(), &by, Path::new("/new/craft"), &[note.clone()]),
+        redriven(
+            d.path(),
+            &by,
+            Path::new("/new/craft"),
+            std::slice::from_ref(&note)
+        ),
         Ok(())
     );
     let state = craft_review::state::load(d.path()).unwrap();
@@ -201,5 +206,39 @@ fn a_state_that_cannot_be_told_its_driver_is_said() {
     assert_eq!(
         unsaid(&"disk full"),
         "⚠️ the run's state could not be told which command drives it now (disk full); its resume lines may name an earlier one"
+    );
+}
+
+/// A resumed review is told its command and root, with why the root is another, unless it is
+/// only published (`--comment`), which runs no task; one whose state cannot be saved is warned
+/// of in the words of [`unsaid`].
+#[test]
+fn a_publication_is_told_nothing_and_a_failed_save_is_warned_of() {
+    let d = tempfile::tempdir().unwrap();
+    let plugin = d.path().join("saved");
+    std::fs::create_dir_all(plugin.join(".claude-plugin")).unwrap();
+    std::fs::write(plugin.join(".claude-plugin/plugin.json"), "{}").unwrap();
+    let run = d.path().join("run");
+    std::fs::create_dir(&run).unwrap();
+    review_in(&run, &plugin.display().to_string());
+    let by = driven(&host(&["--backend", "pi"]), Path::new(REPO));
+    let other = Path::new("/other/craft");
+    let saved = (Some(plugin.as_path()), true);
+    assert_eq!(resumed(Some(&run), true, (&by, other), saved), None);
+    let kept = craft_review::state::load(&run).unwrap();
+    assert_eq!((kept.driven, kept.notes.len()), (None, 0));
+    assert_eq!(resumed(None, false, (&by, other), saved), None);
+    assert_eq!(resumed(Some(&run), false, (&by, other), saved), None);
+    let told = craft_review::state::load(&run).unwrap();
+    assert_eq!(told.driven, Some(by.clone()));
+    assert_eq!(told.context.craft_root.as_deref(), Some("/other/craft"));
+    assert_eq!(told.notes, [root_note(other, Some(&plugin), true).unwrap()]);
+    std::fs::create_dir(run.join("state.json.tmp")).unwrap();
+    let warning = resumed(Some(&run), false, (&by, other), saved).unwrap();
+    assert!(
+        warning.starts_with(
+            "⚠️ the run's state could not be told which command drives it now (writing "
+        ),
+        "{warning}"
     );
 }

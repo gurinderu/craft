@@ -58,7 +58,7 @@ use drive::Driver;
 use events::{Event, Sink};
 use host::Host;
 use protocol::InProcess;
-use rerun::{driven, redriven};
+use rerun::driven;
 use round::RoundCtx;
 
 /// The host CLI a review's tasks run in.
@@ -246,16 +246,10 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         Err(why) => return refused(&sink, &why),
     };
     let rerun = driven(&args.host, &repo);
-    let note = rerun::root_note(&root, saved.as_deref(), given.is_some());
     let comment = args.start.comment;
-    // A publication runs no task: the run keeps the command and the root that drove it.
-    if let Some(Err(why)) = args
-        .run
-        .as_deref()
-        .filter(|_| !comment)
-        .map(|d| redriven(d, &rerun, &root, note.as_slice()))
-    {
-        sink.log(&rerun::unsaid(&why));
+    let saved = (saved.as_deref(), given.is_some());
+    if let Some(warning) = rerun::resumed(args.run.as_deref(), comment, (&rerun, &root), saved) {
+        sink.log(&warning);
     }
     let mut start = args.start;
     start
