@@ -64,7 +64,9 @@ craft` only refreshes the ref already pinned. Then add it at the new tag and add
 
 Codex runs a plugin's hooks only once you trust them: open `/hooks` in the Codex TUI and trust craft's. The skills
 appear as `craft:<name>`. Under Codex the hooks also count the project's own agent roles (`.codex/agents/*.toml`)
-as declared roles; when the review command cannot run or fails, they tell the session to review the diff itself.
+as declared roles. They tell the session to read the entry skill `craft:craft` for review work: its `SKILL.md`
+switches to `codex.md` beside it, Codex's routes — when the review command cannot run or fails, the session reviews
+the diff itself.
 The same hooks file's PreToolUse Bash hook refuses — the command does not run — a command that replies on a pull
 request while its head carries fixes no craft review has read (Codex's `Command blocked by PreToolUse hook:
 <reason>`). Run the light re-review it names on a clean tree; `CRAFT_REREVIEW_WAIVED=1` in front of `gh` is the

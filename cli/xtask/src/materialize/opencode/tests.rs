@@ -52,6 +52,12 @@ pub(in crate::materialize) fn repo(version: &str) -> tempfile::TempDir {
         ("content/profiles/rust.json", "{}".to_owned()),
         ("skills/rust-review/SKILL.md", "skill".to_owned()),
         ("skills/codex-review/SKILL.md", "codex only".to_owned()),
+        ("skills/craft/SKILL.md", "switch".to_owned()),
+        ("skills/craft/codex.md", "codex body".to_owned()),
+        (
+            "integrations/opencode/skills/craft/SKILL.md",
+            "opencode body".to_owned(),
+        ),
         ("skills/no-skill/notes.md", "no SKILL.md here".to_owned()),
         ("bin/craft", "#!/bin/sh\n".to_owned()),
         ("integrations/shared/craft-cli.sh", "#!/bin/sh\n".to_owned()),
@@ -148,6 +154,7 @@ fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
             "integrations/shared/engine-source-map.mjs",
             "integrations/shared/run.mjs",
             "package.json",
+            "skills/craft/SKILL.md",
             "skills/rust-review/SKILL.md",
         ]
     );
@@ -160,6 +167,11 @@ fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
     assert_eq!(pkg["name"], PACKAGE_NAME);
     assert_eq!(pkg["version"], "1.2.3");
     assert!(pkg.get("scripts").is_none());
+    assert_eq!(
+        git(root, &["show", "opencode-plugin:skills/craft/SKILL.md"]),
+        "opencode body",
+        "OpenCode's own entry skill, not the checkout's switch"
+    );
     assert_eq!(
         git(root, &["status", "--porcelain"]),
         "",

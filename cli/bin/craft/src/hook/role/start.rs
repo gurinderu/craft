@@ -1,14 +1,14 @@
 //! What the `SessionStart` hook says, and when (realm @nick/craft, node #275; the risk it is held
 //! against, #276): in a repo that declares its own roles or work rules, that they win on every
-//! step they cover (#264) and the cycle craft's tools run (#266; a subagent has no Workflow tool,
-//! #262); under Codex its own cycle lines (#293) and what the session must know before a review
-//! (`super::readiness`); in any repository whose review runs call for one, the offer of a retro
-//! (`super::retro`).
+//! step they cover (#264) and that review work goes through craft's entry skill, which carries the
+//! cycle craft's tools run (#266, #854), in the harness's words (#293); under Codex what the
+//! session must know before a review (`super::readiness`); in any repository whose review runs
+//! call for one, the offer of a retro (`super::retro`).
 
 use super::declared::{self, SWITCH_ENV};
 use super::readiness::{self, Probe};
 use super::retro;
-use super::{Ctx, Harness, Run, context, cwd_of, fields, text_codex, text_of};
+use super::{Ctx, Harness, Run, context, cwd_of, fields, text, text_codex, text_of};
 
 const EVENT: &str = "SessionStart";
 const NAMES_SHOWN: usize = 4;
@@ -27,27 +27,27 @@ fn name_list(names: &[String]) -> String {
     }
 }
 
-fn cycle(who: Harness) -> [String; 2] {
+/// The line that names craft's entry skill, in the harness's words.
+fn entry_line(who: Harness) -> String {
     match who {
-        Harness::ClaudeCode | Harness::OpenCode => [
-            "craft: whichever declared role develops here runs its cycle with craft's tools: recall project memory (craft:memory) before the work; before a PR, craft's review, its findings worked with craft:addressing-findings until no Medium-or-higher finding is open, then one full review.".to_owned(),
-            "craft: only the main session can run craft's workflow engines (a session started with --agent counts if its tools allow Workflow); a role running as a subagent hands the review loop back to the main session.".to_owned(),
-        ],
-        Harness::Codex => text_codex::cycle(),
+        Harness::ClaudeCode | Harness::OpenCode => text::at_start(),
+        Harness::Codex => text_codex::at_start(),
     }
 }
 
 /// The role text for what the repo declares.
 fn role_text(found: &[String], who: Harness) -> String {
-    let mut lines = vec![format!(
-        "craft: this repo declares its own roles or work rules ({}); they win on every step they cover, except the final full review, where they run beside craft's full review and never replace it.",
-        name_list(found)
-    )];
-    lines.extend(cycle(who));
-    lines.push(format!(
-        "craft: to silence this, set {SWITCH_ENV}=0 or add a line `craft-role-hook: off` to AGENTS.md or CLAUDE.md."
-    ));
-    lines.join("\n")
+    [
+        format!(
+            "craft: this repo declares its own roles or work rules ({}); they win on every step they cover, except the final full review, where they run beside craft's full review and never replace it.",
+            name_list(found)
+        ),
+        entry_line(who),
+        format!(
+            "craft: to silence this, set {SWITCH_ENV}=0 or add a line `craft-role-hook: off` to AGENTS.md or CLAUDE.md."
+        ),
+    ]
+    .join("\n")
 }
 
 /// One `SessionStart` run: the role text where the repo declares a role, and under Codex the

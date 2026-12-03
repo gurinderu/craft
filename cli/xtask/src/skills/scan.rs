@@ -51,6 +51,7 @@ impl Scan<'_> {
         }
         self.engines(report);
         super::docs::check(self, report);
+        super::entry::check(self, report);
     }
 
     /// `rel`'s text, or `None` with the reason it could not be read reported at `place`.
@@ -60,7 +61,7 @@ impl Scan<'_> {
             .ok()
     }
 
-    fn dangling(&self, src: &str) -> Vec<String> {
+    pub fn dangling(&self, src: &str) -> Vec<String> {
         let refs = self.patterns.refs.craft(src);
         unresolved(&refs, self.known)
             .into_iter()
