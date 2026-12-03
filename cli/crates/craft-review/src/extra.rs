@@ -105,6 +105,10 @@ pub struct Extra {
     /// `None` without a list, or in a state saved before it was kept ([`Extra::asked`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked: Option<Vec<String>>,
+    /// Running alone, they all died once and stopped the run: dying whole again on its resume ends
+    /// the run INCOMPLETE rather than stopping it once more ([`crate::stop::died`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alone_stopped: bool,
     /// Those the allowed list names, to be checked against the agent files of the session's
     /// project before they run; read only at the start.
     #[serde(skip)]

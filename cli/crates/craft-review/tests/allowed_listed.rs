@@ -1,8 +1,8 @@
 //! The repository's own reviewers the reviewer's allowed list names (realm @nick/craft, node #844):
 //! the list is the composition, so one it names as `extra:<agent>` runs when the session's project
-//! declares it as a reviewer, at any depth and asked for or not, and one the project lacks is said
-//! not run; the reviewers it cut are named even when no lens runs or the run ends before its
-//! lenses, and `--all-lenses` names those it would have cut there too.
+//! has its agent file, unable to edit, at any depth and asked for or not, and one the project lacks
+//! is said not run; the reviewers it cut are named even when no lens runs or the run ends before
+//! its lenses, and `--all-lenses` names those it would have cut there too.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers of these tests fail loudly, like the tests they serve"

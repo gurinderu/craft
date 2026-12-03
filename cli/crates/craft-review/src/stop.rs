@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use crate::Error;
 use crate::finished;
 use crate::report;
-use crate::state::{Phase, RunState, TaskState};
+use crate::state::{Phase, RunState, TaskKind, TaskState};
 
 use craft_step::stop::TEXT_MAX as LIMIT_TEXT_MAX;
 pub use craft_step::stop::{Cause, Stop, deaths, limit};
@@ -154,6 +154,32 @@ pub(crate) fn round_died(run: &RunState) -> Option<Stop> {
         },
         None => deaths(text),
     })
+}
+
+/// A round that died whole, `stop`: the run held for a resume ([`hold`]) — but the repository's own
+/// reviewers running alone, which no lens round follows, that die whole again on the resume of
+/// their own stop would die on every resume: the run goes on to its end INCOMPLETE instead, naming
+/// them and what they last wrote (realm @nick/craft, node #844). Returns whether the run goes on.
+pub(crate) fn died(run: &mut RunState, stop: Stop) -> bool {
+    if run.watch.round.as_deref() != Some(ALONE_ROUND) || !run.extra.alone_stopped {
+        run.extra.alone_stopped |= run.watch.round.as_deref() == Some(ALONE_ROUND);
+        hold(run, stop);
+        return false;
+    }
+    let agents: Vec<&str> = run
+        .tasks
+        .iter()
+        .filter_map(|t| match &t.kind {
+            TaskKind::Extra { agent } => Some(agent.as_str()),
+            _ => None,
+        })
+        .collect();
+    run.not_run.push(format!(
+        "{}, again on the resume of its stop ({}): their review did not happen, and the run ends rather than stopping once more",
+        stop.text,
+        agents.join(", ")
+    ));
+    true
 }
 
 /// Stops the run: every task not answered is held as first handed out, to be handed out again —

@@ -11,10 +11,14 @@ use crate::state::RunState;
 /// What the reviewer's allowed list makes of `extra` (realm @nick/craft, node #844). Applied, the
 /// list is the composition: the reviewers it names as `extra:<agent>` are the ones to run, whatever
 /// the run asked for, each once the session's project is found to declare it ([`seek`]) — one the
-/// run names too included, so a name no agent answers to is never handed out — and one the run
-/// names that the list does not is cut. Under `--all-lenses` every one the run asked for runs as
-/// it asked, those the list would cut named, and those the list names beside them ([`widen`]).
-/// Returns the note of what the list made of the reviewers.
+/// run names too included, so a name no agent file answers to is not handed out where those files
+/// are read — and one the run names that the list does not is cut. One handed out unchecked (the
+/// files not read, the reviewed repository not the session's project) that the host lacks dies:
+/// running alone, its death stops the run once, and dying whole again on that stop's resume ends
+/// the run INCOMPLETE rather than stopping it on every resume ([`crate::stop::died`]). Under
+/// `--all-lenses` every one the run asked for runs as it asked, those the list would cut named,
+/// and those the list names beside them ([`widen`]). Returns the note of what the list made of the
+/// reviewers.
 pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
     let listed: Vec<String> = crate::composition::of_profile(&allowed.lenses, EXTRA)
         .map(str::to_owned)
@@ -48,7 +52,7 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
         (asked == How::Discovered).then(|| "the reviewer's allowed list is the whole composition and names none of the project's own reviewers: none is discovered or run".to_owned())
     } else {
         Some(format!(
-            "the reviewer's allowed list names the project's own reviewers {}: each runs, whatever the run asked for, when the session's project declares it as a reviewer",
+            "the reviewer's allowed list names the project's own reviewers {}: each runs, whatever the run asked for, when the session's project has an agent file of that name under .claude/agents that cannot edit",
             listed.join(", ")
         ))
     };
