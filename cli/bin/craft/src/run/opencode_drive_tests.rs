@@ -99,6 +99,29 @@ async fn a_rust_reviewer_task_without_its_agent_runs_on_review_task_said_degrade
     }));
 }
 
+/// A task whose reads opencode refused, with no answer, could not look: it fails with the host's
+/// words and is not handed out again, to meet the same refusal (realm @nick/craft, node #857).
+#[tokio::test]
+async fn a_task_whose_reads_are_refused_could_not_look_and_is_not_handed_out_again() {
+    let mut bench = Bench::new(HostKind::OpenCode);
+    bench.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let fake = bench.fake(vec![Spec("a", "DENIED", Some("rust-reviewer"))]);
+    bench.drive(&fake).await;
+    let what = "OpenCode denied external_directory for /run/x";
+    assert_eq!(bench.answer("a")["blocked"]["what"], json!(what));
+    assert_eq!(bench.calls().len(), 1, "one run, no retry");
+    assert_eq!(fake.submits.borrow().len(), 1);
+    // The event is the runner's, told before the outcome: the backend's words for the refusal.
+    let failure = "gave no answer; the host denied external_directory for /run/x";
+    assert!(
+        bench.events.borrow().iter().any(
+            |e| matches!(e, Event::TaskFailed { id, reason } if id == "a" && reason == failure)
+        ),
+        "{:?}",
+        bench.events.borrow()
+    );
+}
+
 #[tokio::test]
 async fn a_usage_limit_stops_the_round_and_is_an_event() {
     let mut bench = Bench::new(HostKind::OpenCode);

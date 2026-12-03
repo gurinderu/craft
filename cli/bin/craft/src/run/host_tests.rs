@@ -137,3 +137,91 @@ fn an_unreadable_prompt_is_said() {
         .unwrap_err();
     assert!(why.contains("could not be read"), "{why}");
 }
+
+/// An opencode task on craft's own agent carries its prompt and schema in its message: the run's
+/// files lie outside the reviewed repository, where that agent may not read (realm @nick/craft,
+/// nodes #714, #857).
+#[test]
+fn an_own_opencode_task_carries_its_prompt_and_schema_and_names_no_run_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = task(
+        dir.path(),
+        "Look at ${CLAUDE_PLUGIN_ROOT}/skills/x.\nThen answer.",
+    );
+    std::fs::write(
+        &t.schema_file,
+        r#"{"type": "object", "properties": {"lens": {"const": "rust-contracts"}}}"#,
+    )
+    .unwrap();
+    t.agent_type = Some("rust-reviewer".into());
+    let mut oc = host(HostKind::OpenCode);
+    oc.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let r = oc
+        .request(&t, "RUBRIC BODY", (Path::new("/plugin"), dir.path()))
+        .unwrap();
+    assert_eq!(r.agent.as_deref(), Some("rust-reviewer"));
+    assert!(
+        !r.prompt.contains("RUBRIC BODY"),
+        "its own agent's prompt is its rubric"
+    );
+    assert!(
+        r.prompt.contains("Look at /plugin/skills/x.\nThen answer."),
+        "{}",
+        r.prompt
+    );
+    assert!(
+        r.prompt.contains(r#""const": "rust-contracts""#),
+        "{}",
+        r.prompt
+    );
+    assert!(r.prompt.contains("```craft-answer"));
+    assert!(r.prompt.contains("Do not write or change any file."));
+    let run = dir.path().display().to_string();
+    assert!(
+        !r.prompt.contains(&run),
+        "no run file to read: {}",
+        r.prompt
+    );
+    assert!(!r.prompt.contains("Read the file"), "{}", r.prompt);
+    assert!(!dir.path().join("t.pi.md").exists(), "no copy is laid out");
+    assert!(r.prompt.trim_end().ends_with("read it from there."));
+}
+
+/// Every other opencode task still reads its files, as `review-task` may: its body first.
+#[test]
+fn an_opencode_task_on_review_task_reads_its_prompt_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = task(dir.path(), "No root here.");
+    let oc = host(HostKind::OpenCode);
+    let r = oc
+        .request(&t, "BODY", (Path::new("/plugin"), dir.path()))
+        .unwrap();
+    assert_eq!(r.agent.as_deref(), Some("review-task"));
+    assert!(r.prompt.starts_with("BODY\n\n---\n\n"), "{}", r.prompt);
+    assert!(
+        r.prompt
+            .contains(&format!("Read the file {} and do", t.prompt_file.display()))
+    );
+    assert!(!r.prompt.contains("No root here."));
+    // A `rust-reviewer` task this opencode lacks the agent for reads its files too.
+    t.agent_type = Some("rust-reviewer".into());
+    let mut lacking = host(HostKind::OpenCode);
+    lacking.agents = Some(vec!["review-task".into()]);
+    let r = lacking
+        .request(&t, "BODY", (Path::new("/plugin"), dir.path()))
+        .unwrap();
+    assert_eq!(r.agent.as_deref(), Some("review-task"));
+    assert!(r.prompt.contains("Read the file "), "{}", r.prompt);
+}
+
+#[test]
+fn an_own_opencode_task_whose_schema_cannot_be_read_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = task(dir.path(), "x");
+    t.agent_type = Some("rust-reviewer".into());
+    t.schema_file = dir.path().join("gone.json");
+    let why = host(HostKind::OpenCode)
+        .request(&t, "", (Path::new("/p"), dir.path()))
+        .unwrap_err();
+    assert!(why.contains("gone.json could not be read"), "{why}");
+}

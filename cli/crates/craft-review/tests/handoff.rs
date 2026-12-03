@@ -128,9 +128,12 @@ fn a_missing_an_unparsable_and_an_invalid_file_are_each_asked_again_then_fail() 
     assert_eq!(ids(&s), ["scout-rust"]);
     let prompt = prompt_of(&s["tasks"][0]);
     assert!(
-        prompt.contains("Your previous answer was invalid: no answer file was written at"),
+        prompt.contains("Your previous answer was invalid: no answer came back: nothing reached "),
         "the prompt file is rewritten with the note: {prompt}"
     );
+    // An agent told to print its answer and write no file is not told it should have written one
+    // (realm @nick/craft, node #857).
+    assert!(!prompt.contains("file was written"), "{prompt}");
 
     write_answer(&s, "scout-rust", "{\"sizeBucket\": ");
     let s = step::submit(&run, None).unwrap();

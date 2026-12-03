@@ -3,7 +3,8 @@
 //! prompt — FAIL fails, FAIL-ONCE fails the first time, HANG outlives its deadline, LIMIT says the
 //! usage limit, MAX-RATE-TEXT says a sustained rate limit's words on stderr and MAX-RATE the host's
 //! error event for it on stdout (realm @nick/craft, node #715), NOLOGIN says no account is logged
-//! in, BLOCKED (Codex) answers that it could not look — and otherwise answer. With a `deaf` file in
+//! in, BLOCKED (Codex) answers that it could not look, DENIED (opencode) has its reads refused and
+//! answers nothing — and otherwise answer. With a `deaf` file in
 //! the log the script ignores SIGTERM from its first line and says so with `deaf-ready`, once its
 //! `call-` file is written.
 
@@ -117,7 +118,7 @@ impl Protocol for Fake {
         std::fs::create_dir_all(self.run.join("tasks"))?;
         for s in &self.tasks {
             std::fs::write(self.run.join("tasks").join(format!("{}.md", s.0)), s.1)?;
-            let schema = json!({"type": "object", "additionalProperties": false, "required": ["answer"], "properties": {"answer": {"type": "string"}, "note": {"type": "string"}}});
+            let schema = json!({"type": "object", "additionalProperties": false, "required": ["answer"], "properties": {"answer": {"type": "string"}, "note": {"type": "string"}, "blocked": {"type": "object"}}});
             std::fs::write(
                 self.run.join("tasks").join(format!("{}.schema.json", s.0)),
                 schema.to_string(),
@@ -183,6 +184,7 @@ case "$input" in
   *MAX-RATE*) printf '%s\n' '{MAX_RATE_EVENT}'; exit 1;;
   *LIMIT*) echo "ERROR: You've hit your usage limit. Try again in 3 hours." >&2; exit 1;;
   *BLOCKED*) blocked=1;;
+  *DENIED*) denied=1;;
 esac
 {answer}
 "#
@@ -194,8 +196,10 @@ const CODEX_READ: &str =
 const CODEX_ANSWER: &str = r#"if [ -n "$blocked" ]; then printf '{"answer":"","note":null,"blocked":{"couldNotLook":true,"what":"bwrap: Operation not permitted"}}' > "$out"; else printf '{"answer":"ok","note":null}' > "$out"; fi"#;
 const PI_READ: &str = r#"for a in "$@"; do msg="$a"; done; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); input=$(cat "$file")"#;
 const PI_ANSWER: &str = r#"printf 'Done.\n```craft-answer\n{"answer": "ok"}\n```\n'"#;
-const OPENCODE_READ: &str = r#"msg=$(cat); printf '%s' "$msg" > "$0.msg-$$"; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); input=$(cat "$file")"#;
-const OPENCODE_ANSWER: &str = r#"printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"text","part":{"id":"p","text":"Done.\n```craft-answer\n{\"answer\": \"ok\"}\n```"}}' '{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":5,"output":2}}}'"#;
+/// A message that names no prompt file carries its prompt itself.
+const OPENCODE_READ: &str = r#"msg=$(cat); printf '%s' "$msg" > "$0.msg-$$"; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); if [ -n "$file" ]; then input=$(cat "$file"); else input="$msg"; fi"#;
+const OPENCODE_ANSWER: &str = r#"if [ -n "$denied" ]; then printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/run/x"},"error":"Permission denied: external_directory"}}}' '{"type":"text","part":{"id":"p","text":"I could not read it."}}'; exit 0; fi
+printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"text","part":{"id":"p","text":"Done.\n```craft-answer\n{\"answer\": \"ok\"}\n```"}}' '{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":5,"output":2}}}'"#;
 
 struct Bench {
     dir: tempfile::TempDir,

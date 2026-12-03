@@ -92,9 +92,13 @@ impl Host {
             }
             HostKind::OpenCode => {
                 let place = placement(task, self.agents.as_deref());
-                let body = if place.own { "" } else { body };
-                let file = pi_prompt_file(task, &prompt, root)?;
-                (pi_message(body, task, &file, root), None, Some(place.agent))
+                let message = if place.own {
+                    own_message(&prompt, &read(&task.schema_file)?, root)
+                } else {
+                    let file = pi_prompt_file(task, &prompt, root)?;
+                    pi_message(body, task, &file, root)
+                };
+                (message, None, Some(place.agent))
             }
         };
         let model = self.models.get(&task.model).cloned();
@@ -154,6 +158,22 @@ pub(crate) fn pi_message(body: &str, task: &Task, prompt_file: &Path, root: &Pat
     spell_root(
         &format!("{}\n\n{}", headed(body, &what), skill_line(root)),
         root,
+    )
+}
+
+/// What an opencode task on craft's own agent says when it is done.
+const PRINT_ANSWER: &str = "When done, print your answer as one JSON object at the end of your reply, in a fenced block of its own opened with ```craft-answer and closed with ```, matching the JSON schema below; put nothing else in that block, and no example after it in one. Do not write or change any file.";
+
+/// The message an opencode task on craft's own agent is given: its prompt and schema written in,
+/// not named as files — the run lies outside the reviewed repository, and that agent reads outside
+/// it only craft's skills (realm @nick/craft, nodes #714, #857) — then where craft's skills are.
+/// Its agent's prompt is its rubric, so no body goes first.
+fn own_message(prompt: &str, schema: &str, root: &Path) -> String {
+    format!(
+        "The task between the lines `=== TASK ===` and `=== END TASK ===` is your whole task: do exactly what it says — run no gate, give no verdict and write no run record of your own beyond what it asks. {PRINT_ANSWER}\n\n=== TASK ===\n{}\n=== END TASK ===\n\nThe answer's JSON schema:\n\n```json\n{}\n```\n\n{}",
+        spell_root(prompt.trim(), root),
+        schema.trim(),
+        skill_line(root)
     )
 }
 

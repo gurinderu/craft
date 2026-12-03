@@ -3,9 +3,11 @@
 //! its prompt on stdin (realm @nick/craft, nodes #499, #502). opencode has no read-only switch: a
 //! task is read-only by its agent's own permissions, which the caller chooses. The reply is the
 //! text of the last step ([`stream::read`]); its answer is the last ```` ```craft-answer ```` block
-//! in it, read as pi's is ([`crate::pi::answer::answer_of`]). The login and the default model are
-//! opencode's own.
+//! in it, read as pi's is ([`crate::pi::answer::answer_of`]). A run with no answer whose tool uses
+//! the agent's permissions refused is [`AgentError::Denied`], not one that merely gave none. The
+//! login and the default model are opencode's own.
 
+mod denial;
 pub mod stream;
 
 use std::path::PathBuf;
@@ -70,6 +72,18 @@ fn said(errors: &[String], stdout: &[u8]) -> String {
     }
 }
 
+/// A run with no answer whose tool uses were refused, each refusal named once; `None` when none
+/// was.
+fn denied(denials: &[stream::Denial]) -> Option<AgentError> {
+    let mut said: Vec<String> = Vec::new();
+    for d in denials.iter().map(stream::Denial::said) {
+        if !said.contains(&d) {
+            said.push(d);
+        }
+    }
+    (!said.is_empty()).then_some(AgentError::Denied { denials: said })
+}
+
 impl AgentBackend for OpenCode {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
         let argv = Self::argv(request, self.archived);
@@ -96,17 +110,19 @@ impl AgentBackend for OpenCode {
             });
         }
         let Some(answer) = answer else {
-            return Err(AgentError::NoAnswer {
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-                stdout: read.text.trim().to_owned(),
-            });
+            return Err(
+                denied(&read.denials).unwrap_or_else(|| AgentError::NoAnswer {
+                    stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                    stdout: read.text.trim().to_owned(),
+                }),
+            );
         };
         Ok(AgentReply {
             structured: Some(Value::Object(answer)),
             text: Some(read.text),
             usage: read.usage,
             cost_usd: read.cost_usd,
-            denials: Vec::new(),
+            denials: read.denials.iter().map(stream::Denial::described).collect(),
             identity: None,
         })
     }

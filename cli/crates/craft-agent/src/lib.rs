@@ -83,6 +83,11 @@ pub enum AgentError {
     /// A host CLI that exited cleanly with no answer to read.
     #[error("gave no answer")]
     NoAnswer { stderr: String, stdout: String },
+    /// A host CLI that exited cleanly with no answer after the host refused tool uses its agent
+    /// made, each as `<permission> for <target>`: asked again, the agent meets the same refusal
+    /// (realm @nick/craft, node #857).
+    #[error("gave no answer; the host denied {}", denials.join("; "))]
+    Denied { denials: Vec<String> },
     /// The process a delegated run hands its tasks to stopped answering — its input ended or a
     /// task could not be handed to it: no later task can answer either.
     #[error("the process that runs the tasks stopped answering: {0}")]

@@ -3,7 +3,8 @@
 //! a failure that says the account's usage limit, that the host is not logged in, or — in a delegated
 //! run — that the process running the tasks stopped answering (`AgentError::HostGone`), stops the run;
 //! any other failure, and a process that gave no answer, is left unanswered — the binary hands it
-//! out again.
+//! out again; a process the host refused tool uses to and that gave no answer could not look, and
+//! is answered so where its schema lets it say that (realm @nick/craft, node #857).
 
 use craft_agent::{AgentError, AgentReply};
 use craft_review::blocked;
@@ -125,6 +126,7 @@ fn own_words(e: &AgentError) -> Option<String> {
         AgentError::Failed { subtype } => runtime_words(subtype),
         AgentError::Quit { .. }
         | AgentError::NoAnswer { .. }
+        | AgentError::Denied { .. }
         | AgentError::Spawn { .. }
         | AgentError::Io(_)
         | AgentError::TimedOut(_)
@@ -156,6 +158,7 @@ pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
         | AgentError::NoStructuredOutput
         | AgentError::NotYet { .. }
         | AgentError::NoAnswer { .. }
+        | AgentError::Denied { .. }
         | AgentError::NotStarted => false,
     }
 }
@@ -203,6 +206,7 @@ pub(crate) fn outcome_of(
         Err(AgentError::Failed { subtype }) if let Some(limit) = usage_limit_text(&subtype) => {
             Outcome::Limit(limit)
         }
+        Err(AgentError::Denied { denials }) => denied(task, &denials, host),
         Err(AgentError::NoAnswer { stderr, stdout }) => Outcome::Unanswered {
             why: format!("{} gave no answer: {}", host.name(), tail(&stderr, &stdout)),
             said: last_line(&stderr),
@@ -218,6 +222,35 @@ pub(crate) fn outcome_of(
                 wrote,
             }
         }
+    }
+}
+
+/// A run with no answer whose tool uses the host refused (`denials`): its agent could not look, and
+/// asked again it meets the same refusal. Where the task's schema lets an answer say so, that is
+/// its answer, in the host's words, for the binary to fail the task with; elsewhere it is left
+/// unanswered with those words.
+fn denied(task: &Task, denials: &[String], host: &Host) -> Outcome {
+    let what = format!("{} denied {}", host.name(), denials.join("; "));
+    let answer = serde_json::json!({ blocked::FIELD: {"couldNotLook": true, "what": what} });
+    let says = std::fs::read_to_string(&task.schema_file)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .is_some_and(|schema| blocked::said(&schema, &answer).is_some());
+    if says {
+        let reply = AgentReply {
+            structured: Some(answer),
+            text: None,
+            usage: craft_agent::Usage::default(),
+            cost_usd: 0.0,
+            denials: denials.to_vec(),
+            identity: None,
+        };
+        return write_answer(task, &reply);
+    }
+    Outcome::Unanswered {
+        why: format!("{what} and gave no answer"),
+        said: one_line(&what),
+        wrote: one_line(&what),
     }
 }
 

@@ -166,3 +166,78 @@ fn a_delegated_failure_is_read_by_the_runtime_error_alone() {
         assert_eq!(failed(own), None, "{own}");
     }
 }
+
+/// A task in `dir` whose schema is `schema`.
+fn task_in(dir: &std::path::Path, schema: &serde_json::Value) -> Task {
+    std::fs::write(dir.join("t.schema.json"), schema.to_string()).unwrap();
+    Task {
+        id: "t".into(),
+        label: "t".into(),
+        model: "opus".into(),
+        prompt_file: dir.join("t.md"),
+        schema_file: dir.join("t.schema.json"),
+        answer_file: dir.join("answers").join("t.json"),
+        agent_type: Some("rust-reviewer".into()),
+        consumer_agent: None,
+        kind: None,
+    }
+}
+
+fn denied() -> AgentError {
+    AgentError::Denied {
+        denials: vec![
+            "external_directory for /run/tasks/t.md".into(),
+            "external_directory for /elsewhere".into(),
+        ],
+    }
+}
+
+/// A run the host refused tool uses in and that gave no answer could not look: asked again it
+/// meets the same refusal, so its answer says so in the host's words and the binary fails it
+/// (realm @nick/craft, nodes #511, #857).
+#[test]
+fn a_denied_run_with_no_answer_could_not_look_in_the_hosts_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema = serde_json::json!({"type": "object", "properties": {"findings": {"type": "array"}, "blocked": {"type": "object"}}});
+    let task = task_in(dir.path(), &schema);
+    let what =
+        "OpenCode denied external_directory for /run/tasks/t.md; external_directory for /elsewhere";
+    assert_eq!(
+        outcome_of(&task, Err(denied()), &host(HostKind::OpenCode)),
+        Outcome::Blocked(what.into())
+    );
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&task.answer_file).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({"blocked": {"couldNotLook": true, "what": what}})
+    );
+}
+
+/// A task whose schema cannot say it could not look is left unanswered, as one that gave no
+/// answer is, the refusal its words; no answer is written for the binary to refuse.
+#[test]
+fn a_denied_run_whose_schema_cannot_say_so_is_unanswered_with_the_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let task = task_in(
+        dir.path(),
+        &serde_json::json!({"type": "object", "properties": {"verdict": {"type": "string"}}}),
+    );
+    let what =
+        "OpenCode denied external_directory for /run/tasks/t.md; external_directory for /elsewhere";
+    assert_eq!(
+        outcome_of(&task, Err(denied()), &host(HostKind::OpenCode)),
+        Outcome::Unanswered {
+            why: format!("{what} and gave no answer"),
+            said: Some(what.into()),
+            wrote: Some(what.into()),
+        }
+    );
+    assert!(!task.answer_file.exists());
+    std::fs::write(&task.schema_file, "not json").unwrap();
+    assert!(matches!(
+        outcome_of(&task, Err(denied()), &host(HostKind::OpenCode)),
+        Outcome::Unanswered { .. }
+    ));
+    assert!(!task.answer_file.exists());
+}
