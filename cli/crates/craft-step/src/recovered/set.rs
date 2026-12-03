@@ -27,8 +27,8 @@ pub enum MarkError {
 /// [`unmarked`], its member added as the last of the object and nothing else touched, so the stop
 /// the state names is the same whatever binary wrote it. A state marked already names the latest
 /// recovery's cause: one marked for `cause` is left as it is, one marked for another cause (or for
-/// none, `true`) has that mark taken off ([`unmarked`]) and this one set, so a refused submit files
-/// the stop again for the cause the recovery that last filed it reported.
+/// none, `true`) has that mark taken off ([`unmarked`]) and this one set, so a native driver's
+/// refused submit files the stop again for the cause the recovery that last filed it reported.
 ///
 /// # Errors
 /// When `state` is no pretty-printed JSON object, holds a `recoveredStop` that is no mark, or holds

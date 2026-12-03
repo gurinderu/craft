@@ -101,6 +101,9 @@ fn the_claude_code_driver_s_comment_waits_for_the_run_s_lock() {
     });
 }
 
+/// The review's resume half holds only that the mark refuses no resume: a review laid out with no
+/// repository cannot move on, so the save that clears the mark is held by `craft-review`'s
+/// `the_save_that_commits_a_step_clears_the_mark`, not here.
 #[test]
 fn a_native_review_submit_refuses_a_run_a_recovery_marked_stopped() {
     let p = review();

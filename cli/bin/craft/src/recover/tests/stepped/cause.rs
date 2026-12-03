@@ -1,6 +1,6 @@
-//! A recovery marks the stop it ends a run on with the cause it files it for, so a plain submit
-//! refused later files that stop again for the same cause — even when the recovery's own filing
-//! did not land.
+//! A recovery marks the stop it ends a run on with the cause it files it for, so a native driver's
+//! plain submit refused later files that stop again for the same cause — even when the recovery's
+//! own filing did not land.
 
 use craft_review::filing::{Call, WriteError, Writer};
 use craft_step::recovered::{Recovered, read};

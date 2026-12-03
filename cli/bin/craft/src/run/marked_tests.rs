@@ -28,11 +28,14 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     all
 }
 
-/// `submit` refuses a plain submit on a run `lay` laid out and a recovery marked, taking nothing —
-/// no file of the run written, no record filed —, where the same submit on the run unmarked moves
-/// it on; a resume of the marked run goes on to the kind's step: with `resume_moves`, it moves the
-/// run on and clears the mark; else the kind's step may fail on what the bare layout lacks (a
-/// review's repository), but never on the mark.
+/// `submit` refuses a plain submit on a run `lay` laid out and a recovery marked, taking nothing of
+/// the step — no file of the run written —, where the same submit on the run unmarked moves it on.
+/// The refusal files the stop again ([`super::refiled`]), but a run laid out here files no record
+/// (no telemetry, or no `--record`), so nothing is filed: that filing is held by `refiled`'s tests.
+/// A resume of the marked run goes on to the kind's step: with `resume_moves`, it moves the run on
+/// and clears the mark; else only that it is not refused is held — the kind's step may fail on
+/// what the bare layout lacks (a review's repository), and whether it clears the mark is the
+/// kind's own tests' to hold.
 pub(crate) fn refuses_a_marked_run(
     lay: impl Fn(&Path, &Path),
     submit: impl Fn(&Path, &Said) -> anyhow::Result<serde_json::Value>,

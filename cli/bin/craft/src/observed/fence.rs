@@ -18,8 +18,10 @@ use craft_step::claude::lock::Held;
 /// Marks the stop the recovery files for `cause` in the state of the run in `run`, under its lock
 /// (`_held`): the mark alone, naming that cause, added to the state's bytes as they stand, whole or
 /// not at all ([`craft_step::recovered::mark`]), so the stop an INCOMPLETE record names is the
-/// same before and after it, whatever binary wrote the state, and a refused submit files it again
-/// for the same cause. A run that holds no state is left as it is: no submit goes on from it.
+/// same before and after it, whatever binary wrote the state, and a native driver's refused submit
+/// files it again for the same cause ([`crate::run::lock::submitting`]); the Claude Code driver's
+/// refused submit files nothing. A run that holds no state is left as it is: no submit goes on
+/// from it.
 ///
 /// # Errors
 /// When the state cannot be read, marked or written.

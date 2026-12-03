@@ -48,8 +48,8 @@ pub(super) struct Stop<'a> {
 /// A run the binary did not end, stopped where it stands and filed INCOMPLETE for `stop.cause` —
 /// the cause this call files, or would have filed when an earlier recovery's record stands —, the
 /// stop marked in the run's state first, naming that cause (`held`, [`crate::observed::fence`]), so
-/// a submit still on its way to the lost step does not go on past it and one refused files the
-/// same stop again. A mark that cannot be set is said in the filing's `lost`.
+/// a submit still on its way to the lost step does not go on past it and one a native driver
+/// refused files the same stop again. A mark that cannot be set is said in the filing's `lost`.
 pub(super) fn stopped(
     kind: Kind,
     run: &Path,
