@@ -101,6 +101,31 @@ pub(crate) fn discovered(extra: &mut Extra, found: Vec<String>, read: String) {
     extra.discovery = read;
 }
 
+/// Of the reviewers discovery chose among `declared`, `found`, those that may run under the
+/// reviewer's allowed list: each passes the check a listed one does ([`refusal`]), so a name one
+/// read-only file gives discovery while another of that name can edit is never handed out — nor
+/// put back where the list's check refused it — and is said with why, once (realm @nick/craft, node
+/// #844).
+pub(crate) fn checked(
+    extra: &mut Extra,
+    found: Vec<String>,
+    declared: Option<&[Definition]>,
+) -> Vec<String> {
+    let defs = declared.unwrap_or_default();
+    let mut kept = Vec::new();
+    for a in found {
+        match refusal(defs, &a) {
+            None => kept.push(a),
+            Some(why) => {
+                if !extra.failed.iter().any(|f| f.agent == a) {
+                    extra.failed.push(Failed { agent: a, why });
+                }
+            }
+        }
+    }
+    kept
+}
+
 /// The reviewers the allowed list names, kept to those whose agent file the session's project
 /// declares, `declared`, and that cannot edit — the list is the reviewer's explicit choice, never
 /// held to discovery's reading of their descriptions; each other one does not run, a gap saying

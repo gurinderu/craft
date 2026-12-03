@@ -58,7 +58,11 @@ pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) 
     if !discovering {
         return;
     }
-    let (agents, read) = extra::chosen(declared.as_deref());
+    let (mut agents, read) = extra::chosen(declared.as_deref());
+    // Under the list, what discovery chose passes the check the list's own names do.
+    if allowed.is_some() {
+        agents = extra::checked(&mut run.extra, agents, declared.as_deref());
+    }
     extra::discovered(&mut run.extra, agents, read);
     // Under `--all-lenses` what discovery chose is named where the list would cut it.
     if let Some(a) = allowed.as_ref().filter(|a| a.widened) {
