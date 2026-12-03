@@ -109,7 +109,10 @@ fn a_pass_recovered_stopped_refuses_a_plain_submit_and_goes_on_by_resume() {
     assert_eq!(records(), 1, "the INCOMPLETE record alone");
     let resumed = submit(&s, &["--resume"]);
     assert_ne!(resumed["done"], json!(true), "{resumed}");
-    assert!(!s.run.join("host-recovered-stop").exists(), "lifted");
+    assert!(
+        !craft_step::recovered::marked(&s.run),
+        "cleared by the resume's save"
+    );
     submit(&s, &[]);
     assert_eq!(records(), 1);
 }

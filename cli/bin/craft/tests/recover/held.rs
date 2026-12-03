@@ -86,8 +86,8 @@ fn a_review_the_binary_held_on_the_limit_ends_on_its_stop_read_in_full_or_in_bri
     assert_eq!(b["filing"]["kept"], json!(true), "{brief}");
     assert_eq!(records(tmp.path()), filed, "nothing filed again");
     assert!(
-        !Path::new(&run).join("host-recovered-stop").exists(),
-        "a run the binary holds is not fenced"
+        !craft_step::recovered::marked(Path::new(&run)),
+        "a run the binary holds is not marked"
     );
     same_shape(&parity_held(), b, "brief");
 }

@@ -353,6 +353,10 @@ pub struct RunState {
     /// Optional, so a state written before it reads as a run with nothing counted yet.
     #[serde(default)]
     pub telemetry: crate::telemetry::Tally,
+    /// The stop `craft <kind> recover` ended the run on ([`craft_step::recovered`]): a plain
+    /// submit is refused while it stands, and the next step that moves the run clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recovered_stop: bool,
 }
 
 impl RunState {

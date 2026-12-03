@@ -100,6 +100,8 @@ fn step(
     limit: Option<&str>,
     w: &dyn Writer,
 ) -> Result<Value, AuditError> {
+    // The step moves the run on: the save that commits it clears a recovery's stop mark.
+    s.recovered_stop = false;
     let profiles = crate::scout::profiles()?;
     let finished = !s.tasks.iter().any(Task::pending) && advance::advance(s, &profiles)?;
     if let (Some(text), false) = (limit, finished) {

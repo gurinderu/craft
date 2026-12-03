@@ -175,6 +175,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
+        recovered_stop: false,
     };
     // The dimensions' graph is read beside the gate, as a review reads its consumers list.
     let root = s.cwd.clone();

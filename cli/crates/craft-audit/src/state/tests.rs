@@ -34,6 +34,7 @@ fn state() -> AuditState {
         degraded: vec!["ran on a smaller model".into()],
         notes: vec!["a note".into()],
         stopped: None,
+        recovered_stop: false,
     }
 }
 

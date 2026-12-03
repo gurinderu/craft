@@ -5,16 +5,16 @@
 //! step (#841), and reads the run's status in this process; a run the binary ended ends as it says,
 //! its record filed again when it did not land — a refile that fails said in the step's telemetry
 //! (`filing.lost`); one it did not stops where it stands, filed INCOMPLETE here with the cause
-//! chosen from what the driver saw of the lost step and fenced against a plain submit of that step
-//! still on its way (`crate::observed::fence`); a lock not had within its wait or a status
-//! that cannot be read leaves the run's completion unknown, and nothing is filed. It prints the
-//! ending as one JSON object: `{run, ending, …}`, `ending` one of `finished` (`step`), `unread` (a
-//! review's `brief` status), `unrecorded` (`verdict`, `report`; a triage's or an audit's `why`
-//! too), `stopped` (`cause`, `standing`, `phase`, `gateCut`, `filed` as `unfinished` prints it) and
-//! `unknown` (`cause`, `failure`). A `stopped` ending's `cause` is the cause this call files, or
-//! would have filed: when an earlier recovery filed the stop, that record stands (`filed.filed`
-//! false) and keeps its own cause. Held in step with the JavaScript reader and drivers by
-//! `content/parity/recover-endings.json`.
+//! chosen from what the driver saw of the lost step and its stop marked in its state against a
+//! plain submit of that step still on its way (`crate::observed::fence`); a lock not had within
+//! its wait or a status that cannot be read leaves the run's completion unknown, and nothing is
+//! filed. It prints the ending as one JSON object: `{run, ending, …}`, `ending` one of `finished`
+//! (`step`), `unread` (a review's `brief` status), `unrecorded` (`verdict`, `report`; a triage's or
+//! an audit's `why` too), `stopped` (`cause`, `standing`, `phase`, `gateCut`, `filed` as
+//! `unfinished` prints it) and `unknown` (`cause`, `failure`). A `stopped` ending's `cause` is the
+//! cause this call files, or would have filed: when an earlier recovery filed the stop, that record
+//! stands (`filed.filed` false) and keeps its own cause. Held in step with the JavaScript reader
+//! and drivers by `content/parity/recover-endings.json`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

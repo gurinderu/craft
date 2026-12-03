@@ -110,7 +110,7 @@ fn a_triage_recovered_stopped_takes_no_plain_submit_and_goes_on_by_resume() {
 }
 
 #[test]
-fn a_triage_a_driver_of_the_binary_s_own_moved_on_sheds_its_stale_fence() {
+fn a_triage_a_driver_of_the_binary_s_own_moved_on_is_no_longer_marked() {
     let (dir, repo, store) = (
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
@@ -130,8 +130,7 @@ fn a_triage_a_driver_of_the_binary_s_own_moved_on_sheds_its_stale_fence() {
         hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
     };
     ended(&args(dir.path(), false, None), &k, &store_of(store.path())).unwrap();
-    let fence = dir.path().join("host-recovered-stop");
-    assert!(fence.exists());
+    assert!(craft_step::recovered::marked(dir.path()));
     let a = |resume| crate::triage::SubmitArgs {
         run: dir.path().to_path_buf(),
         answers: None,
@@ -141,10 +140,8 @@ fn a_triage_a_driver_of_the_binary_s_own_moved_on_sheds_its_stale_fence() {
         abandoned: Vec::new(),
         observed: None,
     };
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    // `craft triage run`'s own step, which neither checks nor lifts the fence.
+    // `craft triage run`'s own step, which reads no mark: its save clears it.
     crate::triage::submit(&a(false)).unwrap();
-    assert!(fence.exists(), "left by the in-process step");
+    assert!(!craft_step::recovered::marked(dir.path()));
     crate::triage::submit_observed(&a(false)).expect("the run moved past its stop");
-    assert!(!fence.exists(), "the stale fence is shed");
 }

@@ -43,6 +43,7 @@ pub(crate) fn triage(dir: &Path, repo: &Path, phase: craft_triage::run::Phase, r
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
+        recovered_stop: false,
     };
     craft_triage::state::save(dir, &s).unwrap();
 }
@@ -197,7 +198,7 @@ fn a_write_the_store_refused_is_said_lost() {
 }
 
 mod held;
-mod kinds;
+pub(crate) mod kinds;
 mod landed;
 mod lost;
 mod raced;

@@ -79,6 +79,7 @@ pub(crate) fn state(files: &[&str]) -> AuditState {
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
+        recovered_stop: false,
     }
 }
 

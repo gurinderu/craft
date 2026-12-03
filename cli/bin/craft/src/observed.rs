@@ -16,12 +16,12 @@ use serde_json::Value;
 /// another Workflow session — observations it cannot read only add a note saying so), the kind's
 /// `commit` given the tasks abandoned at their deadline, the observations forgotten and the next
 /// step's tasks planned. The run's lock is held throughout: a note step landing meanwhile waits,
-/// rather than write notes the kind's step takes nothing of and then forgets. A run its recovery
-/// ended stopped goes on only by `resume` ([`fence`]).
+/// rather than write notes the kind's step takes nothing of and then forgets. A plain submit on a
+/// run whose recovery marked its stop is refused; a `resume` goes on ([`fence`]).
 ///
 /// # Errors
-/// When the run's lock or the observations cannot be taken, a plain submit of `kind` on a fenced
-/// run, or as `commit`.
+/// When the run's lock or the observations cannot be taken, a plain submit of `kind` on a run
+/// marked stopped, or as `commit`.
 pub(crate) fn submit(
     run: &Path,
     kind: &str,
@@ -29,26 +29,16 @@ pub(crate) fn submit(
     resume: bool,
     commit: impl FnOnce(&[String]) -> Result<Value>,
 ) -> Result<Value> {
-    submit_then(
-        run,
-        kind,
-        observed,
-        resume,
-        commit,
-        fence::lift,
-        claude::submitted,
-    )
+    submit_then(run, kind, observed, resume, commit, claude::submitted)
 }
 
-/// [`submit`] with `lift` lifting the fence and `forget` forgetting the observations once the
-/// kind's step committed.
+/// [`submit`] with `forget` forgetting the observations once the kind's step committed.
 fn submit_then(
     run: &Path,
     kind: &str,
     observed: Option<&str>,
     resume: bool,
     commit: impl FnOnce(&[String]) -> Result<Value>,
-    lift: impl FnOnce(&claude::lock::Held, &Path) -> Option<String>,
     forget: impl FnOnce(&Path),
 ) -> Result<Value> {
     let held = claude::lock::hold(run)
@@ -57,11 +47,6 @@ fn submit_then(
     let taken = claude::submitting(&held, run, observed, resume)
         .with_context(|| format!("taking the driver's observations in {}", run.display()))?;
     let step = commit(&taken.abandoned)?;
-    // Only a resume, or a plain submit on a run moved past its fence, reaches here on a fenced run.
-    if let Some(unlifted) = lift(&held, run) {
-        // A stderr that cannot be written leaves the next plain submit's refusal to say it.
-        let _unheard = writeln!(std::io::stderr().lock(), "craft: {unlifted}");
-    }
     forget(run);
     let step = planned(step, false, taken.log);
     drop(held);

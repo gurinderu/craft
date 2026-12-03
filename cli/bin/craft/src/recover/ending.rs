@@ -58,8 +58,9 @@ pub(super) struct Stop<'a> {
 
 /// A run the binary did not end, stopped where it stands and filed INCOMPLETE for `stop.cause` —
 /// the cause this call files, or would have filed when an earlier recovery's record stands —, the
-/// stop fenced (`held`, [`crate::observed::fence`]) so a submit still on its way to the lost step
-/// does not go on past it. A fence that cannot be set is said in the filing's `lost`.
+/// stop marked in the run's state (`held`, [`crate::observed::fence`]) so a submit still on its way
+/// to the lost step does not go on past it. A mark that cannot be set is said in the filing's
+/// `lost`.
 pub(super) fn stopped(
     kind: Kind,
     run: &Path,
@@ -68,14 +69,16 @@ pub(super) fn stopped(
     w: &dyn Writer,
     held: &Held,
 ) -> Value {
-    let fenced = crate::observed::fence::mark(held, run);
     let lines = stopped_lines(stop.cause);
     let mut filed =
         crate::unfinished::run::filed(kind, run, &lines, tokens, w).unwrap_or_else(|e| {
             crate::unfinished::send::said(false, "", &[format!("the run record — {e:#}")], "")
         });
+    // Marked once the filing is done, so the mark is the last save of the run's state here: after
+    // any the filing makes (a review's note that its record did not land).
+    let fenced = crate::observed::fence::mark(held, kind, run);
     if let (Err(e), Some(said)) = (fenced, filed.as_object_mut()) {
-        super::filing::lost(said, &format!("the run's stop fence — {e:#}"));
+        super::filing::lost(said, &format!("the run's stop mark — {e:#}"));
     }
     ending(
         run,

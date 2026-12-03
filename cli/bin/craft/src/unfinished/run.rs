@@ -105,7 +105,11 @@ pub(crate) fn filed(
         via: None,
         driver: None,
     });
-    let identity = stop_identity(&run_identity(&id, dir), &bytes);
+    // The stop as the run stands, a recovery's mark aside: one marked since files no second record.
+    let identity = stop_identity(
+        &run_identity(&id, dir),
+        &craft_step::recovered::unmarked(&bytes),
+    );
     let at = Sending {
         run: dir,
         repo: &k.cwd,

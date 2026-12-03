@@ -38,6 +38,7 @@ fn run(record: Option<Recording>) -> TriageState {
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
+        recovered_stop: false,
     }
 }
 

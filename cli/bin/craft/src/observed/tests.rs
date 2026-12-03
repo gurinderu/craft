@@ -59,7 +59,6 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
             craft_step::noted::forget(run);
             Ok(json!({"run": run.display().to_string(), "taken": taken}))
         },
-        super::fence::lift,
         |dir| {
             assert!(
                 locked(dir),
