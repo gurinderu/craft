@@ -7,7 +7,7 @@ One schema for both sources. The first four fields are a craft report's finding 
 ```
 {
   stable_id,      // source::location::title — durable identity (dedup, ledger, idempotent re-runs)
-  source,         // "review" | "rust-reviewer" | "rust-security-scanner" | "github-pr" | "report" | ...
+  source,         // "review" | "audit" | "adversarial-review" | "rust-reviewer" | "nix-review" | "github-pr" | "report" | ...
   severity,       // Critical | High | Medium | Low | Info   (same vocabulary as craft's reports)
   title,          // short "what"
   location,       // "file:line" | "crate/module" | "PR-level" | "" (may be absent)

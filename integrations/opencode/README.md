@@ -96,7 +96,9 @@ opencode. The links point into this checkout, but a checkout does not change wha
   work goes in OpenCode, is OpenCode's own (`skills/craft/` here): `install.sh` links it and the 2.x package lays it
   at `skills/craft/` in place of the checkout's, which switches between the other hosts.
 - **Agents** — `rust-reviewer`, `rust-architecture-reviewer`, `rust-security-scanner` and `rust-miri`
-  are hidden subagents (they don't clutter `@`-autocomplete); the workflows dispatch them. Their
+  are hidden subagents (they don't clutter `@`-autocomplete). `/audit` runs its `rust-contracts` dimension on
+  `rust-reviewer` and its other Rust dimensions on `review-task`; the other three are dispatched by hand, by the
+  skills that name them (`rust-review`, `rust-security`, `rust-architecture-review`, `debugging`). Their
   external-directory allowance covers the installed craft `skills/` tree only. `install.sh` writes the
   path into the linked lens files; the 2.x package plugin sets it when registering the agents. Other
   external directories follow OpenCode's ordinary policy. If the installation path cannot be used as
