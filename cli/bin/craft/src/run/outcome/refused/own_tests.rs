@@ -124,3 +124,17 @@ fn a_quoted_path_with_a_space_in_a_command_names_the_tasks_own_file() {
         assert!(!own.named_in(&target, &cwd, None), "{target}");
     }
 }
+
+/// A command the target runs inside it — substituted, or a shell's `-c` string — names the task's
+/// file by a quoted path with a space in it.
+#[test]
+fn a_command_inside_the_target_names_the_tasks_own_file() {
+    let home = tempfile::tempdir().unwrap();
+    let task = task_under(&home.path().join("my runs"));
+    let own = Own::of(&task);
+    let prompt = task.prompt_file.display().to_string();
+    let cwd = PathBuf::from("/work/repo");
+    assert!(own.named_in(&format!("x=\"$(cat '{prompt}')\""), &cwd, None));
+    assert!(own.named_in(&format!("bash -c \"cat '{prompt}'\""), &cwd, None));
+    assert!(!own.named_in(&format!("bash -c \"cat '{prompt}.bak'\""), &cwd, None));
+}
