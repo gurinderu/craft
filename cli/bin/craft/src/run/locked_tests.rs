@@ -104,6 +104,19 @@ fn a_native_review_s_saving_steps_wait_for_the_run_s_lock() {
 }
 
 #[test]
+fn the_claude_code_driver_s_comment_waits_for_the_run_s_lock() {
+    waits_for_the_lock(|run| {
+        crate::comment::comment(&crate::comment::CommentArgs {
+            run: run.to_path_buf(),
+            pr: None,
+            record_root: None,
+            paging: crate::paged::Paging::default(),
+        })
+        .is_ok()
+    });
+}
+
+#[test]
 fn a_native_review_submit_refuses_a_run_a_recovery_marked_stopped() {
     use super::protocol::Protocol;
     let p = review();

@@ -200,6 +200,7 @@ fn a_write_the_store_refused_is_said_lost() {
 mod held;
 pub(crate) mod kinds;
 mod landed;
+mod locked;
 mod lost;
 mod raced;
 mod waits;

@@ -104,7 +104,11 @@ fn filed_by(kind: Kind, a: &UnfinishedArgs, w: &dyn Writer) -> Result<Value> {
         Some(dir) => {
             let dir =
                 std::path::absolute(dir).with_context(|| format!("resolving {}", dir.display()))?;
-            run::filed(kind, &dir, &not_run, a.output_tokens, w)
+            // Its filing saves in the run's state: under the run's lock, as every driver's step
+            // that saves it (realm @nick/craft, node #841).
+            crate::run::locked(&dir, || {
+                run::filed(kind, &dir, &not_run, a.output_tokens, w)
+            })
         }
         None => runless(kind, a, &not_run, w),
     }
