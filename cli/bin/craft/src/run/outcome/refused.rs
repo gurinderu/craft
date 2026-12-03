@@ -129,6 +129,9 @@ mod answered_tests;
 #[path = "refused_tests/could_not_look.rs"]
 mod could_not_look_tests;
 #[cfg(test)]
+#[path = "refused_tests/home.rs"]
+mod home_tests;
+#[cfg(test)]
 #[path = "refused_tests/incidental.rs"]
 mod incidental_tests;
 #[cfg(test)]
