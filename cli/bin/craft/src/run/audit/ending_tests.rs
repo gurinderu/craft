@@ -38,9 +38,6 @@ impl Protocol for Audit {
     fn unfinished(&self, _: &Path, _: &[&str]) -> Option<Vec<String>> {
         panic!("no review fallback for an audit")
     }
-    fn refiled(&self, _: &Path) -> crate::run::refiled::Refiled {
-        panic!("no submit of this fake is refused")
-    }
 }
 
 pub(super) fn audit(b: &Bench) -> Audit {

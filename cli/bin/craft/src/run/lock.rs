@@ -4,9 +4,12 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use craft_review::filing::Writer;
 use craft_step::claude::lock::Held;
 
+use super::refiled::{Refusal, refiled};
 use crate::observed::fence;
+use crate::unfinished::Kind;
 
 /// `step` on `run` under the run's lock, as the Claude Code driver's submit holds it
 /// ([`crate::observed::submit`]; realm @nick/craft, node #841): a recovery run by hand on the run
@@ -23,17 +26,23 @@ pub(crate) fn locked<T>(run: &Path, step: impl FnOnce() -> Result<T>) -> Result<
 /// A submit's `step` on `run` under the run's lock ([`locked`]), refused before it takes anything
 /// on a run a recovery marked stopped unless it is a `resume`, as the Claude Code driver's submit
 /// is ([`crate::observed::fence`]): the recovery filed the run's stop, so a plain submit going on
-/// would file a finished record beside it.
+/// would file a finished record beside it. A refused submit files that stop again as the `kind`'s
+/// own, through `w`, under the same hold ([`super::refiled`]): in case the recovery's own filing
+/// did not land, and with no window for a resume to move the run on between the two.
 ///
 /// # Errors
-/// When the run's lock cannot be had, [`fence::Refused`] on a marked run, or as `step`.
+/// When the run's lock cannot be had, [`Refusal`] on a marked run, or as `step`.
 pub(crate) fn submitting<T>(
     run: &Path,
     resume: bool,
+    (kind, w): (Kind, &dyn Writer),
     step: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
     holding(run, |held| {
-        fence::refused(held, run, resume)?;
+        if let Err(refused) = fence::refused(held, run, resume) {
+            let filed = refiled(held, kind, run, w);
+            return Err(Refusal { refused, filed }.into());
+        }
         step()
     })
 }

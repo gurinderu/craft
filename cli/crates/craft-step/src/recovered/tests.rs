@@ -1,6 +1,9 @@
 use serde_json::{Value, json};
 
-use super::{mark, marked, unmarked, with_mark};
+use super::{Recovered, mark, marked, read, unmarked, with_mark};
+
+/// Every cause a recovery names, by `craft <kind> unfinished --cause`'s names.
+pub(super) const CAUSES: [&str; 6] = ["start", "limit", "harness", "host", "step", "rounds"];
 
 fn pretty(v: &Value) -> String {
     format!("{}\n", serde_json::to_string_pretty(v).unwrap())
@@ -30,6 +33,8 @@ fn only_a_state_whose_mark_is_set_is_marked() {
         (r#"{"version": 1}"#, false),
         (r#"{"version": 1, "recoveredStop": false}"#, false),
         (r#"{"version": 1, "recoveredStop": true}"#, true),
+        (r#"{"version": 1, "recoveredStop": "limit"}"#, true),
+        (r#"{"version": 1, "recoveredStop": 3}"#, false),
         ("{", false),
     ] {
         std::fs::write(&state, text).unwrap();
@@ -63,15 +68,17 @@ fn saved() -> Vec<String> {
 #[test]
 fn the_mark_set_on_any_saved_state_comes_off_to_its_very_bytes() {
     for state in saved() {
-        let set = with_mark(state.as_bytes()).unwrap();
-        let back: Value = serde_json::from_slice(&set).unwrap();
-        assert_eq!(back["recoveredStop"], json!(true), "{state}");
-        assert_eq!(unmarked(&set), state.as_bytes(), "{state}");
-        assert_eq!(
-            with_mark(&set).unwrap(),
-            set,
-            "a marked state is left as it is"
-        );
+        for cause in CAUSES {
+            let set = with_mark(state.as_bytes(), cause).unwrap();
+            let back: Value = serde_json::from_slice(&set).unwrap();
+            assert_eq!(back["recoveredStop"], json!(cause), "{state}");
+            assert_eq!(unmarked(&set), state.as_bytes(), "{cause}: {state}");
+            assert_eq!(
+                with_mark(&set, "limit").unwrap(),
+                set,
+                "a marked state is left as it is"
+            );
+        }
     }
 }
 
@@ -85,27 +92,27 @@ fn a_state_no_kind_saved_is_not_marked() {
         "\u{ff}",
         "{\n  \"recoveredStop\": false\n}\n",
     ] {
-        assert!(with_mark(text.as_bytes()).is_err(), "{text:?}");
+        assert!(with_mark(text.as_bytes(), "step").is_err(), "{text:?}");
     }
 }
 
 #[test]
 fn the_mark_is_written_whole_into_the_state_as_it_stands() {
     let d = tempfile::tempdir().unwrap();
-    mark(d.path()).expect("no state: nothing to mark");
+    mark(d.path(), "limit").expect("no state: nothing to mark");
     assert!(!d.path().join("state.json").exists(), "none written");
     let state = d.path().join("state.json");
     let before = saved().remove(1);
     std::fs::write(&state, &before).unwrap();
-    mark(d.path()).unwrap();
-    assert!(marked(d.path()));
+    mark(d.path(), "limit").unwrap();
+    assert_eq!(read(d.path()), Some(Recovered::Cause("limit".into())));
     assert!(!d.path().join("state.json.tmp").exists());
     let set = std::fs::read(&state).unwrap();
     assert_eq!(unmarked(&set), before.as_bytes());
-    mark(d.path()).unwrap();
+    mark(d.path(), "harness").unwrap();
     assert_eq!(std::fs::read(&state).unwrap(), set, "marked once");
     std::fs::write(&state, "{").unwrap();
-    assert!(mark(d.path()).is_err());
+    assert!(mark(d.path(), "step").is_err());
     assert_eq!(std::fs::read(&state).unwrap(), b"{", "left as it was");
 }
 
@@ -113,6 +120,8 @@ fn the_mark_is_written_whole_into_the_state_as_it_stands() {
 fn a_state_that_cannot_be_read_is_said_not_passed_over() {
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir(d.path().join("state.json")).unwrap();
-    let e = mark(d.path()).unwrap_err();
+    let e = mark(d.path(), "step").unwrap_err();
     assert!(matches!(e, super::MarkError::Unreadable { .. }), "{e}");
 }
+
+mod named;

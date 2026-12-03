@@ -15,14 +15,27 @@ thread_local! {
     static SEEN: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Notes whether another handle on `run`'s lock finds it held now.
-pub(super) fn seen(run: &Path) {
-    let held = std::fs::File::options()
+/// Whether another handle on `run`'s lock finds it held now.
+pub(crate) fn held_now(run: &Path) -> bool {
+    std::fs::File::options()
         .read(true)
         .write(true)
         .open(craft_step::claude::lock::file(run))
-        .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+        .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+}
+
+/// Notes whether another handle on `run`'s lock finds it held now.
+pub(super) fn seen(run: &Path) {
+    let held = held_now(run);
     SEEN.with(|s| s.borrow_mut().push(held));
+}
+
+/// What `f` gives, and what [`seen`] noted while it ran on this thread: two notes for each hold of
+/// a run's lock, as it began and as it ended.
+pub(crate) fn holds<T>(f: impl FnOnce() -> T) -> (T, Vec<bool>) {
+    SEEN.with(RefCell::take);
+    let got = f();
+    (got, SEEN.with(RefCell::take))
 }
 
 /// Runs `step` on a run whose lock this test holds: it must not end before the lock is let go,
@@ -91,9 +104,11 @@ fn the_claude_code_driver_s_comment_waits_for_the_run_s_lock() {
 #[test]
 fn a_native_review_submit_refuses_a_run_a_recovery_marked_stopped() {
     let p = review();
-    super::marked_tests::refuses_a_marked_run(super::marked_tests::review, |run, said| {
-        p.submit(run, said)
-    });
+    super::marked_tests::refuses_a_marked_run(
+        super::marked_tests::review,
+        |run, said| p.submit(run, said),
+        false,
+    );
 }
 
 #[test]
@@ -127,7 +142,7 @@ fn a_native_review_files_a_refused_run_s_stop_as_a_review() {
     let p = review();
     super::marked_tests::refiles_as_its_kind(
         super::marked_tests::review,
-        |run| p.refiled(run),
-        "the run files no record, or its record was filed already",
+        |run, said| p.submit(run, said),
+        "the run files no record",
     );
 }

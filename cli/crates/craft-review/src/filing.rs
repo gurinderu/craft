@@ -9,6 +9,9 @@
 //! one refused for a moved checkout — files each pending record again the same way ([`resuming`]),
 //! and the step names any still pending.
 
+mod again;
+#[cfg(test)]
+mod again_tests;
 mod kept;
 #[cfg(test)]
 mod old_format_tests;
@@ -31,6 +34,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+pub use again::{Again, unfinished_again};
 pub use kept::{Ctx, Filing, Record, Told, state_path};
 use kept::{load, save};
 pub use resume::{Host, resuming};

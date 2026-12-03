@@ -113,8 +113,8 @@ pub struct AuditState {
     pub stopped: Option<craft_step::stop::Stop>,
     /// The stop `craft <kind> recover` ended the run on ([`craft_step::recovered`]): a plain
     /// submit is refused while it stands, and the next step that moves the run clears it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub recovered_stop: bool,
+    #[serde(default, skip_serializing_if = "craft_step::recovered::unset")]
+    pub recovered_stop: Option<craft_step::recovered::Recovered>,
 }
 
 /// Whether `gate` is none at all: no profile of the run had one and none was turned off.

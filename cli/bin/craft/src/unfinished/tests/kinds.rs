@@ -30,7 +30,7 @@ pub(crate) fn audit(dir: &Path, repo: &Path, phase: craft_audit::state::Phase) {
         stopped: None,
         dimensions: None,
         memory: None,
-        recovered_stop: false,
+        recovered_stop: None,
     };
     craft_audit::state::save(dir, &s).unwrap();
 }

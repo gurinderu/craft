@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::filing_worker::BoundedWriter;
 use crate::steps::print;
 
-mod cause;
+pub(crate) mod cause;
 pub(crate) mod run;
 pub(crate) mod send;
 

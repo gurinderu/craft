@@ -1,19 +1,18 @@
 //! A plain submit the binary refused because a recovery run by hand marked the run stopped ends the
 //! native run stopped, in the refusal's words and with how to resume it in the kind's own command:
-//! no status is asked, and the recovery's stop is filed again once — in case its own filing did
-//! not land —, what came of it said beside the refusal, whatever the kind.
+//! no status is asked, and what filing the recovery's stop again did — the refusing submit files it
+//! once, in case its own filing did not land — is said beside the refusal, whatever the kind.
 use std::marker::PhantomData;
 
 use super::*;
 use crate::observed::fence::Refused;
 use crate::run::protocol::Lifecycle;
-use crate::run::refiled::Refiled;
+use crate::run::refiled::{Refiled, Refusal};
 
 /// [`Fake`]'s start, then a submit refused as a marked run refuses it.
 struct Refusing<L> {
     inner: Fake,
     statused: std::cell::Cell<bool>,
-    refiled: RefCell<Vec<PathBuf>>,
     life: PhantomData<L>,
 }
 
@@ -25,7 +24,14 @@ impl<L: Lifecycle> Protocol for Refusing<L> {
     }
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
         self.inner.submits.borrow_mut().push(said.clone());
-        Err(Refused(run.to_owned()).into())
+        Err(Refusal {
+            refused: Refused(run.to_owned()),
+            filed: Refiled {
+                line: "THE STOP'S RECORD, AS FILED AGAIN".into(),
+                lost: vec!["the run record — the store is down".into()],
+            },
+        }
+        .into())
     }
     fn status(&self, _: &Path) -> Result<Value> {
         self.statused.set(true);
@@ -38,13 +44,6 @@ impl<L: Lifecycle> Protocol for Refusing<L> {
         self.inner.filed.borrow_mut().push(not_run.join(" | "));
         Some(Vec::new())
     }
-    fn refiled(&self, run: &Path) -> Refiled {
-        self.refiled.borrow_mut().push(run.to_owned());
-        Refiled {
-            line: "THE STOP'S RECORD, AS FILED AGAIN".into(),
-            lost: vec!["the run record — the store is down".into()],
-        }
-    }
 }
 
 async fn ends_stopped_filing_the_stop_again<L: Lifecycle>() {
@@ -52,7 +51,6 @@ async fn ends_stopped_filing_the_stop_again<L: Lifecycle>() {
     let f = Refusing::<L> {
         inner: bench.fake(vec![Spec("a", "do a", None)]),
         statused: std::cell::Cell::new(false),
-        refiled: RefCell::default(),
         life: PhantomData,
     };
     let a = bench.drive(&f).await;
@@ -82,11 +80,6 @@ async fn ends_stopped_filing_the_stop_again<L: Lifecycle>() {
         name == "review",
         "{name}: the kind's own resume hint: {}",
         a.text
-    );
-    assert_eq!(
-        f.refiled.borrow().as_slice(),
-        std::slice::from_ref(&run),
-        "{name}: filed again once"
     );
     for said in [
         "THE STOP'S RECORD, AS FILED AGAIN",

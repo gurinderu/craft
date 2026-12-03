@@ -27,9 +27,6 @@ impl Protocol for Triage {
     fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
         self.0.unfinished(run, not_run)
     }
-    fn refiled(&self, run: &Path) -> crate::run::refiled::Refiled {
-        self.0.refiled(run)
-    }
 }
 
 /// A round whose `n` names an agent with no body and answers, while `slow` hangs until a signal

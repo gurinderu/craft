@@ -87,7 +87,11 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        super::lock::submitting(run, said.resume, || {
+        let refile = (
+            crate::unfinished::Kind::Audit,
+            &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
+        );
+        super::lock::submitting(run, said.resume, refile, || {
             crate::audit::submit(&crate::audit::SubmitArgs {
                 run: run.to_owned(),
                 answers: None,
@@ -111,14 +115,6 @@ impl Protocol for InProcess {
 
     fn unfinished(&self, _run: &Path, _not_run: &[&str]) -> Option<Vec<String>> {
         None
-    }
-
-    fn refiled(&self, run: &Path) -> super::refiled::Refiled {
-        super::refiled::refiled(
-            crate::unfinished::Kind::Audit,
-            run,
-            &crate::filing_worker::BoundedWriter,
-        )
     }
 }
 
@@ -217,42 +213,5 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
 }
 
 #[cfg(test)]
-#[test]
-fn a_native_audit_submit_waits_for_the_run_s_lock() {
-    super::locked_tests::waits_for_the_lock(|run| {
-        let proto = InProcess {
-            start: None,
-            run_dir_given: false,
-            craft_root: PathBuf::new(),
-        };
-        proto.submit(run, &Said::default()).is_ok()
-    });
-}
-
-#[cfg(test)]
-#[test]
-fn a_native_audit_submit_refuses_a_run_a_recovery_marked_stopped() {
-    let proto = InProcess {
-        start: None,
-        run_dir_given: false,
-        craft_root: PathBuf::new(),
-    };
-    super::marked_tests::refuses_a_marked_run(super::marked_tests::audit, |run, said| {
-        proto.submit(run, said)
-    });
-}
-
-#[cfg(test)]
-#[test]
-fn a_native_audit_files_a_refused_run_s_stop_as_an_audit() {
-    let proto = InProcess {
-        start: None,
-        run_dir_given: false,
-        craft_root: PathBuf::new(),
-    };
-    super::marked_tests::refiles_as_its_kind(
-        super::marked_tests::audit,
-        |run| proto.refiled(run),
-        "the run was started without --record: it files no record",
-    );
-}
+#[path = "audit_tests.rs"]
+mod tests;

@@ -29,6 +29,28 @@ impl From<Cause> for StopCause {
     }
 }
 
+/// The cause by the name `--cause` gives it, as a recovery's stop mark keeps it
+/// ([`craft_step::recovered`]).
+pub(crate) const fn key(c: StopCause) -> &'static str {
+    match c {
+        StopCause::Start => "start",
+        StopCause::Limit => "limit",
+        StopCause::Harness => "harness",
+        StopCause::Host => "host",
+        StopCause::Step => "step",
+        StopCause::Rounds => "rounds",
+    }
+}
+
+/// The cause a recovery's stop `mark` names: a step of the binary lost, as a recovery files a stop
+/// when its driver saw no other, for a mark that names none (one set before marks named one) or
+/// none this binary knows.
+pub(crate) fn of_mark(mark: &craft_step::recovered::Recovered) -> StopCause {
+    mark.cause()
+        .and_then(|name| <Cause as clap::ValueEnum>::from_str(name, false).ok())
+        .map_or(StopCause::Step, StopCause::from)
+}
+
 /// Which step the driver lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Lost {
@@ -71,5 +93,26 @@ mod tests {
         }
         assert_eq!(cause_of(Lost::Start, false, None), StopCause::Start);
         assert_eq!(cause_of(Lost::Step, false, Some(" ")), StopCause::Step);
+    }
+
+    #[test]
+    fn a_mark_names_the_cause_by_its_name_and_names_a_lost_step_otherwise() {
+        use craft_step::recovered::Recovered;
+        for c in [
+            Cause::Start,
+            Cause::Limit,
+            Cause::Harness,
+            Cause::Host,
+            Cause::Step,
+            Cause::Rounds,
+        ] {
+            let cause = StopCause::from(c);
+            let name = clap::ValueEnum::to_possible_value(&c).unwrap();
+            assert_eq!(key(cause), name.get_name(), "{c:?}");
+            assert_eq!(of_mark(&Recovered::Cause(key(cause).into())), cause);
+        }
+        for named_none in [Recovered::Flag(true), Recovered::Cause("gone".into())] {
+            assert_eq!(of_mark(&named_none), StopCause::Step, "{named_none:?}");
+        }
     }
 }

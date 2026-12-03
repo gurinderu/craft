@@ -171,7 +171,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         stopped: None,
         publish: Publish::asked(opts.comment),
         telemetry: crate::telemetry::Tally::default(),
-        recovered_stop: false,
+        recovered_stop: None,
     };
     run.exit = coverage_exit(
         &run,
@@ -393,7 +393,7 @@ fn save_and_next_with(
     save: Save<'_>,
 ) -> Result<Value, Error> {
     // The step moves the run on: the save that commits it clears a recovery's stop mark.
-    run.recovered_stop = false;
+    run.recovered_stop = None;
     let setup = said.post.cloned().unwrap_or_default();
     crate::prompts::skills::keep_unresolved(run);
     publish::deliver(dir, run, &setup)?;

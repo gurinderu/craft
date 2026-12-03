@@ -9,7 +9,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::kept::load;
-use super::{Record, Writer, file_record, keep};
+use super::{Filing, Record, Writer, file_record, keep};
 
 /// The `notRun` line of a run its driver stopped before the binary finished it; the cause's line
 /// follows it ([`StopCause::note`]).
@@ -58,6 +58,17 @@ pub fn unfinished(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<St
     if filing.finished.is_some() || filing.record != Record::None {
         return None;
     }
+    Some(file_stop(run, &mut filing, not_run, w))
+}
+
+/// One attempt at the INCOMPLETE record of the stopped segment `filing` keeps — a retry when one
+/// was made before —, kept with what it did: the lines of what did not land.
+pub(super) fn file_stop(
+    run: &Path,
+    filing: &mut Filing,
+    not_run: &[&str],
+    w: &dyn Writer,
+) -> Vec<String> {
     let mut step = json!({
         "run": run.display().to_string(), "done": true,
         "report": run.join("report.md").display().to_string(),
@@ -70,9 +81,9 @@ pub fn unfinished(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<St
         crate::finished::name_chain(&mut step, &state);
     }
     let mut lost = Vec::new();
-    file_record(run, &mut filing, &step, &mut lost, w);
-    keep(run, &mut filing, &mut lost);
-    Some(lost)
+    file_record(run, filing, &step, &mut lost, w);
+    keep(run, filing, &mut lost);
+    lost
 }
 
 #[cfg(test)]

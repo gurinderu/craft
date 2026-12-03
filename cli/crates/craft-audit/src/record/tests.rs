@@ -27,7 +27,7 @@ fn the_record_names_the_audit_its_verdict_what_it_left_unread_and_unjudged() {
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
-        recovered_stop: false,
+        recovered_stop: None,
     };
     let sum = Summary {
         verdict: "Block (INCOMPLETE)".into(),
@@ -89,7 +89,7 @@ fn the_record_names_the_native_host_that_started_it_and_claude_code_otherwise() 
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
-        recovered_stop: false,
+        recovered_stop: None,
     };
     let sum = Summary {
         verdict: "Approve".into(),

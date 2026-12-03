@@ -45,7 +45,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, TriageError> 
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
-        recovered_stop: false,
+        recovered_stop: None,
     };
     step(dir, &mut s, Aside::default(), None, w)
 }

@@ -12,17 +12,19 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use craft_review::filing::StopCause;
 use craft_step::claude::lock::Held;
 
-/// Marks the stop in the state of the run in `run`, under its lock (`_held`): the mark alone added
-/// to the state's bytes as they stand, whole or not at all ([`craft_step::recovered::mark`]), so
-/// the stop an INCOMPLETE record names is the same before and after it, whatever binary wrote the
-/// state. A run that holds no state is left as it is: no submit goes on from it.
+/// Marks the stop the recovery files for `cause` in the state of the run in `run`, under its lock
+/// (`_held`): the mark alone, naming that cause, added to the state's bytes as they stand, whole or
+/// not at all ([`craft_step::recovered::mark`]), so the stop an INCOMPLETE record names is the
+/// same before and after it, whatever binary wrote the state, and a refused submit files it again
+/// for the same cause. A run that holds no state is left as it is: no submit goes on from it.
 ///
 /// # Errors
 /// When the state cannot be read, marked or written.
-pub(crate) fn mark(_held: &Held, run: &Path) -> Result<()> {
-    craft_step::recovered::mark(run)
+pub(crate) fn mark(_held: &Held, run: &Path, cause: StopCause) -> Result<()> {
+    craft_step::recovered::mark(run, crate::unfinished::cause::key(cause))
         .with_context(|| format!("marking the stop in {}", run.display()))
 }
 

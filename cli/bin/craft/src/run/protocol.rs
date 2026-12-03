@@ -12,7 +12,6 @@ use serde_json::Value;
 use super::drive::{Driver, Running, is_done};
 use super::ending::{Answer, Ending};
 use super::lock::{locked, submitting};
-use super::refiled::{Refiled, refiled};
 use super::report::resume_hint;
 use crate::comment::{CommentArgs, comment_step};
 use crate::steps::{StartArgs, SubmitArgs, start_step, status_step, submit_step};
@@ -48,9 +47,6 @@ pub(crate) trait Protocol {
     /// Files the INCOMPLETE record of a run the loop stopped driving, `not_run` saying why: what
     /// did not land; `None` when nothing was filed.
     fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>>;
-    /// Files again the stop a recovery marked on `run`, whose plain submit was refused, in case
-    /// that recovery's own filing did not land ([`super::refiled`]): what the filing did.
-    fn refiled(&self, run: &Path) -> Refiled;
 }
 
 /// What a kind of run does around the shared loop that the loop itself does not decide: the
@@ -122,7 +118,8 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        submitting(run, said.resume, || {
+        let w = &crate::filing_worker::BoundedWriter;
+        submitting(run, said.resume, (Kind::Review, w), || {
             submit_step(&SubmitArgs {
                 run: run.to_path_buf(),
                 answers: None,
@@ -167,9 +164,5 @@ impl Protocol for InProcess {
             ))
         });
         filed.unwrap_or_else(|e| Some(vec![format!("the run record — {e:#}")]))
-    }
-
-    fn refiled(&self, run: &Path) -> Refiled {
-        refiled(Kind::Review, run, &crate::filing_worker::BoundedWriter)
     }
 }

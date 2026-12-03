@@ -43,7 +43,7 @@ pub(crate) fn triage(dir: &Path, repo: &Path, phase: craft_triage::run::Phase, r
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
-        recovered_stop: false,
+        recovered_stop: None,
     };
     craft_triage::state::save(dir, &s).unwrap();
 }

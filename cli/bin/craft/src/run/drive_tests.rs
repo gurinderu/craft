@@ -180,10 +180,6 @@ impl Protocol for Fake {
         self.filed.borrow_mut().push(not_run.join(" | "));
         Some(Vec::new())
     }
-
-    fn refiled(&self, _run: &Path) -> super::refiled::Refiled {
-        panic!("no submit of this fake is refused")
-    }
 }
 
 /// The stand-in host CLI's script: `read` puts the task's prompt in `$input`, `answer` answers.

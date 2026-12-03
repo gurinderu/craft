@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::protocol::Said;
-use crate::observed::fence::Refused;
+use super::refiled::Refusal;
 
 /// Every file under `dir` but the run's lock with its bytes.
 fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -30,10 +30,13 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 
 /// `submit` refuses a plain submit on a run `lay` laid out and a recovery marked, taking nothing —
 /// no file of the run written, no record filed —, where the same submit on the run unmarked moves
-/// it on; a resume of the marked run goes on to the kind's step.
+/// it on; a resume of the marked run goes on to the kind's step: with `resume_moves`, it moves the
+/// run on and clears the mark; else the kind's step may fail on what the bare layout lacks (a
+/// review's repository), but never on the mark.
 pub(crate) fn refuses_a_marked_run(
     lay: impl Fn(&Path, &Path),
     submit: impl Fn(&Path, &Said) -> anyhow::Result<serde_json::Value>,
+    resume_moves: bool,
 ) {
     let repo = tempfile::tempdir().unwrap();
     let twin = tempfile::tempdir().unwrap();
@@ -47,23 +50,37 @@ pub(crate) fn refuses_a_marked_run(
     );
     let run = tempfile::tempdir().unwrap();
     lay(run.path(), repo.path());
-    craft_step::recovered::mark(run.path()).unwrap();
+    let laid = std::fs::read(run.path().join("state.json")).unwrap();
+    craft_step::recovered::mark(run.path(), "limit").unwrap();
     let before = files(run.path());
     let e = submit(run.path(), &Said::default()).unwrap_err();
-    let refused = e.downcast_ref::<Refused>();
-    assert!(refused.is_some_and(|r| r.0 == run.path()), "{e:#}");
+    let refusal = e.downcast_ref::<Refusal>();
+    assert!(refusal.is_some_and(|r| r.refused.0 == run.path()), "{e:#}");
     assert!(files(run.path()) == before, "nothing was taken");
     assert!(craft_step::recovered::marked(run.path()), "the mark stands");
     let resume = Said {
         resume: true,
         ..Said::default()
     };
-    if let Err(e) = submit(run.path(), &resume) {
-        assert!(
-            e.downcast_ref::<Refused>().is_none(),
-            "a resume goes on: {e:#}"
-        );
+    if !resume_moves {
+        if let Err(e) = submit(run.path(), &resume) {
+            assert!(
+                e.downcast_ref::<Refusal>().is_none(),
+                "a resume goes on: {e:#}"
+            );
+        }
+        return;
     }
+    submit(run.path(), &resume).expect("a resume goes on");
+    assert!(
+        !craft_step::recovered::marked(run.path()),
+        "the resume clears the mark"
+    );
+    assert_ne!(
+        std::fs::read(run.path().join("state.json")).unwrap(),
+        laid,
+        "the resume moves the run on and saves it"
+    );
 }
 
 /// A review standing in its verify phase with nothing left to verify.
@@ -94,16 +111,19 @@ pub(crate) fn audit(dir: &Path, repo: &Path) {
     craft_audit::state::save(dir, &s).unwrap();
 }
 
-/// A kind's own `refiled` files the stop of a run `lay` laid out as that kind: on a run that files
-/// no record it says the kind's own reason (`why`), never another kind's or a lost filing.
+/// A plain submit refused on a run of the kind `lay` laid out and a recovery marked files its stop
+/// again as that kind: on a run that files no record it says the kind's own reason (`why`), never
+/// another kind's or a lost filing.
 pub(crate) fn refiles_as_its_kind(
     lay: impl Fn(&Path, &Path),
-    refiled: impl Fn(&Path) -> super::refiled::Refiled,
+    submit: impl Fn(&Path, &Said) -> anyhow::Result<serde_json::Value>,
     why: &str,
 ) {
     let (run, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     lay(run.path(), repo.path());
-    let got = refiled(run.path());
+    craft_step::recovered::mark(run.path(), "step").unwrap();
+    let e = submit(run.path(), &Said::default()).unwrap_err();
+    let got = &e.downcast_ref::<Refusal>().expect("refused").filed;
     assert!(got.lost.is_empty(), "{got:?}");
     assert_eq!(
         got.line,

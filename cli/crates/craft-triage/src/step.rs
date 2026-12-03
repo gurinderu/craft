@@ -92,7 +92,7 @@ fn step(
     w: &dyn Writer,
 ) -> Result<Value, TriageError> {
     // The step moves the run on: the save that commits it clears a recovery's stop mark.
-    s.recovered_stop = false;
+    s.recovered_stop = None;
     let finished = if s.tasks.iter().any(Task::pending) {
         None
     } else {

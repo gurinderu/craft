@@ -8,23 +8,12 @@ use craft_step::claude::lock::Held;
 use serde_json::{Map, Value, json};
 
 use super::RecoverArgs;
+use crate::unfinished::cause::key as cause_key;
 use crate::unfinished::{Kind, Lost, cause_of, stopped_lines};
 
 /// The cause of a stop on the lost step, as `a` says the driver saw it.
 pub(super) fn cause(a: &RecoverArgs) -> StopCause {
     cause_of(Lost::Step, a.harness, a.limit.as_deref())
-}
-
-/// The cause as `craft <kind> unfinished --cause` names it.
-const fn cause_key(c: StopCause) -> &'static str {
-    match c {
-        StopCause::Start => "start",
-        StopCause::Limit => "limit",
-        StopCause::Harness => "harness",
-        StopCause::Host => "host",
-        StopCause::Step => "step",
-        StopCause::Rounds => "rounds",
-    }
 }
 
 /// The ending `ending` of the run in `run`, with `fields`.
@@ -58,9 +47,9 @@ pub(super) struct Stop<'a> {
 
 /// A run the binary did not end, stopped where it stands and filed INCOMPLETE for `stop.cause` —
 /// the cause this call files, or would have filed when an earlier recovery's record stands —, the
-/// stop marked in the run's state first (`held`, [`crate::observed::fence`]) so a submit still on
-/// its way to the lost step does not go on past it. A mark that cannot be set is said in the
-/// filing's `lost`.
+/// stop marked in the run's state first, naming that cause (`held`, [`crate::observed::fence`]), so
+/// a submit still on its way to the lost step does not go on past it and one refused files the
+/// same stop again. A mark that cannot be set is said in the filing's `lost`.
 pub(super) fn stopped(
     kind: Kind,
     run: &Path,
@@ -73,7 +62,7 @@ pub(super) fn stopped(
     // Marked before the filing: a recovery that dies between the two leaves the run marked, never
     // a filed stop a late plain submit could go on past. The filing's own save keeps the mark (a
     // review's note reloads the state), and its stop is the state's without it.
-    let fenced = crate::observed::fence::mark(held, run);
+    let fenced = crate::observed::fence::mark(held, run, stop.cause);
     let mut filed =
         crate::unfinished::run::filed(kind, run, &lines, tokens, w).unwrap_or_else(|e| {
             crate::unfinished::send::said(false, "", &[format!("the run record — {e:#}")], "")

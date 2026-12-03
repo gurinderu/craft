@@ -45,7 +45,7 @@ fn run(phase: Phase) -> AuditState {
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
-        recovered_stop: false,
+        recovered_stop: None,
     }
 }
 

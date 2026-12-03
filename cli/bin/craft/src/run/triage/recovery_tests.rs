@@ -42,9 +42,6 @@ impl Protocol for Triage {
     fn unfinished(&self, _: &Path, _: &[&str]) -> Option<Vec<String>> {
         panic!("no review fallback for triage")
     }
-    fn refiled(&self, _: &Path) -> crate::run::refiled::Refiled {
-        panic!("no submit of this fake is refused")
-    }
 }
 
 fn fake(b: &Bench, status: Option<Value>) -> Triage {
