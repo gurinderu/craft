@@ -2,6 +2,7 @@
 
 mod audit;
 mod comment;
+mod engine_args;
 mod engine_map;
 mod filing_worker;
 mod hook;
@@ -112,7 +113,7 @@ enum ReviewCommand {
     /// Open a run: compute the diff and print the first tasks.
     Start(Box<steps::StartCommand>),
     /// Hand in the answers to a run's pending tasks and print what comes next.
-    Submit(steps::SubmitArgs),
+    Submit(engine_args::Resumed<steps::SubmitArgs>),
     /// Print where a run stands.
     Status(steps::StatusArgs),
     /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
@@ -122,7 +123,7 @@ enum ReviewCommand {
     Unfinished(unfinished::UnfinishedArgs),
     /// Publish a finished run's findings on its branch's pull request, as `start --comment` does
     /// when the run finishes: the defects posted with `gh`, the doubtful ones listed in the report.
-    Comment(comment::CommentArgs),
+    Comment(comment::CommentCommand),
     /// Post one doubtful finding the reviewer chose, read by its number from the review run's
     /// record, on the pull request — as a question to the author or as a defect — with the
     /// craft-finding marker, and record the choice in that record.
@@ -189,16 +190,30 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
         Command::Review(ReviewCommand::Probe(args)) => review::run(args).await,
-        Command::Review(ReviewCommand::Start(args)) => steps::start(&args),
-        Command::Review(ReviewCommand::Submit(args)) => steps::submit(&args),
+        Command::Review(ReviewCommand::Start(mut args)) => {
+            judged(engine_args::review_start(&mut args)?, || {
+                steps::start(&args)
+            })
+        }
+        Command::Review(ReviewCommand::Submit(args)) => {
+            judged(engine_args::review_resume(&args)?, || {
+                steps::submit(&args.submit)
+            })
+        }
         Command::Review(ReviewCommand::Status(args)) => steps::status(&args),
         Command::Review(ReviewCommand::Note(args)) => noted::note(&args),
         Command::Review(ReviewCommand::Unfinished(args)) => {
             unfinished::unfinished(unfinished::Kind::Review, &args)
         }
-        Command::Review(ReviewCommand::Comment(args)) => comment::comment(&args),
+        Command::Review(ReviewCommand::Comment(mut args)) => {
+            judged(engine_args::review_comment(&mut args)?, || {
+                comment::comment(&args.comment)
+            })
+        }
         Command::Review(ReviewCommand::Post(args)) => post::post(&args),
-        Command::Review(ReviewCommand::Gate(args)) => steps::gate(&args),
+        Command::Review(ReviewCommand::Gate(mut args)) => {
+            judged(engine_args::review_gate(&mut args)?, || steps::gate(&args))
+        }
         Command::Review(ReviewCommand::Page(args)) => paged::page_of(&args),
         Command::Review(ReviewCommand::Run(args)) => run::run(*args).await,
         Command::Init(args) => init::init(&args),
@@ -228,6 +243,17 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Hook(HookCommand::OpencodeCompacted) => {
             hook::role_hook(hook::RoleHook::OpencodeCompacted)
         }
+    }
+}
+
+/// `run` when the engine's arguments were taken, else their refusal.
+fn judged(
+    taken: Result<(), Vec<craft_step::claude::args::Refusal>>,
+    run: impl FnOnce() -> anyhow::Result<ExitCode>,
+) -> anyhow::Result<ExitCode> {
+    match taken {
+        Ok(()) => run(),
+        Err(refused) => engine_args::refuse(&refused),
     }
 }
 

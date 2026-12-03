@@ -1,0 +1,91 @@
+//! The arguments a Claude Code Workflow engine was launched with, judged by the binary rather than
+//! its driver (realm @nick/craft, node #562): the driver hands them on as the JSON object the
+//! Workflow gave it (`--engine-args`), and each kind reads them here — every argument it takes
+//! checked and defaulted the one way, or the refusals, each with the class its INCOMPLETE record
+//! files in `notRun`. The words are the ones the engines' own reading said, which the skills and
+//! launchers read.
+
+pub mod audit;
+mod common;
+mod launch;
+pub mod review;
+pub mod triage;
+mod value;
+
+#[cfg(test)]
+mod tests;
+
+use craft_store::js::{Js, Obj};
+use serde::Serialize;
+
+/// One argument refused, nothing run: what was refused and why, and the class its record files in
+/// `notRun` — fixed text, ranked by exact string (`craft runs retro`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Refusal {
+    pub why: String,
+    pub class: String,
+}
+
+impl Refusal {
+    fn new(why: impl Into<String>, class: &str) -> Self {
+        Self {
+            why: why.into(),
+            class: class.into(),
+        }
+    }
+}
+
+/// What a run of the engine is asked to be: a new run, a resumed one (`run=`), a finished
+/// review's findings published (`run=` with `comment=true`), or the review's gate alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Start,
+    Resume,
+    Comment,
+    Gate,
+}
+
+/// The class an argument the engine does not take files.
+pub const UNKNOWN_CLASS: &str = "an argument the engine does not take was refused, nothing ran";
+/// The class a `repo` no agent can `cd` to files.
+pub const REPO_CLASS: &str =
+    "`repo` argument refused — not a path an agent can `cd` to, nothing ran";
+
+/// The object `text` holds, or why it is no engine's arguments.
+///
+/// # Errors
+/// When `text` is not JSON, or holds no object.
+pub fn parse(text: &str) -> Result<Obj, Refusal> {
+    match craft_store::js::parse(text) {
+        Ok(Js::Obj(o)) => Ok(o),
+        Ok(other) => Err(not_an_object(&format!(
+            "they are {}, not an object",
+            other.compact()
+        ))),
+        Err(e) => Err(not_an_object(&format!("they are not JSON ({e})"))),
+    }
+}
+
+fn not_an_object(why: &str) -> Refusal {
+    Refusal::new(
+        format!("the engine's arguments cannot be read: {why}. Nothing ran."),
+        UNKNOWN_CLASS,
+    )
+}
+
+/// The refusal of a command whose engine arguments ask for another `mode` than its own.
+#[must_use]
+pub fn wrong_mode(engine: &str, asked: Mode, command: &str) -> Refusal {
+    let asked = match asked {
+        Mode::Start => "a new run",
+        Mode::Resume => "a resumed run (run=)",
+        Mode::Comment => "a finished run's findings published (run= with comment=true)",
+        Mode::Gate => "the gate alone (gateOnly=true)",
+    };
+    Refusal::new(
+        format!(
+            "{engine}: its arguments ask for {asked}, which `{command}` does not run. Nothing ran."
+        ),
+        UNKNOWN_CLASS,
+    )
+}
