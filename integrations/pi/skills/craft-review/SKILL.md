@@ -1,6 +1,6 @@
 ---
 name: craft-review
-description: craft's review of a diff or PR in any language, run from a pi session — the `craft_review` tool; without it `sh <package root>/bin/craft review run --backend pi`, the package root four directories above this SKILL.md (`craft` is not on PATH; never run bare `craft`) — the mechanical gate, review lenses per profile, verification, one report and an Approve/Warning/Block verdict, each review agent its own `pi -p` process. Use whenever the user asks, in whatever language they write, to review a PR, a branch or a diff before commit or merge, to re-review fix commits, or to resume a stopped review: such a request runs this review, never a review by hand instead. Triggers - review this branch, review the diff, is this mergeable, re-review the fixes, resume the review.
+description: craft's review of a diff or PR in any language, run from a pi session — the `craft_review` tool; without it `sh <package root>/bin/craft review run --backend pi`, the package root `<this SKILL.md's directory>/../../../..` (`craft` is not on PATH; never run bare `craft`) — the mechanical gate, review lenses per profile, verification, one report and an Approve/Warning/Block verdict, each review agent its own `pi -p` process. Use whenever the user asks, in whatever language they write, to review a PR, a branch or a diff before commit or merge, to re-review fix commits, or to resume a stopped review: such a request runs this review, never a review by hand instead. Triggers - review this branch, review the diff, is this mergeable, re-review the fixes, resume the review.
 ---
 
 # craft-review — craft's review from pi
@@ -15,7 +15,7 @@ The review never submits a GitHub review verdict: no `gh pr review --approve` or
 reach the PR only through craft's `--comment`, and only when the user asked for that.
 
 Without the tool (the extension not loaded), run the same review with the bash tool. The craft
-package root is four directories above this file's directory (this file is
+package root is `<this file's directory>/../../../..` (this file is
 `<package root>/integrations/pi/skills/craft-review/SKILL.md`):
 
 ```sh
@@ -60,6 +60,13 @@ Flags:
   (post the defects on the PR; doubtful findings stay in the report for the human),
   `--extra-lenses <agent,...>|off`, `--prior-decisions <file>` (a JSON list of the launcher's
   decision, question and rule records).
+- Project memory: the review's `pi -p` tasks run with no MCP server, so they cannot reach an MCP
+  memory store. When the project's store is one (`<package root>/skills/memory/SKILL.md` says how
+  to tell), recall for the changed paths in this session first, write the records (`[]` if none,
+  in the `priorDecisions` shape) to a file and add `--no-recall --prior-decisions <file>`, and
+  `'--recall-degraded=<why>'` (quoted, one word with its `=`) if that recall failed or was cut
+  short; otherwise pass no memory flags: the run recalls for itself. On a resume (`--run`) pass
+  none.
 - `--pr <number>` from a checkout that lacks the PR's head (the trunk, say): craft fetches the
   head and reviews it in its own detached worktree, one per head and never moved,
   `~/.craft/worktrees/<repo>/pr-<number>-<head>` (runs on that head at once share it), and the

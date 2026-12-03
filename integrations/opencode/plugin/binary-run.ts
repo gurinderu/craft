@@ -40,6 +40,7 @@ async function callerOf(host: Host, sessionID: string | undefined): Promise<{ mo
 export interface Loaded {
   flagWords: (text: string) => string[]
   WRAPPER: string
+  runFlags: typeof import('../../shared/craft-run-flags.mjs').runFlags
 }
 
 /** The binary's flags for the run, or the answer a check before it gave in its place (the review's profile check). */
@@ -54,9 +55,10 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
   const listed = await taskAgents(host)
   if ('refused' in listed) return { title: `craft ${kind}: INCOMPLETE`, output: listed.refused }
   const run = await import('../../shared/craft-run.mjs')
+  const { runFlags } = await import('../../shared/craft-run-flags.mjs')
   const { progressLine } = await import('../../shared/craft-run-events.mjs')
   const { answerText, endOf, summaryOf } = await import('../../shared/craft-run-answer.mjs')
-  const prepared = await prepare(run)
+  const prepared = await prepare({ flagWords: run.flagWords, WRAPPER: run.WRAPPER, runFlags })
   if ('answer' in prepared) return prepared.answer
   const { flags } = prepared
   const caller = await callerOf(host, call.sessionID)
@@ -77,16 +79,10 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
 
 export type FlagArgs = Record<string, string | undefined>
 
-/**
- * A tool's named arguments as the binary's flags: each given, non-blank one `--<name> <value>`, in the order `names`
- * lists them; a `repeated` one (the audit's `path`) split as a shell splits words (`words`), one flag per word.
- */
-export function flagsOf(names: readonly string[], args: FlagArgs, words: (text: string) => string[], repeated: readonly string[] = []): string[] {
-  const flags: string[] = []
-  for (const name of names) {
-    const value = args[name]?.trim()
-    if (!value) continue
-    for (const v of repeated.includes(name) ? words(value) : [value]) flags.push(`--${name}`, v)
+/** A triage's or an audit's named arguments as the binary's flags (craft-run-flags.mjs), or the refusal in its place. */
+export function namedFlags(kind: 'triage' | 'audit', args: FlagArgs): (loaded: Loaded) => Promise<Prepared> {
+  return ({ runFlags }) => {
+    const read = runFlags(kind, args)
+    return Promise.resolve('refused' in read ? { answer: { title: `craft ${kind}: INCOMPLETE`, output: read.refused } } : read)
   }
-  return flags
 }

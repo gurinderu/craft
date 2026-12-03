@@ -3,6 +3,7 @@
   "mutate": [
     "integrations/shared/**/*.mjs",
     "integrations/pi/pi-extension.mjs",
+    "integrations/pi/run-tool.mjs",
     "!integrations/shared/config/**",
     "!integrations/shared/fixtures/**",
     "!integrations/shared/**/*.test.mjs",
