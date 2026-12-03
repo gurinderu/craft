@@ -421,11 +421,12 @@ fn light(
     let whole = p.flagged(|l| l.whole_diff);
     let scoped = |l: &String| !whole.contains(l) || forced.contains(l);
     let mut kept: Vec<String> = plan.lenses.iter().filter(|l| scoped(l)).cloned().collect();
-    if kept.is_empty() {
-        kept = blanket(p, optional)
-            .into_iter()
-            .filter(|l| scoped(l))
-            .collect();
+    // Nothing chosen for the change itself beyond the lenses every plan carries: the scoped
+    // roster, joined to them.
+    if kept.iter().all(|l| p.always_lenses.contains(l)) {
+        for l in blanket(p, optional).into_iter().filter(|l| scoped(l)) {
+            push_missing(&mut kept, &l);
+        }
     }
     let mut out = Vec::new();
     for l in kept.iter().chain(&forced) {

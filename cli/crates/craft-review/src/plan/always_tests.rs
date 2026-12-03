@@ -68,3 +68,58 @@ fn the_allowed_list_cuts_the_always_correctness_lens_it_does_not_name() {
         assert!(a.cut.iter().any(|l| l == "correctness"), "{id}: {a:?}");
     }
 }
+
+/// The light fallback holds with always lenses: a light pass whose plan keeps nothing beyond them
+/// for the change itself takes the scoped roster, joined to them.
+#[test]
+fn a_light_pass_that_keeps_only_the_always_lenses_falls_back_to_the_scoped_roster() {
+    for (id, file, pick, roster) in [
+        (
+            "rust",
+            "tests/a.rs",
+            "invariants",
+            ["tests", "errors", "security"],
+        ),
+        (
+            "nix",
+            "tests/a.nix",
+            "compat",
+            ["purity", "injection", "security"],
+        ),
+        (
+            "general",
+            "tests/test_a.py",
+            "invariants",
+            ["tests", "errors", "security"],
+        ),
+    ] {
+        let p = Profile::load(id).unwrap();
+        let files = [file.to_owned()];
+        let got = small(&p, &files, pick, true);
+        for l in roster.iter().chain(&["correctness"]) {
+            assert!(
+                got.lenses.iter().any(|x| x == l),
+                "{id}: {l} in {:?}",
+                got.lenses
+            );
+        }
+        assert!(got.light_skipped.iter().any(|l| l == pick), "{id}: {got:?}");
+    }
+}
+
+#[test]
+fn the_allowed_list_still_cuts_the_light_fallback() {
+    let p = Profile::load("rust").unwrap();
+    let files = ["tests/a.rs".to_owned()];
+    let mut got = small(&p, &files, "invariants", true);
+    let list = Allowed {
+        lenses: vec!["rust:tests".into()],
+        widened: false,
+    };
+    cut(&mut got, &list, "rust", &mut Vec::new());
+    assert_eq!(got.lenses, ["tests"]);
+    let a = got.allowed.unwrap();
+    for l in ["correctness", "security", "errors"] {
+        assert!(a.cut.iter().any(|x| x == l), "{l}: {a:?}");
+    }
+}

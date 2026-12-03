@@ -179,7 +179,13 @@ fn a_light_pass_over_only_data_still_has_a_lens_to_read_it() {
         light: true,
         ..input(&p, &files, Some(&[]))
     });
-    assert_eq!(got.lenses, ["intent"]);
+    // The scout chose only an always lens, so the light pass falls back to the scoped roster, of
+    // which the data keeps the lenses that read it: security among them.
+    assert!(got.lenses.iter().any(|l| l == "security"), "{got:?}");
+    assert!(
+        got.lenses.iter().all(|l| !p.reads_nothing(l, &files)),
+        "{got:?}"
+    );
 }
 
 #[test]

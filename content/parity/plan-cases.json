@@ -659,7 +659,65 @@
       "expected": {
         "sizeBucket": "small",
         "lenses": [
-          "correctness"
+          "correctness",
+          "security",
+          "concurrency",
+          "errors",
+          "tests",
+          "complexity",
+          "safety",
+          "reconciler"
+        ],
+        "maxRounds": 1,
+        "verifyVotes": 1,
+        "lensModel": "opus",
+        "isLibrary": false,
+        "securitySensitive": false,
+        "intent": "adds f",
+        "churn": [],
+        "repoRules": [],
+        "surfaceDropped": [],
+        "lightSkipped": [
+          "invariants",
+          "intent"
+        ],
+        "signalSkipped": [
+          "money",
+          "performance",
+          "maintainability"
+        ],
+        "dataFiles": [],
+        "dataSkipped": []
+      }
+    },
+    {
+      "name": "general: light over tests only falls back to the scoped roster",
+      "profile": "general",
+      "changedFiles": [
+        "tests/test_a.py"
+      ],
+      "light": true,
+      "scout": {
+        "sizeBucket": "small",
+        "lenses": [
+          "invariants"
+        ],
+        "isLibrary": false,
+        "securitySensitive": false,
+        "intent": "adds f",
+        "churn": [],
+        "repoRules": [],
+        "notes": "n"
+      },
+      "expected": {
+        "sizeBucket": "small",
+        "lenses": [
+          "correctness",
+          "security",
+          "concurrency",
+          "errors",
+          "tests",
+          "complexity"
         ],
         "maxRounds": 1,
         "verifyVotes": 1,
