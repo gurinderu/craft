@@ -68,13 +68,9 @@ pub(super) fn names(v: &Js) -> Option<String> {
     }
 }
 
-/// `a[key]` as the JSON value the binary reads, `None` when absent or `null`; a value with an
-/// unpaired surrogate is its text replaced, as no JSON reader past JavaScript keeps one.
+/// `a[key]` as the JSON value the binary reads, `None` when absent or `null`; one holding an
+/// unpaired surrogate, which no JSON reader past JavaScript keeps, is `null`, refused as no list.
 pub(super) fn json_of(a: &Obj, key: &str) -> Option<serde_json::Value> {
     let v = get(a, key).filter(|v| **v != Js::Null)?;
-    Some(
-        serde_json::Value::try_from(v).unwrap_or_else(|_| {
-            serde_json::from_str(&v.compact()).unwrap_or(serde_json::Value::Null)
-        }),
-    )
+    Some(serde_json::Value::try_from(v).unwrap_or(serde_json::Value::Null))
 }

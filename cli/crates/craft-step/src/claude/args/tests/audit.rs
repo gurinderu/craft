@@ -194,6 +194,12 @@ fn the_launchers_records_and_recall_are_taken_as_given() {
         Some(serde_json::json!("x")),
         "a string is handed on for the start to refuse"
     );
+    assert_eq!(
+        options(r#"{"priorDecisions":["\ud800"]}"#).prior_decisions,
+        Some(serde_json::Value::Null),
+        "an unpaired surrogate reaches no reader"
+    );
+    assert_eq!(options(r#"{"priorDecisions":null}"#).prior_decisions, None);
     let r = refused(r#"{"_recallDegraded":"cut"}"#);
     assert_eq!(
         r[0].why,

@@ -30,7 +30,7 @@ export function givenOf(a) {
 const EOF = 'CRAFT_ENGINE_ARGS'
 
 /** How the service agent copies the arguments: one line of JSON, so no line of it can be the quoted heredoc's delimiter. */
-export const ARGS_COPIED = "the line between the heredoc's markers copied character for character"
+const ARGS_COPIED = "the line between the heredoc's markers copied character for character"
 
 /**
  * `cmd` handed the engine's arguments `json` on its stdin, through a quoted heredoc.

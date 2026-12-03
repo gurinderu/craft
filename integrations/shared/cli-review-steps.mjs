@@ -54,10 +54,11 @@ const START_TIMEOUT =
 
 /**
  * The step that runs `cmd` (integrations/shared/cli-review-commands.mjs) handed the engine's arguments on its stdin,
- * within `timeout`, and the command as it is issued, for naming a refused one.
- * @param {string} cmd @param {Options} o @param {string} timeout @returns {[string, string]}
+ * within `timeout`, and the command as it is issued, for naming a refused one; `stdout` what it prints, by default a
+ * step that may be paged.
+ * @param {string} cmd @param {Options} o @param {string} timeout @param {string} [stdout] @returns {[string, string]}
  */
-const withEngineArgs = (cmd, o, timeout) => [argsPrompt(withArgs(cmd, o.json), timeout, STEP), argsIssued(cmd)]
+const withEngineArgs = (cmd, o, timeout, stdout = STEP) => [argsPrompt(withArgs(cmd, o.json), timeout, stdout), argsIssued(cmd)]
 
 /**
  * The step that runs a submit or a comment (integrations/shared/cli-review-commands.mjs), `cmd` its command: with `--resume`
@@ -216,7 +217,7 @@ async function gateAlone(sb, o, craftVersion, serve) {
   // A given craftBin runs as it is: the gate files nothing, so no plugin root is located for a record.
   const where = o.craftBin !== null && !o.craftRoot ? { bin: o.craftBin, root: '' } : await binAndRoot('review', o, craftVersion, serve)
   if ('incomplete' in where) return stoppedAnswer(where.incomplete)
-  const got = await serve('step:gate', 'Start', ...withEngineArgs(gateShell(where.bin), o, GATE_TIMEOUT))
+  const got = await serve('step:gate', 'Start', ...withEngineArgs(gateShell(where.bin), o, GATE_TIMEOUT, 'one JSON value'))
   const refused = argumentRefused(got, 'review')
   if (refused) return refusedBefore(sb, { craftVersion, serve }, o, where, refused)
   const read = gateAnswer(got)
