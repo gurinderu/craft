@@ -222,14 +222,17 @@ than the release that brought the list ignores it and chooses the lenses as with
   repository is not the session's project, one only the list names is named unread and one
   `extraLenses` names too runs as asked), and no other runs — one named in `extraLenses` included.
   One named in `extraLenses` that dies leaves the review INCOMPLETE, as without a list; one only the
-  list adds that dies is named unread, with what its agent last wrote.
+  list adds that dies is named unread, with what its agent last wrote. When no part has a lens, the
+  listed reviewers run alone: if every one of them dies, the review stops, resumable, saying what
+  they wrote; if they all die again on that resume, it ends INCOMPLETE, naming them.
 
 Ask the reviewer in words whether they want a list. If they do, show the roster of the profiles
 this repository's changes take and let them name every lens to keep, in full — nothing is added for
 them, the security lens included; for a held list, whether to keep it as it is. Nothing is written
 without their word. `[lenses]` still applies to a listed lens: `first-round` holds it, `off`
 turns it off. A review started with `--all-lenses` runs every lens — the reviewers the list names
-beside those the run asks for or discovers — and names in its report what the list would have cut.
+beside those the run asks for or discovers, each the run names handed out as asked, unchecked, as
+without a list — and names in its report what the list would have cut.
 
 ## 3d. The mutants of a change: show, then ask
 
