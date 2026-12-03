@@ -52,7 +52,7 @@ pub(crate) fn allow(extra: &mut Extra, allowed: &Allowed) -> Option<String> {
         (asked == How::Discovered).then(|| "the reviewer's allowed list is the whole composition and names none of the project's own reviewers: none is discovered or run".to_owned())
     } else {
         Some(format!(
-            "the reviewer's allowed list names the project's own reviewers {}: each runs, whatever the run asked for, when the session's project has an agent file of that name under .claude/agents that cannot edit",
+            "the reviewer's allowed list names the project's own reviewers {}: each runs, whatever the run asked for, when the session's project has an agent file of that name under .claude/agents that cannot edit, or, where those files are not read (the reviewed repo is not the session's project), as the run asked",
             listed.join(", ")
         ))
     };
