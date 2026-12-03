@@ -10,6 +10,9 @@ mod delegate;
 #[cfg(unix)]
 #[path = "audit_run/dimensions.rs"]
 mod dimensions;
+#[cfg(unix)]
+#[path = "audit_run/direct.rs"]
+mod direct;
 #[path = "audit_run/events.rs"]
 mod events;
 #[path = "audit_run/fixture.rs"]

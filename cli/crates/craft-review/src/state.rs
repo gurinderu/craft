@@ -353,6 +353,11 @@ pub struct RunState {
     /// Optional, so a state written before it reads as a run with nothing counted yet.
     #[serde(default)]
     pub telemetry: crate::telemetry::Tally,
+    /// The command that drives the run when the binary does (`craft review run`), which its stop's
+    /// resume line names; none, the step protocol's own (realm @nick/craft, node #856). Optional,
+    /// so a state written before it reads as a run the step protocol drives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driven: Option<craft_step::stop::Driven>,
 }
 
 impl RunState {

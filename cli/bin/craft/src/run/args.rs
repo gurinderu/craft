@@ -2,9 +2,11 @@
 //! variables, or why it cannot run: a refusal is answered before anything ran.
 
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use clap::ValueEnum;
 use craft_review::prompts::plugin_root_at;
+use craft_step::stop::Driven;
 use regex::Regex;
 
 use super::host::Host;
@@ -92,15 +94,63 @@ fn host_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<Ho
     })
 }
 
-/// The plugin root the tasks read craft's agents and skills from, and the run is filed through.
-pub(super) fn root_of(root: Option<&std::path::Path>) -> Result<PathBuf, String> {
-    let given = root.map(std::path::absolute);
-    let near = match given {
+/// The plugin root the tasks read craft's agents and skills from, and the run is filed through:
+/// the one `given` (`--craft-root`, `CRAFT_ROOT`); else, on a resume, the one the run `saved` at
+/// its start, so a resume needs no flag its start was given; else the one above the executable;
+/// else this version's copy Claude Code installed — a binary run by hand from craft's cache has no
+/// plugin above it (realm @nick/craft, nodes #524, #855).
+pub(super) fn root_of(given: Option<&Path>, saved: Option<&Path>) -> Result<PathBuf, String> {
+    let near = match given.map(std::path::absolute) {
         Some(Ok(p)) => plugin_root_at(&p),
         Some(Err(e)) => return Err(format!("--craft-root cannot be resolved: {e}")),
-        None => find_craft_root(),
+        None => saved
+            .and_then(plugin_root_at)
+            .or_else(find_craft_root)
+            .or_else(installed),
     };
-    near.ok_or_else(|| "no craft plugin root is known: pass --craft-root <the plugin's directory or a craft checkout>".into())
+    near.ok_or_else(|| "no craft plugin root is known: pass --craft-root <the plugin's directory or a craft checkout>, or set CRAFT_ROOT".into())
+}
+
+/// This version's copy Claude Code installed, when it is a plugin root.
+fn installed() -> Option<PathBuf> {
+    let env = |k| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    crate::steps::installed_copy(env("CLAUDE_CONFIG_DIR"), env("HOME"))
+        .as_deref()
+        .and_then(plugin_root_at)
+}
+
+/// How a run this command drives is resumed: its backend and each flag shaping how its tasks run
+/// that the resume reads from its arguments alone, as given (realm @nick/craft, nodes #855, #856).
+/// A delegated run's resume is its host tool's, which gives its own.
+pub(super) fn driven(args: &HostArgs) -> Driven {
+    let backend = args
+        .backend
+        .to_possible_value()
+        .map(|v| v.get_name().to_owned())
+        .unwrap_or_default();
+    if args.delegate {
+        return Driven {
+            backend,
+            flags: Vec::new(),
+        };
+    }
+    let flags = [
+        ("--models", args.models.clone()),
+        ("--thinking", args.thinking.clone()),
+        (
+            "--host-bin",
+            args.host_bin.as_ref().map(|p| p.display().to_string()),
+        ),
+        ("--concurrency", args.concurrency.map(|n| n.to_string())),
+    ]
+    .into_iter()
+    .filter_map(|(flag, value)| Some((flag.to_owned(), value?)))
+    .collect();
+    Driven { backend, flags }
 }
 
 #[cfg(test)]

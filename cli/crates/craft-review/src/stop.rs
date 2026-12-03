@@ -194,9 +194,16 @@ pub(crate) fn hold(run: &mut RunState, stop: Stop) {
     run.stopped = Some(stop);
 }
 
-/// How to resume the run in `dir`.
-fn resume(dir: &Path) -> String {
-    craft_step::stop::resume("review", dir)
+/// How to resume the run in `dir`, as what drives it resumes it.
+fn resume(dir: &Path, run: &RunState) -> String {
+    craft_step::stop::resume_of("review", dir, run.driven.as_ref())
+}
+
+/// How to resume the run in `dir`, as what its state says drives it; the step protocol's own when
+/// its state cannot be read.
+pub(crate) fn resume_in(dir: &Path) -> String {
+    let driven = crate::state::load(dir).ok().and_then(|s| s.driven);
+    craft_step::stop::resume_of("review", dir, driven.as_ref())
 }
 
 /// The step of the stopped run in `dir`: done for the host, INCOMPLETE, its report written with
@@ -208,7 +215,12 @@ pub(crate) fn step(dir: &Path, run: &RunState) -> Result<Value, Error> {
     let Some(stop) = &run.stopped else {
         return Ok(Value::Null);
     };
-    let line = format!("{}. Resume {}: `{}`", stop.note(), stop.when(), resume(dir));
+    let line = format!(
+        "{}. Resume {}: `{}`",
+        stop.note(),
+        stop.when(),
+        resume(dir, run)
+    );
     let mut shown = run.clone();
     shown.not_run.push(line.clone());
     crate::verify::stood(&mut shown);
@@ -218,7 +230,7 @@ pub(crate) fn step(dir: &Path, run: &RunState) -> Result<Value, Error> {
     if let Some(obj) = done.as_object_mut() {
         obj.insert("line".into(), json!(format!("{verdict} — {line}")));
         obj.insert("stopped".into(), json!(stop));
-        obj.insert("resume".into(), json!(resume(dir)));
+        obj.insert("resume".into(), json!(resume(dir, run)));
     }
     Ok(done)
 }

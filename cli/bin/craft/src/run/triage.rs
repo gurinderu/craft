@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::ValueEnum;
 use craft_review::cancel::Cancel;
 use craft_triage::step::StartOptions;
 use serde_json::Value;
@@ -118,18 +117,8 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     // (realm @nick/craft, node #735)
     let stop = super::stopping();
     let p = prepared;
-    let backend = p
-        .host
-        .kind
-        .to_possible_value()
-        .map(|v| v.get_name().to_owned())
-        .unwrap_or_default();
-    let again = |dir: &str| {
-        format!(
-            "`craft triage run --backend {backend} --run '{}'`",
-            dir.replace('\'', r"'\''")
-        )
-    };
+    let rerun = p.driven.clone();
+    let again = |dir: &str| format!("`{}`", rerun.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
     let proto = InProcess { start: p.start };

@@ -49,6 +49,10 @@ pub struct Args {
     /// The native host at start; old and step-command runs keep `claude-code` (#513).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime: Option<String>,
+    /// The command that drives it when the binary does (`craft triage run`), which its resume line
+    /// names; none, the step protocol's own (realm @nick/craft, node #856).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub driven: Option<craft_step::stop::Driven>,
 }
 
 /// What the binary files the run's record with: the craft plugin root its `craftCommit` is read

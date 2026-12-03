@@ -17,7 +17,6 @@ const UNFILED: &str = "the run record is not filed";
 /// The note the run's telemetry calls for now, `None` when its record is filed or not yet
 /// attempted. `lost` is what its last writes lost, read before what the filing kept.
 pub(super) fn note(run: &Path, filing: &Filing, lost: &[String]) -> Option<String> {
-    let dir = run.display().to_string().replace('\'', r"'\''");
     if filing.record == Record::Failed {
         let why = lost
             .iter()
@@ -25,7 +24,8 @@ pub(super) fn note(run: &Path, filing: &Filing, lost: &[String]) -> Option<Strin
             .find_map(|l| l.strip_prefix("the run record — "))
             .unwrap_or("its write failed");
         Some(format!(
-            "{UNFILED} — {why}: file it again with `craft review submit --run '{dir}' --resume`"
+            "{UNFILED} — {why}: file it again with `{}`",
+            crate::stop::resume_in(run)
         ))
     } else {
         None

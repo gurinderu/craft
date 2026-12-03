@@ -6,7 +6,7 @@
 //! had nothing to review), 1 on one cut short or stopped, 2 on an argument or a host refused
 //! before anything ran.
 
-mod args;
+pub(crate) mod args;
 pub(crate) mod audit;
 #[cfg(test)]
 mod blocked_tests;
@@ -50,7 +50,7 @@ use std::process::ExitCode;
 
 use crate::steps::StartArgs;
 use anyhow::Result;
-use args::{concurrency_of, host_of, root_of};
+use args::{concurrency_of, driven, host_of, root_of};
 use clap::ValueEnum;
 use drive::Driver;
 use events::{Event, Sink};
@@ -157,14 +157,15 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
 
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
+/// The root is the one given, else the one a resumed run `saved` ([`root_of`]).
 fn ready(
     args: &HostArgs,
-    root: Option<&Path>,
+    (root, saved): (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
     let (concurrency, mut host, root) =
-        concurrency_of(args).and_then(|c| Ok((c, host_of(args)?, root_of(root)?)))?;
+        concurrency_of(args).and_then(|c| Ok((c, host_of(args)?, root_of(root, saved)?)))?;
     if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
@@ -232,17 +233,28 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         );
     }
     let repo = std::path::absolute(&args.start.cwd)?;
-    let (concurrency, host, root) =
-        match ready(&args.host, args.start.craft_root.as_deref(), &repo, &sink) {
-            Ok(s) => s,
-            Err(why) => return refused(&sink, &why),
-        };
+    // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
+    // node #855).
+    let saved = args
+        .run
+        .as_deref()
+        .and_then(|dir| craft_review::state::load(dir).ok())
+        .and_then(|s| s.context.craft_root)
+        .map(PathBuf::from);
+    let given = args.start.craft_root.as_deref();
+    let (concurrency, host, root) = match ready(&args.host, (given, saved.as_deref()), &repo, &sink)
+    {
+        Ok(s) => s,
+        Err(why) => return refused(&sink, &why),
+    };
     let comment = args.start.comment;
     let mut start = args.start;
     start
         .record
         .get_or_insert_with(|| env!("CARGO_PKG_VERSION").to_owned());
     start.craft_root = Some(root.clone());
+    let rerun = driven(&args.host);
+    start.driven = Some(rerun.clone());
     start.runtime = args
         .host
         .backend
@@ -257,15 +269,10 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         host.command.display(),
         repo.display()
     ));
-    let backend = args.host.backend;
     let again = move |run: &str| {
-        let name = backend
-            .to_possible_value()
-            .map(|v| v.get_name().to_owned())
-            .unwrap_or_default();
         format!(
-            "this command again, `craft review run --backend {name} --run '{}'`",
-            run.replace('\'', r"'\''")
+            "this command again, `{}`",
+            rerun.command("review", Path::new(run))
         )
     };
     let proto = InProcess {

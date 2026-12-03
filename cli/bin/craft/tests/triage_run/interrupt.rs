@@ -130,8 +130,9 @@ fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
         }
         b.expect(&out, code);
         let hint = format!(
-            "To resume it: `craft triage run --backend codex --run '{}'`.",
-            b.path("run").display()
+            "To resume it: `craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '1'`.",
+            b.path("run").display(),
+            b.path("host").display()
         );
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains(&hint), "{stdout}");

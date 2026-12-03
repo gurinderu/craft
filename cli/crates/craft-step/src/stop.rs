@@ -3,8 +3,12 @@
 //! own cause — a dispatch round died whole. A stopped run is not done: its unanswered tasks are
 //! held as they were first handed out, and the next submit without `--limit` hands them out again.
 
+mod driven;
+
 use craft_store::js::JsStr;
 use serde::{Deserialize, Serialize};
+
+pub use driven::{Driven, resume_of};
 
 use crate::kind::Kind;
 use crate::task::{Task, TaskState};

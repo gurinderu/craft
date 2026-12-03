@@ -139,10 +139,7 @@ fn step(dir: &Path, s: &AuditState, sum: &Summary, filed: Option<&filing::Filed>
     }
     // A resume reads what is left, or files again a record that did not land.
     if sum.incomplete() || filed.is_some_and(|f| f.record != "filed") {
-        o.insert(
-            "resume".into(),
-            json!(craft_step::stop::resume("audit", dir)),
-        );
+        o.insert("resume".into(), json!(s.args.resume(dir)));
     }
     let held = sum.held().len();
     if held > 0 {

@@ -1,6 +1,6 @@
 //! The stop's text, its note and resume line, and the tasks it holds.
 
-use super::{Cause, Stop, deaths, hold, limit, resume};
+use super::{Cause, Driven, Stop, deaths, hold, limit, resume, resume_of};
 use crate::task::{Counted, TaskState};
 use crate::test_kind::task;
 
@@ -31,6 +31,37 @@ fn each_stop_says_its_note_and_when_it_goes_on() {
 fn the_resume_line_names_its_kind_and_quotes_the_directory() {
     let line = resume("triage", std::path::Path::new("/r/it's"));
     assert_eq!(line, r"craft triage submit --run '/r/it'\''s' --resume");
+}
+
+/// A run the binary drives itself is resumed by its own command with the flags it was given, each
+/// value one word for sh; any other by the step protocol's (realm @nick/craft, nodes #855, #856).
+#[test]
+fn a_driven_run_is_resumed_by_its_own_command() {
+    let dir = std::path::Path::new("/r/it's");
+    let driven = Driven {
+        backend: "opencode".into(),
+        flags: vec![
+            ("--craft-root".into(), "/p/it's".into()),
+            ("--models".into(), "a/b c".into()),
+        ],
+    };
+    assert_eq!(
+        resume_of("audit", dir, Some(&driven)),
+        r"craft audit run --backend opencode --run '/r/it'\''s' --craft-root '/p/it'\''s' --models 'a/b c'"
+    );
+    let bare = Driven {
+        backend: "codex".into(),
+        flags: Vec::new(),
+    };
+    assert_eq!(
+        resume_of("review", dir, Some(&bare)),
+        r"craft review run --backend codex --run '/r/it'\''s'"
+    );
+    assert_eq!(resume_of("audit", dir, None), resume("audit", dir));
+    assert_eq!(
+        serde_json::to_value(&bare).unwrap(),
+        serde_json::json!({"backend": "codex"})
+    );
 }
 
 #[test]

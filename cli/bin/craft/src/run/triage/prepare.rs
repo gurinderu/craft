@@ -17,6 +17,8 @@ pub(super) struct Prepared {
     pub(super) root: PathBuf,
     pub(super) host: Host,
     pub(super) concurrency: NonZeroUsize,
+    /// How this command is run again on its run.
+    pub(super) driven: craft_step::stop::Driven,
 }
 
 pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
@@ -28,8 +30,14 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         bail!("--delegate cannot share stdin with --prior-ledger or --prior-decisions (-)");
     }
     let resume = a.run.as_deref().map(std::path::absolute).transpose()?;
+    // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
+    // node #855).
+    let mut saved = None;
+    let driven = crate::run::args::driven(&a.host);
     let (mut start, repo) = if let Some(dir) = &resume {
-        (None, craft_triage::state::load(dir)?.cwd)
+        let s = craft_triage::state::load(dir)?;
+        saved = s.args.record.map(|r| PathBuf::from(r.root));
+        (None, s.cwd)
     } else {
         if !a.start.report.is_empty() {
             a.start.report = std::path::absolute(&a.start.report)?.display().to_string();
@@ -43,12 +51,17 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
             .backend
             .to_possible_value()
             .map(|v| v.get_name().to_owned());
+        opts.args.driven = Some(driven.clone());
         let repo = craft_triage::step::check_start(&opts)?;
         (Some(opts), repo)
     };
-    let (concurrency, host, root) =
-        super::super::ready(&a.host, a.craft_root.as_deref(), &repo, sink)
-            .map_err(anyhow::Error::msg)?;
+    let (concurrency, host, root) = super::super::ready(
+        &a.host,
+        (a.craft_root.as_deref(), saved.as_deref()),
+        &repo,
+        sink,
+    )
+    .map_err(anyhow::Error::msg)?;
     if let Some(record) = start.as_mut().and_then(|s| s.args.record.as_mut())
         && a.start.record_root.is_none()
     {
@@ -61,5 +74,6 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         root,
         host,
         concurrency,
+        driven,
     })
 }

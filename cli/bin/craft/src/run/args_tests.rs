@@ -77,3 +77,79 @@ fn all_lenses_is_a_start_flag_the_hosts_run_takes() {
     let plain = Cli::try_parse_from(["craft", "--backend", "codex"]).unwrap();
     assert!(!plain.run.start.all_lenses);
 }
+
+/// A run this command drives is resumed with each flag that shapes how its tasks run, as given;
+/// one the environment set stays the environment's; a delegated run's resume is its tool's (realm
+/// @nick/craft, nodes #855, #856).
+#[test]
+fn a_resume_is_given_the_flags_that_shape_how_tasks_run() {
+    let parse = |argv: &[&str]| Cli::try_parse_from([&["craft"], argv].concat()).unwrap();
+    let bare = driven(&parse(&["--backend", "codex"]).run.host);
+    assert_eq!((bare.backend.as_str(), bare.flags.len()), ("codex", 0));
+    let all = driven(
+        &parse(&[
+            "--backend",
+            "pi",
+            "--concurrency",
+            "2",
+            "--host-bin",
+            "/h/pi",
+            "--thinking",
+            "max",
+            "--models",
+            "a/b",
+            "--events",
+            "json",
+        ])
+        .run
+        .host,
+    );
+    let flags: Vec<(&str, &str)> = all
+        .flags
+        .iter()
+        .map(|(f, v)| (f.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            ("--models", "a/b"),
+            ("--thinking", "max"),
+            ("--host-bin", "/h/pi"),
+            ("--concurrency", "2")
+        ]
+    );
+    let delegated = driven(
+        &parse(&[
+            "--backend",
+            "opencode",
+            "--events",
+            "json",
+            "--delegate",
+            "--models",
+            "a/b",
+        ])
+        .run
+        .host,
+    );
+    assert!(delegated.flags.is_empty(), "{delegated:?}");
+}
+
+/// The root given wins; absent, a resume takes the one its run saved, when it is still a plugin
+/// root (realm @nick/craft, node #855).
+#[test]
+fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
+    let d = tempfile::tempdir().unwrap();
+    let plugin = |name: &str| {
+        let p = d.path().join(name);
+        std::fs::create_dir_all(p.join(".claude-plugin")).unwrap();
+        std::fs::write(p.join(".claude-plugin/plugin.json"), "{}").unwrap();
+        p
+    };
+    let (given, saved) = (plugin("given"), plugin("saved"));
+    assert_eq!(root_of(Some(&given), Some(&saved)), Ok(given));
+    assert_eq!(root_of(None, Some(&saved)), Ok(saved.clone()));
+    // A saved root that is gone is passed over, for the one found above the executable.
+    let gone = d.path().join("gone");
+    assert_ne!(root_of(None, Some(&gone)), Ok(gone));
+    root_of(Some(&d.path().join("none")), None).unwrap_err();
+}

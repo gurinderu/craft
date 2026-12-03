@@ -178,6 +178,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         stopped: None,
         publish: Publish::asked(opts.comment),
         telemetry: crate::telemetry::Tally::default(),
+        driven: opts.driven.clone(),
     };
     run.exit = coverage_exit(
         &run,
