@@ -226,7 +226,7 @@ impl Memory {
             apply::section(&listed),
             rules::section(&self.set_aside, &self.rule_notices),
             judge::contradiction_section(findings),
-            self.source.line(),
+            crate::plain::plain(&self.source.line()),
             apply::refused_section(&self.refused)
         )
     }

@@ -14,6 +14,8 @@ mod gate_cap;
 #[cfg(test)]
 mod gate_cap_tests;
 mod light;
+#[cfg(test)]
+mod plain_tests;
 mod reduced_cap;
 #[cfg(test)]
 mod reduced_cap_tests;
@@ -395,7 +397,7 @@ pub(crate) fn write(
 pub fn markdown(state: &RunState, verdict: &str) -> String {
     let mut out = format!(
         "# craft review\n\n## Verdict\n\n{}\n\n{}",
-        verdict_line(state, verdict),
+        one_line(&verdict_line(state, verdict)),
         header(state)
     );
     out.push_str(&rereview::section(state));
