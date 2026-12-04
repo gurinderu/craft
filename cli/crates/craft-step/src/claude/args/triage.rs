@@ -5,7 +5,7 @@
 use craft_store::js::{Js, Obj};
 
 use super::common::{self, COMMON_KEYS, Common, Table};
-use super::value::{get, string_of};
+use super::value::{get, json_of, string_of};
 use super::{Mode, Refusal};
 
 /// The arguments only a start takes: a resumed run keeps its own.
@@ -17,6 +17,9 @@ const START_ONLY: [&str; 6] = [
     "priorLedger",
     "priorDecisions",
 ];
+
+/// The class of a list the start cannot read: one holding an unpaired surrogate.
+const LIST_CLASS: &str = "an argument value triage cannot use was refused, nothing ran";
 
 /// The triage's arguments, read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -55,7 +58,13 @@ pub fn read(a: &Obj) -> Result<Options, Vec<Refusal>> {
         keys: &keys,
         start_only: &START_ONLY,
     };
-    let common = common::read(a, &table, Vec::new())?;
+    // A list holding an unpaired surrogate is refused by name, never read with it replaced.
+    let lists = ["priorLedger", "priorDecisions"]
+        .into_iter()
+        .filter_map(|k| json_of(a, k).err())
+        .map(|why| Refusal::new(format!("{why}. Nothing ran."), LIST_CLASS))
+        .collect();
+    let common = common::read(a, &table, lists)?;
     Ok(Options {
         common,
         report: text(get(a, "report")),

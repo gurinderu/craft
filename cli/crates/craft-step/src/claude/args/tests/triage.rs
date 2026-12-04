@@ -168,3 +168,30 @@ fn a_path_given_as_nothing_is_none_and_a_quotable_one_is_absolute_with_no_contro
     }
     read(&obj(r#"{"craftRoot":"/a\u007fb"}"#)).expect_err("DEL is a control character");
 }
+
+#[test]
+fn a_list_holding_an_unpaired_surrogate_is_refused_by_name_beside_the_rest_never_replaced() {
+    for key in ["priorLedger", "priorDecisions"] {
+        for value in [r#""[\"a\ud800\"]""#, r#"["\udc00"]"#, r#"[{"\ud800":1}]"#] {
+            let r = read(&obj(&format!(r#"{{"zz":1,"{key}":{value}}}"#))).unwrap_err();
+            assert_eq!(r.len(), 2, "every refusal at once: {r:?}");
+            assert_eq!(
+                r[1].why,
+                format!(
+                    "{key} refused: it holds an unpaired surrogate (half of a UTF-16 pair alone), which no JSON reader past JavaScript keeps. Nothing ran."
+                ),
+                "{value}"
+            );
+            assert_eq!(
+                r[1].class,
+                "an argument value triage cannot use was refused, nothing ran"
+            );
+        }
+    }
+    let o = read(&obj(r#"{"priorLedger":"[\"😀\"]"}"#)).unwrap();
+    assert_eq!(
+        o.prior_ledger.as_deref(),
+        Some(r#"["😀"]"#),
+        "a pair is one character"
+    );
+}
