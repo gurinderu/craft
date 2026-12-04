@@ -31,8 +31,10 @@ export function endedAs(sb, recorder, v) {
   return { failed: v.failure }
 }
 
-/** Why a held run's stop record stands unfiled, said as a write that did not land. */
-const HELD_UNFILED = "the run record — the record of the run's stop did not land; a resume files it again"
+/** Why a held run's stop record stands unfiled, said as a write that did not land: a resume goes on with the run but
+ * does not file a stopped part's record again (realm @nick/craft, node #875). */
+const HELD_UNFILED =
+  "the run record — the record of the run's stop did not land; the run stands stopped: resume it to go on — a resume does not file a stopped part's record again"
 /** A held run whose filing attempted no record, said as a finished run's is (cli-review-record.mjs, settledNotes). */
 const HELD_NONE = 'the run record — the craft binary attempted no record'
 /** A held run whose brief status carries no filing at all, said as a finished run's is (settledNotes). */

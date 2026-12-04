@@ -33,7 +33,11 @@ test('a held run’s lost writes and waiting parts are told, and a stop record t
   assert.match(notes, /## ⚠️ Telemetry lost/)
   assert.match(notes, /disk full/)
   assert.match(notes, /the records of 2 stopped part\(s\) of the run — not landed yet; a resume sends them again/)
-  assert.match(notes, /the record of the run's stop did not land; a resume files it again/)
+  assert.match(
+    notes,
+    /the record of the run's stop did not land; the run stands stopped: resume it to go on — a resume does not file a stopped part's record again/,
+  )
+  assert.doesNotMatch(notes, /a resume files it again/)
 })
 
 test('a held run whose record the binary failed is said once, in the binary’s own words', async () => {
