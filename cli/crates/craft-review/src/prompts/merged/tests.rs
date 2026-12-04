@@ -1,7 +1,8 @@
 //! What one check's prompt says once and what it says for each language's files (realm
 //! @nick/craft, node #845).
 
-use super::{load_line, merged_lens_prompt, one_value};
+use super::merged_lens_prompt;
+use super::vars::{load_line, one_value};
 use crate::plan::Plan;
 use crate::profile::Profile;
 use crate::prompts::{LensIn, PromptContext};
