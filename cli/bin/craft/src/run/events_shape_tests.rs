@@ -142,9 +142,92 @@ fn shown() -> Vec<(Event, Value)> {
     ]
 }
 
+/// Each kind of event with a field its doc names `|null`, built here with every such field unset,
+/// and the line its doc names for it: the key stays, written `null`, as a reader looks for it.
+fn unset() -> Vec<(Event, Value)> {
+    let s = |v: &str| v.to_owned();
+    vec![
+        (
+            Event::TaskStarted {
+                id: s("t1"),
+                label: s("lens a"),
+                agent: None,
+                model: None,
+                tier: s("opus"),
+            },
+            json!({"type": "task_started", "id": "t1", "label": "lens a", "agent": null, "model": null, "tier": "opus"}),
+        ),
+        (
+            Event::TaskFinished {
+                id: s("t1"),
+                tokens: None,
+                cost_usd: None,
+            },
+            json!({"type": "task_finished", "id": "t1", "tokens": null, "cost_usd": null}),
+        ),
+        (
+            Event::Task {
+                key: 7,
+                id: s("t1"),
+                label: s("lens a"),
+                agent: None,
+                model: None,
+                cwd: s("/repo"),
+                prompt: s("p"),
+            },
+            json!({"type": "task", "key": 7, "id": "t1", "label": "lens a", "agent": null, "model": null, "cwd": "/repo", "prompt": "p"}),
+        ),
+        (
+            Event::Result {
+                verdict: s("INCOMPLETE"),
+                report: None,
+                run: None,
+                findings: 0,
+                exit_code: 1,
+            },
+            json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": null, "findings": 0, "exit_code": 1}),
+        ),
+        (
+            Event::TriageResult {
+                plan_file: None,
+                summary: None,
+                run: None,
+                stopped: None,
+                exit_code: 1,
+            },
+            json!({"type": "triage_result", "plan_file": null, "summary": null, "run": null, "stopped": null, "exit_code": 1}),
+        ),
+        (
+            Event::AuditResult {
+                verdict: None,
+                report: None,
+                unread: None,
+                unjudged: None,
+                run: None,
+                stopped: None,
+                exit_code: 1,
+            },
+            json!({"type": "audit_result", "verdict": null, "report": null, "unread": null, "unjudged": null, "run": null, "stopped": null, "exit_code": 1}),
+        ),
+    ]
+}
+
 #[test]
 fn every_event_has_the_shape_its_doc_names() {
     for (event, wire) in shown() {
+        round_trip(&event, &wire);
+    }
+}
+
+#[test]
+fn an_unset_field_is_written_null_not_left_out() {
+    let kind = |wire: &Value| wire["type"].as_str().unwrap().to_owned();
+    let shown: BTreeSet<String> = shown().iter().map(|(_, wire)| kind(wire)).collect();
+    let mut seen = BTreeSet::new();
+    for (event, wire) in unset() {
+        let kind = kind(&wire);
+        assert!(shown.contains(&kind), "{kind} is shown set too");
+        assert!(seen.insert(kind.clone()), "{kind} is shown unset once");
         round_trip(&event, &wire);
     }
 }
