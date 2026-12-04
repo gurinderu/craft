@@ -13,7 +13,7 @@ pub(super) fn substitutions(word: &str) -> impl Iterator<Item = String> + '_ {
 /// The command each backquoted part of `word` runs: to its own closing backquote, past those a
 /// backslash escapes, or to the word's end where it is never closed; a backslash before a
 /// backquote, a `$` or a backslash dropped, as the shell drops it.
-fn backquoted_parts(word: &str) -> Vec<String> {
+pub(super) fn backquoted_parts(word: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut chars = word.char_indices();
     while let Some((at, c)) = chars.next() {
