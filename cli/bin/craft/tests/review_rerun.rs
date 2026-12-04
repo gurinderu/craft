@@ -59,19 +59,23 @@ impl Bench {
     /// round, with the run's directory.
     fn started() -> (Self, PathBuf) {
         let b = Self::new();
+        let start = b.start_flags(&b.path("repo"));
+        b.stopped_naming(&b.review(&start), "1");
+        let run = b.path("run");
+        (b, run)
+    }
+
+    /// The flags of a start over the repository at `cwd` into the bench's run directory, from
+    /// this checkout's plugin root.
+    fn start_flags(&self, cwd: &Path) -> Vec<String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let (repo, run) = (b.path("repo"), b.path("run"));
+        let run = self.path("run");
         let mut start = words(&["--no-recall", "--no-gate", "--depth", "light"]);
         start.extend(words(&["--base", "origin/main", "--concurrency", "1"]));
-        for (flag, path) in [
-            ("--cwd", &repo),
-            ("--run-dir", &run),
-            ("--craft-root", &root),
-        ] {
+        for (flag, path) in [("--cwd", cwd), ("--run-dir", &run), ("--craft-root", &root)] {
             start.extend([flag.to_owned(), path.display().to_string()]);
         }
-        b.stopped_naming(&b.review(&start), "1");
-        (b, run)
+        start
     }
 
     fn path(&self, p: &str) -> PathBuf {
@@ -212,4 +216,25 @@ fn a_resume_from_elsewhere_saves_the_host_bin_its_tasks_run() {
     let host = repo.join("bin/codex").display().to_string();
     assert_eq!(b.state()["driven"]["flags"], json!([["--host-bin", host]]));
     assert!(said.contains(&format!("--host-bin '{host}'")), "{said}");
+}
+
+/// A start given its host binary by a relative path saves it as its tasks find it, in the
+/// repository as the start reads it rather than the path craft was given (`..` and all), and its
+/// answer names the same command (realm @nick/craft, node #856).
+#[test]
+fn a_start_saves_the_host_bin_its_tasks_run() {
+    let b = Bench::new();
+    let elsewhere = b.path("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let start = b.start_flags(Path::new("../repo"));
+    let out = b.review_at(&elsewhere, Path::new("bin/codex"), &start);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    let repo = b.path("repo").canonicalize().unwrap();
+    let host = repo.join("bin/codex").display().to_string();
+    assert_eq!(b.state()["driven"]["flags"][0], json!(["--host-bin", host]));
+    // Every resume line the answer gives — its hint and the run's own — names that binary.
+    let named = said.matches(&format!("--host-bin '{host}'")).count();
+    assert!(named >= 2, "{said}");
+    assert_eq!(said.matches("--host-bin '").count(), named, "{said}");
 }

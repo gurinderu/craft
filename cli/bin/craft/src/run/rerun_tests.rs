@@ -253,3 +253,26 @@ fn a_resumed_review_names_the_repository_its_tasks_start_in() {
     assert_eq!(review_repo(Some(d.path())), Some(PathBuf::from("/r")));
     assert_eq!(review_repo(None), None);
 }
+
+/// A review's start is told its host binary as given, which the start roots where its tasks
+/// start; a stop names it rooted in the repository the run's state names — where the start rooted
+/// it — else where craft started (realm @nick/craft, node #856).
+#[test]
+fn a_stop_names_the_host_bin_where_the_run_s_tasks_start() {
+    let told = given(&host(&["--backend", "pi", "--host-bin", "bin/pi"]));
+    assert_eq!(told.flags, [("--host-bin".to_owned(), "bin/pi".to_owned())]);
+    if cfg!(windows) {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    review_in(d.path(), "/p/craft");
+    let line = |run: &str, repo: &str| {
+        format!(
+            "this command again, `craft review run --backend pi --run '{run}' --host-bin '{repo}/bin/pi'`"
+        )
+    };
+    let at = d.path().display().to_string();
+    let here = Path::new("/h");
+    assert_eq!(again(&told, &at, here), line(&at, "/r"));
+    assert_eq!(again(&told, "/nowhere", here), line("/nowhere", "/h"));
+}

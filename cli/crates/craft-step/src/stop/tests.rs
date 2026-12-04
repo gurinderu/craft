@@ -123,3 +123,30 @@ fn hold_pending_clears_the_pending_tasks_ladders_and_leaves_failed_ones_failed()
     assert!(p.error.is_none() && p.refused.is_none());
     assert_eq!((f.state, f.retries), (TaskState::Failed, 3));
 }
+
+/// A host binary named by a path is rooted where the run's tasks start it — the repository on
+/// Unix, this directory on Windows — and only it; one named bare, or by an absolute path, stays as
+/// it is, so rooting a command twice changes nothing (realm @nick/craft, node #856).
+#[test]
+fn a_host_bin_path_is_rooted_where_the_tasks_start_it() {
+    let repo = std::path::Path::new("/w");
+    let driven = |bin: &str| Driven {
+        backend: "pi".into(),
+        flags: vec![
+            ("--models".into(), "a/b".into()),
+            (super::HOST_BIN.into(), bin.into()),
+        ],
+    };
+    let rooted = driven("bin/pi").rooted(repo);
+    let found = if cfg!(windows) {
+        std::path::absolute("bin/pi").unwrap()
+    } else {
+        repo.join("bin/pi")
+    };
+    assert_eq!(rooted, driven(&found.display().to_string()));
+    assert_eq!(rooted.clone().rooted(std::path::Path::new("/x")), rooted);
+    assert_eq!(driven("pi").rooted(repo), driven("pi"));
+    let at = std::env::current_dir().unwrap().join("pi");
+    let absolute = at.display().to_string();
+    assert_eq!(driven(&absolute).rooted(repo), driven(&absolute));
+}

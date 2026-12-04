@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
 use craft_review::prompts::plugin_root_at;
-use craft_step::stop::Driven;
+use craft_step::stop::{Driven, HOST_BIN};
 
 use super::HostArgs;
-use super::host_bin::resolved;
 
 /// The plugin root a resumed run saved, as a resume takes it: an empty one is none, never the
 /// directory craft runs in (realm @nick/craft, node #855).
@@ -93,10 +92,17 @@ pub(super) fn resumed(
 }
 
 /// How a run this command drives is resumed: its backend and each flag shaping how its tasks run
-/// that the resume reads from its arguments alone, as given (realm @nick/craft, nodes #855, #856).
-/// A delegated run's resume is its host tool's, which gives its own. `repo`: the absolute directory
-/// the run's tasks are started in.
+/// that the resume reads from its arguments alone, its host binary rooted in `repo`, the absolute
+/// directory the run's tasks are started in ([`Driven::rooted`]; realm @nick/craft, nodes #855,
+/// #856).
 pub(super) fn driven(args: &HostArgs, repo: &Path) -> Driven {
+    given(args).rooted(repo)
+}
+
+/// [`driven`] with every flag as given, its host binary not yet rooted: what a review's start is
+/// told, which roots it where only the start knows its tasks start — `--pr` may lay craft's own
+/// worktree. A delegated run's resume is its host tool's, which gives its own.
+pub(super) fn given(args: &HostArgs) -> Driven {
     let backend = args
         .backend
         .to_possible_value()
@@ -112,10 +118,8 @@ pub(super) fn driven(args: &HostArgs, repo: &Path) -> Driven {
         ("--models", args.models.clone()),
         ("--thinking", args.thinking.clone()),
         (
-            "--host-bin",
-            args.host_bin
-                .as_deref()
-                .map(|p| resolved(p, repo).display().to_string()),
+            HOST_BIN,
+            args.host_bin.as_deref().map(|p| p.display().to_string()),
         ),
         ("--concurrency", args.concurrency.map(|n| n.to_string())),
     ]
@@ -123,6 +127,17 @@ pub(super) fn driven(args: &HostArgs, repo: &Path) -> Driven {
     .filter_map(|(flag, value)| Some((flag.to_owned(), value?)))
     .collect();
     Driven { backend, flags }
+}
+
+/// How a stop says to resume the review in `run`: this command again, `given` ([`given`]) rooted in
+/// the repository its state names — where its tasks start, as its start rooted it — else `here`.
+pub(super) fn again(given: &Driven, run: &str, here: &Path) -> String {
+    let repo = review_repo(Some(Path::new(run)));
+    let driven = given.clone().rooted(repo.as_deref().unwrap_or(here));
+    format!(
+        "this command again, `{}`",
+        driven.command("review", Path::new(run))
+    )
 }
 
 #[cfg(test)]

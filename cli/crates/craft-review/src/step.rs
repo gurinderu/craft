@@ -178,7 +178,9 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         stopped: None,
         publish: Publish::asked(opts.comment),
         telemetry: crate::telemetry::Tally::default(),
-        driven: opts.driven.clone(),
+        // Its host binary as its tasks find it where they start, craft's own worktree of a pull
+        // request included, in the state's first save (realm @nick/craft, node #856).
+        driven: opts.driven.clone().map(|d| d.rooted(&cwd)),
     };
     run.exit = coverage_exit(
         &run,

@@ -116,7 +116,8 @@ pub struct StartOptions {
     /// `start` and `submit`, its task agents in the session's directory.
     pub runtime: Option<String>,
     /// The command that drives the run when the binary does, for the resume lines the run names
-    /// ([`crate::state::RunState::driven`]).
+    /// ([`crate::state::RunState::driven`]); its host binary as given, which the start roots in
+    /// the repository the run's tasks start in ([`craft_step::stop::Driven::rooted`]).
     pub driven: Option<craft_step::stop::Driven>,
     /// A stop asked of the start in flight (`craft review run` on a stopping signal): the gate's
     /// tools, the sources' git and the consumers' name search stop, and the run opens with what
