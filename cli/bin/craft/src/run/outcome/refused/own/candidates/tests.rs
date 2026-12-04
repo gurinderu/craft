@@ -2,6 +2,7 @@ mod bounds;
 mod corpus;
 mod enclosed;
 mod forms;
+mod shells;
 mod split;
 
 use super::candidates;

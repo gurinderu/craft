@@ -1,19 +1,73 @@
-//! The commands inside a word or a simple command: a `$(…)` or backquoted part of a word, and the
-//! command string a shell runs with `-c`.
-
-/// The shells whose `-c` runs the word after it as a command.
-const SHELLS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
+//! The commands inside a word: its `$(…)` and backquoted parts.
 
 /// The commands a word substitutes: each `$(…)` — to its own closing parenthesis, the
 /// parentheses inside it counted and those quoted inside it kept, or to the word's end where it is
-/// never closed — and each backquoted part.
+/// never closed — and each backquoted part ([`backquoted_parts`]).
 pub(super) fn substitutions(word: &str) -> impl Iterator<Item = String> + '_ {
-    let enclosed = word
-        .match_indices("$(")
+    word.match_indices("$(")
         .filter_map(|(at, _)| word.get(at + 2..))
-        .map(enclosed);
-    let quoted = word.split('`').skip(1).step_by(2);
-    enclosed.chain(quoted).map(str::to_owned)
+        .map(|rest| enclosed(rest).to_owned())
+        .chain(backquoted_parts(word))
+}
+
+/// The command each backquoted part of `word` runs: to its own closing backquote, past those a
+/// backslash escapes, or to the word's end where it is never closed; a backslash before a
+/// backquote, a `$` or a backslash dropped, as the shell drops it.
+fn backquoted_parts(word: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut chars = word.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '`' => {
+                let rest = word.get(at + 1..).unwrap_or_default();
+                let part = backquoted(rest).map_or(rest, |p| p.strip_suffix('`').unwrap_or(p));
+                parts.push(unescaped(part));
+                chars.by_ref().take(part.chars().count() + 1).for_each(drop);
+            }
+            _ => {}
+        }
+    }
+    parts
+}
+
+/// `part` with a backslash before a backquote, a `$` or a backslash dropped.
+fn unescaped(part: &str) -> String {
+    let mut out = String::new();
+    let mut chars = part.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.peek().is_some_and(|e| matches!(e, '`' | '$' | '\\')) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `rest`, the text after a `$` that opens a parenthesis, through the parenthesis that closes it;
+/// `None` where it is never closed: [`enclosed`] then keeps all of it, and the closing parenthesis
+/// would lie past the end.
+pub(super) fn substituted(rest: &str) -> Option<&str> {
+    let inner = enclosed(rest.get(1..)?);
+    rest.get(..inner.len() + 2)
+}
+
+/// `rest`, the text after an opening backquote, through the backquote that closes it, past those a
+/// backslash escapes; `None` where it is never closed.
+pub(super) fn backquoted(rest: &str) -> Option<&str> {
+    let mut chars = rest.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '`' => return rest.get(..=at),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// `rest`, the text after a `$(`, up to the parenthesis that closes it.
@@ -47,20 +101,4 @@ fn past_quote(chars: &mut std::str::CharIndices<'_>, quote: char) -> bool {
         }
     }
     false
-}
-
-/// The command string a shell named in a simple command's `words` runs with `-c`: the word after
-/// the first short flag that holds `c`, past the shell's name, and past a `--` after that flag.
-pub(super) fn shell_command(words: &[String]) -> Option<String> {
-    let mut rest = words
-        .iter()
-        .skip_while(|w| !SHELLS.contains(&w.rsplit('/').next().unwrap_or(w)));
-    rest.next()?;
-    rest.by_ref()
-        .find(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('c'))?;
-    let next = rest.next()?;
-    if next == "--" {
-        return rest.next().cloned();
-    }
-    Some(next.clone())
 }

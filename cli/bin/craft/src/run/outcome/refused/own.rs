@@ -2,7 +2,9 @@
 //! task's agent is pointed at, its schema — however its target spells them: whole, as a word of a
 //! command as a shell reads it (quoted, a space in it, inside a substitution or `sh -c`), from `~`,
 //! relative to the directory its tool uses ran in, or through a symlink; never a file whose name
-//! merely opens with one of theirs (realm @nick/craft, node #857).
+//! merely opens with one of theirs, but past a quote the reading finds left open — a plain split
+//! reads there, as it does past an `$'…'` holding an escaped quote, which the reading does not know
+//! (realm @nick/craft, node #857).
 
 mod candidates;
 

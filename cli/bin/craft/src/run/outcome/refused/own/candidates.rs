@@ -1,14 +1,17 @@
 //! What a refused tool use's target may name a file by: the target whole, its words as the shared
-//! shell lexer reads them ([`crate::shell`]) and as two plain splits read them, and — read the same
-//! way — every command inside it, as many as a bound allows (realm @nick/craft, node #857).
+//! shell lexer reads them ([`crate::shell`]) and as a quote-aware split reads them, past a quote
+//! left open as a plain split does, and — read the same way — every command inside it, as many as a
+//! bound allows (realm @nick/craft, node #857).
 
+mod command_string;
 mod inner;
 mod split;
 
 use std::collections::HashSet;
 
 use crate::shell::segments;
-use inner::{shell_command, substitutions};
+use command_string::shell_command;
+use inner::substitutions;
 use split::{plain_words, quoted_words};
 
 /// The most commands inside one target that are read, all depths together.

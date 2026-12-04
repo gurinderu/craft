@@ -59,8 +59,27 @@ fn positions(w: &str) -> Vec<String> {
         format!("bash -c \"cat {}\"", in_double(w)),
         format!("bash -c {}", single(&format!("cat {w}"))),
         format!("echo \"$(bash -c {})\"", single(&format!("cat {w}"))),
+        format!("echo `bash -c {}`", single(&format!("cat {w}"))),
     ]
+    .into_iter()
+    .chain(
+        SHELL_OPTIONS
+            .iter()
+            .map(|options| format!("bash {options} {}", single(&format!("cat {w}")))),
+    )
+    .collect()
 }
+
+/// The options a shell may be given around `-c`, before its command string.
+const SHELL_OPTIONS: [&str; 7] = [
+    "-c -x",
+    "-xc",
+    "-e -c",
+    "-o pipefail -c",
+    "-c -o pipefail",
+    "--rcfile /dev/null +x -lc",
+    "-O extglob -c --",
+];
 
 /// The commands that write `name`, in each quoting at each position.
 fn written(name: &str) -> Vec<String> {
