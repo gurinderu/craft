@@ -205,3 +205,25 @@ fn every_command_given_the_engines_arguments_is_judged_before_it_runs() {
 fn run_dir_made(home: &Path) -> bool {
     home.join("run").exists()
 }
+
+#[test]
+fn a_refusal_quoting_the_callers_text_reaches_neither_the_driver_nor_the_terminal_as_an_escape() {
+    let home = tempfile::tempdir().unwrap();
+    let args = serde_json::json!({ "zz\u{1b}[31m\u{7}": 1 }).to_string();
+    for kind in ["review", "triage", "audit"] {
+        let out = craft(home.path(), &[kind, "start", "--engine-args", "-"], &args);
+        assert_eq!(out.status.code(), Some(2), "{kind}");
+        let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let why = printed["refused"][0]["why"].as_str().unwrap();
+        assert!(
+            why.contains("`zz`"),
+            "{kind}: the name, its escape dropped: {why:?}"
+        );
+        assert!(!why.chars().any(char::is_control), "{kind}: {why:?}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            !stderr.trim_end().chars().any(char::is_control),
+            "{kind}: {stderr:?}"
+        );
+    }
+}

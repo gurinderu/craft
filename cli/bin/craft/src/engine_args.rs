@@ -63,17 +63,31 @@ pub(crate) fn judged(
     }
 }
 
-/// The refusals as the driver reads them: one JSON line on stdout.
+/// Each refusal's reason as one plain line ([`craft_review::plain::line`]): a reason quotes what
+/// the caller gave — an argument's name or value —, which reaches neither the driver nor a terminal
+/// as an escape.
+fn plain(refused: &[Refusal]) -> Vec<Refusal> {
+    refused
+        .iter()
+        .map(|r| Refusal {
+            why: craft_review::plain::line(&r.why),
+            class: r.class.clone(),
+        })
+        .collect()
+}
+
+/// The refusals as the driver reads them: one JSON line on stdout, each reason plain.
 fn printed(refused: &[Refusal]) -> Result<()> {
     crate::printed::write_line(
         &mut std::io::stdout().lock(),
-        &json!({ "refused": refused }),
+        &json!({ "refused": plain(refused) }),
     )
 }
 
 /// The refusal printed as the driver reads it, its reasons on stderr, and its exit.
 fn refuse(refused: &[Refusal]) -> Result<ExitCode> {
     printed(refused)?;
+    let refused = plain(refused);
     let why: Vec<&str> = refused.iter().map(|r| r.why.as_str()).collect();
     #[expect(
         clippy::print_stderr,
