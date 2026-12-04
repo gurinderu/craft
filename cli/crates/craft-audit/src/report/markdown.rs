@@ -148,8 +148,9 @@ pub fn markdown(
         out.push('\n');
     }
     out.push_str(&format!("## Verdict\n\n**{}**\n\n", sum.verdict));
+    // The gate's line says what its tools said: plain on the report.
     if let Some(line) = &sum.gate.line {
-        out.push_str(&format!("{line}\n\n"));
+        out.push_str(&format!("{}\n\n", craft_review::plain::plain(line)));
     }
     out.push_str(&coverage(dir, s, sum));
     out.push_str(&dimensions(dir, s, sum));
