@@ -544,7 +544,8 @@ export function askedRecover({ calls }) {
  */
 function commandFlags(calls, label, sub) {
   const call = [...calls].reverse().find(c => (typeof label === 'string' ? c.label === label : label.test(c.label)))
-  const line = call?.prompt.split('\n').find(l => new RegExp(` ${sub}( |$)`).test(l))
+  // ` <sub>` followed by a space or the line's end.
+  const line = call?.prompt.split('\n').find(l => `${l} `.includes(` ${sub} `))
   if (!line) return null
   const words = shellWords(line)
   const at = words.indexOf(sub)
