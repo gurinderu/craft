@@ -290,11 +290,11 @@ fn a_refused_repo_holding_a_c1_csi_or_a_bidi_override_reaches_neither_stdout_nor
     }
 }
 
-/// An error the binary raises is one stderr line: a path it quotes forges no line of its own — no
-/// `craft: ` line, no `{` line a reader of `--events json` takes for an event —, and a control
-/// character in it is shown escaped, never cutting the cause that follows.
+/// An error the binary raises forges no stderr line: a line break in a path it quotes starts an
+/// indented line, never a `craft: ` line nor a `{` line a reader of `--events json` takes for an
+/// event, and a control character in it is shown escaped, never cutting the cause that follows.
 #[test]
-fn an_error_quoting_a_path_is_one_stderr_line_with_its_cause_whole() {
+fn an_error_quoting_a_path_forges_no_stderr_line_and_keeps_its_cause_whole() {
     let home = tempfile::tempdir().unwrap();
     let h = home.path();
     for (path, after) in [
@@ -317,11 +317,16 @@ fn an_error_quoting_a_path_is_one_stderr_line_with_its_cause_whole() {
         let out = craft(h, &argv, "");
         let stderr = String::from_utf8(out.stderr).unwrap();
         assert_eq!(out.status.code(), Some(2), "{path:?}: {stderr}");
-        assert_eq!(stderr.lines().count(), 1, "{path:?}: one line: {stderr:?}");
         assert!(
             stderr.starts_with("craft: reading the repository /nope/a"),
             "{path:?}: {stderr:?}"
         );
+        for line in stderr.lines().skip(1) {
+            assert!(
+                line.starts_with("  "),
+                "{path:?}: a line of its own: {line:?}"
+            );
+        }
         assert!(
             stderr.contains(after),
             "{path:?}: what follows survives: {stderr:?}"
@@ -331,7 +336,10 @@ fn an_error_quoting_a_path_is_one_stderr_line_with_its_cause_whole() {
             "{path:?}: the cause survives: {stderr:?}"
         );
         assert!(
-            !stderr.trim_end().chars().any(char::is_control),
+            !stderr
+                .trim_end()
+                .chars()
+                .any(|c| c.is_control() && c != '\n'),
             "{path:?}: {stderr:?}"
         );
     }

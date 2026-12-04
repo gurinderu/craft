@@ -294,15 +294,16 @@ fn report(outcome: anyhow::Result<ExitCode>) -> ExitCode {
     match outcome {
         Ok(code) => code,
         Err(e) => {
-            // One line, whatever the error quotes — a path, an argument, a tool's output —: a
-            // line break in it forges no line (`craft: …`, or a `{` an events reader takes for an
-            // event), and a control or reordering character is shown escaped, never reaching the
-            // terminal nor cutting what follows ([`craft_review::plain::escaped_line`]).
+            // Whatever the error quotes — a path, an argument, a tool's output —, no line of it
+            // passes for a line of its own (`craft: …`, or a `{` an events reader takes for an
+            // event): each line after the first is indented, and a control or reordering
+            // character is shown escaped, never reaching the terminal nor cutting what follows
+            // ([`craft_review::plain::escaped_lines`]).
             #[expect(clippy::print_stderr, reason = "the top-level error report of a CLI")]
             {
                 eprintln!(
                     "craft: {}",
-                    craft_review::plain::escaped_line(&format!("{e:#}"))
+                    craft_review::plain::escaped_lines(&format!("{e:#}"))
                 );
             }
             // A refused argument exits as clap's own usage errors do, so a host tells it from a

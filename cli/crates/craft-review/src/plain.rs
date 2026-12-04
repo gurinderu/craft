@@ -60,6 +60,18 @@ pub fn escaped_line(text: &str) -> String {
     out.js_split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// `text` line by line as [`escaped_line`] shows each, its own line breaks kept — a list an error
+/// spells over several lines — and every line after the first indented by two spaces: no line
+/// that follows can pass for one of its own, a `craft: ` report or a `{` an events reader takes
+/// for an event.
+#[must_use]
+pub fn escaped_lines(text: &str) -> String {
+    text.split('\n')
+        .map(escaped_line)
+        .collect::<Vec<_>>()
+        .join("\n  ")
+}
+
 /// `text` with its escape sequences and control characters dropped, and the characters
 /// [`invisible`] names — a whitespace control (a tab, a newline) read as a space.
 #[must_use]

@@ -1,4 +1,4 @@
-use super::{block, escaped_line, line, lines, plain, shown};
+use super::{block, escaped_line, escaped_lines, line, lines, plain, shown};
 
 /// A control sequence — colour, cursor, a clear screen, the C1 form — leaves nothing behind.
 #[test]
@@ -172,4 +172,13 @@ fn an_escaped_line_folds_its_breaks_and_shows_what_it_hides_without_cutting_what
         "é 😀 \u{200d}",
         "text it needs stands"
     );
+}
+
+#[test]
+fn escaped_lines_keep_each_break_and_indent_every_line_that_follows() {
+    assert_eq!(
+        escaped_lines("engines:\n- a r1\n{\"type\":\"result\"}\ncraft: x\u{9d}y"),
+        "engines:\n  - a r1\n  {\"type\":\"result\"}\n  craft: x\\u009dy"
+    );
+    assert_eq!(escaped_lines("one"), "one");
 }
