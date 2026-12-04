@@ -3,7 +3,8 @@
 //! definitions directly under `.claude/agents` at the top of the project the session runs in — read
 //! by the binary itself, where the engine asks an agent to list them — kept when their description
 //! says they review or audit, names no editing duty, they are not craft's own, and they hold no
-//! edit tool. Only on that project: a reviewed repository of another git common dir runs none.
+//! edit tool, nor does another file of their name (realm @nick/craft, node #844). Only on that
+//! project: a reviewed repository of another git common dir runs none.
 
 use craft_store::js::JsStr;
 use std::path::{Path, PathBuf};
@@ -46,16 +47,36 @@ const EDIT_OBJECTS: &[&str] = &[
 ];
 const EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
-/// The session project's reviewing agents for a review of `repo`, and what discovery read when it
-/// chose none.
-#[must_use]
-pub fn discover(session: &Path, repo: &Path) -> (Vec<String>, String) {
+/// The agent definitions the session's project declares directly under `.claude/agents`, for a
+/// review of `repo`; none read when `repo` is not that project.
+pub(crate) fn declared(session: &Path, repo: &Path) -> Option<Vec<Definition>> {
     if !applies(session, repo) {
-        return (Vec::new(), DISCOVERY_SKIPPED.into());
+        return None;
     }
     let root = git::toplevel(session).unwrap_or_else(|_| session.to_path_buf());
-    let defs = read_definitions(&root.join(".claude").join("agents"));
-    let agents = pick_reviewers(&defs);
+    Some(read_definitions(&root.join(".claude").join("agents")))
+}
+
+/// What discovery chose among the session project's agents.
+#[derive(Debug, Default)]
+pub(crate) struct Chosen {
+    /// The reviewing agents it picked.
+    pub agents: Vec<String>,
+    /// What it read, said when it picked none.
+    pub read: String,
+    /// Those it would have picked but for another agent file of their name that can edit.
+    pub editing: Vec<String>,
+}
+
+/// The reviewing agents discovery chooses among `declared`, and what it read when it chose none.
+pub(crate) fn chosen(declared: Option<&[Definition]>) -> Chosen {
+    let Some(defs) = declared else {
+        return Chosen {
+            read: DISCOVERY_SKIPPED.into(),
+            ..Chosen::default()
+        };
+    };
+    let (agents, editing) = reviewers(defs);
     let read = if defs.is_empty() {
         "the session's project declares no agent under .claude/agents".to_owned()
     } else {
@@ -64,7 +85,11 @@ pub fn discover(session: &Path, repo: &Path) -> (Vec<String>, String) {
             defs.len()
         )
     };
-    (agents, read)
+    Chosen {
+        agents,
+        read,
+        editing,
+    }
 }
 
 /// Whether `repo` is the session's project: the same directory, or one git common dir.
@@ -80,22 +105,46 @@ fn applies(session: &Path, repo: &Path) -> bool {
     }
 }
 
-/// The agents among `defs` that review and do not edit, each once.
+/// The agents among `defs` that review and do not edit, each once: none of whose name another
+/// file can edit ([`name_edits`]).
 #[must_use]
 pub fn pick_reviewers(defs: &[Definition]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for d in defs {
-        let duty = unnegated(&d.description);
-        let picked = agent_type_form(&d.name)
-            && !d.name.to_lowercase().starts_with("craft:")
-            && has_word(&duty, REVIEW_WORDS)
-            && !edits(&duty)
-            && !may_edit(&d.tools, &d.disallowed);
-        if picked && !out.contains(&d.name) {
+    reviewers(defs).0
+}
+
+/// The agents among `defs` whose file reviews and does not edit, each once: those no file of that
+/// name can edit, then those one can.
+fn reviewers(defs: &[Definition]) -> (Vec<String>, Vec<String>) {
+    let (mut picked, mut editing) = (Vec::new(), Vec::new());
+    for d in defs.iter().filter(|d| reviews(d)) {
+        let out = if name_edits(defs, &d.name) {
+            &mut editing
+        } else {
+            &mut picked
+        };
+        if !out.contains(&d.name) {
             out.push(d.name.clone());
         }
     }
-    out
+    (picked, editing)
+}
+
+/// Whether the file `d` describes a reviewer that does not edit and holds no edit tool.
+fn reviews(d: &Definition) -> bool {
+    let duty = unnegated(&d.description);
+    agent_type_form(&d.name)
+        && !d.name.to_lowercase().starts_with("craft:")
+        && has_word(&duty, REVIEW_WORDS)
+        && !edits(&duty)
+        && !may_edit(&d.tools, &d.disallowed)
+}
+
+/// Whether an agent file among `defs` that names `name` can edit: which of two files of one name
+/// the host runs is not known, so one is enough to keep the name from running as a reviewer
+/// (realm @nick/craft, node #844).
+pub(crate) fn name_edits(defs: &[Definition], name: &str) -> bool {
+    defs.iter()
+        .any(|d| d.name == name && may_edit(&d.tools, &d.disallowed))
 }
 
 /// The words of `s`, lower-cased, as `\b` bounds them: runs of letters, digits and `_`.

@@ -10,6 +10,12 @@ static LINE_BREAK: Re = Re::new(|| compile(r"\r?\n"));
 static FOLDED: Re = Re::new(|| compile(r"^[>|][+-]?$"));
 static CLAUSE_END: Re = Re::new(|| compile(r"[.;][{S}]|[{S}][—–-][{S}]"));
 static REVIEW_LEAD: Re = Re::new(|| compile(r"(?i){B}review"));
+// A word that makes an agent a fixer of what a review found, not a reviewer.
+static FIX_WORD: Re = Re::new(|| {
+    compile(
+        r"(?i){B}(?:fix(?:e[dsr]|ers|ing)?|appl(?:y|ie[dsr]|iers|ying)|address(?:e[dsr]|ers|ing)?){B}",
+    )
+});
 
 /// One field: a folded or literal value (`>` or `|`), or an empty one, takes its indented lines;
 /// a value in matching quotes loses them; a field the frontmatter lacks is `""`.
@@ -58,12 +64,21 @@ pub fn read(text: &str) -> (String, String) {
 }
 
 /// Whether an agent is a reviewer: its name says review, or the first clause of its description
-/// does — up to the first `.`, `;` or dash, so a later "Not for … review" does not make one.
+/// does — up to the first `.`, `;` or dash, so a later "Not for … review" does not make one —, and
+/// neither says fix, apply or address, which make a fixer of review findings (`review-fixer`).
 pub fn is_reviewer(name: &str, description: &str) -> bool {
     let lead = CLAUSE_END
         .get()
         .and_then(|r| r.find(description))
         .and_then(|m| description.get(..m.start()))
         .unwrap_or(description);
-    name.to_ascii_lowercase().contains("review") || REVIEW_LEAD.is_match(&js::ascii_case(lead))
+    let lead = js::ascii_case(lead);
+    // `_` is a word character to `\b`: a name's words split on it as on `-`.
+    let words = name.replace('_', " ");
+    let fixer = FIX_WORD.is_match(&js::ascii_case(&words)) || FIX_WORD.is_match(&lead);
+    !fixer && (name.to_ascii_lowercase().contains("review") || REVIEW_LEAD.is_match(&lead))
 }
+
+#[cfg(test)]
+#[path = "frontmatter_tests.rs"]
+mod tests;

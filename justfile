@@ -75,6 +75,10 @@ check-js-boundary:
     cd cli && cargo xtask check-js-boundary
 
 [group('gate')]
+check-js-scope:
+    cd cli && cargo xtask check-js-scope
+
+[group('gate')]
 check-delivery-parity:
     cd cli && cargo xtask check-delivery-parity
 

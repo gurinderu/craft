@@ -3,8 +3,9 @@
 //! with npm's Arborist and scripts off, and refuses one whose package.json has a `prepare` script — the repository
 //! root has one — so each release lays out a tree of its own with a package.json and no scripts. The tree keeps the
 //! checkout's relative layout (integrations/opencode/plugin/…, integrations/shared/…, skills/…), so the plugin's
-//! `../../shared/` imports and the craft binary's `plugin_path` lookups resolve in it as they do in a checkout. 1.x
-//! keeps install.sh (#497, #498).
+//! `../../shared/` imports and the craft binary's `plugin_path` lookups resolve in it as they do in a checkout; only
+//! OpenCode's own skills (`files::OWN_SKILLS`) are laid at `skills/<name>/` in place of the checkout's of that name
+//! (#854). 1.x keeps install.sh (#497, #498).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -16,9 +17,8 @@ use serde::Serialize;
 use super::inputs::{checkout_of, contained, copy_dereferenced};
 
 mod files;
-mod imports;
 
-pub use files::package_files;
+pub use files::{SKIPPED_SKILLS, host_markdown, own_skills, package_files, source_of};
 
 pub const TAG_PREFIX: &str = "opencode-v";
 /// The plugin reads this name in the package root to know it runs from the package (plugin/package-content.ts).
@@ -26,6 +26,17 @@ pub const PACKAGE_NAME: &str = "craft-opencode";
 const PLUGIN: &str = "integrations/opencode/plugin";
 const SERVER: &str = "./integrations/opencode/plugin/index.ts";
 const TUI: &str = "./integrations/opencode/plugin/tui/tui.mjs";
+/// The entry older skills ran with node, kept in the package for one release though no Markdown names it any more.
+const KEPT_STUB: &str = "integrations/shared/engine-source-map.mjs";
+
+/// What the package loads without an import, relative to the checkout: its two exports and the stub it keeps.
+pub fn entries() -> [&'static str; 3] {
+    [
+        SERVER.trim_start_matches("./"),
+        TUI.trim_start_matches("./"),
+        KEPT_STUB,
+    ]
+}
 
 #[derive(Serialize)]
 struct Exports {
@@ -98,12 +109,13 @@ pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
 
 fn write_package(root: &Path, out: &Path, files: &[String]) -> Result<(), String> {
     let checkout = checkout_of(root)?;
+    let own = own_skills(root)?;
     for file in files {
         let to = out.join(file);
         if let Some(dir) = to.parent() {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        copy_dereferenced(&checkout, &root.join(file), &to)?;
+        copy_dereferenced(&checkout, &root.join(source_of(&own, file)), &to)?;
     }
     let json = package_json(files, &release_version(root)?)?;
     let at = out.join("package.json");

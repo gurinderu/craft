@@ -8,9 +8,10 @@
 use serde_json::Value;
 
 use super::{Chain, Fate};
-use crate::absorbed::base_why;
+use crate::absorbed::{REOPENED, base_why};
 use crate::agent::Model;
 use crate::content::{self, ContentError};
+use crate::memory::SKIPPED;
 use crate::prompts::{self, PromptContext};
 use crate::state::{Task, TaskKind, TaskState};
 
@@ -59,11 +60,17 @@ pub(super) fn judge(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
                 t.error.as_deref().unwrap_or("no answer")
             )),
             Some(true) => {
-                p.row.why = format!(
-                    "{} (reopened: dismissed as {}, but the code around it changed — re-verify the justification)",
-                    base_why(&p.row.why),
-                    p.row.disposition
-                );
+                // A record set it aside before any verifier judged it: its verifier is shown no
+                // record's text, so it is told to judge the finding, not a justification.
+                let why = if p.row.tier == SKIPPED {
+                    "set aside by the project memory before any verifier judged it, but the code around it changed — verify the finding afresh".to_owned()
+                } else {
+                    format!(
+                        "dismissed as {}, but the code around it changed — re-verify the justification",
+                        p.row.disposition
+                    )
+                };
+                p.row.why = format!("{}{REOPENED}{why})", base_why(&p.row.why));
                 p.row.disposition = "open".into();
                 p.fate = Fate::StillOpen;
             }

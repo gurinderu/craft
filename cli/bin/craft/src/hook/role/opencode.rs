@@ -11,6 +11,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::brief::brief_of;
 use super::entry::{event, field, has};
 use super::heard::said_in_session;
 use super::js::{Re, compile};
@@ -24,7 +25,7 @@ const EVENT: &str = "chat.message";
 static WAKE: Re = Re::new(|| compile(r"(?i)^[{S}]*\[iskron\]"));
 
 /// A main session's message: silent and unlogged on a prompt of no class or an Iskron wake-up;
-/// otherwise the text of its class, once per class and session until a compaction, the reminder
+/// otherwise the text, the same for every class, once per session until a compaction, the reminder
 /// for a later prompt in another script beside a sign of PR or review work.
 fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
     if WAKE.is_match(prompt) {
@@ -37,7 +38,7 @@ fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
     let mut entry = base.clone();
     entry.kind = Some(kind.name().to_owned());
     let repeat = if entry.spoke {
-        repeat_of(&ctx.logged(), session, false, kind, prompt)
+        repeat_of(&ctx.logged(), session, kind, prompt)
     } else {
         None
     };
@@ -52,7 +53,7 @@ fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
     }
     Run {
         stdout: if entry.spoke {
-            text_opencode::prompt(kind)
+            text_opencode::prompt()
         } else {
             String::new()
         },
@@ -62,7 +63,7 @@ fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
 
 /// A subagent's first message: it speaks in a repo where the start hook would, when the brief asks
 /// for review work or its parent heard the prompt lines, never to craft's own agents (unlogged);
-/// logged under the parent session with the agent.
+/// logged under the parent session with the agent. It says the line for the brief (`brief_of`).
 fn subagent_message(prompt: &str, parent: &str, agent: &str, cwd: &Path, ctx: &Ctx) -> Run {
     if craft_agent(agent) {
         return Run::default();
@@ -81,7 +82,7 @@ fn subagent_message(prompt: &str, parent: &str, agent: &str, cwd: &Path, ctx: &C
         return Run::default();
     }
     Run {
-        stdout: text_opencode::subagent(),
+        stdout: text_opencode::subagent(brief_of(prompt)),
         entry: Some(entry),
     }
 }
@@ -109,7 +110,7 @@ pub fn message(input: &str, ctx: &Ctx) -> Run {
 pub fn compacted(input: &str, ctx: &Ctx) -> Run {
     let fields = fields(input);
     let session = text_of(&fields, "session");
-    if !said_in_session(&ctx.logged(), session, None) {
+    if !said_in_session(&ctx.logged(), session) {
         return Run::default();
     }
     let bare = Ctx {

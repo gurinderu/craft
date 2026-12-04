@@ -1,7 +1,7 @@
 //! What the `PreToolUse` hook on the Agent tool says when the main session dispatches the repo's
 //! own reviewer (realm @nick/craft, node #417; one engine for any language: #420): the repo's
-//! reviewer stands, and the same range also goes through craft's review engine in the main
-//! session — a subagent has no Workflow tool (#262). The dispatch is never blocked: the context
+//! reviewer stands, and the same range also goes through craft's review in the main session, as
+//! craft's entry skill says (#854) — a subagent has no Workflow tool (#262). The dispatch is never blocked: the context
 //! reaches the model after the tool result (#289), which for a background reviewer is at once. The
 //! lines are a rule: said once per session and variant until a compact or clear (#288).
 
@@ -18,7 +18,7 @@ const EVENT: &str = "PreToolUse";
 
 /// The repo's own agent dispatched as `kind` (by its frontmatter name, else its file name): its
 /// file and whether it is a reviewer.
-fn project_agent(root: &Path, kind: &str) -> Option<(String, bool)> {
+pub fn project_agent(root: &Path, kind: &str) -> Option<(String, bool)> {
     for file in declared::read(root, Harness::ClaudeCode).agents {
         let Ok(bytes) = std::fs::read(root.join(&file)) else {
             continue;
@@ -38,24 +38,17 @@ fn project_agent(root: &Path, kind: &str) -> Option<(String, bool)> {
     None
 }
 
-/// The lines for a dispatch of the repo's reviewer `kind` (from `file`).
-fn said(kind: &str, file: &str, background: bool, ctx: &Ctx) -> String {
+/// The lines for a dispatch of the repo's reviewer `kind` (from `file`): they name craft's entry
+/// skill, which says how craft's review runs beside it (realm @nick/craft, node #854).
+fn said(kind: &str, file: &str, background: bool) -> String {
     let when = if background {
-        "it runs in the background, so launch the engine now, in parallel, not after it returns"
+        "it runs in the background, so load the craft:craft skill with the Skill tool now, in parallel, not after it returns"
     } else {
-        "launch the engine now, on the range the reviewer was given"
+        "load the craft:craft skill with the Skill tool now"
     };
-    let cli = Path::new(ctx.var("CLAUDE_PLUGIN_ROOT"))
-        .join("integrations/shared")
-        .join("craft-cli.sh");
     [
         format!(
-            "craft: {kind} is this repo's own reviewer ({file}); it and the repo's rules stand. The same diff range also goes through craft's review engine here in the main session (Workflow tool; never a subagent, which has none): the craft:review workflow {{ base: <the same base>, fresh: true, fullEvery: 0 }} on any language (each changed file under its profile, in one run; add delta: true when that range is only the fix commits since an earlier review, so a clean run does not approve), on the branch the reviewer reviews — {when}."
-        ),
-        "craft: when that branch lives in another checkout or worktree than this session's directory, add repo: \"<that checkout's absolute path>\" to the engine's arguments; without it the engine reviews this directory.".to_owned(),
-        format!(
-            "craft: when both are back, fold the engine's findings into {kind}'s verdict under the repo's own rules: a Medium-or-higher finding from either side stays open until it is closed. Once the engine run has ended: sh \"{}\" runs enrich-cost --run-id <wf_…> (best-effort).",
-            cli.display()
+            "craft: {kind} is this repo's own reviewer ({file}); it and the repo's rules stand. The same diff range also goes through craft's review here in the main session: {when}, and follow it."
         ),
         "craft: to silence this, set CRAFT_ROLE_HOOK=0 or add a line `craft-role-hook: off` to AGENTS.md or CLAUDE.md.".to_owned(),
     ]
@@ -119,7 +112,7 @@ pub fn run(input: &str, ctx: &Ctx) -> Run {
         };
     }
     Run {
-        stdout: context(EVENT, &said(kind, &file, background, ctx)),
+        stdout: context(EVENT, &said(kind, &file, background)),
         entry: Some(line),
     }
 }

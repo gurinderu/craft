@@ -38,7 +38,7 @@ pub(super) use section::section;
 use verdicts::read;
 
 /// Whether a finding is Critical, which no rule covers.
-fn is_critical(f: &Value) -> bool {
+pub(super) fn is_critical(f: &Value) -> bool {
     crate::js::text(f.get("severity"))
         .js_trim()
         .eq_ignore_ascii_case("critical")
@@ -46,7 +46,7 @@ fn is_critical(f: &Value) -> bool {
 
 /// Whether rule `r` may cover `f`: its file inside the rule's scope, and, when the rule names a
 /// lens, raised by it (`ruleCandidate`).
-fn candidate(f: &Value, r: &PriorDecision) -> bool {
+pub(super) fn candidate(f: &Value, r: &PriorDecision) -> bool {
     let file = crate::js::text(f.get("file"));
     if r.kind != RecordKind::Rule || !in_scope(&file, &r.scope) {
         return false;
@@ -89,6 +89,21 @@ impl Pairs {
     }
 }
 
+/// The rules among `records` in force, and those another record supersedes or answers, which
+/// apply to nothing (`activeRules`).
+pub(super) fn active(records: &[PriorDecision]) -> (Vec<&PriorDecision>, Vec<&PriorDecision>) {
+    let replaced: BTreeSet<&String> = records.iter().flat_map(|d| &d.supersedes).collect();
+    let (gone, rules): (Vec<&PriorDecision>, Vec<&PriorDecision>) = records
+        .iter()
+        .filter(|d| d.kind == RecordKind::Rule)
+        .partition(|d| {
+            std::iter::once(&d.id)
+                .chain(&d.stores)
+                .any(|id| replaced.contains(id))
+        });
+    (rules, gone)
+}
+
 impl Pairs {
     /// The rules among `records` that apply — those another record supersedes or answers do not
     /// (`activeRules`) — and their pairs with `findings`: findings a rule can cover, a High
@@ -96,15 +111,7 @@ impl Pairs {
     /// Past the bound the pairs of findings on the reviewed `focus` paths go first, then each
     /// finding's first rule before any finding's second ([`bounds::spread`]).
     pub(super) fn new(findings: &[Value], records: &[PriorDecision], focus: &[String]) -> Self {
-        let replaced: BTreeSet<&String> = records.iter().flat_map(|d| &d.supersedes).collect();
-        let (gone, rules): (Vec<&PriorDecision>, Vec<&PriorDecision>) = records
-            .iter()
-            .filter(|d| d.kind == RecordKind::Rule)
-            .partition(|d| {
-                std::iter::once(&d.id)
-                    .chain(&d.stores)
-                    .any(|id| replaced.contains(id))
-            });
+        let (rules, gone) = active(records);
         let rules: Vec<PriorDecision> = rules.into_iter().cloned().collect();
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         for (fi, f) in findings.iter().enumerate() {
@@ -261,6 +268,11 @@ pub(super) fn apply(
 
 /// `f` covered by rule `d`, the judge's `why` its match, its mark appended to its field `key`.
 fn covered(f: &Value, d: &PriorDecision, why: &str, key: &str) -> Value {
+    covered_as(f, d, &format!("covered by judge: {why}"), key)
+}
+
+/// `f` covered by rule `d` as `how` says, its mark appended to its field `key`.
+pub(super) fn covered_as(f: &Value, d: &PriorDecision, how: &str, key: &str) -> Value {
     let tier = f
         .get("tier")
         .and_then(Value::as_str)
@@ -274,10 +286,7 @@ fn covered(f: &Value, d: &PriorDecision, why: &str, key: &str) -> Value {
             ("priorTier", Value::from(tier)),
             ("priorDecision", Value::from(d.id.as_str())),
             ("priorKind", Value::from("rule")),
-            (
-                "priorMatch",
-                Value::from(format!("covered by judge: {why}")),
-            ),
+            ("priorMatch", Value::from(how)),
             ("ruleTitle", Value::from(d.title.as_str())),
         ],
     )

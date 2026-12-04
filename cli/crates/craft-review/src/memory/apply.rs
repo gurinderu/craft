@@ -29,7 +29,8 @@ mod section;
 pub(super) use prepare::{Prepared, prepare, prepare_asked};
 
 pub(super) use mark::noted;
-use mark::{reraise_reason, reraised_note, set_aside};
+use mark::reraised_note;
+pub(super) use mark::{reraise_reason, set_aside};
 pub(super) use section::{refused_section, section};
 
 /// What the scope check observed: the records whose scope is unchanged since their anchor, those

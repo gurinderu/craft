@@ -117,7 +117,8 @@ and a draft issue about craft itself, sent only if you choose.
 
 | | Claude Code | OpenCode | Codex | pi |
 |---|---|---|---|---|
-| Skills | all | all but `codex-review` | all | `craft-review` only |
+| Skills | all | all but `codex-review` | all | `craft` and `craft-review` only |
+| Entry skill `craft` — where each kind of review work goes | Claude Code's routes | OpenCode's routes | Codex's routes | pi's routes |
 | Diff review | yes | yes | yes — new, not yet observed in a real session | yes — observed from a checkout, not yet as an installed package |
 | `triage-findings` workflow | yes | yes (`/triage-findings`, the binary's) — new, not yet observed in a real session | no | no |
 | `audit` workflow (the whole project) | yes — new, not yet observed in a real session | yes (`/audit`, the binary's) — new, not yet observed in a real session | no | no |
@@ -206,7 +207,11 @@ verified) and crate decomposition. Three of them are given what `codebase-memory
 project when it answers, indexed as the review indexes it. A dimension that did not run — a tool it needs
 missing, an answer naming no evidence, an agent that died — is named NOT RUN in the report and holds a
 clean verdict at Warning until a continuation runs it; `--no-dimensions` runs none and the report names
-them skipped. Progress goes to
+them skipped. A finding resting only on a broken form rule the repository writes down (file or
+function size, layout, naming, style) is at most Medium — no change brought it — so alone it never
+blocks; any other written rule is judged as the review judges it. A finding placed on a file under
+none of the `--path`s stays in the report, marked outside the requested scope with why, and is
+judged as one inside them: Medium and above verified, all counted in the verdict as usual. Progress goes to
 stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
 findings left unjudged and unverified Low and Info findings. The command writes the report and
 its run record; it posts nothing. It exits 0 only when the audit read every file and judged
@@ -232,7 +237,9 @@ beside the lens rounds, for up to 10 minutes. A suite with side effects (a datab
 then too. The reviewer's profile turns this off or bounds it: ask the `craft:review-init` skill to turn the mutants
 off or give them a budget, and it writes the `[mutants]` section of `~/.craft/projects/<id>/review.toml` while
 keeping the rest. Do not run `craft init --write --mutants off` alone: a write rebuilds the whole profile from the
-flags it is given, so it would drop your integration points, CI map and lenses. For a branch you do not trust, pass `gate=false`
+flags it is given, so it would drop your integration points, CI map and lenses (an allowed list of lenses, the
+`[allowed]` section, is the one part a write keeps unless it names it; a craft binary older than the release that
+brought the list ignores it and chooses the lenses as without one). For a branch you do not trust, pass `gate=false`
 (`--no-gate` on the command line): it turns off both.
 
 On pi and OpenCode that is not enough. pi has no sandbox: a review task's shell runs with your permissions, so
@@ -248,8 +255,9 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
 - **Skills** — Rust (testing, errors, ownership, concurrency, traits, performance, unsafe, architecture, security
   and the domains: web, CLI, fintech, cloud-native, embedded, ML), Nix (flakes, packaging, dev shells, NixOS), the
   review rubrics and rules, backward compatibility, controller races, project memory.
-- **Hooks** — in a repository that declares its own agent roles or review rules, craft tells the session how those
-  run with craft's tools; these are silent elsewhere and off with `CRAFT_ROLE_HOOK=0`. One more hook speaks in any
+- **Hooks** — in a repository that declares its own agent roles or review rules, craft tells the session to load its
+  entry skill, `craft`, for a review, review findings, PR comments or an audit, and gives a subagent the line for its
+  own brief; the rules themselves live in the skills. These are silent elsewhere and off with `CRAFT_ROLE_HOOK=0`. One more hook speaks in any
   repository and has no switch: after `gh pr create` in Claude Code it warns when the new PR has no finished full
   craft review. In a repository with roles or rules, a hook refuses — the command does not run — a command that
   replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) while the PR's head

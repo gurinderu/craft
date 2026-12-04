@@ -80,6 +80,8 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
             let memory = &run.memory;
             let released = rereview::hold_deferrals(&mut run.chain, &|row| memory.holds(row));
             run.notes.extend(released);
+            let covered = run.memory.hold_covered(&mut run.chain);
+            run.notes.extend(covered);
             // A run that ended before its scouts (a red gate) plans no lens; its priors are
             // still adjudicated.
             if run.exit.is_none() {
@@ -113,7 +115,8 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
                 &profiles,
             ));
             let first = run.tracks.first().map(|t| t.profile.clone());
-            extra::take(&mut run.extra, &run.tasks, first.as_deref().unwrap_or(""));
+            let first = first.as_deref().unwrap_or("");
+            extra::take(&mut run.extra, &run.tasks, first, &run.watch.said);
             units::keep_questions(run);
             let added = run.rounds.absorb(&run.tasks);
             for (t, p) in run
@@ -202,7 +205,10 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
         let scout = task
             .filter(|t| t.state == TaskState::Answered)
             .and_then(|t| t.answer.as_ref());
-        if scout.is_none() {
+        // A part the reviewer's allowed list names no lens of was given no scout (realm
+        // @nick/craft, node #844): its gap says so.
+        let unscouted = crate::composition::allow::names_none(run.context.allowed.as_ref(), p);
+        if scout.is_none() && !unscouted {
             run.not_run.push(format!(
                 "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds — 3 when its counted lines make it large), not a scouted one ({})",
                 p.id,
@@ -226,14 +232,11 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
             changed_lines: track.changed_lines,
             project: &run.context.project,
         }));
-        if let Some(plan) = track.plan.as_mut() {
-            let mut asked = crate::optional::bought(p, &run.optional);
-            if run.context.strict {
-                asked.push("maintainability".into());
-            }
-            let gave_way = crate::composition::hold(plan, &run.context.composition, &p.id, &asked);
-            run.notes.extend(gave_way);
-        }
+        let units = run.units.track(&p.id).is_some_and(|u| !u.units.is_empty());
+        let (gave_way, gap) =
+            crate::composition::plan_of(track, p, &run.context, (&run.optional, units));
+        run.notes.extend(gave_way);
+        run.capped.extend(gap);
     }
     // A lens the plan would run that could not look is a coverage gap, named once, under Not run;
     // one no plan picked leaves none.
@@ -256,6 +259,15 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
 /// Hands out the next lens round, of every track still live; after the last, ends the rounds.
 fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
     if !run.tracks.iter().any(state::Track::live) {
+        // None left to run is reached with no task: a round of none would never settle.
+        if extra::alone(run) {
+            let tasks = extra::tasks(run)?;
+            if !tasks.is_empty() {
+                run.tasks = tasks;
+                run.phase = Phase::Lenses;
+                return Ok(());
+            }
+        }
         return end_rounds(dir, run, profiles);
     }
     run.rounds.round += 1;
@@ -344,12 +356,22 @@ fn join_mutants(run: &mut RunState) {
 
 /// The pool to the dedup; an empty one straight to the critic.
 fn to_pool(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
+    // A reopened prior no verifier judged joins the pool, unless the run ended before any lens —
+    // no coverage or a red gate (realm @nick/craft, node #847): then it is carried, out of the
+    // verdict, to a round that verifies.
+    let mut reopened = Vec::new();
+    if run.exit.is_none() {
+        let note;
+        (reopened, note) = rereview::reverify(&mut run.chain);
+        run.notes.extend(note);
+    }
     // Nothing to verify: the critic is still asked whether a lens that did not run should have.
-    if run.rounds.pool.is_empty() {
+    if run.rounds.pool.is_empty() && reopened.is_empty() {
         run.telemetry.nothing_pooled();
         return critic::ask(dir, run);
     }
-    let pool = run.rounds.pool.clone();
+    let mut pool = run.rounds.pool.clone();
+    pool.extend(reopened);
     to_dedup(dir, run, profiles, &pool)
 }
 
@@ -401,12 +423,15 @@ fn dedup_answered(run: &mut RunState) {
 }
 
 /// Moves each finding whose line is past its file's end to its symbol's one line (realm
-/// @nick/craft, node #547), then hands the pool to its verifiers, or ends the run when none is to
-/// be spent.
+/// @nick/craft, node #547), sets aside what the memory answers with no model call (node #847),
+/// then hands the pool to its verifiers, or ends the run when none is to be spent. The yield counts
+/// only what goes on to them: a set-aside finding is never settled, so it would add to a lens's
+/// unique findings and never to its confirmed ones.
 fn start_verify(dir: &Path, run: &mut RunState) -> Result<(), Error> {
-    run.telemetry.deduped(&run.findings);
     let moved = anchor::reanchor(run);
     run.notes.extend(moved);
+    memory::before_verify(run);
+    run.telemetry.deduped(&run.findings);
     run.notes.extend(verify::skipped_note(run));
     let mut tasks = verify::tasks(run)?;
     crate::critic::relabel(run, &mut tasks);

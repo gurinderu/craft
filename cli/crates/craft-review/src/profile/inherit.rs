@@ -8,15 +8,17 @@
 //! - the rubric (`rubricSkill`, `fpRules`, `ruleCatalog`) is inherited whole or not at all: a
 //!   profile naming its own `rubricSkill` takes neither the base's exclusion file nor its catalog
 //!   flag;
-//! - `lenses` and `floorLenses` merge by `id`, each list on its own: the base's lenses in their
-//!   order, less those `exclude` names; then each of the profile's own, in its order, replaces the
-//!   base's lens of its id where it stood, or is appended.
+//! - `lenses` and `floorLenses` merge by `id`, each list on its own ([`lenses`]): the base's lenses
+//!   in their order, less those `exclude` names; then each of the profile's own, in its order,
+//!   refines or, said so, replaces the base's lens of its id where it stood, or is appended.
 //!
 //! Refused with [`ContentError::BadProfile`]: a cycle of `extends`, a base that does not exist, an
 //! `exclude` without a base or naming a lens the base lacks, a lens both excluded and declared, a
-//! replacement that moves a lens between the roster and the floors, flips `metrics` or drops the
-//! base lens's own rubric; and, once merged, an always, safety or security-floor lens the roster
-//! lacks, or a lens gated on a signal that is unknown, unconditional or always run.
+//! lens of its base's id that neither refines nor replaces it, and what [`lenses`] refuses of one
+//! that does; on every profile, a root one too, what [`own`] refuses of its own lenses (one naming
+//! no id, one named twice, a `replace` that is no boolean); and, once merged, an always, safety or
+//! security-floor lens the roster lacks, or a lens gated on a signal that is unknown, unconditional
+//! or always run.
 
 use serde_json::{Map, Value};
 
@@ -29,6 +31,9 @@ const OWN: [&str; 5] = ["id", "lang", "detect", "extends", "exclude"];
 const RUBRIC: [&str; 3] = ["rubricSkill", "fpRules", "ruleCatalog"];
 /// The lens lists, merged by id.
 const LISTS: [&str; 2] = ["lenses", "floorLenses"];
+
+mod lenses;
+mod own;
 
 fn bad(id: &str, why: impl Into<String>) -> ContentError {
     ContentError::BadProfile(id.to_owned(), why.into())
@@ -60,6 +65,7 @@ fn resolve_from(
     let Some(own) = own.as_object() else {
         return Err(ContentError::NotJson(path, "not an object".into()));
     };
+    own::checked(id, own)?;
     let Some(base_id) = own.get("extends") else {
         if own.contains_key("exclude") {
             return Err(bad(
@@ -104,9 +110,10 @@ fn merge(
         }
     }
     let [own_roster, own_floors] = LISTS.map(|k| lenses_of(own, k));
+    let who = lenses::Refiner::of(id, &out);
     let merged = [
-        merge_list(id, (&roster, &floors), &own_roster, &excluded)?,
-        merge_list(id, (&floors, &roster), &own_floors, &excluded)?,
+        lenses::merge(&who, (&roster, &floors), &own_roster, &excluded)?,
+        lenses::merge(&who, (&floors, &roster), &own_floors, &excluded)?,
     ];
     for (key, list) in LISTS.into_iter().zip(merged) {
         out.insert(key.to_owned(), Value::Array(list));
@@ -154,60 +161,6 @@ fn excludes(
         }
     }
     Ok(names)
-}
-
-/// One lens list: `base` less `excluded`, each of `own` replacing its id in place or appended;
-/// `other` is the base's other list, which no lens of `own` may take an id from.
-fn merge_list(
-    id: &str,
-    (base, other): (&[Value], &[Value]),
-    own: &[Value],
-    excluded: &[String],
-) -> Result<Vec<Value>, ContentError> {
-    let mut out: Vec<Value> = base
-        .iter()
-        .filter(|l| !excluded.iter().any(|x| x == lens_id(l)))
-        .cloned()
-        .collect();
-    for l in own {
-        let lid = lens_id(l);
-        if other.iter().any(|o| lens_id(o) == lid) {
-            return Err(bad(
-                id,
-                format!("lens {lid:?} moves between lenses and floorLenses of its base"),
-            ));
-        }
-        match out.iter_mut().find(|o| lens_id(o) == lid) {
-            Some(slot) => {
-                compatible(id, slot, l)?;
-                slot.clone_from(l);
-            }
-            None => out.push(l.clone()),
-        }
-    }
-    Ok(out)
-}
-
-/// A replacement keeps what makes the lens run the way it does: `metrics` (a metrics lens's brief
-/// is its whole prompt, its findings and verifier are other) and the base lens's own rubric.
-fn compatible(id: &str, base: &Value, own: &Value) -> Result<(), ContentError> {
-    let lid = lens_id(own);
-    let flag = |l: &Value| l.get("metrics").and_then(Value::as_bool).unwrap_or(false);
-    if flag(base) != flag(own) {
-        return Err(bad(
-            id,
-            format!("lens {lid:?} replaces its base's with metrics flipped"),
-        ));
-    }
-    if let Some(rubric) = base.get("rubric").filter(|r| !r.is_null())
-        && own.get("rubric") != Some(rubric)
-    {
-        return Err(bad(
-            id,
-            format!("lens {lid:?} replaces its base's without its rubric {rubric}"),
-        ));
-    }
-    Ok(())
 }
 
 /// The merged profile's always and safety lenses are in its roster.

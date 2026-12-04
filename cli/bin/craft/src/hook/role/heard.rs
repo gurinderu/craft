@@ -45,22 +45,16 @@ fn spoke(e: &Value) -> bool {
     e.get("spoke").and_then(Value::as_bool) == Some(true)
 }
 
-/// The prompt hook speaking a request's text in a main session, for one of `kinds`.
-fn prompt_spoke(e: &Value, kinds: Option<&[&str]>) -> bool {
+/// The prompt hook speaking a request's text in a main session: one text for every kind.
+fn prompt_spoke(e: &Value) -> bool {
     let ev = event(e);
     let prompt = ev == "UserPromptSubmit" || ev == OPENCODE_PROMPT && !has(e, "agent");
-    prompt
-        && spoke(e)
-        && !has(e, "reason")
-        && kinds.is_none_or(|k| field(e, "kind").is_some_and(|kind| k.contains(&kind)))
+    prompt && spoke(e) && !has(e, "reason")
 }
 
-/// Whether the prompt hook's lines (for one of `kinds`, when given) are still in the session's
-/// context.
-pub fn said_in_session(log: &[Value], session: &str, kinds: Option<&[&str]>) -> bool {
-    since_reset(log, session)
-        .into_iter()
-        .any(|e| prompt_spoke(e, kinds))
+/// Whether the prompt hook's lines are still in the session's context.
+pub fn said_in_session(log: &[Value], session: &str) -> bool {
+    since_reset(log, session).into_iter().any(prompt_spoke)
 }
 
 /// Whether the re-review nudge was said in the session's context.

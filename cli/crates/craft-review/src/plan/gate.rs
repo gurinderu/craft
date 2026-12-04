@@ -34,8 +34,8 @@ pub(super) fn signals(p: &Profile, (fired, strict): (Option<&[String]>, bool), p
 /// lenses read, `read` (its files and the old paths of those renamed): a part with source among them
 /// keeps its data from its per-file lenses, its current data files (of `own`) named in
 /// `data_files`; an empty part is no data-only one; a part of nothing but data keeps only the
-/// lenses that read it ([`Profile::reads`]), its always ones that do when it had none, the others
-/// named in `data_skipped`.
+/// lenses that read it ([`Profile::reads`]), its always ones that do among them even where a light
+/// pass skipped them, the others named in `data_skipped`.
 pub(super) fn data(p: &Profile, (own, read): (&[String], &[String]), plan: &mut Plan) {
     if !p.detect.rest {
         return;
@@ -48,10 +48,8 @@ pub(super) fn data(p: &Profile, (own, read): (&[String], &[String]), plan: &mut 
     let reads = |l: &String| !p.reads_nothing(l, read);
     let (kept, held): (Vec<String>, Vec<String>) = plan.lenses.drain(..).partition(reads);
     plan.lenses = kept;
-    if plan.lenses.is_empty() {
-        for l in p.always_lenses.iter().filter(|l| reads(l)) {
-            push_missing(&mut plan.lenses, l);
-        }
+    for l in p.always_lenses.iter().filter(|l| reads(l)) {
+        push_missing(&mut plan.lenses, l);
     }
     plan.data_skipped = held;
 }

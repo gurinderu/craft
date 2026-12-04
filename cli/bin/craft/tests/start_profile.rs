@@ -1,7 +1,8 @@
 //! What `review start` takes from its command line and from the reviewer's profile `craft init
 //! --write` keeps for the checkout (realm @nick/craft, nodes #644, #634): the profile's `[lenses]`
-//! reach the run's composition, `--all-lenses` sets them aside, `--lens-agents` is the rounds'
-//! budget. HOME is a temporary directory holding the profile.
+//! reach the run's composition, `--all-lenses` sets them aside, its `[allowed]` list (node #844)
+//! reaches the run, `--lens-agents` is the rounds' budget. HOME is a temporary directory holding
+//! the profile.
 #![expect(
     clippy::unwrap_used,
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
@@ -113,4 +114,26 @@ fn lens_agents_is_the_budget_the_rounds_keep() {
     assert_eq!(state["rounds"]["budget"], json!(4));
     std::fs::remove_dir_all(home.join("run")).unwrap();
     assert_eq!(started(&home, &code, &[])["rounds"]["budget"], Value::Null);
+}
+
+#[test]
+fn the_allowed_list_init_wrote_reaches_a_review_and_all_lenses_only_reads_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (code, home) = (tmp.path().join("repo"), tmp.path().join("home"));
+    branch(&code);
+    let code = std::fs::canonicalize(&code).unwrap();
+    let args = ["init", "--write", "--allow", "rust:tests", "--cwd"];
+    let out = craft(&home, &[&args[..], &[code.to_str().unwrap()]].concat());
+    assert!(out.status.success(), "{out:?}");
+    let state = started(&home, &code, &[]);
+    assert_eq!(
+        state["context"]["allowed"],
+        json!({"lenses": ["rust:tests"]})
+    );
+    std::fs::remove_dir_all(home.join("run")).unwrap();
+    let state = started(&home, &code, &["--all-lenses"]);
+    assert_eq!(
+        state["context"]["allowed"],
+        json!({"lenses": ["rust:tests"], "widened": true})
+    );
 }

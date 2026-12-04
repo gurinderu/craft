@@ -55,6 +55,7 @@ fn plan_of(lenses: &[&str]) -> Plan {
         metrics_dropped: Vec::new(),
         signal_skipped: Vec::new(),
         profile_off: Vec::new(),
+        allowed: None,
         data_skipped: Vec::new(),
         data_files: Vec::new(),
     }

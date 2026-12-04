@@ -19,7 +19,7 @@ pub fn outside<'a>(tracked: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
 }
 
 /// Whether `path` ends in `.js`, `.mjs`, `.cjs`, `.ts`, `.mts` or `.cts`, each also with an `x` after it.
-fn is_script(path: &str) -> bool {
+pub fn is_script(path: &str) -> bool {
     let Some((_, ext)) = path.rsplit_once('.') else {
         return false;
     };
@@ -29,7 +29,7 @@ fn is_script(path: &str) -> bool {
 }
 
 /// Every path git tracks in `root`, or `None` when git cannot list them.
-fn tracked(root: &Path) -> Option<String> {
+pub fn tracked(root: &Path) -> Option<String> {
     let listed = Command::new("git")
         .args(["ls-files", "-z"])
         .current_dir(root)

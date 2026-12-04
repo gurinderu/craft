@@ -26,6 +26,8 @@ mod lens;
 mod parity;
 mod red_team;
 #[cfg(test)]
+mod refine_tests;
+#[cfg(test)]
 mod runbook_tests;
 mod scout;
 mod seam;
@@ -83,6 +85,11 @@ pub struct PromptContext {
         skip_serializing_if = "crate::composition::Composition::is_empty"
     )]
     pub composition: crate::composition::Composition,
+    /// The reviewer's allowed lenses ([`crate::composition::allow`], realm @nick/craft, node
+    /// #844): kept so a resumed run applies the list it started with. Optional, so a state written
+    /// before it reads as a run with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<crate::composition::allow::Allowed>,
     /// The project's properties the reviewer's profile sets (realm @nick/craft, node #654), which
     /// each plan reads beside its scout's answer. Optional, so a state written before it reads as a
     /// run with none.

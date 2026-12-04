@@ -14,47 +14,10 @@ mod common;
 
 use std::path::Path;
 
+use common::workspace::{body, workspace};
 use common::{assert_contains_all, git, ids, lens, opts, prompt_of, scout, submit, verdict};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Map, Value, json};
-
-/// A body of `n` lines, so the numstat weighs each file.
-fn body(n: usize) -> String {
-    (0..n).map(|i| format!("pub fn f{i}() {{}}\n")).collect()
-}
-
-/// A workspace of `crates/a` (`core-a`) and `crates/b`, which depends on it, with `per_crate` files
-/// of `lines` lines changed in each after `origin/main`.
-fn workspace(per_crate: usize, lines: usize) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
-    git(d, &["init", "-q", "-b", "main"]);
-    let write = |p: &str, text: &str| {
-        let path = d.join(p);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    };
-    write(
-        "Cargo.toml",
-        "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\n",
-    );
-    write("crates/a/Cargo.toml", "[package]\nname = \"core-a\"\n");
-    write(
-        "crates/b/Cargo.toml",
-        "[package]\nname = \"b\"\n[dependencies]\ncore-a = { path = \"../a\" }\n",
-    );
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "init"]);
-    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    for c in ["a", "b"] {
-        for i in 0..per_crate {
-            write(&format!("crates/{c}/src/f{i}.rs"), &body(lines));
-        }
-    }
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "feat: f everywhere"]);
-    dir
-}
 
 fn unit_opts(repo: &Path, out: &Path) -> StartOptions {
     StartOptions {
@@ -116,12 +79,12 @@ fn answer_all(s: &Value, answers: &Map<String, Value>) -> Value {
 const SLICED: [&str; 19] = [
     "lens-rust-errors-r1-s0",
     "lens-rust-errors-r1-s1",
+    "lens-rust-correctness-r1-s0",
+    "lens-rust-correctness-r1-s1",
     "lens-rust-intent-r1",
     "lens-rust-tests-r1-s0",
     "lens-rust-tests-r1-s1",
     "lens-rust-design-r1",
-    "lens-rust-correctness-r1-s0",
-    "lens-rust-correctness-r1-s1",
     "lens-rust-security-r1-s0",
     "lens-rust-security-r1-s1",
     "lens-rust-concurrency-r1-s0",
@@ -248,6 +211,7 @@ fn a_change_unit_mode_cannot_slice_runs_in_the_normal_mode_with_its_warning() {
         let s = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));
         let mut want = vec![
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1",
         ];
@@ -280,6 +244,7 @@ fn without_the_flag_a_large_change_is_cut_by_directory_and_a_small_one_not_at_al
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1",
             "lens-rust-design-r1",
@@ -291,7 +256,7 @@ fn without_the_flag_a_large_change_is_cut_by_directory_and_a_small_one_not_at_al
             .unwrap();
     assert_eq!(
         (&state["rounds"]["first"], &state["rounds"]["sent"]),
-        (&Value::Null, &json!(5)),
+        (&Value::Null, &json!(6)),
         "every lens dispatch spends the budget; a small plan runs one round, so none of it makes the default base (realm @nick/craft, node #634)"
     );
     let repo = workspace(7, 120);
@@ -409,7 +374,7 @@ fn a_thin_edit_over_many_directories_sends_one_dispatch_per_lens() {
 }
 
 /// The lens dispatches of the plan over that thin edit, one per lens.
-const LENSES_ONCE: usize = 5;
+const LENSES_ONCE: usize = 6;
 
 /// The slices of the Rust part of the change `edit` makes on `before`, as the run's start cut them.
 fn slices_of(before: &[(String, String)], edit: impl Fn(&Path)) -> Vec<String> {

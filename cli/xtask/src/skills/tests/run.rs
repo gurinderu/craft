@@ -11,7 +11,9 @@ use tempfile::TempDir;
 
 use super::super::run;
 
+mod entry;
 mod planted;
+mod routes;
 use crate::cli::{FAILED, PASSED, USAGE};
 use crate::scratch::{Ran, dir, put, run as check};
 
@@ -32,8 +34,13 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 6] = [
+pub(super) const SHIPPED: [&str; 11] = [
     "skills",
+    "integrations/opencode/skills",
+    "integrations/opencode/commands",
+    "integrations/opencode/plugin/tools.ts",
+    "integrations/pi/skills",
+    "integrations/pi/pi-extension.mjs",
     "integrations/claude-code/agents",
     "integrations/claude-code/src",
     "integrations/claude-code/workflows",
