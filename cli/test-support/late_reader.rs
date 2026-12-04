@@ -4,6 +4,8 @@
 //! triage's and the audit's tests, each including it by `#[path]` beside `pipes.rs`.
 #![expect(
     clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic,
     reason = "the test's helpers fail the test loudly, like the tests they serve"
 )]
 
@@ -21,12 +23,14 @@ const EXIT_WAIT: Duration = Duration::from_secs(2);
 /// How long after the answer the reader comes: well past the moment a run that did not wait is
 /// gone, and short of the exit wait by more than as much again.
 const LATE: Duration = Duration::from_millis(500);
+/// How soon after the answer the reader must come for its try to judge the run.
+const JUDGED: Duration = EXIT_WAIT.saturating_sub(LATE);
 /// How many runs a loaded machine may spoil before the test stops trying to judge.
 const TRIES: u32 = 3;
 
 /// The output of the run `start` makes, its stderr full before it began and read late: what a
 /// reader in time would have had — the stream without its padding of blanks. The reader is judged
-/// only when it came within `EXIT_WAIT - LATE` of seeing the answer, room left for the answer's
+/// only when it came within `JUDGED` of seeing the answer, room left for the answer's
 /// own way to the test and for the stream's writing; a try that came later says nothing of the
 /// run, and another run is made, at most `TRIES` in all.
 pub fn read_late<B>(what: &str, mut start: impl FnMut() -> (B, Command)) -> (B, Output) {
@@ -64,7 +68,7 @@ fn once(what: &str, child: &mut Child, unread: PipeReader) -> Option<Output> {
     let status = settled(what, child, Duration::from_secs(20));
     let answer = answer.join().unwrap();
     let stream = stream.join().unwrap();
-    if came >= EXIT_WAIT - LATE {
+    if came >= JUDGED {
         return None;
     }
     assert!(

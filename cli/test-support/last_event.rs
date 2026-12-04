@@ -3,6 +3,7 @@
 //! stream early. One file for the triage's and the audit's tests, each including it by `#[path]`.
 #![expect(
     clippy::unwrap_used,
+    clippy::panic,
     reason = "the test's helpers fail the test loudly, like the tests they serve"
 )]
 
