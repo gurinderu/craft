@@ -19,9 +19,10 @@ fn tally(v: Option<&Value>) -> u64 {
     v.and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// Whitespace runs as one space, trimmed.
+/// What the answer renders of a step's text: one plain line ([`craft_review::plain::line`]),
+/// whitespace runs as one space, trimmed, an agent's escapes never reaching the terminal.
 pub(super) fn one_line(s: &str) -> String {
-    s.js_split_whitespace().collect::<Vec<_>>().join(" ")
+    craft_review::plain::line(s)
 }
 
 /// The line with its verdict's glyph, unless it opens with one already.

@@ -131,10 +131,9 @@ fn a_publication_whose_changed_lines_were_not_read_says_so_beside_the_pr_comment
     );
 }
 
+/// A line folds JavaScript's whitespace; a control character is no text of it — NEL, which
+/// JavaScript does not fold, is a C1 control read as a space (realm @nick/craft, node #858).
 #[test]
 fn a_line_is_one_line_of_javascripts_whitespace() {
-    assert_eq!(
-        one_line("\u{feff}a \u{2028} b\u{85}c\u{feff}"),
-        "a b\u{85}c"
-    );
+    assert_eq!(one_line("\u{feff}a \u{2028} b\u{85}c\u{feff}"), "a b c");
 }

@@ -172,8 +172,10 @@ fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
+/// What an agent wrote, as the report renders it: one line, its escapes and control characters
+/// dropped ([`crate::plain::plain`]), so none reaches the terminal that shows the report.
 fn one_line(s: &str) -> String {
-    s.replace('\n', " ")
+    crate::plain::plain(s)
 }
 
 /// One finding as a report entry.
@@ -193,8 +195,8 @@ fn entry(f: &Value) -> String {
     let mut e = format!(
         "- **{}** `{}:{line}`{corrected} — {} ({by})\n  - Why: {}\n",
         field(f, "severity"),
-        field(f, "file"),
-        field(f, "title"),
+        one_line(field(f, "file")),
+        one_line(field(f, "title")),
         one_line(field(f, "why")),
     );
     if let Some(v) = Some(field(f, "verifierReason")).filter(|r| !r.is_empty()) {

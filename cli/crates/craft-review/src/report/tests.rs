@@ -91,3 +91,27 @@ fn the_report_names_the_lenses_and_files_held_back_with_their_reasons() {
     }
     assert_eq!(report.matches("Held back").count(), 2, "{report}");
 }
+
+/// What a lens wrote of a finding — its file, its title, why, the verifier's reason — reaches the
+/// report as one plain line each: an escape a reviewed repository steered it to write never reaches
+/// the terminal that shows the report (realm @nick/craft, node #858).
+#[test]
+fn a_finding_reaches_the_report_plain() {
+    let mut s = state(&json!([]), &[]);
+    let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}");
+    s.settled = vec![json!({
+        "severity": "Low", "tier": "confirmed", "line": 3, "source": "intent",
+        "file": esc("src/lib.rs"), "title": esc("a bug"), "why": esc("it\nbreaks"),
+        "verifierReason": esc("seen"),
+    })];
+    let report = markdown(&s, &verdict(&s));
+    assert!(
+        report
+            .contains("`src/lib.rs:3` — a bug (intent)\n  - Why: it breaks\n  - Verifier: seen\n"),
+        "{report}"
+    );
+    assert!(
+        !report.contains('\u{1b}') && !report.contains('\u{7}'),
+        "{report}"
+    );
+}
