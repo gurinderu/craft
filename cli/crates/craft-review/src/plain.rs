@@ -40,9 +40,8 @@ pub fn line(text: &str) -> String {
         .join(" ")
 }
 
-/// `text` with its escape sequences and control characters dropped — the bidirectional ones too,
-/// which reorder what a terminal shows, and the invisible format characters — a whitespace control
-/// (a tab, a newline) read as a space.
+/// `text` with its escape sequences and control characters dropped, and the characters
+/// [`invisible`] names — a whitespace control (a tab, a newline) read as a space.
 #[must_use]
 pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -74,14 +73,21 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// Whether `c` reorders or hides what a terminal shows: a bidirectional control (an embedding,
-/// override or isolate, a mark), a zero-width space, a word joiner or invisible operator, the byte
-/// order mark, a tag character. The zero-width joiners stay: emoji and scripts are spelled with
-/// them.
+/// Whether `c` is a format character [`plain`] drops, as reordering or hiding what a terminal
+/// shows: the bidirectional controls (U+061C, U+200E–200F, U+202A–202E, U+2066–2069), the
+/// zero-width space U+200B, the Mongolian vowel separator U+180E, the word joiner and invisible
+/// operators U+2060–2064, the deprecated format controls U+206A–206F, the byte order mark U+FEFF,
+/// the interlinear annotation controls U+FFF9–FFFB, and the tag block U+E0000–E007F (an emoji's
+/// subdivision flag then shows as a plain black flag).
+///
+/// Kept on purpose, as text needs them: the zero-width joiners U+200C and U+200D (Persian and the
+/// Indic scripts are shaped with them, emoji sequences joined), the soft hyphen U+00AD (a break
+/// hint, harmless), and the Hangul fillers U+115F, U+1160 and U+3164 (letters Korean text uses).
 fn invisible(c: char) -> bool {
     matches!(c,
-        '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{61c}'
-        | '\u{200b}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        | '\u{200b}' | '\u{180e}' | '\u{2060}'..='\u{2064}' | '\u{206a}'..='\u{206f}'
+        | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// The rest of an escape sequence after its ESC: a control sequence, a control string, or an

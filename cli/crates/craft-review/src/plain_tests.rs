@@ -75,7 +75,7 @@ fn a_bidirectional_control_is_dropped() {
         assert_eq!(plain(&format!("a{c}b")), "ab", "{c:?}");
     }
     assert_eq!(plain("\u{202e}gnp.exe\u{202c}"), "gnp.exe");
-    let kept = "\u{2029}\u{2065}\u{206a}\u{200d}\u{2010}\u{61b}\u{61d}";
+    let kept = "\u{2029}\u{2065}\u{200d}\u{2010}\u{61b}\u{61d}";
     assert_eq!(plain(kept), kept);
 }
 
@@ -128,4 +128,24 @@ fn an_invisible_format_character_is_dropped() {
     assert_eq!(plain("نمی\u{200c}خواهم"), "نمی\u{200c}خواهم");
     let kept = "\u{200a}\u{2065}\u{e0080}\u{fefe}";
     assert_eq!(plain(kept), kept);
+}
+
+/// The rest of the dropped format characters — the Mongolian vowel separator, the deprecated
+/// format controls, the interlinear annotation controls — go; the ones text needs stay: the soft
+/// hyphen, the Hangul fillers, the zero-width joiners.
+#[test]
+fn the_format_characters_text_needs_stay_and_the_rest_go() {
+    for c in [
+        '\u{180e}', '\u{206a}', '\u{206b}', '\u{206c}', '\u{206d}', '\u{206e}', '\u{206f}',
+        '\u{fff9}', '\u{fffa}', '\u{fffb}',
+    ] {
+        assert_eq!(plain(&format!("a{c}b")), "ab", "{c:?}");
+    }
+    for c in [
+        '\u{ad}', '\u{115f}', '\u{1160}', '\u{3164}', '\u{200c}', '\u{200d}',
+    ] {
+        assert_eq!(plain(&format!("a{c}b")), format!("a{c}b"), "{c:?}");
+    }
+    let edges = "\u{180d}\u{180f}\u{2070}\u{fff8}\u{fffc}";
+    assert_eq!(plain(edges), edges);
 }
