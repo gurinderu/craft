@@ -26,6 +26,25 @@ const LENS: &str = include_str!(concat!(
     "/../../../content/prompts/audit-lens.md"
 ));
 
+const REPO_RULE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../content/prompts/audit-repo-rule.md"
+));
+
+/// The review rules and harm cap every judging prompt of an audit carries, with the audit's own
+/// line: a broken form rule of the repository at most Medium, any other judged as usual (realm
+/// @nick/craft, node #876).
+///
+/// # Errors
+/// When the review rules' content file is missing.
+pub(crate) fn rules(ctx: &PromptContext) -> Result<String, ContentError> {
+    Ok(format!(
+        "{}\n{}",
+        prompts::rules(ctx)?.trim_end(),
+        content::content_text(REPO_RULE)
+    ))
+}
+
 /// What every prompt of the run is rendered with: its repository and where craft's files are.
 #[must_use]
 pub fn context(s: &AuditState) -> PromptContext {
@@ -85,7 +104,7 @@ pub fn lens_prompt(
             ),
             ("brief", lens.brief_text()?),
             ("catalogue", prompts::catalogue_line(ctx, lens)?),
-            ("rules", prompts::rules(ctx)?),
+            ("rules", rules(ctx)?),
             ("count", files.len().to_string()),
             ("bytes", bytes.to_string()),
             ("files", listed.join("\n")),

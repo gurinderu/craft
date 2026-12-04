@@ -138,9 +138,10 @@ fn a_general_part_of_only_data_is_read_by_its_whole_diff_lenses_and_security() {
     for l in ["compat", "invariants", "intent", "security"] {
         assert!(got.lenses.iter().any(|x| x == l), "{l}: {:?}", got.lenses);
     }
+    // `tests`, which the fixture (a test path) calls for, reads no data and is held back with them.
     assert_eq!(
         got.data_skipped,
-        ["correctness", "errors", "concurrency"],
+        ["correctness", "errors", "tests", "concurrency"],
         "named, with their reason"
     );
     assert!(

@@ -241,28 +241,31 @@ fn a_general_change_to_production_source_forces_tests_and_a_light_pass_intent() 
     );
 }
 
-/// Its own files a test beside a data file — neither production nor only tests — the Rust file of
-/// the change beside them is Rust's, and buys no `tests` lens here.
+/// Its own files data — neither production nor a test — the Rust file of the change beside them is
+/// Rust's, and buys no `tests` lens here.
 #[test]
 fn a_general_plan_counts_only_its_own_files_as_production() {
     let p = Profile::load("general").unwrap();
     let scout = json!({"sizeBucket": "small", "lenses": ["errors"], "securitySensitive": false});
     let change = [
         "src/lib.rs".to_owned(),
-        "web/app.test.ts".to_owned(),
+        "web/rows.csv".to_owned(),
         "web/schema.json".to_owned(),
     ];
-    let own = ["web/app.test.ts".to_owned(), "web/schema.json".to_owned()];
+    let own = ["web/rows.csv".to_owned(), "web/schema.json".to_owned()];
     let got = plan(PlanInput {
         scout: Some(&scout),
         profile_files: &own,
         read_paths: &own,
         ..input(&p, &change, false)
     });
+    // Nor held back for the data: it was never planned.
     assert!(
-        !got.lenses.iter().any(|l| l == "tests"),
-        "the Rust file is Rust's: {:?}",
-        got.lenses
+        !got.lenses
+            .iter()
+            .chain(&got.data_skipped)
+            .any(|l| l == "tests"),
+        "the Rust file is Rust's: {got:?}"
     );
 }
 

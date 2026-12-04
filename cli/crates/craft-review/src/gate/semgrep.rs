@@ -12,6 +12,9 @@ use super::check::{Acc, Cx, Seed, last_line};
 /// The repository rule directories semgrep reads, as the engine's `./semgrep/` and craft's own.
 const SEMGREP_DIRS: [&str; 2] = ["semgrep", ".semgrep"];
 
+/// The caller's variables left out of semgrep's environment (realm @nick/craft, node #744).
+const PYTHON_REDIRECTS: [&str; 2] = ["PYTHONPATH", "PYTHONHOME"];
+
 /// semgrep with the repository's own rules over the changed Rust files, when it keeps any.
 pub(super) fn semgrep(cx: &Cx<'_>, acc: &mut Acc) {
     let dirs: Vec<&str> = SEMGREP_DIRS
@@ -34,9 +37,10 @@ pub(super) fn semgrep(cx: &Cx<'_>, acc: &mut Acc) {
     // `--`: a changed file named like an option stays a file.
     args.push("--");
     args.extend(files);
-    let Some((_, out, err)) =
-        acc.seed_tool(&label, "semgrep", cx.runner.run(cx.top, "semgrep", &args))
-    else {
+    let ran = cx
+        .runner
+        .run_without(cx.top, "semgrep", &args, &PYTHON_REDIRECTS);
+    let Some((_, out, err)) = acc.seed_tool(&label, "semgrep", ran) else {
         return;
     };
     let Ok(v) = serde_json::from_str::<Value>(&out) else {

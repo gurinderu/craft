@@ -1,0 +1,55 @@
+//! The INCOMPLETE record of a stopped segment filed again where a recovery's own filing may not
+//! have landed — a plain submit refused on a run that recovery marked stopped: the record is
+//! filed when no attempt was made, sent again as a retry when the last one failed, under the stop's
+//! identity, so the store answers `already filed` for an attempt that did land however late, and
+//! left alone once it is filed. Unlike [`super::unfinished`], which files a segment's stop once,
+//! it says which of these it found. A resume does not file a failed stop record again: it opens a
+//! new segment and the failed one is dropped (realm @nick/craft, node #875) — this filing, before
+//! any resume, is the only one that sends it again.
+
+use std::path::Path;
+
+use super::kept::load;
+use super::unfinished::file_stop;
+use super::{Record, Writer};
+
+/// What filing a stopped segment's record again did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Again {
+    /// It landed now, first or as a retry of a failed attempt; what its write said beside it.
+    Landed(Vec<String>),
+    /// The retry found the record an earlier attempt landed, its failure only said: nothing was
+    /// filed now; what its write said beside it.
+    Found(Vec<String>),
+    /// It did not land, again or at its first attempt: why.
+    Failed(Vec<String>),
+    /// The segment's record was in the store already: nothing was sent.
+    FiledAlready,
+    /// The binary ended the segment itself, so its own record is the segment's, not an
+    /// INCOMPLETE one: nothing was sent.
+    Ended,
+    /// The run files no telemetry.
+    NoRecord,
+}
+
+/// Files again the INCOMPLETE record of the stopped segment of the run in `run`, its `notRun`
+/// lines saying why it stopped ([`Again`]).
+pub fn unfinished_again(run: &Path, not_run: &[&str], w: &dyn Writer) -> Again {
+    let Some(mut filing) = load(run) else {
+        return Again::NoRecord;
+    };
+    if filing.finished.is_some() {
+        return Again::Ended;
+    }
+    if filing.record == Record::Filed {
+        return Again::FiledAlready;
+    }
+    let stopped = file_stop(run, &mut filing, not_run, w);
+    if filing.record != Record::Filed {
+        Again::Failed(stopped.lost)
+    } else if stopped.found {
+        Again::Found(stopped.lost)
+    } else {
+        Again::Landed(stopped.lost)
+    }
+}

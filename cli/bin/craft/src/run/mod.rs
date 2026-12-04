@@ -20,15 +20,23 @@ mod events;
 mod findings;
 mod host;
 mod limit;
+mod lock;
+pub(crate) use lock::locked;
+#[cfg(test)]
+pub(crate) mod locked_tests;
+#[cfg(test)]
+pub(crate) mod marked_tests;
 mod models;
 mod monitor;
 mod opencode;
 mod outcome;
 mod prepare;
 mod protocol;
+mod refiled;
 mod report;
 mod round;
 mod stepped;
+pub(crate) use stepped::{terminal, unfiled};
 mod task;
 mod telemetry;
 #[cfg(test)]

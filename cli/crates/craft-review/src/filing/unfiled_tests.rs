@@ -132,3 +132,25 @@ fn a_run_with_no_state_still_says_its_record_did_not_land_in_its_step() {
         "{told}"
     );
 }
+
+/// A stopped part whose record did not land is not told to resume to file it: a resume drops it
+/// (realm @nick/craft, node #875); a finished run's failed record still is.
+#[test]
+fn a_stopped_part_s_unfiled_note_names_no_resume_that_would_drop_it() {
+    let run = tempfile::tempdir().unwrap();
+    kept_run(run.path(), "verify");
+    let step = json!({"run": run.path(), "done": false, "tasks": [], "phase": "verify"});
+    open(run.path(), ctx(None), "", &step, &lands());
+    unfinished(run.path(), &["stopped"], &fails());
+    let note = degraded(run.path()).pop().unwrap();
+    assert!(note.starts_with("the run record is not filed — "), "{note}");
+    assert!(!note.contains("--resume"), "{note}");
+    assert!(
+        note.ends_with("a resume does not file a stopped part's record again"),
+        "{note}"
+    );
+    let done = tempfile::tempdir().unwrap();
+    kept_run(done.path(), "done");
+    open(done.path(), ctx(None), "", &finished(done.path()), &fails());
+    assert!(degraded(done.path())[1].contains("--resume"));
+}
