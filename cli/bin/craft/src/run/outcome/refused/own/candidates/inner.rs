@@ -33,12 +33,14 @@ pub(super) fn backquoted_parts(word: &str) -> Vec<String> {
     parts
 }
 
-/// `part` with a backslash before a backquote, a `$` or a backslash dropped.
+/// `part` with a backslash before a backquote, a `$` or a backslash dropped, the character it
+/// escapes kept as it is: `\\\\` gives `\\`.
 fn unescaped(part: &str) -> String {
     let mut out = String::new();
     let mut chars = part.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\\' && chars.peek().is_some_and(|e| matches!(e, '`' | '$' | '\\')) {
+            out.extend(chars.next());
             continue;
         }
         out.push(c);

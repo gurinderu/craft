@@ -41,4 +41,6 @@ fn a_words_backquoted_parts_end_at_their_own_backquotes() {
     assert_eq!(backquoted_parts(r"x \`y\` z"), Vec::<String>::new());
     assert_eq!(backquoted_parts(r"a `b \` c` d `e"), ["b ` c", "e"]);
     assert_eq!(backquoted_parts("a `b` c"), ["b"]);
+    assert_eq!(backquoted_parts(r"`a\\\\b`"), [r"a\\b"]);
+    assert_eq!(backquoted_parts(r"`a\\\$b`"), [r"a\$b"]);
 }
