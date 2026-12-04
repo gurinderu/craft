@@ -57,3 +57,41 @@ fn dash_runs_its_command_string() {
     );
     assert!(!names(&format!("dash -c \"cat '{SPACED}.bak'\""), SPACED));
 }
+
+/// A quoted name with a space after the task's file's path is another file: only a quote left open
+/// lets a plain split read the path out of it.
+#[test]
+fn a_quoted_name_that_opens_with_the_path_is_another_file() {
+    let path = "/home/u/run/tasks/t.md";
+    for target in [
+        format!("cat '{path} backup'"),
+        format!("cat \"{path} (copy)\""),
+        format!("cat {path}\\ backup"),
+        format!("echo \"$(date) '{path} backup\""),
+    ] {
+        assert!(!names(&target, path), "{target}: {:?}", candidates(&target));
+    }
+    assert!(names(&format!("grep don't {path}"), path));
+}
+
+/// `--` after a shell's `-c` ends its options: the command string is the word after it.
+#[test]
+fn a_shells_command_string_after_a_double_dash_is_read() {
+    let target = format!("bash -c -- \"cat '{SPACED}'\"");
+    assert!(
+        names(&target, SPACED),
+        "{target}: {:?}",
+        candidates(&target)
+    );
+}
+
+/// A substituted command ends at the parenthesis that closes its own, past those it opens.
+#[test]
+fn a_substitution_ends_at_its_own_closing_parenthesis() {
+    let target = format!("echo \"$( (true) ; cat '{SPACED}')\"");
+    assert!(
+        names(&target, SPACED),
+        "{target}: {:?}",
+        candidates(&target)
+    );
+}

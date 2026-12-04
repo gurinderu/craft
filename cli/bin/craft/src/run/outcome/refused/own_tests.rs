@@ -74,6 +74,9 @@ fn a_file_named_after_the_tasks_own_is_not_its_own() {
         format!("{schema}.tmp"),
         format!("{prompt}.orig/x"),
         format!("cat {prompt}.bak"),
+        format!("cat '{prompt} backup'"),
+        format!("cat \"{prompt} (copy)\""),
+        format!("cat {prompt}\\ backup"),
     ] {
         assert!(!own.named_in(&target, &cwd, None), "{target}");
     }

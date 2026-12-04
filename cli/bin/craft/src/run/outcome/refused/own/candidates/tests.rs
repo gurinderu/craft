@@ -32,13 +32,14 @@ fn a_substitution_inside_double_quotes_is_read_as_a_command() {
 /// A parenthesis quoted inside a substituted command does not end it.
 #[test]
 fn a_parenthesis_quoted_inside_a_substitution_does_not_end_it() {
-    let parens = "/home/u/my (old) runs/t.md";
-    let target = format!("echo \"$(cat '{parens}')\"");
-    assert!(
-        names(&target, parens),
-        "{target}: {:?}",
-        candidates(&target)
-    );
+    for parens in ["/home/u/my (old) runs/t.md", "/home/u/my old) runs/t.md"] {
+        let target = format!("echo \"$(cat '{parens}')\"");
+        assert!(
+            names(&target, parens),
+            "{target}: {:?}",
+            candidates(&target)
+        );
+    }
 }
 
 /// The command string a shell runs with `-c` is read as a command.
