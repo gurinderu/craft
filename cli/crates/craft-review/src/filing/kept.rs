@@ -149,11 +149,12 @@ pub struct Filing {
     pub finished: Option<Value>,
     #[serde(default)]
     pub attempts: u32,
-    /// What this segment's stop record files under (`filingId`, [`super::unfinished`]), named at
-    /// its first attempt from the segment and where it stands — the same in any process — and kept
-    /// for every retry, never sent with a finished record and cleared, with the rest of the stop's
-    /// filing, once the segment moves on; empty, too, for a stop first attempted before stops were
-    /// named, which is sent again under none.
+    /// What this segment's stop record last filed under (`filingId`, [`super::unfinished`]):
+    /// derived again at each attempt from the segment and where it stands — the same in any
+    /// process — when the segment is named; for a segment no segment names whose stop an earlier
+    /// build attempted, kept as that attempt left it and sent again so, empty — none — for one
+    /// attempted before stops were named. Never sent with a finished record; cleared, with the rest
+    /// of the stop's filing, once the segment moves on.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub identity: String,
     /// This segment's own identity, minted as it opens — the run's start, or a resume, a refused

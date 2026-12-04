@@ -28,6 +28,27 @@ fn a_held_stop_read_in_brief_ends_on_that_stop_never_refiled_nor_filed_again() {
     assert_eq!(*f.asked.borrow(), ["hold", "brief"]);
 }
 
+/// Only a stop whose step is kept ends on it — the step a resume files again — so the driver's
+/// notice of a held stop whose record did not land is said of that stop alone: one held with no
+/// step kept stands where it is.
+#[test]
+fn a_held_stop_with_no_step_kept_stands_where_it_is_read_in_brief() {
+    let mut held = brief(false, "failed", false);
+    let o = held.as_object_mut().unwrap();
+    o.remove("verdict");
+    o.insert("stopped".into(), json!(true));
+    let f = Fake {
+        briefs: vec![held].into(),
+        ..Fake::default()
+    };
+    let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
+    assert_eq!(
+        (&got["ending"], &got["standing"]),
+        (&json!("stopped"), &json!("round 2, phase lenses")),
+        "{got}"
+    );
+}
+
 #[test]
 fn a_run_gone_on_past_a_kept_stop_stands_where_it_is_read_in_brief() {
     // The old stop step kept, the brief status saying no stop of its own: not held.
