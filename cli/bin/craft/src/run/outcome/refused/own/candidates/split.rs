@@ -122,13 +122,11 @@ fn escaped(next: Option<char>, word: &mut String) {
 }
 
 /// `rest`, the text after a `$` that opens a parenthesis, through the parenthesis that closes it;
-/// `None` where it is never closed.
+/// `None` where it is never closed: [`enclosed`] then keeps all of it, and the closing parenthesis
+/// would lie past the end.
 fn substituted(rest: &str) -> Option<&str> {
-    let after = rest.get(1..)?;
-    let inner = enclosed(after);
-    (inner.len() < after.len())
-        .then(|| rest.get(..inner.len() + 2))
-        .flatten()
+    let inner = enclosed(rest.get(1..)?);
+    rest.get(..inner.len() + 2)
 }
 
 /// `rest`, the text after an opening backquote, through the backquote that closes it, past those a
