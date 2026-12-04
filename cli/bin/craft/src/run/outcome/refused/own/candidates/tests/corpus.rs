@@ -42,6 +42,17 @@ fn in_double(text: &str) -> String {
     })
 }
 
+/// `text` as written inside backquotes.
+fn in_backquotes(text: &str) -> String {
+    text.chars().fold(String::new(), |mut out, c| {
+        if "\\$`".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+        out
+    })
+}
+
 /// The commands a word `w` is read at.
 fn positions(w: &str) -> Vec<String> {
     vec![
@@ -60,6 +71,15 @@ fn positions(w: &str) -> Vec<String> {
         format!("bash -c {}", single(&format!("cat {w}"))),
         format!("echo \"$(bash -c {})\"", single(&format!("cat {w}"))),
         format!("echo `bash -c {}`", single(&format!("cat {w}"))),
+        format!("echo `/bin/bash -c {}`", single(&format!("cat {w}"))),
+        format!(
+            "echo `/bin/bash -c -o pipefail {}`",
+            in_backquotes(&single(&format!("cat {w}")))
+        ),
+        format!(
+            "echo `bash -c {}`",
+            in_backquotes(&escaped(&format!("cat {w}")))
+        ),
     ]
     .into_iter()
     .chain(
@@ -71,7 +91,8 @@ fn positions(w: &str) -> Vec<String> {
 }
 
 /// The options a shell may be given around `-c`, before its command string.
-const SHELL_OPTIONS: [&str; 7] = [
+const SHELL_OPTIONS: [&str; 8] = [
+    "+c",
     "-c -x",
     "-xc",
     "-e -c",
