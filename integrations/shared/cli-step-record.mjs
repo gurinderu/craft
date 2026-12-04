@@ -6,9 +6,9 @@
 // (`craft <kind> unfinished`, integrations/shared/cli-step-unfinished.mjs); an argument this driver refused before
 // the binary was got files nothing, and the answer says so. A write that did not land is said in the answer.
 import { telemetryLossNoter, telemetryLostSection } from './review-coverage.mjs'
-import { NO_BINARY, REFUSED_FIRST, fileUnfinished } from './cli-step-unfinished.mjs'
+import { NO_BINARY, REFUSED_FIRST, fileUnfinished, filedBy } from './cli-step-unfinished.mjs'
 
-/** @typedef {import('./cli-review-stop.mjs').StopCause} StopCause @typedef {import('./cli-step-service.mjs').Serve} Serve */
+/** @typedef {import('./cli-review-stop.mjs').Why} Why @typedef {import('./cli-step-service.mjs').Serve} Serve */
 /** @typedef {{ log: (message: string) => void, budget?: { spent: () => number | null } }} Filer */
 /** @typedef {{ bin: string, run: string, repo: string, root: string }} Where  the binary ('' never got), the run's directory ('' none known), its repository and plugin root ('' none) */
 
@@ -28,8 +28,13 @@ export function stepRecorder(sb, kind, craftVersion, serve, at) {
   const said = []
   const noteLoss = telemetryLossNoter(lost, sb.log)
   const tokens = () => sb.budget?.spent() ?? null
-  /** @param {{ cause: StopCause } | { refused: string }} why */
+  /** @param {Why | { refused: string }} why */
   async function file(why) {
+    // Filed already by the binary's recovery of a lost step: what it said is noted.
+    if ('filed' in why) {
+      filedBy(noteLoss, why.filed)
+      return
+    }
     const { bin, run, repo, root } = at()
     if (!bin || !serve) {
       said.push(NO_BINARY)
@@ -49,8 +54,8 @@ export function stepRecorder(sb, kind, craftVersion, serve, at) {
       else said.push(REFUSED_FIRST)
       return refusalReport(refused.map(([why]) => why).join(' '))
     },
-    /** A run the binary never finished, INCOMPLETE with the cause's lines in `notRun`. @param {StopCause} cause */
-    unfinished: cause => file({ cause }),
+    /** A run the binary never finished, INCOMPLETE with its cause's lines in `notRun`. @param {Why} why */
+    unfinished: why => file(why),
     /** What was said of the records, and the section naming each write that did not land; '' when all did. */
     notes: () => [...said, telemetryLostSection(lost).trim()].filter(Boolean).join('\n\n'),
   }

@@ -23,10 +23,14 @@ pub(super) fn note(run: &Path, filing: &Filing, lost: &[String]) -> Option<Strin
             .chain(&filing.lost)
             .find_map(|l| l.strip_prefix("the run record — "))
             .unwrap_or("its write failed");
-        Some(format!(
-            "{UNFILED} — {why}: file it again with `{}`",
-            crate::stop::resume_in(run)
-        ))
+        // A stopped part's record is not filed again by a resume (realm @nick/craft, node #875);
+        // a finished run's is, by the command that drives it (node #856).
+        let how = if filing.finished.is_some() {
+            format!("file it again with `{}`", crate::stop::resume_in(run))
+        } else {
+            "a resume does not file a stopped part's record again".to_owned()
+        };
+        Some(format!("{UNFILED} — {why}: {how}"))
     } else {
         None
     }

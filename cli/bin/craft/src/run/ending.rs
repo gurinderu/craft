@@ -9,6 +9,8 @@ use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done, steps};
 use super::protocol::{Lifecycle, Protocol, Said};
+use super::stepped;
+use crate::recover::review::{Ended, by_status};
 use craft_review::filing::{StopCause, UNFINISHED};
 
 use super::report::{cut_short, finished_answer, resume_hint, said_section, stopped_answer, text};
@@ -24,6 +26,9 @@ pub(crate) enum Ending {
     Signalled(u8, Caught),
     /// The binary finished the run but kept no finished step to file its record from.
     Unrecorded(String),
+    /// A plain submit refused on a run a recovery run by hand marked stopped: the refusal's words,
+    /// and what filing that recovery's stop again did ([`super::refiled`]).
+    Refused(String, String),
 }
 
 /// Where a stopping signal caught the run.
@@ -135,6 +140,23 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             }
         }
         Ending::Signalled(code, caught) => signalled(d, code, &caught, r),
+        Ending::Refused(why, record) => {
+            let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
+            Answer {
+                text: with_notes(
+                    &stopped_answer(&why),
+                    &[
+                        hint,
+                        record,
+                        said_section(&r.said, &r.blocked),
+                        r.lost.section(),
+                    ],
+                ),
+                finished: false,
+                step: None,
+                run,
+            }
+        }
         Ending::Stopped(why, cause) => {
             let filed = r
                 .run
@@ -198,23 +220,6 @@ fn signalled<P: Protocol>(d: &Driver<'_, P>, code: u8, caught: &Caught, r: &mut 
     }
 }
 
-/// Where an unfinished run stands as `status` says it — `round N, phase P`, each only when named.
-fn standing(status: &Value) -> String {
-    let round = status
-        .get("round")
-        .and_then(Value::as_u64)
-        .filter(|n| *n > 0)
-        .map(|n| format!("round {n}"));
-    let phase = Some(text(status, "phase"))
-        .filter(|p| !p.is_empty() && p.len() <= 60 && !p.chars().any(char::is_control))
-        .map(|p| format!("phase {p}"));
-    [round, phase]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 /// A step whose response was lost, recovered as its kind recovers it.
 pub(crate) fn recovered<P: Protocol>(
     d: &Driver<'_, P>,
@@ -226,59 +231,62 @@ pub(crate) fn recovered<P: Protocol>(
 }
 
 /// A review's submit whose step could not be read may still have finished the run: `status` is
-/// asked. A finished run whose record did not land is filed again (`--resume`); one not finished
-/// is reported where it stands.
+/// asked, and read as `craft review recover` reads it ([`crate::recover::review::by_status`]). A
+/// finished run whose record did not land is filed again (`--resume`); one not finished is
+/// reported where it stands; a status that cannot be read leaves the run's completion unknown,
+/// and no fallback record is filed (realm @nick/craft, node #731).
 pub(crate) fn review_recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
     error: &str,
     r: &mut Running,
 ) -> Ending {
-    let status = d.proto.status(run).unwrap_or(Value::Null);
-    let filing = status.get("filing").filter(|f| f.is_object());
-    let finished = filing
-        .and_then(|f| f.get("finished"))
-        .filter(|f| f.is_object());
-    let done = is_done(&status);
-    let Some(finished) = finished else {
-        if done && filing.is_some() {
+    let status = match d.proto.status(run) {
+        Ok(s) => s,
+        Err(e) => {
+            // The review's answer names no resume of its own: the run and how to resume it are
+            // said here, as a stop says them.
+            let why =
+                stepped::unavailable_why::<P>(error, &format!("status unavailable: {e:#}"), r);
             return Ending::Unrecorded(format!(
-                "the craft binary finished the run ({}; its report is {}) but kept no finished step to file its record from, so the run store has no record of it",
-                text(&status, "verdict"),
-                text(&status, "report")
-            ));
-        }
-        let at = standing(&status);
-        let at = if at.is_empty() {
-            String::new()
-        } else {
-            format!(" (the binary reports {at})")
-        };
-        return Ending::Stopped(
-            format!(
-                "review stopped{at}: {error}. The run is in {}. {}",
+                "{why}. The run is in {}. {}",
                 run.display(),
                 d.hint(run)
-            ),
-            StopCause::Step,
-        );
+            ));
+        }
     };
-    let refile = done && filing.is_some_and(|f| text(f, "record") != "filed");
     let resume = Said {
         resume: true,
         ..Said::default()
     };
-    let again = refile
-        .then(|| d.proto.submit(run, &resume).ok())
-        .flatten()
-        .filter(is_done);
-    let last = again.unwrap_or_else(|| finished.clone());
-    d.log(&format!(
-        "the run's last step could not be read; the binary says it ended: {}",
-        text(&last, "verdict")
-    ));
-    r.lost.heard(&last, &|l| d.log(l));
-    Ending::Finished(last)
+    match by_status(&status, || d.proto.submit(run, &resume)) {
+        Ended::Finished(last) => {
+            d.log(&format!(
+                "the run's last step could not be read; the binary says it ended: {}",
+                text(&last, "verdict")
+            ));
+            r.lost.heard(&last, &|l| d.log(l));
+            Ending::Finished(last)
+        }
+        Ended::Unrecorded { verdict, report } => Ending::Unrecorded(format!(
+            "the craft binary finished the run ({verdict}; its report is {report}) but kept no finished step to file its record from, so the run store has no record of it"
+        )),
+        Ended::Standing(at) => {
+            let at = if at.is_empty() {
+                String::new()
+            } else {
+                format!(" (the binary reports {at})")
+            };
+            Ending::Stopped(
+                format!(
+                    "review stopped{at}: {error}. The run is in {}. {}",
+                    run.display(),
+                    d.hint(run)
+                ),
+                StopCause::Step,
+            )
+        }
+    }
 }
 
 #[cfg(test)]

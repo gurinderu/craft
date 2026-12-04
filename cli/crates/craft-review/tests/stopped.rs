@@ -86,6 +86,11 @@ fn a_resume_after_a_stop_in_verification_settles_as_usual() {
     let (run, s) = small_run(repo.path(), out.path());
     let found = lens("errors", &[titled("High", 1, "decided")]);
     write_answer(&s, "lens-rust-errors-r1", &found.to_string());
+    write_answer(
+        &s,
+        "lens-rust-correctness-r1",
+        &lens("correctness", &[]).to_string(),
+    );
     write_answer(&s, "lens-rust-intent-r1", &lens("intent", &[]).to_string());
     write_answer(&s, "lens-rust-tests-r1", &lens("tests", &[]).to_string());
     let s = step::submit(&run, None).unwrap();

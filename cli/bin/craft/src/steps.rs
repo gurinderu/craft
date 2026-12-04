@@ -509,9 +509,13 @@ pub(crate) fn given_answers(path: &Path) -> Result<Map<String, Value>> {
 pub fn submit(args: &SubmitArgs) -> Result<ExitCode> {
     let run = std::path::absolute(&args.run)
         .with_context(|| format!("resolving {}", args.run.display()))?;
-    let step = crate::observed::submit(&run, args.observed.as_deref(), args.resume, |late| {
-        submit_abandoning(args, &[args.abandoned.as_slice(), late].concat())
-    })?;
+    let step = crate::observed::submit(
+        &run,
+        "review",
+        args.observed.as_deref(),
+        args.resume,
+        |late| submit_abandoning(args, &[args.abandoned.as_slice(), late].concat()),
+    )?;
     crate::paged::print(&step, &args.paging)
 }
 

@@ -13,7 +13,9 @@ pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Runn
             let run = r.run.as_ref().map(|p| p.display().to_string());
             finished(d, step, r, run)
         }
-        Err(why) => stepped::incomplete(d, &why, r, "No terminal triage record was established."),
+        Err(short) => {
+            stepped::incomplete(d, &short, r, "No terminal triage record was established.")
+        }
     }
 }
 

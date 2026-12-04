@@ -85,8 +85,10 @@ fn a_publication_over_an_unfiled_record_names_the_command_that_drives_the_run() 
 fn an_unfiled_note_names_the_command_that_drives_the_run() {
     let run = tempfile::tempdir().unwrap();
     driven_run(run.path(), &driven());
+    // A finished run's record, which a resume files again (a stopped part's it does not).
     let filing = Filing {
         record: Record::Failed,
+        finished: Some(json!({"done": true})),
         ..Filing::default()
     };
     let note = unfiled::note(run.path(), &filing, &["the run record — disk full".into()]);

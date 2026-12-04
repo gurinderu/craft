@@ -77,7 +77,7 @@ pub(crate) fn candidates(
     metrics: bool,
     files: &[String],
 ) -> Vec<String> {
-    let no_index = profile.flagged(|l| l.metrics && !metrics);
+    let no_index = crate::plan::unindexed(profile, metrics);
     profile
         .roster()
         .into_iter()

@@ -6,7 +6,7 @@ mod lifecycle;
 mod outcome;
 mod prepare;
 
-pub(crate) use lifecycle::Audit;
+pub(crate) use lifecycle::{Audit, refiles};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -86,15 +86,21 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        crate::audit::submit(&crate::audit::SubmitArgs {
-            run: run.to_owned(),
-            answers: None,
-            degraded: said.degraded.clone(),
-            limit: said.limit.clone(),
-            resume: said.resume,
-            abandoned: said.abandoned.clone(),
-            observed: None,
-            craft_root: Some(self.craft_root.clone()),
+        let refile = (
+            crate::unfinished::Kind::Audit,
+            &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
+        );
+        super::lock::submitting(run, said.resume, refile, || {
+            crate::audit::submit(&crate::audit::SubmitArgs {
+                run: run.to_owned(),
+                answers: None,
+                degraded: said.degraded.clone(),
+                limit: said.limit.clone(),
+                resume: said.resume,
+                abandoned: said.abandoned.clone(),
+                observed: None,
+                craft_root: Some(self.craft_root.clone()),
+            })
         })
     }
 
@@ -193,3 +199,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         code,
     )
 }
+
+#[cfg(test)]
+#[path = "audit_tests.rs"]
+mod tests;

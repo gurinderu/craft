@@ -52,14 +52,20 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        crate::triage::submit(&crate::triage::SubmitArgs {
-            run: run.to_owned(),
-            answers: None,
-            degraded: said.degraded.clone(),
-            limit: said.limit.clone(),
-            resume: said.resume,
-            abandoned: said.abandoned.clone(),
-            observed: None,
+        let refile = (
+            crate::unfinished::Kind::Triage,
+            &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
+        );
+        super::lock::submitting(run, said.resume, refile, || {
+            crate::triage::submit(&crate::triage::SubmitArgs {
+                run: run.to_owned(),
+                answers: None,
+                degraded: said.degraded.clone(),
+                limit: said.limit.clone(),
+                resume: said.resume,
+                abandoned: said.abandoned.clone(),
+                observed: None,
+            })
         })
     }
 
@@ -156,3 +162,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         code,
     )
 }
+
+#[cfg(test)]
+#[path = "triage_tests.rs"]
+mod tests;

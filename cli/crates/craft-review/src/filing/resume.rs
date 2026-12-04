@@ -38,6 +38,9 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         filing.session.clone_from(&ended.session);
         filing.pending = std::mem::take(&mut ended.pending);
         filing.pending.push(ended);
+        // The resume opens a segment of its own, kept below before anything of it is filed: a
+        // resume refused from here files its stop under it, apart from every other stop.
+        filing.segment = craft_store::identity::new_run_id(run);
     }
     let mut lost = Vec::new();
     for mut part in std::mem::take(&mut filing.pending) {
@@ -46,7 +49,7 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         };
         part.attempts += 1;
         let mut said = Vec::new();
-        write::record(run, &mut part, &step, true, &mut said, w);
+        write::record(run, &mut part, (&step, ""), true, &mut said, w);
         lost.extend(said.into_iter().map(|l| {
             l.replacen(
                 "the run record",

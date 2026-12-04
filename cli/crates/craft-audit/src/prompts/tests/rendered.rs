@@ -40,6 +40,7 @@ fn the_prompts_are_rendered_for_the_runs_repository_and_craft_release() {
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
+        recovered_stop: None,
     };
     let c = crate::prompts::context(&s);
     assert_eq!(c.repo, "/the/repo");

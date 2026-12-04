@@ -10,6 +10,10 @@ use crate::state::Task;
 mod dimension;
 mod rendered;
 
+/// What every judging prompt of an audit says of a broken form rule of the repository, and the
+/// route of any other written rule (realm @nick/craft, node #876).
+const REPO_RULE_LINE: &str = "allows at most Medium here and alone never blocks the audit: name its `harmLevel` `repo-rule`, cite the rule in `repoRule` and set `repoRule.form` to true. Any other written rule — what the code must do, such as a migration that must be reversible or an input that must be validated — is judged as HARM says: `repo-rule` citing it in `repoRule` with `form` false or left out, and it may be High.";
+
 pub(super) fn ctx(root: Option<String>) -> PromptContext {
     PromptContext {
         repo: "/the/repo".into(),
@@ -40,6 +44,18 @@ fn files() -> Vec<Tracked> {
 }
 
 #[test]
+fn a_cited_rule_may_say_it_is_a_form_rule_and_need_not() {
+    let schema = lens_schema().unwrap();
+    let rule = &schema["properties"]["findings"]["items"]["properties"]["repoRule"];
+    assert_eq!(rule["properties"]["form"]["type"], "boolean", "{rule}");
+    assert_eq!(
+        rule["required"],
+        serde_json::json!(["file", "text"]),
+        "{rule}"
+    );
+}
+
+#[test]
 fn a_lens_prompt_names_its_whole_files_its_brief_and_rubric_and_no_diff() {
     let rust = Profile::load("rust").unwrap();
     let lens = rust.lens("safety").unwrap();
@@ -64,7 +80,21 @@ fn a_lens_prompt_names_its_whole_files_its_brief_and_rubric_and_no_diff() {
         "{p}"
     );
     assert!(p.contains("REVIEW RULES (all languages)"), "{p}");
+    assert!(p.contains(REPO_RULE_LINE), "{p}");
     assert!(!p.contains("git diff") && !p.contains("{{"), "{p}");
+}
+
+/// A lens the Rust profile refines carries the general brief and the Rust refinement (realm
+/// @nick/craft, node #845).
+#[test]
+fn a_refined_lens_carries_the_general_brief_and_its_refinement() {
+    let rust = Profile::load("rust").unwrap();
+    let lens = rust.lens("errors").unwrap();
+    let p = lens_prompt(&ctx(None), &rust, lens, &files(), &[]).unwrap();
+    for brief in ["lens-briefs/general-errors", "lens-briefs/rust-errors"] {
+        let text = craft_review::content::text(brief).unwrap();
+        assert!(p.contains(&text), "{brief}: {p}");
+    }
 }
 
 #[test]

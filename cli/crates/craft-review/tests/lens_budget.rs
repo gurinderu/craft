@@ -21,14 +21,15 @@ fn a_round_over_the_budget_is_not_bought_and_the_run_verifies_what_it_found() {
     let s = submit(&run, json!({"scout-rust": scout("medium", &["errors"])}));
     assert_eq!(
         ids(&s).len(),
-        3,
+        4,
         "the first round, bought whatever the budget"
     );
-    // Two lenses find something new: round 2 would send them, 3 + 2 over the budget of 4.
+    // Two lenses find something new: round 2 would send them, 4 + 2 over the budget of 4.
     let s = submit(
         &run,
         json!({
             "lens-rust-errors-r1": lens("errors", &[titled("High", 1, "f returns 1 where 0 is claimed")]),
+            "lens-rust-correctness-r1": lens("correctness", &[]),
             "lens-rust-intent-r1": lens("intent", &[titled("Medium", 1, "no doc")]),
             "lens-rust-tests-r1": lens("tests", &[]),
         }),
@@ -47,7 +48,7 @@ fn a_round_over_the_budget_is_not_bought_and_the_run_verifies_what_it_found() {
             &state["rounds"]["first"],
             &state["rounds"]["auto"]
         ),
-        (&json!(1), &json!(3), &json!(3), &json!(6)),
+        (&json!(1), &json!(4), &json!(4), &json!(8)),
         "the round not bought is not counted: a coordinator stamps what it finds with the last round run"
     );
     let s = submit(&run, json!({"dedup-rust": {"groups": []}}));
@@ -71,8 +72,8 @@ fn a_round_over_the_budget_is_not_bought_and_the_run_verifies_what_it_found() {
     assert_contains_all(
         &report,
         &[
-            "lens round 2 not bought: its 2 task(s) would bring the lens rounds to 5 agent(s), over the budget of 4 (the launcher's --lens-agents); not run in it: rust:errors, rust:intent; what the rounds found went on to verification",
-            "- Round 1: 3 lens(es) dispatched, 3 returned, 2 new finding(s).",
+            "lens round 2 not bought: its 2 task(s) would bring the lens rounds to 6 agent(s), over the budget of 4 (the launcher's --lens-agents); not run in it: rust:errors, rust:intent; what the rounds found went on to verification",
+            "- Round 1: 4 lens(es) dispatched, 4 returned, 2 new finding(s).",
         ],
     );
     assert!(!report.contains("- Round 2:"), "{report}");

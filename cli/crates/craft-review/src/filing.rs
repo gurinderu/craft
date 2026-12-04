@@ -9,9 +9,14 @@
 //! one refused for a moved checkout — files each pending record again the same way ([`resuming`]),
 //! and the step names any still pending.
 
+mod again;
+#[cfg(test)]
+mod again_tests;
 #[cfg(test)]
 mod driven_tests;
 mod kept;
+#[cfg(test)]
+mod named_tests;
 #[cfg(test)]
 mod old_format_tests;
 mod resume;
@@ -33,6 +38,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+pub use again::{Again, unfinished_again};
 pub use kept::{Ctx, Filing, Record, Told, state_path};
 use kept::{load, save};
 pub use resume::{Host, resuming};
@@ -49,6 +55,7 @@ pub fn open(run: &Path, ctx: Ctx, session: &str, step: &Value, w: &dyn Writer) -
     let filing = Filing {
         ctx,
         session: session.into(),
+        segment: craft_store::identity::new_run_id(run),
         ..Filing::default()
     };
     record_step(run, filing, step, 0, Vec::new(), w)
@@ -70,6 +77,7 @@ pub fn submitted(
             ctx: filing.ctx,
             session: host.session.clone(),
             pending: filing.pending,
+            segment: craft_store::identity::new_run_id(run),
             ..Filing::default()
         };
     } else if filing.finished.is_some() {
@@ -98,7 +106,7 @@ pub fn republished(run: &Path, step: &Value, w: &dyn Writer) -> Option<Value> {
     // The record holds the review's work, not this command's: no later cost is enriched into it.
     filing.refiled = true;
     if let Some(first) = unfiled(&filing) {
-        file_record(run, &mut filing, &first, &mut lost, w);
+        file_record(run, &mut filing, (&first, ""), &mut lost, w);
     }
     if filing.record == Record::Filed && !filing.record_file.is_empty() {
         filing.finished = Some(step.clone());
@@ -142,7 +150,7 @@ fn file_again(run: &Path, mut lost: Vec<String>, w: &dyn Writer) -> Option<Value
     let mut filing = load(run)?;
     let step = unfiled(&filing)?;
     filing.refiled = true;
-    file_record(run, &mut filing, &step, &mut lost, w);
+    file_record(run, &mut filing, (&step, ""), &mut lost, w);
     keep(run, &mut filing, &mut lost);
     Some(with_filing(step, outcome(run, &filing, &lost, true)))
 }
@@ -167,29 +175,46 @@ fn record_step(
     w: &dyn Writer,
 ) -> Value {
     filing.steps.push(Told::of(step, agents));
+    moved_on(run, &mut filing);
     let start = filing.steps.len() == 1;
     write::checkpoint(run, &mut filing, start, &mut lost, w);
     let done = is_done(step);
     if done {
         filing.finished = Some(step.clone());
-        file_record(run, &mut filing, step, &mut lost, w);
+        file_record(run, &mut filing, (step, ""), &mut lost, w);
     }
     keep(run, &mut filing, &mut lost);
     outcome(run, &filing, &lost, done)
 }
 
-/// One attempt at the record, counted and kept before it is made.
+/// The segment moved on past any stop it filed: that stop's record, landed or failed, is not this
+/// segment's from here, so its next stop or finished record is filed anew, as a first attempt
+/// (a failed one is dropped, as a resume drops it: realm @nick/craft, node #875); a segment opened
+/// before segments were named names one now, so that next stop is named by it.
+fn moved_on(run: &Path, filing: &mut Filing) {
+    filing.identity.clear();
+    filing.record = Record::None;
+    filing.record_file.clear();
+    filing.refiled = false;
+    filing.attempts = 0;
+    if filing.segment.is_empty() {
+        filing.segment = craft_store::identity::new_run_id(run);
+    }
+}
+
+/// One attempt at the record, counted and kept before it is made, filed under `identity` (a stop's
+/// only; `""` none); whether the store found it filed already ([`write::record`]).
 fn file_record(
     run: &Path,
     filing: &mut Filing,
-    step: &Value,
+    (step, identity): (&Value, &str),
     lost: &mut Vec<String>,
     w: &dyn Writer,
-) {
+) -> bool {
     let retry = filing.attempts > 0;
     filing.attempts += 1;
     save(run, filing, lost);
-    write::record(run, filing, step, retry, lost, w);
+    write::record(run, filing, (step, identity), retry, lost, w)
 }
 
 /// Whether `step` is the run's last: finished, or stopped to be resumed.

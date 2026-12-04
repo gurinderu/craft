@@ -97,7 +97,7 @@ for (const engine of RECORD_FILING_ENGINES) {
     )
     assert.ok(filed, `${engine}: the binary must be asked to file the record`)
     assert.equal(filed.kind, KIND[engine])
-    assert.equal(filed['cause'], 'start', 'a start that was lost')
+    assert.equal(filed['lost'], 'start', 'a start that was lost: the binary chooses its cause')
     assert.equal(filed['run'], undefined, 'no run directory was ever named')
     assert.equal(filed['craft-version'], manifest.version, `${engine}: records must carry the released version`)
     assert.equal(filed['record-root'], '/opt/plugin', 'stamped with the plugin root the fetch was found in')

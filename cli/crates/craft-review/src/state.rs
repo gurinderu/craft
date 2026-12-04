@@ -358,6 +358,11 @@ pub struct RunState {
     /// so a state written before it reads as a run the step protocol drives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub driven: Option<craft_step::stop::Driven>,
+    /// The stop `craft <kind> recover` ended the run on ([`craft_step::recovered`]): a plain
+    /// submit is refused while it stands, and the next step that moves the run clears it. Its
+    /// forms need no new format version ([`craft_step::recovered::Recovered`]).
+    #[serde(default, skip_serializing_if = "craft_step::recovered::unset")]
+    pub recovered_stop: Option<craft_step::recovered::Recovered>,
 }
 
 impl RunState {
