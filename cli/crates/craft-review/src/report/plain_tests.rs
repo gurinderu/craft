@@ -212,3 +212,23 @@ fn the_lenses_an_allowed_list_cut_are_named_plain() {
     );
     clean(&out);
 }
+
+/// The finished step's memory part ends with the tool finding titles: plain there, so every
+/// driver that prints it — the binary's and the Workflow engine's — shows no escape (realm
+/// @nick/craft, node #858).
+#[test]
+fn the_step_s_memory_part_holds_its_tool_titles_plain() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = state();
+    s.settled = vec![
+        json!({"severity": "Low", "tier": "confirmed", "file": "a.rs", "line": 1,
+        "title": esc("unused import"), "source": "clippy"}),
+    ];
+    let step = crate::finished::step(dir.path(), &s, "Approve");
+    let memory = step["memorySections"].as_str().unwrap();
+    assert!(
+        memory.contains("## Tool finding titles (verbatim)\n- `a.rs:1` · unused import\n"),
+        "{memory}"
+    );
+    clean(memory);
+}

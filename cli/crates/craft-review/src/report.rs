@@ -351,12 +351,15 @@ fn in_verdict(state: &RunState) -> Vec<Value> {
         .collect()
 }
 
-/// The report's memory part, verbatim: what memory set aside, the rules covered and the findings
+/// The report's memory part, as the report renders it and plain ([`crate::plain::block`]): what
+/// memory set aside, the rules covered and the findings
 /// going against a record, the `## Memory` line followed by what the decisions and the rules did
 /// (the `prior decisions:` and `project rules:` notes the report lists under Notes — how many were
-/// given, set aside and raised again), what was refused, and the tools' finding titles. The finished
-/// step carries it (`memorySections`), so a parent engine that reads only the step's answer lifts
-/// each of its sections by heading (realm @nick/craft, node #196).
+/// given, set aside and raised again), what was refused, and the tools' finding titles — their
+/// words kept, their escapes dropped, a title holding control characters an edge no record is
+/// matched by. The finished step carries it (`memorySections`), so a parent engine that reads only
+/// the step's answer lifts each of its sections by heading, whichever driver prints it (realm
+/// @nick/craft, node #196).
 #[must_use]
 pub fn memory_sections(state: &RunState) -> String {
     let in_verdict = in_verdict(state);
@@ -369,7 +372,8 @@ pub fn memory_sections(state: &RunState) -> String {
     let memory = state
         .memory
         .report_noting(&state.chain.deferred(), &in_verdict, &applied);
-    format!("{memory}{}", crate::tool::titles_section(&in_verdict))
+    let titles = crate::plain::block(&crate::tool::titles_section(&in_verdict));
+    format!("{memory}{titles}")
 }
 
 /// Writes the report of the run in `dir`, and beside it the findings it holds apart
