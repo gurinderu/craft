@@ -47,6 +47,7 @@ fn a_held_stop_with_no_step_kept_stands_where_it_is_read_in_brief() {
         (&json!("stopped"), &json!("round 2, phase lenses")),
         "{got}"
     );
+    assert_eq!(*f.asked.borrow(), ["hold", "brief"], "nothing filed again");
 }
 
 #[test]
