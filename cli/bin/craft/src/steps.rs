@@ -25,7 +25,7 @@ pub struct StartCommand {
     /// taken from them, judged as the engine takes them (`crate::engine_args`), in place of
     /// the flags they stand for.
     #[arg(long, value_name = "FILE", conflicts_with_all = [
-        "base", "depth", "fresh", "delta", "full_every", "strict", "all_lenses", "prior_decisions",
+        "cwd", "base", "depth", "fresh", "delta", "full_every", "strict", "all_lenses", "prior_decisions",
         "no_recall", "recall_degraded", "no_gate", "gate_from", "extra_lenses", "unit_scope",
         "path", "comment", "optional", "nested", "pr", "via",
     ])]
@@ -259,7 +259,7 @@ pub struct GateArgs {
     pub dir: Option<PathBuf>,
     /// The review engine's arguments, a JSON object, as a file or `-` for stdin: the repository and
     /// base taken from them, refused unless they ask for the gate alone (`gateOnly=true`).
-    #[arg(long, value_name = "FILE", conflicts_with = "base")]
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["cwd", "base"])]
     pub engine_args: Option<PathBuf>,
 }
 

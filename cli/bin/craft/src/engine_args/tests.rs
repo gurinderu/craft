@@ -383,3 +383,117 @@ fn a_resume_of_the_audit_or_the_triage_given_another_run_than_its_arguments_is_a
     );
     assert_eq!(r[0].class, craft_step::claude::args::UNREAD_CLASS);
 }
+
+/// Each flag `T` takes, by id, beside `--engine-args`: refused as a conflict when the table names
+/// it, and the table names every flag but the driver's own — a flag added later without its
+/// conflict fails here, not by being overwritten.
+fn conflicts_each<T: clap::Args + std::fmt::Debug>(stand_for: &[(&str, &[&str])], own: &[&str]) {
+    use clap::CommandFactory;
+    for (id, flag) in stand_for {
+        let argv = ["craft", "--engine-args", "-"].iter().chain(flag.iter());
+        let e = Cli::<T>::try_parse_from(argv).expect_err(id);
+        assert_eq!(
+            e.kind(),
+            clap::error::ErrorKind::ArgumentConflict,
+            "{id}: {e}"
+        );
+    }
+    let mut taken: Vec<String> = Cli::<T>::command()
+        .get_arguments()
+        .map(|a| a.get_id().to_string())
+        .filter(|id| id != "help" && id != "engine_args" && !own.contains(&id.as_str()))
+        .collect();
+    taken.sort();
+    let mut table: Vec<String> = stand_for.iter().map(|(id, _)| (*id).to_owned()).collect();
+    table.sort();
+    assert_eq!(
+        taken, table,
+        "every flag the engine's arguments stand for conflicts"
+    );
+}
+
+#[test]
+fn every_flag_a_review_starts_engine_arguments_stand_for_is_refused_beside_them() {
+    conflicts_each::<crate::steps::StartCommand>(
+        &[
+            ("cwd", &["--cwd=/w"]),
+            ("base", &["--base=main"]),
+            ("depth", &["--depth=light"]),
+            ("fresh", &["--fresh"]),
+            ("delta", &["--delta"]),
+            ("full_every", &["--full-every=2"]),
+            ("strict", &["--strict"]),
+            ("all_lenses", &["--all-lenses"]),
+            ("prior_decisions", &["--prior-decisions=f"]),
+            ("no_recall", &["--no-recall"]),
+            ("recall_degraded", &["--recall-degraded=x"]),
+            ("no_gate", &["--no-gate"]),
+            ("gate_from", &["--gate-from=/g"]),
+            ("extra_lenses", &["--extra-lenses=a"]),
+            ("unit_scope", &["--unit-scope"]),
+            ("path", &["--path=a"]),
+            ("comment", &["--comment"]),
+            ("optional", &["--optional=all"]),
+            ("nested", &["--nested"]),
+            ("pr", &["--pr=3"]),
+            ("via", &["--record=1.0.0", "--via=x"]),
+        ],
+        &[
+            "run_dir",
+            "craft_root",
+            "lens_agents",
+            "runs",
+            "record",
+            "record_root",
+            "paged",
+        ],
+    );
+}
+
+#[test]
+fn every_flag_an_audit_starts_engine_arguments_stand_for_is_refused_beside_them() {
+    conflicts_each::<crate::audit::StartCommand>(
+        &[
+            ("cwd", &["--cwd=/w"]),
+            ("path", &["--path=a"]),
+            ("batch_bytes", &["--batch-bytes=9"]),
+            ("lens_agents", &["--lens-agents=2"]),
+            ("no_gate", &["--no-gate"]),
+            ("no_dimensions", &["--no-dimensions"]),
+            ("prior_decisions", &["--prior-decisions=f"]),
+            ("no_recall", &["--no-recall"]),
+            ("recall_degraded", &["--recall-degraded=x"]),
+        ],
+        &[
+            "run_dir",
+            "craft_root",
+            "record",
+            "record_root",
+            "gate_budget",
+        ],
+    );
+}
+
+#[test]
+fn every_flag_a_triage_starts_engine_arguments_stand_for_is_refused_beside_them() {
+    conflicts_each::<crate::triage::StartCommand>(
+        &[
+            ("report", &["--report=/r.md"]),
+            ("pr", &["--pr=7"]),
+            ("base", &["--base=HEAD"]),
+            ("pr_base", &["--pr-base=main"]),
+            ("repo", &["--repo=/w"]),
+            ("prior_ledger", &["--prior-ledger=f"]),
+            ("prior_decisions", &["--prior-decisions=f"]),
+        ],
+        &["cwd", "run_dir", "record", "record_root", "craft_root"],
+    );
+}
+
+#[test]
+fn every_flag_the_gates_engine_arguments_stand_for_is_refused_beside_them() {
+    conflicts_each::<crate::steps::GateArgs>(
+        &[("cwd", &["--cwd=/w"]), ("base", &["--base=x"])],
+        &["dir"],
+    );
+}

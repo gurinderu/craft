@@ -19,7 +19,7 @@ pub struct StartCommand {
     /// options taken from them, judged as the engine takes them (`crate::engine_args`), in place
     /// of the flags they stand for.
     #[arg(long, value_name = "FILE", conflicts_with_all = [
-        "path", "batch_bytes", "lens_agents", "no_gate", "no_dimensions", "prior_decisions",
+        "cwd", "path", "batch_bytes", "lens_agents", "no_gate", "no_dimensions", "prior_decisions",
         "no_recall", "recall_degraded",
     ])]
     pub engine_args: Option<PathBuf>,
