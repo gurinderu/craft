@@ -16,6 +16,7 @@ fn craft(home: &Path, args: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_craft"))
         .args(args)
         .env("HOME", home)
+        .current_dir(home)
         .env_remove("CLAUDE_PLUGIN_ROOT")
         .env_remove("CRAFT_ROOT")
         .stdin(Stdio::piped())
@@ -140,4 +141,58 @@ fn a_triage_start_takes_its_report_from_the_engines_arguments() {
         state.contains(report.to_str().unwrap()),
         "the report reached the run: {state}"
     );
+}
+
+#[test]
+fn every_command_given_the_engines_arguments_is_judged_before_it_runs() {
+    let home = tempfile::tempdir().unwrap();
+    let run = home.path().join("run");
+    let run = run.to_str().unwrap();
+    let start = r#"{"depth":"light"}"#;
+    for (argv, args, first) in [
+        (
+            vec!["review", "submit", "--run", run, "--resume"],
+            start,
+            "review: its arguments ask for a new run, which `craft review submit` does not run.",
+        ),
+        (
+            vec!["review", "comment", "--run", run],
+            start,
+            "review: its arguments ask for a new run, which `craft review comment` does not run.",
+        ),
+        (
+            vec!["review", "gate"],
+            start,
+            "review: its arguments ask for a new run, which `craft review gate` does not run.",
+        ),
+        (
+            vec!["triage", "submit", "--run", run, "--resume"],
+            "{}",
+            "triage-findings: its arguments ask for a new run, which `craft triage submit` does not run.",
+        ),
+        (
+            vec!["audit", "submit", "--run", run, "--resume"],
+            "{}",
+            "audit: its arguments ask for a new run, which `craft audit submit` does not run.",
+        ),
+    ] {
+        let mut argv = argv;
+        argv.extend(["--engine-args", "-"]);
+        let out = craft(home.path(), &argv, args);
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert_eq!(out.status.code(), Some(2), "{argv:?}: {said}");
+        let printed: Value = serde_json::from_str(&said).unwrap();
+        assert!(
+            printed["refused"][0]["why"]
+                .as_str()
+                .unwrap()
+                .starts_with(first),
+            "{argv:?}: {printed}"
+        );
+        assert!(!run_dir_made(home.path()), "{argv:?}: nothing ran");
+    }
+}
+
+fn run_dir_made(home: &Path) -> bool {
+    home.join("run").exists()
 }
