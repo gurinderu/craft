@@ -8,9 +8,9 @@
 // argument the driver refused before getting it, file nothing: the answer says why.
 import { telemetryLossNoter, telemetryLostSection } from './review-coverage.mjs'
 import { resumeHint } from './cli-review-verdict.mjs'
-import { NO_BINARY, REFUSED_FIRST, fileUnfinished } from './cli-step-unfinished.mjs'
+import { NO_BINARY, REFUSED_FIRST, fileUnfinished, filedBy } from './cli-step-unfinished.mjs'
 
-/** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-stop.mjs').StopCause} StopCause */
+/** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-stop.mjs').Why} Why */
 /** @typedef {{ severity: string, file: string, line: number, title: string, ruleId: string, tier: string }} Finding  as the finished step names it */
 /** @typedef {{ file: string, line: number, symbol: string, severity: string, tier: string, disposition: string, source: string, ruleId: string, title: string, why: string, toolRule?: string, sources?: unknown[], deferral?: Record<string, unknown> }} LedgerRow  as the finished step names it */
 /** @typedef {(prompt: string, opts: Record<string, unknown>) => Promise<unknown>} Call */
@@ -57,7 +57,7 @@ export function settledNotes(finished, lost, noteLoss, driver) {
  * not land; `named(run)` the run directory a first step's unread output named, kept only when no run is known yet (a
  * resume keeps its `run=`); `told(lines)` writes said lost where no step was read (a brief status); `settled(finished)`
  * the notes a finished run's answer carries, saying aloud a record the binary did not file; `missing(why)` those of a
- * run whose record no one can file; `file(cause)` has the binary file the record of a run it never finished, and
+ * run whose record no one can file; `file(why)` has the binary file the record of a run it never finished — or notes what its recovery filed —, and
  * `refusal(cls, byBinary)` that of an argument its start refused — none for one the driver refused before getting it;
  * `notes()` what was said of the records and the telemetry section the answer carries when a write did not land. A
  * lost write never fails the run.
@@ -86,8 +86,13 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
     noteLoss('the run record', why, false)
     return telemetryLostSection(lost)
   }
-  /** @param {{ cause: StopCause } | { refused: string }} why */
+  /** @param {Why | { refused: string }} why */
   async function file(why) {
+    // Filed already by the binary's recovery of a lost step: what it said is noted.
+    if ('filed' in why) {
+      filedBy(noteLoss, why.filed)
+      return
+    }
     if (!bin || !serve) {
       said.push(NO_BINARY)
       return
@@ -108,7 +113,7 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
     told: (/** @type {string[]} */ lines) => toldLosses(lines, lost, sb.log),
     settled,
     missing,
-    file: (/** @type {StopCause} */ cause) => file({ cause }),
+    file: (/** @type {Why} */ why) => file(why),
     /** @param {string} cls @param {boolean} byBinary */
     refusal: async (cls, byBinary) => {
       if (byBinary) await file({ refused: cls })

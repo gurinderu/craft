@@ -55,11 +55,11 @@ test('triage-findings: every agent it spawns — service steps, the binary’s t
       'step:submit:1': ran({ run: '/r', done: false, phase: 'plan', tasks: [triageTask('plan', 'opus', 'plan')] }),
       plan: 'done',
       'step:submit:2': null,
-      'step:status': null,
+      'step:recover': null,
       'step:unfinished': ran({ filed: true, lost: [] }),
     },
   })
-  for (const l of ['step:resolve', 'step:start', 'gather-report', 'recall', 'validate-0', 'plan', 'step:status', 'step:unfinished'])
+  for (const l of ['step:resolve', 'step:start', 'gather-report', 'recall', 'validate-0', 'plan', 'step:recover', 'step:unfinished'])
     assert.ok(
       r.calls.some(c => c.label === l || c.label.startsWith(`${l}:`) || c.label.startsWith(`${l}#`)),
       `the run reaches ${l}`,
@@ -67,5 +67,5 @@ test('triage-findings: every agent it spawns — service steps, the binary’s t
   assertPinned(r)
   for (const l of ['gather-report', 'recall']) assert.equal(modelOf(r, l), 'sonnet', l)
   for (const l of ['validate-0', 'plan']) assert.equal(modelOf(r, l), 'opus', l)
-  for (const l of ['step:start', 'step:submit', 'step:status', 'step:unfinished']) assert.equal(modelOf(r, l), 'haiku', l)
+  for (const l of ['step:start', 'step:submit', 'step:recover', 'step:unfinished']) assert.equal(modelOf(r, l), 'haiku', l)
 })

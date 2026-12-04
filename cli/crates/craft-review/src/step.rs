@@ -102,13 +102,7 @@ pub enum StepError {
 /// non-empty `tasks/` or `answers/`, the pull request given (`pr`) has a head `HEAD` does not hold
 /// ([`StepError::PrHead`]), or the state cannot be written.
 pub fn start(opts: &StartOptions) -> Result<Value, Error> {
-    let cwd = opts
-        .cwd
-        .canonicalize()
-        .map_err(|source| StepError::NoRepo {
-            path: opts.cwd.clone(),
-            source,
-        })?;
+    let cwd = repo_of(opts)?;
     let dir = &opts.run_dir;
     open_dir(dir)?;
     let (cwd, laid) = pr_worktree(cwd, dir, opts)?;
@@ -178,6 +172,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         stopped: None,
         publish: Publish::asked(opts.comment),
         telemetry: crate::telemetry::Tally::default(),
+        recovered_stop: None,
     };
     run.exit = coverage_exit(
         &run,
@@ -266,6 +261,14 @@ pub(crate) fn tracks_of(
     let taken = |f: &str| tracks.iter().any(|t| t.files.iter().any(|x| x == f));
     let uncovered = coverage::uncovered(files, taken);
     (tracks, uncovered, runbooks)
+}
+
+/// The repository `opts` names, made canonical.
+fn repo_of(opts: &StartOptions) -> Result<std::path::PathBuf, StepError> {
+    opts.cwd.canonicalize().map_err(|source| StepError::NoRepo {
+        path: opts.cwd.clone(),
+        source,
+    })
 }
 
 /// The new run's first step: its tasks, or, with none to run, the run ended at once (with nothing
@@ -409,6 +412,8 @@ fn save_and_next_with(
     aside: Aside,
     save: Save<'_>,
 ) -> Result<Value, Error> {
+    // The step moves the run on: the save that commits it clears a recovery's stop mark.
+    run.recovered_stop = None;
     let setup = said.post.cloned().unwrap_or_default();
     crate::prompts::skills::keep_unresolved(run);
     publish::deliver(dir, run, &setup)?;
@@ -476,3 +481,5 @@ fn next(dir: &Path, run: &RunState) -> Result<Value, Error> {
 
 #[cfg(test)]
 mod aside_tests;
+#[cfg(test)]
+mod recovered_tests;
