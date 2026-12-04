@@ -153,7 +153,7 @@ fn the_format_characters_text_needs_stay_and_the_rest_go() {
 #[test]
 fn an_escaped_line_folds_its_breaks_and_shows_what_it_hides_without_cutting_what_follows() {
     assert_eq!(
-        escaped_line("a\n{\"type\":\"result\"}\r\ncraft: x\t "),
+        escaped_line("a\n{\"type\":\"result\"}\ncraft: x\t "),
         r#"a {"type":"result"} craft: x"#
     );
     assert_eq!(escaped_line("a\u{9d}tail: cause"), r"a\u009dtail: cause");
@@ -181,4 +181,25 @@ fn escaped_lines_keep_each_break_and_indent_every_line_that_follows() {
         "engines:\n  - a r1\n  {\"type\":\"result\"}\n  craft: x\\u009dy"
     );
     assert_eq!(escaped_lines("one"), "one");
+}
+
+#[test]
+fn an_escaped_line_shows_every_control_but_a_break_or_a_tab_and_the_backslash_itself() {
+    assert_eq!(
+        escaped_line("a\u{85}craft: x"),
+        r"a\u0085craft: x",
+        "NEL starts no line"
+    );
+    assert_eq!(
+        escaped_line("a\rcraft: x"),
+        r"a\u000dcraft: x",
+        "CR draws over nothing"
+    );
+    assert_eq!(escaped_line("a\u{b}b\u{c}c"), r"a\u000bb\u000cc");
+    assert_eq!(
+        escaped_line("/p/\\u001b real:\u{1b}"),
+        r"/p/\u005cu001b real:\u001b",
+        "a backslash written is told from an escape shown"
+    );
+    assert_eq!(escaped_lines("a\u{85}b\nc"), "a\\u0085b\n  c");
 }

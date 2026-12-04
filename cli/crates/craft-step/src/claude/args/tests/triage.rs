@@ -197,24 +197,13 @@ fn a_list_holding_an_unpaired_surrogate_is_refused_by_name_beside_the_rest_never
 }
 
 #[test]
-fn an_unknown_name_shows_each_character_that_is_no_printable_ascii_escaped() {
-    let r = read(&obj(
-        r#"{"de\u200bpth":1,"a`b\\c":2,"zz\u202e\u009b":3,"\ud83d\ude00":4}"#,
-    ))
-    .unwrap_err();
+fn an_unknown_name_is_named_as_given_for_the_binary_to_show_escaped() {
+    let r = read(&obj(r#"{"de\u200bpth":1,"zz\u009b":2}"#)).unwrap_err();
     assert!(
         r[0].why.starts_with(
-            r"triage-findings cannot honour `de\u200bpth`, `a\u0060b\u005cc`, `zz\u202e\u009b`, `\ud83d\ude00`: not an argument it takes"
+            "triage-findings cannot honour `de\u{200b}pth`, `zz\u{9b}`: not an argument it takes"
         ),
         "{}",
         r[0].why
-    );
-    let known = read(&obj(r#"{"depth":1}"#)).unwrap_err();
-    assert!(
-        known[0]
-            .why
-            .starts_with("triage-findings cannot honour `depth`:"),
-        "an ASCII name as it stands: {}",
-        known[0].why
     );
 }
