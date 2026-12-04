@@ -1,8 +1,12 @@
+mod bounds;
+mod forms;
+
 use super::candidates;
 
 /// A path with a space in it, which a plain split cuts in two.
 const SPACED: &str = "/home/u/my runs/run/tasks/t.md";
 
+/// Whether `path` is one of `target`'s candidates.
 fn names(target: &str, path: &str) -> bool {
     candidates(target).iter().any(|c| c == path)
 }
