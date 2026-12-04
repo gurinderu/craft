@@ -1,4 +1,5 @@
 mod bounds;
+mod enclosed;
 mod forms;
 
 use super::candidates;

@@ -17,7 +17,7 @@ pub(super) fn substitutions(word: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 /// `rest`, the text after a `$(`, up to the parenthesis that closes it.
-fn enclosed(rest: &str) -> &str {
+pub(super) fn enclosed(rest: &str) -> &str {
     let mut depth = 0_usize;
     let mut chars = rest.char_indices();
     while let Some((at, c)) = chars.next() {

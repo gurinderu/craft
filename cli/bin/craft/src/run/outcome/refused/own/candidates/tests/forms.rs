@@ -72,6 +72,7 @@ fn a_quoted_name_that_opens_with_the_path_is_another_file() {
         assert!(!names(&target, path), "{target}: {:?}", candidates(&target));
     }
     assert!(names(&format!("grep don't {path}"), path));
+    assert!(names(&format!("grep \"don {path}"), path));
 }
 
 /// `--` after a shell's `-c` ends its options: the command string is the word after it.
