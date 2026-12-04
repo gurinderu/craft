@@ -376,3 +376,7 @@ pub(super) mod stream;
 #[cfg(test)]
 #[path = "events_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "events_shape_tests.rs"]
+mod shape;

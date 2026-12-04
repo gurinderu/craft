@@ -30,9 +30,14 @@ mod host;
 #[cfg(target_os = "linux")]
 #[path = "audit_run/interrupt.rs"]
 mod interrupt;
+#[path = "../../../test-support/last_event.rs"]
+mod last_event;
 #[cfg(target_os = "linux")]
 #[path = "audit_run/late.rs"]
 mod late;
+#[cfg(target_os = "linux")]
+#[path = "../../../test-support/late_reader.rs"]
+mod late_reader;
 #[cfg(unix)]
 #[path = "audit_run/listing.rs"]
 mod listing;

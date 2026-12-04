@@ -92,15 +92,18 @@ impl Bench {
         c
     }
 
-    pub fn start_with(&self, backend: &str, mode: &str, extra: &[&str]) -> Output {
-        self.command(backend, mode)
-            .arg("--cwd")
+    /// `craft audit run` over this bench's repository, a new run.
+    pub fn new_run(&self, backend: &str, mode: &str) -> Command {
+        let mut c = self.command(backend, mode);
+        c.arg("--cwd")
             .arg(self.path("repo"))
             .arg("--run-dir")
-            .arg(self.path("run"))
-            .args(extra)
-            .output()
-            .unwrap()
+            .arg(self.path("run"));
+        c
+    }
+
+    pub fn start_with(&self, backend: &str, mode: &str, extra: &[&str]) -> Output {
+        self.new_run(backend, mode).args(extra).output().unwrap()
     }
 
     pub fn start(&self, backend: &str, mode: &str) -> Output {
