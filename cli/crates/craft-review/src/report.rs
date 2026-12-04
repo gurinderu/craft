@@ -424,13 +424,13 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
     out.push_str(&crate::units::section(&state.units));
     out.push_str("\n## Not run\n\n");
     for n in &not_run(state) {
-        out.push_str(&format!("- {n}\n"));
+        out.push_str(&format!("- {}\n", one_line(n)));
     }
     out.push_str(&format!("- {}\n", light::cli_not_run(state)));
     if !state.notes.is_empty() {
         out.push_str("\n## Notes\n\n");
         for n in &state.notes {
-            out.push_str(&format!("- {n}\n"));
+            out.push_str(&format!("- {}\n", one_line(n)));
         }
     }
     if state.light {

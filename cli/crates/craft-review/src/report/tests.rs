@@ -115,3 +115,27 @@ fn a_finding_reaches_the_report_plain() {
         "{report}"
     );
 }
+
+/// What the run noted and what did not run — an agent's or a host's words as often as craft's —
+/// and what the critics said beyond their lenses reach the report plain (realm @nick/craft, node
+/// #858).
+#[test]
+fn the_notes_the_not_run_and_the_coverage_gaps_are_plain() {
+    let mut s = state(&json!([]), &[]);
+    let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}");
+    s.notes = vec![esc("a note")];
+    s.not_run = vec![esc("lens x failed: it\nbroke")];
+    s.critic.notes = vec![esc("a gap"), esc("another")];
+    let report = markdown(&s, &verdict(&s));
+    for want in [
+        "\n- a note\n",
+        "\n- lens x failed: it broke\n",
+        "## Coverage gaps\n\na gap · another\n",
+    ] {
+        assert!(report.contains(want), "{want:?} in {report}");
+    }
+    assert!(
+        !report.contains('\u{1b}') && !report.contains('\u{7}'),
+        "{report}"
+    );
+}
