@@ -20,6 +20,19 @@ afterEach(() => {
   rmSync(RUN, { recursive: true, force: true })
 })
 
+test('the start runs in one foreground Bash call of 600000 ms, the most the Bash tool takes, its gate given a budget inside it', async () => {
+  const run = await runEngine('audit', { args: {}, script: { 'step:resolve': RESOLVED, 'step:start': done(RUN) } })
+  const prompt = run.calls.find(c => c.label === 'step:start')?.prompt ?? ''
+  const timeout = /in one Bash call with a timeout of (\d+) ms \(/.exec(prompt)
+  assert.ok(timeout, prompt)
+  assert.equal(Number(timeout[1]), 600000)
+  const budget = /--gate-budget '(\d+)'/.exec(issued(run, 'step:start'))
+  assert.ok(budget, issued(run, 'step:start'))
+  const seconds = Number(budget[1])
+  assert.ok(seconds * 1000 < 600000, 'the gate leaves the call time to list the files and print its step')
+  assert.ok(prompt.includes(`up to ${seconds} s`), prompt)
+})
+
 test('a run gets the binary, starts with the engine’s arguments, runs the lens then verifier tasks and names the report', async () => {
   const args = { path: ['src', 'lib dir'], batchBytes: 5000, lensAgents: '3', repo: '/work/repo' }
   const run = await runEngine('audit', {
