@@ -106,3 +106,33 @@ test("a resume's step logs the lines the binary hands the driver, as a start's d
   })
   assert.ok(run.logs.includes(said), run.logs.join('\n'))
 })
+
+test('a binary too old for --engine-args on a resume is a lost step: recovered, the mismatch named, the resume offered, never a refused argument', async () => {
+  const clap = { exitCode: 2, stdout: '', stderr: "error: unexpected argument '--engine-args' found\n\nUsage: craft review submit [OPTIONS] --run <RUN>\n" }
+  const run = await runEngine('review', {
+    args: { craftBin: '/opt/craft', run: RUN },
+    script: { 'step:resume': clap, 'step:recover': clap, 'step:unfinished': ran({ filed: true, lost: [] }) },
+  })
+  assert.ok(
+    run.calls.some(c => c.label === 'step:recover'),
+    'the lost step is recovered, not refused',
+  )
+  assert.match(run.report, /the craft binary is older than this engine: it does not know --engine-args/)
+  assert.ok(run.report.includes(`craft:review run=${RUN}`), run.report)
+  assert.doesNotMatch(run.report, /Nothing ran\./)
+  assert.ok(!run.calls.some(c => /--refused/.test(c.prompt)), 'no refusal filed')
+})
+
+test('a command line clap refused at a start is a lost step, filed as one, never a refused argument', async () => {
+  const run = await runEngine('review', {
+    args: { craftBin: '/opt/craft', repo: '/work/repo' },
+    script: {
+      'step:start': { exitCode: 2, stdout: '', stderr: "error: unexpected argument '--paegd' found\n" },
+      'step:unfinished': ran({ filed: true, lost: [] }),
+    },
+  })
+  assert.match(run.report, /review stopped: the command exited 2: error: unexpected argument '--paegd' found/)
+  const filed = run.calls.at(-1)?.prompt ?? ''
+  assert.match(filed, /review unfinished --cwd '\/work\/repo' .*--lost 'start'/)
+  assert.doesNotMatch(filed, /--refused/)
+})

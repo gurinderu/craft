@@ -45,6 +45,17 @@ pub enum Mode {
     Gate,
 }
 
+/// An argument the binary refused past the engine's own reading of them — a value only the run can
+/// judge, such as a triage with no source — in the kind's words: why, and the class its record
+/// files, as every refusal is printed to the driver.
+#[must_use]
+pub fn refused_value(kind: &str, why: &str) -> Refusal {
+    Refusal::new(
+        format!("{kind}: {why}. Nothing ran."),
+        &format!("an argument value {kind} cannot use was refused, nothing ran"),
+    )
+}
+
 /// The class an argument the engine does not take files.
 pub const UNKNOWN_CLASS: &str = "an argument the engine does not take was refused, nothing ran";
 /// The class a `repo` no agent can `cd` to files.

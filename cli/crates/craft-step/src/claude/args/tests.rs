@@ -9,7 +9,7 @@ mod triage;
 
 use craft_store::js::Obj;
 
-use super::{Mode, UNREAD_CLASS, other_run, parse, wrong_mode};
+use super::{Mode, UNREAD_CLASS, other_run, parse, refused_value, wrong_mode};
 
 /// The object `text` holds.
 pub(super) fn obj(text: &str) -> Obj {
@@ -105,5 +105,21 @@ fn a_command_given_another_run_than_its_arguments_name_says_both() {
     assert_eq!(
         r.class, UNREAD_CLASS,
         "the driver built --run from these arguments"
+    );
+}
+
+#[test]
+fn a_value_only_the_run_judges_is_refused_in_the_kinds_words_with_the_class_of_the_reviews_values()
+{
+    let r = refused_value("triage", "a triage needs a source");
+    assert_eq!(r.why, "triage: a triage needs a source. Nothing ran.");
+    assert_eq!(
+        r.class,
+        "an argument value triage cannot use was refused, nothing ran"
+    );
+    assert_eq!(
+        refused_value("review", "x").class,
+        super::review::VALUE_CLASS,
+        "the review's own value refusals file the same class"
     );
 }

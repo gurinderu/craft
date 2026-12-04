@@ -27,7 +27,7 @@ test('the arguments reach the command whole through a quoted heredoc, whatever t
   assert.equal(argsIssued('/b/craft triage start'), "/b/craft triage start --engine-args - <<'CRAFT_ENGINE_ARGS'")
 })
 
-test("the binary's refusal: what it printed with each class, else its stderr in the kind's words; nothing else is one", () => {
+test("the binary's refusal: only what it printed, with each class; nothing else is one", () => {
   const printed = {
     exitCode: 2,
     stdout: JSON.stringify({
@@ -38,19 +38,19 @@ test("the binary's refusal: what it printed with each class, else its stderr in 
     }),
     stderr: 'craft: a b',
   }
-  assert.deepEqual(argumentRefused(printed, 'audit'), [
+  assert.deepEqual(argumentRefused(printed), [
     ['a. Nothing ran.', 'c1'],
     ['b', 'c2'],
   ])
   const said = { exitCode: 2, stdout: '{"refused":[{"why":1}]}', stderr: 'craft: the path "x" holds no tracked file\n' }
-  assert.deepEqual(argumentRefused(said, 'audit'), [
-    ['audit: the path "x" holds no tracked file. Nothing ran.', 'an argument value audit cannot use was refused, nothing ran'],
-  ])
-  assert.equal(argumentRefused({ exitCode: 2, stdout: '', stderr: '' }, 'audit'), null, 'nothing said is no refusal')
-  assert.equal(argumentRefused({ ...printed, exitCode: 1 }, 'audit'), null)
-  assert.equal(argumentRefused(null, 'audit'), null)
+  assert.equal(argumentRefused(said), null, 'a refusal is only what the binary printed as one')
+  const clap = { exitCode: 2, stdout: '', stderr: "error: unexpected argument '--engine-args' found\n\nUsage: craft triage start [OPTIONS]" }
+  assert.equal(argumentRefused(clap), null, 'a command line clap refused is a lost step, not the caller’s argument')
+  assert.equal(argumentRefused({ exitCode: 2, stdout: '', stderr: '' }), null, 'nothing said is no refusal')
+  assert.equal(argumentRefused({ ...printed, exitCode: 1 }), null)
+  assert.equal(argumentRefused(null), null)
   const harness = { exitCode: 2, stdout: '', stderr: 'Permission for this action was denied. The command was not run.' }
-  assert.equal(argumentRefused(harness, 'audit'), null, "the harness's refusal is no argument refused")
+  assert.equal(argumentRefused(harness), null, "the harness's refusal is no argument refused")
 })
 
 test("arguments that did not reach the binary whole are no refused argument: the hand-off is the driver's, the step is lost", () => {
@@ -59,5 +59,5 @@ test("arguments that did not reach the binary whole are no refused argument: the
     stdout: JSON.stringify({ refused: [{ why: 'the engine’s arguments did not reach the binary as one JSON object', class: UNREAD }] }),
     stderr: 'craft: the engine’s arguments did not reach the binary as one JSON object',
   }
-  assert.equal(argumentRefused(unread, 'review'), null)
+  assert.equal(argumentRefused(unread), null)
 })

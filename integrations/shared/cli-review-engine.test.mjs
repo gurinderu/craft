@@ -278,7 +278,8 @@ test("an argument the binary's start refuses (exit 2) files only its refusal, ne
     args: { repo: '/work/repo', delta: true },
     script: {
       'step:resolve': resolved(),
-      'step:start': { exitCode: 2, stdout: '', stderr: `craft: ${why}\n` },
+      // As the binary prints a value only its run judges to a driver (cli/bin/craft/src/engine_args.rs, `judged`).
+      'step:start': binaryRefusal([[`review: ${why}. Nothing ran.`, 'an argument value review cannot use was refused, nothing ran']]),
       'step:unfinished': (/** @type {{ prompt: string }} */ { prompt }) => {
         filed.push(prompt)
         return { exitCode: 0, stdout: JSON.stringify({ filed: true, file: '/store/r.json', lost: [] }), stderr: '' }

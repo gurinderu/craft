@@ -196,12 +196,17 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
     match cli.command {
         Command::Review(ReviewCommand::Probe(args)) => review::run(args).await,
         Command::Review(ReviewCommand::Start(mut args)) => {
-            judged(engine_args::review_start(&mut args)?, || {
-                steps::start(&args)
-            })
+            let given = args.engine_args.is_some();
+            engine_args::judged(
+                "review",
+                given,
+                engine_args::review_start(&mut args)?,
+                || steps::start(&args),
+            )
         }
         Command::Review(ReviewCommand::Submit(args)) => {
-            judged(engine_args::review_resume(&args)?, || {
+            let given = args.engine_args.is_some();
+            engine_args::judged("review", given, engine_args::review_resume(&args)?, || {
                 steps::submit(&args.submit)
             })
         }
@@ -212,13 +217,23 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         }
         Command::Review(ReviewCommand::Recover(args)) => recover::review(&args),
         Command::Review(ReviewCommand::Comment(mut args)) => {
-            judged(engine_args::review_comment(&mut args)?, || {
-                comment::comment(&args.comment)
-            })
+            let given = args.engine_args.is_some();
+            engine_args::judged(
+                "review",
+                given,
+                engine_args::review_comment(&mut args)?,
+                || comment::comment(&args.comment),
+            )
         }
         Command::Review(ReviewCommand::Post(args)) => post::post(&args),
         Command::Review(ReviewCommand::Gate(mut args)) => {
-            judged(engine_args::review_gate(&mut args)?, || steps::gate(&args))
+            let given = args.engine_args.is_some();
+            engine_args::judged(
+                "review",
+                given,
+                engine_args::review_gate(&mut args)?,
+                || steps::gate(&args),
+            )
         }
         Command::Review(ReviewCommand::Page(args)) => paged::page_of(&args),
         Command::Review(ReviewCommand::Run(args)) => run::run(*args).await,
@@ -252,15 +267,14 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
     }
 }
 
-/// `run` when the engine's arguments were taken, else their refusal.
-fn judged(
-    taken: Result<(), Vec<craft_step::claude::args::Refusal>>,
-    run: impl FnOnce() -> anyhow::Result<ExitCode>,
-) -> anyhow::Result<ExitCode> {
-    match taken {
-        Ok(()) => run(),
-        Err(refused) => engine_args::refuse(&refused),
-    }
+/// Whether `e` refuses an argument: the error of a value the run itself judges, which exits 2.
+pub(crate) fn refuses_argument(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<craft_review::Error>()
+        .is_some_and(craft_review::Error::refuses_argument)
+        || e.downcast_ref::<craft_triage::TriageError>()
+            .is_some_and(craft_triage::TriageError::refuses_argument)
+        || e.downcast_ref::<craft_audit::AuditError>()
+            .is_some_and(craft_audit::AuditError::refuses_argument)
 }
 
 async fn finish(outcome: anyhow::Result<ExitCode>) -> ExitCode {
@@ -286,14 +300,7 @@ fn report(outcome: anyhow::Result<ExitCode>) -> ExitCode {
             }
             // A refused argument exits as clap's own usage errors do, so a host tells it from a
             // failure (realm @nick/craft, node #523).
-            let refused = e
-                .downcast_ref::<craft_review::Error>()
-                .is_some_and(craft_review::Error::refuses_argument)
-                || e.downcast_ref::<craft_triage::TriageError>()
-                    .is_some_and(craft_triage::TriageError::refuses_argument)
-                || e.downcast_ref::<craft_audit::AuditError>()
-                    .is_some_and(craft_audit::AuditError::refuses_argument);
-            if refused {
+            if refuses_argument(&e) {
                 ExitCode::from(2)
             } else {
                 ExitCode::FAILURE

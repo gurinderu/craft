@@ -117,7 +117,7 @@ async function opening(k, serve, where, o, craftVersion, limit, say) {
   const cmd = o.run ? stepCommands(k.kind).submit(bin, o.run, { resume: true, craftRoot: root }) : k.start(bin, craftVersion, where.recordRoot || root, root)
   const timeout = o.run ? SUBMIT_TIMEOUT : k.startTimeout
   const got = await serve(o.run ? 'step:resume' : 'step:start', 'Start', argsPrompt(withArgs(cmd, o.json), timeout), argsIssued(cmd))
-  const argument = argumentRefused(got, k.kind)
+  const argument = argumentRefused(got)
   if (argument) return { argument }
   for (const line of hostLogOf(got)) say(line)
   const first = readStepWith(got, k.finished)

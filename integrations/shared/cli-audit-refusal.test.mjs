@@ -5,12 +5,19 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { binaryRefusal, engineArgsOf, filedUnfinished, runEngine } from './engine-harness.mjs'
-import { FILED, RESOLVED, ran } from './audit-engine-script.mjs'
+import { FILED, RESOLVED } from './audit-engine-script.mjs'
 
 test('an argument the binary refuses at the start is filed as a refusal, in the binary’s words', async () => {
   const run = await runEngine('audit', {
     args: { path: 'nowhere' },
-    script: { 'step:resolve': RESOLVED, 'step:start': ran('', 2, 'craft: the path "nowhere" holds no tracked file'), 'step:unfinished': FILED },
+    script: {
+      'step:resolve': RESOLVED,
+      // As the binary prints a value only its run judges to a driver (cli/bin/craft/src/engine_args.rs, `judged`).
+      'step:start': binaryRefusal([
+        ['audit: the path "nowhere" holds no tracked file. Nothing ran.', 'an argument value audit cannot use was refused, nothing ran'],
+      ]),
+      'step:unfinished': FILED,
+    },
   })
   assert.match(run.report, /INCOMPLETE — audit: the path "nowhere" holds no tracked file\. Nothing ran\./)
   const filed = filedUnfinished(run)

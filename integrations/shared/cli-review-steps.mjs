@@ -223,7 +223,7 @@ async function gateAlone(sb, o, craftVersion, serve) {
   const where = o.craftBin !== null && !o.craftRoot ? { bin: o.craftBin, root: '' } : await binAndRoot('review', o, craftVersion, serve)
   if ('incomplete' in where) return stoppedAnswer(where.incomplete)
   const got = await serve('step:gate', 'Start', ...withEngineArgs(gateShell(where.bin), o, GATE_TIMEOUT, 'one JSON value'))
-  const refused = argumentRefused(got, 'review')
+  const refused = argumentRefused(got)
   if (refused) return refusedBefore(sb, { craftVersion, serve }, o, where, refused)
   const read = gateAnswer(got)
   if ('answer' in read) return read.answer
@@ -258,7 +258,7 @@ async function publishAfter(sb, o, craftVersion, serve) {
   if (where.note) sb.log(where.note)
   const comment = commentCommand(where, o.run)
   const got = await paged(serve, 'step:comment', 'Submit', where.bin, serve('step:comment', 'Submit', ...withEngineArgs(comment, o, SUBMIT_TIMEOUT)))
-  const refused = argumentRefused(got, 'review')
+  const refused = argumentRefused(got)
   if (refused) return refusedBefore(sb, { craftVersion, serve }, o, where, refused)
   const read = resumed(o.run, got, 'published on its PR')
   // The comment ran when only a page step of its step stopped — a refusal there included: what it posted is unknown.
@@ -389,7 +389,7 @@ async function opening(sb, o, craftVersion, serve, where) {
   if (o.run) {
     const resume = submitCommand(where.bin, o.run, { resume: true, recordRoot: where.filedThrough }, spentSoFar(sb))
     const resumeGot = await paged(serve, 'step:resume', 'Start', where.bin, serve('step:resume', 'Start', ...withEngineArgs(resume, o, SUBMIT_TIMEOUT)))
-    const refused = argumentRefused(resumeGot, 'review')
+    const refused = argumentRefused(resumeGot)
     if (refused) return { argument: refused }
     for (const line of hostLogOf(resumeGot)) sb.log(line)
     const resumeRead = resumed(o.run, resumeGot)
@@ -404,7 +404,7 @@ async function opening(sb, o, craftVersion, serve, where) {
     where.bin,
     serve('step:start', 'Start', ...withEngineArgs(startCommand(where, craftVersion), o, START_TIMEOUT)),
   )
-  const argument = argumentRefused(got, 'review')
+  const argument = argumentRefused(got)
   if (argument) return { argument }
   for (const line of hostLogOf(got)) sb.log(line)
   const read = readStep(got)

@@ -42,12 +42,38 @@ fn read(path: &Path) -> Result<Result<Obj, Vec<Refusal>>> {
     Ok(args::parse(&text).map_err(|r| vec![r]))
 }
 
-/// The refusal printed as the driver reads it, and its exit.
-pub(crate) fn refuse(refused: &[Refusal]) -> Result<ExitCode> {
+/// `run` when the engine's arguments were taken, else their refusal. A command given them
+/// (`given`) whose run then refuses an argument — a value only the run can judge — prints that
+/// refusal too, in the words of its `kind`, as the driver reads every refusal: one JSON line on
+/// stdout. Any other exit is not a refusal to the driver (`integrations/shared/cli-step-args.mjs`).
+pub(crate) fn judged(
+    kind: &str,
+    given: bool,
+    taken: Result<(), Vec<Refusal>>,
+    run: impl FnOnce() -> Result<ExitCode>,
+) -> Result<ExitCode> {
+    match taken {
+        Err(refused) => refuse(&refused),
+        Ok(()) => run().or_else(|e| {
+            if given && crate::refuses_argument(&e) {
+                printed(&[args::refused_value(kind, &format!("{e:#}"))])?;
+            }
+            Err(e)
+        }),
+    }
+}
+
+/// The refusals as the driver reads them: one JSON line on stdout.
+fn printed(refused: &[Refusal]) -> Result<()> {
     crate::printed::write_line(
         &mut std::io::stdout().lock(),
         &json!({ "refused": refused }),
-    )?;
+    )
+}
+
+/// The refusal printed as the driver reads it, its reasons on stderr, and its exit.
+fn refuse(refused: &[Refusal]) -> Result<ExitCode> {
+    printed(refused)?;
     let why: Vec<&str> = refused.iter().map(|r| r.why.as_str()).collect();
     #[expect(
         clippy::print_stderr,

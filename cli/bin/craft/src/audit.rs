@@ -45,17 +45,20 @@ pub enum AuditCommand {
 pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
     match cmd {
         AuditCommand::Run(a) => crate::run::audit::run(*a).await,
-        AuditCommand::Start(mut a) => match crate::engine_args::audit_start(&mut a)? {
-            Ok(()) => {
+        AuditCommand::Start(mut a) => {
+            let given = a.engine_args.is_some();
+            let taken = crate::engine_args::audit_start(&mut a)?;
+            crate::engine_args::judged("audit", given, taken, || {
                 let step = step::start(&options(&a.start)?, &BoundedWriter)?;
                 print(&crate::observed::planned(step, true, Vec::new()))
-            }
-            Err(refused) => crate::engine_args::refuse(&refused),
-        },
-        AuditCommand::Submit(a) => match crate::engine_args::audit_resume(&a)? {
-            Ok(()) => print(&submit_observed(&a.submit)?),
-            Err(refused) => crate::engine_args::refuse(&refused),
-        },
+            })
+        }
+        AuditCommand::Submit(a) => {
+            let taken = crate::engine_args::audit_resume(&a)?;
+            crate::engine_args::judged("audit", a.engine_args.is_some(), taken, || {
+                print(&submit_observed(&a.submit)?)
+            })
+        }
         AuditCommand::Status(a) => print(&status(&a.run)?),
         AuditCommand::Note(a) => crate::noted::note(&a),
         AuditCommand::Recover(a) => crate::recover::audit(&a),

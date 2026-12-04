@@ -216,12 +216,41 @@ test('arguments that did not reach the binary whole stop the start as a lost ste
   assert.equal(filed?.['lost'], 'start')
 })
 
+test('a command line clap refused at a start is a lost step, filed as one, never a refused argument', async () => {
+  const run = await runEngine('triage-findings', {
+    args: { report: '/r.md' },
+    script: { 'step:resolve': RESOLVED, 'step:start': ran('', 2, "error: unexpected argument '--engine-args' found\n"), 'step:unfinished': FILED },
+  })
+  assert.match(run.report, /INCOMPLETE — triage stopped: the craft binary is older than this engine: it does not know --engine-args/)
+  const filed = filedUnfinished(run)
+  assert.equal(filed?.['refused'], undefined)
+  assert.equal(filed?.['lost'], 'start')
+})
+
+test('a binary too old for --engine-args on a resume is a lost step: recovered, the mismatch named, the resume offered', async () => {
+  const clap = ran('', 2, "error: unexpected argument '--engine-args' found\n")
+  const run = await runEngine('triage-findings', {
+    args: { run: '/r/run-1' },
+    script: { 'step:resolve': RESOLVED, 'step:resume': clap, 'step:recover': clap, 'step:unfinished': FILED },
+  })
+  assert.ok(
+    run.calls.some(c => c.label === 'step:recover'),
+    'the lost step is recovered, not refused',
+  )
+  assert.match(run.report, /the craft binary is older than this engine: it does not know --engine-args/)
+  assert.ok(run.report.includes('craft:triage-findings run=/r/run-1'), run.report)
+  assert.equal(filedUnfinished(run)?.['refused'], undefined)
+})
+
 test('an argument the binary refuses at the start is filed as a refusal, in the binary’s words', async () => {
   const run = await runEngine('triage-findings', {
     args: { base: 'x' },
     script: {
       'step:resolve': RESOLVED,
-      'step:start': ran('', 2, 'craft: a triage needs a source: a report file and/or a pull request'),
+      // As the binary prints a value only its run judges to a driver (cli/bin/craft/src/engine_args.rs, `judged`).
+      'step:start': binaryRefusal([
+        ['triage: a triage needs a source: a report file and/or a pull request. Nothing ran.', 'an argument value triage cannot use was refused, nothing ran'],
+      ]),
       'step:unfinished': FILED,
     },
   })

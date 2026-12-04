@@ -41,18 +41,23 @@ pub enum TriageCommand {
 pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
     match cmd {
         TriageCommand::Run(a) => crate::run::triage::run(*a).await,
-        TriageCommand::Start(mut a) => match crate::engine_args::triage_start(&mut a)? {
-            Ok(()) => print(&crate::observed::planned(
-                start(&a.start)?,
-                true,
-                Vec::new(),
-            )),
-            Err(refused) => crate::engine_args::refuse(&refused),
-        },
-        TriageCommand::Submit(a) => match crate::engine_args::triage_resume(&a)? {
-            Ok(()) => print(&submit_observed(&a.submit)?),
-            Err(refused) => crate::engine_args::refuse(&refused),
-        },
+        TriageCommand::Start(mut a) => {
+            let given = a.engine_args.is_some();
+            let taken = crate::engine_args::triage_start(&mut a)?;
+            crate::engine_args::judged("triage", given, taken, || {
+                print(&crate::observed::planned(
+                    start(&a.start)?,
+                    true,
+                    Vec::new(),
+                ))
+            })
+        }
+        TriageCommand::Submit(a) => {
+            let taken = crate::engine_args::triage_resume(&a)?;
+            crate::engine_args::judged("triage", a.engine_args.is_some(), taken, || {
+                print(&submit_observed(&a.submit)?)
+            })
+        }
         TriageCommand::Status(a) => print(&status(&a.run)?),
         TriageCommand::Note(a) => crate::noted::note(&a),
         TriageCommand::Recover(a) => crate::recover::triage(&a),

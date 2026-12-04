@@ -201,3 +201,36 @@ fn every_command_given_the_engines_arguments_is_judged_before_it_runs() {
 fn run_dir_made(home: &Path) -> bool {
     home.join("run").exists()
 }
+
+#[test]
+fn a_value_only_the_run_judges_is_printed_as_a_refusal_to_a_driver_and_only_to_one() {
+    let home = tempfile::tempdir().unwrap();
+    let run = home.path().join("run");
+    let run = run.to_str().unwrap();
+    let out = craft(
+        home.path(),
+        &["triage", "start", "--run-dir", run, "--engine-args", "-"],
+        "{}",
+    );
+    assert_eq!(out.status.code(), Some(2));
+    let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let refused = printed["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), 1, "{printed}");
+    let why = refused[0]["why"].as_str().unwrap();
+    assert!(
+        why.starts_with("triage: ") && why.ends_with(". Nothing ran."),
+        "{why}"
+    );
+    assert_eq!(
+        refused[0]["class"],
+        "an argument value triage cannot use was refused, nothing ran"
+    );
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.starts_with("craft: ") && why.contains(stderr.trim_start_matches("craft: ").trim()),
+        "the same reason on stderr: {stderr}"
+    );
+    let by_hand = craft(home.path(), &["triage", "start", "--run-dir", run], "");
+    assert_eq!(by_hand.status.code(), Some(2));
+    assert!(by_hand.stdout.is_empty(), "no driver, no printed refusal");
+}
