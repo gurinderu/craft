@@ -75,7 +75,7 @@ pub(super) fn json_of(a: &Obj, key: &str) -> Result<Option<serde_json::Value>, S
     let Some(v) = get(a, key).filter(|v| **v != Js::Null) else {
         return Ok(None);
     };
-    serde_json::Value::try_from(v).map(Some).map_err(|_| {
+    serde_json::Value::try_from(v).map(Some).map_err(|_unpaired| {
         format!(
             "{key} refused: it holds an unpaired surrogate (half of a UTF-16 pair alone), which no JSON reader past JavaScript keeps"
         )

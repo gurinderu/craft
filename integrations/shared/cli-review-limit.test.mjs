@@ -216,7 +216,7 @@ test('a resume whose service agent comes back null is no bad directory: it names
   assert.match(run.report, /the service agent returned no command output/)
   assert.ok(run.report.includes(hint()), run.report)
   // Its directory's own filing names the repository the run reviews: never the session checkout.
-  assert.match(promptOf(run, 'step:unfinished'), new RegExp(`review unfinished --run '${RUN}' --cause`))
+  assert.match(promptOf(run, 'step:unfinished'), new RegExp(`review unfinished --run '${RUN}' --lost 'step'`))
   assert.doesNotMatch(promptOf(run, 'step:unfinished'), /--cwd/)
 })
 
@@ -250,7 +250,7 @@ test('a resumed run is resumed with --resume, and the record of a resume the bin
   )
   assert.doesNotMatch(promptOf(run, 'step:submit:1'), /--resume/, 'only the resuming submit is marked')
   // Filed from the run's directory, which the binary keys to the repository the run reviews (/work/other).
-  assert.match(promptOf(run, 'step:unfinished'), new RegExp(`review unfinished --run '${RUN}' --cause 'step'`))
+  assert.match(promptOf(run, 'step:unfinished'), new RegExp(`review unfinished --run '${RUN}' --lost 'step'`))
   assert.doesNotMatch(promptOf(run, 'step:unfinished'), /--cwd/)
 })
 

@@ -53,7 +53,14 @@ fn notes(state: &Value) -> String {
 #[test]
 fn a_lens_the_profile_turns_off_leaves_the_lens_step_and_is_named() {
     let (s, state) = lens_step(&[("rust:errors", State::Off)], false);
-    assert_eq!(ids(&s), ["lens-rust-intent-r1", "lens-rust-tests-r1"]);
+    assert_eq!(
+        ids(&s),
+        [
+            "lens-rust-correctness-r1",
+            "lens-rust-intent-r1",
+            "lens-rust-tests-r1"
+        ]
+    );
     assert_eq!(state["tracks"][0]["plan"]["profileOff"], json!(["errors"]));
     assert!(
         notes(&state).contains("turned off: rust:errors"),
@@ -69,6 +76,7 @@ fn all_lenses_sets_the_composition_aside_and_says_what_it_would_have_done() {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]
@@ -90,6 +98,7 @@ fn a_composition_naming_the_security_lens_is_refused_whole() {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]
@@ -106,6 +115,7 @@ fn a_composition_that_would_leave_a_part_with_no_lens_runs_them_all_and_says_so(
     let (s, state) = lens_step(
         &[
             ("rust:errors", State::Off),
+            ("rust:correctness", State::Off),
             ("rust:intent", State::Off),
             ("rust:tests", State::Off),
         ],
@@ -115,6 +125,7 @@ fn a_composition_that_would_leave_a_part_with_no_lens_runs_them_all_and_says_so(
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]
@@ -136,6 +147,7 @@ fn a_section_that_could_not_be_read_is_named_and_every_lens_runs() {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]

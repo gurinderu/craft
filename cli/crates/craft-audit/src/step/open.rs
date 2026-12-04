@@ -78,13 +78,7 @@ fn refuse(args: &Args) -> Result<(), AuditError> {
 fn every_path_holds_files(args: &Args, files: &[Tracked]) -> Result<(), AuditError> {
     for p in &args.paths {
         let p = p.trim_end_matches('/');
-        let under = |f: &Tracked| {
-            f.path == p
-                || f.path
-                    .strip_prefix(p)
-                    .is_some_and(|rest| rest.starts_with('/'))
-        };
-        if !files.iter().any(under) {
+        if !files.iter().any(|f| crate::scope::under(p, &f.path)) {
             return Err(AuditError::Refused(format!(
                 "the path {p:?} holds no file git tracks in the working tree"
             )));
@@ -175,6 +169,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         degraded: Vec::new(),
         notes: Vec::new(),
         stopped: None,
+        recovered_stop: None,
     };
     // The dimensions' graph is read beside the gate, as a review reads its consumers list.
     let root = s.cwd.clone();

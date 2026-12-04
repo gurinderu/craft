@@ -15,6 +15,7 @@ mod paged;
 mod post;
 mod pr;
 mod printed;
+mod recover;
 mod review;
 mod run;
 mod runs;
@@ -121,6 +122,10 @@ enum ReviewCommand {
     /// File the INCOMPLETE record of a run the binary never finished, for a driver that runs no
     /// process of its own.
     Unfinished(unfinished::UnfinishedArgs),
+    /// Print how a run ended whose step the driver lost, as its status says it: a run the binary
+    /// ended as it left it, its record filed again when it did not land; one it did not, filed
+    /// INCOMPLETE; one whose status cannot be read, its completion unknown.
+    Recover(recover::ReviewRecoverArgs),
     /// Publish a finished run's findings on its branch's pull request, as `start --comment` does
     /// when the run finishes: the defects posted with `gh`, the doubtful ones listed in the report.
     Comment(comment::CommentCommand),
@@ -205,6 +210,7 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
         Command::Review(ReviewCommand::Unfinished(args)) => {
             unfinished::unfinished(unfinished::Kind::Review, &args)
         }
+        Command::Review(ReviewCommand::Recover(args)) => recover::review(&args),
         Command::Review(ReviewCommand::Comment(mut args)) => {
             judged(engine_args::review_comment(&mut args)?, || {
                 comment::comment(&args.comment)

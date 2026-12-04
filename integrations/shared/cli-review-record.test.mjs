@@ -129,7 +129,7 @@ test('a run the binary never started has its INCOMPLETE record filed by the bina
     },
   })
   const filed = filedUnfinished(run)
-  assert.deepEqual([filed?.kind, filed?.['cwd'], filed?.['cause'], filed?.['run']], ['review', '/work/repo', 'start', undefined])
+  assert.deepEqual([filed?.kind, filed?.['cwd'], filed?.['lost'], filed?.['run']], ['review', '/work/repo', 'start', undefined])
 })
 
 test('a record the binary could not file is said after the verdict block, which still parses, with how to file it again', async () => {
@@ -212,7 +212,9 @@ test('a run started with comment=true answers with what landed on the PR', async
 })
 
 // A submit whose output the driver could not read may still have finished the run and filed its record
-// (integrations/shared/cli-review-steps.mjs, recovered): the binary's status is asked before the driver files anything.
+// (integrations/shared/cli-review-steps.mjs, recovered): the binary's recovery (`craft review recover`) decides how the
+// run ended and files what that ending files, before the driver files anything; the driver acts on the ending it
+// prints. How the binary decides is held by cli/bin/craft/src/recover/tests/.
 const TASK = withPlan({
   id: 'lens-a',
   label: 'lens:a',
@@ -221,28 +223,14 @@ const TASK = withPlan({
   schemaFile: '/tmp/run-x/tasks/a.schema.json',
   answerFile: '/tmp/run-x/answers/a.json',
 })
-/**
- * `craft review status` as the binary prints it (cli/crates/craft-review/src/status.rs, filing/said.rs): its `filing`
- * names the record, its file, the step the segment ended with — that step's own `filing` carrying what its writes lost
- * — and how many stopped parts still wait for theirs.
- * @param {{ record: string, lost?: string[], finished?: boolean }} said @param {boolean} done
- */
-const statusSays = ({ record, lost = [], finished = true }, done) => {
-  const recordFile = record === 'filed' ? '/store/r.json' : ''
-  const ended = finished
-    ? doneStep('/tmp/run-x', 'abc1234', { filing: { runDir: '', rejoin: false, lost, record, ...(recordFile ? { recordFile } : {}) } })
-    : null
-  const status = {
-    run: '/tmp/run-x',
-    phase: done ? 'done' : 'verify',
-    done,
-    ...(done ? { verdict: 'Block', report: '/tmp/run-x/report.md' } : {}),
-    filing: { record, recordFile, finished: ended, pending: 0 },
-  }
-  return { exitCode: 0, stderr: '', stdout: JSON.stringify(status) }
-}
-/** The cause of the INCOMPLETE record the driver had the binary file. @param {{ calls: import('./engine-harness.mjs').Call[] }} run @returns {unknown} */
-const filedCause = run => filedUnfinished(run)?.['cause']
+/** `craft review recover`'s printed ending. @param {Record<string, unknown>} ending */
+const recoverSays = ending => ({ exitCode: 0, stderr: '', stdout: JSON.stringify({ run: '/tmp/run-x', ...ending }) })
+/** The run the binary finished, its record as `record` says and its writes' losses `lost`. @param {string} record @param {string[]} [lost] */
+const endedAs = (record, lost = []) =>
+  recoverSays({ ending: 'finished', step: doneStep('/tmp/run-x', 'abc1234', { filing: { runDir: '', rejoin: false, lost, record } }) })
+/** A run the binary did not finish, stopped where it stands and filed there. @param {string} standing @param {Record<string, unknown>} [filed] */
+const stoppedAs = (standing, filed = { filed: true, lost: [] }) =>
+  recoverSays({ ending: 'stopped', cause: 'step', standing, phase: 'verify', gateCut: false, filed })
 
 /** @param {Record<string, unknown>} script */
 const lostSubmit = script =>
@@ -258,71 +246,57 @@ const lostSubmit = script =>
     },
   })
 
-test('a lost submit whose run the binary finished and filed ends as the binary left it, with no second record', async () => {
-  const run = await lostSubmit({ 'step:status': statusSays({ record: 'filed' }, true) })
+test('a lost submit whose run the binary ended and filed ends as the binary left it, with no record of the driver’s', async () => {
+  const run = await lostSubmit({ 'step:recover': endedAs('filed') })
   assert.deepEqual(
     run.calls.map(c => c.label),
-    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status'],
+    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:recover'],
     'no record filed by the driver',
   )
-  assert.match(String(run.calls.at(-1)?.prompt), /\/opt\/craft review status --run '\/tmp\/run-x' --paged$/m)
+  assert.match(String(run.calls.at(-1)?.prompt), /\/opt\/craft review recover --run '\/tmp\/run-x' --agents 1 .*--paged$/m)
   assert.equal(verdictLine(run.report), '⛔ Block')
   assert.doesNotMatch(run.report, /Telemetry lost|stopped at round/)
 })
 
-test("a lost submit whose finished run's record did not land has it filed again by a resume", async () => {
-  const failed = { runDir: '', rejoin: false, lost: ['the run record — node is not on the PATH'], record: 'failed' }
-  const run = await lostSubmit({
-    'step:status': statusSays({ record: 'failed', lost: failed.lost }, true),
-    'step:refile': finished('/tmp/run-x', 'abc1234'),
-  })
-  assert.deepEqual(
-    run.calls.map(c => c.label),
-    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status', 'step:refile'],
-  )
-  assert.match(String(run.calls.at(-1)?.prompt), /review submit --run '\/tmp\/run-x' --resume --agents 1/)
+test("a lost submit whose finished run's record the binary could not file again says so, with how to file it", async () => {
+  const run = await lostSubmit({ 'step:recover': endedAs('failed', ['the run record — node is not on the PATH']) })
+  assert.ok(!run.calls.some(c => c.label === 'step:unfinished'), 'no INCOMPLETE record of a run the binary finished')
   assert.equal(verdictLine(run.report), '⛔ Block')
-  assert.doesNotMatch(run.report, /Telemetry lost/)
-  const cut = await lostSubmit({
-    'step:status': statusSays({ record: 'failed', lost: failed.lost }, true),
-    'step:refile': { exitCode: 124, stdout: '', stderr: '' },
-  })
-  assert.ok(!cut.calls.some(c => c.label === 'step:unfinished'), 'no INCOMPLETE record of a run the binary finished')
-  assert.equal(verdictLine(cut.report), '⛔ Block')
-  assert.match(cut.report, /- the run record — node is not on the PATH/)
-  assert.match(cut.report, /The run record can be filed again/)
+  assert.match(run.report, /- the run record — node is not on the PATH/)
+  assert.match(run.report, /The run record can be filed again/)
 })
 
-test('a lost submit whose run the binary did not finish has its INCOMPLETE record filed by the binary, from its directory', async () => {
-  // Where it stood is the binary's to say: the phase its status names, nothing when it says none (realm @nick/craft, node #479).
-  for (const [status, at] of /** @type {Array<[unknown, string]>} */ ([
-    [statusSays({ record: 'none', finished: false }, false), ' (the binary reports phase verify)'],
-    [{ exitCode: 0, stdout: '{"run":"/tmp/run-x","done":false}', stderr: '' }, ''],
+test('a lost submit whose run the binary did not end stops where the binary says, its record filed by the binary', async () => {
+  // Where it stood is the binary's to say: the round and phase its status names, nothing when it says none (#479).
+  for (const [standing, at] of /** @type {Array<[string, string]>} */ ([
+    ['phase verify', ' (the binary reports phase verify)'],
+    ['', ''],
   ])) {
-    const run = await lostSubmit({ 'step:status': status })
+    const run = await lostSubmit({ 'step:recover': stoppedAs(standing, { filed: false, lost: ['the run record — disk full'] }) })
     assert.deepEqual(
       run.calls.map(c => c.label),
-      ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status', 'step:unfinished'],
+      ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:recover'],
     )
     assert.ok(run.report.includes(`review stopped${at}: the command printed no JSON`), run.report)
-    assert.equal(filedCause(run), 'step', 'an unreadable step is the cause')
-    assert.equal(filedUnfinished(run)?.['run'], '/tmp/run-x', 'filed from the run directory')
+    assert.equal(filedUnfinished(run), null, 'the binary filed it')
+    assert.match(run.report, /- the run record — disk full/, 'what the filing lost is said')
   }
 })
 
-test('a submit the usage limit stopped files the limit as its cause (realm @nick/craft, node #638)', async () => {
+test('a submit the usage limit stopped says the limit to the binary, which files it as the cause (realm @nick/craft, node #638)', async () => {
   const run = await lostSubmit({
     'step:submit:1': { limit: "You've hit your weekly limit" },
-    'step:status': statusSays({ record: 'none', finished: false }, false),
+    'step:recover': stoppedAs(''),
   })
-  assert.equal(filedCause(run), 'limit')
+  assert.match(String(run.calls.at(-1)?.prompt), / review recover --run '\/tmp\/run-x' --limit 'You'\\''ve hit your weekly limit' /)
+  assert.match(run.report, /stopped: usage limit reached \(You've hit your weekly limit\)/)
 })
 
 test('a lost submit whose run the binary finished without keeping its finished step says so, and files no INCOMPLETE record', async () => {
-  const run = await lostSubmit({ 'step:status': statusSays({ record: 'none', finished: false }, true) })
+  const run = await lostSubmit({ 'step:recover': recoverSays({ ending: 'unrecorded', verdict: 'Block', report: '/tmp/run-x/report.md' }) })
   assert.deepEqual(
     run.calls.map(c => c.label),
-    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status'],
+    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:recover'],
     'no record filed by the driver',
   )
   assert.doesNotMatch(run.report, /did not finish the run/)
@@ -333,111 +307,101 @@ test('a lost submit whose run the binary finished without keeping its finished s
   assert.match(run.report, /## ⚠️ Telemetry lost\n/)
 })
 
-// A status too large for the service agent to copy whole (realm @nick/craft, node #522): its findings, memory and
-// sorting are unbounded, so the driver asks the binary's brief status, whose size does not grow with them.
-/** `craft review status` cut off where a service agent gave up copying it. */
-const cutStatus = () => {
-  const whole = statusSays({ record: 'filed' }, true).stdout
+// An ending too large for the service agent to copy whole (realm @nick/craft, node #522): its findings, memory and
+// sorting are unbounded, so the driver asks the binary's brief recovery, whose size does not grow with them.
+/** The recovery's ending cut off where a service agent gave up copying it. */
+const cutEnding = () => {
+  const whole = endedAs('filed').stdout
   return { exitCode: 0, stderr: '', stdout: whole.slice(0, Math.floor(whole.length / 2)) }
 }
 /**
- * `craft review status --brief` as the binary prints it (cli/crates/craft-review/src/status.rs, brief).
+ * `craft review recover --brief` ending a run as its brief status says it (cli/crates/craft-review/src/status.rs, brief).
  * @param {string} record @param {Record<string, unknown>} [over]
  */
-const briefSays = (record, over = {}) => ({
-  exitCode: 0,
-  stderr: '',
-  stdout: JSON.stringify({
-    run: '/tmp/run-x',
-    brief: true,
-    phase: 'done',
-    round: 2,
-    done: true,
-    stopped: false,
-    head: 'abc1234',
-    verdict: 'Block',
-    line: 'Block — 1 High',
-    report: '/tmp/run-x/report.md',
-    filing: { record, recordFile: record === 'filed' ? '/store/r.json' : '', kept: true, pending: 0 },
-    ...over,
-  }),
-})
+const briefSays = (record, over = {}) =>
+  recoverSays({
+    ending: 'unread',
+    brief: {
+      run: '/tmp/run-x',
+      brief: true,
+      phase: 'done',
+      round: 2,
+      done: true,
+      stopped: false,
+      head: 'abc1234',
+      verdict: 'Block',
+      line: 'Block — 1 High',
+      report: '/tmp/run-x/report.md',
+      filing: { record, recordFile: record === 'filed' ? '/store/r.json' : '', kept: true, pending: 0 },
+      ...over,
+    },
+  })
 
-test('a finished run whose step and status are too large to copy files no INCOMPLETE record, and says it read neither', async () => {
-  const run = await lostSubmit({ 'step:status': cutStatus(), 'step:brief': briefSays('filed') })
+test('a finished run whose step and ending are too large to copy files no INCOMPLETE record, and says it read neither', async () => {
+  const run = await lostSubmit({ 'step:recover': cutEnding(), 'step:recover:brief': briefSays('filed') })
   assert.deepEqual(
     run.calls.map(c => c.label),
-    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status', 'step:brief'],
+    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:recover', 'step:recover:brief'],
     'one record, the binary’s: none filed by the driver',
   )
-  assert.match(String(run.calls.at(-1)?.prompt), /\/opt\/craft review status --run '\/tmp\/run-x' --brief$/m)
+  assert.match(String(run.calls.at(-1)?.prompt), /\/opt\/craft review recover --run '\/tmp\/run-x' --agents 1 .*--brief$/m)
   assert.equal(verdictLine(run.report), '⛔ Block — 1 High')
   assert.match(run.report, /The report is \/tmp\/run-x\/report\.md/)
   assert.match(run.report, /could not be read back/)
   assert.doesNotMatch(run.report, /did not finish the run|None reported/)
 })
 
-test('a paged status whose pages could not all be read falls back to the brief status, as a status too large to copy does', async () => {
-  const whole = statusSays({ record: 'filed' }, true).stdout
+test('a held run read only in brief stands where it stopped, to be resumed, and files nothing again', async () => {
+  // Held on the usage limit: its stop step kept, the run not done, no verdict of its own (realm @nick/craft, node #731).
+  const held = briefSays('filed', { phase: 'lenses', done: false, stopped: true, verdict: undefined, line: undefined, report: undefined })
+  const run = await lostSubmit({ 'step:recover': cutEnding(), 'step:recover:brief': held })
+  assert.deepEqual(
+    run.calls.map(c => c.label),
+    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:recover', 'step:recover:brief'],
+    'its stop is the binary’s: no record filed by the driver',
+  )
+  assert.ok(run.report.includes('review stopped: the command printed no JSON'), run.report)
+  assert.ok(run.report.includes('craft:review run=/tmp/run-x'), run.report)
+  assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
+})
+
+test("a lost submit whose finished run's refile failed says why its record did not land", async () => {
+  const run = await lostSubmit({ 'step:recover': endedAs('failed', ["the record's refiling — the store is down"]) })
+  assert.ok(!run.calls.some(c => c.label === 'step:unfinished'), 'no INCOMPLETE record of a run the binary finished')
+  assert.match(run.report, /- the record's refiling — the store is down/)
+})
+
+test('a paged ending whose pages could not all be read falls back to the brief recovery, as one too large to copy does', async () => {
+  const whole = endedAs('filed').stdout
   const page = `craft-out /tmp/run-x ${String(whole.length)} 0 10\n${whole.slice(0, 10)}\ncraft-page 10\n`
   const run = await lostSubmit({
-    'step:status': { exitCode: 0, stderr: '', stdout: page },
-    'step:status:page': { exitCode: 0, stderr: '', stdout: 'craft-out /tmp/run-x' },
-    'step:brief': briefSays('filed'),
+    'step:recover': { exitCode: 0, stderr: '', stdout: page },
+    'step:recover:page': { exitCode: 0, stderr: '', stdout: 'craft-out /tmp/run-x' },
+    'step:recover:brief': briefSays('filed'),
   })
   assert.deepEqual(
     run.calls.map(c => c.label),
-    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status', 'step:status:page', 'step:status:page', 'step:brief'],
-    'the page asked twice, then the brief status; no INCOMPLETE record',
+    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:recover', 'step:recover:page', 'step:recover:page', 'step:recover:brief'],
+    'the page asked twice, then the brief recovery; no INCOMPLETE record',
   )
   assert.equal(verdictLine(run.report), '⛔ Block — 1 High')
   assert.doesNotMatch(run.report, /did not finish the run/)
 })
 
-test('a finished run read only briefly, whose record did not land, has it filed again and confirmed by the brief status', async () => {
-  let asked = 0
-  const run = await lostSubmit({
-    'step:status': cutStatus(),
-    'step:brief': () => briefSays(asked++ ? 'filed' : 'failed'),
-    'step:refile': { exitCode: 0, stderr: '', stdout: 'cut' },
-  })
-  assert.deepEqual(
-    run.calls.map(c => c.label),
-    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status', 'step:brief', 'step:refile', 'step:brief'],
-  )
+test('a finished run read only briefly, whose record still did not land, says so and how to file it again', async () => {
+  const run = await lostSubmit({ 'step:recover': cutEnding(), 'step:recover:brief': briefSays('failed') })
+  assert.ok(!run.calls.some(c => c.label === 'step:unfinished'), 'no INCOMPLETE record of a run the binary finished')
   assert.equal(verdictLine(run.report), '⛔ Block — 1 High')
-  assert.doesNotMatch(run.report, /Telemetry lost/)
-  asked = 0
-  const still = await lostSubmit({ 'step:status': cutStatus(), 'step:brief': briefSays('failed'), 'step:refile': { exitCode: 124, stdout: '', stderr: '' } })
-  assert.ok(!still.calls.some(c => c.label === 'step:unfinished'), 'no INCOMPLETE record of a run the binary finished')
-  assert.match(still.report, /## ⚠️ Telemetry lost\n/)
-  assert.match(still.report, /The run record can be filed again/)
+  assert.match(run.report, /## ⚠️ Telemetry lost\n/)
+  assert.match(run.report, /The run record can be filed again/)
+  assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
 })
 
-for (const brief of [false, true])
-  test(`a known ${brief ? 'brief' : 'full'} ending survives refused re-filing and a refused repeated status`, async () => {
-    const refused = { exitCode: 1, stdout: '', stderr: 'Permission for this action was denied. The command was not run.' }
-    let asked = 0
-    const run = await lostSubmit({
-      'step:status': brief ? cutStatus() : statusSays({ record: 'failed', lost: ['record write failed'] }, true),
-      'step:brief': () => (asked++ ? refused : briefSays('failed')),
-      'step:refile': refused,
-    })
-    const verdict = verdictLine(run.report)
-    assert.ok(verdict)
-    assert.match(verdict, /^⛔ Block/)
-    assert.match(run.report, /Telemetry lost/)
-    assert.match(run.report, /The run record can be filed again/)
-    assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
-    assert.equal(run.calls.filter(c => c.label === 'step:brief').length, brief ? 2 : 0)
-    assert.ok(!run.calls.some(c => c.label === 'step:unfinished'))
-  })
-
-test('a lost submit whose status the service agent returned empty or not at all is asked in brief, and files no INCOMPLETE twin', async () => {
-  for (const status of [{ exitCode: 0, stderr: '', stdout: '' }, { ok: true }]) {
-    const run = await lostSubmit({ 'step:status': status, 'step:brief': briefSays('filed') })
+test('a lost submit whose ending the service agent returned empty or not at all is asked in brief, and files no INCOMPLETE twin', async () => {
+  for (const recover of [{ exitCode: 0, stderr: '', stdout: '' }, { ok: true }]) {
+    const run = await lostSubmit({ 'step:recover': recover, 'step:recover:brief': briefSays('filed') })
     const labels = run.calls.map(c => c.label)
-    assert.equal(labels.at(-1), 'step:brief', 'the brief status asked after the unread one')
+    assert.equal(labels.at(-1), 'step:recover:brief', 'the brief recovery asked after the unread one')
     assert.ok(!labels.includes('step:unfinished'), 'one record, the binary’s: none filed by the driver')
     assert.equal(verdictLine(run.report), '⛔ Block — 1 High')
     assert.doesNotMatch(run.report, /did not finish the run|INCOMPLETE/)
@@ -447,8 +411,8 @@ test('a lost submit whose status the service agent returned empty or not at all 
 test('a run read only briefly keeps what says it ran weaker: degraded notes, the stop and the worktree', async () => {
   const note = 'round 1: 2 task(s) on `rust-reviewer` ran on the default agent type instead, without its rubric (no type) — the report says so'
   const run = await lostSubmit({
-    'step:status': cutStatus(),
-    'step:brief': briefSays('filed', {
+    'step:recover': cutEnding(),
+    'step:recover:brief': briefSays('filed', {
       degraded: [note],
       stopped: true,
       stop: { cause: 'limit', text: "You've hit your session limit · resets 5pm" },
@@ -468,22 +432,12 @@ test('a run read only briefly keeps what says it ran weaker: degraded notes, the
 
 test("a run read only briefly relays what its telemetry's writes lost and the stopped parts still waiting", async () => {
   const run = await lostSubmit({
-    'step:status': cutStatus(),
-    'step:brief': briefSays('filed', {
+    'step:recover': cutEnding(),
+    'step:recover:brief': briefSays('filed', {
       filing: { record: 'filed', recordFile: '/store/r.json', kept: true, pending: 2, lost: ['the run directory — disk full'] },
     }),
   })
   assert.match(run.report, /## ⚠️ Telemetry lost\n/)
   assert.match(run.report, /the run directory — disk full/)
   assert.match(run.report, /2 stopped part\(s\) of the run/)
-})
-
-test('a run read only briefly whose re-file is read whole ends as the binary finished it, its findings listed', async () => {
-  const run = await lostSubmit({ 'step:status': cutStatus(), 'step:brief': briefSays('failed'), 'step:refile': finished('/tmp/run-x', 'abc1234') })
-  assert.deepEqual(
-    run.calls.map(c => c.label),
-    ['step:locate', 'step:start', 'lens:a', 'step:submit:1', 'step:status', 'step:brief', 'step:refile'],
-  )
-  assert.doesNotMatch(run.report, /not read back|Telemetry lost/)
-  assert.match(run.report, /## Findings\n/)
 })

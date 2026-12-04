@@ -12,13 +12,14 @@ import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 const load = name => import(pathToFileURL(path.join(process.env.ROOT, 'integrations/shared', name)));
 const {triageStart} = await load('cli-triage-commands.mjs');
-// The submit and status the driver itself runs: every kind's, made for the triage (cli-step-driver.mjs).
+// The submit the driver itself runs: every kind's, made for the triage (cli-step-driver.mjs).
 const {stepCommands} = await load('cli-step-commands.mjs');
-const {submit: triageSubmit, status: triageStatus} = stepCommands('triage');
+const {submit: triageSubmit} = stepCommands('triage');
 const {withArgs} = await load('cli-step-args.mjs');
 const {shq} = await load('plugin-script.mjs');
 const bin = shq(process.env.CRAFT_BIN);
 const run = path.join(process.env.HOME, 'run');
+const triageStatus = () => `${bin} triage status --run ${shq(run)}`;
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const execute = command => spawnSync('bash', ['-c', command], {encoding: 'utf8'});
 const ok = command => {
@@ -91,7 +92,7 @@ assert.equal(again.status, 1, again.stderr);
 assert.match(again.stderr, /is done/);
 assert.equal(ok(triageStatus(bin, run)).done, true);
 assert.equal(fs.readFileSync(path.join(store, 'index.jsonl'), 'utf8').trim().split('\n').length, 1);
-// The driver sees the real Done exit, asks the real status, and must not launch its logger.
+// The driver sees the real Done exit, has the real binary recover the run, and must not launch its logger.
 const {runCliTriage} = await load('cli-triage-steps.mjs');
 const calls = [];
 const reportText = await runCliTriage({
@@ -107,7 +108,7 @@ const reportText = await runCliTriage({
     return {exitCode: out.status, stdout: out.stdout, stderr: out.stderr};
   },
 }, '9.9.9');
-assert.ok(calls.includes('step:status'), JSON.stringify(calls) + reportText);
+assert.ok(calls.includes('step:recover'), JSON.stringify(calls) + reportText);
 assert.ok(reportText.includes('The plan is ' + step.planFile), reportText);
 assert.equal(fs.readFileSync(path.join(store, 'index.jsonl'), 'utf8').trim().split('\n').length, 1);
 ";

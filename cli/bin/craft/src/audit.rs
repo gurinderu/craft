@@ -37,6 +37,9 @@ pub enum AuditCommand {
     /// File the INCOMPLETE record of a run the binary never finished, for a driver that runs no
     /// process of its own.
     Unfinished(crate::unfinished::UnfinishedArgs),
+    /// Print how a run ended whose step the driver lost, as its status says it, filing what that
+    /// ending files.
+    Recover(crate::recover::AuditRecoverArgs),
 }
 
 pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
@@ -55,6 +58,7 @@ pub async fn audit(cmd: AuditCommand) -> Result<ExitCode> {
         },
         AuditCommand::Status(a) => print(&status(&a.run)?),
         AuditCommand::Note(a) => crate::noted::note(&a),
+        AuditCommand::Recover(a) => crate::recover::audit(&a),
         AuditCommand::Unfinished(a) => {
             crate::unfinished::unfinished(crate::unfinished::Kind::Audit, &a)
         }
@@ -73,7 +77,7 @@ pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
 /// ([`crate::observed`]), the next step's tasks planned.
 fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
     let run = absolute(&a.run)?;
-    crate::observed::submit(&run, a.observed.as_deref(), a.resume, |late| {
+    crate::observed::submit(&run, "audit", a.observed.as_deref(), a.resume, |late| {
         submit_abandoning(a, &[a.abandoned.as_slice(), late].concat())
     })
 }

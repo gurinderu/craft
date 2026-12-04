@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { CALL_SPEND, binaryRefusal, engineArgsOf, runEngine, withPlan } from './engine-harness.mjs'
+import { CALL_SPEND, binaryRefusal, engineArgsOf, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -320,9 +320,20 @@ test('a submit the harness refused says so, how to continue and what to allow, a
         stdout: '',
         stderr: `Permission for this action was denied by the Claude Code auto mode classifier. The command was not run. Denied command: ${denied} (timeout 420000 ms). The classifier gave no explanation.`,
       },
-      'step:status': ran({ run: RUN, phase: 'scout', round: 1, done: false }),
+      // The binary's recovery: the run stands at its scout, filed INCOMPLETE there.
+      'step:recover': ran({
+        run: RUN,
+        ending: 'stopped',
+        cause: 'harness',
+        standing: 'round 1, phase scout',
+        phase: 'scout',
+        gateCut: false,
+        filed: { filed: true, lost: [] },
+      }),
     },
   })
+  assert.match(run.calls.find(c => c.label === 'step:recover')?.prompt ?? '', / review recover --run '[^']+' --harness /, 'the refusal said to the binary')
+  assert.equal(filedUnfinished(run), null, 'the binary filed the record itself')
   const line = verdictOf(run)
   assert.ok(
     line.startsWith(
@@ -361,9 +372,20 @@ test('a submit refused by a classifier that quotes no command names the command 
         stderr:
           "Permission for this action was denied by the Claude Code auto mode classifier. Reason: runs an unreviewed binary. If you have other tasks that don't depend on this action, continue working on those.",
       },
-      'step:status': ran({ run: RUN, phase: 'scout', round: 1, done: false }),
+      // The binary's recovery: the run stands at its scout, filed INCOMPLETE there.
+      'step:recover': ran({
+        run: RUN,
+        ending: 'stopped',
+        cause: 'harness',
+        standing: 'round 1, phase scout',
+        phase: 'scout',
+        gateCut: false,
+        filed: { filed: true, lost: [] },
+      }),
     },
   })
+  assert.match(run.calls.find(c => c.label === 'step:recover')?.prompt ?? '', / review recover --run '[^']+' --harness /, 'the refusal said to the binary')
+  assert.equal(filedUnfinished(run), null, 'the binary filed the record itself')
   const line = verdictOf(run)
   const issued = run.calls.find(c => c.label === 'step:submit:1')?.prompt.split('\n\n')[1] ?? ''
   assert.ok(issued.startsWith(`${FETCHED} review submit --run `), issued)

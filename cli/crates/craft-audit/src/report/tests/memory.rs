@@ -146,3 +146,34 @@ fn two_alike_unjudged_findings_are_each_named_at_a_place_of_their_own() {
     assert_eq!(at, [0, 1], "{sum:?}");
     assert!(sum.held().is_empty(), "{sum:?}");
 }
+
+#[test]
+fn a_form_rule_finding_this_binary_settled_reaches_the_report_capped_from_memory() {
+    let mut f = finding("High", "long", "repo-rule");
+    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines", "form": true});
+    let s = sifted(&[f], vec![verifier(0, false)], &[]);
+    assert_eq!(s.memory.as_ref().unwrap().findings[0]["severity"], "Medium");
+    let sum = summary(&s, &profiles().unwrap());
+    assert_eq!(sum.settled[0]["severity"], "Medium", "{}", sum.settled[0]);
+    assert_eq!(sum.settled[0]["lensSeverity"], "High", "{}", sum.settled[0]);
+    // Only one lens of the profile answered, so the run is also INCOMPLETE; never Block.
+    assert_eq!(sum.verdict, "Warning (INCOMPLETE)");
+    let md = crate::report::markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
+    assert!(md.contains("- **Medium** `a.rs:1` — long"), "{md}");
+    assert!(!md.contains("**High**"), "{md}");
+    let record = crate::record::run_record(&s, &sum);
+    assert_eq!(record["findings"]["bySeverity"]["High"], 0, "{record}");
+    assert_eq!(record["findings"]["bySeverity"]["Medium"], 1, "{record}");
+}
+
+#[test]
+fn a_repo_rule_finding_an_older_binary_kept_says_no_form_so_it_stays_high() {
+    let mut f = finding("High", "long", "repo-rule");
+    f["repoRule"] = json!({"file": "AGENTS.md", "text": "no file over 150 lines"});
+    let s = sifted(&[f], vec![verifier(0, false)], &[]);
+    let sum = summary(&s, &profiles().unwrap());
+    assert_eq!(sum.settled[0]["severity"], "High", "{}", sum.settled[0]);
+    assert_eq!(sum.verdict, "Block (INCOMPLETE)");
+    let record = crate::record::run_record(&s, &sum);
+    assert_eq!(record["findings"]["bySeverity"]["High"], 1, "{record}");
+}

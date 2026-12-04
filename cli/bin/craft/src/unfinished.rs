@@ -16,9 +16,12 @@ use serde_json::Value;
 use crate::filing_worker::BoundedWriter;
 use crate::steps::print;
 
-mod run;
-mod send;
+pub(crate) mod cause;
+pub(crate) mod run;
+pub(crate) mod send;
 
+pub(crate) use cause::cause_of;
+pub use cause::{Cause, Lost};
 use send::{Sending, sent};
 
 /// Which kind of run is filed.
@@ -39,32 +42,8 @@ impl Kind {
     }
 }
 
-/// Why the driver stopped the run, as the run store counts it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub enum Cause {
-    Start,
-    Limit,
-    Harness,
-    Host,
-    Step,
-    Rounds,
-}
-
-impl From<Cause> for StopCause {
-    fn from(c: Cause) -> Self {
-        match c {
-            Cause::Start => Self::Start,
-            Cause::Limit => Self::Limit,
-            Cause::Harness => Self::Harness,
-            Cause::Host => Self::Host,
-            Cause::Step => Self::Step,
-            Cause::Rounds => Self::Rounds,
-        }
-    }
-}
-
 #[derive(Debug, clap::Args)]
-#[command(group = clap::ArgGroup::new("why").required(true).args(["cause", "refused"]))]
+#[command(group = clap::ArgGroup::new("why").required(true).args(["cause", "refused", "lost"]))]
 pub struct UnfinishedArgs {
     /// The run's directory; absent for a run that never got one.
     #[arg(long)]
@@ -78,6 +57,15 @@ pub struct UnfinishedArgs {
     /// The class of the argument the binary's start refused, nothing run.
     #[arg(long, conflicts_with = "run")]
     pub refused: Option<String>,
+    /// The step the driver lost, its cause chosen from `--harness` and `--limit`.
+    #[arg(long, value_enum)]
+    pub lost: Option<Lost>,
+    /// With `--lost`: the harness refused the lost step's command.
+    #[arg(long, conflicts_with_all = ["cause", "refused"])]
+    pub harness: bool,
+    /// With `--lost`: the account's usage limit the driver saw, as it said it.
+    #[arg(long, conflicts_with_all = ["cause", "refused"])]
+    pub limit: Option<String>,
     /// The output tokens the driver saw spent in its turn, for the record.
     #[arg(long)]
     pub output_tokens: Option<u64>,
@@ -102,19 +90,33 @@ pub fn unfinished(kind: Kind, a: &UnfinishedArgs) -> Result<ExitCode> {
 
 /// What [`unfinished`] prints, its record written through `w`.
 fn filed_by(kind: Kind, a: &UnfinishedArgs, w: &dyn Writer) -> Result<Value> {
-    let not_run: Vec<String> = match (a.cause, &a.refused) {
-        (Some(c), _) => vec![UNFINISHED.to_owned(), StopCause::from(c).note().to_owned()],
+    let cause = match (a.cause, a.lost) {
+        (Some(c), _) => Some(StopCause::from(c)),
+        (None, Some(lost)) => Some(cause_of(lost, a.harness, a.limit.as_deref())),
+        (None, None) => None,
+    };
+    let not_run: Vec<String> = match (cause, &a.refused) {
+        (Some(c), _) => stopped_lines(c),
         (None, Some(cls)) => vec![cls.clone()],
-        (None, None) => bail!("say why the run is unfinished: --cause or --refused"),
+        (None, None) => bail!("say why the run is unfinished: --cause, --lost or --refused"),
     };
     match &a.run {
         Some(dir) => {
             let dir =
                 std::path::absolute(dir).with_context(|| format!("resolving {}", dir.display()))?;
-            run::filed(kind, &dir, &not_run, a.output_tokens, w)
+            // Its filing saves in the run's state: under the run's lock, as every driver's step
+            // that saves it (realm @nick/craft, node #841).
+            crate::run::locked(&dir, || {
+                run::filed(kind, &dir, &not_run, a.output_tokens, w)
+            })
         }
         None => runless(kind, a, &not_run, w),
     }
+}
+
+/// The `notRun` lines of a run its driver stopped for `cause`.
+pub(crate) fn stopped_lines(cause: StopCause) -> Vec<String> {
+    vec![UNFINISHED.to_owned(), cause.note().to_owned()]
 }
 
 /// The record of a run that never got a directory, keyed to `--cwd`.
@@ -152,4 +154,4 @@ fn runless(kind: Kind, a: &UnfinishedArgs, not_run: &[String], w: &dyn Writer) -
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

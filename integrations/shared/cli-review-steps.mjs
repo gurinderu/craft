@@ -17,9 +17,11 @@ import { finishedAnswer, resumeHint, stoppedAnswer, unreadAnswer } from './cli-r
 import { runClock } from './cli-review-clock.mjs'
 import { viaName } from './cli-review-keys.mjs'
 import { argsIssued, argsPrompt, argumentRefused, givenOf, withArgs } from './cli-step-args.mjs'
-import { MAX_ROUNDS, briefStatusCommand, commentCommand, startCommand, statusCommand, submitCommand } from './cli-review-commands.mjs'
+import { MAX_ROUNDS, commentCommand, recoverCommand, startCommand, submitCommand } from './cli-review-commands.mjs'
 import { STOPPED, hostLogOf, isObject, readStep } from './cli-review-step.mjs'
-import { briefOf, endedOf, standingOf, statusUnreadable } from './cli-review-ended.mjs'
+import { endingUnread } from './cli-review-ended.mjs'
+import { endedAs } from './cli-review-recovered.mjs'
+import { recoveredOf } from './cli-step-recover.mjs'
 import { harnessRefused, harnessStop } from './cli-review-refusal.mjs'
 import { GATE_TIMEOUT, gateAnswer, gateShell } from './cli-review-gate.mjs'
 import { dispatchTasks, stepRounds } from './cli-step-loop.mjs'
@@ -27,7 +29,7 @@ import { pageCommand, readPaged, unreadRun } from './cli-review-paged.mjs'
 import { telemetryLostSection } from './review-coverage.mjs'
 import { normalizeArgs } from './workflow-args.mjs'
 import { runBudget } from './run-budget.mjs'
-import { UNKNOWN_COMPLETION, recoveryFailure, stopCause, stopRead } from './cli-review-stop.mjs'
+import { UNKNOWN_COMPLETION, recoveryFailure, seenOf, stopRead } from './cli-review-stop.mjs'
 
 /**
  * What the driver reads of the review engine's arguments before the binary judges them whole: what every kind's driver
@@ -141,8 +143,9 @@ function stoppedAt(standing, read, run, bin) {
 }
 
 /** @typedef {import('./cli-review-ended.mjs').Brief} Brief */
-/** @typedef {{ finished: Finished } | { stopped: string, cause: import('./cli-review-stop.mjs').StopCause } | { unknown: string } | { unrecorded: string } | { unread: Brief } | { refused: Array<[string, string]> }} Ending  refused: the binary refused the engine's arguments before any work, each with its class; unknown: recovery failed without establishing completion; unrecorded: the binary finished the run but left nothing to file its record from; unread: the binary ended it, but only its brief status could be read */
-/** @typedef {{ finished: Finished } | { unrecorded: string } | { standing: string } | { unread: Brief } | { failed: { error: string, harness?: string } }} Recovery */
+/** @typedef {import('./cli-review-stop.mjs').Why} Why */
+/** @typedef {{ finished: Finished } | { stopped: string, why: Why } | { unknown: string } | { unrecorded: string } | { unread: Brief } | { refused: Array<[string, string]> }} Ending  stopped: why the run stopped, and how its record is filed; refused: the binary refused the engine's arguments before any work, each with its class; unknown: recovery failed without establishing completion; unrecorded: the binary finished the run but left nothing to file its record from; unread: the binary ended it, but only its brief status could be read */
+/** @typedef {import('./cli-review-recovered.mjs').Recovery} Recovery */
 /** @typedef {ReturnType<typeof cliRecorder>} Recorder */
 /** @typedef {import('./cli-step-loop.mjs').Rounds<Exclude<Step, Finished>, Finished, Ending>} Rounds  the review's part of the step rounds */
 
@@ -169,7 +172,7 @@ export async function runCliReview(given, craftVersion) {
   if (!('stopped' in ending)) return endedAnswer(sb, ending, recorder)
   sb.phase('Record')
   // Filed from the run's directory when there is one: the binary keys it to the repository the run reviews.
-  await recorder.file(ending.cause)
+  await recorder.file(ending.why)
   return withNotes(stoppedAnswer(ending.stopped), [recorder.notes()])
 }
 
@@ -182,7 +185,7 @@ const reviewGiven = a => ({ ...givenOf(a), via: viaName(a['_via']) ?? '', gateOn
 /**
  * The answer of a run that did not stop short — finished, its last step lost, read only by its brief status, or an
  * argument its start refused — none of which is filed INCOMPLETE here.
- * @param {Sandbox} sb @param {Exclude<Ending, { stopped: string, cause: import('./cli-review-stop.mjs').StopCause }>} ending @param {Recorder} recorder
+ * @param {Sandbox} sb @param {Exclude<Ending, { stopped: string, why: Why }>} ending @param {Recorder} recorder
  * @returns {Promise<string>}
  */
 async function endedAnswer(sb, ending, recorder) {
@@ -334,7 +337,7 @@ async function drive(sb, o, craftVersion, service, recorder) {
   sb.log(`review ${craftVersion}: ${o.craftBin ?? `the released binary ${craftVersion}`} over ${o.repo || 'the session checkout'}`)
   sb.phase('Start')
   const where = await binAndRoot('review', o, craftVersion, serve)
-  if ('incomplete' in where) return { stopped: where.incomplete, cause: where.cause }
+  if ('incomplete' in where) return { stopped: where.incomplete, why: { cause: where.cause } }
   const filedThrough = filedRoot(sb, where, recorder)
   const started = await opening(sb, o, craftVersion, serve, { ...where, filedThrough })
   if ('argument' in started) return { refused: started.argument }
@@ -360,7 +363,8 @@ async function openingLost(sb, o, bin, serve, recorder, started) {
   const known = o.run || started.run
   if (started.run) recorder.named(started.run)
   if (known && !started.refused && ran) return afterLost(sb, bin, known, serve, recorder, started)
-  return { stopped: stoppedAt('', started, runOfStop(started, o), bin), cause: stopCause(started, 'start') }
+  // The binary chooses the record's cause from what the driver saw of the start (realm @nick/craft, node #731).
+  return { stopped: stoppedAt('', started, runOfStop(started, o), bin), why: { lost: 'start', ...seenOf(started, sb.limit.seen()) } }
 }
 
 /**
@@ -460,94 +464,53 @@ async function rounds(sb, bin, first, serve, recorder) {
       recorder.heard(step)
     },
     lost: read => afterLost(sb, bin, first.run, serve, recorder, read),
-    gaveUp: step => ({ stopped: `review gave up after ${MAX_ROUNDS} rounds; the run is in ${step.run}. ${resumeHint(step.run)}`, cause: 'rounds' }),
+    gaveUp: step => ({ stopped: `review gave up after ${MAX_ROUNDS} rounds; the run is in ${step.run}. ${resumeHint(step.run)}`, why: { cause: 'rounds' } }),
     finished: step => ({ finished: step }),
   }
   return stepRounds(first, review)
 }
 
 /**
- * How a run ends whose submit, resume or named start output was lost (`read`): as the binary's status says it ended,
- * else stopped where it stands — a lost step of the binary, unless the harness or the limit stopped it; a status that
- * failed leaves its completion unknown (realm @nick/craft, nodes #731, #736, #754).
+ * How a run ends whose submit, resume or named start output was lost (`read`): as the binary's recovery says it ended,
+ * else stopped where it stands — the record's cause the binary's, from what the driver saw of the lost step; a recovery
+ * that failed leaves its completion unknown (realm @nick/craft, nodes #731, #736, #754).
  * @param {Watched} sb @param {string} bin @param {string} run @param {Serve} serve @param {Recorder} recorder
  * @param {{ error: string, harness?: string }} read @returns {Promise<Ending>}
  */
 async function afterLost(sb, bin, run, serve, recorder, read) {
-  const truth = await recovered(sb, bin, run, serve, recorder)
+  const truth = await recovered(sb, bin, run, serve, recorder, seenOf(read, sb.limit.seen()))
+  // A limit first seen while recovering is said in the answer as one seen before it; the record keeps the cause the
+  // binary's recovery filed, which an earlier recovery's filing outranks.
   const why = stopRead(read, sb.limit.seen())
-  if ('failed' in truth) {
-    const failure = truth.failed.harness === undefined ? truth.failed.error : harnessRefused(truth.failed.harness, bin)
-    return { unknown: `${stoppedAt('', why, run, bin)}\n\nStatus recovery failed: ${failure}` }
-  }
+  if ('failed' in truth) return { unknown: `${stoppedAt('', why, run, bin)}\n\nStatus recovery failed: ${truth.failed}` }
   if (!('standing' in truth)) return truth
-  return { stopped: stoppedAt(truth.standing, why, run, bin), cause: stopCause(why, 'step') }
+  // A run the binary holds stopped stands in its stop's own words, not in what the driver saw of the lost step.
+  return { stopped: stoppedAt(truth.standing, truth.stop ? { error: truth.stop } : why, run, bin), why: truth.why }
 }
 
 /**
- * A submit whose output could not be read — garbled, cut by the Bash timeout, its agent dead after the command ran —
- * may still have finished the run and filed its record: the binary is asked what it did before the driver files
- * anything. A run it finished with its record filed, or a stopped one, ends as the binary left it; a finished run
- * whose record did not land has it filed again (`--resume`), and ends as it stands if that cannot be read; a run it
- * did not finish comes back as where it stands, as its status says (`standing`), which the driver then files
- * INCOMPLETE; a run it finished without keeping the step to file its record from is said so, and filed by no one.
- * A status that ran but could not be read — empty, missing, too large to copy whole, its page step failed or refused
- * by the harness — is asked again in brief (briefly).
+ * A step whose output could not be read — garbled, cut by the Bash timeout, its agent dead after the command ran —
+ * may still have finished the run and filed its record: the binary's recovery (`craft review recover`) reads its
+ * status and decides before anything else is filed — a run it ended ends as it left it, its record filed again when it
+ * did not land; one it did not end is filed INCOMPLETE there and stands where the status says; one finished with no
+ * step kept to file its record from is said so; a status it cannot read leaves completion unknown. An ending that ran
+ * but could not be read whole — too large to copy, its page step failed or refused by the harness — is asked again in
+ * brief; one not read at all stops the run where it is, its record filed as a lost step's.
  * @param {Watched} sb @param {string} bin @param {string} run @param {Serve} serve @param {Recorder} recorder
- * @returns {Promise<Recovery>}
+ * @param {import('./cli-review-stop.mjs').Seen} seen @returns {Promise<Recovery>}
  */
-async function recovered(sb, bin, run, serve, recorder) {
-  const said = await paged(serve, 'step:status', 'Submit', bin, serve('step:status', 'Submit', statusPrompt(bin, run), statusCommand(bin, run)))
-  if (statusUnreadable(said)) return briefly(sb, bin, run, serve, recorder)
-  const failed = recoveryFailure(said, statusCommand(bin, run))
-  if (failed) return { failed }
-  const truth = endedOf(said)
-  if (!truth) return { standing: standingOf(said) }
-  if ('unrecorded' in truth) return truth
-  const again = truth.refile ? readStep(await submitStep(serve, 'step:refile', 'Submit', bin, run, { resume: true }, spentSoFar(sb))) : null
-  // A re-file that could not be read leaves the run as the binary left it, its record said missing — never a
-  // second, INCOMPLETE record of a run the binary finished.
-  const ended = again && 'step' in again && again.step.done ? again.step : truth.finished
-  sb.log(`the run's last step could not be read; the binary says it ended: ${ended.verdict}`)
-  recorder.heard(ended)
-  return { finished: ended }
-}
-
-/**
- * The run as the binary's brief status says it ended, for a status that could not be read: never an INCOMPLETE
- * record of a run the binary ended (realm @nick/craft, node #522). A finished run whose record did not land has it
- * filed again (`--resume`): a re-file read whole ends the run as a lost submit's does (recovered); one not read — it
- * is the same large step — has the brief status asked once more. What the telemetry's writes lost and the stopped
- * parts still waiting go to the answer's telemetry section.
- * @param {Watched} sb @param {string} bin @param {string} run @param {Serve} serve @param {Recorder} recorder
- * @returns {Promise<Recovery>}
- */
-async function briefly(sb, bin, run, serve, recorder) {
-  const brief = briefStatusCommand(bin, run)
-  const ask = () => serve('step:brief', 'Submit', servicePrompt(`Run exactly this one command:\n\n${brief}`), brief)
-  const said = await ask()
-  const failed = recoveryFailure(said, brief)
-  if (failed) return { failed }
-  const first = briefOf(said)
-  if (!first) return { standing: standingOf(said) }
-  if (!('unread' in first)) return first
-  let ended = first.unread
-  if (first.refile) {
-    const again = readStep(await submitStep(serve, 'step:refile', 'Submit', bin, run, { resume: true }, spentSoFar(sb)))
-    if ('step' in again && again.step.done) {
-      recorder.heard(again.step)
-      return { finished: again.step }
-    }
-    const asked = briefOf(await ask())
-    if (asked && 'unread' in asked) ended = asked.unread
+async function recovered(sb, bin, run, serve, recorder, seen) {
+  const ask = (/** @type {boolean} */ brief) => recoverCommand(bin, run, seen, spentSoFar(sb), brief)
+  let cmd = ask(false)
+  let said = await paged(serve, 'step:recover', 'Submit', bin, serve('step:recover', 'Submit', submitPrompt(cmd), cmd))
+  if (endingUnread(said)) {
+    cmd = ask(true)
+    said = await serve('step:recover:brief', 'Submit', servicePrompt(`Run exactly this one command, ${SUBMIT_TIMEOUT}:\n\n${cmd}`), cmd)
   }
-  sb.log(`the run's last step and status could not be read whole; the binary's brief status says it ended: ${ended.verdict}`)
-  recorder.told([
-    ...ended.lost,
-    ...(ended.pending ? [`the records of ${ended.pending} stopped part(s) of the run — not landed yet; a resume sends them again`] : []),
-  ])
-  return { unread: ended }
+  const failed = recoveryFailure(said, cmd)
+  if (failed) return { failed: failed.harness === undefined ? failed.error : harnessRefused(failed.harness, bin) }
+  const v = recoveredOf(said)
+  // The binary could not establish the run's ending: the command that said so is named (realm @nick/craft, node #731).
+  if (v?.ending === 'unknown') return { failed: `\`${cmd}\`: ${v.failure}` }
+  return endedAs(sb, recorder, v) ?? { standing: '', why: { lost: 'step', ...seen, limit: sb.limit.seen() || seen.limit } }
 }
-
-/** The step that asks the binary where the run stands. @param {string} bin @param {string} run @returns {string} */
-const statusPrompt = (bin, run) => servicePrompt(`Run exactly this one command:\n\n${statusCommand(bin, run)}`, STEP)
