@@ -106,14 +106,11 @@ pub(super) fn file_stop(
 /// directory, as a run that kept no identity is named), and how far it went — the steps it kept —,
 /// so every attempt at one stop, in any process, names it alike, a segment that moved on past a stop
 /// names its next one apart, and another segment's stop, after a resume that moved nothing, files
-/// its own record. An identity kept by an earlier attempt at this stop — this build's, or an
-/// earlier one's that named it otherwise — is kept as it is, so a retry names what that attempt
-/// filed. `None` for a stop first attempted before stops were named: it is sent again under none,
-/// so the store matches it to that attempt by the content's proof.
+/// its own record. `None` for a stop attempted in a segment no segment names, by an earlier build:
+/// it is sent again under what that attempt kept — the identity that build named it by, so the
+/// store finds a first attempt that landed by its index, or, from before stops were named, none, so
+/// the store matches it to that attempt by the content's proof.
 fn stop_identity(run: &Path, filing: &Filing) -> Option<String> {
-    if !filing.identity.is_empty() {
-        return Some(filing.identity.clone());
-    }
     if filing.segment.is_empty() && filing.attempts > 0 {
         return None;
     }
