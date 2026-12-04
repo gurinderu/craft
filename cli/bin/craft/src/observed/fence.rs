@@ -68,7 +68,7 @@ pub(crate) fn check(held: &Held, run: &Path, kind: &str, resume: bool) -> Result
     refused(held, run, resume).map_err(|refused| {
         anyhow::anyhow!(
             "{refused}; continue it with `{}`",
-            craft_step::stop::resume(kind, run)
+            craft_step::stop::resume_of(kind, run, None)
         )
     })
 }

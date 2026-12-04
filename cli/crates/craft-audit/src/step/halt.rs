@@ -54,7 +54,7 @@ pub(super) fn said(out: &mut Value, s: &AuditState) {
 
 /// The step of the stopped run in `dir`: done for the host, with the stop and how to resume.
 pub(super) fn stopped(dir: &Path, s: &AuditState) -> Value {
-    let resume = craft_step::stop::resume("audit", dir);
+    let resume = s.args.resume(dir);
     let line = s.stopped.as_ref().map_or_else(String::new, |stop| {
         format!("{}. Resume {}: `{resume}`", stop.note(), stop.when())
     });

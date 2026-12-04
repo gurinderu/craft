@@ -163,15 +163,16 @@ pub fn apply(
 pub fn section<'a>(set_aside: impl Iterator<Item = &'a SetAside>) -> String {
     let rows: Vec<String> = set_aside
         .map(|s| {
-            let or = |v: &'a str, d: &'a str| if v.is_empty() { d } else { v };
+            // What the lenses and the coordinator wrote, plain on the report.
+            let or = |v: &'a str, d: &'a str| crate::plain::plain(if v.is_empty() { d } else { v });
             format!(
                 "- {} · {} · `{}:{}` · {} · {} — {}",
-                s.action,
+                or(&s.action, "?"),
                 or(&s.severity, "?"),
                 or(&s.file, "?"),
                 s.line,
-                s.lens,
-                s.title,
+                or(&s.lens, "?"),
+                or(&s.title, ""),
                 or(&s.why, "(no why given)")
             )
         })

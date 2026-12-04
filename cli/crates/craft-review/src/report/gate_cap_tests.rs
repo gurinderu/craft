@@ -162,3 +162,40 @@ fn nothing_to_gate_is_no_unknown_signal_and_keeps_its_approve() {
     assert_eq!(verdict(&s), "Approve");
     assert_eq!(verdict_line(&s, "Approve"), "Approve");
 }
+
+/// What the gate's tools said — their provenance, a failed check, a note, a seed tool's error on
+/// the verdict line — reaches the report plain (realm @nick/craft, node #858).
+#[test]
+fn what_the_gate_s_tools_said_is_plain_on_the_report() {
+    let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}");
+    let clean = |report: &str| {
+        assert!(
+            !report.contains('\u{1b}') && !report.contains('\u{7}'),
+            "{report:?}"
+        );
+    };
+    let mut t = track(Status::Unknown, &esc("semgrep printed no JSON"));
+    t.failed_checks = vec![esc("clippy")];
+    t.notes = vec![esc("a note")];
+    let s = run(&[], gated(t));
+    let report = super::markdown(&s, &verdict(&s));
+    let want = "- **rust**: unknown — semgrep printed no JSON\n  - Failed: clippy\n  - a note\n";
+    assert!(report.contains(want), "{want:?} in {report}");
+    clean(&report);
+    let skipped = Gate {
+        skipped: esc("no gate asked"),
+        ..Gate::default()
+    };
+    assert_eq!(
+        crate::gate::section(&skipped),
+        "## Gate\n\nNot run: no gate asked.\n\n"
+    );
+    let said = r"printf '\033]0;x\007Semgrep \033[31mbroke\033[0m\n' >&2; exit 2";
+    let s = run(&[], rust_gate(Some(said), BUDGET));
+    let report = super::markdown(&s, &verdict(&s));
+    assert!(
+        report.contains("semgrep printed no JSON: Semgrep broke; no CI check informed it\n"),
+        "{report}"
+    );
+    clean(&report);
+}
