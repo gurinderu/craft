@@ -69,6 +69,8 @@ pub fn read(a: &Obj) -> Result<Options, Vec<Refusal>> {
     let gate = switch(a, "gate");
     let dimensions = switch(a, "dimensions");
     let launch = launch::read(a).map_err(|why| Refusal::new(why, MEMORY_CLASS));
+    let prior_decisions = json_of(a, "priorDecisions")
+        .map_err(|why| Refusal::new(format!("{why}. Nothing ran."), MEMORY_CLASS));
     let extra = [
         paths.as_ref().err(),
         batch_bytes.as_ref().err(),
@@ -76,6 +78,7 @@ pub fn read(a: &Obj) -> Result<Options, Vec<Refusal>> {
         gate.as_ref().err(),
         dimensions.as_ref().err(),
         launch.as_ref().err(),
+        prior_decisions.as_ref().err(),
     ]
     .into_iter()
     .flatten()
@@ -83,8 +86,23 @@ pub fn read(a: &Obj) -> Result<Options, Vec<Refusal>> {
     .collect();
     let common = common::read(a, &table, extra)?;
     // Every part read: common::read refused whatever one of them refused.
-    let (Ok(paths), Ok(batch_bytes), Ok(lens_agents), Ok(gate), Ok(dimensions), Ok(launch)) =
-        (paths, batch_bytes, lens_agents, gate, dimensions, launch)
+    let (
+        Ok(paths),
+        Ok(batch_bytes),
+        Ok(lens_agents),
+        Ok(gate),
+        Ok(dimensions),
+        Ok(launch),
+        Ok(prior_decisions),
+    ) = (
+        paths,
+        batch_bytes,
+        lens_agents,
+        gate,
+        dimensions,
+        launch,
+        prior_decisions,
+    )
     else {
         return Err(Vec::new());
     };
@@ -95,7 +113,7 @@ pub fn read(a: &Obj) -> Result<Options, Vec<Refusal>> {
         lens_agents,
         gate,
         dimensions,
-        prior_decisions: json_of(a, "priorDecisions"),
+        prior_decisions,
         launch,
     })
 }

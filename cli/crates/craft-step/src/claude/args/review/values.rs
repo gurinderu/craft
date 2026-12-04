@@ -19,6 +19,7 @@ pub(super) fn read(a: &Obj) -> Result<Options, String> {
     let strict = bool_of(a, "strict", false)?;
     let all_lenses = bool_of(a, "allLenses", false)?;
     let gate = bool_of(a, "gate", true)?;
+    let prior_decisions = json_of(a, "priorDecisions")?;
     let extra_lenses = extra_lenses(a)?;
     let unit_scope = bool_of(a, "unitScope", false)?;
     let path = path(a)?;
@@ -37,7 +38,7 @@ pub(super) fn read(a: &Obj) -> Result<Options, String> {
         strict,
         all_lenses,
         gate,
-        prior_decisions: json_of(a, "priorDecisions"),
+        prior_decisions,
         extra_lenses,
         unit_scope,
         path,

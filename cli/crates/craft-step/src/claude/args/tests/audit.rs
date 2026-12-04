@@ -201,11 +201,6 @@ fn the_launchers_records_and_recall_are_taken_as_given() {
         Some(serde_json::json!("x")),
         "a string is handed on for the start to refuse"
     );
-    assert_eq!(
-        options(r#"{"priorDecisions":["\ud800"]}"#).prior_decisions,
-        Some(serde_json::Value::Null),
-        "an unpaired surrogate reaches no reader"
-    );
     assert_eq!(options(r#"{"priorDecisions":null}"#).prior_decisions, None);
     let r = refused(r#"{"_recallDegraded":"cut"}"#);
     assert_eq!(
@@ -213,4 +208,25 @@ fn the_launchers_records_and_recall_are_taken_as_given() {
         "_recallDegraded is taken only beside _recalled=true"
     );
     assert_eq!(r[0].class, "a memory argument refused — nothing ran");
+}
+
+#[test]
+fn records_holding_an_unpaired_surrogate_are_refused_by_name_beside_the_rest() {
+    for text in [
+        r#"{"priorDecisions":["\ud800"],"batchBytes":0}"#,
+        r#"{"priorDecisions":[{"title":"a\udc00b"}],"batchBytes":0}"#,
+        r#"{"priorDecisions":[{"\ud800":1}],"batchBytes":0}"#,
+    ] {
+        let r = refused(text);
+        assert_eq!(r.len(), 2, "every refusal at once: {r:?}");
+        let memory = r
+            .iter()
+            .find(|r| r.why.starts_with("priorDecisions"))
+            .unwrap_or_else(|| panic!("{r:?}"));
+        assert_eq!(
+            memory.why,
+            "priorDecisions refused: it holds an unpaired surrogate (half of a UTF-16 pair alone), which no JSON reader past JavaScript keeps. Nothing ran."
+        );
+        assert_eq!(memory.class, "a memory argument refused — nothing ran");
+    }
 }

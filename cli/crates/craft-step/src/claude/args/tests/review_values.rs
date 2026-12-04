@@ -159,6 +159,27 @@ fn the_launch_options_and_the_launchers_records_are_taken() {
 }
 
 #[test]
+fn records_holding_an_unpaired_surrogate_are_refused_by_name() {
+    for text in [
+        r#"{"priorDecisions":["\ud800"]}"#,
+        r#"{"priorDecisions":[{"title":"a\udc00b"}]}"#,
+        r#"{"priorDecisions":[{"\ud800":1}]}"#,
+    ] {
+        let r = refused(text);
+        assert_eq!(
+            r.why,
+            "review: priorDecisions refused: it holds an unpaired surrogate (half of a UTF-16 pair alone), which no JSON reader past JavaScript keeps. Nothing ran."
+        );
+        assert_eq!(r.class, super::super::review::VALUE_CLASS);
+    }
+    assert_eq!(
+        options(r#"{"priorDecisions":["\ud83d\ude00"]}"#).prior_decisions,
+        Some(serde_json::json!(["😀"])),
+        "a pair is one character"
+    );
+}
+
+#[test]
 fn the_first_value_refused_is_the_one_said() {
     assert_eq!(
         why(r#"{"depth":"deep","base":"-x","craftBin":"rel"}"#),

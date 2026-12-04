@@ -68,9 +68,16 @@ pub(super) fn names(v: &Js) -> Option<String> {
     }
 }
 
-/// `a[key]` as the JSON value the binary reads, `None` when absent or `null`; one holding an
-/// unpaired surrogate, which no JSON reader past JavaScript keeps, is `null`, refused as no list.
-pub(super) fn json_of(a: &Obj, key: &str) -> Option<serde_json::Value> {
-    let v = get(a, key).filter(|v| **v != Js::Null)?;
-    Some(serde_json::Value::try_from(v).unwrap_or(serde_json::Value::Null))
+/// `a[key]` as the JSON value the binary reads, `None` when absent or `null`; or why it cannot be
+/// read: it holds an unpaired surrogate, which no JSON reader past JavaScript keeps — refused
+/// rather than dropped, so a launcher's records are never lost unsaid.
+pub(super) fn json_of(a: &Obj, key: &str) -> Result<Option<serde_json::Value>, String> {
+    let Some(v) = get(a, key).filter(|v| **v != Js::Null) else {
+        return Ok(None);
+    };
+    serde_json::Value::try_from(v).map(Some).map_err(|_| {
+        format!(
+            "{key} refused: it holds an unpaired surrogate (half of a UTF-16 pair alone), which no JSON reader past JavaScript keeps"
+        )
+    })
 }
