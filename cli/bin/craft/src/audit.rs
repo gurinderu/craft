@@ -143,6 +143,7 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
             id: String::new(),
         }),
         runtime: None,
+        driven: None,
         prior_decisions: a
             .prior_decisions
             .as_deref()

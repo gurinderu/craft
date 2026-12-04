@@ -326,3 +326,16 @@ fn an_event_leaves_through_the_process_stderr() {
         "stdout is left to the answer:\n{out}"
     );
 }
+
+/// A progress line is often what a host or an agent said: it reaches the stream plain, line by
+/// line (realm @nick/craft, node #858).
+#[test]
+fn a_progress_line_is_logged_plain() {
+    let kept = std::sync::Arc::new(stream::Kept::new());
+    let sink = Sink::with(true, 8, Duration::from_secs(5), stream::writing(&kept));
+    sink.log("\u{1b}]52;c;cHduZWQ=\u{7}opencode \u{1b}[31mdown\u{1b}[0m\nnext\u{1b}[2J");
+    sink.finish();
+    let lines = kept.lines();
+    let logged: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!(logged["line"], "opencode down\nnext");
+}

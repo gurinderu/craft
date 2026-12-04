@@ -182,3 +182,27 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
     assert_eq!(placed.agent, TASK_AGENT, "never the subagent itself");
     assert_eq!(placed.degraded.as_deref(), Some("rust-reviewer"));
 }
+
+/// What opencode wrote on stderr when a command it was asked failed reaches the run's log plain:
+/// no escape, one line (realm @nick/craft, node #858).
+#[test]
+fn what_a_failed_opencode_command_wrote_is_said_plain() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("opencode");
+    write_executable(
+        &path,
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.2.7';; *) printf '\\033]0;pwned\\007agents\\033[2J\\r\\n  down\\n' >&2; exit 1;; esac\n",
+    )
+    .unwrap();
+    let heard = std::cell::RefCell::new(Vec::new());
+    preflight(&path, dir.path(), &|l| {
+        heard.borrow_mut().push(l.to_owned());
+    })
+    .unwrap();
+    let line = heard.borrow()[0].clone();
+    assert!(line.contains("failed: agents down"), "{line:?}");
+    assert!(
+        !line.contains('\u{1b}') && !line.contains('\u{7}'),
+        "{line:?}"
+    );
+}

@@ -42,6 +42,7 @@ pub mod optional;
 mod parity;
 mod paths;
 mod phases;
+pub mod plain;
 pub mod plan;
 pub mod profile;
 pub mod project;

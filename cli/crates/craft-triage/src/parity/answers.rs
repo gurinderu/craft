@@ -45,6 +45,8 @@ pub(crate) fn args_of(case: &Js) -> Args {
         craft_version: version.as_str().unwrap_or_default().to_owned(),
         record: None,
         runtime: None,
+        driven: None,
+        craft_root: None,
     }
 }
 

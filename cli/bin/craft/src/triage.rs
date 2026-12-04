@@ -143,7 +143,7 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
             session: session(),
             id: String::new(),
         }),
-        runtime: None,
+        ..Args::default()
     };
     let run_dir = absolute(&run_dir)?;
     Ok(StartOptions {

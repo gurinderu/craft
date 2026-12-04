@@ -3,9 +3,9 @@
 //! prompt — FAIL fails, FAIL-ONCE fails the first time, HANG outlives its deadline, LIMIT says the
 //! usage limit, MAX-RATE-TEXT says a sustained rate limit's words on stderr and MAX-RATE the host's
 //! error event for it on stdout (realm @nick/craft, node #715), NOLOGIN says no account is logged
-//! in, BLOCKED (Codex) answers that it could not look — and otherwise answer. With a `deaf` file in
-//! the log the script ignores SIGTERM from its first line and says so with `deaf-ready`, once its
-//! `call-` file is written.
+//! in, BLOCKED (Codex, opencode) answers that it could not look, PROSE (opencode) answers in prose
+//! alone — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from its
+//! first line and says so with `deaf-ready`, once its `call-` file is written.
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
@@ -214,7 +214,11 @@ const CODEX_ANSWER: &str = r#"if [ -n "$blocked" ]; then printf '{"answer":"","n
 const PI_READ: &str = r#"for a in "$@"; do msg="$a"; done; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); input=$(cat "$file")"#;
 const PI_ANSWER: &str = r#"printf 'Done.\n```craft-answer\n{"answer": "ok"}\n```\n'"#;
 const OPENCODE_READ: &str = r#"msg=$(cat); printf '%s' "$msg" > "$0.msg-$$"; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); input=$(cat "$file")"#;
-const OPENCODE_ANSWER: &str = r#"printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"text","part":{"id":"p","text":"Done.\n```craft-answer\n{\"answer\": \"ok\"}\n```"}}' '{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":5,"output":2}}}'"#;
+/// opencode's reply as `opencode run --format json` prints it: PROSE answers in prose with no
+/// answer block, BLOCKED with one that says it could not look (realm @nick/craft, node #858).
+const OPENCODE_ANSWER: &str = r#"case "$input" in *PROSE*) printf '%s\n' '{"type":"text","part":{"id":"p","text":"I ran nothing.\n\n2. paste both files here.\n\nThen I will carry out the brief."}}'; exit 0;; esac
+if [ -n "$blocked" ]; then printf '%s\n' '{"type":"text","part":{"id":"p","text":"```craft-answer\n{\"answer\": \"\", \"blocked\": {\"couldNotLook\": true, \"what\": \"cargo-audit not installed\"}}\n```"}}'; exit 0; fi
+printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"text","part":{"id":"p","text":"Done.\n```craft-answer\n{\"answer\": \"ok\"}\n```"}}' '{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":5,"output":2}}}'"#;
 
 struct Bench {
     dir: tempfile::TempDir,
@@ -574,7 +578,7 @@ async fn an_answer_that_could_not_look_is_a_failed_task_with_its_reason() {
         "{events:?}"
     );
     assert!(
-        answer.text.contains("## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n- 1 task(s): `could not review: bwrap: Operation not permitted`"),
+        answer.text.contains("## What the agents said\n\nThe tasks that answered they could not look said:\n\n- 1 task(s): `bwrap: Operation not permitted`"),
         "{}",
         answer.text
     );

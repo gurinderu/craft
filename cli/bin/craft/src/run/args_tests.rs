@@ -77,3 +77,24 @@ fn all_lenses_is_a_start_flag_the_hosts_run_takes() {
     let plain = Cli::try_parse_from(["craft", "--backend", "codex"]).unwrap();
     assert!(!plain.run.start.all_lenses);
 }
+
+/// The root given wins; absent, a resume takes the one its run saved, when it is still a plugin
+/// root (realm @nick/craft, node #855).
+#[test]
+fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
+    let d = tempfile::tempdir().unwrap();
+    let plugin = |name: &str| {
+        let p = d.path().join(name);
+        std::fs::create_dir_all(p.join(".claude-plugin")).unwrap();
+        std::fs::write(p.join(".claude-plugin/plugin.json"), "{}").unwrap();
+        p
+    };
+    let (given, saved) = (plugin("given"), plugin("saved"));
+    assert_eq!(root_of(Some(&given), Some(&saved)), Ok(given));
+    assert_eq!(root_of(None, Some(&saved)), Ok(saved.clone()));
+    // A saved root that is gone is passed over, for the one found above the executable.
+    let gone = d.path().join("gone");
+    let above = find_craft_root().expect("the test binary is built inside the checkout");
+    assert_eq!(root_of(None, Some(&gone)), Ok(above));
+    root_of(Some(&d.path().join("none")), None).unwrap_err();
+}

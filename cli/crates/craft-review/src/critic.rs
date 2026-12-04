@@ -284,12 +284,19 @@ pub(crate) fn relabel(run: &RunState, tasks: &mut [Task]) {
     }
 }
 
-/// The report's account of what the critics said beyond their lenses, verbatim, as review.js's
-/// `## Coverage gaps`; empty when none said anything.
+/// The report's account of what the critics said beyond their lenses, word for word but plain
+/// ([`crate::plain::plain`]), as review.js's `## Coverage gaps`; empty when none said anything.
 #[must_use]
 pub fn section(run: &RunState) -> String {
     if run.critic.notes.is_empty() {
         return String::new();
     }
-    format!("\n## Coverage gaps\n\n{}\n", run.critic.notes.join(" · "))
+    // What the critics wrote, plain: no escape reaches the report.
+    let notes: Vec<String> = run
+        .critic
+        .notes
+        .iter()
+        .map(|n| crate::plain::plain(n))
+        .collect();
+    format!("\n## Coverage gaps\n\n{}\n", notes.join(" · "))
 }

@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::ValueEnum;
 use craft_audit::step::StartOptions;
 use craft_review::cancel::Cancel;
 use serde_json::Value;
@@ -167,18 +166,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     };
     // No input is read from stdin before the loop: a signal finds the handler in place.
     let stop = super::stopping();
-    let backend = p
-        .host
-        .kind
-        .to_possible_value()
-        .map(|v| v.get_name().to_owned())
-        .unwrap_or_default();
-    let again = |dir: &str| {
-        format!(
-            "`craft audit run --backend {backend} --run '{}'`",
-            dir.replace('\'', r"'\''")
-        )
-    };
+    let again = |dir: &str| format!("`{}`", p.driven.command("audit", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
     let proto = InProcess {

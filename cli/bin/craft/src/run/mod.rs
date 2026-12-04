@@ -34,6 +34,7 @@ mod prepare;
 mod protocol;
 mod refiled;
 mod report;
+mod rerun;
 mod round;
 mod stepped;
 pub(crate) use stepped::{terminal, unfiled};
@@ -138,8 +139,12 @@ pub struct HostArgs {
     pub agents: Option<String>,
 }
 
+/// The answer of a run, review, triage or audit, on `out`. The backstop of every part of it: what
+/// an agent, a host or a tool wrote never reaches the terminal as an escape, whichever part carried
+/// it ([`craft_review::plain::block`]) — the verbatim tool finding titles of the memory part
+/// included, a title holding control characters an edge no record is matched by.
 fn say(out: &mut dyn Write, text: &str) -> Result<()> {
-    writeln!(out, "{text}")?;
+    writeln!(out, "{}", craft_review::plain::block(text))?;
     Ok(())
 }
 
@@ -165,14 +170,15 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
 
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
+/// The root is the one given, else the one a resumed run `saved` ([`root_of`]).
 fn ready(
     args: &HostArgs,
-    root: Option<&Path>,
+    (root, saved): (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
     let (concurrency, mut host, root) =
-        concurrency_of(args).and_then(|c| Ok((c, host_of(args)?, root_of(root)?)))?;
+        concurrency_of(args).and_then(|c| Ok((c, host_of(args)?, root_of(root, saved)?)))?;
     if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
@@ -183,12 +189,12 @@ fn ready(
             move |e| events.emitted(e),
             move |l| lines.log(l),
         ));
-        return Ok((concurrency, host, root));
-    }
-    if host.kind == HostKind::OpenCode {
+    } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
         (host.agents, host.archived) = (ready.agents, ready.archived);
     }
+    // Said once the host is ready, so a refusal before it stays the stream's one event.
+    sink.log(&format!("craft plugin root: {}", root.display()));
     Ok((concurrency, host, root))
 }
 
@@ -240,17 +246,31 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         );
     }
     let repo = std::path::absolute(&args.start.cwd)?;
-    let (concurrency, host, root) =
-        match ready(&args.host, args.start.craft_root.as_deref(), &repo, &sink) {
-            Ok(s) => s,
-            Err(why) => return refused(&sink, &why),
-        };
+    // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
+    // node #855).
+    let saved = rerun::review_root(args.run.as_deref());
+    let given = args.start.craft_root.as_deref();
+    let (concurrency, host, root) = match ready(&args.host, (given, saved.as_deref()), &repo, &sink)
+    {
+        Ok(s) => s,
+        Err(why) => return refused(&sink, &why),
+    };
+    // The tasks start in the repository the run reviews: on a resume, the one it recorded
+    // (drive.rs), wherever the resume is started from; a start roots its host binary itself.
+    let here = rerun::review_repo(args.run.as_deref()).unwrap_or_else(|| repo.clone());
+    let told = rerun::given(&args.host);
+    let rerun = told.clone().rooted(&here);
     let comment = args.start.comment;
+    let saved = (saved.as_deref(), given.is_some());
+    if let Some(warning) = rerun::resumed(args.run.as_deref(), comment, (&rerun, &root), saved) {
+        sink.log(&warning);
+    }
     let mut start = args.start;
     start
         .record
         .get_or_insert_with(|| env!("CARGO_PKG_VERSION").to_owned());
     start.craft_root = Some(root.clone());
+    start.driven = Some(told.clone());
     start.runtime = args
         .host
         .backend
@@ -265,17 +285,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         host.command.display(),
         repo.display()
     ));
-    let backend = args.host.backend;
-    let again = move |run: &str| {
-        let name = backend
-            .to_possible_value()
-            .map(|v| v.get_name().to_owned())
-            .unwrap_or_default();
-        format!(
-            "this command again, `craft review run --backend {name} --run '{}'`",
-            run.replace('\'', r"'\''")
-        )
-    };
+    let again = move |run: &str| rerun::again(&told, run, &here);
     let proto = InProcess {
         start,
         record_root: root.clone(),

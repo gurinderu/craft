@@ -448,7 +448,7 @@ fn a_run_that_files_nothing_is_left_alone() {
 }
 
 /// A stopped segment whose record failed, opened under `w`.
-fn stopped_unfiled(run: &std::path::Path, w: &Fake) {
+pub(super) fn stopped_unfiled(run: &std::path::Path, w: &Fake) {
     let stopped = json!({"run": "/run", "done": true, "report": "/run/report.md", "verdict": "INCOMPLETE", "stopped": {"cause": "limit"}, "at": 1, "took": 1});
     assert_eq!(
         open(run, ctx(), "s1", &stopped, w)["record"],
@@ -472,11 +472,12 @@ fn a_stopped_parts_record_is_kept_and_filed_again_on_every_resume_until_it_lands
             said[0],
             "the record of a stopped part of this run — the run store refused the write: disk full"
         );
-        assert!(
-            said[1].starts_with(
-                "1 stopped part(s) of this run still have no record — resume the run again"
-            ),
-            "{said:?}"
+        assert_eq!(
+            said[1],
+            format!(
+                "1 stopped part(s) of this run still have no record — resume the run again (`craft review submit --run '{}' --resume`) to file them",
+                run.path().display()
+            )
         );
     }
     assert_eq!(summary(run.path()).unwrap()["pending"], json!(1));
@@ -620,7 +621,7 @@ fn a_resume_whose_first_step_finishes_its_new_segment_names_its_own_record() {
 }
 
 /// A run opened and finished through `w`, its record filed or not as the script says.
-fn finished_run(w: &Fake) -> tempfile::TempDir {
+pub(super) fn finished_run(w: &Fake) -> tempfile::TempDir {
     let run = tempfile::tempdir().unwrap();
     open(run.path(), top(), "s1", &pending("scout", 1), w);
     let scoped = Host {
@@ -631,7 +632,7 @@ fn finished_run(w: &Fake) -> tempfile::TempDir {
     run
 }
 
-fn published() -> Value {
+pub(super) fn published() -> Value {
     let mut step = finished(20);
     step["prComments"] = json!({"pr": 7, "posted": 1});
     step["sorting"] = json!({"defect": 1, "doubtful": 0, "findings": []});

@@ -57,7 +57,7 @@ impl Lost {
             };
             self.note("the run record", why, log);
         }
-        let hint = resume_hint(text(finished, "run"), again);
+        let hint = resume_hint(again);
         let how = hint
             .strip_prefix("To resume it once agents can answer again: ")
             .unwrap_or(&hint);
@@ -85,7 +85,10 @@ mod tests {
             got.starts_with("## ⚠️ Telemetry lost\n1 record write(s)"),
             "{got}"
         );
-        assert!(got.contains("- the run record — x\n\nThe run record can be filed again: again, or the binary `craft review submit --run '/r' --resume`."), "{got}");
+        assert!(
+            got.ends_with("- the run record — x\n\nThe run record can be filed again: again."),
+            "{got}"
+        );
         let mut none = Lost::default();
         let got = none.settled(&json!({"run": "/r"}), "again", &quiet);
         assert!(

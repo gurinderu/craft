@@ -31,6 +31,14 @@ Pick your host. The `craft` binary the review runs is downloaded on first use in
 `curl` or `wget`); `~/.craft/current` links to the newest one run here, for running `craft` by hand (not on Windows). What
 else a host needs is said under it.
 
+Run by hand, `craft review|triage|audit run` has no plugin above the binary to read craft's agents and skills from. It
+takes Claude Code's installed copy of its own version when there is one; otherwise name the plugin with
+`--craft-root <dir>` (an installed plugin's directory or a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses
+the root its run saved unless named another; one no longer there is passed over for the one found as above, and
+the run notes it. Every run says on stderr which root it uses. The line a run prints to continue it — in its answer and its
+report (an audit's `finished.json` too) — names the command that last ran it, with the flags that shaped how its tasks ran
+(`--models`, `--thinking`, `--host-bin`, `--concurrency`), so it works copied as it is.
+
 ### Claude Code
 
 ```
