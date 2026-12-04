@@ -12,16 +12,8 @@ use super::check::{Acc, Cx, Seed, last_line};
 /// The repository rule directories semgrep reads, as the engine's `./semgrep/` and craft's own.
 const SEMGREP_DIRS: [&str; 2] = ["semgrep", ".semgrep"];
 
-/// The variables that point a Python interpreter's imports elsewhere. semgrep is a Python program:
-/// set for another Python (a dev shell of another project), they make its interpreter import that
-/// Python's packages and die before it answers, so they are left out of its environment.
-const PYTHON_REDIRECTS: [&str; 5] = [
-    "PYTHONPATH",
-    "PYTHONHOME",
-    "PYTHONSTARTUP",
-    "PYTHONUSERBASE",
-    "PYTHONNOUSERSITE",
-];
+/// The caller's variables left out of semgrep's environment (realm @nick/craft, node #744).
+const PYTHON_REDIRECTS: [&str; 2] = ["PYTHONPATH", "PYTHONHOME"];
 
 /// semgrep with the repository's own rules over the changed Rust files, when it keeps any.
 pub(super) fn semgrep(cx: &Cx<'_>, acc: &mut Acc) {
