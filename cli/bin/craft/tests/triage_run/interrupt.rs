@@ -130,11 +130,13 @@ fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
         }
         b.expect(&out, code);
         let hint = format!(
-            "To resume it: `craft triage run --backend codex --run '{}'`.",
-            b.path("run").display()
+            "To resume it: `craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '1'`.",
+            b.path("run").display(),
+            b.path("host").display()
         );
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains(&hint), "{stdout}");
+        driven_kept(&b);
         assert!(b.index().is_empty());
         assert!(!b.path("run/record.json").exists());
         assert_eq!(read(&b.path("run/state.json"))["tasks"][0]["retries"], 0);
@@ -142,4 +144,14 @@ fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
         b.expect(&b.resume("codex", "ok"), 0);
         assert_eq!(b.index().len(), 1);
     }
+}
+
+/// The state names the command the hint does, which every stop line of the run is told by.
+fn driven_kept(b: &Bench) {
+    let state = read(&b.path("run/state.json"));
+    let flags = serde_json::json!([["--host-bin", b.path("host")], ["--concurrency", "1"]]);
+    assert_eq!(
+        state.pointer("/args/driven"),
+        Some(&serde_json::json!({"backend": "codex", "flags": flags}))
+    );
 }

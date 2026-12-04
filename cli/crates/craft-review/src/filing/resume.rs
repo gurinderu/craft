@@ -62,10 +62,10 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         }
     }
     if !filing.pending.is_empty() {
-        let d = run.display().to_string().replace('\'', r"'\''");
         lost.push(format!(
-            "{} stopped part(s) of this run still have no record — resume the run again (`craft review submit --run '{d}' --resume`) to file them",
-            filing.pending.len()
+            "{} stopped part(s) of this run still have no record — resume the run again (`{}`) to file them",
+            filing.pending.len(),
+            crate::stop::resume_in(run)
         ));
     }
     save(run, &filing, &mut lost);

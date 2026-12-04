@@ -67,14 +67,14 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
         out.push_str(&format!(
             "- Unread: {} file(s), listed in `{UNREAD}` beside this report — a lens agent the budget did not buy, or one that gave no answer. Resume the run to read them: `{}`.\n",
             sum.unread.len(),
-            craft_step::stop::resume("audit", dir),
+            s.args.resume(dir),
         ));
     }
     if !sum.unjudged.is_empty() {
         out.push_str(&format!(
             "- Unjudged: {} finding(s) at Medium or above whose verifier gave no verdict; a resume hands them to a new one: `{}`.\n",
             sum.unjudged.len(),
-            craft_step::stop::resume("audit", dir),
+            s.args.resume(dir),
         ));
     }
     out.push_str(&super::gone::lines(&sum.gone));
@@ -103,7 +103,7 @@ fn coverage(dir: &Path, s: &AuditState, sum: &Summary) -> String {
 
 /// What each dimension came to, one line each, and which work a resume retries; "" for
 /// a run with none.
-fn dimensions(dir: &Path, sum: &Summary) -> String {
+fn dimensions(dir: &Path, s: &AuditState, sum: &Summary) -> String {
     if sum.dimensions.is_empty() {
         return String::new();
     }
@@ -117,7 +117,7 @@ fn dimensions(dir: &Path, sum: &Summary) -> String {
     if sum.dimension_open() {
         out.push_str(&format!(
             "\nResume the run to retry interrupted work or missing evidence: `{}`.\n",
-            craft_step::stop::resume("audit", dir)
+            s.args.resume(dir)
         ));
     }
     out
@@ -139,7 +139,7 @@ pub fn markdown(
         if refile {
             out.push_str(&format!(
                 "; a resume files a record — this pass's, or its own when a new pass reads what is left: `{}`",
-                craft_step::stop::resume("audit", dir)
+                s.args.resume(dir)
             ));
         }
         out.push('\n');
@@ -148,11 +148,12 @@ pub fn markdown(
         out.push('\n');
     }
     out.push_str(&format!("## Verdict\n\n**{}**\n\n", sum.verdict));
+    // The gate's line says what its tools said: plain on the report.
     if let Some(line) = &sum.gate.line {
-        out.push_str(&format!("{line}\n\n"));
+        out.push_str(&format!("{}\n\n", craft_review::plain::plain(line)));
     }
     out.push_str(&coverage(dir, s, sum));
-    out.push_str(&dimensions(dir, sum));
+    out.push_str(&dimensions(dir, s, sum));
     let gate = craft_review::gate::section(&s.gate);
     if !gate.is_empty() {
         out.push_str(&format!("\n{}", gate.trim_end_matches('\n')));

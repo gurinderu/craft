@@ -149,6 +149,10 @@ pub struct StartArgs {
     /// sets its backend; absent, the record names `claude-code`, whose engine drives `start` itself.
     #[arg(skip)]
     pub runtime: Option<String>,
+    /// The command that drives the run when `craft review run` does, which its resume lines name
+    /// (realm @nick/craft, node #856); absent, the step protocol's own.
+    #[arg(skip)]
+    pub driven: Option<craft_step::stop::Driven>,
     /// The parent engine a nested run's record is filed under.
     #[arg(long, requires = "record")]
     pub via: Option<String>,
@@ -370,6 +374,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         chain_gh: Some(craft_review::publish::PostSetup::default()),
         worktrees: crate::init::worktrees_dir(),
         runtime: args.runtime.clone(),
+        driven: args.driven.clone(),
         cancel: cancel.clone(),
     };
     let step = stamped(step::start(&opts)?, began);
@@ -465,7 +470,7 @@ pub(crate) fn filing_root(given: Option<&Path>) -> Option<String> {
 /// (integrations/shared/plugin-script.mjs), so a fetched binary under no plugin finds its root without the engine's
 /// locate step (realm @nick/craft, node #524). The cache layout is the harness's (realm @nick/craft,
 /// node #48), so a miss is ordinary.
-fn installed_copy(config: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+pub(crate) fn installed_copy(config: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     let config = config.or_else(|| home.map(|h| h.join(".claude")))?;
     Some(
         config
@@ -616,10 +621,10 @@ fn refuse_folded(run: &Path, args: &SubmitArgs) -> Result<()> {
     let recording = filing::state_path(run).exists();
     let stopped = || craft_review::state::load(run).is_ok_and(|s| s.stopped.is_some());
     if recording && !args.resume && args.limit.is_none() && stopped() {
-        let d = run.display().to_string().replace('\'', r"'\''");
         anyhow::bail!(
-            "the run in {} stopped and files its telemetry by segment: resume it with `craft review submit --run '{d}' --resume`",
-            run.display()
+            "the run in {} stopped and files its telemetry by segment: resume it with `{}`",
+            run.display(),
+            craft_review::stop::resume_in(run)
         );
     }
     Ok(())

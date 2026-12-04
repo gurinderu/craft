@@ -239,3 +239,31 @@ fn a_resume_hands_a_missing_answer_out_again_uncounted() {
         "a plain submit counts it"
     );
 }
+
+/// A run the binary drives itself (`craft triage run`) is resumed, its stop says, by that command
+/// again, never the step protocol's (realm @nick/craft, node #856).
+#[test]
+fn a_driven_run_s_stop_names_its_own_resume() {
+    let c = case(CASE);
+    let (repo, dir) = (git_repo(), tempfile::tempdir().unwrap());
+    let mut opts = opts_of(&c, repo.path(), dir.path());
+    let driven = craft_step::stop::Driven {
+        backend: "codex".into(),
+        flags: Vec::new(),
+    };
+    opts.args.driven = Some(driven);
+    start(&opts, &Unused).unwrap();
+    let step = submit(dir.path(), None, &limited("limit"), &Unused).unwrap();
+    let resume = format!(
+        "craft triage run --backend codex --run '{}'",
+        dir.path().display()
+    );
+    assert_eq!(step["resume"], resume.as_str(), "{step}");
+    assert!(
+        step["line"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("`{resume}`")),
+        "{step}"
+    );
+}

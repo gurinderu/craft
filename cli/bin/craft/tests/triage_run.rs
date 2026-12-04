@@ -9,6 +9,9 @@ mod common;
 mod delegate;
 #[path = "triage_run/events.rs"]
 mod events;
+#[cfg(unix)]
+#[path = "common/fetched.rs"]
+mod fetched;
 #[path = "triage_run/fixture.rs"]
 mod fixture;
 #[cfg(target_os = "linux")]
@@ -27,6 +30,9 @@ mod nonempty;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[cfg(unix)]
+#[path = "triage_run/rerun.rs"]
+mod rerun;
 #[path = "../../../test-support/stream.rs"]
 mod stream;
 #[cfg(target_os = "linux")]

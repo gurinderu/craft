@@ -72,7 +72,9 @@ pub(super) fn write(dir: &Path, state: &RunState) -> Result<(), StepError> {
     for f in list {
         out.push_str(&super::entry(f));
     }
-    std::fs::write(&path, out).map_err(|source| StepError::NoReport { path, source })
+    // The backstop: no escape reaches the file, whichever field carried it.
+    std::fs::write(&path, crate::plain::block(&out))
+        .map_err(|source| StepError::NoReport { path, source })
 }
 
 #[cfg(test)]

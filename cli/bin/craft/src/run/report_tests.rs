@@ -53,7 +53,13 @@ fn a_stopped_degraded_published_run_says_each_and_how_to_resume() {
         got.contains("stopped: usage limit reached (You've hit your usage limit)."),
         "{got}"
     );
-    assert!(got.contains("To resume it once agents can answer again: this command again, or the binary `craft review submit --run '/r/x' --resume`."), "{got}");
+    // A run the binary drives goes on by its own command alone (realm @nick/craft, node #856).
+    assert!(
+        got.lines()
+            .any(|l| l == "To resume it once agents can answer again: this command again."),
+        "{got}"
+    );
+    assert!(!got.contains("submit"), "{got}");
     assert!(
         got.contains("## Memory\n\nnone\n\n## Findings\n\nNone reported."),
         "{got}"
@@ -71,14 +77,32 @@ fn only_work_cut_short_counts_as_incomplete() {
 
 #[test]
 fn the_agents_said_section_names_the_most_frequent_three() {
-    assert_eq!(said_section(&HashMap::new()), "");
+    let none = HashMap::new();
+    assert_eq!(said_section(&none, &none), "");
     let said: HashMap<String, u64> = [("a `x`", 1), ("b", 3), ("c", 2), ("d", 1)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
         .collect();
     assert_eq!(
-        said_section(&said),
+        said_section(&said, &none),
         "## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n- 3 task(s): `b`\n- 2 task(s): `c`\n- 1 task(s): `a 'x'`"
+    );
+}
+
+/// A task that answered it could not look is named apart, never among the tasks that gave no
+/// answer (realm @nick/craft, node #858).
+#[test]
+fn the_agents_said_section_names_the_tasks_that_could_not_look_apart() {
+    let none = HashMap::new();
+    let blocked: HashMap<String, u64> = [("cargo-audit not installed".to_owned(), 1)].into();
+    assert_eq!(
+        said_section(&none, &blocked),
+        "## What the agents said\n\nThe tasks that answered they could not look said:\n\n- 1 task(s): `cargo-audit not installed`"
+    );
+    let said: HashMap<String, u64> = [("Then I'll carry out the brief.".to_owned(), 3)].into();
+    assert_eq!(
+        said_section(&said, &blocked),
+        "## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n- 3 task(s): `Then I'll carry out the brief.`\n\nThe tasks that answered they could not look said:\n\n- 1 task(s): `cargo-audit not installed`"
     );
 }
 
@@ -107,10 +131,72 @@ fn a_publication_whose_changed_lines_were_not_read_says_so_beside_the_pr_comment
     );
 }
 
+/// A line folds JavaScript's whitespace; a control character is no text of it — NEL, which
+/// JavaScript does not fold, is a C1 control read as a space (realm @nick/craft, node #858).
 #[test]
 fn a_line_is_one_line_of_javascripts_whitespace() {
-    assert_eq!(
-        one_line("\u{feff}a \u{2028} b\u{85}c\u{feff}"),
-        "a b\u{85}c"
+    assert_eq!(one_line("\u{feff}a \u{2028} b\u{85}c\u{feff}"), "a b c");
+}
+
+/// What a host and the gate's tools said reaches the answer plain: the verdict line, the stop,
+/// gh's reason and failure on the PR comments, the memory part (realm @nick/craft, node #858).
+#[test]
+fn what_a_host_said_reaches_the_answer_plain() {
+    let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}");
+    let step = json!({
+        "run": "/runs/a", "done": true, "report": "/runs/a/report.md", "verdict": "Warning",
+        "line": esc("Warning — semgrep printed no JSON"),
+        "stopped": {"cause": "limit", "text": esc("hit your usage limit")},
+        "prComments": {"posted": 0, "already": 0, "requested": 1, "reason": esc("PR #3"),
+                       "error": esc("HTTP 502")},
+        "memorySections": format!(
+            "\n## Memory\n- memory: none\n\n\n## Tool finding titles (verbatim)\n- `a.rs:1` · {}\n",
+            esc("unused import")
+        ),
+    });
+    let answer = finished_answer(&step, "again");
+    for want in [
+        "⚠️ Warning — semgrep printed no JSON\n",
+        "## Tool finding titles (verbatim)\n- `a.rs:1` · unused import\n",
+        "stopped: usage limit reached (hit your usage limit).",
+        "⚠️ PR comments: 0 of 1 defect(s) posted, 0 already on the PR — PR #3 (gh: HTTP 502).",
+    ] {
+        assert!(answer.contains(want), "{want:?} in {answer}");
+    }
+    assert!(
+        !answer.contains('\u{1b}') && !answer.contains('\u{7}'),
+        "{answer:?}"
+    );
+}
+
+/// Why a run did not finish is often what a host said: the answer says it plain.
+#[test]
+fn a_stopped_answer_says_why_plain() {
+    let answer = stopped_answer("\u{1b}]0;x\u{7}opencode \u{1b}[31mdown\u{1b}[0m");
+    assert_eq!(answer, "## Verdict\n\n⚠️ INCOMPLETE — opencode down");
+}
+
+/// gh's failure is said beside the reason only when there is one and it says something else.
+#[test]
+fn gh_s_failure_is_said_only_when_it_adds_to_the_reason() {
+    let said = |error: &str| {
+        let step = json!({"prComments": {"posted": 1, "already": 0, "requested": 1,
+                                         "reason": "PR #3", "error": error}});
+        publication(&step).join("\n")
+    };
+    assert!(!said("").contains("(gh:"), "{}", said(""));
+    assert!(!said("PR #3").contains("(gh:"), "{}", said("PR #3"));
+    // gh's error compared as the answer shows it: the reason dressed in an escape is the reason.
+    let dressed = "\u{1b}[1mPR #3\u{1b}[0m";
+    assert!(!said(dressed).contains("(gh:"), "{}", said(dressed));
+    // And the other way round: a plain error against the reason dressed in an escape.
+    let step = json!({"prComments": {"posted": 1, "already": 0, "requested": 1,
+                                     "reason": dressed, "error": "PR #3"}});
+    let other = publication(&step).join("\n");
+    assert!(!other.contains("(gh:"), "{other}");
+    assert!(
+        said("HTTP 502").contains("PR #3 (gh: HTTP 502)."),
+        "{}",
+        said("HTTP 502")
     );
 }

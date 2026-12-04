@@ -115,3 +115,36 @@ fn a_resume_after_a_stop_in_verification_settles_as_usual() {
     assert!(!r.contains("stopped: usage limit"), "{r}");
     assert_eq!(r.matches("decided").count(), 1, "{r}");
 }
+
+/// A run `craft review run` drives is resumed, its stop says in the step and the report, by that
+/// command again, never the step protocol's (realm @nick/craft, node #856).
+#[test]
+fn a_driven_run_s_stop_names_its_own_resume() {
+    let repo = common::fixture(true);
+    let out = tempfile::tempdir().unwrap();
+    let run = out.path().join("run");
+    let driven = craft_step::stop::Driven {
+        backend: "pi".into(),
+        flags: vec![("--models".into(), "m".into())],
+    };
+    let mut opts = common::opts(repo.path(), out.path());
+    opts.driven = Some(driven.clone());
+    step::start(&opts).unwrap();
+    submit(
+        &run,
+        json!({"scout-rust": common::scout("small", &["errors"])}),
+    );
+    let s = step::submit_with(&run, None, &limit()).unwrap();
+    let resume = driven.command("review", &run);
+    assert_eq!(s["resume"], json!(resume), "{s}");
+    assert!(
+        report(&s).contains(&format!("`{resume}`")),
+        "{}",
+        report(&s)
+    );
+    assert!(
+        !report(&s).contains("craft review submit"),
+        "{}",
+        report(&s)
+    );
+}

@@ -114,6 +114,7 @@ pub fn opts(repo: &Path, run: &Path) -> StartOptions {
         chain_gh: None,
         worktrees: None,
         runtime: None,
+        driven: None,
         cancel: craft_review::cancel::Cancel::default(),
     }
 }
