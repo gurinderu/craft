@@ -63,13 +63,13 @@ fn a_text_argument_is_its_string_form_when_given() {
 }
 
 #[test]
-fn an_argument_it_does_not_take_is_named_with_every_one_it_takes() {
-    let r = read(&obj(r#"{"depth":"light","zz":1}"#)).unwrap_err();
+fn an_argument_it_does_not_take_is_named_in_the_order_given_with_every_one_it_takes() {
+    let r = read(&obj(r#"{"zz":1,"depth":"light"}"#)).unwrap_err();
     assert_eq!(r.len(), 1);
     assert_eq!(
         r[0].why,
         format!(
-            "triage-findings cannot honour `depth`, `zz`: not an argument it takes (it takes {KEYS}). Nothing ran — re-launch without them."
+            "triage-findings cannot honour `zz`, `depth`: not an argument it takes (it takes {KEYS}). Nothing ran — re-launch without them."
         )
     );
     assert_eq!(r[0].class, UNKNOWN_CLASS);

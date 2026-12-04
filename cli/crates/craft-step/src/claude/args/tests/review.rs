@@ -98,11 +98,11 @@ fn an_unknown_argument_names_every_one_the_review_takes_after_the_js_reviews_own
             "review cannot honour `intnet`: not an argument it takes (it takes {TAKEN}). Nothing ran — re-launch without it."
         )
     );
-    let both = refused(r#"{"files":[],"intnet":1,"zz":2,"base":"main"}"#);
+    let both = refused(r#"{"zz":2,"files":[],"intnet":1,"base":"main"}"#);
     assert_eq!(
         both.why,
         format!(
-            "review cannot honour `files`: the change is read from git: narrow it with path= or base=. review cannot honour `intnet`, `zz`: not an argument it takes (it takes {TAKEN}). Nothing ran — re-launch without them."
+            "review cannot honour `files`: the change is read from git: narrow it with path= or base=. review cannot honour `zz`, `intnet`: not an argument it takes (it takes {TAKEN}). Nothing ran — re-launch without them."
         )
     );
 }
