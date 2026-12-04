@@ -30,7 +30,7 @@ fn cut_answer(run: &Path, r: &Running) -> Answer {
         text: format!(
             "Audit stopped: the run in {} was cut short while its mechanical gate ran, so no lens ran, and a resume does not run the gate again.\n\nStart a new audit: this command without `--run`; a `--run-dir` you give must be another directory than {0}.\n\n{}",
             run.display(),
-            r.lost.section()
+            craft_review::plain::block(&r.lost.section())
         ),
         finished: false,
         step: None,
@@ -127,5 +127,28 @@ fn clear(step: &mut Value) {
     if let Some(o) = step.as_object_mut() {
         o.remove("verdict");
         o.remove("report");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::run::drive::Running;
+
+    /// A run cut short during its gate is answered with what its telemetry lost, plain (realm
+    /// @nick/craft, node #858).
+    #[test]
+    fn a_cut_run_says_what_was_lost_plain() {
+        let mut r = Running::default();
+        r.lost.note_line(
+            "\u{1b}]0;x\u{7}the run record \u{1b}[31mread-only\u{1b}[0m".into(),
+            &|_| {},
+        );
+        let a = super::cut_answer(std::path::Path::new("/runs/a"), &r);
+        assert!(a.text.contains("the run record read-only"), "{}", a.text);
+        assert!(
+            !a.text.contains('\u{1b}') && !a.text.contains('\u{7}'),
+            "{:?}",
+            a.text
+        );
     }
 }

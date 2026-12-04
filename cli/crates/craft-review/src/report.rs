@@ -195,10 +195,11 @@ fn entry(f: &Value) -> String {
         .map(|from| format!(" (line corrected from {from})"))
         .unwrap_or_default();
     let mut e = format!(
-        "- **{}** `{}:{line}`{corrected} — {} ({by})\n  - Why: {}\n",
-        field(f, "severity"),
+        "- **{}** `{}:{line}`{corrected} — {} ({})\n  - Why: {}\n",
+        one_line(field(f, "severity")),
         one_line(field(f, "file")),
         one_line(field(f, "title")),
+        one_line(&by),
         one_line(field(f, "why")),
     );
     if let Some(v) = Some(field(f, "verifierReason")).filter(|r| !r.is_empty()) {
@@ -384,7 +385,11 @@ pub(crate) fn write(
     // The file first: a report never names one its write did not leave.
     unverified::write(dir, state)?;
     let path = crate::state::report_path(dir);
-    std::fs::write(&path, markdown(state, verdict))
+    // The backstop of every section: what an agent, a host or a tool wrote never reaches the file
+    // as an escape, whichever section renders it. The tool finding titles, kept verbatim for
+    // memory to match, lose theirs too — a title holding control characters is an edge no
+    // record is matched by.
+    std::fs::write(&path, crate::plain::block(&markdown(state, verdict)))
         .map_err(|source| crate::step::StepError::NoReport { path, source })
 }
 

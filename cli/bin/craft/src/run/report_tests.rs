@@ -149,10 +149,15 @@ fn what_a_host_said_reaches_the_answer_plain() {
         "stopped": {"cause": "limit", "text": esc("hit your usage limit")},
         "prComments": {"posted": 0, "already": 0, "requested": 1, "reason": esc("PR #3"),
                        "error": esc("HTTP 502")},
+        "memorySections": format!(
+            "\n## Memory\n- memory: none\n\n\n## Tool finding titles (verbatim)\n- `a.rs:1` · {}\n",
+            esc("unused import")
+        ),
     });
     let answer = finished_answer(&step, "again");
     for want in [
         "⚠️ Warning — semgrep printed no JSON\n",
+        "## Tool finding titles (verbatim)\n- `a.rs:1` · unused import\n",
         "stopped: usage limit reached (hit your usage limit).",
         "⚠️ PR comments: 0 of 1 defect(s) posted, 0 already on the PR — PR #3 (gh: HTTP 502).",
     ] {
@@ -181,6 +186,9 @@ fn gh_s_failure_is_said_only_when_it_adds_to_the_reason() {
     };
     assert!(!said("").contains("(gh:"), "{}", said(""));
     assert!(!said("PR #3").contains("(gh:"), "{}", said("PR #3"));
+    // gh's error compared as the answer shows it: the reason dressed in an escape is the reason.
+    let dressed = "\u{1b}[1mPR #3\u{1b}[0m";
+    assert!(!said(dressed).contains("(gh:"), "{}", said(dressed));
     assert!(
         said("HTTP 502").contains("PR #3 (gh: HTTP 502)."),
         "{}",

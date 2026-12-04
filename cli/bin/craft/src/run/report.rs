@@ -68,7 +68,8 @@ fn publication(step: &Value) -> Vec<String> {
     let Some(p) = step.get("prComments").filter(|p| p.is_object()) else {
         return Vec::new();
     };
-    let error = text(p, "error");
+    // gh's words, plain: compared and said as the answer shows them.
+    let error = one_line(text(p, "error"));
     let (posted, already) = (tally(p.get("posted")), tally(p.get("already")));
     let requested = tally(p.get("requested"));
     let mark = if !error.is_empty() || posted + already < requested {
@@ -76,12 +77,12 @@ fn publication(step: &Value) -> Vec<String> {
     } else {
         ""
     };
-    let gh = if !error.is_empty() && error != text(p, "reason") {
-        format!(" (gh: {})", one_line(error))
+    let reason = one_line(text(p, "reason"));
+    let gh = if !error.is_empty() && error != reason {
+        format!(" (gh: {error})")
     } else {
         String::new()
     };
-    let reason = one_line(text(p, "reason"));
     let mut out = vec![format!(
         "{mark}PR comments: {posted} of {requested} defect(s) posted, {already} already on the PR — {reason}{gh}."
     )];
@@ -154,7 +155,9 @@ pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
     if step.get("stopped").is_some_and(Value::is_object) {
         rest.push(resume_hint(again));
     }
-    let memory = text(step, "memorySections").js_trim();
+    // The memory part ends with the tool finding titles, which keep their words verbatim: plain
+    // here, line by line, as the triage's and the audit's answers are.
+    let memory = craft_review::plain::block(text(step, "memorySections").js_trim());
     let memory = if memory.is_empty() {
         String::new()
     } else {

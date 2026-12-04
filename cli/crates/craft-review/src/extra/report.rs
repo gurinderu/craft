@@ -47,7 +47,7 @@ fn cut_line(e: &Extra) -> Option<String> {
     } else {
         "Cut by the reviewer's allowed list"
     };
-    Some(format!("{why}: {}.", e.cut.join(", ")))
+    Some(format!("{why}: {}.", plain(&e.cut.join(", "))))
 }
 
 /// How the lenses were chosen, as the section says it.

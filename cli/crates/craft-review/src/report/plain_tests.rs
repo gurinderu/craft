@@ -162,3 +162,53 @@ fn the_memory_part_keeps_what_the_records_did_under_its_line_plain() {
     assert!(!out.contains("a note of its own"), "{out}");
     clean(&out);
 }
+
+/// The report the run writes is plain whatever part carried an escape — a changed file's path and
+/// a gate tool's verbatim title, which no field-level cleaning reaches — and so is the file of the
+/// findings held apart.
+#[test]
+fn the_report_and_the_held_findings_are_written_plain() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = state();
+    s.uncovered = vec![esc("Makefile")];
+    s.diff.files = vec!["src/lib.rs".into(), esc("Makefile")];
+    s.settled = vec![
+        json!({"severity": "Low", "tier": "confirmed", "file": "a.rs", "line": 1,
+               "title": esc("unused import"), "source": "tool:clippy"}),
+        json!({"severity": "Low", "tier": "unverified", "file": "b.rs", "line": 2,
+               "title": "nit", "source": "intent"}),
+    ];
+    super::write(dir.path(), &s, "Approve").unwrap();
+    let report = std::fs::read_to_string(crate::state::report_path(dir.path())).unwrap();
+    assert!(report.contains("\n- Makefile\n"), "{report}");
+    clean(&report);
+    let held = std::fs::read_to_string(super::unverified::path(dir.path())).unwrap();
+    assert!(held.contains("`b.rs:2` — nit (intent)"), "{held}");
+    clean(&held);
+}
+
+/// A finding's severity and the lenses that raised it are rendered plain, as its other fields are.
+#[test]
+fn a_finding_s_severity_and_lenses_are_plain() {
+    let mut s = state();
+    s.settled = vec![
+        json!({"severity": esc("Low"), "tier": "confirmed", "file": "a.rs", "line": 1,
+        "title": "t", "sources": [esc("intent"), "errors"]}),
+    ];
+    let out = markdown(&s, "Approve");
+    assert!(out.contains("`a.rs:1` — t (intent, errors)"), "{out}");
+    clean(&out);
+}
+
+/// The lenses the reviewer's allowed list cut are named plain.
+#[test]
+fn the_lenses_an_allowed_list_cut_are_named_plain() {
+    let mut s = state();
+    s.extra.cut = vec![esc("sec")];
+    let out = crate::extra::section(&s);
+    assert!(
+        out.contains("Cut by the reviewer's allowed list: sec."),
+        "{out}"
+    );
+    clean(&out);
+}
