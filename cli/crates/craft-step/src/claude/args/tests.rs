@@ -67,5 +67,6 @@ fn a_command_asked_for_another_mode_says_which() {
                 "review: its arguments ask for {said}, which `craft review start` does not run. Nothing ran."
             )
         );
+        assert_eq!(r.class, UNKNOWN_CLASS, "{mode:?}");
     }
 }

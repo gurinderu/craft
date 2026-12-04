@@ -307,3 +307,68 @@ fn arguments_that_are_no_object_are_refused_and_a_file_that_cannot_be_read_is_an
         parsed(&["--engine-args", "/nonexistent/args.json"]);
     triage_start(&mut missing).unwrap_err();
 }
+
+#[test]
+fn a_triage_start_reads_the_engines_lists_over_its_defaults() {
+    let f = args_file(
+        r#"{"report":"/r.md","priorLedger":[{"stable_id":"a::b::c","verdict":"reject"}],"priorDecisions":[{"kind":"decision","title":"t","scope":"src"}]}"#,
+    );
+    let mut c: crate::triage::StartCommand =
+        parsed(&["--run-dir", "/runs/t", "--engine-args", path_of(&f)]);
+    triage_start(&mut c).unwrap().unwrap();
+    let o = crate::triage::options(&c.start).unwrap();
+    assert_eq!(
+        o.args.prior_ledger,
+        [serde_json::json!({ "stable_id": "a::b::c", "verdict": "reject" })],
+        "the engine's prior ledger, not the empty default"
+    );
+    assert_eq!(
+        o.args.prior_decisions,
+        Some(Ok(
+            serde_json::json!([{ "kind": "decision", "title": "t", "scope": "src" }])
+        )),
+        "the engine's records, not none"
+    );
+}
+
+#[test]
+fn an_audit_start_reads_the_engines_records_over_its_flag() {
+    let f = args_file(r#"{"dimensions":false,"priorDecisions":[{"kind":"rule","title":"r"}]}"#);
+    let mut c: crate::audit::StartCommand =
+        parsed(&["--run-dir", "/runs/a", "--engine-args", path_of(&f)]);
+    audit_start(&mut c).unwrap().unwrap();
+    let o = crate::audit::options(&c.start).unwrap();
+    assert_eq!(
+        o.args.prior_decisions,
+        Some(Ok(serde_json::json!([{ "kind": "rule", "title": "r" }])))
+    );
+}
+
+#[test]
+fn a_resume_of_the_audit_or_the_triage_refuses_arguments_naming_another_run() {
+    let resume = args_file(r#"{"run":"/r"}"#);
+    let audit: Resumed<crate::audit::SubmitArgs> = parsed(&[
+        "--run",
+        "/other",
+        "--resume",
+        "--engine-args",
+        path_of(&resume),
+    ]);
+    let r = audit_resume(&audit).unwrap().unwrap_err();
+    assert_eq!(
+        r[0].why,
+        "audit: its arguments ask for a resumed run (run=), which `craft audit submit` does not run. Nothing ran."
+    );
+    let triage: Resumed<crate::triage::SubmitArgs> = parsed(&[
+        "--run",
+        "/other",
+        "--resume",
+        "--engine-args",
+        path_of(&resume),
+    ]);
+    let r = triage_resume(&triage).unwrap().unwrap_err();
+    assert_eq!(
+        r[0].why,
+        "triage-findings: its arguments ask for a resumed run (run=), which `craft triage submit` does not run. Nothing ran."
+    );
+}
