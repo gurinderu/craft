@@ -216,8 +216,8 @@ fn a_refusal_quoting_the_callers_text_reaches_neither_the_driver_nor_the_termina
         let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
         let why = printed["refused"][0]["why"].as_str().unwrap();
         assert!(
-            why.contains("`zz`"),
-            "{kind}: the name, its escape dropped: {why:?}"
+            why.contains(r"`zz\u001b[31m\u0007`"),
+            "{kind}: the name, each control escaped: {why:?}"
         );
         assert!(!why.chars().any(char::is_control), "{kind}: {why:?}");
         let stderr = String::from_utf8(out.stderr).unwrap();

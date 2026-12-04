@@ -242,3 +242,50 @@ fn a_failure_that_is_no_refusal_is_printed_to_no_driver() {
         );
     }
 }
+
+#[test]
+fn a_refused_repo_holding_a_c1_csi_or_a_bidi_override_reaches_neither_stdout_nor_stderr() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let report = h.join("report.md");
+    std::fs::write(&report, "## Findings\n").unwrap();
+    for (i, hidden) in ['\u{9b}', '\u{202e}'].into_iter().enumerate() {
+        let repo = format!("/nope/{hidden}31mX");
+        let rows = [
+            (
+                "triage",
+                serde_json::json!({ "report": report, "repo": repo }),
+            ),
+            (
+                "audit",
+                serde_json::json!({ "repo": repo, "gate": false, "dimensions": false }),
+            ),
+        ];
+        for (kind, args) in rows {
+            let run = h.join(format!("run-{kind}-{i}"));
+            let argv = [
+                kind,
+                "start",
+                "--run-dir",
+                run.to_str().unwrap(),
+                "--engine-args",
+                "-",
+            ];
+            let out = craft(h, &argv, &args.to_string());
+            let said = String::from_utf8_lossy(&out.stdout).into_owned();
+            let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert_eq!(
+                out.status.code(),
+                Some(2),
+                "{kind} {hidden:?}: {said} {stderr}"
+            );
+            assert!(said.contains("\"refused\""), "{kind} {hidden:?}: {said}");
+            assert!(!said.contains(hidden), "{kind} {hidden:?}: stdout {said:?}");
+            assert!(stderr.contains("/nope/"), "{kind} {hidden:?}: {stderr}");
+            assert!(
+                !stderr.contains(hidden),
+                "{kind} {hidden:?}: stderr {stderr:?}"
+            );
+        }
+    }
+}

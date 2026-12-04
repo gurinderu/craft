@@ -294,9 +294,11 @@ fn report(outcome: anyhow::Result<ExitCode>) -> ExitCode {
     match outcome {
         Ok(code) => code,
         Err(e) => {
+            // An error quotes what the caller gave — a path, an argument —, which reaches no
+            // terminal as an escape or a reordering ([`craft_review::plain::block`]).
             #[expect(clippy::print_stderr, reason = "the top-level error report of a CLI")]
             {
-                eprintln!("craft: {e:#}");
+                eprintln!("craft: {}", craft_review::plain::block(&format!("{e:#}")));
             }
             // A refused argument exits as clap's own usage errors do, so a host tells it from a
             // failure (realm @nick/craft, node #523).

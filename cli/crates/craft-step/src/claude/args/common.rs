@@ -73,7 +73,7 @@ pub(super) fn unknown_of(a: &Obj, keys: &[&str], engine: &str) -> Option<String>
         .filter(|k| !keys.contains(&k.as_str()))
         .collect();
     (!unknown.is_empty()).then(|| {
-        let named: Vec<String> = unknown.iter().map(|k| format!("`{k}`")).collect();
+        let named: Vec<String> = unknown.iter().map(|k| format!("`{}`", escaped(k))).collect();
         format!(
             "{engine} cannot honour {}: not an argument it takes (it takes {}). Nothing ran — re-launch without {}.",
             named.join(", "),
@@ -81,6 +81,23 @@ pub(super) fn unknown_of(a: &Obj, keys: &[&str], engine: &str) -> Option<String>
             if unknown.len() > 1 { "them" } else { "it" }
         )
     })
+}
+
+/// A name the caller gave, as a refusal shows it: each character but printable ASCII — and the
+/// backtick and backslash that frame and escape it — as JSON's `\uXXXX` of its UTF-16 units, so
+/// a name holding an invisible or reordering character never reads as one the engine takes.
+fn escaped(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if (c == ' ' || c.is_ascii_graphic()) && c != '`' && c != '\\' {
+            out.push(c);
+        } else {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+    }
+    out
 }
 
 fn unknown(a: &Obj, t: &Table<'_>) -> Option<Refusal> {
@@ -96,7 +113,7 @@ fn beside_run(a: &Obj, t: &Table<'_>) -> Option<Refusal> {
         .start_only
         .iter()
         .filter(|k| !nullish(a, k))
-        .map(|k| format!("`{k}`"))
+        .map(|k| format!("`{}`", escaped(k)))
         .collect();
     (!given.is_empty()).then(|| Refusal::new(
         format!(
