@@ -13,6 +13,8 @@ use crate::prompts::{LensIn, PromptContext, lens_prompt};
 use crate::state::{Task, TaskKind, TaskState};
 use crate::units::Slice;
 
+mod kept;
+
 fn plan_of(lenses: &[&str]) -> Plan {
     Plan {
         size_bucket: "large".into(),
@@ -200,6 +202,26 @@ fn a_lens_declared_by_different_profiles_is_never_one_check() {
     let parts: [Part<'_>; 2] = [((&replaced, &rp), &rf, &[]), ((&general, &gp), &gf, &[])];
     let got = round_tasks(&ctx, &parts, &first_round()).unwrap();
     assert_eq!(checks(&got), ["rust errors", "general errors"]);
+}
+
+#[test]
+fn a_check_carries_each_profile_once() {
+    use super::super::Dispatch;
+    let rust = Profile::rust().unwrap();
+    let plan = plan_of(&["errors"]);
+    let d = || Dispatch {
+        profile: &rust,
+        plan: &plan,
+        lens: "errors",
+        own: strings(&RUST),
+        slice: None,
+    };
+    let got = super::checks(vec![d(), d()]);
+    assert_eq!(
+        got.iter().map(Vec::len).collect::<Vec<_>>(),
+        [1, 1],
+        "one profile's two dispatches of a lens over one part are two checks, never one carrying it twice"
+    );
 }
 
 #[test]
