@@ -108,18 +108,38 @@ fn a_failure_read_as_craft_s_error_is_said_plain() {
     }
 }
 
-/// A progress line rewritten in place by carriage returns is as many lines, so the real error
-/// after it is in the reason a failed exit logs, not cut off by the cap.
+/// A progress line redrawn in place by carriage returns is its last frame, so the real error
+/// before or after it is in the reason a failed exit logs, neither cut off by the cap nor pushed
+/// out of the last lines by the frames.
 #[test]
-fn a_progress_line_rewritten_in_place_leaves_the_error_in_the_reason() {
-    let progress: String = (0..200).map(|n| format!("{n}% done\r")).collect();
-    let stderr = format!("{progress}error: no route to the provider\n");
-    let o = quit_or(HostKind::Codex, quit(&stderr, "", &[]));
-    let Outcome::Unanswered { why, .. } = o else {
-        panic!("{o:?}")
+fn a_progress_line_redrawn_in_place_leaves_the_error_in_the_reason() {
+    let why = |stderr: &str| {
+        let o = quit_or(HostKind::Codex, quit(stderr, "", &[]));
+        let Outcome::Unanswered { why, .. } = o else {
+            panic!("{o:?}")
+        };
+        why
     };
+    let progress: String = (0..200).map(|n| format!("{n}% done\r")).collect();
+    let after = why(&format!("{progress}error: no route to the provider\n"));
     assert!(
-        why.ends_with(" exited 1: 198% done 199% done error: no route to the provider"),
-        "{why:?}"
+        after.ends_with(" exited 1: error: no route to the provider"),
+        "{after:?}"
+    );
+    let before = why("error: no route\nworking 1\rworking 2\rworking 3\n");
+    assert!(
+        before.ends_with(" exited 1: error: no route working 3"),
+        "{before:?}"
+    );
+}
+
+/// A usage limit said after a progress line redrawn in place is said alone, the frames before it
+/// left out.
+#[test]
+fn a_usage_limit_after_a_progress_line_is_said_alone() {
+    let said = "40% done\rYou've hit your usage limit. Try again in 3 hours.\n";
+    assert_eq!(
+        quit_or(HostKind::Codex, quit(said, "", &[])),
+        Outcome::Limit("You've hit your usage limit. Try again in 3 hours.".into())
     );
 }

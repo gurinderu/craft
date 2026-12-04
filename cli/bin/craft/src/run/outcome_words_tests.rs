@@ -132,7 +132,7 @@ fn what_an_agent_wrote_reaches_the_summary_plain() {
     };
     assert_eq!(said.as_deref(), clean);
     assert_eq!(error.as_deref(), Some("APIError: upstream"));
-    assert!(why.ends_with(" exited 1: 10% failed: no route"), "{why:?}");
+    assert!(why.ends_with(" exited 1: failed: no route"), "{why:?}");
     // A failed exit craft saw only as an exit, and a delegated runtime error.
     let exit = AgentError::Exit {
         code: Some(2),

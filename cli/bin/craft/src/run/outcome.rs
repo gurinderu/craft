@@ -88,11 +88,12 @@ fn last_words(host: &Host, stderr: &str, stdout: &str) -> Option<String> {
     }
 }
 
-/// The last lines of what a process said, as one plain line ([`plain`]): a carriage return ends a
-/// line, so a progress line rewritten in place is not one line that fills the cap.
+/// The last lines of what a process said, as one plain line, each as a terminal leaves it
+/// ([`plain::shown`]): a progress line redrawn in place by carriage returns is its last frame, so
+/// its frames neither fill the cap nor push the error before them out.
 fn tail(stderr: &str, stdout: &str) -> String {
     let all = format!("{stderr}\n{stdout}");
-    let lines: Vec<String> = plain::lines(&all).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<String> = plain::shown(&all).filter(|l| !l.is_empty()).collect();
     let from = lines.len().saturating_sub(3);
     cap(&lines.get(from..).unwrap_or_default().join(" "))
 }
