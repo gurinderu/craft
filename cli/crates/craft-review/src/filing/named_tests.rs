@@ -95,7 +95,7 @@ fn telemetry(run: &Path) -> Vec<u8> {
 }
 
 fn drop_proofs(store: &Path) {
-    let _ = std::fs::remove_dir_all(store.join(".finalize-proofs"));
+    std::fs::remove_dir_all(store.join(".finalize-proofs")).unwrap();
 }
 
 /// The binary stops the segment, its record does not land, and the next resume is refused: the
