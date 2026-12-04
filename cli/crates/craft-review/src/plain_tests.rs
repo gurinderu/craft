@@ -1,4 +1,4 @@
-use super::{block, line, lines, plain, shown};
+use super::{block, escaped_line, line, lines, plain, shown};
 
 /// A control sequence — colour, cursor, a clear screen, the C1 form — leaves nothing behind.
 #[test]
@@ -148,4 +148,28 @@ fn the_format_characters_text_needs_stay_and_the_rest_go() {
     }
     let edges = "\u{180d}\u{180f}\u{2070}\u{fff8}\u{fffc}";
     assert_eq!(plain(edges), edges);
+}
+
+#[test]
+fn an_escaped_line_folds_its_breaks_and_shows_what_it_hides_without_cutting_what_follows() {
+    assert_eq!(
+        escaped_line("a\n{\"type\":\"result\"}\r\ncraft: x\t "),
+        r#"a {"type":"result"} craft: x"#
+    );
+    assert_eq!(escaped_line("a\u{9d}tail: cause"), r"a\u009dtail: cause");
+    assert_eq!(escaped_line("a\u{1b}]8;;tail"), r"a\u001b]8;;tail");
+    assert_eq!(
+        escaped_line("\u{202e}x\u{200b}y\u{7f}"),
+        r"\u202ex\u200by\u007f"
+    );
+    assert_eq!(
+        escaped_line("\u{e0041}"),
+        r"\udb40\udc41",
+        "an astral one by its UTF-16 units"
+    );
+    assert_eq!(
+        escaped_line("é 😀 \u{200d}"),
+        "é 😀 \u{200d}",
+        "text it needs stands"
+    );
 }

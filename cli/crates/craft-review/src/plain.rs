@@ -40,6 +40,26 @@ pub fn line(text: &str) -> String {
         .join(" ")
 }
 
+/// `text` as one line that hides nothing: each run of whitespace, line breaks included, folded to
+/// one space and trimmed, and every other control character and every character [`invisible`]
+/// names shown as JSON's `\uXXXX` of its UTF-16 units. A line break in what it quotes forges no
+/// line of its own, and an escape sequence or a control string cut short neither reaches a
+/// terminal nor swallows what follows it, as [`plain`] would drop it.
+#[must_use]
+pub fn escaped_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if (c.is_control() && !c.is_whitespace()) || invisible(c) {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.js_split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// `text` with its escape sequences and control characters dropped, and the characters
 /// [`invisible`] names — a whitespace control (a tab, a newline) read as a space.
 #[must_use]

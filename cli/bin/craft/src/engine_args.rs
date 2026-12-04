@@ -63,14 +63,14 @@ pub(crate) fn judged(
     }
 }
 
-/// Each refusal's reason as one plain line ([`craft_review::plain::line`]): a reason quotes what
-/// the caller gave — an argument's name or value —, which reaches neither the driver nor a terminal
-/// as an escape.
+/// Each refusal's reason as one line that hides nothing ([`craft_review::plain::escaped_line`]):
+/// a reason quotes what the caller gave — an argument's name or value —, which reaches neither the
+/// driver nor a terminal as an escape, and cuts nothing that follows it.
 fn plain(refused: &[Refusal]) -> Vec<Refusal> {
     refused
         .iter()
         .map(|r| Refusal {
-            why: craft_review::plain::line(&r.why),
+            why: craft_review::plain::escaped_line(&r.why),
             class: r.class.clone(),
         })
         .collect()

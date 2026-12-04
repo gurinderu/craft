@@ -289,3 +289,76 @@ fn a_refused_repo_holding_a_c1_csi_or_a_bidi_override_reaches_neither_stdout_nor
         }
     }
 }
+
+/// An error the binary raises is one stderr line: a path it quotes forges no line of its own — no
+/// `craft: ` line, no `{` line a reader of `--events json` takes for an event —, and a control
+/// character in it is shown escaped, never cutting the cause that follows.
+#[test]
+fn an_error_quoting_a_path_is_one_stderr_line_with_its_cause_whole() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    for (path, after) in [
+        ("/nope/a\n{\"type\":\"result\"}", "{\"type\":\"result\"}"),
+        ("/nope/a\ncraft: x", "craft: x"),
+        ("/nope/a\u{9d}tail", "tail"),
+        ("/nope/a\u{1b}]8;;tail", "tail"),
+    ] {
+        let run = h.join("run");
+        let argv = [
+            "audit",
+            "start",
+            "--run-dir",
+            run.to_str().unwrap(),
+            "--cwd",
+            path,
+            "--no-gate",
+            "--no-dimensions",
+        ];
+        let out = craft(h, &argv, "");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(2), "{path:?}: {stderr}");
+        assert_eq!(stderr.lines().count(), 1, "{path:?}: one line: {stderr:?}");
+        assert!(
+            stderr.starts_with("craft: reading the repository /nope/a"),
+            "{path:?}: {stderr:?}"
+        );
+        assert!(
+            stderr.contains(after),
+            "{path:?}: what follows survives: {stderr:?}"
+        );
+        assert!(
+            stderr.contains("No such file or directory"),
+            "{path:?}: the cause survives: {stderr:?}"
+        );
+        assert!(
+            !stderr.trim_end().chars().any(char::is_control),
+            "{path:?}: {stderr:?}"
+        );
+    }
+}
+
+/// A refusal quoting a caller's value that holds a control string's start keeps what follows it.
+#[test]
+fn a_refusal_quoting_a_value_with_a_control_string_keeps_what_follows() {
+    let home = tempfile::tempdir().unwrap();
+    let args = serde_json::json!({ "depth": "x\u{9d}y" }).to_string();
+    let out = craft(
+        home.path(),
+        &["review", "start", "--engine-args", "-"],
+        &args,
+    );
+    assert_eq!(out.status.code(), Some(2));
+    let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let why = printed
+        .get("refused")
+        .and_then(|r| r.get(0))
+        .and_then(|r| r.get("why"))
+        .and_then(Value::as_str)
+        .unwrap();
+    assert_eq!(
+        why,
+        r#"review: depth="x\u009dy" is not light or full. Nothing ran."#
+    );
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(stderr, format!("craft: {why}\n"));
+}
