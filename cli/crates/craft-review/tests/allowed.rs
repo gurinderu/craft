@@ -92,13 +92,15 @@ fn the_money_signal_fires_on_this_change_without_a_list() {
 #[test]
 fn the_scout_may_narrow_the_list_and_is_shown_only_its_lenses() {
     let (repo, out) = (money_fixture(), tempfile::tempdir().unwrap());
-    let (run, s) = start(repo.path(), out.path(), Some(LISTED), |o| o);
+    // Not `LISTED`: its correctness is always planned, so the scout would have no say.
+    let listed: &[&str] = &["rust:tests", "rust:security"];
+    let (run, s) = start(repo.path(), out.path(), Some(listed), |o| o);
     let prompt = common::prompt_of(&s["tasks"][0]);
     let rust = craft_review::profile::Profile::load("rust").unwrap();
     let shown: Vec<String> = rust
         .roster()
         .into_iter()
-        .filter(|l| l == "tests" || l == "correctness")
+        .filter(|l| l == "tests" || l == "security")
         .collect();
     assert!(
         prompt.contains(&serde_json::to_string(&shown).unwrap()),
@@ -129,7 +131,7 @@ fn without_a_list_the_plan_and_the_context_are_as_before() {
     assert!(st["tracks"][0]["plan"].get("allowed").is_none(), "{st}");
     assert!(st["context"].get("allowed").is_none(), "{st}");
     assert!(!notes(&st).contains("allowed list"));
-    assert_eq!(ids(&s).len(), 3);
+    assert_eq!(ids(&s).len(), 4);
 }
 
 #[test]

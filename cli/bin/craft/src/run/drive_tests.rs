@@ -55,6 +55,12 @@ struct Fake {
     slow_start: Option<std::cell::Cell<bool>>,
     /// The start fails with this error once it returns.
     start_fails: Option<&'static str>,
+    /// The status fails with this error.
+    status_fails: Option<&'static str>,
+    /// What the status says, in place of a run standing in round 2.
+    status_says: Option<Value>,
+    /// What a resume prints, even of a broken binary.
+    refiled: Option<Value>,
 }
 
 impl Fake {
@@ -69,6 +75,9 @@ impl Fake {
             filed: RefCell::default(),
             slow_start: None,
             start_fails: None,
+            status_fails: None,
+            status_says: None,
+            refiled: None,
         }
     }
 
@@ -128,6 +137,10 @@ impl Protocol for Fake {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+        if let Some(step) = self.refiled.as_ref().filter(|_| said.resume) {
+            self.submits.borrow_mut().push(said.clone());
+            return Ok(step.clone());
+        }
         if self.broken {
             bail!("the step could not be read");
         }
@@ -151,6 +164,12 @@ impl Protocol for Fake {
     }
 
     fn status(&self, _run: &Path) -> Result<Value> {
+        if let Some(why) = self.status_fails {
+            bail!("{why}");
+        }
+        if let Some(said) = &self.status_says {
+            return Ok(said.clone());
+        }
         Ok(json!({"done": false, "round": 2, "phase": "lenses", "filing": {"finished": null}}))
     }
 
@@ -262,11 +281,11 @@ impl Bench {
         Fake::new(&self.path("run"), tasks)
     }
 
-    async fn drive(&self, fake: &impl Protocol) -> Answer {
+    async fn drive<P: Protocol>(&self, fake: &P) -> Answer {
         self.drive_from(fake, None).await
     }
 
-    async fn drive_from(&self, fake: &impl Protocol, resume: Option<&Path>) -> Answer {
+    async fn drive_from<P: Protocol>(&self, fake: &P, resume: Option<&Path>) -> Answer {
         let models: ModelTable = [("opus".to_owned(), "big".to_owned())]
             .into_iter()
             .collect();
@@ -280,8 +299,10 @@ impl Bench {
             delegate: self.delegate.clone(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));
+        // The kind's own command, as each kind's run names it.
+        let name = <P::Life as super::protocol::Lifecycle>::NAME;
         let again = |run: &str| {
-            format!("this command again, `craft review run --backend codex --run '{run}'`")
+            format!("this command again, `craft {name} run --backend codex --run '{run}'`")
         };
         let round = RoundCtx {
             host: &host,
@@ -645,6 +666,15 @@ mod opencode;
 
 #[path = "start_stop_tests.rs"]
 mod start_stop;
+
+#[path = "unknown_drive_tests.rs"]
+mod unknown;
+
+#[path = "recovered_drive_tests.rs"]
+mod recovered;
+
+#[path = "refused_drive_tests.rs"]
+mod refused;
 
 #[path = "triage/recovery_tests.rs"]
 mod triage;

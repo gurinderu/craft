@@ -33,6 +33,9 @@ pub enum TriageCommand {
     /// File the INCOMPLETE record of a run the binary never finished, for a driver that runs no
     /// process of its own.
     Unfinished(crate::unfinished::UnfinishedArgs),
+    /// Print how a run ended whose step the driver lost, as its status says it, filing what that
+    /// ending files.
+    Recover(crate::recover::RecoverArgs),
 }
 
 pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
@@ -42,6 +45,7 @@ pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
         TriageCommand::Submit(a) => print(&submit_observed(&a)?),
         TriageCommand::Status(a) => print(&status(&a.run)?),
         TriageCommand::Note(a) => crate::noted::note(&a),
+        TriageCommand::Recover(a) => crate::recover::triage(&a),
         TriageCommand::Unfinished(a) => {
             crate::unfinished::unfinished(crate::unfinished::Kind::Triage, &a)
         }
@@ -54,9 +58,9 @@ pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
 
 /// The submit the Claude Code driver runs: what it saw of the round taken first
 /// ([`crate::observed`]), the next step's tasks planned.
-fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
+pub(crate) fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
     let run = absolute(&a.run)?;
-    crate::observed::submit(&run, a.observed.as_deref(), a.resume, |late| {
+    crate::observed::submit(&run, "triage", a.observed.as_deref(), a.resume, |late| {
         submit_abandoning(a, &[a.abandoned.as_slice(), late].concat())
     })
 }

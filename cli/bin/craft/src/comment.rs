@@ -30,8 +30,11 @@ pub struct CommentArgs {
     pub paging: crate::paged::Paging,
 }
 
+/// The publication under the run's lock, as the native driver's holds it: a recovery run by hand
+/// on the run marks its stop in the state this step saves (realm @nick/craft, node #841).
 pub fn comment(args: &CommentArgs) -> Result<ExitCode> {
-    crate::paged::print(&comment_step(args)?, &args.paging)
+    let step = crate::run::locked(&args.run, || comment_step(args))?;
+    crate::paged::print(&step, &args.paging)
 }
 
 /// The finished step `comment` prints, with what amending its record did.

@@ -25,6 +25,8 @@ mod pass;
 mod paths;
 #[path = "audit/plan.rs"]
 mod plan;
+#[path = "audit/recover.rs"]
+mod recover;
 #[path = "audit/refused.rs"]
 mod refused;
 

@@ -8,6 +8,7 @@ use crate::state::{self, Args};
 use crate::step::{Said, record_path, report_path};
 
 mod aside;
+mod form_rule;
 mod gone;
 mod judges;
 mod policy;

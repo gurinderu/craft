@@ -37,6 +37,7 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
     let mut forgot = false;
     let step = submit_then(
         run,
+        "review",
         Some(&round),
         false,
         |_| {
@@ -74,7 +75,12 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
         "{step}"
     );
     let said = note.unwrap().join().unwrap();
-    // The waiting note took the lock as the submit let it go; both done, neither holds it.
+    // The waiting note took the lock as the submit let it go; both done, neither holds it: asked
+    // for up to a second, not once, as a one-shot probe failed under load.
+    let began = std::time::Instant::now();
+    while locked(run) && began.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(!locked(run), "let go once the submit and the note are done");
     assert!(said.contains(&late), "{said:?}");
     let in_run = craft_step::noted::kept(run);
@@ -102,7 +108,7 @@ fn a_submit_waits_while_another_holds_the_runs_lock_and_goes_on_once_it_is_let_g
         holds.recv().unwrap();
         let began = std::time::Instant::now();
         let mut ran = false;
-        let step = submit(run, None, false, |_| {
+        let step = submit(run, "review", None, false, |_| {
             ran = true;
             Ok(json!({"run": run.display().to_string()}))
         })

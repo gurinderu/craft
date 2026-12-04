@@ -1,12 +1,11 @@
 // The step `craft <kind> start | submit | status` prints, as a driver of the CLI's step protocol reads it (realm
 // @nick/craft, node #453), for any kind that ends in files the launching session reads — the triage's plan, the audit's
 // report: a pending step's tasks, the same every kind hands out; a finished step's fields, which are the kind's
-// (`StepKind.finished`); a status's phase, and a run stopped on the usage limit read as the finished step that says so.
+// (`StepKind.finished`); and a run stopped on the usage limit read as the finished step that says so.
 import { absolutePath, commandOutput, filingOf, isObject, pendingTasks } from './cli-review-step.mjs'
 import { stepText, stopNoteOf, strings } from './cli-review-step-fields.mjs'
 
 /** @typedef {import('./cli-review-step.mjs').Task} Task @typedef {import('./cli-review-step.mjs').Filing} Filing */
-/** @typedef {import('./cli-review-stop.mjs').StopCause} StopCause */
 /** @typedef {{ run: string, done: false, tasks: Task[], phase: string, repo: string }} KindPending  repo: the repository the binary audits or triages, '' when it names none */
 /** @typedef {{ run: string, done: true, stopped: boolean, line: string, notes: string[], filing: Filing | null }} KindFinished  stopped: the binary held the run on the usage limit, `line` says why */
 /** @typedef {{ repo: string, craftBin: string | null, craftRoot: string, run: string }} KindOptions  what every kind's driver takes: the repository ('' the session's), the binary (null the released one), the plugin root, a run to resume ('' to start one) */
@@ -89,20 +88,14 @@ function pending(v) {
 }
 
 /**
- * Where a run stands by its status, for a driver that lost the step that said it: its phase, and whether it is done —
- * its finished step read when it is. A run the binary stopped on the usage limit is not done, but stopped: it ends as
- * its finished step would, the stop's note as its line. `gateCut`: its start was cut short while the mechanical gate
- * ran, so no resume goes on with it (an audit's).
+ * The step a run ended with, as the binary's recovery printed it (integrations/shared/cli-step-recover.mjs): its
+ * finished step — or, for a run the binary holds stopped on the usage limit, its status read as the finished step it
+ * would be, the stop's note as its line.
  * @template {KindFinished} F
- * @param {unknown} got @param {(v: Record<string, unknown>) => { step: F } | { error: string }} finished
- * @returns {{ done: true, step: F } | { done: false, phase: string, gateCut: boolean } | Unread}
+ * @param {Record<string, unknown>} v @param {(v: Record<string, unknown>) => { step: F } | { error: string }} finished
+ * @returns {{ step: F } | { error: string }}
  */
-export function readStatusWith(got, finished) {
-  const read = printed(got, 'status')
-  if ('error' in read) return read
-  const { v } = read
+export function statusStep(v, finished) {
   const stopped = isObject(v['stopped']) && v['done'] !== true
-  if (!stopped && v['done'] !== true) return { done: false, phase: stepText(v['phase']), gateCut: v['gateCut'] === true }
-  const ended = finished(stopped ? { ...v, run: String(v['run'] ?? ''), done: true, line: stopNoteOf(v['stopped']), resume: '' } : v)
-  return 'error' in ended ? ended : { done: true, step: ended.step }
+  return finished(stopped ? { ...v, run: String(v['run'] ?? ''), done: true, line: stopNoteOf(v['stopped']), resume: '' } : v)
 }

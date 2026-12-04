@@ -1,7 +1,8 @@
 //! The binary's three writes, answered as the retired JavaScript adapter answered them over the retired JavaScript
 //! writer, frozen in the parity cases (realm @nick/craft, nodes #456, #539): a checkpoint's `{ phase, runDir }`
 //! or `{ phase, error }`, or `{ skipped: true }` when no phase ended; the record's `{ ok, reason,
-//! file }`; a publication's `{ ok, reason, file }`. The request is the JSON object the binary
+//! file }`, with `already: true` where a record filed under an `identity` was found filed; a
+//! publication's `{ ok, reason, file }`. The request is the JSON object the binary
 //! builds (`craft-review`'s `filing/wire.rs`).
 
 use std::path::{Path, PathBuf};
@@ -220,7 +221,13 @@ fn record_inner(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
         Ok((_, stats)) => stats,
         Err(e) => return Err(e),
     };
-    let first = cli_record(step, stats, &at);
+    let mut first = cli_record(step, stats, &at);
+    // What the record files, as `record` keeps it (`ready.rs`): a filing of it again finds it in
+    // the index however late, where the content's proof lives an hour (realm @nick/craft, #684).
+    let identity = req.try_text("identity")?;
+    if !identity.is_empty() {
+        first.set(crate::identity::FIELD, Js::str(identity));
+    }
     let mut rec = first.clone();
     if let Some(k) = &kept {
         rec.spread(&k.fields);
@@ -241,7 +248,13 @@ fn record_inner(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
     };
     let mut said = Said::default();
     let done = finalize(&rec, &w, asked, &mut said);
-    Ok(outcome(done, &said))
+    let mut answer = outcome(done, &said);
+    // A filing under an identity is told whether it found its record filed rather than filed it:
+    // the frozen answers of a filing with none stay as the JavaScript writer gave them.
+    if !identity.is_empty() && said.found && answer.get("ok") == Some(&Js::Bool(true)) {
+        answer.set("already", Js::Bool(true));
+    }
+    Ok(answer)
 }
 
 fn request_text(req: &Obj) -> Result<(), crate::js::Utf16Error> {
@@ -295,3 +308,6 @@ pub(crate) fn outcome(done: Result<(), crate::StoreError>, said: &Said) -> Obj {
             .with("file", Js::str(file)),
     }
 }
+
+#[cfg(test)]
+mod tests;

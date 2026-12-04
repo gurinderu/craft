@@ -190,7 +190,10 @@ pub(crate) fn write_proven(
                 .and_then(|p| crate::proof::filed_for(p.raw, p.at, p.retry))
                 .map(|(file, _)| file)
         };
-        if let Some(file) = by_identity.or_else(proven) {
+        if let Some(file) = by_identity {
+            return Ok((file.clone(), read_filed(&file)?, Stand::Found));
+        }
+        if let Some(file) = proven() {
             return Ok((file.clone(), read_filed(&file)?, Stand::Filed));
         }
         let replaced = over.and_then(|o| replace_record_file(&raw, o, w, &seen));
@@ -236,8 +239,11 @@ fn recovered_holding(
 /// Where a write's record stands beside what it wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Stand {
-    /// Filed now, or found filed already under its own identity or proof.
+    /// Filed now, or found filed already under its proof once the lock was had.
     Filed,
+    /// Not filed now: the index names the record filed under this write's own identity already —
+    /// another filing of the same landed since the finalize's check before the lock.
+    Found,
     /// Not filed: the record `unless` names landed.
     Held,
     /// Not filed: a record waits in an intent retained over a conflicting detail — the one
