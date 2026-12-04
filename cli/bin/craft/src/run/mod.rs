@@ -131,8 +131,12 @@ pub struct HostArgs {
     pub agents: Option<String>,
 }
 
+/// The answer of a run, review, triage or audit, on `out`. The backstop of every part of it: what
+/// an agent, a host or a tool wrote never reaches the terminal as an escape, whichever part carried
+/// it ([`craft_review::plain::block`]) — the verbatim tool finding titles of the memory part
+/// included, a title holding control characters an edge no record is matched by.
 fn say(out: &mut dyn Write, text: &str) -> Result<()> {
-    writeln!(out, "{text}")?;
+    writeln!(out, "{}", craft_review::plain::block(text))?;
     Ok(())
 }
 
