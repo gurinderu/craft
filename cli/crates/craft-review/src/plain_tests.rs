@@ -1,4 +1,4 @@
-use super::{line, lines, plain, shown};
+use super::{block, line, lines, plain, shown};
 
 /// A control sequence — colour, cursor, a clear screen, the C1 form — leaves nothing behind.
 #[test]
@@ -77,4 +77,13 @@ fn a_bidirectional_control_is_dropped() {
     assert_eq!(plain("\u{202e}gnp.exe\u{202c}"), "gnp.exe");
     let kept = "\u{2029}\u{2065}\u{206a}\u{200d}\u{2010}\u{61b}\u{61d}";
     assert_eq!(plain(kept), kept);
+}
+
+/// A text of several lines keeps its line breaks, each line plain.
+#[test]
+fn a_block_keeps_its_lines_each_plain() {
+    assert_eq!(
+        block("a \u{1b}[31mred\u{1b}[0m\r\n\tb\u{1b}]0;t\u{7}\n\nc"),
+        "a red \n b\n\nc"
+    );
 }

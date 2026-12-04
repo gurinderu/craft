@@ -24,6 +24,13 @@ pub fn shown(text: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
     })
 }
 
+/// `text` plain line by line: each line [`plain`], its line breaks kept — for a text of several
+/// lines, a summary or a log line, that a terminal shows as written.
+#[must_use]
+pub fn block(text: &str) -> String {
+    text.split('\n').map(plain).collect::<Vec<_>>().join("\n")
+}
+
 /// `text` as one plain line: [`plain`], its whitespace folded to single spaces and trimmed.
 #[must_use]
 pub fn line(text: &str) -> String {
