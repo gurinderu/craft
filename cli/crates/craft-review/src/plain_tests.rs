@@ -87,3 +87,45 @@ fn a_block_keeps_its_lines_each_plain() {
         "a red \n b\n\nc"
     );
 }
+
+/// An ESC that cuts a control string short starts an escape of its own, dropped whole — never
+/// left as `[31m` text — however many follow; a string left open takes no more than its line.
+#[test]
+fn a_control_string_cut_short_or_left_open_takes_no_more_than_its_own() {
+    assert_eq!(plain("a\u{1b}]0;t\u{1b}[31mred\u{1b}[0m"), "ared");
+    assert_eq!(plain("a\u{1b}]0;t\u{1b}[2Jb"), "ab");
+    assert_eq!(plain("a\u{9d}t\u{1b}[1mb"), "ab");
+    assert_eq!(plain("a\u{1b}]0;t\u{1b}]0;u\u{1b}]0;v\u{7}b"), "ab");
+    let chained = "\u{1b}]0;".repeat(100_000);
+    assert_eq!(plain(&format!("a{chained}\u{7}b")), "ab");
+    assert_eq!(plain("a\u{1b}]0;never closed\nnext line"), "a next line");
+    assert_eq!(plain("a\u{1b}]0;never closed\rnext"), "a next");
+    assert_eq!(block("a\u{1b}]0;open\nnext\nlast"), "a\nnext\nlast");
+}
+
+/// The invisible format characters go — a zero-width space, a word joiner and the invisible
+/// operators, the byte order mark, the tag characters — and the zero-width joiners stay, which
+/// emoji and scripts are spelled with.
+#[test]
+fn an_invisible_format_character_is_dropped() {
+    for c in [
+        '\u{200b}',
+        '\u{2060}',
+        '\u{2061}',
+        '\u{2062}',
+        '\u{2063}',
+        '\u{2064}',
+        '\u{feff}',
+        '\u{e0000}',
+        '\u{e0001}',
+        '\u{e0041}',
+        '\u{e007f}',
+    ] {
+        assert_eq!(plain(&format!("a{c}b")), "ab", "{c:?}");
+    }
+    let family = "👨\u{200d}👩\u{200d}👧";
+    assert_eq!(plain(family), family);
+    assert_eq!(plain("نمی\u{200c}خواهم"), "نمی\u{200c}خواهم");
+    let kept = "\u{200a}\u{2065}\u{e0080}\u{fefe}";
+    assert_eq!(plain(kept), kept);
+}

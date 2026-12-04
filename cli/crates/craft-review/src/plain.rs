@@ -41,40 +41,61 @@ pub fn line(text: &str) -> String {
 }
 
 /// `text` with its escape sequences and control characters dropped — the bidirectional ones too,
-/// which reorder what a terminal shows — a whitespace control (a tab, a newline) read as a space.
+/// which reorder what a terminal shows, and the invisible format characters — a whitespace control
+/// (a tab, a newline) read as a space.
 #[must_use]
 pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
-        match c {
+        // An escape a control string was cut short by is read as an escape in turn, in this loop:
+        // no recursion, however many follow.
+        let mut escaping = match c {
             '\u{1b}' => escape(&mut chars),
-            '\u{9b}' => csi(&mut chars),
+            '\u{9b}' => {
+                csi(&mut chars);
+                false
+            }
             '\u{90}' | '\u{98}' | '\u{9d}' | '\u{9e}' | '\u{9f}' => string(&mut chars),
-            c if c.is_control() && c.is_whitespace() => out.push(' '),
-            c if c.is_control() || bidi(c) => {}
-            c => out.push(c),
+            c if c.is_control() && c.is_whitespace() => {
+                out.push(' ');
+                false
+            }
+            c if c.is_control() || invisible(c) => false,
+            c => {
+                out.push(c);
+                false
+            }
+        };
+        while escaping {
+            escaping = escape(&mut chars);
         }
     }
     out
 }
 
-/// Whether `c` is a bidirectional control: an embedding, override or isolate, a mark.
-fn bidi(c: char) -> bool {
-    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{61c}')
+/// Whether `c` reorders or hides what a terminal shows: a bidirectional control (an embedding,
+/// override or isolate, a mark), a zero-width space, a word joiner or invisible operator, the byte
+/// order mark, a tag character. The zero-width joiners stay: emoji and scripts are spelled with
+/// them.
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{61c}'
+        | '\u{200b}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// The rest of an escape sequence after its ESC: a control sequence, a control string, or an
-/// escape of intermediates and one final character.
-fn escape(chars: &mut Peekable<Chars<'_>>) {
+/// escape of intermediates and one final character; true when it ended at the ESC of another.
+fn escape(chars: &mut Peekable<Chars<'_>>) -> bool {
     match chars.peek() {
         Some('[') => {
             chars.next();
             csi(chars);
+            false
         }
         Some(']' | 'P' | 'X' | '^' | '_') => {
             chars.next();
-            string(chars);
+            string(chars)
         }
         _ => {
             while chars
@@ -82,6 +103,7 @@ fn escape(chars: &mut Peekable<Chars<'_>>) {
                 .is_some()
             {}
             chars.next_if(|c| ('\u{30}'..='\u{7e}').contains(c));
+            false
         }
     }
 }
@@ -95,18 +117,18 @@ fn csi(chars: &mut Peekable<Chars<'_>>) {
     chars.next_if(|c| ('\u{40}'..='\u{7e}').contains(c));
 }
 
-/// A control string (a title, a hyperlink) to its terminator: BEL or ST.
-fn string(chars: &mut Peekable<Chars<'_>>) {
-    while let Some(c) = chars.next() {
+/// A control string (a title, a hyperlink) to its terminator, BEL or ST, and never past the end of
+/// its line: one left open takes no more than that. True when an ESC that is no ST cut it short —
+/// the start of another escape.
+fn string(chars: &mut Peekable<Chars<'_>>) -> bool {
+    while let Some(c) = chars.next_if(|c| !matches!(c, '\n' | '\r')) {
         match c {
-            '\u{7}' | '\u{9c}' => return,
-            '\u{1b}' => {
-                chars.next_if_eq(&'\\');
-                return;
-            }
+            '\u{7}' | '\u{9c}' => return false,
+            '\u{1b}' => return chars.next_if_eq(&'\\').is_none(),
             _ => {}
         }
     }
+    false
 }
 
 #[cfg(test)]
