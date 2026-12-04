@@ -324,13 +324,14 @@ pub fn plan(input: PlanInput<'_>) -> Plan {
 }
 
 /// Whether `own`, the files `p` was assigned, call for the `tests` lens: they change its production
-/// code, or every one of them is a test ([`is_test_path`]; realm @nick/craft, nodes #296, #881).
+/// code, or any of them is a test ([`is_test_path`]) — beside docs, configuration or data too (realm
+/// @nick/craft, nodes #296, #881).
 fn calls_for_tests(p: &Profile, own: &[String]) -> bool {
-    production(p, own) || (!own.is_empty() && own.iter().all(|f| is_test_path(f)))
+    production(p, own) || own.iter().any(|f| is_test_path(f))
 }
 
 /// The lenses the plan carries whatever the scout picked: the always set, `tests` on a change to
-/// production code or of only tests, `reconciler` and `failure-windows` on controller code (the scout's pick or the
+/// production code or holding a test, `reconciler` and `failure-windows` on controller code (the scout's pick or the
 /// reviewer's profile's `controllers`), `sql-queries` on embedded SQL, `design`
 /// on new structure — the signal buys it though it is optional.
 fn required(
