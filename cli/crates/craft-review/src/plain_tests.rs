@@ -62,3 +62,19 @@ fn one_line_is_plain_and_folded() {
     assert_eq!(line(" a\u{1b}[31m\tb \r\n c\u{1b}]0;t\u{7} "), "a b c");
     assert_eq!(line("\u{1b}[2J \u{7}"), "");
 }
+
+/// A bidirectional control — an embedding, an override, an isolate, a mark — is dropped, so what
+/// is read is what was written, in its order; the characters beside each range stay.
+#[test]
+fn a_bidirectional_control_is_dropped() {
+    let controls = [
+        '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}',
+        '\u{2068}', '\u{2069}', '\u{200e}', '\u{200f}', '\u{61c}',
+    ];
+    for c in controls {
+        assert_eq!(plain(&format!("a{c}b")), "ab", "{c:?}");
+    }
+    assert_eq!(plain("\u{202e}gnp.exe\u{202c}"), "gnp.exe");
+    let kept = "\u{2029}\u{2065}\u{206a}\u{200d}\u{2010}\u{61b}\u{61d}";
+    assert_eq!(plain(kept), kept);
+}

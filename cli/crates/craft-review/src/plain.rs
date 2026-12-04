@@ -33,8 +33,8 @@ pub fn line(text: &str) -> String {
         .join(" ")
 }
 
-/// `text` with its escape sequences and control characters dropped, a whitespace control (a tab,
-/// a newline) read as a space.
+/// `text` with its escape sequences and control characters dropped — the bidirectional ones too,
+/// which reorder what a terminal shows — a whitespace control (a tab, a newline) read as a space.
 #[must_use]
 pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -45,11 +45,16 @@ pub fn plain(text: &str) -> String {
             '\u{9b}' => csi(&mut chars),
             '\u{90}' | '\u{98}' | '\u{9d}' | '\u{9e}' | '\u{9f}' => string(&mut chars),
             c if c.is_control() && c.is_whitespace() => out.push(' '),
-            c if c.is_control() => {}
+            c if c.is_control() || bidi(c) => {}
             c => out.push(c),
         }
     }
     out
+}
+
+/// Whether `c` is a bidirectional control: an embedding, override or isolate, a mark.
+fn bidi(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{61c}')
 }
 
 /// The rest of an escape sequence after its ESC: a control sequence, a control string, or an
