@@ -114,7 +114,7 @@ impl Case {
                 match slicing {
                     Slicing::None => return Vec::new(),
                     Slicing::Unit if i == 0 => s.units = vec![d],
-                    _ => {}
+                    Slicing::Shared | Slicing::Apart | Slicing::Unit => {}
                 }
                 vec![s]
             })
