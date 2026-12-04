@@ -105,6 +105,35 @@ fn a_checks_finding_is_the_profile_whose_part_holds_its_file_and_its_death_a_hol
 }
 
 #[test]
+fn a_checks_finding_is_its_owners_however_its_file_is_spelled() {
+    let mut run = answered(Some(json!([
+        {"file": "./web/app.ts", "line": 1, "title": "dotted"},
+        {"file": "/r/web/app.ts", "line": 2, "title": "absolute"},
+        {"file": "src/../web/app.ts", "line": 3, "title": "climbed"},
+        {"file": "/elsewhere/web/app.ts", "line": 4, "title": "outside"}
+    ])));
+    let got: Vec<(String, String)> = fresh(&mut run, &profiles())
+        .iter()
+        .map(|f| {
+            (
+                f["title"].as_str().unwrap().into(),
+                f["profile"].as_str().unwrap().into(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("dotted", "general"),
+            ("absolute", "general"),
+            ("climbed", "general"),
+            ("outside", "rust")
+        ]
+        .map(|(a, b)| (a.into(), b.into()))
+    );
+}
+
+#[test]
 fn different_lenses_or_one_declared_apart_are_checks_of_their_own() {
     let mut run = two_critics();
     run.tasks[1].answer = Some(json!({"missingLenses": ["maintainability"], "notes": ""}));

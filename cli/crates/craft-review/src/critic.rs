@@ -255,10 +255,8 @@ pub(crate) fn fresh(run: &mut RunState, profiles: &[Profile]) -> Vec<Value> {
         for f in found {
             let file = f.get("file").and_then(Value::as_str).unwrap_or("");
             let profile = owners
-                .get(file)
-                .map(String::as_str)
-                .filter(|o| members.contains(o))
-                .or_else(|| members.first().copied())
+                .of(file, &members)
+                .and_then(|i| members.get(i).copied())
                 .unwrap_or_default();
             let mut f = f.as_object().cloned().unwrap_or_default();
             f.insert("source".into(), Value::String(lens.to_owned()));

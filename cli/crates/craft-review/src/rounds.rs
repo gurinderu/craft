@@ -385,21 +385,11 @@ fn pooled(found: &Value, profile: &str, lens: &str, round: u32) -> Value {
 impl Rounds {
     /// Takes the answers of a round's lens tasks into the pool; returns how many new findings
     /// each profile that dispatched a lens added (none: that profile's loop is dry). A finding of a
-    /// check that carries other profiles' dispatches is the one of theirs whose part holds its file
-    /// ([`Self::absorb_owned`]); here, the first's.
-    pub fn absorb(&mut self, tasks: &[Task]) -> BTreeMap<String, usize> {
-        self.absorb_owned(tasks, &BTreeMap::new())
-    }
-
-    /// [`Self::absorb`], each finding of a check carrying several profiles' dispatches given to the
-    /// one `owners` (each changed file's profile) names for its file, else to the check's first —
-    /// its lens and profile, the dispatch sent again when it was new (realm @nick/craft, node #845).
-    /// Every dispatch the check carries is recorded as sent, answered or a hole.
-    pub fn absorb_owned(
-        &mut self,
-        tasks: &[Task],
-        owners: &BTreeMap<String, String>,
-    ) -> BTreeMap<String, usize> {
+    /// check that carries several profiles' dispatches is the one of theirs `owners` names for its
+    /// file ([`Owners::of`]) — its lens and profile, the dispatch sent again when it was new (realm
+    /// @nick/craft, node #845). Every dispatch the check carries is recorded as sent, answered or a
+    /// hole.
+    pub fn absorb(&mut self, tasks: &[Task], owners: &Owners) -> BTreeMap<String, usize> {
         let mut fresh: Vec<Value> = Vec::new();
         let mut added: BTreeMap<String, usize> = BTreeMap::new();
         let before: BTreeSet<String> = self.pool.iter().map(key).collect();
@@ -440,12 +430,9 @@ impl Rounds {
             for f in found.into_iter().flatten() {
                 raw += 1;
                 let file = f.get("file").and_then(Value::as_str).unwrap_or("");
-                let owner = owners.get(file).map(String::as_str);
-                let mut of = members.iter().copied().zip(&keys);
-                let Some((profile, k)) = of
-                    .clone()
-                    .find(|(m, _)| Some(*m) == owner)
-                    .or_else(|| of.next())
+                let Some((profile, k)) = owners
+                    .of(file, &members)
+                    .and_then(|i| Some((*members.get(i)?, keys.get(i)?)))
                 else {
                     continue;
                 };
@@ -616,6 +603,8 @@ impl Rounds {
 mod budget;
 mod merge;
 pub(crate) use merge::{declared_by, shared_agent, strongest};
+mod owners;
+pub use owners::Owners;
 #[cfg(test)]
 mod budget_tests;
 mod rerun;

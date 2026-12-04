@@ -1,11 +1,8 @@
 //! One check per lens and part of the change (realm @nick/craft, node #845): which profiles'
 //! dispatches are one task, and what that task's answer is to each of them.
-
-use std::collections::BTreeMap;
-
 use serde_json::{Value, json};
 
-use super::super::{Part, Rounds, round_tasks, tasks};
+use super::super::{Owners, Part, Rounds, round_tasks, tasks};
 use crate::agent::Model;
 use crate::plan::Plan;
 use crate::profile::Profile;
@@ -359,11 +356,12 @@ fn f(file: &str, title: &str) -> Value {
     json!({"severity": "Medium", "title": title, "file": file, "line": 1})
 }
 
-fn owners() -> BTreeMap<String, String> {
-    [("src/a.rs", "rust"), ("deploy/app.yaml", "general")]
+fn owners() -> Owners {
+    let by_path = [("src/a.rs", "rust"), ("deploy/app.yaml", "general")]
         .into_iter()
         .map(|(f, p)| (f.to_owned(), p.to_owned()))
-        .collect()
+        .collect();
+    Owners::new("/work/repo", by_path)
 }
 
 #[test]
@@ -372,7 +370,7 @@ fn a_checks_findings_are_each_the_profile_whose_part_holds_their_file() {
     let answer = json!({"lens": "errors", "findings": [
         f("deploy/app.yaml", "yaml"), f("src/a.rs", "rust"), f("docs/x.md", "elsewhere")
     ]});
-    let added = r.absorb_owned(&[merged(1, Some(answer))], &owners());
+    let added = r.absorb(&[merged(1, Some(answer))], &owners());
     let by: Vec<(&str, &str)> = r
         .pool
         .iter()
@@ -395,7 +393,7 @@ fn a_checks_findings_are_each_the_profile_whose_part_holds_their_file() {
 #[test]
 fn a_dead_check_is_a_hole_for_each_profile_it_carried() {
     let mut r = first_round();
-    let added = r.absorb_owned(&[merged(1, None)], &owners());
+    let added = r.absorb(&[merged(1, None)], &owners());
     assert_eq!((added["rust"], added["general"]), (0, 0));
     assert_eq!(r.holes("rust"), ["errors: it timed out"]);
     assert_eq!(r.holes("general"), ["errors: it timed out"]);
@@ -406,7 +404,7 @@ fn only_the_profile_whose_files_held_something_new_is_sent_again() {
     let ctx = PromptContext::fixture("/work/repo", "main");
     let mut r = first_round();
     let answer = json!({"lens": "money", "findings": [f("src/a.rs", "rust")]});
-    r.absorb_owned(&[merged_of("money", 1, Some(answer))], &owners());
+    r.absorb(&[merged_of("money", 1, Some(answer))], &owners());
     assert_eq!(r.rerun, Some(strings(&["rust:money"])));
     let (rust, general) = (Profile::rust().unwrap(), Profile::load("general").unwrap());
     assert!(

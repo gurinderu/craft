@@ -119,7 +119,7 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
             extra::take(&mut run.extra, &run.tasks, first, &run.watch.said);
             units::keep_questions(run);
             let owners = run.owners();
-            let added = run.rounds.absorb_owned(&run.tasks, &owners);
+            let added = run.rounds.absorb(&run.tasks, &owners);
             for (t, p) in run
                 .tracks
                 .iter_mut()
