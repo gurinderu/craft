@@ -25,9 +25,9 @@ const MAX_CANDIDATES: usize = 512;
 /// each command inside it breadth first — a `$(…)` or backquoted part of a word as [`quoted_words`]
 /// keeps it, the command string of `sh -c`, the first [`MAX_INNER`] of them, each once — the
 /// command whole; each word of it as [`quoted_words`] reads it, which finds one glued to `--flag=`
-/// or `x=`, behind a redirection or in an unquoted backquoted part; as the shell lexer reads it;
-/// and, from a quote left open in it onward, as [`plain_words`] reads it, which still finds a path
-/// behind that quote — elsewhere a plain split would cut a quoted name with a space at it,
+/// or `x=` or behind a redirection, and keeps a backquoted part one word; as the shell lexer reads
+/// it; and, from a quote left open in it onward, as [`plain_words`] reads it, which still finds a
+/// path behind that quote — elsewhere a plain split would cut a quoted name with a space at it,
 /// `'<prompt> backup'` naming `<prompt>`.
 /// The commands inside add at most [`MAX_CANDIDATES`].
 pub(super) fn candidates(target: &str) -> Vec<String> {

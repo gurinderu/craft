@@ -10,22 +10,12 @@ const LONG_WITH_ARGUMENT: [&str; 2] = ["--rcfile", "--init-file"];
 /// shell's name, its options read in a row — a cluster of short ones (`-xc`, `+e`), where `o` and
 /// `O` each take the next word as their argument, a long one, `--rcfile` and `--init-file` taking
 /// theirs — to `--` or `-`, or to the first word that is no option; that word, if a cluster held
-/// `c`. None where an odd number of backquotes comes before the shell's name ends: the shell runs
-/// inside a backquoted part the shared lexer does not know, whose escapes it misreads — the
-/// quote-aware split reads that part as a command of its own.
+/// `c`.
 pub(super) fn shell_command(words: &[String]) -> Option<String> {
-    let at = words
+    let mut rest = words
         .iter()
-        .position(|w| SHELLS.contains(&w.rsplit('/').next().unwrap_or(w)))?;
-    let backquotes: usize = words
-        .iter()
-        .take(at + 1)
-        .map(|w| w.matches('`').count())
-        .sum();
-    if backquotes % 2 == 1 {
-        return None;
-    }
-    let mut rest = words.iter().skip(at + 1);
+        .skip_while(|w| !SHELLS.contains(&w.rsplit('/').next().unwrap_or(w)));
+    rest.next()?;
     let mut runs = false;
     while let Some(word) = rest.next() {
         if word == "--" || word == "-" {
