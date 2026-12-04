@@ -189,6 +189,11 @@ fn gh_s_failure_is_said_only_when_it_adds_to_the_reason() {
     // gh's error compared as the answer shows it: the reason dressed in an escape is the reason.
     let dressed = "\u{1b}[1mPR #3\u{1b}[0m";
     assert!(!said(dressed).contains("(gh:"), "{}", said(dressed));
+    // And the other way round: a plain error against the reason dressed in an escape.
+    let step = json!({"prComments": {"posted": 1, "already": 0, "requested": 1,
+                                     "reason": dressed, "error": "PR #3"}});
+    let other = publication(&step).join("\n");
+    assert!(!other.contains("(gh:"), "{other}");
     assert!(
         said("HTTP 502").contains("PR #3 (gh: HTTP 502)."),
         "{}",
