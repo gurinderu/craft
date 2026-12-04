@@ -59,7 +59,8 @@ pub(crate) fn refuse(refused: &[Refusal]) -> Result<ExitCode> {
     Ok(ExitCode::from(2))
 }
 
-/// `asked` when it is `mode`, the run it names when it is `run`; else the refusal.
+/// `asked` when it is `mode`, the run it names when it is `run`; else the refusal, which says the
+/// hand-off garbled them: the driver chose the command and its `--run` from those arguments.
 fn holds(
     asked: Mode,
     mode: Mode,
@@ -68,11 +69,12 @@ fn holds(
     engine: &str,
     command: &str,
 ) -> Result<(), Vec<Refusal>> {
-    let same_run = given.is_none_or(|g| Path::new(run) == g);
-    if asked == mode && same_run {
-        Ok(())
-    } else {
-        Err(vec![args::wrong_mode(engine, asked, command)])
+    if asked != mode {
+        return Err(vec![args::wrong_mode(engine, asked, command)]);
+    }
+    match given {
+        Some(g) if Path::new(run) != g => Err(vec![args::other_run(engine, run, g, command)]),
+        _ => Ok(()),
     }
 }
 

@@ -123,8 +123,9 @@ fn a_command_refuses_arguments_asking_for_another_ones_work() {
     let r = review_start(&mut start).unwrap().unwrap_err();
     assert_eq!(
         r[0].why,
-        "review: its arguments ask for a resumed run (run=), which `craft review start` does not run. Nothing ran."
+        "review: its arguments ask for a resumed run (run=), which `craft review start` does not run. Nothing ran — the hand-off garbled the command or its arguments, not the caller."
     );
+    assert_eq!(r[0].class, craft_step::claude::args::UNREAD_CLASS);
     let mut gate: crate::steps::GateArgs = parsed(&["--engine-args", path_of(&resume)]);
     review_gate(&mut gate).unwrap().unwrap_err();
     let other: Resumed<crate::steps::SubmitArgs> = parsed(&[
@@ -134,7 +135,14 @@ fn a_command_refuses_arguments_asking_for_another_ones_work() {
         "--engine-args",
         path_of(&resume),
     ]);
-    review_resume(&other).unwrap().expect_err("another run");
+    let r = review_resume(&other).unwrap().expect_err("another run");
+    assert_eq!(
+        (r[0].why.as_str(), r[0].class.as_str()),
+        (
+            r#"review: its arguments name run="/r", not the run `craft review submit` was given ("/other"). Nothing ran — the hand-off garbled the command or its arguments, not the caller."#,
+            craft_step::claude::args::UNREAD_CLASS
+        )
+    );
     let same: Resumed<crate::steps::SubmitArgs> =
         parsed(&["--run", "/r", "--resume", "--engine-args", path_of(&resume)]);
     review_resume(&same).unwrap().unwrap();
@@ -345,7 +353,8 @@ fn an_audit_start_reads_the_engines_records_over_its_flag() {
 }
 
 #[test]
-fn a_resume_of_the_audit_or_the_triage_refuses_arguments_naming_another_run() {
+fn a_resume_of_the_audit_or_the_triage_given_another_run_than_its_arguments_is_a_garbled_hand_off()
+{
     let resume = args_file(r#"{"run":"/r"}"#);
     let audit: Resumed<crate::audit::SubmitArgs> = parsed(&[
         "--run",
@@ -357,8 +366,9 @@ fn a_resume_of_the_audit_or_the_triage_refuses_arguments_naming_another_run() {
     let r = audit_resume(&audit).unwrap().unwrap_err();
     assert_eq!(
         r[0].why,
-        "audit: its arguments ask for a resumed run (run=), which `craft audit submit` does not run. Nothing ran."
+        r#"audit: its arguments name run="/r", not the run `craft audit submit` was given ("/other"). Nothing ran — the hand-off garbled the command or its arguments, not the caller."#
     );
+    assert_eq!(r[0].class, craft_step::claude::args::UNREAD_CLASS);
     let triage: Resumed<crate::triage::SubmitArgs> = parsed(&[
         "--run",
         "/other",
@@ -369,6 +379,7 @@ fn a_resume_of_the_audit_or_the_triage_refuses_arguments_naming_another_run() {
     let r = triage_resume(&triage).unwrap().unwrap_err();
     assert_eq!(
         r[0].why,
-        "triage-findings: its arguments ask for a resumed run (run=), which `craft triage submit` does not run. Nothing ran."
+        r#"triage-findings: its arguments name run="/r", not the run `craft triage submit` was given ("/other"). Nothing ran — the hand-off garbled the command or its arguments, not the caller."#
     );
+    assert_eq!(r[0].class, craft_step::claude::args::UNREAD_CLASS);
 }

@@ -81,7 +81,13 @@ fn not_an_object(why: &str) -> Refusal {
     )
 }
 
-/// The refusal of a command whose engine arguments ask for another `mode` than its own.
+/// How the binary says a command and its engine arguments disagree: the driver chose the command,
+/// and built its `--run`, from those same arguments, so only their hand-off can part them.
+const GARBLED: &str =
+    "Nothing ran — the hand-off garbled the command or its arguments, not the caller.";
+
+/// The refusal of a command whose engine arguments ask for another `mode` than its own: a garbled
+/// hand-off ([`UNREAD_CLASS`]), never the caller's argument.
 #[must_use]
 pub fn wrong_mode(engine: &str, asked: Mode, command: &str) -> Refusal {
     let asked = match asked {
@@ -92,8 +98,23 @@ pub fn wrong_mode(engine: &str, asked: Mode, command: &str) -> Refusal {
     };
     Refusal::new(
         format!(
-            "{engine}: its arguments ask for {asked}, which `{command}` does not run. Nothing ran."
+            "{engine}: its arguments ask for {asked}, which `{command}` does not run. {GARBLED}"
         ),
-        UNKNOWN_CLASS,
+        UNREAD_CLASS,
+    )
+}
+
+/// The refusal of a command given another run (`--run`) than its engine arguments name (`run=`):
+/// a garbled hand-off ([`UNREAD_CLASS`]), never the caller's argument.
+#[must_use]
+pub fn other_run(engine: &str, named: &str, given: &std::path::Path, command: &str) -> Refusal {
+    let quoted = |s: &str| serde_json::Value::from(s).to_string();
+    Refusal::new(
+        format!(
+            "{engine}: its arguments name run={}, not the run `{command}` was given ({}). {GARBLED}",
+            quoted(named),
+            quoted(&given.to_string_lossy()),
+        ),
+        UNREAD_CLASS,
     )
 }

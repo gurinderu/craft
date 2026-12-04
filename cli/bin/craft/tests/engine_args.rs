@@ -189,6 +189,11 @@ fn every_command_given_the_engines_arguments_is_judged_before_it_runs() {
                 .starts_with(first),
             "{argv:?}: {printed}"
         );
+        assert_eq!(
+            printed["refused"][0]["class"],
+            "the engine's arguments did not reach the binary whole, nothing ran",
+            "{argv:?}: the driver chose the command from these arguments, so a mismatch is its hand-off's"
+        );
         assert!(!run_dir_made(home.path()), "{argv:?}: nothing ran");
     }
 }

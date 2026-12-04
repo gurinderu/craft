@@ -9,7 +9,7 @@ mod triage;
 
 use craft_store::js::Obj;
 
-use super::{Mode, UNKNOWN_CLASS, UNREAD_CLASS, parse, wrong_mode};
+use super::{Mode, UNREAD_CLASS, other_run, parse, wrong_mode};
 
 /// The object `text` holds.
 pub(super) fn obj(text: &str) -> Obj {
@@ -80,9 +80,30 @@ fn a_command_asked_for_another_mode_says_which() {
         assert_eq!(
             r.why,
             format!(
-                "review: its arguments ask for {said}, which `craft review start` does not run. Nothing ran."
+                "review: its arguments ask for {said}, which `craft review start` does not run. Nothing ran — the hand-off garbled the command or its arguments, not the caller."
             )
         );
-        assert_eq!(r.class, UNKNOWN_CLASS, "{mode:?}");
+        assert_eq!(
+            r.class, UNREAD_CLASS,
+            "{mode:?}: the driver chose the command from these arguments"
+        );
     }
+}
+
+#[test]
+fn a_command_given_another_run_than_its_arguments_name_says_both() {
+    let r = other_run(
+        "audit",
+        "/r/a",
+        std::path::Path::new("/r/b"),
+        "craft audit submit",
+    );
+    assert_eq!(
+        r.why,
+        r#"audit: its arguments name run="/r/a", not the run `craft audit submit` was given ("/r/b"). Nothing ran — the hand-off garbled the command or its arguments, not the caller."#
+    );
+    assert_eq!(
+        r.class, UNREAD_CLASS,
+        "the driver built --run from these arguments"
+    );
 }
