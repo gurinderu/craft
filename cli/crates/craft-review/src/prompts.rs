@@ -26,6 +26,8 @@ mod lens;
 mod parity;
 mod red_team;
 #[cfg(test)]
+mod refine_tests;
+#[cfg(test)]
 mod runbook_tests;
 mod scout;
 mod seam;

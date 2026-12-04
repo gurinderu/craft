@@ -79,6 +79,10 @@ pub(super) struct RecordAsked<'a> {
     pub(super) output_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) output_tokens_scope: Option<&'a str>,
+    /// What a stopped segment's record files ([`super::Filing::identity`]); none — every other
+    /// record —, left out.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub(super) identity: &'a str,
 }
 
 /// What a finished run's publication after the fact amends in its filed record.
@@ -99,6 +103,8 @@ pub(super) struct RecordDone {
     pub(super) reason: String,
     /// The record file the store holds, as craft-log-run named it (`wrote` or `already filed`).
     pub(super) file: String,
+    /// The store found the record its identity names filed already: nothing was filed now.
+    pub(super) already: bool,
 }
 
 /// One write as the adapter is asked for it.

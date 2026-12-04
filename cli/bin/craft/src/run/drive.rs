@@ -18,6 +18,7 @@ use super::HostKind;
 use super::ending::{Caught, Ending, recovered};
 use super::events::Event;
 use super::protocol::{Lifecycle, Protocol, Said};
+use super::refiled::Refusal;
 use super::round::{RoundCtx, RoundResult, run_round};
 use super::task::{Task, tasks_of};
 use super::telemetry::Lost;
@@ -254,6 +255,14 @@ async fn rounds<P: Protocol>(
                 // The submit may have failed before its state held the notes: they wait in the
                 // run, taken once by the resume (or the recovery's refiling) that comes next.
                 keep(d, run, &said.0.degraded);
+                if let Some(refusal) = e.downcast_ref::<Refusal>() {
+                    // The recovery that marked the run may not have filed its stop: the refusing
+                    // submit filed it again, once, under the same hold.
+                    for line in &refusal.filed.lost {
+                        r.lost.note_line(line.clone(), &|l| d.log(l));
+                    }
+                    return Ending::Refused(refusal.to_string(), refusal.filed.line.clone());
+                }
                 return recovered(d, run, &format!("{e:#}"), r);
             }
         }

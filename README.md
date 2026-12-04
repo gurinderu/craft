@@ -207,7 +207,11 @@ verified) and crate decomposition. Three of them are given what `codebase-memory
 project when it answers, indexed as the review indexes it. A dimension that did not run — a tool it needs
 missing, an answer naming no evidence, an agent that died — is named NOT RUN in the report and holds a
 clean verdict at Warning until a continuation runs it; `--no-dimensions` runs none and the report names
-them skipped. Progress goes to
+them skipped. A finding resting only on a broken form rule the repository writes down (file or
+function size, layout, naming, style) is at most Medium — no change brought it — so alone it never
+blocks; any other written rule is judged as the review judges it. A finding placed on a file under
+none of the `--path`s stays in the report, marked outside the requested scope with why, and is
+judged as one inside them: Medium and above verified, all counted in the verdict as usual. Progress goes to
 stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
 findings left unjudged and unverified Low and Info findings. The command writes the report and
 its run record; it posts nothing. It exits 0 only when the audit read every file and judged

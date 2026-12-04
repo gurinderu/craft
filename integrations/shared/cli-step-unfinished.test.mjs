@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { fileUnfinished, unfinishedCommand } from './cli-step-unfinished.mjs'
+import { fileUnfinished, filedBy, unfinishedCommand } from './cli-step-unfinished.mjs'
 import { RECORD_WAITS } from './review-coverage.mjs'
 
 /** @type {import('./cli-step-unfinished.mjs').Unfinished} */
@@ -13,6 +13,31 @@ test('unfinished commands quote runless arguments and keep stored run provenance
     unfinishedCommand("'/craft'", 'triage', refused),
     "'/craft' triage unfinished --cwd '/it'\\''s repo' --craft-version '1.0.0' --record-root '/plugin' --via 'parent' --refused 'invalid:base'",
   )
+})
+
+test('a lost step says what the driver saw of it, the binary choosing its cause (realm @nick/craft, node #731)', () => {
+  const { cause: _cause, ...where } = stopped
+  assert.equal(
+    unfinishedCommand("'/craft'", 'review', { ...where, lost: 'start', harness: true, limit: "it's hit" }),
+    "'/craft' review unfinished --run '/run' --lost 'start' --harness --limit 'it'\\''s hit' --output-tokens 12",
+  )
+  assert.equal(
+    unfinishedCommand("'/craft'", 'review', { ...where, lost: 'step', harness: false, limit: '' }),
+    "'/craft' review unfinished --run '/run' --lost 'step' --output-tokens 12",
+  )
+})
+
+test("a filing the binary's recovery did itself is noted as a filing it was asked for is", () => {
+  for (const [filed, expected] of /** @type {Array<[unknown, Array<[string, string, boolean]>]>} */ ([
+    [{ filed: true, lost: [] }, []],
+    [{ filed: false, lost: ['the run record — index refused'] }, [['the run record', 'index refused', false]]],
+    [{ filed: 'no' }, [['the run record', 'the binary\'s answer was not {filed, lost}: {"filed":"no"}', false]]],
+  ])) {
+    /** @type {Array<[string, string, boolean]>} */
+    const losses = []
+    filedBy((...loss) => losses.push(loss), filed)
+    assert.deepEqual(losses, expected)
+  }
 })
 
 test('every malformed or unexplained unfinished filing is reported as a lost record', async () => {

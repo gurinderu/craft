@@ -1,20 +1,24 @@
 // The INCOMPLETE record of a run the craft binary never finished, for every kind's Claude Code driver (realm
-// @nick/craft, nodes #551, #638): the sandbox runs no process, so a service step runs `craft <kind> unfinished`, and
+// @nick/craft, nodes #551, #638): the sandbox runs no process, so a service step runs `craft <kind> unfinished` — or
+// the binary's recovery of a lost step filed it already (`craft <kind> recover`, filedBy) —, and
 // the binary files the record itself — from the run's directory when the run has one, keyed to the repository given
 // when its start was lost or refused an argument. A binary that was never got files nothing: the answer says why. A
 // step that died, threw, ran into the usage limit or answered off its form is noted as the record lost; it never fails
 // the run.
 import { shq } from './plugin-script.mjs'
+import { seenFlags } from './cli-step-commands.mjs'
 import { servicePrompt } from './cli-step-service.mjs'
 import { commandOutput, isObject } from './cli-review-step.mjs'
 import { RECORD_WAITS } from './review-coverage.mjs'
 
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-stop.mjs').StopCause} StopCause */
+/** @typedef {import('./cli-review-stop.mjs').Seen} Seen */
 /**
  * What the record says: the run's directory ('' none), else the repository it is keyed to ('' the session's) and the
- * craft version, plugin root and parent engine it names; why the run is unfinished — the driver's cause, or the class of
- * the argument the binary's start refused —; the output tokens the driver saw spent (null none).
- * @typedef {{ run: string, repo: string, version: string, root: string, via: string, tokens: number | null } & ({ cause: StopCause } | { refused: string })} Unfinished
+ * craft version, plugin root and parent engine it names; why the run is unfinished — the driver's cause, the step it
+ * lost with what it saw of it (the binary chooses the cause), or the class of the argument the binary's start refused
+ * —; the output tokens the driver saw spent (null none).
+ * @typedef {{ run: string, repo: string, version: string, root: string, via: string, tokens: number | null } & ({ cause: StopCause } | ({ lost: 'start' | 'step' } & Seen) | { refused: string })} Unfinished
  */
 
 /** Why no record was filed for a run whose binary was never got. */
@@ -25,6 +29,13 @@ export const REFUSED_FIRST = 'No run record was filed: the argument was refused 
 /** `name` with its value quoted, '' when the value is ''. @param {string} name @param {string} value */
 const unfinishedFlag = (name, value) => (value ? ` ${name} ${shq(value)}` : '')
 
+/** Why the run is unfinished, as `craft <kind> unfinished` takes it. @param {Unfinished} u @returns {string} */
+function whyFlags(u) {
+  if ('cause' in u) return unfinishedFlag('--cause', u.cause)
+  if ('lost' in u) return `${unfinishedFlag('--lost', u.lost)}${seenFlags(u)}`
+  return unfinishedFlag('--refused', u.refused)
+}
+
 /**
  * `craft <kind> unfinished` for `u`, each flag only when it says something.
  * @param {string} bin @param {string} kind @param {Unfinished} u @returns {string}
@@ -33,7 +44,7 @@ export function unfinishedCommand(bin, kind, u) {
   const where = u.run
     ? unfinishedFlag('--run', u.run)
     : `${unfinishedFlag('--cwd', u.repo)}${unfinishedFlag('--craft-version', u.version)}${unfinishedFlag('--record-root', u.root)}${unfinishedFlag('--via', u.via)}`
-  const why = 'cause' in u ? unfinishedFlag('--cause', u.cause) : unfinishedFlag('--refused', u.refused)
+  const why = whyFlags(u)
   const tokens = typeof u.tokens === 'number' ? ` --output-tokens ${String(Math.max(0, Math.round(u.tokens)))}` : ''
   return `${bin} ${kind} unfinished${where}${why}${tokens}`
 }
@@ -51,6 +62,11 @@ function filedOf(stdout) {
   } catch {
     return null
   }
+  return filedIn(v)
+}
+
+/** `v` as filedOf reads it. @param {unknown} v @returns {{ filed: boolean, lost: string[], waitsIn: string, why: string } | null} */
+function filedIn(v) {
   if (!isObject(v) || typeof v['filed'] !== 'boolean') return null
   /** @type {unknown} */
   const lost = v['lost']
@@ -95,6 +111,22 @@ export async function fileUnfinished(serve, noteLoss, bin, kind, u) {
     noteLoss('the run record', 'error' in out ? out.error : `the binary's answer was not {filed, lost}: ${JSON.stringify(out.stdout.slice(0, 120))}`, false)
     return
   }
+  noteFiled(noteLoss, said)
+}
+
+/**
+ * What a filing the binary did itself says (`craft <kind> recover`'s `filed`), each write that did not land noted by
+ * `noteLoss`; an answer off its form is said lost.
+ * @param {(what: string, why: string, landed: boolean) => void} noteLoss @param {unknown} filed @returns {void}
+ */
+export function filedBy(noteLoss, filed) {
+  const said = filedIn(filed)
+  if (said) noteFiled(noteLoss, said)
+  else noteLoss('the run record', `the binary's answer was not {filed, lost}: ${JSON.stringify(filed).slice(0, 120)}`, false)
+}
+
+/** @param {(what: string, why: string, landed: boolean) => void} noteLoss @param {{ lost: string[], waitsIn: string, why: string }} said */
+function noteFiled(noteLoss, said) {
   for (const line of said.lost) noteLoss(...lossOf(line))
   // Neither landed nor lost: said, with where it waits and how to let it land, never read as a loss.
   if (said.waitsIn) noteLoss(RECORD_WAITS, said.why, true)
