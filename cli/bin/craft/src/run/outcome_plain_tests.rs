@@ -74,7 +74,7 @@ fn why_an_agent_could_not_look_is_said_plain() {
     );
     assert_eq!(
         answered(reply(Some(blocked(&dressed(""))), None)),
-        Outcome::Blocked(craft_review::blocked::UNSAID.into())
+        Outcome::Blocked("the agent said it could not look".into())
     );
     let Some(line) = answered(reply(Some(blocked(&what)), None)).log_line() else {
         panic!("a blocked task logs a line")

@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::plain;
+use craft_review::plain;
 
 /// `hit your <word> limit`, the word kept to rule out `rate`.
 static HIT: LazyLock<Option<Regex>> =
@@ -39,8 +39,8 @@ fn says_limit(line: &str) -> bool {
 /// The line of `text` that says the usage limit, plain as it reaches a terminal ([`plain`]),
 /// whitespace folded and cut to 200 characters; `None` when no line does.
 pub(crate) fn usage_limit_text(text: &str) -> Option<String> {
-    plain::lines(text)
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+    text.split(['\n', '\r'])
+        .map(plain::line)
         .find(|l| says_limit(l))
         .map(|l| l.chars().take(200).collect())
 }

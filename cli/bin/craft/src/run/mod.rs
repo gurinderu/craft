@@ -25,7 +25,6 @@ mod models;
 mod monitor;
 mod opencode;
 mod outcome;
-mod plain;
 mod prepare;
 mod protocol;
 mod report;

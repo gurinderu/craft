@@ -1,19 +1,42 @@
-//! What an agent's process wrote, as a terminal may show it: its escape sequences and other
-//! control characters dropped, a whitespace control read as a space, a carriage return starting
-//! the line over — what it wrote reaches the run's answer and log (realm @nick/craft, node #858).
+//! What an agent wrote, as a terminal may show it: its escape sequences and other control
+//! characters dropped, a whitespace control read as a space, a carriage return starting the line
+//! over — what it wrote reaches a run's answer, log and report (realm @nick/craft, node #858).
 
 use std::iter::Peekable;
 use std::str::Chars;
 
+use craft_store::js::JsStr;
+
 /// The lines of `text`, each plain and trimmed: a carriage return ends a line as a newline does,
 /// so a line rewritten in place is read as it was left.
-pub(super) fn lines(text: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
+pub fn lines(text: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
     text.split(['\n', '\r']).map(|l| plain(l).trim().to_owned())
+}
+
+/// The lines of `text` as a terminal leaves them, each plain and trimmed: of a line redrawn in
+/// place by carriage returns, only its last frame that says anything.
+pub fn shown(text: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
+    text.split('\n').map(|line| {
+        line.split('\r')
+            .map(|frame| plain(frame).trim().to_owned())
+            .rfind(|frame| !frame.is_empty())
+            .unwrap_or_default()
+    })
+}
+
+/// `text` as one plain line: [`plain`], its whitespace folded to single spaces and trimmed.
+#[must_use]
+pub fn line(text: &str) -> String {
+    plain(text)
+        .js_split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `text` with its escape sequences and control characters dropped, a whitespace control (a tab,
 /// a newline) read as a space.
-pub(super) fn plain(text: &str) -> String {
+#[must_use]
+pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {

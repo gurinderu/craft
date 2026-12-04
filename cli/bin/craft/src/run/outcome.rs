@@ -6,12 +6,11 @@
 //! out again.
 
 use craft_agent::{AgentError, AgentReply};
-use craft_review::blocked;
+use craft_review::{blocked, plain};
 
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
-use super::plain;
 use super::task::Task;
 
 /// One task's outcome.
@@ -98,10 +97,9 @@ fn tail(stderr: &str, stdout: &str) -> String {
     cap(&lines.get(from..).unwrap_or_default().join(" "))
 }
 
-/// `text` as one plain line ([`plain`]), capped at 300 characters; `None` when it is blank.
+/// `text` as one plain line ([`plain::line`]), capped at 300 characters; `None` when it is blank.
 fn one_line(text: &str) -> Option<String> {
-    let plain = plain::plain(text);
-    let one = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let one = plain::line(text);
     (!one.is_empty()).then(|| cap(&one))
 }
 
@@ -249,29 +247,19 @@ pub(crate) fn outcome_of(
     }
 }
 
-/// Why the agent of `reply` said it could not look: its shaped answer, else its text read as
-/// JSON, plain as it reaches a terminal ([`plain`]) — a JSON string decodes to real escape
-/// sequences; `None` when it did not say so.
+/// Why the agent of `reply` said it could not look, plain ([`blocked::reason`]): its shaped answer,
+/// else its text read as JSON; `None` when it did not say so.
 pub(crate) fn blocked_in(reply: &AgentReply) -> Option<String> {
     let parsed = || {
         let t = reply.text.as_deref()?;
         serde_json::from_str(t.trim()).ok()
     };
-    let why = reply
+    reply
         .structured
         .clone()
         .or_else(parsed)
         .as_ref()
-        .and_then(blocked::reason)?;
-    let line = plain::plain(&why)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    Some(if line.is_empty() {
-        blocked::UNSAID.to_owned()
-    } else {
-        line
-    })
+        .and_then(blocked::reason)
 }
 
 /// The answer written to the task's file: the shaped one as JSON, else the text as it stands, for

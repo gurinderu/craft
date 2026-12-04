@@ -1,4 +1,4 @@
-use super::{lines, plain};
+use super::{line, lines, plain, shown};
 
 /// A control sequence — colour, cursor, a clear screen, the C1 form — leaves nothing behind.
 #[test]
@@ -47,4 +47,18 @@ fn a_carriage_return_ends_a_line() {
         lines(" \u{1b}[1mlast\u{1b}[0m \r").rfind(|l| !l.is_empty()),
         Some("last".to_owned())
     );
+}
+
+/// Of a line redrawn in place, a terminal leaves its last frame that says anything.
+#[test]
+fn a_line_redrawn_in_place_is_shown_by_its_last_frame() {
+    let all: Vec<String> = shown("error: x\nworking 1\rworking 2\r\u{1b}[2K\r\n\nnext").collect();
+    assert_eq!(all, ["error: x", "working 2", "", "next"]);
+}
+
+/// One line: plain, its whitespace folded.
+#[test]
+fn one_line_is_plain_and_folded() {
+    assert_eq!(line(" a\u{1b}[31m\tb \r\n c\u{1b}]0;t\u{7} "), "a b c");
+    assert_eq!(line("\u{1b}[2J \u{7}"), "");
 }
