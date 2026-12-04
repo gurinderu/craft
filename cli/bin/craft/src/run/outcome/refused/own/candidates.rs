@@ -19,12 +19,13 @@ const MAX_INNER: usize = 32;
 const MAX_CANDIDATES: usize = 512;
 
 /// Every string `target` may name a file by, each once, in a fixed order: for `target`, then for
-/// each command inside it breadth first — a `$(…)` or backquoted part of a word, the command string
-/// of `sh -c`, the first [`MAX_INNER`] of them, each once — the command whole; each word of it as
-/// [`quoted_words`] reads it, which finds one glued to `--flag=` or `x=`, behind a redirection or in
-/// an unquoted backquoted part; as the shell lexer reads it; and, only where a quote in it is left
-/// open, as [`plain_words`] reads it, which still finds a path behind that quote — elsewhere a
-/// plain split would cut a quoted name with a space at it, `'<prompt> backup'` naming `<prompt>`.
+/// each command inside it breadth first — a `$(…)` or backquoted part of a word as [`quoted_words`]
+/// keeps it, the command string of `sh -c`, the first [`MAX_INNER`] of them, each once — the
+/// command whole; each word of it as [`quoted_words`] reads it, which finds one glued to `--flag=`
+/// or `x=`, behind a redirection or in an unquoted backquoted part; as the shell lexer reads it;
+/// and, from a quote left open in it onward, as [`plain_words`] reads it, which still finds a path
+/// behind that quote — elsewhere a plain split would cut a quoted name with a space at it,
+/// `'<prompt> backup'` naming `<prompt>`.
 /// The commands inside add at most [`MAX_CANDIDATES`].
 pub(super) fn candidates(target: &str) -> Vec<String> {
     let mut commands = vec![target.to_owned()];
@@ -33,11 +34,7 @@ pub(super) fn candidates(target: &str) -> Vec<String> {
     while let Some(command) = commands.get(at).cloned() {
         let quoted = quoted_words(&command);
         let segments = segments(&command);
-        let substituted = quoted
-            .words
-            .iter()
-            .chain(segments.iter().flatten())
-            .flat_map(|w| substitutions(w));
+        let substituted = quoted.words.iter().flat_map(|w| substitutions(w));
         let run = segments.iter().filter_map(|words| shell_command(words));
         for inner in substituted.chain(run) {
             if commands.len() > MAX_INNER {
@@ -51,8 +48,8 @@ pub(super) fn candidates(target: &str) -> Vec<String> {
         found.add(room, [command.trim().to_owned()]);
         found.add(room, quoted.words);
         found.add(room, segments.into_iter().flatten());
-        if quoted.open {
-            found.add(room, plain_words(&command));
+        if let Some(open) = quoted.open {
+            found.add(room, plain_words(command.get(open..).unwrap_or_default()));
         }
         if at == 0 {
             found.own = found.out.len();

@@ -96,3 +96,17 @@ fn a_substitution_ends_at_its_own_closing_parenthesis() {
         candidates(&target)
     );
 }
+
+/// A quote left open lets the plain split read only what follows it: a name quoted whole before it
+/// stays whole.
+#[test]
+fn only_the_text_after_a_quote_left_open_is_split_plainly() {
+    let path = "/home/u/run/tasks/t.md";
+    for target in [
+        format!("cat \"{path} backup\" don't"),
+        format!("cat '{path} (copy)' \"x"),
+    ] {
+        assert!(!names(&target, path), "{target}: {:?}", candidates(&target));
+    }
+    assert!(names(&format!("cat \"{path} backup\" don't {path}"), path));
+}
