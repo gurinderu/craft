@@ -138,3 +138,27 @@ fn the_sorting_note_beside_the_pr_comments_is_plain() {
     );
     clean(&out);
 }
+
+/// The answer's memory part lists what the decisions and the rules did right under the memory
+/// line, whatever the recall's why holds — an escape or a bidi mark there never drops them — and
+/// each note plain.
+#[test]
+fn the_memory_part_keeps_what_the_records_did_under_its_line_plain() {
+    let mut s = state();
+    s.memory.source.source = "none".into();
+    s.memory.source.why = format!("{} \u{200e}none asked", esc("recall"));
+    s.notes = vec![
+        "a note of its own".into(),
+        format!("prior decisions: 2 given, {}", esc("1 set aside")),
+        "project rules: 1 given".into(),
+    ];
+    let out = super::memory_sections(&s);
+    assert!(
+        out.contains(
+            "## Memory\n- memory: none — recall none asked\n- prior decisions: 2 given, 1 set aside\n- project rules: 1 given\n"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("a note of its own"), "{out}");
+    clean(&out);
+}
