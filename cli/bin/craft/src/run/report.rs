@@ -19,8 +19,8 @@ fn tally(v: Option<&Value>) -> u64 {
     v.and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// What the answer renders of a step's text: one plain line ([`craft_review::plain::line`]),
-/// whitespace runs as one space, trimmed, an agent's escapes never reaching the terminal.
+/// `s` as one plain line ([`craft_review::plain::line`]): its escape sequences and control
+/// characters dropped, a whitespace control read as a space, whitespace runs as one space, trimmed.
 pub(super) fn one_line(s: &str) -> String {
     craft_review::plain::line(s)
 }
@@ -73,11 +73,11 @@ fn publication(step: &Value) -> Vec<String> {
         ""
     };
     let gh = if !error.is_empty() && error != text(p, "reason") {
-        format!(" (gh: {error})")
+        format!(" (gh: {})", one_line(error))
     } else {
         String::new()
     };
-    let reason = text(p, "reason");
+    let reason = one_line(text(p, "reason"));
     let mut out = vec![format!(
         "{mark}PR comments: {posted} of {requested} defect(s) posted, {already} already on the PR — {reason}{gh}."
     )];
@@ -100,7 +100,7 @@ fn stop_note(step: &Value) -> String {
     let Some(s) = step.get("stopped").filter(|s| s.is_object()) else {
         return String::new();
     };
-    let said = text(s, "text");
+    let said = one_line(text(s, "text"));
     match text(s, "cause") {
         _ if said.is_empty() => String::new(),
         "limit" => format!("stopped: usage limit reached ({said})"),
@@ -123,10 +123,12 @@ fn strings(v: Option<&Value>) -> Vec<String> {
 /// The finished run: its verdict line, where its report is, and its findings.
 pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
     let run = text(step, "run");
-    let line = match text(step, "line") {
+    // The verdict line carries what the gate's tools and the stop said: plain on the terminal.
+    let line = one_line(match text(step, "line") {
         "" => text(step, "verdict"),
         l => l,
-    };
+    });
+    let line = line.as_str();
     let mut rest = vec![format!(
         "The report is {} — read that file for the findings (run {run}).",
         text(step, "report")

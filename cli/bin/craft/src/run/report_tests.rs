@@ -137,3 +137,29 @@ fn a_publication_whose_changed_lines_were_not_read_says_so_beside_the_pr_comment
 fn a_line_is_one_line_of_javascripts_whitespace() {
     assert_eq!(one_line("\u{feff}a \u{2028} b\u{85}c\u{feff}"), "a b c");
 }
+
+/// What a host and the gate's tools said reaches the answer plain: the verdict line, the stop,
+/// gh's reason and failure on the PR comments, the memory part (realm @nick/craft, node #858).
+#[test]
+fn what_a_host_said_reaches_the_answer_plain() {
+    let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}");
+    let step = json!({
+        "run": "/runs/a", "done": true, "report": "/runs/a/report.md", "verdict": "Warning",
+        "line": esc("Warning — semgrep printed no JSON"),
+        "stopped": {"cause": "limit", "text": esc("hit your usage limit")},
+        "prComments": {"posted": 0, "already": 0, "requested": 1, "reason": esc("PR #3"),
+                       "error": esc("HTTP 502")},
+    });
+    let answer = finished_answer(&step, "again");
+    for want in [
+        "⚠️ Warning — semgrep printed no JSON\n",
+        "stopped: usage limit reached (hit your usage limit).",
+        "⚠️ PR comments: 0 of 1 defect(s) posted, 0 already on the PR — PR #3 (gh: HTTP 502).",
+    ] {
+        assert!(answer.contains(want), "{want:?} in {answer}");
+    }
+    assert!(
+        !answer.contains('\u{1b}') && !answer.contains('\u{7}'),
+        "{answer:?}"
+    );
+}
