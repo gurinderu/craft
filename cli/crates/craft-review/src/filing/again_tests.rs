@@ -340,6 +340,35 @@ fn each_segment_s_stop_files_its_own_record_and_a_repeat_names_the_same() {
     assert_eq!(super::kept::load(run.path()).unwrap().identity, ids[1]);
 }
 
+/// Every resume opens a segment of its own: three segments of one run, each stopped at its first
+/// step, file three records under three identities.
+#[test]
+fn every_resume_names_its_segment_s_stop_apart() {
+    let (run, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let w = real(store.path());
+    opened_in(run.path(), repo.path(), &w);
+    let host = super::Host {
+        resume: true,
+        ..super::Host::default()
+    };
+    let step = json!({"run": run.path(), "done": false, "tasks": [], "phase": "verify"});
+    for resume in [true, true, false] {
+        assert_eq!(unfinished(run.path(), &["stopped"], &w), Some(Vec::new()));
+        if resume {
+            super::submitted(run.path(), &step, &host, Vec::new(), &w).unwrap();
+        }
+    }
+    let ids: std::collections::BTreeSet<String> = indexed(store.path())
+        .iter()
+        .map(|r| r["filingId"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids.len(), 3, "{ids:?}");
+}
+
 /// A segment a plain submit moves on past its stop files its finished record as its own, under
 /// no identity, beside the stop's.
 #[test]
