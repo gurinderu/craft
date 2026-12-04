@@ -14,6 +14,8 @@ mod again;
 mod again_tests;
 mod kept;
 #[cfg(test)]
+mod named_tests;
+#[cfg(test)]
 mod old_format_tests;
 mod resume;
 mod root;
@@ -170,8 +172,7 @@ fn record_step(
     w: &dyn Writer,
 ) -> Value {
     filing.steps.push(Told::of(step, agents));
-    // The segment moved on: a stop filed before names no record of it from here.
-    filing.identity.clear();
+    moved_on(run, &mut filing);
     let start = filing.steps.len() == 1;
     write::checkpoint(run, &mut filing, start, &mut lost, w);
     let done = is_done(step);
@@ -181,6 +182,21 @@ fn record_step(
     }
     keep(run, &mut filing, &mut lost);
     outcome(run, &filing, &lost, done)
+}
+
+/// The segment moved on past any stop it filed: that stop's record, landed or failed, is not this
+/// segment's from here, so its next stop or finished record is filed anew, as a first attempt
+/// (a failed one is dropped, as a resume drops it: realm @nick/craft, node #875); a segment opened
+/// before segments were named names one now, so that next stop is named by it.
+fn moved_on(run: &Path, filing: &mut Filing) {
+    filing.identity.clear();
+    filing.record = Record::None;
+    filing.record_file.clear();
+    filing.refiled = false;
+    filing.attempts = 0;
+    if filing.segment.is_empty() {
+        filing.segment = craft_store::identity::new_run_id(run);
+    }
 }
 
 /// One attempt at the record, counted and kept before it is made, filed under `identity` (a stop's

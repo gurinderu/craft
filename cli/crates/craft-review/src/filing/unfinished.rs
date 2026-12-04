@@ -106,11 +106,15 @@ pub(super) fn file_stop(
 /// directory, as a run that kept no identity is named), and how far it went — the steps it kept —,
 /// so every attempt at one stop, in any process, names it alike, a segment that moved on past a stop
 /// names its next one apart, and another segment's stop, after a resume that moved nothing, files
-/// its own record. `None` for a stop first attempted before stops were named: it is sent again
-/// under none, so the store matches it to that attempt by the content's proof.
+/// its own record. An identity kept by an earlier attempt at this stop — this build's, or an
+/// earlier one's that named it otherwise — is kept as it is, so a retry names what that attempt
+/// filed. `None` for a stop first attempted before stops were named: it is sent again under none,
+/// so the store matches it to that attempt by the content's proof.
 fn stop_identity(run: &Path, filing: &Filing) -> Option<String> {
-    let legacy = filing.segment.is_empty() && filing.attempts > 0 && filing.identity.is_empty();
-    if legacy {
+    if !filing.identity.is_empty() {
+        return Some(filing.identity.clone());
+    }
+    if filing.segment.is_empty() && filing.attempts > 0 {
         return None;
     }
     let segment = craft_store::identity::run_identity(&filing.segment, run);
