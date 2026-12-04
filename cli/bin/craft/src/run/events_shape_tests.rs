@@ -36,29 +36,115 @@ fn kinds() -> BTreeSet<String> {
         .collect()
 }
 
-/// The line of each kind of event the stream carries: an event read from it is written as it.
-fn shown() -> Vec<Value> {
+/// Each kind of event the stream carries, built here, and the line its doc names for it. Fields
+/// of one type hold distinct values, so two that swapped their names on the wire would not
+/// write the same line.
+fn shown() -> Vec<(Event, Value)> {
+    let s = |v: &str| v.to_owned();
     vec![
-        json!({"type": "log", "line": "run=/r"}),
-        json!({"type": "phase", "name": "lenses"}),
-        json!({"type": "round", "round": 2, "phase": "lenses", "tasks": 3}),
-        json!({"type": "task_started", "id": "t1", "label": "lens a", "agent": "review-task", "model": null, "tier": "opus"}),
-        json!({"type": "task_finished", "id": "t1", "tokens": 12, "cost_usd": 0.5}),
-        json!({"type": "task_failed", "id": "t1", "reason": "boom"}),
-        json!({"type": "degraded", "note": "n"}),
-        json!({"type": "usage_limit", "text": "l"}),
-        json!({"type": "task", "key": 7, "id": "t1", "label": "lens a", "agent": "review-task", "model": null, "cwd": "/repo", "prompt": "p"}),
-        json!({"type": "task_cancelled", "key": 7}),
-        json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": "/r", "findings": 0, "exit_code": 1}),
-        json!({"type": "triage_result", "plan_file": "/r/plan.json", "summary": "SUM", "run": "/r", "stopped": {"cause": "limit", "text": "the limit"}, "exit_code": 0}),
-        json!({"type": "audit_result", "verdict": "Approve", "report": "/r/report.md", "unread": {"count": 1, "file": "/r/unread.txt"}, "unjudged": 1, "run": "/r", "stopped": null, "exit_code": 1}),
+        (
+            Event::Log { line: s("run=/r") },
+            json!({"type": "log", "line": "run=/r"}),
+        ),
+        (
+            Event::Phase { name: s("lenses") },
+            json!({"type": "phase", "name": "lenses"}),
+        ),
+        (
+            Event::Round {
+                round: 2,
+                phase: s("lenses"),
+                tasks: 3,
+            },
+            json!({"type": "round", "round": 2, "phase": "lenses", "tasks": 3}),
+        ),
+        (
+            Event::TaskStarted {
+                id: s("t1"),
+                label: s("lens a"),
+                agent: Some(s("review-task")),
+                model: Some(s("sonnet")),
+                tier: s("opus"),
+            },
+            json!({"type": "task_started", "id": "t1", "label": "lens a", "agent": "review-task", "model": "sonnet", "tier": "opus"}),
+        ),
+        (
+            Event::TaskFinished {
+                id: s("t1"),
+                tokens: Some(12),
+                cost_usd: Some(0.5),
+            },
+            json!({"type": "task_finished", "id": "t1", "tokens": 12, "cost_usd": 0.5}),
+        ),
+        (
+            Event::TaskFailed {
+                id: s("t1"),
+                reason: s("boom"),
+            },
+            json!({"type": "task_failed", "id": "t1", "reason": "boom"}),
+        ),
+        (
+            Event::Degraded { note: s("n") },
+            json!({"type": "degraded", "note": "n"}),
+        ),
+        (
+            Event::UsageLimit { text: s("l") },
+            json!({"type": "usage_limit", "text": "l"}),
+        ),
+        (
+            Event::Task {
+                key: 7,
+                id: s("t1"),
+                label: s("lens a"),
+                agent: Some(s("review-task")),
+                model: None,
+                cwd: s("/repo"),
+                prompt: s("p"),
+            },
+            json!({"type": "task", "key": 7, "id": "t1", "label": "lens a", "agent": "review-task", "model": null, "cwd": "/repo", "prompt": "p"}),
+        ),
+        (
+            Event::TaskCancelled { key: 7 },
+            json!({"type": "task_cancelled", "key": 7}),
+        ),
+        (
+            Event::Result {
+                verdict: s("INCOMPLETE"),
+                report: Some(s("/r/report.md")),
+                run: Some(s("/r")),
+                findings: 0,
+                exit_code: 1,
+            },
+            json!({"type": "result", "verdict": "INCOMPLETE", "report": "/r/report.md", "run": "/r", "findings": 0, "exit_code": 1}),
+        ),
+        (
+            Event::TriageResult {
+                plan_file: Some(s("/r/plan.json")),
+                summary: Some(s("SUM")),
+                run: Some(s("/r")),
+                stopped: Some(json!({"cause": "limit", "text": "the limit"})),
+                exit_code: 0,
+            },
+            json!({"type": "triage_result", "plan_file": "/r/plan.json", "summary": "SUM", "run": "/r", "stopped": {"cause": "limit", "text": "the limit"}, "exit_code": 0}),
+        ),
+        (
+            Event::AuditResult {
+                verdict: Some(s("Approve")),
+                report: Some(s("/r/report.md")),
+                unread: Some(json!({"count": 1, "file": "/r/unread.txt"})),
+                unjudged: Some(2),
+                run: Some(s("/r")),
+                stopped: None,
+                exit_code: 1,
+            },
+            json!({"type": "audit_result", "verdict": "Approve", "report": "/r/report.md", "unread": {"count": 1, "file": "/r/unread.txt"}, "unjudged": 2, "run": "/r", "stopped": null, "exit_code": 1}),
+        ),
     ]
 }
 
 #[test]
 fn every_event_has_the_shape_its_doc_names() {
-    for wire in shown() {
-        let event = serde_json::from_value::<Event>(wire.clone()).unwrap();
+    for (event, wire) in shown() {
         round_trip(&event, &wire);
     }
 }
@@ -66,7 +152,7 @@ fn every_event_has_the_shape_its_doc_names() {
 #[test]
 fn every_kind_of_event_has_its_shape_here_or_is_never_written() {
     let mut named: BTreeSet<String> = UNWRITTEN.map(str::to_owned).into();
-    for wire in shown() {
+    for (_, wire) in shown() {
         let kind = wire["type"].as_str().unwrap().to_owned();
         assert!(
             named.insert(kind.clone()),
