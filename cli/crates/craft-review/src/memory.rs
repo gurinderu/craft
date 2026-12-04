@@ -29,6 +29,8 @@ mod oppose;
 mod parity;
 #[cfg(test)]
 mod pinned_tests;
+#[cfg(test)]
+mod plain_tests;
 mod priors;
 mod recall;
 mod record;
