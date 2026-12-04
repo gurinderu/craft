@@ -9,7 +9,7 @@ mod triage;
 
 use craft_store::js::Obj;
 
-use super::{Mode, UNKNOWN_CLASS, parse, wrong_mode};
+use super::{Mode, UNKNOWN_CLASS, UNREAD_CLASS, parse, wrong_mode};
 
 /// The object `text` holds.
 pub(super) fn obj(text: &str) -> Obj {
@@ -27,16 +27,32 @@ fn only_a_json_object_is_an_engines_arguments() {
         let r = parse(text).unwrap_err();
         assert_eq!(
             r.why,
-            format!("the engine's arguments cannot be read: {said}. Nothing ran.")
+            format!(
+                "the engine's arguments did not reach the binary as one JSON object: {said}. Nothing ran — their hand-off garbled them, not the caller: launch the run again."
+            )
         );
-        assert_eq!(r.class, UNKNOWN_CLASS);
+        assert_eq!(r.class, UNREAD_CLASS);
     }
     let r = parse("{nope").unwrap_err();
     assert!(
-        r.why
-            .starts_with("the engine's arguments cannot be read: they are not JSON ("),
+        r.why.starts_with(
+            "the engine's arguments did not reach the binary as one JSON object: they are not JSON ("
+        ),
         "{}",
         r.why
+    );
+    assert_eq!(r.class, UNREAD_CLASS);
+}
+
+#[test]
+fn the_driver_reads_the_class_of_arguments_that_did_not_arrive_as_a_lost_step() {
+    let driver = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../integrations/shared/cli-step-args.mjs");
+    let source = std::fs::read_to_string(&driver).unwrap();
+    assert!(
+        source.contains(UNREAD_CLASS),
+        "{} names the class the binary prints",
+        driver.display()
     );
 }
 

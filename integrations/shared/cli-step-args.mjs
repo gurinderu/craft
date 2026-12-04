@@ -70,14 +70,23 @@ function printedRefusals(stdout) {
 }
 
 /**
+ * The class the binary prints for arguments that did not reach it as the JSON object the driver sent
+ * (cli/crates/craft-step/src/claude/args.rs, `UNREAD_CLASS`): the heredoc's hand-off garbled them, so the caller's
+ * arguments were never judged.
+ */
+const UNREAD_CLASS = "the engine's arguments did not reach the binary whole, nothing ran"
+
+/**
  * What the binary refused before any work — the command ran and exited 2 —, each with the class its record files: the
  * engine's arguments as it printed them, any other argument said from its stderr in the kind's words; null for any
- * other outcome, a harness refusal included (realm @nick/craft, node #523).
+ * other outcome, a harness refusal included (realm @nick/craft, node #523), and arguments that did not reach the binary
+ * whole: their hand-off is the driver's fault, not the caller's argument, so the step is read as lost.
  * @param {unknown} got @param {string} kind  the binary's command, as the class names it @returns {Array<[string, string]> | null}
  */
 export function argumentRefused(got, kind) {
   if (!isObject(got) || got['exitCode'] !== ARGUMENT_REFUSED || harnessRefusal(got)) return null
   const listed = typeof got['stdout'] === 'string' ? printedRefusals(got['stdout']) : null
+  if (listed?.some(([, cls]) => cls === UNREAD_CLASS)) return null
   if (listed) return listed
   const why = String(got['stderr'] ?? '')
     .trim()

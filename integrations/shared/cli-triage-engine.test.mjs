@@ -199,6 +199,23 @@ test("every refusal the binary printed of the engine's arguments is the answer, 
   assert.ok(!run.calls.some(c => c.label.startsWith('gather')), 'no agent past the refusal')
 })
 
+test('arguments that did not reach the binary whole stop the start as a lost step, never filed as a refused argument', async () => {
+  const why =
+    "the engine's arguments did not reach the binary as one JSON object: they are not JSON (x). Nothing ran — their hand-off garbled them, not the caller: launch the run again."
+  const run = await runEngine('triage-findings', {
+    args: { report: '/r.md' },
+    script: {
+      'step:resolve': RESOLVED,
+      'step:start': binaryRefusal([[why, "the engine's arguments did not reach the binary whole, nothing ran"]]),
+      'step:unfinished': FILED,
+    },
+  })
+  assert.match(run.report, /INCOMPLETE — triage stopped: the command exited 2: craft: the engine's arguments did not reach the binary/)
+  const filed = filedUnfinished(run)
+  assert.equal(filed?.['refused'], undefined)
+  assert.equal(filed?.['lost'], 'start')
+})
+
 test('an argument the binary refuses at the start is filed as a refusal, in the binary’s words', async () => {
   const run = await runEngine('triage-findings', {
     args: { base: 'x' },

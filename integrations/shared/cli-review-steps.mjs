@@ -210,14 +210,16 @@ function unreadNotes(b, recorder) {
 
 /**
  * The gate alone (`gateOnly`): the binary got as for a review, then `craft review gate`, its answer the verdict block
- * and the gate's section. It opens no run, so nothing is filed: the parent that asked for it carries the gate in its own
- * record (realm @nick/craft, node #150).
+ * and the gate's section. It opens no run, so a gate that ran files nothing: the parent that asked for it carries the
+ * gate in its own record (realm @nick/craft, node #150). Engine arguments the binary refuses file their INCOMPLETE
+ * (argument refused) record apart from any run, as every refusal does (refusedBefore).
  * @param {Sandbox} sb @param {Options} o @param {string} craftVersion @param {Serve} serve @returns {Promise<string>}
  */
 async function gateAlone(sb, o, craftVersion, serve) {
   sb.log(`review ${craftVersion}: the mechanical gate alone over ${o.repo || 'the session checkout'}`)
   sb.phase('Start')
-  // A given craftBin runs as it is: the gate files nothing, so no plugin root is located for a record.
+  // A given craftBin runs as it is: a gate that ran files nothing, so no plugin root is located for a record — a
+  // refusal of its arguments is filed through that binary alone, with no plugin root.
   const where = o.craftBin !== null && !o.craftRoot ? { bin: o.craftBin, root: '' } : await binAndRoot('review', o, craftVersion, serve)
   if ('incomplete' in where) return stoppedAnswer(where.incomplete)
   const got = await serve('step:gate', 'Start', ...withEngineArgs(gateShell(where.bin), o, GATE_TIMEOUT, 'one JSON value'))
@@ -242,8 +244,10 @@ function oneStep(sb, o, craftVersion, serve) {
 /**
  * A finished run's findings published on its PR after the fact (`run=` with `comment=true`; realm @nick/craft, node
  * #270): the binary's `craft review comment` sorts and posts them as a run started with comment does when it finishes,
- * and amends the run's record itself, so the driver files nothing — not even when the binary refuses (a run not
- * finished, uncommitted work, a PR head that moved over a defect's line), which it says in its own words.
+ * and amends the run's record itself, so the driver files nothing when it ran — not even when it refuses the run (a run
+ * not finished, uncommitted work, a PR head that moved over a defect's line), which it says in its own words. Only
+ * engine arguments it refuses before any work file their INCOMPLETE (argument refused) record, apart from the run
+ * (refusedBefore).
  * @param {Sandbox} sb @param {Options} o @param {string} craftVersion @param {Serve} serve @returns {Promise<string>}
  */
 async function publishAfter(sb, o, craftVersion, serve) {

@@ -307,6 +307,23 @@ test("the engine's arguments the binary refuses are the answer in its words, fil
   )
 })
 
+test('arguments that did not reach the binary whole stop the start as a lost step, never filed as a refused argument', async () => {
+  const why =
+    "the engine's arguments did not reach the binary as one JSON object: they are not JSON (x). Nothing ran — their hand-off garbled them, not the caller: launch the run again."
+  const run = await runEngine('review', {
+    args: { repo: '/work/repo' },
+    script: {
+      'step:resolve': resolved(),
+      'step:start': binaryRefusal([[why, "the engine's arguments did not reach the binary whole, nothing ran"]]),
+      'step:unfinished': ran({ filed: true, lost: [] }),
+    },
+  })
+  assert.match(verdictOf(run), /^⚠️ INCOMPLETE — review stopped: the command exited 2: craft: the engine's arguments did not reach the binary/)
+  const filed = run.calls.at(-1)?.prompt ?? ''
+  assert.match(filed, /review unfinished --cwd '\/work\/repo' .*--lost 'start'/)
+  assert.doesNotMatch(filed, /--refused/)
+})
+
 test('a submit the harness refused says so, how to continue and what to allow, at the round and phase the binary reports', async () => {
   const denied = `${FETCHED} review submit --run '${RUN}' --agents 1 --output-tokens 182191`
   const run = await runEngine('review', {

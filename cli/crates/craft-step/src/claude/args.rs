@@ -51,7 +51,13 @@ pub const UNKNOWN_CLASS: &str = "an argument the engine does not take was refuse
 pub const REPO_CLASS: &str =
     "`repo` argument refused — not a path an agent can `cd` to, nothing ran";
 
-/// The object `text` holds, or why it is no engine's arguments.
+/// The class of arguments that did not reach the binary as the JSON object the driver sent: its
+/// hand-off garbled them, so the caller's arguments were never judged. The driver reads this class
+/// as a lost step, never as a refused argument (`integrations/shared/cli-step-args.mjs`).
+pub const UNREAD_CLASS: &str = "the engine's arguments did not reach the binary whole, nothing ran";
+
+/// The object `text` holds, or why it is no engine's arguments: the driver hands on the object the
+/// Workflow gave it, so anything else is its hand-off's fault, said apart from a refused argument.
 ///
 /// # Errors
 /// When `text` is not JSON, or holds no object.
@@ -68,8 +74,10 @@ pub fn parse(text: &str) -> Result<Obj, Refusal> {
 
 fn not_an_object(why: &str) -> Refusal {
     Refusal::new(
-        format!("the engine's arguments cannot be read: {why}. Nothing ran."),
-        UNKNOWN_CLASS,
+        format!(
+            "the engine's arguments did not reach the binary as one JSON object: {why}. Nothing ran — their hand-off garbled them, not the caller: launch the run again."
+        ),
+        UNREAD_CLASS,
     )
 }
 

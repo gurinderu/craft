@@ -301,7 +301,7 @@ fn arguments_that_are_no_object_are_refused_and_a_file_that_cannot_be_read_is_an
     let r = triage_start(&mut c).unwrap().unwrap_err();
     assert_eq!(
         r[0].why,
-        "the engine's arguments cannot be read: they are [1], not an object. Nothing ran."
+        "the engine's arguments did not reach the binary as one JSON object: they are [1], not an object. Nothing ran — their hand-off garbled them, not the caller: launch the run again."
     );
     let mut missing: crate::triage::StartCommand =
         parsed(&["--engine-args", "/nonexistent/args.json"]);
