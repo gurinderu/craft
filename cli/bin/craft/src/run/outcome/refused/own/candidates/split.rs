@@ -1,7 +1,9 @@
 //! Two readings of a target's words beside the shared shell lexer: the quote-aware one finds a path
-//! the lexer misses — one glued to `--flag=` or `x=`, a redirection's target — keeps a `$(…)` or
-//! backquoted part one word as written, quoted or not, for its command to be read apart, and tells
-//! where a quote left open starts; the plain one is read only from there, to find a path behind it.
+//! the lexer misses — one glued to `--flag=` or `x=`, a redirection's target — keeps a backquoted
+//! part, quoted or not, and a `$(…)` part inside double quotes one word as written, for its command
+//! to be read apart (an unquoted `$(…)` it splits at its parentheses, which the lexer cuts at too),
+//! and tells where a quote left open starts; the plain one is read only from there, to find a path
+//! behind it.
 
 use std::str::CharIndices;
 

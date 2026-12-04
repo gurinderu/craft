@@ -4,7 +4,8 @@
 //! relative to the directory its tool uses ran in, or through a symlink; never a file whose name
 //! merely opens with one of theirs, but past a quote the reading finds left open — a plain split
 //! reads there, as it does past an `$'…'` holding an escaped quote, which the reading does not know
-//! (realm @nick/craft, node #857).
+//! — and in the rare forms of a shell run inside backquotes, which the shared lexer does not know
+//! (realm @nick/craft, nodes #857, #885).
 
 mod candidates;
 

@@ -5,13 +5,13 @@ use super::super::candidates;
 use super::SPACED;
 
 /// The task's file, its path without a space.
-const PLAIN: &str = "/home/u/run/tasks/t.md";
+pub(super) const PLAIN: &str = "/home/u/run/tasks/t.md";
 
 /// What a name that opens with the task's path may go on with.
 const SUFFIXES: [&str; 4] = [" backup", " (copy)", ".bak", "'s copy"];
 
 /// `name` in single quotes.
-fn single(name: &str) -> String {
+pub(super) fn single(name: &str) -> String {
     format!("'{}'", name.replace('\'', r"'\''"))
 }
 
@@ -91,8 +91,10 @@ fn positions(w: &str) -> Vec<String> {
     .collect()
 }
 
-/// What may stand before a shell in its simple command: a backquote quoted, a backquoted part
-/// naming a shell, one the shared lexer cuts at its `|`.
+/// What may stand before a shell in its simple command: a backquote quoted; a backquoted part whose
+/// last word is a shell's name, which the shared lexer reads glued to the closing backquote and so
+/// as no shell; one the shared lexer cuts at its `|`. A backquoted part that runs a shell of its own
+/// is a known miss (`known.rs`).
 const BEFORE_SHELL: [&str; 3] = [
     "X='`'",
     "X=`command -v sh`",
@@ -123,9 +125,10 @@ fn quotings(name: &str) -> [String; 3] {
 
 /// A shell run inside backquotes whose command string escapes its quotes as backquotes ask:
 /// the task's file is found there, but the shared lexer misreads those escapes when it reads the
-/// shell as a command of the outer one, so a name that opens with the path may be taken for it —
-/// a known class, deferred as an open question, so it is held to the first half only.
-fn in_backquoted_shell(w: &str) -> String {
+/// shell as a command of the outer one, so a name that opens with the path is taken for it — a
+/// known class, deferred (realm @nick/craft, node #885) and pinned in `known.rs`, so here it is
+/// held to the first half only.
+pub(super) fn in_backquoted_shell(w: &str) -> String {
     format!(
         "echo `/bin/bash -c -o pipefail {}`",
         in_backquotes(&single(&format!("cat {w}")))
