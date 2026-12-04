@@ -244,6 +244,56 @@ fn a_stop_first_attempted_before_stops_were_named_is_retried_with_none() {
     assert!(super::kept::load(run.path()).unwrap().identity.is_empty());
 }
 
+/// A segment opened before segments were named, its stop never attempted, is named by its run's
+/// directory, not sent under none.
+#[test]
+fn a_stop_of_a_segment_opened_before_segments_were_named_is_named_by_its_directory() {
+    let run = tempfile::tempdir().unwrap();
+    let w = Store::default();
+    opened(run.path(), &w);
+    let mut kept = super::kept::load(run.path()).unwrap();
+    kept.segment.clear();
+    let mut said = Vec::new();
+    super::kept::save(run.path(), &kept, &mut said);
+    assert!(said.is_empty(), "{said:?}");
+    assert_eq!(unfinished(run.path(), &["stopped"], &w), Some(Vec::new()));
+    let records = w.records.borrow();
+    let dir = std::fs::canonicalize(run.path()).unwrap();
+    let id = records.last().unwrap()["identity"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        id.starts_with(&format!("{}#unfinished-", dir.display())),
+        "{records:?}"
+    );
+}
+
+/// A stop whose record failed, the segment then moved on past it by a plain submit, names the
+/// next stop anew — never sent under none, as a stop attempted before stops were named is.
+#[test]
+fn a_stop_after_a_failed_one_the_segment_moved_past_is_named_anew() {
+    let run = tempfile::tempdir().unwrap();
+    let w = Store::default();
+    opened(run.path(), &w);
+    w.down.set(true);
+    unfinished(run.path(), &["stopped"], &w).unwrap();
+    w.down.set(false);
+    let step = json!({"run": "/run", "done": false, "tasks": [], "phase": "verify"});
+    super::submitted(run.path(), &step, &super::Host::default(), Vec::new(), &w).unwrap();
+    assert_eq!(
+        unfinished_again(run.path(), &["stopped"], &w),
+        Again::Landed(Vec::new())
+    );
+    let records = w.records.borrow();
+    let ids: Vec<&str> = records
+        .iter()
+        .map(|r| r["identity"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(ids.len(), 2, "{records:?}");
+    assert!(ids.iter().all(|i| i.contains("#unfinished-")), "{ids:?}");
+    assert_ne!(ids[0], ids[1], "{ids:?}");
+}
+
 /// A real store, as a test reads it.
 fn real(store: &std::path::Path) -> super::StoreWriter {
     super::StoreWriter {
