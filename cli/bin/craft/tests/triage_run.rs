@@ -16,6 +16,12 @@ mod fixture;
 mod interrupt;
 #[path = "../../../test-support/last_event.rs"]
 mod last_event;
+#[cfg(target_os = "linux")]
+#[path = "triage_run/late.rs"]
+mod late;
+#[cfg(target_os = "linux")]
+#[path = "../../../test-support/late_reader.rs"]
+mod late_reader;
 #[path = "triage_run/nonempty.rs"]
 mod nonempty;
 #[cfg(target_os = "linux")]
