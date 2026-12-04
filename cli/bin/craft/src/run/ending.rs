@@ -46,10 +46,16 @@ pub(crate) struct Answer {
     pub(crate) run: Option<String>,
 }
 
-/// `answer`, then each note that says something.
+/// `answer`, then each note that says something — what the agents and the filing said, plain line
+/// by line ([`craft_review::plain::block`]).
 fn with_notes(answer: &str, notes: &[String]) -> String {
     let mut parts = vec![answer.to_owned()];
-    parts.extend(notes.iter().filter(|n| !n.is_empty()).cloned());
+    parts.extend(
+        notes
+            .iter()
+            .filter(|n| !n.is_empty())
+            .map(|n| craft_review::plain::block(n)),
+    );
     parts.join("\n\n")
 }
 
@@ -273,4 +279,18 @@ pub(crate) fn review_recovered<P: Protocol>(
     ));
     r.lost.heard(&last, &|l| d.log(l));
     Ending::Finished(last)
+}
+
+#[cfg(test)]
+mod tests {
+    /// A note beside the answer — what the agents and the filing said — is plain line by line,
+    /// and an empty one is left out (realm @nick/craft, node #858).
+    #[test]
+    fn a_note_beside_the_answer_is_plain() {
+        let note = "\u{1b}]0;x\u{7}the run record \u{1b}[31mlost\u{1b}[0m\nread-only".to_owned();
+        assert_eq!(
+            super::with_notes("answer", &[String::new(), note]),
+            "answer\n\nthe run record lost\nread-only"
+        );
+    }
 }

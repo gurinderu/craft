@@ -163,3 +163,10 @@ fn what_a_host_said_reaches_the_answer_plain() {
         "{answer:?}"
     );
 }
+
+/// Why a run did not finish is often what a host said: the answer says it plain.
+#[test]
+fn a_stopped_answer_says_why_plain() {
+    let answer = stopped_answer("\u{1b}]0;x\u{7}opencode \u{1b}[31mdown\u{1b}[0m");
+    assert_eq!(answer, "## Verdict\n\n⚠️ INCOMPLETE — opencode down");
+}

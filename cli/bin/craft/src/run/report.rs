@@ -48,9 +48,13 @@ fn block(line: &str, rest: &[String]) -> String {
     out.join("\n")
 }
 
-/// A run that did not finish: INCOMPLETE, and why.
+/// A run that did not finish: INCOMPLETE, and why — often what a host or the binary said, plain
+/// line by line ([`craft_review::plain::block`]).
 pub(crate) fn stopped_answer(why: &str) -> String {
-    block(&format!("INCOMPLETE — {why}"), &[])
+    block(
+        &format!("INCOMPLETE — {}", craft_review::plain::block(why)),
+        &[],
+    )
 }
 
 /// How to resume a stopped run: `again`, this command on it — never the step protocol's submit,

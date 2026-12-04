@@ -41,10 +41,10 @@ fn cut_answer(run: &Path, r: &Running) -> Answer {
 pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
     if let Ending::Signalled(code, Caught::Starting(Some(error))) = &ending {
         return Answer {
-            text: format!(
+            text: craft_review::plain::block(&format!(
                 "Audit stopped: a signal (exit {code}) came while it started, and the start ended: {error}.\n\n{START_AGAIN}\n\n{}",
                 r.lost.section()
-            ),
+            )),
             finished: false,
             step: None,
             run: r.run.as_ref().map(|p| p.display().to_string()),
@@ -113,8 +113,9 @@ fn finished<P: Protocol>(
     } else {
         String::new()
     };
+    // Its lines carry what the gate's tools and the agents said: plain line by line.
     Answer {
-        text: format!("{body}\n\n{}{refile}", r.lost.section()),
+        text: craft_review::plain::block(&format!("{body}\n\n{}{refile}", r.lost.section())),
         finished: complete,
         step: Some(step),
         run,
