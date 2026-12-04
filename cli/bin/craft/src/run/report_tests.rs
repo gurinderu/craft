@@ -170,3 +170,20 @@ fn a_stopped_answer_says_why_plain() {
     let answer = stopped_answer("\u{1b}]0;x\u{7}opencode \u{1b}[31mdown\u{1b}[0m");
     assert_eq!(answer, "## Verdict\n\n⚠️ INCOMPLETE — opencode down");
 }
+
+/// gh's failure is said beside the reason only when there is one and it says something else.
+#[test]
+fn gh_s_failure_is_said_only_when_it_adds_to_the_reason() {
+    let said = |error: &str| {
+        let step = json!({"prComments": {"posted": 1, "already": 0, "requested": 1,
+                                         "reason": "PR #3", "error": error}});
+        publication(&step).join("\n")
+    };
+    assert!(!said("").contains("(gh:"), "{}", said(""));
+    assert!(!said("PR #3").contains("(gh:"), "{}", said("PR #3"));
+    assert!(
+        said("HTTP 502").contains("PR #3 (gh: HTTP 502)."),
+        "{}",
+        said("HTTP 502")
+    );
+}
