@@ -122,3 +122,19 @@ fn the_memory_line_is_plain() {
     );
     clean(&out);
 }
+
+/// Why the outside-the-diff sign was not applied is said beside what was posted, plain.
+#[test]
+fn the_sorting_note_beside_the_pr_comments_is_plain() {
+    let mut s = state();
+    s.publish.sorting = Some(crate::publish::Sorting {
+        note: esc("git printed non-UTF-8 output"),
+        ..crate::publish::Sorting::default()
+    });
+    let out = markdown(&s, "Approve");
+    assert!(
+        out.contains("not posted yet\n- ⚠️ git printed non-UTF-8 output\n"),
+        "{out}"
+    );
+    clean(&out);
+}
