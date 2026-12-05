@@ -33,9 +33,16 @@ pub fn stub(t: &Path, script: &str) -> PathBuf {
 
 /// A stand-in whose `list_projects` names `mine` at `repo`.
 pub fn indexing(t: &Path, repo: &str) -> PathBuf {
-    let listed = format!(
-        "{{\"projects\":[{{\"name\":\"other\",\"root_path\":\"/x\"}},{{\"name\":\"mine\",\"root_path\":\"{repo}\"}}]}}"
-    );
+    listing(t, &[("other", "/x"), ("mine", repo)])
+}
+
+/// A stand-in whose `list_projects` names each `(name, root)` of `projects`.
+pub fn listing(t: &Path, projects: &[(&str, &str)]) -> PathBuf {
+    let each: Vec<String> = projects
+        .iter()
+        .map(|(name, root)| format!("{{\"name\":\"{name}\",\"root_path\":\"{root}\"}}"))
+        .collect();
+    let listed = format!("{{\"projects\":[{}]}}", each.join(","));
     stub(
         t,
         &format!(

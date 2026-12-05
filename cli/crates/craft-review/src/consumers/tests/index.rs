@@ -13,7 +13,7 @@ use crate::project::CodeGraph;
 
 /// A stand-in graph answering `index_status` with `status` (a JSON object's body, `'` free),
 /// `list_projects` with `listed` (shell), and every caller query with none, logged.
-fn stand_in(t: &Path, status: &str, listed: &str) -> CodeGraph {
+pub(super) fn stand_in(t: &Path, status: &str, listed: &str) -> CodeGraph {
     let tool = t.join("cbm");
     let script = format!(
         "#!/bin/sh\ncase \"$3\" in\n index_repository) echo '{{\"status\":\"indexed\"}}';;\n index_status) echo '{{{status}}}';;\n list_projects) {listed};;\n query_graph) echo \"$4\" >> {log}; echo '{{\"rows\":[]}}';;\nesac\n",
@@ -108,16 +108,20 @@ fn the_project_listing_is_paged_to_its_end_and_a_cut_one_is_refused() {
     let g = stand_in(t.path(), "", paged);
     let cbm = Cbm::new(&g.tool);
     assert_eq!(
-        cbm.project_of(&["/r".into()]).unwrap().as_deref(),
+        cbm.project_of(&["/r".into()], None).unwrap().as_deref(),
         Some("mine")
     );
     let empty_more = r#"echo '{"has_more":true,"projects":[]}'"#;
     let g = stand_in(t.path(), "", empty_more);
-    let why = Cbm::new(&g.tool).project_of(&["/r".into()]).unwrap_err();
+    let why = Cbm::new(&g.tool)
+        .project_of(&["/r".into()], None)
+        .unwrap_err();
     assert!(why.to_string().contains("the listing was cut"), "{why}");
     let endless = r#"echo '{"has_more":true,"projects":[{"name":"other","root_path":"/x"}]}'"#;
     let g = stand_in(t.path(), "", endless);
-    let why = Cbm::new(&g.tool).project_of(&["/r".into()]).unwrap_err();
+    let why = Cbm::new(&g.tool)
+        .project_of(&["/r".into()], None)
+        .unwrap_err();
     assert!(why.to_string().contains("cut after 20 projects"), "{why}");
 }
 
@@ -125,6 +129,8 @@ fn the_project_listing_is_paged_to_its_end_and_a_cut_one_is_refused() {
 fn an_error_that_is_not_a_string_is_said_as_it_is() {
     let t = tempfile::tempdir().unwrap();
     let g = stand_in(t.path(), "", r#"echo '{"error":{"code":5}}'; exit 1"#);
-    let why = Cbm::new(&g.tool).project_of(&["/r".into()]).unwrap_err();
+    let why = Cbm::new(&g.tool)
+        .project_of(&["/r".into()], None)
+        .unwrap_err();
     assert_eq!(why.to_string(), r#"list_projects: {"code":5}"#);
 }
