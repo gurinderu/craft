@@ -6,6 +6,7 @@ use crate::memory::{Memory, PriorDecision, RecordKind};
 use crate::profile::literal_pathspec;
 
 mod cap;
+mod history;
 mod order;
 
 /// A record `id` of `kind` over `scope`, dated `when`, holding the changed `files`.

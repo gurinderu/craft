@@ -55,8 +55,18 @@ pub(super) type Run<'a> = &'a dyn Fn(&[&str]) -> Probe;
 /// The history of each of `ds` in `repo`, `scope` their scope check.
 pub(super) fn of_all(repo: &Repo<'_>, ds: &[&PriorDecision], scope: &Scope) -> Vec<History> {
     let bounded = |args: &[&str]| craft_store::git::bounded("git", args, repo.path, BOUND);
+    of_all_by(repo, ds, scope, &bounded)
+}
+
+/// [`of_all`] with `raw` its git, each call bounded.
+pub(super) fn of_all_by(
+    repo: &Repo<'_>,
+    ds: &[&PriorDecision],
+    scope: &Scope,
+    raw: Run<'_>,
+) -> Vec<History> {
     let gave_up = Cell::new(false);
-    let run = tags_once_slow(&bounded, &gave_up);
+    let run = tags_once_slow(raw, &gave_up);
     let shallow =
         matches!(run(&["rev-parse", "--is-shallow-repository"]), Probe::Said(s) if s == "true");
     ds.iter()

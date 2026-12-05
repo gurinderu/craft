@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::anchor::{Repo, today};
+use super::apply::Scope;
 use super::history::{self, History};
 use super::matching::in_scope;
 use super::{Memory, PriorDecision, RecordKind, priors, scope_parts};
@@ -19,6 +20,9 @@ mod pathspec;
 mod tests;
 
 pub use block::{lens_block, lens_shown};
+
+/// How the records' histories are read, in the repository their scope check ran in.
+type Histories<'a> = dyn Fn(&Repo<'_>, &[&PriorDecision], &Scope) -> Vec<History> + 'a;
 
 /// One record as the lenses are handed it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +94,17 @@ impl Memory {
     /// git in `repo`.
     #[must_use]
     pub fn slot(&self, repo: &Path, files: &[String]) -> Slot {
+        self.slot_with(repo, files, &history::of_all)
+    }
+
+    /// [`Memory::slot`], each record's history read by `read` in the repository its scope check
+    /// ran in.
+    pub(in crate::memory) fn slot_with(
+        &self,
+        repo: &Path,
+        files: &[String],
+        read: &Histories<'_>,
+    ) -> Slot {
         let ds: Vec<(&PriorDecision, Vec<String>)> = self
             .decisions
             .iter()
@@ -107,7 +122,7 @@ impl Memory {
         // One repository for both: the history reads the merges the scope check found.
         let repo = Repo::new(repo);
         let scope = priors::scope_check_in(&repo, &refs, &today());
-        let histories = history::of_all(&repo, &refs, &scope);
+        let histories = read(&repo, &refs, &scope);
         let records = ds
             .into_iter()
             .zip(histories)
