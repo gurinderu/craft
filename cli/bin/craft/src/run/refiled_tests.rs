@@ -135,6 +135,25 @@ fn a_filing_that_could_not_run_is_said_lost() {
     assert!(rows(store.path()).is_empty());
 }
 
+#[test]
+fn a_filing_that_says_why_it_filed_nothing_is_not_said_lost_for_what_was_lost_beside_it() {
+    let filed = serde_json::json!({"filed": false, "lost": ["the run's stop mark — read-only"],
+        "why": "the run's own record was filed already"});
+    let got = super::read(&filed);
+    assert_eq!(
+        got.line,
+        "No INCOMPLETE record of the stop was filed now: the run's own record was filed already.",
+        "{got:?}"
+    );
+    assert_eq!(got.lost, ["the run's stop mark — read-only"]);
+    let landed =
+        serde_json::json!({"filed": true, "lost": ["the run's stop mark — x"], "why": "y"});
+    assert_eq!(
+        super::read(&landed).line,
+        "The stop's INCOMPLETE record is in the run store."
+    );
+}
+
 #[path = "refusal_tests.rs"]
 mod refusal;
 
