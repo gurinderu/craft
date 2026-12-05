@@ -173,8 +173,9 @@ fn resume_refused(args: &RunArgs) -> Option<String> {
         );
     }
     // A directory that holds no run is refused as the triage's and the audit's are: there is
-    // nothing to recover, nor to file.
-    (!run.join("state.json").exists())
+    // nothing to recover, nor to file. One that does not exist is answered by the loop, which says
+    // there is no run directory there.
+    (run.is_dir() && !run.join("state.json").exists())
         .then(|| format!("{} holds no run (no state.json) to resume", run.display()))
 }
 
