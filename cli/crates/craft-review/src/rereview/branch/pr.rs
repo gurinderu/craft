@@ -8,14 +8,19 @@ use serde_json::Value;
 use crate::gate::runner::Runner;
 use crate::gh::gh;
 
-/// What a pull request names the chain: its branch, where that came from, its number, and its
-/// head commit as gh names it (empty when gh named none).
+/// What a pull request names the chain: its branch, where that came from, its number, its head
+/// commit as gh names it (empty when gh named none), and whether it is a release-please release PR.
 pub(super) struct Named {
     pub(super) name: String,
     pub(super) from: String,
     pub(super) pr: u64,
     pub(super) head: String,
+    pub(super) release: bool,
 }
+
+/// The head branch release-please opens its release PR from, `release-please--branches--<target>`
+/// (with `--components--<name>` after it in a monorepo).
+const RELEASE_BRANCH: &str = "release-please--branches--";
 
 /// The fields gh is asked for a pull request.
 const FIELDS: &str = "number,headRefName,headRefOid,isCrossRepository,headRepositoryOwner";
@@ -81,7 +86,8 @@ fn named(pr: &Value, how: &str) -> Result<Named, String> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| format!("gh named no head branch for PR #{n}"))?;
-    let name = if pr.get("isCrossRepository").and_then(Value::as_bool) == Some(true) {
+    let fork = pr.get("isCrossRepository").and_then(Value::as_bool) == Some(true);
+    let name = if fork {
         let owner = pr
             .pointer("/headRepositoryOwner/login")
             .and_then(Value::as_str)
@@ -97,11 +103,15 @@ fn named(pr: &Value, how: &str) -> Result<Named, String> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
+    // A release PR is told by the head branch gh names already, no call more; a fork's branch of
+    // that name is no release of this repository (realm @nick/craft, node #763).
+    let release = !fork && head.starts_with(RELEASE_BRANCH);
     Ok(Named {
         name,
         from,
         pr: n,
         head: oid,
+        release,
     })
 }
 
