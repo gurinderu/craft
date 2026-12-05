@@ -13,6 +13,8 @@ use crate::unfinished::tests::{rows, store_of};
 struct Real<'a> {
     inner: Fake,
     store: &'a Path,
+    /// The plugin root the driver files through, as `craft review run` names it.
+    root: Option<PathBuf>,
 }
 
 impl Protocol for Real<'_> {
@@ -27,7 +29,7 @@ impl Protocol for Real<'_> {
     }
     fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
         crate::recover::review_ending(
-            &crate::run::protocol::review_told(None, run, seen),
+            &crate::run::protocol::review_told(self.root.as_deref(), run, seen),
             &store_of(self.store),
         )
     }
@@ -114,6 +116,7 @@ async fn a_lost_review_resume_is_recovered_its_stop_filed_once_and_marked() {
         let real = Real {
             inner: bench.fake(vec![Spec("a", "do a", None)]),
             store: store.path(),
+            root: None,
         };
         let a = bench.drive_from(&real, Some(&run)).await;
         assert!(!a.finished, "{landed}: {}", a.text);
@@ -153,6 +156,7 @@ async fn a_lost_submit_of_a_review_the_binary_finished_ends_on_its_step_its_reco
     let real = Real {
         inner: bench.fake(vec![Spec("a", "do a", None)]),
         store: store.path(),
+        root: None,
     };
     let a = bench.drive(&real).await;
     assert!(a.finished, "{}", a.text);
@@ -182,6 +186,7 @@ async fn a_lost_submit_of_a_review_finished_with_no_step_kept_is_unrecorded() {
     let real = Real {
         inner: bench.fake(vec![Spec("a", "do a", None)]),
         store: store.path(),
+        root: None,
     };
     let a = bench.drive(&real).await;
     assert!(!a.finished, "{}", a.text);
@@ -195,4 +200,34 @@ async fn a_lost_submit_of_a_review_finished_with_no_step_kept_is_unrecorded() {
     );
     assert!(rows(store.path()).is_empty(), "nothing filed");
     assert!(!craft_step::recovered::marked(&run), "nothing marked");
+}
+
+#[tokio::test]
+async fn a_finished_review_refiled_after_a_lost_submit_is_filed_through_the_driver_s_plugin_root() {
+    let bench = Bench::new(HostKind::Codex);
+    let (repo, store, root) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    std::fs::create_dir_all(root.path().join(".claude-plugin")).unwrap();
+    std::fs::write(root.path().join(".claude-plugin/plugin.json"), "{}").unwrap();
+    let run = bench.path("run");
+    finished_unfiled(&run, repo.path());
+    let real = Real {
+        inner: bench.fake(vec![Spec("a", "do a", None)]),
+        store: store.path(),
+        root: Some(root.path().to_path_buf()),
+    };
+    let a = bench.drive(&real).await;
+    assert!(a.finished, "{}", a.text);
+    assert_eq!(rows(store.path()).len(), 1);
+    // The run, started knowing no root, is filed through the one its driver names from now on.
+    let filing: Value =
+        serde_json::from_str(&std::fs::read_to_string(run.join("filing.json")).unwrap()).unwrap();
+    assert_eq!(
+        filing["ctx"]["root"],
+        json!(root.path().display().to_string()),
+        "{filing}"
+    );
 }

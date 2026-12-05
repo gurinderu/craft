@@ -52,8 +52,18 @@ async fn a_resume_of_no_run_is_answered_no_such_run<L: Lifecycle>() {
     }
 }
 
-/// The path a resume names, as `at` lays it under `bench`; the unsearchable parent, to search again.
-fn laid(bench: &Bench, at: At) -> (PathBuf, Option<PathBuf>) {
+/// An unsearchable directory, searchable again when dropped — even when its test fails, so the
+/// temporary directory holding it can be removed.
+struct Shut(PathBuf);
+
+impl Drop for Shut {
+    fn drop(&mut self) {
+        searchable(&self.0, true);
+    }
+}
+
+/// The path a resume names, as `at` lays it under `bench`; the unsearchable parent, shut.
+fn laid(bench: &Bench, at: At) -> (PathBuf, Option<Shut>) {
     match at {
         At::Nothing => (bench.path("absent"), None),
         At::File => {
@@ -66,7 +76,7 @@ fn laid(bench: &Bench, at: At) -> (PathBuf, Option<PathBuf>) {
             let run = parent.join("run");
             std::fs::create_dir_all(&run).unwrap();
             searchable(&parent, false);
-            (run, Some(parent))
+            (run, Some(Shut(parent)))
         }
     }
 }
@@ -110,11 +120,8 @@ async fn a_resume_of_no_run_directory<L: Lifecycle>(at: At) {
         recovered: std::cell::Cell::new(false),
         life: PhantomData,
     };
-    let (absent, shut) = laid(&bench, at);
+    let (absent, _shut) = laid(&bench, at);
     let a = bench.drive_from(&f, Some(&absent)).await;
-    if let Some(parent) = shut {
-        searchable(&parent, true);
-    }
     let name = L::NAME;
     assert!(!a.finished, "{name}: {}", a.text);
     let said = format!(
