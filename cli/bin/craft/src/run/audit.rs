@@ -194,8 +194,8 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         },
         again: &again,
     };
-    let answer = super::ending::drive(&driver, p.resume.as_deref(), false).await;
-    let code = (*stop.borrow()).unwrap_or(u8::from(!answer.finished));
+    let (answer, busy) = super::ending::drive_ended(&driver, p.resume.as_deref(), false).await;
+    let code = super::exit_of(*stop.borrow(), &answer, busy);
     // The audit ends as the review and the triage do: the last event joins the queue with the rest,
     // and the exit waits for what was offered (realm @nick/craft, node #690).
     super::ended(

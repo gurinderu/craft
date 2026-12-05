@@ -196,6 +196,21 @@ test('an audit that exited non-zero is headed INCOMPLETE; a stopped one is title
   assert.deepEqual(argvOf(argv).slice(6), ['--run', '/r'])
 })
 
+test('an audit or a triage whose run another process held is titled busy and told to try again', async () => {
+  const held = 'audit could not resume: another process holds the run in /r; nothing was taken, filed or marked — try again once that process lets the run go.'
+  binary([{ ...AUDITED, verdict: null, report: null, exit_code: 75 }], held, 75)
+  const audit = await tools['craft_audit']?.['execute']('id', { run: '/r' }, undefined, undefined, CTX)
+  assert.equal(audit.details.end, 'busy')
+  assert.ok(
+    audit.content[0].text.startsWith("⚠️ BUSY — another process holds this audit's run: `craft audit run` exited 75 and took nothing of it; try again"),
+    audit.content[0].text,
+  )
+  assert.equal(tools['craft_audit']?.['renderResult'](audit, { isPartial: false, expanded: false }, THEME).text.split('\n')[0], '<warning>*craft audit: busy*')
+  binary([{ ...PLAN, plan_file: null, summary: null, exit_code: 75 }], held.replace('audit', 'triage'), 75)
+  const triage = await tools['craft_triage']?.['execute']('id', { run: '/r' }, undefined, undefined, CTX)
+  assert.equal(triage.details.end, 'busy')
+})
+
 test('a parameter the tool does not name, or a switch neither true nor false, is refused before the binary runs', async () => {
   const cases = /** @type {[string, Record<string, unknown>, RegExp][]} */ ([
     ['craft_audit', { bogus: 'x' }, /^`bogus` refused: no `craft audit run` argument of that name\. Nothing ran\.$/],

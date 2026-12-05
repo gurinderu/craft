@@ -321,3 +321,99 @@ fn the_claude_code_driver_s_submit_on_a_run_another_holds_is_busy_before_it_take
     }
     drop(other);
 }
+
+#[test]
+fn a_run_command_exits_75_for_a_run_another_holds_and_as_before_otherwise() {
+    let answer = |finished| Answer {
+        text: String::new(),
+        finished,
+        step: None,
+        run: None,
+    };
+    assert_eq!(crate::run::exit_of(None, &answer(false), true), BUSY_EXIT);
+    assert_eq!(crate::run::exit_of(None, &answer(false), false), 1);
+    assert_eq!(crate::run::exit_of(None, &answer(true), false), 0);
+    assert_eq!(
+        crate::run::exit_of(Some(143), &answer(false), true),
+        143,
+        "a signal's own exit"
+    );
+}
+
+/// Each kind's loop says it ended busy when another process held the run, so its run command exits
+/// 75; any other ending is not busy.
+async fn the_loop_says_it_ended_busy<L: Lifecycle>() {
+    for resume in [false, true] {
+        let bench = Bench::new(HostKind::Codex);
+        let f = Held::<L> {
+            inner: bench.fake(vec![Spec("a", "do a", None)]),
+            recovered: std::cell::Cell::new(false),
+            life: PhantomData,
+        };
+        let run = bench.path("run");
+        let (_, busy) = bench
+            .drive_ended_from(&f, resume.then_some(run.as_path()), false)
+            .await;
+        assert!(busy, "{} {resume}", L::NAME);
+    }
+    let bench = Bench::new(HostKind::Codex);
+    let (a, busy) = bench
+        .drive_ended_from(&bench.fake(vec![Spec("a", "do a", None)]), None, false)
+        .await;
+    assert!(a.finished && !busy, "{}", a.text);
+}
+
+#[tokio::test]
+async fn a_review_loop_says_it_ended_busy() {
+    the_loop_says_it_ended_busy::<crate::run::protocol::Review>().await;
+}
+
+#[tokio::test]
+async fn a_triage_loop_says_it_ended_busy() {
+    the_loop_says_it_ended_busy::<crate::run::triage::Triage>().await;
+}
+
+#[tokio::test]
+async fn an_audit_loop_says_it_ended_busy() {
+    the_loop_says_it_ended_busy::<crate::run::audit::Audit>().await;
+}
+
+/// [`Fake`], its publication on a run another process holds.
+struct Publishing(Fake);
+
+impl Protocol for Publishing {
+    type Life = crate::run::protocol::Review;
+
+    fn start(&self, cancel: &Cancel) -> Result<Value> {
+        self.0.start(cancel)
+    }
+    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+        self.0.submit(run, said)
+    }
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+        self.0.recover(run, seen)
+    }
+    fn comment(&self, run: &Path) -> Result<Value> {
+        Err(busy(run))
+    }
+    fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        self.0.unfinished(run, not_run)
+    }
+}
+
+#[tokio::test]
+async fn a_publication_on_a_run_another_holds_posted_nothing_and_ends_busy() {
+    let bench = Bench::new(HostKind::Codex);
+    let run = bench.path("run");
+    let f = Publishing(bench.fake(vec![Spec("a", "do a", None)]));
+    let (a, busy) = bench.drive_ended_from(&f, Some(&run), true).await;
+    assert!(busy && !a.finished, "{}", a.text);
+    assert!(
+        a.text.contains(&format!(
+            "the publication of {} could not take its step: another process holds the run (",
+            run.display()
+        )) && a.text.contains("nothing was posted — try again"),
+        "{}",
+        a.text
+    );
+}

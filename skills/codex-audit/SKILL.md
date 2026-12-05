@@ -88,7 +88,8 @@ report from its file (beside it: `unread.txt`, `unverified.md`). It exits 0 only
 read every file and judged every finding at Medium or above, or ended Block on a red gate before
 any lens; an INCOMPLETE, stopped or unfinished audit exits non-zero — still its answer: say it is
 not a clean audit, and go on with it by `--run`. It exits 2 when it refused its arguments and ran
-nothing.
+nothing, and 75 when another process held the run, so nothing of it was taken: run the same resume
+again once that process is done.
 
 To work its findings, load `craft:addressing-findings` and hand it `report.md` as the triage's
 report (`craft:codex-triage`, its report source); there is no PR, so no PR source and no PR fork

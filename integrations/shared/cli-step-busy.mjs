@@ -5,8 +5,8 @@
 import { isObject } from './cli-review-step.mjs'
 import { harnessRefusal } from './cli-review-refusal.mjs'
 
-/** The exit of a step another process held the run from (`EX_TEMPFAIL`). */
-const BUSY_EXIT = 75
+/** The exit of a step another process held the run from (`EX_TEMPFAIL`), a run command's too. */
+export const BUSY_EXIT = 75
 
 /** @typedef {{ run: string, why: string }} Busy  the run another process holds, and why the step could not take it */
 

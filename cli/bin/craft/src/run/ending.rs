@@ -76,21 +76,24 @@ fn with_notes(answer: &str, notes: &[String]) -> String {
     parts.join("\n\n")
 }
 
-/// The review: a finished run published on its PR, or the step loop to its end.
-pub(crate) async fn drive<P: Protocol>(
+/// The review: a finished run published on its PR, or the step loop to its end — its answer, and
+/// whether another process held the run so its step never ran, which a run command exits
+/// [`super::BUSY_EXIT`] for, as a step command does, for its caller to try again.
+pub(crate) async fn drive_ended<P: Protocol>(
     d: &Driver<'_, P>,
     resume: Option<&Path>,
     comment: bool,
-) -> Answer {
+) -> (Answer, bool) {
     if let (Some(run), true) = (resume, comment) {
         return publish_after(d, run);
     }
     let mut r = Running::default();
     let ending = steps(d, resume, &mut r).await;
-    P::Life::ended(d, ending, &mut r)
+    let busy = matches!(ending, Ending::Busy(_));
+    (P::Life::ended(d, ending, &mut r), busy)
 }
 
-fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> Answer {
+fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> (Answer, bool) {
     let stopped = |why: String| Answer {
         text: stopped_answer(&why),
         finished: false,
@@ -98,21 +101,37 @@ fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> Answer {
         run: Some(run.display().to_string()),
     };
     match d.proto.comment(run) {
-        Err(e) => stopped(format!(
-            "the publication of {} did not finish: {e:#}",
-            run.display()
-        )),
-        Ok(step) if !is_done(&step) => stopped("the binary answered with no finished run".into()),
+        Err(e) if e.is::<super::lock::Busy>() => (
+            stopped(format!(
+                "the publication of {} could not take its step: another process holds the run ({e:#}); nothing was posted — try again once that process lets the run go",
+                run.display()
+            )),
+            true,
+        ),
+        Err(e) => (
+            stopped(format!(
+                "the publication of {} did not finish: {e:#}",
+                run.display()
+            )),
+            false,
+        ),
+        Ok(step) if !is_done(&step) => (
+            stopped("the binary answered with no finished run".into()),
+            false,
+        ),
         Ok(step) => {
             let mut r = Running::default();
             r.lost.heard(&step, &|l| d.log(l));
             let again = (d.again)(text(&step, "run"));
-            Answer {
-                text: with_notes(&finished_answer(&step, &again), &[r.lost.section()]),
-                finished: true,
-                run: Some(run.display().to_string()),
-                step: Some(step),
-            }
+            (
+                Answer {
+                    text: with_notes(&finished_answer(&step, &again), &[r.lost.section()]),
+                    finished: true,
+                    run: Some(run.display().to_string()),
+                    step: Some(step),
+                },
+                false,
+            )
         }
     }
 }

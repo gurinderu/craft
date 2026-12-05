@@ -121,6 +121,18 @@ test('an audit that left files unread keeps its verdict out of the title and is 
   assert.match(answer.output, /To read what it left: the `audit` tool again with `run` set to `\/r` alone\.$/)
 })
 
+test('an audit whose run another process held is titled busy and told to try again, never finished', async () => {
+  const held = 'audit could not resume: another process holds the run in /r; nothing was taken, filed or marked — try again once that process lets the run go.'
+  binary({ ...DONE, verdict: null, report: null, exit_code: 75 }, held, 75)
+  const answer = await audit().run(fakeHost(), { run: '/r' }, {})
+  assert.ok(typeof answer === 'object')
+  assert.equal(answer.title, 'craft audit: busy')
+  assert.ok(
+    answer.output.startsWith("⚠️ BUSY — another process holds this audit's run: `craft audit run` exited 75 and took nothing of it; try again"),
+    answer.output,
+  )
+})
+
 test('a stopped audit is titled stopped, and a resume passes only its run directory', async () => {
   const dir = binary({ ...DONE, verdict: null, report: null, stopped: { kind: 'usage_limit' }, exit_code: 1 }, 'Audit stopped: the usage limit.', 1)
   const answer = await audit().run(fakeHost(), { run: '/r' }, {})

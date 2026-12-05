@@ -307,12 +307,24 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         },
         again: &again,
     };
-    let answer = ending::drive(&driver, args.run.as_deref().map(Path::new), comment).await;
-    let code = (*stop.borrow()).unwrap_or(u8::from(!answer.finished));
+    let (answer, busy) =
+        ending::drive_ended(&driver, args.run.as_deref().map(Path::new), comment).await;
+    let code = exit_of(*stop.borrow(), &answer, busy);
     ended(
         &sink,
         &answer.text,
         Event::result(answer.step.as_ref(), answer.run, code),
         code,
     )
+}
+
+/// A run command's exit: the stopping signal's, when one stopped it; [`BUSY_EXIT`] when another
+/// process held the run so its step never ran, as a step command exits for its caller to try
+/// again; else 1 for a run not finished whole, 0 for one that was.
+pub(crate) fn exit_of(stopped: Option<u8>, answer: &ending::Answer, busy: bool) -> u8 {
+    stopped.unwrap_or(if busy {
+        BUSY_EXIT
+    } else {
+        u8::from(!answer.finished)
+    })
 }
