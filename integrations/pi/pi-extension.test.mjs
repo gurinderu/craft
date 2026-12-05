@@ -85,6 +85,14 @@ test('the extension registers the review, the triage and the audit, each refusin
   }
 })
 
+test('`recall` "false" is for a new run only, whatever the store', () => {
+  for (const name of ['craft_triage', 'craft_audit']) {
+    const recall = tools[name]?.['parameters'].properties.recall?.description ?? ''
+    assert.match(recall, /always "false" on a new run, beside the records this session recalled; never on a resume \(`run`\)\./, name)
+    assert.doesNotMatch(recall, /\(an MCP memory store\)/, name)
+  }
+})
+
 test("the triage's recall arguments are `craft triage run`'s --no-recall and --recall-degraded=<why>", async () => {
   const argv = binary(EVENTS, ANSWER)
   const params = { pr: '12', recall: 'false', 'prior-decisions': '/p.json', 'recall-degraded': 'store down' }

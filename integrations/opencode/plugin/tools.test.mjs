@@ -204,7 +204,7 @@ test("the audit's description always takes the session's recalled memory, in its
   assert.match(d, /if that recall failed or was cut short, also pass `recall-degraded` \(why, in a few words\)/)
   assert.doesNotMatch(
     d,
-    /not MCP|If its memory backend is an MCP store|if the project's memory store is an MCP store|otherwise pass no memory arguments|pass no memory arguments: the run recalls for itself/,
+    /not MCP|If its memory backend is an MCP store|if the project's memory store is an MCP store|otherwise pass no memory arguments|pass no memory arguments: the run recalls for itself/i,
   )
   assert.match(d, /On a resume \(`run`\) pass no memory arguments\./)
 })
