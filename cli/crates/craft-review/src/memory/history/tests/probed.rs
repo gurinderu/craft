@@ -94,17 +94,17 @@ fn only_a_tag_lookup_that_timed_out_gives_the_tags_up() {
 
 #[test]
 fn the_merge_the_scope_check_found_is_not_looked_up_again() {
-    let h = probed(&|args: &[&str]| {
-        assert!(
-            !args.contains(&"--first-parent"),
-            "looked up again: {args:?}"
-        );
-        if args.first() == Some(&"tag") {
-            Probe::Said(String::new())
-        } else {
-            Probe::Said("2026-05-02".into())
-        }
-    });
+    let (t, merge) = merged_repo();
+    let d = linked("owner/repo", 5);
+    let checked = Repo::new(t.path());
+    let scope = scope_check_in(&checked, &[&d], "2026-06-01");
+    // Only the merge's own commit is dated and has its tags listed: a swapped merge reads nothing.
+    let run = |args: &[&str]| match args {
+        ["log", "-1", "--format=%cs", c] if *c == merge => Probe::Said("2026-05-02".into()),
+        ["tag", "--contains", c, ..] if *c == merge => Probe::Said(String::new()),
+        _ => Probe::Failed,
+    };
+    let h = of(&checked, &d, &scope, false, &run);
     assert!(
         h.known && h.line.contains("PR #5 merged 2026-05-02"),
         "{h:?}"
