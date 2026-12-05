@@ -238,13 +238,39 @@ fn the_index_read_takes_the_mark_and_pr_and_reads_old_lines_as_before() {
     let mut odd = review("2026-11-01T12-00-00Z", KEY, V);
     odd["pr"] = serde_json::json!("41");
     odd["release"] = serde_json::json!("true");
+    let at = |ts: &str, pr: serde_json::Value| {
+        let mut r = review(ts, KEY, V);
+        r["pr"] = pr;
+        r
+    };
     index(
         &store,
-        &[review("2026-11-01T10-00-00Z", KEY, V), marked, odd],
+        &[
+            review("2026-11-01T10-00-00Z", KEY, V),
+            marked,
+            odd,
+            at("2026-11-01T13-00-00Z", serde_json::json!(41.5)),
+            at("2026-11-01T14-00-00Z", serde_json::json!(1e20)),
+            at("2026-11-01T15-00-00Z", serde_json::json!(0)),
+            at("2026-11-01T16-00-00Z", serde_json::json!(1)),
+        ],
     );
     let since = read(&store, KEY, V);
     let got: Vec<(bool, Option<u64>)> = since.runs.iter().map(|r| (r.release, r.pr)).collect();
-    assert_eq!(got, [(false, None), (true, Some(41)), (false, None)]);
+    let none = (false, None);
+    assert_eq!(
+        got,
+        [
+            none,
+            (true, Some(41)),
+            none,
+            none,
+            none,
+            none,
+            (false, Some(1))
+        ],
+        "an old line, a marked one, then odd numbers: a string, a fraction, past 2^53, 0, and 1"
+    );
 }
 
 #[test]
