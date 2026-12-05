@@ -174,6 +174,13 @@ fn a_review_resume_that_opened_a_segment_before_its_refusal_is_recovered() {
             && stdout.contains("HEAD moved since this run stopped"),
         "{stdout}"
     );
+    // What the resume's re-filing lost is said before the step's own refusal.
+    assert!(
+        stdout.contains(
+            "the step failed, and the run's telemetry: the record of a stopped part of this run — "
+        ),
+        "{stdout}"
+    );
     assert!(!stdout.contains("review could not resume"), "{stdout}");
     assert_eq!(incomplete(tmp.path()).len(), 1, "{stdout}");
     assert!(craft_step::recovered::marked(&run), "marked");

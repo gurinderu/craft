@@ -109,7 +109,10 @@ fn existing_runs_and_paths_that_cannot_be_created_exit_1_not_argument_refusal() 
     assert!(first.status.success(), "{first:?}");
     failure(
         &triage_start(&["--report", "/r.md"], home, &run, home),
-        "holds a triage already",
+        &format!(
+            "{} holds a triage already: resume it with `--run`, or start this one in another directory",
+            run.display()
+        ),
     );
     let file = home.join("file");
     std::fs::write(&file, "not a directory").unwrap();

@@ -97,11 +97,22 @@ fn nothing_observed_sets_nothing_aside_and_unreadable_observations_set_a_note_as
             .is_empty()
     );
     assert!(asides(d.path()).is_empty());
-    let wrote = set_aside(d.path(), Some("{not json"), &[]).unwrap();
-    assert_eq!(wrote.len(), 1);
+    let wrote = set_aside(d.path(), Some("{not json"), &["said by the host".into()]).unwrap();
+    assert_eq!(wrote.len(), 1, "one notes file, no observations: {wrote:?}");
+    assert!(
+        wrote[0].to_string_lossy().contains("host-degraded.aside-"),
+        "{wrote:?}"
+    );
     noted::snapshot(d.path());
     let kept = noted::kept(d.path());
-    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(
+        kept[0].starts_with(
+            "the observations the driver sent of this round's tasks could not be read ("
+        ),
+        "{kept:?}"
+    );
+    assert_eq!(kept[1], "said by the host");
 }
 
 /// A round set aside that no driver's submit takes — the native driver resumed the run — still

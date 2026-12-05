@@ -102,6 +102,19 @@ for (const [kind, engine, args, script, t, bin] of KINDS)
     assert.ok(run.report.includes("This round's observations were set aside in the run for its resume."), run.report)
   })
 
+test("an aside step whose output is not the binary's {run, aside} is said as not set aside", async () => {
+  const [, engine, args, script, t] = KINDS[2]
+  for (const [stdout, said] of [
+    [JSON.stringify({ run: RUN, kept: [] }), `its answer was not the binary's {run, aside}: ${JSON.stringify(JSON.stringify({ run: RUN, kept: [] }))}`],
+    [JSON.stringify({ run: RUN, aside: [1] }), "its answer was not the binary's {run, aside}"],
+    ['not json', "its answer was not the binary's {run, aside}"],
+  ]) {
+    const run = await busyRound(engine, args, script, t(), { exitCode: 0, stderr: '', stdout })
+    assert.ok(run.report.includes(`This round's observations could not be set aside in the run (${said}`), run.report)
+    assert.ok(!run.report.includes('were set aside'), run.report)
+  }
+})
+
 test('an aside step that failed is said in the busy answer, its why with it', async () => {
   const [, engine, args, script, t] = KINDS[1]
   const failed = { exitCode: 1, stdout: '', stderr: 'craft: the run in /x is done: no note was kept\n' }
