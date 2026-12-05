@@ -287,9 +287,9 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
   OpenCode 1.x). Run the light re-review it names on a clean tree; or, when you have waived the re-review, repeat
   the command with `CRAFT_REREVIEW_WAIVED=1` in front of `gh`. It has the same switch as the role hooks:
   `CRAFT_ROLE_HOOK=0` turns it off for you, a `craft-role-hook: off` line in AGENTS.md or CLAUDE.md for the
-  repository. And in any repository where your reviews have piled up — 20 runs, the last 3 without a clean
-  verdict, or two weeks and 5 runs since the last retro — the session start offers `craft:retro`, at most once a
-  day; it never runs it for you, and `CRAFT_RETRO_HOOK=0` turns the offer off.
+  repository. And in any repository where a release's review has finished (a review of a release-please release
+  PR) or your reviews have piled up — 20 runs, the last 3 without a clean verdict, or two weeks and 5 runs since
+  the last retro — the session start offers `craft:retro`, at most once a day; it never runs it for you, and `CRAFT_RETRO_HOOK=0` turns the offer off.
 
 The full catalogue, what each hook says and when, how the workflows run and how the repository is laid out:
 [MAP.md](https://github.com/gurinderu/craft/blob/main/MAP.md). The run records the workflows write: [docs/observability.md](https://github.com/gurinderu/craft/blob/main/docs/observability.md). Working on

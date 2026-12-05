@@ -38,7 +38,8 @@ pub struct Lookup<'a> {
 /// The chain's branch, and where it came from or why there is none: `name` with `from` when a
 /// pull request named it, `None` with `why` when nothing did; neither said for a checked-out one.
 /// `pr` is the pull request under review: the one given, else the one that named `name`. `note`
-/// says a given PR's head went unchecked, gh asked but not telling.
+/// says a given PR's head went unchecked, gh asked but not telling. `release`: gh named that pull
+/// request a release-please release PR (realm @nick/craft, node #763).
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ChainBranch {
     pub name: Option<String>,
@@ -46,6 +47,7 @@ pub struct ChainBranch {
     pub why: Option<String>,
     pub pr: Option<u64>,
     pub note: Option<String>,
+    pub release: bool,
 }
 
 /// The branch `cwd`'s run is chained on.
@@ -128,13 +130,24 @@ fn chained(
         (Some(name), found) => ChainBranch {
             name: Some(name),
             pr,
+            release: found.as_ref().is_ok_and(|n| n.release),
             note: found.err().and_then(|why| note(&why)),
             ..ChainBranch::default()
         },
-        (None, Ok(Named { name, from, pr, .. })) => ChainBranch {
+        (
+            None,
+            Ok(Named {
+                name,
+                from,
+                pr,
+                release,
+                ..
+            }),
+        ) => ChainBranch {
             name: Some(name),
             from: Some(from),
             pr: Some(pr),
+            release,
             ..ChainBranch::default()
         },
         (None, Err(why)) => ChainBranch {

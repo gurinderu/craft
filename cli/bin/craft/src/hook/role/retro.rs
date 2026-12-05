@@ -3,12 +3,19 @@
 //! version since its last `retro` record, the retired rust-audit's per-crate slices aside — and said at most
 //! once a day per repository ([`super::retro_offered`]), so a retro, which spends tokens, is
 //! offered and never run unasked. Silenced by `CRAFT_RETRO_HOOK=0`, which craft's own task
-//! subprocesses carry. A release's full review offers none yet: its record does not say it is one.
+//! subprocesses carry. A finished review of a release-please release PR — its index line marked
+//! `release` — is an occasion of its own, read across craft versions: the release is reviewed by
+//! the craft installed before it, and the session start after the update runs the release's own
+//! (realm @nick/craft, node #763). The other occasions count the hook's own version alone, so an
+//! older engine's history is not mixed into the new one's (node #658).
 
-use std::path::Path;
+#[path = "retro_read.rs"]
+mod retro_read;
+#[path = "retro_text.rs"]
+mod retro_text;
 
-use craft_store::js::Obj;
-use craft_store::read::{self, Skipped};
+use retro_read::read;
+use retro_text::text;
 
 use super::{Ctx, iso, retro_offered};
 
@@ -21,24 +28,31 @@ const DAYS_MIN_RUNS: usize = 5;
 const DAY_MS: i64 = 86_400_000;
 
 /// Why the offer is made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Why {
+    /// A release's review finished: its run, with the pull request and craft version it names.
+    Release(Row),
     Runs,
     Unclean,
     Days(i64),
 }
 
-/// One review run of the version: its time and verdict, as the index spells them.
-#[derive(Debug, Clone, Default)]
+/// One review run: its time, verdict and craft version, as the index spells them, and the pull
+/// request it names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Row {
     pub ts: String,
     pub verdict: String,
+    pub pr: Option<u64>,
+    pub version: String,
 }
 
-/// The repository's review runs of the version since its last retro, oldest first.
+/// The repository's review runs since its last retro, oldest first: those of the version, and the
+/// release reviews of any version.
 #[derive(Debug, Default)]
 pub struct Since {
     pub runs: Vec<Row>,
+    pub releases: Vec<Row>,
     pub last_retro: Option<String>,
 }
 
@@ -50,6 +64,11 @@ fn unclean(verdict: &str) -> bool {
             .any(|w| v.contains(w))
 }
 
+/// A review that came to a verdict: not stopped short (INCOMPLETE) and not without one.
+fn finished(verdict: &str) -> bool {
+    !verdict.is_empty() && !verdict.to_lowercase().contains("incomplete")
+}
+
 /// The day number of a store stamp (`2026-11-27T23-11-13Z`).
 fn day_of(ts: &str) -> Option<i64> {
     iso::parse(ts.get(..10)?).map(|ms| ms.div_euclid(DAY_MS))
@@ -58,6 +77,10 @@ fn day_of(ts: &str) -> Option<i64> {
 /// Whether, and why, `since` calls for a retro on day `today`.
 #[must_use]
 pub fn decide(since: &Since, today: i64) -> Option<Why> {
+    let release = since.releases.iter().rev().find(|r| finished(&r.verdict));
+    if let Some(r) = release {
+        return Some(Why::Release(r.clone()));
+    }
     let n = since.runs.len();
     if n == 0 {
         return None;
@@ -75,47 +98,6 @@ pub fn decide(since: &Since, today: i64) -> Option<Why> {
         .or(since.runs.first().map(|r| r.ts.as_str()));
     let days = today - anchor.and_then(day_of)?;
     (days >= DAYS && n >= DAYS_MIN_RUNS).then_some(Why::Days(days))
-}
-
-/// The review runs of `version` that the store at `store` files under `key`, since its last retro.
-fn read(store: &Path, key: &str, version: &str) -> Since {
-    let mut runs = Vec::new();
-    let mut last_retro: Option<String> = None;
-    let text = |r: &Obj, k: &str| r.text_units(k).to_utf8().unwrap_or_default();
-    drop(read::index(store, &mut Skipped::default(), |_, r| {
-        if r.text_units("project") != key {
-            return;
-        }
-        let ts = text(&r, "ts");
-        if r.text_units("kind") == craft_store::retro::DONE_KIND {
-            last_retro = last_retro.take().max(Some(ts));
-        } else if ["review", "cli-review"].contains(&text(&r, "name").as_str())
-            && r.text_units("craftVersion") == version
-            && !r.get("nested").is_some_and(craft_store::js::Js::truthy)
-        {
-            let verdict = text(&r, "verdict");
-            runs.push(Row { ts, verdict });
-        }
-    }));
-    runs.retain(|r| last_retro.as_ref().is_none_or(|l| r.ts > *l));
-    runs.sort_by(|a, b| a.ts.cmp(&b.ts));
-    Since { runs, last_retro }
-}
-
-fn text(n: usize, version: &str, since: &Since, why: Why) -> String {
-    let from = if since.last_retro.is_some() {
-        "the last retro"
-    } else {
-        "the first of them"
-    };
-    let why = match why {
-        Why::Runs => String::new(),
-        Why::Unclean => format!(", the last {UNCLEAN} without a clean verdict"),
-        Why::Days(d) => format!(", {d} days ago"),
-    };
-    format!(
-        "craft: {n} review run(s) of craft {version} in this repository since {from}{why}. The craft:retro skill reads where their minutes and tokens went and what to change in the review profile; it spends tokens, so offer it to the user in one line and run it only if they agree. To silence this offer, set {SWITCH}=0."
-    )
 }
 
 /// The offer for the repository filed under `key`, at most once a day; `None` to stay silent.
