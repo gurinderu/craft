@@ -43,14 +43,16 @@ impl Graph<'_> {
 
 /// The batches of a unit-mode review, files in no unit kept on the directory slicing; empty — "do
 /// not slice" — with fewer owned files than [`UNIT_MIN_FILES`], or no unit and one directory slice.
+/// `owns` names the files of the profile's part, `elsewhere` those of another profile's part.
 #[must_use]
 pub fn batch_by_unit(
     files: &[String],
     g: &Graph<'_>,
     budget: u64,
     owns: &dyn Fn(&str) -> bool,
+    elsewhere: &dyn Fn(&str) -> bool,
 ) -> Vec<Slice> {
-    let (shared, owned) = riders(files, owns);
+    let (shared, owned) = riders(files, owns, elsewhere);
     if owned.len() < UNIT_MIN_FILES {
         return Vec::new();
     }
@@ -104,19 +106,23 @@ pub fn batch_by_unit(
     }
 }
 
-/// The changed files split as [`partition_owned`] splits them, but no data
-/// ([`crate::coverage::is_data`]) or project configuration ([`crate::coverage::is_project_config`])
-/// rides on a unit batch: the lenses of the profile that takes such a file — its whole-diff lenses
-/// among them — read it, and one the profile owns is partitioned like any other owned file (realm
-/// @nick/craft, node #891).
-fn riders(files: &[String], owns: &dyn Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
-    let off = |f: &String| {
-        is_shared(f) && (crate::coverage::is_data(f) || crate::coverage::is_project_config(f))
+/// The changed files split into those riding on every unit batch and those partitioned, as
+/// [`partition_owned`] splits them, but a shared file of data ([`crate::coverage::is_data`]) or
+/// project configuration ([`crate::coverage::is_project_config`]) that another profile's part holds
+/// (`elsewhere`) rides on none: that profile's lenses read it. One no profile takes rides as before,
+/// or no lens of the run would read it (realm @nick/craft, node #891).
+pub(super) fn riders(
+    files: &[String],
+    owns: &dyn Fn(&str) -> bool,
+    elsewhere: &dyn Fn(&str) -> bool,
+) -> (Vec<String>, Vec<String>) {
+    let off = |f: &&String| {
+        is_shared(f)
+            && (crate::coverage::is_data(f) || crate::coverage::is_project_config(f))
+            && elsewhere(f)
     };
-    let (apart, ride): (Vec<String>, Vec<String>) = files.iter().cloned().partition(off);
-    let (shared, mut owned) = partition_owned(&ride, owns);
-    owned.extend(apart.into_iter().filter(|f| owns(f)));
-    (shared, owned)
+    let ride: Vec<String> = files.iter().filter(|f| !off(f)).cloned().collect();
+    partition_owned(&ride, owns)
 }
 
 #[cfg(test)]

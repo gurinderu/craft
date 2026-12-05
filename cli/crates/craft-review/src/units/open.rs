@@ -37,8 +37,13 @@ pub fn open(
         // A profile owns the part coverage assigned it, never what its detection alone would take:
         // the general profile's covers every code file, the Rust and Nix ones' included.
         let owns = |f: &str| track.files.iter().any(|x| x == f);
+        let elsewhere = |f: &str| {
+            tracks
+                .iter()
+                .any(|t| t.profile != p.id && t.files.iter().any(|x| x == f))
+        };
         if asked {
-            match open_track(top, base, files, p, &owns) {
+            match open_track(top, base, files, p, &owns, &elsewhere) {
                 Ok(t) => {
                     units.tracks.push(t);
                     continue;
@@ -112,6 +117,7 @@ fn open_track(
     files: &[String],
     p: &Profile,
     owns: &dyn Fn(&str) -> bool,
+    elsewhere: &dyn Fn(&str) -> bool,
 ) -> Result<UnitTrack, String> {
     let Some(words) = &p.units else {
         return Err(format!(
@@ -139,9 +145,10 @@ fn open_track(
         packages: &packages,
         numstat: &numstat,
     };
-    let slices = batch_by_unit(files, &graph, BATCH_BUDGET, owns);
+    let slices = batch_by_unit(files, &graph, BATCH_BUDGET, owns, elsewhere);
     if slices.is_empty() {
-        let owned = dirs::partition_owned(files, owns).1.len();
+        // Counted as the batching counted them.
+        let owned = super::batch::riders(files, owns, elsewhere).1.len();
         return Err(format!("skipped, change too small to slice: {owned} files"));
     }
     Ok(UnitTrack {

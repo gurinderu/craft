@@ -552,3 +552,31 @@ fn unit_mode_weighs_a_path_with_a_double_quote_by_its_edit() {
 fn unit_mode_weighs_a_path_with_a_backslash_by_its_edit() {
     batches_with_b_named(|i| format!("back\\slash{i}.rs"));
 }
+
+/// Data another profile's part holds rides on no unit batch, as that profile's lenses read it; a
+/// toolchain file no profile takes still rides on every one (realm @nick/craft, node #891).
+#[test]
+fn unit_batches_carry_no_data_another_profile_reads_and_keep_what_no_profile_takes() {
+    let dir = workspace(7, 120);
+    let d = dir.path();
+    std::fs::create_dir_all(d.join("content")).unwrap();
+    std::fs::write(d.join("content/cases.json"), "{\"a\": 1}\n").unwrap();
+    std::fs::write(d.join("rust-toolchain.toml"), "[toolchain]\n").unwrap();
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "chore: data and toolchain"]);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&unit_opts(d, out.path())).unwrap();
+    let state = craft_review::state::load(&out.path().join("run")).unwrap();
+    let general = state
+        .tracks
+        .iter()
+        .find(|t| t.profile == "general")
+        .unwrap();
+    assert!(general.files.contains(&"content/cases.json".to_owned()));
+    let slices = state.units.slices("rust");
+    assert_eq!(slices.len(), 2, "{slices:?}");
+    for s in slices {
+        assert!(!s.files.contains(&"content/cases.json".to_owned()), "{s:?}");
+        assert!(s.files.contains(&"rust-toolchain.toml".to_owned()), "{s:?}");
+    }
+}
