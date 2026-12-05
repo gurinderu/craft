@@ -7,8 +7,13 @@ use std::marker::PhantomData;
 use craft_step::handoff::HandoffError;
 
 use super::*;
-use crate::run::lock::{Busy, not_held};
+use crate::run::lock::{Busy, Waiting, locked, not_held, submitting};
 use crate::run::protocol::Lifecycle;
+use crate::unfinished::Kind;
+use crate::unfinished::tests::{rows, store_of};
+
+/// How long the steps of these tests wait for another holder of the run's lock.
+const SHORT: Duration = Duration::from_millis(100);
 
 /// The run's lock in `run` held by another past the wait, as the lock says it.
 fn busy(run: &Path) -> anyhow::Error {
@@ -143,4 +148,84 @@ async fn a_triage_another_process_holds_is_tried_again_not_recovered() {
 #[tokio::test]
 async fn an_audit_another_process_holds_is_tried_again_not_recovered() {
     a_held_run_is_tried_again_not_recovered::<crate::run::audit::Audit>().await;
+}
+
+#[test]
+fn a_lock_another_holds_past_the_wait_fails_the_step_as_busy_before_it_runs() {
+    let run = tempfile::tempdir().unwrap();
+    // Another open handle on the run's lock file holds it.
+    let other = craft_step::claude::lock::hold(run.path()).unwrap();
+    let _short = Waiting::at_most(SHORT);
+    let e = locked(run.path(), || -> Result<()> {
+        panic!("a step another holds the run from never runs")
+    })
+    .unwrap_err();
+    assert!(e.is::<Busy>(), "{e:#}");
+    assert!(
+        format!("{e:#}").ends_with("another step held it for over 1s"),
+        "{e:#}"
+    );
+    drop(other);
+    locked(run.path(), || Ok(())).expect("taken once the other lets go");
+}
+
+/// A triage's steps through the native driver's own lock: a submit holds it ([`submitting`]) as
+/// the triage's driver's does, its step never asked for, and nothing recovers the run.
+struct Locked<'a> {
+    inner: Fake,
+    store: &'a Path,
+    recovered: std::cell::Cell<bool>,
+}
+
+impl Protocol for Locked<'_> {
+    type Life = crate::run::triage::Triage;
+
+    fn start(&self, cancel: &Cancel) -> Result<Value> {
+        self.inner.start(cancel)
+    }
+    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+        let w = store_of(self.store);
+        submitting(run, said.resume, (Kind::Triage, &w), || -> Result<Value> {
+            panic!("a submit another holds the run from never runs")
+        })
+    }
+    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+        self.recovered.set(true);
+        bail!("a run another process holds is not recovered")
+    }
+    fn comment(&self, _: &Path) -> Result<Value> {
+        bail!("not asked")
+    }
+    fn unfinished(&self, _: &Path, _: &[&str]) -> Option<Vec<String>> {
+        panic!("no review fallback for a triage")
+    }
+}
+
+#[tokio::test]
+async fn a_triage_whose_run_another_holds_past_the_wait_ends_busy_through_the_real_lock() {
+    let bench = Bench::new(HostKind::Codex);
+    let store = tempfile::tempdir().unwrap();
+    let run = bench.path("run");
+    let f = Locked {
+        inner: bench.fake(vec![Spec("a", "do a", None)]),
+        store: store.path(),
+        recovered: std::cell::Cell::new(false),
+    };
+    let other = craft_step::claude::lock::hold(&run).unwrap();
+    let _short = Waiting::at_most(SHORT);
+    let a = bench.drive(&f).await;
+    drop(other);
+    assert!(!a.finished, "{}", a.text);
+    for said in [
+        format!(
+            "triage could not submit its round: another process holds the run in {} (taking the run's lock in ",
+            run.display()
+        ),
+        crate::run::stepped::BUSY.to_owned(),
+    ] {
+        assert!(a.text.contains(&said), "{said}: {}", a.text);
+    }
+    assert!(!f.recovered.get(), "no recovery is asked");
+    assert!(rows(store.path()).is_empty(), "nothing filed");
+    assert!(!craft_step::recovered::marked(&run), "not marked");
 }

@@ -69,6 +69,41 @@ impl std::error::Error for Busy {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A shorter wait for the steps this test thread runs ([`Waiting`]).
+    static WAIT: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// How long a step waits for another holder of the run's lock: the lock's own bound, which a test
+/// on this thread may shorten ([`Waiting`]).
+fn wait() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(w) = WAIT.with(std::cell::Cell::get) {
+        return w;
+    }
+    craft_step::claude::lock::TIMEOUT
+}
+
+/// The steps this test thread runs wait at most its wait for another holder, until it is dropped.
+#[cfg(test)]
+pub(crate) struct Waiting;
+
+#[cfg(test)]
+impl Waiting {
+    pub(crate) fn at_most(wait: std::time::Duration) -> Self {
+        WAIT.with(|w| w.set(Some(wait)));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        WAIT.with(|w| w.set(None));
+    }
+}
+
 /// Why the run's lock in `run` was not had: [`Busy`] when another held it past the wait, else the
 /// lock's own failure.
 pub(crate) fn not_held(run: &Path, e: HandoffError) -> anyhow::Error {
@@ -83,7 +118,7 @@ pub(crate) fn not_held(run: &Path, e: HandoffError) -> anyhow::Error {
 }
 
 fn holding<T>(run: &Path, step: impl FnOnce(&Held) -> Result<T>) -> Result<T> {
-    let held = craft_step::claude::lock::hold(run).map_err(|e| not_held(run, e))?;
+    let held = craft_step::claude::lock::hold_within(run, wait()).map_err(|e| not_held(run, e))?;
     #[cfg(test)]
     super::locked_tests::seen(run);
     let stepped = step(&held);
