@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::*;
 use crate::Usage;
+use crate::pace::BACKOFF_BASE;
 
 /// A provider that refuses a request of a model while more than its cap of that model are in
 /// flight (each other request takes `work`), says `hint` seconds when it refuses, and with `once`
@@ -21,6 +22,8 @@ struct Provider {
     peak: AtomicUsize,
     /// The most requests in flight at once, over every model.
     peak_all: AtomicUsize,
+    /// Each request's label and when it was asked, in the order asked.
+    asked: std::sync::Mutex<Vec<(String, Instant)>>,
     busy: AtomicUsize,
     refusals: AtomicUsize,
 }
@@ -41,6 +44,7 @@ impl Provider {
             peak: AtomicUsize::new(0),
             peak_all: AtomicUsize::new(0),
             busy: AtomicUsize::new(0),
+            asked: std::sync::Mutex::default(),
             refusals: AtomicUsize::new(0),
         }
     }
@@ -57,6 +61,10 @@ impl Provider {
 impl AgentBackend for Provider {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
         let model = request.model.clone().unwrap_or_default();
+        self.asked
+            .lock()
+            .unwrap()
+            .push((request.label.clone(), Instant::now()));
         let now = self.enter(&model, 1);
         let cap = self.caps.get(&model).copied().unwrap_or(usize::MAX);
         let scripted = self.script.lock().unwrap().pop_front();
@@ -289,6 +297,30 @@ async fn each_model_is_paced_in_its_own_lane() {
         "{moved:?}"
     );
     assert_eq!(pace.width("fast"), 8);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_of_another_model_starts_past_a_held_one_queued_before_it() {
+    // Four slow requests fill the ceiling; three are refused and held, queued again ahead of the
+    // fast one, which must start as soon as there is room, not when the slow lane's hold ends.
+    let provider = Arc::new(Provider::models(&[("slow", 1), ("fast", 99)]));
+    let requests = (0..4)
+        .map(|i| req(format!("s{i}"), Some("slow")))
+        .chain([req("f0".into(), Some("fast"))])
+        .collect();
+    let began = Instant::now();
+    let (batch, _) = paced(&provider, requests, &mut pace(4), std::future::pending()).await;
+    assert!(complete(batch).iter().all(Result::is_ok));
+    let asked = provider.asked.lock().unwrap().clone();
+    let fast = asked
+        .iter()
+        .find(|(l, _)| l == "f0")
+        .map(|(_, at)| *at - began);
+    // The slow lane is held for its first backoff, a second unjittered.
+    assert!(
+        fast.is_some_and(|at| at < BACKOFF_BASE / 2),
+        "{fast:?} {asked:?}"
+    );
 }
 
 #[tokio::test(start_paused = true)]
