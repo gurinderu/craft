@@ -126,7 +126,6 @@ fn whole(outcome: &Result<AgentReply, AgentError>) -> String {
             errors,
             ..
         }) => format!("{}\n{stderr}\n{stdout}", errors.join("\n")),
-        Err(AgentError::NoAnswer { stderr, stdout }) => format!("{stderr}\n{stdout}"),
         Err(AgentError::Failed { subtype }) => subtype.clone(),
         _ => String::new(),
     }

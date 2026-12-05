@@ -190,6 +190,12 @@ fn the_usage_limit_a_missing_login_and_an_answer_are_no_refusal() {
                 &[],
             ),
         ),
+        (
+            OpenCode,
+            failed(
+                "the child session failed (APIError): rate limit hit. You've hit your usage limit · resets 5pm",
+            ),
+        ),
         (Pi, quit("boom", "", &[])),
         (Pi, quit("error at line 429 of main.rs", "", &[])),
         (Pi, Err(AgentError::TimedOut(Duration::from_secs(1)))),
