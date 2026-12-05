@@ -390,7 +390,7 @@
     "query": "(In a Codex CLI session with the craft plugin) The review report is at /tmp/review.md and PR 42 has review comments too. Triage them into a fix plan.",
     "expected_behavior": [
       "Selects addressing-findings for the loop and codex-triage for its triage step: fetches PR 42's review threads itself with gh api (Codex's agents have no network) and appends them to the report in one file, then runs its one command, sh <plugin root>/bin/craft triage run --backend codex --report <that file>, never --pr, in this session outside the sandbox — not a subagent, not a triage by hand beside it.",
-      "With an MCP memory store, recalls in the session first and passes the records as --no-recall --prior-decisions <file>; then reads the plan.json it names (plan_markdown, ledger, issues) and records each disposition before any fix."
+      "With an MCP memory store, recalls in the session first and passes the records as --no-recall --prior-decisions <file>, adding '--recall-degraded=<why>' when that recall failed or was cut short; then reads the plan.json it names (plan_markdown, ledger, issues) and records each disposition before any fix."
     ]
   },
   {

@@ -77,7 +77,10 @@ non-empty line outside a code fence, a `suggestion` block skipped; `review threa
 and `detail` (the first comment's body). A thread with no comment is skipped. Each open thread stays
 its own finding: the triage keys a finding of a thread by its `thread_id` (its stable id ends with
 `::<thread_id>`) and never folds findings of two threads into one, so a thread's ledger row is found
-by that id, and its line in this file gives the `comment_id` to reply with. Then set each
+by that id, and its line in this file gives the `comment_id` to reply with. A thread may still
+repeat a finding without a thread at the same site (one from the review report): one of the two is
+then kept, and the other's row has `sifted: true` and `repeat_of` naming it — a thread whose row is
+such a repeat is answered as its copy's disposition says. Then set each
 line's `severity` yourself, by the rule the binary's PR gatherer gives its agent
 (`content/prompts/triage-gather-pr.md`): "severity = your best estimate
 (Critical|High|Medium|Low|Info)" — read from the comment, never left null: the triage's report
