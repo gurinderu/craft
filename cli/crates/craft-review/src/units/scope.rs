@@ -3,7 +3,7 @@
 //! in no unit.
 
 use super::Slice;
-use super::dirs::slice_diff;
+use super::dirs::{Parts, slice_diff};
 
 /// Fewer owned files than this and a change is not sliced by unit, as the directory slicing does
 /// not slice it (`UNIT_MIN_FILES`).
@@ -75,16 +75,12 @@ pub fn unit_slice_key(root: &str, module_key: &str) -> String {
 
 /// The files in no unit keep the directory slicing; too few to split are one slice of their own.
 #[must_use]
-pub fn loose_groups(
-    loose: &[String],
-    shared: &[String],
-    owns: &dyn Fn(&str) -> bool,
-) -> Vec<Slice> {
+pub fn loose_groups(loose: &[String], shared: &[String], parts: Parts<'_>) -> Vec<Slice> {
     if loose.is_empty() {
         return Vec::new();
     }
     let all = [loose, shared].concat();
-    let groups = slice_diff(&all, 1, MAX_SLICES, owns);
+    let groups = slice_diff(&all, 1, MAX_SLICES, parts);
     if groups.is_empty() {
         vec![Slice::loose("outside units".into(), all)]
     } else {

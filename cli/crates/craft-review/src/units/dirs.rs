@@ -36,14 +36,37 @@ pub fn group_key(file: &str, depth: usize) -> String {
     parts.get(..depth).unwrap_or(&[]).join("/")
 }
 
+/// Whose the changed files are: the profile's own part (`owns`), and another profile's part
+/// (`elsewhere`), whose lenses read it.
+#[derive(Clone, Copy)]
+pub struct Parts<'a> {
+    pub owns: &'a dyn Fn(&str) -> bool,
+    pub elsewhere: &'a dyn Fn(&str) -> bool,
+}
+
+impl Parts<'_> {
+    /// Whether `f` is the profile's own.
+    #[must_use]
+    pub fn owns(&self, f: &str) -> bool {
+        (self.owns)(f)
+    }
+
+    /// Whether only this profile's lenses can read `f`: its own, or one no profile takes.
+    fn read_here(&self, f: &str) -> bool {
+        (self.owns)(f) || !(self.elsewhere)(f)
+    }
+}
+
 /// The changed files split into those riding along in every slice and those partitioned: shared
-/// wins over owned, and a shared file the cap evicted that the profile owns is partitioned.
+/// wins over owned. At most [`MAX_SHARED_PER_SLICE`] ride, to bound each slice's context: the
+/// profile's own first — its manifests are not pushed out by lockfiles, toolchain or CI files —
+/// then by depth and name. One the cap evicted that only this profile's lenses can read — its own,
+/// or one no profile takes — is partitioned, so no lens of the run leaves it unread; one another
+/// profile's part holds is that profile's to read (realm @nick/craft, node #891).
 #[must_use]
-pub fn partition_owned(all: &[String], owns: &dyn Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
+pub fn partition_owned(all: &[String], parts: Parts<'_>) -> (Vec<String>, Vec<String>) {
     let mut shared_all: Vec<&String> = all.iter().filter(|f| is_shared(f)).collect();
-    shared_all.sort_by(|a, b| {
-        (a.split('/').count(), a.as_str()).cmp(&(b.split('/').count(), b.as_str()))
-    });
+    shared_all.sort_by_cached_key(|f| (!parts.owns(f), f.split('/').count(), f.as_str()));
     let shared = shared_all
         .iter()
         .take(MAX_SHARED_PER_SLICE)
@@ -52,11 +75,11 @@ pub fn partition_owned(all: &[String], owns: &dyn Fn(&str) -> bool) -> (Vec<Stri
     let evicted = shared_all
         .iter()
         .skip(MAX_SHARED_PER_SLICE)
-        .filter(|f| owns(f))
+        .filter(|f| parts.read_here(f))
         .map(|f| (*f).clone());
     let owned = all
         .iter()
-        .filter(|f| owns(f) && !is_shared(f))
+        .filter(|f| parts.owns(f) && !is_shared(f))
         .cloned()
         .chain(evicted)
         .collect();
@@ -119,9 +142,9 @@ pub fn slice_diff(
     files: &[String],
     min_files: usize,
     max_slices: usize,
-    owns: &dyn Fn(&str) -> bool,
+    parts: Parts<'_>,
 ) -> Vec<Slice> {
-    let (shared, owned) = partition_owned(files, owns);
+    let (shared, owned) = partition_owned(files, parts);
     if owned.len() < min_files {
         return Vec::new();
     }

@@ -129,7 +129,7 @@ fn a_thin_edit_over_many_directories_is_not_sliced_and_a_wide_one_keeps_every_fi
         rs.iter().map(|f| (f.clone(), n)).collect()
     };
     let slices = |by: Option<&std::collections::BTreeMap<String, u64>>| {
-        open::normal_slices(&rust, &track, &rs, by)
+        open::normal_slices(&rust, &track, &|_| false, &rs, by)
     };
     assert_eq!(slices(None).len(), 6, "uncounted, as before: the cap");
     let thin = each(7);
@@ -166,7 +166,7 @@ fn a_regenerated_lockfile_or_data_file_beside_a_thin_edit_adds_no_slice() {
         py.iter().map(|f| (f.clone(), 5)).collect();
     by.extend(data.iter().map(|f| (f.clone(), 20_000)));
     let all = [py, data.to_vec()].concat();
-    assert!(open::normal_slices(&general, &track, &all, Some(&by)).is_empty());
+    assert!(open::normal_slices(&general, &track, &|_| false, &all, Some(&by)).is_empty());
     let rs: Vec<String> = (0..30)
         .map(|i| format!("crates/c{}/src/f{i}.rs", i % 10))
         .chain(["Cargo.lock".to_owned()])
@@ -177,5 +177,5 @@ fn a_regenerated_lockfile_or_data_file_beside_a_thin_edit_adds_no_slice() {
         .iter()
         .map(|f| (f.clone(), if f == "Cargo.lock" { 20_000 } else { 5 }))
         .collect();
-    assert!(open::normal_slices(&rust, &track, &rs, Some(&by)).is_empty());
+    assert!(open::normal_slices(&rust, &track, &|_| false, &rs, Some(&by)).is_empty());
 }
