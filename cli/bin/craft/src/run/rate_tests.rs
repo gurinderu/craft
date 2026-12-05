@@ -28,6 +28,19 @@ fn quit(stderr: &str, stdout: &str, errors: &[&str]) -> Result<AgentReply, Agent
     })
 }
 
+fn no_answer(stderr: &str, stdout: &str) -> Result<AgentReply, AgentError> {
+    Err(AgentError::NoAnswer {
+        stderr: stderr.into(),
+        stdout: stdout.into(),
+    })
+}
+
+fn failed(subtype: &str) -> Result<AgentReply, AgentError> {
+    Err(AgentError::Failed {
+        subtype: subtype.into(),
+    })
+}
+
 fn reply(text: &str, structured: bool) -> AgentReply {
     AgentReply {
         structured: structured.then(|| serde_json::json!({"answer": "ok"})),
@@ -39,98 +52,159 @@ fn reply(text: &str, structured: bool) -> AgentReply {
     }
 }
 
-fn said(outcome: &Result<AgentReply, AgentError>) -> Option<String> {
-    refusal_of(&host(HostKind::Codex), outcome).map(|r| r.said)
+fn said(kind: HostKind, outcome: &Result<AgentReply, AgentError>) -> Option<String> {
+    refusal_of(&host(kind), outcome).map(|r| r.said)
+}
+
+/// Codex's stderr on a failed exit: its own progress — the agent's commands and their output,
+/// quoting the repository — before its own error line.
+fn codex_progress(own: &str) -> String {
+    format!(
+        "OpenAI Codex v0.172.0\n--------\nuser\nreview the diff\nexec\nrg -n 'rate' src in /repo succeeded:\nsrc/net.rs:12:// back off on a rate limit: 429 Too Many Requests\nthinking\nThe retry path handles rate limits.\n{own}"
+    )
 }
 
 #[test]
-fn a_refusal_for_the_request_rate_is_read_wherever_the_host_says_it() {
-    for (outcome, line) in [
+fn a_refusal_for_the_request_rate_is_read_from_the_host_s_own_words() {
+    use HostKind::{Codex, OpenCode, Pi};
+    let codex = "ERROR: exceeded retry limit, last status: 429 Too Many Requests";
+    for (kind, outcome, line) in [
+        (Codex, quit(&codex_progress(codex), "", &[]), codex),
         (
-            quit("ERROR: unexpected status 429 Too Many Requests", "", &[]),
-            "ERROR: unexpected status 429 Too Many Requests",
+            Codex,
+            quit("[2026-01-01T00:00:00] ERROR: HTTP 429", "", &[]),
+            "[2026-01-01T00:00:00] ERROR: HTTP 429",
         ),
+        (Codex, no_answer(&codex_progress(codex), ""), codex),
         (
-            quit("", "", &["[1302][Rate limit reached for requests]"]),
-            "[1302][Rate limit reached for requests]",
-        ),
-        (
+            OpenCode,
             quit(
                 "",
-                r#"{"type":"error","error":{"type":"rate_limit_error"}}"#,
-                &[],
+                "Rate limit reached for requests",
+                &["Rate limit reached for requests"],
             ),
-            r#"{"type":"error","error":{"type":"rate_limit_error"}}"#,
+            "Rate limit reached for requests",
         ),
         (
-            Err(AgentError::Exit {
-                code: Some(1),
-                stderr: "HTTP 429".into(),
-            }),
-            "HTTP 429",
+            OpenCode,
+            failed(
+                "the child session failed (provider.rate-limit): Rate limit reached for requests",
+            ),
+            "provider.rate-limit: Rate limit reached for requests",
         ),
         (
-            Err(AgentError::NoAnswer {
-                stderr: "RateLimitError: slow down".into(),
-                stdout: String::new(),
-            }),
+            Pi,
+            quit("", "429 Too Many Requests", &[]),
+            "429 Too Many Requests",
+        ),
+        (
+            Pi,
+            no_answer("RateLimitError: slow down", ""),
             "RateLimitError: slow down",
         ),
         (
-            Err(AgentError::Failed {
-                subtype: "the child session failed (APIError: You've hit your rate limit)".into(),
-            }),
-            "the child session failed (APIError: You've hit your rate limit)",
+            Pi,
+            quit(r#"{"status": 429}"#, "", &[]),
+            r#"{"status": 429}"#,
+        ),
+        (Pi, quit("rate_limit_error", "", &[]), "rate_limit_error"),
+        (
+            Pi,
+            quit("You've hit your rate limit", "", &[]),
+            "You've hit your rate limit",
+        ),
+    ] {
+        assert_eq!(
+            said(kind, &outcome).as_deref(),
+            Some(line),
+            "{kind:?} {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn an_error_exit_whose_output_quotes_the_repository_is_an_ordinary_failure() {
+    use HostKind::{Codex, OpenCode, Pi};
+    // The agent's commands, their output and its prose say "rate limit", "429" and "too many
+    // requests" of the code under review; the host's own error is something else.
+    let event_stream = concat!(
+        r#"{"type":"tool_use","part":{"state":{"output":"src/net.rs:12:// back off on a rate limit (429 Too Many Requests)"}}}"#,
+        "\n",
+        r#"{"type":"text","part":{"text":"The rate limiter retries on 429."}}"#
+    );
+    for (kind, outcome) in [
+        (
+            Codex,
+            quit(
+                &codex_progress("ERROR: stream disconnected before completion"),
+                "",
+                &[],
+            ),
         ),
         (
-            Ok(reply("Request was rate-limited, try later", false)),
-            "Request was rate-limited, try later",
+            Codex,
+            quit(&codex_progress(""), "The rate limit code returns 429.", &[]),
         ),
-        (quit(r#"{"status": 429}"#, "", &[]), r#"{"status": 429}"#),
+        (Codex, no_answer(&codex_progress(""), "")),
+        (OpenCode, quit("", event_stream, &[])),
+        (OpenCode, quit("", "boom", &["boom"])),
+        (OpenCode, no_answer("", "This code has a rate limit bug.")),
+        (Pi, no_answer("", "This code has a rate limit bug.")),
+        (
+            OpenCode,
+            failed("the child session failed (outcome cancelled): rate limit"),
+        ),
     ] {
-        assert_eq!(said(&outcome).as_deref(), Some(line), "{outcome:?}");
+        assert_eq!(said(kind, &outcome), None, "{kind:?} {outcome:?}");
     }
 }
 
 #[test]
 fn the_line_that_says_it_is_kept_plain_and_cut() {
     let long = format!("\u{1b}[31mtoo many requests\u{1b}[0m {}", "x".repeat(300));
-    let line = said(&quit(&format!("boom\n{long}"), "", &[])).unwrap();
+    let line = said(HostKind::Pi, &quit(&format!("boom\n{long}"), "", &[])).unwrap();
     assert!(line.starts_with("too many requests x"), "{line}");
     assert_eq!(line.chars().count(), 200);
 }
 
 #[test]
-fn the_usage_limit_a_missing_login_and_an_ordinary_failure_are_no_refusal() {
-    for outcome in [
-        quit(MAX_RATE, "", &[]),
-        quit("", MAX_RATE_EVENT, &[]),
-        quit(
-            "ERROR: You've hit your usage limit. Try again in 3 hours.",
-            "",
-            &[],
+fn the_usage_limit_a_missing_login_and_an_answer_are_no_refusal() {
+    use HostKind::{Codex, OpenCode, Pi};
+    for (kind, outcome) in [
+        (Pi, quit(MAX_RATE, "", &[])),
+        (OpenCode, quit("", MAX_RATE_EVENT, &[MAX_RATE])),
+        // Said beside the host's own rate words: the limit's stop reads every stream.
+        (
+            Codex,
+            quit(
+                "ERROR: 429 Too Many Requests",
+                "You've hit your usage limit. Try again in 3 hours.",
+                &[],
+            ),
         ),
-        quit(
-            "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header; rate limit",
-            "",
-            &[],
+        (
+            Codex,
+            quit(
+                "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header; rate limit",
+                "",
+                &[],
+            ),
         ),
-        quit("boom", "", &[]),
-        quit("error at line 429 of main.rs", "", &[]),
-        Err(AgentError::NoAnswer {
-            stderr: String::new(),
-            stdout: "This code has a rate limit bug.".into(),
-        }),
-        Err(AgentError::TimedOut(Duration::from_secs(1))),
-        Err(AgentError::HostGone("rate limit".into())),
-        Ok(reply(r#"{"answer": "rate limit"}"#, false)),
-        Ok(reply("rate limit", true)),
-        Ok(reply(
-            &format!("rate limit {}", "x".repeat(SHORT_REPLY)),
-            false,
-        )),
+        (Pi, quit("boom", "", &[])),
+        (Pi, quit("error at line 429 of main.rs", "", &[])),
+        (Pi, Err(AgentError::TimedOut(Duration::from_secs(1)))),
+        (Pi, Err(AgentError::HostGone("rate limit".into()))),
+        (
+            Pi,
+            Err(AgentError::Exit {
+                code: Some(1),
+                stderr: "429 Too Many Requests".into(),
+            }),
+        ),
+        (Pi, Ok(reply("rate limit", false))),
+        (OpenCode, Ok(reply("429 Too Many Requests", true))),
     ] {
-        assert_eq!(said(&outcome), None, "{outcome:?}");
+        assert_eq!(said(kind, &outcome), None, "{kind:?} {outcome:?}");
     }
 }
 

@@ -1,6 +1,6 @@
 //! The loop's pace against a provider that refuses for its request rate (realm @nick/craft, node
 //! #889): the stand-in host refuses a RATE task while more than `cap` tasks are in flight, and a
-//! RATE-ALWAYS task always, each naming no wait (`Retry-After: 0`), so no test sleeps on it.
+//! RATE-ALWAYS task always, each in Codex's own error line naming no wait (`retry after 0 s`), so no test sleeps on it.
 
 use super::*;
 use crate::run::paced;
@@ -47,7 +47,7 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
     assert!((1..4).contains(&width), "{kept}");
     let lines = bench.lines.borrow();
     let slowed = lines.iter().find(|l| {
-        l.starts_with("⏬ big: the provider refused for its request rate (429 Too Many Requests)")
+        l.starts_with("⏬ big: the provider refused for its request rate (ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s)")
     });
     assert!(slowed.is_some(), "{lines:?}");
     // The stream says each refused attempt as a failure, then its task's next start.
@@ -70,7 +70,7 @@ async fn a_refusal_that_keeps_coming_at_one_stops_the_run_with_its_cause() {
     let limit = submits[0].limit.clone().unwrap_or_default();
     assert_eq!(
         limit,
-        "the provider kept refusing for its request rate: 429 Too Many Requests"
+        "the provider kept refusing for its request rate: ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s"
     );
     // Nothing more started once it gave up: the plain task never ran.
     assert_eq!(

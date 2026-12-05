@@ -192,8 +192,8 @@ if [ -f '{log}/deaf' ]; then trap '' TERM; fi
 {read}
 mkdir -p '{log}/live'; touch '{log}/live/'$$; ls '{log}/live' | wc -l >> '{log}/alive'
 case "$input" in
-  *RATE-ALWAYS*) rm -f '{log}/live/'$$; echo '429 Too Many Requests' >&2; echo 'Retry-After: 0' >&2; exit 1;;
-  *RATE*) n=$(ls '{log}/live' | wc -l); if [ "$n" -gt "$(cat '{log}/cap')" ]; then rm -f '{log}/live/'$$; echo '429 Too Many Requests' >&2; echo 'Retry-After: 0' >&2; exit 1; fi; echo "$n" >> '{log}/accepted';;
+  *RATE-ALWAYS*) rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1;;
+  *RATE*) n=$(ls '{log}/live' | wc -l); if [ "$n" -gt "$(cat '{log}/cap')" ]; then rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi; echo "$n" >> '{log}/accepted';;
 esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi

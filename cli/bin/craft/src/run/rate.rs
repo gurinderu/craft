@@ -13,11 +13,9 @@ use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
 use regex::Regex;
 
+use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
-
-/// How long an answer's text may be and still be read as a refusal rather than an answer.
-const SHORT_REPLY: usize = 300;
 
 fn compiled(patterns: &[&str]) -> Vec<Regex> {
     patterns.iter().filter_map(|p| Regex::new(p).ok()).collect()
@@ -81,53 +79,71 @@ pub(crate) fn rate_text(text: &str) -> Option<String> {
         .map(|l| l.chars().take(200).collect())
 }
 
-/// What a task's outcome said where a refusal would be: a failed exit's streams and error events,
-/// a clean exit's stderr (its stdout may be the agent's own prose), a delegated turn's failure,
-/// and a short reply that is no answer at all.
-fn said(outcome: &Result<AgentReply, AgentError>) -> Option<String> {
+/// A line Codex writes of its own on stderr for an error, as codex-cli 0.172.0 wrote a provider's
+/// 429 against a stand-in server: `ERROR: exceeded retry limit, last status: 429 Too Many
+/// Requests`, `ERROR: Reconnecting... 1/1`; an older Codex put a `[<time>]` before it.
+static CODEX_ERROR: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^(?:\[[^\]]*\]\s*)?ERROR:\s").ok());
+
+/// Codex's own error lines in its stderr, where the rest is its progress: the agent's commands,
+/// their output and its prose, which quote the repository.
+fn codex_errors(stderr: &str) -> String {
+    let re = CODEX_ERROR.as_ref();
+    plain::lines(stderr)
+        .filter(|l| re.is_some_and(|re| re.is_match(l)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What the host itself said of a failed task, where a refusal is read — never the agent's prose
+/// or a tool's output, which quote the repository and can say "rate limit" of its code: opencode's
+/// error events; Codex's own error lines; pi's own words (its backend keeps them alone) and
+/// stderr; a delegated task's runtime error.
+fn host_words(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<String> {
+    let Err(e) = outcome else { return None };
+    match (host.kind, e) {
+        (_, AgentError::Failed { subtype }) => super::outcome::runtime_words(subtype),
+        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => Some(errors.join("\n")),
+        (
+            HostKind::Codex,
+            AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
+        ) => Some(codex_errors(stderr)),
+        (HostKind::Pi, AgentError::Quit { stderr, stdout, .. }) => {
+            Some(format!("{stderr}\n{stdout}"))
+        }
+        (HostKind::Pi, AgentError::NoAnswer { stderr, .. }) => Some(stderr.clone()),
+        _ => None,
+    }
+}
+
+/// All a failed task said, as the stop on the usage limit or a missing login reads it
+/// (`outcome::stops`): a failure that says either is never a refusal, or the stop would be lost.
+fn whole(outcome: &Result<AgentReply, AgentError>) -> String {
     match outcome {
-        Ok(r) if r.structured.is_none() => r
-            .text
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| t.chars().count() <= SHORT_REPLY && !t.contains('{'))
-            .map(str::to_owned),
         Err(AgentError::Quit {
             stderr,
             stdout,
             errors,
             ..
-        }) => Some(format!("{}\n{stderr}\n{stdout}", errors.join("\n"))),
-        Err(AgentError::Exit { stderr, .. } | AgentError::NoAnswer { stderr, .. }) => {
-            Some(stderr.clone())
-        }
-        Err(AgentError::Failed { subtype }) => Some(subtype.clone()),
-        Ok(_)
-        | Err(
-            AgentError::Spawn { .. }
-            | AgentError::Io(_)
-            | AgentError::TimedOut(_)
-            | AgentError::Unreadable(_)
-            | AgentError::NotAnObject
-            | AgentError::NoStructuredOutput
-            | AgentError::NotYet { .. }
-            | AgentError::HostGone(_)
-            | AgentError::RateRefused(_)
-            | AgentError::NotStarted,
-        ) => None,
+        }) => format!("{}\n{stderr}\n{stdout}", errors.join("\n")),
+        Err(AgentError::NoAnswer { stderr, stdout }) => format!("{stderr}\n{stdout}"),
+        Err(AgentError::Failed { subtype }) => subtype.clone(),
+        _ => String::new(),
     }
 }
 
-/// The refusal for the request rate `outcome` is, on `host`; `None` for an answer, any other
-/// failure, and one that says the usage limit or a missing login, which stop the run instead.
+/// The refusal for the request rate `outcome` is, on `host`, read from the host's own words
+/// ([`host_words`]); `None` for an answer, any other failure, and one that says the usage limit
+/// or a missing login, which stop the run instead.
 pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<Refusal> {
-    let text = said(outcome)?;
-    if usage_limit_text(&text).is_some() || host.not_logged_in(&text).is_some() {
+    let words = host_words(host, outcome)?;
+    let all = whole(outcome);
+    if usage_limit_text(&all).is_some() || host.not_logged_in(&all).is_some() {
         return None;
     }
     Some(Refusal {
-        said: rate_text(&text)?,
-        hint: retry_hint(&text),
+        said: rate_text(&words)?,
+        hint: retry_hint(&words),
     })
 }
 

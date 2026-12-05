@@ -40,14 +40,12 @@ fn branch(code: &Path) {
     git(code, &["commit", "-qam", "feat: f"]);
 }
 
-#[test]
-fn a_provider_that_keeps_refusing_for_its_rate_stops_the_run_naming_why_at_one_task() {
+/// `craft review run` on Codex stood in for by `script`, its stdout and its events.
+fn review(script: &str) -> (Option<i32>, String, Vec<Value>, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
     let (code, home) = (tmp.path().join("repo"), tmp.path().join("home"));
     branch(&code);
     let host = tmp.path().join("codex");
-    // No wait asked: the pace waits for none, so the test does not sleep through a backoff.
-    let script = "#!/bin/sh\ncat > /dev/null\necho '429 Too Many Requests' >&2\necho 'Retry-After: 0' >&2\nexit 1\n";
     common::write_executable(&host, script).unwrap();
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut args = vec!["review", "run", "--backend", "codex", "--no-recall"];
@@ -64,28 +62,41 @@ fn a_provider_that_keeps_refusing_for_its_rate_stops_the_run_naming_why_at_one_t
         .env_remove("CRAFT_ROOT")
         .output()
         .unwrap();
-    let said = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(1), "{said}");
+    let events = String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    (out.status.code(), said, events, tmp)
+}
+
+fn log_lines(events: &[Value]) -> Vec<&str> {
+    events
+        .iter()
+        .filter(|e| e["type"] == "log")
+        .filter_map(|e| e["line"].as_str())
+        .collect()
+}
+
+#[test]
+fn a_provider_that_keeps_refusing_for_its_rate_stops_the_run_naming_why_at_one_task() {
+    // No wait asked: the pace waits for none, so the test does not sleep through a backoff.
+    let (code, said, events, _tmp) = review(
+        "#!/bin/sh\ncat > /dev/null\necho 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2\nexit 1\n",
+    );
+    assert_eq!(code, Some(1), "{said}");
     assert!(
-        said.contains("the provider kept refusing for its request rate: 429 Too Many Requests"),
+        said.contains("the provider kept refusing for its request rate: ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s"),
         "{said}"
     );
     assert!(
         said.contains("--run"),
         "the answer names how to resume: {said}"
     );
-    let events: Vec<Value> = String::from_utf8_lossy(&out.stderr)
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    let lines: Vec<&str> = events
-        .iter()
-        .filter(|e| e["type"] == "log")
-        .filter_map(|e| e["line"].as_str())
-        .collect();
+    let lines = log_lines(&events);
     assert!(
         lines.iter().any(|l| l.starts_with(
-            "⏬ the host's model: the provider refused for its request rate (429 Too Many Requests)"
+            "⏬ the host's model: the provider refused for its request rate (ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s)"
         )),
         "{lines:#?}"
     );
@@ -97,4 +108,31 @@ fn a_provider_that_keeps_refusing_for_its_rate_stops_the_run_naming_why_at_one_t
         serde_json::from_str(&std::fs::read_to_string(run.join("host-pace.json")).unwrap())
             .unwrap();
     assert_eq!(kept["widths"][""], 1, "{kept}");
+}
+
+#[test]
+fn a_failure_whose_progress_quotes_the_repository_s_rate_limit_code_is_an_ordinary_death() {
+    // Codex's progress quotes the reviewed code; its own error line says something else.
+    let script = concat!(
+        "#!/bin/sh\ncat > /dev/null\n",
+        "echo 'exec' >&2\n",
+        "echo \"rg -n rate src in /repo succeeded:\" >&2\n",
+        "echo 'src/net.rs:12:// back off on a rate limit: 429 Too Many Requests' >&2\n",
+        "echo 'The retry path handles rate limits.' >&2\n",
+        "echo 'ERROR: stream disconnected before completion' >&2\n",
+        "exit 1\n"
+    );
+    let (code, said, events, _tmp) = review(script);
+    assert_ne!(code, Some(0), "{said}");
+    assert!(said.contains("died with no answer"), "{said}");
+    assert!(!said.contains("kept refusing"), "{said}");
+    let lines = log_lines(&events);
+    assert!(
+        !lines.iter().any(|l| l.contains("request rate")),
+        "{lines:#?}"
+    );
+    let result = events.last().unwrap();
+    assert_eq!(result["verdict"], "INCOMPLETE");
+    let run = PathBuf::from(result["run"].as_str().unwrap());
+    assert!(!run.join("host-pace.json").exists());
 }

@@ -125,7 +125,7 @@ const RETRIED: &str = "(tried once more alone: ";
 /// more alone is read by its last failure. The plugin's other words — a session that ended another
 /// way (`outcome …`), one stopped at its deadline, a type-less error with no message — and the
 /// binary's own are craft's, so `None`.
-fn runtime_words(subtype: &str) -> Option<String> {
+pub(crate) fn runtime_words(subtype: &str) -> Option<String> {
     let at = subtype.rfind(CHILD_FAILED)?;
     let rest = subtype.get(at + CHILD_FAILED.len()..)?;
     let rest = match subtype.get(..at) {
