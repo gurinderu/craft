@@ -1,16 +1,16 @@
 //! How a driven run ends, and its answer (realm @nick/craft, nodes #40, #453): a finished run with
 //! its telemetry notes, and — when its work was cut short or a round died whole — what the dead
-//! agents said; a run the binary never finished, filed INCOMPLETE; a submit that failed, asked of
-//! `status` whether it finished the run anyway.
+//! agents said; a run the binary never finished, filed INCOMPLETE; a submit that failed, recovered
+//! as `craft review recover` recovers it.
 
 use std::path::Path;
 
 use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done, steps};
-use super::protocol::{Lifecycle, Protocol, Said};
+use super::protocol::{Lifecycle, Protocol};
+use super::recovered::{Recovered, note_lost, recover};
 use super::stepped;
-use crate::recover::review::{Ended, by_status};
 use craft_review::filing::{StopCause, UNFINISHED};
 
 use super::report::{cut_short, finished_answer, resume_hint, said_section, stopped_answer, text};
@@ -29,6 +29,9 @@ pub(crate) enum Ending {
     /// A plain submit refused on a run a recovery run by hand marked stopped: the refusal's words,
     /// and what filing that recovery's stop again did ([`super::refiled`]).
     Refused(String, String),
+    /// A step whose response was lost, its run stopped where it stood by the recovery, which filed
+    /// its stop ([`super::recovered`]): why, and what that filing did.
+    Recovered(String, String),
 }
 
 /// Where a stopping signal caught the run.
@@ -165,16 +168,23 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             for line in filed.into_iter().flatten() {
                 r.lost.note_line(line, &log);
             }
-            Answer {
-                text: with_notes(
-                    &stopped_answer(&why),
-                    &[said_section(&r.said, &r.blocked), r.lost.section()],
-                ),
-                finished: false,
-                step: None,
-                run,
-            }
+            stopped(&why, r, run)
         }
+        // Its stop was filed by the recovery, what did not land noted: said as any stop is.
+        Ending::Recovered(why, _filed) => stopped(&why, r, run),
+    }
+}
+
+/// The answer to a run the loop stopped for `why`, its stop filed.
+fn stopped(why: &str, r: &Running, run: Option<String>) -> Answer {
+    Answer {
+        text: with_notes(
+            &stopped_answer(why),
+            &[said_section(&r.said, &r.blocked), r.lost.section()],
+        ),
+        finished: false,
+        step: None,
+        run,
     }
 }
 
@@ -230,37 +240,31 @@ pub(crate) fn recovered<P: Protocol>(
     P::Life::recovered(d, run, error, r)
 }
 
-/// A review's submit whose step could not be read may still have finished the run: `status` is
-/// asked, and read as `craft review recover` reads it ([`crate::recover::review::by_status`]). A
-/// finished run whose record did not land is filed again (`--resume`); one not finished is
-/// reported where it stands; a status that cannot be read leaves the run's completion unknown,
-/// and no fallback record is filed (realm @nick/craft, node #731).
+/// A review's step whose response was lost may still have finished the run: recovered as `craft
+/// review recover` recovers it ([`super::recovered`]). A finished run whose record did not land is
+/// filed again (`--resume`); one not finished is stopped where it stands, filed INCOMPLETE once for
+/// the cause the loop saw and marked against a plain submit; a run whose lock or status cannot be
+/// had leaves its completion unknown, and no fallback record is filed (realm @nick/craft, node
+/// #731).
 pub(crate) fn review_recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
     error: &str,
     r: &mut Running,
 ) -> Ending {
-    let status = match d.proto.status(run) {
-        Ok(s) => s,
-        Err(e) => {
+    match recover(d, run, r) {
+        Recovered::Unknown(failure) => {
             // The review's answer names no resume of its own: the run and how to resume it are
             // said here, as a stop says them.
             let why =
-                stepped::unavailable_why::<P>(error, &format!("status unavailable: {e:#}"), r);
-            return Ending::Unrecorded(format!(
+                stepped::unavailable_why::<P>(error, &format!("status unavailable: {failure}"), r);
+            Ending::Unrecorded(format!(
                 "{why}. The run is in {}. {}",
                 run.display(),
                 d.hint(run)
-            ));
+            ))
         }
-    };
-    let resume = Said {
-        resume: true,
-        ..Said::default()
-    };
-    match by_status(&status, || d.proto.submit(run, &resume)) {
-        Ended::Finished(last) => {
+        Recovered::Finished(last) => {
             d.log(&format!(
                 "the run's last step could not be read; the binary says it ended: {}",
                 text(&last, "verdict")
@@ -268,22 +272,27 @@ pub(crate) fn review_recovered<P: Protocol>(
             r.lost.heard(&last, &|l| d.log(l));
             Ending::Finished(last)
         }
-        Ended::Unrecorded { verdict, report } => Ending::Unrecorded(format!(
+        Recovered::Unrecorded {
+            verdict, report, ..
+        } => Ending::Unrecorded(format!(
             "the craft binary finished the run ({verdict}; its report is {report}) but kept no finished step to file its record from, so the run store has no record of it"
         )),
-        Ended::Standing(at) => {
-            let at = if at.is_empty() {
+        Recovered::Stopped {
+            standing, filed, ..
+        } => {
+            note_lost(d, &filed, r);
+            let at = if standing.is_empty() {
                 String::new()
             } else {
-                format!(" (the binary reports {at})")
+                format!(" (the binary reports {standing})")
             };
-            Ending::Stopped(
+            Ending::Recovered(
                 format!(
                     "review stopped{at}: {error}. The run is in {}. {}",
                     run.display(),
                     d.hint(run)
                 ),
-                StopCause::Step,
+                filed.line,
             )
         }
     }

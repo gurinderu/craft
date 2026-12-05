@@ -52,7 +52,7 @@ impl Binary for InProcess<'_> {
             agents: self.0.agents,
             output_tokens: self.0.lost.output_tokens,
             output_tokens_scope: self.0.output_tokens_scope.clone(),
-            record_root: None,
+            record_root: self.0.record_root.clone(),
             paging: crate::paged::Paging::default(),
         })
     }

@@ -18,8 +18,8 @@ impl Protocol for Triage {
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
         self.0.submit(run, said)
     }
-    fn status(&self, run: &Path) -> Result<Value> {
-        self.0.status(run)
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+        self.0.recover(run, seen)
     }
     fn comment(&self, run: &Path) -> Result<Value> {
         self.0.comment(run)

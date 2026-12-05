@@ -94,6 +94,7 @@ pub(super) fn args(harness: bool, limit: Option<&str>, brief: bool) -> ReviewRec
         output_tokens_scope: None,
         brief,
         paging: crate::paged::Paging::default(),
+        record_root: None,
     }
 }
 

@@ -12,9 +12,11 @@ use serde_json::Value;
 use super::drive::{Driver, Running, is_done};
 use super::ending::{Answer, Ending};
 use super::lock::{locked, submitting};
+pub(crate) use super::recovered::Seen;
 use super::report::resume_hint;
 use crate::comment::{CommentArgs, comment_step};
-use crate::steps::{StartArgs, SubmitArgs, start_step, status_step, submit_step};
+use crate::recover::ReviewRecoverArgs;
+use crate::steps::{StartArgs, SubmitArgs, start_step, submit_step};
 use crate::unfinished::Kind;
 
 /// What a submit tells the binary of the step's tasks.
@@ -40,8 +42,10 @@ pub(crate) trait Protocol {
     fn start(&self, cancel: &Cancel) -> Result<Value>;
     /// Hands in the step's answers: the next step.
     fn submit(&self, run: &Path, said: &Said) -> Result<Value>;
-    /// Where the run stands.
-    fn status(&self, run: &Path) -> Result<Value>;
+    /// How the run in `run` ended after a step whose response was lost, decided as `craft <kind>
+    /// recover` decides it, in this process ([`crate::recover`]; realm @nick/craft, node #731),
+    /// told what the loop `seen`: the ending it prints.
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value>;
     /// Publishes a finished run on its PR: its finished step.
     fn comment(&self, run: &Path) -> Result<Value>;
     /// Files the INCOMPLETE record of a run the loop stopped driving, `not_run` saying why: what
@@ -139,8 +143,18 @@ impl Protocol for InProcess {
         })
     }
 
-    fn status(&self, run: &Path) -> Result<Value> {
-        status_step(run)
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+        crate::recover::review_ending(
+            &ReviewRecoverArgs {
+                lost: seen.told(run),
+                agents: Some(seen.agents),
+                output_tokens_scope: None,
+                brief: false,
+                paging: crate::paged::Paging::default(),
+                record_root: Some(self.record_root.clone()),
+            },
+            &crate::filing_worker::BoundedWriter,
+        )
     }
 
     fn comment(&self, run: &Path) -> Result<Value> {

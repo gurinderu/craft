@@ -1,6 +1,6 @@
 //! A plain submit the binary refused because a recovery run by hand marked the run stopped ends the
 //! native run stopped, in the refusal's words and with how to resume it in the kind's own command:
-//! no status is asked, and what filing the recovery's stop again did — the refusing submit files it
+//! no recovery is asked, and what filing the recovery's stop again did — the refusing submit files it
 //! once, in case its own filing did not land — is said beside the refusal, whatever the kind.
 use std::marker::PhantomData;
 
@@ -12,7 +12,7 @@ use crate::run::refiled::{Refiled, Refusal};
 /// [`Fake`]'s start, then a submit refused as a marked run refuses it.
 struct Refusing<L> {
     inner: Fake,
-    statused: std::cell::Cell<bool>,
+    recovered: std::cell::Cell<bool>,
     life: PhantomData<L>,
 }
 
@@ -33,9 +33,9 @@ impl<L: Lifecycle> Protocol for Refusing<L> {
         }
         .into())
     }
-    fn status(&self, _: &Path) -> Result<Value> {
-        self.statused.set(true);
-        bail!("a refused submit asks no status")
+    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+        self.recovered.set(true);
+        bail!("a refused submit asks no recovery")
     }
     fn comment(&self, _: &Path) -> Result<Value> {
         bail!("not asked")
@@ -50,7 +50,7 @@ async fn ends_stopped_filing_the_stop_again<L: Lifecycle>() {
     let bench = Bench::new(HostKind::Codex);
     let f = Refusing::<L> {
         inner: bench.fake(vec![Spec("a", "do a", None)]),
-        statused: std::cell::Cell::new(false),
+        recovered: std::cell::Cell::new(false),
         life: PhantomData,
     };
     let a = bench.drive(&f).await;
@@ -96,7 +96,7 @@ async fn ends_stopped_filing_the_stop_again<L: Lifecycle>() {
         "{name}: no other stop is filed: {:?}",
         f.inner.filed.borrow()
     );
-    assert!(!f.statused.get(), "{name}: no status is asked");
+    assert!(!f.recovered.get(), "{name}: no recovery is asked");
     let submits = f.inner.submits.borrow();
     assert!(
         submits.len() == 1 && !submits[0].resume,

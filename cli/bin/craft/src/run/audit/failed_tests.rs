@@ -1,6 +1,7 @@
 //! A step that failed while the audit still had work it would have handed out: said in the answer,
 //! whatever the rest of the step lets the answer say, and never as a lost write.
 use super::*;
+use crate::run::recovered::tests::finished;
 
 #[tokio::test]
 async fn a_refused_resume_of_an_audit_with_work_left_says_why_in_its_answer_not_as_a_lost_write() {
@@ -13,7 +14,7 @@ async fn a_refused_resume_of_an_audit_with_work_left_says_why_in_its_answer_not_
     ] {
         let b = Bench::new(HostKind::Codex);
         let mut f = audit(&b);
-        f.status = Some(pass(&b, &extra));
+        f.ended = Some(finished(&pass(&b, &extra)));
         let run = b.path("run");
         let a = b.drive_from(&f, Some(&run)).await;
         assert_eq!(f.calls.borrow().len(), 1, "{extra}");
@@ -41,7 +42,7 @@ async fn a_failed_step_on_an_audit_with_work_left_is_said_even_when_its_report_c
         } else {
             status.as_object_mut().unwrap().remove("verdict");
         }
-        f.status = Some(status);
+        f.ended = Some(finished(&status));
         let run = b.path("run");
         let a = b.drive_from(&f, Some(&run)).await;
         assert!(!a.finished, "{broken}: {}", a.text);

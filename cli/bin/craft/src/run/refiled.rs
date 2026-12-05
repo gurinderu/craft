@@ -85,7 +85,7 @@ fn unfiled(why: &str) -> String {
 }
 
 /// What the filing's answer `{filed, lost, why?}` says.
-fn read(filed: &Value) -> Refiled {
+pub(crate) fn read(filed: &Value) -> Refiled {
     let lost: Vec<String> = filed
         .get("lost")
         .and_then(Value::as_array)

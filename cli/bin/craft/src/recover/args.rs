@@ -39,6 +39,10 @@ pub struct ReviewRecoverArgs {
     pub brief: bool,
     #[command(flatten)]
     pub paging: crate::paged::Paging,
+    /// The craft plugin root a re-filed record is stamped with, as `submit --record-root` takes
+    /// it: `craft review run`'s, which drives the run; none from the command line.
+    #[arg(skip)]
+    pub record_root: Option<PathBuf>,
 }
 
 /// `craft audit recover`.

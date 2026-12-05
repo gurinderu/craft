@@ -4,12 +4,11 @@
 use super::*;
 
 /// [`Fake`]'s tasks, then the audit's steps as told: the first submit's step, or its response
-/// lost; `status`; and a later submit's step.
+/// lost; and what the recovery of a lost step prints — none, its run cannot be read.
 pub(super) struct Audit {
     inner: Fake,
     pub(super) first: Option<Value>,
-    pub(super) status: Option<Value>,
-    pub(super) refile: Option<Value>,
+    pub(super) ended: Option<Value>,
     pub(super) calls: RefCell<Vec<Said>>,
 }
 
@@ -21,16 +20,16 @@ impl Protocol for Audit {
     }
     fn submit(&self, _: &Path, said: &Said) -> Result<Value> {
         self.calls.borrow_mut().push(said.clone());
-        let at = self.calls.borrow().len();
-        match (at, &self.first, &self.refile) {
-            (1, Some(step), _) | (2.., _, Some(step)) => Ok(step.clone()),
+        match (self.calls.borrow().len(), &self.first) {
+            (1, Some(step)) => Ok(step.clone()),
             _ => bail!("lost submit response"),
         }
     }
-    fn status(&self, _: &Path) -> Result<Value> {
-        self.status
+    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+        Ok(self
+            .ended
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("lost status response"))
+            .unwrap_or_else(|| crate::run::recovered::tests::unknown("lost status response")))
     }
     fn comment(&self, _: &Path) -> Result<Value> {
         bail!("an audit must not publish a review")
@@ -44,8 +43,7 @@ pub(super) fn audit(b: &Bench) -> Audit {
     Audit {
         inner: b.fake(vec![Spec("a", "do a", None)]),
         first: None,
-        status: None,
-        refile: None,
+        ended: None,
         calls: RefCell::default(),
     }
 }

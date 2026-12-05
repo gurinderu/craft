@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::drive::Driver;
 use super::events::{Event, Sink};
-use super::protocol::{Protocol, Said};
+use super::protocol::{Protocol, Said, Seen};
 use super::round::RoundCtx;
 use super::{EventFormat, HostArgs};
 
@@ -69,8 +69,8 @@ impl Protocol for InProcess {
         })
     }
 
-    fn status(&self, run: &Path) -> Result<Value> {
-        crate::triage::status(run)
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+        crate::recover::triage_ending(&seen.told(run), &crate::filing_worker::BoundedWriter)
     }
 
     fn comment(&self, _run: &Path) -> Result<Value> {

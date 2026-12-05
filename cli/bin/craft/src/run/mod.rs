@@ -32,6 +32,7 @@ mod opencode;
 mod outcome;
 mod prepare;
 mod protocol;
+mod recovered;
 mod refiled;
 mod report;
 mod rerun;

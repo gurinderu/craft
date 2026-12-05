@@ -20,7 +20,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use craft_review::filing::Writer;
+use serde_json::Value;
 
+use crate::filing_worker::BoundedWriter;
 use crate::unfinished::Kind;
 
 mod args;
@@ -39,12 +42,16 @@ pub use args::{AuditRecoverArgs, RecoverArgs, ReviewRecoverArgs};
 /// # Errors
 /// When the run directory cannot be resolved, or the ending cannot be printed.
 pub fn review(a: &ReviewRecoverArgs) -> Result<ExitCode> {
-    let out = reviewed::ended(
-        a,
-        &reviewed::InProcess(a),
-        &crate::filing_worker::BoundedWriter,
-    )?;
-    crate::paged::print(&out, &a.paging)
+    crate::paged::print(&review_ending(a, &BoundedWriter)?, &a.paging)
+}
+
+/// How a review whose step was lost ended, decided in this process, what it files filed through
+/// `w`: the ending `craft review recover` prints, which `craft review run` acts on too.
+///
+/// # Errors
+/// When the run directory cannot be resolved.
+pub(crate) fn review_ending(a: &ReviewRecoverArgs, w: &dyn Writer) -> Result<Value> {
+    reviewed::ended(a, &reviewed::InProcess(a), w)
 }
 
 /// `craft triage recover`.
@@ -52,6 +59,14 @@ pub fn review(a: &ReviewRecoverArgs) -> Result<ExitCode> {
 /// # Errors
 /// As [`review`].
 pub fn triage(a: &RecoverArgs) -> Result<ExitCode> {
+    crate::steps::print(&triage_ending(a, &BoundedWriter)?)
+}
+
+/// [`review_ending`] for a triage, which `craft triage run` acts on too.
+///
+/// # Errors
+/// As [`review_ending`].
+pub(crate) fn triage_ending(a: &RecoverArgs, w: &dyn Writer) -> Result<Value> {
     let steps = stepped_run::Steps {
         kind: Kind::Triage,
         status: &crate::triage::status,
@@ -59,11 +74,7 @@ pub fn triage(a: &RecoverArgs) -> Result<ExitCode> {
         refile: &stepped_run::triage_refile,
         hold: &lock::hold,
     };
-    crate::steps::print(&stepped_run::ended(
-        a,
-        &steps,
-        &crate::filing_worker::BoundedWriter,
-    )?)
+    stepped_run::ended(a, &steps, w)
 }
 
 /// `craft audit recover`.
@@ -71,6 +82,14 @@ pub fn triage(a: &RecoverArgs) -> Result<ExitCode> {
 /// # Errors
 /// As [`review`].
 pub fn audit(a: &AuditRecoverArgs) -> Result<ExitCode> {
+    crate::steps::print(&audit_ending(a, &BoundedWriter)?)
+}
+
+/// [`review_ending`] for an audit, which `craft audit run` acts on too.
+///
+/// # Errors
+/// As [`review_ending`].
+pub(crate) fn audit_ending(a: &AuditRecoverArgs, w: &dyn Writer) -> Result<Value> {
     let steps = stepped_run::Steps {
         kind: Kind::Audit,
         status: &crate::audit::status,
@@ -78,11 +97,7 @@ pub fn audit(a: &AuditRecoverArgs) -> Result<ExitCode> {
         refile: &|run| stepped_run::audit_refile(run, a.craft_root.as_deref()),
         hold: &lock::hold,
     };
-    crate::steps::print(&stepped_run::ended(
-        &a.lost,
-        &steps,
-        &crate::filing_worker::BoundedWriter,
-    )?)
+    stepped_run::ended(&a.lost, &steps, w)
 }
 
 /// The run directory made absolute, as the steps name it.
