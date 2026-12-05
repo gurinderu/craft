@@ -21,9 +21,11 @@ fn a_directory_outside_any_repository_says_craft_s_own_project_could_not_be_name
     let why = crate::consumers::craft_project(&outside)
         .unwrap_err()
         .to_string();
+    // git's own words differ between versions ("not a git repository", "gitfile does not point
+    // to a valid repository"): only that its `fatal:` line follows ours is held.
     assert!(
         why.starts_with("the repository's shared git directory could not be read: git rev-parse")
-            && why.contains("not a git repository"),
+            && why.contains(" failed: fatal: "),
         "{why}"
     );
     let (graph, _) = cbm::look(&g.tool, &outside);
