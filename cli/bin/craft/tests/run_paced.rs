@@ -101,6 +101,10 @@ fn a_provider_that_keeps_refusing_for_its_rate_stops_the_run_naming_why_at_one_t
         )),
         "{lines:#?}"
     );
+    // `CRAFT_PACE_BACKOFF_MS` set the first wait, a millisecond's half: the pace's own would say
+    // a second or more.
+    let first = lines.iter().find(|l| l.starts_with('⏬')).unwrap();
+    assert!(first.ends_with("its next task starts in 0.0s"), "{first}");
     let result = events.last().unwrap();
     assert_eq!(result["type"], "result");
     assert_eq!(result["verdict"], "INCOMPLETE");
