@@ -9,7 +9,6 @@ mod hint;
 
 use std::sync::LazyLock;
 
-use craft_agent::opencode::stream::STATUS_429;
 use craft_agent::pace::Refusal;
 use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
@@ -25,20 +24,18 @@ fn compiled(patterns: &[&str]) -> Vec<Regex> {
     patterns.iter().filter_map(|p| Regex::new(p).ok()).collect()
 }
 
+/// A refusal for the request rate as words say it. opencode's mark of the host's own 429
+/// (`craft_agent::opencode::stream::STATUS_429`) is read by the `status … 429` pattern, which its
+/// tests hold to the mark as opencode's reader writes it (realm @nick/craft, node #889).
 static RATE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    // opencode's mark of the host's own 429 (`craft_agent::opencode::stream::STATUS_429`), read as
-    // its writer writes it, so the two cannot drift apart (realm @nick/craft, node #889).
-    let marked = format!(r"\({}[;)]", regex::escape(STATUS_429));
-    let mut rate = compiled(&[
+    compiled(&[
         r"(?i)\btoo many requests\b",
         // `rate limit`, `rate-limited`, `rate_limit_error`, `RateLimitError`.
         r"(?i)\brate[ _-]?limit",
         r"(?i)\b(?:status|code|http|error)\b\W{0,3}429\b",
         r#"(?i)"?status_?(?:code)?"?\s*[:=]\s*429\b"#,
         r"(?i)\b429\b\W{0,3}too many",
-    ]);
-    rate.extend(Regex::new(&marked).ok());
-    rate
+    ])
 });
 
 /// The line of `text` that says a refusal for the request rate, plain as it reaches a terminal

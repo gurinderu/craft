@@ -316,6 +316,10 @@ fn the_wait_a_provider_names_is_read_in_its_unit() {
 
 #[test]
 fn opencode_s_own_429_is_read_by_its_mark_whatever_its_words_say() {
+    // The mark itself, as opencode's reader writes it, alone and beside a wait.
+    let mark = craft_agent::opencode::stream::STATUS_429;
+    assert!(rate_text(&format!("x ({mark})")).is_some());
+    assert!(rate_text(&format!("x ({mark}; retry-after-ms: 9)")).is_some());
     // Each event through opencode's own reader (`craft_agent::opencode::stream`), so the mark it
     // writes and the one read here are held together.
     let cases = [
