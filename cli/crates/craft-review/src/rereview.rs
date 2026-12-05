@@ -117,6 +117,11 @@ pub struct Chain {
     /// checked-out branch's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pr: Option<u64>,
+    /// That pull request is a release-please release PR, as gh named its head branch: the record
+    /// says the review was a release's (realm @nick/craft, node #763). Absent in a state written
+    /// before it, and for any other run.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub release: bool,
     /// The line naming craft's own worktree the run reviews the PR given in, its `HEAD` short of
     /// the PR's head ([`branch::checkout`]); absent, the run reviews the checkout it started in.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -51,6 +51,15 @@ Claude Code Workflow driver currently contributes finished records only.
 
 Common: `ts`, `runtime` (`"claude-code"` | `"codex"` | `"pi"` | `"opencode"`), `kind` (`workflow`|`agent`; `develop` for a cycle of the retired craft:develop skill, which no release files any more but `craft runs retro` still reads from older stores, and `retro` for the mark `craft runs retro-done` files when a craft:retro ends — neither a run, the session-start hook's retro offer counting a repository's runs anew from the newest `retro`), `name`, `project`, `commit`, `dirty`, `verdict`,
 `findings: {total, bySeverity:{Critical,High,Medium,Low,Info}}`, `nested`, `via`.
+A review run on a pull request adds `pr` (its number, a whole number up to 2^53-1) — the one given
+(`pr=`/`--pr`), or the one whose head a detached `HEAD` is — and, when that PR is a release-please
+release PR (gh names its head branch `release-please--branches--…` and says it is the repository's
+own, from the PR lookup the chain makes anyway), `release: true`. A checked-out branch reviewed
+without `pr=` asks gh nothing, so its record names neither, a release-please branch's included.
+Both ride on the record and its `index.jsonl` line, and are absent otherwise: a reader treats a
+line without them as a run on no PR. The session-start hook takes a finished (not INCOMPLETE)
+`release` run since the last `retro` as an occasion for a retro, whatever craft version filed it —
+the release is reviewed by the craft installed before it.
 
 **`branch` and `head` are computed, not carried.** `cli/crates/craft-store` reads them itself
 (`git rev-parse --abbrev-ref HEAD` / `git rev-parse HEAD`) off the working copy named by
@@ -192,7 +201,7 @@ contributing row carries `unverifiedCount`), `legacy` (none do) or `mixed` (both
 like-for-like comparison), and the rendered line prints a warning for anything but `strict`.
 
 `index.jsonl` carries the summary projection (drops `dimensions`/`scout`/`verification` detail,
-adds `findingsTotal`).
+adds `findingsTotal`, keeps `pr` and `release` where the record has them).
 
 ### Real cost (`cost`) — folded in post-hoc
 

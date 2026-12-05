@@ -62,6 +62,16 @@ test("each task runs on its plan's agent and model; the default agent is no agen
   assert.deepEqual(observedArg(1, s.runner.observed()), '', 'answers on the planned agent say nothing worth a command')
 })
 
+test('the launch text says only the answer file is read, not an answer handed back in the reply', async () => {
+  const s = sandbox(() => 'done')
+  await s.runner.run(task({}))
+  const prompt = String(s.calls[0]?.prompt)
+  const write = prompt.indexOf("cat > '/r/answers/a.json' <<'JSON'")
+  const unread = prompt.search(/only answer read: an answer in your reply or in the final report you hand back \(SubagentHandback\) is never read/)
+  assert.ok(write > 0 && unread > write, 'the reply is said to be unread after the file is named')
+  assert.match(prompt, /write the file first, then hand back only the word done\.$/)
+})
+
 test('an agent that answers nothing falls back once on the default agent, on the same model', async () => {
   const s = sandbox(c => (c.opts['agentType'] ? null : 'done'))
   assert.equal(await s.runner.run(task(TYPED)), 'done')

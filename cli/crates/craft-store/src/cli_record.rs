@@ -215,6 +215,7 @@ pub fn cli_record(step: &Obj, stats: Obj, at: &At<'_>) -> Obj {
         .with("round", round_of(step))
         .with("lensScope", Js::str(lens_scope))
         .with("reReview", obj_or_null(step.get("reReview")));
+    crate::record::copy_pr_mark(step, &mut r);
     let as_js: Vec<Js> = findings.iter().cloned().map(Js::Obj).collect();
     r.set("findings", summarize(&as_js));
     r.set("ledger", Js::Arr(ledger));
@@ -286,3 +287,6 @@ pub fn checkpoint_payload(craft_version: &str, phase: &str, figures: &Obj) -> Ob
     o.spread(figures);
     o
 }
+
+#[cfg(test)]
+mod tests;
