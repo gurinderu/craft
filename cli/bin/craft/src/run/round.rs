@@ -4,11 +4,12 @@
 //! binary fails at once; one that failed or gave no answer is left unanswered, for the binary to
 //! hand out again. Once a task ran into the account's usage limit, or found the host not logged in,
 //! no other is started: the limit goes to the submit (`--limit`), a missing login stops the run.
-//! A task the provider refused for its request rate is asked again within the round under the
-//! run's pace, no attempt spent, while it has free asks left, and fails as any task past them —
-//! every refusal still holds its model's lane and counts toward the pace's bound. Refusals past
-//! that bound stop the run as the usage limit does: two or more tasks refused for everything do;
-//! one task refused for itself fails as a task (realm @nick/craft, node #889).
+//! A task the provider refused for its request rate goes by the pace's rule (`craft_agent::pace`):
+//! every refusal holds its model's lane; within the task's free asks in the round it is asked
+//! again, no attempt spent, and the refusal counts toward giving up; past them it fails as any
+//! task. Giving up stops the run as the usage limit does: a task refused for itself never does;
+//! three or more refused for everything in a round do; two do only if their counted waits reach
+//! ten minutes (realm @nick/craft, node #889).
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;

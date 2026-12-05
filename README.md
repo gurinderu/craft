@@ -42,12 +42,16 @@ report (an audit's `finished.json` too) — names the command that last ran it, 
 `--concurrency` is a ceiling, not a promise. When the provider refuses a task for its request rate (a 429, "too
 many requests", a rate limit), the run halves the tasks it keeps in flight for that model, never below one, and holds
 the next one back — a backoff from one second to a minute, or as long as the provider asked when that is longer, up to
-two minutes, with some jitter — then asks the refused task again; the refusal does not count as a failed attempt, three times per task — past that, a task the provider still refuses fails as any other does, though its next attempt still waits the backoff out. Tasks already running
-are left to finish. After a run of tasks the provider accepts, it adds one back, never above `--concurrency`. Each
-change is one progress line (`⏬`, `⏳`, `⏫`). The width reached is kept in the run, so a continuation starts there. A
-provider that keeps refusing one task at a time — eight times in a row, or ten minutes of waiting — stops the run
-INCOMPLETE with that cause, to continue later. One task the provider refuses for itself — among tasks it takes, or alone
-at the end of a run — fails as a task instead; two or more refused for everything stop the run as above. An account's usage limit still stops the run at once.
+two minutes, with some jitter. Every refusal holds that model back so. In each round a task is asked again after a
+refusal without spending an attempt three times; past that, a task the provider still refuses fails as any other does.
+Tasks already running are left to finish. After a run of tasks the provider accepts, it adds one back, never above
+`--concurrency`. Each change is one progress line (`⏬`, `⏳`, `⏫`). The width reached is kept in the run, so a
+continuation starts there. The refusals asked again without an attempt count toward stopping the run: eight in a row
+at one task at a time, or ten minutes of their waits, stop it INCOMPLETE with that cause, to continue later; the counts
+are each round's own, and any task the provider takes ends them. So a task the provider refuses for itself — alone or
+among tasks it takes — fails as a task and never stops the run; three or more refused for everything in a round stop
+it; two refused for everything stop it only if their waits reach ten minutes (long provider hints), and else fail as
+tasks. An account's usage limit still stops the run at once.
 
 ### Claude Code
 

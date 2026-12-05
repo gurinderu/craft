@@ -93,11 +93,10 @@ async fn a_refusal_that_keeps_coming_at_one_stops_the_run_with_its_cause() {
 
 #[tokio::test]
 async fn a_task_refused_every_time_fails_past_its_free_asks_and_the_run_goes_on() {
-    // One task the provider refuses whatever is in flight, beside tasks it takes: the refused one
-    // is asked again for free a bounded number of times, then spends its attempts as any failure
-    // does. Each refusal still holds its lane and counts toward the pace's bound, but the tasks
-    // the provider takes end the refusals in a row, and alone in the later rounds it makes one
-    // refusal per attempt — six in all, short of eight: the run is never stopped on it.
+    // One task the provider refuses whatever is in flight, beside tasks it takes: in each round it
+    // is asked again at no attempt within its free asks, then fails as any task does. Only the
+    // refusals within free asks count toward giving up, three a round, and the counts are each
+    // round's own: the run is never stopped on it.
     let mut bench = Bench::new(HostKind::Codex);
     bench.concurrency = 2;
     let fake = bench.fake(vec![
@@ -114,9 +113,9 @@ async fn a_task_refused_every_time_fails_past_its_free_asks_and_the_run_goes_on(
     for id in ["b", "c"] {
         assert_eq!(bench.answer(id), json!({"answer": "ok"}));
     }
-    // Its free asks in the first round, then one ask per attempt: none left for the later rounds.
+    // Its free asks and the refusal past them, in each of its three rounds.
     let free = usize::try_from(craft_agent::pace::FREE_ASKS_AGAIN).unwrap();
-    assert_eq!(numbers(&bench, "log/tries").len(), free + 1 + 2);
+    assert_eq!(numbers(&bench, "log/tries").len(), 3 * (free + 1));
 }
 
 #[tokio::test]
