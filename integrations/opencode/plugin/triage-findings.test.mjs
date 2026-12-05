@@ -10,6 +10,7 @@ import { writeExecutable } from '../../shared/write-executable.mjs'
 import { TRIAGE_ARGS as SHARED } from '../../shared/craft-run-flags.mjs'
 import { TRIAGE_ARGS } from './triage-findings.ts'
 import { TOOLS } from './tools.ts'
+import { stringArgs } from './host.ts'
 
 const saved = { bin: process.env['CRAFT_BIN'], models: process.env['CRAFT_OPENCODE_MODELS'] }
 // The caller's model reaches the flags only while the environment names none.
@@ -87,15 +88,26 @@ test("the session's own recall reaches the binary: `recall` false its --no-recal
   )
 })
 
-test("the triage's description carries each branch of the memory rule in its arguments' names", () => {
+test('the registered tool declares the recall arguments, and a call through its declared arguments reaches the binary with them', async () => {
+  const spec = triage()
+  for (const name of ['recall', 'recall-degraded']) assert.deepEqual(spec.args[name], { optional: true }, name)
+  const dir = binary()
+  const input = { report: '/f.md', 'prior-decisions': '/d.json', recall: 'false', 'recall-degraded': 'store down' }
+  await spec.run(fakeHost(), stringArgs(spec, input), { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(path.join(dir, 'argv'), 'utf8').trim(),
+    'triage run --backend opencode --events json --delegate --report /f.md --prior-decisions /d.json --no-recall --recall-degraded=store down --models p/m --agents review-task',
+  )
+})
+
+test("the triage's description carries the memory rule the memory skill states for OpenCode, in its arguments' names", () => {
   const d = triage().description
-  assert.match(d, /If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability —/)
   assert.match(
     d,
-    /so always pass `recall` "false", write what you recalled \(possibly an empty list, in the `priorDecisions` shape\) to a JSON file and pass it as `prior-decisions` \(never `-`\)/,
+    /its delegated agents cannot read an MCP store, so recall with the `memory` skill first and always pass what you recalled — written \(possibly an empty list, in the `priorDecisions` shape\) to a JSON file, passed as `prior-decisions` \(never `-`\) — with `recall` "false"/,
   )
   assert.match(d, /if that recall failed or was cut short, also pass `recall-degraded` \(why, in a few words\)/)
-  assert.match(d, /If the backend is not MCP \(harness, repo files or none\), pass no memory arguments: the run recalls for itself\./)
+  assert.doesNotMatch(d, /pass no memory arguments: the run recalls for itself/)
   assert.match(d, /On a resume \(`run`\) pass no memory arguments\./)
 })
 

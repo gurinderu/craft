@@ -18,7 +18,7 @@ call them in this session.
 | A review of a diff, a branch or a PR, in any language | the `craft_review` tool, as the `craft-review` skill says (`/skill:craft-review`). The rubric alone, without the run: `skills/rust-review`, `skills/nix-review` or `skills/sql-review` |
 | Review findings or PR comments — triage, fixes, replies | `skills/addressing-findings` |
 | A re-review of fix commits | step 7 of `skills/addressing-findings`: it checks for a merge since the reviewed commit, then calls the `craft_review` tool with the re-review flags the `craft-review` skill lists |
-| Triage of findings into a fix plan | the `craft_triage` tool, called in this session as `skills/addressing-findings` says ("Who triages"): its arguments are the binary's flags by name, and its agents cannot read an MCP store, so recall first (`skills/memory`) and pass the records as `prior-decisions` |
+| Triage of findings into a fix plan | the `craft_triage` tool, called in this session as `skills/addressing-findings` says ("Who triages"): its arguments are the binary's flags by name, and its agents cannot read an MCP store, so recall first (`skills/memory`) and pass the records as `prior-decisions` with `recall` "false" (and `recall-degraded` when that recall failed or was cut short) |
 | An audit of a whole project as it stands | the `craft_audit` tool; read `skills/audit` first for its arguments, its memory arguments and how to read its report. Never present a review of a diff as an audit |
 | The reviewer profile — integration points, CI map, lenses | `skills/review-init` |
 | Project memory — decisions, rules, open questions, lessons | `skills/memory` |

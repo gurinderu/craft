@@ -261,7 +261,8 @@ holds some the store may not — rejections just read from PR threads, say — a
 passing to stand in for the engine's recall. **OpenCode is the exception:** there the engine's recall runs on
 a delegated read-only agent that cannot read an MCP store (its memory line reads `not read`), so the session
 recalls itself and always passes what it recalled, as the `prior-decisions` file of the `triage-findings`
-tool with `recall` "false" (and `recall-degraded` when that recall failed or was cut short) (a JSON list of the records in the shape below, e.g. `[{"kind":"rule","title":"…","scope":".","body":"…","date":"2026-05-01","author":"…","links":[]}]`).
+tool (a JSON list of the records in the shape below, e.g. `[{"kind":"rule","title":"…","scope":".","body":"…","date":"2026-05-01","author":"…","links":[]}]`),
+with `recall` "false" — and `recall-degraded` when that recall failed or was cut short.
 
 1. `recall(<no topic>, <each path of the diff>)` — `git diff --name-only <base>...HEAD`. Decisions
    and questions (`kind: decision`, `kind: question`) for those paths, and every project rule
