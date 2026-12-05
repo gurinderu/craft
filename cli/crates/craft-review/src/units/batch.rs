@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use super::Slice;
-use super::dirs::partition_owned;
+use super::dirs::{is_shared, partition_owned};
 use super::graph::Package;
 use super::scope::{UNIT_MIN_FILES, loose_groups, unit_of};
 use groups::batch_groups;
@@ -50,7 +50,7 @@ pub fn batch_by_unit(
     budget: u64,
     owns: &dyn Fn(&str) -> bool,
 ) -> Vec<Slice> {
-    let (shared, owned) = partition_owned(files, owns);
+    let (shared, owned) = riders(files, owns);
     if owned.len() < UNIT_MIN_FILES {
         return Vec::new();
     }
@@ -102,6 +102,21 @@ pub fn batch_by_unit(
     } else {
         Vec::new()
     }
+}
+
+/// The changed files split as [`partition_owned`] splits them, but no data
+/// ([`crate::coverage::is_data`]) or project configuration ([`crate::coverage::is_project_config`])
+/// rides on a unit batch: the lenses of the profile that takes such a file — its whole-diff lenses
+/// among them — read it, and one the profile owns is partitioned like any other owned file (realm
+/// @nick/craft, node #891).
+fn riders(files: &[String], owns: &dyn Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
+    let off = |f: &String| {
+        is_shared(f) && (crate::coverage::is_data(f) || crate::coverage::is_project_config(f))
+    };
+    let (apart, ride): (Vec<String>, Vec<String>) = files.iter().cloned().partition(off);
+    let (shared, mut owned) = partition_owned(&ride, owns);
+    owned.extend(apart.into_iter().filter(|f| owns(f)));
+    (shared, owned)
 }
 
 #[cfg(test)]

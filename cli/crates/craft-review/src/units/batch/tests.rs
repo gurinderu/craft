@@ -42,7 +42,7 @@ fn units_joined_by_a_dependency_share_a_batch_and_a_loose_file_keeps_its_slice()
         files("crates/c", 2),
     ]
     .concat();
-    all.extend(["Cargo.lock".to_owned(), "tools/x.rs".to_owned()]);
+    all.extend(["Cargo.toml".to_owned(), "tools/x.rs".to_owned()]);
     let slices = batch_by_unit(&all, &g, BATCH_BUDGET, &rust);
     let keys: Vec<&str> = slices.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(
@@ -57,7 +57,7 @@ fn units_joined_by_a_dependency_share_a_batch_and_a_loose_file_keeps_its_slice()
     assert!(
         slices
             .iter()
-            .all(|s| s.files.contains(&"Cargo.lock".to_owned()))
+            .all(|s| s.files.contains(&"Cargo.toml".to_owned()))
     );
     assert!(slices[2].units.is_empty());
 }
@@ -119,4 +119,5 @@ fn a_change_under_the_floor_is_not_sliced() {
     );
 }
 
+mod riders;
 mod weight;
