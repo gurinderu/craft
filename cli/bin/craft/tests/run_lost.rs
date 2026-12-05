@@ -42,11 +42,16 @@ fn branch(code: &Path) {
     git(code, &["commit", "-qam", "feat: f"]);
 }
 
-/// A stand-in Codex whose every task dies, having first taken from the run in `$RUN_DIR` what its
-/// next submit needs, as `lose` says: its lock, or the save of its state.
-fn host(path: &Path, lose: &str) {
+/// What a dying task says: the account's usage limit, as Codex says it.
+const LIMIT: &str = "ERROR: You've hit your usage limit. Try again in 3 hours.";
+
+/// A stand-in Codex whose every task dies saying `said`, having first taken from the run in
+/// `$RUN_DIR` what its next submit needs, as `lose` says: its lock, the save of its state, or the
+/// directory its next tasks' prompts are written to (which leaves the state writable).
+fn host(path: &Path, lose: &str, said: &str) {
     let take = match lose {
         "lock" => r#"rm -f "$run/host-observed.lock"; mkdir -p "$run/host-observed.lock""#,
+        "tasks" => r#"rm -rf "$run/tasks"; : > "$run/tasks""#,
         _ => r#"mkdir -p "$run/state.json.tmp""#,
     };
     let script = format!(
@@ -54,7 +59,7 @@ fn host(path: &Path, lose: &str) {
 cat > /dev/null
 run="$RUN_DIR"
 {take}
-echo 'the stand-in host refuses every task' >&2
+echo "{said}" >&2
 exit 1
 "#
     );
@@ -62,10 +67,14 @@ exit 1
 }
 
 fn review(tmp: &Path, lose: &str) -> Output {
+    review_saying(tmp, lose, "the stand-in host refuses every task")
+}
+
+fn review_saying(tmp: &Path, lose: &str, said: &str) -> Output {
     let (code, home) = (tmp.join("repo"), tmp.join("home"));
     branch(&code);
     let host_bin = tmp.join("codex");
-    host(&host_bin, lose);
+    host(&host_bin, lose, said);
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let run = tmp.join("run");
     let mut args = vec!["review", "run", "--backend", "codex", "--no-recall"];
@@ -123,6 +132,39 @@ fn a_review_whose_submit_was_lost_is_stopped_where_it_stands_and_filed_once() {
         ),
         "{}",
         recs[0]
+    );
+}
+
+#[test]
+fn a_review_whose_lost_step_met_the_usage_limit_is_filed_and_marked_for_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = review_saying(tmp.path(), "tasks", LIMIT);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("review stopped (the binary reports "),
+        "{said}"
+    );
+    assert!(
+        !said.contains("the run's stop mark"),
+        "the mark was set: {said}"
+    );
+    let recs = records(&tmp.path().join("home"));
+    assert_eq!(recs.len(), 1, "{recs:?}");
+    assert_eq!(
+        (&recs[0]["verdict"], &recs[0]["notRun"]),
+        (
+            &json!("INCOMPLETE"),
+            &json!([UNFINISHED, StopCause::Limit.note()])
+        ),
+        "the stop's cause is the limit the round met: {}",
+        recs[0]
+    );
+    let mark = craft_step::recovered::read(&tmp.path().join("run"));
+    assert_eq!(
+        mark.as_ref().and_then(|m| m.cause()),
+        Some("limit"),
+        "the stop is marked for the limit"
     );
 }
 
