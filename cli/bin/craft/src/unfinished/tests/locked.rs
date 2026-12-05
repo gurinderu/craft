@@ -26,10 +26,25 @@ fn an_unfinished_filing_another_holds_the_run_from_is_busy_and_files_nothing() {
         let _short = crate::run::Waiting::at_most(std::time::Duration::from_millis(100));
         let e = filed_by(kind, &args(Some(run.path())), &store_of(store.path())).unwrap_err();
         let busy = crate::run::busy_printed(&e).unwrap_or_else(|| panic!("{kind:?}: {e:#}"));
+        let dir = run.path().display().to_string();
         assert_eq!(
-            busy["busy"]["run"],
-            serde_json::json!(run.path().display().to_string()),
-            "{kind:?}: {busy}"
+            busy,
+            serde_json::json!({"busy": {"run": dir, "why": format!(
+                "taking the run's lock in {dir}: writing {dir}/host-observed.lock: another step held it for over 1s"
+            )}}),
+            "{kind:?}"
+        );
+        // What the binary prints of it, and its exit.
+        let mut out = Vec::new();
+        assert_eq!(
+            crate::report_to(Err(e), &mut out),
+            std::process::ExitCode::from(crate::run::BUSY_EXIT),
+            "{kind:?}"
+        );
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!("{busy}\n"),
+            "{kind:?}: the busy line alone"
         );
         assert!(
             super::rows(store.path()).is_empty(),
