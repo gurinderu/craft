@@ -643,3 +643,19 @@ fn every_shared_file_no_profile_takes_is_read_by_a_unit_mode_lens() {
     let state = craft_review::state::load(&run).unwrap();
     assert!(craft_review::coverage::gap(&state.uncovered).is_empty());
 }
+
+/// The "too small to slice" notice counts the files as the batching counted them: a data file the
+/// general profile holds rides on no batch, so one shared file fewer is past the riders' cap.
+#[test]
+fn a_change_too_small_to_slice_is_counted_as_the_batching_counts_it() {
+    let extra: Vec<&str> = UNTAKEN.iter().copied().chain(["a.json"]).collect();
+    let repo = workspace_with(3, 5, &extra);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&unit_opts(repo.path(), out.path())).unwrap();
+    let state = craft_review::state::load(&out.path().join("run")).unwrap();
+    assert_eq!(
+        state.units.notices[0],
+        "Unit mode skipped, change too small to slice: 8 files — the review ran in the normal mode.",
+        "6 source files and the 2 CI files past the cap"
+    );
+}
