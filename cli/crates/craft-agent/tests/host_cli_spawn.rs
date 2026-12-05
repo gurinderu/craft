@@ -312,3 +312,19 @@ exit 1"#;
         "{err:?}"
     );
 }
+
+#[tokio::test]
+async fn pi_failing_exit_with_no_event_keeps_what_it_printed_as_its_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = "echo 'Error: 429 Too Many Requests'\nexit 1";
+    let err = pi(script(dir.path(), "pi", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AgentError::Quit { code: Some(1), stdout, errors, .. }
+            if stdout == "Error: 429 Too Many Requests"
+                && errors == &["Error: 429 Too Many Requests"]),
+        "{err:?}"
+    );
+}

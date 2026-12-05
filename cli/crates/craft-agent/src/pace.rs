@@ -160,9 +160,11 @@ impl Pace {
         self
     }
 
-    /// The pace reading the time from `clock`, in place of tokio's.
+    /// The pace reading the time from `clock`, in place of tokio's: tests alone, with a clock
+    /// never behind tokio's, whose sleeps the batch still waits on.
+    #[cfg(test)]
     #[must_use]
-    pub fn clocked(mut self, clock: fn() -> Instant) -> Self {
+    pub(crate) fn clocked(mut self, clock: fn() -> Instant) -> Self {
         self.clock = clock;
         self
     }

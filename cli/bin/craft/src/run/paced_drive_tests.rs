@@ -1,6 +1,7 @@
 //! The loop's pace against a provider that refuses for its request rate (realm @nick/craft, node
-//! #889): the stand-in host refuses a RATE task while more than `cap` tasks are in flight, and a
-//! RATE-ALWAYS task always, each in Codex's own error line naming no wait (`retry after 0 s`), so no test sleeps on it.
+//! #889): the stand-in host refuses a RATE task while as many RATE tasks as `cap` are answering
+//! (counted under a lock), and a RATE-ALWAYS task always, each in Codex's own error line. No test
+//! sleeps on a wait: the bench's first backoff is a millisecond (`Bench::backoff`).
 
 use super::*;
 use crate::run::paced;
