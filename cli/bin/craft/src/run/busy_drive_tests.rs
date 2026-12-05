@@ -1,0 +1,146 @@
+//! A submit or a resume that never ran because another process held the run's lock past the wait
+//! ([`crate::run::lock::Busy`]) is no lost step: the run is not recovered — no status read, no
+//! INCOMPLETE record, no stop mark — and the answer says another process holds it and how to try
+//! again, whatever the kind.
+use std::marker::PhantomData;
+
+use craft_step::handoff::HandoffError;
+
+use super::*;
+use crate::run::lock::{Busy, not_held};
+use crate::run::protocol::Lifecycle;
+
+/// The run's lock in `run` held by another past the wait, as the lock says it.
+fn busy(run: &Path) -> anyhow::Error {
+    not_held(
+        run,
+        HandoffError::Busy {
+            path: craft_step::claude::lock::file(run),
+            source: std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "another step held it for over 45s",
+            ),
+        },
+    )
+}
+
+#[test]
+fn only_a_lock_held_past_the_wait_is_a_busy_run() {
+    let run = Path::new("/r");
+    let held = busy(run);
+    assert!(held.is::<Busy>(), "{held:#}");
+    assert_eq!(
+        format!("{held:#}"),
+        "taking the run's lock in /r: writing /r/host-observed.lock: another step held it for over 45s"
+    );
+    let broken = not_held(
+        run,
+        HandoffError::Unwritable {
+            path: craft_step::claude::lock::file(run),
+            source: std::io::Error::other("read-only"),
+        },
+    );
+    assert!(!broken.is::<Busy>(), "{broken:#}");
+    assert_eq!(
+        format!("{broken:#}"),
+        "taking the run's lock in /r: writing /r/host-observed.lock: read-only"
+    );
+}
+
+/// [`Fake`]'s start, then every submit refused for a run another process holds.
+struct Held<L> {
+    inner: Fake,
+    recovered: std::cell::Cell<bool>,
+    life: PhantomData<L>,
+}
+
+impl<L: Lifecycle> Protocol for Held<L> {
+    type Life = L;
+
+    fn start(&self, cancel: &Cancel) -> Result<Value> {
+        self.inner.start(cancel)
+    }
+    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+        self.inner.submits.borrow_mut().push(said.clone());
+        Err(busy(run))
+    }
+    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+        self.recovered.set(true);
+        bail!("a run another process holds is not recovered")
+    }
+    fn comment(&self, _: &Path) -> Result<Value> {
+        bail!("not asked")
+    }
+    fn unfinished(&self, _: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        self.inner.filed.borrow_mut().push(not_run.join(" | "));
+        Some(Vec::new())
+    }
+}
+
+async fn a_held_run_is_tried_again_not_recovered<L: Lifecycle>() {
+    for resume in [false, true] {
+        let bench = Bench::new(HostKind::Codex);
+        let f = Held::<L> {
+            inner: bench.fake(vec![Spec("a", "do a", None)]),
+            recovered: std::cell::Cell::new(false),
+            life: PhantomData,
+        };
+        let run = bench.path("run");
+        let a = bench.drive_from(&f, resume.then_some(run.as_path())).await;
+        let name = L::NAME;
+        assert!(!a.finished, "{name}: {}", a.text);
+        let doing = if resume { "resume" } else { "submit its round" };
+        for said in [
+            format!(
+                "{name} could not {doing}: another process holds the run in {} (taking the run's lock in ",
+                run.display()
+            ),
+            "nothing was taken, filed or marked — try again once that process lets the run go"
+                .to_owned(),
+            format!(
+                "`craft {name} run --backend codex --run '{}'`",
+                run.display()
+            ),
+        ] {
+            assert!(
+                a.text.contains(&said),
+                "{name} {resume}: {said}: {}",
+                a.text
+            );
+        }
+        assert!(!f.recovered.get(), "{name} {resume}: no recovery is asked");
+        assert!(
+            f.inner.filed.borrow().is_empty(),
+            "{name} {resume}: nothing filed: {:?}",
+            f.inner.filed.borrow()
+        );
+        assert!(
+            !craft_step::recovered::marked(&run),
+            "{name} {resume}: not marked"
+        );
+        assert_eq!(f.inner.submits.borrow().len(), 1, "{name} {resume}");
+        if name != "review" {
+            assert!(
+                a.text.contains(crate::run::stepped::BUSY),
+                "{name} {resume}: {}",
+                a.text
+            );
+            assert!(!a.text.contains("was established"), "{name}: {}", a.text);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_review_another_process_holds_is_tried_again_not_recovered() {
+    a_held_run_is_tried_again_not_recovered::<crate::run::protocol::Review>().await;
+}
+
+#[tokio::test]
+async fn a_triage_another_process_holds_is_tried_again_not_recovered() {
+    a_held_run_is_tried_again_not_recovered::<crate::run::triage::Triage>().await;
+}
+
+#[tokio::test]
+async fn an_audit_another_process_holds_is_tried_again_not_recovered() {
+    a_held_run_is_tried_again_not_recovered::<crate::run::audit::Audit>().await;
+}

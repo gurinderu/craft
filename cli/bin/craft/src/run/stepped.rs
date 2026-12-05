@@ -15,6 +15,10 @@ use super::report::{said_section, text};
 
 const LOST: &str = "the step whose response was lost";
 
+/// What came of a run another process held: no record, no mark.
+pub(crate) const BUSY: &str =
+    "No INCOMPLETE record was filed and the run was not marked: another process holds it.";
+
 /// A finished step, or the stop the binary keeps — which a held run's `status` says beside
 /// `done: false`.
 pub(crate) fn terminal(step: &Value) -> bool {
@@ -105,6 +109,10 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
     match ending {
         Ending::Finished(step) => Ok(step),
         Ending::Stopped(why, _) | Ending::Unrecorded(why) => Err(why.into()),
+        Ending::Busy(why) => Err(Short {
+            why,
+            record: Some(BUSY.to_owned()),
+        }),
         Ending::Refused(why, record) | Ending::Recovered(why, record) => Err(Short {
             why,
             record: Some(record),

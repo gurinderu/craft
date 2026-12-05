@@ -31,6 +31,14 @@ pub enum HandoffError {
         #[source]
         source: std::io::Error,
     },
+    /// The run's lock another step held past the wait ([`crate::claude::lock::hold`]): nothing was
+    /// done, and the run is as that step leaves it. Said as [`Self::Unwritable`] is.
+    #[error("writing {}", path.display())]
+    Busy {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     /// A kind's own wire field named as one the shared task already carries.
     #[error("the kind's wire field {0:?} would replace one every task carries")]
     WireClash(&'static str),

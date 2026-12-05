@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use craft_review::filing::Writer;
 use craft_step::claude::lock::Held;
+use craft_step::handoff::HandoffError;
 
 use super::refiled::{Refusal, refiled};
 use crate::observed::fence;
@@ -15,7 +16,7 @@ use crate::unfinished::Kind;
 /// ([`crate::observed::submit`]; realm @nick/craft, node #841): a recovery run by hand on the run
 /// marks its stop in the state this step saves, so each waits for the other rather than one save
 /// drop the other's. Held over the kind's step alone, never over its agents' work; a lock not had
-/// within its bound fails the step, as any step's failure.
+/// within its bound fails the step with [`Busy`].
 ///
 /// # Errors
 /// When the run's lock cannot be had, or as `step`.
@@ -47,9 +48,42 @@ pub(crate) fn submitting<T>(
     })
 }
 
+/// The run's lock another process held past the wait: the step never ran, so nothing of the run
+/// was taken, filed or marked — it is that process's, and the run is to be tried again once it
+/// lets go, never recovered as a step whose response was lost.
+#[derive(Debug)]
+pub(crate) struct Busy {
+    run: std::path::PathBuf,
+    source: HandoffError,
+}
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "taking the run's lock in {}", self.run.display())
+    }
+}
+
+impl std::error::Error for Busy {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+/// Why the run's lock in `run` was not had: [`Busy`] when another held it past the wait, else the
+/// lock's own failure.
+pub(crate) fn not_held(run: &Path, e: HandoffError) -> anyhow::Error {
+    match e {
+        source @ HandoffError::Busy { .. } => Busy {
+            run: run.to_owned(),
+            source,
+        }
+        .into(),
+        e => anyhow::Error::new(e).context(format!("taking the run's lock in {}", run.display())),
+    }
+}
+
 fn holding<T>(run: &Path, step: impl FnOnce(&Held) -> Result<T>) -> Result<T> {
-    let held = craft_step::claude::lock::hold(run)
-        .with_context(|| format!("taking the run's lock in {}", run.display()))?;
+    let held = craft_step::claude::lock::hold(run).map_err(|e| not_held(run, e))?;
     #[cfg(test)]
     super::locked_tests::seen(run);
     let stepped = step(&held);

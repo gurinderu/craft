@@ -37,7 +37,8 @@ pub fn file(dir: &Path) -> PathBuf {
 /// nothing to guard: its step says why it is no run.
 ///
 /// # Errors
-/// When the lock's file cannot be opened or locked, or another holds it past the wait.
+/// When the lock's file cannot be opened or locked; [`HandoffError::Busy`] when another holds it
+/// past the wait.
 pub fn hold(dir: &Path) -> Result<Held, HandoffError> {
     hold_within(dir, bound())
 }
@@ -66,13 +67,16 @@ fn hold_within(dir: &Path, timeout: Duration) -> Result<Held, HandoffError> {
             Err(TryLockError::Error(source)) => return Err(refused(source)),
         }
         if began.elapsed() >= timeout {
-            return Err(refused(std::io::Error::new(
-                ErrorKind::TimedOut,
-                format!(
-                    "another step held it for over {}s",
-                    timeout.as_secs_f64().ceil()
+            return Err(HandoffError::Busy {
+                path,
+                source: std::io::Error::new(
+                    ErrorKind::TimedOut,
+                    format!(
+                        "another step held it for over {}s",
+                        timeout.as_secs_f64().ceil()
+                    ),
                 ),
-            )));
+            });
         }
         std::thread::sleep(WAIT);
     }

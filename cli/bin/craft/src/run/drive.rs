@@ -17,6 +17,7 @@ use tokio::task::block_in_place;
 use super::HostKind;
 use super::ending::{Caught, Ending, recovered};
 use super::events::Event;
+use super::lock::Busy;
 use super::protocol::{Lifecycle, Protocol, Said};
 use super::refiled::Refusal;
 use super::round::{RoundCtx, RoundResult, run_round};
@@ -106,6 +107,10 @@ pub(crate) async fn steps<P: Protocol>(
         (Ok(s), _) => s,
         (Err(e), Some(code)) => return ending(code, Some(format!("{e:#}"))),
         (Err(e), None) => {
+            if let Some(run) = resume.filter(|_| e.is::<Busy>()) {
+                r.run = Some(run.to_owned());
+                return busy::<P>(run, doing, &e);
+            }
             if let Some(run) = resume.filter(|_| P::Life::RECOVERS_RESUME) {
                 r.run = Some(run.to_owned());
                 return recovered(d, run, &format!("{e:#}"), r);
@@ -265,11 +270,25 @@ async fn rounds<P: Protocol>(
                     }
                     return Ending::Refused(refusal.to_string(), refusal.filed.line.clone());
                 }
+                if e.is::<Busy>() {
+                    return busy::<P>(run, "submit its round", &e);
+                }
                 return recovered(d, run, &format!("{e:#}"), r);
             }
         }
     }
     Ending::Stopped(format!("{name} ran out of rounds"), StopCause::Rounds)
+}
+
+/// A step that could not `doing` because another process held the run's lock past the wait
+/// (`e`, [`Busy`]): it never ran, so the run is not recovered — nothing is filed or marked — and
+/// is the other process's until it lets go.
+fn busy<P: Protocol>(run: &Path, doing: &str, e: &anyhow::Error) -> Ending {
+    Ending::Busy(format!(
+        "{} could not {doing}: another process holds the run in {} ({e:#}); nothing was taken, filed or marked — try again once that process lets the run go",
+        P::Life::NAME,
+        run.display()
+    ))
 }
 
 /// The degraded notes of a round no submit carries, kept in the run for the next submit to take

@@ -662,6 +662,9 @@ async fn a_stopping_signal_stops_the_round_s_tasks_and_files_the_run_incomplete(
 #[path = "audit/ending_tests.rs"]
 mod audit;
 
+#[path = "busy_drive_tests.rs"]
+mod busy;
+
 #[path = "exit_drive_tests.rs"]
 mod exit;
 

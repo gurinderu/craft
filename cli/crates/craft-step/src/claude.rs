@@ -99,11 +99,7 @@ fn saved(dir: &Path, memo: &memo::Memo) -> Option<String> {
 pub fn note_lock(dir: &Path) -> Result<lock::Held, HostError> {
     match lock::hold(dir) {
         Ok(held) => Ok(held),
-        Err(HandoffError::Unwritable { source, .. })
-            if source.kind() == std::io::ErrorKind::TimedOut =>
-        {
-            Err(HostError::SubmitHeld(source))
-        }
+        Err(HandoffError::Busy { source, .. }) => Err(HostError::SubmitHeld(source)),
         Err(e) => Err(HostError::Handoff(e)),
     }
 }

@@ -32,6 +32,9 @@ pub(crate) enum Ending {
     /// A step whose response was lost, its run stopped where it stood by the recovery, which filed
     /// its stop ([`super::recovered`]): why, and what that filing did.
     Recovered(String, String),
+    /// A step that never ran because another process held the run's lock ([`super::lock::Busy`]):
+    /// why. Nothing was filed or marked.
+    Busy(String),
 }
 
 /// Where a stopping signal caught the run.
@@ -143,23 +146,8 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             }
         }
         Ending::Signalled(code, caught) => signalled(d, code, &caught, r),
-        Ending::Refused(why, record) => {
-            let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
-            Answer {
-                text: with_notes(
-                    &stopped_answer(&why),
-                    &[
-                        hint,
-                        record,
-                        said_section(&r.said, &r.blocked),
-                        r.lost.section(),
-                    ],
-                ),
-                finished: false,
-                step: None,
-                run,
-            }
-        }
+        Ending::Refused(why, record) => held(d, &why, record, r, run),
+        Ending::Busy(why) => held(d, &why, String::new(), r, run),
         Ending::Stopped(why, cause) => {
             let filed = r
                 .run
@@ -172,6 +160,33 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
         }
         // Its stop was filed by the recovery, what did not land noted: said as any stop is.
         Ending::Recovered(why, _filed) => stopped(&why, r, run),
+    }
+}
+
+/// The answer to a run whose step another process kept it from — a submit refused on a run a
+/// recovery marked, `record` saying what filing that stop again did, or a run another held —:
+/// `why`, and how to resume it.
+fn held<P: Protocol>(
+    d: &Driver<'_, P>,
+    why: &str,
+    record: String,
+    r: &Running,
+    run: Option<String>,
+) -> Answer {
+    let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
+    Answer {
+        text: with_notes(
+            &stopped_answer(why),
+            &[
+                hint,
+                record,
+                said_section(&r.said, &r.blocked),
+                r.lost.section(),
+            ],
+        ),
+        finished: false,
+        step: None,
+        run,
     }
 }
 
