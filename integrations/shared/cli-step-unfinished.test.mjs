@@ -125,7 +125,7 @@ test('a filing another process held the run from is said not filed now, never an
   assert.deepEqual(losses, [
     [
       'the run record',
-      `not filed now: another process holds the run in /held/run (${busy.busy.why}); a resume files the stop once that process lets the run go`,
+      `not filed now: another process holds the run in /held/run (${busy.busy.why}); that process's own record, or a later resume, files what this stop leaves`,
       false,
     ],
   ])

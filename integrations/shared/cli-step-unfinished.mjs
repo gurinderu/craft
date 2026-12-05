@@ -110,7 +110,7 @@ export async function fileUnfinished(serve, noteLoss, bin, kind, u) {
   if (busy) {
     noteLoss(
       'the run record',
-      `not filed now: another process holds the run in ${busy.run} (${busy.why}); a resume files the stop once that process lets the run go`,
+      `not filed now: another process holds the run in ${busy.run} (${busy.why}); that process's own record, or a later resume, files what this stop leaves`,
       false,
     )
     return

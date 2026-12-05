@@ -1,5 +1,5 @@
 {
-  "note": "What a `craft <kind> submit`, `craft <kind> unfinished --run` or `craft review comment` prints when another process held the run's lock past the wait, so its step never ran: this one JSON line on stdout and this exit (cli/bin/craft/src/run/lock.rs, busy_printed and BUSY_EXIT). The Claude Code drivers answer it as busy rather than recover a lost step (integrations/shared/cli-step-busy.mjs), and an unfinished filing as not filed now (integrations/shared/cli-step-unfinished.mjs). Edited by hand; held by cli/bin/craft/src/run/busy_drive_tests.rs and integrations/shared/cli-step-busy.test.mjs.",
+  "note": "What a `craft <kind> submit`, `craft <kind> unfinished --run` or `craft review comment` prints when another process held the run's lock past the wait, so its step never ran: this one JSON line on stdout and this exit (cli/bin/craft/src/run/lock.rs, busy_printed and BUSY_EXIT). The Claude Code drivers answer it as busy rather than recover a lost step (integrations/shared/cli-step-busy.mjs), and an unfinished filing as not filed now (integrations/shared/cli-step-unfinished.mjs). Edited by hand; held by cli/bin/craft/src/run/busy_drive_tests.rs, cli/bin/craft/src/main_tests.rs, cli/bin/craft/tests/busy.rs (the real binary on a held run) and integrations/shared/cli-step-busy.test.mjs.",
   "exit": 75,
   "printed": {
     "busy": {
