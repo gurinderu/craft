@@ -35,32 +35,87 @@ impl<L: Lifecycle> Protocol for Absent<L> {
     }
 }
 
+/// What stands at the resumed path.
+#[derive(Debug, Clone, Copy)]
+enum At {
+    /// Nothing.
+    Nothing,
+    /// A file.
+    File,
+    /// A run directory whose parent cannot be searched.
+    Unsearchable,
+}
+
 async fn a_resume_of_no_run_is_answered_no_such_run<L: Lifecycle>() {
-    // No directory at the path, and a file there.
-    for file in [false, true] {
-        a_resume_of_no_run_directory::<L>(file).await;
+    for at in [At::Nothing, At::File, At::Unsearchable] {
+        a_resume_of_no_run_directory::<L>(at).await;
     }
 }
 
-async fn a_resume_of_no_run_directory<L: Lifecycle>(file: bool) {
+/// The path a resume names, as `at` lays it under `bench`; the unsearchable parent, to search again.
+fn laid(bench: &Bench, at: At) -> (PathBuf, Option<PathBuf>) {
+    match at {
+        At::Nothing => (bench.path("absent"), None),
+        At::File => {
+            let file = bench.path("absent");
+            std::fs::write(&file, "not a run").unwrap();
+            (file, None)
+        }
+        At::Unsearchable => {
+            let parent = bench.path("shut");
+            let run = parent.join("run");
+            std::fs::create_dir_all(&run).unwrap();
+            searchable(&parent, false);
+            (run, Some(parent))
+        }
+    }
+}
+
+/// `dir` made searchable, or not.
+#[cfg(unix)]
+fn searchable(dir: &Path, yes: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if yes { 0o755 } else { 0o000 };
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn searchable(_: &Path, _: bool) {
+    unreachable!("an unsearchable parent is laid on Unix only")
+}
+
+/// Whether an unsearchable parent can be laid here: on Unix, for a user other than root, who
+/// searches any directory.
+fn can_shut() -> bool {
+    #[cfg(unix)]
+    return !nix::unistd::geteuid().is_root();
+    #[cfg(not(unix))]
+    return false;
+}
+
+async fn a_resume_of_no_run_directory<L: Lifecycle>(at: At) {
+    if matches!(at, At::Unsearchable) && !can_shut() {
+        eprintln!("skipped: no unsearchable parent can be laid here (not Unix, or root)");
+        return;
+    }
     let bench = Bench::new(HostKind::Codex);
     let f = Absent::<L> {
         inner: bench.fake(vec![Spec("a", "do a", None)]),
         recovered: std::cell::Cell::new(false),
         life: PhantomData,
     };
-    let absent = bench.path("absent");
-    if file {
-        std::fs::write(&absent, "not a run").unwrap();
-    }
+    let (absent, shut) = laid(&bench, at);
     let a = bench.drive_from(&f, Some(&absent)).await;
+    if let Some(parent) = shut {
+        searchable(&parent, true);
+    }
     let name = L::NAME;
     assert!(!a.finished, "{name}: {}", a.text);
     let said = format!(
         "{name} could not resume: there is no run directory at {} (",
         absent.display()
     );
-    assert!(a.text.contains(&said), "{name} {file}: {said}: {}", a.text);
+    assert!(a.text.contains(&said), "{name} {at:?}: {said}: {}", a.text);
     for unsaid in [
         "Telemetry",
         "completion could not be established",
