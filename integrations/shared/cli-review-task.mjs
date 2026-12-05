@@ -26,7 +26,7 @@ const SAID_MAX = 200
  * whole task, over anything an agent's own instructions add (a reviewer agent's gate, verdict and run record), and the
  * answer file is the only output: an agent without a Write tool writes it through Bash. The harness tells a Workflow
  * agent that only its final report reaches its caller, so an agent may hand its JSON back there and write no file,
- * again on each retry; the text says that report is never read.
+ * again on each retry; the text says that report is never read (realm @nick/craft, node #894).
  * @param {Task} t @returns {string}
  */
 const taskPrompt = t =>
