@@ -83,6 +83,26 @@ fn a_forks_branch_of_the_release_name_is_no_release() {
 }
 
 #[test]
+fn a_release_pr_given_on_a_checked_out_branch_is_marked_too() {
+    let (keep, runs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = common::fixture(true);
+    let head = rev(repo.path(), "HEAD");
+    let view = pr(41, "release-please--branches--main", &head).to_string();
+    let gh = pr_gh(&keep.path().join("gh"), "", &view);
+    let (chain, done) = finished(repo.path(), runs.path(), "r1", &gh, Some(41));
+    assert_eq!(
+        chain["branch"],
+        json!("main"),
+        "the checked-out branch keys the chain"
+    );
+    assert_eq!(
+        (&done["pr"], &done["release"]),
+        (&json!(41), &json!(true)),
+        "{done}"
+    );
+}
+
+#[test]
 fn a_run_with_no_pr_names_neither() {
     let (keep, runs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let repo = common::fixture(true);
