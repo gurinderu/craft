@@ -96,8 +96,10 @@ fn the_slot_holds_the_records_in_force_over_changed_files_with_their_history() {
         scope: "src/a.rs".into(),
         ..PriorDecision::default()
     };
+    // A decision's lens names who raised it, not who may read it: every lens is handed it.
     let replacing = PriorDecision {
         supersedes: vec!["decision-old".into()],
+        lens: "errors".into(),
         ..linked("owner/repo", 5)
     };
     let context = PriorDecision {
@@ -123,6 +125,7 @@ fn the_slot_holds_the_records_in_force_over_changed_files_with_their_history() {
         ("decision-5", ["src/a.rs".to_owned()].as_slice())
     );
     assert!(r.history.known, "{r:?}");
+    assert_eq!(r.lens, "", "{r:?}");
     assert!(
         r.history
             .line

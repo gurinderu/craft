@@ -82,6 +82,9 @@ mod tests {
         assert!(shows(&spec, "src/a.rs"));
         assert!(shows(&spec, "it's/b.rs"));
         assert!(!shows(&spec, "src/a.rsx"));
+        // Inside quotes a backslash is the file name's own, as the shell reads it.
+        let odd = literal_pathspec(&["a\\b.rs".into()]);
+        assert!(shows(&odd, "a\\b.rs"), "{odd}");
         assert!(!shows(&spec, "src/b.rs"));
         assert!(shows("':(literal)src'", "src/b.rs"));
         // A plain path, as a profile's glob may name a directory, is a prefix, not a pattern.
