@@ -193,17 +193,16 @@ test("the review's description carries each branch of the memory rule", () => {
   assert.match(d, /On a resume \(`--run <dir>`\) pass no memory flags\./)
 })
 
-test("the audit's description carries each branch of the memory rule in its arguments' names", () => {
+test("the audit's description carries the memory rule the memory skill states for OpenCode, in its arguments' names", () => {
   const audit = TOOLS.find(t => t.name === 'audit')
   assert.ok(audit)
   const d = audit.description
-  assert.match(d, /If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability —/)
   assert.match(
     d,
-    /so always pass `recall` "false", write what you recalled \(possibly an empty list, in the `priorDecisions` shape\) to a JSON file and pass it as `prior-decisions` \(never `-`\)/,
+    /its delegated agents cannot read an MCP store, so recall with the `memory` skill first and always pass what you recalled — written \(possibly an empty list, in the `priorDecisions` shape\) to a JSON file, passed as `prior-decisions` \(never `-`\) — with `recall` "false"/,
   )
   assert.match(d, /if that recall failed or was cut short, also pass `recall-degraded` \(why, in a few words\)/)
-  assert.match(d, /If the backend is not MCP \(harness, repo files or none\), pass no memory arguments: the run recalls for itself\./)
+  assert.doesNotMatch(d, /not MCP|pass no memory arguments: the run recalls for itself/)
   assert.match(d, /On a resume \(`run`\) pass no memory arguments\./)
 })
 
