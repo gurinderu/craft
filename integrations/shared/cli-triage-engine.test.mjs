@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { askedRecover, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
+import { askedRecover, binaryRefusal, engineArgsOf, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 import { VERSION } from './audit-engine-script.mjs'
 
 let RUN = ''
@@ -63,6 +63,11 @@ const command = (run, label) => {
   assert.ok(c, `no ${label}: ${run.calls.map(x => x.label).join(', ')}`)
   return /\n\n(.+)\n\nReturn \{exitCode/s.exec(c.prompt)?.[1] ?? ''
 }
+/** The command a service step was asked to run, the engine's arguments it hands the binary aside. @param {{ calls: { label: string, prompt: string }[] }} run @param {string} label */
+const issued = (run, label) =>
+  command(run, label)
+    .split('\n')[0]
+    ?.replace(/ --engine-args - <<'CRAFT_ENGINE_ARGS'$/, '') ?? ''
 const logged = (/** @type {{ calls: { label: string }[] }} */ run) => run.calls.filter(c => c.label === 'step:unfinished')
 /** What `craft triage unfinished` printed when its record landed. */
 const FILED = { exitCode: 0, stdout: JSON.stringify({ filed: true, file: '/store/r.json', lost: [] }), stderr: '' }
@@ -79,8 +84,15 @@ const GATHER = () => task('gather-report', 'gather:report', 'sonnet', 'gatherRep
 const PLAN = () => task('plan', 'plan', 'opus', 'plan')
 
 test('a run gets the binary, starts with the engine’s arguments, runs each step’s tasks and names the plan file', async () => {
+  const args = {
+    report: '/r/report.md',
+    base: 'abc123',
+    prBase: 'def456',
+    repo: '/work/repo',
+    priorLedger: [{ stable_id: 'x', verdict: 'reject', reason: 'r' }],
+  }
   const run = await runEngine('triage-findings', {
-    args: { report: '/r/report.md', base: 'abc123', prBase: 'def456', repo: '/work/repo', priorLedger: [{ stable_id: 'x', verdict: 'reject', reason: 'r' }] },
+    args,
     script: {
       'step:resolve': RESOLVED,
       'step:start': pending([GATHER()]),
@@ -91,10 +103,8 @@ test('a run gets the binary, starts with the engine’s arguments, runs each ste
     },
   })
   // Whole, so a flag the shared driver hands other kinds (the audit's `--craft-root`) cannot reach the triage unseen.
-  assert.equal(
-    command(run, 'step:start'),
-    `/b/craft triage start --repo '/work/repo' --report '/r/report.md' --base 'abc123' --pr-base 'def456' --prior-ledger <(printf '%s' '[{"stable_id":"x","verdict":"reject","reason":"r"}]') --record '${VERSION}' --record-root '/p/craft'`,
-  )
+  assert.equal(issued(run, 'step:start'), `/b/craft triage start --record '${VERSION}' --record-root '/p/craft'`)
+  assert.deepEqual(engineArgsOf(run, 'step:start'), args, 'the arguments whole, for the binary to judge and take')
   assert.equal(command(run, 'step:submit:2'), `/b/craft triage submit --run '${RUN}'`)
   assert.equal(run.calls.find(c => c.label === 'plan')?.opts.model, 'opus', 'the task runs on the model the binary named')
   assert.match(run.report, new RegExp(`^## Triage\\n\\nThe plan is ${PLAN_FILE()} — read that file for the plan`))
@@ -109,12 +119,13 @@ for (const [name, args, script, root] of /** @type {[string, Record<string, unkn
 ]))
   test(`a local build ${name} starts with the record’s root and nothing else`, async () => {
     const run = await runEngine('triage-findings', { args: { report: '/r.md', craftBin: '/b/craft', ...args }, script: { ...script, 'step:start': done() } })
-    assert.equal(command(run, 'step:start'), `/b/craft triage start --report '/r.md' --record '${VERSION}' --record-root '${root}'`)
+    assert.equal(issued(run, 'step:start'), `/b/craft triage start --record '${VERSION}' --record-root '${root}'`)
   })
 
 test('run= resumes the run with the binary’s submit --resume, never a start', async () => {
   const run = await runEngine('triage-findings', { args: { run: '/r/run-1', repo: '/work/repo' }, script: { 'step:resolve': RESOLVED, 'step:resume': done() } })
-  assert.equal(command(run, 'step:resume'), "/b/craft triage submit --run '/r/run-1' --resume")
+  assert.equal(issued(run, 'step:resume'), "/b/craft triage submit --run '/r/run-1' --resume")
+  assert.deepEqual(engineArgsOf(run, 'step:resume'), { run: '/r/run-1', repo: '/work/repo' })
   assert.ok(!run.calls.some(c => c.label === 'step:start'))
   assert.match(run.report, /^## Triage\n\nThe plan is /)
 })
@@ -169,11 +180,66 @@ test('a lost submit of a run still going stops it INCOMPLETE where the binary sa
   assert.match(run.report, /Telemetry lost[\s\S]*the run record — disk full/, 'what its filing lost is said')
 })
 
-test('an argument the engine does not take is refused before any agent, and says no record was filed', async () => {
-  const run = await runEngine('triage-findings', { args: { report: '/r.md', depth: 'light' }, script: {} })
-  assert.deepEqual(run.calls, [])
-  assert.match(run.report, /^## Verdict\n⚠️ INCOMPLETE — triage-findings cannot honour `depth`/)
-  assert.match(run.report, /No run record was filed: the argument was refused before the craft binary was got\./)
+test("every refusal the binary printed of the engine's arguments is the answer, filed with the first one's class", async () => {
+  const unknown = 'triage-findings cannot honour `depth`: not an argument it takes (it takes …). Nothing ran — re-launch without it.'
+  const repo = 'repo="rel" refused: repo= must be an absolute path. Nothing ran — …'
+  const run = await runEngine('triage-findings', {
+    args: { report: '/r.md', depth: 'light', repo: 'rel' },
+    script: {
+      'step:resolve': RESOLVED,
+      'step:start': binaryRefusal([
+        [unknown, 'an argument the engine does not take was refused, nothing ran'],
+        [repo, '`repo` argument refused — not a path an agent can `cd` to, nothing ran'],
+      ]),
+      'step:unfinished': FILED,
+    },
+  })
+  assert.equal(run.report.split('\n\n')[0], `## Verdict\n⚠️ INCOMPLETE — ${unknown} ${repo}`)
+  assert.equal(filedUnfinished(run)?.['refused'], 'an argument the engine does not take was refused, nothing ran')
+  assert.ok(!run.calls.some(c => c.label.startsWith('gather')), 'no agent past the refusal')
+})
+
+test('arguments that did not reach the binary whole stop the start as a lost step, never filed as a refused argument', async () => {
+  const why =
+    "the engine's arguments did not reach the binary as one JSON object: they are not JSON (x). Nothing ran — their hand-off garbled them, not the caller: launch the run again."
+  const run = await runEngine('triage-findings', {
+    args: { report: '/r.md' },
+    script: {
+      'step:resolve': RESOLVED,
+      'step:start': binaryRefusal([[why, "the engine's arguments did not reach the binary whole, nothing ran"]]),
+      'step:unfinished': FILED,
+    },
+  })
+  assert.match(run.report, /INCOMPLETE — triage stopped: the command exited 2: craft: the engine's arguments did not reach the binary/)
+  const filed = filedUnfinished(run)
+  assert.equal(filed?.['refused'], undefined)
+  assert.equal(filed?.['lost'], 'start')
+})
+
+test('a command line clap refused at a start is a lost step, filed as one, never a refused argument', async () => {
+  const run = await runEngine('triage-findings', {
+    args: { report: '/r.md' },
+    script: { 'step:resolve': RESOLVED, 'step:start': ran('', 2, "error: unexpected argument '--engine-args' found\n"), 'step:unfinished': FILED },
+  })
+  assert.match(run.report, /INCOMPLETE — triage stopped: the craft binary is older than this engine: it does not know --engine-args/)
+  const filed = filedUnfinished(run)
+  assert.equal(filed?.['refused'], undefined)
+  assert.equal(filed?.['lost'], 'start')
+})
+
+test('a binary too old for --engine-args on a resume is a lost step: recovered, the mismatch named, the resume offered', async () => {
+  const clap = ran('', 2, "error: unexpected argument '--engine-args' found\n")
+  const run = await runEngine('triage-findings', {
+    args: { run: '/r/run-1' },
+    script: { 'step:resolve': RESOLVED, 'step:resume': clap, 'step:recover': clap, 'step:unfinished': FILED },
+  })
+  assert.ok(
+    run.calls.some(c => c.label === 'step:recover'),
+    'the lost step is recovered, not refused',
+  )
+  assert.match(run.report, /the craft binary is older than this engine: it does not know --engine-args/)
+  assert.ok(run.report.includes('craft:triage-findings run=/r/run-1'), run.report)
+  assert.equal(filedUnfinished(run)?.['refused'], undefined)
 })
 
 test('an argument the binary refuses at the start is filed as a refusal, in the binary’s words', async () => {
@@ -181,7 +247,10 @@ test('an argument the binary refuses at the start is filed as a refusal, in the 
     args: { base: 'x' },
     script: {
       'step:resolve': RESOLVED,
-      'step:start': ran('', 2, 'craft: a triage needs a source: a report file and/or a pull request'),
+      // As the binary prints a value only its run judges to a driver (cli/bin/craft/src/engine_args.rs, `judged`).
+      'step:start': binaryRefusal([
+        ['triage: a triage needs a source: a report file and/or a pull request. Nothing ran.', 'an argument value triage cannot use was refused, nothing ran'],
+      ]),
       'step:unfinished': FILED,
     },
   })
@@ -245,14 +314,22 @@ test('a resumed run has its record filed from the run directory, which the binar
   assert.deepEqual([filed?.['run'], filed?.['cwd'], filed?.['lost']], ['/r/run-1', undefined, 'step'], 'a recovery not read: the lost step filed')
 })
 
-for (const [key, value] of Object.entries({ pr: 7, report: '/r.md', base: 'HEAD', prBase: 'main', priorLedger: [], priorDecisions: [] })) {
-  test(`run= refuses ${key} before any service or task agent`, async () => {
-    const run = await runEngine('triage-findings', { args: { run: '/r/run', [key]: value }, script: {} })
-    assert.deepEqual(run.calls, [])
-    assert.match(run.report, /beside run=/)
-    assert.match(run.report, /No run record was filed: the argument was refused/)
+test('a resume the binary refuses beside its start options files the refusal apart from the run', async () => {
+  const why =
+    'triage-findings cannot honour `pr` beside run=: a resumed run keeps its start options. Drop them to resume it, or start a new run to change them. Nothing ran.'
+  const run = await runEngine('triage-findings', {
+    args: { run: '/r/run', pr: 7 },
+    script: {
+      'step:resolve': RESOLVED,
+      'step:resume': binaryRefusal([[why, 'start options beside run= were refused, nothing ran']]),
+      'step:unfinished': FILED,
+    },
   })
-}
+  assert.match(run.report, /beside run=/)
+  const filed = filedUnfinished(run)
+  assert.deepEqual([filed?.['refused'], filed?.['run']], ['start options beside run= were refused, nothing ran', undefined])
+  assert.ok(!run.calls.some(c => c.label === 'step:status'), 'a refused resume is no lost step')
+})
 
 for (const [name, reply] of Object.entries({
   'already done': ran('', 1, 'craft: the triage is done'),

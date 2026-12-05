@@ -216,7 +216,7 @@ pub(crate) fn repo_directive(repo: &str) -> String {
 }
 
 /// The directive pointing an agent of `work` (the review, the triage) at the repository `repo`,
-/// as `repoDirective` in `integrations/shared/repo-arg.mjs` words it.
+/// as the retired JavaScript review engine worded it.
 #[must_use]
 pub fn work_directive(repo: &str, work: &str) -> String {
     format!(

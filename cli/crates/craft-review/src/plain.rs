@@ -40,6 +40,43 @@ pub fn line(text: &str) -> String {
         .join(" ")
 }
 
+/// `text` as one line that hides nothing: a line break or a tab read as a space, each run of
+/// whitespace folded to one and trimmed; every other control character — a carriage return, a
+/// NEL (U+0085), a vertical tab or a form feed among them, which a terminal could start a line
+/// with or draw over one by — and every character [`invisible`] names shown as JSON's `\uXXXX`
+/// of its UTF-16 units. A backslash stands as written: what a refusal quotes is JSON-quoted
+/// already, and is shown once. A line break in what it quotes forges no line of its own, and an
+/// escape sequence or a control string cut short neither reaches a terminal nor swallows what
+/// follows it, as [`plain`] would drop it.
+#[must_use]
+pub fn escaped_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == '\n' || c == '\t' {
+            out.push(' ');
+        } else if c.is_control() || invisible(c) {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.js_split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `text` line by line as [`escaped_line`] shows each, its own line breaks kept — a list an error
+/// spells over several lines — and every line after the first indented by two spaces: no line
+/// that follows can pass for one of its own, a `craft: ` report or a `{` an events reader takes
+/// for an event.
+#[must_use]
+pub fn escaped_lines(text: &str) -> String {
+    text.split('\n')
+        .map(escaped_line)
+        .collect::<Vec<_>>()
+        .join("\n  ")
+}
+
 /// `text` with its escape sequences and control characters dropped, and the characters
 /// [`invisible`] names — a whitespace control (a tab, a newline) read as a space.
 #[must_use]

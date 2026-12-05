@@ -23,8 +23,6 @@ import { RECORD_WAITS } from './review-coverage.mjs'
 
 /** Why no record was filed for a run whose binary was never got. */
 export const NO_BINARY = 'No run record was filed: the craft binary that files it was never got.'
-/** Why no record was filed for an argument the driver refused before it got the binary. */
-export const REFUSED_FIRST = 'No run record was filed: the argument was refused before the craft binary was got.'
 
 /** `name` with its value quoted, '' when the value is ''. @param {string} name @param {string} value */
 const unfinishedFlag = (name, value) => (value ? ` ${name} ${shq(value)}` : '')
