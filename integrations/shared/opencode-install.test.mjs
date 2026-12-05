@@ -10,6 +10,8 @@ import path from 'node:path'
 import { writeExecutable } from './write-executable.mjs'
 
 const INSTALL = path.resolve(import.meta.dirname, '../..', 'integrations', 'opencode', 'install.sh')
+// A run's deadline catches a hung install (a FIFO read), not a slow one: a loaded host takes seconds per run.
+const INSTALL_DEADLINE_MS = 30_000
 // The fake npm: logs its argv, and `ci --prefix <dir>` lays out an installed tree there as npm would.
 const FAKE_NPM = `#!/bin/sh
 echo "$*" >> "$NPM_LOG"
@@ -47,7 +49,7 @@ const install = (script = path.join(at.oc, 'install.sh'), scope = '--project') =
     cwd: at.project,
     env: { ...process.env, PATH: `${at.bin}:${process.env['PATH']}`, NPM_LOG: at.log, XDG_CONFIG_HOME: path.join(at.dir, 'config'), CRAFT_ROOT: at.project },
     stdio: 'pipe',
-    timeout: 3000,
+    timeout: INSTALL_DEADLINE_MS,
   })
 const npmRuns = () => (fs.existsSync(at.log) ? fs.readFileSync(at.log, 'utf8').trim().split('\n') : [])
 /** @param {string} rel */
