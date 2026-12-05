@@ -62,13 +62,19 @@ pub struct Collapsed {
     pub repeated: Vec<Repeat>,
 }
 
-/// Whether `b` says `a` again: the same review thread, or the same file, lines within the sure
-/// window when both carry one, and titles sharing most of their words.
+/// The review thread a finding came from; '' when none.
+fn thread_of(s: &Sifted) -> JsString {
+    s.finding.0.text_units("thread_id")
+}
+
+/// Whether `b` says `a` again: the same review thread — two different threads never repeat each
+/// other (realm @nick/craft, node #887) — or, where either carries none, the same file, lines
+/// within the sure window when both carry one, and titles sharing most of their words.
 #[must_use]
 pub fn repeats_finding(a: &Sifted, b: &Sifted) -> bool {
-    let thread = a.finding.0.text_units("thread_id");
-    if !thread.is_empty() && thread == b.finding.0.text_units("thread_id") {
-        return true;
+    let (ta, tb) = (thread_of(a), thread_of(b));
+    if !ta.is_empty() && !tb.is_empty() {
+        return ta == tb;
     }
     if a.file.is_empty() || a.file != b.file {
         return false;
@@ -79,21 +85,47 @@ pub fn repeats_finding(a: &Sifted, b: &Sifted) -> bool {
     overlap(&a.finding.text("title"), &b.finding.text("title")) >= REPEAT_TITLE_OVERLAP
 }
 
+/// Whether `f`, of `thread`, joins the finding kept as `k`, whose copies hold the thread `held`
+/// ('' none): a thread joins only its own, so a finding without one, kept or repeated, never
+/// carries two threads into one.
+fn joins(k: &Sifted, held: &JsString, f: &Sifted, thread: &JsString) -> bool {
+    if !held.is_empty() && !thread.is_empty() {
+        return held == thread;
+    }
+    repeats_finding(k, f)
+}
+
 /// The batch with each repeat collapsed onto the most severe of them, so a repeat never lowers
 /// what goes on (a tie keeps the one already kept); the same id twice is one finding gathered
-/// twice, kept once.
+/// twice, kept once. The copies collapsed onto one finding hold one review thread at most, and a
+/// thread already kept takes its own copies, never a twin without one.
 #[must_use]
 pub fn collapse_repeats(findings: Vec<Sifted>) -> Collapsed {
     let (mut kept, mut repeated): (Vec<Sifted>, Vec<Repeat>) = (Vec::new(), Vec::new());
+    let mut held: Vec<JsString> = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for f in findings {
         if !seen.insert(f.stable_id.clone()) {
             continue;
         }
-        let Some(twin) = kept.iter_mut().find(|k| repeats_finding(k, &f)) else {
+        let thread = thread_of(&f);
+        let at = held
+            .iter()
+            .position(|h| !thread.is_empty() && *h == thread)
+            .or_else(|| {
+                kept.iter()
+                    .zip(&held)
+                    .position(|(k, h)| joins(k, h, &f, &thread))
+            });
+        let found = at.and_then(|i| kept.get_mut(i).zip(held.get_mut(i)));
+        let Some((twin, holds)) = found else {
             kept.push(f);
+            held.push(thread);
             continue;
         };
+        if holds.is_empty() {
+            *holds = thread;
+        }
         if severity_rank(&f.finding.text("severity"))
             >= severity_rank(&twin.finding.text("severity"))
         {

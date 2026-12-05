@@ -9,6 +9,7 @@
 //! memory's judges after it, unchanged.
 
 mod basis;
+mod lens;
 mod mark;
 mod reuse;
 #[cfg(test)]
@@ -20,11 +21,12 @@ use serde_json::Value;
 
 use super::apply::{self, Prepared};
 use super::matching::{self, Plan};
-use super::{Memory, PriorDecision, priors, rules};
+use super::{Memory, PriorDecision, against, priors, rules};
 use crate::rereview::{self, Chain};
 use crate::tool;
 
 pub(in crate::memory) use basis::stamp_all;
+pub(in crate::memory) use lens::{is_lens_aside, owner_section, section};
 pub(crate) use mark::SKIPPED;
 
 /// What the look before verification did: the findings that go on, and its notes.
@@ -52,9 +54,11 @@ impl Memory {
         chain: &Chain,
         focus: &[String],
     ) -> Before {
+        // A finding a lens raised against a record skips the sieve: no record sets it aside
+        // (realm @nick/craft, node #874).
         let live: Vec<bool> = findings
             .iter()
-            .map(|f| rereview::live_repeat(chain, f))
+            .map(|f| rereview::live_repeat(chain, f) || against::record_of(f).is_some())
             .collect();
         let open: Vec<Value> = findings
             .iter()

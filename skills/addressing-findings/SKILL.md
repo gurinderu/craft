@@ -187,10 +187,10 @@ Then it validates the rest inline, names each noise class and turns a finding th
 Before a single finding is validated, memory answers what it already settled — so a finding
 decided in another PR is not decided again, and the opposite way:
 
-- **Repeats** — the same finding under another id in the same batch (same thread, or same file
-  within a few lines and the same title words) is one finding: the most severe copy goes on, the
-  rest are rejected as its repeats, each row naming that copy in `repeat_of` — in the review
-  ledger a repeat takes its copy's disposition, not its own `reject` (below).
+- **Repeats** — the same finding under another id in the batch (same thread, or same file within a
+  few lines and title words; two threads never, a thread-less finding joins one at most) is one
+  finding: the most severe copy goes on, the rest are rejected as its repeats, each naming it in
+  `repeat_of` — in the review ledger a repeat takes its copy's disposition, not its own `reject` (below).
 - **Answered by memory** — a finding an active decision answers is `reject`, one a deferred
   question answers `defer`, one a project rule covers `reject`; the ledger reason cites the
   record (who, when, link) and how it matched. Matching is the review engine's own: the anchor or
@@ -402,12 +402,12 @@ being closed, or the ledger will report a defect as resolved while an instance o
 
 ## Stable id & the triage ledger
 
-Every finding gets a **stable id** = `source::location::title` (a composite key — deterministic,
-readable). A **triage ledger** records the verdict + reason for each finding keyed by stable id.
-This one mechanism gives: **idempotent re-runs** (already-`reject`/`defer`/`needs-decision`
-findings aren't re-litigated), **re-review identity** (tell "same finding" from "new" so "loop
-until green" measures progress, not churn), and **deferred tracking** (deferred findings stay
-visible). Schema details → [schema.md](schema.md).
+Every finding gets a **stable id** = `source::location::title`, plus `::thread_id` for a PR review
+thread (a composite key — deterministic, readable). A **triage ledger** records the verdict +
+reason for each finding keyed by stable id. This one mechanism gives: **idempotent re-runs**
+(already-`reject`/`defer`/`needs-decision` findings aren't re-litigated), **re-review identity**
+(tell "same finding" from "new" so "loop until green" measures progress, not churn), and
+**deferred tracking** (deferred findings stay visible). Schema details → [schema.md](schema.md).
 
 ## Writing dispositions to the review ledger
 

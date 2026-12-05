@@ -7,7 +7,7 @@ use craft_store::js::Js;
 use serde_json::Value;
 
 use crate::TriageError;
-use crate::finding::id_of;
+use crate::finding::stable_id;
 use crate::kind::TriageKind;
 use crate::memory::{NOT_RECALLED, NOTE, Settled, as_values, recall_paths, settled};
 use crate::prompts::directive;
@@ -79,7 +79,7 @@ pub(crate) fn sift(
     let collapsed = collapse_repeats(
         got.raw
             .iter()
-            .map(|f| Sifted::new(f.clone(), id_of(f)))
+            .map(|f| Sifted::new(f.clone(), stable_id(f)))
             .collect(),
     );
     let mut memory = match recalled(args, answers, &collapsed.kept)? {

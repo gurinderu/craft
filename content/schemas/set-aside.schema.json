@@ -1,0 +1,127 @@
+{
+  "type": "array",
+  "description": "each finding you did NOT raise because a record of the PROJECT MEMORY block answers it; [] when you set none aside",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "record",
+      "finding",
+      "groundCheckedAt",
+      "groundHolds",
+      "intent"
+    ],
+    "properties": {
+      "record": {
+        "type": "string",
+        "description": "the id of the record, exactly as the PROJECT MEMORY block names it"
+      },
+      "finding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "title",
+          "file",
+          "line",
+          "why",
+          "harm",
+          "harmLevel"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "Critical",
+              "High",
+              "Medium",
+              "Low",
+              "Info"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          },
+          "harm": {
+            "type": "string",
+            "description": "the harm this finding names: its effect, who is affected, and how they recover (by itself, by retry, by an operator's hand, not at all)"
+          },
+          "harmLevel": {
+            "type": "string",
+            "enum": [
+              "data-loss",
+              "security",
+              "outage",
+              "irreversible",
+              "intent-unmet",
+              "repo-rule",
+              "operator-recovery",
+              "self-healing",
+              "text",
+              "none"
+            ],
+            "description": "the `harmLevel` column of the first row of the review-rules severity.md table (read top down, worst first) the harm honestly fills; the engine caps severity at that row's ceiling"
+          },
+          "repoRule": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file",
+              "text"
+            ],
+            "description": "harmLevel repo-rule only: the reviewed repository's written rule this finding breaks — omit otherwise",
+            "properties": {
+              "file": {
+                "type": "string",
+                "description": "the repository file that states the rule (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, a documented convention), as a path from the repo root"
+              },
+              "text": {
+                "type": "string",
+                "description": "the rule, quoted from that file"
+              },
+              "form": {
+                "type": "boolean",
+                "description": "true when the rule is about the code's form — file or function size, layout, naming, style — not what the code must do; omit or false otherwise"
+              }
+            }
+          }
+        }
+      },
+      "groundCheckedAt": {
+        "type": "string",
+        "description": "the file:line you opened and read that shows the record's ground still holds; empty when you checked none"
+      },
+      "groundHolds": {
+        "type": "boolean",
+        "description": "true only when the code you opened at groundCheckedAt shows the record's ground holds"
+      },
+      "intent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim",
+          "checkedAgainst"
+        ],
+        "properties": {
+          "claim": {
+            "type": "string",
+            "description": "the intent the record's ground states (this change is a step of something, ships only with something); empty when its ground states none"
+          },
+          "checkedAgainst": {
+            "type": "string",
+            "description": "the record's History line the intent was checked against, quoted; empty when claim is empty"
+          }
+        }
+      }
+    }
+  }
+}

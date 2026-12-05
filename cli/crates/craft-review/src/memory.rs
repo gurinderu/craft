@@ -10,6 +10,7 @@
 //! what was not applied; the ledger carries what was set aside as the author's word, so the next
 //! round carries it.
 
+mod against;
 mod anchor;
 mod apply;
 mod asked;
@@ -19,6 +20,7 @@ mod deferral;
 mod degraded;
 #[cfg(test)]
 mod high_tests;
+mod history;
 mod id;
 mod judge;
 mod matching;
@@ -35,6 +37,7 @@ mod priors;
 mod recall;
 mod record;
 mod rules;
+mod slot;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -46,10 +49,12 @@ pub use anchor::Pull;
 pub use apply::{Applied, Scope};
 pub use asked::{Asked, MatchAsked};
 pub(crate) use before::SKIPPED;
+pub use history::History;
 pub use matching::SURE_WINDOW;
 pub use open::{Ask, RecallCut, git_scope};
 pub use record::{PriorDecision, RecordKind};
 pub use rules::Covered;
+pub use slot::{Slot, SlotRecord, lens_block, lens_shown, requiring_set_aside};
 pub use source::MemorySource;
 
 pub(crate) use deferral::unchanged_deferrals;
@@ -85,6 +90,14 @@ pub struct Memory {
     /// What its judges were asked when their tasks were handed out, read back with their answers.
     #[serde(skip_serializing_if = "Asked::is_empty")]
     pub asked: Asked,
+    /// What the lenses set aside on a record's word, taken from their answers and not yet judged
+    /// before verification (realm @nick/craft, node #874).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lens_aside: Vec<Value>,
+    /// The records a lens's set-aside rested on for an intent their history cannot show: a
+    /// question for the owner each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub owner_questions: Vec<String>,
 }
 
 impl Memory {
@@ -112,6 +125,8 @@ impl Memory {
             rule_notices: Vec::new(),
             unread,
             asked: Asked::default(),
+            lens_aside: Vec::new(),
+            owner_questions: Vec::new(),
         };
         out.set_refused(m.refused);
         out
@@ -228,16 +243,24 @@ impl Memory {
     /// rendered text is searched for where they go.
     #[must_use]
     pub fn report_noting(&self, carried: &[Value], findings: &[Value], applied: &[&str]) -> String {
-        let listed: Vec<Value> = self.set_aside.iter().chain(carried).cloned().collect();
+        // What a lens set aside is listed under its own section (realm @nick/craft, node #874).
+        let (lens, own): (Vec<Value>, Vec<Value>) = self
+            .set_aside
+            .iter()
+            .cloned()
+            .partition(before::is_lens_aside);
+        let listed: Vec<Value> = own.iter().chain(carried).cloned().collect();
         let applied: String = applied
             .iter()
             .map(|n| format!("- {}\n", crate::plain::plain(n)))
             .collect();
         format!(
-            "{}{}{}\n\n## Memory\n- {}\n{applied}{}",
+            "{}{}{}{}{}\n\n## Memory\n- {}\n{applied}{}",
             apply::section(&listed),
-            rules::section(&self.set_aside, &self.rule_notices),
+            rules::section(&own, &self.rule_notices),
+            before::section(&lens),
             judge::contradiction_section(findings),
+            before::owner_section(&self.owner_questions),
             crate::plain::plain(&self.source.line()),
             apply::refused_section(&self.refused)
         )

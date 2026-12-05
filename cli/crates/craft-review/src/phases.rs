@@ -77,6 +77,9 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
         Phase::Scout => {
             let focus = Memory::focus(&run.diff.files, &run.chain);
             run.memory.take_recall(&run.tasks, &focus);
+            // The records each lens is handed, their history read once (realm @nick/craft, node #874).
+            let repo = std::path::Path::new(&run.context.repo);
+            run.context.memory = run.memory.slot(repo, &run.diff.files);
             let memory = &run.memory;
             let released = rereview::hold_deferrals(&mut run.chain, &|row| memory.holds(row));
             run.notes.extend(released);
@@ -107,6 +110,7 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
         }
         Phase::Lenses => {
             run.telemetry.dispatched(&run.tasks);
+            run.memory.take_lens_aside(&run.tasks, &run.owners());
             let sifted = complexity::sift(&mut run.tasks, &profiles);
             run.notes.extend(sifted);
             run.degraded.extend(crate::rubric_read::unread(
@@ -160,6 +164,7 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
         Phase::Critic => critic::answered(dir, run, &profiles),
         Phase::CriticLenses => {
             run.telemetry.dispatched(&run.tasks);
+            run.memory.take_lens_aside(&run.tasks, &run.owners());
             let sifted = complexity::sift(&mut run.tasks, &profiles);
             run.notes.extend(sifted);
             run.degraded.extend(crate::rubric_read::unread(
@@ -370,7 +375,8 @@ fn to_pool(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), E
         run.notes.extend(note);
     }
     // Nothing to verify: the critic is still asked whether a lens that did not run should have.
-    if run.rounds.pool.is_empty() && reopened.is_empty() {
+    // A lens's set-aside is judged before verification even when the pool is empty (node #874).
+    if run.rounds.pool.is_empty() && reopened.is_empty() && run.memory.lens_aside.is_empty() {
         run.telemetry.nothing_pooled();
         return critic::ask(dir, run);
     }
