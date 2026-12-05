@@ -141,8 +141,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         },
         again: &again,
     };
-    let (answer, busy) = super::ending::drive_ended(&driver, p.resume.as_deref(), false).await;
-    let code = super::exit_of(*stop.borrow(), &answer, busy);
+    let (answer, code) = super::ending::drive(&driver, p.resume.as_deref(), false).await;
     let last = answer.step.as_ref();
     let text = |key| {
         last.and_then(|s| s.get(key))

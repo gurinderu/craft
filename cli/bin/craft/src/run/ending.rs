@@ -76,10 +76,21 @@ fn with_notes(answer: &str, notes: &[String]) -> String {
     parts.join("\n\n")
 }
 
-/// The review: a finished run published on its PR, or the step loop to its end — its answer, and
-/// whether another process held the run so its step never ran, which a run command exits
-/// [`super::BUSY_EXIT`] for, as a step command does, for its caller to try again.
-pub(crate) async fn drive_ended<P: Protocol>(
+/// A finished run published on its PR, or the step loop to its end: its answer, and the exit
+/// every kind's run command ends with ([`super::exit_of`]) — the stopping signal's, the busy exit
+/// when another process held the run so its step never ran, or the answer's own.
+pub(crate) async fn drive<P: Protocol>(
+    d: &Driver<'_, P>,
+    resume: Option<&Path>,
+    comment: bool,
+) -> (Answer, u8) {
+    let (answer, busy) = driven(d, resume, comment).await;
+    let code = super::exit_of(*d.round.stop.borrow(), &answer, busy);
+    (answer, code)
+}
+
+/// [`drive`]'s answer, and whether another process held the run so its step never ran.
+async fn driven<P: Protocol>(
     d: &Driver<'_, P>,
     resume: Option<&Path>,
     comment: bool,

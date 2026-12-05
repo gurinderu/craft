@@ -307,9 +307,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         },
         again: &again,
     };
-    let (answer, busy) =
-        ending::drive_ended(&driver, args.run.as_deref().map(Path::new), comment).await;
-    let code = exit_of(*stop.borrow(), &answer, busy);
+    let (answer, code) = ending::drive(&driver, args.run.as_deref().map(Path::new), comment).await;
     ended(
         &sink,
         &answer.text,

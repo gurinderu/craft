@@ -32,15 +32,24 @@ impl Protocol for Publishing {
     }
 }
 
-/// The publication of the bench's run answered by `comment`: its answer, and whether it ended busy.
+/// The publication of the bench's run answered by `comment`: its answer, and whether its command
+/// exits busy.
 async fn published(bench: &Bench, comment: fn(&Path) -> Result<Value>) -> (Answer, bool) {
     let f = Publishing {
         inner: bench.fake(vec![Spec("a", "do a", None)]),
         comment,
     };
-    bench
-        .drive_ended_from(&f, Some(&bench.path("run")), true)
-        .await
+    let (a, code) = bench
+        .drive_exit_from(&f, Some(&bench.path("run")), true)
+        .await;
+    let busy = code == crate::run::BUSY_EXIT;
+    assert_eq!(
+        code,
+        if busy { 75 } else { u8::from(!a.finished) },
+        "{}",
+        a.text
+    );
+    (a, busy)
 }
 
 #[tokio::test]

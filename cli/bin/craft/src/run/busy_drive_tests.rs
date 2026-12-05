@@ -384,9 +384,9 @@ fn a_run_command_exits_75_for_a_run_another_holds_and_as_before_otherwise() {
     );
 }
 
-/// Each kind's loop says it ended busy when another process held the run, so its run command exits
-/// 75; any other ending is not busy.
-async fn the_loop_says_it_ended_busy<L: Lifecycle>() {
+/// Each kind's run command exits 75 when another process held the run, a submit's or a resume's,
+/// through the one function every run command ends by; any other ending as it did.
+async fn the_run_command_exits_busy<L: Lifecycle>() {
     for resume in [false, true] {
         let bench = Bench::new(HostKind::Codex);
         let f = Held::<L> {
@@ -395,29 +395,29 @@ async fn the_loop_says_it_ended_busy<L: Lifecycle>() {
             life: PhantomData,
         };
         let run = bench.path("run");
-        let (_, busy) = bench
-            .drive_ended_from(&f, resume.then_some(run.as_path()), false)
+        let (_, code) = bench
+            .drive_exit_from(&f, resume.then_some(run.as_path()), false)
             .await;
-        assert!(busy, "{} {resume}", L::NAME);
+        assert_eq!(code, BUSY_EXIT, "{} {resume}", L::NAME);
     }
     let bench = Bench::new(HostKind::Codex);
-    let (a, busy) = bench
-        .drive_ended_from(&bench.fake(vec![Spec("a", "do a", None)]), None, false)
+    let (a, code) = bench
+        .drive_exit_from(&bench.fake(vec![Spec("a", "do a", None)]), None, false)
         .await;
-    assert!(a.finished && !busy, "{}", a.text);
+    assert!(a.finished && code == 0, "{code}: {}", a.text);
 }
 
 #[tokio::test]
-async fn a_review_loop_says_it_ended_busy() {
-    the_loop_says_it_ended_busy::<crate::run::protocol::Review>().await;
+async fn a_review_run_exits_busy() {
+    the_run_command_exits_busy::<crate::run::protocol::Review>().await;
 }
 
 #[tokio::test]
-async fn a_triage_loop_says_it_ended_busy() {
-    the_loop_says_it_ended_busy::<crate::run::triage::Triage>().await;
+async fn a_triage_run_exits_busy() {
+    the_run_command_exits_busy::<crate::run::triage::Triage>().await;
 }
 
 #[tokio::test]
-async fn an_audit_loop_says_it_ended_busy() {
-    the_loop_says_it_ended_busy::<crate::run::audit::Audit>().await;
+async fn an_audit_run_exits_busy() {
+    the_run_command_exits_busy::<crate::run::audit::Audit>().await;
 }

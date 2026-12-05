@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use super::HostKind;
 use super::drive::Driver;
-use super::ending::{Answer, drive_ended};
+use super::ending::{Answer, drive};
 use super::events::Event;
 use super::exe::write_executable;
 use super::host::Host;
@@ -289,16 +289,16 @@ impl Bench {
     }
 
     async fn drive_from<P: Protocol>(&self, fake: &P, resume: Option<&Path>) -> Answer {
-        self.drive_ended_from(fake, resume, false).await.0
+        self.drive_exit_from(fake, resume, false).await.0
     }
 
-    /// [`Self::drive_from`], a publication when `comment`, with whether the loop ended busy.
-    async fn drive_ended_from<P: Protocol>(
+    /// [`Self::drive_from`], a publication when `comment`, with the exit its run command ends with.
+    async fn drive_exit_from<P: Protocol>(
         &self,
         fake: &P,
         resume: Option<&Path>,
         comment: bool,
-    ) -> (Answer, bool) {
+    ) -> (Answer, u8) {
         let models: ModelTable = [("opus".to_owned(), "big".to_owned())]
             .into_iter()
             .collect();
@@ -344,7 +344,7 @@ impl Bench {
                 stop
             },
         };
-        drive_ended(
+        drive(
             &Driver {
                 proto: fake,
                 round,
