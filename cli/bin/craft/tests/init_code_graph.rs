@@ -12,6 +12,7 @@
 mod graph_init;
 
 use std::path::Path;
+use std::process::Command;
 
 use graph_init::{indexing, init, listing, repo, stub};
 
@@ -117,4 +118,40 @@ fn init_records_a_graph_of_neither_project_as_unindexed() {
     );
     assert!(says.contains(&own(&repo)), "{says}");
     assert!(profile.contains("state = \"unindexed\""), "{profile}");
+}
+
+/// Runs `git <args>` in `dir`, failing the test when it fails.
+fn git(dir: &str, args: &[&str]) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(ok.success(), "git {args:?}");
+}
+
+#[test]
+fn init_in_the_main_checkout_finds_the_project_a_review_named_on_a_linked_worktree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let t = tmp.path();
+    let repo = repo(t);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    let wt = t.join("wt");
+    git(
+        &repo,
+        &["worktree", "add", "-q", "--detach", wt.to_str().unwrap()],
+    );
+    let wt = wt.canonicalize().unwrap().display().to_string();
+    // The name a review gives its project when it reads the linked worktree.
+    let reviewed = own(&wt);
+    let bin = listing(t, &[(&reviewed, &wt)]);
+    let (v, profile) = init(t, &bin, &repo, "--write");
+    assert_eq!(v["codeGraph"]["project"], reviewed.as_str(), "{v}");
+    assert!(profile.contains("state = \"indexed\""), "{profile}");
+    assert!(
+        profile.contains(&format!("project = \"{reviewed}\"")),
+        "{profile}"
+    );
 }
