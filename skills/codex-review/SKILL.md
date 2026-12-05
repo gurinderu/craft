@@ -27,7 +27,7 @@ Run it **once, in this session**, never in a subagent, and relay what it prints 
 names for the details. Do not review the diff yourself beside it.
 
 The review never submits a GitHub review verdict: no `gh pr review --approve` or
-`--request-changes`, no approving and no merging. Its verdict goes to the user only; findings
+`gh pr review --request-changes`, no approving and no merging. Its verdict goes to the user only; findings
 reach the PR only through craft's `--comment`, and only when the user asked for that.
 
 It exits 1 when the review's work was cut short (`INCOMPLETE`, `Warning (INCOMPLETE)`, …); that

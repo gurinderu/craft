@@ -86,8 +86,86 @@ const SKILLS: [Skill; 3] = [
     },
 ];
 
+/// Where a piece of a skill's text belongs: another tool's command (`gh …`, `git …`, by its text), the skill's own
+/// `craft` command, or prose — whose flags are the `craft` command's too.
+#[derive(Debug, PartialEq)]
+enum Piece {
+    Foreign(String),
+    Craft(String),
+    Prose(String),
+}
+
+/// What `command` (an inline code span or the lines of one fenced command) is.
+fn piece_of(command: &str) -> Piece {
+    let c = command.trim_start();
+    if c.starts_with("gh ") || c.starts_with("git ") {
+        Piece::Foreign(c.to_owned())
+    } else if c.starts_with("craft ") || c.contains("bin/craft\" ") {
+        Piece::Craft(c.to_owned())
+    } else {
+        Piece::Prose(command.to_owned())
+    }
+}
+
+/// `text` cut into pieces: each fenced block's commands — a line at its left edge opening with `gh`, `git`, `sh` or
+/// `craft` and every line after it up to the next such line —, each inline code span, and the prose between them.
+fn pieces(text: &str) -> Vec<Piece> {
+    let mut out = Vec::new();
+    let mut prose = String::new();
+    let mut fenced: Option<Vec<String>> = None;
+    for line in text.lines() {
+        if line.starts_with("```") {
+            match fenced.take() {
+                Some(cmds) => out.extend(cmds.iter().map(|c| piece_of(c))),
+                None => fenced = Some(Vec::new()),
+            }
+            continue;
+        }
+        match fenced.as_mut() {
+            Some(cmds) => {
+                let opens = ["gh ", "git ", "sh ", "craft "]
+                    .iter()
+                    .any(|w| line.starts_with(w));
+                match cmds.last_mut() {
+                    Some(last) if !opens => last.push_str(&format!("\n{line}")),
+                    _ => cmds.push(line.to_owned()),
+                }
+            }
+            None => prose.push_str(&format!("{line}\n")),
+        }
+    }
+    for (i, part) in prose.split('`').enumerate() {
+        out.push(if i % 2 == 1 {
+            piece_of(part)
+        } else {
+            Piece::Prose(part.to_owned())
+        });
+    }
+    out
+}
+
+/// Each flag `text` names where the command it stands on does not take it: on another tool's command a flag
+/// `foreign` does not pair with that command, anywhere else a flag `craft <kind> run` does not take (`takes`).
+fn misplaced(text: &str, takes: &BTreeSet<String>, foreign: &[(&str, &str)]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for piece in pieces(text) {
+        let (Piece::Foreign(on) | Piece::Craft(on) | Piece::Prose(on)) = &piece;
+        let fits = |f: &str| match &piece {
+            Piece::Foreign(c) => foreign
+                .iter()
+                .any(|(ff, cmd)| *ff == f && c.starts_with(cmd)),
+            Piece::Craft(_) | Piece::Prose(_) => takes.contains(f),
+        };
+        wrong.extend(named(on).into_iter().filter(|f| !fits(f)).map(|f| {
+            let at: String = on.trim().chars().take(40).collect();
+            format!("{f} on `{at}`")
+        }));
+    }
+    wrong
+}
+
 #[test]
-fn every_flag_a_codex_skill_names_is_one_its_run_takes() {
+fn every_flag_a_codex_skill_names_is_one_the_command_it_stands_on_takes() {
     for Skill {
         name,
         kind,
@@ -95,21 +173,109 @@ fn every_flag_a_codex_skill_names_is_one_its_run_takes() {
         ..
     } in SKILLS
     {
-        let takes = run_flags(kind);
-        let elsewhere: BTreeSet<&str> = foreign.iter().map(|(f, _)| *f).collect();
-        let unknown: Vec<String> = named(&skill(name))
-            .into_iter()
-            .filter(|f| !takes.contains(f) && !elsewhere.contains(f.as_str()))
-            .collect();
-        assert!(
-            unknown.is_empty(),
-            "{name}: `craft {kind} run` takes none of {unknown:?}"
-        );
+        let wrong = misplaced(&skill(name), &run_flags(kind), foreign);
+        assert!(wrong.is_empty(), "{name}: {wrong:?}");
     }
 }
 
 #[test]
-fn each_codex_skill_names_the_memory_flags_its_run_takes_for_an_mcp_store() {
+fn a_flag_off_the_command_it_belongs_to_is_misplaced() {
+    let takes = run_flags("triage");
+    let foreign = [("--jq", "gh api")];
+    let fine = "Run `sh \"<p>/bin/craft\" triage run --backend codex --report <f>`, then:\n\n```sh\ngh api graphql \\\n  --jq '.x'\n```\n";
+    assert_eq!(misplaced(fine, &takes, &foreign), Vec::<String>::new());
+    let on_craft = fine.replace("--report <f>", "--report <f> --jq .x");
+    assert_eq!(
+        misplaced(&on_craft, &takes, &foreign).len(),
+        1,
+        "--jq on the craft run line"
+    );
+    let on_git = fine.replace("gh api graphql", "git log");
+    assert_eq!(
+        misplaced(&on_git, &takes, &foreign).len(),
+        1,
+        "--jq on another tool's command"
+    );
+    let unknown = format!("{fine}Add `--fast`.");
+    assert_eq!(
+        misplaced(&unknown, &takes, &foreign).len(),
+        1,
+        "a flag no command takes"
+    );
+}
+
+/// The skill's `craft` commands that carry `--run` beside a memory flag: a resume takes none (clap refuses them).
+fn resumed_with_memory(text: &str) -> Vec<String> {
+    pieces(text)
+        .into_iter()
+        .filter_map(|p| match p {
+            Piece::Craft(c) => Some(c),
+            Piece::Foreign(_) | Piece::Prose(_) => None,
+        })
+        .filter(|c| {
+            let said = named(c);
+            said.contains("--run") && MEMORY.iter().any(|m| said.contains(*m))
+        })
+        .collect()
+}
+
+const MEMORY: [&str; 3] = ["--no-recall", "--prior-decisions", "--recall-degraded"];
+
+/// What is wrong with where `text` says the memory flags go: each paragraph naming `--no-recall` or
+/// `--recall-degraded` holds the MCP-store branch they belong to, says to pass no memory flags without one and on a
+/// resume; `--recall-degraded` takes its text only after `=`, quoted as one shell word; and no resume command carries
+/// a memory flag.
+fn memory_wrongs(text: &str) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let paras = text
+        .split("\n\n")
+        .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "));
+    let memory: Vec<String> = paras
+        .filter(|p| p.contains("--no-recall") || p.contains("--recall-degraded"))
+        .collect();
+    if memory.is_empty() {
+        wrong.push("no paragraph names the memory flags".to_owned());
+    }
+    for p in &memory {
+        let resume = p
+            .split("On a resume (`--run <dir>`) pass no")
+            .nth(1)
+            .and_then(|rest| rest.split('.').next());
+        let held = [
+            ("the MCP-store branch", p.contains("is an MCP store")),
+            (
+                "no memory flags without one",
+                p.contains("is not MCP") && p.contains("pass no memory flags"),
+            ),
+            (
+                "no memory flags on a resume",
+                resume.is_some_and(|r| r.contains("memory flags")),
+            ),
+        ];
+        wrong.extend(
+            held.iter()
+                .filter(|(_, ok)| !ok)
+                .map(|(what, _)| format!("says not {what}")),
+        );
+    }
+    let spaced = text
+        .split("--recall-degraded")
+        .skip(1)
+        .filter(|rest| rest.starts_with(char::is_whitespace));
+    wrong.extend(spaced.map(|_| "`--recall-degraded` given its text after a space".to_owned()));
+    if text.contains("--recall-degraded") && !text.contains("'--recall-degraded=<why>'") {
+        wrong.push("`--recall-degraded` never quoted as one word".to_owned());
+    }
+    wrong.extend(
+        resumed_with_memory(text)
+            .into_iter()
+            .map(|c| format!("a resume with a memory flag: {c}")),
+    );
+    wrong
+}
+
+#[test]
+fn each_codex_skill_names_the_memory_flags_for_an_mcp_store_and_never_on_a_resume() {
     for Skill {
         name, kind, memory, ..
     } in SKILLS
@@ -118,13 +284,45 @@ fn each_codex_skill_names_the_memory_flags_its_run_takes_for_an_mcp_store() {
         let said = named(&text);
         for flag in memory {
             assert!(said.contains(*flag), "{name}: names no {flag}");
+            assert!(
+                run_flags(kind).contains(*flag),
+                "`craft {kind} run` takes no {flag}"
+            );
         }
-        assert!(text.contains("MCP store"), "{name}: says when to pass them");
-        // `--recall-degraded` takes its text only after `=`, quoted as one shell word.
-        if said.contains("--recall-degraded") {
-            assert!(text.contains("'--recall-degraded=<why>'"), "{name}");
-        }
-        assert!(run_flags(kind).contains("--prior-decisions"), "{kind}");
+        let wrong = memory_wrongs(&text);
+        assert!(wrong.is_empty(), "{name}: {wrong:?}");
+    }
+}
+
+#[test]
+fn memory_wrongs_reads_each_condition() {
+    let fine = "If its memory backend is an MCP store, add `--no-recall --prior-decisions <f>` and \
+                `'--recall-degraded=<why>'`. If the backend is not MCP, pass no memory flags. On a resume\n\
+                (`--run <dir>`) pass no source or memory flags. Resume: `craft audit run --backend codex --run <d>`.\n";
+    assert_eq!(memory_wrongs(fine), Vec::<String>::new());
+    for (broken, why) in [
+        (fine.replace("is an MCP store", "is a store"), "the branch"),
+        (
+            fine.replace("If the backend is not MCP, pass no memory flags. ", ""),
+            "not MCP",
+        ),
+        (
+            fine.replace(
+                " On a resume\n(`--run <dir>`) pass no source or memory flags.",
+                "",
+            ),
+            "resume",
+        ),
+        (
+            fine.replace("--run <d>`", "--run <d> --no-recall`"),
+            "memory on a resume",
+        ),
+        (
+            format!("{fine}Or `--recall-degraded <why>`.\n"),
+            "a spaced value",
+        ),
+    ] {
+        assert_eq!(memory_wrongs(&broken).len(), 1, "{why}: {broken}");
     }
 }
 
