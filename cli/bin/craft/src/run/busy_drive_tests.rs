@@ -257,18 +257,62 @@ async fn a_triage_whose_run_another_holds_past_the_wait_ends_busy_through_the_re
     assert!(!f.recovered.get(), "no recovery is asked");
     assert!(rows(store.path()).is_empty(), "nothing filed");
     assert!(!craft_step::recovered::marked(&run), "not marked");
-    // Nothing is written into a run another process holds: the round's notes are said instead.
+    // Nothing of the run another process holds is rewritten: the round's notes are set aside in
+    // a file of their own, which that process's step does not forget, for the resume to take.
+    let mut after = files(&run);
+    let aside = craft_step::noted::left(&run).expect("the round's notes set aside");
+    assert!(after.remove(&aside).is_some(), "{aside:?}");
     assert!(
-        files(&run) == *f.before.borrow(),
-        "the run as the submit found it"
+        after == *f.before.borrow(),
+        "the run otherwise as the submit found it"
     );
-    assert!(!craft_step::noted::file(&run).exists(), "no notes kept");
+    assert!(
+        !craft_step::noted::file(&run).exists(),
+        "the holder's file untouched"
+    );
+    let kept = craft_step::noted::kept(&run);
+    assert!(
+        kept.len() == 1 && kept[0].contains("`nix-reviewer`"),
+        "{kept:?}"
+    );
     for said in [
-        "this round ran weaker than asked, which its resume will not say again: ",
+        "this round ran weaker than asked, as its notes kept in the run for the resume say: ",
         "`nix-reviewer`",
     ] {
         assert!(a.text.contains(said), "{said}: {}", a.text);
     }
+}
+
+/// Notes a busy round set aside reach the state of the resume that takes the run's answers, and
+/// are gone once it holds them.
+#[test]
+fn a_busy_round_s_notes_reach_the_state_of_the_resume_that_takes_its_answers() {
+    let (run, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    crate::unfinished::tests::triage(
+        run.path(),
+        repo.path(),
+        craft_triage::run::Phase::Validate,
+        true,
+    );
+    let note = "the round ran `nix-reviewer` on the bare prompt".to_owned();
+    craft_step::noted::set_aside(run.path(), std::slice::from_ref(&note)).unwrap();
+    crate::triage::submit(&crate::triage::SubmitArgs {
+        run: run.path().to_path_buf(),
+        answers: None,
+        degraded: Vec::new(),
+        limit: None,
+        resume: true,
+        abandoned: Vec::new(),
+        observed: None,
+    })
+    .unwrap();
+    let state = craft_triage::state::load(run.path()).unwrap();
+    assert!(state.degraded.contains(&note), "{:?}", state.degraded);
+    assert_eq!(
+        craft_step::noted::left(run.path()),
+        None,
+        "taken and forgotten"
+    );
 }
 
 /// `content/parity/busy-refusal.json`: the busy line and exit the Claude Code drivers read.

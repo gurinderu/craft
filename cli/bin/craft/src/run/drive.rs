@@ -273,14 +273,14 @@ async fn rounds<P: Protocol>(
                 at = step;
             }
             Err(e) => {
-                // Another process holds the run, and may forget the notes it keeps as its step
-                // ends: this round's are not written there, but said in the answer.
+                // The submit may have failed before its state held the notes: they wait in the
+                // run, set aside where no step holding it forgets them — another process holds it
+                // when the run is busy —, taken once by the resume (or the recovery's refiling)
+                // that comes next with the answers that landed.
+                keep(d, run, &said.0.degraded);
                 if e.is::<Busy>() {
                     return busy_noting::<P>(run, "submit its round", &e, &said.0.degraded);
                 }
-                // The submit may have failed before its state held the notes: they wait in the
-                // run, taken once by the resume (or the recovery's refiling) that comes next.
-                keep(d, run, &said.0.degraded);
                 if let Some(refusal) = e.downcast_ref::<Refusal>() {
                     // The recovery that marked the run may not have filed its stop: the refusing
                     // submit filed it again, once, under the same hold.
@@ -303,8 +303,8 @@ fn busy<P: Protocol>(run: &Path, doing: &str, e: &anyhow::Error) -> Ending {
     busy_noting::<P>(run, doing, e, &[])
 }
 
-/// [`busy`], with the degraded notes of the round it did not submit (`notes`) said in it: they
-/// are not kept in a run another process holds, and its resume will not say them.
+/// [`busy`], with the degraded notes of the round it did not submit (`notes`) said in it, as they
+/// wait in the run for the resume that takes its answers.
 fn busy_noting<P: Protocol>(
     run: &Path,
     doing: &str,
@@ -315,7 +315,7 @@ fn busy_noting<P: Protocol>(
         String::new()
     } else {
         format!(
-            "; this round ran weaker than asked, which its resume will not say again: {}",
+            "; this round ran weaker than asked, as its notes kept in the run for the resume say: {}",
             notes.join("; ")
         )
     };
@@ -329,7 +329,8 @@ fn busy_noting<P: Protocol>(
 /// The degraded notes of a round no submit carries, kept in the run for the next submit to take
 /// (realm @nick/craft, node #752); notes that cannot be kept are said, so they are not lost unseen.
 fn keep<P>(d: &Driver<'_, P>, run: &Path, notes: &[String]) {
-    if let Err(e) = craft_step::noted::keep(run, notes) {
+    // Set aside, not kept in the file a step forgets: this driver holds no lock on the run here.
+    if let Err(e) = craft_step::noted::set_aside(run, notes) {
         let why = craft_step::left::chain(&e);
         d.log(&format!(
             "⚠️ the round's degraded notes could not be kept for the resume ({why}); a resumed run will not say them: {}",

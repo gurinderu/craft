@@ -115,3 +115,45 @@ fn replacing_every_note_with_none_removes_the_file() {
         "none to replace: nothing to remove"
     );
 }
+
+/// Notes set aside by a host holding no lock: taken by the step that takes the answers, forgotten
+/// once its state holds them — and one set aside after that step took its notes survives its forget,
+/// for the next step to take.
+#[test]
+fn notes_set_aside_are_taken_once_and_survive_a_forget_of_what_was_taken_before_them() {
+    let d = tempfile::tempdir().unwrap();
+    keep(d.path(), &notes(&["kept"])).unwrap();
+    assert_eq!(super::set_aside(d.path(), &notes(&["  "])).unwrap(), None);
+    let first = super::set_aside(d.path(), &notes(&["aside 1", "kept"])).unwrap();
+    assert!(first.is_some_and(|p| p.exists()));
+    assert_eq!(super::left(d.path()), Some(file(d.path())));
+    // The holder takes what is there; a round set aside meanwhile, then the holder forgets.
+    assert_eq!(kept(d.path()), ["kept", "aside 1"]);
+    super::set_aside(d.path(), &notes(&["aside 2"])).unwrap();
+    forget(d.path());
+    assert_eq!(kept(d.path()), ["aside 2"], "the later one survived");
+    forget(d.path());
+    assert!(kept(d.path()).is_empty());
+    assert_eq!(super::left(d.path()), None);
+    let names: Vec<_> = std::fs::read_dir(d.path()).unwrap().collect();
+    assert!(names.is_empty(), "nothing left: {names:?}");
+}
+
+/// A step that took notes set aside and failed before its state held them takes them again.
+#[test]
+fn notes_taken_by_a_step_that_failed_are_taken_again() {
+    let d = tempfile::tempdir().unwrap();
+    super::set_aside(d.path(), &notes(&["aside"])).unwrap();
+    assert_eq!(kept(d.path()), ["aside"]);
+    assert!(super::left(d.path()).is_some(), "taken, not yet forgotten");
+    assert_eq!(kept(d.path()), ["aside"], "taken again");
+}
+
+/// A note step's rewrite of the file leaves notes set aside where they are.
+#[test]
+fn a_note_step_s_replace_leaves_notes_set_aside() {
+    let d = tempfile::tempdir().unwrap();
+    super::set_aside(d.path(), &notes(&["aside"])).unwrap();
+    assert_eq!(replace(d.path(), &notes(&["note"]), &[]).unwrap(), ["note"]);
+    assert_eq!(kept(d.path()), ["note", "aside"]);
+}

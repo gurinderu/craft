@@ -79,8 +79,7 @@ pub(super) fn open_dir(dir: &Path) -> Result<(), StepError> {
     if state::state_path(dir).exists() {
         return Err(StepError::RunExists(dir.to_owned()));
     }
-    let kept = craft_step::noted::file(dir);
-    if kept.exists() {
+    if let Some(kept) = craft_step::noted::left(dir) {
         return Err(StepError::Leftovers(kept));
     }
     for sub in [handoff::tasks_dir(dir), handoff::answers_dir(dir)] {
