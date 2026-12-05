@@ -43,9 +43,14 @@ fn the_profile_s_graph_is_read_and_an_unusable_one_is_named() {
 fn the_probe_finds_the_project_by_root_or_says_the_graph_is_not_there() {
     let t = tempfile::tempdir().unwrap();
     let g = graph(t.path(), "x");
-    let found = cbm::probe(&g.tool, &["/elsewhere".into(), "/r".into()], None);
+    let found = cbm::probe(&g.tool, &["/elsewhere".into(), "/r".into()], Err("unnamed"));
     assert_eq!(found.project(), Some("p"));
-    let unindexed = cbm::probe(&g.tool, &["/elsewhere".into()], Some("craft-review-x"));
+    let unnamed = cbm::probe(&g.tool, &["/elsewhere".into()], Err("git failed"));
+    assert!(
+        matches!(&unnamed.state, GraphState::Unindexed { note } if note == "no project indexes /elsewhere, and craft's own project could not be named (git failed)"),
+        "{unnamed:?}"
+    );
+    let unindexed = cbm::probe(&g.tool, &["/elsewhere".into()], Ok("craft-review-x"));
     assert!(
         matches!(&unindexed.state, GraphState::Unindexed { note } if note.contains("no project indexes /elsewhere nor is named craft-review-x")),
         "{unindexed:?}"
@@ -57,7 +62,11 @@ fn the_probe_finds_the_project_by_root_or_says_the_graph_is_not_there() {
         "{says}"
     );
     assert!(!says.contains("warmup"), "{says}");
-    let missing = cbm::probe(&t.path().join("none").display().to_string(), &[], None);
+    let missing = cbm::probe(
+        &t.path().join("none").display().to_string(),
+        &[],
+        Err("unnamed"),
+    );
     assert!(
         matches!(&missing.state, GraphState::Unavailable { note } if note.contains("could not run")),
         "{missing:?}"
@@ -79,7 +88,7 @@ fn the_probe_finds_the_project_by_root_or_says_the_graph_is_not_there() {
 fn craft_s_own_project_is_found_by_name_and_said_as_craft_s_own() {
     let t = tempfile::tempdir().unwrap();
     let g = graph(t.path(), "x");
-    let found = cbm::probe(&g.tool, &["/elsewhere".into()], Some("p"));
+    let found = cbm::probe(&g.tool, &["/elsewhere".into()], Ok("p"));
     assert_eq!(found.project(), Some("p"));
     let says = cbm::said(&found, Some("p"));
     assert!(
@@ -112,6 +121,12 @@ fn craft_s_own_project_is_listed_by_name_after_one_at_a_root_or_past_a_cut() {
     let g = stand_in(t.path(), "", &endless);
     let cut = Cbm::new(&g.tool).project_of(&["/r".into()], own).unwrap();
     assert_eq!(cut.as_deref(), own);
+    let endless = r#"echo '{"has_more":true,"projects":[{"name":"other","root_path":"/x"}]}'"#;
+    let g = stand_in(t.path(), "", endless);
+    let why = Cbm::new(&g.tool)
+        .project_of(&["/r".into()], own)
+        .unwrap_err();
+    assert!(why.to_string().contains("cut after 20 projects"), "{why}");
 }
 
 #[test]

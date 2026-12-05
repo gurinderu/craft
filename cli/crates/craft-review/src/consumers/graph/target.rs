@@ -1,8 +1,9 @@
 //! Which of the graph's projects a review indexes and asks (realm @nick/craft, node #529): one
 //! project of craft's own per repository, `craft-review-<repo id>`, its root moved to each checkout
 //! reviewed (`index_repository`'s `name`), so a PR worktree or a linked worktree leaves no project
-//! of its path behind (cbm 0.12.1 makes one per path: node #530). A project the reviewer's
-//! profile records is never indexed or asked: it only says the graph is there.
+//! of its path behind (cbm 0.12.1 makes one per path: node #530). The project the reviewer's
+//! profile records only says the graph is there: a review indexes and asks craft's own whatever
+//! the profile names, which is that same project when `craft init` found no other (node #640).
 
 use std::path::Path;
 

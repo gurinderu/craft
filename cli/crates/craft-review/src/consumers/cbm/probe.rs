@@ -12,23 +12,31 @@ pub const RECORD: &str = "record it with `craft init --write` and every point, C
                           keep (`craft init --propose` lists them)";
 
 /// What `craft init` finds for the repository whose roots (its top level, and its main checkout
-/// for a linked worktree) are `roots` and whose project of craft's own is `own`: whether `tool`
-/// answers and which project indexes it, one at a root before craft's own.
+/// for a linked worktree) are `roots` and whose project of craft's own is `own` (why not, when it
+/// could not be named): whether `tool` answers and which project indexes it, one at a root before
+/// craft's own.
 #[must_use]
-pub fn probe(tool: &str, roots: &[String], own: Option<&str>) -> CodeGraph {
+pub fn probe(tool: &str, roots: &[String], own: Result<&str, &str>) -> CodeGraph {
     let cbm = Cbm::new(tool);
-    let state = match cbm.project_of(roots, own) {
+    let state = match cbm.project_of(roots, own.ok()) {
         Err(why) => GraphState::Unavailable {
             note: why.to_string(),
         },
         Ok(None) => GraphState::Unindexed {
-            note: match own {
-                Some(own) => format!(
-                    "no project indexes {} nor is named {own}",
-                    roots.join(" or ")
-                ),
-                None => format!("no project indexes {}", roots.join(" or ")),
-            },
+            note: own.map_or_else(
+                |why| {
+                    format!(
+                        "no project indexes {}, and craft's own project could not be named ({why})",
+                        roots.join(" or ")
+                    )
+                },
+                |own| {
+                    format!(
+                        "no project indexes {} nor is named {own}",
+                        roots.join(" or ")
+                    )
+                },
+            ),
         },
         Ok(Some(project)) => GraphState::Indexed { project },
     };
@@ -64,9 +72,10 @@ pub fn answers(tool: &str) -> Result<(), super::CbmError> {
 #[must_use]
 pub fn look(tool: &str, cwd: &Path) -> (CodeGraph, String) {
     let roots = roots_of(cwd);
-    let own = crate::consumers::craft_project(cwd).ok();
-    let graph = probe(tool, &roots, own.as_deref());
-    let says = said(&graph, own.as_deref());
+    let own = crate::consumers::craft_project(cwd).map_err(|e| e.to_string());
+    let own = own.as_deref().map_err(String::as_str);
+    let graph = probe(tool, &roots, own);
+    let says = said(&graph, own.ok());
     (graph, says)
 }
 
@@ -86,9 +95,10 @@ pub fn roots_of(cwd: &Path) -> Vec<String> {
     out
 }
 
-/// What `craft init` says of `g`, a line for the reviewer, `own` naming craft's own project of the
-/// repository: a review indexes the checkout it reads itself, so a graph that indexes no project
-/// of the repository yet is asked too.
+/// What `craft init` says of `g`, a line for the reviewer.
+///
+/// `own` names craft's own project of the repository. A review indexes the checkout it reads
+/// itself, so a graph that indexes no project of the repository yet is asked too.
 #[must_use]
 pub fn said(g: &CodeGraph, own: Option<&str>) -> String {
     match &g.state {
