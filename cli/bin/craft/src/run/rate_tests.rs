@@ -301,3 +301,39 @@ fn the_wait_a_provider_names_is_read_in_its_unit() {
     let r = refusal_of(&host(HostKind::OpenCode), &quit("", said, &[said])).unwrap();
     assert_eq!(r.hint, Some(secs(12)));
 }
+
+#[test]
+fn opencode_s_own_429_is_read_by_its_mark_whatever_its_words_say() {
+    // Each event through opencode's own reader (`craft_agent::opencode::stream`), so the mark it
+    // writes and the one read here are held together.
+    let cases = [
+        (r#"{"message":"(429)","status":429}"#, true),
+        (r#"{"message":"HTTP/1.1 429","status":429}"#, true),
+        (r#"{"message":"429","status":429}"#, true),
+        (r#"{"message":"upstream returned 429","status":429}"#, true),
+        (r#"{"message":"got 429 from upstream","status":429}"#, true),
+        (r#"{"message":"took 1.429 s","status":429}"#, true),
+        (
+            r#"{"data":{"message":"took 1.429 s","statusCode":429}}"#,
+            true,
+        ),
+        (r#"{"message":"took 1.429 s"}"#, false),
+        (r#"{"message":"upstream returned 429"}"#, false),
+        (
+            r#"{"message":"Provider returned error","status":500}"#,
+            false,
+        ),
+    ];
+    for (error, refused) in cases {
+        let event = format!(r#"{{"type":"error","error":{error}}}"#);
+        let errors = craft_agent::opencode::stream::read(&event).errors;
+        let said: Vec<&str> = errors.iter().map(String::as_str).collect();
+        let joined = said.join("\n");
+        let outcome = quit("", &joined, &said);
+        assert_eq!(
+            refusal_of(&host(HostKind::OpenCode), &outcome).is_some(),
+            refused,
+            "{error} → {said:?}"
+        );
+    }
+}

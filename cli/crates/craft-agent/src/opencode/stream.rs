@@ -10,6 +10,8 @@
 //! and `output` beside it (opencode 2.4.3, observed). The reply is the text of the last step:
 //! earlier steps are the agent's work before it, not its answer.
 
+use std::time::Duration;
+
 use serde_json::Value;
 
 use crate::Usage;
@@ -75,12 +77,17 @@ fn spent(s: &mut Stream, part: &Value) {
     s.cost_usd += part.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
 }
 
+/// How an error event's words say the provider's own status was a 429 ([`error_of`]): the mark a
+/// refusal for the request rate is read by, whatever the words say.
+pub const STATUS_429: &str = "status 429";
+
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
 /// printed. After them, in brackets, what the event carries apart from its words and a refusal for
-/// the request rate is read by (realm @nick/craft, node #889): `status 429` when the provider's
-/// status was a 429 the words do not say — `error.status`, as opencode 2.4.3 prints it, or
-/// `data.statusCode`, as 1.x does — and the wait the provider asked for ([`wait_of`]).
+/// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
+/// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
+/// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
+/// and never the words' own number; and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
     let error = event.get("error").unwrap_or(&Value::Null);
     let data = error.get("data").unwrap_or(&Value::Null);
@@ -97,8 +104,8 @@ fn error_of(event: &Value) -> String {
         .and_then(Value::as_u64)
         .or_else(|| data.get("statusCode").and_then(Value::as_u64));
     let mut more = Vec::new();
-    if status == Some(429) && !says_429(&words) {
-        more.push("status 429".to_owned());
+    if status == Some(429) {
+        more.push(STATUS_429.to_owned());
     }
     more.extend(wait_of(error, data));
     if more.is_empty() {
@@ -108,36 +115,15 @@ fn error_of(event: &Value) -> String {
     }
 }
 
-/// Whether `words` say 429 as a number of its own: not inside an id or another number — no letter
-/// or digit beside it, and no `.` or `,` joining it to a digit (`1.429`, `22,429`).
-fn says_429(words: &str) -> bool {
-    let chars: Vec<char> = words.chars().collect();
-    let joins = |sep: Option<&char>, digit: Option<&char>| {
-        sep.is_some_and(|c| matches!(c, '.' | ',')) && digit.is_some_and(char::is_ascii_digit)
-    };
-    chars.windows(3).enumerate().any(|(i, w)| {
-        let (before, after) = (
-            i.checked_sub(1).and_then(|b| chars.get(b)),
-            chars.get(i + 3),
-        );
-        let bounded = |c: Option<&char>| c.is_none_or(|c| !c.is_alphanumeric());
-        w == ['4', '2', '9']
-            && bounded(before)
-            && bounded(after)
-            && !joins(before, i.checked_sub(2).and_then(|b| chars.get(b)))
-            && !joins(after, chars.get(i + 4))
-    })
-}
-
 /// The wait the provider asked for, as a refusal's hint is read: opencode 2.4.3's
 /// `error.retryAfterMs` (`retry-after-ms: <n>`, a fraction rounded up to a whole millisecond) —
-/// first, before any header —, else a 1.x provider's `retry-after-ms` or
+/// first, before any header, unless it is negative or past any wait a run could hold —, else a 1.x provider's `retry-after-ms` or
 /// `retry-after` response header, in whole milliseconds or seconds — a date is passed over.
 fn wait_of(error: &Value, data: &Value) -> Option<String> {
     if let Some(ms) = error
         .get("retryAfterMs")
         .and_then(Value::as_f64)
-        .filter(|ms| ms.is_finite() && *ms >= 0.0)
+        .filter(|ms| *ms >= 0.0 && Duration::try_from_secs_f64(ms / 1000.0).is_ok())
     {
         return Some(format!("retry-after-ms: {}", ms.ceil()));
     }
@@ -312,7 +298,7 @@ not json
     }
 
     #[test]
-    fn a_429_and_a_wait_the_words_do_not_say_are_said_after_them() {
+    fn a_429_status_and_a_wait_are_said_after_the_words_whatever_they_say() {
         let out = r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Rate limit reached for requests","status":429,"retryAfterMs":30000}}
 {"type":"error","error":{"name":"APIError","data":{"message":"Provider returned error","statusCode":429}}}
 {"type":"error","error":{"message":"429 Too Many Requests","status":429}}
@@ -326,17 +312,26 @@ not json
 {"type":"error","error":{"message":"slow","retryAfterMs":-5}}
 {"type":"error","error":{"message":"took 1.429 s","status":429}}
 {"type":"error","error":{"message":"used 22,429 tokens","status":429}}
-{"type":"error","error":{"message":"HTTP 429.","status":429}}"#;
+{"type":"error","error":{"message":"HTTP 429.","status":429}}
+{"type":"error","error":{"message":"took 1.429 s"}}
+{"type":"error","error":{"message":"(429)","status":429}}
+{"type":"error","error":{"message":"HTTP/1.1 429","status":429}}
+{"type":"error","error":{"message":"429","status":429}}
+{"type":"error","error":{"message":"upstream returned 429","status":429}}
+{"type":"error","error":{"message":"got 429 from upstream","status":429}}
+{"type":"error","error":{"message":"slow","status":429,"retryAfterMs":1e300,"data":{"responseHeaders":{"retry-after":"7"}}}}
+{"type":"error","error":{"message":"slow","retryAfterMs":-5,"data":{"responseHeaders":{"retry-after":"3"}}}}"#;
         assert_eq!(
             read(out).errors,
             [
                 // opencode 2.4.3's refusal, as it printed it against a stand-in provider.
                 "Rate limit reached for requests (status 429; retry-after-ms: 30000)",
                 "Provider returned error (status 429)",
-                "429 Too Many Requests",
+                // The host's own 429 is marked whatever the words say of it.
+                "429 Too Many Requests (status 429)",
                 "Bad gateway",
                 "overloaded",
-                // A 429 inside an id is not one; a null status leaves the data's to say it.
+                // A null status leaves the data's to say it.
                 "refused (request 14290) (status 429)",
                 "slow down (status 429; retry-after: 12)",
                 "slow down (retry-after-ms: 1500)",
@@ -344,10 +339,19 @@ not json
                 // The event's own wait wins over the headers', rounded up to a millisecond.
                 "slow (status 429; retry-after-ms: 1501)",
                 "slow",
-                // A 429 inside another number is none.
                 "took 1.429 s (status 429)",
                 "used 22,429 tokens (status 429)",
-                "HTTP 429.",
+                "HTTP 429. (status 429)",
+                // No host status: the words alone, a number with 429 in it marking nothing.
+                "took 1.429 s",
+                "(429) (status 429)",
+                "HTTP/1.1 429 (status 429)",
+                "429 (status 429)",
+                "upstream returned 429 (status 429)",
+                "got 429 from upstream (status 429)",
+                // A wait no run could hold, or a negative one, leaves the headers to say it.
+                "slow (status 429; retry-after: 7)",
+                "slow (retry-after: 3)",
             ]
         );
     }
