@@ -310,15 +310,16 @@ fn an_accepted_request_ends_the_wait_counted_toward_giving_up() {
 fn a_refusal_past_free_asks_holds_the_lane_and_counts_nothing_toward_giving_up() {
     let mut p = pace(1);
     let now = Instant::now();
-    let at_one = |p: &mut Pace| p.refused(M, p.epoch(M), 1, &rate(None), now);
-    for _ in 1..GIVE_UP_REFUSALS {
-        assert!(matches!(at_one(&mut p), Paced::Slowed { .. }));
-    }
-    // Held, long: each past-free refusal holds the lane for the next backoff, nothing counted.
+    // Held, long and often first: each past-free refusal holds the lane, nothing counted — had
+    // these counted, their number or their waits would give up at the next refusal at once.
     for _ in 0..20 {
         let wait = p.held(M, &rate(Some(3600)), now);
         assert_eq!(wait, HINT_CAP);
         assert_eq!(p.held_until(M, now), Some(now + HINT_CAP));
+    }
+    let at_one = |p: &mut Pace| p.refused(M, p.epoch(M), 1, &rate(Some(0)), now);
+    for _ in 1..GIVE_UP_REFUSALS {
+        assert!(matches!(at_one(&mut p), Paced::Slowed { .. }));
     }
     assert_eq!(at_one(&mut p), Paced::GaveUp, "the eighth counted refusal");
 }
@@ -373,4 +374,37 @@ fn a_backoff_from_another_first_wait_stops_as_many_first_waits_up() {
         longest = longest.max(p.held(M, &rate(None), now));
     }
     assert_eq!(longest, base * CAP_IN_BASES);
+}
+
+#[test]
+fn a_refusal_of_a_run_started_before_the_slowing_holds_the_lane_too() {
+    let mut p = pace(8);
+    let now = Instant::now();
+    assert!(matches!(
+        p.refused(M, 0, 8, &rate(None), now),
+        Paced::Slowed { wait, .. } if wait == BACKOFF_BASE / 2
+    ));
+    // The slowing's hold has run out when a run started before it is refused: held again.
+    let later = now + BACKOFF_BASE * 5;
+    assert_eq!(p.held_until(M, later), None);
+    assert_eq!(p.refused(M, 0, 7, &rate(None), later), Paced::Again);
+    assert_eq!(p.held_until(M, later), Some(later + BACKOFF_BASE / 2));
+    // Nothing counted, the width as the slowing left it.
+    assert_eq!(p.width(M), 4);
+}
+
+#[test]
+fn no_refusal_shortens_a_hold_another_set() {
+    let mut p = pace(8);
+    let now = Instant::now();
+    p.refused(M, 0, 8, &rate(Some(120)), now);
+    let long = Some(now + HINT_CAP);
+    let soon = now + Duration::from_secs(1);
+    // A later slowing, an earlier slowing's own refusal and one past free asks, each short.
+    p.refused(M, p.epoch(M), 4, &rate(Some(0)), soon);
+    assert_eq!(p.held_until(M, soon), long);
+    p.refused(M, 0, 4, &rate(Some(0)), soon);
+    assert_eq!(p.held_until(M, soon), long);
+    p.held(M, &rate(Some(0)), soon);
+    assert_eq!(p.held_until(M, soon), long);
 }

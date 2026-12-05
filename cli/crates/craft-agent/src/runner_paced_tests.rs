@@ -699,9 +699,11 @@ struct Row {
     /// Requests of `m` the provider takes up to `cap` in flight, labelled `g<n>`.
     good: usize,
     cap: usize,
-    /// Requests refused whatever comes ([`BAD`]), of `m` unless `bad_model` says another.
+    /// Requests refused whatever comes ([`BAD`]), of `m` unless `bad_model` says another; the last
+    /// `bad_apart` of them of `n` instead.
     bad: usize,
     bad_model: &'static str,
+    bad_apart: usize,
     /// The wait each refusal asks for, in seconds.
     hint: u64,
     /// How each request ends while it lasts, in place of the above (`refuse`, `fail`, `ok`).
@@ -720,6 +722,7 @@ const fn row(name: &'static str, ceiling: usize, (good, cap): (usize, usize), ba
         cap,
         bad,
         bad_model: "m",
+        bad_apart: 0,
         hint: 0,
         script: &[],
         batches: 3,
@@ -735,6 +738,11 @@ impl Row {
 
     const fn bad_on(mut self, model: &'static str) -> Self {
         self.bad_model = model;
+        self
+    }
+
+    const fn apart(mut self, last: usize) -> Self {
+        self.bad_apart = last;
         self
     }
 
@@ -757,11 +765,13 @@ impl Row {
         let provider = Arc::new(provider);
         let mut requests: Vec<AgentRequest> = (0..self.good)
             .map(|i| req(format!("g{i}"), Some("m")))
-            .chain(
-                BAD[..self.bad]
-                    .iter()
-                    .map(|l| req((*l).to_owned(), Some(self.bad_model))),
-            )
+            .chain(BAD[..self.bad].iter().enumerate().map(|(i, l)| {
+                let apart = i + self.bad_apart >= self.bad;
+                req(
+                    (*l).to_owned(),
+                    Some(if apart { "n" } else { self.bad_model }),
+                )
+            }))
             .collect();
         let mut pace = pace(self.ceiling);
         let (mut answered, mut spent) = (0, 0);
@@ -850,6 +860,11 @@ async fn the_pace_s_rule_over_its_scenarios() {
         row("alternating refuse and fail", 1, (10, 99), 0)
             .script(ALTERNATING)
             .expect(0, 7, true),
+        // Three refused for everything, two of one model and one of another: counted apart,
+        // neither model reaches the bound, and each fails as a task.
+        row("all refused: 2 + 1 across two models", 4, (0, 99), 3)
+            .apart(1)
+            .expect(0, 9, false),
         // Two models, one refusing: the other's answers go on.
         row("two models, one refusing", 4, (4, 99), 2)
             .bad_on("n")
