@@ -270,7 +270,11 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
             self.again(&model, (index, epoch, in_flight), refusal);
             return;
         }
-        if started && let Some((from, to)) = self.pace.accepted(&model) {
+        // Only an answer is a request the provider took: a failure neither widens the lane nor
+        // ends its refusals in a row.
+        if outcome.is_ok()
+            && let Some((from, to)) = self.pace.accepted(&model)
+        {
             self.paced(&model, (from, to), None, None);
         }
         self.kept(index, outcome);

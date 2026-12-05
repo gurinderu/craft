@@ -9,12 +9,14 @@ use crate::Usage;
 
 /// A provider that refuses a request of a model while more than its cap of that model are in
 /// flight (each other request takes `work`), says `hint` seconds when it refuses, and with `once`
-/// refuses the first request whatever its cap.
+/// refuses the first request whatever its cap; `script`, while it lasts, says how each request
+/// ends: `refuse`, `fail` (an ordinary failure) or `ok`.
 struct Provider {
     caps: HashMap<String, usize>,
     work: Duration,
     hint: Option<u64>,
     once: AtomicBool,
+    script: std::sync::Mutex<VecDeque<&'static str>>,
     active: std::sync::Mutex<HashMap<String, usize>>,
     peak: AtomicUsize,
     /// The most requests in flight at once, over every model.
@@ -34,6 +36,7 @@ impl Provider {
             work: Duration::from_secs(60),
             hint: None,
             once: AtomicBool::new(false),
+            script: std::sync::Mutex::default(),
             active: std::sync::Mutex::default(),
             peak: AtomicUsize::new(0),
             peak_all: AtomicUsize::new(0),
@@ -56,7 +59,19 @@ impl AgentBackend for Provider {
         let model = request.model.clone().unwrap_or_default();
         let now = self.enter(&model, 1);
         let cap = self.caps.get(&model).copied().unwrap_or(usize::MAX);
-        if now > cap || self.once.swap(false, Ordering::SeqCst) {
+        let scripted = self.script.lock().unwrap().pop_front();
+        if scripted == Some("fail") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            self.enter(&model, -1);
+            return Err(AgentError::Quit {
+                code: Some(1),
+                stderr: "boom".into(),
+                stdout: String::new(),
+                errors: Vec::new(),
+            });
+        }
+        let refuse = scripted.map_or(now > cap, |s| s == "refuse");
+        if refuse || self.once.swap(false, Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(10)).await;
             self.enter(&model, -1);
             self.refusals.fetch_add(1, Ordering::SeqCst);
@@ -323,4 +338,36 @@ async fn a_hold_that_ends_between_the_starts_and_the_wake_still_wakes_the_batch(
     // The clock moves past the hold before the wake is set: it is still set, from the same `now`.
     tokio::time::advance(hold * 2).await;
     assert_eq!(s.wake(now), Some(now + hold));
+}
+
+/// A provider whose requests end as `script` says, no wait asked of a refusal.
+fn scripted(script: &[&'static str]) -> Arc<Provider> {
+    let mut provider = Provider::capped(99);
+    provider.hint = Some(0);
+    provider.work = Duration::from_secs(1);
+    provider.script = std::sync::Mutex::new(script.iter().copied().collect());
+    Arc::new(provider)
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ordinary_failure_does_not_widen_the_lane() {
+    let provider = scripted(&["fail", "fail", "fail", "fail"]);
+    let mut pace =
+        Pace::resumed(NonZeroUsize::new(4).unwrap(), [(String::new(), 1)]).jittered(none);
+    let (batch, events) = paced(&provider, reqs(4), &mut pace, std::future::pending()).await;
+    assert!(complete(batch).iter().all(Result::is_err));
+    assert_eq!(pace.width(""), 1);
+    assert!(moves(&events).is_empty(), "{:?}", moves(&events));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ordinary_failure_does_not_end_the_refusals_in_a_row() {
+    let n = usize::try_from(crate::pace::GIVE_UP_REFUSALS).unwrap();
+    let mut script = vec!["refuse"; n - 1];
+    script.extend(["fail", "refuse"]);
+    let provider = scripted(&script);
+    let (batch, _) = paced(&provider, reqs(2), &mut pace(1), std::future::pending()).await;
+    let out = complete(batch);
+    assert!(matches!(out[0], Err(AgentError::Quit { .. })), "{out:?}");
+    assert!(matches!(out[1], Err(AgentError::RateRefused(_))), "{out:?}");
 }
