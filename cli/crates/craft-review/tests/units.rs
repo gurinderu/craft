@@ -552,3 +552,110 @@ fn unit_mode_weighs_a_path_with_a_double_quote_by_its_edit() {
 fn unit_mode_weighs_a_path_with_a_backslash_by_its_edit() {
     batches_with_b_named(|i| format!("back\\slash{i}.rs"));
 }
+
+/// Data another profile's part holds rides on no unit batch, as that profile's lenses read it; a
+/// toolchain file no profile takes still rides on every one (realm @nick/craft, node #891).
+#[test]
+fn unit_batches_carry_no_data_another_profile_reads_and_keep_what_no_profile_takes() {
+    let dir = workspace(7, 120);
+    let d = dir.path();
+    std::fs::create_dir_all(d.join("content")).unwrap();
+    std::fs::write(d.join("content/cases.json"), "{\"a\": 1}\n").unwrap();
+    std::fs::write(d.join("rust-toolchain.toml"), "[toolchain]\n").unwrap();
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "chore: data and toolchain"]);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&unit_opts(d, out.path())).unwrap();
+    let state = craft_review::state::load(&out.path().join("run")).unwrap();
+    let general = state
+        .tracks
+        .iter()
+        .find(|t| t.profile == "general")
+        .unwrap();
+    assert!(general.files.contains(&"content/cases.json".to_owned()));
+    let slices = state.units.slices("rust");
+    assert_eq!(slices.len(), 2, "{slices:?}");
+    for s in slices {
+        assert!(!s.files.contains(&"content/cases.json".to_owned()), "{s:?}");
+        assert!(s.files.contains(&"rust-toolchain.toml".to_owned()), "{s:?}");
+    }
+}
+
+/// Shared files no profile takes, ten of them, a CI workflow two directories down among them: more
+/// than the eight that ride on a slice.
+const UNTAKEN: [&str; 10] = [
+    "Cargo.lock",
+    "clippy.toml",
+    "codecov.yml",
+    "deny.toml",
+    "renovate.json",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    ".github/dependabot.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/x.yml",
+];
+
+/// `workspace(per_crate, lines)` with `extra` files added in one more commit of the change.
+fn workspace_with(per_crate: usize, lines: usize, extra: &[&str]) -> tempfile::TempDir {
+    let dir = workspace(per_crate, lines);
+    let d = dir.path();
+    for f in extra {
+        let path = d.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("# {f}\n")).unwrap();
+    }
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "chore: shared files"]);
+    dir
+}
+
+/// No shared file is read by no lens in unit mode: past the eight that ride on every batch, one no
+/// profile takes is partitioned into a slice of its own, and its lens task names it (realm
+/// @nick/craft, node #891).
+#[test]
+fn every_shared_file_no_profile_takes_is_read_by_a_unit_mode_lens() {
+    let repo = workspace_with(7, 120, &UNTAKEN);
+    let out = tempfile::tempdir().unwrap();
+    let run = out.path().join("run");
+    step::start(&unit_opts(repo.path(), out.path())).unwrap();
+    let s = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));
+    let sliced: Vec<String> = s["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| {
+            t["id"]
+                .as_str()
+                .unwrap()
+                .starts_with("lens-rust-errors-r1-s")
+        })
+        .map(prompt_of)
+        .collect();
+    assert!(sliced.len() > 2, "{:?}", ids(&s));
+    for f in UNTAKEN {
+        let spec = format!("':(literal){f}'");
+        assert!(
+            sliced.iter().any(|p| p.contains(&spec)),
+            "{f} read by no lens task"
+        );
+    }
+    let state = craft_review::state::load(&run).unwrap();
+    assert!(craft_review::coverage::gap(&state.uncovered).is_empty());
+}
+
+/// The "too small to slice" notice counts the files as the batching counted them: a data file the
+/// general profile holds rides on no batch, so one shared file fewer is past the riders' cap.
+#[test]
+fn a_change_too_small_to_slice_is_counted_as_the_batching_counts_it() {
+    let extra: Vec<&str> = UNTAKEN.iter().copied().chain(["a.json"]).collect();
+    let repo = workspace_with(3, 5, &extra);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&unit_opts(repo.path(), out.path())).unwrap();
+    let state = craft_review::state::load(&out.path().join("run")).unwrap();
+    assert_eq!(
+        state.units.notices[0],
+        "Unit mode skipped, change too small to slice: 8 files — the review ran in the normal mode.",
+        "6 source files and the 2 CI files past the cap"
+    );
+}
