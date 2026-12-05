@@ -48,7 +48,8 @@ pub(crate) fn step(dir: &Path, run: &RunState, verdict: &str) -> Value {
 }
 
 /// `step` naming where the run stands in its branch's chain — its round, whether its lenses review
-/// the fix commits alone (`lensScope`), the head it read, its base and path — which a pending step
+/// the fix commits alone (`lensScope`), the head it read, its base and path, the pull request under
+/// review (`pr`) and whether it is a release's (`release`) — which a pending step
 /// and a stopped run's record name too: a run stopped and resumed files a record per part, each
 /// saying the round it stood in, not a first review's.
 pub(crate) fn name_chain(step: &mut Value, run: &RunState) {
@@ -59,6 +60,14 @@ pub(crate) fn name_chain(step: &mut Value, run: &RunState) {
     });
     if let (Some(obj), Value::Object(chain)) = (step.as_object_mut(), chain) {
         obj.extend(chain);
+        // The pull request under review and whether it is a release's, which the record and its
+        // index line carry only when there is one (realm @nick/craft, node #763).
+        if let Some(pr) = run.chain.pr {
+            obj.insert("pr".into(), json!(pr));
+        }
+        if run.chain.release {
+            obj.insert("release".into(), json!(true));
+        }
     }
 }
 

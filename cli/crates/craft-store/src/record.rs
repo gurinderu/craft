@@ -200,6 +200,37 @@ fn strip_generics(out: &mut Vec<u16>) {
     }
 }
 
+/// The largest whole number a double holds exactly, 2^53 - 1.
+const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
+
+/// A pull request's number as a record or index line names it (`pr`): a whole number in
+/// 1..=2^53-1, else none — the one rule the writer and every reader of the field share.
+#[must_use]
+pub fn pr_number(v: Option<&Js>) -> Option<u64> {
+    let n = v?.as_num()?;
+    if !(n.fract() == 0.0 && (1.0..=MAX_SAFE).contains(&n)) {
+        return None;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a whole number in 1..=2^53-1 is exact in u64"
+    )]
+    Some(n as u64)
+}
+
+/// The pull request under review (`pr`, by [`pr_number`]) and the release mark (`release`, only
+/// `true`), copied from `from` into `into` only where `from` names them so: a release-please PR's
+/// review says it is a release's on its record and its index line (realm @nick/craft, node #763).
+pub(crate) fn copy_pr_mark(from: &Obj, into: &mut Obj) {
+    if let Some(pr) = from.get("pr").filter(|v| pr_number(Some(v)).is_some()) {
+        into.set("pr", pr.clone());
+    }
+    if from.get("release") == Some(&Js::Bool(true)) {
+        into.set("release", Js::Bool(true));
+    }
+}
+
 /// `indexProjection`: the record's line in `index.jsonl`; a field the record lacks and the line
 /// carries as it stands is left out, as `JSON.stringify` leaves out `undefined`.
 #[must_use]
@@ -236,6 +267,8 @@ pub fn index_projection(r: &Obj) -> Obj {
     for k in ["nested", "via"] {
         as_is(&mut o, k);
     }
+    // Read from the index alone by the session start's retro offer (realm @nick/craft, #763).
+    copy_pr_mark(r, &mut o);
     or_null(&mut o, "outputTokens");
     // As `scopeField`: neither null nor an empty string.
     let named = |s: &&Js| **s != Js::Null && s.as_str() != Some("");
