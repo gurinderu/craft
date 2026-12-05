@@ -281,6 +281,31 @@ fn the_copy_is_removed_even_when_the_worker_panics() {
 }
 
 #[test]
+fn a_listed_file_that_cannot_be_read_is_an_error_not_left_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let t = top.path();
+    checkout(t, &[("d/f", "tracked\n")]);
+    let d = t.join("d");
+    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::fs::symlink_metadata(d.join("f")).is_ok();
+    let copied = copy(t, &out.path().join("tree"));
+    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if readable {
+        #[expect(
+            clippy::print_stdout,
+            reason = "a skipped case says so in the test's output"
+        )]
+        {
+            println!("skipped: this user reads a directory with no permissions");
+        }
+        return;
+    }
+    let err = copied.unwrap_err();
+    assert!(err.contains("d/f"), "{err}");
+}
+
+#[test]
 fn a_checkout_git_cannot_list_is_an_error_not_an_empty_copy() {
     let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let err = copy(top.path(), &out.path().join("tree")).unwrap_err();

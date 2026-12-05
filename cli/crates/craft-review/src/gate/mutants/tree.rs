@@ -87,9 +87,8 @@ impl Copier {
             return self.link(&src, &dest).map_err(|e| e.to_string());
         }
         if meta.is_dir() {
-            if !std::fs::symlink_metadata(&dest).is_ok_and(|m| m.is_dir()) {
-                std::fs::create_dir(&dest).map_err(|e| e.to_string())?;
-            }
+            // A nested repository: the outer git lists nothing under it, so nothing made it yet.
+            std::fs::create_dir(&dest).map_err(|e| e.to_string())?;
             return self.listed(rel);
         }
         if meta.is_file() {
@@ -116,8 +115,8 @@ impl Copier {
             match std::fs::symlink_metadata(&dest) {
                 Ok(m) if m.is_dir() => {}
                 Ok(_) => return Err(Error::other(format!("{} is no directory", dest.display()))),
-                Err(e) if e.kind() == ErrorKind::NotFound => std::fs::create_dir(&dest)?,
-                Err(e) => return Err(e),
+                // Missing, or unreadable — making it then says what is wrong.
+                Err(_) => std::fs::create_dir(&dest)?,
             }
         }
         Ok(())
