@@ -18,7 +18,7 @@ opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.62.0
 `opencode-v<version>` by each release) — it has no npm dependencies, so nothing else is installed — and writes the spec into the global
 `~/.config/opencode/opencode.json` `plugins` list; the same spec as one line of a project's `plugins` works too.
 The plugin brings craft's tools, its agents, the `/craft-review`, `/audit` and `/triage-findings` commands,
-the skills (all but `codex-review`) and the review's footer line — 2.x reads no agents, commands
+the skills (all but the Codex-only `codex-review`, `codex-triage` and `codex-audit`) and the review's footer line — 2.x reads no agents, commands
 or skills folder inside a package, so the plugin registers them itself. `opencode plugin list --builtin` lists
 it as `craft-rust` (a plain `opencode plugin list` does not). The spec names a fixed tag, so `opencode plugin update`
 never moves it. To move to a new release, remove the old spec and add the new one — adding the new tag's spec alone
@@ -91,8 +91,8 @@ opencode. The links point into this checkout, but a checkout does not change wha
 ## Use
 
 - **Skills** — auto-discovered; opencode's `skill` tool lists all of craft's skills and routes by description.
-  `install.sh` leaves out `codex-review`, which drives craft's engines through `codex exec`; in OpenCode the
-  review is `/craft-review` and the audit `/audit`. The entry skill `craft`, which says where each kind of review
+  `install.sh` leaves out `codex-review`, `codex-triage` and `codex-audit`, which drive craft's runs through
+  `codex exec`; in OpenCode the review is `/craft-review`, the triage `/triage-findings` and the audit `/audit`. The entry skill `craft`, which says where each kind of review
   work goes in OpenCode, is OpenCode's own (`skills/craft/` here): `install.sh` links it and the 2.x package lays it
   at `skills/craft/` in place of the checkout's, which switches between the other hosts.
 - **Agents** — `rust-reviewer`, `rust-architecture-reviewer`, `rust-security-scanner` and `rust-miri`

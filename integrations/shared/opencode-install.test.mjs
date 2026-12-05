@@ -33,7 +33,7 @@ beforeEach(() => {
   at = { dir, repo, oc, project: path.join(dir, 'project'), log: path.join(dir, 'npm.log'), bin: path.join(dir, 'bin') }
   put(path.join(oc, 'install.sh'), fs.readFileSync(INSTALL, 'utf8'))
   for (const f of ['agents/review-task.md', 'commands/craft-review.md', 'plugin/index.ts', 'plugin/package-lock.json']) put(path.join(oc, f))
-  for (const s of ['tdd', 'codex-review', 'audit', 'craft']) put(path.join(repo, 'skills', s, 'SKILL.md'))
+  for (const s of ['tdd', 'codex-review', 'codex-triage', 'codex-audit', 'audit', 'craft']) put(path.join(repo, 'skills', s, 'SKILL.md'))
   put(path.join(oc, 'skills', 'craft', 'SKILL.md'))
   fs.mkdirSync(at.project)
   fs.mkdirSync(at.bin)
@@ -673,8 +673,8 @@ test('a first install links each file and the plugin entry, leaves out the exclu
   assert.equal(linkOf('commands/craft-review.md'), path.join(at.oc, 'commands', 'craft-review.md'))
   assert.equal(linkOf('plugins/craft-rust.ts'), path.join(at.oc, 'plugin', 'index.ts'))
   assert.deepEqual(
-    [linkOf('skills/tdd'), linkOf('skills/codex-review'), linkOf('skills/audit')],
-    [path.join(at.repo, 'skills', 'tdd'), null, path.join(at.repo, 'skills', 'audit')],
+    [linkOf('skills/tdd'), linkOf('skills/codex-review'), linkOf('skills/codex-triage'), linkOf('skills/codex-audit'), linkOf('skills/audit')],
+    [path.join(at.repo, 'skills', 'tdd'), null, null, null, path.join(at.repo, 'skills', 'audit')],
   )
   assert.deepEqual(npmRuns(), [`ci --prefix ${path.join(at.oc, 'plugin')} --omit=dev --no-audit --no-fund`])
 })

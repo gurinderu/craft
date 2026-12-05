@@ -1,7 +1,7 @@
 ---
 name: audit
 description: >-
-  Audit a whole project in any language through `craft:audit`: every tracked file, Rust/Nix gate once (red: Block), language-profile batches and whole-scope dimensions (architecture, dead code, duplication, test health; Rust checks too); Medium and above verified, one report and verdict. Reuses review memory once; OpenCode callers recall first and pass records or a degraded reason. No sampling: unread files and interrupted checks stay INCOMPLETE for run=; unavailable tools stay NOT RUN/Warning without retry. Posts nothing; findings go to addressing-findings. Claude Code: main session's Workflow tool, never a subagent; OpenCode: audit tool (/audit); not in Codex. For code no diff review read — a release, a repo taken over, a part (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or PR (review).
+  Audit a whole project in any language through `craft:audit`: every tracked file, Rust/Nix gate once (red: Block), language-profile batches and whole-scope dimensions (architecture, dead code, duplication, test health; Rust checks too); Medium and above verified, one report and verdict. Reuses review memory once; OpenCode callers recall first and pass records or a degraded reason. No sampling: unread files and interrupted checks stay INCOMPLETE for run=; unavailable tools stay NOT RUN/Warning without retry. Posts nothing; findings go to addressing-findings. Claude Code: main session's Workflow tool, never a subagent; OpenCode: audit tool (/audit); Codex: codex-audit skill. For code no diff review read — a release, a repo taken over, a part (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or PR (review).
 ---
 
 # audit — the whole project, as it stands
@@ -107,7 +107,9 @@ the configured store depends on that host. In particular, direct OpenCode uses i
 ## Launch
 
 In Claude Code the main session launches the `craft:audit` workflow: it needs the Workflow tool, which a
-subagent and Codex do not have. In OpenCode the `audit` tool (`/audit`) runs the same audit through the
+subagent does not have. In Codex the `craft:codex-audit` skill runs the same audit through the craft binary
+(`craft audit run --backend codex`), each task its own `codex exec`, with the binary's flags and memory as that
+skill says. In OpenCode the `audit` tool (`/audit`) runs the same audit through the
 craft binary (`craft audit run --backend opencode`), each task a child session of the calling session;
 its arguments are the binary's flags by name — `path` (space-separated), `batch-bytes`, `lens-agents`,
 `cwd`, `run`, and `dimensions` (`false` for `--no-dimensions`) — and it answers with the binary's own lines (below).

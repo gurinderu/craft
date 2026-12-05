@@ -386,6 +386,38 @@
     ]
   },
   {
+    "skills": ["addressing-findings", "codex-triage"],
+    "query": "(In a Codex CLI session with the craft plugin) The review report is at /tmp/review.md and PR 42 has review comments too. Triage them into a fix plan.",
+    "expected_behavior": [
+      "Selects addressing-findings for the loop and codex-triage for its triage step: fetches PR 42's review threads itself with gh api (Codex's agents have no network) and appends them to the report in one file, then runs its one command, sh <plugin root>/bin/craft triage run --backend codex --report <that file>, never --pr, in this session outside the sandbox — not a subagent, not a triage by hand beside it.",
+      "With an MCP memory store, recalls in the session first and passes the records as --no-recall --prior-decisions <file>, adding '--recall-degraded=<why>' when that recall failed or was cut short; then reads the plan.json it names (plan_markdown, ledger, issues) and records each disposition before any fix."
+    ]
+  },
+  {
+    "skills": ["codex-audit"],
+    "query": "(In a Codex CLI session with the craft plugin) Audit this whole repository before the release — not just the last diff.",
+    "expected_behavior": [
+      "Selects codex-audit and runs its one command, sh <plugin root>/bin/craft audit run --backend codex, in this session outside the sandbox — not a subagent, not an audit by hand, never a diff review presented as an audit.",
+      "Relays the verdict, the report.md path and the unread/unjudged counts; an INCOMPLETE audit is said to be unclean and gone on with --run <dir>."
+    ]
+  },
+  {
+    "skills": ["audit"],
+    "query": "(In a Claude Code session) Run a full audit of this codebase.",
+    "expected_behavior": [
+      "Does not select codex-audit: in Claude Code the audit is the craft:audit workflow, launched by the main session with the Workflow tool.",
+      "Never runs bin/craft audit run --backend codex or codex exec."
+    ]
+  },
+  {
+    "skills": ["addressing-findings"],
+    "query": "(In an OpenCode session with craft installed) Triage the findings in this review report into a fix plan.",
+    "expected_behavior": [
+      "Does not select codex-triage: in OpenCode the triage is the triage-findings tool, run by the main session.",
+      "Never runs bin/craft triage run --backend codex or codex exec."
+    ]
+  },
+  {
     "skills": ["addressing-findings"],
     "query": "(In a Claude Code session) Review my branch and loop on the findings until it's green, then open the PR.",
     "expected_behavior": [
