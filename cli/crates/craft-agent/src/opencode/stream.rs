@@ -66,18 +66,29 @@ fn spent(s: &mut Stream, part: &Value) {
 
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
-/// printed.
+/// printed; ` (status 429)` after them when the provider's status was a 429 the words do not say
+/// (`error.status`, as opencode 2.4.3 prints it, or `data.statusCode`, as 1.x does), so a refusal
+/// for the request rate is read whatever its message (realm @nick/craft, node #889).
 fn error_of(event: &Value) -> String {
     let error = event.get("error").unwrap_or(&Value::Null);
     let data = error.get("data").unwrap_or(&Value::Null);
-    [
+    let words = [
         str_at(error, "message"),
         str_at(data, "message"),
         str_at(error, "type"),
     ]
     .into_iter()
     .find(|s| !s.is_empty())
-    .map_or_else(|| event.to_string(), str::to_owned)
+    .map_or_else(|| event.to_string(), str::to_owned);
+    let status = error
+        .get("status")
+        .or_else(|| data.get("statusCode"))
+        .and_then(Value::as_u64);
+    if status == Some(429) && !words.contains("429") {
+        format!("{words} (status 429)")
+    } else {
+        words
+    }
 }
 
 /// The run as its events tell it; a line that is not a JSON event is passed over.
@@ -155,6 +166,25 @@ not json
         let s = read(out);
         assert_eq!(s.errors, said);
         assert_eq!(s.text, "");
+    }
+
+    #[test]
+    fn a_429_the_words_do_not_say_is_said_after_them() {
+        let out = r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Rate limit reached for requests","status":429,"retryAfterMs":1000}}
+{"type":"error","error":{"name":"APIError","data":{"message":"Provider returned error","statusCode":429}}}
+{"type":"error","error":{"message":"429 Too Many Requests","status":429}}
+{"type":"error","error":{"message":"Bad gateway","status":502}}
+{"type":"error","error":{"message":"overloaded","status":"429"}}"#;
+        assert_eq!(
+            read(out).errors,
+            [
+                "Rate limit reached for requests (status 429)",
+                "Provider returned error (status 429)",
+                "429 Too Many Requests",
+                "Bad gateway",
+                "overloaded",
+            ]
+        );
     }
 
     #[test]
