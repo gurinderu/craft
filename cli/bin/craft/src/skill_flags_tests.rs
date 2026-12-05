@@ -1,6 +1,13 @@
 //! The Codex skills run `craft review|triage|audit run --backend codex` by their text alone (realm @nick/craft, nodes
-//! #293, #851): every flag a skill names is one its command takes, and each names the memory flags its run takes when
-//! the project's store is one its `codex exec` agents cannot reach.
+//! #293, #851). What this test holds is the text's structure, read against the binary's own clap definition: every
+//! flag on a `craft` command is one its subcommand takes, every flag in prose one the skill's run takes, a `gh` or
+//! `git` flag only on its own command; no `craft` command carries `--run` beside a memory flag; every
+//! `--recall-degraded` is written `'--recall-degraded=<…>'`; every code fence is closed.
+//!
+//! It does NOT check what the prose says about those flags — that the memory flags go only with an MCP store, none
+//! without one, none on a resume, or any other condition a sentence states. String matching cannot keep that promise
+//! (a sentence can always say the opposite in the words a check looks for); the skills' evals (`evals/evals.json`)
+//! and reading them hold it.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -8,6 +15,14 @@ use std::path::Path;
 use clap::CommandFactory;
 
 use crate::Cli;
+
+/// The binary's command tree built, so each subcommand also holds what clap adds at build time: `--help` and the
+/// global flags its parents propagate (`runs --store`, `--json`).
+fn built() -> clap::Command {
+    let mut cli = Cli::command();
+    cli.build();
+    cli
+}
 
 /// The long flags `command` takes, each as `--<name>`.
 fn longs(command: &clap::Command) -> BTreeSet<String> {
@@ -20,7 +35,7 @@ fn longs(command: &clap::Command) -> BTreeSet<String> {
 
 /// The long flags `craft <kind> run` takes.
 fn run_flags(kind: &str) -> BTreeSet<String> {
-    let cli = Cli::command();
+    let cli = built();
     let run = cli
         .find_subcommand(kind)
         .and_then(|c| c.find_subcommand("run"))
@@ -104,13 +119,13 @@ fn every_flag_a_codex_skill_names_is_one_the_command_it_stands_on_takes() {
         ..
     } in SKILLS
     {
-        let wrong = pieces::misplaced(&skill(name), &run_flags(kind), foreign);
+        let wrong = commands::misplaced(&skill(name), &run_flags(kind), foreign);
         assert!(wrong.is_empty(), "{name}: {wrong:?}");
     }
 }
 
 #[test]
-fn each_codex_skill_names_the_memory_flags_for_an_mcp_store_and_never_on_a_resume() {
+fn each_codex_skill_names_its_memory_flags_never_on_a_resume_and_recall_degraded_quoted() {
     for Skill {
         name, kind, memory, ..
     } in SKILLS
@@ -124,7 +139,7 @@ fn each_codex_skill_names_the_memory_flags_for_an_mcp_store_and_never_on_a_resum
                 "`craft {kind} run` takes no {flag}"
             );
         }
-        let wrong = memory::memory_wrongs(&text);
+        let wrong = commands::memory_wrongs(&text);
         assert!(wrong.is_empty(), "{name}: {wrong:?}");
     }
 }
@@ -142,8 +157,8 @@ fn named_reads_flags_and_leaves_dashes_inside_words() {
 #[path = "skill_flags_pieces_tests.rs"]
 mod pieces;
 
-#[path = "skill_flags_memory_tests.rs"]
-mod memory;
+#[path = "skill_flags_commands_tests.rs"]
+mod commands;
 
 #[path = "skill_flags_triage_tests.rs"]
 mod triage;

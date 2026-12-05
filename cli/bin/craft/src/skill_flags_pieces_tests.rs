@@ -1,12 +1,5 @@
-//! A skill's text cut into the commands it names and the prose between them, and each flag held to the command it
-//! stands on: another tool's (`gh`, `git`), a `craft` subcommand's as clap defines it, or, in prose, the skill's run.
-
-use std::collections::BTreeSet;
-
-use clap::CommandFactory;
-
-use super::{longs, named};
-use crate::Cli;
+//! A skill's text cut into the commands it names and the prose between them: each fenced command (fences of
+//! backticks or tildes, indented or not) and each inline code span, read as a shell would split them.
 
 /// Where a piece of a skill's text belongs: another tool's command (`gh …`, `git …`, by its text), a `craft`
 /// command, or prose — whose flags are the skill's `craft <kind> run`'s.
@@ -19,7 +12,7 @@ pub(super) enum Piece {
 
 /// The words after the craft executable `command` runs: `craft …`, `sh <root>/bin/craft …` (the path quoted or not)
 /// or `"$CRAFT_BIN" …`; none when it runs no craft.
-fn craft_words(command: &str) -> Option<&str> {
+pub(super) fn craft_words(command: &str) -> Option<&str> {
     let c = command.trim_start();
     ["craft ", "\"$CRAFT_BIN\" ", "$CRAFT_BIN "]
         .iter()
@@ -43,42 +36,90 @@ fn piece_of(command: &str) -> Piece {
     }
 }
 
-/// Whether `command` is whole: not continued by a trailing backslash, not inside an open single-quoted string.
+/// Whether the fenced `command` ends whole as a shell reads it: outside every quote, and its last line not
+/// continued by a backslash. A `#` that opens a word outside quotes comments out the rest of its line, so an
+/// apostrophe there (`# don't`) opens nothing; nor does one inside double quotes (`"it's"`).
 fn whole(command: &str) -> bool {
-    !command.trim_end().ends_with('\\') && command.matches('\'').count().is_multiple_of(2)
+    let mut quote: Option<char> = None;
+    let mut continued = false;
+    for line in command.lines() {
+        continued = false;
+        let mut chars = line.chars();
+        let mut word_start = true;
+        while let Some(c) = chars.next() {
+            match quote {
+                Some('\'') => {
+                    if c == '\'' {
+                        quote = None;
+                    }
+                }
+                Some(_) => {
+                    if c == '\\' {
+                        chars.next();
+                    } else if c == '"' {
+                        quote = None;
+                    }
+                }
+                None => match c {
+                    '\'' | '"' => quote = Some(c),
+                    '\\' => continued = chars.next().is_none(),
+                    '#' if word_start => break,
+                    _ => {}
+                },
+            }
+            word_start = c.is_whitespace();
+        }
+    }
+    quote.is_none() && !continued
 }
 
-/// `text` cut into pieces: each fenced block's commands — a line and the lines that continue it (a trailing
-/// backslash, an open single quote) —, each inline code span, and the prose between them.
-///
-/// # Panics
-/// When a code fence is never closed: its commands would be read as nothing.
-pub(super) fn pieces(text: &str) -> Vec<Piece> {
+/// The fence `line` opens or closes with: a run of three or more backticks or tildes after any indentation, its
+/// mark and length.
+fn fence(line: &str) -> Option<(char, usize)> {
+    let t = line.trim_start();
+    let mark = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let len = t.chars().take_while(|&c| c == mark).count();
+    (len >= 3).then_some((mark, len))
+}
+
+/// Whether `line` closes the fence `open` opened: a run of its mark at least as long, and nothing else.
+fn closes(line: &str, open: (char, usize)) -> bool {
+    fence(line)
+        .is_some_and(|(m, n)| m == open.0 && n >= open.1 && line.trim().chars().all(|c| c == m))
+}
+
+/// `text` cut into pieces — each fenced command, a line and the lines that continue it (`whole`), each inline code
+/// span, the prose between them — and what keeps them from being read whole: a code fence never closed, whose
+/// commands are still read.
+pub(super) fn pieces(text: &str) -> (Vec<Piece>, Vec<String>) {
     let mut out = Vec::new();
     let mut prose = String::new();
-    let mut fenced: Option<Vec<String>> = None;
+    let mut fenced: Option<((char, usize), Vec<String>)> = None;
     for line in text.lines() {
-        if line.starts_with("```") {
-            match fenced.take() {
-                Some(cmds) => out.extend(cmds.iter().map(|c| piece_of(c))),
-                None => fenced = Some(Vec::new()),
+        match (fenced.as_mut(), fence(line)) {
+            (None, Some(m)) => fenced = Some((m, Vec::new())),
+            (Some((open, _)), Some(_)) if closes(line, *open) => {
+                let (_, cmds) = fenced.take().unwrap_or_default();
+                out.extend(cmds.iter().map(|c| piece_of(c)));
             }
-            continue;
-        }
-        if let Some(cmds) = fenced.as_mut() {
-            match cmds.last_mut() {
+            (Some((_, cmds)), _) => match cmds.last_mut() {
                 Some(last) if !whole(last) => {
                     last.push('\n');
                     last.push_str(line);
                 }
                 _ => cmds.push(line.to_owned()),
+            },
+            (None, None) => {
+                prose.push_str(line);
+                prose.push('\n');
             }
-        } else {
-            prose.push_str(line);
-            prose.push('\n');
         }
     }
-    assert!(fenced.is_none(), "a code fence never closed");
+    let mut problems = Vec::new();
+    if let Some((_, cmds)) = fenced {
+        problems.push("a code fence never closed".to_owned());
+        out.extend(cmds.iter().map(|c| piece_of(c)));
+    }
     for (i, part) in prose.split('`').enumerate() {
         out.push(if i % 2 == 1 {
             piece_of(part)
@@ -86,129 +127,45 @@ pub(super) fn pieces(text: &str) -> Vec<Piece> {
             Piece::Prose(part.to_owned())
         });
     }
-    out
-}
-
-/// The `craft` subcommand `words` name (`review gate`, `triage run`, `runs recurring`) and the long flags it takes,
-/// as clap defines them; an error when they name none, or a command that has subcommands of its own.
-fn craft_command(words: &str) -> Result<(String, BTreeSet<String>), String> {
-    let mut command = Cli::command();
-    let mut path = Vec::new();
-    for word in words.split_whitespace() {
-        let Some(sub) = command.find_subcommand(word).cloned() else {
-            break;
-        };
-        path.push(word);
-        command = sub;
-    }
-    if path.is_empty() || command.has_subcommands() {
-        let at: String = words.chars().take(40).collect();
-        return Err(format!("`craft {at}` names no craft command"));
-    }
-    Ok((path.join(" "), longs(&command)))
-}
-
-/// Each flag `text` names where the command it stands on does not take it: on another tool's command a flag
-/// `foreign` does not pair with that command, on a `craft` command a flag its subcommand does not take, in prose a
-/// flag the skill's run does not take (`takes`); and each `craft` command that names no subcommand.
-pub(super) fn misplaced(
-    text: &str,
-    takes: &BTreeSet<String>,
-    foreign: &[(&str, &str)],
-) -> Vec<String> {
-    let mut wrong = Vec::new();
-    for piece in pieces(text) {
-        let (on, fits): (&String, BTreeSet<String>) = match &piece {
-            Piece::Foreign(c) => (
-                c,
-                foreign
-                    .iter()
-                    .filter(|(_, cmd)| c.starts_with(cmd))
-                    .map(|(f, _)| (*f).to_owned())
-                    .collect(),
-            ),
-            Piece::Craft(c) => match craft_command(craft_words(c).unwrap_or_default()) {
-                Ok((_, flags)) => (c, flags),
-                Err(why) => {
-                    wrong.push(why);
-                    continue;
-                }
-            },
-            Piece::Prose(c) => (c, takes.clone()),
-        };
-        wrong.extend(
-            named(on)
-                .into_iter()
-                .filter(|f| !fits.contains(f))
-                .map(|f| {
-                    let at: String = on.trim().chars().take(40).collect();
-                    format!("{f} on `{at}`")
-                }),
-        );
-    }
-    wrong
-}
-
-#[test]
-fn a_flag_off_the_command_it_belongs_to_is_misplaced() {
-    let takes = super::run_flags("triage");
-    let foreign = [("--jq", "gh api")];
-    let fine = "Run `sh \"<p>/bin/craft\" triage run --backend codex --report <f>`, then:\n\n```sh\ngh api graphql \\\n  --jq '.x'\n```\n\nThe gate: `sh \"<p>/bin/craft\" review gate --cwd <d> --base main`; the store: `sh <p>/bin/craft runs recurring --path <f>`, `\"$CRAFT_BIN\" runs recurring --path <f>`.\n";
-    assert_eq!(misplaced(fine, &takes, &foreign), Vec::<String>::new());
-    for (broken, why) in [
-        (
-            fine.replace("--report <f>", "--report <f> --jq .x"),
-            "--jq on the craft run line",
-        ),
-        (
-            fine.replace("gh api graphql", "git log"),
-            "--jq on another tool's command",
-        ),
-        (format!("{fine}Add `--fast`."), "a flag no command takes"),
-        (
-            fine.replace("--base main", "--base main --depth light"),
-            "a run's flag on `review gate`",
-        ),
-        (
-            fine.replace("review gate", "review gaze"),
-            "a subcommand craft has not",
-        ),
-        (
-            fine.replace("<p>/bin/craft runs recurring", "<p>/bin/craft runs"),
-            "a command with subcommands of its own",
-        ),
-        (
-            fine.replace(
-                "\"$CRAFT_BIN\" runs recurring --path",
-                "\"$CRAFT_BIN\" runs recurring --depth",
-            ),
-            "a flag off `\"$CRAFT_BIN\"`'s command",
-        ),
-    ] {
-        assert_eq!(
-            misplaced(&broken, &takes, &foreign).len(),
-            1,
-            "{why}: {broken}"
-        );
-    }
+    (out, problems)
 }
 
 #[test]
 fn a_fenced_command_starts_on_any_line_its_previous_one_does_not_continue() {
-    let text = "```sh\nCRAFT_BIN=x\n\"$CRAFT_BIN\" runs recurring --path a\ngh api graphql -f q='\nx\n' \\\n  --jq '.y'\n```\n";
-    let got = pieces(text);
+    let text = "```sh\n# don't run twice\nCRAFT_BIN=x # it's cached\n\"$CRAFT_BIN\" runs recurring --path a\ngh api graphql -f q='\nx\n' \\\n  --jq '.y'\necho \"it's\"\ncraft runs\n```\n";
+    let (got, problems) = pieces(text);
+    assert_eq!(problems, Vec::<String>::new());
     assert_eq!(
-        got[..3],
+        got[..6],
         [
-            Piece::Prose("CRAFT_BIN=x".to_owned()),
+            Piece::Prose("# don't run twice".to_owned()),
+            Piece::Prose("CRAFT_BIN=x # it's cached".to_owned()),
             Piece::Craft("\"$CRAFT_BIN\" runs recurring --path a".to_owned()),
             Piece::Foreign("gh api graphql -f q='\nx\n' \\\n  --jq '.y'".to_owned()),
+            Piece::Prose("echo \"it's\"".to_owned()),
+            Piece::Craft("craft runs".to_owned()),
         ]
     );
 }
 
 #[test]
-#[should_panic(expected = "a code fence never closed")]
-fn a_code_fence_never_closed_fails() {
-    let _pieces = pieces("Run:\n\n```sh\ncraft triage run --backend codex --run <d> --no-recall\n");
+fn tilde_and_indented_fences_are_fences_and_one_never_closed_is_reported() {
+    let craft = Piece::Craft("craft triage run --backend codex".to_owned());
+    for text in [
+        "~~~sh\ncraft triage run --backend codex\n~~~\n",
+        "- Run:\n\n  ```sh\n  craft triage run --backend codex\n  ```\n",
+        "````\ncraft triage run --backend codex\n```\n````\n",
+    ] {
+        let (got, problems) = pieces(text);
+        assert_eq!(problems, Vec::<String>::new(), "{text}");
+        assert!(got.contains(&craft), "{text}: {got:?}");
+        assert!(
+            !got.iter()
+                .any(|p| matches!(p, Piece::Prose(t) if t.contains("craft "))),
+            "{text}"
+        );
+    }
+    let (got, problems) = pieces("Run:\n\n```sh\ncraft triage run --backend codex\n");
+    assert_eq!(problems, ["a code fence never closed"]);
+    assert!(got.contains(&craft), "its commands still read");
 }
