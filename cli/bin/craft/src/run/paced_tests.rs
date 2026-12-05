@@ -44,19 +44,14 @@ fn a_pace_that_cannot_be_read_for_any_reason_but_its_absence_is_said() {
 }
 
 #[test]
-fn the_first_backoff_wait_is_set_in_milliseconds_in_a_debug_build_alone() {
+fn the_first_backoff_wait_is_read_in_milliseconds() {
+    assert_eq!(backoff_in(Some("1")), Some(Duration::from_millis(1)));
     assert_eq!(
-        backoff_in(false, Some("1")),
-        None,
-        "a release build never reads it"
-    );
-    assert_eq!(backoff_in(true, Some("1")), Some(Duration::from_millis(1)));
-    assert_eq!(
-        backoff_in(true, Some(" 2500 ")),
+        backoff_in(Some(" 2500 ")),
         Some(Duration::from_millis(2500))
     );
-    assert_eq!(backoff_in(true, Some("soon")), None);
-    assert_eq!(backoff_in(true, None), None);
+    assert_eq!(backoff_in(Some("soon")), None);
+    assert_eq!(backoff_in(None), None);
 }
 
 #[test]
@@ -101,7 +96,11 @@ fn again_with_the_variable(name: &str) -> bool {
 #[test]
 fn the_first_backoff_wait_is_read_from_the_environment_as_the_build_allows() {
     if std::env::var_os(PROBE).is_some() {
-        assert_eq!(backoff_set(), backoff_in(cfg!(debug_assertions), Some("7")));
+        // A debug build reads the variable as `backoff_in` does; a release build reads none.
+        let read = cfg!(debug_assertions)
+            .then(|| backoff_in(Some("7")))
+            .flatten();
+        assert_eq!(backoff_set(), read);
         return;
     }
     assert!(again_with_the_variable(

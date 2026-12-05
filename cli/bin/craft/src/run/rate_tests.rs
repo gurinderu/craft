@@ -274,11 +274,23 @@ fn the_wait_a_provider_names_is_read_in_its_unit() {
         ),
         ("try again in 2h", Some(secs(7200))),
         ("try again in 20s", Some(secs(20))),
+        ("Please try again in 1m 30s.", Some(secs(90))),
+        ("try again in 1 minute 30 seconds", Some(secs(90))),
+        ("try again in 28 ms", Some(Duration::from_millis(28))),
+        ("try again in 2 minutes", Some(secs(120))),
+        // A bare "retry in" first does not hide the wait named after it.
+        (
+            "retry in a moment; the provider asks: try again in 1m30s",
+            Some(secs(90)),
+        ),
         ("429 Too Many Requests", None),
         ("try again in a while", None),
     ] {
         assert_eq!(retry_hint(text), hint, "{text}");
     }
+    // Milliseconds past any wait leave the seconds beside them to say it.
+    let huge = format!("retry-after-ms: {}; Retry-After: 7", "9".repeat(400));
+    assert_eq!(retry_hint(&huge), Some(secs(7)));
     let r = refusal_of(
         &host(HostKind::Pi),
         &quit("429 Too Many Requests\nRetry-After: 7", "", &[]),

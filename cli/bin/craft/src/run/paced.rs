@@ -50,7 +50,7 @@ const BACKOFF_VAR: &str = "CRAFT_PACE_BACKOFF_MS";
 /// tests run one, and wait no backoff out; `None` when it is unset or not a number.
 #[cfg(debug_assertions)]
 pub(crate) fn backoff_set() -> Option<Duration> {
-    backoff_in(true, std::env::var(BACKOFF_VAR).ok().as_deref())
+    backoff_in(std::env::var(BACKOFF_VAR).ok().as_deref())
 }
 
 /// No first backoff wait is set in a release build, whatever the environment says: the read does
@@ -62,12 +62,9 @@ pub(crate) const fn backoff_set() -> Option<Duration> {
     None
 }
 
-/// The first backoff wait `value` sets, in a debug build (`debug`) alone.
+/// The first backoff wait `value` sets, in milliseconds; read only where a debug build reads it.
 #[cfg(any(debug_assertions, test))]
-fn backoff_in(debug: bool, value: Option<&str>) -> Option<Duration> {
-    if !debug {
-        return None;
-    }
+fn backoff_in(value: Option<&str>) -> Option<Duration> {
     value?.trim().parse().ok().map(Duration::from_millis)
 }
 
