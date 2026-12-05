@@ -402,12 +402,12 @@ being closed, or the ledger will report a defect as resolved while an instance o
 
 ## Stable id & the triage ledger
 
-Every finding gets a **stable id** = `source::location::title` (a composite key — deterministic,
-readable). A **triage ledger** records the verdict + reason for each finding keyed by stable id.
-This one mechanism gives: **idempotent re-runs** (already-`reject`/`defer`/`needs-decision`
-findings aren't re-litigated), **re-review identity** (tell "same finding" from "new" so "loop
-until green" measures progress, not churn), and **deferred tracking** (deferred findings stay
-visible). Schema details → [schema.md](schema.md).
+Every finding gets a **stable id** = `source::location::title`, plus `::thread_id` for a PR review
+thread (a composite key — deterministic, readable). A **triage ledger** records the verdict +
+reason for each finding keyed by stable id. This one mechanism gives: **idempotent re-runs**
+(already-`reject`/`defer`/`needs-decision` findings aren't re-litigated), **re-review identity**
+(tell "same finding" from "new" so "loop until green" measures progress, not churn), and
+**deferred tracking** (deferred findings stay visible). Schema details → [schema.md](schema.md).
 
 ## Writing dispositions to the review ledger
 

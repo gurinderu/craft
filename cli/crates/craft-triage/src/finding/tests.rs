@@ -83,35 +83,25 @@ fn threaded(location: &str, title: &str, thread: &str) -> Finding {
 }
 
 #[test]
-fn two_threads_sharing_an_id_each_take_their_thread_on_it() {
-    let raw = [
-        threaded("src/a.rs:1", "t", "T1"),
-        threaded("src/a.rs:1", "t", "T2"),
-        threaded("src/a.rs:1", "t", "T1"),
-        threaded("src/a.rs:1", "t", ""),
-        threaded("src/b.rs:1", "t", "T3"),
-    ];
+fn a_thread_findings_id_is_its_plain_id_and_its_thread_whatever_the_batch() {
     assert_eq!(
-        stable_ids(&raw),
-        [
-            "github-pr::src/a.rs:1::t::T1",
-            "github-pr::src/a.rs:1::t::T2",
-            "github-pr::src/a.rs:1::t::T1",
-            "github-pr::src/a.rs:1::t",
-            "github-pr::src/b.rs:1::t",
-        ]
+        stable_id(&threaded("src/a.rs:1", "t", "T1")),
+        "github-pr::src/a.rs:1::t::T1"
+    );
+    assert_eq!(
+        stable_id(&threaded("", "t", "T2")),
+        "github-pr::no-loc::t::T2"
     );
 }
 
 #[test]
-fn an_id_one_thread_or_none_holds_is_the_plain_id() {
-    for threads in [["T1", "T1"], ["T1", ""], ["", "T1"], ["", ""]] {
-        let raw = threads.map(|t| threaded("src/a.rs:1", "t", t));
-        assert_eq!(
-            stable_ids(&raw),
-            ["github-pr::src/a.rs:1::t", "github-pr::src/a.rs:1::t"],
-            "{threads:?}"
-        );
+fn a_finding_without_a_thread_keeps_its_plain_id() {
+    for f in [
+        threaded("src/a.rs:1", "t", ""),
+        at("review", "src/a.rs:1", "t"),
+        Finding(Obj::new()),
+    ] {
+        assert_eq!(stable_id(&f), id_of(&f));
     }
 }
 

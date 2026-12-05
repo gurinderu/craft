@@ -71,7 +71,7 @@ fn check_disposition(plan: &serde_json::Value, record: &serde_json::Value, sourc
         assert_eq!(record["triage"]["issues"], 1);
         assert_eq!(
             plan["ledger"][0]["stable_id"],
-            "github-pr::src/a.rs:1::test finding"
+            "github-pr::src/a.rs:1::test finding::thread-17"
         );
         assert_eq!(plan["ledger"][0]["action"], "issue");
     } else {

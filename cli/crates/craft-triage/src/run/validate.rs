@@ -2,15 +2,18 @@
 //! validator, unless the prior ledger settled it; a validator that gave nothing leaves its finding
 //! unjudged, never dropped; a noise class settles some verdicts (realm @nick/craft, node #303).
 
+use std::collections::BTreeMap;
+
 use craft_step::Model;
 use craft_store::js::{Js, JsString};
 
 use crate::TriageError;
 use crate::field;
+use crate::finding::id_of;
 use crate::kind::TriageKind;
 use crate::ledger::Row;
 use crate::noise::{class_one_base_line, classified_verdict, effective_pr_base};
-use crate::prior::{ledger_by_id, settled_prior};
+use crate::prior::{carried_prior, ledger_by_id};
 use crate::prompts::{self, Schema, directive};
 use crate::sift::Sifted;
 
@@ -57,6 +60,17 @@ fn ask(args: &Args, n: usize, s: &Sifted) -> Result<Ask, TriageError> {
     })
 }
 
+/// How many findings of the batch, kept or repeated, share each plain id ([`id_of`]).
+fn plain_ids(sift: &Sift) -> BTreeMap<JsString, usize> {
+    let c = &sift.collapsed;
+    let all = c.kept.iter().chain(c.repeated.iter().map(|r| &r.finding));
+    let mut n = BTreeMap::new();
+    for s in all {
+        *n.entry(id_of(&s.finding)).or_insert(0) += 1;
+    }
+    n
+}
+
 /// Each finding's verdict, or the validators' asks while any is not in.
 ///
 /// # Errors
@@ -69,11 +83,14 @@ pub(crate) fn validate(
     let ledger: Vec<Js> = args.prior_ledger.iter().map(Js::from).collect();
     let prior = ledger_by_id(&ledger);
     let pr_base = effective_pr_base(&args.pr_base, &args.base);
+    let plain = plain_ids(sift);
     let (mut out, mut asks) = (Validated::default(), Vec::new());
     for (n, s) in sift.settled.to_validate.iter().enumerate() {
         let id = &s.stable_id;
-        let v = if let Some(p) = settled_prior(&prior, id) {
-            Row::carried(p)
+        let base = id_of(&s.finding);
+        let sole = plain.get(&base) == Some(&1);
+        let v = if let Some(p) = carried_prior(&prior, id, &base, sole) {
+            Row::carried(p, id)
         } else {
             match answers.answer(&TriageKind::Validate {
                 finding: id.to_utf8_lossy(),

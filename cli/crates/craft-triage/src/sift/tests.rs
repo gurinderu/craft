@@ -1,5 +1,5 @@
 use super::*;
-use crate::finding::id_of;
+use crate::finding::stable_id;
 
 fn sifted(severity: &str, title: &str, location: &str, thread: &str) -> Sifted {
     let f = Finding(
@@ -10,7 +10,7 @@ fn sifted(severity: &str, title: &str, location: &str, thread: &str) -> Sifted {
             .with("thread_id", Js::str(thread))
             .with("source", Js::str("review")),
     );
-    let id = id_of(&f);
+    let id = stable_id(&f);
     Sifted::new(f, id)
 }
 
@@ -99,7 +99,7 @@ fn files_apart_only_in_an_unpaired_surrogate_are_two_sites() {
                 .unwrap()
                 .clone(),
         );
-        let id = id_of(&f);
+        let id = stable_id(&f);
         Sifted::new(f, id)
     };
     let (a, b) = (at("\\ud800.rs:10"), at("\\ud801.rs:10"));
@@ -107,15 +107,6 @@ fn files_apart_only_in_an_unpaired_surrogate_are_two_sites() {
     assert_eq!(a.line, 10);
     assert!(!repeats_finding(&a, &b));
     assert!(repeats_finding(&a, &at(" \\ud800.rs:12")));
-}
-
-/// The batch under the ids the run gives it ([`crate::finding::stable_ids`]).
-fn batch(findings: &[Sifted]) -> Vec<Sifted> {
-    let raw: Vec<Finding> = findings.iter().map(|s| s.finding.clone()).collect();
-    raw.iter()
-        .zip(crate::finding::stable_ids(&raw))
-        .map(|(f, id)| Sifted::new(f.clone(), id))
-        .collect()
 }
 
 fn thread_of(s: &Sifted) -> JsString {
@@ -155,7 +146,7 @@ fn findings_of_two_threads_never_repeat() {
 
 #[test]
 fn two_threads_at_one_site_with_one_title_are_two_findings() {
-    let c = collapse_repeats(batch(&[
+    let c = collapse_repeats(Vec::from([
         sifted("Low", "memory leak", "src/a.rs:10", "T1"),
         sifted("Low", "memory leak", "src/a.rs:10", "T2"),
     ]));
@@ -167,9 +158,9 @@ fn two_threads_at_one_site_with_one_title_are_two_findings() {
 #[test]
 fn the_same_thread_twice_is_one_finding_even_under_a_twin_without_one() {
     let first = sifted("Low", "x", "src/a.rs:1", "T1");
-    let c = collapse_repeats(batch(&[first.clone(), first]));
+    let c = collapse_repeats(Vec::from([first.clone(), first]));
     assert_eq!((c.kept.len(), c.repeated.len()), (1, 0), "{c:?}");
-    let c = collapse_repeats(batch(&[
+    let c = collapse_repeats(Vec::from([
         sifted("Low", "memory leak", "src/a.rs:10", "T1"),
         sifted("High", "leak of memory", "src/a.rs:11", ""),
         sifted("Low", "other words", "src/z.rs:90", "T1"),
@@ -191,7 +182,7 @@ fn a_finding_without_a_thread_near_two_threads_folds_onto_one_at_most() {
         vec![x("Low"), t1("High"), t2("High")],
     ];
     for order in orders {
-        let c = collapse_repeats(batch(&order));
+        let c = collapse_repeats(order);
         assert_eq!(c.kept.len(), 2, "{c:?}");
         let held = threads(&c);
         assert!(held.iter().all(|t| t.len() == 1), "{held:?}");

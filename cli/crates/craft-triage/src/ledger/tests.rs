@@ -40,8 +40,13 @@ fn a_carried_and_an_unjudged_verdict_say_so_in_the_engines_order() {
             .clone(),
     );
     assert_eq!(
-        text(&Row::carried(&prior)),
+        text(&Row::carried(&prior, &"r".into())),
         r#"{"stable_id":"r","verdict":"defer","reason":"carried from prior run: later","fix_pointer":"","premise_checked":"(carried from prior run — not re-checked)"}"#
+    );
+    assert_eq!(
+        Row::carried(&prior, &"r::T1".into()).id(),
+        "r::T1",
+        "a row carried onto a thread finding takes the finding's id"
     );
     let u = Row::unjudged(&"x".into());
     assert_eq!(u.verdict(), "needs-decision");

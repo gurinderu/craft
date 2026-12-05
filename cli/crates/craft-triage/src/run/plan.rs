@@ -7,7 +7,7 @@ use craft_step::Model;
 use craft_store::js::{Js, JsString};
 
 use crate::TriageError;
-use crate::finding::{Finding, stable_ids};
+use crate::finding::{Finding, stable_id};
 use crate::kind::TriageKind;
 use crate::ledger::Row;
 use crate::prompts::{self, Planned, Schema, directive};
@@ -28,7 +28,7 @@ pub(super) fn facts<'a>(got: &'a Got, sift: &Sift) -> Facts<'a> {
     let mut sifted: Vec<Row> = sift.collapsed.repeated.iter().map(repeat_entry).collect();
     sifted.extend(sift.settled.ledger.iter().cloned());
     Facts {
-        by_id: stable_ids(&got.raw).into_iter().zip(&got.raw).collect(),
+        by_id: got.raw.iter().map(|f| (stable_id(f), f)).collect(),
         sifted,
     }
 }
