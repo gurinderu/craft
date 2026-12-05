@@ -62,6 +62,12 @@ mod tests {
     }
 
     #[test]
+    fn the_closing_could_not_compile_line_names_no_cause_and_is_not_quoted() {
+        let log = "error: could not compile `r` (lib test) due to 1 previous error\nerror[E0425]: cannot find value `x` in this scope\n";
+        assert_eq!(of(log), "error[E0425]: cannot find value `x` in this scope");
+    }
+
+    #[test]
     fn a_test_that_failed_is_quoted_by_its_panic_and_its_name() {
         let log = "running 2 tests\ntest t::d ... FAILED\ntest t::e ... ok\n\nthread 't::d' panicked at src/lib.rs:4:9:\nassertion failed\ntest result: FAILED. 1 passed; 1 failed\n";
         assert_eq!(
