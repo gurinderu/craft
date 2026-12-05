@@ -43,7 +43,7 @@ It posts nothing — no PR comment, no issue.
 - `--concurrency <n>` (1 to 16, default 4; also `CRAFT_CODEX_CONCURRENCY`), `--models <model>` or
   `--models opus=<model>,sonnet=<model>,haiku=<model>` (default Codex's own configured model; also
   `CRAFT_CODEX_MODELS`); `CRAFT_BIN=<absolute path>` runs a local build of the binary.
-- `--run <directory>` alone (beside `--backend codex`) — goes on with that audit: a stopped one
+- `--run <directory>` (beside `--backend codex`, no scope or memory flag) — goes on with that audit: a stopped one
   where it stood, a finished pass that left files unread, findings unjudged or dimensions NOT RUN
   over just those. The gate never runs again on a resume.
 
@@ -70,7 +70,8 @@ cut short, also add `'--recall-degraded=<why>'`, quoted as one word. If the back
   `bwrap: …` errors), tell the user that and stop.
 - It prints `run=<directory>` on stderr as soon as the run starts. If the call is cut off, or the
   run stops (on the account's usage limit, for one), its stdout says `Audit stopped: <why>` and
-  names the resume command: `--run <that directory>` alone.
+  names the resume command, `craft audit run --backend codex --run '<dir>'` with the flags that shaped
+  its tasks: run it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`.
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
 
 ## Reading the result
@@ -84,8 +85,8 @@ not a clean audit, and go on with it by `--run`. It exits 2 when it refused its 
 nothing.
 
 To work its findings, load `craft:addressing-findings` and hand it `report.md` as the triage's
-report (`craft:codex-triage` with `--report <report.md>`); there is no PR, so no `--pr` and no
-`--pr-base`.
+report (`craft:codex-triage`, its report source); there is no PR, so no PR source and no PR fork
+point.
 
 This route is new and not yet observed in a real Codex session. If the command cannot run here,
 say so plainly; never present a review of a diff as an audit.

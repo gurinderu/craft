@@ -52,8 +52,9 @@ How to run it:
   need Codex's own sandbox to start. If that sandbox itself cannot start here (every command
   fails, `bwrap: …` errors), tell the user that and stop.
 - It prints `run=<directory>` on stderr as soon as the run starts. If the call is cut off or the
-  run stops on the usage limit, resume it with `--run <that directory>` alone (beside
-  `--backend codex`).
+  run stops on the usage limit, resume it with `--run <that directory>` (beside
+  `--backend codex`): its answer prints that line as `craft review run --backend codex --run '<dir>' …`,
+  with the flags that shaped its tasks; run it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`.
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
 
 Project memory: recall with `craft:memory` as usual (read its SKILL.md). If its memory backend is

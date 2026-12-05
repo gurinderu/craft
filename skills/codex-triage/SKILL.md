@@ -51,9 +51,9 @@ memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory
 or CLAUDE.md, or found by capability — that agent (`codex exec`) cannot reach it: the triage's
 memory is then the recall this session made (step 0 of `craft:addressing-findings`). Write its
 records to a JSON file in the session's temporary directory (a list in the `priorDecisions`
-shape, `[]` when there are none) and add `--prior-decisions <file>`. The triage takes no
-`--no-recall`: its own recall still runs and its plan may name memory as not read; the records you
-passed apply all the same. If this session's recall failed, say so in one line and ask the human
+shape, `[]` when there are none) and add `--prior-decisions <file>`. The triage has no
+switch that turns its own recall off: that recall still runs and its plan may name memory as not
+read; the records you passed apply all the same. If this session's recall failed, say so in one line and ask the human
 before running the triage without project memory: it would settle nothing from memory. If the
 backend is not MCP (harness memory, repo files or none), pass no memory flags. On a resume
 (`--run <dir>`) pass no source or memory flags.
@@ -68,7 +68,8 @@ backend is not MCP (harness memory, repo files or none), pass no memory flags. O
   the user that and stop.
 - It prints `run=<directory>` on stderr as soon as the run starts. If the call is cut off, or the
   run stops (on the account's usage limit, for one), its stdout says `Triage stopped: <why>` and
-  names the resume command: `--run <that directory>` alone, beside `--backend codex`. A stopped or
+  names the resume command, `craft triage run --backend codex --run '<dir>'` with the flags that shaped
+  its tasks: run it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`. A stopped or
   unfinished run exits non-zero; it exits 2 when it refused its arguments and ran nothing.
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
 
