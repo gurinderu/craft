@@ -6,6 +6,7 @@ use super::super::tests::{decision, finding, repo};
 use crate::memory::history::History;
 use crate::memory::{Memory, PriorDecision, Slot, SlotRecord};
 
+mod carry;
 mod gates;
 mod handed;
 mod harm;

@@ -34,7 +34,13 @@ fn taken(f: &Value, d: &PriorDecision, item: &Value) -> Value {
         d.id
     );
     let g = if d.kind == RecordKind::Rule {
-        super::basis::stamped(rules::covered_as(f, d, &why, "why"), d)
+        // Named under its rule, with no digest of a judge's ruling: the next round does not carry
+        // a lens's say-so as a cover the rule judge gave (realm @nick/craft, nodes #868, #874).
+        let mut g = rules::covered_as(f, d, &why, "why");
+        if let Some(o) = g.as_object_mut() {
+            o.insert("coveredBy".into(), Value::from(d.id.as_str()));
+        }
+        g
     } else {
         apply::set_aside(f, d, &format!("checked by the {lens} lens"), "why")
     };
