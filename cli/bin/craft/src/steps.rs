@@ -615,7 +615,7 @@ fn submit_abandoning(
         } else {
             format!(" (the run's telemetry: {})", lost.join("; "))
         };
-        anyhow::anyhow!("{e:#}{told}")
+        anyhow::Error::new(Refused { error: e, told })
     });
     let step = stamped(stepped?, began);
     let host = filing::Host {
@@ -631,8 +631,25 @@ fn submit_abandoning(
     })
 }
 
+/// The review's step refused, in its own words and what its re-filing lost (`told`), its error
+/// kept for the native driver to tell a refused resume from a lost one
+/// ([`crate::run::protocol::Lifecycle::declines`]).
+#[derive(Debug)]
+pub(crate) struct Refused {
+    pub(crate) error: craft_review::Error,
+    pub(crate) told: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:#}{}", self.error, self.told)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// Whether `e` refuses a run whose state another format wrote.
-fn is_state_version_refusal(e: &craft_review::Error) -> bool {
+pub(crate) fn is_state_version_refusal(e: &craft_review::Error) -> bool {
     matches!(
         e,
         craft_review::Error::State(craft_review::state::StateError::Version { .. })

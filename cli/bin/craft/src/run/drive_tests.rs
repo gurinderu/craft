@@ -674,6 +674,9 @@ mod audit;
 #[path = "busy_drive_tests.rs"]
 mod busy;
 
+#[path = "declined_drive_tests.rs"]
+mod declined;
+
 #[path = "norun_drive_tests.rs"]
 mod norun;
 

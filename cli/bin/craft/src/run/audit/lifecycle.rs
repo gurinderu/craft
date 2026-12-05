@@ -26,6 +26,21 @@ impl Lifecycle for Audit {
         stepped::hint(again)
     }
 
+    /// An audit done already, ended on its red gate or cut during it, or a state of another
+    /// format.
+    fn declines(e: &anyhow::Error) -> bool {
+        use craft_audit::AuditError;
+        e.downcast_ref::<AuditError>().is_some_and(|a| {
+            matches!(
+                a,
+                AuditError::Done(_)
+                    | AuditError::GateRed(_)
+                    | AuditError::GateCut(_)
+                    | AuditError::State(craft_audit::state::StateError::Version { .. })
+            )
+        })
+    }
+
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
         ending::ended(d, ending, r)
     }

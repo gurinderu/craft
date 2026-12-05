@@ -24,6 +24,18 @@ impl Lifecycle for Triage {
         stepped::hint(again)
     }
 
+    /// A triage done already, or a state of another format.
+    fn declines(e: &anyhow::Error) -> bool {
+        use craft_triage::TriageError;
+        e.downcast_ref::<TriageError>().is_some_and(|t| {
+            matches!(
+                t,
+                TriageError::Done(_)
+                    | TriageError::State(craft_triage::state::StateError::Version { .. })
+            )
+        })
+    }
+
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
         ending::ended(d, ending, r)
     }

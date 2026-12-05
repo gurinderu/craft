@@ -118,6 +118,11 @@ pub(crate) async fn steps<P: Protocol>(
                         run.display()
                     ));
                 }
+                // A resume the binary refused outright took nothing: answered as that refusal,
+                // never recovered as a lost step, nothing filed or marked.
+                if P::Life::declines(&e) {
+                    return Ending::Declined(format!("{name} could not resume: {e:#}"), e);
+                }
                 r.run = Some(run.to_owned());
                 if e.is::<Busy>() {
                     return busy::<P>(run, doing, &e);
@@ -268,6 +273,11 @@ async fn rounds<P: Protocol>(
                 at = step;
             }
             Err(e) => {
+                // Another process holds the run, and may forget the notes it keeps as its step
+                // ends: this round's are not written there, but said in the answer.
+                if e.is::<Busy>() {
+                    return busy_noting::<P>(run, "submit its round", &e, &said.0.degraded);
+                }
                 // The submit may have failed before its state held the notes: they wait in the
                 // run, taken once by the resume (or the recovery's refiling) that comes next.
                 keep(d, run, &said.0.degraded);
@@ -278,9 +288,6 @@ async fn rounds<P: Protocol>(
                         r.lost.note_line(line.clone(), &|l| d.log(l));
                     }
                     return Ending::Refused(refusal.to_string(), refusal.filed.line.clone());
-                }
-                if e.is::<Busy>() {
-                    return busy::<P>(run, "submit its round", &e);
                 }
                 return recovered(d, run, &format!("{e:#}"), r);
             }
@@ -293,8 +300,27 @@ async fn rounds<P: Protocol>(
 /// (`e`, [`Busy`]): it never ran, so the run is not recovered — nothing is filed or marked — and
 /// is the other process's until it lets go.
 fn busy<P: Protocol>(run: &Path, doing: &str, e: &anyhow::Error) -> Ending {
+    busy_noting::<P>(run, doing, e, &[])
+}
+
+/// [`busy`], with the degraded notes of the round it did not submit (`notes`) said in it: they
+/// are not kept in a run another process holds, and its resume will not say them.
+fn busy_noting<P: Protocol>(
+    run: &Path,
+    doing: &str,
+    e: &anyhow::Error,
+    notes: &[String],
+) -> Ending {
+    let weaker = if notes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; this round ran weaker than asked, which its resume will not say again: {}",
+            notes.join("; ")
+        )
+    };
     Ending::Busy(format!(
-        "{} could not {doing}: another process holds the run in {} ({e:#}); nothing was taken, filed or marked — try again once that process lets the run go",
+        "{} could not {doing}: another process holds the run in {} ({e:#}); nothing was taken, filed or marked — try again once that process lets the run go{weaker}",
         P::Life::NAME,
         run.display()
     ))

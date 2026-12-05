@@ -175,6 +175,28 @@ struct Locked<'a> {
     inner: Fake,
     store: &'a Path,
     recovered: std::cell::Cell<bool>,
+    /// Every file of the run as the submit found it.
+    before: RefCell<Files>,
+}
+
+type Files = std::collections::BTreeMap<PathBuf, Vec<u8>>;
+
+/// Every file under `dir` but the run's lock, with its bytes.
+fn files(dir: &Path) -> Files {
+    let lock = craft_step::claude::lock::file(dir);
+    let mut all = Files::new();
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(d) = left.pop() {
+        for entry in std::fs::read_dir(&d).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                left.push(path);
+            } else if path != lock {
+                all.insert(path.clone(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    all
 }
 
 impl Protocol for Locked<'_> {
@@ -188,6 +210,7 @@ impl Protocol for Locked<'_> {
         reason = "a step another holds the run from fails the test where it is asked"
     )]
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+        *self.before.borrow_mut() = files(run);
         let w = store_of(self.store);
         submitting(run, said.resume, (Kind::Triage, &w), || -> Result<Value> {
             panic!("a submit another holds the run from never runs")
@@ -210,10 +233,12 @@ async fn a_triage_whose_run_another_holds_past_the_wait_ends_busy_through_the_re
     let bench = Bench::new(HostKind::Codex);
     let store = tempfile::tempdir().unwrap();
     let run = bench.path("run");
+    // `n` names an agent with no body: the round runs weaker than asked, and says so.
     let f = Locked {
-        inner: bench.fake(vec![Spec("a", "do a", None)]),
+        inner: bench.fake(vec![Spec("n", "do n", Some("nix-reviewer"))]),
         store: store.path(),
         recovered: std::cell::Cell::new(false),
+        before: RefCell::default(),
     };
     let other = craft_step::claude::lock::hold(&run).unwrap();
     let _short = Waiting::at_most(SHORT);
@@ -232,6 +257,18 @@ async fn a_triage_whose_run_another_holds_past_the_wait_ends_busy_through_the_re
     assert!(!f.recovered.get(), "no recovery is asked");
     assert!(rows(store.path()).is_empty(), "nothing filed");
     assert!(!craft_step::recovered::marked(&run), "not marked");
+    // Nothing is written into a run another process holds: the round's notes are said instead.
+    assert!(
+        files(&run) == *f.before.borrow(),
+        "the run as the submit found it"
+    );
+    assert!(!craft_step::noted::file(&run).exists(), "no notes kept");
+    for said in [
+        "this round ran weaker than asked, which its resume will not say again: ",
+        "`nix-reviewer`",
+    ] {
+        assert!(a.text.contains(said), "{said}: {}", a.text);
+    }
 }
 
 /// `content/parity/busy-refusal.json`: the busy line and exit the Claude Code drivers read.

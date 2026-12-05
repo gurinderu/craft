@@ -1,7 +1,7 @@
 //! The audit ends with its verdict and the report the session reads, never a review verdict or a
 //! substitute record; an audit stopped, left INCOMPLETE, or whose report cannot be read is never
 //! answered as a clean one (realm @nick/craft, node #588).
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -18,9 +18,26 @@ use super::outcome::{Outcome, outcome};
 const START_AGAIN: &str =
     "No finished pass was established, and a resume does not run the mechanical gate again.";
 
-/// Whether the run in `run` was cut short while its gate ran: no resume goes on with it.
-fn gate_cut(run: &Path) -> bool {
-    craft_audit::state::load(run).is_ok_and(|s| s.gate_cut)
+/// The run a resume found cut short while its gate ran, as the step said it — the binary's
+/// refusal of the resume, or the recovery's reading under the run's lock, never a read of the
+/// state another process may hold —, and what the recovery's filing of its stop did; `None` for
+/// any other ending, another process holding the run included.
+fn cut_of<'a>(ending: &'a Ending, r: &Running) -> Option<(PathBuf, Option<&'a str>)> {
+    match ending {
+        Ending::Declined(_, e) => match e.downcast_ref::<craft_audit::AuditError>() {
+            Some(craft_audit::AuditError::GateCut(dir)) => Some((dir.clone(), None)),
+            _ => None,
+        },
+        Ending::Recovered(_, line, true) => r.run.clone().map(|run| (run, Some(line.as_str()))),
+        Ending::Finished(_)
+        | Ending::Stopped(..)
+        | Ending::Signalled(..)
+        | Ending::Unrecorded(_)
+        | Ending::Refused(..)
+        | Ending::Recovered(..)
+        | Ending::Busy(_)
+        | Ending::NoRun(_) => None,
+    }
 }
 
 /// The answer to a resume of a run its start cut short during the gate: a new audit, never a
@@ -51,16 +68,7 @@ pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Runn
             run: r.run.as_ref().map(|p| p.display().to_string()),
         };
     }
-    if let Some(run) = r.run.clone().filter(|run| gate_cut(run)) {
-        let record = match &ending {
-            Ending::Recovered(_, line) | Ending::Refused(_, line) => Some(line.as_str()),
-            Ending::Finished(_)
-            | Ending::Stopped(..)
-            | Ending::Signalled(..)
-            | Ending::Unrecorded(_)
-            | Ending::Busy(_)
-            | Ending::NoRun(_) => None,
-        };
+    if let Some((run, record)) = cut_of(&ending, r) {
         return cut_answer(&run, r, record);
     }
     match stepped::finished_step::<P>(ending) {

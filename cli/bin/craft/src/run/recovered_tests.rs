@@ -47,6 +47,7 @@ fn each_ending_is_read_as_the_recovery_printed_it() {
         Recovered::Stopped {
             standing: "round 2".into(),
             phase: "lens".into(),
+            gate_cut: false,
             filed: Refiled {
                 line: crate::run::refiled::NOT_LANDED.into(),
                 lost: vec!["the run record — down".into()],

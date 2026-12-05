@@ -15,6 +15,9 @@ use super::report::{said_section, text};
 
 const LOST: &str = "the step whose response was lost";
 
+/// What came of a resume the binary refused outright: nothing of the run changed.
+pub(crate) const DECLINED: &str = "No record was filed and the run was not marked: the binary refused the resume, and nothing of the run changed.";
+
 /// What came of a resume naming no run: nothing to file a record of.
 pub(crate) const NO_RUN: &str = "No record was filed: there is no run to file one of.";
 
@@ -59,14 +62,19 @@ pub(crate) fn recovered<P: Protocol>(
         Recovered::Unrecorded { why, .. } => {
             Ending::Unrecorded(format!("{}; {why}", reason(error, r)))
         }
-        Recovered::Stopped { phase, filed, .. } => {
+        Recovered::Stopped {
+            phase,
+            filed,
+            gate_cut,
+            ..
+        } => {
             note_lost(d, &filed, r);
             let at = if phase.is_empty() {
                 String::new()
             } else {
                 format!("; the binary reports phase {phase}")
             };
-            Ending::Recovered(format!("{}{at}", reason(error, r)), filed.line)
+            Ending::Recovered(format!("{}{at}", reason(error, r)), filed.line, gate_cut)
         }
         // status of a held run says done=false: the stop still wins over every file. The stop on
         // disk need not explain the step that failed, so that failure is named beside it.
@@ -118,7 +126,11 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
             why,
             record: Some(NO_RUN.to_owned()),
         }),
-        Ending::Refused(why, record) | Ending::Recovered(why, record) => Err(Short {
+        Ending::Declined(why, _) => Err(Short {
+            why,
+            record: Some(DECLINED.to_owned()),
+        }),
+        Ending::Refused(why, record) | Ending::Recovered(why, record, _) => Err(Short {
             why,
             record: Some(record),
         }),

@@ -48,10 +48,13 @@ pub(crate) enum Recovered {
         why: String,
     },
     /// The binary had not ended the run: the recovery stopped it there, filed and marked — where
-    /// it stood (`round N, phase P`, a review's), its phase, and what that filing did.
+    /// it stood (`round N, phase P`, a review's), its phase, whether its start was cut short during
+    /// its gate (an audit's), as the recovery read it under the run's lock, and what that filing
+    /// did.
     Stopped {
         standing: String,
         phase: String,
+        gate_cut: bool,
         filed: Refiled,
     },
     /// The run's lock or status could not be had: its completion unknown, nothing filed — what
@@ -91,6 +94,7 @@ fn read(ending: &Value) -> Recovered {
         "stopped" => Recovered::Stopped {
             standing: text("standing"),
             phase: text("phase"),
+            gate_cut: ending.get("gateCut") == Some(&Value::Bool(true)),
             filed: refiled::read(ending.get("filed").unwrap_or(&Value::Null)),
         },
         // Said by what could not be had, as the recovery names it.

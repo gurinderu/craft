@@ -158,18 +158,12 @@ async fn a_refiling_that_hands_out_work_leaves_the_audit_unfinished_and_names_th
 #[tokio::test]
 async fn a_cut_run_whose_lost_resume_was_recovered_says_what_its_filing_did() {
     let b = Bench::new(HostKind::Codex);
-    let (run, repo) = (b.path("run"), tempfile::tempdir().unwrap());
-    crate::unfinished::tests::kinds::audit(&run, repo.path(), craft_audit::state::Phase::Lens);
-    let mut state = craft_audit::state::load(&run).unwrap();
-    state.gate_cut = true;
-    craft_audit::state::save(&run, &state).unwrap();
+    let run = b.path("run");
+    // The cut is the recovery's reading, under the run's lock: the run's state says none.
     let mut f = audit(&b);
-    f.ended = Some(stopped(
-        &run,
-        "",
-        "lens",
-        &json!({"filed": true, "lost": []}),
-    ));
+    let mut ended = stopped(&run, "", "lens", &json!({"filed": true, "lost": []}));
+    ended["gateCut"] = json!(true);
+    f.ended = Some(ended);
     let a = b.drive_from(&f, Some(&run)).await;
     assert!(!a.finished);
     for said in [

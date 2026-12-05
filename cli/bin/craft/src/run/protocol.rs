@@ -64,6 +64,9 @@ pub(crate) trait Lifecycle {
     fn terminal(step: &Value) -> bool;
     /// How a stop says to resume `run`, `again` this command on it.
     fn hint(run: &str, again: &str) -> String;
+    /// Whether `e`, a resume's failure, is the binary's refusal of it outright — nothing of the
+    /// run taken —, rather than a step whose response was lost.
+    fn declines(e: &anyhow::Error) -> bool;
     /// The answer to how the loop ended.
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer;
     /// The ending of a run whose step's response was lost for `error`.
@@ -87,6 +90,17 @@ impl Lifecycle for Review {
 
     fn hint(_run: &str, again: &str) -> String {
         resume_hint(again)
+    }
+
+    /// A checkout moved or changed since the run started, or a state of another format.
+    fn declines(e: &anyhow::Error) -> bool {
+        use craft_review::step::StepError;
+        e.downcast_ref::<crate::steps::Refused>().is_some_and(|r| {
+            matches!(
+                r.error,
+                craft_review::Error::Step(StepError::Moved { .. } | StepError::Changed(_))
+            ) || crate::steps::is_state_version_refusal(&r.error)
+        })
     }
 
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {

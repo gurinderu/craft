@@ -30,13 +30,17 @@ pub(crate) enum Ending {
     /// and what filing that recovery's stop again did ([`super::refiled`]).
     Refused(String, String),
     /// A step whose response was lost, its run stopped where it stood by the recovery, which filed
-    /// its stop ([`super::recovered`]): why, and what that filing did.
-    Recovered(String, String),
+    /// its stop ([`super::recovered`]): why, what that filing did, and whether the recovery read
+    /// the run's start as cut short during its gate (an audit's).
+    Recovered(String, String, bool),
     /// A step that never ran because another process held the run's lock ([`super::lock::Busy`]):
     /// why. Nothing was filed or marked.
     Busy(String),
     /// A resume naming a directory that does not exist: why. There is no run to file or resume.
     NoRun(String),
+    /// A resume the binary refused outright ([`super::protocol::Lifecycle::declines`]): why, and
+    /// the refusal. Nothing of the run was taken, filed or marked.
+    Declined(String, anyhow::Error),
 }
 
 /// Where a stopping signal caught the run.
@@ -161,8 +165,8 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             stopped(&why, r, run)
         }
         // Its stop was filed by the recovery, what did not land noted: said as any stop is.
-        Ending::Recovered(why, _filed) => stopped(&why, r, run),
-        Ending::NoRun(why) => stopped(&why, r, run),
+        Ending::Recovered(why, ..) => stopped(&why, r, run),
+        Ending::NoRun(why) | Ending::Declined(why, _) => stopped(&why, r, run),
     }
 }
 
@@ -310,6 +314,7 @@ pub(crate) fn review_recovered<P: Protocol>(
                     d.hint(run)
                 ),
                 filed.line,
+                false,
             )
         }
     }
