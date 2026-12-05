@@ -18,6 +18,7 @@ mod findings;
 mod join;
 mod launch;
 mod outcomes;
+mod tree;
 mod worker;
 
 #[cfg(test)]
@@ -120,5 +121,7 @@ fn not_run(why: &str) -> String {
     format!("mutants of the change did not run: {why}")
 }
 
+#[cfg(test)]
+mod outside_tests;
 #[cfg(test)]
 mod tests;

@@ -3,7 +3,8 @@
 //! that started it ends without it. cargo-mutants runs in a session of its own too, so one stop of
 //! its group reaches every test it runs; the worker stops it past its budget, or once the join
 //! asks by writing `stop` — only the worker signals it, holding it as its child, so no process id
-//! is signalled after another took it. What it came to it writes last, as `result.json`, beside
+//! is signalled after another took it. cargo-mutants runs in the worker's own copy of the checkout
+//! ([`super::tree`]), removed once it ends. What it came to it writes last, as `result.json`, beside
 //! cargo-mutants' own `mutants.out/`; a request it cannot read is a result too.
 
 use std::fs::File;
@@ -22,7 +23,8 @@ const POLL: Duration = Duration::from_millis(200);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Request {
-    /// The checkout's top level: where git and the dev shell run.
+    /// The checkout's top level: where git and the dev shell run, and what is copied for
+    /// cargo-mutants to mutate.
     pub top: PathBuf,
     /// The cargo workspace, repository-relative ('' at the top): cargo-mutants reads the diff's
     /// paths from its root (node #624).
@@ -67,6 +69,8 @@ pub(crate) const RESULT: &str = "result.json";
 pub(crate) const STOP: &str = "stop";
 pub(crate) const ERR: &str = "worker.err";
 pub(crate) const DIFF: &str = "change.diff";
+/// The copy of the checkout cargo-mutants runs in ([`super::tree`]), removed once it ends.
+pub(crate) const TREE: &str = "tree";
 /// What cargo-mutants 27.1.0 says on stderr, exiting 0 with no `mutants.out/`, when the diff
 /// holds no mutant: no mutant in its lines, no Rust source in it (a manifest-only change), or no
 /// line at all.
@@ -116,12 +120,32 @@ fn write_result(dir: &Path, came: &Came) -> Result<(), MutantsError> {
     std::fs::rename(&tmp, &to).map_err(io)
 }
 
+/// Runs cargo-mutants in a copy of the checkout ([`super::tree`]; realm @nick/craft, node #653),
+/// its budget counted from before the copy, and removes the copy once it ends.
 fn run(dir: &Path, req: &Request) -> Came {
+    let start = Instant::now();
     let diff = dir.join(DIFF);
     if let Err(message) = write_diff(req, &diff) {
         return Came::Broken { message };
     }
-    let ws = req.top.join(&req.workspace);
+    let tree = dir.join(TREE);
+    // A copy a run killed before it could remove it.
+    drop(std::fs::remove_dir_all(&tree));
+    let came = match super::tree::copy(&req.top, &tree) {
+        Ok(()) => mutate(dir, req, &tree, start),
+        Err(e) => Came::Broken {
+            message: format!("the checkout could not be copied for them: {e}"),
+        },
+    };
+    drop(std::fs::remove_dir_all(&tree));
+    came
+}
+
+/// cargo-mutants `--in-place` in `tree`, the run's own copy of the checkout: what it copies of a
+/// workspace itself leaves out every file above it.
+fn mutate(dir: &Path, req: &Request, tree: &Path, start: Instant) -> Came {
+    let diff = dir.join(DIFF);
+    let ws = tree.join(&req.workspace);
     let (diff, out, ws) = (
         diff.display().to_string(),
         dir.display().to_string(),
@@ -135,6 +159,7 @@ fn run(dir: &Path, req: &Request) -> Came {
         &out,
         "-d",
         &ws,
+        "--in-place",
         "--no-shuffle",
         "--colors",
         "never",
@@ -160,7 +185,7 @@ fn run(dir: &Path, req: &Request) -> Came {
     cmd.stdin(Stdio::null()).stdout(o).stderr(e);
     crate::cancel::detached(&mut cmd);
     match cmd.spawn() {
-        Ok(child) => watch(child, dir, Duration::from_secs(req.budget_secs)),
+        Ok(child) => watch(child, dir, start, Duration::from_secs(req.budget_secs)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Came::Missing,
         Err(e) => Came::Broken {
             message: format!("{program} could not start: {e}"),
@@ -168,9 +193,9 @@ fn run(dir: &Path, req: &Request) -> Came {
     }
 }
 
-/// Waits for cargo-mutants, stopping its group past `budget` or once `stop` appears in `dir`.
-fn watch(mut child: std::process::Child, dir: &Path, budget: Duration) -> Came {
-    let start = Instant::now();
+/// Waits for cargo-mutants, stopping its group past `budget` from `start` or once `stop` appears
+/// in `dir`.
+fn watch(mut child: std::process::Child, dir: &Path, start: Instant, budget: Duration) -> Came {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return exited(status.code(), dir),
