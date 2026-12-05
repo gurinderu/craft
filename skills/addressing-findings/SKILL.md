@@ -446,8 +446,8 @@ After **Triage (step 3)** and again after **Verify (step 6)**, write disposition
 Where craft's fix loop fans out across subagents:
 
 - **Gather (1)** — not a fan-out where the Workflow tool exists: the triage workflow reads `pr` and
-  `report` itself, as OpenCode's `triage-findings` tool and Codex's `craft:codex-triage` command do. Only when no
-  triage engine runs may independent sources go to one subagent per source, which the main session then triages.
+  `report` itself, as OpenCode's `triage-findings` tool does; Codex's `craft:codex-triage` reads `report` only, the PR's
+  threads fetched into it by the session. Only with no triage engine may sources go one subagent each.
 - **Triage (2–4)** — not a fan-out of yours: the main session launches the `craft:triage-findings`
   workflow, which fans its own validators out (→ "Who triages").
 - **Fix (5)** — the workflow's plan is grouped by file so **independent groups run concurrently**,

@@ -49,21 +49,40 @@ it. It makes no edit and posts nothing.
 ## A PR's review threads
 
 Codex's agents have no network, so this session fetches the PR's review threads itself, outside the
-sandbox, in the repository (`gh` fills `{owner}/{repo}` from it) — the same endpoint the binary's
-PR gatherer reads, one JSON object a line for each thread on the current diff (a reply is no
-finding of its own; a comment whose `line` is null is outdated):
+sandbox, in the repository (`gh` fills `{owner}` and `{repo}` from it). It reads them as
+`craft:addressing-findings`' `github.md` does — GraphQL `reviewThreads`, not the REST
+`pulls/<number>/comments` the binary's PR gatherer reads, which cannot tell a resolved thread — and
+keeps each thread neither resolved nor outdated, file-level ones included, as one JSON object a line:
 
 ```sh
-gh api 'repos/{owner}/{repo}/pulls/<number>/comments' --paginate \
-  --jq '.[] | select(.in_reply_to_id == null and .line != null) | {thread_id: .id, location: "\(.path):\(.line)", detail: .body}' \
+gh api graphql --paginate -f query='
+query($owner:String!, $name:String!, $pr:Int!, $endCursor:String) {
+  repository(owner:$owner, name:$name) {
+    pullRequest(number:$pr) {
+      reviewThreads(first:100, after:$endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved isOutdated path line comments(first:1) { nodes { databaseId body } } }
+      }
+    }
+  }
+}' -F owner='{owner}' -F name='{repo}' -F pr=<number> \
+  --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select((.isResolved or .isOutdated) | not) | .comments.nodes[0] as $c | {thread_id: .id, comment_id: $c.databaseId, location: (if .line then "\(.path):\(.line)" else .path end), title: ($c.body | split("\n")[0]), detail: $c.body, severity: null}' \
   > "<session temp dir>/pr-<number>-threads.jsonl"
 ```
 
+Each line carries `thread_id` (the thread's node id, which resolving it needs), `comment_id` (the
+first comment's `databaseId`, which a reply answers), `location` (`path:line`, or the path alone for
+a file-level thread), `title` (the first comment's first line) and `detail` (its body). Then set each
+line's `severity` yourself, by the rule the binary's PR gatherer gives its agent
+(`content/prompts/triage-gather-pr.md`): "severity = your best estimate
+(Critical|High|Medium|Low|Info)" — read from the comment, never left null: the triage's report
+gatherer copies severity, title, location and detail as given, and the memory sift never settles a
+Critical finding, nor a High one without a human's decision or a project rule.
+
 Pass that file as `--report`, with `--base` and `--pr-base` as above. When the findings also live in
 a review report, write one file — the report, then a `## Review threads of PR #<number>` heading and
-those lines — and pass it. The `thread_id` each line keeps is what a reply is mapped back to its
-thread by. If `gh` fails (not logged in, no such PR), say so and run the triage on the report alone,
-or ask the human.
+those lines — and pass it. If `gh` fails (not logged in, no such PR), say so and run the triage on
+the report alone, or ask the human.
 
 ## Project memory
 

@@ -143,10 +143,23 @@ fn named_reads_flags_and_leaves_dashes_inside_words() {
 #[test]
 fn codex_triage_never_offers_pr_and_says_why() {
     let text = skill("codex-triage");
-    assert!(!text.contains("--pr <"), "codex-triage offers --pr");
+    let commands: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("triage run --backend codex"))
+        .collect();
+    assert!(!commands.is_empty(), "codex-triage names its command");
+    for line in commands {
+        assert!(
+            !named(line).contains("--pr"),
+            "codex-triage offers --pr: {line}"
+        );
+    }
     assert!(text.contains("no network"), "codex-triage: why not --pr");
-    assert!(
-        text.contains("pulls/<number>/comments"),
-        "codex-triage: the session's own fetch of the PR's threads"
-    );
+    // The session's own fetch: GraphQL review threads, which tell a resolved or outdated thread, each with its severity.
+    for said in ["reviewThreads", "isResolved", "isOutdated", "severity"] {
+        assert!(
+            text.contains(said),
+            "codex-triage: the threads' fetch names {said}"
+        );
+    }
 }
