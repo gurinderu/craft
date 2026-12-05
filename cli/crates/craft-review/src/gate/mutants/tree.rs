@@ -116,6 +116,33 @@ mod tests {
     }
 
     #[test]
+    fn a_submodule_listed_as_one_entry_is_copied_whole_but_its_git() {
+        let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let t = top.path();
+        git(t, &["init", "-q", "-b", "main"]);
+        let sub = t.join("sub");
+        std::fs::create_dir_all(sub.join("src")).unwrap();
+        git(&sub, &["init", "-q", "-b", "main"]);
+        std::fs::write(sub.join("src/lib.rs"), "pub fn s() {}\n").unwrap();
+        git(&sub, &["add", "."]);
+        git(&sub, &["commit", "-qm", "sub"]);
+        git(t, &["add", "sub"]);
+        git(t, &["commit", "-qm", "init"]);
+        let to = out.path().join("tree");
+        copy(t, &to).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(to.join("sub/src/lib.rs"))
+                .ok()
+                .as_deref(),
+            Some("pub fn s() {}\n")
+        );
+        assert!(
+            !to.join("sub/.git").exists(),
+            "a submodule's own git stays out"
+        );
+    }
+
+    #[test]
     fn a_checkout_git_cannot_list_is_an_error_not_an_empty_copy() {
         let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let err = copy(top.path(), &out.path().join("tree")).unwrap_err();
