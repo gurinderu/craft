@@ -131,14 +131,13 @@ fn run(dir: &Path, req: &Request) -> Came {
     let tree = dir.join(TREE);
     // A copy a run killed before it could remove it.
     drop(std::fs::remove_dir_all(&tree));
-    let came = match super::tree::copy(&req.top, &tree) {
-        Ok(()) => mutate(dir, req, &tree, start),
+    let scratch = super::tree::Scratch(tree);
+    match super::tree::copy(&req.top, &scratch.0) {
+        Ok(()) => mutate(dir, req, &scratch.0, start),
         Err(e) => Came::Broken {
             message: format!("the checkout could not be copied for them: {e}"),
         },
-    };
-    drop(std::fs::remove_dir_all(&tree));
-    came
+    }
 }
 
 /// cargo-mutants `--in-place` in `tree`, the run's own copy of the checkout: what it copies of a
