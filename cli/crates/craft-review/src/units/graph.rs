@@ -1,19 +1,17 @@
-//! The unit graph the batching walks (`integrations/shared/unit-graph.mjs`): each unit as discovery sized it, the
-//! dependency edges among the touched ones by name, and the public-signature lines a batch may read
-//! in the units it depends on.
+//! The unit graph the batching walks (`integrations/shared/unit-graph.mjs`): each unit as discovery found it, the
+//! dependency edges among the touched ones by name.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-/// A unit as discovery found it: its root, its name, its public lines and its dependencies' names,
+/// A unit as discovery found it: its root, its name and its dependencies' names,
 /// names kept as Cargo matches them (`-` taken as `_`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Package {
     pub root: String,
     pub name: String,
-    pub sig_lines: u64,
     pub deps: Vec<String>,
 }
 
@@ -44,23 +42,6 @@ pub fn unit_edges(roots: &[String], packages: &[Package]) -> BTreeMap<String, Ve
     adj.into_iter()
         .map(|(r, s)| (r, s.into_iter().collect()))
         .collect()
-}
-
-/// The public-signature lines a batch of `members` may read in its dependencies: every discovered
-/// unit one of them depends on, outside the batch, counted once.
-#[must_use]
-pub fn dep_sig_lines(members: &[String], packages: &[Package]) -> u64 {
-    let in_batch: BTreeSet<&str> = members.iter().map(String::as_str).collect();
-    let deps: BTreeSet<&str> = packages
-        .iter()
-        .filter(|p| in_batch.contains(p.root.as_str()))
-        .flat_map(|p| p.deps.iter().map(String::as_str))
-        .collect();
-    deps.iter()
-        .filter_map(|d| packages.iter().find(|p| p.name == *d))
-        .filter(|p| !in_batch.contains(p.root.as_str()))
-        .map(|p| p.sig_lines)
-        .sum()
 }
 
 /// The connected components of `roots`, each breadth-first from its first root.

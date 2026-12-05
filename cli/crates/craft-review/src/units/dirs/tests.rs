@@ -4,15 +4,23 @@ fn files(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }
 
+fn none(_: &str) -> bool {
+    false
+}
+
 #[test]
 fn a_shared_file_rides_on_every_slice_and_small_changes_are_not_sliced() {
     let not_toml = |f: &str| !is_shared(f);
-    assert!(slice_diff(&files(&["a/x.rs", "b/y.rs"]), 12, 6, &not_toml).is_empty());
+    let not_toml = Parts {
+        owns: &not_toml,
+        elsewhere: &none,
+    };
+    assert!(slice_diff(&files(&["a/x.rs", "b/y.rs"]), 12, 6, not_toml).is_empty());
     let fs: Vec<String> = (0..12)
         .map(|i| format!("{}/m/f{i}.rs", if i % 2 == 0 { "a" } else { "b" }))
         .chain(["Cargo.toml".to_owned()])
         .collect();
-    let slices = slice_diff(&fs, 12, 6, &not_toml);
+    let slices = slice_diff(&fs, 12, 6, not_toml);
     assert_eq!(slices.len(), 2);
     assert!(
         slices
@@ -42,4 +50,75 @@ fn the_slice_count_follows_the_changed_lines() {
         "a zero budget counts each line"
     );
     assert_eq!(slice_count(Some(10), 1500, 0), 1);
+}
+
+/// Shared files no profile takes, ten of them: more than ride on a slice.
+const UNTAKEN: [&str; 10] = [
+    "Cargo.lock",
+    "clippy.toml",
+    "codecov.yml",
+    "deny.toml",
+    "renovate.json",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    ".github/dependabot.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/x.yml",
+];
+
+fn rust_part(f: &str) -> bool {
+    f.ends_with(".rs") || f.ends_with("Cargo.toml")
+}
+
+/// A shared file no profile takes, past the riders' cap, is partitioned rather than dropped: the
+/// cap bounds a slice's context, never what the run reads (realm @nick/craft, node #891).
+#[test]
+fn a_shared_file_no_profile_takes_past_the_cap_is_in_a_slice_not_dropped() {
+    let fs: Vec<String> = (0..12)
+        .map(|i| format!("{}/m/f{i}.rs", if i % 2 == 0 { "a" } else { "b" }))
+        .chain(files(&UNTAKEN))
+        .collect();
+    let parts = Parts {
+        owns: &rust_part,
+        elsewhere: &none,
+    };
+    let slices = slice_diff(&fs, 12, 6, parts);
+    for f in UNTAKEN {
+        assert!(
+            slices.iter().any(|s| s.files.iter().any(|x| x == f)),
+            "{f} in no slice: {slices:?}"
+        );
+    }
+    // One another profile's part holds is that profile's to read.
+    let general = |f: &str| UNTAKEN.contains(&f);
+    let parts = Parts {
+        owns: &rust_part,
+        elsewhere: &general,
+    };
+    let (shared, owned) = partition_owned(&fs, parts);
+    assert_eq!(shared.len(), MAX_SHARED_PER_SLICE);
+    assert!(!owned.iter().any(|f| general(f)), "{owned:?}");
+}
+
+/// The profile's own manifests take the riders' places first: a crate's manifest is not pushed out
+/// by lockfiles, toolchain or CI files sorting before it.
+#[test]
+fn a_manifest_is_never_pushed_out_of_the_riders_by_other_shared_files() {
+    let fs: Vec<String> = files(&UNTAKEN)
+        .into_iter()
+        .chain(files(&["crates/a/Cargo.toml", "crates/a/src/x.rs"]))
+        .collect();
+    let parts = Parts {
+        owns: &rust_part,
+        elsewhere: &none,
+    };
+    let (shared, owned) = partition_owned(&fs, parts);
+    assert!(
+        shared.contains(&"crates/a/Cargo.toml".to_owned()),
+        "{shared:?}"
+    );
+    assert!(
+        !owned.contains(&"crates/a/Cargo.toml".to_owned()),
+        "{owned:?}"
+    );
 }

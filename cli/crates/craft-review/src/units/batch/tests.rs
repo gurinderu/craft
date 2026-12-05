@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::units::dirs::Parts;
 
-fn pkg(root: &str, name: &str, sig: u64, deps: &[&str]) -> Package {
+fn pkg(root: &str, name: &str, deps: &[&str]) -> Package {
     Package {
         root: root.into(),
         name: name.into(),
-        sig_lines: sig,
         deps: deps.iter().map(|d| (*d).to_owned()).collect(),
     }
 }
@@ -19,6 +19,17 @@ fn rust(f: &str) -> bool {
     f.ends_with(".rs") || f.ends_with("Cargo.toml")
 }
 
+/// No other profile's part holds a file.
+fn none(_: &str) -> bool {
+    false
+}
+
+/// The Rust part's files, no other profile's part beside it.
+const PARTS: Parts<'static> = Parts {
+    owns: &rust,
+    elsewhere: &none,
+};
+
 #[test]
 fn units_joined_by_a_dependency_share_a_batch_and_a_loose_file_keeps_its_slice() {
     let roots = vec![
@@ -27,9 +38,9 @@ fn units_joined_by_a_dependency_share_a_batch_and_a_loose_file_keeps_its_slice()
         "crates/c".to_owned(),
     ];
     let packages = vec![
-        pkg("crates/a", "a", 10, &[]),
-        pkg("crates/b", "b", 5, &["a"]),
-        pkg("crates/c", "c", 0, &[]),
+        pkg("crates/a", "a", &[]),
+        pkg("crates/b", "b", &["a"]),
+        pkg("crates/c", "c", &[]),
     ];
     let numstat = BTreeMap::new();
     let g = Graph {
@@ -43,8 +54,8 @@ fn units_joined_by_a_dependency_share_a_batch_and_a_loose_file_keeps_its_slice()
         files("crates/c", 2),
     ]
     .concat();
-    all.extend(["Cargo.lock".to_owned(), "tools/x.rs".to_owned()]);
-    let slices = batch_by_unit(&all, &g, BATCH_BUDGET, &rust);
+    all.extend(["Cargo.toml".to_owned(), "tools/x.rs".to_owned()]);
+    let slices = batch_by_unit(&all, &g, BATCH_BUDGET, PARTS);
     let keys: Vec<&str> = slices.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(
         keys,
@@ -58,7 +69,7 @@ fn units_joined_by_a_dependency_share_a_batch_and_a_loose_file_keeps_its_slice()
     assert!(
         slices
             .iter()
-            .all(|s| s.files.contains(&"Cargo.lock".to_owned()))
+            .all(|s| s.files.contains(&"Cargo.toml".to_owned()))
     );
     assert!(slices[2].units.is_empty());
 }
@@ -67,9 +78,9 @@ fn units_joined_by_a_dependency_share_a_batch_and_a_loose_file_keeps_its_slice()
 fn a_component_over_the_budget_is_grown_along_its_edges_and_a_large_unit_split_by_module() {
     let roots = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
     let packages = vec![
-        pkg("a", "a", 0, &[]),
-        pkg("b", "b", 0, &["a"]),
-        pkg("c", "c", 0, &["b"]),
+        pkg("a", "a", &[]),
+        pkg("b", "b", &["a"]),
+        pkg("c", "c", &["b"]),
     ];
     let numstat: BTreeMap<String, u64> = [files("a", 4), files("b", 4), files("c", 4)]
         .concat()
@@ -82,7 +93,7 @@ fn a_component_over_the_budget_is_grown_along_its_edges_and_a_large_unit_split_b
         numstat: &numstat,
     };
     let all = [files("a", 4), files("b", 4), files("c", 4)].concat();
-    let keys: Vec<String> = batch_by_unit(&all, &g, 800, &rust)
+    let keys: Vec<String> = batch_by_unit(&all, &g, 800, PARTS)
         .into_iter()
         .map(|s| s.key)
         .collect();
@@ -96,7 +107,7 @@ fn a_component_over_the_budget_is_grown_along_its_edges_and_a_large_unit_split_b
         packages: &packages,
         numstat: &numstat,
     };
-    let keys: Vec<String> = batch_by_unit(&big, &g, 700, &rust)
+    let keys: Vec<String> = batch_by_unit(&big, &g, 700, PARTS)
         .into_iter()
         .map(|s| s.key)
         .collect();
@@ -106,16 +117,19 @@ fn a_component_over_the_budget_is_grown_along_its_edges_and_a_large_unit_split_b
 #[test]
 fn a_change_under_the_floor_is_not_sliced() {
     let roots = vec!["a".to_owned()];
-    let packages = vec![pkg("a", "a", 0, &[])];
+    let packages = vec![pkg("a", "a", &[])];
     let numstat = BTreeMap::new();
     let g = Graph {
         roots: &roots,
         packages: &packages,
         numstat: &numstat,
     };
-    assert!(batch_by_unit(&files("a", 11), &g, BATCH_BUDGET, &rust).is_empty());
+    assert!(batch_by_unit(&files("a", 11), &g, BATCH_BUDGET, PARTS).is_empty());
     assert_eq!(
-        batch_by_unit(&files("a", 12), &g, BATCH_BUDGET, &rust).len(),
+        batch_by_unit(&files("a", 12), &g, BATCH_BUDGET, PARTS).len(),
         1
     );
 }
+
+mod riders;
+mod weight;
