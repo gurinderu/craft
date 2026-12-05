@@ -89,11 +89,17 @@ fn an_argument_any_kind_refuses_is_a_refusal_and_nothing_else_is() {
     assert!(!refuses_argument(&anyhow::anyhow!("disk full")));
 }
 
-/// A step another process held the run from exits apart from a failure, for its driver to try
-/// again rather than recover it.
+/// A step another process held the run from prints its busy line, alone, on stdout — as
+/// `content/parity/busy-refusal.json` holds it for the drivers that read it — and exits apart from
+/// a failure, for its driver to try again rather than recover it; any other error prints nothing
+/// there.
 #[test]
-fn a_busy_step_exits_75() {
-    let run = std::path::Path::new("/r");
+fn a_busy_step_prints_its_line_alone_on_stdout_and_exits_75() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/parity/busy-refusal.json");
+    let parity: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let run = std::path::Path::new("/tmp/run-r");
     let busy = crate::run::not_held(
         run,
         craft_step::handoff::HandoffError::Busy {
@@ -101,6 +107,30 @@ fn a_busy_step_exits_75() {
             source: std::io::Error::other("another step held it for over 45s"),
         },
     );
-    assert_eq!(super::report(Err(busy)), ExitCode::from(75));
-    assert_eq!(super::report(Err(anyhow::anyhow!("x"))), ExitCode::FAILURE);
+    let mut out = Vec::new();
+    let code = super::report_to(Err(busy), &mut out);
+    assert_eq!(
+        code,
+        ExitCode::from(u8::try_from(parity["exit"].as_u64().unwrap()).unwrap())
+    );
+    let printed = String::from_utf8(out).unwrap();
+    let lines: Vec<&str> = printed.lines().collect();
+    assert!(
+        printed.ends_with('\n') && lines.len() == 1,
+        "one line alone: {printed:?}"
+    );
+    let line: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(line, parity["printed"], "{printed}");
+    for other in [
+        anyhow::anyhow!("x"),
+        anyhow::anyhow!(std::io::Error::other("y")),
+    ] {
+        let mut out = Vec::new();
+        assert_eq!(super::report_to(Err(other), &mut out), ExitCode::FAILURE);
+        assert!(
+            out.is_empty(),
+            "nothing on stdout: {:?}",
+            String::from_utf8_lossy(&out)
+        );
+    }
 }
