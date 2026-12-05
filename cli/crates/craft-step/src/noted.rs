@@ -12,7 +12,14 @@ use crate::handoff::HandoffError;
 use crate::{aside, take};
 
 /// What names the notes a host sets aside ([`set_aside`]).
-const STEM: &str = "host-degraded";
+pub(crate) const STEM: &str = "host-degraded";
+
+/// The step's one snapshot of the notes and observations set aside in the run in `dir`
+/// (`crate::aside`): the step that holds the run's lock calls it once as it begins, before it
+/// reads them; one set aside after it waits for the next step.
+pub fn snapshot(dir: &Path) {
+    aside::snapshot(dir);
+}
 
 /// Sets `notes` aside in a file of its own, for a host holding no lock on the run
 /// (`crate::aside`): each once, whole or not at all; the path it wrote, `None` when there is no
@@ -91,7 +98,7 @@ pub fn replace(
 #[must_use]
 pub fn kept(dir: &Path) -> Vec<String> {
     let mut all = held(dir);
-    for taken in aside::take(dir, STEM) {
+    for taken in aside::taken(dir, STEM) {
         take::note(&mut all, &read(&taken));
     }
     // Observations set aside that no driver's submit took — a run its native driver resumed —

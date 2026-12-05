@@ -44,6 +44,9 @@ pub(crate) fn submitting<T>(
             let filed = refiled(held, kind, run, w);
             return Err(Refusal { refused, filed }.into());
         }
+        // The step's one snapshot of the notes and observations set aside: one landing later waits
+        // for the next step.
+        craft_step::noted::snapshot(run);
         // A resume that fails having taken nothing is told apart from one whose step went on.
         if resume {
             super::untaken::resumed(run, step)

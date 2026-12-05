@@ -131,11 +131,14 @@ pub fn set_aside(
 /// observations of its own — the native driver's — so a round set aside is never read as a full
 /// one. The caller holds the run's lock.
 pub(crate) fn aside_notes(dir: &Path) -> Vec<String> {
-    let (rounds, any) = observed::taken(dir, Vec::new());
-    if !any {
-        return Vec::new();
-    }
-    derive::derive(&rounds, &memo::load(dir)).notes
+    let t = observed::taken(dir, Vec::new());
+    let mut notes = if t.any {
+        derive::derive(&t.rounds, &memo::load(dir)).notes
+    } else {
+        Vec::new()
+    };
+    notes.extend(t.unread);
+    notes
 }
 
 /// A note step: its `observed` laid over what the run kept, the notes they give kept in place of
@@ -155,14 +158,15 @@ pub fn noting(
     degraded: &[String],
     replaces: &[String],
 ) -> Result<Vec<String>, HostError> {
+    crate::aside::snapshot(dir);
     let (given, unread) = read(observed);
     let memo = memo::load(dir);
     let given = given.filter(|g| !memo.is_submitted(g.round));
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
-    let (kept, aside) = observed::taken(dir, kept);
-    let fresh = given.is_some() || aside;
-    let merged = observed::merge(kept, given);
+    let aside = observed::taken(dir, kept);
+    let fresh = given.is_some() || aside.any;
+    let merged = observed::merge(aside.rounds, given);
     let mut notes = derive::derive(&merged, &memo).notes;
     notes.extend(unread);
     notes.extend_from_slice(degraded);
@@ -195,6 +199,8 @@ pub fn submitting(
     observed: Option<&str>,
     resume: bool,
 ) -> Result<Taken, HostError> {
+    // The step's one snapshot of what is set aside: one landing later waits for the next step.
+    crate::aside::snapshot(dir);
     let (given, unread) = read(observed);
     let mut memo = memo::load(dir);
     let was = memo.clone();
@@ -204,10 +210,10 @@ pub fn submitting(
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
     // Rounds set aside while another held the run are an earlier submit's, kept as a note step's.
-    let (kept, _) = observed::taken(dir, kept);
+    let aside = observed::taken(dir, kept);
     // A resume's own observations are its session's; the kept ones are an earlier session's.
     let own = given.clone().filter(|_| resume);
-    let merged = observed::merge(kept, given);
+    let merged = observed::merge(aside.rounds, given);
     let abandoned = deadlines(&merged);
     let d = derive::derive(&merged, &memo);
     let notes: Vec<String> = d.notes.iter().cloned().chain(unread).collect();

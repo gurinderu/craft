@@ -47,6 +47,8 @@ fn tasks() -> Vec<Spec> {
 
 /// The run's kept notes: the one for `nix-reviewer`'s missing body.
 fn assert_kept(bench: &Bench) {
+    // Read as the next step reads them, once its snapshot took what was set aside.
+    noted::snapshot(&bench.path("run"));
     let kept = noted::kept(&bench.path("run"));
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(kept[0].contains("`nix-reviewer`"), "{kept:?}");

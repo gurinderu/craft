@@ -2,9 +2,10 @@
 //! (the native driver) or its observations (the Claude Code driver), whose submit found another
 //! process holding the run — each in a file of its own, `<stem>.aside-<nonce>.json`, written whole
 //! or not at all. Nothing but its writer creates it and no step rewrites it, so no step that holds
-//! the run can drop it: the step that takes it renames each to `<stem>.taken-<nonce>.json` under the
-//! run's lock, reads it, and forgets only what it took once the run holds it. One set aside after
-//! that step took its files keeps its name, and waits for the next.
+//! the run can drop it: a step holding the run's lock takes one snapshot as it begins
+//! ([`snapshot`]), renaming each to `<stem>.taken-<nonce>.json`, reads only the files taken, and
+//! forgets only those once the run holds them. One set aside after that snapshot keeps its name,
+//! and waits for the next step.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -71,19 +72,28 @@ fn named(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     all
 }
 
-/// Takes every file set aside — renamed as taken, so a later [`forget`] removes it — and returns
-/// the files taken, those taken before and not yet forgotten included. A file that cannot be
-/// renamed is read where it is, and taken again next time.
-pub(crate) fn take(dir: &Path, stem: &str) -> Vec<PathBuf> {
-    let (aside, taken) = (format!("{stem}{ASIDE}"), format!("{stem}{TAKEN}"));
-    for file in named(dir, &aside) {
-        let Some(name) = file.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        // One that cannot be renamed is read where it is below.
-        let _left = std::fs::rename(&file, dir.join(name.replacen(&aside, &taken, 1)));
+/// The stems of the files a host sets aside: notes, and observations.
+const STEMS: [&str; 2] = [crate::noted::STEM, crate::claude::observed::STEM];
+
+/// The step's one snapshot of what is set aside, taken as it begins under the run's lock: every
+/// file set aside, notes and observations alike, renamed as taken, so the step reads and forgets
+/// those and no other. A file that cannot be renamed waits for the next step.
+pub(crate) fn snapshot(dir: &Path) {
+    for stem in STEMS {
+        let (aside, taken) = (format!("{stem}{ASIDE}"), format!("{stem}{TAKEN}"));
+        for file in named(dir, &aside) {
+            let Some(name) = file.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let _left = std::fs::rename(&file, dir.join(name.replacen(&aside, &taken, 1)));
+        }
     }
-    [named(dir, &taken), named(dir, &aside)].concat()
+}
+
+/// The files under `stem` the run's steps took and have not forgotten, in the order they were set
+/// aside: the step's snapshot, those an earlier step took and failed before forgetting included.
+pub(crate) fn taken(dir: &Path, stem: &str) -> Vec<PathBuf> {
+    named(dir, &format!("{stem}{TAKEN}"))
 }
 
 /// Forgets the files a step took; one set aside since keeps its name.

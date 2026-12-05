@@ -42,6 +42,9 @@ fn interrupted(name: &str, kept: &[String]) -> (tempfile::TempDir, Value) {
     panic!("{name}: the run did not end");
 }
 
+/// A round's observations, as the Claude Code driver sets them aside.
+const OBSERVED: &str = r#"{"round": 1, "tasks": [{"id": "a", "on": "default", "agent": "craft:rust-reviewer", "got": "answered"}]}"#;
+
 #[test]
 fn a_resume_takes_the_notes_kept_by_an_interrupted_round_into_the_plans_banner() {
     let (_dir, step) = interrupted("repeats collapsed", &[NOTE.to_owned()]);
@@ -94,14 +97,15 @@ fn a_submit_whose_state_could_not_be_saved_keeps_the_notes_for_the_next() {
 
 #[test]
 fn a_fresh_start_over_notes_a_host_kept_is_refused() {
-    // Kept by a host that held the run, or set aside by one that did not.
-    for aside in [false, true] {
+    // Kept by a host that held the run, or set aside by one that did not: notes, or only the
+    // observations that give them.
+    for aside in [0, 1, 2] {
         let c = case("repeats collapsed");
         let (repo, dir) = (git_repo(), tempfile::tempdir().unwrap());
-        if aside {
-            craft_step::noted::set_aside(dir.path(), &[NOTE.to_owned()]).unwrap();
-        } else {
-            craft_step::noted::keep(dir.path(), &[NOTE.to_owned()]).unwrap();
+        match aside {
+            0 => craft_step::noted::keep(dir.path(), &[NOTE.to_owned()]).unwrap(),
+            1 => drop(craft_step::noted::set_aside(dir.path(), &[NOTE.to_owned()]).unwrap()),
+            _ => drop(craft_step::claude::set_aside(dir.path(), Some(OBSERVED), &[]).unwrap()),
         }
         let refused = start(&opts_of(&c, repo.path(), dir.path()), &Unused);
         assert!(

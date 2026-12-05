@@ -140,6 +140,8 @@ fn a_resume_takes_the_notes_a_busy_round_set_aside_into_the_finished_review() {
     let (run, s) = small_run(repo.path(), out.path());
     answers_landed(&s);
     noted::set_aside(&run, &[NOTE.to_owned()]).unwrap();
+    // The step that holds the run takes its snapshot of what is set aside as it begins.
+    noted::snapshot(&run);
     let resume = Said {
         resume: true,
         ..Said::default()

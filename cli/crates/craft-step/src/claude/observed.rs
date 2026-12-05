@@ -105,25 +105,53 @@ pub fn set_aside(dir: &Path, round: &Observed) -> Result<PathBuf, HandoffError> 
     crate::aside::write(dir, STEM, round)
 }
 
-/// `kept` with every round set aside folded in, in the order they were set aside, as [`merge`]
-/// lays a round over the kept ones, and whether any was: each is taken under the run's lock, so
-/// [`forget_taken`] removes it once the run's file holds it. A file that cannot be read is passed
-/// over, and taken again next time.
-#[must_use]
-pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> (Vec<Observed>, bool) {
-    let files = crate::aside::take(dir, STEM);
-    for f in &files {
-        let round = std::fs::read_to_string(f)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Observed>(&t).ok());
-        kept = merge(kept, round);
-    }
-    (kept, !files.is_empty())
+/// What the rounds a step took of those set aside come to.
+#[derive(Debug, Default)]
+pub struct Taken {
+    /// The kept rounds with each one read laid over them, as [`merge`] lays a round.
+    pub rounds: Vec<Observed>,
+    /// Whether any was read.
+    pub any: bool,
+    /// A note for each file that could not be read: it stays in the run, said by every step.
+    pub unread: Vec<String>,
 }
 
-/// Forgets the rounds set aside that [`taken`] took, once the run's file holds them.
+/// `kept` with every round the step's snapshot took (`crate::aside::snapshot`) folded in, in the
+/// order they were set aside; [`forget_taken`] removes each read once the run's file holds it. A
+/// file that cannot be read is kept, and named in a note saying the run may be weaker than said.
+#[must_use]
+pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Taken {
+    let mut t = Taken::default();
+    for f in crate::aside::taken(dir, STEM) {
+        match read_round(&f) {
+            Ok(round) => {
+                kept = merge(kept, Some(round));
+                t.any = true;
+            }
+            Err(why) => t.unread.push(format!(
+                "the observations of a round set aside in {} could not be read ({why}): that round may have run weaker than this run says",
+                f.display()
+            )),
+        }
+    }
+    t.rounds = kept;
+    t
+}
+
+/// The round a file set aside holds, or why it cannot be read.
+fn read_round(f: &Path) -> Result<Observed, String> {
+    let text = std::fs::read_to_string(f).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+/// Forgets the rounds the step took that the run's file now holds: each that could be read; one
+/// that could not stays, said again by the next step.
 pub fn forget_taken(dir: &Path) {
-    crate::aside::forget(dir, STEM);
+    for f in crate::aside::taken(dir, STEM) {
+        if read_round(&f).is_ok() {
+            let _gone = std::fs::remove_file(f);
+        }
+    }
 }
 
 /// `given` laid over `kept`: a task's run said again replaces the one said before in place, and a

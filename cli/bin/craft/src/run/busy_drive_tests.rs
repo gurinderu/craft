@@ -270,6 +270,7 @@ async fn a_triage_whose_run_another_holds_past_the_wait_ends_busy_through_the_re
         !craft_step::noted::file(&run).exists(),
         "the holder's file untouched"
     );
+    craft_step::noted::snapshot(&run);
     let kept = craft_step::noted::kept(&run);
     assert!(
         kept.len() == 1 && kept[0].contains("`nix-reviewer`"),
@@ -296,14 +297,19 @@ fn a_busy_round_s_notes_reach_the_state_of_the_resume_that_takes_its_answers() {
     );
     let note = "the round ran `nix-reviewer` on the bare prompt".to_owned();
     craft_step::noted::set_aside(run.path(), std::slice::from_ref(&note)).unwrap();
-    crate::triage::submit(&crate::triage::SubmitArgs {
-        run: run.path().to_path_buf(),
-        answers: None,
-        degraded: Vec::new(),
-        limit: None,
-        resume: true,
-        abandoned: Vec::new(),
-        observed: None,
+    // Through the native driver's locked step, which takes the snapshot of what is set aside.
+    let store = tempfile::tempdir().unwrap();
+    let w = store_of(store.path());
+    submitting(run.path(), true, (Kind::Triage, &w), || {
+        crate::triage::submit(&crate::triage::SubmitArgs {
+            run: run.path().to_path_buf(),
+            answers: None,
+            degraded: Vec::new(),
+            limit: None,
+            resume: true,
+            abandoned: Vec::new(),
+            observed: None,
+        })
     })
     .unwrap();
     let state = craft_triage::state::load(run.path()).unwrap();

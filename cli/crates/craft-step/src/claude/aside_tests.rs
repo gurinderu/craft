@@ -99,6 +99,7 @@ fn nothing_observed_sets_nothing_aside_and_unreadable_observations_set_a_note_as
     assert!(asides(d.path()).is_empty());
     let wrote = set_aside(d.path(), Some("{not json"), &[]).unwrap();
     assert_eq!(wrote.len(), 1);
+    noted::snapshot(d.path());
     let kept = noted::kept(d.path());
     assert_eq!(kept.len(), 1, "{kept:?}");
 }
@@ -109,6 +110,7 @@ fn nothing_observed_sets_nothing_aside_and_unreadable_observations_set_a_note_as
 fn a_round_set_aside_gives_its_notes_to_a_step_that_takes_no_observations() {
     let d = tempfile::tempdir().unwrap();
     set_aside(d.path(), Some(&obs(4, cut())), &[]).unwrap();
+    noted::snapshot(d.path());
     let mut all = Vec::new();
     take::note(&mut all, &noted::kept(d.path()));
     assert!(
@@ -120,4 +122,61 @@ fn a_round_set_aside_gives_its_notes_to_a_step_that_takes_no_observations() {
     noted::forget(d.path());
     assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
     assert!(noted::kept(d.path()).is_empty());
+}
+
+/// A round set aside after a step's snapshot — landing while the step runs — is neither read nor
+/// forgotten by that step, its kind's read of the notes included: the next step folds it whole,
+/// its deadlines abandoned and its notes kept, as its own submit would have.
+#[test]
+fn a_round_set_aside_mid_step_waits_whole_for_the_next_step() {
+    let d = tempfile::tempdir().unwrap();
+    set_aside(d.path(), Some(&obs(1, cut())), &[]).unwrap();
+    let first = submit_now(d.path(), None, true).unwrap();
+    assert_eq!(first.abandoned, ["z"]);
+    let late = json!([
+        {"id": "y", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "y", "on": "default", "agent": RUST, "got": "deadline"},
+    ]);
+    set_aside(d.path(), Some(&obs(2, late)), &[]).unwrap();
+    // The kind's step reads the notes and forgets them: the late round is no part of it.
+    let read = noted::kept(d.path());
+    assert!(!read.iter().any(|n| n.starts_with("round 2:")), "{read:?}");
+    noted::forget(d.path());
+    submitted(d.path());
+    assert_eq!(asides(d.path()).len(), 1, "the late round waits");
+    let next = submit_now(d.path(), None, true).unwrap();
+    assert_eq!(next.abandoned, ["y"], "its deadline abandoned");
+    let kept = noted::kept(d.path());
+    assert!(kept.iter().any(|n| n.starts_with("round 2:")), "{kept:?}");
+    assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
+}
+
+/// Observations set aside that cannot be read are kept, never forgotten, and named in a note by
+/// every step that takes them, so the run never reads as a full one.
+#[test]
+fn unreadable_observations_set_aside_are_kept_and_named_in_a_note() {
+    let d = tempfile::tempdir().unwrap();
+    let broken = d.path().join("host-observed.aside-0-0-0.json");
+    std::fs::write(&broken, "{not json").unwrap();
+    submit_now(d.path(), None, true).unwrap();
+    let taken = d.path().join("host-observed.taken-0-0-0.json");
+    assert!(taken.exists(), "kept, as taken: {:?}", asides(d.path()));
+    let named = format!(
+        "the observations of a round set aside in {} could not be read (",
+        taken.display()
+    );
+    let kept = noted::kept(d.path());
+    assert_eq!(
+        kept.iter().filter(|n| n.starts_with(&named)).count(),
+        1,
+        "{kept:?}"
+    );
+    noted::forget(d.path());
+    submitted(d.path());
+    assert!(taken.exists(), "still kept after the step forgot");
+    noted::snapshot(d.path());
+    assert!(
+        noted::kept(d.path()).iter().any(|n| n.starts_with(&named)),
+        "said again by the next step"
+    );
 }
