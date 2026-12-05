@@ -13,8 +13,9 @@ mod refused;
 pub(crate) use refused::refused_notes;
 
 use craft_agent::{AgentError, AgentReply};
-use craft_review::blocked;
+use craft_review::{blocked, plain};
 
+use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
 use super::task::Task;
@@ -34,7 +35,9 @@ pub(crate) enum Outcome {
     Login(String),
     /// Why the process a delegated run hands its tasks to stopped answering (delegate.rs).
     Gone(String),
-    /// `said`: the last line the process wrote on stderr, when it wrote one. `wrote`: what the
+    /// `said`: the last line the process wrote when it wrote one — on stderr, but for an opencode
+    /// task that gave no answer the last line of its reply text that says something, on stdout
+    /// ([`last_words`]). `wrote`: what the
     /// agent's process said of why it gave no answer, as one line — its last error event, else its
     /// last stderr line; a delegated task's runtime error — never craft's own reason, `None` when
     /// it said nothing — for the stop on a round that died whole (realm @nick/craft, node #666).
@@ -66,27 +69,51 @@ impl Outcome {
     }
 }
 
-/// The last non-empty line of `text`, cut to 300 characters.
-fn last_line(text: &str) -> Option<String> {
-    text.lines()
-        .map(str::trim)
-        .rfind(|l| !l.is_empty())
-        .map(|l| l.chars().take(300).collect())
+/// `line` cut to 300 characters.
+fn cap(line: &str) -> String {
+    line.chars().take(300).collect()
 }
 
-/// The last lines of what a process said, as one line.
+/// The last non-empty line of `text`, plain as it reaches a terminal ([`plain`]), cut to 300
+/// characters.
+fn last_line(text: &str) -> Option<String> {
+    plain::lines(text).rfind(|l| !l.is_empty()).map(|l| cap(&l))
+}
+
+/// The last line of an agent's reply text that says something — a code fence, a rule or a lone
+/// bracket says nothing — plain as it reaches a terminal ([`plain`]), cut to 300 characters.
+fn last_said(text: &str) -> Option<String> {
+    let says = |l: &str| {
+        !l.starts_with("```") && !l.starts_with("~~~") && l.chars().any(char::is_alphanumeric)
+    };
+    plain::lines(text).rfind(|l| says(l)).map(|l| cap(&l))
+}
+
+/// What a process that exited cleanly with no answer last said, for the run's summary: an opencode
+/// task's stdout is its agent's reply text (`opencode run` read from its stream, a delegated child's
+/// text), where its words are, its stderr only opencode's own log; another host's stdout is its own
+/// stream, so its stderr (realm @nick/craft, node #858).
+fn last_words(host: &Host, stderr: &str, stdout: &str) -> Option<String> {
+    match host.kind {
+        HostKind::OpenCode => last_said(stdout).or_else(|| last_line(stderr)),
+        HostKind::Codex | HostKind::Pi => last_line(stderr),
+    }
+}
+
+/// The last lines of what a process said, as one plain line, each as a terminal leaves it
+/// ([`plain::shown`]): a progress line redrawn in place by carriage returns is its last frame, so
+/// its frames neither fill the cap nor push the error before them out.
 fn tail(stderr: &str, stdout: &str) -> String {
     let all = format!("{stderr}\n{stdout}");
-    let lines: Vec<&str> = all.trim().lines().collect();
+    let lines: Vec<String> = plain::shown(&all).filter(|l| !l.is_empty()).collect();
     let from = lines.len().saturating_sub(3);
-    let joined = lines.get(from..).unwrap_or_default().join(" ");
-    joined.chars().take(300).collect()
+    cap(&lines.get(from..).unwrap_or_default().join(" "))
 }
 
-/// `text` as one line, capped at 300 characters; `None` when it is blank.
+/// `text` as one plain line ([`plain::line`]), capped at 300 characters; `None` when it is blank.
 fn one_line(text: &str) -> Option<String> {
-    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!one.is_empty()).then(|| one.chars().take(300).collect())
+    let one = plain::line(text);
+    (!one.is_empty()).then(|| cap(&one))
 }
 
 /// What a failed exit wrote of why: its last error event's message, as the backend read it
@@ -243,8 +270,8 @@ pub(crate) fn outcome_of(
         ),
         Err(AgentError::NoAnswer { stderr, stdout }) => Outcome::Unanswered {
             why: format!("{} gave no answer: {}", host.name(), tail(&stderr, &stdout)),
-            said: last_line(&stderr),
-            // Its stdout is the agent's reply text, not why it gave none.
+            said: last_words(host, &stderr, &stdout),
+            // The binary is told only stderr: the reply text is not why it gave none (#666).
             wrote: last_line(&stderr),
         },
         Err(e) => {
@@ -252,15 +279,15 @@ pub(crate) fn outcome_of(
             let why = e.to_string();
             Outcome::Unanswered {
                 said: last_line(&why),
-                why,
+                why: plain::plain(&why),
                 wrote,
             }
         }
     }
 }
 
-/// Why the agent of `reply` said it could not look: its shaped answer, else its text read as
-/// JSON; `None` when it did not say so.
+/// Why the agent of `reply` said it could not look, plain ([`blocked::reason`]): its shaped answer,
+/// else its text read as JSON; `None` when it did not say so.
 pub(crate) fn blocked_in(reply: &AgentReply) -> Option<String> {
     let parsed = || {
         let t = reply.text.as_deref()?;

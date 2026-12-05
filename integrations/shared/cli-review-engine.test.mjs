@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { CALL_SPEND, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
+import { CALL_SPEND, binaryRefusal, engineArgsOf, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -64,6 +64,10 @@ const verdictOf = run => verdictLine(run.report) ?? ''
 const answerOf = id => JSON.parse(readFileSync(`${RUN}/answers/${id}.json`, 'utf8'))
 /** The start's last flag: the binary files the run's telemetry itself, under the engine's version. */
 const RECORD = ` --record '${JSON.parse(readFileSync(new URL('../claude-code/.claude-plugin/plugin.json', import.meta.url), 'utf8')).version}'`
+/** How every start ends: the engine's arguments handed on its stdin (integrations/shared/cli-step-args.mjs). */
+const ARGS = " --paged --engine-args - <<'CRAFT_ENGINE_ARGS'"
+/** The first line of the command a service step's prompt asks run. @param {{ prompt: string } | undefined} call */
+const startOf = call => call?.prompt.split('\n\n')[1]?.split('\n')[0]
 
 test('one full loop: start, the lens, its findings verified, done, the report by its path — all through files', async () => {
   /** @type {unknown[]} */
@@ -95,7 +99,12 @@ test('one full loop: start, the lens, its findings verified, done, the report by
   assert.ok(start && lensCall && submit1)
   assert.match(
     start.prompt,
-    /^Run exactly this one command, in one Bash call with a timeout of 600000 ms \(it may fetch the source of each integration point the reviewer's profile names, and may build and lint the branch for the mechanical gate\):\n\n\/opt\/craft review start --cwd '\/work\/repo' --base 'origin\/main' --record-root '\/home\/u\/\.claude\/plugins\/cache\/craft\/craft\/0\.40\.1' --record '[^']+' --paged$/m,
+    /^Run exactly this one command, in one Bash call with a timeout of 600000 ms \(it may fetch the source of each integration point the reviewer's profile names, and may build and lint the branch for the mechanical gate\), the line between the heredoc's markers copied character for character:\n\n\/opt\/craft review start --record-root '\/home\/u\/\.claude\/plugins\/cache\/craft\/craft\/0\.40\.1' --record '[^']+' --paged --engine-args - <<'CRAFT_ENGINE_ARGS'$/m,
+  )
+  assert.deepEqual(
+    engineArgsOf(run, 'step:start'),
+    { repo: '/work/repo', base: 'origin/main', craftBin: '/opt/craft' },
+    'the arguments whole, for the binary to judge',
   )
   assert.equal(start.opts.agentType, 'craft:engine-service')
   assert.equal(
@@ -232,7 +241,7 @@ test('a dead agent on the default type writes no file; the retry the binary hand
   assert.equal(run.calls[0]?.label, 'step:resolve')
   assert.match(
     run.calls[1]?.prompt ?? '',
-    /^\/home\/u\/\.craft\/bin\/0\.40\.1\/craft review start --cwd \. --craft-root '\/home\/u\/\.claude\/plugins\/cache\/craft\/craft\/0\.40\.1' --record '[^']+' --paged$/m,
+    /^\/home\/u\/\.craft\/bin\/0\.40\.1\/craft review start --craft-root '\/home\/u\/\.claude\/plugins\/cache\/craft\/craft\/0\.40\.1' --record '[^']+' --paged --engine-args - <<'CRAFT_ENGINE_ARGS'$/m,
     'the fetched path runs every step, told the plugin root it cannot find above itself',
   )
   assert.equal(verdictOf(run), '⛔ Block')
@@ -259,12 +268,6 @@ test('a step that cannot be read ends the run INCOMPLETE, never as a verdict', a
     script: { 'step:resolve': resolved(), 'step:start': pending([{ ...lens(), plan: { ...lens().plan, fallback: 'elsewhere' } }]) },
   })
   assert.match(verdictOf(fallback), /^⚠️ INCOMPLETE — .*no well-formed tasks/, 'a fallback the driver does not know is refused')
-  const refused = await runEngine('review', { args: { craftBin: 'craft' }, script: {} })
-  assert.match(verdictOf(refused), /^⚠️ INCOMPLETE — review: craftBin="craft" is not an absolute path\. Nothing ran\./)
-  assert.deepEqual(refused.calls, [], 'a refused argument runs nothing, and files nothing: no binary was got')
-  assert.match(refused.report, /No run record was filed: the argument was refused before the craft binary was got\./)
-  const depth = await runEngine('review', { args: { craftBin: '/opt/craft', depth: 'deep' }, script: {} })
-  assert.match(verdictOf(depth), /^⚠️ INCOMPLETE — review: depth="deep" is not light or full\. Nothing ran\./)
 })
 
 test("an argument the binary's start refuses (exit 2) files only its refusal, never a stopped run", async () => {
@@ -275,7 +278,8 @@ test("an argument the binary's start refuses (exit 2) files only its refusal, ne
     args: { repo: '/work/repo', delta: true },
     script: {
       'step:resolve': resolved(),
-      'step:start': { exitCode: 2, stdout: '', stderr: `craft: ${why}\n` },
+      // As the binary prints a value only its run judges to a driver (cli/bin/craft/src/engine_args.rs, `judged`).
+      'step:start': binaryRefusal([[`review: ${why}. Nothing ran.`, 'an argument value review cannot use was refused, nothing ran']]),
       'step:unfinished': (/** @type {{ prompt: string }} */ { prompt }) => {
         filed.push(prompt)
         return { exitCode: 0, stdout: JSON.stringify({ filed: true, file: '/store/r.json', lost: [] }), stderr: '' }
@@ -287,6 +291,38 @@ test("an argument the binary's start refuses (exit 2) files only its refusal, ne
   assert.equal(filed.length, 1)
   assert.match(String(filed[0]), /review unfinished --cwd '\/work\/repo' .*--refused 'an argument value review cannot use was refused, nothing ran'/)
   assert.doesNotMatch(String(filed[0]), /--cause/)
+})
+
+test("the engine's arguments the binary refuses are the answer in its words, filed with the class it printed", async () => {
+  const why = 'review: depth="deep" is not light or full. Nothing ran.'
+  const cls = 'an argument value review cannot use was refused, nothing ran'
+  const run = await runEngine('review', {
+    args: { repo: '/work/repo', depth: 'deep' },
+    script: { 'step:resolve': resolved(), 'step:start': binaryRefusal([[why, cls]]), 'step:unfinished': ran({ filed: true, lost: [] }) },
+  })
+  assert.equal(verdictOf(run), `⚠️ INCOMPLETE — ${why}`)
+  assert.deepEqual(work(run), ['step:resolve', 'step:start'], 'nothing runs past the refusal but its record')
+  assert.match(
+    run.calls.at(-1)?.prompt ?? '',
+    /review unfinished --cwd '\/work\/repo' .*--refused 'an argument value review cannot use was refused, nothing ran'/,
+  )
+})
+
+test('arguments that did not reach the binary whole stop the start as a lost step, never filed as a refused argument', async () => {
+  const why =
+    "the engine's arguments did not reach the binary as one JSON object: they are not JSON (x). Nothing ran — their hand-off garbled them, not the caller: launch the run again."
+  const run = await runEngine('review', {
+    args: { repo: '/work/repo' },
+    script: {
+      'step:resolve': resolved(),
+      'step:start': binaryRefusal([[why, "the engine's arguments did not reach the binary whole, nothing ran"]]),
+      'step:unfinished': ran({ filed: true, lost: [] }),
+    },
+  })
+  assert.match(verdictOf(run), /^⚠️ INCOMPLETE — review stopped: the command exited 2: craft: the engine's arguments did not reach the binary/)
+  const filed = run.calls.at(-1)?.prompt ?? ''
+  assert.match(filed, /review unfinished --cwd '\/work\/repo' .*--lost 'start'/)
+  assert.doesNotMatch(filed, /--refused/)
 })
 
 test('a submit the harness refused says so, how to continue and what to allow, at the round and phase the binary reports', async () => {
@@ -393,9 +429,9 @@ test('a start with prior decisions refused by a classifier that quotes no comman
       .find(c => c.label === 'step:start')
       ?.prompt.split('\n\n')[1]
       ?.split('\n')[0] ?? ''
-  assert.ok(issued.endsWith("--prior-decisions - <<'CRAFT_PRIOR_DECISIONS'"), issued)
+  assert.ok(issued.endsWith("--engine-args - <<'CRAFT_ENGINE_ARGS'"), issued)
   const line = verdictOf(run)
-  assert.ok(line.includes(`it was not run: \`${issued}\` (the launcher's prior decisions on stdin).`), line)
+  assert.ok(line.includes(`it was not run: \`${issued}\` (the engine's arguments on stdin).`), line)
 })
 
 test('a spent budget fails the run closed rather than reporting a verdict', async () => {
@@ -426,11 +462,7 @@ test('without craftBin the released binary of this version is fetched first, the
   assert.match(fetch.prompt, /CRAFT_ROOT_PATH="\$\(dirname "\$\(dirname "\$\(dirname "\$CRAFT_FETCHER"\)"\)"\)"\n/, 'the root the fetcher was found in')
   assert.match(fetch.prompt, /printf 'root=%s\\nbin=%s\\n' "\$CRAFT_ROOT_PATH" "\$CRAFT_BIN_PATH"/, 'printed beside the binary')
   assert.match(fetch.prompt, /stdout is two lines, root=<the plugin root> and bin=<the binary's path>, the caller parses/)
-  assert.equal(
-    run.calls[1]?.prompt.split('\n\n')[1],
-    `${FETCHED} review start --cwd '/work/repo' --craft-root '${PLUGIN}'${RECORD} --paged`,
-    'start gets the root the step printed',
-  )
+  assert.equal(startOf(run.calls[1]), `${FETCHED} review start --craft-root '${PLUGIN}'${RECORD}${ARGS}`, 'start gets the root the step printed')
   assert.equal(verdictOf(run), '⛔ Block')
 })
 
@@ -525,11 +557,7 @@ test('with craftBin, start gets --craft-root when craftRoot is given and checked
   assert.deepEqual([rootStep.opts.agentType, rootStep.opts.model, rootStep.opts.phase], ['craft:engine-service', 'haiku', 'Start'])
   assert.match(rootStep.prompt, /craft_usable '\/opt\/craft-plugin'"\/\.claude-plugin\/plugin\.json"/, 'the manifest under the given root')
   assert.match(rootStep.prompt, /CRAFT_REPO="\$\(cd '\/work\/repo' /, 'checked against the reviewed repo')
-  assert.equal(
-    given.calls[1]?.prompt.split('\n\n')[1],
-    `/opt/craft review start --cwd '/work/repo' --craft-root '/srv/craft-plugin'${RECORD} --paged`,
-    'start gets the resolved root',
-  )
+  assert.equal(startOf(given.calls[1]), `/opt/craft review start --craft-root '/srv/craft-plugin'${RECORD}${ARGS}`, 'start gets the resolved root')
   const refused = await runEngine('review', {
     args: { repo: '/work/repo', craftBin: '/opt/craft', craftRoot: '/work/repo/craft' },
     script: { 'step:root': { exitCode: 1, stdout: '', stderr: 'inside the reviewed repo (/work/repo/craft/.claude-plugin/plugin.json in /work/repo)' } },
@@ -560,8 +588,8 @@ test('with craftBin, start gets --craft-root when craftRoot is given and checked
   assert.match(locate.prompt, /CRAFT_REPO="\$\(cd '\/work\/repo' /, 'never inside the reviewed repo')
   assert.match(locate.prompt, /CRAFT_ROOT_PATH="\$\(dirname "\$\(dirname "\$\(dirname "\$CRAFT_ADAPTER"\)"\)"\)"\n/, 'the root its fetcher was found in')
   assert.equal(
-    located.calls[1]?.prompt.split('\n\n')[1],
-    `/opt/craft review start --cwd '/work/repo' --record-root '${PLUGIN}'${RECORD} --paged`,
+    startOf(located.calls[1]),
+    `/opt/craft review start --record-root '${PLUGIN}'${RECORD}${ARGS}`,
     "start files through the located root; its prompts keep the binary's own",
   )
   const lost = await runEngine('review', {
@@ -571,7 +599,7 @@ test('with craftBin, start gets --craft-root when craftRoot is given and checked
       'step:start': done(),
     },
   })
-  assert.equal(lost.calls.at(-1)?.prompt.split('\n\n')[1], `/opt/craft review start --cwd .${RECORD} --paged`, 'none located: the binary looks for one itself')
+  assert.equal(startOf(lost.calls.at(-1)), `/opt/craft review start${RECORD}${ARGS}`, 'none located: the binary looks for one itself')
   assert.ok(
     lost.logs.some(l =>
       /no craft plugin root was located for the run's telemetry: the command exited 1: no usable integrations\/shared\/craft-cli\.sh/.test(l),
@@ -586,19 +614,20 @@ test('a Windows drive path is an absolute path: a given craft.exe, and the one a
     args: { craftBin: 'C:\\craft\\craft.exe' },
     script: { 'step:locate': ran('root=C:/plugin\n'), 'step:start': done() },
   })
-  assert.equal(given.calls[1]?.prompt.split('\n\n')[1], `'C:\\craft\\craft.exe' review start --cwd . --record-root 'C:/plugin'${RECORD} --paged`)
+  assert.equal(startOf(given.calls[1]), `'C:\\craft\\craft.exe' review start --record-root 'C:/plugin'${RECORD}${ARGS}`)
   const exe = 'C:\\Users\\u\\.craft\\bin\\9.9.9\\craft.exe'
   const fetched = await runEngine('review', { args: {}, script: { 'step:resolve': ran(`root=C:/plugin\nbin=${exe}\n`), 'step:start': done() } })
-  assert.equal(fetched.calls[1]?.prompt.split('\n\n')[1], `'${exe}' review start --cwd . --craft-root 'C:/plugin'${RECORD} --paged`)
-  const relative = await runEngine('review', { args: { craftBin: 'craft.exe' }, script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } } })
-  assert.match(verdictOf(relative), /^⚠️ INCOMPLETE — review: craftBin="craft\.exe" is not an absolute path/)
+  assert.equal(startOf(fetched.calls[1]), `'${exe}' review start --craft-root 'C:/plugin'${RECORD}${ARGS}`)
+  const relative = await runEngine('review', { args: { craftBin: 'craft.exe' }, script: { 'step:resolve': resolved(), 'step:start': done() } })
+  assert.equal(relative.calls[0]?.label, 'step:resolve', 'a craftBin no agent can quote is not run: the released binary is got, and judges it')
+  assert.deepEqual(engineArgsOf(relative, 'step:start'), { craftBin: 'craft.exe' })
 })
 
 test("a Windows fetch whose step printed Git Bash's /c/… root hands the binary C:/…; a POSIX one keeps its root", async () => {
   const exe = 'C:\\Users\\u\\.craft\\bin\\9.9.9\\craft.exe'
   const win = await runEngine('review', { args: {}, script: { 'step:resolve': ran(`root=/c/Users/u/plugin\nbin=${exe}\n`), 'step:start': done() } })
   assert.match(win.calls[0]?.prompt ?? '', /cygpath -m/)
-  assert.equal(win.calls[1]?.prompt.split('\n\n')[1], `'${exe}' review start --cwd . --craft-root 'C:/Users/u/plugin'${RECORD} --paged`)
+  assert.equal(startOf(win.calls[1]), `'${exe}' review start --craft-root 'C:/Users/u/plugin'${RECORD}${ARGS}`)
   const posix = await runEngine('review', { args: {}, script: { 'step:resolve': ran('root=/c/plugin\nbin=/c/bin/craft\n'), 'step:start': done() } })
-  assert.equal(posix.calls[1]?.prompt.split('\n\n')[1], `/c/bin/craft review start --cwd . --craft-root '/c/plugin'${RECORD} --paged`)
+  assert.equal(startOf(posix.calls[1]), `/c/bin/craft review start --craft-root '/c/plugin'${RECORD}${ARGS}`)
 })

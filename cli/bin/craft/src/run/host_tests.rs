@@ -127,6 +127,17 @@ fn a_missing_login_is_named_with_how_to_log_in() {
     assert_eq!(host(HostKind::Pi).not_logged_in("boom"), None);
 }
 
+/// What the host printed is read plain: an escape sequence or a line redrawn in place never
+/// reaches the reason the run stops with.
+#[test]
+fn a_missing_login_is_said_plain() {
+    let said = "\u{1b}]0;pwned\u{7}\u{1b}[31mNo API key found for openai\u{1b}[0m\r10% done\n";
+    assert_eq!(
+        host(HostKind::Pi).not_logged_in(said).unwrap(),
+        "pi is not logged in (No API key found for openai): log in to pi — run `pi` and `/login` — then resume the run"
+    );
+}
+
 #[test]
 fn an_unreadable_prompt_is_said() {
     let dir = tempfile::tempdir().unwrap();

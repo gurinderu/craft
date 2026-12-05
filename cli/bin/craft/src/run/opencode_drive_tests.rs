@@ -243,3 +243,6 @@ async fn a_step_naming_the_checkout_by_a_symlink_runs_there_as_it_is() {
     );
     assert_eq!(bench.answer("a"), json!({"answer": "ok"}));
 }
+
+#[path = "said_drive_tests.rs"]
+mod said;

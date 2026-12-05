@@ -78,8 +78,13 @@ fn every_prompt_renders_as_the_engines_render_it() {
                 pathspec: &pathspec,
                 prior: &prior,
             };
-            let got = body(&ctx, lens_prompt(&ctx, &at_lens).unwrap());
-            g.check(&format!("{at}/lenses/{lens}"), got);
+            let own = lens_prompt(&ctx, &at_lens).unwrap();
+            assert_eq!(
+                super::merged_lens_prompt(&ctx, &[at_lens], None).unwrap(),
+                own,
+                "one profile's check is its own prompt: {at}/lenses/{lens}"
+            );
+            g.check(&format!("{at}/lenses/{lens}"), body(&ctx, own));
         }
     }
     g.check(
@@ -92,6 +97,70 @@ fn every_prompt_renders_as_the_engines_render_it() {
     consumers(&mut g, &ctx, &plan, &prior);
     verifiers(&mut g, &ctx, input);
     complexity(&mut g, &ctx, &plan, &prior);
+    merged(&mut g, &ctx, &plan, &prior);
+}
+
+/// One check of a lens the Rust and the general profiles share over their parts (realm
+/// @nick/craft, node #845): `errors`, which Rust refines, under plans that differ; `money`, which it
+/// does not; the negative-space lens; and `errors` over a directory slice of one key in both.
+fn merged(g: &mut Golden, ctx: &PromptContext, plan: &Plan, prior: &str) {
+    use super::merged_lens_prompt;
+    use crate::units::Slice;
+    let (rust, general) = (Profile::rust().unwrap(), Profile::load("general").unwrap());
+    let web = Plan {
+        intent: "keep the web session alive".into(),
+        churn: vec!["web/app.ts".into()],
+        ..plan.clone()
+    };
+    let (rs, gs) = (rust.pathspec(&[]), general.pathspec(&["web/app.ts".into()]));
+    let mut out = serde_json::Map::new();
+    for (case, lens, general_plan) in [
+        ("errors", "errors", &web),
+        ("money", "money", plan),
+        ("negativeSpace", "negative-space", &web),
+    ] {
+        let members = [
+            LensIn {
+                profile: &rust,
+                lens,
+                plan,
+                pathspec: &rs,
+                prior,
+            },
+            LensIn {
+                profile: &general,
+                lens,
+                plan: general_plan,
+                pathspec: &gs,
+                prior,
+            },
+        ];
+        let got = body(ctx, merged_lens_prompt(ctx, &members, None).unwrap());
+        out.insert(case.into(), got.into());
+    }
+    let slices = [
+        Slice::loose("web".into(), vec!["web/lib.rs".into()]),
+        Slice::loose("web".into(), vec!["web/app.ts".into()]),
+    ];
+    let members = [
+        LensIn {
+            profile: &rust,
+            lens: "errors",
+            plan,
+            pathspec: &rs,
+            prior,
+        },
+        LensIn {
+            profile: &general,
+            lens: "errors",
+            plan,
+            pathspec: &gs,
+            prior,
+        },
+    ];
+    let got = merged_lens_prompt(ctx, &members, Some(&[&slices[0], &slices[1]])).unwrap();
+    out.insert("slice".into(), body(ctx, got).into());
+    g.check("/expected/merged", Value::Object(out));
 }
 
 /// The general profile's complexity lens — the engine's prompt, then what its findings carry here —,

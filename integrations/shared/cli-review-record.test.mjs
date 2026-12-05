@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
+import { engineArgsOf, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 
 /** The first line under an answer's `## Verdict` heading, null when it has none. @param {unknown} report */
 const verdictLine = report => /^## Verdict[ \t]*\n+[ \t]*(\S.*)$/m.exec(String(report ?? ''))?.[1]?.trim() ?? null
@@ -104,13 +104,6 @@ test('the answer opens with a verdict block the report readers parse, naming why
   assert.equal(verdictLine(some.engine.report), `⚠️ ${partial}`)
 })
 
-test("the caller's depth reaches `craft review start`; without one the binary's default stands", async () => {
-  const light = await cliRun({ args: { depth: 'light' } })
-  assert.match(startOf(light.engine), /review start --cwd '[^']+' --depth light --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
-  const none = await cliRun()
-  assert.doesNotMatch(startOf(none.engine), /--depth/)
-})
-
 test('a binary its fetch or its root check never got files nothing, whatever stopped it, and says so (realm @nick/craft, node #551)', async () => {
   const limited = await runEngine('review', { args: {}, script: { 'step:resolve': { limit: "You've hit your weekly limit" } } })
   const root = await runEngine('review', {
@@ -165,95 +158,30 @@ test('a finished run whose binary reported no filing says its record is missing,
   assert.match(run.report, /- the run record — the craft binary reported no telemetry write/)
 })
 
-test('fresh, delta and fullEvery reach `craft review start`; the binary picks the round to build on; a bad one runs nothing', async () => {
-  const chained = await cliRun({ args: { fresh: true, fullEvery: 0 } })
-  assert.match(startOf(chained.engine), /review start --cwd '[^']+' --fresh --full-every 0 --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
-  // addressing-findings' re-review of the fix commits says it is a delta, so the binary never approves it.
-  const delta = await cliRun({ args: { fresh: true, fullEvery: 0, delta: true } })
-  assert.match(startOf(delta.engine), /review start --cwd '[^']+' --fresh --delta --full-every 0 --record-root/m)
-  // addressing-findings' re-review, chained or fresh, runs light: the depth reaches the binary beside the round flags.
-  const lightRound = await cliRun({ args: { fullEvery: 0, depth: 'light' } })
-  assert.match(startOf(lightRound.engine), /review start --cwd '[^']+' --depth light --full-every 0 --record-root/m)
-  const lightDelta = await cliRun({ args: { fresh: true, fullEvery: 0, delta: true, depth: 'light', extraLenses: [] } })
-  assert.match(startOf(lightDelta.engine), /review start --cwd '[^']+' --depth light --fresh --delta --full-every 0 --extra-lenses 'off' --record-root/m)
-  const plain = await cliRun()
-  assert.doesNotMatch(startOf(plain.engine), /--fresh|--delta|--full-every/)
-  for (const bad of [{ fullEvery: -1 }, { fullEvery: 'often' }, { fresh: 'yes' }, { delta: 'yes' }]) {
-    const run = await runEngine('review', { args: { craftBin: '/opt/craft', ...bad }, script: {} })
-    assert.match(run.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: (fullEvery|fresh|delta)=.* Nothing ran\.$/m, run.report)
-    assert.deepEqual(run.calls, [])
-  }
-})
-
-test("strict and the launcher's priorDecisions reach `craft review start`, the list on its stdin", async () => {
+test("every review option reaches the binary in the engine's arguments as given; the start carries none of them as a flag", async () => {
   const rejected = [{ kind: 'decision', title: "it's fine", body: 'line one\nline two', scope: 'src', commit: 'abc1234' }]
-  const memory = { source: 'none', count: 0, why: 'no memory configured (backend none)', backend: 'none', passed: 1, added: 1 }
-  const run = await cliRun({ args: { strict: true, priorDecisions: rejected }, over: { memory, strict: true } })
-  const prompt = startOf(run.engine)
-  assert.match(
-    prompt,
-    /review start --cwd '[^']+' --strict --record-root '\/opt\/plugin' --record '[^']+' --paged --prior-decisions - <<'CRAFT_PRIOR_DECISIONS'\n.*\nCRAFT_PRIOR_DECISIONS$/m,
-  )
-  assert.deepEqual(JSON.parse(String(/<<'CRAFT_PRIOR_DECISIONS'\n(.*)\n/.exec(prompt)?.[1])), rejected, 'the list reaches the binary whole, one line of JSON')
-  const plain = await cliRun()
-  assert.doesNotMatch(startOf(plain.engine), /--strict|--prior-decisions/)
-  const bad = await runEngine('review', {
-    args: { craftBin: '/opt/craft', strict: 'yes' },
-    script: {},
-  })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: strict="yes" is not true or false\. Nothing ran\.$/m, bad.report)
-})
-
-test('allLenses reaches `craft review start` as --all-lenses only when true; anything but a boolean is refused', async () => {
-  const on = await cliRun({ args: { allLenses: true } })
-  assert.match(startOf(on.engine), /review start --cwd '[^']+' --all-lenses --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
-  const off = await cliRun({ args: { allLenses: false } })
-  assert.doesNotMatch(startOf(off.engine), /--all-lenses/)
-  const bad = await runEngine('review', {
-    args: { craftBin: '/opt/craft', allLenses: 'yes' },
-    script: {},
-  })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: allLenses="yes" is not true or false\. Nothing ran\.$/m, bad.report)
-})
-
-test('unitScope reaches `craft review start` as --unit-scope only when true; anything but a boolean is refused', async () => {
-  const on = await cliRun({ args: { unitScope: true } })
-  assert.match(startOf(on.engine), /review start --cwd '[^']+' --unit-scope --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
-  const off = await cliRun({ args: { unitScope: false } })
-  assert.doesNotMatch(startOf(off.engine), /--unit-scope/)
-  const bad = await runEngine('review', {
-    args: { craftBin: '/opt/craft', unitScope: 'yes' },
-    script: {},
-  })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: unitScope="yes" is not true or false\. Nothing ran\.$/m, bad.report)
-})
-
-test('extraLenses reaches `craft review start` as --extra-lenses: a list joined, false or [] as off, absent as nothing', async () => {
-  const named = await cliRun({ args: { extraLenses: ['reviewer', "it's"] } })
-  assert.match(startOf(named.engine), /review start --cwd '[^']+' --extra-lenses 'reviewer,it'\\''s' --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
-  for (const off of [false, []]) {
-    const run = await cliRun({ args: { extraLenses: off } })
-    assert.match(startOf(run.engine), /review start --cwd '[^']+' --extra-lenses 'off' --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
+  const args = {
+    fresh: true,
+    delta: true,
+    fullEvery: 0,
+    depth: 'light',
+    strict: true,
+    allLenses: true,
+    unitScope: true,
+    gate: false,
+    extraLenses: ['reviewer', "it's"],
+    priorDecisions: rejected,
   }
-  const plain = await cliRun()
-  assert.doesNotMatch(startOf(plain.engine), /--extra-lenses/, 'absent: the binary decides, discovering on a light pass')
-  const bad = await runEngine('review', {
-    args: { craftBin: '/opt/craft', extraLenses: { a: 1 } },
-    script: {},
-  })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: extraLenses=\{"a":1\} is not a list of agent names\. Nothing ran\.$/m, bad.report)
+  const run = await cliRun({ args })
+  assert.deepEqual(engineArgsOf(run.engine, 'step:start'), { repo: run.repo, craftBin: '/opt/craft', ...args }, 'the arguments whole, one line of JSON')
+  assert.match(
+    startOf(run.engine),
+    /review start --record-root '\/opt\/plugin' --record '[^']+' --paged --engine-args - <<'CRAFT_ENGINE_ARGS'\n.*\nCRAFT_ENGINE_ARGS$/m,
+  )
+  assert.doesNotMatch(startOf(run.engine), /--(cwd|fresh|delta|full-every|depth|strict|all-lenses|unit-scope|no-gate|extra-lenses|prior-decisions) /)
 })
 
-test('gate=false starts the binary with --no-gate, so no tool builds the branch; any other value is refused', async () => {
-  const off = await cliRun({ args: { gate: false } })
-  assert.match(startOf(off.engine), /review start --cwd '[^']+' --no-gate --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
-  const on = await cliRun({ args: { gate: true } })
-  assert.doesNotMatch(startOf(on.engine), /--no-gate/)
-  const bad = await runEngine('review', { args: { craftBin: '/opt/craft', gate: 'off' }, script: {} })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: gate="off" is not true or false\. Nothing ran\.$/m, bad.report)
-})
-
-test('comment reaches `craft review start` as --comment, and the answer says what landed', async () => {
+test('a run started with comment=true answers with what landed on the PR', async () => {
   const key = { file: 'src/lib.rs', symbol: 'fn f', ruleId: '', title: 'f returns 1 where 0 is claimed' }
   const sorting = {
     defect: 1,
@@ -275,19 +203,12 @@ test('comment reaches `craft review start` as --comment, and the answer says wha
     error: 'gh pr view failed: HTTP 401',
   }
   const run = await cliRun({ args: { comment: true }, over: { sorting, memoryContradictions, prComments } })
-  assert.match(startOf(run.engine), /review start --cwd '[^']+' --comment --record-root '\/opt\/plugin' --record '[^']+' --paged$/m)
   assert.match(
     run.engine.report,
     /\n\n⚠️ PR comments: 0 of 1 defect\(s\) posted, 0 already on the PR — gh pr view failed: HTTP 401\.\n\nDoubtful: 1 finding\(s\) held back from the PR/,
   )
   const plain = await cliRun()
-  assert.doesNotMatch(startOf(plain.engine), /--comment/)
   assert.doesNotMatch(plain.engine.report, /PR comments|Doubtful/)
-  const bad = await runEngine('review', {
-    args: { craftBin: '/opt/craft', comment: 'yes' },
-    script: {},
-  })
-  assert.match(bad.report, /^## Verdict\n\n⚠️ INCOMPLETE — review: comment="yes" is not true or false\. Nothing ran\.$/m, bad.report)
 })
 
 // A submit whose output the driver could not read may still have finished the run and filed its record

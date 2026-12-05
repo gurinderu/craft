@@ -8,8 +8,23 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { filedUnfinished, runEngine } from './engine-harness.mjs'
-import { FILED, LENS_LABEL, RESOLVED, command, done, endedStatus, goingStatus, heldStatus, lens, logged, pending, ran, writes } from './audit-engine-script.mjs'
+import { engineArgsOf, filedUnfinished, runEngine } from './engine-harness.mjs'
+import {
+  FILED,
+  LENS_LABEL,
+  RESOLVED,
+  command,
+  done,
+  endedStatus,
+  goingStatus,
+  heldStatus,
+  issued,
+  lens,
+  logged,
+  pending,
+  ran,
+  writes,
+} from './audit-engine-script.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -36,7 +51,8 @@ const lostAfterLens = (submit, status, more = {}) =>
 
 test('run= resumes the run with the binary’s submit --resume, never a start', async () => {
   const run = await runEngine('audit', { args: { run: '/r/run-1', repo: '/work/repo' }, script: { 'step:resolve': RESOLVED, 'step:resume': done('/r/run-1') } })
-  assert.equal(command(run, 'step:resume'), "/b/craft audit submit --run '/r/run-1' --resume --craft-root '/p/craft'")
+  assert.equal(issued(run, 'step:resume'), "/b/craft audit submit --run '/r/run-1' --resume --craft-root '/p/craft'")
+  assert.deepEqual(engineArgsOf(run, 'step:resume'), { run: '/r/run-1', repo: '/work/repo' })
   assert.ok(!run.calls.some(c => c.label === 'step:start'))
   assert.match(run.report, /^## Audit\n\nVerdict: Warning/)
 })
@@ -52,7 +68,7 @@ for (const [name, args, script, tail] of /** @type {[string, Record<string, unkn
 ]))
   test(`a resume names the plugin root the prompts read the skills under, not the one its start froze — ${name}`, async () => {
     const run = await runEngine('audit', { args: { run: '/r/run-1', repo: '/work/repo', ...args }, script: { ...script, 'step:resume': done('/r/run-1') } })
-    assert.equal(command(run, 'step:resume'), `/b/craft audit submit --run '/r/run-1' --resume${tail}`)
+    assert.equal(issued(run, 'step:resume'), `/b/craft audit submit --run '/r/run-1' --resume${tail}`)
   })
 
 test('a run the binary stopped on the usage limit says how to resume it and is filed by no one here', async () => {

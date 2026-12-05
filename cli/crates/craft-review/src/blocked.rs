@@ -8,7 +8,6 @@
 //! never "looked with a simpler tool" — an answer with empty findings and `couldNotLook` false,
 //! null or absent stays a clean one.
 
-use craft_store::js::JsStr;
 use serde_json::Value;
 
 use crate::content::{self, ContentError};
@@ -25,21 +24,16 @@ const WHAT: &str = "what";
 /// The reason of an agent that said it could not look without saying what failed.
 const UNSAID: &str = "the agent said it could not look";
 
-/// Why the agent of `answer` could not look, one line; `None` when it did not say so (the flag
-/// anything but `true`: false, null, absent, or the field not an object).
+/// Why the agent of `answer` could not look, one plain line ([`crate::plain::line`]): a JSON
+/// string decodes to real escape sequences, which never reach a log or a report. `None` when it
+/// did not say so (the flag anything but `true`: false, null, absent, or the field not an object).
 #[must_use]
 pub fn reason(answer: &Value) -> Option<String> {
     let said = answer.get(FIELD)?;
     if said.get(COULD_NOT_LOOK) != Some(&Value::Bool(true)) {
         return None;
     }
-    let line = said
-        .get(WHAT)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .js_split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let line = crate::plain::line(said.get(WHAT).and_then(Value::as_str).unwrap_or_default());
     Some(if line.is_empty() {
         UNSAID.to_owned()
     } else {
@@ -94,7 +88,11 @@ mod tests {
             &json!({"findings": [], "blocked": {"couldNotLook": true, "what": "  bwrap:\n Operation not permitted "}}),
         );
         assert_eq!(r.as_deref(), Some("bwrap: Operation not permitted"));
-        for what in [json!(null), json!("  ")] {
+        let r = reason(
+            &json!({"blocked": {"couldNotLook": true, "what": "\u{1b}]0;pwned\u{7}no \u{1b}[31mcargo\u{1b}[0m\u{1b}[2J"}}),
+        );
+        assert_eq!(r.as_deref(), Some("no cargo"));
+        for what in [json!(null), json!("  "), json!("\u{1b}[2J\u{7}")] {
             let r = reason(&json!({"blocked": {"couldNotLook": true, "what": what}}));
             assert_eq!(r.as_deref(), Some(UNSAID), "{what}");
         }

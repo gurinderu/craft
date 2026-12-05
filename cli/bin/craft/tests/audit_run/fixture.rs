@@ -53,7 +53,29 @@ impl Bench {
             .join("../../..")
             .canonicalize()
             .unwrap();
-        let mut c = Command::new(env!("CARGO_BIN_EXE_craft"));
+        let mut c = self.command_at(Path::new(env!("CARGO_BIN_EXE_craft")), backend, mode);
+        c.arg("--craft-root").arg(root);
+        c
+    }
+
+    /// The environment of every run by the executable `exe`: no plugin root named.
+    pub fn env(&self, c: &mut Command, mode: &str) {
+        c.env("HOME", self.path("home"))
+            .env("USERPROFILE", self.path("home"))
+            .env("FIXTURE", self.0.path())
+            .env("RUN_DIR", self.path("run"))
+            .env("MODE", mode)
+            // No code graph is asked unless a test puts one in place.
+            .env("CRAFT_CODE_GRAPH", "")
+            .env_remove("CRAFT_RUNS_DIR")
+            .env_remove("CRAFT_ROOT")
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .current_dir(self.path("caller"));
+    }
+
+    /// `craft audit run` by the executable `exe`, naming no plugin root.
+    pub fn command_at(&self, exe: &Path, backend: &str, mode: &str) -> Command {
+        let mut c = Command::new(exe);
         c.args([
             "audit",
             "run",
@@ -65,31 +87,23 @@ impl Bench {
             "1",
         ])
         .arg("--host-bin")
-        .arg(self.path("host"))
-        .arg("--craft-root")
-        .arg(root)
-        .env("HOME", self.path("home"))
-        .env("USERPROFILE", self.path("home"))
-        .env("FIXTURE", self.0.path())
-        .env("RUN_DIR", self.path("run"))
-        .env("MODE", mode)
-        // No code graph is asked unless a test puts one in place.
-        .env("CRAFT_CODE_GRAPH", "")
-        .env_remove("CRAFT_RUNS_DIR")
-        .env_remove("CRAFT_ROOT")
-        .current_dir(self.path("caller"));
+        .arg(self.path("host"));
+        self.env(&mut c, mode);
+        c
+    }
+
+    /// `craft audit run` over this bench's repository, a new run.
+    pub fn new_run(&self, backend: &str, mode: &str) -> Command {
+        let mut c = self.command(backend, mode);
+        c.arg("--cwd")
+            .arg(self.path("repo"))
+            .arg("--run-dir")
+            .arg(self.path("run"));
         c
     }
 
     pub fn start_with(&self, backend: &str, mode: &str, extra: &[&str]) -> Output {
-        self.command(backend, mode)
-            .arg("--cwd")
-            .arg(self.path("repo"))
-            .arg("--run-dir")
-            .arg(self.path("run"))
-            .args(extra)
-            .output()
-            .unwrap()
+        self.new_run(backend, mode).args(extra).output().unwrap()
     }
 
     pub fn start(&self, backend: &str, mode: &str) -> Output {
@@ -118,11 +132,13 @@ impl Bench {
         no_event("stdout", &String::from_utf8_lossy(&out.stdout));
     }
 
-    /// The resume hint the answer gives for the bench's run on `backend`.
+    /// The resume hint the answer gives for the bench's run on `backend`, with the flags the bench
+    /// gives that a resume reads from its arguments alone (realm @nick/craft, node #855).
     pub fn hint(&self, backend: &str) -> String {
         format!(
-            "`craft audit run --backend {backend} --run '{}'`",
-            self.path("run").display()
+            "`craft audit run --backend {backend} --run '{}' --host-bin '{}' --concurrency '1'`",
+            self.path("run").display(),
+            self.path("host").display()
         )
     }
 

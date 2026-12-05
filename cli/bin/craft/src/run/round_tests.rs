@@ -114,6 +114,31 @@ fn refused_tool_uses_past_ten_are_one_note() {
     );
 }
 
+/// A task that answered it could not look gave an answer: its reason is said apart from what the
+/// tasks with no answer last wrote, as the dimension rust-security of a consumer's audit answered
+/// beside rust-contracts, which gave none (realm @nick/craft, node #858).
+#[test]
+fn a_task_that_could_not_look_is_not_one_that_gave_no_answer() {
+    let tasks = vec![task("security"), task("contracts")];
+    let why = "none of this dimension's tools ran: cargo-audit not installed";
+    let outcomes: BTreeMap<usize, Outcome> = [
+        (0, Outcome::Blocked(why.into())),
+        (
+            1,
+            Outcome::Unanswered {
+                why: "OpenCode gave no answer: …".into(),
+                said: Some("Then I'll carry out the brief as written.".into()),
+                wrote: None,
+            },
+        ),
+    ]
+    .into_iter()
+    .collect();
+    let r = gather(&tasks, &outcomes, Vec::new(), "OpenCode", &|_| {});
+    assert_eq!(r.errors, ["Then I'll carry out the brief as written."]);
+    assert_eq!(r.blocked, [why]);
+}
+
 /// A task whose agent wrote nothing tells the binary nothing, so the stop keeps its guess rather
 /// than naming craft's own words (realm @nick/craft, node #666).
 #[test]

@@ -262,7 +262,7 @@ fn an_engine_no_run_matches_is_refused_naming_the_stores_engines() {
         "{err}"
     );
     assert!(
-        err.contains("- claude-code 1.0.0 r4\n- claude-code 2.0.0 r5"),
+        err.contains("\n  - claude-code 1.0.0 r4\n  - claude-code 2.0.0 r5"),
         "{err}"
     );
     assert!(

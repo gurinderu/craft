@@ -589,3 +589,21 @@ function closingQuote(line, start) {
   const end = line.indexOf("'", start + 1)
   return end < 0 ? line.length : end
 }
+
+// The engine's arguments a service step handed the binary on its stdin (integrations/shared/cli-step-args.mjs): the one
+// line of JSON between the heredoc's markers, parsed; null when the step's prompt hands none.
+/** @param {{ calls: Call[] }} run @param {string} label @returns {unknown} */
+export function engineArgsOf({ calls }, label) {
+  const prompt = calls.find(c => c.label === label)?.prompt ?? ''
+  const json = /--engine-args - <<'CRAFT_ENGINE_ARGS'\n(.*)\nCRAFT_ENGINE_ARGS\n/.exec(prompt)?.[1]
+  return json === undefined ? null : JSON.parse(json)
+}
+
+// The binary's refusal of the engine's arguments (cli/bin/craft/src/engine_args.rs), as a service step returns it: each
+// `[why, class]` printed on stdout, the reasons on stderr, exit 2.
+/** @param {Array<[string, string]>} refused */
+export const binaryRefusal = refused => ({
+  exitCode: 2,
+  stdout: JSON.stringify({ refused: refused.map(([why, cls]) => ({ why, class: cls })) }),
+  stderr: `craft: ${refused.map(([why]) => why).join(' ')}`,
+})

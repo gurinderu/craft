@@ -7,6 +7,9 @@
 //! profiles of a run share each round and the pool. A finding is new when no pooled finding has
 //! its key (file, line and title); a lens dispatch that dies, in any round, is a hole the verdict
 //! reads as INCOMPLETE.
+//!
+//! The dispatches different profiles make of one lens over one part of the change are one task, one
+//! check ([`merge`]; realm @nick/craft, node #845).
 
 use craft_store::js::JsStr;
 use std::collections::{BTreeMap, BTreeSet};
@@ -122,6 +125,20 @@ fn lens_key(profile: &str, lens: &str) -> String {
     format!("{profile}:{lens}")
 }
 
+/// One planned dispatch of a lens: of `profile`'s `plan`, over what it reads of its part (`own`), or
+/// over the `i`-th of its slices.
+#[derive(Debug, Clone)]
+pub(crate) struct Dispatch<'a> {
+    pub profile: &'a Profile,
+    pub plan: &'a Plan,
+    pub lens: &'a str,
+    pub own: Vec<String>,
+    pub slice: Option<(usize, Slice)>,
+}
+
+/// One part of a round: a profile with its plan, the files of its part and its slices.
+pub type Part<'a> = ((&'a Profile, &'a Plan), &'a [String], &'a [Slice]);
+
 /// One task per planned lens of `profile` for `round`, over what it reads of the part `files`
 /// ([`Profile::reads`]), told what the pool holds; a sliceable lens once per slice of `slices`
 /// ([`with_data`]). Later rounds send only what [`Rounds::sends`] allows (realm @nick/craft, node
@@ -136,8 +153,38 @@ pub fn tasks(
     slices: &[Slice],
     rounds: &Rounds,
 ) -> Result<Vec<Task>, ContentError> {
-    let (profile, plan) = at;
+    round_tasks(ctx, &[(at, files, slices)], rounds)
+}
+
+/// The round's tasks over every one of `parts`, each part's dispatches as [`tasks`] plans them; the
+/// dispatches different profiles make of one lens over one part of the change are one check, one
+/// task (realm @nick/craft, node #845; [`merge`]).
+///
+/// # Errors
+/// As [`tasks`].
+pub fn round_tasks(
+    ctx: &PromptContext,
+    parts: &[Part<'_>],
+    rounds: &Rounds,
+) -> Result<Vec<Task>, ContentError> {
     let prior = prompts::prior_found_summary(&rounds.pool);
+    let all: Vec<Dispatch<'_>> = parts
+        .iter()
+        .flat_map(|(at, files, slices)| dispatches(*at, files, slices, rounds))
+        .collect();
+    merge::checks(all)
+        .iter()
+        .map(|check| lens_task(ctx, check, rounds.round, &prior))
+        .collect()
+}
+
+/// What [`tasks`] dispatches of one part, before it is rendered.
+fn dispatches<'a>(
+    (profile, plan): (&'a Profile, &'a Plan),
+    files: &[String],
+    slices: &[Slice],
+    rounds: &Rounds,
+) -> Vec<Dispatch<'a>> {
     let mut out = Vec::new();
     for lens in &plan.lenses {
         // A lens that judges the change as a whole (`WHOLE_DIFF_LENSES` in integrations/shared/lens-scope.mjs, the
@@ -151,30 +198,29 @@ pub fn tasks(
             continue;
         }
         let own = profile.reads(lens, files);
-        let pathspec = ctx.pathspec(profile, &own);
-        let at = LensIn {
-            profile,
-            lens,
-            plan,
-            pathspec: &pathspec,
-            prior: &prior,
-        };
         let again = |slice: Option<&Slice>| {
             rounds.sends(profile, lens, &dispatch_key(&profile.id, lens, slice))
         };
+        let at = |slice| Dispatch {
+            profile,
+            plan,
+            lens,
+            own: own.clone(),
+            slice,
+        };
         if slices.is_empty() || whole {
             if again(None) {
-                out.push(lens_task(ctx, &at, rounds.round, None)?);
+                out.push(at(None));
             }
             continue;
         }
-        for (i, slice) in &with_data(profile, &own, slices) {
-            if again(Some(slice)) {
-                out.push(lens_task(ctx, &at, rounds.round, Some((*i, slice)))?);
+        for (i, slice) in with_data(profile, &own, slices) {
+            if again(Some(&slice)) {
+                out.push(at(Some((i, slice))));
             }
         }
     }
-    Ok(out)
+    out
 }
 
 /// The key of the dispatch over a sliced part's data.
@@ -218,52 +264,88 @@ pub(crate) fn answer_schema(
     units: bool,
 ) -> Result<Value, ContentError> {
     if profile.metrics_only(lens) {
-        crate::complexity::findings_schema()
-    } else if units {
-        content::schema("unit-findings")
-    } else {
-        content::schema("findings")
+        return crate::complexity::findings_schema();
     }
+    let schema = content::schema(if units { "unit-findings" } else { "findings" })?;
+    // A lens handed the memory's records says what it set aside, [] for nothing (realm
+    // @nick/craft, node #874); the negative-space lens is handed none.
+    Ok(if lens == "negative-space" {
+        schema
+    } else {
+        crate::memory::requiring_set_aside(schema)
+    })
 }
 
-/// One lens dispatch: over its profile's whole part, or over the `i`-th slice.
+/// One check's task: its dispatches, one or more profiles' of one lens over one part, as one
+/// agent on the strongest of their models and on their lens agent when they share one.
 fn lens_task(
     ctx: &PromptContext,
-    at: &LensIn<'_>,
+    check: &[Dispatch<'_>],
     round: u32,
-    slice: Option<(usize, &Slice)>,
+    prior: &str,
 ) -> Result<Task, ContentError> {
-    let (profile, lens) = (at.profile, at.lens);
-    let spec = profile.lens(lens);
-    let model = spec.map_or(Model::Opus, |l| l.model);
-    let units = slice.is_some_and(|(_, s)| !s.units.is_empty());
+    let first = check
+        .first()
+        .ok_or_else(|| ContentError::UnknownFile("a check of no lens".into()))?;
+    let (profile, lens) = (first.profile, first.lens);
+    let pathspecs: Vec<String> = check
+        .iter()
+        .map(|d| ctx.pathspec(d.profile, &d.own))
+        .collect();
+    let members: Vec<LensIn<'_>> = check
+        .iter()
+        .zip(&pathspecs)
+        .map(|(d, pathspec)| LensIn {
+            profile: d.profile,
+            lens,
+            plan: d.plan,
+            pathspec,
+            prior,
+        })
+        .collect();
+    let slices: Option<Vec<&Slice>> = first.slice.as_ref().map(|_| {
+        check
+            .iter()
+            .filter_map(|d| d.slice.as_ref().map(|(_, s)| s))
+            .collect()
+    });
+    let units = first
+        .slice
+        .as_ref()
+        .is_some_and(|(_, s)| !s.units.is_empty());
     let schema = answer_schema(profile, lens, units)?;
-    let (id, label, prompt) = match slice {
-        None => (String::new(), String::new(), prompts::lens_prompt(ctx, at)?),
-        Some((i, s)) => (
-            format!("-s{i}"),
-            format!(" {}", s.key),
-            prompts::slice_lens_prompt(ctx, at, s)?,
-        ),
+    let model = merge::strongest(
+        check
+            .iter()
+            .map(|d| d.profile.lens(lens).map_or(Model::Opus, |l| l.model)),
+    );
+    let (id, label) = match &first.slice {
+        None => (String::new(), String::new()),
+        Some((i, s)) => (format!("-s{i}"), format!(" {}", s.key)),
     };
+    let names: Vec<&str> = check.iter().map(|d| d.profile.id.as_str()).collect();
+    let shown = prompts::merged_memory_shown(ctx, &members, slices.as_deref())?;
     let mut task = Task::new(
         format!("lens-{}-{lens}-r{round}{id}", profile.id),
-        format!("lens:{}:{lens} r{round}{label}", profile.id),
-        prompt,
+        format!("lens:{}:{lens} r{round}{label}", names.join("+")),
+        prompts::merged_lens_prompt(ctx, &members, slices.as_deref())?,
         model,
         schema,
         TaskKind::Lens {
             profile: profile.id.clone(),
             lens: lens.to_owned(),
             round,
-            slice: slice.map(|(_, s)| s.key.clone()),
+            slice: first.slice.as_ref().map(|(_, s)| s.key.clone()),
+            with: names.iter().skip(1).map(|&n| n.to_owned()).collect(),
         },
     );
     // Only the lenses name the profile's agent, and not a metrics lens, which judges from the
     // numbers in its prompt alone; the scout, the dedup and the verifiers name none, and each host
-    // picks the agent for those.
-    task.agent_type = profile.agent_of(lens);
+    // picks the agent for those. A check over profiles that name different agents runs on the
+    // host's.
+    task.agent_type = merge::shared_agent(check.iter().map(|d| d.profile.agent_of(lens)));
     task.marks.consumers = crate::validate::listed(&task.prompt, &ctx.consumers);
+    task.marks.memory_shown = shown;
     Ok(task)
 }
 
@@ -308,8 +390,12 @@ fn pooled(found: &Value, profile: &str, lens: &str, round: u32) -> Value {
 
 impl Rounds {
     /// Takes the answers of a round's lens tasks into the pool; returns how many new findings
-    /// each profile that dispatched a lens added (none: that profile's loop is dry).
-    pub fn absorb(&mut self, tasks: &[Task]) -> BTreeMap<String, usize> {
+    /// each profile that dispatched a lens added (none: that profile's loop is dry). A finding of a
+    /// check that carries several profiles' dispatches is the one of theirs `owners` names for its
+    /// file ([`Owners::of`]) — its lens and profile, the dispatch sent again when it was new (realm
+    /// @nick/craft, node #845). Every dispatch the check carries is recorded as sent, answered or a
+    /// hole.
+    pub fn absorb(&mut self, tasks: &[Task], owners: &Owners) -> BTreeMap<String, usize> {
         let mut fresh: Vec<Value> = Vec::new();
         let mut added: BTreeMap<String, usize> = BTreeMap::new();
         let before: BTreeSet<String> = self.pool.iter().map(key).collect();
@@ -317,22 +403,29 @@ impl Rounds {
         let (mut returned, mut raw) = (0, 0);
         for t in tasks {
             let TaskKind::Lens {
-                profile,
-                lens,
-                round,
-                slice,
+                lens, round, slice, ..
             } = &t.kind
             else {
                 continue;
             };
-            added.entry(profile.clone()).or_insert(0);
-            let mut k = lens_key(profile, lens);
-            if let Some(s) = slice {
-                k = format!("{k}{SLICE_SEP}{s}");
+            let Some((_, members)) = t.kind.lens_members() else {
+                continue;
+            };
+            let keys: Vec<String> = members
+                .iter()
+                .map(|p| {
+                    let k = lens_key(p, lens);
+                    slice
+                        .as_ref()
+                        .map_or(k.clone(), |s| format!("{k}{SLICE_SEP}{s}"))
+                })
+                .collect();
+            for p in &members {
+                added.entry((*p).to_owned()).or_insert(0);
             }
-            let answer = self.answered(t, &k);
-            if answer.is_some_and(|a| rerun::found_new(a, &before)) && !again.contains(&k) {
-                again.push(k.clone());
+            let mut answer = None;
+            for k in &keys {
+                answer = self.answered(t, k);
             }
             self.note_lines(t, answer.is_some());
             let Some(answer) = answer else {
@@ -342,6 +435,16 @@ impl Rounds {
             let found = answer.get("findings").and_then(Value::as_array);
             for f in found.into_iter().flatten() {
                 raw += 1;
+                let file = f.get("file").and_then(Value::as_str).unwrap_or("");
+                let Some((profile, k)) = owners
+                    .of(file, &members)
+                    .and_then(|i| Some((*members.get(i)?, keys.get(i)?)))
+                else {
+                    continue;
+                };
+                if !before.contains(&key(f)) && !again.contains(k) {
+                    again.push(k.clone());
+                }
                 let f = pooled(f, profile, lens, *round);
                 let at = key(&f);
                 if let Some(g) = self
@@ -353,7 +456,7 @@ impl Rounds {
                     note_exact_copy(g, &f);
                 } else {
                     fresh.push(f);
-                    *added.entry(profile.clone()).or_insert(0) += 1;
+                    *added.entry(profile.to_owned()).or_insert(0) += 1;
                 }
             }
         }
@@ -504,6 +607,10 @@ impl Rounds {
 }
 
 mod budget;
+mod merge;
+pub(crate) use merge::{declared_by, shared_agent, strongest};
+mod owners;
+pub use owners::Owners;
 #[cfg(test)]
 mod budget_tests;
 mod rerun;

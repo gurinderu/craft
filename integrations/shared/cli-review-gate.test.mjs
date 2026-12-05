@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { runEngine } from './engine-harness.mjs'
+import { binaryRefusal, engineArgsOf, filedUnfinished, runEngine } from './engine-harness.mjs'
 import { gateAnswer } from './cli-review-gate.mjs'
 import { finishedAnswer } from './cli-review-verdict.mjs'
 import { finishedStep } from './cli-review-step.mjs'
@@ -87,21 +87,32 @@ test('the engine runs the gate alone: one service step, `craft review gate`, no 
   )
   assert.match(
     run.calls[0]?.prompt ?? '',
-    /^Run exactly this one command, in one Bash call with a timeout of 420000 ms \(it builds and lints the branch for the mechanical gate\):\n\n\/opt\/craft review gate --cwd \. --base 'main'$/m,
+    /^Run exactly this one command, in one Bash call with a timeout of 420000 ms \(it builds and lints the branch for the mechanical gate\), the line between the heredoc's markers copied character for character:\n\n\/opt\/craft review gate --engine-args - <<'CRAFT_ENGINE_ARGS'$/m,
+  )
+  assert.deepEqual(
+    engineArgsOf(run, 'step:gate'),
+    { gateOnly: true, base: 'main', craftBin: '/opt/craft', _via: 'parent-engine' },
+    'the binary reads the repository and base from them',
   )
   assert.match(run.report, new RegExp(`^## Verdict\\n\\n${RED.replace(/[().]/g, '\\$&')}`))
   const dead = await runEngine('review', { args: { gateOnly: true, craftBin: '/opt/craft' }, script: { 'step:gate': null } })
   assert.match(dead.report, /^## Verdict\n\n⚠️ INCOMPLETE — review's gate did not run: the service agent returned no command output/)
 })
 
-test('beside gateOnly only repo, base, craftBin, craftRoot and _via stand: any review option is refused, nothing run', async () => {
-  for (const extra of [{ path: 'crates/a' }, { gate: false }, { fresh: true }, { run: '/runs/x' }, { pr: 7 }]) {
-    const run = await runEngine('review', { args: { gateOnly: true, craftBin: '/opt/craft', ...extra }, script: { 'log-run': { ok: true } } })
-    assert.ok(!run.calls.some(c => c.label === 'step:gate'), JSON.stringify(extra))
-    assert.match(run.report, /beside gateOnly=true: the gate alone reads only the change against its base and runs no review\. Nothing ran\./)
-  }
-  const bad = await runEngine('review', { args: { gateOnly: 'yes', craftBin: '/opt/craft' }, script: { 'log-run': { ok: true } } })
-  assert.match(bad.report, /gateOnly="yes" is not true or false/)
+test('the gate alone the binary refused answers in its words and files the refusal through it, apart from any run', async () => {
+  const why = 'review cannot honour `path` beside gateOnly=true: the gate alone reads only the change against its base and runs no review. Nothing ran.'
+  const cls = 'an argument value review cannot use was refused, nothing ran'
+  const run = await runEngine('review', {
+    args: { gateOnly: true, craftBin: '/opt/craft', path: 'crates/a', repo: '/w' },
+    script: { 'step:gate': binaryRefusal([[why, cls]]), 'step:unfinished': { exitCode: 0, stdout: '{"filed":true,"lost":[]}', stderr: '' } },
+  })
+  assert.equal(run.report.split('\n')[2], `⚠️ INCOMPLETE — ${why}`)
+  assert.deepEqual(
+    run.calls.map(c => c.label),
+    ['step:gate', 'step:unfinished'],
+  )
+  const filed = filedUnfinished(run)
+  assert.deepEqual([filed?.['refused'], filed?.['cwd'], filed?.['run']], [cls, '/w', undefined])
 })
 
 test('a finished answer lists its degraded notes', () => {
@@ -118,33 +129,6 @@ test('a finished answer lists its degraded notes', () => {
     findings: [{ severity: 'Medium', file: 'src/a.rs', line: 4, title: 't', ruleId: '', tier: 'confirmed' }],
   })
   assert.ok(answer.includes(`Degraded section says how.\n- ${note}\n- ${odd}\n\n`))
-})
-
-test('gateFrom takes a kept gate: the start passes --gate-from and no --no-gate; beside gate=false or not absolute it is refused', async () => {
-  const run = await runEngine('review', {
-    args: { base: 'main', craftBin: '/opt/craft', path: 'crates/a', gateFrom: '/home/u/.craft/runs/cli/g', _via: 'parent-engine' },
-    script: {
-      'step:start': {
-        exitCode: 0,
-        stderr: '',
-        stdout: JSON.stringify({
-          run: '/runs/x',
-          done: true,
-          report: '/runs/x/report.md',
-          verdict: 'Approve',
-          filing: { runDir: '', rejoin: false, lost: [], record: 'filed' },
-        }),
-      },
-    },
-  })
-  const start = run.calls.find(c => c.label === 'step:start')?.prompt ?? ''
-  assert.match(start, / --gate-from '\/home\/u\/\.craft\/runs\/cli\/g' --path 'crates\/a'/)
-  assert.doesNotMatch(start, /--no-gate/)
-  const both = await runEngine('review', { args: { craftBin: '/opt/craft', gate: false, gateFrom: '/g' }, script: { 'log-run': { ok: true } } })
-  assert.match(both.report, /cannot honour `gateFrom` beside gate=false/)
-  assert.ok(!both.calls.some(c => c.label === 'step:start'))
-  const relative = await runEngine('review', { args: { craftBin: '/opt/craft', gateFrom: 'g' }, script: { 'log-run': { ok: true } } })
-  assert.match(relative.report, /gateFrom="g" is not an absolute path/)
 })
 
 test("a finished step's memory part rides in the answer verbatim, before the findings list", () => {

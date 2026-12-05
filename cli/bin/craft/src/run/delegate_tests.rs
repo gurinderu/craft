@@ -492,7 +492,7 @@ fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, Strin
     let sink = Sink::new(json);
     super::super::ready(
         &cli.run.host,
-        cli.run.start.craft_root.as_deref(),
+        (cli.run.start.craft_root.as_deref(), None),
         std::path::Path::new("/nowhere"),
         &sink,
     )

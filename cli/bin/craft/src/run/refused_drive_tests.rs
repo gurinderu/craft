@@ -73,11 +73,10 @@ async fn ends_stopped_filing_the_stop_again<L: Lifecycle>() {
         "{name}: how to resume it, in its own command: {}",
         a.text
     );
-    // Only the review's own hint names the binary's resume of a review.
-    let binary = format!("`craft review submit --run '{quoted}' --resume`");
-    assert_eq!(
-        a.text.contains(&binary),
-        name == "review",
+    // No kind's hint names the step protocol's submit: the run is resumed by the command that
+    // drives it (realm @nick/craft, node #856).
+    assert!(
+        !a.text.contains(&format!("craft {name} submit")),
         "{name}: the kind's own resume hint: {}",
         a.text
     );

@@ -15,11 +15,11 @@ import { recoveredOf } from './cli-step-recover.mjs'
 
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox */
 /** @typedef {import('./cli-step-read.mjs').KindPending} KindPending @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
-/** @typedef {import('./cli-step-read.mjs').KindOptions} KindOptions @typedef {import('./cli-step-read.mjs').Unread} Unread */
+/** @typedef {import('./cli-step-read.mjs').Unread} Unread */
 /** @typedef {import('./cli-step-noted.mjs').keptTasks} KeptTasks */
-/** @template {KindOptions} O @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<O, F>} StepKind */
+/** @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<F>} StepKind */
 /** @typedef {{ bin: string, root: string }} Where  the binary, and the plugin root its prompts name ('' the binary looks above itself) */
-/** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, why: import('./cli-review-stop.mjs').Why } | { unknown: string } | { unrecorded: string } | { argument: string }} Ending  unrecorded: the binary finished the run, but filing its record again handed out work instead — nothing filed */
+/** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, why: import('./cli-review-stop.mjs').Why } | { unknown: string } | { unrecorded: string } | { argument: Array<[string, string]> }} Ending  argument: what the binary refused, each with its class; unrecorded: the binary finished the run, but filing its record again handed out work instead — nothing filed */
 /** @typedef {{ seen: () => string, spent: () => number | null }} Watch  the usage limit the driver saw ('' none), and the output tokens it saw spent (null none) */
 
 // A submit may file the record, waiting at most 45 s on the store's index lock (cli/crates/craft-store/src/lock.rs):
@@ -35,8 +35,8 @@ export const failureOf = (kind, read) => (read.harness === undefined ? read.erro
 /**
  * The kind's part of the step rounds: its tasks dispatched, their answers submitted with what the host saw of them,
  * a lost step recovered by the binary's status.
- * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Sandbox} sb @param {Serve} serve @param {Where} where @param {string} runDir
+ * @template {KindFinished} F
+ * @param {StepKind<F>} k @param {Sandbox} sb @param {Serve} serve @param {Where} where @param {string} runDir
  * @param {{ tasks: ReturnType<KeptTasks>, limit: Watch }} with_
  * @returns {import('./cli-step-loop.mjs').Rounds<KindPending, F, Ending<F>>}
  */
@@ -72,8 +72,8 @@ export function roundsOf(k, sb, serve, where, runDir, { tasks, limit }) {
  * land — one whose refile handed out work instead stands unrecorded, nothing filed; one it did not stops where it stands, filed INCOMPLETE there — its cause the binary's, from what the driver saw
  * of the lost step —, to be resumed; a status it could not read, or a recovery that failed, leaves its completion
  * unknown; a recovery not read at all stops the run where it is, its record filed as a lost step's.
- * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {Serve} serve @param {Where} where @param {string} runDir @param {Unread} lostRead
+ * @template {KindFinished} F
+ * @param {StepKind<F>} k @param {Serve} serve @param {Where} where @param {string} runDir @param {Unread} lostRead
  * @param {Watch} limit
  * @returns {Promise<Ending<F>>}
  */
@@ -140,8 +140,8 @@ function failureIn(k, got, command, v) {
 
 /**
  * The ending of a run the binary ended — its step — or whose start a stop cut short during the gate; null for any other.
- * @template {KindOptions} O @template {KindFinished} F
- * @param {StepKind<O, F>} k @param {string} runDir @param {import('./cli-step-recover.mjs').Recovered} v @returns {Ending<F> | null}
+ * @template {KindFinished} F
+ * @param {StepKind<F>} k @param {string} runDir @param {import('./cli-step-recover.mjs').Recovered} v @returns {Ending<F> | null}
  */
 function endedAs(k, runDir, v) {
   if (v.ending === 'finished') {

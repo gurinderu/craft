@@ -18,7 +18,7 @@ use crate::profile::UnitWords;
 use crate::units::Slice;
 
 /// A slice's files as literal git pathspecs, each shell-quoted (`lensPathspec`).
-fn slice_pathspec(slice: &Slice) -> String {
+pub(super) fn slice_pathspec(slice: &Slice) -> String {
     slice
         .files
         .iter()
@@ -26,6 +26,35 @@ fn slice_pathspec(slice: &Slice) -> String {
         .map(|f| shq(&format!(":(literal){f}")))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The plan a slice's lens reads: a slice's lens judges its files, not the change's stated intent —
+/// the commit log stays with the whole-diff lenses (realm `@nick/craft`, node #625).
+pub(super) fn slice_plan(plan: &Plan) -> Plan {
+    Plan {
+        spec: String::new(),
+        ..plan.clone()
+    }
+}
+
+/// The YOUR SLICE block of the directory slice `slice` and its CONSUMERS block for the profile `at`
+/// names.
+pub(super) fn directory_blocks(
+    ctx: &PromptContext,
+    at: &LensIn<'_>,
+    slice: &Slice,
+) -> Result<(String, String), ContentError> {
+    let block = content::prompt(
+        "lens-slice",
+        &vars([
+            ("key", slice.key.clone()),
+            ("count", slice.files.len().to_string()),
+        ]),
+    )?;
+    let consumers = rust_only(at.profile, || {
+        crate::consumers::slice_block(&ctx.consumers, &slice.files)
+    })?;
+    Ok((block, consumers))
 }
 
 /// The head of a confined prompt, which overrides the agent's own context steps.
@@ -82,12 +111,7 @@ pub fn slice_lens_prompt(
     slice: &Slice,
 ) -> Result<String, ContentError> {
     let pathspec = slice_pathspec(slice);
-    // A slice's lens judges its files, not the change's stated intent: the commit log stays with
-    // the whole-diff lenses (realm `@nick/craft`, node #625).
-    let plan = Plan {
-        spec: String::new(),
-        ..at.plan.clone()
-    };
+    let plan = slice_plan(at.plan);
     let at = LensIn {
         pathspec: &pathspec,
         plan: &plan,
@@ -100,13 +124,7 @@ pub fn slice_lens_prompt(
         .as_ref()
         .filter(|_| !slice.units.is_empty())
     else {
-        let block = content::prompt(
-            "lens-slice",
-            &vars([("key", slice.key.clone()), ("count", count)]),
-        )?;
-        let consumers = rust_only(at.profile, || {
-            crate::consumers::slice_block(&ctx.consumers, &slice.files)
-        })?;
+        let (block, consumers) = directory_blocks(ctx, &at, slice)?;
         return lens_prompt_in(ctx, &at, block, Some(consumers));
     };
     let mut v = common_vars(ctx, &at, lens_spec(&at)?)?;

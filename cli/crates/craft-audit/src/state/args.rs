@@ -43,6 +43,10 @@ pub struct Args {
     /// node #513).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime: Option<String>,
+    /// The command that drives it when the binary does (`craft audit run`), which its resume lines
+    /// name; none, the step protocol's own (realm @nick/craft, node #856).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub driven: Option<craft_step::stop::Driven>,
     /// The launcher's records, read once before starting; an unreadable list is named, not fatal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prior_decisions: Option<Result<serde_json::Value, String>>,
@@ -51,4 +55,12 @@ pub struct Args {
     /// Why the launcher's recall was incomplete; meaningful only with `no_recall`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recall_degraded: Option<String>,
+}
+
+impl Args {
+    /// The command that resumes the audit in `dir`, as what drives it resumes it.
+    #[must_use]
+    pub fn resume(&self, dir: &std::path::Path) -> String {
+        craft_step::stop::resume_of("audit", dir, self.driven.as_ref())
+    }
 }

@@ -115,6 +115,10 @@ pub enum TaskKind {
         /// The key of the slice it judges under unit mode; `None`, its profile's whole part.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         slice: Option<String>,
+        /// The other profiles whose dispatch of the same lens over the same part this one task
+        /// carries, in their tracks' order (realm @nick/craft, node #845); empty, `profile`'s alone.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        with: Vec<String>,
     },
     /// The coordinator of `profile`'s units after the lens rounds (realm @nick/craft, #321).
     Seam {
@@ -164,6 +168,9 @@ pub enum TaskKind {
     CriticLens {
         profile: String,
         lens: String,
+        /// The other profiles whose critic admitted the same lens, carried by this one task.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        with: Vec<String>,
     },
     /// The consumer's own agent `agent`, run as an extra lens beside the first round.
     Extra {
@@ -353,6 +360,11 @@ pub struct RunState {
     /// Optional, so a state written before it reads as a run with nothing counted yet.
     #[serde(default)]
     pub telemetry: crate::telemetry::Tally,
+    /// The command that drives the run when the binary does (`craft review run`), which its stop's
+    /// resume line names; none, the step protocol's own (realm @nick/craft, node #856). Optional,
+    /// so a state written before it reads as a run the step protocol drives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driven: Option<craft_step::stop::Driven>,
     /// The stop `craft <kind> recover` ended the run on ([`craft_step::recovered`]): a plain
     /// submit is refused while it stands, and the next step that moves the run clears it. Its
     /// forms need no new format version ([`craft_step::recovered::Recovered`]).
@@ -371,6 +383,19 @@ impl RunState {
     #[must_use]
     pub fn plan_of(&self, profile: &str) -> Option<&Plan> {
         self.track(profile).and_then(|t| t.plan.as_ref())
+    }
+
+    /// Each path a track reads, by the profile of that track, read from the repository's top and
+    /// the directory the run started in:
+    /// whose a finding of one check over several profiles' parts is (realm @nick/craft, node #845).
+    #[must_use]
+    pub fn owners(&self) -> crate::rounds::Owners {
+        let by_path = self
+            .tracks
+            .iter()
+            .flat_map(|t| t.read_paths().into_iter().map(|f| (f, t.profile.clone())))
+            .collect();
+        crate::rounds::Owners::new(self.context.top(), &self.context.repo, by_path)
     }
 }
 

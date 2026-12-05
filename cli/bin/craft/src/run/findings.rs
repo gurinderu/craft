@@ -115,4 +115,19 @@ mod tests {
         );
         assert_eq!(list(&json!({})), "## Findings\n\nNone reported.");
     }
+
+    /// What a lens wrote of a finding — its file and title — and the file the held ones are in
+    /// reach the answer as one plain line each: no escape reaches the terminal (realm @nick/craft,
+    /// node #858).
+    #[test]
+    fn a_finding_is_listed_plain() {
+        let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J");
+        let s = json!({"findings": [
+            {"severity": "High", "file": esc("a.rs"), "line": 1, "title": esc("a\nbug"), "tier": "confirmed"},
+        ], "unverifiedLow": {"count": 1, "file": esc("/r/u.md")}});
+        assert_eq!(
+            list(&s),
+            "## Findings\n\n- [High] a.rs:1 — a bug (confirmed)\n1 Low or Info finding(s) no verifier checked are not listed: they are in /r/u.md."
+        );
+    }
 }

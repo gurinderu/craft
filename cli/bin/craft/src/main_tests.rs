@@ -75,3 +75,16 @@ async fn finish_reports_the_outcome_before_a_settle_that_panics() {
     let panic = joined.unwrap_err().into_panic();
     assert_eq!(panic.downcast_ref::<&str>(), Some(&"settle broke"));
 }
+
+/// A refused argument of any kind exits 2 and is printed to a driver; any other error is not one.
+#[test]
+fn an_argument_any_kind_refuses_is_a_refusal_and_nothing_else_is() {
+    use super::refuses_argument;
+    assert!(refuses_argument(&anyhow::Error::from(
+        craft_triage::TriageError::Refused("no source".into())
+    )));
+    assert!(refuses_argument(&anyhow::Error::from(
+        craft_audit::AuditError::Refused("no path".into())
+    )));
+    assert!(!refuses_argument(&anyhow::anyhow!("disk full")));
+}

@@ -16,16 +16,16 @@ use crate::steps::{default_run_dir, filing_root, given_answers, json_input, prin
 
 mod args;
 
-pub use args::{StartArgs, StatusArgs, SubmitArgs};
+pub use args::{StartArgs, StartCommand, StatusArgs, SubmitArgs};
 
 #[derive(Subcommand)]
 pub enum TriageCommand {
     /// Run the whole triage with a host's read-only agents and print its plan path and summary.
     Run(Box<crate::run::triage::RunArgs>),
     /// Open a triage: print the gatherers of the sources named.
-    Start(StartArgs),
+    Start(StartCommand),
     /// Hand in the answers to a triage's pending tasks and print what comes next.
-    Submit(SubmitArgs),
+    Submit(crate::engine_args::Resumed<SubmitArgs>),
     /// Print where a triage stands.
     Status(StatusArgs),
     /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
@@ -41,8 +41,23 @@ pub enum TriageCommand {
 pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
     match cmd {
         TriageCommand::Run(a) => crate::run::triage::run(*a).await,
-        TriageCommand::Start(a) => print(&crate::observed::planned(start(&a)?, true, Vec::new())),
-        TriageCommand::Submit(a) => print(&submit_observed(&a)?),
+        TriageCommand::Start(mut a) => {
+            let given = a.engine_args.is_some();
+            let taken = crate::engine_args::triage_start(&mut a)?;
+            crate::engine_args::judged("triage", given, taken, || {
+                print(&crate::observed::planned(
+                    start(&a.start)?,
+                    true,
+                    Vec::new(),
+                ))
+            })
+        }
+        TriageCommand::Submit(a) => {
+            let taken = crate::engine_args::triage_resume(&a)?;
+            crate::engine_args::judged("triage", a.engine_args.is_some(), taken, || {
+                print(&submit_observed(&a.submit)?)
+            })
+        }
         TriageCommand::Status(a) => print(&status(&a.run)?),
         TriageCommand::Note(a) => crate::noted::note(&a),
         TriageCommand::Recover(a) => crate::recover::triage(&a),
@@ -107,6 +122,11 @@ fn refused(why: String) -> anyhow::Error {
     TriageError::Refused(why).into()
 }
 
+/// The JSON text the engine's argument `key` gave.
+fn inline_json(text: &str, key: &str) -> Result<serde_json::Value> {
+    serde_json::from_str(text).with_context(|| format!("the engine's {key} is not JSON"))
+}
+
 fn start(a: &StartArgs) -> Result<serde_json::Value> {
     Ok(step::start(&options(a)?, &BoundedWriter)?)
 }
@@ -117,12 +137,13 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         Some(d) => d.clone(),
         None => default_run_dir()?,
     };
-    let prior_ledger = match &a.prior_ledger {
-        Some(p) => json_input(p)
-            .and_then(|v| serde_json::from_value(v).map_err(Into::into))
-            .map_err(|e| refused(format!("the prior ledger is not a JSON list: {e:#}")))?,
-        None => Vec::new(),
-    };
+    let prior_ledger = match (&a.prior_ledger_text, &a.prior_ledger) {
+        (Some(t), _) => inline_json(t, "priorLedger"),
+        (None, Some(p)) => json_input(p),
+        (None, None) => Ok(serde_json::Value::Array(Vec::new())),
+    }
+    .and_then(|v| serde_json::from_value(v).map_err(Into::into))
+    .map_err(|e| refused(format!("the prior ledger is not a JSON list: {e:#}")))?;
     let args = Args {
         report: a.report.clone(),
         pr: a.pr.clone(),
@@ -130,10 +151,14 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         pr_base: a.pr_base.clone(),
         repo: a.repo.clone(),
         prior_ledger,
-        prior_decisions: a
-            .prior_decisions
-            .as_deref()
-            .map(|p| json_input(p).map_err(|e| format!("{e:#}"))),
+        prior_decisions: match (&a.prior_decisions_text, &a.prior_decisions) {
+            (Some(t), _) => Some(inline_json(t, "priorDecisions")),
+            (None, Some(p)) => Some(json_input(p)),
+            (None, None) => None,
+        }
+        .map(|r| r.map_err(|e| format!("{e:#}"))),
+        no_recall: a.no_recall,
+        recall_degraded: a.recall_degraded.clone(),
         craft_version: a
             .record
             .clone()
@@ -143,7 +168,7 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
             session: session(),
             id: String::new(),
         }),
-        runtime: None,
+        ..Args::default()
     };
     let run_dir = absolute(&run_dir)?;
     Ok(StartOptions {
@@ -152,3 +177,6 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         args,
     })
 }
+
+#[cfg(test)]
+mod tests;

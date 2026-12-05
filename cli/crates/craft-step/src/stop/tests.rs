@@ -1,6 +1,6 @@
 //! The stop's text, its note and resume line, and the tasks it holds.
 
-use super::{Cause, Stop, deaths, hold, limit, resume};
+use super::{Cause, Driven, Stop, deaths, hold, limit, resume, resume_of};
 use crate::task::{Counted, TaskState};
 use crate::test_kind::task;
 
@@ -31,6 +31,54 @@ fn each_stop_says_its_note_and_when_it_goes_on() {
 fn the_resume_line_names_its_kind_and_quotes_the_directory() {
     let line = resume("triage", std::path::Path::new("/r/it's"));
     assert_eq!(line, r"craft triage submit --run '/r/it'\''s' --resume");
+}
+
+/// A run the binary drives itself is resumed by its own command with the flags it was given, each
+/// value one word for sh; any other by the step protocol's (realm @nick/craft, nodes #855, #856).
+#[test]
+fn a_driven_run_is_resumed_by_its_own_command() {
+    let dir = std::path::Path::new("/r/it's");
+    let driven = Driven {
+        backend: "opencode".into(),
+        flags: vec![
+            ("--craft-root".into(), "/p/it's".into()),
+            ("--models".into(), "a/b c".into()),
+        ],
+    };
+    assert_eq!(
+        resume_of("audit", dir, Some(&driven)),
+        r"craft audit run --backend opencode --run '/r/it'\''s' --craft-root '/p/it'\''s' --models 'a/b c'"
+    );
+    let bare = Driven {
+        backend: "codex".into(),
+        flags: Vec::new(),
+    };
+    assert_eq!(
+        resume_of("review", dir, Some(&bare)),
+        r"craft review run --backend codex --run '/r/it'\''s'"
+    );
+    assert_eq!(resume_of("audit", dir, None), resume("audit", dir));
+    assert_eq!(
+        serde_json::to_value(&bare).unwrap(),
+        serde_json::json!({"backend": "codex"})
+    );
+}
+
+/// A backend or flag name read back from a state edited by hand is printed as one quoted word, so
+/// the line runs craft alone; a plain one is printed as it is.
+#[test]
+fn a_backend_or_flag_holding_more_than_a_word_is_quoted() {
+    let odd = Driven {
+        backend: "x; sh".into(),
+        flags: vec![
+            ("--a$(b)".into(), "v".into()),
+            ("--concurrency".into(), "2".into()),
+        ],
+    };
+    assert_eq!(
+        odd.command("triage", std::path::Path::new("/r")),
+        r"craft triage run --backend 'x; sh' --run '/r' '--a$(b)' 'v' --concurrency '2'"
+    );
 }
 
 #[test]
@@ -74,4 +122,31 @@ fn hold_pending_clears_the_pending_tasks_ladders_and_leaves_failed_ones_failed()
     assert_eq!((p.state, p.retries), (TaskState::Pending, 0));
     assert!(p.error.is_none() && p.refused.is_none());
     assert_eq!((f.state, f.retries), (TaskState::Failed, 3));
+}
+
+/// A host binary named by a path is rooted where the run's tasks start it — the repository on
+/// Unix, this directory on Windows — and only it; one named bare, or by an absolute path, stays as
+/// it is, so rooting a command twice changes nothing (realm @nick/craft, node #856).
+#[test]
+fn a_host_bin_path_is_rooted_where_the_tasks_start_it() {
+    let repo = std::path::Path::new("/w");
+    let driven = |bin: &str| Driven {
+        backend: "pi".into(),
+        flags: vec![
+            ("--models".into(), "a/b".into()),
+            (super::HOST_BIN.into(), bin.into()),
+        ],
+    };
+    let rooted = driven("bin/pi").rooted(repo);
+    let found = if cfg!(windows) {
+        std::path::absolute("bin/pi").unwrap()
+    } else {
+        repo.join("bin/pi")
+    };
+    assert_eq!(rooted, driven(&found.display().to_string()));
+    assert_eq!(rooted.clone().rooted(std::path::Path::new("/x")), rooted);
+    assert_eq!(driven("pi").rooted(repo), driven("pi"));
+    let at = std::env::current_dir().unwrap().join("pi");
+    let absolute = at.display().to_string();
+    assert_eq!(driven(&absolute).rooted(repo), driven(&absolute));
 }

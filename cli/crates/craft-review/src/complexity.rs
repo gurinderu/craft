@@ -23,7 +23,7 @@ mod table;
 pub use look::{Look, gap as look_gap, look};
 pub(crate) use metrics::{COUNTS, FLAGS};
 pub use metrics::{findings_schema, sift, values};
-pub use table::{lens_table, rows_of, unmeasured};
+pub use table::{lens_table, lens_table_over, rows_of, unmeasured};
 
 /// Whether `profile` has a lens that needs the index.
 #[must_use]

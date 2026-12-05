@@ -139,3 +139,34 @@ fn a_dimension_the_project_does_not_need_is_named_after_those_handed_out() {
     assert_eq!(got[1].line(), "rust-miri: not needed: no unsafe");
     assert!(!got[1].open() && !got[1].not_run());
 }
+
+/// Why a dimension did not run, or was not needed, reaches the report as one plain line: an
+/// agent's words there pass no escape on (realm @nick/craft, node #858).
+#[test]
+fn why_a_dimension_did_not_run_is_said_plain() {
+    let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}");
+    let line = |status| {
+        super::Said {
+            name: "dead-code".into(),
+            status,
+        }
+        .line()
+    };
+    assert_eq!(
+        line(Status::Unavailable {
+            why: esc("no knip\nhere")
+        }),
+        "dead-code: NOT RUN (no knip here)"
+    );
+    assert_eq!(
+        line(Status::NotRun {
+            why: esc("stopped"),
+            open: true
+        }),
+        "dead-code: NOT RUN (stopped)"
+    );
+    assert_eq!(
+        line(Status::NotNeeded { why: esc("no JS") }),
+        "dead-code: no JS"
+    );
+}

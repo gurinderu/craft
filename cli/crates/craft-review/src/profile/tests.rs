@@ -404,3 +404,28 @@ fn the_rust_and_nix_lenses_of_a_general_id_refine_its_brief() {
         "lens-briefs/nix-intent"
     );
 }
+
+#[test]
+fn each_shipped_lens_names_the_profile_that_declared_it() {
+    let base = |p: &str, l: &str| {
+        Profile::load(p)
+            .unwrap()
+            .lens(l)
+            .and_then(|x| x.base.clone())
+            .unwrap()
+    };
+    for (p, l, want) in [
+        ("rust", "errors", "general"),
+        ("rust", "money", "general"),
+        ("rust", "negative-space", "general"),
+        ("rust", "sql-queries", "general"),
+        ("rust", "safety", "rust"),
+        ("nix", "maintainability", "general"),
+        ("nix", "purity", "nix"),
+        ("general", "errors", "general"),
+        ("sql", "sql-queries", "sql"),
+        ("runbook", "runbook", "runbook"),
+    ] {
+        assert_eq!(base(p, l), want, "{p}:{l}");
+    }
+}

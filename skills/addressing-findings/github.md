@@ -34,7 +34,7 @@ gh api graphql --paginate -f query='
         }
       }
     }
-  }' -F owner={owner} -F name={name} -F pr=<PR>
+  }' -F owner={owner} -F name={repo} -F pr=<PR>
 ```
 
 Each thread → one finding (→ [schema.md](schema.md), "Per-source mapping"). Key fields per thread:

@@ -295,3 +295,43 @@ fn a_refinement_applies_to_the_globs_its_profile_inherits() {
         [refinement("Leaf", &["*.m"], "leaf-a")]
     );
 }
+
+#[test]
+fn each_lens_names_the_profile_that_declared_it_whatever_a_profile_writes() {
+    let mut general = base("general");
+    general["lenses"][1]["base"] = json!("forged");
+    let mut own = lens("d", "x-d");
+    own["base"] = json!("general");
+    let mut refined = refine("a", "x-a");
+    refined["base"] = json!("x");
+    let x = child("x", &json!({"lenses": [refined, replace("c", "x-c"), own]}));
+    let p = load("x", &[&general, &x]).unwrap();
+    let base_of = |id: &str| p.lens(id).unwrap().base.clone();
+    assert_eq!(
+        base_of("a").as_deref(),
+        Some("general"),
+        "refined: the base's"
+    );
+    assert_eq!(
+        base_of("b").as_deref(),
+        Some("general"),
+        "inherited, its forged name ignored"
+    );
+    assert_eq!(
+        base_of("c").as_deref(),
+        Some("x"),
+        "replaced whole: its own"
+    );
+    assert_eq!(
+        base_of("d").as_deref(),
+        Some("x"),
+        "its own, though it said general"
+    );
+    assert_eq!(base_of("negative-space").as_deref(), Some("general"));
+    let g = load("general", &[&general]).unwrap();
+    assert!(
+        g.lenses
+            .iter()
+            .all(|l| l.base.as_deref() == Some("general"))
+    );
+}

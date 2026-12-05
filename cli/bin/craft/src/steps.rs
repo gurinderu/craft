@@ -21,6 +21,15 @@ pub struct StartCommand {
     pub start: StartArgs,
     #[command(flatten)]
     pub paging: crate::paged::Paging,
+    /// The review engine's arguments, a JSON object, as a file or `-` for stdin: the run's options
+    /// taken from them, judged as the engine takes them (`crate::engine_args`), in place of
+    /// the flags they stand for.
+    #[arg(long, value_name = "FILE", conflicts_with_all = [
+        "cwd", "base", "depth", "fresh", "delta", "full_every", "strict", "all_lenses", "prior_decisions",
+        "no_recall", "recall_degraded", "no_gate", "gate_from", "extra_lenses", "unit_scope",
+        "path", "comment", "optional", "nested", "pr", "via",
+    ])]
+    pub engine_args: Option<PathBuf>,
 }
 
 #[derive(Debug, clap::Args)]
@@ -40,8 +49,9 @@ pub struct StartArgs {
     pub craft_root: Option<PathBuf>,
     /// `light`: the diff-scoped lenses, one round, only Medium and above verified (and a weak
     /// assertion naming its regression, for the change's promise); `full`: the whole review.
-    #[arg(long, value_enum, default_value_t = Depth::Full)]
-    pub depth: Depth,
+    /// Absent, full, but light on a `--delta` round.
+    #[arg(long, value_enum)]
+    pub depth: Option<Depth>,
     /// Start a new chain of review rounds: build on no earlier round of this branch.
     #[arg(long)]
     pub fresh: bool,
@@ -101,7 +111,7 @@ pub struct StartArgs {
     /// The repository's own reviewing agents to run as extra lenses, each over the whole change:
     /// their names, separated by commas or spaces, or `off`. Absent, a light pass discovers them
     /// among the agents the session's project declares under `.claude/agents` (when `--cwd` is that
-    /// project or one of its worktrees) and a full review runs none.
+    /// project or one of its worktrees) and a full review or a `--delta` round runs none.
     #[arg(long)]
     pub extra_lenses: Option<String>,
     /// Unit mode, experimental and off by default: each sliceable lens confined to a batch of the
@@ -149,6 +159,10 @@ pub struct StartArgs {
     /// sets its backend; absent, the record names `claude-code`, whose engine drives `start` itself.
     #[arg(skip)]
     pub runtime: Option<String>,
+    /// The command that drives the run when `craft review run` does, which its resume lines name
+    /// (realm @nick/craft, node #856); absent, the step protocol's own.
+    #[arg(skip)]
+    pub driven: Option<craft_step::stop::Driven>,
     /// The parent engine a nested run's record is filed under.
     #[arg(long, requires = "record")]
     pub via: Option<String>,
@@ -248,6 +262,10 @@ pub struct GateArgs {
     /// Where the tools' output is kept; a new directory under ~/.craft/runs/cli when absent.
     #[arg(long)]
     pub dir: Option<PathBuf>,
+    /// The review engine's arguments, a JSON object, as a file or `-` for stdin: the repository and
+    /// base taken from them, refused unless they ask for the gate alone (`gateOnly=true`).
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["cwd", "base"])]
+    pub engine_args: Option<PathBuf>,
 }
 
 /// `value` on stdout as one JSON line, as the host is handed it ([`crate::printed::write_line`]).
@@ -320,6 +338,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
     let lenses = lenses_of(&args.cwd);
     let allowed = profile_section(&args.cwd, craft_review::project::allowed::of);
     let project = profile_section(&args.cwd, craft_review::project::properties::of);
+    let (light, extra_lenses) = round_depth(args);
     let opts = step::StartOptions {
         cwd: args.cwd.clone(),
         base: args.base.clone(),
@@ -327,7 +346,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
             .with_context(|| format!("resolving {}", run_dir.display()))?,
         craft_root,
         craft_version,
-        light: args.depth == Depth::Light,
+        light,
         fresh: args.fresh,
         delta: args.delta,
         full_every: args.full_every,
@@ -359,7 +378,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
             .map(std::path::absolute)
             .transpose()
             .context("resolving --gate-from")?,
-        extra_lenses: args.extra_lenses.clone(),
+        extra_lenses,
         session: None,
         unit_scope: args.unit_scope,
         path: args.path.clone(),
@@ -370,6 +389,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         chain_gh: Some(craft_review::publish::PostSetup::default()),
         worktrees: crate::init::worktrees_dir(),
         runtime: args.runtime.clone(),
+        driven: args.driven.clone(),
         cancel: cancel.clone(),
     };
     let step = stamped(step::start(&opts)?, began);
@@ -383,6 +403,15 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         ),
         None => step,
     })
+}
+
+/// Whether the run is light, and the extra lenses it asks for: a delta round whose caller names
+/// neither goes light and without the repository's own reviewers, every other run full by default
+/// (realm @nick/craft, node #594); a named depth or extra lenses win.
+fn round_depth(args: &StartArgs) -> (bool, Option<String>) {
+    let light = args.depth.map_or(args.delta, |d| d == Depth::Light);
+    let extra = args.extra_lenses.clone();
+    (light, extra.or_else(|| args.delta.then(|| "off".into())))
 }
 
 /// `craft review gate`: the mechanical gate alone, printed as one JSON value
@@ -465,7 +494,7 @@ pub(crate) fn filing_root(given: Option<&Path>) -> Option<String> {
 /// (integrations/shared/plugin-script.mjs), so a fetched binary under no plugin finds its root without the engine's
 /// locate step (realm @nick/craft, node #524). The cache layout is the harness's (realm @nick/craft,
 /// node #48), so a miss is ordinary.
-fn installed_copy(config: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+pub(crate) fn installed_copy(config: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     let config = config.or_else(|| home.map(|h| h.join(".claude")))?;
     Some(
         config
@@ -484,16 +513,21 @@ pub(crate) fn prior_decisions(args: &StartArgs) -> Option<Result<Value, String>>
 
 /// A JSON value the host passes, as a file or `-` for stdin.
 pub(crate) fn json_input(path: &Path) -> Result<Value> {
-    let text = if path.as_os_str() == "-" {
+    let text = text_input(path)?;
+    serde_json::from_str(&text).with_context(|| format!("{} is not JSON", path.display()))
+}
+
+/// The text of the file at `path`, or of stdin for `-`.
+pub(crate) fn text_input(path: &Path) -> Result<String> {
+    if path.as_os_str() == "-" {
         let mut s = String::new();
         std::io::stdin()
             .read_to_string(&mut s)
             .context("reading stdin")?;
-        s
+        Ok(s)
     } else {
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?
-    };
-    serde_json::from_str(&text).with_context(|| format!("{} is not JSON", path.display()))
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+    }
 }
 
 /// The answers a host passes itself (`--answers`), as a JSON object by task id.
@@ -616,10 +650,10 @@ fn refuse_folded(run: &Path, args: &SubmitArgs) -> Result<()> {
     let recording = filing::state_path(run).exists();
     let stopped = || craft_review::state::load(run).is_ok_and(|s| s.stopped.is_some());
     if recording && !args.resume && args.limit.is_none() && stopped() {
-        let d = run.display().to_string().replace('\'', r"'\''");
         anyhow::bail!(
-            "the run in {} stopped and files its telemetry by segment: resume it with `craft review submit --run '{d}' --resume`",
-            run.display()
+            "the run in {} stopped and files its telemetry by segment: resume it with `{}`",
+            run.display(),
+            craft_review::stop::resume_in(run)
         );
     }
     Ok(())
@@ -695,7 +729,44 @@ fn mutants_setup(cwd: &std::path::Path) -> Option<craft_review::gate::mutants::M
 mod tests {
     use std::path::PathBuf;
 
-    use super::{installed_copy, run_dir_in};
+    use clap::Parser;
+
+    use super::{StartArgs, installed_copy, round_depth, run_dir_in};
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        start: StartArgs,
+    }
+
+    /// The depth and extra lenses of a start given `argv`.
+    fn round(argv: &[&str]) -> (bool, Option<String>) {
+        let cli = Cli::try_parse_from(std::iter::once("craft").chain(argv.iter().copied()));
+        round_depth(&cli.unwrap().start)
+    }
+
+    #[test]
+    fn a_delta_round_naming_neither_goes_light_without_the_repos_reviewers() {
+        assert_eq!(round(&["--delta"]), (true, Some("off".into())));
+    }
+
+    #[test]
+    fn a_named_depth_or_extra_lenses_win_on_a_delta_round() {
+        assert_eq!(
+            round(&["--delta", "--depth", "full"]),
+            (false, Some("off".into()))
+        );
+        assert_eq!(
+            round(&["--delta", "--extra-lenses", "reviewer"]),
+            (true, Some("reviewer".into()))
+        );
+    }
+
+    #[test]
+    fn a_run_that_is_no_delta_keeps_its_defaults() {
+        assert_eq!(round(&[]), (false, None));
+        assert_eq!(round(&["--depth", "light"]), (true, None));
+    }
 
     #[test]
     fn with_an_empty_home_the_run_dir_is_under_the_passwd_home_beside_the_store() {

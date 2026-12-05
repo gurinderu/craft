@@ -84,8 +84,8 @@ impl Lifecycle for Review {
         is_done(step)
     }
 
-    fn hint(run: &str, again: &str) -> String {
-        resume_hint(run, again)
+    fn hint(_run: &str, again: &str) -> String {
+        resume_hint(again)
     }
 
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {

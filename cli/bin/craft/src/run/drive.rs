@@ -59,6 +59,8 @@ pub(crate) struct Running {
     pub(crate) agents: u64,
     /// Each dead task's last error line, and how many said it.
     pub(crate) said: HashMap<String, u64>,
+    /// Why each task that answered it could not look could not, and how many said it.
+    pub(crate) blocked: HashMap<String, u64>,
     /// A round in which no task answered.
     pub(crate) all_died: bool,
     pub(crate) lost: Lost,
@@ -318,6 +320,9 @@ fn heard(r: &mut Running, res: RoundResult) -> (Said, Option<String>) {
     r.agents += res.dispatched;
     for line in res.errors {
         *r.said.entry(line).or_default() += 1;
+    }
+    for why in res.blocked {
+        *r.blocked.entry(why).or_default() += 1;
     }
     r.all_died |= res.all_died;
     if res.limit.is_some() {

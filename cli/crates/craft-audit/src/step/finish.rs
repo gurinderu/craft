@@ -49,6 +49,12 @@ fn write(path: PathBuf, text: &str) -> Result<(), AuditError> {
     std::fs::write(&path, text).map_err(|source| AuditError::Unwritable { path, source })
 }
 
+/// Markdown the session reads, plain line by line ([`craft_review::plain::block`]): the backstop of
+/// every section, so what an agent, a host or a tool wrote never reaches the file as an escape.
+fn markdown(path: PathBuf, text: &str) -> Result<(), AuditError> {
+    write(path, &craft_review::plain::block(text))
+}
+
 /// `text` at `path` when there is any, else no file there: a later pass that read all removes
 /// the list an earlier one left.
 fn list(path: PathBuf, text: Option<String>) -> Result<(), AuditError> {
@@ -77,16 +83,20 @@ pub(super) fn end(
     let before = filing::read(dir).filter(|f| f.pass == s.pass);
     let (lost, refile) = before.map_or((Vec::new(), false), |f| (f.lost, f.record != "filed"));
     let text = report::markdown(dir, s, &sum, &lost, refile);
-    write(report_path(dir), &text)?;
+    markdown(report_path(dir), &text)?;
     write(record_path(dir), &format!("{record:#}\n"))?;
     let unread = (!sum.unread.is_empty()).then(|| format!("{}\n", sum.unread.join("\n")));
     list(unread_path(dir), unread)?;
-    list(unverified_path(dir), report::unverified::list(&sum))?;
+    if let Some(held) = report::unverified::list(&sum) {
+        markdown(unverified_path(dir), &held)?;
+    } else {
+        list(unverified_path(dir), None)?;
+    }
     let filed = filing::file(dir, s, &record, w)?;
     if let Some(f) = &filed {
         let after = report::markdown(dir, s, &sum, &f.lost, f.record != "filed");
         if after != text {
-            write(report_path(dir), &after)?;
+            markdown(report_path(dir), &after)?;
         }
         filing::keep(dir, f)?;
     }
@@ -139,10 +149,7 @@ fn step(dir: &Path, s: &AuditState, sum: &Summary, filed: Option<&filing::Filed>
     }
     // A resume reads what is left, or files again a record that did not land.
     if sum.incomplete() || filed.is_some_and(|f| f.record != "filed") {
-        o.insert(
-            "resume".into(),
-            json!(craft_step::stop::resume("audit", dir)),
-        );
+        o.insert("resume".into(), json!(s.args.resume(dir)));
     }
     let held = sum.held().len();
     if held > 0 {

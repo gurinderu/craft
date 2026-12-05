@@ -67,7 +67,7 @@ pub fn floor_ms(total: u64) -> u64 {
 
 /// The host-neutral agent tokens (`craft_review::agent::AgentKind`) by the Claude Code agent each
 /// names: the plugin registers its agents only under its prefix. The audit's Rust dimensions run
-/// on the agents the rust-audit workflow gives them (realm @nick/craft, node #774).
+/// on the agents the retired rust-audit workflow gave them (realm @nick/craft, node #774).
 const SHIPPED: [(&str, &str); 5] = [
     ("rust-reviewer", "craft:rust-reviewer"),
     ("nix-reviewer", "craft:nix-reviewer"),

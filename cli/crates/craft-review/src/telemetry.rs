@@ -69,15 +69,16 @@ pub struct Tally {
     pub by_round: Option<ByRound>,
 }
 
-/// The `profile:lens` a lens-like task runs: a lens, a critic's lens, a unit-mode coordinator.
-fn lens_of(t: &Task) -> Option<String> {
-    if let TaskKind::Lens { profile, lens, .. } | TaskKind::CriticLens { profile, lens } = &t.kind {
-        return Some(format!("{profile}:{lens}"));
+/// The `profile:lens` a lens-like task runs: a lens, a critic's lens, a unit-mode coordinator; one
+/// carrying other profiles' dispatches runs each of theirs too (realm @nick/craft, node #845).
+fn lens_of(t: &Task) -> Vec<String> {
+    if let Some((lens, profiles)) = t.kind.lens_members() {
+        return profiles.iter().map(|p| format!("{p}:{lens}")).collect();
     }
     if let TaskKind::Seam { profile } = &t.kind {
-        return Some(format!("{profile}:seam"));
+        return vec![format!("{profile}:seam")];
     }
-    None
+    Vec::new()
 }
 
 impl Tally {
@@ -85,11 +86,12 @@ impl Tally {
     pub(crate) fn dispatched(&mut self, tasks: &[Task]) {
         let mut sent = BTreeSet::new();
         for t in tasks {
-            let Some(k) = lens_of(t) else { continue };
-            if t.state == TaskState::Answered {
-                self.answered.insert(k.clone());
+            for k in lens_of(t) {
+                if t.state == TaskState::Answered {
+                    self.answered.insert(k.clone());
+                }
+                sent.insert(k);
             }
-            sent.insert(k);
         }
         for k in sent {
             *self.rounds.entry(k).or_insert(0) += 1;

@@ -1,9 +1,17 @@
 use std::io::{BufRead, BufReader, Write};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
 use super::fixture::{Bench, read};
+
+/// `craft audit run --delegate` on opencode over the bench, a new run: each task comes back on the
+/// stream for the test to answer on stdin, and no host runs.
+pub fn delegated(b: &Bench, mode: &str) -> Command {
+    let mut c = b.new_run("opencode", mode);
+    c.args(["--delegate", "--agents", "review-task"]);
+    c
+}
 
 #[test]
 fn delegated_tasks_use_the_same_answer_loop_and_never_spawn_the_host() {
@@ -27,19 +35,15 @@ fn delegated_memory(degraded: bool) {
         r#"[{"kind":"decision","title":"known","scope":"tool.py","body":"accepted"}]"#,
     )
     .unwrap();
-    let mut command = b.command("opencode", "ok");
+    let mut command = delegated(&b, "ok");
     command
-        .args(["--delegate", "--agents", "review-task", "--no-recall"])
+        .arg("--no-recall")
         .arg("--prior-decisions")
         .arg(b.path("prior.json"));
     if degraded {
         command.arg("--recall-degraded=store unavailable");
     }
     let mut child = command
-        .arg("--cwd")
-        .arg(b.path("repo"))
-        .arg("--run-dir")
-        .arg(b.path("run"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

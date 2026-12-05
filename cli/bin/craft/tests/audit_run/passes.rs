@@ -121,6 +121,12 @@ fn a_resume_the_binary_refused_says_why_and_exits_1_then_converges_once_it_can_s
     );
     assert!(said.contains("state.json.tmp"), "{said}");
     assert!(!said.contains("Telemetry"), "{said}");
+    // Its driver says first that the run could not be told which command drives it now.
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        log.contains("could not be told which command drives it now (writing "),
+        "{log}"
+    );
     assert_eq!(b.calls().len(), calls, "no agent ran");
     assert_eq!(b.index().len(), 1, "the refused resume filed no record");
     let out = b.resume("codex", "medium");

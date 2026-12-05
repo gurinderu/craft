@@ -2,19 +2,23 @@
 //! `integrations/shared/review-extra-lenses.mjs` words it: which ran, how they were chosen, and each gap.
 
 use super::{DISCOVERY_SKIPPED, ExitNote, Extra, Failed, How};
+use crate::plain::plain;
 use crate::state::RunState;
 
+/// A failed extra lens: what its agent and its failure said, plain on the report.
 fn gap_mark(x: &Failed) -> String {
     format!(
         "- \u{26a0}\u{fe0f} coverage gap: {} -- {}; its review did not happen.",
-        x.agent, x.why
+        plain(&x.agent),
+        plain(&x.why)
     )
 }
 
 fn soft_mark(x: &Failed) -> String {
     format!(
         "- {} could not run: {} (discovered, not named, so no coverage gap).",
-        x.agent, x.why
+        plain(&x.agent),
+        plain(&x.why)
     )
 }
 
@@ -43,7 +47,7 @@ fn cut_line(e: &Extra) -> Option<String> {
     } else {
         "Cut by the reviewer's allowed list"
     };
-    Some(format!("{why}: {}.", e.cut.join(", ")))
+    Some(format!("{why}: {}.", plain(&e.cut.join(", "))))
 }
 
 /// How the lenses were chosen, as the section says it.
@@ -57,14 +61,14 @@ fn chosen(how: How) -> &'static str {
 
 fn exit_section(e: &Extra, exit: &ExitNote) -> String {
     let mut lines: Vec<String> = if e.how == How::Discovered {
-        vec![format!("Discovery did not run ({}).", exit.reason)]
+        vec![format!("Discovery did not run ({}).", plain(&exit.reason))]
     } else {
         let ran = if exit.needed {
             "Ran: none.".to_owned()
         } else {
             format!(
                 "Ran: none. Not needed ({}): there was nothing for them to review.",
-                exit.reason
+                plain(&exit.reason)
             )
         };
         vec![format!("Chosen: {}.", chosen(e.how)), ran]
@@ -82,7 +86,7 @@ fn none_section(discovery: &str) -> String {
         "No repo reviewer found: none of the session project's agents describes itself as reviewing"
             .to_owned()
     } else {
-        format!("No repo reviewer found: {discovery}")
+        format!("No repo reviewer found: {}", plain(discovery))
     };
     format!(
         "\n\n## Extra lenses\n{head} -- only the engine's own lenses ran. Name one with `extraLenses: [\"<agent>\"]`.\n"

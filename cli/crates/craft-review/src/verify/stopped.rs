@@ -73,7 +73,7 @@ fn cut_short(run: &RunState) -> Rounds {
     };
     let mut tasks = run.tasks.clone();
     crate::complexity::sift(&mut tasks, &profiles);
-    rounds.absorb(&tasks);
+    rounds.absorb(&tasks, &run.owners());
     rounds
 }
 
@@ -144,3 +144,6 @@ fn partial(run: &RunState, i: usize, f: &Value) -> Value {
     }
     g
 }
+
+#[cfg(test)]
+mod tests;

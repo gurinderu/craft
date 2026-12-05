@@ -20,6 +20,7 @@ fn lens(consumers: &[&str]) -> Task {
             lens: "correctness".into(),
             round: 1,
             slice: None,
+            with: Vec::new(),
         },
     );
     t.marks.consumers = consumers.iter().map(|s| (*s).to_owned()).collect();

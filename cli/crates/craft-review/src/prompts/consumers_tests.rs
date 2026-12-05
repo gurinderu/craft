@@ -24,6 +24,7 @@ fn ctx() -> PromptContext {
         allowed: None,
         project: crate::project::properties::Properties::new(),
         repo: "/work/repo".into(),
+        top: String::new(),
         base: "origin/main".into(),
         spec: String::new(),
         craft_root: None,
@@ -45,6 +46,7 @@ fn ctx() -> PromptContext {
         graph_project: String::new(),
         design: crate::design::Seed::default(),
         scope: None,
+        memory: crate::memory::Slot::default(),
     }
 }
 

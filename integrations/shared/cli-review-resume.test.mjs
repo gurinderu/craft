@@ -1,12 +1,13 @@
 // The review driver's resume (`run=`, integrations/shared/cli-review-steps.mjs): the binary's refusal of a checkout that moved
-// since the run started is reported plainly with no resume offered, start options beside run= are refused rather
-// than ignored, and a run that gives up on its round backstop says how to resume it.
+// since the run started is reported plainly with no resume offered, the engine's arguments handed to the binary, which
+// refuses start options beside run= rather than ignoring them, and a run that gives up on its round backstop says how
+// to resume it.
 import { afterEach, beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
+import { binaryRefusal, engineArgsOf, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -39,13 +40,19 @@ test("a resume over a moved HEAD is refused in the binary's words, with no resum
   assert.equal(run.calls.filter(c => c.label.startsWith('lens')).length, 0, 'the run is not continued')
 })
 
-test('start options beside run= are refused before anything runs, naming each', async () => {
+test("start options beside run= are the binary's to refuse: its refusal is the answer, filed apart from the run it names", async () => {
+  const why = 'review cannot honour `strict`, `path` beside run=: a resumed run goes on with the options it was started with. Nothing ran.'
   const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft', run: RUN, comment: true, path: 'crates/a', strict: false },
-    script: {},
+    args: { craftBin: '/opt/craft', run: RUN, path: 'crates/a', strict: false },
+    script: {
+      'step:resume': binaryRefusal([[why, 'an argument value review cannot use was refused, nothing ran']]),
+      'step:unfinished': ran({ filed: true, lost: [] }),
+    },
   })
+  assert.deepEqual(engineArgsOf(run, 'step:resume'), { craftBin: '/opt/craft', run: RUN, path: 'crates/a', strict: false })
   assert.match(run.report, /review cannot honour `strict`, `path` beside run=: a resumed run goes on with the options it was started with/)
-  assert.deepEqual(run.calls, [], 'nothing runs, and nothing is filed: no binary was got')
+  assert.equal(filedUnfinished(run)?.['run'], undefined, 'never filed into the run it named')
+  assert.ok(!run.calls.some(c => /^step:(status|submit)/.test(c.label)), 'no recovery of a run the binary refused to resume')
   const plain = await runEngine('review', {
     args: { craftBin: '/opt/craft', run: RUN, repo: '/work/repo' },
     script: { 'step:resume': ran({ run: RUN, done: true, report: `${RUN}/report.md`, verdict: 'Approve', line: 'Approve' }) },
@@ -98,4 +105,34 @@ test("a resume's step logs the lines the binary hands the driver, as a start's d
     },
   })
   assert.ok(run.logs.includes(said), run.logs.join('\n'))
+})
+
+test('a binary too old for --engine-args on a resume is a lost step: recovered, the mismatch named, the resume offered, never a refused argument', async () => {
+  const clap = { exitCode: 2, stdout: '', stderr: "error: unexpected argument '--engine-args' found\n\nUsage: craft review submit [OPTIONS] --run <RUN>\n" }
+  const run = await runEngine('review', {
+    args: { craftBin: '/opt/craft', run: RUN },
+    script: { 'step:resume': clap, 'step:recover': clap, 'step:unfinished': ran({ filed: true, lost: [] }) },
+  })
+  assert.ok(
+    run.calls.some(c => c.label === 'step:recover'),
+    'the lost step is recovered, not refused',
+  )
+  assert.match(run.report, /the craft binary is older than this engine: it does not know --engine-args/)
+  assert.ok(run.report.includes(`craft:review run=${RUN}`), run.report)
+  assert.doesNotMatch(run.report, /Nothing ran\./)
+  assert.ok(!run.calls.some(c => /--refused/.test(c.prompt)), 'no refusal filed')
+})
+
+test('a command line clap refused at a start is a lost step, filed as one, never a refused argument', async () => {
+  const run = await runEngine('review', {
+    args: { craftBin: '/opt/craft', repo: '/work/repo' },
+    script: {
+      'step:start': { exitCode: 2, stdout: '', stderr: "error: unexpected argument '--paegd' found\n" },
+      'step:unfinished': ran({ filed: true, lost: [] }),
+    },
+  })
+  assert.match(run.report, /review stopped: the command exited 2: error: unexpected argument '--paegd' found/)
+  const filed = run.calls.at(-1)?.prompt ?? ''
+  assert.match(filed, /review unfinished --cwd '\/work\/repo' .*--lost 'start'/)
+  assert.doesNotMatch(filed, /--refused/)
 })

@@ -18,6 +18,12 @@ mod endings;
 mod grouping;
 #[path = "audit_run/host.rs"]
 mod host;
+#[expect(
+    dead_code,
+    reason = "the native carriers' output readers read the last event through it"
+)]
+#[path = "../../../test-support/last_event.rs"]
+mod last_event;
 #[cfg(target_os = "linux")]
 #[path = "monitor/live.rs"]
 mod live;

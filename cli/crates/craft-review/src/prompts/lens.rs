@@ -109,7 +109,7 @@ pub(super) fn repo_rules_line(paths: &[String]) -> Result<String, ContentError> 
     content::prompt("repo-rules-line", &vars([("paths", paths)]))
 }
 
-fn intent_line(intent: &str) -> String {
+pub(super) fn intent_line(intent: &str) -> String {
     if intent.is_empty() {
         String::new()
     } else {
@@ -118,22 +118,31 @@ fn intent_line(intent: &str) -> String {
 }
 
 /// The plan's lines of a lens prompt: intent, spec, hot files, repository rules — one line each.
-fn plan_lines(plan: &Plan) -> Result<String, ContentError> {
-    let spec = if plan.spec.is_empty() {
-        String::new()
-    } else {
-        content::prompt("lens-spec", &vars([("spec", plan.spec.clone())]))?
-    };
-    let hot = if plan.churn.is_empty() {
+pub(super) fn plan_lines(plan: &Plan) -> Result<String, ContentError> {
+    Ok(format!(
+        "{}\n{}\n{}\n{}",
+        intent_line(&plan.intent),
+        spec_line(plan)?,
+        hot_line(plan),
+        repo_rules_line(&plan.repo_rules)?
+    ))
+}
+
+/// The plan's spec line, empty without one.
+pub(super) fn spec_line(plan: &Plan) -> Result<String, ContentError> {
+    if plan.spec.is_empty() {
+        return Ok(String::new());
+    }
+    content::prompt("lens-spec", &vars([("spec", plan.spec.clone())]))
+}
+
+/// The plan's HOT FILES line, empty without any.
+pub(super) fn hot_line(plan: &Plan) -> String {
+    if plan.churn.is_empty() {
         String::new()
     } else {
         format!("HOT FILES (scrutinize harder): {}", plan.churn.join(", "))
-    };
-    Ok(format!(
-        "{}\n{spec}\n{hot}\n{}",
-        intent_line(&plan.intent),
-        repo_rules_line(&plan.repo_rules)?
-    ))
+    }
 }
 
 /// The catalogue line of `lens` (where its catalogue is, and its classes when none is readable);
@@ -234,6 +243,11 @@ pub(super) fn common_vars(
             "alreadyFound",
             content::prompt("already-found", &vars([("summary", at.prior.to_owned())]))?,
         ),
+        // The records of its slice, as claims to check (realm @nick/craft, node #874).
+        (
+            "memory",
+            crate::memory::lens_block(&ctx.memory, at.pathspec, lens)?,
+        ),
     ]))
 }
 
@@ -265,38 +279,63 @@ pub(super) fn lens_prompt_in(
     let (profile, lens) = (at.profile, at.lens);
     let body = if spec.metrics {
         let table = crate::complexity::lens_table(&ctx.consumers, profile, at.pathspec);
-        let v = vars([
-            ("base", base_label(ctx)),
-            ("range", range(ctx)),
-            ("pathspec", at.pathspec.to_owned()),
-            ("project", ctx.graph_project.clone()),
-            ("metrics", table),
-        ]);
-        crate::complexity::lens_body(&spec.brief, &v)?
+        metrics_body(ctx, spec, at.pathspec, table)?
     } else if lens == "negative-space" {
-        let already = content::prompt("already-found", &vars([("summary", at.prior.to_owned())]))?;
-        negative_space(ctx, (profile, spec), at.plan, already)?
+        content::prompt(
+            "lens-negative-space",
+            &negative_space_vars(ctx, (profile, spec), at.plan, at.prior)?,
+        )?
     } else {
-        let nav = !profile.nav_skill.is_empty();
-        let mut v = common_vars(ctx, at, spec)?;
-        v.extend(vars([
-            (
-                "navLoad",
-                if nav {
-                    format!(" and the {} skill for context expansion", profile.nav_skill)
-                } else {
-                    String::new()
-                },
-            ),
-            ("slice", slice),
-            ("lsp", if nav { " + LSP".into() } else { String::new() }),
-            ("dependencySource", content::text("dependency-source")?),
-            ("ruleId", rule_id(profile, lens)?),
-        ]));
-        v.extend(consumers.map(|c| ("consumers".to_owned(), c)));
-        content::prompt("lens", &v)?
+        content::prompt("lens", &judging_vars(ctx, at, spec, slice, consumers)?)?
     };
     Ok(format!("{}{body}", repo_directive(&ctx.repo)))
+}
+
+/// A metrics lens's body: its brief over the graph's numbers `table` for the part `pathspec`.
+pub(super) fn metrics_body(
+    ctx: &PromptContext,
+    spec: &Lens,
+    pathspec: &str,
+    table: String,
+) -> Result<String, ContentError> {
+    let v = vars([
+        ("base", base_label(ctx)),
+        ("range", range(ctx)),
+        ("pathspec", pathspec.to_owned()),
+        ("project", ctx.graph_project.clone()),
+        ("metrics", table),
+    ]);
+    crate::complexity::lens_body(&spec.brief, &v)
+}
+
+/// What the `lens` template of a judging lens is rendered from, `slice` and `consumers` as
+/// [`lens_prompt_in`] takes them.
+pub(super) fn judging_vars(
+    ctx: &PromptContext,
+    at: &LensIn<'_>,
+    spec: &Lens,
+    slice: String,
+    consumers: Option<String>,
+) -> Result<Vars, ContentError> {
+    let (profile, lens) = (at.profile, at.lens);
+    let nav = !profile.nav_skill.is_empty();
+    let mut v = common_vars(ctx, at, spec)?;
+    v.extend(vars([
+        (
+            "navLoad",
+            if nav {
+                format!(" and the {} skill for context expansion", profile.nav_skill)
+            } else {
+                String::new()
+            },
+        ),
+        ("slice", slice),
+        ("lsp", if nav { " + LSP".into() } else { String::new() }),
+        ("dependencySource", content::text("dependency-source")?),
+        ("ruleId", rule_id(profile, lens)?),
+    ]));
+    v.extend(consumers.map(|c| ("consumers".to_owned(), c)));
+    Ok(v)
 }
 
 /// The external sources' block on a line of its own, for a lens that judges another system's
@@ -347,14 +386,15 @@ pub fn rule_id(profile: &Profile, lens: &str) -> Result<String, ContentError> {
     }
 }
 
-/// The negative-space lens: the bug the diff enables in code it did not touch, its brief with its
-/// refinements carried as every judging lens's are (realm @nick/craft, node #845).
-fn negative_space(
+/// What the negative-space lens's template is rendered from — the bug the diff enables in code it
+/// did not touch —, its brief with its refinements carried as every judging lens's are (realm
+/// @nick/craft, node #845).
+pub(super) fn negative_space_vars(
     ctx: &PromptContext,
     (profile, lens): (&Profile, &Lens),
     plan: &Plan,
-    already: String,
-) -> Result<String, ContentError> {
+    prior: &str,
+) -> Result<Vars, ContentError> {
     let surface = profile.negative_space.as_ref().ok_or_else(|| {
         ContentError::UnknownFile(format!("the negative-space surface of {}", profile.id))
     })?;
@@ -374,26 +414,26 @@ fn negative_space(
             profile.nav_skill
         )
     };
-    content::prompt(
-        "lens-negative-space",
-        &vars([
-            ("lang", profile.lang.clone()),
-            ("brief", lens.brief_text()?),
-            ("navUse", nav_use),
-            ("base", base_label(ctx)),
-            ("intent", intent_line(&plan.intent)),
-            ("spec", spec),
-            ("range", range(ctx)),
-            ("newSurface", surface.new_surface.clone()),
-            ("shapeUses", surface.shape_uses.clone()),
-            ("rules", rules(ctx)?),
-            ("repoRules", repo_rules_line(&plan.repo_rules)?),
-            (
-                "consumers",
-                rust_only(profile, || crate::consumers::lens_block(&ctx.consumers))?,
-            ),
-            ("alreadyFound", already),
-            ("rubricSkill", profile.rubric_skill.clone()),
-        ]),
-    )
+    Ok(vars([
+        ("lang", profile.lang.clone()),
+        ("brief", lens.brief_text()?),
+        ("navUse", nav_use),
+        ("base", base_label(ctx)),
+        ("intent", intent_line(&plan.intent)),
+        ("spec", spec),
+        ("range", range(ctx)),
+        ("newSurface", surface.new_surface.clone()),
+        ("shapeUses", surface.shape_uses.clone()),
+        ("rules", rules(ctx)?),
+        ("repoRules", repo_rules_line(&plan.repo_rules)?),
+        (
+            "consumers",
+            rust_only(profile, || crate::consumers::lens_block(&ctx.consumers))?,
+        ),
+        (
+            "alreadyFound",
+            content::prompt("already-found", &vars([("summary", prior.to_owned())]))?,
+        ),
+        ("rubricSkill", profile.rubric_skill.clone()),
+    ]))
 }

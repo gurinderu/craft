@@ -10,7 +10,9 @@
 //!   flag;
 //! - `lenses` and `floorLenses` merge by `id`, each list on its own ([`lenses`]): the base's lenses
 //!   in their order, less those `exclude` names; then each of the profile's own, in its order,
-//!   refines or, said so, replaces the base's lens of its id where it stood, or is appended.
+//!   refines or, said so, replaces the base's lens of its id where it stood, or is appended;
+//! - each lens names the profile that declared it (`base`): an inherited or refined lens keeps its
+//!   base's, a lens of the profile's own or one it replaced names the profile.
 //!
 //! Refused with [`ContentError::BadProfile`]: a cycle of `extends`, a base that does not exist, an
 //! `exclude` without a base or naming a lens the base lacks, a lens both excluded and declared, a
@@ -73,7 +75,15 @@ fn resolve_from(
                 "exclude names lenses of a base, but it extends none",
             ));
         }
-        return Ok(Value::Object(own.clone()));
+        let mut root = own.clone();
+        for key in LISTS {
+            if let Some(list) = root.get_mut(key).and_then(Value::as_array_mut) {
+                for l in list {
+                    lenses::declared_by(l, id);
+                }
+            }
+        }
+        return Ok(Value::Object(root));
     };
     let base_id = base_id
         .as_str()

@@ -25,6 +25,22 @@ fn unicode_and_multiline_cells_keep_their_content_and_alignment() {
     assert!(!text.contains('\x1b'), "{text}");
 }
 
+/// A cell may hold what an agent or a host wrote, kept in a record: the table shows it plain,
+/// line by line (realm @nick/craft, node #858).
+#[test]
+fn a_cell_an_agent_wrote_is_shown_plain() {
+    let mut out = Vec::new();
+    let said = "\u{1b}]52;c;cHduZWQ=\u{7}lens \u{1b}[31mdied\u{1b}[0m\nboom\u{1b}[2J";
+    table_with_width(&mut out, &rows(&[&["NOT RUN"], &[said]]), None).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("│ lens died │"), "{text}");
+    assert!(text.contains("│ boom      │"), "{text}");
+    assert!(
+        !text.contains('\u{1b}') && !text.contains('\u{7}'),
+        "{text:?}"
+    );
+}
+
 #[test]
 fn empty_and_header_only_tables_are_valid() {
     let mut out = Vec::new();

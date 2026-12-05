@@ -79,3 +79,15 @@ fn an_unknown_gate_says_why_under_the_verdict_and_its_section_sits_before_the_fi
     assert!(at("- Files: 1 of 1 read") < at("## Gate\n\n"), "{md}");
     assert!(at("## Gate\n\n") < at("## Confirmed"), "{md}");
 }
+
+/// The gate's line says what its tools said: it reaches the report plain (realm @nick/craft, node
+/// #858).
+#[test]
+fn the_gate_s_line_is_plain_on_the_report() {
+    let s = super::state(&["a.rs"]);
+    let mut sum = crate::report::summary(&s, &crate::scout::profiles().unwrap());
+    sum.gate.line = Some("\u{1b}]0;x\u{7}rust: \u{1b}[31mred\u{1b}[0m".into());
+    let md = crate::report::markdown(std::path::Path::new("/r"), &s, &sum, &[], false);
+    assert!(md.contains("\n\nrust: red\n\n"), "{md}");
+    assert!(!md.contains('\u{1b}') && !md.contains('\u{7}'), "{md:?}");
+}

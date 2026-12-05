@@ -73,8 +73,9 @@ fn finished<P: Protocol>(
     } else {
         String::new()
     };
+    // The plan's summary and notes are what agents wrote: the answer is plain line by line.
     Answer {
-        text: format!("{body}\n\n{}{hint}", r.lost.section()),
+        text: craft_review::plain::block(&format!("{body}\n\n{}{hint}", r.lost.section())),
         finished: complete,
         step: Some(step),
         run,

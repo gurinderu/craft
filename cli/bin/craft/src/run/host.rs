@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use craft_agent::AgentRequest;
+use craft_review::plain;
 use regex::Regex;
 use serde_json::Value;
 
@@ -63,7 +64,10 @@ impl Host {
             // ordinary one.
             HostKind::OpenCode => return None,
         };
-        let found = re.as_ref()?.find(said)?.as_str().trim();
+        let re = re.as_ref()?;
+        // Read plain, line by line: what reaches the run's answer is never a terminal's escape.
+        let found =
+            plain::lines(said).find_map(|l| re.find(&l).map(|m| m.as_str().trim().to_owned()))?;
         let name = self.name();
         Some(format!(
             "{name} is not logged in ({found}): log in to {name} — {how} — then resume the run"

@@ -94,3 +94,26 @@ async fn a_stop_is_answered_with_how_to_resume_this_command_and_never_as_a_pass(
     let step = a.step.unwrap();
     assert!(step.get("verdict").is_none() && step.get("report").is_none());
 }
+
+/// What the gate's tools and the agents said reaches the audit's answer plain: its gate line, the
+/// dimensions not run, what it noted (realm @nick/craft, node #858).
+#[tokio::test]
+async fn what_the_pass_said_is_answered_plain() {
+    let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}");
+    let b = Bench::new(HostKind::Codex);
+    let mut f = audit(&b);
+    f.first = Some(pass(
+        &b,
+        &json!({"line": esc("rust: red"), "dimensionsNotRun": [esc("dead-code: NOT RUN (no knip)")],
+                "notes": [esc("a note")]}),
+    ));
+    let a = b.drive(&f).await;
+    for said in ["rust: red", "- dead-code: NOT RUN (no knip)", "- a note"] {
+        assert!(a.text.contains(said), "{said}: {}", a.text);
+    }
+    assert!(
+        !a.text.contains('\u{1b}') && !a.text.contains('\u{7}'),
+        "{:?}",
+        a.text
+    );
+}

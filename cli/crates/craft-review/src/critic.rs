@@ -24,6 +24,8 @@ mod allowed_tests;
 #[cfg(test)]
 mod marks_tests;
 #[cfg(test)]
+mod merged_tests;
+#[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]
 mod tests;
@@ -151,53 +153,82 @@ pub(crate) fn tasks(run: &RunState, profiles: &[Profile]) -> Result<Vec<Task>, C
     Ok(out)
 }
 
-/// The task of `lens`, admitted by `profile`'s critic, told how many findings the earlier lenses
-/// of its profile produced.
-fn lens_task(run: &RunState, p: &Profile, plan: &Plan, lens: &str) -> Result<Task, ContentError> {
+/// The task of `lens`, admitted by the critic of each of `members` — one check over their parts
+/// when more than one admitted it (realm @nick/craft, node #845) —, told how many findings the
+/// earlier lenses of their profiles produced.
+fn lens_task(
+    run: &RunState,
+    members: &[(&Profile, &Plan)],
+    lens: &str,
+) -> Result<Task, ContentError> {
+    let ((first, _), rest) = members
+        .split_first()
+        .ok_or_else(|| ContentError::UnknownFile(format!("the critic's lens {lens}")))?;
     let pooled = run
         .rounds
         .pool
         .iter()
-        .filter(|f| finding_profile(run, f) == p.id)
+        .filter(|f| members.iter().any(|(p, _)| finding_profile(run, f) == p.id))
         .count();
     let prior = prompts::critic_prior(pooled)?;
-    let track = run
-        .track(&p.id)
-        .map(crate::state::Track::read_paths)
-        .unwrap_or_default();
-    let pathspec = run.context.pathspec(p, &p.reads(lens, &track));
-    let at = LensIn {
-        profile: p,
-        lens,
-        plan,
-        pathspec: &pathspec,
-        prior: &prior,
-    };
+    let pathspecs: Vec<String> = members
+        .iter()
+        .map(|(p, _)| {
+            let track = run
+                .track(&p.id)
+                .map(crate::state::Track::read_paths)
+                .unwrap_or_default();
+            run.context.pathspec(p, &p.reads(lens, &track))
+        })
+        .collect();
+    let ins: Vec<LensIn<'_>> = members
+        .iter()
+        .zip(&pathspecs)
+        .map(|((profile, plan), pathspec)| LensIn {
+            profile,
+            lens,
+            plan,
+            pathspec,
+            prior: &prior,
+        })
+        .collect();
+    let names: Vec<&str> = members.iter().map(|(p, _)| p.id.as_str()).collect();
     let mut task = Task::new(
-        format!("critic-lens-{}-{lens}", p.id),
-        format!("lens:{}:{lens} (critic)", p.id),
-        prompts::lens_prompt(&run.context, &at)?,
-        p.lens(lens).map_or(Model::Opus, |l| l.model),
-        crate::rounds::answer_schema(p, lens, false)?,
+        format!("critic-lens-{}-{lens}", first.id),
+        format!("lens:{}:{lens} (critic)", names.join("+")),
+        prompts::merged_lens_prompt(&run.context, &ins, None)?,
+        crate::rounds::strongest(
+            members
+                .iter()
+                .map(|(p, _)| p.lens(lens).map_or(Model::Opus, |l| l.model)),
+        ),
+        crate::rounds::answer_schema(first, lens, false)?,
         TaskKind::CriticLens {
-            profile: p.id.clone(),
+            profile: first.id.clone(),
             lens: lens.to_owned(),
+            with: rest.iter().map(|(p, _)| p.id.clone()).collect(),
         },
     );
-    task.agent_type = p.agent_of(lens);
+    task.agent_type = crate::rounds::shared_agent(members.iter().map(|(p, _)| p.agent_of(lens)));
     task.marks.consumers = crate::validate::listed(&task.prompt, &run.context.consumers);
+    task.marks.memory_shown = prompts::merged_memory_shown(&run.context, &ins, None)?;
     Ok(task)
 }
 
 /// What the admitted lenses found that the pool does not hold, each once, its `source` the lens
-/// and its `profile` the critic's; each lens that gave no findings is named in `not_run`, a
-/// metrics-only one in `capped`, as the rounds name theirs. The CONSUMERS lines each lens was
-/// shown are noted as the rounds note a lens's.
+/// and its `profile` the critic's — of a check over several profiles' parts, the one whose part
+/// holds its file, else the first —; each lens that gave no findings is named in `not_run` for
+/// each profile it ran for, a metrics-only one in `capped`, as the rounds name theirs. The
+/// CONSUMERS lines each lens was shown are noted as the rounds note a lens's.
 pub(crate) fn fresh(run: &mut RunState, profiles: &[Profile]) -> Vec<Value> {
     let mut seen: Vec<String> = run.rounds.pool.iter().map(key).collect();
+    let owners = run.owners();
     let mut out = Vec::new();
     for t in &run.tasks {
-        let TaskKind::CriticLens { profile, lens } = &t.kind else {
+        let TaskKind::CriticLens { .. } = &t.kind else {
+            continue;
+        };
+        let Some((lens, members)) = t.kind.lens_members() else {
             continue;
         };
         let found = t
@@ -208,22 +239,29 @@ pub(crate) fn fresh(run: &mut RunState, profiles: &[Profile]) -> Vec<Value> {
             .and_then(Value::as_array);
         run.rounds.note_lines(t, found.is_some());
         let Some(found) = found else {
-            let gap = profiles
-                .iter()
-                .any(|p| &p.id == profile && p.metrics_only(lens));
-            if gap {
-                run.capped.push(crate::gaps::critic_dead(profile, lens));
-            } else {
-                let why = crate::gaps::CRITIC_DEAD;
-                run.not_run
-                    .push(format!("{profile} critic follow-up lens {lens} — {why}"));
+            for profile in &members {
+                let gap = profiles
+                    .iter()
+                    .any(|p| p.id == *profile && p.metrics_only(lens));
+                if gap {
+                    run.capped.push(crate::gaps::critic_dead(profile, lens));
+                } else {
+                    let why = crate::gaps::CRITIC_DEAD;
+                    run.not_run
+                        .push(format!("{profile} critic follow-up lens {lens} — {why}"));
+                }
             }
             continue;
         };
         for f in found {
+            let file = f.get("file").and_then(Value::as_str).unwrap_or("");
+            let profile = owners
+                .of(file, &members)
+                .and_then(|i| members.get(i).copied())
+                .unwrap_or_default();
             let mut f = f.as_object().cloned().unwrap_or_default();
-            f.insert("source".into(), Value::String(lens.clone()));
-            f.insert("profile".into(), Value::String(profile.clone()));
+            f.insert("source".into(), Value::String(lens.to_owned()));
+            f.insert("profile".into(), Value::String(profile.to_owned()));
             f.insert("foundBy".into(), Value::from("critic"));
             let f = Value::Object(f);
             let k = key(&f);
@@ -247,12 +285,19 @@ pub(crate) fn relabel(run: &RunState, tasks: &mut [Task]) {
     }
 }
 
-/// The report's account of what the critics said beyond their lenses, verbatim, as review.js's
-/// `## Coverage gaps`; empty when none said anything.
+/// The report's account of what the critics said beyond their lenses, word for word but plain
+/// ([`crate::plain::plain`]), as review.js's `## Coverage gaps`; empty when none said anything.
 #[must_use]
 pub fn section(run: &RunState) -> String {
     if run.critic.notes.is_empty() {
         return String::new();
     }
-    format!("\n## Coverage gaps\n\n{}\n", run.critic.notes.join(" · "))
+    // What the critics wrote, plain: no escape reaches the report.
+    let notes: Vec<String> = run
+        .critic
+        .notes
+        .iter()
+        .map(|n| crate::plain::plain(n))
+        .collect();
+    format!("\n## Coverage gaps\n\n{}\n", notes.join(" · "))
 }

@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::ValueEnum;
 use craft_review::cancel::Cancel;
 use craft_triage::step::StartOptions;
 use serde_json::Value;
@@ -27,7 +26,7 @@ pub(crate) struct RunArgs {
     #[command(flatten)]
     pub(crate) start: crate::triage::StartArgs,
     /// Resume this run; source arguments belong to its start and cannot be replaced.
-    #[arg(long, conflicts_with_all = ["run_dir", "report", "pr", "base", "pr_base", "prior_ledger", "prior_decisions"])]
+    #[arg(long, conflicts_with_all = ["run_dir", "report", "pr", "base", "pr_base", "prior_ledger", "prior_decisions", "no_recall", "recall_degraded"])]
     pub(crate) run: Option<PathBuf>,
     /// Craft's plugin root, found above the executable when absent.
     #[arg(long, env = "CRAFT_ROOT")]
@@ -124,18 +123,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     // (realm @nick/craft, node #735)
     let stop = super::stopping();
     let p = prepared;
-    let backend = p
-        .host
-        .kind
-        .to_possible_value()
-        .map(|v| v.get_name().to_owned())
-        .unwrap_or_default();
-    let again = |dir: &str| {
-        format!(
-            "`craft triage run --backend {backend} --run '{}'`",
-            dir.replace('\'', r"'\''")
-        )
-    };
+    let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
     let proto = InProcess { start: p.start };

@@ -83,8 +83,10 @@ fn open_named(
 /// Whether `tasks` hold a critic follow-up lens of profile `p` that is metrics-only.
 pub(super) fn admits_metrics(tasks: &[Task], p: &Profile) -> bool {
     tasks.iter().any(|t| {
-        matches!(&t.kind, TaskKind::CriticLens { profile, lens }
-            if *profile == p.id && p.metrics_only(lens))
+        matches!(t.kind, TaskKind::CriticLens { .. })
+            && t.kind.lens_members().is_some_and(|(lens, members)| {
+                members.contains(&p.id.as_str()) && p.metrics_only(lens)
+            })
     })
 }
 
@@ -97,7 +99,7 @@ pub(crate) fn followups(
     run: &mut RunState,
     profiles: &[Profile],
 ) -> Result<Vec<Task>, ContentError> {
-    let mut tasks = Vec::new();
+    let mut admitted_all: Vec<(&Profile, &crate::plan::Plan, String)> = Vec::new();
     let mut notes = Vec::new();
     let mut gaps = Vec::new();
     let mut lenses_run = Vec::new();
@@ -127,10 +129,31 @@ pub(crate) fn followups(
             .unwrap_or_default();
         let named = open_named((p, plan, metrics), &files, lenses, &mut notes);
         for lens in admitted(p, &plan.surface_dropped, &named, &mut notes) {
-            tasks.push(lens_task(run, p, plan, &lens)?);
             lenses_run.push(format!("{profile}:{lens}"));
+            admitted_all.push((p, plan, lens));
         }
     }
+    // The same lens two critics admitted, declared by one profile for both, is one check over
+    // their parts (realm @nick/craft, node #845).
+    let mut checks: Vec<(String, Vec<(&Profile, &crate::plan::Plan)>)> = Vec::new();
+    for (p, plan, lens) in admitted_all {
+        let shared = checks.iter_mut().find(|(l, members)| {
+            *l == lens
+                && members.iter().all(|(m, _)| {
+                    m.id != p.id
+                        && crate::rounds::declared_by(m, &lens)
+                            == crate::rounds::declared_by(p, &lens)
+                })
+        });
+        match shared {
+            Some((_, members)) => members.push((p, plan)),
+            None => checks.push((lens, vec![(p, plan)])),
+        }
+    }
+    let tasks = checks
+        .iter()
+        .map(|(lens, members)| lens_task(run, members, lens))
+        .collect::<Result<Vec<_>, _>>()?;
     run.critic.notes.extend(gaps);
     run.critic.lenses.extend(lenses_run);
     // A metrics lens it admits judges its part as the plan's would, unmeasured files and all.

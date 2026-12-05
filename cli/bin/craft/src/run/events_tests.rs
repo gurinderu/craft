@@ -1,5 +1,5 @@
-//! The event stream's queue and its one writer (realm @nick/craft, node #690), the shape of
-//! each event (realm @nick/craft, node #506) and its way out through the process's stderr.
+//! The event stream's queue and its one writer (realm @nick/craft, node #690) and its way out
+//! through the process's stderr; each event's shape is `events_shape_tests.rs`'s.
 
 use std::collections::HashSet;
 use std::sync::mpsc;
@@ -7,117 +7,7 @@ use std::thread;
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
-
 use super::*;
-
-fn round_trip(event: &Event, wire: &Value) {
-    let text = serde_json::to_string(event).unwrap();
-    assert_eq!(&serde_json::from_str::<Value>(&text).unwrap(), wire);
-    assert_eq!(&serde_json::from_str::<Event>(&text).unwrap(), event);
-}
-
-#[test]
-fn every_event_has_the_shape_its_doc_names() {
-    let s = |v: &str| v.to_owned();
-    round_trip(
-        &Event::Log { line: s("run=/r") },
-        &json!({"type": "log", "line": "run=/r"}),
-    );
-    round_trip(
-        &Event::Phase { name: s("lenses") },
-        &json!({"type": "phase", "name": "lenses"}),
-    );
-    round_trip(
-        &Event::Round {
-            round: 2,
-            phase: s("lenses"),
-            tasks: 3,
-        },
-        &json!({"type": "round", "round": 2, "phase": "lenses", "tasks": 3}),
-    );
-    round_trip(
-        &Event::TaskStarted {
-            id: s("t1"),
-            label: s("lens a"),
-            agent: Some(s("review-task")),
-            model: None,
-            tier: s("opus"),
-        },
-        &json!({"type": "task_started", "id": "t1", "label": "lens a", "agent": "review-task", "model": null, "tier": "opus"}),
-    );
-    round_trip(
-        &Event::TaskFinished {
-            id: s("t1"),
-            tokens: Some(12),
-            cost_usd: Some(0.5),
-        },
-        &json!({"type": "task_finished", "id": "t1", "tokens": 12, "cost_usd": 0.5}),
-    );
-    round_trip(
-        &Event::TaskFailed {
-            id: s("t1"),
-            reason: s("boom"),
-        },
-        &json!({"type": "task_failed", "id": "t1", "reason": "boom"}),
-    );
-    round_trip(
-        &Event::Degraded { note: s("n") },
-        &json!({"type": "degraded", "note": "n"}),
-    );
-    round_trip(
-        &Event::UsageLimit { text: s("l") },
-        &json!({"type": "usage_limit", "text": "l"}),
-    );
-    round_trip(
-        &Event::Task {
-            key: 7,
-            id: s("t1"),
-            label: s("lens a"),
-            agent: Some(s("review-task")),
-            model: None,
-            cwd: s("/repo"),
-            prompt: s("p"),
-        },
-        &json!({"type": "task", "key": 7, "id": "t1", "label": "lens a", "agent": "review-task", "model": null, "cwd": "/repo", "prompt": "p"}),
-    );
-    round_trip(
-        &Event::TaskCancelled { key: 7 },
-        &json!({"type": "task_cancelled", "key": 7}),
-    );
-    round_trip(
-        &Event::Result {
-            verdict: s("INCOMPLETE"),
-            report: None,
-            run: Some(s("/r")),
-            findings: 0,
-            exit_code: 1,
-        },
-        &json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": "/r", "findings": 0, "exit_code": 1}),
-    );
-    round_trip(
-        &Event::TriageResult {
-            plan_file: Some(s("/r/plan.json")),
-            summary: Some(s("SUM")),
-            run: Some(s("/r")),
-            stopped: Some(json!({"cause": "limit", "text": "the limit"})),
-            exit_code: 0,
-        },
-        &json!({"type": "triage_result", "plan_file": "/r/plan.json", "summary": "SUM", "run": "/r", "stopped": {"cause": "limit", "text": "the limit"}, "exit_code": 0}),
-    );
-    round_trip(
-        &Event::AuditResult {
-            verdict: Some(s("Approve")),
-            report: Some(s("/r/report.md")),
-            unread: Some(json!({"count": 1, "file": "/r/unread.txt"})),
-            unjudged: Some(1),
-            run: Some(s("/r")),
-            stopped: None,
-            exit_code: 1,
-        },
-        &json!({"type": "audit_result", "verdict": "Approve", "report": "/r/report.md", "unread": {"count": 1, "file": "/r/unread.txt"}, "unjudged": 1, "run": "/r", "stopped": null, "exit_code": 1}),
-    );
-}
 
 /// A `task_cancelled` event of `key`.
 fn cancelled(key: u64) -> Event {
@@ -437,16 +327,15 @@ fn an_event_leaves_through_the_process_stderr() {
     );
 }
 
+/// A progress line is often what a host or an agent said: it reaches the stream plain, line by
+/// line (realm @nick/craft, node #858).
 #[test]
-fn the_result_reads_the_finished_step_or_says_incomplete() {
-    let step =
-        json!({"verdict": "Approve", "report": "/r/report.md", "run": "/r", "findings": [{}, {}]});
-    round_trip(
-        &Event::result(Some(&step), None, 0),
-        &json!({"type": "result", "verdict": "Approve", "report": "/r/report.md", "run": "/r", "findings": 2, "exit_code": 0}),
-    );
-    round_trip(
-        &Event::result(None, Some("/q".into()), 1),
-        &json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": "/q", "findings": 0, "exit_code": 1}),
-    );
+fn a_progress_line_is_logged_plain() {
+    let kept = std::sync::Arc::new(stream::Kept::new());
+    let sink = Sink::with(true, 8, Duration::from_secs(5), stream::writing(&kept));
+    sink.log("\u{1b}]52;c;cHduZWQ=\u{7}opencode \u{1b}[31mdown\u{1b}[0m\nnext\u{1b}[2J");
+    sink.finish();
+    let lines = kept.lines();
+    let logged: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!(logged["line"], "opencode down\nnext");
 }

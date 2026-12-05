@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use super::Rounds;
+use super::{Owners, Rounds};
 use crate::agent::Model;
 use crate::state::{Task, TaskKind, TaskState};
 
@@ -20,6 +20,7 @@ fn shown(lens: &str, consumers: &[&str], answered: bool) -> Task {
             lens: lens.into(),
             round: 1,
             slice: Some("crates/a".into()),
+            with: Vec::new(),
         },
     );
     t.marks.consumers = consumers.iter().map(|s| (*s).to_owned()).collect();
@@ -38,10 +39,13 @@ fn a_line_shown_to_no_lens_is_named_and_one_a_dead_lens_was_shown_is_not() {
         round: 1,
         ..Rounds::default()
     };
-    r.absorb(&[
-        shown("errors", &["crates/a/x.rs:1"], true),
-        shown("intent", &["crates/a/y.rs:2"], false),
-    ]);
+    r.absorb(
+        &[
+            shown("errors", &["crates/a/x.rs:1"], true),
+            shown("intent", &["crates/a/y.rs:2"], false),
+        ],
+        &Owners::default(),
+    );
     let listed = ["crates/a/x.rs:1", "crates/a/y.rs:2", "tools/z.rs:3"].map(str::to_owned);
     assert_eq!(r.unshown(&listed), ["tools/z.rs:3"]);
     assert_eq!(r.unanswered(), ["crates/a/y.rs:2"]);
@@ -52,10 +56,13 @@ fn a_line_an_answered_lens_marked_or_left_is_not_named_as_shown_only_to_dead_len
     let mut r = Rounds::default();
     let mut left = shown("errors", &["a.rs:1", "b.rs:2"], true);
     left.marks.unmarked = vec!["b.rs:2".into()];
-    r.absorb(&[
-        shown("intent", &["a.rs:1", "b.rs:2", "c.rs:3"], false),
-        left,
-    ]);
+    r.absorb(
+        &[
+            shown("intent", &["a.rs:1", "b.rs:2", "c.rs:3"], false),
+            left,
+        ],
+        &Owners::default(),
+    );
     assert_eq!(r.unanswered(), ["c.rs:3"]);
     assert_eq!(r.unmarked(), ["b.rs:2"]);
     assert!(!r.consumers_marked.contains(&"c.rs:3".to_owned()));
@@ -67,7 +74,10 @@ fn the_lines_a_cut_short_copy_absorbed_are_taken_shown_marked_and_left() {
     let mut copy = run.clone();
     let mut left = shown("errors", &["a.rs:1", "b.rs:2"], true);
     left.marks.unmarked = vec!["b.rs:2".into()];
-    copy.absorb(&[left, shown("intent", &["c.rs:3"], false)]);
+    copy.absorb(
+        &[left, shown("intent", &["c.rs:3"], false)],
+        &Owners::default(),
+    );
     copy.pool = vec![json!({"title": "kept"})];
     let pool = run.take_consumers(copy);
     assert_eq!(pool, [json!({"title": "kept"})]);

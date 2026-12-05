@@ -3,8 +3,12 @@
 //! own cause — a dispatch round died whole. A stopped run is not done: its unanswered tasks are
 //! held as they were first handed out, and the next submit without `--limit` hands them out again.
 
+mod driven;
+
 use craft_store::js::JsStr;
 use serde::{Deserialize, Serialize};
+
+pub use driven::{Driven, HOST_BIN, resume_of};
 
 use crate::kind::Kind;
 use crate::task::{Task, TaskState};
@@ -104,11 +108,14 @@ pub fn hold_pending<K: Kind>(tasks: &mut [Task<K>]) {
     }
 }
 
-/// The command that resumes the run in `dir` of the kind `kind` (`review`, `triage`).
-#[must_use]
-pub fn resume(kind: &str, dir: &std::path::Path) -> String {
-    let d = dir.display().to_string().replace('\'', r"'\''");
-    format!("craft {kind} submit --run '{d}' --resume")
+/// The step protocol's command that resumes the run in `dir` of the kind `kind` (`review`,
+/// `triage`); a caller names a resume through [`resume_of`], which knows whether the binary drives
+/// the run.
+fn resume(kind: &str, dir: &std::path::Path) -> String {
+    format!(
+        "craft {kind} submit --run {} --resume",
+        driven::quoted(&dir.display().to_string())
+    )
 }
 
 #[cfg(test)]

@@ -22,6 +22,7 @@ fn profile_task(profile: &str, lens: &str, round: u32, answer: Option<Value>) ->
             lens: lens.into(),
             round,
             slice: None,
+            with: Vec::new(),
         },
     );
     if let Some(a) = answer {
@@ -49,19 +50,22 @@ fn a_round_pools_new_findings_by_the_dispatched_lens_and_notes_exact_copies() {
         round: 1,
         ..Rounds::default()
     };
-    let dry = r.absorb(&[
-        lens_task(
-            "errors",
-            1,
-            Some(json!({"lens": "x", "findings": [f("A bug", 3)]})),
-        ),
-        lens_task(
-            "safety",
-            1,
-            Some(json!({"lens": "x", "findings": [f("a  BUG", 3), f("other", 4)]})),
-        ),
-        lens_task("tests", 1, None),
-    ]);
+    let dry = r.absorb(
+        &[
+            lens_task(
+                "errors",
+                1,
+                Some(json!({"lens": "x", "findings": [f("A bug", 3)]})),
+            ),
+            lens_task(
+                "safety",
+                1,
+                Some(json!({"lens": "x", "findings": [f("a  BUG", 3), f("other", 4)]})),
+            ),
+            lens_task("tests", 1, None),
+        ],
+        &Owners::default(),
+    );
     assert_eq!(dry["rust"], 2);
     assert_eq!(r.pool.len(), 2);
     assert_eq!(r.pool[0]["source"], "errors");
@@ -86,14 +90,17 @@ fn a_round_pools_new_findings_by_the_dispatched_lens_and_notes_exact_copies() {
     assert!(r.holes("nix").is_empty());
 
     r.round = 2;
-    let dry = r.absorb(&[
-        lens_task(
-            "errors",
-            2,
-            Some(json!({"lens": "x", "findings": [f("A bug", 3)]})),
-        ),
-        lens_task("tests", 2, Some(json!({"lens": "tests", "findings": []}))),
-    ]);
+    let dry = r.absorb(
+        &[
+            lens_task(
+                "errors",
+                2,
+                Some(json!({"lens": "x", "findings": [f("A bug", 3)]})),
+            ),
+            lens_task("tests", 2, Some(json!({"lens": "tests", "findings": []}))),
+        ],
+        &Owners::default(),
+    );
     assert_eq!(dry["rust"], 0, "a round that adds nothing new is dry");
     assert!(
         r.holes("rust").is_empty(),
@@ -111,7 +118,10 @@ fn a_copy_raised_in_a_later_round_is_counted_raw_and_names_both_rounds() {
     for (round, title) in [(1, "A bug"), (2, "a BUG"), (3, "a bug")] {
         r.round = round;
         let answer = json!({"lens": "x", "findings": [f(title, 3)]});
-        r.absorb(&[lens_task("errors", round, Some(answer))]);
+        r.absorb(
+            &[lens_task("errors", round, Some(answer))],
+            &Owners::default(),
+        );
     }
     assert_eq!(r.pool.len(), 1);
     assert_eq!(
@@ -131,21 +141,24 @@ fn each_profile_counts_its_own_new_findings_and_holes() {
         round: 1,
         ..Rounds::default()
     };
-    let added = r.absorb(&[
-        profile_task(
-            "rust",
-            "errors",
-            1,
-            Some(json!({"lens": "x", "findings": [f("A", 1)]})),
-        ),
-        profile_task(
-            "general",
-            "errors",
-            1,
-            Some(json!({"lens": "x", "findings": [f("a", 1), f("B", 2)]})),
-        ),
-        profile_task("nix", "intent", 1, None),
-    ]);
+    let added = r.absorb(
+        &[
+            profile_task(
+                "rust",
+                "errors",
+                1,
+                Some(json!({"lens": "x", "findings": [f("A", 1)]})),
+            ),
+            profile_task(
+                "general",
+                "errors",
+                1,
+                Some(json!({"lens": "x", "findings": [f("a", 1), f("B", 2)]})),
+            ),
+            profile_task("nix", "intent", 1, None),
+        ],
+        &Owners::default(),
+    );
     assert_eq!(
         added.into_iter().collect::<Vec<_>>(),
         [("general".into(), 1), ("nix".into(), 0), ("rust".into(), 1)],

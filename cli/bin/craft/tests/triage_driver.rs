@@ -15,7 +15,7 @@ const {triageStart} = await load('cli-triage-commands.mjs');
 // The submit the driver itself runs: every kind's, made for the triage (cli-step-driver.mjs).
 const {stepCommands} = await load('cli-step-commands.mjs');
 const {submit: triageSubmit} = stepCommands('triage');
-const {readTriageOptions} = await load('cli-triage-options.mjs');
+const {withArgs} = await load('cli-step-args.mjs');
 const {shq} = await load('plugin-script.mjs');
 const bin = shq(process.env.CRAFT_BIN);
 const run = path.join(process.env.HOME, 'run');
@@ -31,8 +31,8 @@ const submit = said => ok(triageSubmit(bin, run, said, {agents: 2, tokens: 123})
 const state = () => read(path.join(run, 'state.json'));
 const report = path.join(process.env.HOME, 'report.md');
 fs.writeFileSync(report, 'No findings.');
-const o = readTriageOptions({report, repo: process.env.HOME, priorLedger: [], priorDecisions: []}).options;
-let step = ok(triageStart(bin, o, '9.9.9', process.env.ROOT) + ' --run-dir ' + shq(run));
+const args = JSON.stringify({report, repo: process.env.HOME, priorLedger: [], priorDecisions: []});
+let step = ok(withArgs(triageStart(bin, '9.9.9', process.env.ROOT) + ' --run-dir ' + shq(run), args));
 const id = step.tasks[0].id;
 // The binary plans each task for the driver: the gatherer on the lean task agent, quiet on a fallback.
 assert.deepEqual(step.tasks[0].plan, {agent: 'craft:review-task', model: step.tasks[0].model, deadlineMs: 1800000, floorMs: 60000, fallback: 'default-quiet'});

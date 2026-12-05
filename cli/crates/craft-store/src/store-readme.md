@@ -2,9 +2,11 @@
 
 - `index.jsonl` — one compact JSON line per run; load with `jq -s`.
 - `<ts>-<kind>-<name>.json` — full per-run detail.
-- `.partial/<run>/` — phase checkpoints of a run still in flight. Resume its CLI run with
-  `craft review submit --run <run-directory> --resume` to retry filing; the CLI run directory is
-  distinct from this checkpoint directory. `craft review unfinished --run <run-directory> --cause start`
+- `.partial/<run>/` — phase checkpoints of a run still in flight. Resume its CLI run to retry filing,
+  by the command its report and its last answer name: `craft <kind> run --backend <host> --run
+  <run-directory>` with its flags for a run the binary drives itself, `craft review submit --run
+  <run-directory> --resume` for one a workflow drives; the CLI run directory is distinct from this
+  checkpoint directory. `craft review unfinished --run <run-directory> --cause start`
   files an INCOMPLETE record when the driver could not finish the run.
 - `.filing-intents/<detail>.json` — a write in flight; every write replays these first. One whose detail
   was rewritten since (a crash, then another writer) is a `filing conflict`: the intent stays, the newer

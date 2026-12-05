@@ -42,9 +42,13 @@ pub(crate) fn args_of(case: &Js) -> Args {
             .filter_map(plain)
             .collect(),
         prior_decisions: plain(a.at("priorDecisions")).map(Ok),
+        no_recall: false,
+        recall_degraded: None,
         craft_version: version.as_str().unwrap_or_default().to_owned(),
         record: None,
         runtime: None,
+        driven: None,
+        craft_root: None,
     }
 }
 

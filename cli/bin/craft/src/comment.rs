@@ -13,6 +13,19 @@ use serde_json::Value;
 
 use crate::steps::{filing_root, stamped};
 
+/// `craft review comment` as the command line takes it: the publication's arguments, and the
+/// review engine's when its driver hands them on.
+#[derive(Debug, clap::Args)]
+pub struct CommentCommand {
+    #[command(flatten)]
+    pub comment: CommentArgs,
+    /// The review engine's arguments, a JSON object, as a file or `-` for stdin: the pull request
+    /// taken from them, refused unless they ask to publish the run `--run` names (`run=` with
+    /// `comment=true`).
+    #[arg(long, value_name = "FILE", conflicts_with = "pr")]
+    pub engine_args: Option<std::path::PathBuf>,
+}
+
 #[derive(Debug, clap::Args)]
 pub struct CommentArgs {
     /// The directory of the finished run `start` printed.

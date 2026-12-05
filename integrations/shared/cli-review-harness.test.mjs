@@ -14,17 +14,24 @@ const refused = denied => ({
 })
 /** The verdict line of a run's report. @param {{ report: string }} run */
 const verdictOf = run => run.report.split('\n')[2] ?? ''
-/** The command a step's prompt has the service agent run. @param {{ calls: { label: string, prompt: string }[] }} run @param {string} label */
-const commandOf = (run, label) => run.calls.find(c => c.label === label)?.prompt.split('\n\n')[1] ?? ''
+/** The first line of the command a step's prompt has the service agent run. @param {{ calls: { label: string, prompt: string }[] }} run @param {string} label */
+const commandOf = (run, label) =>
+  run.calls
+    .find(c => c.label === label)
+    ?.prompt.split('\n\n')[1]
+    ?.split('\n')[0] ?? ''
 /** The prefix the `Bash(<prefix>:*)` rule in `said` names. @param {string} said */
 const rulePrefix = said => /`Bash\((.+?):\*\)`/.exec(said)?.[1]
 
 test('a gate alone the harness refused names who refused it and the rule for the command it issued, no resume', async () => {
-  const command = `${BIN} review gate --cwd .`
+  const command = `${BIN} review gate --engine-args - <<'CRAFT_ENGINE_ARGS'`
   const run = await runEngine('review', { args: { gateOnly: true, craftBin: BIN }, script: { 'step:gate': refused(command) } })
   const line = verdictOf(run)
   assert.equal(commandOf(run, 'step:gate'), command, 'the binary bare, as the rule spells it')
-  assert.ok(line.includes(`the harness's permission check refused the command, not craft — it was not run: \`${command}\`.`), line)
+  assert.ok(
+    line.includes(`the harness's permission check refused the command, not craft — it was not run: \`${command}\` (the engine's arguments on stdin).`),
+    line,
+  )
   assert.ok(command.startsWith(`${String(rulePrefix(line))} `), line)
   assert.doesNotMatch(line, /run=|resume|continue/)
 })

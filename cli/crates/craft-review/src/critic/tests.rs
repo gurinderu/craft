@@ -111,6 +111,7 @@ fn a_follow_up_finding_the_pool_holds_is_not_new_and_a_dead_lens_is_a_gap() {
             TaskKind::CriticLens {
                 profile: "rust".into(),
                 lens: lens.into(),
+                with: Vec::new(),
             },
         );
         t.state = if answer.is_some() {

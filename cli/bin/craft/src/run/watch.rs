@@ -3,7 +3,7 @@
 
 use craft_agent::AgentRequest;
 use craft_agent::runner::RunEvent;
-use craft_review::blocked;
+use craft_review::{blocked, plain};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::events::Event;
@@ -65,9 +65,10 @@ pub(crate) fn task_event(named: &[Named], event: RunEvent) -> Option<Event> {
             tokens: Some(reply.usage.total()).filter(|t| *t > 0),
             cost_usd: Some(reply.cost_usd).filter(|c| *c > 0.0),
         },
+        // The failure carries what the agent wrote (`AgentError`'s words): plain on the stream.
         RunEvent::Failed { index, error } => Event::TaskFailed {
             id: named.get(index)?.id.clone(),
-            reason: error,
+            reason: plain::line(&error),
         },
     })
 }
@@ -158,5 +159,25 @@ mod tests {
             })
         );
         assert_eq!(task_event(&named, RunEvent::Started { index: 1 }), None);
+    }
+
+    #[test]
+    fn a_failed_task_s_reason_is_plain_on_the_stream() {
+        let named = vec![Named {
+            id: "t1".into(),
+            label: "lens a".into(),
+            agent: None,
+            model: None,
+            tier: "opus".into(),
+        }];
+        let error =
+            "the agent's turn failed (\u{1b}]0;pwned\u{7}\u{1b}[31mno\nroute\u{1b}[0m)".into();
+        assert_eq!(
+            task_event(&named, RunEvent::Failed { index: 0, error }),
+            Some(Event::TaskFailed {
+                id: "t1".into(),
+                reason: "the agent's turn failed (no route)".into()
+            })
+        );
     }
 }

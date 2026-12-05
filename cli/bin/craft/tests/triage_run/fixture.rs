@@ -7,27 +7,9 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// The triage's result: the last event on stderr, itself a whole JSON line and with every line
-/// before it one too — a line of a journal or a stray event would end the stream early (realm
-/// @nick/craft, node #690).
+/// The triage's result: the stream's last event.
 pub fn result(out: &Output) -> Value {
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let mut lines = stderr.lines();
-    let found = loop {
-        let Some(line) = lines.next() else {
-            break None;
-        };
-        let event: Value = serde_json::from_str(line).unwrap();
-        if event.get("type").and_then(Value::as_str) == Some("triage_result") {
-            let rest: Vec<&str> = lines.collect();
-            assert!(
-                rest.is_empty(),
-                "the result is the last event: after it came {rest:?}"
-            );
-            break Some(event);
-        }
-    };
-    found.unwrap()
+    crate::last_event::last_event(out, "triage_result")
 }
 
 pub struct Bench(tempfile::TempDir);
@@ -86,16 +68,20 @@ impl Bench {
         c
     }
 
-    pub fn start(&self, backend: &str, mode: &str) -> Output {
-        self.command(backend, mode)
-            .arg("--repo")
+    /// `craft triage run` over this bench's repository and report, a new run.
+    pub fn new_run(&self, backend: &str, mode: &str) -> Command {
+        let mut c = self.command(backend, mode);
+        c.arg("--repo")
             .arg(self.path("repo"))
             .arg("--report")
             .arg(self.path("report.md"))
             .arg("--run-dir")
-            .arg(self.path("run"))
-            .output()
-            .unwrap()
+            .arg(self.path("run"));
+        c
+    }
+
+    pub fn start(&self, backend: &str, mode: &str) -> Output {
+        self.new_run(backend, mode).output().unwrap()
     }
 
     pub fn resume(&self, backend: &str, mode: &str) -> Output {
@@ -109,14 +95,8 @@ impl Bench {
     /// `craft triage run --delegate` over this bench's repository, a new run: each task comes back
     /// on the stream for the test to answer on stdin, and no host runs.
     pub fn delegated(&self, backend: &str, mode: &str) -> Command {
-        let mut c = self.command(backend, mode);
-        c.args(["--delegate", "--agents", "review-task"])
-            .arg("--repo")
-            .arg(self.path("repo"))
-            .arg("--report")
-            .arg(self.path("report.md"))
-            .arg("--run-dir")
-            .arg(self.path("run"));
+        let mut c = self.new_run(backend, mode);
+        c.args(["--delegate", "--agents", "review-task"]);
         c
     }
 

@@ -317,7 +317,10 @@ impl Sink {
     }
 
     /// A progress line: printed, or offered as a `log` event. One not written loses only progress.
+    /// It is often what a host or an agent said: plain line by line ([`craft_review::plain::block`]),
+    /// no escape reaching the terminal or the stream's reader.
     pub(crate) fn log(&self, line: &str) {
+        let line = &craft_review::plain::block(line);
         match &self.0 {
             Mode::Events(queue) => {
                 let _lost = queue.offer(Event::Log {
@@ -373,3 +376,7 @@ pub(super) mod stream;
 #[cfg(test)]
 #[path = "events_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "events_shape_tests.rs"]
+mod shape;

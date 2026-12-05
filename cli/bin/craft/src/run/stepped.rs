@@ -150,12 +150,13 @@ pub(crate) fn incomplete<P: Protocol>(
         .next()
         .map(|c| c.to_uppercase().chain(name).collect())
         .unwrap_or_default();
+    // Why is what the binary or a host said: the answer is plain line by line.
     Answer {
-        text: format!(
+        text: craft_review::plain::block(&format!(
             "{title} incomplete: {why}.\n\n{hint}\n\n{none}\n{}{}",
-            said_section(&r.said),
+            said_section(&r.said, &r.blocked),
             r.lost.section()
-        ),
+        )),
         finished: false,
         step: None,
         run,

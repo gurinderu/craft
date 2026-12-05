@@ -421,3 +421,44 @@ fn a_run_its_own_host_drives_says_nothing_of_the_engine_s_task_agents() {
         "{notes}"
     );
 }
+
+/// The command `craft review run` drives the run with names its host binary as given; the start
+/// roots it in craft's own worktree, where the run's tasks start it, before the run's state is
+/// first saved, so a resume runs the binary the tasks ran and no later write is needed for it
+/// (realm @nick/craft, node #856).
+#[test]
+fn a_host_binary_given_relative_is_saved_as_the_worktree_finds_it() {
+    let (keep, runs, wt) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let (repo, head) = on_trunk(keep.path());
+    let gh = pr_gh(
+        &keep.path().join("gh"),
+        "",
+        &pr(N, "feature", &head).to_string(),
+    );
+    let driven = |bin: &str| craft_step::stop::Driven {
+        backend: "codex".into(),
+        flags: vec![
+            ("--host-bin".into(), bin.into()),
+            ("--models".into(), "gpt/x".into()),
+        ],
+    };
+    step::start(&StartOptions {
+        run_dir: runs.path().join("r1"),
+        pr: Some(N),
+        chain_gh: Some(gh),
+        worktrees: Some(wt.path().to_path_buf()),
+        driven: Some(driven("bin/codex")),
+        ..common::opts(repo.path(), runs.path())
+    })
+    .unwrap();
+    let dir = place(repo.path(), wt.path(), &head).canonicalize().unwrap();
+    let found = dir.join("bin/codex").display().to_string();
+    assert_eq!(
+        state(&runs.path().join("r1"))["driven"],
+        serde_json::to_value(driven(&found)).unwrap()
+    );
+}

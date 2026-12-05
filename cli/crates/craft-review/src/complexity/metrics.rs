@@ -88,7 +88,7 @@ fn carries(f: &mut Value) -> bool {
 pub fn sift(tasks: &mut [Task], profiles: &[Profile]) -> Vec<String> {
     let mut notes = Vec::new();
     for t in tasks.iter_mut().filter(|t| t.state == TaskState::Answered) {
-        let (TaskKind::Lens { profile, lens, .. } | TaskKind::CriticLens { profile, lens }) =
+        let (TaskKind::Lens { profile, lens, .. } | TaskKind::CriticLens { profile, lens, .. }) =
             &t.kind
         else {
             continue;

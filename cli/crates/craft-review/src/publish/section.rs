@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::sort::{line, text};
 use super::{Posted, RunState};
+use crate::plain::plain;
 
 /// The heading of the doubtful findings in the report.
 const DOUBTFUL_HEADING: &str = "## Doubtful — for the reviewer, not posted";
@@ -24,13 +25,14 @@ pub(crate) fn section(run: &RunState) -> String {
     let posted = if s.note.is_empty() {
         posted
     } else {
-        format!("{posted}\n- ⚠️ {}", s.note)
+        format!("{posted}\n- ⚠️ {}", plain(&s.note))
     };
     format!("{doubtful}\n\n## PR comments\n{posted}\n")
 }
 
-/// One line of what came of posting.
+/// One line of what came of posting, what gh said plain ([`plain`]).
 pub(super) fn posted_line(p: &Posted) -> String {
+    let (reason, error) = (plain(&p.reason), plain(&p.error));
     let no_file = if p.no_file == 0 {
         String::new()
     } else {
@@ -40,12 +42,12 @@ pub(super) fn posted_line(p: &Posted) -> String {
         )
     };
     if p.requested == 0 {
-        return format!("- {}{no_file}", p.reason);
+        return format!("- {reason}{no_file}");
     }
     if p.posted + p.already + p.failed == 0 {
         return format!(
-            "- ⚠️ nothing was posted ({} defect(s)): {}{no_file}",
-            p.requested, p.reason
+            "- ⚠️ nothing was posted ({} defect(s)): {reason}{no_file}",
+            p.requested
         );
     }
     let warn = if p.error.is_empty() && p.posted + p.already == p.requested {
@@ -53,10 +55,10 @@ pub(super) fn posted_line(p: &Posted) -> String {
     } else {
         "⚠️ "
     };
-    let failed = if p.error.is_empty() {
+    let failed = if error.is_empty() {
         String::new()
     } else {
-        format!(" · gh failed: {}", p.error)
+        format!(" · gh failed: {error}")
     };
     let to_file = if p.to_file == 0 {
         String::new()
@@ -67,8 +69,8 @@ pub(super) fn posted_line(p: &Posted) -> String {
         )
     };
     format!(
-        "- {warn}posted {} of {} defect(s) · {} already on the PR (craft-finding marker), not posted again · {}{to_file}{failed}{no_file}",
-        p.posted, p.requested, p.already, p.reason
+        "- {warn}posted {} of {} defect(s) · {} already on the PR (craft-finding marker), not posted again · {reason}{to_file}{failed}{no_file}",
+        p.posted, p.requested, p.already
     )
 }
 
@@ -79,7 +81,7 @@ fn doubtful_section(doubtful: &[(Value, Vec<String>)], note: &str) -> String {
     let warn = if note.is_empty() {
         String::new()
     } else {
-        format!(" ⚠️ {note}")
+        format!(" ⚠️ {}", plain(note))
     };
     if doubtful.is_empty() {
         return if note.is_empty() {
@@ -92,15 +94,16 @@ fn doubtful_section(doubtful: &[(Value, Vec<String>)], note: &str) -> String {
         .iter()
         .enumerate()
         .map(|(i, (f, reasons))| {
-            let file = text(f, "file");
+            // What a lens wrote of it, plain: no escape reaches the report.
+            let file = plain(&text(f, "file"));
             format!(
                 "{}. {} · `{}:{}` · {} · doubtful: {}",
                 i + 1,
-                text(f, "severity"),
+                plain(&text(f, "severity")),
                 if file.is_empty() { "?" } else { &file },
                 line(f),
-                text(f, "title"),
-                reasons.join("; ")
+                plain(&text(f, "title")),
+                plain(&reasons.join("; "))
             )
         })
         .collect();
@@ -108,4 +111,54 @@ fn doubtful_section(doubtful: &[(Value, Vec<String>)], note: &str) -> String {
         "\n\n{DOUBTFUL_HEADING}\nNot posted on the PR: each waits for the reviewer's choice — ask the author (a question comment), post it as a defect, or do not post it. The sorting changes nothing in the verdict.{warn}\n{}\n",
         lines.join("\n")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Posted, doubtful_section, posted_line};
+
+    fn esc(t: &str) -> String {
+        format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}")
+    }
+
+    fn plain(out: &str) {
+        assert!(!out.contains('\u{1b}') && !out.contains('\u{7}'), "{out:?}");
+    }
+
+    /// A doubtful finding and why its sign was not applied reach the report plain (realm
+    /// @nick/craft, node #858).
+    #[test]
+    fn a_doubtful_finding_is_listed_plain() {
+        let f =
+            json!({"severity": esc("Low"), "file": esc("a.rs"), "line": 2, "title": esc("a bug")});
+        let out = doubtful_section(&[(f, vec![esc("outside the diff")])], &esc("git said no"));
+        assert!(
+            out.contains("1. Low · `a.rs:2` · a bug · doubtful: outside the diff"),
+            "{out}"
+        );
+        assert!(out.contains(" ⚠️ git said no"), "{out}");
+        plain(&out);
+    }
+
+    /// What gh said of posting — the reason and its failure — reaches the report plain.
+    #[test]
+    fn what_gh_said_of_posting_is_plain() {
+        let p = |requested, posted| Posted {
+            requested,
+            posted,
+            reason: esc("PR #3"),
+            error: esc("HTTP 502"),
+            ..Posted::default()
+        };
+        let some = posted_line(&p(2, 1));
+        assert!(some.contains("· PR #3 · gh failed: HTTP 502"), "{some}");
+        plain(&some);
+        let none = posted_line(&p(2, 0));
+        assert!(none.ends_with("(2 defect(s)): PR #3"), "{none}");
+        plain(&none);
+        let asked_none = posted_line(&p(0, 0));
+        assert_eq!(asked_none, "- PR #3");
+    }
 }

@@ -2,6 +2,7 @@
 
 mod audit;
 mod comment;
+mod engine_args;
 mod engine_map;
 mod filing_worker;
 mod hook;
@@ -114,7 +115,7 @@ enum ReviewCommand {
     /// Open a run: compute the diff and print the first tasks.
     Start(Box<steps::StartCommand>),
     /// Hand in the answers to a run's pending tasks and print what comes next.
-    Submit(steps::SubmitArgs),
+    Submit(engine_args::Resumed<steps::SubmitArgs>),
     /// Print where a run stands.
     Status(steps::StatusArgs),
     /// Keep a round's degraded notes in the run as they arise, for its next submit to take.
@@ -128,7 +129,7 @@ enum ReviewCommand {
     Recover(recover::ReviewRecoverArgs),
     /// Publish a finished run's findings on its branch's pull request, as `start --comment` does
     /// when the run finishes: the defects posted with `gh`, the doubtful ones listed in the report.
-    Comment(comment::CommentArgs),
+    Comment(comment::CommentCommand),
     /// Post one doubtful finding the reviewer chose, read by its number from the review run's
     /// record, on the pull request — as a question to the author or as a defect — with the
     /// craft-finding marker, and record the choice in that record.
@@ -195,17 +196,46 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
         Command::Review(ReviewCommand::Probe(args)) => review::run(args).await,
-        Command::Review(ReviewCommand::Start(args)) => steps::start(&args),
-        Command::Review(ReviewCommand::Submit(args)) => steps::submit(&args),
+        Command::Review(ReviewCommand::Start(mut args)) => {
+            let given = args.engine_args.is_some();
+            engine_args::judged(
+                "review",
+                given,
+                engine_args::review_start(&mut args)?,
+                || steps::start(&args),
+            )
+        }
+        Command::Review(ReviewCommand::Submit(args)) => {
+            let given = args.engine_args.is_some();
+            engine_args::judged("review", given, engine_args::review_resume(&args)?, || {
+                steps::submit(&args.submit)
+            })
+        }
         Command::Review(ReviewCommand::Status(args)) => steps::status(&args),
         Command::Review(ReviewCommand::Note(args)) => noted::note(&args),
         Command::Review(ReviewCommand::Unfinished(args)) => {
             unfinished::unfinished(unfinished::Kind::Review, &args)
         }
         Command::Review(ReviewCommand::Recover(args)) => recover::review(&args),
-        Command::Review(ReviewCommand::Comment(args)) => comment::comment(&args),
+        Command::Review(ReviewCommand::Comment(mut args)) => {
+            let given = args.engine_args.is_some();
+            engine_args::judged(
+                "review",
+                given,
+                engine_args::review_comment(&mut args)?,
+                || comment::comment(&args.comment),
+            )
+        }
         Command::Review(ReviewCommand::Post(args)) => post::post(&args),
-        Command::Review(ReviewCommand::Gate(args)) => steps::gate(&args),
+        Command::Review(ReviewCommand::Gate(mut args)) => {
+            let given = args.engine_args.is_some();
+            engine_args::judged(
+                "review",
+                given,
+                engine_args::review_gate(&mut args)?,
+                || steps::gate(&args),
+            )
+        }
         Command::Review(ReviewCommand::Page(args)) => paged::page_of(&args),
         Command::Review(ReviewCommand::Run(args)) => run::run(*args).await,
         Command::Init(args) => init::init(&args),
@@ -238,6 +268,16 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
     }
 }
 
+/// Whether `e` refuses an argument: the error of a value the run itself judges, which exits 2.
+pub(crate) fn refuses_argument(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<craft_review::Error>()
+        .is_some_and(craft_review::Error::refuses_argument)
+        || e.downcast_ref::<craft_triage::TriageError>()
+            .is_some_and(craft_triage::TriageError::refuses_argument)
+        || e.downcast_ref::<craft_audit::AuditError>()
+            .is_some_and(craft_audit::AuditError::refuses_argument)
+}
+
 async fn finish(outcome: anyhow::Result<ExitCode>) -> ExitCode {
     finish_with(outcome, &settle::EXIT).await
 }
@@ -255,20 +295,21 @@ fn report(outcome: anyhow::Result<ExitCode>) -> ExitCode {
     match outcome {
         Ok(code) => code,
         Err(e) => {
+            // Whatever the error quotes — a path, an argument, a tool's output —, no line of it
+            // passes for a line of its own (`craft: …`, or a `{` an events reader takes for an
+            // event): each line after the first is indented, and a control or reordering
+            // character is shown escaped, never reaching the terminal nor cutting what follows
+            // ([`craft_review::plain::escaped_lines`]).
             #[expect(clippy::print_stderr, reason = "the top-level error report of a CLI")]
             {
-                eprintln!("craft: {e:#}");
+                eprintln!(
+                    "craft: {}",
+                    craft_review::plain::escaped_lines(&format!("{e:#}"))
+                );
             }
             // A refused argument exits as clap's own usage errors do, so a host tells it from a
             // failure (realm @nick/craft, node #523).
-            let refused = e
-                .downcast_ref::<craft_review::Error>()
-                .is_some_and(craft_review::Error::refuses_argument)
-                || e.downcast_ref::<craft_triage::TriageError>()
-                    .is_some_and(craft_triage::TriageError::refuses_argument)
-                || e.downcast_ref::<craft_audit::AuditError>()
-                    .is_some_and(craft_audit::AuditError::refuses_argument);
-            if refused {
+            if refuses_argument(&e) {
                 ExitCode::from(2)
             } else {
                 ExitCode::FAILURE
@@ -280,3 +321,7 @@ fn report(outcome: anyhow::Result<ExitCode>) -> ExitCode {
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "skill_flags_tests.rs"]
+mod skill_flags_tests;

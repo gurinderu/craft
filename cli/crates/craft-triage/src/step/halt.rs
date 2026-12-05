@@ -39,7 +39,7 @@ pub(super) fn on_limit(s: &mut TriageState, text: &str) {
 /// The step of the stopped run in `dir`: done for the host, with the stop, the line saying it and
 /// how to resume.
 pub(super) fn stopped(dir: &Path, s: &TriageState) -> Value {
-    let resume = craft_step::stop::resume("triage", dir);
+    let resume = craft_step::stop::resume_of("triage", dir, s.args.driven.as_ref());
     let line = s.stopped.as_ref().map_or_else(String::new, |stop| {
         format!("{}. Resume {}: `{resume}`", stop.note(), stop.when())
     });

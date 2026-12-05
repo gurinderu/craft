@@ -10,7 +10,8 @@ use crate::agent::AgentKind;
 use crate::state::{Task, TaskKind};
 use crate::validate;
 
-/// A review task's CONSUMERS lines, kept right after its kind in the state.
+/// A review task's CONSUMERS lines and the memory records its prompt showed, kept right after its
+/// kind in the state.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Marks {
     /// The CONSUMERS lines (`file:line`) its prompt lists, each of which its answer is to mark.
@@ -20,12 +21,58 @@ pub struct Marks {
     /// @nick/craft, node #531).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unmarked: Vec<String>,
+    /// The ids of the memory's records a lens's prompt showed, the only ones its set-aside may
+    /// cite (realm @nick/craft, node #874); none in a state written before it, which cites none.
+    #[serde(default, rename = "memoryShown", skip_serializing_if = "Vec::is_empty")]
+    pub memory_shown: Vec<String>,
 }
 
 /// A review task's flags, kept last in the state: none since no task reaches for the code graph's
 /// MCP tools — a metrics lens and its verifier judge from the numbers in their prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Flags {}
+
+impl TaskKind {
+    /// The lens a lens task or a critic's lens runs, and every profile it judges for: its own, then
+    /// those it carries (realm @nick/craft, node #845); `None` for any other task.
+    #[must_use]
+    pub fn lens_members(&self) -> Option<(&str, Vec<&str>)> {
+        match self {
+            Self::Lens {
+                profile,
+                lens,
+                with,
+                ..
+            }
+            | Self::CriticLens {
+                profile,
+                lens,
+                with,
+                ..
+            } => Some((
+                lens,
+                std::iter::once(profile)
+                    .chain(with)
+                    .map(String::as_str)
+                    .collect(),
+            )),
+            Self::Scout { .. }
+            | Self::Seam { .. }
+            | Self::Dedup
+            | Self::Verify { .. }
+            | Self::VerifyBatch { .. }
+            | Self::Adjudicate { .. }
+            | Self::CarryCheck { .. }
+            | Self::Recall { .. }
+            | Self::RedTeam { .. }
+            | Self::MatchJudge
+            | Self::RuleJudge
+            | Self::Warmup
+            | Self::Critic { .. }
+            | Self::Extra { .. } => None,
+        }
+    }
+}
 
 impl craft_step::Kind for TaskKind {
     type Agent = AgentKind;
@@ -84,6 +131,7 @@ mod tests {
                 lens: s(),
                 round: 1,
                 slice: None,
+                with: Vec::new(),
             },
             TaskKind::Seam { profile: s() },
             TaskKind::Dedup,
@@ -105,6 +153,7 @@ mod tests {
             TaskKind::CriticLens {
                 profile: s(),
                 lens: s(),
+                with: Vec::new(),
             },
             TaskKind::Extra { agent: s() },
         ] {

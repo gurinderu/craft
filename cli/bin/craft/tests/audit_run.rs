@@ -10,8 +10,14 @@ mod delegate;
 #[cfg(unix)]
 #[path = "audit_run/dimensions.rs"]
 mod dimensions;
+#[cfg(unix)]
+#[path = "audit_run/direct.rs"]
+mod direct;
 #[path = "audit_run/events.rs"]
 mod events;
+#[cfg(unix)]
+#[path = "common/fetched.rs"]
+mod fetched;
 #[path = "audit_run/fixture.rs"]
 mod fixture;
 #[path = "audit_run/gate.rs"]
@@ -24,9 +30,14 @@ mod host;
 #[cfg(target_os = "linux")]
 #[path = "audit_run/interrupt.rs"]
 mod interrupt;
+#[path = "../../../test-support/last_event.rs"]
+mod last_event;
 #[cfg(target_os = "linux")]
 #[path = "audit_run/late.rs"]
 mod late;
+#[cfg(target_os = "linux")]
+#[path = "../../../test-support/late_reader.rs"]
+mod late_reader;
 #[cfg(unix)]
 #[path = "audit_run/listing.rs"]
 mod listing;
@@ -39,6 +50,8 @@ mod passes;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[path = "audit_run/rerun.rs"]
+mod rerun;
 #[path = "audit_run/stdin.rs"]
 mod stdin;
 #[path = "../../../test-support/stream.rs"]

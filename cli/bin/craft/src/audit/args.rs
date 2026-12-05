@@ -9,6 +9,22 @@ const GATE_SECONDS: NonZeroU64 = match NonZeroU64::new(craft_audit::step::GATE_B
 };
 use std::path::PathBuf;
 
+/// `craft audit start` as the command line takes it: the audit's arguments, and the audit
+/// engine's when its driver hands them on.
+#[derive(Debug, clap::Args)]
+pub struct StartCommand {
+    #[command(flatten)]
+    pub start: StartArgs,
+    /// The audit engine's arguments, a JSON object, as a file or `-` for stdin: the audit's
+    /// options taken from them, judged as the engine takes them (`crate::engine_args`), in place
+    /// of the flags they stand for.
+    #[arg(long, value_name = "FILE", conflicts_with_all = [
+        "cwd", "path", "batch_bytes", "lens_agents", "no_gate", "no_dimensions", "prior_decisions",
+        "no_recall", "recall_degraded",
+    ])]
+    pub engine_args: Option<PathBuf>,
+}
+
 #[derive(Debug, clap::Args)]
 pub struct StartArgs {
     /// A directory inside the repository to audit; the audit reads from the repository's root.
@@ -57,6 +73,9 @@ pub struct StartArgs {
     /// Decision, question and rule records as a JSON file (or - for stdin), added to recall.
     #[arg(long)]
     pub prior_decisions: Option<PathBuf>,
+    /// The launcher's records as the engine's arguments gave them, in place of `--prior-decisions`.
+    #[arg(skip)]
+    pub prior_decisions_value: Option<serde_json::Value>,
     /// Recall nothing: only the launcher's own records apply.
     #[arg(long)]
     pub no_recall: bool,

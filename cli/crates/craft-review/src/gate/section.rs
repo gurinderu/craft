@@ -2,6 +2,7 @@
 //! not installed and what was skipped — never silent, so "no gate line" cannot read as a clean one.
 
 use super::{Gate, Status};
+use crate::plain::plain;
 
 fn status(s: Status) -> &'static str {
     match s {
@@ -19,7 +20,7 @@ pub fn section(gate: &Gate) -> String {
         return if gate.skipped.is_empty() {
             String::new()
         } else {
-            format!("## Gate\n\nNot run: {}.\n\n", gate.skipped)
+            format!("## Gate\n\nNot run: {}.\n\n", plain(&gate.skipped))
         };
     }
     let mut out = String::from("## Gate\n\n");
@@ -33,10 +34,11 @@ pub fn section(gate: &Gate) -> String {
         ));
     }
     for t in &gate.tracks {
+        // What the tools said — a failed check's output, a note — is plain on the report.
         let ran = if t.provenance.is_empty() {
-            "nothing ran"
+            "nothing ran".to_owned()
         } else {
-            &t.provenance
+            plain(&t.provenance)
         };
         out.push_str(&format!(
             "- **{}**: {} — {ran}\n",
@@ -44,7 +46,7 @@ pub fn section(gate: &Gate) -> String {
             status(t.status)
         ));
         for c in &t.failed_checks {
-            out.push_str(&format!("  - Failed: {c}\n"));
+            out.push_str(&format!("  - Failed: {}\n", plain(c)));
         }
         if !t.missing.is_empty() {
             let went_on = if gate.whole {
@@ -58,7 +60,7 @@ pub fn section(gate: &Gate) -> String {
             ));
         }
         for n in &t.notes {
-            out.push_str(&format!("  - {n}\n"));
+            out.push_str(&format!("  - {}\n", plain(n)));
         }
         if t.seeds > 0 {
             out.push_str(&format!(

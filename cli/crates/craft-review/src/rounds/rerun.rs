@@ -5,11 +5,7 @@
 //! INCOMPLETE, as in a one-round plan; no later round sends it again. The plan's `max_rounds`
 //! stays the ceiling.
 
-use std::collections::BTreeSet;
-
-use serde_json::Value;
-
-use super::{Rounds, SLICE_SEP, key, lens_key};
+use super::{Rounds, SLICE_SEP, lens_key};
 use crate::plan::Plan;
 use crate::profile::Profile;
 
@@ -39,14 +35,6 @@ pub fn resendable(profile: &Profile, lens: &str) -> bool {
 /// Whether `lens` may run in `round`.
 fn within(profile: &Profile, lens: &str, round: u32) -> bool {
     limit(profile, lens).is_none_or(|n| round <= n)
-}
-
-/// Whether `answer` holds a finding whose key `before` lacks.
-pub(super) fn found_new(answer: &Value, before: &BTreeSet<String>) -> bool {
-    answer
-        .get("findings")
-        .and_then(Value::as_array)
-        .is_some_and(|fs| fs.iter().any(|f| !before.contains(&key(f))))
 }
 
 /// Whether `k` is a dispatch of the lens keyed `lens`: the lens itself or one of its slices.

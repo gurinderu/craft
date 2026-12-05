@@ -32,7 +32,7 @@ fn answered(s: &Value, found: &[Value]) -> Value {
                 verdict(false)
             } else {
                 let found = if id.contains("errors") { found } else { &[] };
-                json!({"lens": "x", "findings": found})
+                json!({"lens": "x", "findings": found, "setAside": []})
             };
             (id, a)
         })

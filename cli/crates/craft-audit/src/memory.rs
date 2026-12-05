@@ -32,11 +32,13 @@ impl AuditMemory {
     #[must_use]
     pub fn report(&self) -> String {
         let mut out = self.inner.report(&[], &self.findings);
+        // What the records and the recall said, plain on the report.
+        let plain = craft_review::plain::plain;
         for note in &self.notes {
-            out.push_str(&format!("\n- {note}"));
+            out.push_str(&format!("\n- {}", plain(note)));
         }
         for note in self.inner.source.degraded_notes() {
-            out.push_str(&format!("\n- DEGRADED: {note}"));
+            out.push_str(&format!("\n- DEGRADED: {}", plain(&note)));
         }
         out.push('\n');
         out
@@ -73,4 +75,28 @@ fn paths(s: &AuditState) -> Vec<String> {
         }
     }
     paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AuditMemory;
+
+    /// What the records and the recall said reaches the audit's report plain: a note, a degraded
+    /// recall's error (realm @nick/craft, node #858).
+    #[test]
+    fn the_memory_notes_are_plain_on_the_report() {
+        let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J\u{1b}]0;x\u{7}");
+        let mut m = AuditMemory {
+            notes: vec![esc("a record was refused")],
+            ..AuditMemory::default()
+        };
+        m.inner.source.query_error = Some(esc("store down"));
+        let out = m.report();
+        assert!(out.contains("\n- a record was refused"), "{out}");
+        assert!(
+            out.contains("backend query may have failed: store down"),
+            "{out}"
+        );
+        assert!(!out.contains('\u{1b}') && !out.contains('\u{7}'), "{out:?}");
+    }
 }

@@ -212,8 +212,27 @@ fn an_unfinished_run_is_refused() {
     let e = publish::comment(&run, None, &setup)
         .unwrap_err()
         .to_string();
-    assert!(e.contains("has not finished: resume it first"), "{e}");
+    let said = |resume: &str| {
+        format!(
+            "the run in {} has not finished: resume it first (`{resume}`)",
+            run.display()
+        )
+    };
+    let protocol = format!("craft review submit --run '{}' --resume", run.display());
+    assert_eq!(e, said(&protocol));
     assert!(!gh.join("calls").exists());
+    // A run the binary drives names its own command (realm @nick/craft, node #856).
+    let driven = craft_step::stop::Driven {
+        backend: "pi".into(),
+        flags: Vec::new(),
+    };
+    let mut state = craft_review::state::load(&run).unwrap();
+    state.driven = Some(driven.clone());
+    craft_review::state::save(&run, &state).unwrap();
+    let e = publish::comment(&run, None, &setup)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(e, said(&driven.command("review", &run)));
 }
 
 #[test]

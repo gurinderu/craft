@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use craft_agent::runner::{Batch, run_until};
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
-use craft_review::blocked;
 
 use super::deadline::deadline_of;
 use super::events::Event;
@@ -52,6 +51,9 @@ pub(crate) struct RoundResult {
     pub(crate) dispatched: u64,
     /// The last error line of each task that gave no answer.
     pub(crate) errors: Vec<String>,
+    /// Why each task that answered it could not look could not: an answer, so never among
+    /// `errors` (realm @nick/craft, nodes #511, #858).
+    pub(crate) blocked: Vec<String>,
     /// What each task whose agent gave no answer last wrote, as `<task id>=<line>`, for the
     /// binary's stop on a round that died whole; a task whose agent wrote nothing is not in it.
     pub(crate) died: Vec<String>,
@@ -203,7 +205,7 @@ fn gather(
                     r.died.push(format!("{}={line}", task.id));
                 }
             }
-            Outcome::Blocked(why) => r.errors.push(blocked::failure(why)),
+            Outcome::Blocked(why) => r.blocked.push(why.clone()),
             Outcome::NotStarted => {}
         }
     }

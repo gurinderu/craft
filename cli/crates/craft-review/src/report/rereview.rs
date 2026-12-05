@@ -56,12 +56,12 @@ fn entry(p: &PriorFinding) -> String {
         "- {}: **{}** `{}:{}` — {}\n",
         label(p.fate),
         r.severity,
-        r.file,
+        super::one_line(&r.file),
         r.line,
-        r.title.replace('\n', " ")
+        super::one_line(&r.title)
     );
     if p.fate != Fate::Resolved {
-        e.push_str(&format!("  - Why: {}\n", r.why.replace('\n', " ")));
+        e.push_str(&format!("  - Why: {}\n", super::one_line(&r.why)));
     }
     e
 }
@@ -87,4 +87,35 @@ pub(crate) fn section(state: &RunState) -> String {
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ledger::LedgerRow;
+
+    /// A prior round's finding is listed plain: what its lens wrote reaches no terminal as an
+    /// escape (realm @nick/craft, node #858).
+    #[test]
+    fn a_prior_finding_is_listed_plain() {
+        let esc = |t: &str| format!("\u{1b}]0;pwned\u{7}{t}\u{1b}[2J");
+        let p = PriorFinding {
+            row: LedgerRow {
+                file: esc("src/lib.rs"),
+                line: 3,
+                severity: "Medium".into(),
+                title: esc("a\nbug"),
+                why: esc("it breaks"),
+                ..LedgerRow::default()
+            },
+            fate: Fate::StillOpen,
+            located: false,
+            contradicts: None,
+        };
+        let e = entry(&p);
+        assert!(
+            e.ends_with("**Medium** `src/lib.rs:3` — a bug\n  - Why: it breaks\n"),
+            "{e}"
+        );
+    }
 }

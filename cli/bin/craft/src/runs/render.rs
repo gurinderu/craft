@@ -38,6 +38,11 @@ fn table_with_width(
     rows: &[Vec<String>],
     width: Option<u16>,
 ) -> io::Result<()> {
+    // A cell may hold what an agent or a host wrote, kept in a record: plain line by line.
+    let rows: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| r.iter().map(|c| craft_review::plain::block(c)).collect())
+        .collect();
     let Some((header, rows)) = rows.split_first() else {
         return Ok(());
     };

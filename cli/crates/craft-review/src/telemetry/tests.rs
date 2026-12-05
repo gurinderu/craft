@@ -43,6 +43,7 @@ fn lens(lens: &str, slice: Option<&str>, answered: bool) -> Task {
         lens: lens.into(),
         round: 1,
         slice: slice.map(str::to_owned),
+        with: Vec::new(),
     };
     task(&format!("lens-{lens}"), kind, answered)
 }
@@ -103,6 +104,7 @@ fn each_pass_adds_to_the_counts_and_a_thinned_panel_is_counted_on_any_tier() {
     let critic = TaskKind::CriticLens {
         profile: "rust".into(),
         lens: "safety".into(),
+        with: Vec::new(),
     };
     run.telemetry
         .dispatched(&[task("critic-lens-rust-safety", critic, true)]);

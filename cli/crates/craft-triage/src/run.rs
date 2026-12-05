@@ -11,6 +11,10 @@ mod plan;
 mod sift;
 mod validate;
 
+#[cfg(test)]
+#[path = "run/threads_tests.rs"]
+mod threads_tests;
+
 use craft_review::memory::{PriorDecision, Scope};
 use craft_step::Model;
 use craft_store::js::Js;
@@ -41,6 +45,13 @@ pub struct Args {
     /// The launcher's records (`priorDecisions`), or why they could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prior_decisions: Option<Result<Value, String>>,
+    /// Apply only the launcher's records, without a recall of the run's own (`--no-recall`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_recall: bool,
+    /// Why the launcher's recall may not have read the whole store (`--recall-degraded`);
+    /// meaningful only with `no_recall`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recall_degraded: Option<String>,
     /// The craft release that runs it, for its record.
     pub craft_version: String,
     /// Where the binary files its record (`start --record`); none, and nothing is filed.
@@ -49,6 +60,15 @@ pub struct Args {
     /// The native host at start; old and step-command runs keep `claude-code` (#513).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime: Option<String>,
+    /// The command that drives it when the binary does (`craft triage run`), which its resume line
+    /// names; none, the step protocol's own (realm @nick/craft, node #856).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub driven: Option<craft_step::stop::Driven>,
+    /// The craft plugin root its tasks last ran in when the binary drives it, which a resume runs
+    /// them in unless named another — not the root its record is filed through (realm
+    /// @nick/craft, node #855); none, a run the step protocol drives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub craft_root: Option<String>,
 }
 
 /// What the binary files the run's record with: the craft plugin root its `craftCommit` is read

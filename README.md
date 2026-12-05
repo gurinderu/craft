@@ -31,6 +31,14 @@ Pick your host. The `craft` binary the review runs is downloaded on first use in
 `curl` or `wget`); `~/.craft/current` links to the newest one run here, for running `craft` by hand (not on Windows). What
 else a host needs is said under it.
 
+Run by hand, `craft review|triage|audit run` has no plugin above the binary to read craft's agents and skills from. It
+takes Claude Code's installed copy of its own version when there is one; otherwise name the plugin with
+`--craft-root <dir>` (an installed plugin's directory or a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses
+the root its run saved unless named another; one no longer there is passed over for the one found as above, and
+the run notes it. Every run says on stderr which root it uses. The line a run prints to continue it — in its answer and its
+report (an audit's `finished.json` too) — names the command that last ran it, with the flags that shaped how its tasks ran
+(`--models`, `--thinking`, `--host-bin`, `--concurrency`), so it works copied as it is.
+
 ### Claude Code
 
 ```
@@ -117,11 +125,11 @@ and a draft issue about craft itself, sent only if you choose.
 
 | | Claude Code | OpenCode | Codex | pi |
 |---|---|---|---|---|
-| Skills | all | all but `codex-review` | all | `craft` and `craft-review` only |
+| Skills | all | all but `codex-review`, `codex-triage`, `codex-audit` | all | `craft` and `craft-review` only |
 | Entry skill `craft` — where each kind of review work goes | Claude Code's routes | OpenCode's routes | Codex's routes | pi's routes |
 | Diff review | yes | yes | yes — new, not yet observed in a real session | yes — observed from a checkout, not yet as an installed package |
-| `triage-findings` workflow | yes | yes (`/triage-findings`, the binary's) — new, not yet observed in a real session | no | no |
-| `audit` workflow (the whole project) | yes — new, not yet observed in a real session | yes (`/audit`, the binary's) — new, not yet observed in a real session | no | no |
+| `triage-findings` workflow | yes | yes (`/triage-findings`, the binary's) — new, not yet observed in a real session | yes (the `craft:codex-triage` skill, the binary's) — new, not yet observed in a real session | no |
+| `audit` workflow (the whole project) | yes — new, not yet observed in a real session | yes (`/audit`, the binary's) — new, not yet observed in a real session | yes (the `craft:codex-audit` skill, the binary's) — new, not yet observed in a real session | no |
 
 Linux and macOS. On Windows the binary is built for x86_64, but craft has not been run there.
 
@@ -166,7 +174,9 @@ craft triage run --backend codex --report review.md
 craft triage run --backend pi --pr 123 --cwd /path/to/repo
 ```
 
-Use `--backend opencode` for OpenCode. `--models` and `--concurrency` configure the host just as
+Use `--backend opencode` for OpenCode. On Codex `--pr` gathers nothing — each task is a `codex exec -s read-only`,
+which has no network — so fetch the PR's review threads into the `--report` file yourself, as the `craft:codex-triage`
+skill says. `--models` and `--concurrency` configure the host just as
 for `craft review run`; `--help` lists the other options. Progress goes to stderr; stdout names
 the plan file and summarizes the outcome. The calling session reads `plan.json` and handles the
 fixes and issues. The command itself gathers and checks findings, then writes the plan and its
@@ -175,9 +185,12 @@ points at another repository.
 
 Continue a stopped run with `craft triage run --backend codex --run /path/to/run`. A continuation
 keeps the recorded repository and sources; new `--report`, `--pr`, `--base`, `--pr-base`,
-`--prior-ledger` and `--prior-decisions` arguments are refused. An unfinished or stopped run exits
-nonzero. Host tool permissions stay the same as for review; unavailable project memory is
-reported as degraded. OpenCode's `/triage-findings` runs this command with `--delegate`, each task a
+`--prior-ledger`, `--prior-decisions`, `--no-recall` and `--recall-degraded` arguments are refused.
+An unfinished or stopped run exits nonzero. Host tool permissions stay the same as for review;
+unavailable project memory is reported as degraded. When the host's agents cannot reach the
+project's memory store (an MCP store), recall in the calling session and pass
+`--no-recall --prior-decisions <file>`: the run asks no recall of its own and applies only those
+records; add `--recall-degraded=<why>` if that recall failed or was cut short, and the plan says so. OpenCode's `/triage-findings` runs this command with `--delegate`, each task a
 child session of the calling session; installed-host behavior has not yet been observed.
 
 ### Audit with the binary

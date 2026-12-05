@@ -6,15 +6,17 @@ use craft_store::js::JsStr;
 use serde_json::Value;
 
 use super::or;
+use crate::plain::plain;
 
 fn text<'a>(f: &'a Value, k: &str) -> &'a str {
     f.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
-/// One set-aside finding as its section lists it.
+/// One set-aside finding as its section lists it, what a lens and a record wrote plain
+/// ([`plain`]).
 fn section_line(f: &Value) -> String {
     let line = f.get("line").and_then(Value::as_i64).unwrap_or(0);
-    let how = text(f, "priorMatch");
+    let how = plain(text(f, "priorMatch"));
     let how = if how.is_empty() {
         String::new()
     } else {
@@ -22,10 +24,10 @@ fn section_line(f: &Value) -> String {
     };
     format!(
         "- {} · `{}:{line}` · {} · {}{how}",
-        f.get("severity").and_then(Value::as_str).unwrap_or("?"),
-        or(text(f, "file"), "?"),
-        text(f, "title"),
-        text(f, "why")
+        plain(f.get("severity").and_then(Value::as_str).unwrap_or("?")),
+        plain(or(text(f, "file"), "?")),
+        plain(text(f, "title")),
+        plain(text(f, "why"))
     )
 }
 
@@ -77,6 +79,9 @@ pub(in crate::memory) fn refused_section(refused: &[String]) -> String {
     if refused.is_empty() {
         return String::new();
     }
-    let lines: Vec<String> = refused.iter().map(|r| format!("- ⚠️ {r}")).collect();
+    let lines: Vec<String> = refused
+        .iter()
+        .map(|r| format!("- ⚠️ {}", plain(r)))
+        .collect();
     format!("\n\n## Prior decisions not applied\n{}\n", lines.join("\n"))
 }

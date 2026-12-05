@@ -4,6 +4,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
+use super::delegate::delegated;
 use super::fixture::Bench;
 use super::pipes::{drained, full_stderr, settled};
 use super::stream::no_event;
@@ -12,13 +13,7 @@ use super::stream::no_event;
 fn an_unread_stderr_does_not_hang_the_audit() {
     let b = Bench::new();
     let (_unread, stderr) = full_stderr();
-    let mut child = b
-        .command("opencode", "ok")
-        .args(["--delegate", "--agents", "review-task"])
-        .arg("--cwd")
-        .arg(b.path("repo"))
-        .arg("--run-dir")
-        .arg(b.path("run"))
+    let mut child = delegated(&b, "ok")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(stderr)

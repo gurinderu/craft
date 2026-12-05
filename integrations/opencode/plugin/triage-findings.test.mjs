@@ -7,7 +7,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writeExecutable } from '../../shared/write-executable.mjs'
+import { TRIAGE_ARGS as SHARED } from '../../shared/craft-run-flags.mjs'
+import { TRIAGE_ARGS } from './triage-findings.ts'
 import { TOOLS } from './tools.ts'
+import { stringArgs } from './host.ts'
 
 const saved = { bin: process.env['CRAFT_BIN'], models: process.env['CRAFT_OPENCODE_MODELS'] }
 // The caller's model reaches the flags only while the environment names none.
@@ -75,6 +78,39 @@ test("the triage's arguments are the binary's flags by name, blank ones left out
   )
 })
 
+test("the session's own recall reaches the binary: `recall` false its --no-recall, `recall-degraded` its one-word why", async () => {
+  const dir = binary()
+  const args = { report: '/f.md', 'prior-decisions': "/it's priors.json", recall: 'false', 'recall-degraded': 'store down' }
+  await triage().run(fakeHost(), args, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(path.join(dir, 'argv'), 'utf8').trim(),
+    "triage run --backend opencode --events json --delegate --report /f.md --prior-decisions /it's priors.json --no-recall --recall-degraded=store down --models p/m --agents review-task",
+  )
+})
+
+test('the registered tool declares the recall arguments, and a call through its declared arguments reaches the binary with them', async () => {
+  const spec = triage()
+  for (const name of ['recall', 'recall-degraded']) assert.deepEqual(spec.args[name], { optional: true }, name)
+  const dir = binary()
+  const input = { report: '/f.md', 'prior-decisions': '/d.json', recall: 'false', 'recall-degraded': 'store down' }
+  await spec.run(fakeHost(), stringArgs(spec, input), { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(path.join(dir, 'argv'), 'utf8').trim(),
+    'triage run --backend opencode --events json --delegate --report /f.md --prior-decisions /d.json --no-recall --recall-degraded=store down --models p/m --agents review-task',
+  )
+})
+
+test("the triage's description carries the memory rule the memory skill states for OpenCode, in its arguments' names", () => {
+  const d = triage().description
+  assert.match(
+    d,
+    /its delegated agents cannot read an MCP store, so recall with the `memory` skill first and always pass what you recalled — written \(possibly an empty list, in the `priorDecisions` shape\) to a JSON file, passed as `prior-decisions` \(never `-`\) — with `recall` "false"/,
+  )
+  assert.match(d, /if that recall failed or was cut short, also pass `recall-degraded` \(why, in a few words\)/)
+  assert.doesNotMatch(d, /pass no memory arguments: the run recalls for itself/)
+  assert.match(d, /On a resume \(`run`\) pass no memory arguments\./)
+})
+
 test('on both lines each delegated task is a child session of the caller, its reply the binary reads, the plan the answer', async () => {
   for (const tools of [TOOLS]) {
     const dir = binary()
@@ -122,4 +158,8 @@ test('a resume passes only the run directory; without review-task listed nothing
   assert.equal(refused.title, 'craft triage: INCOMPLETE')
   assert.match(refused.output, /no `review-task` agent.*Nothing ran\.$/)
   assert.equal(fs.existsSync(path.join(dir, 'argv')), false, 'the binary never ran')
+})
+
+test('the tool declares exactly the arguments the shared reader maps to flags (craft-run-flags.mjs)', () => {
+  assert.deepEqual([...TRIAGE_ARGS], [...SHARED])
 })

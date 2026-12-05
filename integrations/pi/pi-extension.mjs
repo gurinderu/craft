@@ -1,81 +1,111 @@
-// craft's pi extension (the package's `pi.extensions`): the `craft_review` tool, craft's review by the craft binary
-// with its pi backend (realm @nick/craft, nodes #499, #504) — run through integrations/shared/craft-run.mjs, its progress
-// streamed through `onUpdate` while it runs, its verdict, findings and report drawn by `renderResult`. In print and
-// JSON mode (no UI) the tool answers in plain text only. pi supplies @earendil-works/pi-tui to the extensions it loads;
-// the surface used here is pinned in integrations/pi/pi-tui.d.ts.
-import { Text } from '@earendil-works/pi-tui'
-import { flagWords, runCraft } from '../shared/craft-run.mjs'
-import { answerText, summaryOf } from '../shared/craft-run-answer.mjs'
-import { progressLine } from '../shared/craft-run-events.mjs'
+// craft's pi extension (the package's `pi.extensions`): the `craft_review`, `craft_triage` and `craft_audit` tools,
+// craft's review, triage of findings and audit by the craft binary with its pi backend (realm @nick/craft, nodes #499,
+// #504, #616, #850), each a run of integrations/pi/run-tool.mjs. The review takes its flags as one string; the triage and
+// the audit take named arguments, each the binary's flag of its name, as OpenCode's tools do
+// (integrations/shared/craft-run-flags.mjs), with pi's own `thinking` beside them.
+import { flagWords } from '../shared/craft-run.mjs'
+import { AUDIT_ARGS, TRIAGE_ARGS, runFlags } from '../shared/craft-run-flags.mjs'
+import { runTool } from './run-tool.mjs'
 
-/** @typedef {import('../shared/craft-run-events.mjs').Progress} Progress */
-/** @typedef {import('../shared/craft-run-answer.mjs').Summary} Summary */
-/** @typedef {{ progress: Progress, summary: Summary | null }} Details */
-/** @typedef {{ content: { type: 'text', text: string }[], details: Details, isError?: boolean }} ToolResult */
-/** @typedef {{ cwd: string, hasUI: boolean }} ToolContext */
-/** @typedef {{ fg(color: string, text: string): string, bold(text: string): string }} Theme */
-/**
- * @typedef {{
- *   name: string, label: string, description: string, promptSnippet: string, parameters: object,
- *   execute(id: string, params: { args?: string }, signal: AbortSignal | undefined, onUpdate: ((r: ToolResult) => void) | undefined, ctx: ToolContext): Promise<ToolResult>,
- *   renderResult(result: ToolResult, options: { isPartial: boolean, expanded: boolean }, theme: Theme): Text,
- * }} ToolDefinition
- */
+/** @typedef {import('./run-tool.mjs').ToolDefinition} ToolDefinition */
+/** @typedef {import('./run-tool.mjs').Params} Params */
 /** @typedef {{ registerTool(tool: ToolDefinition): void }} ExtensionAPI */
 
-const DESCRIPTION =
+const REVIEW =
   "craft's review of the current change (the mechanical gate, review lenses per language profile, verification, one report and an Approve/Warning/Block verdict), each review agent its own `pi -p` process; it runs long. `args`: the review's flags as one string, for example `--base main --depth light`, `--base <commit> --fresh --delta --full-every 0` (re-review of fix commits), `--run <dir>` (resume), `--models <model>`, `--thinking <level>`, `--no-gate`, `--pr <n> --comment`."
 
-const PARAMETERS = {
-  type: 'object',
-  properties: { args: { type: 'string', description: "The review's flags, as on the `craft review run` command line; none for the defaults." } },
-  additionalProperties: false,
+const TRIAGE =
+  "craft's triage of review findings by the craft binary (`craft triage run --backend pi`): gathers the findings, sifts out what project memory settled, validates each against the code, and writes one ordered fix plan with its ledger (no edits), each task its own `pi -p` process; it runs long. It answers with the plan file (`plan.json`: `plan_markdown`, `ledger`, `issues`) to read, or what stopped the run and how to resume it: this tool called again with `run` and the arguments the answer names beside it. Arguments, each the binary's flag of that name: `report` and/or `pr` — at least one; the rest optional. Memory: the run's agents cannot reach an MCP store, so always recall first in this session, write the records (possibly `[]`, in the `priorDecisions` shape) to a JSON file and pass `prior-decisions` with `recall` \"false\", and `recall-degraded` if that recall failed or was cut short. On a resume (`run`) pass no memory arguments."
+
+const AUDIT =
+  "craft's audit of a whole project by the craft binary (`craft audit run --backend pi`): every git-tracked file as it stands, not a diff, each to its language profile, in batches of whole files; every Medium-and-above finding verified; beside the lenses, one agent per dimension over the whole scope; one report with a verdict; it posts nothing. Each task is its own `pi -p` process; it runs long. It answers with the verdict and the report's path, what it left unread or unjudged (INCOMPLETE until a resume reads it), or what stopped it and how to go on: this tool called again with `run` and the arguments the answer names beside it. Arguments, each the binary's flag of that name, all optional. Memory: the run's agents cannot reach an MCP store, so always recall first in this session, write the records (possibly `[]`, in the `priorDecisions` shape) to a JSON file and pass `prior-decisions` with `recall` \"false\", and `recall-degraded` if that recall failed or was cut short. On a resume (`run`) pass no memory arguments."
+
+const MODELS = "The pi model for every tier, or `opus=<model>,sonnet=<model>,haiku=<model>`; default pi's own configured model."
+const THINKING =
+  "pi's thinking level (off, minimal, low, medium, high, xhigh, max) for every tier, or `opus=<level>,sonnet=<level>,haiku=<level>`; default opus high, sonnet medium, haiku low."
+const RUN =
+  "A run directory, to resume the run or go on with it, with the arguments the answer's resume names beside it (the `models`, `thinking` and `concurrency` it started with: the run does not read them back)."
+const CONCURRENCY = 'Agents at once, 1 to 16 (default 4).'
+const PRIORS = 'A JSON file (never `-`) of the records recalled, a list in the priorDecisions shape.'
+
+/** What each named argument is. @type {Record<string, string>} */
+const ARGUMENTS = {
+  report: 'A findings report file; write pasted findings to a file first.',
+  pr: 'A pull request number: its review threads.',
+  base: "The reviewed head's SHA.",
+  'pr-base': "The PR's merge-base with trunk, only beside `base`.",
+  repo: 'An absolute path, when the findings are in another repository.',
+  'prior-ledger': 'A JSON file (never `-`) of a prior ledger.',
+  'prior-decisions': PRIORS,
+  path: 'Paths from the repository root, space-separated, quoted when holding a space; absent, the whole project.',
+  'batch-bytes': 'The bytes of whole files one lens agent reads at most (default 150000).',
+  'lens-agents': 'The lens agents one pass buys at most; the rest stays unread for a resume.',
+  cwd: 'A directory inside the repository to audit.',
+  dimensions: '"false" runs none of the agents that judge the whole scope at once; a dimension that did not run leaves the audit INCOMPLETE at Warning.',
+  recall:
+    '"false" recalls nothing: only `prior-decisions` apply; always "false" on a new run, beside the records this session recalled; never on a resume (`run`).',
+  'recall-degraded': 'Why the recall behind `prior-decisions` failed or was cut short, in a few words; only beside `recall` "false".',
+  run: RUN,
+  models: MODELS,
+  concurrency: CONCURRENCY,
+  thinking: THINKING,
 }
 
-const SHOWN = 8
+/** pi's own flag beside the binary's flags of every kind. */
+const PI_ONLY = ['thinking']
 
-/** The verdict line's colour. @param {string} verdict */
-const tone = verdict => (verdict.startsWith('Approve') && !verdict.includes('INCOMPLETE') ? 'success' : verdict.startsWith('Block') ? 'error' : 'warning')
+/** A JSON schema of named string arguments, none required, no other. @param {readonly string[]} names */
+const named = names => ({
+  type: 'object',
+  properties: Object.fromEntries(names.map(n => [n, { type: 'string', description: ARGUMENTS[n] }])),
+  additionalProperties: false,
+})
 
-/** The ended run as lines: verdict, findings (all when expanded), report. @param {Summary} s @param {boolean} expanded @param {Theme} theme */
-export function summaryLines(s, expanded, theme) {
-  const shown = expanded ? s.findings : s.findings.slice(0, SHOWN)
-  const more = s.findings.length - shown.length
-  return [
-    theme.fg(tone(s.verdict), theme.bold(s.verdict)),
-    ...(s.findings.length ? shown.map(f => theme.fg('muted', f)) : [theme.fg('muted', 'No findings.')]),
-    ...(more > 0 ? [theme.fg('dim', `… ${more} more`)] : []),
-    ...(s.report ? [theme.fg('dim', `report: ${s.report}`)] : []),
-  ]
+/** The review's `args` as its flags; any other parameter refused. @param {Params} params */
+function reviewFlags({ args, ...rest }) {
+  const other = Object.keys(rest).filter(k => rest[k] !== undefined)
+  if (other.length) return { refused: `${other.map(k => `\`${k}\``).join(', ')} refused: the review takes its flags in \`args\` alone. Nothing ran.` }
+  if (args !== undefined && typeof args !== 'string') return { refused: '`args` refused: not one string of flags. Nothing ran.' }
+  return { flags: flagWords(args ?? '') }
 }
 
 /** @param {ExtensionAPI} pi */
-export default function craftReview(pi) {
-  pi.registerTool({
-    name: 'craft_review',
-    label: 'craft review',
-    description: DESCRIPTION,
-    promptSnippet: "Run craft's review of the current change and report its verdict",
-    parameters: PARAMETERS,
-    async execute(_id, params, signal, onUpdate, ctx) {
-      const update =
-        ctx.hasUI && onUpdate
-          ? (/** @type {Progress} */ progress) => onUpdate({ content: [{ type: 'text', text: progressLine(progress) }], details: { progress, summary: null } })
-          : undefined
-      const outcome = await runCraft({
-        backend: 'pi',
-        args: flagWords(params.args ?? ''),
-        cwd: ctx.cwd,
-        ...(signal ? { signal } : {}),
-        ...(update ? { onProgress: update } : {}),
-      })
-      const summary = outcome.result ? summaryOf(outcome) : null
-      return { content: [{ type: 'text', text: answerText(outcome) }], details: { progress: outcome.progress, summary }, ...(summary ? {} : { isError: true }) }
-    },
-    renderResult(result, { isPartial, expanded }, theme) {
-      const details = /** @type {Details | undefined} */ (result.details)
-      if (details?.summary && !isPartial) return new Text(summaryLines(details.summary, expanded, theme).join('\n'), 0, 0)
-      return new Text(theme.fg('dim', isPartial && details ? progressLine(details.progress) : (result.content[0]?.text ?? '')), 0, 0)
-    },
-  })
+export default function craftTools(pi) {
+  pi.registerTool(
+    runTool({
+      name: 'craft_review',
+      label: 'craft review',
+      description: REVIEW,
+      promptSnippet: "Run craft's review of the current change and report its verdict",
+      parameters: {
+        type: 'object',
+        properties: { args: { type: 'string', description: "The review's flags, as on the `craft review run` command line; none for the defaults." } },
+        additionalProperties: false,
+      },
+      kind: 'review',
+      flags: reviewFlags,
+    }),
+  )
+  pi.registerTool(
+    runTool({
+      name: 'craft_triage',
+      label: 'craft triage',
+      description: TRIAGE,
+      promptSnippet: "Run craft's triage of review findings into one fix plan",
+      parameters: named([...TRIAGE_ARGS, ...PI_ONLY]),
+      kind: 'triage',
+      flags: params => runFlags('triage', params, PI_ONLY),
+    }),
+  )
+  pi.registerTool(
+    runTool({
+      name: 'craft_audit',
+      label: 'craft audit',
+      description: AUDIT,
+      promptSnippet: "Run craft's audit of the whole project as it stands and report its verdict",
+      parameters: named([...AUDIT_ARGS, ...PI_ONLY]),
+      kind: 'audit',
+      flags: params => runFlags('audit', params, PI_ONLY),
+    }),
+  )
 }

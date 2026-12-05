@@ -3,10 +3,10 @@
 //! prompt — FAIL fails, FAIL-ONCE fails the first time, HANG outlives its deadline, LIMIT says the
 //! usage limit, MAX-RATE-TEXT says a sustained rate limit's words on stderr and MAX-RATE the host's
 //! error event for it on stdout (realm @nick/craft, node #715), NOLOGIN says no account is logged
-//! in, BLOCKED (Codex) answers that it could not look, DENIED (opencode) has its reads refused and
-//! answers nothing — and otherwise answer. With a `deaf` file in
-//! the log the script ignores SIGTERM from its first line and says so with `deaf-ready`, once its
-//! `call-` file is written.
+//! in, BLOCKED (Codex, opencode) answers that it could not look, PROSE (opencode) answers in prose
+//! alone, DENIED (opencode) has its reads refused and answers nothing — and otherwise answer. With a
+//! `deaf` file in the log the script ignores SIGTERM from its first line and says so with
+//! `deaf-ready`, once its `call-` file is written.
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
@@ -219,7 +219,12 @@ const PI_READ: &str = r#"for a in "$@"; do msg="$a"; done; file=$(printf '%s' "$
 const PI_ANSWER: &str = r#"printf 'Done.\n```craft-answer\n{"answer": "ok"}\n```\n'"#;
 /// A message that names no prompt file carries its prompt itself.
 const OPENCODE_READ: &str = r#"msg=$(cat); printf '%s' "$msg" > "$0.msg-$$"; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); if [ -n "$file" ]; then input=$(cat "$file"); else input="$msg"; fi"#;
-const OPENCODE_ANSWER: &str = r#"if [ -n "$denied" ]; then printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/run/x"},"error":"Permission denied: external_directory"}}}' '{"type":"text","part":{"id":"p","text":"I could not read it."}}'; exit 0; fi
+/// opencode's reply as `opencode run --format json` prints it: PROSE answers in prose with no
+/// answer block, BLOCKED with one that says it could not look (realm @nick/craft, node #858);
+/// DENIED, REFUSED and INCIDENTAL print a refused read before what they answer.
+const OPENCODE_ANSWER: &str = r#"case "$input" in *PROSE*) printf '%s\n' '{"type":"text","part":{"id":"p","text":"I ran nothing.\n\n2. paste both files here.\n\nThen I will carry out the brief."}}'; exit 0;; esac
+if [ -n "$blocked" ]; then printf '%s\n' '{"type":"text","part":{"id":"p","text":"```craft-answer\n{\"answer\": \"\", \"blocked\": {\"couldNotLook\": true, \"what\": \"cargo-audit not installed\"}}\n```"}}'; exit 0; fi
+if [ -n "$denied" ]; then printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/run/x"},"error":"Permission denied: external_directory"}}}' '{"type":"text","part":{"id":"p","text":"I could not read it."}}'; exit 0; fi
 if [ -n "$refused$incidental" ]; then printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"path":"src/a.rs"}}}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/home/u/.cargo/registry/x.rs"},"error":"Permission denied: external_directory"}}}'; fi
 if [ -n "$incidental" ]; then printf '%s\n' '{"type":"text","part":{"id":"p","text":"Out of turns."}}'; exit 0; fi
 printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"text","part":{"id":"p","text":"Done.\n```craft-answer\n{\"answer\": \"ok\"}\n```"}}' '{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":5,"output":2}}}'"#;
@@ -582,7 +587,7 @@ async fn an_answer_that_could_not_look_is_a_failed_task_with_its_reason() {
         "{events:?}"
     );
     assert!(
-        answer.text.contains("## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n- 1 task(s): `could not review: bwrap: Operation not permitted`"),
+        answer.text.contains("## What the agents said\n\nThe tasks that answered they could not look said:\n\n- 1 task(s): `bwrap: Operation not permitted`"),
         "{}",
         answer.text
     );

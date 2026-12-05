@@ -3,6 +3,7 @@
 
 mod budget;
 mod dimensions;
+mod driven;
 mod ending;
 mod halt;
 mod kept;
@@ -10,6 +11,7 @@ mod late;
 mod lifecycle;
 mod memory;
 mod passes;
+mod plain;
 mod refile;
 mod rubric;
 mod unjudged;
@@ -37,6 +39,8 @@ pub(super) const RESUME: Said<'static> = Said {
 pub(super) struct Fake {
     pub calls: RefCell<Vec<Value>>,
     pub refuse: RefCell<bool>,
+    /// What a refusal says, when not the read-only store's words.
+    pub refusal: RefCell<Option<String>>,
 }
 
 impl Writer for Fake {
@@ -54,7 +58,9 @@ impl Writer for Fake {
         });
         self.calls.borrow_mut().push(request);
         if *self.refuse.borrow() {
-            return Ok(json!({"ok": false, "reason": "the store is read-only", "file": ""}));
+            let reason = self.refusal.borrow().clone();
+            let reason = reason.as_deref().unwrap_or("the store is read-only");
+            return Ok(json!({"ok": false, "reason": reason, "file": ""}));
         }
         Ok(json!({"ok": true, "reason": "", "file": "/store/audit.json"}))
     }

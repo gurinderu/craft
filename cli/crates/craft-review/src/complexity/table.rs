@@ -41,12 +41,9 @@ fn in_part(profile: &Profile, pathspec: &str, file: &str) -> bool {
     }
 }
 
-/// The measured functions in the part of the change `pathspec` names for `profile`.
-fn mine<'c>(c: &'c Consumers, profile: &Profile, pathspec: &str) -> Vec<&'c Measured> {
-    c.metrics
-        .iter()
-        .filter(|m| in_part(profile, pathspec, &m.file))
-        .collect()
+/// Whether `file` is in any of `parts`, each a profile and the pathspec of its part.
+fn in_any(parts: &[(&Profile, &str)], file: &str) -> bool {
+    parts.iter().any(|(p, spec)| in_part(p, spec, file))
 }
 
 /// The degraded note of a run whose metrics lenses, one over each of `parts` (a profile and its
@@ -95,7 +92,18 @@ fn unread_file(u: &str) -> &str {
 /// function there, at most [`SHOWN`], then the files whose functions were not read.
 #[must_use]
 pub fn lens_table(c: &Consumers, profile: &Profile, pathspec: &str) -> String {
-    let mine = mine(c, profile, pathspec);
+    lens_table_over(c, &[(profile, pathspec)])
+}
+
+/// [`lens_table`] of one check over several profiles' parts, each a profile and its pathspec: the
+/// functions of any of them, in the graph's order (realm @nick/craft, node #845).
+#[must_use]
+pub fn lens_table_over(c: &Consumers, parts: &[(&Profile, &str)]) -> String {
+    let mine: Vec<&Measured> = c
+        .metrics
+        .iter()
+        .filter(|m| in_any(parts, &m.file))
+        .collect();
     let mut out: Vec<String> = mine.iter().take(SHOWN).map(|m| line(m)).collect();
     if mine.len() > SHOWN {
         out.push(format!(
@@ -111,7 +119,7 @@ pub fn lens_table(c: &Consumers, profile: &Profile, pathspec: &str) -> String {
     let unread: Vec<String> = c
         .metrics_unread
         .iter()
-        .filter(|u| in_part(profile, pathspec, unread_file(u)))
+        .filter(|u| in_any(parts, unread_file(u)))
         .map(|u| plain(u))
         .collect();
     if !unread.is_empty() {

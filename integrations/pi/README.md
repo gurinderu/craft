@@ -1,10 +1,11 @@
 # craft for pi
 
-craft's review from pi: the craft CLI drives it itself (`craft review run --backend pi`), each task its own `pi -p`
-process, as `integrations/claude-code/workflows/review.js` (the `craft:review` workflow) drives the same steps from
+craft's review, triage of findings and audit from pi: the craft CLI drives each itself (`craft review|triage|audit run
+--backend pi`), each task its own `pi -p` process — the review as `integrations/claude-code/workflows/review.js` (the `craft:review` workflow) drives the same steps from
 Claude Code. The package runs the binary through `bin/craft`, which downloads the binary of the package's version
 from its GitHub release into `~/.craft/bin/<version>/` the first time (`CRAFT_BIN=<path>` runs a local build).
-The route is new: it has been seen running end to end from a checkout, not yet as an installed pi package.
+The route is new: the review has been seen running end to end from a checkout, none of the three yet as an installed pi
+package.
 
 ## Install
 
@@ -24,6 +25,14 @@ flags it is given, shows the run's progress while it runs and, when it ends, the
 report's path. In print or JSON mode it answers in plain text. Ask pi for a review, or run
 `/skill:craft-review [flags ...]`: the skill has the session call the tool once and relay its `## Verdict` block, or,
 without the extension, run `sh <package root>/bin/craft review run --backend pi` itself.
+
+It also registers `craft_triage` and `craft_audit`, which run `bin/craft triage run` and `bin/craft audit run` the same
+way. Their arguments are named, each the binary's flag of that name (the same names as OpenCode's `triage-findings` and
+`audit` tools), plus pi's `thinking`; a name the run does not take is refused before anything runs. A run is resumed by
+the same tool with `run` and the arguments the answer names beside it (`models`, `thinking`, `concurrency` as the run
+started with them). The tasks run with no MCP server, so the session always recalls first
+and passes the records as `prior-decisions` with `recall` "false", and `recall-degraded` when that recall
+failed. The `craft` entry skill routes to them.
 
 ## How a task runs
 

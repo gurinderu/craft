@@ -21,11 +21,9 @@ use crate::state::{self, Phase, RunState};
 /// was.
 #[derive(Debug, thiserror::Error)]
 pub enum CommentError {
-    #[error(
-        "the run in {} has not finished: resume it first (`craft review submit --run <dir> --resume`)",
-        .0.display()
-    )]
-    NotFinished(PathBuf),
+    /// The run's directory, and the command that resumes it as what drives it resumes it.
+    #[error("the run in {} has not finished: resume it first (`{}`)", .0.display(), .1)]
+    NotFinished(PathBuf, String),
     #[error("{}", DIRTY)]
     Dirty,
     #[error("the reviewed checkout {0} is gone: nothing can be posted from it")]
@@ -51,7 +49,10 @@ pub fn comment(dir: &Path, pr: Option<u64>, setup: &PostSetup) -> Result<Value, 
     let mut run = state::load(dir)?;
     let verdict = match &run.verdict {
         Some(v) if run.phase == Phase::Done => v.clone(),
-        _ => return Err(CommentError::NotFinished(dir.to_owned()).into()),
+        _ => {
+            let resume = crate::stop::resume(dir, &run);
+            return Err(CommentError::NotFinished(dir.to_owned(), resume).into());
+        }
     };
     if run.diff.dirty {
         return Err(CommentError::Dirty.into());
