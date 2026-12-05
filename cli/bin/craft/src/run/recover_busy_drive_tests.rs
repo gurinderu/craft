@@ -8,9 +8,11 @@ use craft_step::handoff::HandoffError;
 use super::*;
 use crate::run::protocol::Lifecycle;
 
-/// [`Fake`]'s start, every step's response lost, its recovery kept from the run's lock.
+/// [`Fake`]'s start, every step's response lost, its recovery kept from the run's lock — or,
+/// `broken`, failing otherwise.
 struct LostThenHeld<L> {
     inner: Fake,
+    broken: bool,
     life: PhantomData<L>,
 }
 
@@ -24,6 +26,9 @@ impl<L: Lifecycle> Protocol for LostThenHeld<L> {
         bail!("the step's response was lost")
     }
     fn recover(&self, run: &Path, _: &Seen<'_>) -> Result<Value> {
+        if self.broken {
+            bail!("the lock file could not be written: read-only");
+        }
         Err(crate::run::not_held(
             run,
             HandoffError::Busy {
@@ -46,6 +51,7 @@ async fn a_recovery_kept_from_the_lock_ends_busy<L: Lifecycle>() {
         let bench = Bench::new(HostKind::Codex);
         let f = LostThenHeld::<L> {
             inner: bench.fake(vec![Spec("a", "do a", None)]),
+            broken: false,
             life: PhantomData,
         };
         let run = bench.path("run");
@@ -84,4 +90,20 @@ async fn a_triage_recovery_kept_from_the_lock_ends_busy() {
 #[tokio::test]
 async fn an_audit_recovery_kept_from_the_lock_ends_busy() {
     a_recovery_kept_from_the_lock_ends_busy::<crate::run::audit::Audit>().await;
+}
+
+/// A recovery that failed for any other reason is no busy run: its completion is unknown, and the
+/// run command exits as a failure, never as one to try again.
+#[tokio::test]
+async fn a_recovery_that_failed_otherwise_is_not_busy() {
+    let bench = Bench::new(HostKind::Codex);
+    let f = LostThenHeld::<crate::run::triage::Triage> {
+        inner: bench.fake(vec![Spec("a", "do a", None)]),
+        broken: true,
+        life: PhantomData,
+    };
+    let (a, code) = bench.drive_exit_from(&f, None, false).await;
+    assert_eq!(code, 1, "{}", a.text);
+    assert!(a.text.contains("read-only"), "{}", a.text);
+    assert!(!a.text.contains("another process holds"), "{}", a.text);
 }
