@@ -57,6 +57,22 @@ pub(crate) struct Busy {
     source: HandoffError,
 }
 
+/// The exit of a step another process held the run from: `EX_TEMPFAIL`, a temporary failure to
+/// try again, apart from every other failure (1) and a refused argument (2).
+pub(crate) const BUSY_EXIT: u8 = 75;
+
+/// The line a step command prints on stdout when another process held the run's lock past the
+/// wait (`e` a [`Busy`]), for its Claude Code driver to answer as busy rather than recover a lost
+/// step (integrations/shared/cli-step-busy.mjs, held to it by `content/parity/busy-refusal.json`):
+/// `{"busy":{"run","why"}}`, `why` plain on one line; `None` for any other error.
+pub(crate) fn busy_printed(e: &anyhow::Error) -> Option<serde_json::Value> {
+    let busy = e.downcast_ref::<Busy>()?;
+    Some(serde_json::json!({"busy": {
+        "run": busy.run.display().to_string(),
+        "why": craft_review::plain::escaped_line(&format!("{e:#}")),
+    }}))
+}
+
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "taking the run's lock in {}", self.run.display())
@@ -77,7 +93,7 @@ thread_local! {
 
 /// How long a step waits for another holder of the run's lock: the lock's own bound, which a test
 /// on this thread may shorten ([`Waiting`]).
-fn wait() -> std::time::Duration {
+pub(crate) fn wait() -> std::time::Duration {
     #[cfg(test)]
     if let Some(w) = WAIT.with(std::cell::Cell::get) {
         return w;

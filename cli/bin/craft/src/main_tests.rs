@@ -88,3 +88,19 @@ fn an_argument_any_kind_refuses_is_a_refusal_and_nothing_else_is() {
     )));
     assert!(!refuses_argument(&anyhow::anyhow!("disk full")));
 }
+
+/// A step another process held the run from exits apart from a failure, for its driver to try
+/// again rather than recover it.
+#[test]
+fn a_busy_step_exits_75() {
+    let run = std::path::Path::new("/r");
+    let busy = crate::run::not_held(
+        run,
+        craft_step::handoff::HandoffError::Busy {
+            path: run.join("host-observed.lock"),
+            source: std::io::Error::other("another step held it for over 45s"),
+        },
+    );
+    assert_eq!(super::report(Err(busy)), ExitCode::from(75));
+    assert_eq!(super::report(Err(anyhow::anyhow!("x"))), ExitCode::FAILURE);
+}

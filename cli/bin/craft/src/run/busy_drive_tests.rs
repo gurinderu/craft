@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use craft_step::handoff::HandoffError;
 
 use super::*;
-use crate::run::lock::{Busy, Waiting, locked, not_held, submitting};
+use crate::run::lock::{BUSY_EXIT, Busy, Waiting, busy_printed, locked, not_held, submitting};
 use crate::run::protocol::Lifecycle;
 use crate::unfinished::Kind;
 use crate::unfinished::tests::{rows, store_of};
@@ -228,4 +228,55 @@ async fn a_triage_whose_run_another_holds_past_the_wait_ends_busy_through_the_re
     assert!(!f.recovered.get(), "no recovery is asked");
     assert!(rows(store.path()).is_empty(), "nothing filed");
     assert!(!craft_step::recovered::marked(&run), "not marked");
+}
+
+/// `content/parity/busy-refusal.json`: the busy line and exit the Claude Code drivers read.
+fn parity() -> Value {
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/parity/busy-refusal.json");
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+#[test]
+fn a_busy_step_prints_the_line_and_exit_its_driver_reads() {
+    let held = parity();
+    assert_eq!(held["exit"], json!(BUSY_EXIT), "the exit its driver reads");
+    assert_eq!(
+        busy_printed(&busy(Path::new("/tmp/run-r"))),
+        Some(held["printed"].clone()),
+        "the line its driver reads"
+    );
+    assert_eq!(busy_printed(&anyhow::anyhow!("another failure")), None);
+    let broken = not_held(
+        Path::new("/r"),
+        HandoffError::Unwritable {
+            path: PathBuf::from("/r/host-observed.lock"),
+            source: std::io::Error::other("read-only"),
+        },
+    );
+    assert_eq!(
+        busy_printed(&broken),
+        None,
+        "a lock that cannot be made is no busy run"
+    );
+}
+
+#[test]
+fn the_claude_code_driver_s_submit_on_a_run_another_holds_is_busy_before_it_takes_anything() {
+    let run = tempfile::tempdir().unwrap();
+    let other = craft_step::claude::lock::hold(run.path()).unwrap();
+    let _short = Waiting::at_most(SHORT);
+    for kind in ["review", "triage", "audit"] {
+        let e = crate::observed::submit(run.path(), kind, None, false, |_| -> Result<Value> {
+            panic!("a submit another holds the run from takes nothing")
+        })
+        .unwrap_err();
+        let printed = busy_printed(&e).unwrap_or_else(|| panic!("{kind}: {e:#}"));
+        assert_eq!(
+            printed["busy"]["run"],
+            json!(run.path().display().to_string()),
+            "{kind}: {printed}"
+        );
+    }
+    drop(other);
 }

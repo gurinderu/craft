@@ -1,0 +1,10 @@
+{
+  "note": "What a `craft <kind> submit` prints when another process held the run's lock past the wait, so its step never ran: this one JSON line on stdout and this exit (cli/bin/craft/src/run/lock.rs, busy_printed and BUSY_EXIT). The Claude Code drivers answer it as busy rather than recover a lost step (integrations/shared/cli-step-busy.mjs). Edited by hand; held by cli/bin/craft/src/run/busy_drive_tests.rs and integrations/shared/cli-step-busy.test.mjs.",
+  "exit": 75,
+  "printed": {
+    "busy": {
+      "run": "/tmp/run-r",
+      "why": "taking the run's lock in /tmp/run-r: writing /tmp/run-r/host-observed.lock: another step held it for over 45s"
+    }
+  }
+}
