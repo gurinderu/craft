@@ -258,6 +258,8 @@ async fn bridge(
                 agent: id(index),
                 reason: error,
             },
+            // This batch runs unpaced (`run_until`): its pace never moves.
+            RunEvent::Paced { .. } => continue,
         };
         if progress.send(event).is_err() {
             return;

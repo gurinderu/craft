@@ -160,11 +160,13 @@ fn own_words(e: &AgentError) -> Option<String> {
         | AgentError::NoStructuredOutput
         | AgentError::NotYet { .. }
         | AgentError::HostGone(_)
+        | AgentError::RateRefused(_)
         | AgentError::NotStarted => None,
     }
 }
 
-/// Whether the failure `e` stops the run: the usage limit, or no login.
+/// Whether the failure `e` stops the run: the usage limit, no login, or a refusal for the request
+/// rate past the pace's bound.
 pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
     match e {
         AgentError::Quit { stderr, stdout, .. } => {
@@ -173,7 +175,7 @@ pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
         }
         // A delegated task's failure, in the words the delegating process gave (delegate.rs).
         AgentError::Failed { subtype } => usage_limit_text(subtype).is_some(),
-        AgentError::HostGone(_) => true,
+        AgentError::HostGone(_) | AgentError::RateRefused(_) => true,
         AgentError::Spawn { .. }
         | AgentError::Io(_)
         | AgentError::TimedOut(_)
@@ -221,6 +223,9 @@ pub(crate) fn outcome_of(
         // No later task can answer: the run stops as on a missing login, to be resumed (round.rs).
         Err(e @ AgentError::HostGone(_)) => Outcome::Gone(e.to_string()),
         Err(AgentError::TimedOut(_)) => Outcome::Abandoned,
+        // Refused for the request rate past the pace's bound: the run stops as on the usage limit,
+        // its cause named, to be resumed (realm @nick/craft, node #889).
+        Err(e @ AgentError::RateRefused(_)) => Outcome::Limit(e.to_string()),
         Err(AgentError::Quit {
             code,
             stderr,

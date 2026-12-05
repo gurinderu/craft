@@ -4,6 +4,9 @@
 //! binary fails at once; one that failed or gave no answer is left unanswered, for the binary to
 //! hand out again. Once a task ran into the account's usage limit, or found the host not logged in,
 //! no other is started: the limit goes to the submit (`--limit`), a missing login stops the run.
+//! A task the provider refused for its request rate is asked again within the round under the
+//! run's pace, spending no attempt; refused past the pace's bound, it stops the run as the usage
+//! limit does (realm @nick/craft, node #889).
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
@@ -12,7 +15,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use craft_agent::runner::{Batch, run_until};
+use craft_agent::pace::Pace;
+use craft_agent::runner::{Batch, run_paced};
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
 
 use super::deadline::deadline_of;
@@ -91,12 +95,12 @@ impl<B: AgentBackend> AgentBackend for Gated<B> {
     }
 }
 
-/// Runs `tasks` through `backend`, their answers written to their answer files.
+/// Runs `tasks` through `backend` under `pace`, their answers written to their answer files.
 pub(crate) async fn run_round<B: AgentBackend + 'static>(
     backend: B,
-    tasks: &[Task],
-    round: usize,
+    (tasks, round): (&[Task], usize),
     ctx: &RoundCtx<'_>,
+    pace: &mut Pace,
 ) -> RoundResult {
     let prepared = prepare(tasks, ctx);
     let notes = prepared.notes(round, ctx.host.name());
@@ -130,9 +134,11 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
             std::future::pending::<()>().await;
         }
     };
+    let host = ctx.host;
+    let refused = |o: &Result<AgentReply, AgentError>| super::rate::refusal_of(host, o);
     let (batch, ()) = tokio::join!(
-        run_until(gated, requests, ctx.concurrency, events, stopped),
-        watch(heard, &named, ctx.emit)
+        run_paced(gated, requests, pace, &refused, events, stopped),
+        watch(heard, &named, (ctx.emit, ctx.log))
     );
     let replies: Vec<_> = match batch {
         Batch::Complete(replies) => replies,
