@@ -167,7 +167,7 @@ fn a_release_please_prs_review_is_marked_and_offered_a_retro() {
     );
     let said = session_start(&c);
     assert!(
-        said.contains("a release's review (PR #41) finished") && said.contains("craft:retro"),
+        said.contains("a release's review (PR #41, craft ") && said.contains("craft:retro"),
         "{said}"
     );
 }
@@ -207,7 +207,11 @@ fn a_release_review_filed_by_the_craft_before_it_is_offered_by_the_next() {
         (&json!("0.0.1"), &json!(true))
     );
     let said = session_start(&c);
-    assert!(said.contains("a release's review (PR #41)"), "{said}");
+    assert!(
+        said.contains("a release's review (PR #41, craft 0.0.1)")
+            && said.contains("(`--version 0.0.1`)"),
+        "{said}"
+    );
 
     let done = craft(&c, &["runs", "retro-done"], "");
     assert!(done.status.success(), "{done:?}");

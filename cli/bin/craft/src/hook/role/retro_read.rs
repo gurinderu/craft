@@ -30,6 +30,7 @@ pub(super) fn read(store: &Path, key: &str, version: &str) -> Since {
                 ts,
                 verdict: text(&r, "verdict"),
                 pr: craft_store::record::pr_number(r.get("pr")),
+                version: text(&r, "craftVersion"),
             };
             if r.get("release") == Some(&Js::Bool(true)) {
                 releases.push(row.clone());

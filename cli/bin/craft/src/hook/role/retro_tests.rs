@@ -14,9 +14,11 @@ fn row(ts: &str, verdict: &str) -> Row {
     }
 }
 
+/// A release's review filed by craft 0.8.0, the version before the hook's.
 fn release(ts: &str, verdict: &str, pr: Option<u64>) -> Row {
     Row {
         pr,
+        version: "0.8.0".into(),
         ..row(ts, verdict)
     }
 }
@@ -193,16 +195,16 @@ fn a_finished_release_review_calls_for_a_retro_alone_and_an_unfinished_one_does_
         releases,
         last_retro: None,
     };
-    let finished = vec![release("2026-11-01T10-00-00Z", "Approve", Some(41))];
+    let finished = release("2026-11-01T10-00-00Z", "Approve", Some(41));
     assert_eq!(
-        decide(&with(Vec::new(), finished), today),
-        Some(Why::Release(Some(41))),
+        decide(&with(Vec::new(), vec![finished.clone()]), today),
+        Some(Why::Release(finished)),
         "a release's review alone, though no run of this version is since"
     );
-    let blocked = vec![release("2026-11-01T10-00-00Z", "Block", None)];
+    let blocked = release("2026-11-01T10-00-00Z", "Block", None);
     assert_eq!(
-        decide(&with(Vec::new(), blocked), today),
-        Some(Why::Release(None)),
+        decide(&with(Vec::new(), vec![blocked.clone()]), today),
+        Some(Why::Release(blocked)),
         "a Block is a finished review"
     );
     for verdict in ["INCOMPLETE", "Approve (incomplete)", ""] {
@@ -213,22 +215,38 @@ fn a_finished_release_review_calls_for_a_retro_alone_and_an_unfinished_one_does_
             "{verdict:?}"
         );
     }
-    let ordinary = vec![release("2026-11-01T10-00-00Z", "Approve", Some(7))];
+    let unfinished = vec![release("2026-11-01T10-00-00Z", "INCOMPLETE", Some(41))];
     assert_eq!(
-        decide(&with(ordinary, Vec::new()), today),
-        None,
-        "a PR alone is no release"
+        decide(&with(runs(20, "Warning"), unfinished), today),
+        Some(Why::Runs),
+        "an unfinished release leaves the other occasions in force"
     );
     let two = vec![
         release("2026-11-01T09-00-00Z", "Approve", Some(40)),
         release("2026-11-01T10-00-00Z", "Warning", Some(41)),
         release("2026-11-01T11-00-00Z", "INCOMPLETE", Some(42)),
     ];
+    let newest = two[1].clone();
     assert_eq!(
         decide(&with(runs(20, "Warning"), two), today),
-        Some(Why::Release(Some(41))),
+        Some(Why::Release(newest)),
         "the newest finished release, named before the count"
     );
+}
+
+/// An index line naming a pull request but not marked a release's review is no release, read from
+/// the index as the hook reads it.
+#[test]
+fn a_pr_alone_is_no_release() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("runs");
+    let mut ordinary = review("2026-11-01T10-00-00Z", KEY, V);
+    ordinary["pr"] = serde_json::json!(7);
+    index(&store, &[ordinary]);
+    let since = read(&store, KEY, V);
+    assert_eq!(since.runs.len(), 1);
+    assert!(since.releases.is_empty(), "{:?}", since.releases);
+    assert_eq!(decide(&since, day("2026-11-02")), None);
 }
 
 fn marked(ts: &str, version: &str, pr: serde_json::Value) -> serde_json::Value {
@@ -268,6 +286,10 @@ fn the_index_read_takes_releases_of_any_version_since_the_retro_and_old_lines_as
         ts(&since.releases),
         [("2026-11-01T11-30-00Z".to_owned(), Some(41))],
         "a release of the craft before, after the retro, of this repository; not one before it"
+    );
+    assert_eq!(
+        since.releases[0].version, "0.8.0",
+        "the version it ran on, kept"
     );
     assert_eq!(
         ts(&since.runs),
@@ -325,7 +347,7 @@ fn the_offer_names_a_finished_release_review() {
     let said = offer(&ctx(home.path(), "2026-11-02T08:00:00Z", &[]), KEY, V).unwrap();
     assert!(
         said.starts_with(
-            "craft: a release's review (PR #41) finished in this repository. The craft:retro skill"
+            "craft: a release's review (PR #41, craft 0.9.0) finished in this repository. The craft:retro skill reads where the minutes and tokens of craft 0.9.0's review runs went (`--version 0.9.0`) and what to change"
         ),
         "{said}"
     );
@@ -344,9 +366,14 @@ fn the_offer_names_a_release_without_a_pr_and_since_the_last_retro() {
         last_retro: Some("2026-11-01T09-00-00Z".into()),
         ..Since::default()
     };
-    let said = text(0, V, &since, Why::Release(None));
+    let said = text(
+        0,
+        V,
+        &since,
+        Why::Release(row("2026-11-01T10-00-00Z", "Approve")),
+    );
     assert!(
-        said.starts_with("craft: a release's review finished in this repository since the last retro. The craft:retro skill"),
+        said.starts_with("craft: a release's review finished in this repository since the last retro. The craft:retro skill reads where the minutes and tokens of the review runs went and what to change"),
         "{said}"
     );
 }
@@ -364,7 +391,11 @@ fn a_release_reviewed_under_the_version_before_is_offered_until_a_retro_after_it
     )];
     index(&store, &rows);
     let said = offer(&ctx(home.path(), "2026-11-02T08:00:00Z", &[]), KEY, V).unwrap();
-    assert!(said.contains("a release's review (PR #41)"), "{said}");
+    assert!(
+        said.contains("a release's review (PR #41, craft 0.8.0)")
+            && said.contains("(`--version 0.8.0`)"),
+        "the version the release ran on, not the hook's: {said}"
+    );
     rows.push(serde_json::json!({"ts": "2026-11-01T12-00-00Z", "kind": "retro", "name": "retro", "project": KEY}));
     index(&store, &rows);
     assert_eq!(

@@ -11,8 +11,11 @@
 
 #[path = "retro_read.rs"]
 mod retro_read;
+#[path = "retro_text.rs"]
+mod retro_text;
 
 use retro_read::read;
+use retro_text::text;
 
 use super::{Ctx, iso, retro_offered};
 
@@ -25,21 +28,23 @@ const DAYS_MIN_RUNS: usize = 5;
 const DAY_MS: i64 = 86_400_000;
 
 /// Why the offer is made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Why {
-    /// A release's review finished, on the pull request it names, if any.
-    Release(Option<u64>),
+    /// A release's review finished: its run, with the pull request and craft version it names.
+    Release(Row),
     Runs,
     Unclean,
     Days(i64),
 }
 
-/// One review run: its time and verdict, as the index spells them, and the pull request it names.
-#[derive(Debug, Clone, Default)]
+/// One review run: its time, verdict and craft version, as the index spells them, and the pull
+/// request it names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Row {
     pub ts: String,
     pub verdict: String,
     pub pr: Option<u64>,
+    pub version: String,
 }
 
 /// The repository's review runs since its last retro, oldest first: those of the version, and the
@@ -74,7 +79,7 @@ fn day_of(ts: &str) -> Option<i64> {
 pub fn decide(since: &Since, today: i64) -> Option<Why> {
     let release = since.releases.iter().rev().find(|r| finished(&r.verdict));
     if let Some(r) = release {
-        return Some(Why::Release(r.pr));
+        return Some(Why::Release(r.clone()));
     }
     let n = since.runs.len();
     if n == 0 {
@@ -93,34 +98,6 @@ pub fn decide(since: &Since, today: i64) -> Option<Why> {
         .or(since.runs.first().map(|r| r.ts.as_str()));
     let days = today - anchor.and_then(day_of)?;
     (days >= DAYS && n >= DAYS_MIN_RUNS).then_some(Why::Days(days))
-}
-
-fn text(n: usize, version: &str, since: &Since, why: Why) -> String {
-    let retro = since.last_retro.is_some();
-    let from = if retro {
-        "the last retro"
-    } else {
-        "the first of them"
-    };
-    let why = match why {
-        Why::Release(pr) => {
-            let pr = pr.map(|n| format!(" (PR #{n})")).unwrap_or_default();
-            let since = if retro { " since the last retro" } else { "" };
-            format!("a release's review{pr} finished in this repository{since}")
-        }
-        Why::Runs => {
-            format!("{n} review run(s) of craft {version} in this repository since {from}")
-        }
-        Why::Unclean => format!(
-            "{n} review run(s) of craft {version} in this repository since {from}, the last {UNCLEAN} without a clean verdict"
-        ),
-        Why::Days(d) => format!(
-            "{n} review run(s) of craft {version} in this repository since {from}, {d} days ago"
-        ),
-    };
-    format!(
-        "craft: {why}. The craft:retro skill reads where their minutes and tokens went and what to change in the review profile; it spends tokens, so offer it to the user in one line and run it only if they agree. To silence this offer, set {SWITCH}=0."
-    )
 }
 
 /// The offer for the repository filed under `key`, at most once a day; `None` to stay silent.
