@@ -2,7 +2,7 @@
 //! its units CLI, the former `integrations/shared/craft-units.mjs`; realm @nick/craft, #362, #377): a unit is a Cargo package —
 //! every tracked `Cargo.toml` with a `[package]` table, never a `[workspace]` alone — with its name,
 //! its dependencies by the names Cargo matches (`-` taken as `_`, a `package = "…"` rename winning)
-//! and the `pub` lines git lists under its directory; and the diff's changed lines by file.
+//! and the diff's changed lines by file.
 
 use std::path::Path;
 
@@ -11,8 +11,6 @@ use toml::Table;
 use super::graph::Package;
 use crate::git;
 
-/// git grep's extended pattern for a public line, as the engine's probe greps it.
-const PUB_LINE: &str = "^[[:space:]]*pub[[:space:](]";
 /// The dependency tables a manifest names its dependencies in.
 const DEP_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 
@@ -63,13 +61,6 @@ fn dir_of(path: &str) -> String {
     }
 }
 
-/// The public lines git lists under `dir`; none matching is 0, not a failure.
-fn sig_lines(top: &Path, dir: &str) -> u64 {
-    git::git(top, &["grep", "-h", "-E", PUB_LINE, "--", dir]).map_or(0, |out| {
-        u64::try_from(out.lines().count()).unwrap_or(u64::MAX)
-    })
-}
-
 /// The package a manifest declares, `None` for one with no `[package]` (a workspace root alone) or
 /// one that does not parse.
 fn package_at(top: &Path, path: &str) -> Option<Package> {
@@ -82,7 +73,6 @@ fn package_at(top: &Path, path: &str) -> Option<Package> {
         .unwrap_or("");
     let root = dir_of(path);
     Some(Package {
-        sig_lines: sig_lines(top, &root),
         root,
         name: name_key(name),
         deps: deps_of(&manifest),

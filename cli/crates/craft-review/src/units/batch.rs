@@ -3,14 +3,15 @@
 //! dependency go together, so one agent sees the seam between them whole; a component over the
 //! budget is grown along its edges; what is left, and the unconnected units, is bin-packed by
 //! volume; a unit over the budget alone is split by module directory. Volume is a unit's changed
-//! lines plus the public-signature lines of the discovered units it depends on. Every order here is
-//! sorted, so one input gives one plan.
+//! lines alone: the public signatures of the units it depends on are context its lenses read, not
+//! weight against the budget, or a unit depending on many others crumbles into slices (realm
+//! @nick/craft, node #891). Every order here is sorted, so one input gives one plan.
 
 use std::collections::BTreeMap;
 
 use super::Slice;
 use super::dirs::partition_owned;
-use super::graph::{Package, dep_sig_lines};
+use super::graph::Package;
 use super::scope::{UNIT_MIN_FILES, loose_groups, unit_of};
 use groups::batch_groups;
 use pack::module_units;
@@ -62,8 +63,7 @@ pub fn batch_by_unit(
         }
     }
     let files_of = |r: &str| by_unit.get(r).cloned().unwrap_or_default();
-    let sig = |r: &str| dep_sig_lines(&[r.to_owned()], g.packages);
-    let vol = |r: &str| g.lines_of(&files_of(r)) + sig(r);
+    let vol = |r: &str| g.lines_of(&files_of(r));
     let units: Vec<String> = by_unit.keys().cloned().collect();
     let (small, large): (Vec<String>, Vec<String>) =
         units.into_iter().partition(|r| vol(r) <= budget);
@@ -85,8 +85,7 @@ pub fn batch_by_unit(
         })
         .collect();
     for r in large {
-        let cap = budget.saturating_sub(sig(&r)).max(1);
-        for (key, fs) in module_units(&r, &files_of(&r), g, cap) {
+        for (key, fs) in module_units(&r, &files_of(&r), g, budget) {
             groups.push(batch(vec![r.clone()], fs, key));
         }
     }
