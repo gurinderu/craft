@@ -72,6 +72,21 @@ test('the extension registers the review, the triage and the audit, each refusin
   assert.deepEqual(Object.keys(tools['craft_review']?.['parameters'].properties), ['args'])
   assert.ok(tools['craft_triage']?.['parameters'].properties.thinking, "pi's own thinking level")
   assert.ok(tools['craft_audit']?.['parameters'].properties['recall-degraded'])
+  for (const name of ['recall', 'recall-degraded']) assert.ok(tools['craft_triage']['parameters'].properties[name], name)
+  assert.match(
+    tools['craft_triage']['description'],
+    /pass `prior-decisions` with `recall` "false", and `recall-degraded` if that recall failed or was cut short/,
+  )
+})
+
+test("the triage's recall arguments are `craft triage run`'s --no-recall and --recall-degraded=<why>", async () => {
+  const argv = binary(EVENTS, ANSWER)
+  const params = { pr: '12', recall: 'false', 'prior-decisions': '/p.json', 'recall-degraded': 'store down' }
+  await tools['craft_triage']?.['execute']('id', params, undefined, undefined, CTX)
+  assert.deepEqual(argvOf(argv), [
+    ...['triage', 'run', '--backend', 'pi', '--events', 'json'],
+    ...['--pr', '12', '--prior-decisions', '/p.json', '--no-recall', '--recall-degraded=store down'],
+  ])
 })
 
 test('the review runs the binary with the pi backend and its flags, streams progress and answers with the verdict', async () => {

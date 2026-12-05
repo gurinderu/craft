@@ -21,9 +21,20 @@ test('valued arguments in the list order, blank ones left out, then the switches
 test("a host's own argument joins the kind's; a name of the other kind's, or of none, is refused", () => {
   assert.deepEqual(runFlags('triage', { report: '/r.md', thinking: 'low' }, ['thinking']), { flags: ['--report', '/r.md', '--thinking', 'low'] })
   assert.deepEqual(runFlags('triage', { thinking: 'low' }), { refused: '`thinking` refused: no `craft triage run` argument of that name. Nothing ran.' })
-  assert.deepEqual(runFlags('triage', { recall: 'false', path: 'x' }), {
-    refused: '`recall`, `path` refused: no `craft triage run` argument of that name. Nothing ran.',
+  assert.deepEqual(runFlags('triage', { recall: 'false', path: 'x', dimensions: 'false' }), {
+    refused: '`path`, `dimensions` refused: no `craft triage run` argument of that name. Nothing ran.',
   })
+})
+
+test("the triage takes the launcher's recall as the audit does: recall's false its --no-recall, the why in one word", () => {
+  assert.deepEqual(runFlags('triage', { 'recall-degraded': 'store down', recall: 'false', 'prior-decisions': '/p.json', report: '/r.md' }), {
+    flags: ['--report', '/r.md', '--prior-decisions', '/p.json', '--no-recall', '--recall-degraded=store down'],
+  })
+  assert.deepEqual(runFlags('triage', { pr: '7', recall: 'true' }), { flags: ['--pr', '7'] })
+  assert.deepEqual(runFlags('triage', { recall: 'false', 'recall-degraded': ' ' }), {
+    refused: '`recall-degraded` refused: blank; say why the recall failed, or leave it out. Nothing ran.',
+  })
+  assert.deepEqual(runFlags('triage', { recall: 'off' }), { refused: 'recall="off" refused: not "true" or "false". Nothing ran.' })
 })
 
 test('a value that is not text, or a switch neither true nor false, is refused', () => {

@@ -77,6 +77,28 @@ test("the triage's arguments are the binary's flags by name, blank ones left out
   )
 })
 
+test("the session's own recall reaches the binary: `recall` false its --no-recall, `recall-degraded` its one-word why", async () => {
+  const dir = binary()
+  const args = { report: '/f.md', 'prior-decisions': "/it's priors.json", recall: 'false', 'recall-degraded': 'store down' }
+  await triage().run(fakeHost(), args, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(path.join(dir, 'argv'), 'utf8').trim(),
+    "triage run --backend opencode --events json --delegate --report /f.md --prior-decisions /it's priors.json --no-recall --recall-degraded=store down --models p/m --agents review-task",
+  )
+})
+
+test("the triage's description carries each branch of the memory rule in its arguments' names", () => {
+  const d = triage().description
+  assert.match(d, /If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability —/)
+  assert.match(
+    d,
+    /so always pass `recall` "false", write what you recalled \(possibly an empty list, in the `priorDecisions` shape\) to a JSON file and pass it as `prior-decisions` \(never `-`\)/,
+  )
+  assert.match(d, /if that recall failed or was cut short, also pass `recall-degraded` \(why, in a few words\)/)
+  assert.match(d, /If the backend is not MCP \(harness, repo files or none\), pass no memory arguments: the run recalls for itself\./)
+  assert.match(d, /On a resume \(`run`\) pass no memory arguments\./)
+})
+
 test('on both lines each delegated task is a child session of the caller, its reply the binary reads, the plan the answer', async () => {
   for (const tools of [TOOLS]) {
     const dir = binary()
