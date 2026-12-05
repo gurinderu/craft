@@ -174,7 +174,9 @@ craft triage run --backend codex --report review.md
 craft triage run --backend pi --pr 123 --cwd /path/to/repo
 ```
 
-Use `--backend opencode` for OpenCode. `--models` and `--concurrency` configure the host just as
+Use `--backend opencode` for OpenCode. On Codex `--pr` gathers nothing — each task is a `codex exec -s read-only`,
+which has no network — so fetch the PR's review threads into the `--report` file yourself, as the `craft:codex-triage`
+skill says. `--models` and `--concurrency` configure the host just as
 for `craft review run`; `--help` lists the other options. Progress goes to stderr; stdout names
 the plan file and summarizes the outcome. The calling session reads `plan.json` and handles the
 fixes and issues. The command itself gathers and checks findings, then writes the plan and its

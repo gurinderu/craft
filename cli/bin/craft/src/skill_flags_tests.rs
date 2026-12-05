@@ -76,7 +76,7 @@ const SKILLS: [Skill; 3] = [
         name: "codex-triage",
         kind: "triage",
         memory: &["--prior-decisions"],
-        foreign: &[],
+        foreign: &[("--paginate", "gh api"), ("--jq", "gh api")],
     },
     Skill {
         name: "codex-audit",
@@ -135,5 +135,18 @@ fn named_reads_flags_and_leaves_dashes_inside_words() {
     assert_eq!(
         got,
         BTreeSet::from(["--recall-degraded".to_owned(), "--run".to_owned()])
+    );
+}
+
+/// On Codex every agent is a `codex exec -s read-only`, which has no network, so the triage's PR gatherer (an agent told
+/// to run `gh api`) would gather nothing: `codex-triage` never offers `--pr`, and has the session fetch the threads.
+#[test]
+fn codex_triage_never_offers_pr_and_says_why() {
+    let text = skill("codex-triage");
+    assert!(!text.contains("--pr <"), "codex-triage offers --pr");
+    assert!(text.contains("no network"), "codex-triage: why not --pr");
+    assert!(
+        text.contains("pulls/<number>/comments"),
+        "codex-triage: the session's own fetch of the PR's threads"
     );
 }

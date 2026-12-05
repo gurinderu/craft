@@ -45,7 +45,8 @@ It posts nothing — no PR comment, no issue.
   `CRAFT_CODEX_MODELS`); `CRAFT_BIN=<absolute path>` runs a local build of the binary.
 - `--run <directory>` (beside `--backend codex`, no scope or memory flag) — goes on with that audit: a stopped one
   where it stood, a finished pass that left files unread, findings unjudged or dimensions NOT RUN
-  over just those. The gate never runs again on a resume.
+  over just those. The gate never runs again on a resume, so an audit cut off while its gate ran
+  cannot be resumed: start a new one.
 
 ## Project memory
 
@@ -68,10 +69,15 @@ cut short, also add `'--recall-degraded=<why>'`, quoted as one word. If the back
   `codex exec -s read-only` processes that call the model with this session's login and need
   Codex's own sandbox to start. If that sandbox itself cannot start here (every command fails,
   `bwrap: …` errors), tell the user that and stop.
-- It prints `run=<directory>` on stderr as soon as the run starts. If the call is cut off, or the
-  run stops (on the account's usage limit, for one), its stdout says `Audit stopped: <why>` and
-  names the resume command, `craft audit run --backend codex --run '<dir>'` with the flags that shaped
-  its tasks: run it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`.
+- It prints `run=<directory>` on stderr as soon as the run starts. If the run stops (on the
+  account's usage limit, for one), its stdout says `Audit stopped: <why>` and names the resume
+  command, `craft audit run --backend codex --run '<dir>'` with the flags that shaped its tasks: run
+  it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`. A call your shell's timeout cut
+  off prints no such line: take the directory from that `run=<directory>` and resume with
+  `sh "<plugin root>/bin/craft" audit run --backend codex --run <directory>`, adding the `--models`
+  and `--concurrency` you started it with. An audit cut off while its mechanical gate ran (it runs
+  first, up to `--gate-budget` seconds) cannot be resumed — that resume says so — so start a new
+  one, and give the call a timeout longer than the gate's budget.
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
 
 ## Reading the result

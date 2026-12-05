@@ -1,7 +1,7 @@
 ---
 name: codex-triage
 description: >-
-  Codex only: craft's triage of review findings into one fix plan, run from a Codex session — one command, `sh <plugin root>/bin/craft triage run --backend codex`, the plugin root two directories above this SKILL.md (`craft` is not on PATH; never run bare `craft`) — gathers a report's findings and/or a PR's review threads, sifts out what project memory settled, validates each against the code and writes `plan.json` (plan, ledger, issues), no edits; each agent its own `codex exec`. It is the triage step of craft:addressing-findings: run by the main session, never a subagent, never a triage by hand instead. Use in Codex whenever findings or PR comments are to be triaged into a fix plan, or to resume a stopped triage. Triggers: triage the findings, triage the review comments, make a fix plan from the report, resume the triage. Not in Claude Code: there it is the craft:triage-findings workflow. Not in OpenCode: there it is the triage-findings tool, never this skill and never `codex exec`.
+  Codex only: craft's triage of review findings into one fix plan, run from a Codex session — one command, `sh <plugin root>/bin/craft triage run --backend codex`, the plugin root two directories above this SKILL.md (`craft` is not on PATH; never run bare `craft`) — gathers the findings of a report file (a PR's review threads the session fetches into one: Codex's agents have no network), sifts out what project memory settled, validates each and writes `plan.json`, no edits; each agent its own `codex exec`. It is the triage step of craft:addressing-findings: run by the main session, never a subagent or by hand. Use in Codex whenever findings or PR comments are to be triaged into a fix plan, or to resume a stopped triage. Triggers: triage the findings, triage the review comments, make a fix plan from the report, resume the triage. Not in Claude Code: there it is the craft:triage-findings workflow. Not in OpenCode: there it is the triage-findings tool, never this skill and never `codex exec`.
 ---
 
 # codex-triage — craft's triage from Codex
@@ -14,7 +14,7 @@ the plan, the fixes). In Codex the triage is one command. Its plugin root is two
 this file's directory (this file is `<plugin root>/skills/codex-triage/SKILL.md`):
 
 ```sh
-sh "<plugin root>/bin/craft" triage run --backend codex --report <file> [--pr <number>] [flags ...]
+sh "<plugin root>/bin/craft" triage run --backend codex --report <file> [flags ...]
 ```
 
 `craft` is not on PATH: always name it by that path, never as a bare `craft`.
@@ -31,8 +31,9 @@ it. It makes no edit and posts nothing.
 - `--report <file>` — a report of any review engine (a craft review's or audit's `report.md`,
   another reviewer's findings); findings that live only in this session are written to a file in
   the session's temporary directory first. A relative path starts at the calling directory.
-- `--pr <number>` — the PR's inline review threads (only those: a report's findings reach the
-  triage only through `--report`). At least one of `--report` and `--pr`.
+- Never `--pr` here: the binary hands it to a gatherer agent told to run `gh api`, and on Codex
+  every agent is a `codex exec -s read-only`, which has no network, so it would gather nothing. A
+  PR's review threads reach the triage only through `--report`, fetched by this session (below).
 - `--base <sha>` — the reviewed head the findings were generated against; the validators read it.
 - `--pr-base <sha>` — `git merge-base origin/<trunk> <reviewed head>`, only beside `--base` and only
   when the reviewed head is a branch diverging from trunk: only there can a finding be shown not to
@@ -40,9 +41,29 @@ it. It makes no edit and posts nothing.
 - `--repo <absolute path>` — when the findings are in another repository than `--cwd` (default the
   current directory).
 - `--prior-ledger <file>` — a prior triage ledger (a JSON list of `{stable_id, verdict, reason}`).
+- `--run <directory>` — resume that triage (below); beside it no source or memory flag.
 - `--concurrency <n>` (1 to 16, default 4; also `CRAFT_CODEX_CONCURRENCY`), `--models <model>` or
   `--models opus=<model>,sonnet=<model>,haiku=<model>` (default Codex's own configured model; also
   `CRAFT_CODEX_MODELS`); `CRAFT_BIN=<absolute path>` runs a local build of the binary.
+
+## A PR's review threads
+
+Codex's agents have no network, so this session fetches the PR's review threads itself, outside the
+sandbox, in the repository (`gh` fills `{owner}/{repo}` from it) — the same endpoint the binary's
+PR gatherer reads, one JSON object a line for each thread on the current diff (a reply is no
+finding of its own; a comment whose `line` is null is outdated):
+
+```sh
+gh api 'repos/{owner}/{repo}/pulls/<number>/comments' --paginate \
+  --jq '.[] | select(.in_reply_to_id == null and .line != null) | {thread_id: .id, location: "\(.path):\(.line)", detail: .body}' \
+  > "<session temp dir>/pr-<number>-threads.jsonl"
+```
+
+Pass that file as `--report`, with `--base` and `--pr-base` as above. When the findings also live in
+a review report, write one file — the report, then a `## Review threads of PR #<number>` heading and
+those lines — and pass it. The `thread_id` each line keeps is what a reply is mapped back to its
+thread by. If `gh` fails (not logged in, no such PR), say so and run the triage on the report alone,
+or ask the human.
 
 ## Project memory
 
@@ -66,11 +87,14 @@ backend is not MCP (harness memory, repo files or none), pass no memory flags. O
   read-only` processes that call the model with this session's login and need Codex's own sandbox
   to start. If that sandbox itself cannot start here (every command fails, `bwrap: …` errors), tell
   the user that and stop.
-- It prints `run=<directory>` on stderr as soon as the run starts. If the call is cut off, or the
-  run stops (on the account's usage limit, for one), its stdout says `Triage stopped: <why>` and
-  names the resume command, `craft triage run --backend codex --run '<dir>'` with the flags that shaped
-  its tasks: run it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`. A stopped or
-  unfinished run exits non-zero; it exits 2 when it refused its arguments and ran nothing.
+- It prints `run=<directory>` on stderr as soon as the run starts. If the run stops (on the
+  account's usage limit, for one), its stdout says `Triage stopped: <why>` and names the resume
+  command, `craft triage run --backend codex --run '<dir>'` with the flags that shaped its tasks: run
+  it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`. A call your shell's timeout cut
+  off prints no such line: take the directory from that `run=<directory>` and resume with
+  `sh "<plugin root>/bin/craft" triage run --backend codex --run <directory>`, adding the
+  `--models` and `--concurrency` you started it with. A stopped or unfinished run exits non-zero;
+  it exits 2 when it refused its arguments and ran nothing.
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
 
 ## The plan
