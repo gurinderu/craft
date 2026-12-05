@@ -138,28 +138,62 @@ fn named_reads_flags_and_leaves_dashes_inside_words() {
     );
 }
 
+/// Each place `text` spells `--pr` as a flag given a value: `--pr <…>`, `--pr 4…` or `--pr=…` (never `--pr-base`, nor
+/// the word in a sentence that says not to use it).
+fn pr_flags(text: &str) -> Vec<String> {
+    let b = text.as_bytes();
+    text.match_indices("--pr")
+        .filter(|&(at, _)| {
+            let rest = &b[at + 4..];
+            let given = matches!(rest, [b'=', ..] | [b' ', b'<', ..])
+                || matches!(rest, [b' ', d, ..] if d.is_ascii_digit());
+            given && (at == 0 || b[at - 1] != b'-')
+        })
+        .map(|(at, _)| String::from_utf8_lossy(&b[at..(at + 12).min(b.len())]).into_owned())
+        .collect()
+}
+
 /// On Codex every agent is a `codex exec -s read-only`, which has no network, so the triage's PR gatherer (an agent told
-/// to run `gh api`) would gather nothing: `codex-triage` never offers `--pr`, and has the session fetch the threads.
+/// to run `gh api`) would gather nothing: `codex-triage` never offers `--pr`, anywhere in it, and says why.
 #[test]
-fn codex_triage_never_offers_pr_and_says_why() {
+fn codex_triage_offers_no_pr_flag_anywhere_and_says_why() {
     let text = skill("codex-triage");
-    let commands: Vec<&str> = text
-        .lines()
-        .filter(|l| l.contains("triage run --backend codex"))
-        .collect();
-    assert!(!commands.is_empty(), "codex-triage names its command");
-    for line in commands {
-        assert!(
-            !named(line).contains("--pr"),
-            "codex-triage offers --pr: {line}"
-        );
-    }
+    assert_eq!(
+        pr_flags(&text),
+        Vec::<String>::new(),
+        "codex-triage offers --pr"
+    );
     assert!(text.contains("no network"), "codex-triage: why not --pr");
-    // The session's own fetch: GraphQL review threads, which tell a resolved or outdated thread, each with its severity.
-    for said in ["reviewThreads", "isResolved", "isOutdated", "severity"] {
-        assert!(
-            text.contains(said),
-            "codex-triage: the threads' fetch names {said}"
-        );
+}
+
+#[test]
+fn pr_flags_reads_a_given_pr_and_leaves_the_rest() {
+    let got = pr_flags("`--pr <number>`, --pr 42, --pr=42; never `--pr` here; --pr-base <sha>");
+    assert_eq!(got.len(), 3, "{got:?}");
+}
+
+/// The session's own fetch: GraphQL review threads, the resolved and outdated ones dropped, a thread with no comment
+/// skipped, each title made unique by its thread, and a severity the session sets on each line — never the REST
+/// comments, which cannot tell a resolved thread.
+#[test]
+fn codex_triage_fetches_open_threads_by_graphql_and_the_session_sets_each_severity() {
+    let text = skill("codex-triage");
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for pinned in [
+        "gh api graphql",
+        "reviewThreads(first:100, after:$endCursor)",
+        "select((.isResolved or .isOutdated) | not)",
+        "(.comments.nodes[0] // empty) as $c",
+        "(thread …\\(.id[-6:]))",
+        "Then set each line's `severity` yourself",
+    ] {
+        assert!(flat.contains(pinned), "codex-triage: {pinned}");
     }
+    let rest = text
+        .lines()
+        .find(|l| l.contains("gh api") && l.contains("/comments"));
+    assert!(
+        rest.is_none(),
+        "codex-triage runs the REST comments: {rest:?}"
+    );
 }
