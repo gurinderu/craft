@@ -1,8 +1,8 @@
 //! How many runs of one model a batch keeps in flight against a provider that refuses for its
 //! request rate (realm @nick/craft, node #889): additive increase, multiplicative decrease, one
 //! lane per model. A refusal halves the runs of its model in flight (never below one) and holds
-//! the model's next start for a while — the provider's own hint when it gave one, capped, else an
-//! exponential backoff — both jittered; a refused run is asked again and spends no attempt. A run
+//! the model's next start for a while — an exponential backoff, or the provider's own hint when it
+//! asks longer, capped — jittered; a refused run is asked again and spends no attempt. A run
 //! of accepted requests widens the lane by one, never above the batch's ceiling. A refusal that
 //! keeps coming at one at a time past a bound gives up, and the caller stops the run.
 
@@ -18,7 +18,7 @@ pub const BACKOFF_BASE: Duration = Duration::from_secs(2);
 /// The longest wait of a backoff.
 pub const BACKOFF_CAP: Duration = Duration::from_secs(60);
 /// The longest wait a provider's hint is trusted for: a longer one is a usage limit's, not a
-/// rate's, and a run never sleeps on it.
+/// rate's, and is cut to this.
 pub const HINT_CAP: Duration = Duration::from_secs(120);
 /// Refusals in a row at one run at a time after which the pace gives up.
 pub const GIVE_UP_REFUSALS: u32 = 8;
@@ -95,6 +95,10 @@ pub struct Pace {
     lanes: HashMap<String, Lane>,
     /// A number from 0 to the one given, both included: how a wait is jittered.
     jitter: fn(u64) -> u64,
+    /// The backoff's first wait.
+    base: Duration,
+    /// The time now, as the batch reads it.
+    clock: fn() -> Instant,
 }
 
 /// A random number from 0 to `n`, both included.
@@ -121,6 +125,8 @@ impl Pace {
             ceiling,
             lanes: HashMap::new(),
             jitter: random_to,
+            base: BACKOFF_BASE,
+            clock: Instant::now,
         }
     }
 
@@ -144,6 +150,27 @@ impl Pace {
     pub fn jittered(mut self, jitter: fn(u64) -> u64) -> Self {
         self.jitter = jitter;
         self
+    }
+
+    /// The pace with `base` as its backoff's first wait, in place of [`BACKOFF_BASE`]; the
+    /// backoff still stops at [`BACKOFF_CAP`].
+    #[must_use]
+    pub const fn backing_off(mut self, base: Duration) -> Self {
+        self.base = base;
+        self
+    }
+
+    /// The pace reading the time from `clock`, in place of tokio's.
+    #[must_use]
+    pub fn clocked(mut self, clock: fn() -> Instant) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// The time now, by the pace's clock.
+    #[must_use]
+    pub fn now(&self) -> Instant {
+        (self.clock)()
     }
 
     /// How many runs the batch keeps in flight at most, over every model.
@@ -191,18 +218,20 @@ impl Pace {
             .or_insert_with(|| Lane::new(ceiling))
     }
 
-    /// How long to wait after the `refusals`-th refusal in a row: the hint when given, capped at
-    /// [`HINT_CAP`] and jittered up by a quarter; else the backoff, jittered down to its half.
+    /// How long to wait after the `refusals`-th refusal in a row: the backoff, jittered down to
+    /// its half; or the hint, capped at [`HINT_CAP`] and jittered up by a quarter, when it is the
+    /// longer. A short hint never cuts the backoff, so refusals at one cannot reach the give-up
+    /// bound in the time a provider's "try again in 20ms" takes (realm @nick/craft, node #889).
     fn wait(&self, refusals: u32, hint: Option<Duration>) -> Duration {
         let ms = |n| Duration::from_millis(n);
-        if let Some(hint) = hint {
-            let hint = hint.min(HINT_CAP);
-            return hint + ms((self.jitter)(millis(hint) / 4));
-        }
         let doubled = 1u32 << refusals.saturating_sub(1).min(16);
-        let full = BACKOFF_BASE.saturating_mul(doubled).min(BACKOFF_CAP);
+        let full = self.base.saturating_mul(doubled).min(BACKOFF_CAP);
         let half = full / 2;
-        half + ms((self.jitter)(millis(full.saturating_sub(half))))
+        let backoff = half + ms((self.jitter)(millis(full.saturating_sub(half))));
+        hint.map_or(backoff, |hint| {
+            let hint = hint.min(HINT_CAP);
+            backoff.max(hint + ms((self.jitter)(millis(hint) / 4)))
+        })
     }
 
     /// A refusal of a run of `model` started at `epoch`, `in_flight` of its runs in flight then,

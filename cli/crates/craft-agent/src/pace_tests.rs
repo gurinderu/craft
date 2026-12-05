@@ -118,9 +118,11 @@ fn the_providers_hint_is_waited_for_up_to_its_cap() {
         j.refused(M, 0, 1, &rate(Some(8)), now),
         Paced::Slowed { wait, .. } if wait == Duration::from_secs(10)
     ));
+    // A hint shorter than the backoff waits the backoff: the second refusal's, two seconds
+    // doubled and jittered up to the whole.
     assert!(matches!(
         j.refused(M, 1, 1, &rate(Some(0)), now),
-        Paced::Slowed { wait, .. } if wait == Duration::ZERO
+        Paced::Slowed { wait, .. } if wait == BACKOFF_BASE * 2
     ));
 }
 
@@ -261,4 +263,45 @@ fn stepping_up_to_the_width_last_refused_at_takes_four_windows() {
         n += 1;
     }
     assert_eq!((n, p.width(M)), (PROBE_WINDOWS, 2));
+}
+
+#[test]
+fn a_short_hint_never_cuts_the_backoff_so_giving_up_takes_the_backoff_s_time() {
+    let mut p = pace(1);
+    let now = Instant::now();
+    let tiny = Refusal {
+        said: "try again in 20ms".into(),
+        hint: Some(Duration::from_millis(20)),
+    };
+    let mut waited = Duration::ZERO;
+    let mut refusals = 0;
+    loop {
+        refusals += 1;
+        match p.refused(M, p.epoch(M), 1, &tiny, now) {
+            Paced::Slowed { wait, .. } => waited += wait,
+            Paced::GaveUp => break,
+            Paced::Again => panic!("a refusal of the current epoch"),
+        }
+    }
+    assert_eq!(refusals, GIVE_UP_REFUSALS);
+    // The backoff's halves, unjittered: 1 + 2 + 4 + 8 + 16 + 30 + 30 seconds.
+    assert_eq!(waited, Duration::from_secs(91));
+}
+
+#[test]
+fn an_accepted_request_ends_the_wait_counted_toward_giving_up() {
+    let mut p = pace(1);
+    let now = Instant::now();
+    let per = u32::try_from(GIVE_UP_WAIT.as_secs() / HINT_CAP.as_secs()).unwrap();
+    // Each round of refusals waits just short of the budget; without the reset the second round
+    // would start past it and give up at once.
+    for _ in 0..2 {
+        for _ in 0..per {
+            assert!(matches!(
+                p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now),
+                Paced::Slowed { .. }
+            ));
+        }
+        p.accepted(M);
+    }
 }

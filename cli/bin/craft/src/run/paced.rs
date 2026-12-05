@@ -42,6 +42,16 @@ pub(crate) fn load(run: &Path, ceiling: NonZeroUsize, log: &dyn Fn(&str)) -> Pac
     Pace::resumed(ceiling, kept.widths)
 }
 
+/// The pace's first backoff wait `CRAFT_PACE_BACKOFF_MS` sets, in milliseconds; `None` when it is
+/// unset or not a number, and the pace's own (`craft_agent::pace::BACKOFF_BASE`) holds.
+pub(crate) fn backoff_set() -> Option<Duration> {
+    backoff_of(std::env::var("CRAFT_PACE_BACKOFF_MS").ok().as_deref())
+}
+
+fn backoff_of(value: Option<&str>) -> Option<Duration> {
+    value?.trim().parse().ok().map(Duration::from_millis)
+}
+
 /// Keeps `pace`'s widths in the run, for its resume.
 pub(crate) fn save(run: &Path, pace: &Pace) -> std::io::Result<()> {
     let kept = Kept {
@@ -122,6 +132,17 @@ mod tests {
         });
         assert_eq!(pace.width(""), 2);
         assert_eq!(said.into_inner().len(), 1);
+    }
+
+    #[test]
+    fn the_first_backoff_wait_is_set_in_milliseconds_or_left_to_the_pace() {
+        assert_eq!(backoff_of(Some("1")), Some(Duration::from_millis(1)));
+        assert_eq!(
+            backoff_of(Some(" 2500 ")),
+            Some(Duration::from_millis(2500))
+        );
+        assert_eq!(backoff_of(Some("soon")), None);
+        assert_eq!(backoff_of(None), None);
     }
 
     #[test]

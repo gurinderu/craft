@@ -126,7 +126,7 @@ where
     loop {
         // One reading of the clock for the pass: a hold that ends between the starts and the
         // wake would otherwise start nothing and set no wake, and the batch would never move.
-        let now = Instant::now();
+        let now = s.pace.now();
         if !s.halted {
             s.fill(now);
         }
@@ -284,7 +284,7 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
     fn again(&mut self, model: &str, (index, epoch, in_flight): (usize, u64, usize), r: Refusal) {
         let paced = self
             .pace
-            .refused(model, epoch, in_flight, &r, Instant::now());
+            .refused(model, epoch, in_flight, &r, self.pace.now());
         if paced == Paced::GaveUp {
             self.halted = true;
             self.kept(index, Err(AgentError::RateRefused(r.said)));

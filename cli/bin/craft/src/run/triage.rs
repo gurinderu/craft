@@ -135,6 +135,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
             repo: &p.repo,
             concurrency: p.concurrency,
             deadline: None,
+            backoff: super::paced::backoff_set(),
             log: &log,
             emit: &emit,
             stop: stop.clone(),

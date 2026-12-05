@@ -58,6 +58,8 @@ fn review(script: &str) -> (Option<i32>, String, Vec<Value>, tempfile::TempDir) 
         .args(&args)
         .env("HOME", &home)
         .env("CRAFT_CODE_GRAPH", "")
+        // A millisecond's first backoff: the test does not sleep through the pace's waits.
+        .env("CRAFT_PACE_BACKOFF_MS", "1")
         .env_remove("CLAUDE_PLUGIN_ROOT")
         .env_remove("CRAFT_ROOT")
         .output()
@@ -80,7 +82,6 @@ fn log_lines(events: &[Value]) -> Vec<&str> {
 
 #[test]
 fn a_provider_that_keeps_refusing_for_its_rate_stops_the_run_naming_why_at_one_task() {
-    // No wait asked: the pace waits for none, so the test does not sleep through a backoff.
     let (code, said, events, _tmp) = review(
         "#!/bin/sh\ncat > /dev/null\necho 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2\nexit 1\n",
     );

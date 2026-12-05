@@ -36,20 +36,20 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
     for id in ["a", "h"] {
         assert_eq!(bench.answer(id), json!({"answer": "ok"}));
     }
-    let accepted = numbers(&bench, "log/accepted");
-    assert_eq!(accepted.len(), 8);
-    assert!(accepted.iter().all(|n| *n <= 2), "{accepted:?}");
-    // The width the run reached is kept for its resume, under the ceiling.
+    // Of the first four, the provider took two and refused two: the first refusal, with all four
+    // in flight, halves the lane to exactly the provider's width.
+    let lines = bench.lines.borrow();
+    let first = lines.iter().find(|l| l.starts_with('⏬'));
+    let said = "⏬ big: the provider refused for its request rate (ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s) — 2 task(s) at once now, was 4;";
+    assert!(first.is_some_and(|l| l.starts_with(said)), "{lines:#?}");
+    // Every try past the eight answers was a refusal, and the lane kept for the resume is at or
+    // under the provider's width, below the ceiling.
+    assert!(numbers(&bench, "log/tries").len() > 8);
     let kept: Value =
         serde_json::from_str(&std::fs::read_to_string(paced::file(&bench.path("run"))).unwrap())
             .unwrap();
     let width = kept["widths"]["big"].as_u64().unwrap();
-    assert!((1..4).contains(&width), "{kept}");
-    let lines = bench.lines.borrow();
-    let slowed = lines.iter().find(|l| {
-        l.starts_with("⏬ big: the provider refused for its request rate (ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s)")
-    });
-    assert!(slowed.is_some(), "{lines:?}");
+    assert!((1..=2).contains(&width), "{kept} {lines:#?}");
     // The stream says each refused attempt as a failure, then its task's next start.
     let events = bench.events.borrow();
     assert!(events.iter().any(|e| matches!(e, Event::TaskFailed { reason, .. } if reason.starts_with("refused for its request rate, asked again"))));
@@ -64,7 +64,7 @@ async fn a_refusal_that_keeps_coming_at_one_stops_the_run_with_its_cause() {
         Spec("b", "RATE-ALWAYS", None),
         Spec("c", "do c", None),
     ]);
-    // The stand-in binary finishes whatever the submit says; the real one stops (tests/run_paced.rs).
+    // The stand-in binary stops on the limit; the real one's stop is tests/run_paced.rs's.
     bench.drive(&fake).await;
     let submits = fake.submits.borrow();
     let limit = submits[0].limit.clone().unwrap_or_default();
@@ -77,9 +77,10 @@ async fn a_refusal_that_keeps_coming_at_one_stops_the_run_with_its_cause() {
         bench.calls().iter().filter(|c| c.contains("do c")).count(),
         0
     );
-    let tries = bench.calls().len();
-    let bound = usize::try_from(craft_agent::pace::GIVE_UP_REFUSALS).unwrap() + 4;
-    assert!(tries <= bound, "{tries} tries");
+    // Both refused at two in flight, then one at a time until the pace's bound: no more.
+    let tries = numbers(&bench, "log/tries").len();
+    let bound = usize::try_from(craft_agent::pace::GIVE_UP_REFUSALS).unwrap();
+    assert_eq!(tries, 2 + bound);
     assert!(
         bench
             .events

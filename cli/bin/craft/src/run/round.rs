@@ -36,6 +36,8 @@ pub(crate) struct RoundCtx<'a> {
     pub(crate) concurrency: NonZeroUsize,
     /// Every task's deadline, in place of its kind's (tests).
     pub(crate) deadline: Option<Duration>,
+    /// The pace's first backoff wait, in place of its own (`CRAFT_PACE_BACKOFF_MS`, tests).
+    pub(crate) backoff: Option<Duration>,
     pub(crate) log: &'a dyn Fn(&str),
     /// Where each event of the round goes (`--events json`).
     pub(crate) emit: &'a dyn Fn(Event),

@@ -321,23 +321,78 @@ async fn the_ceiling_holds_over_every_model_together() {
     assert_eq!(provider.peak_all.load(Ordering::SeqCst), 2);
 }
 
+thread_local! {
+    /// How many times [`ticking`] was read on this thread.
+    static TICKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A clock a millisecond later at each reading than the last: two readings in one pass of the
+/// loop differ, as they can on a real clock.
+fn ticking() -> Instant {
+    let n = TICKS.with(|t| {
+        let n = t.get() + 1;
+        t.set(n);
+        n
+    });
+    Instant::now() + Duration::from_millis(n)
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_hold_that_ends_between_the_starts_and_the_wake_still_wakes_the_batch() {
-    let mut pace = pace(1);
-    let now = Instant::now();
-    let hold = Duration::from_secs(5);
-    let refusal = Refusal {
-        said: "429".into(),
-        hint: Some(hold),
-    };
-    pace.refused("", 0, 1, &refusal, now);
-    let (tx, _rx) = mpsc::unbounded_channel();
-    let mut s = Sched::new(Arc::new(Provider::capped(9)), reqs(1), &mut pace, tx);
-    s.fill(now);
-    assert_eq!(s.total, 0, "held: nothing starts");
-    // The clock moves past the hold before the wake is set: it is still set, from the same `now`.
-    tokio::time::advance(hold * 2).await;
-    assert_eq!(s.wake(now), Some(now + hold));
+    // The one request is refused once and held 1.5 ms (half the 3 ms backoff, unjittered): the
+    // loop's next pass reads the clock 1 ms after the refusal — held, nothing starts — and a
+    // second reading for the wake would come 2 ms after it, past the hold, setting no wake with
+    // nothing in flight: the batch would never move again.
+    let mut provider = Provider::capped(9);
+    provider.once = AtomicBool::new(true);
+    provider.work = Duration::from_secs(1);
+    let provider = Arc::new(provider);
+    let mut pace = pace(1)
+        .backing_off(Duration::from_millis(3))
+        .clocked(ticking);
+    let ran = tokio::time::timeout(
+        Duration::from_secs(60),
+        paced(&provider, reqs(1), &mut pace, std::future::pending()),
+    )
+    .await;
+    let (batch, events) = ran.expect("the batch never woke after its hold");
+    assert!(complete(batch).iter().all(Result::is_ok));
+    let wait = events.iter().find_map(|e| match e {
+        RunEvent::Paced { wait, .. } => *wait,
+        RunEvent::Started { .. } | RunEvent::Finished { .. } | RunEvent::Failed { .. } => None,
+    });
+    assert_eq!(wait, Some(Duration::from_micros(1500)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_give_up_keeps_the_answers_of_another_model_s_runs_still_in_flight() {
+    let mut provider = Provider::models(&[("refused", 0), ("busy", 99)]);
+    provider.work = Duration::from_secs(3600);
+    let provider = Arc::new(provider);
+    let requests = vec![
+        req("busy".into(), Some("busy")),
+        req("refused".into(), Some("refused")),
+        req("waiting".into(), Some("refused")),
+    ];
+    let mut pace = pace(4);
+    let (batch, _) = paced(&provider, requests, &mut pace, std::future::pending()).await;
+    let out = complete(batch);
+    // The pace gave up long before the busy run's hour was out: that run still answered.
+    assert!(
+        matches!(&out[0], Ok(r) if r.text.as_deref() == Some("busy")),
+        "{out:?}"
+    );
+    // Of the refused model's two, the one asked when the pace gave up carries the cause; the
+    // other never started again.
+    let gave_up = out[1..]
+        .iter()
+        .filter(|o| matches!(o, Err(AgentError::RateRefused(_))))
+        .count();
+    let waiting = out[1..]
+        .iter()
+        .filter(|o| matches!(o, Err(AgentError::NotStarted)))
+        .count();
+    assert_eq!((gave_up, waiting), (1, 1), "{out:?}");
 }
 
 /// A provider whose requests end as `script` says, no wait asked of a refusal.
