@@ -58,30 +58,30 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
 
 #[tokio::test]
 async fn a_refusal_that_keeps_coming_at_one_stops_the_run_with_its_cause() {
+    // Every task refused, each past its free asks: the model's refusals at one reach the pace's
+    // bound and the run stops on them.
     let mut bench = Bench::new(HostKind::Codex);
     bench.concurrency = 2;
     let fake = bench.fake(vec![
         Spec("a", "RATE-ALWAYS", None),
         Spec("b", "RATE-ALWAYS", None),
-        Spec("c", "do c", None),
+        Spec("c", "RATE-ALWAYS", None),
+        Spec("d", "do d", None),
     ]);
     // The stand-in binary stops on the limit; the real one's stop is tests/run_paced.rs's.
     bench.drive(&fake).await;
     let submits = fake.submits.borrow();
+    assert_eq!(submits.len(), 1, "{submits:?}");
     let limit = submits[0].limit.clone().unwrap_or_default();
     assert_eq!(
         limit,
         "the provider kept refusing for its request rate: ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s"
     );
-    // Nothing more started once it gave up: the plain task never ran.
+    // Nothing more started once it gave up: the plain task, queued last, never ran.
     assert_eq!(
-        bench.calls().iter().filter(|c| c.contains("do c")).count(),
+        bench.calls().iter().filter(|c| c.contains("do d")).count(),
         0
     );
-    // Both refused at two in flight, then one at a time until the pace's bound: no more.
-    let tries = numbers(&bench, "log/tries").len();
-    let bound = usize::try_from(craft_agent::pace::GIVE_UP_REFUSALS).unwrap();
-    assert_eq!(tries, 2 + bound);
     assert!(
         bench
             .events
@@ -89,6 +89,32 @@ async fn a_refusal_that_keeps_coming_at_one_stops_the_run_with_its_cause() {
             .iter()
             .any(|e| matches!(e, Event::UsageLimit { text } if *text == limit))
     );
+}
+
+#[tokio::test]
+async fn a_task_refused_every_time_fails_past_its_free_asks_and_the_run_goes_on() {
+    // One task the provider refuses whatever is in flight, beside tasks it takes: the refused one
+    // is asked again for free a bounded number of times, then spends its attempts as any failure
+    // does; the run is never stopped on it.
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.concurrency = 2;
+    let fake = bench.fake(vec![
+        Spec("a", "RATE-ALWAYS", None),
+        Spec("b", "do b", None),
+        Spec("c", "do c", None),
+    ]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let submits = fake.submits.borrow();
+    // Handed out three times by the stand-in binary, as an unanswered task is: no limit said.
+    assert_eq!(submits.len(), 3, "{submits:?}");
+    assert!(submits.iter().all(|s| s.limit.is_none()), "{submits:?}");
+    for id in ["b", "c"] {
+        assert_eq!(bench.answer(id), json!({"answer": "ok"}));
+    }
+    // Its free asks in the first round, then one ask per attempt: none left for the later rounds.
+    let free = usize::try_from(craft_agent::pace::FREE_ASKS_AGAIN).unwrap();
+    assert_eq!(numbers(&bench, "log/tries").len(), free + 1 + 2);
 }
 
 #[tokio::test]

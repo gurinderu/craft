@@ -18,6 +18,8 @@ struct Provider {
     hint: Option<u64>,
     once: AtomicBool,
     script: std::sync::Mutex<VecDeque<&'static str>>,
+    /// The labels refused every time, whatever is in flight.
+    refused: Vec<&'static str>,
     active: std::sync::Mutex<HashMap<String, usize>>,
     peak: AtomicUsize,
     /// The most requests in flight at once, over every model.
@@ -40,6 +42,7 @@ impl Provider {
             hint: None,
             once: AtomicBool::new(false),
             script: std::sync::Mutex::default(),
+            refused: Vec::new(),
             active: std::sync::Mutex::default(),
             peak: AtomicUsize::new(0),
             peak_all: AtomicUsize::new(0),
@@ -78,7 +81,8 @@ impl AgentBackend for Provider {
                 errors: Vec::new(),
             });
         }
-        let refuse = scripted.map_or(now > cap, |s| s == "refuse");
+        let refuse = scripted.map_or(now > cap, |s| s == "refuse")
+            || self.refused.contains(&request.label.as_str());
         if refuse || self.once.swap(false, Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(10)).await;
             self.enter(&model, -1);
@@ -204,7 +208,8 @@ async fn a_batch_settles_at_the_width_the_provider_takes_and_spends_no_attempt_o
     assert!(moved.iter().any(|(_, from, to)| to < from), "{moved:?}");
     assert!(moved.iter().any(|(_, from, to)| to > from), "{moved:?}");
     assert!(moved.iter().all(|(m, _, to)| m.is_none() && *to <= 5));
-    assert!((2..=5).contains(&pace.width("")), "{}", pace.width(""));
+    // Settled at the provider's own width.
+    assert_eq!(pace.width(""), 4);
 }
 
 #[tokio::test(start_paused = true)]
@@ -219,11 +224,13 @@ async fn a_refusal_that_keeps_coming_at_one_gives_up_and_starts_nothing_more() {
         .filter(|o| matches!(o, Err(AgentError::RateRefused(said)) if said.contains("429")))
         .collect();
     assert_eq!(gave_up.len(), 1, "{out:?}");
-    let not_started = out
-        .iter()
-        .filter(|o| matches!(o, Err(AgentError::NotStarted)))
-        .count();
-    assert_eq!(not_started, 5, "{out:?}");
+    // Of the rest, those refused past their free asks are failures that spent an attempt; those
+    // queued when the pace gave up never started again.
+    let count =
+        |f: fn(&Result<AgentReply, AgentError>) -> bool| out.iter().filter(|o| f(o)).count();
+    let spent = count(|o| matches!(o, Err(AgentError::Quit { .. })));
+    let not_started = count(|o| matches!(o, Err(AgentError::NotStarted)));
+    assert_eq!((spent, not_started), (3, 2), "{out:?}");
     assert!(
         began.elapsed() < crate::pace::GIVE_UP_WAIT,
         "{:?}",
@@ -404,6 +411,7 @@ async fn a_give_up_keeps_the_answers_of_another_model_s_runs_still_in_flight() {
     let requests = vec![
         req("busy".into(), Some("busy")),
         req("refused".into(), Some("refused")),
+        req("again".into(), Some("refused")),
         req("waiting".into(), Some("refused")),
     ];
     let mut pace = pace(4);
@@ -414,17 +422,14 @@ async fn a_give_up_keeps_the_answers_of_another_model_s_runs_still_in_flight() {
         matches!(&out[0], Ok(r) if r.text.as_deref() == Some("busy")),
         "{out:?}"
     );
-    // Of the refused model's two, the one asked when the pace gave up carries the cause; the
-    // other never started again.
+    // Of the refused model's three, the one asked when the pace gave up carries the cause; the
+    // rest spent their attempts or never started again.
     let gave_up = out[1..]
         .iter()
         .filter(|o| matches!(o, Err(AgentError::RateRefused(_))))
         .count();
-    let waiting = out[1..]
-        .iter()
-        .filter(|o| matches!(o, Err(AgentError::NotStarted)))
-        .count();
-    assert_eq!((gave_up, waiting), (1, 1), "{out:?}");
+    let answered = out[1..].iter().filter(|o| o.is_ok()).count();
+    assert_eq!((gave_up, answered), (1, 0), "{out:?}");
 }
 
 /// A provider whose requests end as `script` says, no wait asked of a refusal.
@@ -449,12 +454,62 @@ async fn an_ordinary_failure_does_not_widen_the_lane() {
 
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_failure_does_not_end_the_refusals_in_a_row() {
+    // The first request is refused past its free asks (four refusals, the last spending its
+    // attempt), the second three times and then fails; the third's refusal is the eighth at one.
     let n = usize::try_from(crate::pace::GIVE_UP_REFUSALS).unwrap();
     let mut script = vec!["refuse"; n - 1];
     script.extend(["fail", "refuse"]);
     let provider = scripted(&script);
-    let (batch, _) = paced(&provider, reqs(2), &mut pace(1), std::future::pending()).await;
+    let (batch, _) = paced(&provider, reqs(3), &mut pace(1), std::future::pending()).await;
     let out = complete(batch);
-    assert!(matches!(out[0], Err(AgentError::Quit { .. })), "{out:?}");
-    assert!(matches!(out[1], Err(AgentError::RateRefused(_))), "{out:?}");
+    assert!(
+        matches!(&out[0], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
+        "{out:?}"
+    );
+    assert!(
+        matches!(&out[1], Err(AgentError::Quit { stderr, .. }) if stderr == "boom"),
+        "{out:?}"
+    );
+    assert!(matches!(out[2], Err(AgentError::RateRefused(_))), "{out:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_refused_every_time_fails_past_its_free_asks_and_the_others_go_on() {
+    let mut provider = Provider::capped(99);
+    provider.refused = vec!["bad"];
+    provider.hint = Some(0);
+    provider.work = Duration::from_secs(1);
+    let provider = Arc::new(provider);
+    let mut requests = vec![req("bad".into(), None)];
+    requests.extend(reqs(6));
+    let mut pace = pace(4);
+    let (batch, _) = paced(&provider, requests, &mut pace, std::future::pending()).await;
+    let out = complete(batch);
+    // The refused request ends as a failure that spent its attempt, never the batch's stop.
+    assert!(
+        matches!(&out[0], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
+        "{out:?}"
+    );
+    assert!(out[1..].iter().all(Result::is_ok), "{out:?}");
+    let asked = |label: &str| {
+        provider
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(l, _)| l == label)
+            .count()
+    };
+    let free = usize::try_from(crate::pace::FREE_ASKS_AGAIN).unwrap();
+    assert_eq!(asked("bad"), free + 1);
+    // Its next attempt, in the run's next batch, has no free ask left.
+    let (batch, _) = paced(
+        &provider,
+        vec![req("bad".into(), None)],
+        &mut pace,
+        std::future::pending(),
+    )
+    .await;
+    assert!(matches!(&complete(batch)[0], Err(AgentError::Quit { .. })));
+    assert_eq!(asked("bad"), free + 2);
 }

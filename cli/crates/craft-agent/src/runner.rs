@@ -267,7 +267,7 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
         self.total = self.total.saturating_sub(1);
         let started = !matches!(outcome, Err(AgentError::NotStarted));
         if let Some(refusal) = refused(&outcome).filter(|_| started) {
-            self.again(&model, (index, epoch, in_flight), refusal);
+            self.again(&model, (index, epoch, in_flight), refusal, outcome);
             return;
         }
         // Only an answer is a request the provider took: a failure neither widens the lane nor
@@ -280,8 +280,16 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
         self.kept(index, outcome);
     }
 
-    /// A refused run asked again, its lane slowed; once the pace gives up, its outcome.
-    fn again(&mut self, model: &str, (index, epoch, in_flight): (usize, u64, usize), r: Refusal) {
+    /// A refused run, its lane slowed: asked again while its request has free asks left
+    /// ([`Pace::ask_again`]), else kept as the failure it is — an attempt spent, the lane's hold
+    /// kept; once the pace gives up, the batch's stop.
+    fn again(
+        &mut self,
+        model: &str,
+        (index, epoch, in_flight): (usize, u64, usize),
+        r: Refusal,
+        outcome: Result<AgentReply, AgentError>,
+    ) {
         let paced = self
             .pace
             .refused(model, epoch, in_flight, &r, self.pace.now());
@@ -290,14 +298,20 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
             self.kept(index, Err(AgentError::RateRefused(r.said)));
             return;
         }
-        let _unwatched = self.events.send(RunEvent::Failed {
-            index,
-            error: format!("refused for its request rate, asked again: {}", r.said),
-        });
+        let label = self.requests.get(index).map_or("", |q| q.label.as_str());
+        let free = self.pace.ask_again(label);
+        if free {
+            let _unwatched = self.events.send(RunEvent::Failed {
+                index,
+                error: format!("refused for its request rate, asked again: {}", r.said),
+            });
+            self.queue.push_front(index);
+        } else {
+            self.kept(index, outcome);
+        }
         if let Paced::Slowed { from, to, wait } = paced {
             self.paced(model, (from, to), Some(wait), Some(r.said));
         }
-        self.queue.push_front(index);
     }
 
     fn paced(

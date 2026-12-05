@@ -25,6 +25,13 @@ pub const GIVE_UP_REFUSALS: u32 = 8;
 /// The waits slept at one run at a time since the last accepted request: the refusal that comes
 /// once they reach it gives up.
 pub const GIVE_UP_WAIT: Duration = Duration::from_mins(10);
+/// How many times one request refused for the rate is asked again without spending an attempt;
+/// its next refusal is a failure like any other. A request refused this often while others went
+/// through is most likely refused for itself — larger than a tokens-per-minute budget, say — not
+/// for the batch's rate, and asking it again for free would hold its model's lane down and, at one
+/// at a time, stop the whole run on it; three asks cover the halvings from a full lane to the width
+/// the provider takes (realm @nick/craft, node #889).
+pub const FREE_ASKS_AGAIN: u32 = 3;
 /// How many windows of accepted requests widen a lane to the width it was last refused at.
 const PROBE_WINDOWS: usize = 4;
 
@@ -93,6 +100,9 @@ impl Lane {
 pub struct Pace {
     ceiling: NonZeroUsize,
     lanes: HashMap<String, Lane>,
+    /// How many times each request was asked again for free after a refusal, by its label: kept
+    /// across the batches of a run, so a request's next attempt has none left.
+    asked_again: HashMap<String, u32>,
     /// A number from 0 to the one given, both included: how a wait is jittered.
     jitter: fn(u64) -> u64,
     /// The backoff's first wait.
@@ -124,6 +134,7 @@ impl Pace {
         Self {
             ceiling,
             lanes: HashMap::new(),
+            asked_again: HashMap::new(),
             jitter: random_to,
             base: BACKOFF_BASE,
             clock: Instant::now,
@@ -269,6 +280,17 @@ impl Pace {
         lane.epoch += 1;
         lane.resume_at = Some(now + wait);
         Paced::Slowed { from, to, wait }
+    }
+
+    /// Whether the request named `label`, just refused for the rate, is asked again for free: up to
+    /// [`FREE_ASKS_AGAIN`] times over the run, then never.
+    pub fn ask_again(&mut self, label: &str) -> bool {
+        let asked = self.asked_again.entry(label.to_owned()).or_default();
+        if *asked >= FREE_ASKS_AGAIN {
+            return false;
+        }
+        *asked += 1;
+        true
     }
 
     /// A request of `model` the provider accepted: the refusals in a row end, and after a run of
