@@ -24,11 +24,13 @@ const SAID_MAX = 200
 /**
  * What a task's agent is told: its prompt, schema and answer are files it reads and writes itself. The file is the
  * whole task, over anything an agent's own instructions add (a reviewer agent's gate, verdict and run record), and the
- * answer file is the only output: an agent without a Write tool writes it through Bash.
+ * answer file is the only output: an agent without a Write tool writes it through Bash. The harness tells a Workflow
+ * agent that only its final report reaches its caller, so an agent may hand its JSON back there and write no file,
+ * again on each retry; the text says that report is never read.
  * @param {Task} t @returns {string}
  */
 const taskPrompt = t =>
-  `Read the file ${t.promptFile} and do exactly what it says: it is your whole task — run no gate, give no verdict and write no run record of your own beyond what it asks. When done, write your final answer as JSON matching the schema in ${t.schemaFile} to ${t.answerFile} (create the directory if needed) and nothing else — without a Write tool, through Bash with a quoted heredoc: \`cat > ${shq(t.answerFile)} <<'JSON'\` — then reply with the single word done.`
+  `Read the file ${t.promptFile} and do exactly what it says: it is your whole task — run no gate, give no verdict and write no run record of your own beyond what it asks. When done, write your final answer as JSON matching the schema in ${t.schemaFile} to ${t.answerFile} (create the directory if needed) and nothing else — without a Write tool, through Bash with a quoted heredoc: \`cat > ${shq(t.answerFile)} <<'JSON'\` — then reply with the single word done. That file is the only answer read: an answer in your reply or in the final report you hand back (SubagentHandback) is never read, so write the file first, then hand back only the word done.`
 
 /** A code point that is half a pair, standing alone. @param {string} c */
 const lone = c => c.length === 1 && c >= '\ud800' && c <= '\udfff'
