@@ -320,7 +320,8 @@ not json
 {"type":"error","error":{"message":"upstream returned 429","status":429}}
 {"type":"error","error":{"message":"got 429 from upstream","status":429}}
 {"type":"error","error":{"message":"slow","status":429,"retryAfterMs":1e300,"data":{"responseHeaders":{"retry-after":"7"}}}}
-{"type":"error","error":{"message":"slow","retryAfterMs":-5,"data":{"responseHeaders":{"retry-after":"3"}}}}"#;
+{"type":"error","error":{"message":"slow","retryAfterMs":-5,"data":{"responseHeaders":{"retry-after":"3"}}}}
+{"type":"error","error":{"message":"slow","retryAfterMs":1e17,"data":{"responseHeaders":{"retry-after":"3"}}}}"#;
         assert_eq!(
             read(out).errors,
             [
@@ -352,6 +353,8 @@ not json
                 // A wait no run could hold, or a negative one, leaves the headers to say it.
                 "slow (status 429; retry-after: 7)",
                 "slow (retry-after: 3)",
+                // A long wait still within reach is the event's own; the pace caps it.
+                "slow (retry-after-ms: 100000000000000000)",
             ]
         );
     }
