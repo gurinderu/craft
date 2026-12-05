@@ -89,19 +89,22 @@ impl AgentBackend for Pi {
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
         let stdout = String::from_utf8_lossy(&output.stdout);
-        // pi's own words only: the limit check reads them, and the stream quotes files.
+        // pi's own words only: the limit check reads them, and the stream quotes files. Its
+        // failure, when its final message says one, is its error event: never the agent's final
+        // text, which `words` falls back to (realm @nick/craft, node #889).
+        let failure = stream::failure(&stdout);
         let quit = |said: String| AgentError::Quit {
             code: output.status.code(),
             stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             stdout: said,
-            errors: Vec::new(),
+            errors: failure.iter().cloned().collect(),
         };
         if !output.status.success() {
             return Err(quit(stream::words(&stdout)));
         }
         // In JSON mode pi exits 0 on a failed response; it stops the run as a failed exit would.
-        if let Some(said) = stream::failure(&stdout) {
-            return Err(quit(said));
+        if let Some(said) = &failure {
+            return Err(quit(said.clone()));
         }
         let (text, identity) = stream::read(&stdout);
         let Some(answer) = answer::answer_of(&text) else {

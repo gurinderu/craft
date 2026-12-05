@@ -268,8 +268,8 @@ JSON"#
             .await
             .unwrap_err();
         assert!(
-            matches!(&err, AgentError::Quit { stderr, stdout, .. }
-                if stderr == "pi own stderr" && stdout == said),
+            matches!(&err, AgentError::Quit { stderr, stdout, errors, .. }
+                if stderr == "pi own stderr" && stdout == said && errors == &[said]),
             "{reason}: {err:?}"
         );
     }
@@ -288,8 +288,8 @@ echo 'boom' >&2; exit 3"#;
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::Quit { code: Some(3), stderr, stdout, .. }
-            if stderr == "boom" && stdout == "half"),
+        matches!(&err, AgentError::Quit { code: Some(3), stderr, stdout, errors }
+            if stderr == "boom" && stdout == "half" && errors.is_empty()),
         "{err:?}"
     );
 }
@@ -306,8 +306,9 @@ exit 1"#;
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::Quit { code: Some(1), stdout, .. }
-            if stdout == "You have hit your usage limit"),
+        matches!(&err, AgentError::Quit { code: Some(1), stdout, errors, .. }
+            if stdout == "You have hit your usage limit"
+                && errors == &["You have hit your usage limit"]),
         "{err:?}"
     );
 }
