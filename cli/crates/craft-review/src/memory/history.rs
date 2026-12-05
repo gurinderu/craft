@@ -5,7 +5,6 @@
 //! sets nothing aside.
 
 use std::cell::Cell;
-use std::path::Path;
 use std::time::Duration;
 
 use craft_store::git::Probe;
@@ -14,10 +13,11 @@ use serde::{Deserialize, Serialize};
 use super::PriorDecision;
 use super::anchor::Repo;
 use super::apply::Scope;
-use crate::git;
 use line::{changed, tagged};
+use merge::merge_on;
 
 mod line;
+mod merge;
 #[cfg(test)]
 pub(in crate::memory) mod tests;
 
@@ -53,14 +53,15 @@ impl History {
 pub(super) type Run<'a> = &'a dyn Fn(&[&str]) -> Probe;
 
 /// The history of each of `ds` in `repo`, `scope` their scope check.
-pub(super) fn of_all(repo: &Path, ds: &[&PriorDecision], scope: &Scope) -> Vec<History> {
-    let bounded = |args: &[&str]| craft_store::git::bounded("git", args, repo, BOUND);
+pub(super) fn of_all(repo: &Repo<'_>, ds: &[&PriorDecision], scope: &Scope) -> Vec<History> {
+    let bounded = |args: &[&str]| craft_store::git::bounded("git", args, repo.path, BOUND);
     let gave_up = Cell::new(false);
     let run = tags_once_slow(&bounded, &gave_up);
     let shallow =
         matches!(run(&["rev-parse", "--is-shallow-repository"]), Probe::Said(s) if s == "true");
-    let r = Repo::new(repo);
-    ds.iter().map(|d| of(&r, d, scope, shallow, &run)).collect()
+    ds.iter()
+        .map(|d| of(repo, d, scope, shallow, &run))
+        .collect()
 }
 
 /// `run`, giving up on the tag lookups for the rest of the run once one timed out (`gave_up`): a
@@ -104,8 +105,8 @@ pub(super) fn of(
         return History::unknown("no trunk resolves (origin/HEAD, origin/main, origin/master)");
     };
     let n = pull.number;
-    let merge = match git::merge_of(repo.path, tip, n) {
-        Err(_) => return History::unknown("git failed reading the trunk"),
+    let merge = match merge_on(repo, tip, n, run) {
+        Err(why) => return History::unknown(why),
         Ok(None) => {
             let since = changed(d, scope, "the decision date");
             return History::known(&format!("PR #{n} has no merge on the trunk; {since}"));

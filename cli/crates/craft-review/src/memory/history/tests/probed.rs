@@ -1,18 +1,32 @@
+use std::cell::Cell;
+
 use craft_store::git::Probe;
 
 use super::{linked, merged_repo};
 use crate::memory::anchor::Repo;
-use std::cell::Cell;
-
 use crate::memory::history::{History, of, tags_once_slow};
-use crate::memory::priors::scope_check_on;
+use crate::memory::priors::scope_check_in;
 
-/// [`of`] over the fixture with `run` answering every bounded probe.
-fn probed(run: &dyn Fn(&[&str]) -> Probe) -> History {
+/// [`of`] over the fixture with `run` answering every bounded probe, in the repository its scope
+/// check ran in when `shared`, else in one that has looked up no merge.
+fn probed_in(shared: bool, run: &dyn Fn(&[&str]) -> Probe) -> History {
     let (t, _) = merged_repo();
     let d = linked("owner/repo", 5);
-    let scope = scope_check_on(t.path(), &[&d], "2026-06-01");
-    of(&Repo::new(t.path()), &d, &scope, false, run)
+    let checked = Repo::new(t.path());
+    let scope = scope_check_in(&checked, &[&d], "2026-06-01");
+    let fresh = Repo::new(t.path());
+    of(
+        if shared { &checked } else { &fresh },
+        &d,
+        &scope,
+        false,
+        run,
+    )
+}
+
+/// [`probed_in`] in the repository its scope check ran in.
+fn probed(run: &dyn Fn(&[&str]) -> Probe) -> History {
+    probed_in(true, run)
 }
 
 #[test]
@@ -76,4 +90,39 @@ fn only_a_tag_lookup_that_timed_out_gives_the_tags_up() {
     assert_eq!(run(&["log"]), Probe::TimedOut);
     assert_eq!(run(&["tag", "--contains", "c"]), Probe::Said("v1".into()));
     assert!(!gave_up.get());
+}
+
+#[test]
+fn the_merge_the_scope_check_found_is_not_looked_up_again() {
+    let h = probed(&|args: &[&str]| {
+        assert!(
+            !args.contains(&"--first-parent"),
+            "looked up again: {args:?}"
+        );
+        if args.first() == Some(&"tag") {
+            Probe::Said(String::new())
+        } else {
+            Probe::Said("2026-05-02".into())
+        }
+    });
+    assert!(
+        h.known && h.line.contains("PR #5 merged 2026-05-02"),
+        "{h:?}"
+    );
+}
+
+#[test]
+fn a_merge_no_scope_check_found_is_read_by_a_bounded_probe() {
+    let read = probed_in(false, &|args: &[&str]| match args.first() {
+        Some(&"log") if args.contains(&"--first-parent") => {
+            Probe::Said("abc123 Merge pull request #5 from owner/feat5".into())
+        }
+        Some(&"tag") => Probe::Said(String::new()),
+        _ => Probe::Said("2026-05-02".into()),
+    });
+    assert!(read.line.contains("PR #5 merged 2026-05-02"), "{read:?}");
+    let slow = probed_in(false, &|_: &[&str]| Probe::TimedOut);
+    assert_eq!(slow, History::unknown("git timed out reading the trunk"));
+    let failed = probed_in(false, &|_: &[&str]| Probe::Failed);
+    assert_eq!(failed, History::unknown("git failed reading the trunk"));
 }

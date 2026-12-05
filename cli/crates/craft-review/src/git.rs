@@ -205,11 +205,15 @@ pub fn merge_of(cwd: &Path, tip: &str, pr: u64) -> Result<Option<String>, GitErr
         tip,
     ];
     let out = git_bytes(cwd, &args)?;
+    Ok(merge_in(&String::from_utf8_lossy(&out), pr))
+}
+
+/// The merge of pull request `pr` that `log`, as [`merge_of`] reads it, names.
+pub(crate) fn merge_in(text: &str, pr: u64) -> Option<String> {
     let (merged, squashed) = (
         format!("Merge pull request #{pr} from "),
         format!("(#{pr})"),
     );
-    let text = String::from_utf8_lossy(&out);
     let rows = text.lines().filter_map(|l| {
         let (hash, subject) = l.split_once(' ')?;
         hash.bytes()
@@ -224,7 +228,7 @@ pub fn merge_of(cwd: &Path, tip: &str, pr: u64) -> Result<Option<String>, GitErr
             by_squash = Some(hash.to_owned());
         }
     }
-    Ok(by_merge.or(by_squash))
+    by_merge.or(by_squash)
 }
 
 /// The second parent of `commit`, from the `parent` lines of its header as `git cat-file commit

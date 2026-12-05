@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use super::{History, of_all};
+use crate::memory::anchor::Repo;
 use crate::memory::anchor::tests::repo::{at, commit};
-use crate::memory::priors::scope_check_on;
+use crate::memory::priors::scope_check_in;
 use crate::memory::{PriorDecision, Pull};
 
 mod probed;
@@ -71,8 +72,9 @@ pub(in crate::memory) fn linked(repo: &str, n: u64) -> PriorDecision {
 }
 
 pub(super) fn history(dir: &Path, d: &PriorDecision) -> History {
-    let scope = scope_check_on(dir, &[d], "2026-06-01");
-    of_all(dir, &[d], &scope).remove(0)
+    let repo = Repo::new(dir);
+    let scope = scope_check_in(&repo, &[d], "2026-06-01");
+    of_all(&repo, &[d], &scope).remove(0)
 }
 
 #[test]

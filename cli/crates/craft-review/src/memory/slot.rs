@@ -8,6 +8,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::anchor::{Repo, today};
 use super::history::{self, History};
 use super::matching::in_scope;
 use super::{Memory, PriorDecision, RecordKind, priors, scope_parts};
@@ -103,8 +104,10 @@ impl Memory {
             return Slot::default();
         }
         let refs: Vec<&PriorDecision> = ds.iter().map(|(d, _)| *d).collect();
-        let scope = priors::scope_check(repo, &refs);
-        let histories = history::of_all(repo, &refs, &scope);
+        // One repository for both: the history reads the merges the scope check found.
+        let repo = Repo::new(repo);
+        let scope = priors::scope_check_in(&repo, &refs, &today());
+        let histories = history::of_all(&repo, &refs, &scope);
         let records = ds
             .into_iter()
             .zip(histories)

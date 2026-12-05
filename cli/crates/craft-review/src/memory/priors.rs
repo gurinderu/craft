@@ -260,14 +260,19 @@ pub(super) fn scope_check(repo: &Path, ds: &[&PriorDecision]) -> apply::Scope {
 /// request's branch lacked it, or after the date beside it (`Base::unchanged_outside`) —, and is
 /// named apart when it did (realm @nick/craft, node #682).
 pub(super) fn scope_check_on(repo: &Path, ds: &[&PriorDecision], today: &str) -> apply::Scope {
+    scope_check_in(&Repo::new(repo), ds, today)
+}
+
+/// [`scope_check_on`] in `repo`, whose trunk, origin and the merges it finds stay with it for the
+/// next to ask (realm @nick/craft, node #874: a record's history reads the same merge).
+pub(super) fn scope_check_in(repo: &Repo<'_>, ds: &[&PriorDecision], today: &str) -> apply::Scope {
     let mut out = apply::Scope::default();
-    let repo = Repo::new(repo);
     for d in ds {
         let Some(anchor) = d.anchor() else {
             out.missing.insert(d.id.clone());
             continue;
         };
-        let base = match anchor.base(&repo, today) {
+        let base = match anchor.base(repo, today) {
             Err(why) => {
                 out.missing.insert(d.id.clone());
                 out.why_missing.insert(d.id.clone(), anchor.unusable(why));
