@@ -680,6 +680,9 @@ mod unknown;
 #[path = "recovered_drive_tests.rs"]
 mod recovered;
 
+#[path = "recovered_real_tests.rs"]
+mod recovered_real;
+
 #[path = "refused_drive_tests.rs"]
 mod refused;
 

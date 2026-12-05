@@ -25,6 +25,9 @@ mod late;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/late_reader.rs"]
 mod late_reader;
+#[cfg(unix)]
+#[path = "triage_run/lost.rs"]
+mod lost;
 #[path = "triage_run/memory.rs"]
 mod memory;
 #[path = "triage_run/nonempty.rs"]

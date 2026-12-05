@@ -151,6 +151,14 @@ if (args[0] === '--version') { console.log('opencode v2.2.7'); process.exit(0); 
 if (args[0] === 'debug') { console.log('[{"id":"review-task"}]'); process.exit(0); }
 if (args[0] === 'agent' && args[1] === 'list') { console.log('review-task (primary)'); process.exit(0); }
 if (args[0] === 'run' && args[1] === '--help') { console.log('--agent --format --title --model --variant'); process.exit(0); }
+const RUN = at + '/run';
+// `LOSE` takes from the binary what its next submit needs, so the step's response is lost: the
+// run's lock (`lock`), or the save of its state (`save`); the run as it stands is left readable.
+const lose = process.env.LOSE;
+if (lose && fs.existsSync(RUN + '/state.json')) {
+  if (lose === 'lock') { fs.rmSync(RUN + '/host-observed.lock', {force: true}); fs.mkdirSync(RUN + '/host-observed.lock', {recursive: true}); }
+  if (lose === 'save') fs.mkdirSync(RUN + '/state.json.tmp', {recursive: true});
+}
 if (mode === 'limit') { console.error("You've hit your usage limit. Try again in 3 hours."); process.exit(1); }
 const codex = args.includes('exec');
 const opencode = args[0] === 'run';

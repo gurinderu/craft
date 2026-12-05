@@ -41,6 +41,9 @@ mod late_reader;
 #[cfg(unix)]
 #[path = "audit_run/listing.rs"]
 mod listing;
+#[cfg(unix)]
+#[path = "audit_run/lost.rs"]
+mod lost;
 #[path = "audit_run/memory.rs"]
 mod memory;
 #[path = "audit_run/output.rs"]
