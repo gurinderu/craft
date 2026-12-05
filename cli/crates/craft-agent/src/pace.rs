@@ -243,7 +243,8 @@ impl Pace {
     /// width), [`PROBE_WINDOWS`] of them to step up to the width the provider last refused at.
     pub fn accepted(&mut self, model: &str) -> Option<(usize, usize)> {
         let ceiling = self.ceiling.get();
-        let lane = self.lane(model);
+        // A model never refused has no lane: it is at the ceiling already.
+        let lane = self.lanes.get_mut(model)?;
         lane.refusals = 0;
         lane.at_one = 0;
         lane.waited_at_one = Duration::ZERO;

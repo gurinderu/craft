@@ -138,7 +138,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     let refused = |o: &Result<AgentReply, AgentError>| super::rate::refusal_of(host, o);
     let (batch, ()) = tokio::join!(
         run_paced(gated, requests, pace, &refused, events, stopped),
-        watch(heard, &named, (ctx.emit, ctx.log))
+        watch(heard, &named, ctx.emit, ctx.log)
     );
     let replies: Vec<_> = match batch {
         Batch::Complete(replies) => replies,

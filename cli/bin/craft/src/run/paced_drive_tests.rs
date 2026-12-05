@@ -1,0 +1,129 @@
+//! The loop's pace against a provider that refuses for its request rate (realm @nick/craft, node
+//! #889): the stand-in host refuses a RATE task while more than `cap` tasks are in flight, and a
+//! RATE-ALWAYS task always, each naming no wait (`Retry-After: 0`), so no test sleeps on it.
+
+use super::*;
+use crate::run::paced;
+
+fn rated(n: usize) -> Vec<Spec> {
+    let ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    ids.iter()
+        .take(n)
+        .map(|id| Spec(id, "RATE", None))
+        .collect()
+}
+
+fn numbers(bench: &Bench, file: &str) -> Vec<usize> {
+    std::fs::read_to_string(bench.path(file))
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attempt() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.concurrency = 4;
+    std::fs::write(bench.path("log/cap"), "2").unwrap();
+    let fake = bench.fake(rated(8));
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    // Every task answered in the round it was handed out in: no refusal reached the binary.
+    let submits = fake.submits.borrow();
+    assert_eq!(submits.len(), 1, "{submits:?}");
+    assert_eq!((submits[0].agents, submits[0].limit.as_deref()), (8, None));
+    for id in ["a", "h"] {
+        assert_eq!(bench.answer(id), json!({"answer": "ok"}));
+    }
+    let accepted = numbers(&bench, "log/accepted");
+    assert_eq!(accepted.len(), 8);
+    assert!(accepted.iter().all(|n| *n <= 2), "{accepted:?}");
+    // The width the run reached is kept for its resume, under the ceiling.
+    let kept: Value =
+        serde_json::from_str(&std::fs::read_to_string(paced::file(&bench.path("run"))).unwrap())
+            .unwrap();
+    let width = kept["widths"]["big"].as_u64().unwrap();
+    assert!((1..4).contains(&width), "{kept}");
+    let lines = bench.lines.borrow();
+    let slowed = lines.iter().find(|l| {
+        l.starts_with("⏬ big: the provider refused for its request rate (429 Too Many Requests)")
+    });
+    assert!(slowed.is_some(), "{lines:?}");
+    // The stream says each refused attempt as a failure, then its task's next start.
+    let events = bench.events.borrow();
+    assert!(events.iter().any(|e| matches!(e, Event::TaskFailed { reason, .. } if reason.starts_with("refused for its request rate, asked again"))));
+}
+
+#[tokio::test]
+async fn a_refusal_that_keeps_coming_at_one_stops_the_run_with_its_cause() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.concurrency = 2;
+    let fake = bench.fake(vec![
+        Spec("a", "RATE-ALWAYS", None),
+        Spec("b", "RATE-ALWAYS", None),
+        Spec("c", "do c", None),
+    ]);
+    // The stand-in binary finishes whatever the submit says; the real one stops (tests/run_paced.rs).
+    bench.drive(&fake).await;
+    let submits = fake.submits.borrow();
+    let limit = submits[0].limit.clone().unwrap_or_default();
+    assert_eq!(
+        limit,
+        "the provider kept refusing for its request rate: 429 Too Many Requests"
+    );
+    // Nothing more started once it gave up: the plain task never ran.
+    assert_eq!(
+        bench.calls().iter().filter(|c| c.contains("do c")).count(),
+        0
+    );
+    let tries = bench.calls().len();
+    let bound = usize::try_from(craft_agent::pace::GIVE_UP_REFUSALS).unwrap() + 4;
+    assert!(tries <= bound, "{tries} tries");
+    assert!(
+        bench
+            .events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, Event::UsageLimit { text } if *text == limit))
+    );
+}
+
+#[tokio::test]
+async fn a_resumed_run_starts_at_the_width_it_kept() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.concurrency = 4;
+    std::fs::write(paced::file(&bench.path("run")), r#"{"widths":{"big":1}}"#).unwrap();
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b", None),
+        Spec("c", "do c", None),
+        Spec("d", "do d", None),
+    ]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let alive = numbers(&bench, "log/alive");
+    assert_eq!(alive.first(), Some(&1), "{alive:?}");
+    assert!(alive.iter().all(|n| *n <= 2), "{alive:?}");
+    assert!(
+        bench
+            .lines
+            .borrow()
+            .iter()
+            .any(|l| l == "⏫ big: 2 task(s) at once now, was 1")
+    );
+}
+
+#[tokio::test]
+async fn a_run_that_kept_no_width_starts_at_its_concurrency_and_keeps_none() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.concurrency = 3;
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b", None),
+        Spec("c", "do c", None),
+    ]);
+    assert!(bench.drive(&fake).await.finished);
+    assert_eq!(numbers(&bench, "log/alive").iter().max(), Some(&3));
+    assert!(!paced::file(&bench.path("run")).exists());
+}

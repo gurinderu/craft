@@ -28,15 +28,15 @@ fn quit(stderr: &str, stdout: &str, errors: &[&str]) -> Result<AgentReply, Agent
     })
 }
 
-fn reply(text: &str, structured: bool) -> Result<AgentReply, AgentError> {
-    Ok(AgentReply {
+fn reply(text: &str, structured: bool) -> AgentReply {
+    AgentReply {
         structured: structured.then(|| serde_json::json!({"answer": "ok"})),
         text: Some(text.into()),
         usage: Usage::default(),
         cost_usd: 0.0,
         denials: Vec::new(),
         identity: None,
-    })
+    }
 }
 
 fn said(outcome: &Result<AgentReply, AgentError>) -> Option<String> {
@@ -83,7 +83,7 @@ fn a_refusal_for_the_request_rate_is_read_wherever_the_host_says_it() {
             "the child session failed (APIError: You've hit your rate limit)",
         ),
         (
-            reply("Request was rate-limited, try later", false),
+            Ok(reply("Request was rate-limited, try later", false)),
             "Request was rate-limited, try later",
         ),
         (quit(r#"{"status": 429}"#, "", &[]), r#"{"status": 429}"#),
@@ -123,9 +123,12 @@ fn the_usage_limit_a_missing_login_and_an_ordinary_failure_are_no_refusal() {
         }),
         Err(AgentError::TimedOut(Duration::from_secs(1))),
         Err(AgentError::HostGone("rate limit".into())),
-        reply(r#"{"answer": "rate limit"}"#, false),
-        reply("rate limit", true),
-        reply(&format!("rate limit {}", "x".repeat(SHORT_REPLY)), false),
+        Ok(reply(r#"{"answer": "rate limit"}"#, false)),
+        Ok(reply("rate limit", true)),
+        Ok(reply(
+            &format!("rate limit {}", "x".repeat(SHORT_REPLY)),
+            false,
+        )),
     ] {
         assert_eq!(said(&outcome), None, "{outcome:?}");
     }

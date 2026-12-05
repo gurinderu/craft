@@ -80,7 +80,8 @@ pub(crate) fn task_event(named: &[Named], event: RunEvent) -> Option<Event> {
 pub(crate) async fn watch(
     mut events: UnboundedReceiver<RunEvent>,
     named: &[Named],
-    (emit, log): (&dyn Fn(Event), &dyn Fn(&str)),
+    emit: &dyn Fn(Event),
+    log: &dyn Fn(&str),
 ) {
     while let Some(e) = events.recv().await {
         if let RunEvent::Paced {

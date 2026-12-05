@@ -2,6 +2,7 @@
 //! #889; `craft_agent::pace`): kept in the run's directory once it moves, so a resume starts at
 //! the widths the run reached; and each move said as one progress line.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -65,16 +66,14 @@ pub(crate) fn line(
     let wait = wait.map_or_else(String::new, |w| {
         format!("; its next task starts in {:.1}s", w.as_secs_f64())
     });
-    if to > from {
-        format!("⏫ {model}: {to} task(s) at once now, was {from}")
-    } else if to < from {
-        format!(
+    match to.cmp(&from) {
+        Ordering::Greater => format!("⏫ {model}: {to} task(s) at once now, was {from}"),
+        Ordering::Less => format!(
             "⏬ {model}: the provider refused for its request rate{said} — {to} task(s) at once now, was {from}{wait}"
-        )
-    } else {
-        format!(
+        ),
+        Ordering::Equal => format!(
             "⏳ {model}: the provider refused again for its request rate{said} — {to} task(s) at once{wait}"
-        )
+        ),
     }
 }
 

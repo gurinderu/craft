@@ -4,7 +4,8 @@
 //! usage limit, MAX-RATE-TEXT says a sustained rate limit's words on stderr and MAX-RATE the host's
 //! error event for it on stdout (realm @nick/craft, node #715), NOLOGIN says no account is logged
 //! in, BLOCKED (Codex, opencode) answers that it could not look, PROSE (opencode) answers in prose
-//! alone — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from its
+//! alone, RATE refuses for the request rate while more tasks than the `cap` file in the log say
+//! are in flight and RATE-ALWAYS always (realm @nick/craft, node #889) — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from its
 //! first line and says so with `deaf-ready`, once its `call-` file is written.
 
 use std::cell::RefCell;
@@ -190,6 +191,10 @@ fn host_script(log: &Path, read: &str, answer: &str) -> String {
 if [ -f '{log}/deaf' ]; then trap '' TERM; fi
 {read}
 mkdir -p '{log}/live'; touch '{log}/live/'$$; ls '{log}/live' | wc -l >> '{log}/alive'
+case "$input" in
+  *RATE-ALWAYS*) rm -f '{log}/live/'$$; echo '429 Too Many Requests' >&2; echo 'Retry-After: 0' >&2; exit 1;;
+  *RATE*) n=$(ls '{log}/live' | wc -l); if [ "$n" -gt "$(cat '{log}/cap')" ]; then rm -f '{log}/live/'$$; echo '429 Too Many Requests' >&2; echo 'Retry-After: 0' >&2; exit 1; fi; echo "$n" >> '{log}/accepted';;
+esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
 case "$input" in *HANG*) sleep 30;; esac
@@ -229,6 +234,8 @@ struct Bench {
     /// opencode's tasks handed to this delegate rather than run as `opencode run`.
     delegate: Option<super::delegate::Delegate>,
     events: RefCell<Vec<Event>>,
+    /// The progress lines the drive said.
+    lines: RefCell<Vec<String>>,
     /// A stopping signal's exit status, sent this long after the drive starts.
     stop_after: Option<(Duration, u8)>,
     /// A file the stopping signal also waits for, sent once it exists or after [`STOP_ONCE_BOUND`].
@@ -264,6 +271,7 @@ impl Bench {
             agents: None,
             delegate: None,
             events: RefCell::default(),
+            lines: RefCell::default(),
             stop_after: None,
             stop_once: None,
         }
@@ -306,7 +314,7 @@ impl Bench {
             repo: &repo,
             concurrency: NonZeroUsize::new(self.concurrency).unwrap(),
             deadline: self.deadline,
-            log: &|_| {},
+            log: &|l| self.lines.borrow_mut().push(l.to_owned()),
             emit: &|e| self.events.borrow_mut().push(e),
             stop: {
                 let (send, stop) = tokio::sync::watch::channel(None);
@@ -671,6 +679,9 @@ mod recovered;
 
 #[path = "refused_drive_tests.rs"]
 mod refused;
+
+#[path = "paced_drive_tests.rs"]
+mod paced;
 
 #[path = "triage/recovery_tests.rs"]
 mod triage;
