@@ -610,12 +610,17 @@ fn submit_abandoning(
         if !args.resume && is_state_version_refusal(&e) {
             lost.extend(refile_kept(&run, w));
         }
-        let told = if lost.is_empty() {
-            String::new()
+        // The step's own error is kept whole, its causes with it: a resume that failed on a file
+        // is told apart from one the binary refused (`crate::run::untaken`).
+        let e = anyhow::Error::new(e);
+        if lost.is_empty() {
+            e
         } else {
-            format!(" (the run's telemetry: {})", lost.join("; "))
-        };
-        anyhow::anyhow!("{e:#}{told}")
+            e.context(format!(
+                "the step failed, and the run's telemetry: {}",
+                lost.join("; ")
+            ))
+        }
     });
     let step = stamped(stepped?, began);
     let host = filing::Host {

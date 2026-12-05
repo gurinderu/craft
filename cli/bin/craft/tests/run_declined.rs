@@ -126,3 +126,55 @@ fn a_review_resumed_over_a_checkout_that_is_gone_is_answered_as_refused() {
     let out = resumed(tmp.path(), &run);
     declined(tmp.path(), &run, &out, "git rev-parse HEAD failed: ");
 }
+
+/// A resume whose step failed writing the run's state is no refusal: it is recovered as a lost
+/// step — the run stopped where it stands, its INCOMPLETE record filed —, the OS's error said.
+#[test]
+fn a_review_resume_that_could_not_write_its_state_is_recovered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_code, run) = started(tmp.path());
+    std::fs::create_dir_all(run.join("state.json.tmp")).unwrap();
+    let out = resumed(tmp.path(), &run);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    assert!(
+        stdout.contains("review stopped (the binary reports round 1, phase scout): writing ")
+            && stdout.contains("state.json.tmp: "),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("review could not resume"), "{stdout}");
+    assert_eq!(incomplete(tmp.path()).len(), 1, "{stdout}");
+}
+
+/// A resume that opened a segment of the run's filing before its step refused — its stopped
+/// part's record had not landed, so the resume files a stop under a segment of its own — took
+/// something of the run: it is recovered, that segment's INCOMPLETE record filed and the run
+/// marked, never answered as a refusal that files nothing, which the next resume would pass over.
+#[test]
+fn a_review_resume_that_opened_a_segment_before_its_refusal_is_recovered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (code, run) = started(tmp.path());
+    let filing = run.join("filing.json");
+    let mut f: Value = serde_json::from_str(&std::fs::read_to_string(&filing).unwrap()).unwrap();
+    // A stopped part whose record did not land.
+    f["finished"] = serde_json::json!({"run": run, "done": false, "stopped": true,
+        "verdict": "INCOMPLETE", "line": "INCOMPLETE — stopped"});
+    f["record"] = serde_json::json!("failed");
+    std::fs::write(&filing, f.to_string()).unwrap();
+    let before = f["segment"].clone();
+    std::fs::write(code.join("src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
+    git(&code, &["commit", "-qam", "fix: f"]);
+    let out = resumed(tmp.path(), &run);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let after: Value = serde_json::from_str(&std::fs::read_to_string(&filing).unwrap()).unwrap();
+    assert_ne!(after["segment"], before, "the resume opened a segment");
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    assert!(
+        stdout.contains("review stopped (the binary reports round 1, phase scout): ")
+            && stdout.contains("HEAD moved since this run stopped"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("review could not resume"), "{stdout}");
+    assert_eq!(incomplete(tmp.path()).len(), 1, "{stdout}");
+    assert!(craft_step::recovered::marked(&run), "marked");
+}
