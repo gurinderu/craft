@@ -52,6 +52,6 @@ impl Lifecycle for Audit {
 
 /// A finished audit's `--resume` files again a record that did not land only when it left nothing
 /// unread or unjudged; otherwise it opens a pass, which no recovery may do unasked.
-fn refiles(status: &Value) -> bool {
+pub(crate) fn refiles(status: &Value) -> bool {
     stepped::unfiled(status) && !leaves_work(status)
 }

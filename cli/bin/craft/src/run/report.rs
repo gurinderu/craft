@@ -19,9 +19,10 @@ fn tally(v: Option<&Value>) -> u64 {
     v.and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// Whitespace runs as one space, trimmed.
+/// `s` as one plain line ([`craft_review::plain::line`]): its escape sequences and control
+/// characters dropped, a whitespace control read as a space, whitespace runs as one space, trimmed.
 pub(super) fn one_line(s: &str) -> String {
-    s.js_split_whitespace().collect::<Vec<_>>().join(" ")
+    craft_review::plain::line(s)
 }
 
 /// The line with its verdict's glyph, unless it opens with one already.
@@ -47,17 +48,19 @@ fn block(line: &str, rest: &[String]) -> String {
     out.join("\n")
 }
 
-/// A run that did not finish: INCOMPLETE, and why.
+/// A run that did not finish: INCOMPLETE, and why — often what a host or the binary said, plain
+/// line by line ([`craft_review::plain::block`]).
 pub(crate) fn stopped_answer(why: &str) -> String {
-    block(&format!("INCOMPLETE — {why}"), &[])
+    block(
+        &format!("INCOMPLETE — {}", craft_review::plain::block(why)),
+        &[],
+    )
 }
 
-/// How to resume the stopped run in `run`: this command again, or the binary's own submit.
-pub(crate) fn resume_hint(run: &str, again: &str) -> String {
-    let quoted = run.replace('\'', r"'\''");
-    format!(
-        "To resume it once agents can answer again: {again}, or the binary `craft review submit --run '{quoted}' --resume`."
-    )
+/// How to resume a stopped run: `again`, this command on it — never the step protocol's submit,
+/// which no one at a terminal goes on with (realm @nick/craft, node #856).
+pub(crate) fn resume_hint(again: &str) -> String {
+    format!("To resume it once agents can answer again: {again}.")
 }
 
 /// What came of publishing on the PR; nothing for a run that published nothing.
@@ -65,7 +68,8 @@ fn publication(step: &Value) -> Vec<String> {
     let Some(p) = step.get("prComments").filter(|p| p.is_object()) else {
         return Vec::new();
     };
-    let error = text(p, "error");
+    // gh's words, plain: compared and said as the answer shows them.
+    let error = one_line(text(p, "error"));
     let (posted, already) = (tally(p.get("posted")), tally(p.get("already")));
     let requested = tally(p.get("requested"));
     let mark = if !error.is_empty() || posted + already < requested {
@@ -73,12 +77,12 @@ fn publication(step: &Value) -> Vec<String> {
     } else {
         ""
     };
-    let gh = if !error.is_empty() && error != text(p, "reason") {
+    let reason = one_line(text(p, "reason"));
+    let gh = if !error.is_empty() && error != reason {
         format!(" (gh: {error})")
     } else {
         String::new()
     };
-    let reason = text(p, "reason");
     let mut out = vec![format!(
         "{mark}PR comments: {posted} of {requested} defect(s) posted, {already} already on the PR — {reason}{gh}."
     )];
@@ -101,7 +105,7 @@ fn stop_note(step: &Value) -> String {
     let Some(s) = step.get("stopped").filter(|s| s.is_object()) else {
         return String::new();
     };
-    let said = text(s, "text");
+    let said = one_line(text(s, "text"));
     match text(s, "cause") {
         _ if said.is_empty() => String::new(),
         "limit" => format!("stopped: usage limit reached ({said})"),
@@ -124,10 +128,12 @@ fn strings(v: Option<&Value>) -> Vec<String> {
 /// The finished run: its verdict line, where its report is, and its findings.
 pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
     let run = text(step, "run");
-    let line = match text(step, "line") {
+    // The verdict line carries what the gate's tools and the stop said: plain on the terminal.
+    let line = one_line(match text(step, "line") {
         "" => text(step, "verdict"),
         l => l,
-    };
+    });
+    let line = line.as_str();
     let mut rest = vec![format!(
         "The report is {} — read that file for the findings (run {run}).",
         text(step, "report")
@@ -147,9 +153,11 @@ pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
         rest.push(format!("{stopped}."));
     }
     if step.get("stopped").is_some_and(Value::is_object) {
-        rest.push(resume_hint(run, again));
+        rest.push(resume_hint(again));
     }
-    let memory = text(step, "memorySections").js_trim();
+    // The memory part ends with the tool finding titles, which keep their words verbatim: plain
+    // here, line by line, as the triage's and the audit's answers are.
+    let memory = craft_review::plain::block(text(step, "memorySections").js_trim());
     let memory = if memory.is_empty() {
         String::new()
     } else {
@@ -175,12 +183,8 @@ pub(crate) fn cut_short(verdict: &str) -> bool {
 /// How many distinct error lines the section names.
 const SAID_SHOWN: usize = 3;
 
-/// What the run's dead agents last wrote: the distinct lines, the most frequent first, at most
-/// three, each with its count; "" when none was heard.
-pub(crate) fn said_section(said: &HashMap<String, u64>) -> String {
-    if said.is_empty() {
-        return String::new();
-    }
+/// The distinct lines of `said`, the most frequent first, at most three, each with its count.
+fn said_rows(said: &HashMap<String, u64>) -> String {
     let mut lines: Vec<(&String, &u64)> = said.iter().collect();
     lines.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     let rows: Vec<String> = lines
@@ -188,10 +192,24 @@ pub(crate) fn said_section(said: &HashMap<String, u64>) -> String {
         .take(SAID_SHOWN)
         .map(|(line, n)| format!("- {n} task(s): `{}`", line.replace('`', "'")))
         .collect();
-    format!(
-        "## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n{}",
-        rows.join("\n")
-    )
+    rows.join("\n")
+}
+
+/// What the run's dead agents last wrote, and apart from them why the agents that answered they
+/// could not look could not (realm @nick/craft, node #858); "" when none was heard.
+pub(crate) fn said_section(said: &HashMap<String, u64>, blocked: &HashMap<String, u64>) -> String {
+    let parts: Vec<String> = [
+        ("The tasks that gave no answer last wrote", said),
+        ("The tasks that answered they could not look said", blocked),
+    ]
+    .into_iter()
+    .filter(|(_, lines)| !lines.is_empty())
+    .map(|(title, lines)| format!("{title}:\n\n{}", said_rows(lines)))
+    .collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!("## What the agents said\n\n{}", parts.join("\n\n"))
 }
 
 #[cfg(test)]

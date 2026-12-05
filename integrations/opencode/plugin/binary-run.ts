@@ -4,12 +4,11 @@
 // craft's read-only agents, on both lines (review-children.ts; realm @nick/craft, nodes #627, #720), every tier on the
 // calling session's model unless the flags name `--models` or the environment `CRAFT_OPENCODE_MODELS`, which the binary
 // reads itself. The exit and the answer are the binary's (craft-run-answer.mjs answerText), its resume line in the
-// tool's form (resume-form.ts). integrations/shared/ is loaded
+// tool's form (craft-run-resume.mjs). integrations/shared/ is loaded
 // from the checkout the plugin is linked from when the tool runs, as the work hook loads its modules: a plugin copy
 // without integrations/shared/ keeps its other tools.
 import type { Kind } from '../../shared/craft-run-events.mjs'
 import type { Host, ModelRef, ToolAnswer, ToolCall } from './host.ts'
-import { inToolForm } from './resume-form.ts'
 import { childCap, childTasks, taskAgents } from './review-children.ts'
 
 const hasModels = (words: string[]) => words.some(w => w === '--models' || w.startsWith('--models='))
@@ -40,6 +39,7 @@ async function callerOf(host: Host, sessionID: string | undefined): Promise<{ mo
 export interface Loaded {
   flagWords: (text: string) => string[]
   WRAPPER: string
+  runFlags: typeof import('../../shared/craft-run-flags.mjs').runFlags
 }
 
 /** The binary's flags for the run, or the answer a check before it gave in its place (the review's profile check). */
@@ -54,9 +54,11 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
   const listed = await taskAgents(host)
   if ('refused' in listed) return { title: `craft ${kind}: INCOMPLETE`, output: listed.refused }
   const run = await import('../../shared/craft-run.mjs')
+  const { runFlags } = await import('../../shared/craft-run-flags.mjs')
   const { progressLine } = await import('../../shared/craft-run-events.mjs')
   const { answerText, endOf, summaryOf } = await import('../../shared/craft-run-answer.mjs')
-  const prepared = await prepare(run)
+  const { inToolForm } = await import('../../shared/craft-run-resume.mjs')
+  const prepared = await prepare({ flagWords: run.flagWords, WRAPPER: run.WRAPPER, runFlags })
   if ('answer' in prepared) return prepared.answer
   const { flags } = prepared
   const caller = await callerOf(host, call.sessionID)
@@ -69,7 +71,7 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
     onProgress: p => call.progress?.(progressLine(p, kind)),
     onTask: childTasks(host, call.sessionID, caller.model, childCap(flags), kind),
   })
-  const answer = inToolForm(answerText(outcome, kind))
+  const answer = inToolForm(answerText(outcome, kind), 'opencode')
   // The word the end is titled by: the review's verdict, the triage's or the audit's end.
   const end = kind === 'review' ? summaryOf(outcome).verdict : endOf(outcome, kind)
   return { title: `craft ${kind}: ${end}`, output: caller.note ? `${answer}\n\n${caller.note}` : answer }
@@ -77,16 +79,10 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
 
 export type FlagArgs = Record<string, string | undefined>
 
-/**
- * A tool's named arguments as the binary's flags: each given, non-blank one `--<name> <value>`, in the order `names`
- * lists them; a `repeated` one (the audit's `path`) split as a shell splits words (`words`), one flag per word.
- */
-export function flagsOf(names: readonly string[], args: FlagArgs, words: (text: string) => string[], repeated: readonly string[] = []): string[] {
-  const flags: string[] = []
-  for (const name of names) {
-    const value = args[name]?.trim()
-    if (!value) continue
-    for (const v of repeated.includes(name) ? words(value) : [value]) flags.push(`--${name}`, v)
+/** A triage's or an audit's named arguments as the binary's flags (craft-run-flags.mjs), or the refusal in its place. */
+export function namedFlags(kind: 'triage' | 'audit', args: FlagArgs): (loaded: Loaded) => Promise<Prepared> {
+  return ({ runFlags }) => {
+    const read = runFlags(kind, args)
+    return Promise.resolve('refused' in read ? { answer: { title: `craft ${kind}: INCOMPLETE`, output: read.refused } } : read)
   }
-  return flags
 }

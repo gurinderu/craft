@@ -60,14 +60,24 @@ pub(in crate::memory) fn contradiction_section(findings: &[Value]) -> String {
             } else {
                 format!(" · not confirmed ({tier})")
             };
-            let file = crate::js::text(f.get("file"));
+            // What a lens, a record and the judge wrote, plain ([`crate::plain::plain`]).
+            let plain = crate::plain::plain;
+            let file = plain(&crate::js::text(f.get("file")));
+            let kind = if kind.is_empty() {
+                "record".to_owned()
+            } else {
+                plain(&kind)
+            };
             Some(format!(
-                "- {} · `{}:{}` · {} · goes against {} {id}: {why}{tier}",
-                f.get("severity").and_then(Value::as_str).unwrap_or("?"),
+                "- {} · `{}:{}` · {} · goes against {} {}: {}{}",
+                plain(f.get("severity").and_then(Value::as_str).unwrap_or("?")),
                 if file.is_empty() { "?" } else { &file },
                 crate::js::finding_line(f.get("line")),
-                crate::js::text(f.get("title")),
-                if kind.is_empty() { "record" } else { &kind },
+                plain(&crate::js::text(f.get("title"))),
+                kind,
+                plain(&id),
+                plain(&why),
+                plain(&tier),
             ))
         })
         .collect();

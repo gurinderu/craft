@@ -83,6 +83,7 @@ fn start_renders_the_scout_over_the_diff() {
 fn round1(errors: &[Value]) -> Value {
     json!({
         "lens-rust-errors-r1": lens("errors", errors),
+        "lens-rust-correctness-r1": lens("correctness", &[]),
         "lens-rust-intent-r1": lens("intent", &[]),
         "lens-rust-tests-r1": lens("tests", &[]),
     })
@@ -102,6 +103,7 @@ fn lens_rounds(run: &std::path::Path) {
         &run,
         json!({
             "lens-rust-errors-r1": lens("errors", &[titled("High", 1, "f returns 1 where 0 is claimed"), titled("Medium", 1, "no doc")]),
+            "lens-rust-correctness-r1": lens("correctness", &[]),
             "lens-rust-intent-r1": lens("intent", &[titled("High", 1, "f returns 1, where 0 is claimed!"), titled("Low", 1, "naming")]),
             "lens-rust-tests-r1": lens("tests", &[]),
         }),
@@ -180,13 +182,14 @@ fn a_full_run_goes_scout_lenses_two_rounds_dedup_verify_done() {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]
     );
     assert_eq!(s["tasks"][0]["label"], json!("lens:rust:errors r1"));
     assert_contains_all(
-        &prompt_of(&s["tasks"][1]),
+        &prompt_of(&s["tasks"][2]),
         &[
             "You are the **intent** review lens for a Rust diff",
             "INTENT (what the change should do): add f, which never fails",
@@ -231,8 +234,8 @@ fn a_full_run_goes_scout_lenses_two_rounds_dedup_verify_done() {
     assert_contains_all(
         &report,
         &[
-            "Plan: medium diff, full review, at most 2 round(s). Lenses planned: errors, intent, tests; ran: errors, intent, tests.",
-            "- Round 1: 3 lens(es) dispatched, 3 returned, 4 new finding(s).",
+            "Plan: medium diff, full review, at most 2 round(s). Lenses planned: errors, correctness, intent, tests; ran: errors, correctness, intent, tests.",
+            "- Round 1: 4 lens(es) dispatched, 4 returned, 4 new finding(s).",
             "- Round 2: 2 lens(es) dispatched, 2 returned, 0 new finding(s).",
             "Held back, no diff signal for them: money, performance, maintainability.",
             "## Confirmed findings\n\n- **High** `src/lib.rs:1` — f returns 1 where 0 is claimed (errors, intent)",
@@ -285,15 +288,20 @@ fn finished_telemetry(s: &Value) {
                "confirmedCount": confirmed, "suspectedCount": suspected, "refutedCount": refuted,
                "unverifiedCount": unverified, "rounds": 2})
     };
-    // The tests lens found nothing in round 1, so it did not run again (realm @nick/craft, node #625).
-    let mut tests = row("tests", true, [0, 0, 0, 0], 0);
-    tests["rounds"] = json!(1);
+    // The correctness and tests lenses found nothing in round 1, so they did not run again (realm
+    // @nick/craft, node #625).
+    let once = |lens: &str| {
+        let mut r = row(lens, true, [0, 0, 0, 0], 0);
+        r["rounds"] = json!(1);
+        r
+    };
     assert_eq!(
         s["dimensions"],
         json!([
             row("errors", true, [1, 0, 1, 0], 1),
+            once("correctness"),
             row("intent", true, [0, 0, 0, 1], 0),
-            tests
+            once("tests")
         ])
     );
     assert_eq!(
@@ -381,7 +389,10 @@ fn a_lens_asked_again_holds_the_round_and_one_that_never_answers_makes_it_incomp
         ),
         "{report}"
     );
-    assert!(report.contains("ran: intent, tests."), "{report}");
+    assert!(
+        report.contains("ran: correctness, intent, tests."),
+        "{report}"
+    );
 }
 
 #[test]
@@ -442,6 +453,7 @@ fn a_run_of_low_and_info_findings_ends_unverified_with_no_verifier() {
         &run,
         json!({
             "lens-rust-errors-r1": lens("errors", &[]),
+            "lens-rust-correctness-r1": lens("correctness", &[]),
             "lens-rust-intent-r1": lens("intent", &[titled("Low", 1, "a"), titled("Info", 2, "b")]),
             "lens-rust-tests-r1": lens("tests", &[]),
         }),
@@ -552,9 +564,9 @@ fn a_light_pass_runs_one_round_of_the_scoped_lenses() {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1",
-            "lens-rust-correctness-r1",
             "lens-rust-security-r1",
             "lens-rust-concurrency-r1",
             "lens-rust-safety-r1"
@@ -569,7 +581,7 @@ fn a_light_pass_runs_one_round_of_the_scoped_lenses() {
     assert_eq!(st["profiles"][0]["plan"]["maxRounds"], json!(1));
     let low = titled("Low", 2, "naming");
     let mut answers = round1(&[low]);
-    for l in ["correctness", "security", "concurrency", "safety"] {
+    for l in ["security", "concurrency", "safety"] {
         answers[format!("lens-rust-{l}-r1")] = lens(l, &[]);
     }
     let s = submit(&run, answers);

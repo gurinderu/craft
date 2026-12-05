@@ -13,6 +13,19 @@ use serde_json::Value;
 
 use crate::steps::{filing_root, stamped};
 
+/// `craft review comment` as the command line takes it: the publication's arguments, and the
+/// review engine's when its driver hands them on.
+#[derive(Debug, clap::Args)]
+pub struct CommentCommand {
+    #[command(flatten)]
+    pub comment: CommentArgs,
+    /// The review engine's arguments, a JSON object, as a file or `-` for stdin: the pull request
+    /// taken from them, refused unless they ask to publish the run `--run` names (`run=` with
+    /// `comment=true`).
+    #[arg(long, value_name = "FILE", conflicts_with = "pr")]
+    pub engine_args: Option<std::path::PathBuf>,
+}
+
 #[derive(Debug, clap::Args)]
 pub struct CommentArgs {
     /// The directory of the finished run `start` printed.
@@ -30,8 +43,11 @@ pub struct CommentArgs {
     pub paging: crate::paged::Paging,
 }
 
+/// The publication under the run's lock, as the native driver's holds it: a recovery run by hand
+/// on the run marks its stop in the state this step saves (realm @nick/craft, node #841).
 pub fn comment(args: &CommentArgs) -> Result<ExitCode> {
-    crate::paged::print(&comment_step(args)?, &args.paging)
+    let step = crate::run::locked(&args.run, || comment_step(args))?;
+    crate::paged::print(&step, &args.paging)
 }
 
 /// The finished step `comment` prints, with what amending its record did.

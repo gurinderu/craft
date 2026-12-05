@@ -66,14 +66,15 @@ fn judged(tasks: &[Task], i: usize, p: &Pooled) -> Value {
 }
 
 /// Every pooled finding settled but those superseded: judged, then raised by a verified harm and
-/// capped by its harm, keeping as `lensSeverity` the severity its lens rated it when that moved it.
+/// capped by its harm — a broken form rule of the repository at most Medium ([`crate::repo_rule`]) —, keeping
+/// as `lensSeverity` the severity its lens rated it when that moved it.
 #[must_use]
 pub fn settle(pool: &[Pooled], tasks: &[Task]) -> Vec<Value> {
     pool.iter()
         .enumerate()
         .filter(|(_, p)| !p.superseded)
         .map(|(i, p)| {
-            let mut f = finalize(&judged(tasks, i, p));
+            let mut f = crate::repo_rule::cap(&finalize(&judged(tasks, i, p)));
             let lens = p.finding.get("severity").cloned().unwrap_or(Value::Null);
             if let Some(o) = f
                 .as_object_mut()

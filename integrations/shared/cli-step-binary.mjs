@@ -6,7 +6,7 @@ import { shellWord } from './plugin-script.mjs'
 import { locatePrompt, resolvePrompt, rootPrompt } from './cli-step-service.mjs'
 import { absolutePath, commandOutput } from './cli-review-step.mjs'
 import { harnessRefused } from './cli-review-refusal.mjs'
-import { stopCause } from './cli-review-stop.mjs'
+import { limitStop } from './cli-review-stop.mjs'
 
 /** @typedef {{ craftBin: string | null, craftRoot: string, repo: string }} Located  what locates the binary and the plugin root: a given craftBin (null: the released one), a given craftRoot ('' none), the repository the run is over ('' the session's) */
 
@@ -70,7 +70,7 @@ const afterTheLimit = (engine, way) =>
 /** How to continue when the given craftRoot is not a usable plugin root: another one, outside the reviewed repo. */
 const ANOTHER_ROOT = "Pass the absolute path of a craft plugin root (an installed copy, or a checkout's integrations/claude-code) outside the reviewed repo."
 /**
- * Why the check of a given craftRoot stopped, said by the cause the run record carries (stopCause): under the usage
+ * Why the check of a given craftRoot stopped, said by the cause the run record carries: under the usage
  * limit or a harness refusal the root was not what failed — the check never ran to its answer — so how to continue is
  * the cause's own: run again after the reset (another root lifts the limit no more than a local build), or
  * allow the check that was refused; only otherwise is the root not a usable one, and another the way on (realm
@@ -84,7 +84,7 @@ const rootStopped = (engine, craftRoot, checked) => {
     const incomplete = `${notChecked}${harnessRefused(checked.harness, null, 'the check of the craft plugin root')}`
     return { incomplete, cause: 'harness' }
   }
-  const cause = stopCause(checked, 'start')
+  const cause = limitStop(checked) ? 'limit' : 'start'
   return {
     incomplete:
       cause === 'limit'
@@ -107,7 +107,7 @@ export async function binAndRoot(engine, o, craftVersion, serve) {
     if ('harness' in fetched)
       return { incomplete: `${engine} could not get the craft binary ${craftVersion}: ${harnessRefused(fetched.harness, null)}`, cause: 'harness' }
     if ('error' in fetched) {
-      const cause = stopCause(fetched, 'start')
+      const cause = limitStop(fetched) ? 'limit' : 'start'
       return {
         incomplete: `${engine} could not get the craft binary ${craftVersion}: ${fetched.error}. ${cause === 'limit' ? afterTheLimit(engine, 'a local build') : LOCAL_BUILD}`,
         cause,

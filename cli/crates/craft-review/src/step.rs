@@ -102,13 +102,7 @@ pub enum StepError {
 /// non-empty `tasks/` or `answers/`, the pull request given (`pr`) has a head `HEAD` does not hold
 /// ([`StepError::PrHead`]), or the state cannot be written.
 pub fn start(opts: &StartOptions) -> Result<Value, Error> {
-    let cwd = opts
-        .cwd
-        .canonicalize()
-        .map_err(|source| StepError::NoRepo {
-            path: opts.cwd.clone(),
-            source,
-        })?;
+    let cwd = repo_of(opts)?;
     let dir = &opts.run_dir;
     open_dir(dir)?;
     let (cwd, laid) = pr_worktree(cwd, dir, opts)?;
@@ -131,8 +125,15 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let (recall_paths, recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
     let (diff, re_review) = rereview::scope(&cwd, &mut chain, branch_diff)?;
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
+    let repo = cwd.display().to_string();
+    // A top git cannot name leaves `top` empty: the run then reads its paths from `repo`, as it
+    // did before it kept the top, and says nothing more of it.
+    let top = crate::git::toplevel(&cwd)
+        .map(|t| t.display().to_string())
+        .unwrap_or_default();
     let context = PromptContext {
-        repo: cwd.display().to_string(),
+        top: if top == repo { String::new() } else { top },
+        repo,
         base: diff.base.clone(),
         spec,
         craft_root: opts.craft_root.clone(),
@@ -178,6 +179,10 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         stopped: None,
         publish: Publish::asked(opts.comment),
         telemetry: crate::telemetry::Tally::default(),
+        // Its host binary as its tasks find it where they start, craft's own worktree of a pull
+        // request included, in the state's first save (realm @nick/craft, node #856).
+        driven: opts.driven.clone().map(|d| d.rooted(&cwd)),
+        recovered_stop: None,
     };
     run.exit = coverage_exit(
         &run,
@@ -266,6 +271,14 @@ pub(crate) fn tracks_of(
     let taken = |f: &str| tracks.iter().any(|t| t.files.iter().any(|x| x == f));
     let uncovered = coverage::uncovered(files, taken);
     (tracks, uncovered, runbooks)
+}
+
+/// The repository `opts` names, made canonical.
+fn repo_of(opts: &StartOptions) -> Result<std::path::PathBuf, StepError> {
+    opts.cwd.canonicalize().map_err(|source| StepError::NoRepo {
+        path: opts.cwd.clone(),
+        source,
+    })
 }
 
 /// The new run's first step: its tasks, or, with none to run, the run ended at once (with nothing
@@ -409,6 +422,8 @@ fn save_and_next_with(
     aside: Aside,
     save: Save<'_>,
 ) -> Result<Value, Error> {
+    // The step moves the run on: the save that commits it clears a recovery's stop mark.
+    run.recovered_stop = None;
     let setup = said.post.cloned().unwrap_or_default();
     crate::prompts::skills::keep_unresolved(run);
     publish::deliver(dir, run, &setup)?;
@@ -476,3 +491,5 @@ fn next(dir: &Path, run: &RunState) -> Result<Value, Error> {
 
 #[cfg(test)]
 mod aside_tests;
+#[cfg(test)]
+mod recovered_tests;

@@ -22,9 +22,12 @@ mod fixture;
 #[cfg(test)]
 mod floor_tests;
 mod lens;
+mod merged;
 #[cfg(test)]
 mod parity;
 mod red_team;
+#[cfg(test)]
+mod refine_tests;
 #[cfg(test)]
 mod runbook_tests;
 mod scout;
@@ -37,6 +40,7 @@ mod verify;
 pub use adjudicate::{adjudicate_prompt, carry_prompt, sanitize};
 pub use critic::{CriticIn, critic_prior, critic_prompt, extra_lens_prompt};
 pub use lens::{LensIn, catalogue_line, lens_prompt, prior_found_summary, rule_id, rules};
+pub use merged::merged_lens_prompt;
 pub use red_team::red_team_prompt;
 pub use scout::{dedup_prompt, scout_prompt};
 pub use seam::{contract_prompt, seam_prompt};
@@ -55,6 +59,11 @@ pub(crate) const SPEC_MAX: usize = 4000;
 #[serde(rename_all = "camelCase")]
 pub struct PromptContext {
     pub repo: String,
+    /// The repository's top, which the change's paths are read from, when the run started below it
+    /// (`--cwd` a subdirectory); empty when it is `repo`. Optional, so a state written before it
+    /// reads as a run started at the top.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub top: String,
     pub base: String,
     /// The commit messages of the change, capped: the lenses' STATED SPEC block.
     pub spec: String,
@@ -122,6 +131,16 @@ pub struct PromptContext {
 }
 
 impl PromptContext {
+    /// The repository's top: [`Self::top`] when the run started below it, else `repo`.
+    #[must_use]
+    pub fn top(&self) -> &str {
+        if self.top.is_empty() {
+            &self.repo
+        } else {
+            &self.top
+        }
+    }
+
     /// The pathspec of `profile`'s part `files` of the change a lens reads: under a scope its
     /// files themselves, since the profile's globs would reach every file of the change; else the
     /// profile's own ([`Profile::pathspec`](crate::profile::Profile::pathspec)).
@@ -197,7 +216,7 @@ pub(crate) fn repo_directive(repo: &str) -> String {
 }
 
 /// The directive pointing an agent of `work` (the review, the triage) at the repository `repo`,
-/// as `repoDirective` in `integrations/shared/repo-arg.mjs` words it.
+/// as the retired JavaScript review engine worded it.
 #[must_use]
 pub fn work_directive(repo: &str, work: &str) -> String {
     format!(

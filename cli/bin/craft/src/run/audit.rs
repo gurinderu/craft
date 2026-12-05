@@ -6,13 +6,12 @@ mod lifecycle;
 mod outcome;
 mod prepare;
 
-pub(crate) use lifecycle::Audit;
+pub(crate) use lifecycle::{Audit, refiles};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::ValueEnum;
 use craft_audit::step::StartOptions;
 use craft_review::cancel::Cancel;
 use serde_json::Value;
@@ -87,15 +86,21 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        crate::audit::submit(&crate::audit::SubmitArgs {
-            run: run.to_owned(),
-            answers: None,
-            degraded: said.degraded.clone(),
-            limit: said.limit.clone(),
-            resume: said.resume,
-            abandoned: said.abandoned.clone(),
-            observed: None,
-            craft_root: Some(self.craft_root.clone()),
+        let refile = (
+            crate::unfinished::Kind::Audit,
+            &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
+        );
+        super::lock::submitting(run, said.resume, refile, || {
+            crate::audit::submit(&crate::audit::SubmitArgs {
+                run: run.to_owned(),
+                answers: None,
+                degraded: said.degraded.clone(),
+                limit: said.limit.clone(),
+                resume: said.resume,
+                abandoned: said.abandoned.clone(),
+                observed: None,
+                craft_root: Some(self.craft_root.clone()),
+            })
         })
     }
 
@@ -161,18 +166,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     };
     // No input is read from stdin before the loop: a signal finds the handler in place.
     let stop = super::stopping();
-    let backend = p
-        .host
-        .kind
-        .to_possible_value()
-        .map(|v| v.get_name().to_owned())
-        .unwrap_or_default();
-    let again = |dir: &str| {
-        format!(
-            "`craft audit run --backend {backend} --run '{}'`",
-            dir.replace('\'', r"'\''")
-        )
-    };
+    let again = |dir: &str| format!("`{}`", p.driven.command("audit", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
     let proto = InProcess {
@@ -205,3 +199,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         code,
     )
 }
+
+#[cfg(test)]
+#[path = "audit_tests.rs"]
+mod tests;

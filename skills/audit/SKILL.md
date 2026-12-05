@@ -12,7 +12,10 @@ profile the review would (Rust, Nix, SQL, or the general lenses for any other la
 each profile's files into batches of whole files, runs the mechanical gate once over them, and
 runs each lens that judges code as it stands over each batch. Every finding at Medium and above is verified before it counts; Low and
 Info are held apart, unverified. Severity is held by the finding's harm alone — there is no
-"outside the diff" here: every finding is about the code as it is.
+"outside the diff" here: every finding is about the code as it is. So a broken form rule the
+repository writes down (file or function size, layout, naming, style) is at most Medium in an
+audit: no change brought it, and alone it never blocks. Any other written rule is judged as the
+review judges it.
 
 ## The mechanical gate
 
@@ -79,7 +82,7 @@ rule policy: applied decisions, deferrals, rule coverage, re-raised findings and
 stay visible in the report and record. A resume reuses the saved recall and pending judge work.
 Runs saved before memory was introduced continue without adding a recall.
 
-**OpenCode:** delegated agents cannot read an MCP store. Before a new audit, use `craft:memory`
+**OpenCode and pi:** delegated agents and `pi -p` tasks cannot read an MCP store. Before a new audit, use `craft:memory`
 in the calling session to recall records for the whole audited scope. Write the records as a JSON
 list in the session's scratch directory and pass its absolute path as `prior-decisions`, with
 `recall="false"`. Preserve the memory record fields, including scope, date, author, `decidedBy`,
@@ -107,7 +110,9 @@ In Claude Code the main session launches the `craft:audit` workflow: it needs th
 subagent and Codex do not have. In OpenCode the `audit` tool (`/audit`) runs the same audit through the
 craft binary (`craft audit run --backend opencode`), each task a child session of the calling session;
 its arguments are the binary's flags by name — `path` (space-separated), `batch-bytes`, `lens-agents`,
-`cwd`, `run`, and `dimensions` (`false` for `--no-dimensions`) — and it answers with the binary's own lines (below). The workflow's arguments, all optional:
+`cwd`, `run`, and `dimensions` (`false` for `--no-dimensions`) — and it answers with the binary's own lines (below).
+In pi the `craft_audit` tool runs it the same way (`craft audit run --backend pi`), each task its own `pi -p`
+process, with the same arguments and pi's own `thinking`. The workflow's arguments, all optional:
 
 | Argument | What it does |
 |---|---|
@@ -130,7 +135,7 @@ pass reads it.
 
 ## Reading the result
 
-The workflow returns an `## Audit` block (the OpenCode tool, the same facts as lines, headed INCOMPLETE
+The workflow returns an `## Audit` block (the OpenCode and pi tools, the same facts as lines, headed INCOMPLETE
 when the binary exited non-zero) — the verdict, the absolute path of `report.md`, and the
 counts: `unread` (files no answered lens read), `unjudged` (findings whose verifier died) and
 `unverifiedLow` (Low and Info findings held apart). Read the report from its file; never ask the
@@ -139,7 +144,9 @@ workflow to copy it. Beside it, in the run directory:
 - `report.md` — the `## Verdict` block (with the gate's line when it is red or unknown), the
   `## Gate` section, the `## Dimensions` section (each dimension ran with its findings, not
   needed, or NOT RUN with why), the findings by severity, and per profile the lenses the audit did
-  not run.
+  not run. A finding a dimension or a lens placed on a file under none of the paths given stays,
+  marked "Outside the requested scope" with why it is there, and is judged as one inside them:
+  Medium and above verified, all counted in the verdict as usual.
 - `unread.txt` — the files left unread, one a line, present only when there are any.
 - `unverified.md` — the Low and Info findings no verifier checked.
 
@@ -151,7 +158,7 @@ could have run. The answer names the dimensions NOT RUN. An INCOMPLETE audit is 
 ## Going on with a run
 
 Launch `craft:audit` with `run=<the run directory>` and nothing else (in OpenCode, the `audit` tool with
-`run` alone). It does what the run needs:
+`run` alone; in pi, the `craft_audit` tool with `run` and the arguments its answer names beside it). It does what the run needs:
 
 - a run stopped on the account's usage limit, or interrupted, goes on where it stood;
 - a finished pass that left files unread, findings unjudged or dimensions NOT RUN opens a new pass

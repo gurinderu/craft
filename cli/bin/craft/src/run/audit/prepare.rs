@@ -18,6 +18,8 @@ pub(super) struct Prepared {
     pub(super) root: PathBuf,
     pub(super) host: Host,
     pub(super) concurrency: NonZeroUsize,
+    /// How this command is run again on its run.
+    pub(super) driven: craft_step::stop::Driven,
 }
 
 pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
@@ -32,8 +34,10 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         bail!("--delegate cannot share stdin with --prior-decisions (-)");
     }
     let resume = a.run.as_deref().map(std::path::absolute).transpose()?;
-    let (mut start, repo) = if let Some(dir) = &resume {
-        (None, craft_audit::state::load(dir)?.cwd)
+    let (mut start, resumed, repo) = if let Some(dir) = &resume {
+        let s = craft_audit::state::load(dir)?;
+        let repo = s.cwd.clone();
+        (None, Some(s), repo)
     } else {
         a.start
             .record
@@ -45,12 +49,29 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
             .to_possible_value()
             .map(|v| v.get_name().to_owned());
         let repo = craft_audit::step::check_start(&opts)?;
-        (Some(opts), repo)
+        (Some(opts), None, repo)
     };
+    // The host's tasks start in `repo`, which a relative `--host-bin` is found in.
+    let driven = crate::run::rerun::driven(&a.host, &repo);
+    // A resume runs in the plugin root its start saved, unless given another, which its submit
+    // binds the tasks against (realm @nick/craft, nodes #714, #855).
+    let saved =
+        crate::run::rerun::saved_root(resumed.as_ref().and_then(|s| s.args.craft_root.as_deref()));
+    let given = a.start.craft_root.as_deref();
     let (concurrency, host, root) =
-        crate::run::ready(&a.host, a.start.craft_root.as_deref(), &repo, sink)
+        crate::run::ready(&a.host, (given, saved.as_deref()), &repo, sink)
             .map_err(anyhow::Error::msg)?;
+    if let (Some(dir), Some(mut s)) = (&resume, resumed) {
+        // Before any step, this command drives the run: its resume lines name it (node #856).
+        let note = crate::run::rerun::root_note(&root, saved.as_deref(), given.is_some());
+        craft_step::take::note(&mut s.notes, note.as_slice());
+        s.args.driven = Some(driven.clone());
+        if let Err(e) = craft_audit::state::save(dir, &s) {
+            sink.log(&crate::run::rerun::unsaid(&e));
+        }
+    }
     if let Some(s) = start.as_mut() {
+        s.args.driven = Some(driven.clone());
         // The prompts name the skills under the root the host's tasks are told.
         s.args.craft_root = Some(root.display().to_string());
         if let Some(record) = s.args.record.as_mut()
@@ -66,5 +87,6 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         root,
         host,
         concurrency,
+        driven,
     })
 }

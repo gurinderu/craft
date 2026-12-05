@@ -67,6 +67,7 @@ fn recalled_run(
 fn round1(findings: &[Value]) -> Value {
     json!({
         "lens-rust-errors-r1": lens("errors", findings),
+        "lens-rust-correctness-r1": lens("correctness", &[]),
         "lens-rust-intent-r1": lens("intent", &[]),
         "lens-rust-tests-r1": lens("tests", &[]),
     })

@@ -3,14 +3,14 @@
 // #456, #539, #551) with its own store writer (cli/crates/craft-store): a checkpoint as each of its phases ends, then the
 // record when the run finishes; each submit says what its writes did, and what did not land is said in the answer. The
 // driver has the binary file only the INCOMPLETE record of a run it never finished — from the run's directory, into
-// its checkpoints, as `craft review run` files a run it stopped — and that of an argument the binary's start refused
-// (`craft review unfinished`, integrations/shared/cli-step-unfinished.mjs). A run whose binary was never got, and an
-// argument the driver refused before getting it, file nothing: the answer says why.
+// its checkpoints, as `craft review run` files a run it stopped — and that of the engine's arguments the binary
+// refused, apart from any run (`craft review unfinished`, integrations/shared/cli-step-unfinished.mjs; realm
+// @nick/craft, node #562). A run whose binary was never got files nothing: the answer says why.
 import { telemetryLossNoter, telemetryLostSection } from './review-coverage.mjs'
 import { resumeHint } from './cli-review-verdict.mjs'
-import { NO_BINARY, REFUSED_FIRST, fileUnfinished } from './cli-step-unfinished.mjs'
+import { NO_BINARY, fileUnfinished, filedBy } from './cli-step-unfinished.mjs'
 
-/** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-stop.mjs').StopCause} StopCause */
+/** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-stop.mjs').Why} Why */
 /** @typedef {{ severity: string, file: string, line: number, title: string, ruleId: string, tier: string }} Finding  as the finished step names it */
 /** @typedef {{ file: string, line: number, symbol: string, severity: string, tier: string, disposition: string, source: string, ruleId: string, title: string, why: string, toolRule?: string, sources?: unknown[], deferral?: Record<string, unknown> }} LedgerRow  as the finished step names it */
 /** @typedef {(prompt: string, opts: Record<string, unknown>) => Promise<unknown>} Call */
@@ -57,8 +57,8 @@ export function settledNotes(finished, lost, noteLoss, driver) {
  * not land; `named(run)` the run directory a first step's unread output named, kept only when no run is known yet (a
  * resume keeps its `run=`); `told(lines)` writes said lost where no step was read (a brief status); `settled(finished)`
  * the notes a finished run's answer carries, saying aloud a record the binary did not file; `missing(why)` those of a
- * run whose record no one can file; `file(cause)` has the binary file the record of a run it never finished, and
- * `refusal(cls, byBinary)` that of an argument its start refused — none for one the driver refused before getting it;
+ * run whose record no one can file; `file(why)` has the binary file the record of a run it never finished — or notes what its recovery filed —, and
+ * `refusal(cls)` that of the engine's arguments it refused, apart from any run, so a refused resume never files into its run;
  * `notes()` what was said of the records and the telemetry section the answer carries when a write did not land. A
  * lost write never fails the run.
  * @param {{ log: (line: string) => void, budget?: { spent: () => number | null } }} sb
@@ -86,14 +86,20 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
     noteLoss('the run record', why, false)
     return telemetryLostSection(lost)
   }
-  /** @param {{ cause: StopCause } | { refused: string }} why */
+  /** @param {Why | { refused: string }} why */
   async function file(why) {
+    // Filed already by the binary's recovery of a lost step: what it said is noted.
+    if ('filed' in why) {
+      filedBy(noteLoss, why.filed)
+      return
+    }
     if (!bin || !serve) {
       said.push(NO_BINARY)
       return
     }
     const tokens = sb.budget?.spent() ?? null
-    await fileUnfinished(serve, noteLoss, bin, 'review', { run: known, repo, version: craftVersion, root: craftRoot, via, tokens, ...why })
+    const runDir = 'refused' in why ? '' : known
+    await fileUnfinished(serve, noteLoss, bin, 'review', { run: runDir, repo, version: craftVersion, root: craftRoot, via, tokens, ...why })
   }
   return {
     at: (/** @type {string} */ root, /** @type {string} */ b) => {
@@ -108,12 +114,8 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
     told: (/** @type {string[]} */ lines) => toldLosses(lines, lost, sb.log),
     settled,
     missing,
-    file: (/** @type {StopCause} */ cause) => file({ cause }),
-    /** @param {string} cls @param {boolean} byBinary */
-    refusal: async (cls, byBinary) => {
-      if (byBinary) await file({ refused: cls })
-      else said.push(REFUSED_FIRST)
-    },
+    file: (/** @type {Why} */ why) => file(why),
+    refusal: (/** @type {string} */ cls) => file({ refused: cls }),
     notes: () => [...said, telemetryLostSection(lost)].filter(Boolean).join('\n\n'),
   }
 }
