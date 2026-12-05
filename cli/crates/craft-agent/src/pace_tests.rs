@@ -49,6 +49,7 @@ fn a_refusal_halves_the_runs_in_flight_and_holds_the_lane_for_the_backoff() {
         }
     );
     assert_eq!(p.width(M), 2);
+    assert_eq!(p.widths(), BTreeMap::from([(M.to_owned(), 2)]));
     assert_eq!(p.held_until(M, now), Some(now + BACKOFF_BASE / 2));
     assert_eq!(p.held_until(M, now + BACKOFF_BASE), None);
     assert_eq!(p.width("other"), 8, "another model's lane is its own");

@@ -17,6 +17,8 @@ struct Provider {
     once: AtomicBool,
     active: std::sync::Mutex<HashMap<String, usize>>,
     peak: AtomicUsize,
+    /// The most requests in flight at once, over every model.
+    peak_all: AtomicUsize,
     busy: AtomicUsize,
     refusals: AtomicUsize,
 }
@@ -34,6 +36,7 @@ impl Provider {
             once: AtomicBool::new(false),
             active: std::sync::Mutex::default(),
             peak: AtomicUsize::new(0),
+            peak_all: AtomicUsize::new(0),
             busy: AtomicUsize::new(0),
             refusals: AtomicUsize::new(0),
         }
@@ -66,7 +69,8 @@ impl AgentBackend for Provider {
             });
         }
         self.peak.fetch_max(now, Ordering::SeqCst);
-        self.busy.fetch_add(1, Ordering::SeqCst);
+        let all = self.busy.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak_all.fetch_max(all, Ordering::SeqCst);
         tokio::time::sleep(self.work).await;
         self.busy.fetch_sub(1, Ordering::SeqCst);
         self.enter(&model, -1);
@@ -288,4 +292,16 @@ async fn a_stop_during_a_wait_ends_the_batch_at_once() {
     .await;
     assert!(matches!(batch, Batch::Stopped(ref s) if s.iter().all(Option::is_none)));
     assert!(began.elapsed() < Duration::from_secs(6));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_ceiling_holds_over_every_model_together() {
+    let provider = Arc::new(Provider::models(&[("a", 99), ("b", 99)]));
+    let requests = (0..3)
+        .map(|i| req(format!("a{i}"), Some("a")))
+        .chain((0..3).map(|i| req(format!("b{i}"), Some("b"))))
+        .collect();
+    let (batch, _) = paced(&provider, requests, &mut pace(2), std::future::pending()).await;
+    assert!(complete(batch).iter().all(Result::is_ok));
+    assert_eq!(provider.peak_all.load(Ordering::SeqCst), 2);
 }
