@@ -1,7 +1,3 @@
-#![expect(
-    clippy::unwrap_used,
-    reason = "fixture failures must fail the owning test"
-)]
 //! `craft triage run --run` over a run whose state is of a format this craft does not read, through
 //! the real binary: the command reads the repository from that state before any step, so it
 //! refuses the run as an argument (exit 2) — nothing ran, nothing more is filed, the run is not
