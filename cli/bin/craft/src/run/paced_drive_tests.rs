@@ -95,7 +95,9 @@ async fn a_refusal_that_keeps_coming_at_one_stops_the_run_with_its_cause() {
 async fn a_task_refused_every_time_fails_past_its_free_asks_and_the_run_goes_on() {
     // One task the provider refuses whatever is in flight, beside tasks it takes: the refused one
     // is asked again for free a bounded number of times, then spends its attempts as any failure
-    // does; the run is never stopped on it.
+    // does. Each refusal still holds its lane and counts toward the pace's bound, but the tasks
+    // the provider takes end the refusals in a row, and alone in the later rounds it makes one
+    // refusal per attempt — six in all, short of eight: the run is never stopped on it.
     let mut bench = Bench::new(HostKind::Codex);
     bench.concurrency = 2;
     let fake = bench.fake(vec![
