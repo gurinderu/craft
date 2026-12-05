@@ -3,9 +3,11 @@
 //! its prompt on stdin (realm @nick/craft, nodes #499, #502). opencode has no read-only switch: a
 //! task is read-only by its agent's own permissions, which the caller chooses. The reply is the
 //! text of the last step ([`stream::read`]); its answer is the last ```` ```craft-answer ```` block
-//! in it, read as pi's is ([`crate::pi::answer::answer_of`]). The login and the default model are
-//! opencode's own.
+//! in it, read as pi's is ([`crate::pi::answer::answer_of`]). A run with no answer whose tool uses
+//! the agent's permissions refused is [`AgentError::Denied`], with whether any other went through,
+//! for its caller to judge. The login and the default model are opencode's own.
 
+mod denial;
 pub mod stream;
 
 use std::path::PathBuf;
@@ -96,9 +98,18 @@ impl AgentBackend for OpenCode {
             });
         }
         let Some(answer) = answer else {
-            return Err(AgentError::NoAnswer {
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-                stdout: read.text.trim().to_owned(),
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            let stdout = read.text.trim().to_owned();
+            return Err(if read.denials.is_empty() {
+                AgentError::NoAnswer { stderr, stdout }
+            } else {
+                AgentError::Denied {
+                    denials: read.denials,
+                    looked: read.looked > 0,
+                    cwd: request.cwd.clone(),
+                    stderr,
+                    stdout,
+                }
             });
         };
         Ok(AgentReply {
@@ -106,7 +117,7 @@ impl AgentBackend for OpenCode {
             text: Some(read.text),
             usage: read.usage,
             cost_usd: read.cost_usd,
-            denials: Vec::new(),
+            denials: read.denials.iter().map(stream::Denial::described).collect(),
             identity: None,
         })
     }

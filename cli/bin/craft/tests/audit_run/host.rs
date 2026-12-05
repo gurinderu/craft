@@ -71,7 +71,12 @@ if (mode === 'hang') {
   }
   const answer = JSON.stringify(value);
   if (codex) fs.writeFileSync(args[args.indexOf('-o') + 1], answer);
-  else if (opencode) console.log(JSON.stringify({type: 'text', part: {id: 'p', text: '```craft-answer\n' + answer + '\n```'}}));
+  else if (opencode) {
+    // `REFUSE`: a read outside the repository the host refused before the answer.
+    if (process.env.REFUSE) console.log(JSON.stringify({type: 'tool_use', part: {tool: 'read',
+      state: {status: 'error', input: {path: '/elsewhere/x'}, error: 'Permission denied: external_directory'}}}));
+    console.log(JSON.stringify({type: 'text', part: {id: 'p', text: '```craft-answer\n' + answer + '\n```'}}));
+  }
   else console.log('```craft-answer\n' + answer + '\n```');
 }
 "#;
