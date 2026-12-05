@@ -21,6 +21,7 @@ mod run;
 mod runs;
 mod scratch;
 mod settle;
+mod shell;
 mod steps;
 mod triage;
 mod unfinished;

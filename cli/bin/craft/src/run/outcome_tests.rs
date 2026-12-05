@@ -4,7 +4,7 @@ use super::*;
 use crate::run::HostKind;
 use crate::run::models::thinking_table;
 
-fn host(kind: HostKind) -> Host {
+pub(super) fn host(kind: HostKind) -> Host {
     Host {
         kind,
         models: std::iter::empty().collect(),

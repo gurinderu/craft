@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use craft_agent::codex::Codex;
 use craft_agent::opencode::OpenCode;
+use craft_agent::opencode::stream::said_once;
 use craft_agent::pi::Pi;
 use craft_agent::{AgentBackend, AgentError, AgentRequest};
 use serde_json::json;
@@ -223,6 +224,89 @@ async fn opencode_error_events_are_its_words_and_no_block_is_no_answer() {
         .unwrap_err();
     assert!(
         matches!(&err, AgentError::NoAnswer { stderr, stdout } if stderr == "hm" && stdout == "all done"),
+        "{err:?}"
+    );
+}
+
+/// A run whose tool uses opencode refused: the observed 2.4.3 stream (realm @nick/craft, node #857).
+const DENIED_RUN: &str = include_str!("../src/opencode/fixtures/denied-2.4.3.jsonl");
+
+#[tokio::test]
+async fn opencode_refusing_the_tool_uses_of_a_run_with_no_answer_is_a_denial_not_no_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("denied.jsonl"), DENIED_RUN).unwrap();
+    // Printed twice: a refusal met again is named once.
+    let file = dir.path().join("denied.jsonl");
+    let body = format!("cat > /dev/null; cat '{0}' '{0}'", file.display());
+    let err = opencode(script(dir.path(), "opencode", &body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AgentError::Denied { denials, looked: true, cwd, stdout, .. }
+            if denials.len() == 4 && said_once(denials) == [
+            "external_directory for /work/outside/note.txt",
+            "external_directory for /home/user/.craft/runs/cli/1796230324-816816/tasks/dimension-1-rust-contracts.md",
+        ] && cwd == dir.path() && stdout.starts_with("Neither file could be read.")),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "gave no answer; the host denied external_directory for /work/outside/note.txt; external_directory for /home/user/.craft/runs/cli/1796230324-816816/tasks/dimension-1-rust-contracts.md"
+    );
+}
+
+/// A run with no answer whose other tool uses went through says so beside its refusals: its
+/// caller judges whether the refusal kept it from looking (realm @nick/craft, node #857).
+#[tokio::test]
+async fn opencode_refusing_one_tool_use_of_a_run_that_looked_elsewhere_says_it_looked() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat > /dev/null
+printf '%s\n' '{"type":"step_start","part":{}}'
+printf '%s\n' '{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"path":"/repo/a.rs"}}}}'
+printf '%s\n' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/x"},"error":"Permission denied: external_directory"}}}'
+printf '%s\n' '{"type":"text","part":{"id":"a","text":"Out of turns."}}'
+echo 'warn: slow' >&2"#;
+    let err = opencode(script(dir.path(), "opencode", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AgentError::Denied { denials, looked: true, stderr, stdout, .. }
+            if said_once(denials) == ["external_directory for /x"]
+                && stderr == "warn: slow" && stdout == "Out of turns."),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn opencode_answering_despite_a_refused_tool_use_keeps_its_answer_and_lists_the_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat > /dev/null
+printf '%s\n' '{"type":"step_start","part":{}}'
+printf '%s\n' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/x"},"error":"Permission denied: external_directory"}}}'
+printf '%s\n' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/x"},"error":"Permission denied: external_directory"}}}'
+printf '%s\n' '{"type":"text","part":{"id":"a","text":"```craft-answer\n{\"a\": \"z\"}\n```"}}'"#;
+    let reply = opencode(script(dir.path(), "opencode", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap();
+    assert_eq!(reply.structured, Some(json!({"a": "z"})));
+    assert_eq!(reply.denials, ["read(/x)", "read(/x)"]);
+}
+
+#[tokio::test]
+async fn opencode_refusing_a_tool_use_of_a_failed_run_is_still_its_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat > /dev/null
+printf '%s\n' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/x"},"error":"Permission denied: external_directory"}}}'
+echo '{"type":"error","error":{"message":"You have hit your usage limit, resets 5pm"}}'"#;
+    let err = opencode(script(dir.path(), "opencode", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AgentError::Quit { stdout, .. } if stdout.contains("usage limit")),
         "{err:?}"
     );
 }
