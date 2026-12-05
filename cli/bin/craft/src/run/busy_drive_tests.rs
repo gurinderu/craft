@@ -183,6 +183,10 @@ impl Protocol for Locked<'_> {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "a step another holds the run from fails the test where it is asked"
+    )]
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
         let w = store_of(self.store);
         submitting(run, said.resume, (Kind::Triage, &w), || -> Result<Value> {
