@@ -36,13 +36,19 @@ fn asked(args: &Args, kind: TriageKind, a: craft_review::memory::Ask) -> Ask {
 }
 
 /// The memory once the recall is in: the launcher's records merged with what it recalled for the
-/// kept findings' files; none asked when no finding names a file.
+/// kept findings' files; none asked when no finding names a file, or when the launcher recalled
+/// itself (`--no-recall`), its records alone then applying.
 fn recalled(
     args: &Args,
     answers: &dyn Answers,
     kept: &[Sifted],
 ) -> Result<Ready<Memory>, TriageError> {
     let mut memory = Memory::open(args.prior_decisions.clone());
+    if args.no_recall {
+        return Ok(Ready::Got(
+            memory.recalling(false, args.recall_degraded.as_deref()),
+        ));
+    }
     let paths = recall_paths(kept);
     if paths.is_empty() {
         memory.not_recalled(NOT_RECALLED);
@@ -116,3 +122,7 @@ pub(crate) fn sift(
         settled,
     }))
 }
+
+#[cfg(test)]
+#[path = "sift_tests.rs"]
+mod tests;

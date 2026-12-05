@@ -13,9 +13,12 @@ mod location;
 pub use gathered::Gathered;
 pub use location::location_parts;
 
-/// The engines a report's source may name; anything else reads as `report`.
-pub const REPORT_SOURCES: [&str; 5] = [
+/// The engines a report's source may name; anything else reads as `report`. `rust-audit` is the
+/// retired Rust audit, kept for one release so its reports and the ledgers triaged from them keep
+/// their stable ids.
+pub const REPORT_SOURCES: [&str; 6] = [
     "review",
+    "audit",
     "adversarial-review",
     "rust-audit",
     "rust-reviewer",

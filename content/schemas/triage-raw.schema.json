@@ -8,7 +8,7 @@
   "properties": {
     "source": {
       "type": "string",
-      "description": "review | adversarial-review | rust-audit | rust-reviewer | nix-review | report | github-pr"
+      "description": "review | audit | adversarial-review | rust-audit | rust-reviewer | nix-review | report | github-pr"
     },
     "findings": {
       "type": "array",
