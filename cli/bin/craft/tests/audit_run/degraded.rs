@@ -48,6 +48,36 @@ fn a_task_on_the_bare_prompt_is_said_in_the_answer_and_kept_in_the_state() {
     assert_eq!(result(&out)["exit_code"], 0);
 }
 
+/// An answer given though opencode refused one of its reads stands, and the answer says that task
+/// ran weaker than asked, the refusal named; with nothing refused it says nothing of the kind
+/// (realm @nick/craft, node #857).
+#[test]
+fn an_answer_despite_a_refused_read_is_said_degraded_and_one_without_is_not() {
+    for refuse in [true, false] {
+        let b = Bench::new();
+        let mut command = b.command("opencode", "ok");
+        if refuse {
+            command.env("REFUSE", "1");
+        }
+        let out = command
+            .arg("--cwd")
+            .arg(b.path("repo"))
+            .arg("--run-dir")
+            .arg(b.path("run"))
+            .output()
+            .unwrap();
+        b.expect(&out, 0);
+        let said = stdout(&out);
+        let refused = "OpenCode refused read(/elsewhere/x) to ";
+        assert_eq!(said.contains(refused), refuse, "{said}");
+        assert_eq!(
+            said.contains("Part of the audit ran weaker than asked:"),
+            refuse,
+            "{said}"
+        );
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_round_a_signal_cut_short_keeps_its_note_for_the_resume_to_say() {
