@@ -153,6 +153,54 @@ mod corrupt_rejoin_test {
         assert!(retry.out.iter().any(|line| line.contains("already filed")));
         assert!(retry.err.iter().any(|line| line.contains("01-bad.json")));
     }
+
+    /// A record found filed under its own identity once the lock was had is said found, filed
+    /// already, as the check before the lock says it — never as written now.
+    #[test]
+    fn a_record_found_under_its_identity_at_the_lock_is_said_found() {
+        let mut said = Said::default();
+        let file = Path::new("/store/r.json");
+        assert!(matches!(
+            said_unfiled(Stand::Found, file, &mut said),
+            Some(Ok(()))
+        ));
+        assert!(said.found && !said.held, "{said:?}");
+        assert_eq!(said.out, ["already filed /store/r.json"]);
+        let mut filed = Said::default();
+        assert!(said_unfiled(Stand::Filed, file, &mut filed).is_none());
+        assert_eq!(filed, Said::default());
+    }
+
+    /// The check before the lock says found for a record its identity or its proof names filed,
+    /// and a record filed now is not.
+    #[test]
+    fn a_finalize_says_found_only_for_a_record_filed_already() {
+        let d = tempfile::tempdir().unwrap();
+        let w = Writing {
+            store: d.path().into(),
+            project: "/p".into(),
+            workdir: d.path().into(),
+            session: String::new(),
+            git_id: GitId::default(),
+            observe: false,
+            craft_commit: None,
+            now: 0,
+        };
+        let asked = |retry| Asked {
+            retry,
+            ..Asked::default()
+        };
+        let named = Obj::new().with(crate::identity::FIELD, Js::str("run#unfinished-1"));
+        let plain = Obj::new().with("verdict", Js::str("Approve"));
+        for raw in [&named, &plain] {
+            let mut first = Said::default();
+            finalize(raw, &w, asked(false), &mut first).unwrap();
+            assert!(!first.found, "{first:?}");
+            let mut again = Said::default();
+            finalize(raw, &w, asked(true), &mut again).unwrap();
+            assert!(again.found, "{again:?}");
+        }
+    }
 }
 
 /// What a finalize asks beyond the record.
@@ -180,6 +228,9 @@ pub struct Said {
     pub err: Vec<String>,
     /// Nothing was filed: the store held the record `Asked::unless` names.
     pub held: bool,
+    /// Nothing was filed: the record was found filed already, by the identity it carries or by
+    /// its proof, before the lock or under it.
+    pub found: bool,
     /// The intent a record waits in, retained over a conflicting detail, and the words of that
     /// conflict, its remedy among them — `Asked::unless`'s when `held`, else this finalize's own,
     /// refused.
@@ -223,6 +274,11 @@ pub fn finalize(
 fn said_unfiled(stand: Stand, file: &Path, said: &mut Said) -> Option<Result<(), StoreError>> {
     match stand {
         Stand::Filed => None,
+        Stand::Found => {
+            said.found = true;
+            said.out.push(format!("already filed {}", file.display()));
+            Some(Ok(()))
+        }
         Stand::Held => {
             said.held = true;
             said.out.push(format!("already filed {}", file.display()));
@@ -373,12 +429,15 @@ fn already_filed(raw: &Obj, at: ProofAt<'_>, asked: Asked<'_>, said: &mut Said) 
     if let Some(file) = crate::identity::of(raw).and_then(|id| crate::identity::filed(at.store, id))
     {
         said.out.push(format!("already filed {}", file.display()));
+        said.found = true;
         return true;
     }
-    say_proven(raw, at, asked.retry, said)
+    let proven = say_proven(raw, at, asked.retry, said)
         || asked
             .first
-            .is_some_and(|first| say_proven(first, at, asked.retry, said))
+            .is_some_and(|first| say_proven(first, at, asked.retry, said));
+    said.found |= proven;
+    proven
 }
 
 fn say_proven(raw: &Obj, at: ProofAt<'_>, retry: bool, said: &mut Said) -> bool {

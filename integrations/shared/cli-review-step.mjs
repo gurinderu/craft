@@ -77,14 +77,22 @@ export function commandOutput(got) {
   if (refused)
     return { error: `the harness's permission check refused the command, not craft: ${refused.command || 'it quoted none'}`, harness: refused.command }
   if (!isObject(got) || typeof got['stdout'] !== 'string') return { error: unread(got) }
-  if (got['exitCode'] !== 0)
-    return {
-      error: `the command exited ${String(got['exitCode'])}: ${String(got['stderr'] ?? '')
-        .trim()
-        .slice(0, 400)}`,
-    }
+  if (got['exitCode'] !== 0) {
+    const stderr = String(got['stderr'] ?? '').trim()
+    return { error: `${tooOld(stderr)}the command exited ${String(got['exitCode'])}: ${stderr.slice(0, 400)}` }
+  }
   return { stdout: got['stdout'] }
 }
+
+/**
+ * What a binary too old for this engine says on a failed command: one that does not know `--engine-args`, the flag
+ * every engine hands its arguments on by — a craftBin built before it, or another version than the engine's; '' else.
+ * @param {string} stderr @returns {string}
+ */
+const tooOld = stderr =>
+  /unexpected argument '--engine-args'/.test(stderr)
+    ? "the craft binary is older than this engine: it does not know --engine-args, by which the engine hands it its arguments — pass craftBin=<a binary of this engine's version>, or no craftBin to get the released one; "
+    : ''
 
 /**
  * Why an answer carries no command output: a paged step whose pages could not all be read
@@ -94,24 +102,6 @@ const unread = got => (isObject(got) && typeof got['cut'] === 'string' ? `${UNRE
 
 /** Why a paged step's answer carries no output: its pages could not all be read (integrations/shared/cli-review-paged.mjs). */
 export const UNREAD_WHOLE = "the command's output could not be read whole"
-
-/** The exit of a `craft` command that refused an argument before any work, as clap's own usage errors exit (main.rs). */
-const ARGUMENT_REFUSED = 2
-
-/**
- * Why the binary refused an argument it was given — the command ran and exited 2, its reason on stderr — said as the
- * driver says its own refused arguments; null for any other outcome, a harness refusal included (realm @nick/craft,
- * node #523).
- * @param {unknown} got @param {string} [engine]  the engine whose start refused it, as its answers name it @returns {string | null}
- */
-export function argumentRefused(got, engine = 'review') {
-  if (!isObject(got) || got['exitCode'] !== ARGUMENT_REFUSED || harnessRefusal(got)) return null
-  const why = String(got['stderr'] ?? '')
-    .trim()
-    .replace(/^craft: /, '')
-    .slice(0, 600)
-  return why ? `${engine}: ${why}. Nothing ran.` : null
-}
 
 /**
  * The lines the binary asks the driver to log beside a step it printed (`hostLog`: a fallback that made the run only

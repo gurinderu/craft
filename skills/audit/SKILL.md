@@ -12,7 +12,10 @@ profile the review would (Rust, Nix, SQL, or the general lenses for any other la
 each profile's files into batches of whole files, runs the mechanical gate once over them, and
 runs each lens that judges code as it stands over each batch. Every finding at Medium and above is verified before it counts; Low and
 Info are held apart, unverified. Severity is held by the finding's harm alone — there is no
-"outside the diff" here: every finding is about the code as it is.
+"outside the diff" here: every finding is about the code as it is. So a broken form rule the
+repository writes down (file or function size, layout, naming, style) is at most Medium in an
+audit: no change brought it, and alone it never blocks. Any other written rule is judged as the
+review judges it.
 
 ## The mechanical gate
 
@@ -141,7 +144,9 @@ workflow to copy it. Beside it, in the run directory:
 - `report.md` — the `## Verdict` block (with the gate's line when it is red or unknown), the
   `## Gate` section, the `## Dimensions` section (each dimension ran with its findings, not
   needed, or NOT RUN with why), the findings by severity, and per profile the lenses the audit did
-  not run.
+  not run. A finding a dimension or a lens placed on a file under none of the paths given stays,
+  marked "Outside the requested scope" with why it is there, and is judged as one inside them:
+  Medium and above verified, all counted in the verdict as usual.
 - `unread.txt` — the files left unread, one a line, present only when there are any.
 - `unverified.md` — the Low and Info findings no verifier checked.
 

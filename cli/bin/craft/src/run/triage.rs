@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::ValueEnum;
 use craft_review::cancel::Cancel;
 use craft_triage::step::StartOptions;
 use serde_json::Value;
@@ -53,14 +52,20 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        crate::triage::submit(&crate::triage::SubmitArgs {
-            run: run.to_owned(),
-            answers: None,
-            degraded: said.degraded.clone(),
-            limit: said.limit.clone(),
-            resume: said.resume,
-            abandoned: said.abandoned.clone(),
-            observed: None,
+        let refile = (
+            crate::unfinished::Kind::Triage,
+            &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
+        );
+        super::lock::submitting(run, said.resume, refile, || {
+            crate::triage::submit(&crate::triage::SubmitArgs {
+                run: run.to_owned(),
+                answers: None,
+                degraded: said.degraded.clone(),
+                limit: said.limit.clone(),
+                resume: said.resume,
+                abandoned: said.abandoned.clone(),
+                observed: None,
+            })
         })
     }
 
@@ -118,18 +123,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     // (realm @nick/craft, node #735)
     let stop = super::stopping();
     let p = prepared;
-    let backend = p
-        .host
-        .kind
-        .to_possible_value()
-        .map(|v| v.get_name().to_owned())
-        .unwrap_or_default();
-    let again = |dir: &str| {
-        format!(
-            "`craft triage run --backend {backend} --run '{}'`",
-            dir.replace('\'', r"'\''")
-        )
-    };
+    let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
     let proto = InProcess { start: p.start };
@@ -168,3 +162,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         code,
     )
 }
+
+#[cfg(test)]
+#[path = "triage_tests.rs"]
+mod tests;

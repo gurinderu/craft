@@ -59,12 +59,12 @@ fn stdout_of(command: &Path, args: &[&str], cwd: &Path) -> Result<String, String
             )
         })?;
     if !out.status.success() {
-        let said = String::from_utf8_lossy(&out.stderr);
+        // What opencode wrote reaches the run's answer and log: plain, one line.
+        let said = craft_review::plain::line(&String::from_utf8_lossy(&out.stderr));
         return Err(format!(
-            "`{} {}` failed: {}",
+            "`{} {}` failed: {said}",
             command.display(),
             args.join(" "),
-            said.trim()
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())

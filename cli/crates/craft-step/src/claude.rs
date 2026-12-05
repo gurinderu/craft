@@ -5,6 +5,7 @@
 //! ([`memo`]), so the driver keeps no policy of its own. The native host driver (`craft <kind>
 //! run`) plans for itself and never reads this.
 
+pub mod args;
 pub mod derive;
 pub mod lock;
 pub mod memo;

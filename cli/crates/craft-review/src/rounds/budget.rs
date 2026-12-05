@@ -79,19 +79,20 @@ impl Rounds {
     }
 }
 
-/// A lens dispatch as the report names it: `profile:lens`, then its slice when sliced.
+/// A lens dispatch as the report names it: `profile:lens`, each profile's of a check joined by `+`,
+/// then its slice when sliced.
 fn dispatch(t: &Task) -> Option<String> {
-    let TaskKind::Lens {
-        profile,
-        lens,
-        slice,
-        ..
-    } = &t.kind
-    else {
+    let TaskKind::Lens { slice, .. } = &t.kind else {
         return None;
     };
+    let (lens, profiles) = t.kind.lens_members()?;
+    let names = profiles
+        .iter()
+        .map(|p| format!("{p}:{lens}"))
+        .collect::<Vec<_>>()
+        .join("+");
     Some(match slice {
-        Some(s) => format!("{profile}:{lens} ({s})"),
-        None => format!("{profile}:{lens}"),
+        Some(s) => format!("{names} ({s})"),
+        None => names,
     })
 }

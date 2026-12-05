@@ -31,6 +31,14 @@ Pick your host. The `craft` binary the review runs is downloaded on first use in
 `curl` or `wget`); `~/.craft/current` links to the newest one run here, for running `craft` by hand (not on Windows). What
 else a host needs is said under it.
 
+Run by hand, `craft review|triage|audit run` has no plugin above the binary to read craft's agents and skills from. It
+takes Claude Code's installed copy of its own version when there is one; otherwise name the plugin with
+`--craft-root <dir>` (an installed plugin's directory or a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses
+the root its run saved unless named another; one no longer there is passed over for the one found as above, and
+the run notes it. Every run says on stderr which root it uses. The line a run prints to continue it — in its answer and its
+report (an audit's `finished.json` too) — names the command that last ran it, with the flags that shaped how its tasks ran
+(`--models`, `--thinking`, `--host-bin`, `--concurrency`), so it works copied as it is.
+
 ### Claude Code
 
 ```
@@ -207,7 +215,11 @@ verified) and crate decomposition. Three of them are given what `codebase-memory
 project when it answers, indexed as the review indexes it. A dimension that did not run — a tool it needs
 missing, an answer naming no evidence, an agent that died — is named NOT RUN in the report and holds a
 clean verdict at Warning until a continuation runs it; `--no-dimensions` runs none and the report names
-them skipped. Progress goes to
+them skipped. A finding resting only on a broken form rule the repository writes down (file or
+function size, layout, naming, style) is at most Medium — no change brought it — so alone it never
+blocks; any other written rule is judged as the review judges it. A finding placed on a file under
+none of the `--path`s stays in the report, marked outside the requested scope with why, and is
+judged as one inside them: Medium and above verified, all counted in the verdict as usual. Progress goes to
 stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
 findings left unjudged and unverified Low and Info findings. The command writes the report and
 its run record; it posts nothing. It exits 0 only when the audit read every file and judged

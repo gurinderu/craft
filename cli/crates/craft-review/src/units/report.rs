@@ -42,7 +42,7 @@ pub fn section(units: &Units) -> String {
     }
     let mut out = String::from("\n## Unit mode (unitScope)\n\n");
     for n in &units.notices {
-        out.push_str(&format!("⚠️ {n}\n"));
+        out.push_str(&format!("⚠️ {}\n", crate::plain::plain(n)));
     }
     for t in &units.tracks {
         out.push_str(&line(t));

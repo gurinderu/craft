@@ -3,9 +3,9 @@
 //! prompt — FAIL fails, FAIL-ONCE fails the first time, HANG outlives its deadline, LIMIT says the
 //! usage limit, MAX-RATE-TEXT says a sustained rate limit's words on stderr and MAX-RATE the host's
 //! error event for it on stdout (realm @nick/craft, node #715), NOLOGIN says no account is logged
-//! in, BLOCKED (Codex) answers that it could not look — and otherwise answer. With a `deaf` file in
-//! the log the script ignores SIGTERM from its first line and says so with `deaf-ready`, once its
-//! `call-` file is written.
+//! in, BLOCKED (Codex, opencode) answers that it could not look, PROSE (opencode) answers in prose
+//! alone — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from its
+//! first line and says so with `deaf-ready`, once its `call-` file is written.
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
@@ -54,6 +54,12 @@ struct Fake {
     slow_start: Option<std::cell::Cell<bool>>,
     /// The start fails with this error once it returns.
     start_fails: Option<&'static str>,
+    /// The status fails with this error.
+    status_fails: Option<&'static str>,
+    /// What the status says, in place of a run standing in round 2.
+    status_says: Option<Value>,
+    /// What a resume prints, even of a broken binary.
+    refiled: Option<Value>,
 }
 
 impl Fake {
@@ -68,6 +74,9 @@ impl Fake {
             filed: RefCell::default(),
             slow_start: None,
             start_fails: None,
+            status_fails: None,
+            status_says: None,
+            refiled: None,
         }
     }
 
@@ -127,6 +136,10 @@ impl Protocol for Fake {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+        if let Some(step) = self.refiled.as_ref().filter(|_| said.resume) {
+            self.submits.borrow_mut().push(said.clone());
+            return Ok(step.clone());
+        }
         if self.broken {
             bail!("the step could not be read");
         }
@@ -150,6 +163,12 @@ impl Protocol for Fake {
     }
 
     fn status(&self, _run: &Path) -> Result<Value> {
+        if let Some(why) = self.status_fails {
+            bail!("{why}");
+        }
+        if let Some(said) = &self.status_says {
+            return Ok(said.clone());
+        }
         Ok(json!({"done": false, "round": 2, "phase": "lenses", "filing": {"finished": null}}))
     }
 
@@ -195,7 +214,11 @@ const CODEX_ANSWER: &str = r#"if [ -n "$blocked" ]; then printf '{"answer":"","n
 const PI_READ: &str = r#"for a in "$@"; do msg="$a"; done; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); input=$(cat "$file")"#;
 const PI_ANSWER: &str = r#"printf 'Done.\n```craft-answer\n{"answer": "ok"}\n```\n'"#;
 const OPENCODE_READ: &str = r#"msg=$(cat); printf '%s' "$msg" > "$0.msg-$$"; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); input=$(cat "$file")"#;
-const OPENCODE_ANSWER: &str = r#"printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"text","part":{"id":"p","text":"Done.\n```craft-answer\n{\"answer\": \"ok\"}\n```"}}' '{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":5,"output":2}}}'"#;
+/// opencode's reply as `opencode run --format json` prints it: PROSE answers in prose with no
+/// answer block, BLOCKED with one that says it could not look (realm @nick/craft, node #858).
+const OPENCODE_ANSWER: &str = r#"case "$input" in *PROSE*) printf '%s\n' '{"type":"text","part":{"id":"p","text":"I ran nothing.\n\n2. paste both files here.\n\nThen I will carry out the brief."}}'; exit 0;; esac
+if [ -n "$blocked" ]; then printf '%s\n' '{"type":"text","part":{"id":"p","text":"```craft-answer\n{\"answer\": \"\", \"blocked\": {\"couldNotLook\": true, \"what\": \"cargo-audit not installed\"}}\n```"}}'; exit 0; fi
+printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"text","part":{"id":"p","text":"Done.\n```craft-answer\n{\"answer\": \"ok\"}\n```"}}' '{"type":"step_finish","part":{"cost":0.01,"tokens":{"input":5,"output":2}}}'"#;
 
 struct Bench {
     dir: tempfile::TempDir,
@@ -254,11 +277,11 @@ impl Bench {
         Fake::new(&self.path("run"), tasks)
     }
 
-    async fn drive(&self, fake: &impl Protocol) -> Answer {
+    async fn drive<P: Protocol>(&self, fake: &P) -> Answer {
         self.drive_from(fake, None).await
     }
 
-    async fn drive_from(&self, fake: &impl Protocol, resume: Option<&Path>) -> Answer {
+    async fn drive_from<P: Protocol>(&self, fake: &P, resume: Option<&Path>) -> Answer {
         let models: ModelTable = [("opus".to_owned(), "big".to_owned())]
             .into_iter()
             .collect();
@@ -272,8 +295,10 @@ impl Bench {
             delegate: self.delegate.clone(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));
+        // The kind's own command, as each kind's run names it.
+        let name = <P::Life as super::protocol::Lifecycle>::NAME;
         let again = |run: &str| {
-            format!("this command again, `craft review run --backend codex --run '{run}'`")
+            format!("this command again, `craft {name} run --backend codex --run '{run}'`")
         };
         let round = RoundCtx {
             host: &host,
@@ -553,7 +578,7 @@ async fn an_answer_that_could_not_look_is_a_failed_task_with_its_reason() {
         "{events:?}"
     );
     assert!(
-        answer.text.contains("## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n- 1 task(s): `could not review: bwrap: Operation not permitted`"),
+        answer.text.contains("## What the agents said\n\nThe tasks that answered they could not look said:\n\n- 1 task(s): `bwrap: Operation not permitted`"),
         "{}",
         answer.text
     );
@@ -637,6 +662,15 @@ mod opencode;
 
 #[path = "start_stop_tests.rs"]
 mod start_stop;
+
+#[path = "unknown_drive_tests.rs"]
+mod unknown;
+
+#[path = "recovered_drive_tests.rs"]
+mod recovered;
+
+#[path = "refused_drive_tests.rs"]
+mod refused;
 
 #[path = "triage/recovery_tests.rs"]
 mod triage;

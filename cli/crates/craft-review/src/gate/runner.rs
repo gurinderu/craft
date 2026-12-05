@@ -79,6 +79,18 @@ impl Runner {
         self.run_within(cwd, program, args, Duration::MAX)
     }
 
+    /// Runs `program args` in `cwd` within what is left of the budget, the caller's `unset`
+    /// variables left out of its environment.
+    pub(crate) fn run_without(
+        &self,
+        cwd: &Path,
+        program: &str,
+        args: &[&str],
+        unset: &[&str],
+    ) -> Ran {
+        self.launch(cwd, program, args, Duration::MAX, unset)
+    }
+
     /// Runs `program args` in `cwd` within `cap` or what is left of the budget, whichever is less.
     pub(crate) fn run_within(
         &self,
@@ -86,6 +98,17 @@ impl Runner {
         program: &str,
         args: &[&str],
         cap: Duration,
+    ) -> Ran {
+        self.launch(cwd, program, args, cap, &[])
+    }
+
+    fn launch(
+        &self,
+        cwd: &Path,
+        program: &str,
+        args: &[&str],
+        cap: Duration,
+        unset: &[&str],
     ) -> Ran {
         if self.cancel.is_cancelled() {
             return Ran::Broken(STOPPED.into());
@@ -107,7 +130,7 @@ impl Runner {
         let child = std::fs::create_dir_all(&self.dir)
             .and_then(|()| Ok((File::create(&out)?, File::create(&err)?)))
             .map_err(|e| Spawn::Other(e.to_string()))
-            .and_then(|(o, e)| self.spawn(cwd, program, args, o, e));
+            .and_then(|(o, e)| self.spawn(cwd, program, args, unset, o, e));
         let child = match child {
             Ok(c) => c,
             Err(Spawn::Missing) => return Ran::Missing,
@@ -121,6 +144,7 @@ impl Runner {
         cwd: &Path,
         program: &str,
         args: &[&str],
+        unset: &[&str],
         out: File,
         err: File,
     ) -> Result<Child, Spawn> {
@@ -134,8 +158,12 @@ impl Runner {
         if let Some(p) = &self.path {
             cmd.env("PATH", p);
         }
+        for var in unset {
+            cmd.env_remove(var);
+        }
         // No terminal (realm @nick/craft, node #545): a tool that would ask on one (cargo fetching
-        // over ssh) fails at once. Its environment is the caller's: the reviewed project's own.
+        // over ssh) fails at once. Its environment is the caller's: the reviewed project's own,
+        // less what its runner names in `unset`.
         detached(&mut cmd);
         cmd.spawn().map_err(|e| {
             // A working directory that is gone fails the spawn as NotFound too: that is no

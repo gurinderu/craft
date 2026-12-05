@@ -97,7 +97,7 @@ for (const engine of RECORD_FILING_ENGINES) {
     )
     assert.ok(filed, `${engine}: the binary must be asked to file the record`)
     assert.equal(filed.kind, KIND[engine])
-    assert.equal(filed['cause'], 'start', 'a start that was lost')
+    assert.equal(filed['lost'], 'start', 'a start that was lost: the binary chooses its cause')
     assert.equal(filed['run'], undefined, 'no run directory was ever named')
     assert.equal(filed['craft-version'], manifest.version, `${engine}: records must carry the released version`)
     assert.equal(filed['record-root'], '/opt/plugin', 'stamped with the plugin root the fetch was found in')
@@ -244,10 +244,11 @@ test('the option each engine actually has lands in the prompt that uses it', asy
   // Named per engine because the word differs: adversarial-review called it `diffBase`, triage-findings has no
   // diff to base and takes `pr` instead. Naming the options is a page of work; not naming them is how
   // "undefined" reached a scout prompt.
-  // triage-findings hands its options to the craft binary's start, so it gets the binary first: its fetch answers.
+  // triage-findings hands its options to the craft binary's start in its arguments, so it gets the binary first: its
+  // fetch answers.
   const GOT_BINARY = { 'step:resolve': { exitCode: 0, stdout: 'root=/p\nbin=/b/craft\n', stderr: '' } }
   /** @type {[string, string, RegExp, Record<string, unknown>][]} */
-  const cases = [['triage-findings', 'pr=60', /--pr '60'/, GOT_BINARY]]
+  const cases = [['triage-findings', 'pr=60', /<<'CRAFT_ENGINE_ARGS'\n\{"pr":60\}\n/, GOT_BINARY]]
   for (const [engine, argString, expected, script] of cases) {
     const { calls } = await runEngine(engine, { args: argString, script })
     const prompts = calls.map(c => c.prompt).join('\n')

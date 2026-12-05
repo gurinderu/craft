@@ -35,10 +35,10 @@ export function harnessRefusal(got) {
 }
 
 /**
- * `command` quoted as it can be copied: a heredoc it opens (the start's, the only one a review command carries) has its
- * body named after the quote, never inside it. @param {string} command @returns {string}
+ * `command` quoted as it can be copied: a heredoc it opens (the engine's arguments, integrations/shared/cli-step-args.mjs)
+ * has its body named after the quote, never inside it. @param {string} command @returns {string}
  */
-const quotedCommand = command => (/<<'[^']+'$/.test(command) ? `\`${command}\` (the launcher's prior decisions on stdin)` : `\`${command}\``)
+const quotedCommand = command => (/<<'[^']+'$/.test(command) ? `\`${command}\` (the engine's arguments on stdin)` : `\`${command}\``)
 
 /**
  * Who refused `command` ('' when the refusal quoted none: `what` stands for it). @param {string} command

@@ -55,6 +55,8 @@ fn fake(b: &Bench, status: Option<Value>) -> Triage {
     }
 }
 
+#[path = "plain_tests.rs"]
+mod plain;
 #[path = "terminal_tests.rs"]
 mod terminal;
 

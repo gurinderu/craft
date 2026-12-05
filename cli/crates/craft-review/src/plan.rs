@@ -1,7 +1,8 @@
-//! The plan of a profile's review from its scout's answer, as `planFromScout` and
-//! `applyLightProfile` in `integrations/shared/review-plan.mjs` build it: rigor by size, the scout's picks, the
-//! required lenses, the rigor floors, the surface gate and the light pass, in that order.
-//! `content/parity/plan-cases.json` holds both ports to the same plans.
+//! The plan of a profile's review from its scout's answer: rigor by size, the scout's picks, the
+//! required lenses, the rigor floors, the surface gate, the light pass's cut, and the signal and data
+//! gates, in that order. A light plan is the full plan of the same change less the whole-diff lenses
+//! the change does not call for, never more (realm @nick/craft, node #880).
+//! `content/parity/plan-cases.json` holds the plans this crate makes.
 
 use craft_store::js::JsStr;
 use serde::{Deserialize, Serialize};
@@ -303,27 +304,34 @@ pub fn plan(input: PlanInput<'_>) -> Plan {
         push_missing(&mut plan.lenses, &l);
     }
     surface_gate(p, scout, contract, &mut plan);
-    if !input.metrics {
-        let metrics = p.flagged(|l| l.metrics);
-        let (dropped, kept) = plan.lenses.drain(..).partition(|l| metrics.contains(l));
-        plan.lenses = kept;
-        plan.metrics_dropped = dropped;
-    }
-    if input.light {
-        light(
-            (p, input.optional),
-            (scout, controllers),
-            (contract, input.profile_files),
-            &mut plan,
-        );
+    let unindexed = unindexed(p, input.metrics);
+    let (dropped, kept) = plan.lenses.drain(..).partition(|l| unindexed.contains(l));
+    plan.lenses = kept;
+    plan.metrics_dropped = dropped;
+    let light = input
+        .light
+        .then(|| light::Scope::of(p, (scout, controllers), (contract, input.profile_files)));
+    if let Some(scope) = &light {
+        light::trim(scope, &mut plan);
     }
     gate::signals(p, (input.signals, input.strict), &mut plan);
     gate::data(p, (input.profile_files, input.read_paths), &mut plan);
+    // What the plan holds in the end is not named skipped: the signal gate may put back a gated lens
+    // and the data rule an always one a light pass cut, each one the full plan runs too. Nothing it
+    // holds was skipped for the data: the data rule puts back only lenses that read it.
+    plan.light_skipped.retain(|l| !plan.lenses.contains(l));
     plan
 }
 
+/// Whether `own`, the files `p` was assigned, call for the `tests` lens: they change its production
+/// code, or any of them is a test ([`is_test_path`]) — beside docs, configuration or data too (realm
+/// @nick/craft, nodes #296, #881).
+fn calls_for_tests(p: &Profile, own: &[String]) -> bool {
+    production(p, own) || own.iter().any(|f| is_test_path(f))
+}
+
 /// The lenses the plan carries whatever the scout picked: the always set, `tests` on a change to
-/// production code, `reconciler` and `failure-windows` on controller code (the scout's pick or the
+/// production code or holding a test, `reconciler` and `failure-windows` on controller code (the scout's pick or the
 /// reviewer's profile's `controllers`), `sql-queries` on embedded SQL, `design`
 /// on new structure — the signal buys it though it is optional.
 fn required(
@@ -340,7 +348,7 @@ fn required(
     for l in &p.always_lenses {
         offer(l);
     }
-    if production(p, own) {
+    if calls_for_tests(p, own) {
         offer("tests");
     }
     if controllers {
@@ -392,54 +400,23 @@ fn surface_gate(p: &Profile, scout: Option<&Value>, forced: bool, plan: &mut Pla
     plan.surface_dropped = dropped;
 }
 
-/// The light pass: the diff-scoped lenses and those the diff calls for, one round.
-fn light(
-    (p, optional): (&Profile, &[String]),
-    (scout, controllers): (Option<&Value>, bool),
-    (contract, own): (bool, &[String]),
-    plan: &mut Plan,
-) {
-    let in_roster = |ls: &[&str]| -> Vec<String> {
-        ls.iter()
-            .filter(|l| p.offers(l))
-            .map(|l| (*l).to_owned())
-            .collect()
-    };
-    let mut forced = Vec::new();
-    if production(p, own) {
-        forced.extend(in_roster(&["tests", "intent"]));
-    }
-    if controllers {
-        forced.extend(in_roster(&["reconciler", "failure-windows"]));
-    } else if chose(scout, "failure-windows") {
-        // A failure window the scout saw outside a controller: a write pair, a retry, a resume.
-        forced.extend(in_roster(&["failure-windows"]));
-    }
-    if contract {
-        forced.extend(in_roster(&["compat"]));
-    }
-    let whole = p.flagged(|l| l.whole_diff);
-    let scoped = |l: &String| !whole.contains(l) || forced.contains(l);
-    let mut kept: Vec<String> = plan.lenses.iter().filter(|l| scoped(l)).cloned().collect();
-    if kept.is_empty() {
-        kept = blanket(p, optional)
-            .into_iter()
-            .filter(|l| scoped(l))
-            .collect();
-    }
-    let mut out = Vec::new();
-    for l in kept.iter().chain(&forced) {
-        push_missing(&mut out, l);
-    }
-    plan.light_skipped = plan.lenses.iter().filter(|l| !scoped(l)).cloned().collect();
-    plan.lenses = out;
-    plan.max_rounds = 1;
+/// The metrics-or-nothing lenses of `p` that cannot run without a code-metrics index: none when
+/// `metrics` says one covers the repository.
+pub(crate) fn unindexed(p: &Profile, metrics: bool) -> Vec<String> {
+    p.flagged(|l| l.metrics && !metrics)
 }
 
+#[cfg(test)]
+mod always_tests;
 mod gate;
 #[cfg(test)]
 mod gate_tests;
+mod light;
+#[cfg(test)]
+mod light_tests;
 #[cfg(test)]
 mod parity;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_lens_tests;
