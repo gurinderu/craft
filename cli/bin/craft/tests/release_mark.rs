@@ -105,8 +105,14 @@ fn craft(c: &Case, args: &[&str], stdin: &str) -> Output {
     child.wait_with_output().unwrap()
 }
 
-/// `craft review start` filing its record, with `--pr 41` when `pr`: the index line it filed.
+/// `craft review start` filing its record under this craft's version, with `--pr 41` when `pr`:
+/// the index line it filed.
 fn reviewed(c: &Case, pr: bool) -> Value {
+    reviewed_as(c, pr, env!("CARGO_PKG_VERSION"))
+}
+
+/// [`reviewed`], the record filed under craft `version`.
+fn reviewed_as(c: &Case, pr: bool, version: &str) -> Value {
     let (repo, run) = (c.repo.display().to_string(), c.run.display().to_string());
     let mut args = vec![
         "review",
@@ -114,7 +120,7 @@ fn reviewed(c: &Case, pr: bool) -> Value {
         "--no-recall",
         "--no-gate",
         "--record",
-        env!("CARGO_PKG_VERSION"),
+        version,
         "--cwd",
         &repo,
         "--run-dir",
@@ -161,7 +167,7 @@ fn a_release_please_prs_review_is_marked_and_offered_a_retro() {
     );
     let said = session_start(&c);
     assert!(
-        said.contains("a release's review (PR #41) among them") && said.contains("craft:retro"),
+        said.contains("a release's review (PR #41) finished") && said.contains("craft:retro"),
         "{said}"
     );
 }
@@ -186,4 +192,25 @@ fn a_review_with_no_pr_names_neither() {
         (None, None),
         "{line}"
     );
+}
+
+/// The release is reviewed by the craft installed before it, so its record is filed under the
+/// older version, and the session start that follows runs the release's own (realm @nick/craft,
+/// node #763): the release's review is offered across versions until a retro is filed after it.
+#[test]
+fn a_release_review_filed_by_the_craft_before_it_is_offered_by_the_next() {
+    let (_tmp, root) = root();
+    let c = case(&root, "release-please--branches--main", true);
+    let line = reviewed_as(&c, true, "0.0.1");
+    assert_eq!(
+        (&line["craftVersion"], &line["release"]),
+        (&json!("0.0.1"), &json!(true))
+    );
+    let said = session_start(&c);
+    assert!(said.contains("a release's review (PR #41)"), "{said}");
+
+    let done = craft(&c, &["runs", "retro-done"], "");
+    assert!(done.status.success(), "{done:?}");
+    std::fs::remove_file(c.home.join(".craft").join("retro-offered.json")).unwrap();
+    assert_eq!(session_start(&c), "", "the retro filed after it covers it");
 }

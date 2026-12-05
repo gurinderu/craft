@@ -4,7 +4,10 @@
 //! once a day per repository ([`super::retro_offered`]), so a retro, which spends tokens, is
 //! offered and never run unasked. Silenced by `CRAFT_RETRO_HOOK=0`, which craft's own task
 //! subprocesses carry. A finished review of a release-please release PR — its index line marked
-//! `release` — is an occasion of its own (realm @nick/craft, node #763).
+//! `release` — is an occasion of its own, read across craft versions: the release is reviewed by
+//! the craft installed before it, and the session start after the update runs the release's own
+//! (realm @nick/craft, node #763). The other occasions count the hook's own version alone, so an
+//! older engine's history is not mixed into the new one's (node #658).
 
 #[path = "retro_read.rs"]
 mod retro_read;
@@ -31,20 +34,20 @@ pub enum Why {
     Days(i64),
 }
 
-/// One review run of the version: its time and verdict, as the index spells them, whether it is
-/// marked a release's review and the pull request it names.
+/// One review run: its time and verdict, as the index spells them, and the pull request it names.
 #[derive(Debug, Clone, Default)]
 pub struct Row {
     pub ts: String,
     pub verdict: String,
-    pub release: bool,
     pub pr: Option<u64>,
 }
 
-/// The repository's review runs of the version since its last retro, oldest first.
+/// The repository's review runs since its last retro, oldest first: those of the version, and the
+/// release reviews of any version.
 #[derive(Debug, Default)]
 pub struct Since {
     pub runs: Vec<Row>,
+    pub releases: Vec<Row>,
     pub last_retro: Option<String>,
 }
 
@@ -69,17 +72,13 @@ fn day_of(ts: &str) -> Option<i64> {
 /// Whether, and why, `since` calls for a retro on day `today`.
 #[must_use]
 pub fn decide(since: &Since, today: i64) -> Option<Why> {
+    let release = since.releases.iter().rev().find(|r| finished(&r.verdict));
+    if let Some(r) = release {
+        return Some(Why::Release(r.pr));
+    }
     let n = since.runs.len();
     if n == 0 {
         return None;
-    }
-    let release = since
-        .runs
-        .iter()
-        .rev()
-        .find(|r| r.release && finished(&r.verdict));
-    if let Some(r) = release {
-        return Some(Why::Release(r.pr));
     }
     if n >= RUNS {
         return Some(Why::Runs);
@@ -97,20 +96,30 @@ pub fn decide(since: &Since, today: i64) -> Option<Why> {
 }
 
 fn text(n: usize, version: &str, since: &Since, why: Why) -> String {
-    let from = if since.last_retro.is_some() {
+    let retro = since.last_retro.is_some();
+    let from = if retro {
         "the last retro"
     } else {
         "the first of them"
     };
     let why = match why {
-        Why::Release(Some(pr)) => format!(", a release's review (PR #{pr}) among them"),
-        Why::Release(None) => ", a release's review among them".to_owned(),
-        Why::Runs => String::new(),
-        Why::Unclean => format!(", the last {UNCLEAN} without a clean verdict"),
-        Why::Days(d) => format!(", {d} days ago"),
+        Why::Release(pr) => {
+            let pr = pr.map(|n| format!(" (PR #{n})")).unwrap_or_default();
+            let since = if retro { " since the last retro" } else { "" };
+            format!("a release's review{pr} finished in this repository{since}")
+        }
+        Why::Runs => {
+            format!("{n} review run(s) of craft {version} in this repository since {from}")
+        }
+        Why::Unclean => format!(
+            "{n} review run(s) of craft {version} in this repository since {from}, the last {UNCLEAN} without a clean verdict"
+        ),
+        Why::Days(d) => format!(
+            "{n} review run(s) of craft {version} in this repository since {from}, {d} days ago"
+        ),
     };
     format!(
-        "craft: {n} review run(s) of craft {version} in this repository since {from}{why}. The craft:retro skill reads where their minutes and tokens went and what to change in the review profile; it spends tokens, so offer it to the user in one line and run it only if they agree. To silence this offer, set {SWITCH}=0."
+        "craft: {why}. The craft:retro skill reads where their minutes and tokens went and what to change in the review profile; it spends tokens, so offer it to the user in one line and run it only if they agree. To silence this offer, set {SWITCH}=0."
     )
 }
 

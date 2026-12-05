@@ -16,7 +16,6 @@ fn row(ts: &str, verdict: &str) -> Row {
 
 fn release(ts: &str, verdict: &str, pr: Option<u64>) -> Row {
     Row {
-        release: true,
         pr,
         ..row(ts, verdict)
     }
@@ -37,7 +36,7 @@ fn twenty_runs_or_three_unclean_in_a_row_call_for_a_retro() {
     let today = day("2026-11-02");
     let since = |runs| Since {
         runs,
-        last_retro: None,
+        ..Since::default()
     };
     assert_eq!(decide(&since(Vec::new()), today), None);
     assert_eq!(decide(&since(runs(19, "Warning")), today), None);
@@ -65,6 +64,7 @@ fn fourteen_days_call_for_one_only_over_five_runs_counted_from_the_last_retro() 
     let since = |n, last: Option<&str>| Since {
         runs: runs(n, "Warning"),
         last_retro: last.map(str::to_owned),
+        ..Since::default()
     };
     assert_eq!(
         decide(&since(5, None), day("2026-11-15")),
@@ -188,88 +188,129 @@ fn the_index_read_keeps_this_repositorys_own_reviews_after_its_retro_in_time_ord
 #[test]
 fn a_finished_release_review_calls_for_a_retro_alone_and_an_unfinished_one_does_not() {
     let today = day("2026-11-02");
-    let since = |runs| Since {
+    let with = |runs: Vec<Row>, releases: Vec<Row>| Since {
         runs,
+        releases,
         last_retro: None,
     };
-    let finished = vec![
-        row("2026-11-01T09-00-00Z", "Warning"),
-        release("2026-11-01T10-00-00Z", "Approve", Some(41)),
-    ];
+    let finished = vec![release("2026-11-01T10-00-00Z", "Approve", Some(41))];
     assert_eq!(
-        decide(&since(finished), today),
-        Some(Why::Release(Some(41)))
+        decide(&with(Vec::new(), finished), today),
+        Some(Why::Release(Some(41))),
+        "a release's review alone, though no run of this version is since"
     );
     let blocked = vec![release("2026-11-01T10-00-00Z", "Block", None)];
     assert_eq!(
-        decide(&since(blocked), today),
+        decide(&with(Vec::new(), blocked), today),
         Some(Why::Release(None)),
         "a Block is a finished review"
     );
-    for verdict in ["INCOMPLETE", ""] {
+    for verdict in ["INCOMPLETE", "Approve (incomplete)", ""] {
         let unfinished = vec![release("2026-11-01T10-00-00Z", verdict, Some(41))];
-        assert_eq!(decide(&since(unfinished), today), None, "{verdict:?}");
+        assert_eq!(
+            decide(&with(Vec::new(), unfinished), today),
+            None,
+            "{verdict:?}"
+        );
     }
-    let ordinary = vec![Row {
-        pr: Some(7),
-        ..row("2026-11-01T10-00-00Z", "Approve")
-    }];
+    let ordinary = vec![release("2026-11-01T10-00-00Z", "Approve", Some(7))];
     assert_eq!(
-        decide(&since(ordinary), today),
+        decide(&with(ordinary, Vec::new()), today),
         None,
         "a PR alone is no release"
     );
-    let mut twenty = runs(20, "Warning");
-    twenty[3] = release("2026-11-01T10-03-00Z", "Warning", Some(9));
+    let two = vec![
+        release("2026-11-01T09-00-00Z", "Approve", Some(40)),
+        release("2026-11-01T10-00-00Z", "Warning", Some(41)),
+        release("2026-11-01T11-00-00Z", "INCOMPLETE", Some(42)),
+    ];
     assert_eq!(
-        decide(&since(twenty), today),
-        Some(Why::Release(Some(9))),
-        "the release named before the count"
+        decide(&with(runs(20, "Warning"), two), today),
+        Some(Why::Release(Some(41))),
+        "the newest finished release, named before the count"
+    );
+}
+
+fn marked(ts: &str, version: &str, pr: serde_json::Value) -> serde_json::Value {
+    let mut r = review(ts, KEY, version);
+    r["pr"] = pr;
+    r["release"] = serde_json::json!(true);
+    r
+}
+
+#[test]
+fn the_index_read_takes_releases_of_any_version_since_the_retro_and_old_lines_as_before() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("runs");
+    let retro = serde_json::json!({"ts": "2026-11-01T10-30-00Z", "kind": "retro", "name": "retro", "project": KEY});
+    let mut odd = review("2026-11-01T12-00-00Z", KEY, V);
+    odd["release"] = serde_json::json!("true");
+    let mut other = marked("2026-11-01T13-00-00Z", "0.8.0", serde_json::json!(41));
+    other["project"] = serde_json::json!("/w/other");
+    index(
+        &store,
+        &[
+            marked("2026-11-01T10-00-00Z", "0.8.0", serde_json::json!(40)),
+            retro,
+            review("2026-11-01T11-00-00Z", KEY, V),
+            marked("2026-11-01T11-30-00Z", "0.8.0", serde_json::json!(41)),
+            odd,
+            other,
+        ],
+    );
+    let since = read(&store, KEY, V);
+    let ts = |rows: &[Row]| {
+        rows.iter()
+            .map(|r| (r.ts.clone(), r.pr))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ts(&since.releases),
+        [("2026-11-01T11-30-00Z".to_owned(), Some(41))],
+        "a release of the craft before, after the retro, of this repository; not one before it"
+    );
+    assert_eq!(
+        ts(&since.runs),
+        [
+            ("2026-11-01T11-00-00Z".to_owned(), None),
+            ("2026-11-01T12-00-00Z".to_owned(), None)
+        ],
+        "this version's runs alone, an old line and a mark that is no `true` read as no release"
     );
 }
 
 #[test]
-fn the_index_read_takes_the_mark_and_pr_and_reads_old_lines_as_before() {
+fn the_index_read_takes_a_pr_number_only_whole_and_exact() {
     let home = tempfile::tempdir().unwrap();
     let store = home.path().join("runs");
-    let mut marked = review("2026-11-01T11-00-00Z", KEY, V);
-    marked["pr"] = serde_json::json!(41);
-    marked["release"] = serde_json::json!(true);
-    let mut odd = review("2026-11-01T12-00-00Z", KEY, V);
-    odd["pr"] = serde_json::json!("41");
-    odd["release"] = serde_json::json!("true");
-    let at = |ts: &str, pr: serde_json::Value| {
-        let mut r = review(ts, KEY, V);
-        r["pr"] = pr;
-        r
-    };
-    index(
-        &store,
-        &[
-            review("2026-11-01T10-00-00Z", KEY, V),
-            marked,
-            odd,
-            at("2026-11-01T13-00-00Z", serde_json::json!(41.5)),
-            at("2026-11-01T14-00-00Z", serde_json::json!(1e20)),
-            at("2026-11-01T15-00-00Z", serde_json::json!(0)),
-            at("2026-11-01T16-00-00Z", serde_json::json!(1)),
-        ],
-    );
-    let since = read(&store, KEY, V);
-    let got: Vec<(bool, Option<u64>)> = since.runs.iter().map(|r| (r.release, r.pr)).collect();
-    let none = (false, None);
+    let prs = [
+        serde_json::json!("41"),
+        serde_json::json!(41.5),
+        serde_json::json!(1_152_921_504_606_846_976_u64),
+        serde_json::json!(0),
+        serde_json::json!(-3),
+        serde_json::json!(1),
+        serde_json::json!(9_007_199_254_740_991_u64),
+    ];
+    let rows: Vec<serde_json::Value> = prs
+        .iter()
+        .enumerate()
+        .map(|(i, pr)| marked(&format!("2026-11-01T10-0{i}-00Z"), V, pr.clone()))
+        .collect();
+    index(&store, &rows);
+    let got: Vec<Option<u64>> = read(&store, KEY, V).releases.iter().map(|r| r.pr).collect();
     assert_eq!(
         got,
         [
-            none,
-            (true, Some(41)),
-            none,
-            none,
-            none,
-            none,
-            (false, Some(1))
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(1),
+            Some(9_007_199_254_740_991)
         ],
-        "an old line, a marked one, then odd numbers: a string, a fraction, past 2^53, 0, and 1"
+        "a string, a fraction, 2^60 (past 2^53), 0 and a negative are none"
     );
 }
 
@@ -277,14 +318,14 @@ fn the_index_read_takes_the_mark_and_pr_and_reads_old_lines_as_before() {
 fn the_offer_names_a_finished_release_review() {
     let home = tempfile::tempdir().unwrap();
     let store = home.path().join(".craft").join("runs");
-    let mut marked = review("2026-11-01T11-00-00Z", KEY, V);
-    marked["pr"] = serde_json::json!(41);
-    marked["release"] = serde_json::json!(true);
-    index(&store, &[marked]);
+    index(
+        &store,
+        &[marked("2026-11-01T11-00-00Z", V, serde_json::json!(41))],
+    );
     let said = offer(&ctx(home.path(), "2026-11-02T08:00:00Z", &[]), KEY, V).unwrap();
     assert!(
         said.starts_with(
-            "craft: 1 review run(s) of craft 0.9.0 in this repository since the first of them, a release's review (PR #41) among them."
+            "craft: a release's review (PR #41) finished in this repository. The craft:retro skill"
         ),
         "{said}"
     );
@@ -294,5 +335,41 @@ fn the_offer_names_a_finished_release_review() {
     assert_eq!(
         offer(&ctx(home.path(), "2026-11-02T08:00:00Z", &[]), KEY, V),
         None
+    );
+}
+
+#[test]
+fn the_offer_names_a_release_without_a_pr_and_since_the_last_retro() {
+    let since = Since {
+        last_retro: Some("2026-11-01T09-00-00Z".into()),
+        ..Since::default()
+    };
+    let said = text(0, V, &since, Why::Release(None));
+    assert!(
+        said.starts_with("craft: a release's review finished in this repository since the last retro. The craft:retro skill"),
+        "{said}"
+    );
+}
+
+/// The release is reviewed by the craft installed before it; the session start that follows runs
+/// the release's own version (realm @nick/craft, node #763).
+#[test]
+fn a_release_reviewed_under_the_version_before_is_offered_until_a_retro_after_it() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join(".craft").join("runs");
+    let mut rows = vec![marked(
+        "2026-11-01T11-00-00Z",
+        "0.8.0",
+        serde_json::json!(41),
+    )];
+    index(&store, &rows);
+    let said = offer(&ctx(home.path(), "2026-11-02T08:00:00Z", &[]), KEY, V).unwrap();
+    assert!(said.contains("a release's review (PR #41)"), "{said}");
+    rows.push(serde_json::json!({"ts": "2026-11-01T12-00-00Z", "kind": "retro", "name": "retro", "project": KEY}));
+    index(&store, &rows);
+    assert_eq!(
+        offer(&ctx(home.path(), "2026-11-03T08:00:00Z", &[]), KEY, V),
+        None,
+        "the retro filed after it covers it"
     );
 }
