@@ -39,11 +39,17 @@ impl Index {
 }
 
 impl Cbm {
-    /// The graph's project whose root is one of `roots`, read page by page.
+    /// The project whose root is one of `roots`, else craft's own (`own`) at whatever checkout a
+    /// review last moved it to, `~/.craft/worktrees` too (realm @nick/craft, node #640); paged.
     ///
     /// # Errors
-    /// When the graph does not answer, or its listing is cut before it ends with no match.
-    pub fn project_of(&self, roots: &[String]) -> Result<Option<String>, CbmError> {
+    /// When the graph does not answer, or its listing is cut before it ends with neither.
+    pub fn project_of(
+        &self,
+        roots: &[String],
+        own: Option<&str>,
+    ) -> Result<Option<String>, CbmError> {
+        let mut owned = None;
         let mut offset = 0;
         for _ in 0..PAGES {
             let args = json!({"limit": PAGE, "offset": offset});
@@ -53,17 +59,21 @@ impl Cbm {
             if let Some(name) = page.iter().find_map(|p| named(p, roots)) {
                 return Ok(Some(name));
             }
+            owned =
+                owned.or_else(|| own.filter(|o| page.iter().any(|p| text(p.get("name")) == *o)));
             if listed.get("has_more").and_then(Value::as_bool) != Some(true) {
-                return Ok(None);
+                return Ok(owned.map(str::to_owned));
             }
             if page.is_empty() {
                 break;
             }
             offset += page.len();
         }
-        Err(CbmError::Graph(format!(
-            "list_projects: the listing was cut after {offset} projects, none of them this repository"
-        )))
+        owned.map(|o| Some(o.to_owned())).ok_or_else(|| {
+            CbmError::Graph(format!(
+                "list_projects: the listing was cut after {offset} projects, none of them this repository"
+            ))
+        })
     }
 
     /// When `project` was indexed, the root it indexes and what it left out, refused unless its
