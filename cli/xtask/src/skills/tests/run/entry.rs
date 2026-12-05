@@ -60,14 +60,21 @@ fn a_host_whose_tools_cannot_be_read_fails_at_that_file() {
     let r = check(run, p, &[]);
     assert_eq!(r.code, FAILED);
     let got: Vec<&str> = r.err.lines().collect();
-    assert_eq!(got.len(), 2, "{}", r.err);
+    assert_eq!(got.len(), 4, "{}", r.err);
     assert!(
         got[0].starts_with("FAIL  integrations/pi/pi-extension.mjs :: cannot be read: "),
         "{}",
         r.err
     );
-    assert_eq!(
-        got[1],
-        "FAIL  integrations/pi/skills/craft/SKILL.md :: routes to the tool `craft_review`, which integrations/pi/pi-extension.mjs does not register"
-    );
+    for (line, tool) in got[1..]
+        .iter()
+        .zip(["craft_audit", "craft_review", "craft_triage"])
+    {
+        assert_eq!(
+            *line,
+            format!(
+                "FAIL  integrations/pi/skills/craft/SKILL.md :: routes to the tool `{tool}`, which integrations/pi/pi-extension.mjs does not register"
+            )
+        );
+    }
 }
