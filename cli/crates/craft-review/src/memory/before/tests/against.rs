@@ -86,3 +86,21 @@ fn the_rules_never_cover_it() {
     m.cover(&mut settled, &mut chain, &mut notes, (&answers, &[]));
     assert_eq!((settled.len(), m.set_aside.len()), (1, 0));
 }
+
+#[test]
+fn with_no_record_the_decisions_leave_the_findings_as_they_were() {
+    let mut m = Memory::default();
+    let (mut chain, mut notes) = (Chain::default(), Vec::new());
+    let mut refuted = finding("Low");
+    refuted["tier"] = json!("refuted");
+    let mut settled = vec![refuted, finding("Medium")];
+    let was = settled.clone();
+    m.apply(
+        std::path::Path::new("."),
+        &mut settled,
+        &mut chain,
+        &mut notes,
+        (None, &[]),
+    );
+    assert_eq!((settled, notes.len()), (was, 0));
+}

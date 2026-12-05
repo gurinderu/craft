@@ -63,3 +63,32 @@ fn past_the_character_budget_records_are_cut_too() {
     );
     assert!(!block.contains(&"x".repeat(601)), "{block}");
 }
+
+/// The block of `n` records over `src/a.rs`, the newest first.
+fn block_of(n: usize) -> String {
+    let records = (0..n)
+        .map(|i| {
+            let when = format!("2026-{:02}-{:02}", 1 + i / 28, 1 + i % 28);
+            rec(
+                &format!("d{i:02}"),
+                RecordKind::Decision,
+                "src/a.rs",
+                &when,
+                &["src/a.rs"],
+            )
+        })
+        .collect();
+    lens_block(&Slot { records }, "", "errors").unwrap()
+}
+
+#[test]
+fn up_to_twenty_cut_records_are_named_and_more_are_marked_as_more() {
+    let twenty = block_of(28);
+    assert!(twenty.contains("20 more record(s)"), "{twenty}");
+    assert!(twenty.contains(", d00\n"), "{twenty}");
+    assert!(!twenty.contains('…'), "{twenty}");
+    let more = block_of(29);
+    assert!(more.contains("21 more record(s)"), "{more}");
+    assert!(more.contains(", d01, …"), "{more}");
+    assert!(!more.contains("d00,") && !more.contains(", d00"), "{more}");
+}

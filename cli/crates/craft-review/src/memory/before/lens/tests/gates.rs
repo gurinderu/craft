@@ -86,6 +86,22 @@ fn each_gate_sends_the_finding_back_to_verification_saying_why() {
         context.contains("records no deferral — context only"),
         "{context}"
     );
+    let deferred = PriorDecision {
+        kind: RecordKind::Question,
+        deferred: true,
+        ..d.clone()
+    };
+    let held = back(
+        t.path(),
+        vec![deferred],
+        item(&d.id, &f, AT, true, ""),
+        vec![],
+        true,
+    );
+    assert_eq!(
+        held, "",
+        "a deferral the record holds stands like a decision"
+    );
 }
 
 #[test]
