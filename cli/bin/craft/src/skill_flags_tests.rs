@@ -25,19 +25,19 @@ fn run_flags(kind: &str) -> BTreeSet<String> {
 /// Every `--name` the text spells: two dashes not after a letter, a digit or a dash, then the name.
 fn named(text: &str) -> BTreeSet<String> {
     let b = text.as_bytes();
-    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'-';
+    let word = |c: &u8| c.is_ascii_alphanumeric() || *c == b'-';
     let mut found = BTreeSet::new();
-    let mut i = 0;
-    while let Some(at) = text[i..].find("--").map(|k| i + k) {
-        let mut end = at + 2;
-        while end < b.len() && word(b[end]) {
-            end += 1;
+    let mut at = 0;
+    while at + 2 < b.len() {
+        let opens = b[at] == b'-' && b[at + 1] == b'-' && b[at + 2].is_ascii_lowercase();
+        if !opens || (at > 0 && word(&b[at - 1])) {
+            at += 1;
+            continue;
         }
-        let starts = b.get(at + 2).is_some_and(u8::is_ascii_lowercase);
-        if (at == 0 || !word(b[at - 1])) && end > at + 2 && starts {
-            found.insert(text[at..end].trim_end_matches('-').to_owned());
-        }
-        i = end.max(at + 2);
+        let len = b[at..].iter().take_while(|c| word(c)).count();
+        let flag = String::from_utf8_lossy(&b[at..at + len]);
+        found.insert(flag.trim_end_matches('-').to_owned());
+        at += len;
     }
     found
 }
@@ -50,31 +50,51 @@ fn skill(name: &str) -> String {
     std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display()))
 }
 
-/// Each Codex skill, the kind its command runs, the flags it must name for an MCP store, and the flags it names that
-/// belong to another command, each with that command.
-const SKILLS: [(&str, &str, &[&str], &[(&str, &str)]); 3] = [
-    (
-        "codex-review",
-        "review",
-        &["--no-recall", "--prior-decisions", "--recall-degraded"],
-        &[
+/// A Codex skill and what its text must hold to.
+struct Skill {
+    name: &'static str,
+    /// The kind of run its command starts: `craft <kind> run`.
+    kind: &'static str,
+    /// The flags it must name for an MCP store.
+    memory: &'static [&'static str],
+    /// The flags it names that belong to another command, each with that command.
+    foreign: &'static [(&'static str, &'static str)],
+}
+
+const SKILLS: [Skill; 3] = [
+    Skill {
+        name: "codex-review",
+        kind: "review",
+        memory: &["--no-recall", "--prior-decisions", "--recall-degraded"],
+        foreign: &[
             ("--approve", "gh pr review"),
             ("--request-changes", "gh pr review"),
             ("--merges", "git rev-list"),
         ],
-    ),
-    ("codex-triage", "triage", &["--prior-decisions"], &[]),
-    (
-        "codex-audit",
-        "audit",
-        &["--no-recall", "--prior-decisions", "--recall-degraded"],
-        &[],
-    ),
+    },
+    Skill {
+        name: "codex-triage",
+        kind: "triage",
+        memory: &["--prior-decisions"],
+        foreign: &[],
+    },
+    Skill {
+        name: "codex-audit",
+        kind: "audit",
+        memory: &["--no-recall", "--prior-decisions", "--recall-degraded"],
+        foreign: &[],
+    },
 ];
 
 #[test]
 fn every_flag_a_codex_skill_names_is_one_its_run_takes() {
-    for (name, kind, _, foreign) in SKILLS {
+    for Skill {
+        name,
+        kind,
+        foreign,
+        ..
+    } in SKILLS
+    {
         let takes = run_flags(kind);
         let elsewhere: BTreeSet<&str> = foreign.iter().map(|(f, _)| *f).collect();
         let unknown: Vec<String> = named(&skill(name))
@@ -90,7 +110,10 @@ fn every_flag_a_codex_skill_names_is_one_its_run_takes() {
 
 #[test]
 fn each_codex_skill_names_the_memory_flags_its_run_takes_for_an_mcp_store() {
-    for (name, kind, memory, _) in SKILLS {
+    for Skill {
+        name, kind, memory, ..
+    } in SKILLS
+    {
         let text = skill(name);
         let said = named(&text);
         for flag in memory {
