@@ -12,16 +12,23 @@ pub const RECORD: &str = "record it with `craft init --write` and every point, C
                           keep (`craft init --propose` lists them)";
 
 /// What `craft init` finds for the repository whose roots (its top level, and its main checkout
-/// for a linked worktree) are `roots`: whether `tool` answers and which project indexes it.
+/// for a linked worktree) are `roots` and whose project of craft's own is `own`: whether `tool`
+/// answers and which project indexes it, one at a root before craft's own.
 #[must_use]
-pub fn probe(tool: &str, roots: &[String]) -> CodeGraph {
+pub fn probe(tool: &str, roots: &[String], own: Option<&str>) -> CodeGraph {
     let cbm = Cbm::new(tool);
-    let state = match cbm.project_of(roots) {
+    let state = match cbm.project_of(roots, own) {
         Err(why) => GraphState::Unavailable {
             note: why.to_string(),
         },
         Ok(None) => GraphState::Unindexed {
-            note: format!("no project indexes {}", roots.join(" or ")),
+            note: match own {
+                Some(own) => format!(
+                    "no project indexes {} nor is named {own}",
+                    roots.join(" or ")
+                ),
+                None => format!("no project indexes {}", roots.join(" or ")),
+            },
         },
         Ok(Some(project)) => GraphState::Indexed { project },
     };
@@ -57,8 +64,9 @@ pub fn answers(tool: &str) -> Result<(), super::CbmError> {
 #[must_use]
 pub fn look(tool: &str, cwd: &Path) -> (CodeGraph, String) {
     let roots = roots_of(cwd);
-    let graph = probe(tool, &roots);
-    let says = said(&graph);
+    let own = crate::consumers::craft_project(cwd).ok();
+    let graph = probe(tool, &roots, own.as_deref());
+    let says = said(&graph, own.as_deref());
     (graph, says)
 }
 
@@ -78,11 +86,18 @@ pub fn roots_of(cwd: &Path) -> Vec<String> {
     out
 }
 
-/// What `craft init` says of `g`, a line for the reviewer: a review indexes the checkout it reads
-/// itself, so a graph that indexes no project of the repository yet is asked too.
+/// What `craft init` says of `g`, a line for the reviewer, `own` naming craft's own project of the
+/// repository: a review indexes the checkout it reads itself, so a graph that indexes no project
+/// of the repository yet is asked too.
 #[must_use]
-pub fn said(g: &CodeGraph) -> String {
+pub fn said(g: &CodeGraph, own: Option<&str>) -> String {
     match &g.state {
+        GraphState::Indexed { project } if own == Some(project.as_str()) => format!(
+            "{} answers and indexes this repository as {project}, craft's own project, which a \
+             review moves to the checkout it reads and indexes before it adds its callers to the \
+             consumers list",
+            g.tool
+        ),
         GraphState::Indexed { project } => format!(
             "{} answers and indexes this repository as {project}, which a review leaves alone: it \
              indexes the checkout it reads under craft's own project and adds its callers to the \
