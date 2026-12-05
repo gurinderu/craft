@@ -68,7 +68,8 @@ pub(super) fn lenses_back(
         "critic follow-up: {} new finding(s) to verify",
         fresh.len()
     ));
-    if fresh.is_empty() {
+    // What its lenses set aside is judged before verification too (realm @nick/craft, node #874).
+    if fresh.is_empty() && run.memory.lens_aside.is_empty() {
         run.critic.stage = Stage::Done;
         return settle_memory(dir, run);
     }

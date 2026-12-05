@@ -10,6 +10,7 @@ use crate::git;
 
 mod pull;
 
+pub(in crate::memory) use pull::Merged;
 pub use pull::Pull;
 pub(crate) use pull::Repo;
 use pull::UNMERGED;

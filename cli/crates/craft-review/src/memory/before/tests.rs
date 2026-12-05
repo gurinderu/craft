@@ -8,6 +8,7 @@ use crate::memory::anchor::tests::repo::{at, commit};
 use crate::memory::{Memory, PriorDecision, RecordKind};
 use crate::rereview::Chain;
 
+mod against;
 mod digest;
 mod note;
 mod order;
