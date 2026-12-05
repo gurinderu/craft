@@ -58,7 +58,8 @@ pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Runn
             | Ending::Stopped(..)
             | Ending::Signalled(..)
             | Ending::Unrecorded(_)
-            | Ending::Busy(_) => None,
+            | Ending::Busy(_)
+            | Ending::NoRun(_) => None,
         };
         return cut_answer(&run, r, record);
     }

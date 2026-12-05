@@ -35,6 +35,8 @@ pub(crate) enum Ending {
     /// A step that never ran because another process held the run's lock ([`super::lock::Busy`]):
     /// why. Nothing was filed or marked.
     Busy(String),
+    /// A resume naming a directory that does not exist: why. There is no run to file or resume.
+    NoRun(String),
 }
 
 /// Where a stopping signal caught the run.
@@ -160,6 +162,7 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
         }
         // Its stop was filed by the recovery, what did not land noted: said as any stop is.
         Ending::Recovered(why, _filed) => stopped(&why, r, run),
+        Ending::NoRun(why) => stopped(&why, r, run),
     }
 }
 

@@ -100,3 +100,35 @@ fn an_audit_whose_lock_cannot_be_had_is_of_unknown_completion_and_files_nothing(
     }
     assert!(b.index().is_empty(), "{:?}", b.index());
 }
+
+#[test]
+fn an_audit_resume_naming_no_directory_is_refused_as_no_run() {
+    // The audit reads the run's state before its loop: a resume naming no directory is refused
+    // there, nothing run, recovered or filed.
+    let b = Bench::new();
+    let absent = b.path("absent");
+    let out = b
+        .command("codex", "ok")
+        .arg("--run")
+        .arg(&absent)
+        .output()
+        .unwrap();
+    b.expect(&out, 2);
+    let said = stdout(&out);
+    assert!(
+        said.starts_with(&format!(
+            "Audit refused: reading the audit state {}: ",
+            absent.join("state.json").display()
+        )) && said.contains(". Nothing ran."),
+        "{said}"
+    );
+    for unsaid in [
+        "Telemetry",
+        "completion could not be established",
+        "To resume it",
+    ] {
+        assert!(!said.contains(unsaid), "{unsaid}: {said}");
+    }
+    assert!(b.index().is_empty(), "{:?}", b.index());
+    assert!(!absent.exists(), "nothing made there");
+}

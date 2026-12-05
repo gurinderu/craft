@@ -665,6 +665,9 @@ mod audit;
 #[path = "busy_drive_tests.rs"]
 mod busy;
 
+#[path = "norun_drive_tests.rs"]
+mod norun;
+
 #[path = "exit_drive_tests.rs"]
 mod exit;
 

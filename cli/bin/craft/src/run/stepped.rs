@@ -15,6 +15,9 @@ use super::report::{said_section, text};
 
 const LOST: &str = "the step whose response was lost";
 
+/// What came of a resume naming no run: nothing to file a record of.
+pub(crate) const NO_RUN: &str = "No record was filed: there is no run to file one of.";
+
 /// What came of a run another process held: no record, no mark.
 pub(crate) const BUSY: &str =
     "No INCOMPLETE record was filed and the run was not marked: another process holds it.";
@@ -111,6 +114,10 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
             why,
             record: Some(BUSY.to_owned()),
         }),
+        Ending::NoRun(why) => Err(Short {
+            why,
+            record: Some(NO_RUN.to_owned()),
+        }),
         Ending::Refused(why, record) | Ending::Recovered(why, record) => Err(Short {
             why,
             record: Some(record),
@@ -143,7 +150,12 @@ pub(crate) fn incomplete<P: Protocol>(
     let why = &short.why;
     let none = short.record.as_deref().unwrap_or(none);
     let run = r.run.as_ref().map(|p| p.display().to_string());
-    let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
+    // A run never named has no resume to say.
+    let hint = r
+        .run
+        .as_deref()
+        .map(|run| format!("{}\n\n", d.hint(run)))
+        .unwrap_or_default();
     let mut name = P::Life::NAME.chars();
     let title: String = name
         .next()
@@ -152,7 +164,7 @@ pub(crate) fn incomplete<P: Protocol>(
     // Why is what the binary or a host said: the answer is plain line by line.
     Answer {
         text: craft_review::plain::block(&format!(
-            "{title} incomplete: {why}.\n\n{hint}\n\n{none}\n{}{}",
+            "{title} incomplete: {why}.\n\n{hint}{none}\n{}{}",
             said_section(&r.said, &r.blocked),
             r.lost.section()
         )),

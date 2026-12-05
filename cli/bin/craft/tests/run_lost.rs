@@ -182,3 +182,36 @@ fn a_review_whose_lock_cannot_be_had_is_of_unknown_completion_and_files_nothing(
     }
     assert!(records(&tmp.path().join("home")).is_empty());
 }
+
+#[test]
+fn a_review_resume_naming_no_directory_is_answered_no_such_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let host_bin = tmp.path().join("codex");
+    host(&host_bin, "save", "the stand-in host refuses every task");
+    let absent = tmp.path().join("absent");
+    let out = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(["review", "run", "--backend", "codex", "--run"])
+        .arg(&absent)
+        .arg("--host-bin")
+        .arg(&host_bin)
+        .env("HOME", tmp.path().join("home"))
+        .env("CRAFT_CODE_GRAPH", "")
+        .env_remove("CLAUDE_PLUGIN_ROOT")
+        .env_remove("CRAFT_ROOT")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(&format!(
+            "review could not resume: there is no run in {}, no such directory",
+            absent.display()
+        )),
+        "{said}"
+    );
+    for unsaid in ["Telemetry", "lost the run's last step"] {
+        assert!(!said.contains(unsaid), "{unsaid}: {said}");
+    }
+    assert!(records(&tmp.path().join("home")).is_empty());
+    assert!(!absent.exists(), "nothing made there");
+}
