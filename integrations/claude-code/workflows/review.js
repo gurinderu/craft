@@ -9,7 +9,7 @@ export const meta = {
     { title: 'Record', detail: 'only for a run the binary never finished (its step unreadable, the round backstop, a resume refused) or an argument its start refused: an INCOMPLETE record the binary files itself (`craft review unfinished`), into the run\'s checkpoints when it has a run directory', model: 'haiku' },
   ],
 }
-const CRAFT_VERSION = '0.62.0' // x-release-please-version
+const CRAFT_VERSION = '0.63.0' // x-release-please-version
 function shq(s){return`'${String(s??"").replace(/'/g,"'\\''")}'`}var shellWord=s=>/^[A-Za-z0-9_./+-][A-Za-z0-9_./~+-]*$/.test(s)?s:shq(s);function pluginScriptPrelude(craftRoot,version,repo,script,varName,accepts){let preamble=`${usablePredicate(repo)}${varName}=""
 ${varName}_WHY=""
 `,noteWhy=(label,why)=>`${varName}_WHY="\${${varName}_WHY}"${shq(label)}": ${why}; "
