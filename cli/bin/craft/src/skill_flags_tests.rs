@@ -138,18 +138,28 @@ fn named_reads_flags_and_leaves_dashes_inside_words() {
     );
 }
 
-/// Each place `text` spells `--pr` as a flag given a value: `--pr <…>`, `--pr 4…` or `--pr=…` (never `--pr-base`, nor
-/// the word in a sentence that says not to use it).
+/// Each place `text` spells `--pr` as a flag given a value — `--pr` then whitespace or `=`, whatever follows (`<n>`,
+/// `42`, `$PR`, `{number}`, a quoted value, a URL) — never `--pr-base`, nor the word in a sentence that says not to
+/// use it.
 fn pr_flags(text: &str) -> Vec<String> {
     let b = text.as_bytes();
     text.match_indices("--pr")
         .filter(|&(at, _)| {
-            let rest = &b[at + 4..];
-            let given = matches!(rest, [b'=', ..] | [b' ', b'<', ..])
-                || matches!(rest, [b' ', d, ..] if d.is_ascii_digit());
+            let given = b
+                .get(at + 4)
+                .is_some_and(|&c| c == b'=' || c.is_ascii_whitespace());
             given && (at == 0 || b[at - 1] != b'-')
         })
         .map(|(at, _)| String::from_utf8_lossy(&b[at..(at + 12).min(b.len())]).into_owned())
+        .collect()
+}
+
+/// The `gh api` commands `text` runs, each whole: a line continued by a trailing backslash joined to the next.
+fn gh_commands(text: &str) -> Vec<String> {
+    text.replace("\\\n", " ")
+        .lines()
+        .filter(|l| l.contains("gh api"))
+        .map(str::to_owned)
         .collect()
 }
 
@@ -168,8 +178,11 @@ fn codex_triage_offers_no_pr_flag_anywhere_and_says_why() {
 
 #[test]
 fn pr_flags_reads_a_given_pr_and_leaves_the_rest() {
-    let got = pr_flags("`--pr <number>`, --pr 42, --pr=42; never `--pr` here; --pr-base <sha>");
-    assert_eq!(got.len(), 3, "{got:?}");
+    let got = pr_flags(
+        "`--pr <number>`, --pr 42, --pr=42, --pr $PR, --pr {number}, --pr '42', --pr https://x/pull/1; \
+         never `--pr` here; --pr-base <sha>",
+    );
+    assert_eq!(got.len(), 7, "{got:?}");
 }
 
 /// The session's own fetch: GraphQL review threads, the resolved and outdated ones dropped, a thread with no comment
@@ -185,15 +198,19 @@ fn codex_triage_fetches_open_threads_by_graphql_and_the_session_sets_each_severi
         "select((.isResolved or .isOutdated) | not)",
         "(.comments.nodes[0] // empty) as $c",
         "(thread …\\(.id[-6:]))",
+        "if ($l | startswith(\"\\u0060\\u0060\\u0060\")) then {fenced: (.fenced | not), out: null}",
+        "elif .fenced or $l == \"\" then {fenced: .fenced, out: null}",
+        "// \"review thread\") as $t",
         "Then set each line's `severity` yourself",
     ] {
         assert!(flat.contains(pinned), "codex-triage: {pinned}");
     }
-    let rest = text
-        .lines()
-        .find(|l| l.contains("gh api") && l.contains("/comments"));
+    let rest: Vec<String> = gh_commands(&text)
+        .into_iter()
+        .filter(|c| c.contains("/pulls/") && c.contains("/comments"))
+        .collect();
     assert!(
-        rest.is_none(),
+        rest.is_empty(),
         "codex-triage runs the REST comments: {rest:?}"
     );
 }

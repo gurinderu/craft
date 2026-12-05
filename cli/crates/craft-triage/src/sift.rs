@@ -63,12 +63,16 @@ pub struct Collapsed {
 }
 
 /// Whether `b` says `a` again: the same review thread, or the same file, lines within the sure
-/// window when both carry one, and titles sharing most of their words.
+/// window when both carry one, and titles sharing most of their words — never two different
+/// review threads, each of which a reviewer opened on its own (realm @nick/craft, node #851).
 #[must_use]
 pub fn repeats_finding(a: &Sifted, b: &Sifted) -> bool {
-    let thread = a.finding.0.text_units("thread_id");
-    if !thread.is_empty() && thread == b.finding.0.text_units("thread_id") {
-        return true;
+    let (thread, other) = (
+        a.finding.0.text_units("thread_id"),
+        b.finding.0.text_units("thread_id"),
+    );
+    if !thread.is_empty() && !other.is_empty() {
+        return thread == other;
     }
     if a.file.is_empty() || a.file != b.file {
         return false;

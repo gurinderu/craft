@@ -76,8 +76,9 @@ a file-level thread), `title` and `detail` (the first comment's body). The title
 non-empty line outside a code fence (a `suggestion` block skipped), `review thread` when there is
 none, followed by the end of the thread's id — the triage tells findings apart by
 source, location and title, so two threads on one line stay two findings. A thread with no comment
-is skipped. The plan carries each finding's `thread_id`; a reply's `comment_id` is looked up in this
-file by that `thread_id`. Then set each
+is skipped. The plan's `ledger` keys each finding by `stable_id`, which ends with its title and so
+with that `(thread …<tail>)`: look the line up in this file by the tail to get its `thread_id` (to
+resolve it) and `comment_id` (to reply). Then set each
 line's `severity` yourself, by the rule the binary's PR gatherer gives its agent
 (`content/prompts/triage-gather-pr.md`): "severity = your best estimate
 (Critical|High|Medium|Low|Info)" — read from the comment, never left null: the triage's report
