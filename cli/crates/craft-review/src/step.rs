@@ -47,7 +47,7 @@ pub enum StepError {
     },
     #[error("{} holds a run already", .0.display())]
     RunExists(PathBuf),
-    #[error("{} holds files of another run", .0.display())]
+    #[error("{} holds files of another run: resume that run, or start this one in another directory", .0.display())]
     Leftovers(PathBuf),
     #[error("creating {}", path.display())]
     NoDir {

@@ -22,7 +22,9 @@ fn a_run_dir_with_leftover_tasks_or_answers_is_refused() {
             "{err}"
         );
         assert!(
-            err.to_string().ends_with("holds files of another run"),
+            err.to_string().ends_with(
+                "holds files of another run: resume that run, or start this one in another directory"
+            ),
             "{err}"
         );
         assert!(!out.path().join("run/state.json").exists());

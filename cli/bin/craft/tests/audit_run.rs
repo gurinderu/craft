@@ -3,6 +3,8 @@
 #[path = "audit_run/boundaries.rs"]
 mod boundaries;
 mod common;
+#[path = "audit_run/declined.rs"]
+mod declined;
 #[path = "audit_run/degraded.rs"]
 mod degraded;
 #[path = "audit_run/delegate.rs"]

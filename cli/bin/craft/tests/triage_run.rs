@@ -8,6 +8,8 @@ mod boundaries;
 #[path = "triage_run/busy.rs"]
 mod busy;
 mod common;
+#[path = "triage_run/declined.rs"]
+mod declined;
 #[path = "triage_run/delegate.rs"]
 mod delegate;
 #[path = "triage_run/events.rs"]

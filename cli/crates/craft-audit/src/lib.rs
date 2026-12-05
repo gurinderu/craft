@@ -61,7 +61,7 @@ pub enum AuditError {
         #[source]
         source: std::io::Error,
     },
-    #[error("{} holds an audit already", .0.display())]
+    #[error("{} holds an audit already: resume it with `--run`, or start this one in another directory", .0.display())]
     RunExists(std::path::PathBuf),
     #[error("the audit in {} is done: it left no file unread and no finding unjudged, and no record of it waits to be filed", .0.display())]
     Done(std::path::PathBuf),

@@ -83,21 +83,28 @@ fn a_submit_whose_state_could_not_be_saved_keeps_the_notes_for_the_next() {
 
 #[test]
 fn a_fresh_start_over_notes_a_host_kept_is_refused_and_leaves_them() {
-    let s = scratch(&FILES);
-    std::fs::create_dir_all(&s.run).unwrap();
-    noted::keep(&s.run, &[KEPT.to_owned()]).unwrap();
-    let opts = StartOptions {
-        dimensions: None,
-        cwd: s.repo.clone(),
-        run_dir: s.run.clone(),
-        args: args(None),
-        gate: None,
-    };
-    let refused = start(&opts, &Fake::default());
-    assert!(
-        matches!(&refused, Err(AuditError::RunExists(d)) if *d == s.run),
-        "{refused:?}"
-    );
-    assert!(!state::state_path(&s.run).exists());
-    assert_eq!(noted::kept(&s.run), [KEPT], "left as it was");
+    // Kept by a host that held the run, or set aside by one that did not.
+    for aside in [false, true] {
+        let s = scratch(&FILES);
+        std::fs::create_dir_all(&s.run).unwrap();
+        if aside {
+            noted::set_aside(&s.run, &[KEPT.to_owned()]).unwrap();
+        } else {
+            noted::keep(&s.run, &[KEPT.to_owned()]).unwrap();
+        }
+        let opts = StartOptions {
+            dimensions: None,
+            cwd: s.repo.clone(),
+            run_dir: s.run.clone(),
+            args: args(None),
+            gate: None,
+        };
+        let refused = start(&opts, &Fake::default());
+        assert!(
+            matches!(&refused, Err(AuditError::RunExists(d)) if *d == s.run),
+            "{aside}: {refused:?}"
+        );
+        assert!(!state::state_path(&s.run).exists());
+        assert!(noted::left(&s.run).is_some(), "{aside}: left as it was");
+    }
 }
