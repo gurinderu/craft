@@ -1,5 +1,5 @@
 //! What git shows of a record's intent, read with no model (realm @nick/craft, node #874): whether
-//! the pull request its `Links:` names is merged on the trunk and when, the release tags holding
+//! the pull request its `Links:` names is merged on the trunk and when, the tags holding
 //! that merge, and whether its scope changed since the merge or the decision date (nodes #676,
 //! #682). A lens checks a record's intent only against this line; one the history cannot show
 //! sets nothing aside.

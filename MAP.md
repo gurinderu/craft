@@ -460,7 +460,7 @@ decided by a rule judge — past their bounds (60 recalled paths, 100 records, 4
 recalled by directory and the records and pairs closest to the reviewed paths kept, by
 `cli/crates/craft-review/src/memory/bounds.rs` — and each lens handed the records over its slice as claims to check
 (`memory/slot.rs` and `slot/`: at most eight, closest first, each with what git shows of its intent — the pull request
-its `Links:` names merged or not, the release tags holding the merge, its scope since — read by `memory/history.rs`),
+its `Links:` names merged or not, the tags holding the merge, its scope since — read by `memory/history.rs`),
 answering what it set aside on a ground it checked (`setAside`, `content/schemas/set-aside.schema.json`) and what it
 raised against a record (`againstRecord`, never set aside by the memory: `memory/against.rs`); a set-aside stands
 before verification only where the record would set the finding aside without the lens, else it is verified, and an

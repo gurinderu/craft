@@ -25,9 +25,7 @@ pub(super) fn item(id: &str, f: &Value, at: &str, holds: bool, intent: &str) -> 
 pub(super) fn slot(d: &PriorDecision, known: bool) -> Slot {
     let history = History {
         known,
-        line:
-            "History: PR #5 merged 2026-05-02, in no release tag; scope unchanged since the merge"
-                .into(),
+        line: "History: PR #5 merged 2026-05-02, in no tag; scope unchanged since the merge".into(),
     };
     Slot {
         records: vec![SlotRecord {

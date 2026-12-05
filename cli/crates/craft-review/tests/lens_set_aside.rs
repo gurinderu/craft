@@ -14,7 +14,7 @@ fn a_merged_flag_still_off_in_no_tag_is_set_aside_on_its_checked_ground() {
     let (done, asked, prompt) = run(true);
     assert!(
         prompt.contains(
-            "History: PR #5 merged 2026-05-02, in no release tag; scope unchanged since the merge"
+            "History: PR #5 merged 2026-05-02, in no tag; scope unchanged since the merge"
         ),
         "{prompt}"
     );

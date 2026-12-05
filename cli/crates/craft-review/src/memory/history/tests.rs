@@ -85,20 +85,22 @@ fn a_merged_pull_request_in_no_tag_reads_as_merged_untagged_with_its_scope_uncha
         h,
         History {
             known: true,
-            line: "History: PR #5 merged 2026-05-02, in no release tag; scope unchanged since the merge".into()
+            line: "History: PR #5 merged 2026-05-02, in no tag; scope unchanged since the merge"
+                .into()
         }
     );
 }
 
 #[test]
-fn a_tagged_merge_names_the_first_release_tag_holding_it() {
+fn a_tagged_merge_names_the_first_tag_holding_it() {
     let (t, merge) = merged_repo();
-    at(t.path(), MERGED, &["tag", "v1.0.0", &merge]);
+    // Every tag is named as it is: a release need not be spelled `vX.Y.Z` (`opencode-v1.0.0`).
+    at(t.path(), MERGED, &["tag", "opencode-v1.0.0", &merge]);
     let h = history(t.path(), &linked("owner/repo", 5));
     assert!(h.known, "{h:?}");
     assert!(
         h.line
-            .contains("merged 2026-05-02, first in release tag v1.0.0 (held by v1.0.0)"),
+            .contains("merged 2026-05-02, first in tag opencode-v1.0.0 (held by opencode-v1.0.0)"),
         "{h:?}"
     );
 }
@@ -113,7 +115,7 @@ fn many_tags_are_counted_and_only_the_first_few_named() {
     let h = history(t.path(), &linked("owner/repo", 5));
     assert!(
         h.line
-            .contains("first in release tag v1 (4 tags hold it: v1, v2, v3 …)"),
+            .contains("first in tag v1 (4 tags hold it: v1, v2, v3 …)"),
         "{h:?}"
     );
 }
@@ -145,13 +147,13 @@ fn a_pull_request_of_this_repository_with_no_merge_on_the_trunk_is_known_unmerge
 
 #[test]
 fn up_to_three_tags_are_all_named_and_a_fourth_is_counted() {
-    assert_eq!(super::line::tagged(" \n"), "in no release tag");
+    assert_eq!(super::line::tagged(" \n"), "in no tag");
     assert_eq!(
         super::line::tagged("v1\nv2\nv3\n"),
-        "first in release tag v1 (held by v1, v2, v3)"
+        "first in tag v1 (held by v1, v2, v3)"
     );
     assert_eq!(
         super::line::tagged("v1\nv2\nv3\nv4"),
-        "first in release tag v1 (4 tags hold it: v1, v2, v3 …)"
+        "first in tag v1 (4 tags hold it: v1, v2, v3 …)"
     );
 }

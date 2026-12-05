@@ -3,10 +3,10 @@
 use crate::memory::PriorDecision;
 use crate::memory::apply::Scope;
 
-/// How many of the release tags holding a merge the line names.
+/// How many of the tags holding a merge the line names.
 const TAGS_NAMED: usize = 3;
 
-/// The release tags `listed` (one a line, oldest first), as the line says them.
+/// The tags `listed` (one a line, oldest first), as the line says them.
 pub(super) fn tagged(listed: &str) -> String {
     let tags: Vec<&str> = listed
         .lines()
@@ -14,9 +14,9 @@ pub(super) fn tagged(listed: &str) -> String {
         .filter(|t| !t.is_empty())
         .collect();
     match tags.as_slice() {
-        [] => "in no release tag".into(),
+        [] => "in no tag".into(),
         [first, ..] if tags.len() > TAGS_NAMED => format!(
-            "first in release tag {first} ({} tags hold it: {} …)",
+            "first in tag {first} ({} tags hold it: {} …)",
             tags.len(),
             tags.iter()
                 .take(TAGS_NAMED)
@@ -24,7 +24,7 @@ pub(super) fn tagged(listed: &str) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        [first, ..] => format!("first in release tag {first} (held by {})", tags.join(", ")),
+        [first, ..] => format!("first in tag {first} (held by {})", tags.join(", ")),
     }
 }
 

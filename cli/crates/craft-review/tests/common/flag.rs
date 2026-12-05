@@ -30,7 +30,7 @@ fn git(dir: &Path, date: &str, args: &[&str]) -> String {
 }
 
 /// A trunk where pull request #5 added `src/lib.rs` with its flag off, merged on 2026-05-02 and
-/// in no release tag, `HEAD` on the merge; the commit before it returned, the base of the review.
+/// in no tag, `HEAD` on the merge; the commit before it returned, the base of the review.
 pub fn merged_flag() -> (tempfile::TempDir, String) {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();

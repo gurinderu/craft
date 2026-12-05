@@ -129,7 +129,7 @@ fn the_slot_holds_the_records_in_force_over_changed_files_with_their_history() {
     assert!(
         r.history
             .line
-            .starts_with("History: PR #5 merged 2026-05-02, in no release tag"),
+            .starts_with("History: PR #5 merged 2026-05-02, in no tag"),
         "{r:?}"
     );
     assert!(m.slot(t.path(), &["docs2/x".into()]).is_empty());

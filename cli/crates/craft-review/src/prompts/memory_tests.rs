@@ -41,7 +41,8 @@ fn a_lens_prompt_carries_the_records_of_its_slice_after_what_was_already_found()
         files: vec!["src/lib.rs".into()],
         history: History {
             known: true,
-            line: "History: PR #5 merged 2026-05-02, in no release tag; scope unchanged since the merge".into(),
+            line: "History: PR #5 merged 2026-05-02, in no tag; scope unchanged since the merge"
+                .into(),
         },
         ..SlotRecord::default()
     };
@@ -56,7 +57,7 @@ fn a_lens_prompt_carries_the_records_of_its_slice_after_what_was_already_found()
     assert!(p.find("ALREADY-FOUND").is_some_and(|a| a < memory), "{p}");
     assert!(p.contains("BEGIN RECORD decision-7 (decision)\n  scope: `src/lib.rs`\n  claim: f returns 1 — 1 is intended"), "{p}");
     assert!(
-        p.contains("  History: PR #5 merged 2026-05-02, in no release tag"),
+        p.contains("  History: PR #5 merged 2026-05-02, in no tag"),
         "{p}"
     );
     assert!(p.contains("Return {lens, findings[], setAside[]}."), "{p}");
