@@ -44,15 +44,17 @@ pub(crate) fn rate_text(text: &str) -> Option<String> {
         .map(|l| l.chars().take(200).collect())
 }
 
-/// Codex's own words for a provider's 429, as codex-cli 0.172.0 writes them on stderr: `ERROR: `
-/// and its turn error — the retries spent, `exceeded retry limit, last status: 429 Too Many
-/// Requests[, request id: …]` (observed against a stand-in server), or a status it did not retry,
-/// `unexpected status 429 …` (its `UnexpectedResponseError`) — an older Codex putting a `[<time>]`
-/// before them. Only these shapes: any other `ERROR:` line may be a repository's own text in a
-/// command's output.
+/// Codex's own words for a provider's refusal for its request rate, as codex-cli 0.172.0 writes
+/// them on stderr: `ERROR: ` and its turn error — the retries spent, `exceeded retry limit, last
+/// status: 429 Too Many Requests[, request id: …]` (observed against a stand-in server); a status
+/// it did not retry, `unexpected status 429 …` (its `UnexpectedResponseError`); or the provider's
+/// refusal in the stream, `rate limit exceeded: <the provider's message>` (its `RateLimitExceeded`,
+/// for the `rate_limit_exceeded` and `slow_down` codes), whose message may say "try again in
+/// 11.054s" — an older Codex putting a `[<time>]` before them. Only these shapes: any other
+/// `ERROR:` line may be a repository's own text in a command's output.
 static CODEX_ERROR: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:exceeded retry limit, last status: 429\b|unexpected status 429\b)",
+        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:exceeded retry limit, last status: 429\b|unexpected status 429\b|rate limit exceeded: )",
     )
     .ok()
 });

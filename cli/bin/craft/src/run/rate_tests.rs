@@ -57,6 +57,10 @@ fn said(kind: HostKind, outcome: &Result<AgentReply, AgentError>) -> Option<Stri
     refusal_of(&host(kind), outcome).map(|r| r.said)
 }
 
+/// Codex's refusal in the stream after its retries, its `RateLimitExceeded` with the provider's
+/// message (codex-cli 0.172.0's own test of it).
+const CODEX_STREAM: &str = "ERROR: rate limit exceeded: Rate limit reached for gpt-5.1 in organization org-AAA on tokens per min (TPM): Limit 30000, Used 22999, Requested 12528. Please try again in 11.054s. Visit https://platform.openai.com/account/rate-limits to learn more.";
+
 /// Codex's stderr on a failed exit: its own progress — the agent's commands and their output,
 /// quoting the repository — before its own error line.
 fn codex_progress(own: &str) -> String {
@@ -273,6 +277,14 @@ fn the_wait_a_provider_names_is_read_in_its_unit() {
     )
     .unwrap();
     assert_eq!(r.hint, Some(secs(7)));
+    // Codex's refusal in the stream: its line cut to 200 characters, the wait read from it whole.
+    let r = refusal_of(
+        &host(HostKind::Codex),
+        &quit(&codex_progress(CODEX_STREAM), "", &[]),
+    )
+    .unwrap();
+    let cut: String = CODEX_STREAM.chars().take(200).collect();
+    assert_eq!((r.said, r.hint), (cut, Some(Duration::from_millis(11_054))));
     // opencode's refusal with the wait it carried apart from its words (`craft_agent::opencode`).
     let said = "Rate limit reached for requests (status 429; retry-after-ms: 30000)";
     let r = refusal_of(&host(HostKind::OpenCode), &quit("", said, &[said])).unwrap();
