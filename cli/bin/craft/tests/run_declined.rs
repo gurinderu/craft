@@ -185,3 +185,28 @@ fn a_review_resume_that_opened_a_segment_before_its_refusal_is_recovered() {
     assert_eq!(incomplete(tmp.path()).len(), 1, "{stdout}");
     assert!(craft_step::recovered::marked(&run), "marked");
 }
+
+/// A resume of a directory that holds no run is refused before any step (exit 2), as a triage's
+/// and an audit's are: nothing ran, nothing is filed, and nothing is written into the directory.
+#[test]
+fn a_review_resume_of_a_directory_with_no_run_is_refused_before_any_step() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = tmp.path().join("empty");
+    std::fs::create_dir_all(&run).unwrap();
+    let out = resumed(tmp.path(), &run);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(2), "{stdout}");
+    assert!(
+        stdout.contains(&format!(
+            "review: {} holds no run (no state.json) to resume. Nothing ran.",
+            run.display()
+        )),
+        "{stdout}"
+    );
+    assert!(incomplete(tmp.path()).is_empty());
+    assert_eq!(
+        std::fs::read_dir(&run).unwrap().count(),
+        0,
+        "nothing written"
+    );
+}

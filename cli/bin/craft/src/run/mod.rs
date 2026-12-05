@@ -249,6 +249,18 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
             "--all-lenses goes with a start: a resumed run keeps the lenses it started with",
         );
     }
+    // A resume of a directory that holds no run is refused before any step, as the triage's and
+    // the audit's are: there is nothing to recover, nor to file.
+    if let Some(run) = args
+        .run
+        .as_deref()
+        .filter(|r| !r.join("state.json").exists())
+    {
+        return refused(
+            &sink,
+            &format!("{} holds no run (no state.json) to resume", run.display()),
+        );
+    }
     let repo = std::path::absolute(&args.start.cwd)?;
     // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
     // node #855).
