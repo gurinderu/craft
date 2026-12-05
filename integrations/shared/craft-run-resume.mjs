@@ -18,18 +18,16 @@ const TOOLS = {
 /** The resume flags a triage's or an audit's tool takes as arguments of their name, per host. @type {Record<Host, string[]>} */
 const TAKEN = { opencode: ['models', 'concurrency'], pi: ['models', 'thinking', 'concurrency'] }
 
-/** A word quoted for sh, `'\''` within, as a regular expression's source. */
-const QUOTED = `'(?:[^']|'\\\\'')*'`
-
 /**
- * The binary's resume line on `host`: the review's opens `this command again, `; the run directory, then each flag and
- * its value, quoted for sh.
- * @param {Host} host
+ * The binary's resume line on any host this module serves: the review's opens `this command again, `; the host, then
+ * the run directory and each flag with its value, each quoted for sh (`'\''` within). A literal, so no pattern is built
+ * from an argument; the host it names is compared with the caller's.
  */
-const again = host =>
-  new RegExp(`(?:this command again, )?\`craft (review|triage|audit) run --backend ${host} --run (${QUOTED})((?: --[a-z][a-z-]* ${QUOTED})*)\``, 'g')
+const AGAIN =
+  /(?:this command again, )?`craft (review|triage|audit) run --backend (opencode|pi) --run ('(?:[^']|'\\'')*')((?: --[a-z][a-z-]* '(?:[^']|'\\'')*')*)`/g
 
-const FLAG = new RegExp(` --([a-z][a-z-]*) (${QUOTED})`, 'g')
+/** One flag and its value quoted for sh, in what follows the run directory. */
+const FLAG = / --([a-z][a-z-]*) ('(?:[^']|'\\'')*')/g
 
 /** A word quoted for sh as it reads. @param {string} word */
 const unquoted = word => word.slice(1, -1).replaceAll("'\\''", "'")
@@ -67,9 +65,11 @@ function toolCall(host, kind, dir, flags, line) {
 
 /** `answer` with each of the binary's resume lines on `host` named as the tool call that does it. @param {string} answer @param {Host} host */
 export function inToolForm(answer, host) {
-  return answer.replace(again(host), (/** @type {string} */ line, /** @type {Kind} */ kind, /** @type {string} */ dir, /** @type {string} */ rest) => {
+  const told = (/** @type {string} */ line, /** @type {Kind} */ kind, /** @type {string} */ backend, /** @type {string} */ dir, /** @type {string} */ rest) => {
+    if (backend !== host) return line
     /** @type {[string, string][]} */
     const flags = [...rest.matchAll(FLAG)].map(m => [m[1] ?? '', unquoted(m[2] ?? "''")])
     return toolCall(host, kind, unquoted(dir), flags, line)
-  })
+  }
+  return answer.replace(AGAIN, told)
 }
