@@ -36,6 +36,13 @@ impl<L: Lifecycle> Protocol for Absent<L> {
 }
 
 async fn a_resume_of_no_run_is_answered_no_such_run<L: Lifecycle>() {
+    // No directory at the path, and a file there.
+    for file in [false, true] {
+        a_resume_of_no_run_directory::<L>(file).await;
+    }
+}
+
+async fn a_resume_of_no_run_directory<L: Lifecycle>(file: bool) {
     let bench = Bench::new(HostKind::Codex);
     let f = Absent::<L> {
         inner: bench.fake(vec![Spec("a", "do a", None)]),
@@ -43,14 +50,17 @@ async fn a_resume_of_no_run_is_answered_no_such_run<L: Lifecycle>() {
         life: PhantomData,
     };
     let absent = bench.path("absent");
+    if file {
+        std::fs::write(&absent, "not a run").unwrap();
+    }
     let a = bench.drive_from(&f, Some(&absent)).await;
     let name = L::NAME;
     assert!(!a.finished, "{name}: {}", a.text);
     let said = format!(
-        "{name} could not resume: there is no run in {}, no such directory (",
+        "{name} could not resume: there is no run directory at {} (",
         absent.display()
     );
-    assert!(a.text.contains(&said), "{name}: {said}: {}", a.text);
+    assert!(a.text.contains(&said), "{name} {file}: {said}: {}", a.text);
     for unsaid in [
         "Telemetry",
         "completion could not be established",

@@ -204,7 +204,7 @@ fn a_review_resume_naming_no_directory_is_answered_no_such_run() {
     assert_eq!(out.status.code(), Some(1), "{said}");
     assert!(
         said.contains(&format!(
-            "review could not resume: there is no run in {}, no such directory",
+            "review could not resume: there is no run directory at {} (",
             absent.display()
         )),
         "{said}"

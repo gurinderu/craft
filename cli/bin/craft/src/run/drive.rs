@@ -110,10 +110,11 @@ pub(crate) async fn steps<P: Protocol>(
             // A resume whose response was lost is recovered as any lost step is, whatever the
             // kind, unless another process's lock kept it from running at all.
             if let Some(run) = resume {
-                // No run there at all: nothing to recover, file or resume.
+                // No run directory there — none, a file, or one that cannot be searched: nothing to
+                // recover, file or resume.
                 if !run.is_dir() {
                     return Ending::NoRun(format!(
-                        "{name} could not resume: there is no run in {}, no such directory ({e:#})",
+                        "{name} could not resume: there is no run directory at {} ({e:#})",
                         run.display()
                     ));
                 }
