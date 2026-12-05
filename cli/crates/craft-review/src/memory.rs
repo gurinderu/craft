@@ -31,6 +31,8 @@ mod oppose;
 mod parity;
 #[cfg(test)]
 mod pinned_tests;
+#[cfg(test)]
+mod plain_tests;
 mod priors;
 mod recall;
 mod record;
@@ -233,6 +235,14 @@ impl Memory {
     /// came from, what was refused.
     #[must_use]
     pub fn report(&self, carried: &[Value], findings: &[Value]) -> String {
+        self.report_noting(carried, findings, &[])
+    }
+
+    /// [`Memory::report`] with the `applied` notes — what the decisions and the rules did — listed
+    /// under the memory line, each plain ([`crate::plain::plain`]): built from the data, so no
+    /// rendered text is searched for where they go.
+    #[must_use]
+    pub fn report_noting(&self, carried: &[Value], findings: &[Value], applied: &[&str]) -> String {
         // What a lens set aside is listed under its own section (realm @nick/craft, node #874).
         let (lens, own): (Vec<Value>, Vec<Value>) = self
             .set_aside
@@ -240,14 +250,18 @@ impl Memory {
             .cloned()
             .partition(before::is_lens_aside);
         let listed: Vec<Value> = own.iter().chain(carried).cloned().collect();
+        let applied: String = applied
+            .iter()
+            .map(|n| format!("- {}\n", crate::plain::plain(n)))
+            .collect();
         format!(
-            "{}{}{}{}{}\n\n## Memory\n- {}\n{}",
+            "{}{}{}{}{}\n\n## Memory\n- {}\n{applied}{}",
             apply::section(&listed),
             rules::section(&own, &self.rule_notices),
             before::section(&lens),
             judge::contradiction_section(findings),
             before::owner_section(&self.owner_questions),
-            self.source.line(),
+            crate::plain::plain(&self.source.line()),
             apply::refused_section(&self.refused)
         )
     }

@@ -61,33 +61,36 @@ export const done = (run, more = {}) =>
   })
 
 /**
- * `craft audit status` of a pass that ended: the run's phase, pass and task lines, and the finished step's fields it
- * copies from `finished.json`. @param {string} run @param {Record<string, unknown>} [more]
+ * `craft audit recover` of a run the binary ended (cli/bin/craft/src/recover.rs): the status it ended at — a pass that
+ * ended, with the run's phase, pass and task lines and the finished step's fields it copies from `finished.json`, or a
+ * run the binary holds stopped. @param {string} run @param {Record<string, unknown>} [more]
  */
-export const endedStatus = (run, more = {}) =>
-  ran({
-    run,
-    phase: 'done',
-    pass: 1,
-    done: true,
-    tasks: [{ id: 'lens-1-rust-errors-0', label: LENS_LABEL, state: 'answered', retries: 0, error: null }],
-    verdict: 'Warning',
-    report: `${run}/report.md`,
-    recordFile: `${run}/record.json`,
-    filing: { pass: 1, record: 'filed', file: '/store/audit.json', lost: [] },
-    ...more,
-  })
+export const endedStatus = (run, more = {}) => ran({ run, ending: 'finished', step: statusOf(run, more) })
 
-/** `craft audit status` of a run still going. @param {string} run @param {Record<string, unknown>} [more] */
+/** @param {string} run @param {Record<string, unknown>} more */
+const statusOf = (run, more) => ({
+  run,
+  phase: 'done',
+  pass: 1,
+  done: true,
+  tasks: [{ id: 'lens-1-rust-errors-0', label: LENS_LABEL, state: 'answered', retries: 0, error: null }],
+  verdict: 'Warning',
+  report: `${run}/report.md`,
+  recordFile: `${run}/record.json`,
+  filing: { pass: 1, record: 'filed', file: '/store/audit.json', lost: [] },
+  ...more,
+})
+
+/** `craft audit recover` of a run the binary holds stopped on the usage limit. @param {string} run @param {string} text */
+export const heldStatus = (run, text) =>
+  ran({ run, ending: 'finished', step: { run, phase: 'lens', pass: 1, done: false, tasks: [], stopped: { cause: 'limit', text } } })
+
+/**
+ * `craft audit recover` of a run still going: stopped where it stands, filed INCOMPLETE by the binary as `filed` says.
+ * @param {string} run @param {Record<string, unknown>} [more]
+ */
 export const goingStatus = (run, more = {}) =>
-  ran({
-    run,
-    phase: 'lens',
-    pass: 1,
-    done: false,
-    tasks: [{ id: 'lens-1-rust-errors-0', label: LENS_LABEL, state: 'pending', retries: 0, error: null }],
-    ...more,
-  })
+  ran({ run, ending: 'stopped', cause: 'step', standing: '', phase: 'lens', gateCut: false, filed: { filed: true, lost: [] }, ...more })
 
 /** A task agent that writes `answer` to the answer file its prompt names. @param {unknown} answer */
 export const writes =
@@ -107,11 +110,17 @@ export const command = (run, label) => {
   return /\n\n(.+)\n\nReturn \{exitCode/s.exec(c.prompt)?.[1] ?? ''
 }
 
+/**
+ * The command a service step was asked to run, the engine's arguments it hands the binary aside
+ * (integrations/shared/cli-step-args.mjs). @param {EngineRun} run @param {string} label
+ */
+export const issued = (run, label) =>
+  command(run, label)
+    .split('\n')[0]
+    ?.replace(/ --engine-args - <<'CRAFT_ENGINE_ARGS'$/, '') ?? ''
+
 /** The record writes a run dispatched: each `craft audit unfinished` step. @param {EngineRun} run */
 export const logged = run => run.calls.filter(c => c.label === 'step:unfinished')
 
 /** What `craft audit unfinished` printed when its record landed. */
 export const FILED = ran({ filed: true, file: '/store/r.json', lost: [] })
-
-/** Each call's label without its discriminator. @param {EngineRun} run */
-export const labels = run => run.calls.map(c => c.label.replace(/:.*$/, ''))

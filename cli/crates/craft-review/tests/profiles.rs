@@ -163,6 +163,7 @@ fn a_nix_only_diff_runs_the_nix_lenses_on_the_hosts_task_agent() {
         ids(&s),
         [
             "lens-nix-purity-r1",
+            "lens-nix-correctness-r1",
             "lens-nix-intent-r1",
             "lens-nix-design-r1"
         ]
@@ -184,13 +185,14 @@ fn a_nix_only_diff_runs_the_nix_lenses_on_the_hosts_task_agent() {
     }
     let s = submit(
         &run,
-        json!({"lens-nix-purity-r1": lens("purity", &[]), "lens-nix-intent-r1": lens("intent", &[]),
+        json!({"lens-nix-purity-r1": lens("purity", &[]), "lens-nix-correctness-r1": lens("correctness", &[]),
+               "lens-nix-intent-r1": lens("intent", &[]),
                "lens-nix-design-r1": lens("design", &[])}),
     );
     assert_eq!(s["verdict"], json!("Approve"));
     let report = std::fs::read_to_string(s["report"].as_str().unwrap()).unwrap();
     assert!(
-        report.contains("Plan: small diff, full review, at most 1 round(s). Lenses planned: purity, intent, design; ran: purity, intent, design."),
+        report.contains("Plan: small diff, full review, at most 1 round(s). Lenses planned: purity, correctness, intent, design; ran: purity, correctness, intent, design."),
         "{report}"
     );
     assert!(
@@ -226,6 +228,26 @@ fn mixed_found(id: &str) -> Vec<Value> {
     }
 }
 
+/// The first round of the mixed diff: a lens the profiles share is one check over their parts, each
+/// refinement for its own files (realm @nick/craft, node #845).
+fn shared_checks(s: &Value) {
+    let shared = task(s, "lens-rust-intent-r1");
+    assert_eq!(shared["label"], json!("lens:rust+nix+general:intent r1"));
+    let p = prompt_of(shared);
+    assert!(
+        p.contains("for a Rust and Nix and source diff")
+            && p.contains("-- '*.rs' '*.nix' 'flake.lock' ':(literal)web/app.ts'`")
+            && p.contains("Rust REFINEMENT, for files matching `*.rs` only")
+            && p.contains("Nix REFINEMENT, for files matching `*.nix`, `flake.lock` only"),
+        "one check over the three parts, each refinement for its files: {p}"
+    );
+    assert_eq!(
+        task(s, "lens-rust-tests-r1")["label"],
+        json!("lens:rust+general:tests r1"),
+        "Nix excludes tests: no check of it over the Nix part"
+    );
+}
+
 #[test]
 fn a_mixed_diff_plans_each_profile_over_its_own_files_and_settles_one_pool() {
     let repo = repo_with(&[
@@ -245,7 +267,8 @@ fn a_mixed_diff_plans_each_profile_over_its_own_files_and_settles_one_pool() {
         "the general scout reads only its own files: {general}"
     );
 
-    // Rust plans two rounds, Nix and general one: round 2 is Rust's alone.
+    // Rust plans two rounds, Nix and general one: round 2 is Rust's alone. A lens the profiles
+    // share runs once over all their parts (realm @nick/craft, node #845).
     let s = submit(
         &run,
         json!({"scout-rust": scout("medium", &["errors"]), "scout-nix": scout("small", &["purity"]),
@@ -255,21 +278,16 @@ fn a_mixed_diff_plans_each_profile_over_its_own_files_and_settles_one_pool() {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1",
             "lens-rust-design-r1",
             "lens-rust-maintainability-r1",
             "lens-nix-purity-r1",
-            "lens-nix-intent-r1",
-            "lens-nix-design-r1",
             "lens-general-security-r1",
-            "lens-general-correctness-r1",
-            "lens-general-intent-r1",
-            "lens-general-tests-r1",
-            "lens-general-design-r1",
-            "lens-general-maintainability-r1"
         ]
     );
+    shared_checks(&s);
     let s = submit(&run, round(&s, &mixed_found));
     assert_eq!(
         ids(&s),

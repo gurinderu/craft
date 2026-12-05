@@ -5,7 +5,13 @@
 use serde_json::Value;
 
 use super::LENS_ASIDE;
-use crate::js::text;
+use crate::js;
+
+/// A field of what a lens or a record wrote, plain ([`crate::plain::line`], realm @nick/craft,
+/// node #858): no escape sequence or line break of it reaches the report.
+fn text(v: Option<&Value>) -> String {
+    crate::plain::line(&js::text(v))
+}
 
 /// Whether `f` was set aside by a lens.
 pub(in crate::memory) fn is_lens_aside(f: &Value) -> bool {
@@ -55,6 +61,9 @@ pub(in crate::memory) fn owner_section(questions: &[String]) -> String {
     if questions.is_empty() {
         return String::new();
     }
-    let lines: Vec<String> = questions.iter().map(|q| format!("- {q}")).collect();
+    let lines: Vec<String> = questions
+        .iter()
+        .map(|q| format!("- {}", crate::plain::line(q)))
+        .collect();
     format!("\n\n## Questions for the owner\n{}", lines.join("\n"))
 }

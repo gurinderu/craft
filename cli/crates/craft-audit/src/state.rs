@@ -111,6 +111,11 @@ pub struct AuditState {
     /// Why the run stopped before its end, its pending tasks held for a resume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<craft_step::stop::Stop>,
+    /// The stop `craft <kind> recover` ended the run on ([`craft_step::recovered`]): a plain
+    /// submit is refused while it stands, and the next step that moves the run clears it. Its
+    /// forms need no new format version ([`craft_step::recovered::Recovered`]).
+    #[serde(default, skip_serializing_if = "craft_step::recovered::unset")]
+    pub recovered_stop: Option<craft_step::recovered::Recovered>,
 }
 
 /// Whether `gate` is none at all: no profile of the run had one and none was turned off.

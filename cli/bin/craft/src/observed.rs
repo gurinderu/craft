@@ -16,22 +16,26 @@ use serde_json::Value;
 /// another Workflow session — observations it cannot read only add a note saying so), the kind's
 /// `commit` given the tasks abandoned at their deadline, the observations forgotten and the next
 /// step's tasks planned. The run's lock is held throughout: a note step landing meanwhile waits,
-/// rather than write notes the kind's step takes nothing of and then forgets.
+/// rather than write notes the kind's step takes nothing of and then forgets. A plain submit on a
+/// run whose recovery marked its stop is refused; a `resume` goes on ([`fence`]).
 ///
 /// # Errors
-/// When the run's lock or the observations cannot be taken, or as `commit`.
+/// When the run's lock or the observations cannot be taken, a plain submit of `kind` on a run
+/// marked stopped, or as `commit`.
 pub(crate) fn submit(
     run: &Path,
+    kind: &str,
     observed: Option<&str>,
     resume: bool,
     commit: impl FnOnce(&[String]) -> Result<Value>,
 ) -> Result<Value> {
-    submit_then(run, observed, resume, commit, claude::submitted)
+    submit_then(run, kind, observed, resume, commit, claude::submitted)
 }
 
 /// [`submit`] with `forget` forgetting the observations once the kind's step committed.
 fn submit_then(
     run: &Path,
+    kind: &str,
     observed: Option<&str>,
     resume: bool,
     commit: impl FnOnce(&[String]) -> Result<Value>,
@@ -39,6 +43,7 @@ fn submit_then(
 ) -> Result<Value> {
     let held = claude::lock::hold(run)
         .with_context(|| format!("taking the run's lock in {}", run.display()))?;
+    fence::check(&held, run, kind, resume)?;
     let taken = claude::submitting(&held, run, observed, resume)
         .with_context(|| format!("taking the driver's observations in {}", run.display()))?;
     let step = commit(&taken.abandoned)?;
@@ -48,6 +53,7 @@ fn submit_then(
     Ok(step)
 }
 
+pub(crate) mod fence;
 #[cfg(test)]
 mod tests;
 

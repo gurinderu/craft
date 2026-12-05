@@ -159,7 +159,7 @@ the step-0 records) adds; its ledger rows with `sifted: true` (their reason open
 BEFORE VALIDATION`) were settled by the sift — a repeat or a record's answer — not judged on the
 code. It names the plan file it wrote — read that `plan.json`: `plan_markdown` (the plan), `ledger` and `issues` (title, body)
 for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone). A failed recall in this session (step 0) does not mean the
-workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode, below).
+workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode or pi, below).
 
 **Right after it returns, the main session** — not a subagent — writes every disposition to memory
 (each `reject` as a decision, each `defer` and `needs-decision` as a question, the PR-thread
@@ -174,9 +174,9 @@ memory write, since a second sift would see the first's fresh records and set it
 aside — and steps 5–8 run as usual. A disposition that changes while
 fixing (a planned fix turns out wrong) is re-decided and recorded then, once.
 
-**In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool
-(`craft triage run --backend opencode`, each task a child session): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. Its
-delegated agents cannot read an MCP store, so the session's own recall (step 0) is the triage's memory: write
+**In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool (`craft triage run --backend opencode`, each task a child session), **in pi** as its `craft_triage` tool
+(`craft triage run --backend pi`, each task its own `pi -p` process): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. Its
+delegated agents (pi's tasks too) cannot read an MCP store, so the session's own recall (step 0) is the triage's memory: write
 its records to a JSON file, a list in the `priorDecisions` shape — `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]` — passed as `prior-decisions`; a failed recall there is never "launch anyway" (the triage would settle nothing, its memory line `not read`).
 **Without either** (Codex) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule
 answers, citing it; raise again every Critical one, every High that neither a human's decision nor a project rule answers, and every one whose record's code changed since its commit; collapse repeats.

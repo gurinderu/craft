@@ -24,6 +24,7 @@ fn ctx() -> PromptContext {
         allowed: None,
         project: crate::project::properties::Properties::new(),
         repo: "/work/repo".into(),
+        top: String::new(),
         base: "origin/main".into(),
         spec: String::new(),
         craft_root: None,

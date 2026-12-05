@@ -209,3 +209,15 @@ fn an_identity_the_index_names_answers_filed_though_an_intent_of_it_waits() {
     let (file, stand) = beside(d.path(), "run-1#1");
     assert_eq!((file, stand), (filed, Stand::Held), "and so does `unless`");
 }
+
+/// A write whose own identity the index names once the lock is had files nothing and is found,
+/// not answered as filed now.
+#[test]
+fn a_write_whose_identity_the_index_names_under_the_lock_is_found() {
+    let d = tempfile::tempdir().unwrap();
+    let (first, stand) = beside(d.path(), "run-9");
+    assert_eq!(stand, Stand::Filed);
+    let (again, stand) = beside(d.path(), "run-9");
+    assert_eq!((again, stand), (first, Stand::Found));
+    assert_eq!(details(d.path()), 1);
+}

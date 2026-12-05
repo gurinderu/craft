@@ -79,12 +79,12 @@ fn answer_all(s: &Value, answers: &Map<String, Value>) -> Value {
 const SLICED: [&str; 19] = [
     "lens-rust-errors-r1-s0",
     "lens-rust-errors-r1-s1",
+    "lens-rust-correctness-r1-s0",
+    "lens-rust-correctness-r1-s1",
     "lens-rust-intent-r1",
     "lens-rust-tests-r1-s0",
     "lens-rust-tests-r1-s1",
     "lens-rust-design-r1",
-    "lens-rust-correctness-r1-s0",
-    "lens-rust-correctness-r1-s1",
     "lens-rust-security-r1-s0",
     "lens-rust-security-r1-s1",
     "lens-rust-concurrency-r1-s0",
@@ -211,6 +211,7 @@ fn a_change_unit_mode_cannot_slice_runs_in_the_normal_mode_with_its_warning() {
         let s = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));
         let mut want = vec![
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1",
         ];
@@ -243,6 +244,7 @@ fn without_the_flag_a_large_change_is_cut_by_directory_and_a_small_one_not_at_al
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1",
             "lens-rust-design-r1",
@@ -254,7 +256,7 @@ fn without_the_flag_a_large_change_is_cut_by_directory_and_a_small_one_not_at_al
             .unwrap();
     assert_eq!(
         (&state["rounds"]["first"], &state["rounds"]["sent"]),
-        (&Value::Null, &json!(5)),
+        (&Value::Null, &json!(6)),
         "every lens dispatch spends the budget; a small plan runs one round, so none of it makes the default base (realm @nick/craft, node #634)"
     );
     let repo = workspace(7, 120);
@@ -372,7 +374,7 @@ fn a_thin_edit_over_many_directories_sends_one_dispatch_per_lens() {
 }
 
 /// The lens dispatches of the plan over that thin edit, one per lens.
-const LENSES_ONCE: usize = 5;
+const LENSES_ONCE: usize = 6;
 
 /// The slices of the Rust part of the change `edit` makes on `before`, as the run's start cut them.
 fn slices_of(before: &[(String, String)], edit: impl Fn(&Path)) -> Vec<String> {

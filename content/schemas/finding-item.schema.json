@@ -141,6 +141,10 @@
         "text": {
           "type": "string",
           "description": "the rule, quoted from that file"
+        },
+        "form": {
+          "type": "boolean",
+          "description": "true when the rule is about the code's form — file or function size, layout, naming, style — not what the code must do; omit or false otherwise"
         }
       }
     },

@@ -5,6 +5,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::memory::Memory;
+use crate::rounds::Owners;
 use crate::state::{Task, TaskKind, TaskState};
 
 /// `finding` of a lens's set-aside as the pool holds a finding of `lens` of `profile`, found in
@@ -31,33 +32,30 @@ fn pooled(item: &Value, profile: &str, lens: &str, round: Option<u32>) -> Value 
     crate::dedup::stamped(Value::Object(f), crate::dedup::LENS, Some(round))
 }
 
-/// The profile, lens and round of a lens task, `None` the round of one the critic admitted; `None`
-/// for any other task.
-fn lens_of(kind: &TaskKind) -> Option<(&str, &str, Option<u32>)> {
-    if let TaskKind::Lens {
-        profile,
-        lens,
-        round,
-        ..
-    } = kind
-    {
-        return Some((profile, lens, Some(*round)));
-    }
-    if let TaskKind::CriticLens { profile, lens } = kind {
-        return Some((profile, lens, None));
+/// The round of a lens task, `None` for one the critic admitted.
+fn round_of(kind: &TaskKind) -> Option<u32> {
+    if let TaskKind::Lens { round, .. } = kind {
+        return Some(*round);
     }
     None
 }
 
 impl Memory {
-    /// Takes the `setAside` of every answered lens task of `tasks`, each with its lens named.
-    pub(crate) fn take_lens_aside(&mut self, tasks: &[Task]) {
+    /// Takes the `setAside` of every answered lens task of `tasks`, each with its lens named and
+    /// its finding the profile's `owners` route it to, as the rounds route a finding of one check
+    /// over several profiles' parts (realm @nick/craft, node #845).
+    pub(crate) fn take_lens_aside(&mut self, tasks: &[Task], owners: &Owners) {
         for t in tasks.iter().filter(|t| t.state == TaskState::Answered) {
-            let Some((profile, lens, round)) = lens_of(&t.kind) else {
+            let Some((lens, members)) = t.kind.lens_members() else {
                 continue;
             };
+            let round = round_of(&t.kind);
             let items = t.answer.as_ref().and_then(|a| a.get("setAside"));
             for item in items.and_then(Value::as_array).into_iter().flatten() {
+                let file = crate::js::text(item.get("finding").and_then(|f| f.get("file")));
+                let Some(profile) = owners.of(&file, &members).and_then(|i| members.get(i)) else {
+                    continue;
+                };
                 let mut o = item.as_object().cloned().unwrap_or_default();
                 o.insert("finding".into(), pooled(item, profile, lens, round));
                 o.insert("lens".into(), json!(lens));

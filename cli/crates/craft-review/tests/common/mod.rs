@@ -115,6 +115,7 @@ pub fn opts(repo: &Path, run: &Path) -> StartOptions {
         chain_gh: None,
         worktrees: None,
         runtime: None,
+        driven: None,
         cancel: craft_review::cancel::Cancel::default(),
     }
 }
@@ -262,6 +263,7 @@ pub fn small_run(repo: &Path, out: &Path) -> (std::path::PathBuf, Value) {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]

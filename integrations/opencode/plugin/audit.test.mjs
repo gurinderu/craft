@@ -7,6 +7,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writeExecutable } from '../../shared/write-executable.mjs'
+import { AUDIT_ARGS as SHARED } from '../../shared/craft-run-flags.mjs'
+import { AUDIT_ARGS } from './audit.ts'
 import { TOOLS } from './tools.ts'
 
 const saved = process.env['CRAFT_BIN']
@@ -145,4 +147,8 @@ test('dimensions "false" is the binary\'s --no-dimensions, "true" or none passes
   const answer = await audit().run(fakeHost(), { dimensions: 'off' }, { sessionID: 'ses_caller' })
   assert.deepEqual(answer, { title: 'craft audit: INCOMPLETE', output: 'dimensions="off" refused: not "true" or "false". Nothing ran.' })
   assert.ok(!fs.existsSync(path.join(dir, 'argv')), 'the binary never ran')
+})
+
+test('the tool declares exactly the arguments the shared reader maps to flags (craft-run-flags.mjs)', () => {
+  assert.deepEqual([...AUDIT_ARGS], [...SHARED])
 })

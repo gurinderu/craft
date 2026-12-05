@@ -44,6 +44,7 @@ fn all_lenses_runs_every_lens_and_names_what_the_list_would_have_cut() {
         ids(&s),
         [
             "lens-rust-errors-r1",
+            "lens-rust-correctness-r1",
             "lens-rust-intent-r1",
             "lens-rust-tests-r1"
         ]
@@ -51,7 +52,7 @@ fn all_lenses_runs_every_lens_and_names_what_the_list_would_have_cut() {
     let st = state(&run);
     assert_eq!(
         st["tracks"][0]["plan"]["allowed"],
-        json!({"listed": ["tests"], "cut": ["errors", "intent"], "widened": true})
+        json!({"listed": ["tests"], "cut": ["errors", "correctness", "intent"], "widened": true})
     );
     assert!(
         notes(&st).contains("every lens may run (`--all-lenses`), though the reviewer's allowed list names only rust:tests"),
@@ -61,7 +62,7 @@ fn all_lenses_runs_every_lens_and_names_what_the_list_would_have_cut() {
     let done = finish(&run, &s);
     let report = std::fs::read_to_string(done["report"].as_str().unwrap()).unwrap();
     assert!(
-        report.contains("Run by `--all-lenses`, though the reviewer's allowed list would cut them: errors, intent."),
+        report.contains("Run by `--all-lenses`, though the reviewer's allowed list would cut them: errors, correctness, intent."),
         "{report}"
     );
 }
@@ -92,7 +93,9 @@ fn a_part_the_list_leaves_with_no_lens_is_named_unread_and_holds_the_verdict() {
     assert!(
         report.contains("rust part the reviewer's allowed list left with no lens")
             && report.contains("NOT reviewed by any lens: src/lib.rs")
-            && report.contains("Cut by the reviewer's allowed list: errors, intent, tests.")
+            && report.contains(
+                "Cut by the reviewer's allowed list: errors, correctness, intent, tests."
+            )
             && report.contains("a coverage gap holds it at Warning"),
         "{report}"
     );

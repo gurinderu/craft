@@ -57,14 +57,10 @@ pub(super) fn ordered<'a>(slot: &'a Slot, spec: &str, lens: &str) -> Vec<&'a Slo
     out.into_iter().map(|(_, r)| r).collect()
 }
 
-/// `s` on one line, at most `max` characters.
+/// `s` plain on one line ([`crate::plain::line`], realm @nick/craft, node #858), at most `max`
+/// characters.
 fn line(s: &str, max: usize) -> String {
-    let one: Vec<&str> = s
-        .split(['\r', '\n'])
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .collect();
-    one.join(" ").chars().take(max).collect()
+    crate::plain::line(s).chars().take(max).collect()
 }
 
 /// One record, fenced: every field on a line of its own, so nothing it says starts a line.

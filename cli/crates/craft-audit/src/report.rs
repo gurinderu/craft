@@ -54,15 +54,16 @@ fn unread(s: &AuditState, profiles: &[Profile], todo: &[plan::Job]) -> Vec<Strin
     out
 }
 
-/// The verdict the confirmed findings give, an Approve held at Warning when `held` (a gate left
+/// The verdict the confirmed findings give, a broken form rule of the repository counted at most
+/// Medium ([`crate::repo_rule::counted`]), an Approve held at Warning when `held` (a gate left
 /// unknown, as the review holds it), then made INCOMPLETE when `incomplete`.
 #[must_use]
 pub fn verdict(settled: &[Value], incomplete: bool, held: bool) -> String {
     let mut worst = "Approve";
     for f in settled.iter().filter(|f| Tier::of(f) == Tier::Confirmed) {
-        match f.get("severity").and_then(Value::as_str) {
-            Some("Critical" | "High") => worst = "Block",
-            Some("Medium") if worst == "Approve" => worst = "Warning",
+        match crate::repo_rule::counted(f) {
+            "Critical" | "High" => worst = "Block",
+            "Medium" if worst == "Approve" => worst = "Warning",
             _ => {}
         }
     }
@@ -107,8 +108,9 @@ fn gate_said(s: &AuditState, all: &[plan::Job]) -> GateSaid {
     }
 }
 
-/// The audit in `s` as it stands, its findings settled. A red gate ended it before any lens: its
-/// verdict is the gate's Block and nothing is left for a resume to read.
+/// The audit in `s` as it stands, its findings settled, each outside the requested scope marked
+/// ([`crate::scope::mark`]). A red gate ended it before any lens: its verdict is the gate's Block
+/// and nothing is left for a resume to read.
 #[must_use]
 pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
     let all = plan::jobs(&s.scout, profiles);
@@ -127,7 +129,7 @@ pub fn summary(s: &AuditState, profiles: &[Profile]) -> Summary {
         unread,
         jobs,
         answered: jobs - todo.len(),
-        settled: reported.settled,
+        settled: crate::scope::mark(s, reported.settled),
         unjudged: reported.unjudged,
         left: s
             .scout
