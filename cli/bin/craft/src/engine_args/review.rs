@@ -33,10 +33,10 @@ pub(crate) fn review_start(cmd: &mut StartCommand) -> Judged {
 fn apply(s: &mut crate::steps::StartArgs, o: Options) {
     s.cwd = cwd(&o.repo);
     s.base = given(&o.base);
-    s.depth = if o.depth == "light" {
-        Depth::Light
-    } else {
-        Depth::Full
+    s.depth = match o.depth.as_str() {
+        "light" => Some(Depth::Light),
+        "full" => Some(Depth::Full),
+        _ => None,
     };
     s.fresh = o.fresh;
     s.delta = o.delta;
