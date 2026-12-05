@@ -307,7 +307,6 @@ fn an_error_quoting_a_path_forges_no_stderr_line_and_keeps_its_cause_whole() {
         ("/nope/a\u{9d}tail", "tail", r"a\u009dtail"),
         ("/nope/a\u{1b}]8;;tail", "tail", r"a\u001b]8;;tail"),
         ("/nope/a\u{85}craft: x", "craft: x", r"a\u0085craft: x"),
-        (r"/nope/a\u001b", "u001b", r"a\u005cu001b"),
     ] {
         let run = h.join("run");
         let argv = [
@@ -406,4 +405,65 @@ fn a_refusal_quoting_a_value_with_a_nel_shows_it_escaped() {
     );
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert_eq!(stderr, format!("craft: {why}\n"));
+}
+
+/// A refused value is shown exactly as JSON quotes it, once: its backslash, quote and control
+/// character escaped by the quoting alone.
+#[test]
+fn a_refused_value_is_shown_json_quoted_once() {
+    let home = tempfile::tempdir().unwrap();
+    for (depth, shown) in [
+        ("C:\\x", r#""C:\\x""#),
+        ("a\"b", r#""a\"b""#),
+        ("x\u{1}y", r#""x\u0001y""#),
+    ] {
+        let args = serde_json::json!({ "depth": depth }).to_string();
+        let out = craft(
+            home.path(),
+            &["review", "start", "--engine-args", "-"],
+            &args,
+        );
+        assert_eq!(out.status.code(), Some(2), "{depth:?}");
+        let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let why = printed
+            .get("refused")
+            .and_then(|r| r.get(0))
+            .and_then(|r| r.get("why"))
+            .and_then(Value::as_str)
+            .unwrap();
+        assert_eq!(
+            why,
+            format!("review: depth={shown} is not light or full. Nothing ran."),
+            "{depth:?}"
+        );
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(stderr, format!("craft: {why}\n"), "{depth:?}");
+    }
+}
+
+/// A Windows-style path an error quotes keeps its backslashes as written.
+#[test]
+fn an_error_quoting_a_windows_path_prints_its_backslashes_as_is() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let run = h.join("run");
+    let path = r"C:\nope\repo";
+    let argv = [
+        "audit",
+        "start",
+        "--run-dir",
+        run.to_str().unwrap(),
+        "--cwd",
+        path,
+        "--no-gate",
+        "--no-dimensions",
+    ];
+    let out = craft(h, &argv, "");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with(r"craft: reading the repository C:\nope\repo"),
+        "{stderr:?}"
+    );
+    assert!(!stderr.contains("u005c"), "{stderr:?}");
 }

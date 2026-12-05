@@ -43,18 +43,18 @@ pub fn line(text: &str) -> String {
 /// `text` as one line that hides nothing: a line break or a tab read as a space, each run of
 /// whitespace folded to one and trimmed; every other control character — a carriage return, a
 /// NEL (U+0085), a vertical tab or a form feed among them, which a terminal could start a line
-/// with or draw over one by —, every character [`invisible`] names and the backslash itself
-/// shown as JSON's `\uXXXX` of its UTF-16 units, so a backslash written is told from an escape
-/// shown. A line break in what it quotes forges no line of its own, and an escape sequence or a
-/// control string cut short neither reaches a terminal nor swallows what follows it, as
-/// [`plain`] would drop it.
+/// with or draw over one by — and every character [`invisible`] names shown as JSON's `\uXXXX`
+/// of its UTF-16 units. A backslash stands as written: what a refusal quotes is JSON-quoted
+/// already, and is shown once. A line break in what it quotes forges no line of its own, and an
+/// escape sequence or a control string cut short neither reaches a terminal nor swallows what
+/// follows it, as [`plain`] would drop it.
 #[must_use]
 pub fn escaped_line(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if c == '\n' || c == '\t' {
             out.push(' ');
-        } else if c.is_control() || invisible(c) || c == '\\' {
+        } else if c.is_control() || invisible(c) {
             for unit in c.encode_utf16(&mut [0; 2]) {
                 out.push_str(&format!("\\u{unit:04x}"));
             }

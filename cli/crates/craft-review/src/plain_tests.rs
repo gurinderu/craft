@@ -184,7 +184,7 @@ fn escaped_lines_keep_each_break_and_indent_every_line_that_follows() {
 }
 
 #[test]
-fn an_escaped_line_shows_every_control_but_a_break_or_a_tab_and_the_backslash_itself() {
+fn an_escaped_line_shows_every_control_but_a_break_or_a_tab_and_leaves_the_backslash() {
     assert_eq!(
         escaped_line("a\u{85}craft: x"),
         r"a\u0085craft: x",
@@ -197,9 +197,9 @@ fn an_escaped_line_shows_every_control_but_a_break_or_a_tab_and_the_backslash_it
     );
     assert_eq!(escaped_line("a\u{b}b\u{c}c"), r"a\u000bb\u000cc");
     assert_eq!(
-        escaped_line("/p/\\u001b real:\u{1b}"),
-        r"/p/\u005cu001b real:\u001b",
-        "a backslash written is told from an escape shown"
+        escaped_line(r#"C:\x "a\"b" \u0001"#),
+        r#"C:\x "a\"b" \u0001"#,
+        "a backslash stands as written: what it quotes, JSON-quoted already, is shown once"
     );
     assert_eq!(escaped_lines("a\u{85}b\nc"), "a\\u0085b\n  c");
 }
