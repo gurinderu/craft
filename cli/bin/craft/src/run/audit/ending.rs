@@ -54,7 +54,11 @@ pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Runn
     if let Some(run) = r.run.clone().filter(|run| gate_cut(run)) {
         let record = match &ending {
             Ending::Recovered(_, line) | Ending::Refused(_, line) => Some(line.as_str()),
-            _ => None,
+            Ending::Finished(_)
+            | Ending::Stopped(..)
+            | Ending::Signalled(..)
+            | Ending::Unrecorded(_)
+            | Ending::Busy(_) => None,
         };
         return cut_answer(&run, r, record);
     }

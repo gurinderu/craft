@@ -72,14 +72,14 @@ impl std::error::Error for Busy {
 /// Why the run's lock in `run` was not had: [`Busy`] when another held it past the wait, else the
 /// lock's own failure.
 pub(crate) fn not_held(run: &Path, e: HandoffError) -> anyhow::Error {
-    match e {
-        source @ HandoffError::Busy { .. } => Busy {
+    if matches!(e, HandoffError::Busy { .. }) {
+        return Busy {
             run: run.to_owned(),
-            source,
+            source: e,
         }
-        .into(),
-        e => anyhow::Error::new(e).context(format!("taking the run's lock in {}", run.display())),
+        .into();
     }
+    anyhow::Error::new(e).context(format!("taking the run's lock in {}", run.display()))
 }
 
 fn holding<T>(run: &Path, step: impl FnOnce(&Held) -> Result<T>) -> Result<T> {
