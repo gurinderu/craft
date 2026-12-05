@@ -15,7 +15,15 @@ use crate::consumers::cbm::Index;
 /// # Errors
 /// When the repository's shared git directory cannot be read.
 pub fn own(top: &Path) -> Result<String, GraphError> {
-    let common = crate::git::common_dir(top).map_err(|e| GraphError::NoGitDir(with_causes(&e)))?;
+    own_with(top, crate::git::common_dir)
+}
+
+/// [`own`], the shared git directory read by `common_dir`.
+fn own_with(
+    top: &Path,
+    common_dir: impl FnOnce(&Path) -> Result<String, crate::git::GitError>,
+) -> Result<String, GraphError> {
+    let common = common_dir(top).map_err(|e| GraphError::NoGitDir(with_causes(&e)))?;
     Ok(format!(
         "craft-review-{}",
         crate::project::project_id(&common)
