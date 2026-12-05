@@ -11,9 +11,10 @@ use super::{PLUGIN, TUI, scripts_named};
 use crate::js::imports;
 use crate::js::imports::reach::{self, Edge, Follow, Target, is_relative};
 
-/// The skills install.sh leaves out too: codex-review drives craft's engines through `codex exec`. The audit is
-/// OpenCode's `audit` tool (realm @nick/craft, node #562 B9).
-pub const SKIPPED_SKILLS: [&str; 1] = ["codex-review"];
+/// The skills install.sh leaves out too: codex-review, codex-triage and codex-audit drive craft's runs through
+/// `codex exec`. OpenCode's triage is its `triage-findings` tool, its audit its `audit` tool (realm @nick/craft,
+/// nodes #562 B9, #851).
+pub const SKIPPED_SKILLS: [&str; 3] = ["codex-review", "codex-triage", "codex-audit"];
 /// OpenCode's own skills, each standing in for the checkout's skill of its name and laid at `skills/<name>/` in the
 /// package, as install.sh links it: the entry skill `craft`, whose checkout copy is a switch between hosts and whose
 /// OpenCode body lives here (realm @nick/craft, node #854).

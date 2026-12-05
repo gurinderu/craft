@@ -264,6 +264,9 @@ store (its memory line reads `not read`), so the session recalls itself and alwa
 `prior-decisions` file of OpenCode's `triage-findings` and `audit` tools and pi's `craft_triage` and `craft_audit`
 (a JSON list of the records in the shape below, e.g. `[{"kind":"rule","title":"…","scope":".","body":"…","date":"2026-05-01","author":"…","links":[]}]`),
 with `recall` "false" — and `recall-degraded` when that recall failed or was cut short.
+**In Codex, with an MCP store,** the same holds for the review, the triage and the audit: each agent is a `codex exec`
+that cannot reach the store, so the session recalls itself and passes `--no-recall --prior-decisions <file>` (and
+`--recall-degraded=<why>` after a failed recall) to the Codex skills' commands.
 
 1. `recall(<no topic>, <each path of the diff>)` — `git diff --name-only <base>...HEAD`. Decisions
    and questions (`kind: decision`, `kind: question`) for those paths, and every project rule
