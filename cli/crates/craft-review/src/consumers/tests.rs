@@ -21,6 +21,7 @@ mod half_asked;
 mod heads;
 mod heartbeat;
 mod index;
+mod linked;
 mod lists;
 mod lock;
 mod metrics;
@@ -33,6 +34,7 @@ mod structural;
 mod structural_bounds;
 mod structural_gaps;
 mod structural_imports;
+mod unnamed;
 mod walk;
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> String {
