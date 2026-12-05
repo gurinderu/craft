@@ -49,10 +49,10 @@ it. It makes no edit and posts nothing.
 ## A PR's review threads
 
 Codex's agents have no network, so this session fetches the PR's review threads itself, outside the
-sandbox, in the repository (`gh` fills `{owner}` and `{repo}` from it). It reads them as
-`craft:addressing-findings`' `github.md` does — GraphQL `reviewThreads`, not the REST
-`pulls/<number>/comments` the binary's PR gatherer reads, which cannot tell a resolved thread — and
-keeps each thread neither resolved nor outdated, file-level ones included, as one JSON object a line:
+sandbox, in the repository (`gh` fills `{owner}` and `{repo}` from it). It reads them as the binary's
+PR gatherer (`content/prompts/triage-gather-pr.md`) and `craft:addressing-findings`' `github.md` do —
+GraphQL `reviewThreads` — and keeps each thread neither resolved nor outdated, file-level ones
+included, as one JSON object a line:
 
 ```sh
 gh api graphql --paginate -f query='
@@ -61,30 +61,23 @@ query($owner:String!, $name:String!, $pr:Int!, $endCursor:String) {
     pullRequest(number:$pr) {
       reviewThreads(first:100, after:$endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved isOutdated path line comments(first:1) { nodes { databaseId body } } }
+        nodes { id isResolved isOutdated path line originalLine comments(first:1) { nodes { databaseId body } } }
       }
     }
   }
 }' -F owner='{owner}' -F name='{repo}' -F pr=<number> \
-  --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select((.isResolved or .isOutdated) | not) | (.comments.nodes[0] // empty) as $c | ($c.body // "") as $b | ([foreach ($b | split("\n")[] | gsub("^\\s+|\\s+$"; "")) as $l ({fenced: false, out: null}; if ($l | startswith("\u0060\u0060\u0060")) then {fenced: (.fenced | not), out: null} elif .fenced or $l == "" then {fenced: .fenced, out: null} else {fenced: .fenced, out: $l} end; .out | select(. != null))][0] // "review thread") as $t | {thread_id: .id, comment_id: $c.databaseId, location: (if .line then "\(.path):\(.line)" else .path end), title: "\($t) (thread …\(.id[-6:]))", detail: $b, severity: null}' \
+  --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select((.isResolved or .isOutdated) | not) | (.comments.nodes[0] // empty) as $c | ($c.body // "") as $b | ([foreach ($b | split("\n")[] | gsub("^\\s+|\\s+$"; "")) as $l ({fenced: false, out: null}; if ($l | startswith("\u0060\u0060\u0060")) then {fenced: (.fenced | not), out: null} elif .fenced or $l == "" then {fenced: .fenced, out: null} else {fenced: .fenced, out: $l} end; .out | select(. != null))][0] // "review thread") as $t | {thread_id: .id, comment_id: $c.databaseId, location: ((.line // .originalLine) as $n | if $n then "\(.path):\($n)" else .path end), title: $t, detail: $b, severity: null}' \
   > "<session temp dir>/pr-<number>-threads.jsonl"
 ```
 
 Each line carries `thread_id` (the thread's node id, which resolving it needs), `comment_id` (the
-first comment's `databaseId`, which a reply answers), `location` (`path:line`, or the path alone for
-a file-level thread), `title` and `detail` (the first comment's body). The title is the body's first
-non-empty line outside a code fence (a `suggestion` block skipped), `review thread` when there is
-none, followed by the end of the thread's id, so each thread's stable id (source, location and
-title) stays its own. The triage's repeat check may still fold two threads at one site into one
-finding: it does when their titles share at least 60% of their words, and the tails count among
-those words, so whether two near-same threads — or two suggestion-only ones, both titled `review
-thread (thread …)` — fold depends on their tails. Never assume either way: read the plan's
-`repeat_of` rows. A folded thread stays in the plan's `ledger` as a
-row with `sifted: true` and `repeat_of` naming the finding it was folded into, judged only there —
-so before replying, read those repeat rows and answer each folded thread too, as its twin's verdict
-says. A thread with no comment is skipped. The plan's `ledger` keys each finding by `stable_id`,
-which ends with its title and so with that `(thread …<tail>)`: look the line up in this file by the
-tail to get its `thread_id` (to resolve it) and `comment_id` (to reply). Then set each
+first comment's `databaseId`, which a reply answers), `location` (`path:line` — the thread's `line`,
+else its `originalLine` — or the path alone for a file-level thread), `title` (the body's first
+non-empty line outside a code fence, a `suggestion` block skipped; `review thread` when there is none)
+and `detail` (the first comment's body). A thread with no comment is skipped. Each open thread stays
+its own finding: the triage keys a finding of a thread by its `thread_id` (its stable id ends with
+`::<thread_id>`) and never folds findings of two threads into one, so a thread's ledger row is found
+by that id, and its line in this file gives the `comment_id` to reply with. Then set each
 line's `severity` yourself, by the rule the binary's PR gatherer gives its agent
 (`content/prompts/triage-gather-pr.md`): "severity = your best estimate
 (Critical|High|Medium|Low|Info)" — read from the comment, never left null: the triage's report
@@ -103,10 +96,9 @@ memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory
 or CLAUDE.md, or found by capability — that agent (`codex exec`) cannot reach it: the triage's
 memory is then the recall this session made (step 0 of `craft:addressing-findings`). Write its
 records to a JSON file in the session's temporary directory (a list in the `priorDecisions`
-shape, `[]` when there are none) and add `--prior-decisions <file>`. The triage has no
-switch that turns its own recall off: that recall still runs and its plan may name memory as not
-read; the records you passed apply all the same. If this session's recall failed, say so in one line and ask the human
-before running the triage without project memory: it would settle nothing from memory. If the
+shape, `[]` when there are none) and add `--no-recall --prior-decisions <file>`; if that recall
+failed or was cut short, also add `'--recall-degraded=<why>'`, quoted as one word, and the plan says
+its memory may be incomplete. If the
 backend is not MCP (harness memory, repo files or none), pass no memory flags. On a resume
 (`--run <dir>`) pass no source or memory flags.
 

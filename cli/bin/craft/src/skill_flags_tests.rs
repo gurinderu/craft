@@ -75,7 +75,7 @@ const SKILLS: [Skill; 3] = [
     Skill {
         name: "codex-triage",
         kind: "triage",
-        memory: &["--prior-decisions"],
+        memory: &["--no-recall", "--prior-decisions", "--recall-degraded"],
         foreign: &[("--paginate", "gh api"), ("--jq", "gh api")],
     },
     Skill {
@@ -186,7 +186,7 @@ fn pr_flags_reads_a_given_pr_and_leaves_the_rest() {
 }
 
 /// The session's own fetch: GraphQL review threads, the resolved and outdated ones dropped, a thread with no comment
-/// skipped, each title made unique by its thread, and a severity the session sets on each line — never the REST
+/// skipped, each thread its own finding by its id, and a severity the session sets on each line — never the REST
 /// comments, which cannot tell a resolved thread.
 #[test]
 fn codex_triage_fetches_open_threads_by_graphql_and_the_session_sets_each_severity() {
@@ -197,7 +197,7 @@ fn codex_triage_fetches_open_threads_by_graphql_and_the_session_sets_each_severi
         "reviewThreads(first:100, after:$endCursor)",
         "select((.isResolved or .isOutdated) | not)",
         "(.comments.nodes[0] // empty) as $c",
-        "(thread …\\(.id[-6:]))",
+        "its stable id ends with `::<thread_id>`",
         "if ($l | startswith(\"\\u0060\\u0060\\u0060\")) then {fenced: (.fenced | not), out: null}",
         "elif .fenced or $l == \"\" then {fenced: .fenced, out: null}",
         "// \"review thread\") as $t",
