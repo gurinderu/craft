@@ -109,7 +109,7 @@ test('one full loop: start, the lens, its findings verified, done, the report by
   assert.equal(start.opts.agentType, 'craft:engine-service')
   assert.equal(
     lensCall.prompt,
-    `Read the file ${RUN}/tasks/lens-intent.md and do exactly what it says: it is your whole task — run no gate, give no verdict and write no run record of your own beyond what it asks. When done, write your final answer as JSON matching the schema in ${RUN}/tasks/lens-intent.schema.json to ${RUN}/answers/lens-intent.json (create the directory if needed) and nothing else — without a Write tool, through Bash with a quoted heredoc: \`cat > '${RUN}/answers/lens-intent.json' <<'JSON'\` — then reply with the single word done.`,
+    `Read the file ${RUN}/tasks/lens-intent.md and do exactly what it says: it is your whole task — run no gate, give no verdict and write no run record of your own beyond what it asks. When done, write your final answer as JSON matching the schema in ${RUN}/tasks/lens-intent.schema.json to ${RUN}/answers/lens-intent.json (create the directory if needed) and nothing else — without a Write tool, through Bash with a quoted heredoc: \`cat > '${RUN}/answers/lens-intent.json' <<'JSON'\` — then reply with the single word done. That file is the only answer read: an answer in your reply or in the final report you hand back (SubagentHandback) is never read, so write the file first, then hand back only the word done.`,
   )
   assert.deepEqual(
     [lensCall.opts.model, lensCall.opts.schema, lensCall.opts.agentType],
