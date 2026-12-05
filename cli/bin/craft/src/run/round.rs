@@ -6,10 +6,11 @@
 //! no other is started: the limit goes to the submit (`--limit`), a missing login stops the run.
 //! A task the provider refused for its request rate goes by the pace's rule (`craft_agent::pace`):
 //! every refusal holds its model's lane; within the task's free asks in the round it is asked
-//! again, no attempt spent, and the refusal counts toward giving up; past them it fails as any
-//! task. Giving up stops the run as the usage limit does: a task refused for itself never does;
-//! three or more refused for everything in a round do; two do only if their counted waits reach
-//! ten minutes (realm @nick/craft, node #889).
+//! again, no attempt spent — and a refusal at one task at a time that slowed the lane counts
+//! toward giving up; past them it only holds the lane and fails as any task. Giving up stops the
+//! run as the usage limit does: a task refused for itself never does; three or more of one model
+//! refused for everything in a round do, tasks of different models counted apart; two of one model
+//! do only if their counted waits reach ten minutes (realm @nick/craft, node #889).
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;

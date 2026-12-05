@@ -40,18 +40,19 @@ report (an audit's `finished.json` too) — names the command that last ran it, 
 (`--models`, `--thinking`, `--host-bin`, `--concurrency`), so it works copied as it is.
 
 `--concurrency` is a ceiling, not a promise. When the provider refuses a task for its request rate (a 429, "too
-many requests", a rate limit), the run halves the tasks it keeps in flight for that model, never below one, and holds
-the next one back — a backoff from one second to a minute, or as long as the provider asked when that is longer, up to
-two minutes, with some jitter. Every refusal holds that model back so. In each round a task is asked again after a
-refusal without spending an attempt three times; past that, a task the provider still refuses fails as any other does.
-Tasks already running are left to finish. After a run of tasks the provider accepts, it adds one back, never above
-`--concurrency`. Each change is one progress line (`⏬`, `⏳`, `⏫`). The width reached is kept in the run, so a
-continuation starts there. The refusals asked again without an attempt count toward stopping the run: eight in a row
-at one task at a time, or ten minutes of their waits, stop it INCOMPLETE with that cause, to continue later; the counts
-are each round's own, and any task the provider takes ends them. So a task the provider refuses for itself — alone or
-among tasks it takes — fails as a task and never stops the run; three or more refused for everything in a round stop
-it; two refused for everything stop it only if their waits reach ten minutes (long provider hints), and else fail as
-tasks. An account's usage limit still stops the run at once.
+many requests", a rate limit), the run holds that model's next task back — a backoff from one second to a minute, or as
+long as the provider asked when that is longer, up to two minutes, with some jitter — and every refusal does so. In each
+round a task is asked again after a refusal without spending an attempt three times; such a refusal, unless the task was
+already in flight when the model last slowed, also halves the tasks the run keeps in flight for that model, never below one. Past
+those three, a task the provider still refuses only holds its model back and fails as any other does. Tasks already
+running are left to finish. After a run of tasks the provider accepts, it adds one back, never above `--concurrency`.
+Each change is one progress line (`⏬`, `⏳`, `⏫`). The width reached is kept in the run, so a continuation starts
+there. The refusals that halve at one task at a time count toward stopping the run: eight in a row, or ten minutes of
+their waits, stop it INCOMPLETE with that cause, to continue later; the counts are each model's and each round's own,
+and any task of that model the provider takes ends them. So a task the provider refuses for itself — alone or among
+tasks it takes — fails as a task and never stops the run; three or more tasks of one model refused for everything in a
+round stop it, while tasks of different models are counted apart, so fewer per model fail as tasks; two of one model
+refused for everything stop it only if their waits reach ten minutes (long provider hints), and else fail as tasks. An account's usage limit still stops the run at once.
 
 ### Claude Code
 
