@@ -307,6 +307,7 @@ pub(crate) fn review_recovered<P: Protocol>(
     r: &mut Running,
 ) -> Ending {
     match recover(d, run, r) {
+        Recovered::Busy(why) => super::drive::busy_said::<P>(run, "recover its lost step", &why),
         Recovered::Unknown(failure) => {
             // The review's answer names no resume of its own: the run and how to resume it are
             // said here, as a stop says them.

@@ -304,6 +304,12 @@ fn busy<P: Protocol>(run: &Path, doing: &str, e: &anyhow::Error) -> Ending {
     busy_noting::<P>(run, doing, e, &[])
 }
 
+/// [`busy`], said by why the lock was not had (`why`): a recovery's, which the run's lock another
+/// process held past the wait kept from running.
+pub(super) fn busy_said<P: Protocol>(run: &Path, doing: &str, why: &str) -> Ending {
+    busy_text::<P>(run, doing, why, &[])
+}
+
 /// [`busy`], with the degraded notes of the round it did not submit (`notes`) said in it, as they
 /// wait in the run for the resume that takes its answers.
 fn busy_noting<P: Protocol>(
@@ -312,6 +318,11 @@ fn busy_noting<P: Protocol>(
     e: &anyhow::Error,
     notes: &[String],
 ) -> Ending {
+    busy_text::<P>(run, doing, &format!("{e:#}"), notes)
+}
+
+/// The busy ending of a step that could not `doing` for `why`, the round's `notes` said in it.
+fn busy_text<P: Protocol>(run: &Path, doing: &str, why: &str, notes: &[String]) -> Ending {
     let weaker = if notes.is_empty() {
         String::new()
     } else {
@@ -321,7 +332,7 @@ fn busy_noting<P: Protocol>(
         )
     };
     Ending::Busy(format!(
-        "{} could not {doing}: another process holds the run in {} ({e:#}); nothing was taken, filed or marked — try again once that process lets the run go{weaker}",
+        "{} could not {doing}: another process holds the run in {} ({why}); nothing was taken, filed or marked — try again once that process lets the run go{weaker}",
         P::Life::NAME,
         run.display()
     ))

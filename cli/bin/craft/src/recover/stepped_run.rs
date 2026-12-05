@@ -35,6 +35,7 @@ pub(super) fn ended(a: &RecoverArgs, k: &Steps<'_>, w: &dyn Writer) -> Result<Va
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
     let held = match (k.hold)(&run) {
         Ok(h) => h,
+        Err(e) if super::lock::busy(&e) => return Err(e),
         Err(e) => return Ok(unknown(&run, lost, Unhad::Lock, &e)),
     };
     let status = match (k.status)(&run) {

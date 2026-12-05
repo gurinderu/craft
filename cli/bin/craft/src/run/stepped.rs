@@ -58,6 +58,7 @@ pub(crate) fn recovered<P: Protocol>(
     let log = |l: &str| d.log(l);
     match recover(d, run, r) {
         Recovered::Unknown(failure) => unavailable::<P>(error, &failure, r),
+        Recovered::Busy(why) => super::drive::busy_said::<P>(run, "recover its lost step", &why),
         // A refile that hands out work instead leaves the run unfinished.
         Recovered::Unrecorded { why, .. } => {
             Ending::Unrecorded(format!("{}; {why}", reason(error, r)))

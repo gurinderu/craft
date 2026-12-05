@@ -690,6 +690,9 @@ mod declined;
 #[path = "publish_drive_tests.rs"]
 mod publish;
 
+#[path = "recover_busy_drive_tests.rs"]
+mod recover_busy;
+
 #[path = "norun_drive_tests.rs"]
 mod norun;
 

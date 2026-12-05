@@ -87,6 +87,9 @@ export async function recovered(k, serve, where, runDir, lostRead, limit) {
   const told = seenOf(lostRead, limit.seen())
   const command = stepCommands(k.kind).recover(where.bin, runDir, told, { tokens: limit.spent(), craftRoot: where.root })
   const got = await runCommand(serve, 'step:recover', 'Submit', command, SUBMIT_TIMEOUT)
+  // Another process held the run past the wait: the recovery never ran, nothing read or filed.
+  const held = busyRead(got)
+  if (held) return { busy: busyText(k.kind, held.busy, resumeHint(k.engine, runDir)) }
   const v = recoveredOf(got)
   const ended = v ? endedAs(k, runDir, v) : null
   if (ended) return ended

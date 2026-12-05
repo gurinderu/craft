@@ -74,6 +74,7 @@ pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Re
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
     let held = match b.hold(&run) {
         Ok(h) => h,
+        Err(e) if super::lock::busy(&e) => return Err(e),
         Err(e) => return Ok(unknown(&run, cause, Unhad::Lock, &e)),
     };
     let read = if a.brief {

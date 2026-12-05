@@ -12,9 +12,10 @@ import { stopNoteOf, strings } from './cli-review-step-fields.mjs'
 /** @typedef {{ log: (message: string) => void }} Logs */
 /** @typedef {{ heard: (step: import('./cli-review-step.mjs').Step) => void, told: (lines: string[]) => void }} Hears */
 /**
- * @typedef {{ finished: Finished } | { unrecorded: string } | { standing: string, why: Why, stop?: string } | { unread: Brief } | { failed: string }} Recovery
+ * @typedef {{ finished: Finished } | { unrecorded: string } | { standing: string, why: Why, stop?: string } | { unread: Brief } | { failed: string } | { busy: import('./cli-step-busy.mjs').Busy }} Recovery
  * standing: where the run the binary did not end stands ('' unsaid), how its record is filed, and the binary's own words
- * for its stop when it holds it stopped
+ * for its stop when it holds it stopped; busy: another process held the run's lock past the wait, so the recovery
+ * never ran (cli/bin/craft/src/recover/lock.rs)
  */
 
 /**

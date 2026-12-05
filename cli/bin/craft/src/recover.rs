@@ -7,9 +7,10 @@
 //! its record filed again when it did not land — a refile that fails said in the step's telemetry
 //! (`filing.lost`); one it did not stops where it stands, filed INCOMPLETE here with the cause
 //! chosen from what the driver saw of the lost step and its stop marked in its state against a
-//! plain submit of that step still on its way (`crate::observed::fence`); a lock not had within
-//! its wait or a status that cannot be read leaves the run's completion unknown, and nothing is
-//! filed. It prints the ending as one JSON object: `{run, ending, …}`, `ending` one of `finished`
+//! plain submit of that step still on its way (`crate::observed::fence`); a lock another process
+//! holds past its wait is busy — the busy line a step prints, exit 75, nothing read or filed, for
+//! its caller to try again —; a lock that fails otherwise or a status that cannot be read leaves
+//! the run's completion unknown, and nothing is filed. It prints the ending as one JSON object: `{run, ending, …}`, `ending` one of `finished`
 //! (`step`), `unread` (a review's `brief` status), `unrecorded` (`verdict`, `report`; a triage's or
 //! an audit's `why` too), `stopped` (`cause`, `standing`, `phase`, `gateCut`, `filed` as
 //! `unfinished` prints it) and `unknown` (`cause`, `failed` — `lock` or `status`, what could not be

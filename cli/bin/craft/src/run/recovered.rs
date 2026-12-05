@@ -2,8 +2,8 @@
 //! in this process ([`super::protocol::Protocol::recover`]; realm @nick/craft, node #731) — and its
 //! ending read for the loop: a run the binary ended ends as it says, its record filed again when it
 //! did not land; one it did not end is stopped where it stands, filed INCOMPLETE once for the cause
-//! the loop saw and marked against a plain submit; one whose lock or status could not be had is of
-//! unknown completion, nothing filed.
+//! the loop saw and marked against a plain submit; one whose lock another process held is busy,
+//! one whose lock or status could not be had otherwise is of unknown completion, nothing filed.
 
 use std::path::Path;
 
@@ -60,6 +60,9 @@ pub(crate) enum Recovered {
     /// The run's lock or status could not be had: its completion unknown, nothing filed — what
     /// could not be had, and why.
     Unknown(String),
+    /// Another process held the run's lock past the wait: the recovery never ran, nothing read,
+    /// filed or marked — why.
+    Busy(String),
 }
 
 /// The run in `run` recovered by `d`'s protocol after a step whose response was lost, as `r` saw
@@ -71,6 +74,7 @@ pub(crate) fn recover<P: Protocol>(d: &Driver<'_, P>, run: &Path, r: &Running) -
     };
     match d.proto.recover(run, &seen) {
         Ok(ending) => read(&ending),
+        Err(e) if e.is::<super::Busy>() => Recovered::Busy(format!("{e:#}")),
         Err(e) => Recovered::Unknown(format!("{e:#}")),
     }
 }

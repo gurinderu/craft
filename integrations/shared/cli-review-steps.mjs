@@ -30,7 +30,7 @@ import { telemetryLostSection } from './review-coverage.mjs'
 import { normalizeArgs } from './workflow-args.mjs'
 import { runBudget } from './run-budget.mjs'
 import { UNKNOWN_COMPLETION, recoveryFailure, seenOf, stopRead } from './cli-review-stop.mjs'
-import { busyRead, busyText } from './cli-step-busy.mjs'
+import { busyOf, busyRead, busyText } from './cli-step-busy.mjs'
 
 /**
  * What the driver reads of the review engine's arguments before the binary judges them whole: what every kind's driver
@@ -496,6 +496,7 @@ async function afterLost(sb, bin, run, serve, recorder, read) {
   // Another process held the run: its step never ran, so nothing is recovered, filed or marked.
   if (read.busy) return { busy: busyText('review', read.busy, resumeHint(run)) }
   const truth = await recovered(sb, bin, run, serve, recorder, seenOf(read, sb.limit.seen()))
+  if ('busy' in truth) return { busy: busyText('review', truth.busy, resumeHint(run)) }
   // A limit first seen while recovering is said in the answer as one seen before it; the record keeps the cause the
   // binary's recovery filed, which an earlier recovery's filing outranks.
   const why = stopRead(read, sb.limit.seen())
@@ -520,6 +521,9 @@ async function recovered(sb, bin, run, serve, recorder, seen) {
   const ask = (/** @type {boolean} */ brief) => recoverCommand(bin, run, seen, spentSoFar(sb), brief)
   let cmd = ask(false)
   let said = await paged(serve, 'step:recover', 'Submit', bin, serve('step:recover', 'Submit', submitPrompt(cmd), cmd))
+  // Another process held the run past the wait: the recovery never ran, nothing read or filed.
+  const held = busyOf(said)
+  if (held) return { busy: held }
   if (endingUnread(said)) {
     cmd = ask(true)
     said = await serve('step:recover:brief', 'Submit', servicePrompt(`Run exactly this one command, ${SUBMIT_TIMEOUT}:\n\n${cmd}`), cmd)
