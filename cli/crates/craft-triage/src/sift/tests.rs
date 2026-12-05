@@ -109,6 +109,23 @@ fn files_apart_only_in_an_unpaired_surrogate_are_two_sites() {
     assert!(repeats_finding(&a, &at(" \\ud800.rs:12")));
 }
 
+/// Every order of `items`.
+fn orders(items: &[Sifted]) -> Vec<Vec<Sifted>> {
+    if items.len() <= 1 {
+        return vec![items.to_vec()];
+    }
+    let mut out = Vec::new();
+    for (i, first) in items.iter().enumerate() {
+        let mut rest = items.to_vec();
+        rest.remove(i);
+        for mut tail in orders(&rest) {
+            tail.insert(0, first.clone());
+            out.push(tail);
+        }
+    }
+    out
+}
+
 fn thread_of(s: &Sifted) -> JsString {
     s.finding.0.text_units("thread_id")
 }
@@ -187,5 +204,22 @@ fn a_finding_without_a_thread_near_two_threads_folds_onto_one_at_most() {
         let held = threads(&c);
         assert!(held.iter().all(|t| t.len() == 1), "{held:?}");
         assert_ne!(held[0], held[1]);
+    }
+}
+
+#[test]
+fn a_thread_already_kept_takes_its_own_copy_never_a_twin_without_one() {
+    let x = sifted("Low", "memory leak", "src/a.rs:11", "");
+    let near = sifted("Low", "leak of memory", "src/a.rs:10", "T1");
+    let far = sifted("Low", "other words", "src/z.rs:90", "T1");
+    let t2 = sifted("Low", "the memory leak", "src/a.rs:12", "T2");
+    for order in orders(&[x, near, far, t2]) {
+        let c = collapse_repeats(order);
+        let held = threads(&c);
+        assert!(held.iter().all(|t| t.len() <= 1), "{held:?}");
+        let all: Vec<&JsString> = held.iter().flatten().collect();
+        let distinct: std::collections::BTreeSet<&JsString> = all.iter().copied().collect();
+        assert_eq!(all.len(), distinct.len(), "{held:?}");
+        assert_eq!(distinct.len(), 2, "{held:?}");
     }
 }

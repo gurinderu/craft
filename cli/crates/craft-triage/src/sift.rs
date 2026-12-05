@@ -97,7 +97,8 @@ fn joins(k: &Sifted, held: &JsString, f: &Sifted, thread: &JsString) -> bool {
 
 /// The batch with each repeat collapsed onto the most severe of them, so a repeat never lowers
 /// what goes on (a tie keeps the one already kept); the same id twice is one finding gathered
-/// twice, kept once. The copies collapsed onto one finding hold one review thread at most.
+/// twice, kept once. The copies collapsed onto one finding hold one review thread at most, and a
+/// thread already kept takes its own copies, never a twin without one.
 #[must_use]
 pub fn collapse_repeats(findings: Vec<Sifted>) -> Collapsed {
     let (mut kept, mut repeated): (Vec<Sifted>, Vec<Repeat>) = (Vec::new(), Vec::new());
@@ -108,10 +109,15 @@ pub fn collapse_repeats(findings: Vec<Sifted>) -> Collapsed {
             continue;
         }
         let thread = thread_of(&f);
-        let found = kept
-            .iter_mut()
-            .zip(held.iter_mut())
-            .find(|(k, h)| joins(k, h, &f, &thread));
+        let at = held
+            .iter()
+            .position(|h| !thread.is_empty() && *h == thread)
+            .or_else(|| {
+                kept.iter()
+                    .zip(&held)
+                    .position(|(k, h)| joins(k, h, &f, &thread))
+            });
+        let found = at.and_then(|i| kept.get_mut(i).zip(held.get_mut(i)));
         let Some((twin, holds)) = found else {
             kept.push(f);
             held.push(thread);
