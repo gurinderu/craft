@@ -273,4 +273,11 @@ fn the_wait_a_provider_names_is_read_in_its_unit() {
     )
     .unwrap();
     assert_eq!(r.hint, Some(secs(7)));
+    // opencode's refusal with the wait it carried apart from its words (`craft_agent::opencode`).
+    let said = "Rate limit reached for requests (status 429; retry-after-ms: 30000)";
+    let r = refusal_of(&host(HostKind::OpenCode), &quit("", said, &[said])).unwrap();
+    assert_eq!((r.said.as_str(), r.hint), (said, Some(secs(30))));
+    let said = "slow down (status 429; retry-after: 12)";
+    let r = refusal_of(&host(HostKind::OpenCode), &quit("", said, &[said])).unwrap();
+    assert_eq!(r.hint, Some(secs(12)));
 }
