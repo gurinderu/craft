@@ -91,7 +91,7 @@ fn each_gate_sends_the_finding_back_to_verification_saying_why() {
         deferred: true,
         ..d.clone()
     };
-    let held = back(
+    let deferred_why = back(
         t.path(),
         vec![deferred],
         item(&d.id, &f, AT, true, ""),
@@ -99,7 +99,7 @@ fn each_gate_sends_the_finding_back_to_verification_saying_why() {
         true,
     );
     assert_eq!(
-        held, "",
+        deferred_why, "",
         "a deferral the record holds stands like a decision"
     );
 }
