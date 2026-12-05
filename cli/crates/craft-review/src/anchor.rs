@@ -39,17 +39,23 @@ fn is_seed(f: &Value) -> bool {
         || f.get("source").is_some_and(tool)
 }
 
+/// `file` read from the repository's top `root`: a leading `./` dropped, an absolute path under
+/// `root` made relative to it; `None` for an absolute path outside `root`.
+pub(crate) fn from_top<'f>(file: &'f str, root: &str) -> Option<&'f str> {
+    let file = file.strip_prefix("./").unwrap_or(file);
+    if file.starts_with('/') {
+        file.strip_prefix(root.trim_end_matches('/'))?
+            .strip_prefix('/')
+    } else {
+        Some(file)
+    }
+}
+
 /// `file` as a path from the repository's top `root`, or `None` when it would leave it: an
 /// absolute path outside `root`, one with a `..`, `.` or empty component, or one `git` would read
 /// as pathspec magic.
 pub(crate) fn within(file: &str, root: &str) -> Option<String> {
-    let file = file.strip_prefix("./").unwrap_or(file);
-    let rel = if file.starts_with('/') {
-        file.strip_prefix(root.trim_end_matches('/'))?
-            .strip_prefix('/')?
-    } else {
-        file
-    };
+    let rel = from_top(file, root)?;
     let clean = !rel.starts_with(':')
         && rel
             .split('/')

@@ -4,7 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use super::super::{bad, lens_id};
-use super::{REFINE, REPLACE, Refiner};
+use super::{BASE, REFINE, REPLACE, Refiner};
 use crate::content::ContentError;
 
 /// The base's lens `base` as the profile's `own` of its id leaves it.
@@ -24,6 +24,7 @@ pub(super) fn onto(who: &Refiner<'_>, base: &Value, own: &Value) -> Result<Value
             if let Some(o) = whole.as_object_mut() {
                 o.remove(REPLACE);
             }
+            super::declared_by(&mut whole, who.id);
             whole
         }
         (Some(brief), false) => refined(who, base, own, brief)?,
@@ -66,7 +67,7 @@ fn refined(
     }
     let mut out: Map<String, Value> = base.as_object().cloned().unwrap_or_default();
     for (k, v) in own.as_object().into_iter().flatten() {
-        if matches!(k.as_str(), "id" | REFINE | "refinements") {
+        if matches!(k.as_str(), "id" | REFINE | "refinements" | BASE) {
             continue;
         }
         if v.is_null() {

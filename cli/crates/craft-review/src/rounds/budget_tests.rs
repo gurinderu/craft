@@ -19,6 +19,7 @@ fn lens_tasks(n: usize, round: u32) -> Vec<Task> {
                     lens: "errors".into(),
                     round,
                     slice: (i == 0).then(|| "src".to_owned()),
+                    with: Vec::new(),
                 },
             )
         })

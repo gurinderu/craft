@@ -125,8 +125,15 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let (recall_paths, recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
     let (diff, re_review) = rereview::scope(&cwd, &mut chain, branch_diff)?;
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
+    let repo = cwd.display().to_string();
+    // A top git cannot name leaves `top` empty: the run then reads its paths from `repo`, as it
+    // did before it kept the top, and says nothing more of it.
+    let top = crate::git::toplevel(&cwd)
+        .map(|t| t.display().to_string())
+        .unwrap_or_default();
     let context = PromptContext {
-        repo: cwd.display().to_string(),
+        top: if top == repo { String::new() } else { top },
+        repo,
         base: diff.base.clone(),
         spec,
         craft_root: opts.craft_root.clone(),
