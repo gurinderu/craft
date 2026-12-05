@@ -37,7 +37,7 @@ fn a_round_counts_what_ran_and_says_each_outcome() {
     .into_iter()
     .collect();
     let lines = std::cell::RefCell::new(Vec::new());
-    let r = gather(&tasks, &outcomes, vec!["note".into()], &|l| {
+    let r = gather(&tasks, &outcomes, vec!["note".into()], "OpenCode", &|l| {
         lines.borrow_mut().push(l.to_owned());
     });
     assert_eq!(r.abandoned, ["a"]);
@@ -62,7 +62,56 @@ fn one_answer_keeps_the_round_alive() {
     let outcomes: BTreeMap<usize, Outcome> = [(0, Outcome::Answered), (1, Outcome::Abandoned)]
         .into_iter()
         .collect();
-    assert!(!gather(&tasks, &outcomes, Vec::new(), &|_| {}).all_died);
+    assert!(!gather(&tasks, &outcomes, Vec::new(), "OpenCode", &|_| {}).all_died);
+}
+
+fn refused(targets: &[&str]) -> Outcome {
+    Outcome::AnsweredRefused(targets.iter().map(|&t| t.to_owned()).collect())
+}
+
+/// Answers given despite refused tool uses keep the round alive and are said among its degraded
+/// notes, after the round's own: one note per refused tool use, every task it was refused to named
+/// on it, not one per task (realm @nick/craft, node #857).
+#[test]
+fn answers_despite_refusals_are_answers_and_one_degraded_note_per_refusal() {
+    let tasks = vec![task("a"), task("b"), task("c"), task("d")];
+    let outcomes: BTreeMap<usize, Outcome> = [
+        (0, refused(&["read(/reg/x.rs)", "read(/reg/y.rs)"])),
+        (1, Outcome::Abandoned),
+        (2, refused(&["read(/reg/x.rs)"])),
+        (3, refused(&["read(/reg/x.rs)"])),
+    ]
+    .into_iter()
+    .collect();
+    let r = gather(&tasks, &outcomes, vec!["note".into()], "OpenCode", &|_| {});
+    assert!(!r.all_died);
+    assert_eq!(
+        r.degraded,
+        [
+            "note",
+            "OpenCode refused read(/reg/x.rs) to 3 tasks: a, c, d — they answered anyway, and their answers may rest on less than their tasks asked them to read.",
+            "OpenCode refused read(/reg/y.rs) to 1 task: a — it answered anyway, and its answer may rest on less than its task asked it to read.",
+        ]
+    );
+    assert_eq!(r.dispatched, 4);
+}
+
+/// Past ten refused tool uses, the rest are one note that names every task they were refused to.
+#[test]
+fn refused_tool_uses_past_ten_are_one_note() {
+    let tasks = vec![task("a"), task("b")];
+    let many: Vec<String> = (0..12).map(|i| format!("read(/r/{i})")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let outcomes: BTreeMap<usize, Outcome> = [(0, refused(&many)), (1, refused(&["read(/r/11)"]))]
+        .into_iter()
+        .collect();
+    let r = gather(&tasks, &outcomes, Vec::new(), "OpenCode", &|_| {});
+    assert_eq!(r.degraded.len(), 11, "{:?}", r.degraded);
+    assert!(r.degraded[9].starts_with("OpenCode refused read(/r/9) to 1 task: a"));
+    assert_eq!(
+        r.degraded[10],
+        "OpenCode refused 2 more tool uses to tasks that answered anyway: a, b."
+    );
 }
 
 /// A task that answered it could not look gave an answer: its reason is said apart from what the
@@ -85,7 +134,7 @@ fn a_task_that_could_not_look_is_not_one_that_gave_no_answer() {
     ]
     .into_iter()
     .collect();
-    let r = gather(&tasks, &outcomes, Vec::new(), &|_| {});
+    let r = gather(&tasks, &outcomes, Vec::new(), "OpenCode", &|_| {});
     assert_eq!(r.errors, ["Then I'll carry out the brief as written."]);
     assert_eq!(r.blocked, [why]);
 }
@@ -105,7 +154,7 @@ fn a_task_whose_agent_wrote_nothing_is_not_said_to_have_died_of_anything() {
     )]
     .into_iter()
     .collect();
-    let r = gather(&tasks, &outcomes, Vec::new(), &|_| {});
+    let r = gather(&tasks, &outcomes, Vec::new(), "OpenCode", &|_| {});
     assert!(r.all_died);
     assert!(r.died.is_empty(), "{:?}", r.died);
 }

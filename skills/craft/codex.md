@@ -14,15 +14,15 @@ your first other tool call on the request; reading the PR with `gh` first does n
 | A review of a diff, a branch or a PR, in any language | `craft:codex-review`: one command, run in this session, never in a subagent. When the command cannot run or fails, review the diff yourself with the checklist of `craft:rust-review`, `craft:nix-review` or `craft:sql-review` |
 | Review findings or PR comments — triage, fixes, replies | `craft:addressing-findings` |
 | A re-review of fix commits | step 7 of `craft:addressing-findings`: it checks for a merge since the reviewed commit, then runs `craft:codex-review`'s command with its re-review flags |
-| Triage of findings into a fix plan | no triage engine here yet: this session sifts and triages by hand, as `craft:addressing-findings` says where there is no triage engine ("Who triages": the main session sifts itself) — never a subagent |
-| An audit of a whole project as it stands | none here yet: say so plainly, and never present a review of a diff as an audit |
+| Triage of findings into a fix plan | `craft:codex-triage`: one command, run in this session, never in a subagent — the triage step of `craft:addressing-findings` ("Who triages"). A PR's review threads go in as a file this session fetches with `gh`, never as `--pr`: Codex's agents have no network. When the command cannot run or fails, this session sifts and triages by hand as that section says |
+| An audit of a whole project as it stands | `craft:codex-audit`: one command, run in this session, never in a subagent; its findings go to `craft:addressing-findings` with its `report.md`. When the command cannot run, say so plainly, and never present a review of a diff as an audit |
 | The reviewer profile — integration points, CI map, lenses | `craft:review-init` |
 | Project memory — decisions, rules, open questions, lessons | `craft:memory`; record each finding you reject or defer as `craft:addressing-findings` says |
 | A retro of craft's reviews in this repository | `craft:retro` |
 
 ## Handing work to subagents
 
-Triage, memory writes, filed issues, the review and the re-review stay in this session. Only the
+Triage, memory writes, filed issues, the review, the re-review and the audit stay in this session. Only the
 fixes may go to a subagent, once triage is done and its dispositions are recorded: brief it with its
 file group of the plan, the verdicts and the records `craft:memory` recalled, and this line
 verbatim: "Fix only: patch this file group of the triage plan, its verdicts as given; before your

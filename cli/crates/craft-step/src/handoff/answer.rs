@@ -52,7 +52,11 @@ fn read_capped(path: &Path, cap: u64) -> Written {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => {
             return unread(
-                format!("no answer file was written at {}", path.display()),
+                // Said of whatever host carried it, and naming no file: an agent that prints its
+                // answer is told to write none, and its retry must not point it at one; the one
+                // agent that writes the file, Claude Code's, has it named in its brief at every
+                // launch (realm @nick/craft, node #857).
+                "no answer came back".to_owned(),
                 None,
             );
         }

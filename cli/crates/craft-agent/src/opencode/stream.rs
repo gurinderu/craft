@@ -3,12 +3,19 @@
 //! parts (`part.text`, each part with an `id` of its own) and tool uses, and closes with
 //! `step_finish`, whose `part.tokens` and `part.cost` are what the step spent. A failure is an
 //! `error` event on stdout, with a failed exit; its words are `error.message`, else the message
-//! under `error.data` (opencode 1.19.6), else `error.type`. The reply is the text of the last
-//! step: earlier steps are the agent's work before it, not its answer.
+//! under `error.data` (opencode 1.19.6), else `error.type`. A tool use the agent's permissions
+//! refuse is a `tool_use` event whose `part.state` has `status` `error`, its `error`
+//! `Permission denied: <permission>` and the tool's `input` (opencode 2.4.3, observed; realm
+//! @nick/craft, nodes #502, #857); one that went through has `status` `completed`, its `input`
+//! and `output` beside it (opencode 2.4.3, observed). The reply is the text of the last step:
+//! earlier steps are the agent's work before it, not its answer.
 
 use serde_json::Value;
 
 use crate::Usage;
+
+use super::denial::denial_of;
+pub use super::denial::{Denial, each_once, said_once};
 
 /// What one run printed, read.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -20,6 +27,10 @@ pub struct Stream {
     pub cost_usd: f64,
     /// Each `error` event's message.
     pub errors: Vec<String>,
+    /// Each tool use the host refused, in order.
+    pub denials: Vec<Denial>,
+    /// How many tool uses went through (`part.state.status` `completed`).
+    pub looked: usize,
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
@@ -42,7 +53,7 @@ impl Step {
     }
 }
 
-fn str_at<'a>(v: &'a Value, key: &str) -> &'a str {
+pub(super) fn str_at<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
@@ -124,6 +135,11 @@ fn wait_of(error: &Value, data: &Value) -> Option<String> {
         .or_else(|| header("retry-after").map(|s| format!("retry-after: {s}")))
 }
 
+/// Whether a `tool_use` event's tool use went through (`status` `completed`).
+fn went_through(part: &Value) -> bool {
+    str_at(part.get("state").unwrap_or(&Value::Null), "status") == "completed"
+}
+
 /// The run as its events tell it; a line that is not a JSON event is passed over.
 #[must_use]
 pub fn read(out: &str) -> Stream {
@@ -139,6 +155,11 @@ pub fn read(out: &str) -> Stream {
             "text" => step.add(part),
             "step_finish" => spent(&mut s, part),
             "error" => s.errors.push(error_of(&event)),
+            "tool_use" => match denial_of(part) {
+                Some(d) => s.denials.push(d),
+                None if went_through(part) => s.looked += 1,
+                None => {}
+            },
             _ => {}
         }
     }
@@ -199,6 +220,76 @@ not json
         let s = read(out);
         assert_eq!(s.errors, said);
         assert_eq!(s.text, "");
+    }
+
+    /// A run on `rust-reviewer` whose two reads OpenCode 2.4.3 refused, as it printed it (paths
+    /// renamed; realm @nick/craft, node #857), with a read that went through before them — the
+    /// `completed` event of another 2.4.3 run, its path, ids and times renamed to this one's.
+    const DENIED_RUN: &str = include_str!("fixtures/denied-2.4.3.jsonl");
+
+    #[test]
+    fn a_refused_tool_use_is_a_denial_and_a_completed_or_failed_one_is_not() {
+        let s = read(DENIED_RUN);
+        let denial = |target: &str| Denial {
+            tool: "read".into(),
+            target: target.into(),
+            permission: "external_directory".into(),
+        };
+        assert_eq!(
+            s.denials,
+            [
+                denial("/work/outside/note.txt"),
+                denial(
+                    "/home/user/.craft/runs/cli/1796230324-816816/tasks/dimension-1-rust-contracts.md"
+                )
+            ]
+        );
+        assert!(
+            s.text.starts_with("Neither file could be read."),
+            "{}",
+            s.text
+        );
+        assert!(s.errors.is_empty());
+        assert_eq!(s.looked, 1, "its first read went through");
+        let others = r#"{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"path":"/a"}}}}
+{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/b"},"error":"File not found: /b"}}}
+{"type":"tool_use","part":{"tool":"read"}}
+{"type":"tool_use","part":{"tool":"read","state":{"status":"running"}}}
+{"type":"text","part":{"state":{"status":"completed"}}}
+{"type":"text","part":{"state":{"status":"error","error":"Permission denied: x"}}}"#;
+        let s = read(others);
+        assert!(s.denials.is_empty());
+        assert_eq!(s.looked, 1, "only the completed tool use went through");
+    }
+
+    #[test]
+    fn each_once_keeps_the_first_of_each_in_order() {
+        assert_eq!(each_once(["b", "a", "b", "c", "a"]), ["b", "a", "c"]);
+        assert!(each_once(Vec::<u8>::new()).is_empty());
+    }
+
+    #[test]
+    fn a_denial_names_what_it_was_aimed_at_and_its_permission_when_it_can() {
+        let out = r#"{"type":"tool_use","part":{"tool":"bash","state":{"status":"error","input":{"command":"cat /x"},"error":"Permission denied: bash"}}}
+{"type":"tool_use","part":{"tool":"edit","state":{"status":"error","input":{"filePath":"/y"},"error":"Permission denied"}}}
+{"type":"tool_use","part":{"tool":"glob","state":{"status":"error","input":{"pattern":"**/*.rs"},"error":"Permission denied: external_directory"}}}
+{"type":"tool_use","part":{"tool":"webfetch","state":{"status":"error","input":{},"error":"Permission denied: webfetch"}}}"#;
+        let s = read(out);
+        let described: Vec<String> = s.denials.iter().map(Denial::described).collect();
+        let said: Vec<String> = s.denials.iter().map(Denial::said).collect();
+        assert_eq!(
+            described,
+            ["bash(cat /x)", "edit(/y)", "glob(**/*.rs)", "webfetch()"]
+        );
+        assert_eq!(
+            said,
+            [
+                "bash for cat /x",
+                "a permission for /y",
+                "external_directory for **/*.rs",
+                "webfetch for webfetch"
+            ]
+        );
     }
 
     #[test]
