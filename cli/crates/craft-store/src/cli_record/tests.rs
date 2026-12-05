@@ -24,6 +24,8 @@ fn a_record_names_a_pr_alone_and_neither_where_the_step_has_none_or_odd_ones() {
         r#"{"verdict":"Warning","pr":"7","release":"true"}"#,
         r#"{"verdict":"Warning","pr":0,"release":false}"#,
         r#"{"verdict":"Warning","pr":1.5,"release":null}"#,
+        r#"{"verdict":"Warning","pr":-3}"#,
+        r#"{"verdict":"Warning","pr":1152921504606846976}"#,
     ] {
         let r = record_of(step);
         assert_eq!((r.get("pr"), r.get("release")), (None, None), "{step}");

@@ -112,3 +112,23 @@ fn the_unpaired_surrogate_path_trims_javascript_whitespace_around_the_symbol() {
     let want: Vec<u16> = "foo".encode_utf16().chain([0xd800]).collect();
     assert_eq!(got, want);
 }
+
+#[test]
+fn a_pr_number_is_whole_and_within_what_a_double_holds_exactly() {
+    let n = |v: Js| pr_number(Some(&v));
+    assert_eq!(n(Js::Num(1.0)), Some(1));
+    assert_eq!(n(Js::Num(MAX_SAFE)), Some(9_007_199_254_740_991));
+    for odd in [
+        0.0,
+        -1.0,
+        0.5,
+        41.5,
+        MAX_SAFE + 1.0,
+        f64::NAN,
+        f64::INFINITY,
+    ] {
+        assert_eq!(n(Js::Num(odd)), None, "{odd}");
+    }
+    assert_eq!(n(Js::str("41")), None);
+    assert_eq!(pr_number(None), None);
+}

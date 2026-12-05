@@ -215,7 +215,7 @@ pub fn cli_record(step: &Obj, stats: Obj, at: &At<'_>) -> Obj {
         .with("round", round_of(step))
         .with("lensScope", Js::str(lens_scope))
         .with("reReview", obj_or_null(step.get("reReview")));
-    named_pr(&mut r, step);
+    crate::record::copy_pr_mark(step, &mut r);
     let as_js: Vec<Js> = findings.iter().cloned().map(Js::Obj).collect();
     r.set("findings", summarize(&as_js));
     r.set("ledger", Js::Arr(ledger));
@@ -255,24 +255,6 @@ pub fn cli_record(step: &Obj, stats: Obj, at: &At<'_>) -> Obj {
         r.set("outputTokensScope", Js::str(at.output_tokens_scope));
     }
     r
-}
-
-/// The pull request under review (`pr`, a whole number above 0) and the release mark (`release`,
-/// only `true`), each set only where the step names it so: a record of a release-please PR's
-/// review says it is a release's, which its index line carries (realm @nick/craft, node #763).
-fn named_pr(r: &mut Obj, step: &Obj) {
-    if let Some(pr) = pr_of(step.get("pr")) {
-        r.set("pr", Js::Num(pr));
-    }
-    if step.get("release") == Some(&Js::Bool(true)) {
-        r.set("release", Js::Bool(true));
-    }
-}
-
-/// A pull request's number: a whole number above 0, else none.
-pub(crate) fn pr_of(v: Option<&Js>) -> Option<f64> {
-    v.and_then(Js::as_num)
-        .filter(|n| n.is_finite() && n.fract() == 0.0 && *n > 0.0)
 }
 
 /// A reported finding as a ledger row, none dispositioned.
