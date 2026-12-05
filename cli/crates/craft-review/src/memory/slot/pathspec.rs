@@ -93,6 +93,16 @@ mod tests {
     }
 
     #[test]
+    fn words_split_on_spaces_outside_quotes_only() {
+        assert!(shows("src docs", "src/a.rs"));
+        assert!(shows("src docs", "docs/x"));
+        assert!(!shows("src docs", "lib/a.rs"));
+        let spaced = literal_pathspec(&["a b.rs".into()]);
+        assert!(shows(&spaced, "a b.rs"), "{spaced}");
+        assert!(!shows(&spaced, "b.rs"), "{spaced}");
+    }
+
+    #[test]
     fn no_pathspec_is_the_whole_repository() {
         assert!(shows("", "anything/at/all"));
         assert!(shows("  ", "x"));
