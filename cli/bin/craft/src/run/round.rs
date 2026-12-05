@@ -5,8 +5,9 @@
 //! hand out again. Once a task ran into the account's usage limit, or found the host not logged in,
 //! no other is started: the limit goes to the submit (`--limit`), a missing login stops the run.
 //! A task the provider refused for its request rate is asked again within the round under the
-//! run's pace, spending no attempt; refused past the pace's bound, it stops the run as the usage
-//! limit does (realm @nick/craft, node #889).
+//! run's pace, no attempt spent, while it has free asks left, and fails as any task past them;
+//! refusals past the pace's bound stop the run as the usage limit does (realm @nick/craft, node
+//! #889).
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;

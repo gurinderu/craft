@@ -1,7 +1,7 @@
 //! A provider's refusal for its request rate in what a task's host said (realm @nick/craft, node
 //! #889): a 429, "too many requests", a rate limit by any spelling — and the wait it asked for,
-//! when it named one. The runner asks such a task again and slows its model's lane
-//! (`craft_agent::pace`), spending no attempt. The account's usage limit, the sustained rate limit
+//! when it named one. The runner slows its model's lane and asks such a task again, no attempt
+//! spent, while it has free asks left (`craft_agent::pace`). The account's usage limit, the sustained rate limit
 //! known by its words (`limit.rs`, node #715) and a missing login are not this: they stop the run,
 //! and are read first.
 
