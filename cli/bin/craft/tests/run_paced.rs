@@ -40,8 +40,12 @@ fn branch(code: &Path) {
     git(code, &["commit", "-qam", "feat: f"]);
 }
 
-/// `craft review run` on Codex stood in for by `script`, its stdout and its events.
-fn review(script: &str) -> (Option<i32>, String, Vec<Value>, tempfile::TempDir) {
+/// `craft review run` on Codex stood in for by `script`, the first backoff wait `backoff_ms`: its
+/// stdout and its events.
+fn review_backing_off(
+    script: &str,
+    backoff_ms: &str,
+) -> (Option<i32>, String, Vec<Value>, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
     let (code, home) = (tmp.path().join("repo"), tmp.path().join("home"));
     branch(&code);
@@ -59,7 +63,7 @@ fn review(script: &str) -> (Option<i32>, String, Vec<Value>, tempfile::TempDir) 
         .env("HOME", &home)
         .env("CRAFT_CODE_GRAPH", "")
         // A millisecond's first backoff: the test does not sleep through the pace's waits.
-        .env("CRAFT_PACE_BACKOFF_MS", "1")
+        .env("CRAFT_PACE_BACKOFF_MS", backoff_ms)
         .env_remove("CLAUDE_PLUGIN_ROOT")
         .env_remove("CRAFT_ROOT")
         .output()
@@ -70,6 +74,12 @@ fn review(script: &str) -> (Option<i32>, String, Vec<Value>, tempfile::TempDir) 
         .collect();
     let said = String::from_utf8_lossy(&out.stdout).into_owned();
     (out.status.code(), said, events, tmp)
+}
+
+/// [`review_backing_off`] with a millisecond's first backoff wait: no test sleeps through the
+/// pace's waits.
+fn review(script: &str) -> (Option<i32>, String, Vec<Value>, tempfile::TempDir) {
+    review_backing_off(script, "1")
 }
 
 fn log_lines(events: &[Value]) -> Vec<&str> {
@@ -140,4 +150,25 @@ fn a_failure_whose_progress_quotes_the_repository_s_rate_limit_code_is_an_ordina
     assert_eq!(result["verdict"], "INCOMPLETE");
     let run = PathBuf::from(result["run"].as_str().unwrap());
     assert!(!run.join("host-pace.json").exists());
+}
+
+#[test]
+fn the_first_backoff_wait_is_the_one_craft_pace_backoff_ms_sets() {
+    // Refused once for the rate, then an ordinary failure: one wait, of 300 ms's half to its whole.
+    let script = concat!(
+        "#!/bin/sh\ncat > /dev/null\n",
+        "if mkdir \"$0.refused\" 2>/dev/null; then\n",
+        "  echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests' >&2; exit 1\n",
+        "fi\n",
+        "echo 'ERROR: stream disconnected before completion' >&2; exit 1\n"
+    );
+    let (_, said, events, _tmp) = review_backing_off(script, "300");
+    let lines = log_lines(&events);
+    let first = lines.iter().find(|l| l.starts_with('⏬'));
+    let wait: f64 = first
+        .and_then(|l| l.rsplit("starts in ").next())
+        .and_then(|w| w.strip_suffix('s'))
+        .and_then(|w| w.parse().ok())
+        .unwrap_or_else(|| panic!("{lines:#?}\n{said}"));
+    assert!((0.1..=0.3).contains(&wait), "{first:?}");
 }
