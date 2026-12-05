@@ -108,6 +108,7 @@ fn the_first_backoff_wait_is_read_from_the_environment_as_the_build_allows() {
     ));
 }
 
+// Run by CI's `rust` job on `cli/Cargo.toml`'s `nodebug` profile, debug assertions off.
 #[cfg(not(debug_assertions))]
 #[test]
 fn a_release_build_sets_no_first_backoff_wait_with_the_variable_set() {

@@ -110,6 +110,11 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: cargo test
         run: cargo test --locked
+      # What a release build compiles in place of a debug one (`#[cfg(not(debug_assertions))]`), on the
+      # `nodebug` profile — dev's, debug assertions off — so the tests that hold it run on every pull
+      # request without a release build: that `CRAFT_PACE_BACKOFF_MS` is read by no shipped binary.
+      - name: cargo test, debug assertions off
+        run: cargo test --locked --profile nodebug -p craft --bin craft paced
       # The gate's completeness and its recipes' form, run here directly, not only as a step of `just gate`: a
       # justfile edit that dropped the `gate-steps` step would otherwise silence the checker that judges it.
       - name: cargo xtask gate-steps
