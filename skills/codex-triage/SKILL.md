@@ -97,7 +97,7 @@ the report alone, or ask the human.
 The triage recalls the project's records for the findings' files through its own agent. If the
 memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line in AGENTS.md
 or CLAUDE.md, or found by capability — that agent (`codex exec`) cannot reach it: the triage's
-memory is then the recall this session made (step 0 of `craft:addressing-findings`). Write its
+memory is then the recall this session made (step 0 of `craft:addressing-findings`). With an MCP store, write its
 records to a JSON file in the session's temporary directory (a list in the `priorDecisions`
 shape, `[]` when there are none) and add `--no-recall --prior-decisions <file>`; if that recall
 failed or was cut short, also add `'--recall-degraded=<why>'`, quoted as one word, and the plan says
