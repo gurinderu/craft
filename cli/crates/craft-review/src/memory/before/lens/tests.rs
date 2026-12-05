@@ -9,6 +9,7 @@ use crate::memory::{Memory, PriorDecision, Slot, SlotRecord};
 mod gates;
 mod raised;
 mod report;
+mod stores;
 mod take;
 
 /// A lens's set-aside of `f` on record `id`, its ground checked at `at` and holding when `holds`,

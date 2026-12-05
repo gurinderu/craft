@@ -61,3 +61,19 @@ fn once_a_tag_lookup_timed_out_the_rest_are_not_run() {
     assert_eq!(run(&["log"]), Probe::Said("x".into()));
     assert_eq!(calls.get(), 3);
 }
+
+#[test]
+fn only_a_tag_lookup_that_timed_out_gives_the_tags_up() {
+    let answer = |args: &[&str]| {
+        if args.first() == Some(&"tag") {
+            Probe::Said("v1".into())
+        } else {
+            Probe::TimedOut
+        }
+    };
+    let gave_up = Cell::new(false);
+    let run = tags_once_slow(&answer, &gave_up);
+    assert_eq!(run(&["log"]), Probe::TimedOut);
+    assert_eq!(run(&["tag", "--contains", "c"]), Probe::Said("v1".into()));
+    assert!(!gave_up.get());
+}

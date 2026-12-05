@@ -140,3 +140,16 @@ fn a_pull_request_of_this_repository_with_no_merge_on_the_trunk_is_known_unmerge
         "{h:?}"
     );
 }
+
+#[test]
+fn up_to_three_tags_are_all_named_and_a_fourth_is_counted() {
+    assert_eq!(super::line::tagged(" \n"), "in no release tag");
+    assert_eq!(
+        super::line::tagged("v1\nv2\nv3\n"),
+        "first in release tag v1 (held by v1, v2, v3)"
+    );
+    assert_eq!(
+        super::line::tagged("v1\nv2\nv3\nv4"),
+        "first in release tag v1 (4 tags hold it: v1, v2, v3 …)"
+    );
+}
