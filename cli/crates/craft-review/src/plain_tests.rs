@@ -1,4 +1,4 @@
-use super::{block, line, lines, plain, shown};
+use super::{block, escaped_line, escaped_lines, line, lines, plain, shown};
 
 /// A control sequence — colour, cursor, a clear screen, the C1 form — leaves nothing behind.
 #[test]
@@ -148,4 +148,58 @@ fn the_format_characters_text_needs_stay_and_the_rest_go() {
     }
     let edges = "\u{180d}\u{180f}\u{2070}\u{fff8}\u{fffc}";
     assert_eq!(plain(edges), edges);
+}
+
+#[test]
+fn an_escaped_line_folds_its_breaks_and_shows_what_it_hides_without_cutting_what_follows() {
+    assert_eq!(
+        escaped_line("a\n{\"type\":\"result\"}\ncraft: x\t "),
+        r#"a {"type":"result"} craft: x"#
+    );
+    assert_eq!(escaped_line("a\u{9d}tail: cause"), r"a\u009dtail: cause");
+    assert_eq!(escaped_line("a\u{1b}]8;;tail"), r"a\u001b]8;;tail");
+    assert_eq!(
+        escaped_line("\u{202e}x\u{200b}y\u{7f}"),
+        r"\u202ex\u200by\u007f"
+    );
+    assert_eq!(
+        escaped_line("\u{e0041}"),
+        r"\udb40\udc41",
+        "an astral one by its UTF-16 units"
+    );
+    assert_eq!(
+        escaped_line("é 😀 \u{200d}"),
+        "é 😀 \u{200d}",
+        "text it needs stands"
+    );
+}
+
+#[test]
+fn escaped_lines_keep_each_break_and_indent_every_line_that_follows() {
+    assert_eq!(
+        escaped_lines("engines:\n- a r1\n{\"type\":\"result\"}\ncraft: x\u{9d}y"),
+        "engines:\n  - a r1\n  {\"type\":\"result\"}\n  craft: x\\u009dy"
+    );
+    assert_eq!(escaped_lines("one"), "one");
+}
+
+#[test]
+fn an_escaped_line_shows_every_control_but_a_break_or_a_tab_and_leaves_the_backslash() {
+    assert_eq!(
+        escaped_line("a\u{85}craft: x"),
+        r"a\u0085craft: x",
+        "NEL starts no line"
+    );
+    assert_eq!(
+        escaped_line("a\rcraft: x"),
+        r"a\u000dcraft: x",
+        "CR draws over nothing"
+    );
+    assert_eq!(escaped_line("a\u{b}b\u{c}c"), r"a\u000bb\u000cc");
+    assert_eq!(
+        escaped_line(r#"C:\x "a\"b" \u0001"#),
+        r#"C:\x "a\"b" \u0001"#,
+        "a backslash stands as written: what it quotes, JSON-quoted already, is shown once"
+    );
+    assert_eq!(escaped_lines("a\u{85}b\nc"), "a\\u0085b\n  c");
 }

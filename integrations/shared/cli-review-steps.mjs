@@ -15,15 +15,15 @@ import { keptTasks, noteStep } from './cli-step-noted.mjs'
 import { cliRecorder } from './cli-review-record.mjs'
 import { finishedAnswer, resumeHint, stoppedAnswer, unreadAnswer } from './cli-review-verdict.mjs'
 import { runClock } from './cli-review-clock.mjs'
-import { VALUE_REFUSED_CLASS, argumentProblem, viaName } from './cli-review-keys.mjs'
-import { readOptions } from './cli-review-options.mjs'
+import { viaName } from './cli-review-keys.mjs'
+import { argsIssued, argsPrompt, argumentRefused, givenOf, withArgs } from './cli-step-args.mjs'
 import { MAX_ROUNDS, commentCommand, recoverCommand, startCommand, submitCommand } from './cli-review-commands.mjs'
-import { STOPPED, argumentRefused, hostLogOf, isObject, readStep } from './cli-review-step.mjs'
+import { STOPPED, hostLogOf, isObject, readStep } from './cli-review-step.mjs'
 import { endingUnread } from './cli-review-ended.mjs'
 import { endedAs } from './cli-review-recovered.mjs'
 import { recoveredOf } from './cli-step-recover.mjs'
 import { harnessRefused, harnessStop } from './cli-review-refusal.mjs'
-import { gateAnswer, gateCommand, gateShell } from './cli-review-gate.mjs'
+import { GATE_TIMEOUT, gateAnswer, gateShell } from './cli-review-gate.mjs'
 import { dispatchTasks, stepRounds } from './cli-step-loop.mjs'
 import { pageCommand, readPaged, unreadRun } from './cli-review-paged.mjs'
 import { telemetryLostSection } from './review-coverage.mjs'
@@ -31,15 +31,18 @@ import { normalizeArgs } from './workflow-args.mjs'
 import { runBudget } from './run-budget.mjs'
 import { UNKNOWN_COMPLETION, recoveryFailure, seenOf, stopRead } from './cli-review-stop.mjs'
 
-/** @typedef {import('./cli-review-options.mjs').Options} Options */
+/**
+ * What the driver reads of the review engine's arguments before the binary judges them whole: what every kind's driver
+ * reads (integrations/shared/cli-step-args.mjs), the parent engine (`_via`, '' none) and which command runs — the gate
+ * alone (`gateOnly=true`) or a finished run's publication (`run=` with `comment=true`).
+ * @typedef {import('./cli-step-args.mjs').Given & { via: string, gateOnly: boolean, comment: boolean }} Options
+ */
 /** @typedef {import('./cli-review-step.mjs').Step} Step */
 /** @typedef {import('./cli-review-step.mjs').Finished} Finished */
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve */
 /** @typedef {(prompt: string, opts?: Record<string, unknown>) => Promise<unknown>} Agent */
 /** @typedef {{ args: unknown, agent: Agent, parallel: <T>(thunks: Array<() => Promise<T>>) => Promise<Array<T | null>>, phase: (title: string) => void, log: (message: string) => void, budget?: { spent: () => number | null } }} Sandbox */
 
-// The delimiter of the heredoc that hands the binary the launcher's records on its stdin.
-const PRIOR_DECISIONS_EOF = 'CRAFT_PRIOR_DECISIONS'
 // The start fetches the source of each integration point the reviewer's profile names (craft init) on its first
 // run at that revision, within its own budget of 240 s (cli/crates/craft-review/src/sources/runner.rs), and beside it
 // runs the mechanical gate's tools — clippy, semgrep, nix flake check, statix, deadnix — within theirs of 300 s
@@ -52,29 +55,12 @@ const START_TIMEOUT =
   "in one Bash call with a timeout of 600000 ms (it may fetch the source of each integration point the reviewer's profile names, and may build and lint the branch for the mechanical gate)"
 
 /**
- * The start (integrations/shared/cli-review-commands.mjs), the launcher's records handed on its stdin through a quoted heredoc.
- * @param {Options} o @param {import('./cli-review-commands.mjs').Where} where @param {string} version  the engine's craft version
- * @returns {string}
+ * The step that runs `cmd` (integrations/shared/cli-review-commands.mjs) handed the engine's arguments on its stdin,
+ * within `timeout`, and the command as it is issued, for naming a refused one; `stdout` what it prints, by default a
+ * step that may be paged.
+ * @param {string} cmd @param {Options} o @param {string} timeout @param {string} [stdout] @returns {[string, string]}
  */
-function startPrompt(o, where, version) {
-  const cmd = startCommand(o, where, version)
-  if (!o.priorDecisions) return servicePrompt(`Run exactly this one command, ${START_TIMEOUT}:\n\n${cmd}`, STEP)
-  // One line of JSON (JSON.stringify escapes every newline), so no line of it can be the quoted heredoc's delimiter.
-  return servicePrompt(
-    `Run exactly this one command, ${START_TIMEOUT}, the line between the heredoc's markers copied character for character:\n\n${cmd} --prior-decisions - <<'${PRIOR_DECISIONS_EOF}'\n${o.priorDecisions}\n${PRIOR_DECISIONS_EOF}`,
-    STEP,
-  )
-}
-
-/**
- * The start as the service agent is asked to issue it, for naming a refused one: its first line, the heredoc that
- * hands the launcher's records on stdin opened, not copied (the refusal names its body outside the quote).
- * @param {Options} o @param {import('./cli-review-commands.mjs').Where} where @param {string} version @returns {string}
- */
-function startIssued(o, where, version) {
-  const cmd = startCommand(o, where, version)
-  return o.priorDecisions ? `${cmd} --prior-decisions - <<'${PRIOR_DECISIONS_EOF}'` : cmd
-}
+const withEngineArgs = (cmd, o, timeout, stdout = STEP) => [argsPrompt(withArgs(cmd, o.json), timeout, stdout), argsIssued(cmd)]
 
 /**
  * The step that runs a submit or a comment (integrations/shared/cli-review-commands.mjs), `cmd` its command: with `--resume`
@@ -158,7 +144,7 @@ function stoppedAt(standing, read, run, bin) {
 
 /** @typedef {import('./cli-review-ended.mjs').Brief} Brief */
 /** @typedef {import('./cli-review-stop.mjs').Why} Why */
-/** @typedef {{ finished: Finished } | { stopped: string, why: Why } | { unknown: string } | { unrecorded: string } | { unread: Brief } | { refused: string }} Ending  stopped: why the run stopped, and how its record is filed; refused: the binary's start refused an argument, before any work; unknown: recovery failed without establishing completion; unrecorded: the binary finished the run but left nothing to file its record from; unread: the binary ended it, but only its brief status could be read */
+/** @typedef {{ finished: Finished } | { stopped: string, why: Why } | { unknown: string } | { unrecorded: string } | { unread: Brief } | { refused: Array<[string, string]> }} Ending  stopped: why the run stopped, and how its record is filed; refused: the binary refused the engine's arguments before any work, each with its class; unknown: recovery failed without establishing completion; unrecorded: the binary finished the run but left nothing to file its record from; unread: the binary ended it, but only its brief status could be read */
 /** @typedef {import('./cli-review-recovered.mjs').Recovery} Recovery */
 /** @typedef {ReturnType<typeof cliRecorder>} Recorder */
 /** @typedef {import('./cli-step-loop.mjs').Rounds<Exclude<Step, Finished>, Finished, Ending>} Rounds  the review's part of the step rounds */
@@ -167,17 +153,14 @@ function stoppedAt(standing, read, run, bin) {
  * The run of one review, then its answer — the verdict block, and the telemetry section when a write did not land. A
  * run the binary finished was filed by the binary itself (`filing` on its steps); only one the binary never finished
  * — its step unreadable, the round backstop, a resume refused — is filed here, INCOMPLETE, into the run directory the
- * binary's checkpoints went to. An argument refused before anything ran files only its refusal.
+ * binary's checkpoints went to. The engine's arguments the binary refused before anything ran file only their refusal.
  * A nested run (`_via`) tells the binary and its records no output tokens: the pool is the turn's, shared with its
  * siblings and its parent, whose own record covers it.
  * @param {Sandbox} given @param {string} craftVersion @returns {Promise<string>}
  */
 export async function runCliReview(given, craftVersion) {
-  const a = normalizeArgs(given.args, given.log)
-  const sb = viaName(a['_via']) ? { ...given, budget: runBudget(undefined) } : given
-  const problem = argumentProblem(a, readOptions)
-  if (problem) return refuse(sb, craftVersion, problem)
-  const o = /** @type {{ options: Options }} */ (readOptions(a)).options
+  const o = reviewGiven(normalizeArgs(given.args, given.log))
+  const sb = o.via ? { ...given, budget: runBudget(undefined) } : given
   const { limit, service } = serviceOf(sb)
   const serve = serveWith(service, limit)
   const one = oneStep(sb, o, craftVersion, serve)
@@ -194,6 +177,12 @@ export async function runCliReview(given, craftVersion) {
 }
 
 /**
+ * What the driver reads of the review engine's arguments `a`; the binary judges them whole.
+ * @param {Record<string, unknown>} a @returns {Options}
+ */
+const reviewGiven = a => ({ ...givenOf(a), via: viaName(a['_via']) ?? '', gateOnly: a['gateOnly'] === true, comment: a['comment'] === true })
+
+/**
  * The answer of a run that did not stop short — finished, its last step lost, read only by its brief status, or an
  * argument its start refused — none of which is filed INCOMPLETE here.
  * @param {Sandbox} sb @param {Exclude<Ending, { stopped: string, why: Why }>} ending @param {Recorder} recorder
@@ -205,7 +194,7 @@ async function endedAnswer(sb, ending, recorder) {
   // Never an INCOMPLETE record of a run the binary finished: its record is said missing.
   if ('unrecorded' in ending) return withNotes(stoppedAnswer(`review lost the run's last step: ${ending.unrecorded}`), [recorder.missing(ending.unrecorded)])
   if ('unread' in ending) return withNotes(unreadAnswer(ending.unread), [unreadNotes(ending.unread, recorder)])
-  return refusedAnswer(sb, recorder, { why: ending.refused, cls: VALUE_REFUSED_CLASS }, true)
+  return refusedAnswer(sb, recorder, ending.refused)
 }
 
 /**
@@ -221,17 +210,22 @@ function unreadNotes(b, recorder) {
 
 /**
  * The gate alone (`gateOnly`): the binary got as for a review, then `craft review gate`, its answer the verdict block
- * and the gate's section. It opens no run, so nothing is filed: the parent that asked for it carries the gate in its own
- * record (realm @nick/craft, node #150).
+ * and the gate's section. It opens no run, so a gate that ran files nothing: the parent that asked for it carries the
+ * gate in its own record (realm @nick/craft, node #150). Engine arguments the binary refuses file their INCOMPLETE
+ * (argument refused) record apart from any run, as every refusal does (refusedBefore).
  * @param {Sandbox} sb @param {Options} o @param {string} craftVersion @param {Serve} serve @returns {Promise<string>}
  */
 async function gateAlone(sb, o, craftVersion, serve) {
   sb.log(`review ${craftVersion}: the mechanical gate alone over ${o.repo || 'the session checkout'}`)
   sb.phase('Start')
-  // A given craftBin runs as it is: the gate files nothing, so no plugin root is located for a record.
-  const where = o.craftBin !== null && !o.craftRoot ? { bin: o.craftBin } : await binAndRoot('review', o, craftVersion, serve)
+  // A given craftBin runs as it is: a gate that ran files nothing, so no plugin root is located for a record — a
+  // refusal of its arguments is filed through that binary alone, with no plugin root.
+  const where = o.craftBin !== null && !o.craftRoot ? { bin: o.craftBin, root: '' } : await binAndRoot('review', o, craftVersion, serve)
   if ('incomplete' in where) return stoppedAnswer(where.incomplete)
-  const read = gateAnswer(await serve('step:gate', 'Start', servicePrompt(gateCommand(where.bin, o)), gateShell(where.bin, o)))
+  const got = await serve('step:gate', 'Start', ...withEngineArgs(gateShell(where.bin), o, GATE_TIMEOUT, 'one JSON value'))
+  const refused = argumentRefused(got)
+  if (refused) return refusedBefore(sb, { craftVersion, serve }, o, where, refused)
+  const read = gateAnswer(got)
   if ('answer' in read) return read.answer
   // The gate opens no run, so there is none to resume (realm @nick/craft, node #485).
   return stoppedAnswer(`review's gate did not run: ${read.harness === undefined ? read.error : harnessRefused(read.harness, where.bin)}`)
@@ -250,8 +244,10 @@ function oneStep(sb, o, craftVersion, serve) {
 /**
  * A finished run's findings published on its PR after the fact (`run=` with `comment=true`; realm @nick/craft, node
  * #270): the binary's `craft review comment` sorts and posts them as a run started with comment does when it finishes,
- * and amends the run's record itself, so the driver files nothing — not even when the binary refuses (a run not
- * finished, uncommitted work, a PR head that moved over a defect's line), which it says in its own words.
+ * and amends the run's record itself, so the driver files nothing when it ran — not even when it refuses the run (a run
+ * not finished, uncommitted work, a PR head that moved over a defect's line), which it says in its own words. Only
+ * engine arguments it refuses before any work file their INCOMPLETE (argument refused) record, apart from the run
+ * (refusedBefore).
  * @param {Sandbox} sb @param {Options} o @param {string} craftVersion @param {Serve} serve @returns {Promise<string>}
  */
 async function publishAfter(sb, o, craftVersion, serve) {
@@ -260,8 +256,10 @@ async function publishAfter(sb, o, craftVersion, serve) {
   const where = await binAndRoot('review', o, craftVersion, serve)
   if ('incomplete' in where) return stoppedAnswer(where.incomplete)
   if (where.note) sb.log(where.note)
-  const comment = commentCommand(where, o)
-  const got = await paged(serve, 'step:comment', 'Submit', where.bin, serve('step:comment', 'Submit', submitPrompt(comment), comment))
+  const comment = commentCommand(where, o.run)
+  const got = await paged(serve, 'step:comment', 'Submit', where.bin, serve('step:comment', 'Submit', ...withEngineArgs(comment, o, SUBMIT_TIMEOUT)))
+  const refused = argumentRefused(got)
+  if (refused) return refusedBefore(sb, { craftVersion, serve }, o, where, refused)
   const read = resumed(o.run, got, 'published on its PR')
   // The comment ran when only a page step of its step stopped — a refusal there included: what it posted is unknown.
   if ('error' in read) return unreadRun(got) === null ? unpublished(o.run, read, where.bin) : unknownPublication(o.run, read.error)
@@ -307,25 +305,25 @@ function withNotes(answer, notes) {
 }
 
 /**
- * A refused argument, before the binary was got: nothing is filed — the answer says what was refused and that no
- * record was.
- * @param {Sandbox} sb @param {string} craftVersion @param {{ why: string, cls: string }} problem
- * @returns {Promise<string>}
+ * The engine's arguments the binary refused in a command that opens no run — the gate alone, a publication —, filed
+ * through the binary that refused them.
+ * @param {Sandbox} sb @param {{ craftVersion: string, serve: Serve }} run @param {Options} o
+ * @param {{ bin: string, root: string, recordRoot?: string }} where @param {Array<[string, string]>} refused @returns {Promise<string>}
  */
-async function refuse(sb, craftVersion, problem) {
-  return refusedAnswer(sb, cliRecorder(sb, { craftVersion, repo: '', serve: null }), problem, false)
+function refusedBefore(sb, { craftVersion, serve }, o, where, refused) {
+  const recorder = cliRecorder(sb, { craftVersion, repo: o.repo, via: o.via, serve })
+  recorder.at(where.recordRoot || where.root, where.bin)
+  return refusedAnswer(sb, recorder, refused)
 }
 
 /**
- * The refusal of an argument, filed by the binary when its start refused it (`byBinary`), its class in `notRun` — then
- * the answer saying what was refused.
- * @param {Sandbox} sb @param {Recorder} recorder @param {{ why: string, cls: string }} problem @param {boolean} byBinary
- * @returns {Promise<string>}
+ * What the binary refused, filed — the first one's class in `notRun` —, then the answer saying what was refused.
+ * @param {Sandbox} sb @param {Recorder} recorder @param {Array<[string, string]>} refused @returns {Promise<string>}
  */
-async function refusedAnswer(sb, recorder, { why, cls }, byBinary) {
+async function refusedAnswer(sb, recorder, refused) {
   sb.phase('Record')
-  await recorder.refusal(cls, byBinary)
-  return withNotes(stoppedAnswer(why), [recorder.notes()])
+  await recorder.refusal(refused[0]?.[1] ?? '')
+  return withNotes(stoppedAnswer(refused.map(([why]) => why).join(' ')), [recorder.notes()])
 }
 
 /** @typedef {Sandbox & { limit: ReturnType<typeof import('./cli-review-limit.mjs').limitWatch>, clock: ReturnType<typeof runClock> }} Watched */
@@ -381,15 +379,18 @@ async function openingLost(sb, o, bin, serve, recorder, started) {
 const runOfStop = (started, o) => (started.refused ? '' : o.run)
 
 /**
- * The run's first step: a resume's (`resumed`), or a start's — or why its binary refused an argument before any work
- * (`argument`).
+ * The run's first step: a resume's (`resumed`), or a start's, each handed the engine's arguments — or what the binary
+ * refused of them before any work (`argument`).
  * @param {Watched} sb @param {Options} o @param {string} craftVersion @param {Serve} serve
  * @param {{ bin: string, root: string, filedThrough: string }} where
- * @returns {Promise<{ step: Step } | { error: string, harness?: string, refused?: true, run?: string } | { argument: string }>}
+ * @returns {Promise<{ step: Step } | { error: string, harness?: string, refused?: true, run?: string } | { argument: Array<[string, string]> }>}
  */
 async function opening(sb, o, craftVersion, serve, where) {
   if (o.run) {
-    const resumeGot = await submitStep(serve, 'step:resume', 'Start', where.bin, o.run, { resume: true, recordRoot: where.filedThrough }, spentSoFar(sb))
+    const resume = submitCommand(where.bin, o.run, { resume: true, recordRoot: where.filedThrough }, spentSoFar(sb))
+    const resumeGot = await paged(serve, 'step:resume', 'Start', where.bin, serve('step:resume', 'Start', ...withEngineArgs(resume, o, SUBMIT_TIMEOUT)))
+    const refused = argumentRefused(resumeGot)
+    if (refused) return { argument: refused }
     for (const line of hostLogOf(resumeGot)) sb.log(line)
     const resumeRead = resumed(o.run, resumeGot)
     // A resume whose first page named its run ran, though the harness refused a later page step.
@@ -401,7 +402,7 @@ async function opening(sb, o, craftVersion, serve, where) {
     'step:start',
     'Start',
     where.bin,
-    serve('step:start', 'Start', startPrompt(o, where, craftVersion), startIssued(o, where, craftVersion)),
+    serve('step:start', 'Start', ...withEngineArgs(startCommand(where, craftVersion), o, START_TIMEOUT)),
   )
   const argument = argumentRefused(got)
   if (argument) return { argument }

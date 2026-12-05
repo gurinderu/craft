@@ -4,7 +4,7 @@ use crate::TriageError;
 use crate::run::Args;
 
 /// Refuses what the engine refuses before any agent: no source to gather from, and a repository
-/// named by anything but an absolute path (`readRepoArg` in `integrations/shared/repo-arg.mjs`).
+/// named by anything but an absolute path, as the engine's `repo` is read (`craft_step::claude::args`).
 pub(super) fn refuse(args: &Args) -> Result<(), TriageError> {
     if args.report.is_empty() && args.pr.is_empty() {
         return Err(TriageError::Refused(

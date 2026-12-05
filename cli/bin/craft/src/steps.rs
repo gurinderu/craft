@@ -21,6 +21,15 @@ pub struct StartCommand {
     pub start: StartArgs,
     #[command(flatten)]
     pub paging: crate::paged::Paging,
+    /// The review engine's arguments, a JSON object, as a file or `-` for stdin: the run's options
+    /// taken from them, judged as the engine takes them (`crate::engine_args`), in place of
+    /// the flags they stand for.
+    #[arg(long, value_name = "FILE", conflicts_with_all = [
+        "cwd", "base", "depth", "fresh", "delta", "full_every", "strict", "all_lenses", "prior_decisions",
+        "no_recall", "recall_degraded", "no_gate", "gate_from", "extra_lenses", "unit_scope",
+        "path", "comment", "optional", "nested", "pr", "via",
+    ])]
+    pub engine_args: Option<PathBuf>,
 }
 
 #[derive(Debug, clap::Args)]
@@ -252,6 +261,10 @@ pub struct GateArgs {
     /// Where the tools' output is kept; a new directory under ~/.craft/runs/cli when absent.
     #[arg(long)]
     pub dir: Option<PathBuf>,
+    /// The review engine's arguments, a JSON object, as a file or `-` for stdin: the repository and
+    /// base taken from them, refused unless they ask for the gate alone (`gateOnly=true`).
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["cwd", "base"])]
+    pub engine_args: Option<PathBuf>,
 }
 
 /// `value` on stdout as one JSON line, as the host is handed it ([`crate::printed::write_line`]).
@@ -489,16 +502,21 @@ pub(crate) fn prior_decisions(args: &StartArgs) -> Option<Result<Value, String>>
 
 /// A JSON value the host passes, as a file or `-` for stdin.
 pub(crate) fn json_input(path: &Path) -> Result<Value> {
-    let text = if path.as_os_str() == "-" {
+    let text = text_input(path)?;
+    serde_json::from_str(&text).with_context(|| format!("{} is not JSON", path.display()))
+}
+
+/// The text of the file at `path`, or of stdin for `-`.
+pub(crate) fn text_input(path: &Path) -> Result<String> {
+    if path.as_os_str() == "-" {
         let mut s = String::new();
         std::io::stdin()
             .read_to_string(&mut s)
             .context("reading stdin")?;
-        s
+        Ok(s)
     } else {
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?
-    };
-    serde_json::from_str(&text).with_context(|| format!("{} is not JSON", path.display()))
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+    }
 }
 
 /// The answers a host passes itself (`--answers`), as a JSON object by task id.

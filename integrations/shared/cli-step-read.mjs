@@ -8,22 +8,22 @@ import { stepText, stopNoteOf, strings } from './cli-review-step-fields.mjs'
 /** @typedef {import('./cli-review-step.mjs').Task} Task @typedef {import('./cli-review-step.mjs').Filing} Filing */
 /** @typedef {{ run: string, done: false, tasks: Task[], phase: string, repo: string }} KindPending  repo: the repository the binary audits or triages, '' when it names none */
 /** @typedef {{ run: string, done: true, stopped: boolean, line: string, notes: string[], filing: Filing | null }} KindFinished  stopped: the binary held the run on the usage limit, `line` says why */
-/** @typedef {{ repo: string, craftBin: string | null, craftRoot: string, run: string }} KindOptions  what every kind's driver takes: the repository ('' the session's), the binary (null the released one), the plugin root, a run to resume ('' to start one) */
 /** @typedef {{ error: string, harness?: string }} Unread */
 
 /**
  * One kind of run the shared driver (integrations/shared/cli-step-driver.mjs) drives: the Workflow it is, the binary's
- * command, its answer's heading, how it reads its arguments and starts, and what its finished step holds and says.
- * @template {KindOptions} O @template {KindFinished} F
+ * command, its answer's heading, how it starts — the binary judging the engine's arguments it is handed
+ * (integrations/shared/cli-step-args.mjs) —, and what its finished step holds and says.
+ * @template {KindFinished} F
  * @typedef {object} StepKind
  * @property {string} engine  the Workflow's name, the record's, and the one a resume is launched by
  * @property {string} kind  the binary's command: `craft <kind> start | submit | status`
  * @property {string} title  the heading of the answer
  * @property {number} maxRounds  the rounds after which the driver gives up, a backstop: the binary decides when the run is done
- * @property {(a: Record<string, unknown>) => { options: O } | { refused: Array<[string, string]> }} readOptions
- * @property {(bin: string, o: O, version: string, recordRoot: string, root: string) => string} start  the start's command line: the
- *   run filed through `recordRoot`, its prompts naming the skills under `root` ('' when the binary looks above itself)
- * @property {(o: O) => string} startTimeout  how the service agent runs the start
+ * @property {(bin: string, version: string, recordRoot: string, root: string) => string} start  the start's command line, the
+ *   engine's arguments aside: the run filed through `recordRoot`, its prompts naming the skills under `root` ('' when the
+ *   binary looks above itself)
+ * @property {string} startTimeout  how the service agent runs the start
  * @property {(v: Record<string, unknown>) => { step: F } | { error: string }} finished  a finished step's fields, or why it cannot be read
  * @property {(step: F) => string} answer  the answer of a run the binary ended
  */

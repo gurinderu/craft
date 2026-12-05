@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runEngine, withPlan } from './engine-harness.mjs'
+import { engineArgsOf, runEngine, withPlan } from './engine-harness.mjs'
 import { limitWatch } from './cli-review-limit.mjs'
 import { usageLimitText } from './usage-limit.mjs'
 
@@ -81,15 +81,13 @@ test('the watch: limit text thrown or answered short stops, a transient 429 does
   assert.equal(await long.tasks(async () => report)('p'), report, 'a long answer that talks about limits is no limit')
 })
 
-test('path= reaches the binary as --path; a path that is no string is refused before anything runs', async () => {
+test("path= reaches the binary in the engine's arguments, the start carrying no flag of it", async () => {
   const run = await runEngine('review', {
     args: { ...args, path: 'crates/a' },
     script: { 'step:start': finished('Approve', 'Approve') },
   })
-  assert.match(promptOf(run, 'step:start'), /\/opt\/craft review start --cwd '\/work\/repo' --path 'crates\/a' --record '[^']+' --paged$/m)
-  const refused = await runEngine('review', { args: { ...args, path: ['crates/a'] }, script: {} })
-  assert.match(refused.report, /INCOMPLETE — review: path=\["crates\/a"\] is not a path\. Nothing ran\./)
-  assert.deepEqual(refused.calls, [])
+  assert.match(promptOf(run, 'step:start'), /^\/opt\/craft review start --record '[^']+' --paged --engine-args - <<'CRAFT_ENGINE_ARGS'$/m)
+  assert.deepEqual(engineArgsOf(run, 'step:start'), { ...args, path: 'crates/a' })
 })
 
 test('limit text from a task stops the run at once: the submit says --limit, and the answer carries the stop', async () => {
@@ -247,7 +245,7 @@ test('a resumed run is resumed with --resume, and the record of a resume the bin
   })
   assert.match(
     promptOf(run, 'step:resume'),
-    / --resume --agents 0 --output-tokens \d+ --output-tokens-scope turn-delta --paged$/m,
+    / --resume --agents 0 --output-tokens \d+ --output-tokens-scope turn-delta --paged --engine-args - <<'CRAFT_ENGINE_ARGS'$/m,
     "a new segment of the binary's telemetry, counted from nothing",
   )
   assert.doesNotMatch(promptOf(run, 'step:submit:1'), /--resume/, 'only the resuming submit is marked')
@@ -304,8 +302,10 @@ test('a run stopped on the limit, resumed through the driver with run=, reaches 
   })
   assert.equal(promptOf(resumed, 'step:start'), '', 'no new run is started')
   assert.match(
-    String(promptOf(resumed, 'step:resume').split('\n\n')[1]),
-    new RegExp(`^/opt/craft review submit --run '${RUN}' --resume --agents 0 --output-tokens \\d+ --output-tokens-scope turn-delta --paged$`),
+    String(promptOf(resumed, 'step:resume').split('\n\n')[1]?.split('\n')[0]),
+    new RegExp(
+      `^/opt/craft review submit --run '${RUN}' --resume --agents 0 --output-tokens \\d+ --output-tokens-scope turn-delta --paged --engine-args - <<'CRAFT_ENGINE_ARGS'$`,
+    ),
   )
   assert.equal(resumed.calls.filter(c => c.label === 'lens:errors').length, 1, 'the held task handed out again')
   assert.match(resumed.report, /^## Verdict\n\n✅ Approve\n/)
@@ -329,7 +329,8 @@ test('run= that holds no craft run is refused with why; one that is no absolute 
     assert.ok(cut.report.includes(`the command exited ${code}`), cut.report)
     assert.ok(cut.report.includes(hint()), cut.report)
   }
+  // No absolute path: no run to resume, so a start, which the binary refuses.
   const relative = await runEngine('review', { args: { craftBin: '/opt/craft', run: 'runs/x' }, script: {} })
-  assert.match(relative.report, /run="runs\/x" is not an absolute path/)
-  assert.deepEqual(relative.calls, [])
+  assert.deepEqual(engineArgsOf(relative, 'step:start'), { craftBin: '/opt/craft', run: 'runs/x' })
+  assert.ok(!relative.calls.some(c => c.label === 'step:resume'))
 })
