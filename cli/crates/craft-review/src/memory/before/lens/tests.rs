@@ -107,5 +107,9 @@ pub(super) fn back(
     }
     let f = out.last().unwrap();
     assert_eq!(f["source"], json!("errors"), "{f}");
-    f["why"].as_str().unwrap().to_owned()
+    let why = f["why"].as_str().unwrap().to_owned();
+    // Only an intent the history cannot show is a question for the owner.
+    let asks = why.contains("rests on an intent the history cannot show");
+    assert_eq!(m.owner_questions.is_empty(), !asks, "{why}");
+    why
 }

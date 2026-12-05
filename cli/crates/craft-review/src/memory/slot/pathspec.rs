@@ -84,6 +84,9 @@ mod tests {
         assert!(!shows(&spec, "src/a.rsx"));
         assert!(!shows(&spec, "src/b.rs"));
         assert!(shows("':(literal)src'", "src/b.rs"));
+        // A plain path, as a profile's glob may name a directory, is a prefix, not a pattern.
+        assert!(shows("'src'", "src/b.rs"));
+        assert!(!shows("'src'", "srcx/b.rs"));
     }
 
     #[test]
