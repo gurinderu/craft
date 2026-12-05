@@ -243,6 +243,11 @@ pub(super) fn common_vars(
             "alreadyFound",
             content::prompt("already-found", &vars([("summary", at.prior.to_owned())]))?,
         ),
+        // The records of its slice, as claims to check (realm @nick/craft, node #874).
+        (
+            "memory",
+            crate::memory::lens_block(&ctx.memory, at.pathspec, lens)?,
+        ),
     ]))
 }
 

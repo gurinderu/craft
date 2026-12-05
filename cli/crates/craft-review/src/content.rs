@@ -230,6 +230,7 @@ const FILES: &[(&str, &str)] = content_files![
     "prompts/lens-consumers.md",
     "prompts/lens-slice.md",
     "prompts/lens-confined.md",
+    "prompts/lens-memory.md",
     "prompts/unit-scope-head.md",
     "prompts/unit-rule.md",
     "prompts/lens-contract.md",
@@ -252,6 +253,7 @@ const FILES: &[(&str, &str)] = content_files![
     "schemas/seam.schema.json",
     "schemas/blocked.schema.json",
     "schemas/consumers.schema.json",
+    "schemas/set-aside.schema.json",
 ];
 
 /// The raw text of the content file at `path` under `content/`.

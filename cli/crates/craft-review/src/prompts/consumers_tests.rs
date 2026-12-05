@@ -46,6 +46,7 @@ fn ctx() -> PromptContext {
         graph_project: String::new(),
         design: crate::design::Seed::default(),
         scope: None,
+        memory: crate::memory::Slot::default(),
     }
 }
 

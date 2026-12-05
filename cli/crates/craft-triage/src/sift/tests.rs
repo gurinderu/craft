@@ -1,5 +1,5 @@
 use super::*;
-use crate::finding::id_of;
+use crate::finding::stable_id;
 
 fn sifted(severity: &str, title: &str, location: &str, thread: &str) -> Sifted {
     let f = Finding(
@@ -10,7 +10,7 @@ fn sifted(severity: &str, title: &str, location: &str, thread: &str) -> Sifted {
             .with("thread_id", Js::str(thread))
             .with("source", Js::str("review")),
     );
-    let id = id_of(&f);
+    let id = stable_id(&f);
     Sifted::new(f, id)
 }
 
@@ -99,7 +99,7 @@ fn files_apart_only_in_an_unpaired_surrogate_are_two_sites() {
                 .unwrap()
                 .clone(),
         );
-        let id = id_of(&f);
+        let id = stable_id(&f);
         Sifted::new(f, id)
     };
     let (a, b) = (at("\\ud800.rs:10"), at("\\ud801.rs:10"));
@@ -109,89 +109,117 @@ fn files_apart_only_in_an_unpaired_surrogate_are_two_sites() {
     assert!(repeats_finding(&a, &at(" \\ud800.rs:12")));
 }
 
-// The Codex route (`codex-triage`) relies on today's repeat check: two review threads at one site fold into one
-// finding, judged there and the other left a repeat row the session answers too, when their titles share at least 60%
-// of their words — and the thread-id tail the skill appends to each title counts among those words, so whether two
-// threads fold depends on their tails. These pin that behaviour as it stands; keeping two threads apart whatever their
-// titles is deferred (realm @nick/craft, #887).
-
-/// A review thread at `src/a.rs:4` as the Codex skill writes it: `title (thread …<tail>)`, its id ending in the tail.
-fn thread(severity: &str, title: &str, tail: &str) -> Sifted {
-    sifted(
-        severity,
-        &format!("{title} (thread …{tail})"),
-        "src/a.rs:4",
-        &format!("PRRT_kwDODKw3uc{tail}"),
-    )
+/// Every order of `items`.
+fn orders(items: &[Sifted]) -> Vec<Vec<Sifted>> {
+    if items.len() <= 1 {
+        return vec![items.to_vec()];
+    }
+    let mut out = Vec::new();
+    for (i, first) in items.iter().enumerate() {
+        let mut rest = items.to_vec();
+        rest.remove(i);
+        for mut tail in orders(&rest) {
+            tail.insert(0, first.clone());
+            out.push(tail);
+        }
+    }
+    out
 }
 
-#[test]
-fn two_threads_at_one_site_fold_when_their_titles_and_tails_share_most_words() {
-    // `off by one 6 xgph` against `off by one 6 5gtl`: 5 of 6 words.
-    let a = thread("Medium", "off by one", "6_xGph");
-    let b = thread("Medium", "off by one", "6_5GTL");
-    assert_ne!(a.stable_id, b.stable_id);
-    let c = collapse_repeats(vec![a.clone(), b.clone()]);
-    assert_eq!(c.kept, std::slice::from_ref(&a));
-    let rows: Vec<Js> = c
-        .repeated
+fn thread_of(s: &Sifted) -> JsString {
+    s.finding.0.text_units("thread_id")
+}
+
+/// The threads each kept finding was judged for: its own and its repeats'.
+fn threads(c: &Collapsed) -> Vec<std::collections::BTreeSet<JsString>> {
+    c.kept
         .iter()
-        .map(|r| Js::from(repeat_entry(r)))
-        .collect();
-    assert_eq!(rows.len(), 1);
-    let row = rows[0].as_obj().unwrap();
-    assert_eq!(row.text_units("stable_id"), b.stable_id);
-    assert_eq!(row.get("sifted"), Some(&Js::Bool(true)));
-    assert_eq!(row.text_units("repeat_of"), a.stable_id);
+        .map(|k| {
+            let repeats = c.repeated.iter().filter(|r| r.of == k.stable_id);
+            std::iter::once(thread_of(k))
+                .chain(repeats.map(|r| thread_of(&r.finding)))
+                .filter(|t| !t.is_empty())
+                .collect()
+        })
+        .collect()
 }
 
 #[test]
-fn two_threads_with_one_title_stay_apart_when_their_tails_share_too_little() {
-    // `off by one 6 xgph` against `off by one c7 a b`: 4 of 7 words, under 60%.
-    let a = thread("Medium", "off by one", "6_xGph");
-    let b = thread("Medium", "off by one", "c7-a_b");
-    assert!(!repeats_finding(&a, &b));
-    let c = collapse_repeats(vec![a.clone(), b.clone()]);
-    assert_eq!((c.kept, c.repeated.len()), (vec![a, b], 0));
-}
-
-#[test]
-fn two_threads_at_one_site_with_dissimilar_titles_stay_apart() {
-    let a = thread("Medium", "off by one", "6_xGph");
-    let b = thread("High", "unwrap on user input", "c7-a_b");
-    assert!(!repeats_finding(&a, &b));
-    let c = collapse_repeats(vec![a.clone(), b.clone()]);
-    assert_eq!((c.kept, c.repeated.len()), (vec![a, b], 0));
-}
-
-#[test]
-fn suggestion_only_threads_fold_or_not_by_their_tails() {
-    // Both titled by the fallback `review thread`: 3 of 4 words with these tails, 2 of 5 with those.
-    let x = thread("Low", "review thread", "6_xGph");
-    assert!(repeats_finding(
-        &x,
-        &thread("Low", "review thread", "6_5GTL")
+fn findings_of_two_threads_never_repeat() {
+    let a = sifted("Low", "memory leak", "src/a.rs:10", "T1");
+    assert!(!repeats_finding(
+        &a,
+        &sifted("Low", "memory leak", "src/a.rs:10", "T2")
     ));
     assert!(!repeats_finding(
-        &x,
-        &thread("Low", "review thread", "c7-a_b")
+        &sifted("Low", "memory leak", "src/a.rs", "T1"),
+        &sifted("Low", "memory leak", "src/a.rs", "T2")
+    ));
+    assert!(repeats_finding(
+        &a,
+        &sifted("Low", "leak of memory", "src/a.rs:12", "")
     ));
 }
 
 #[test]
-fn a_thread_and_a_finding_without_one_at_one_site_fold_by_their_words() {
-    let thread = sifted(
-        "Low",
-        "off by one (thread …aaa111)",
-        "src/a.rs:4",
-        "PRRT_aaa111",
-    );
-    let bare = sifted("High", "off by one", "src/a.rs:5", "");
-    assert!(repeats_finding(&thread, &bare));
-    let c = collapse_repeats(vec![thread.clone(), bare.clone()]);
-    assert_eq!(c.kept, std::slice::from_ref(&bare));
-    assert_eq!(
-        (&c.repeated[0].finding, &c.repeated[0].of),
-        (&thread, &bare.stable_id)
-    );
+fn two_threads_at_one_site_with_one_title_are_two_findings() {
+    let c = collapse_repeats(Vec::from([
+        sifted("Low", "memory leak", "src/a.rs:10", "T1"),
+        sifted("Low", "memory leak", "src/a.rs:10", "T2"),
+    ]));
+    assert_eq!(c.kept.len(), 2, "{c:?}");
+    assert!(c.repeated.is_empty(), "{c:?}");
+    assert_ne!(c.kept[0].stable_id, c.kept[1].stable_id);
+}
+
+#[test]
+fn the_same_thread_twice_is_one_finding_even_under_a_twin_without_one() {
+    let first = sifted("Low", "x", "src/a.rs:1", "T1");
+    let c = collapse_repeats(Vec::from([first.clone(), first]));
+    assert_eq!((c.kept.len(), c.repeated.len()), (1, 0), "{c:?}");
+    let c = collapse_repeats(Vec::from([
+        sifted("Low", "memory leak", "src/a.rs:10", "T1"),
+        sifted("High", "leak of memory", "src/a.rs:11", ""),
+        sifted("Low", "other words", "src/z.rs:90", "T1"),
+    ]));
+    assert_eq!(c.kept.len(), 1, "{c:?}");
+    assert_eq!(thread_of(&c.kept[0]), "");
+    assert_eq!(threads(&c), [std::iter::once("T1".into()).collect()]);
+}
+
+#[test]
+fn a_finding_without_a_thread_near_two_threads_folds_onto_one_at_most() {
+    let x = |sev| sifted(sev, "memory leak", "src/a.rs:11", "");
+    let t1 = |sev| sifted(sev, "leak of memory", "src/a.rs:10", "T1");
+    let t2 = |sev| sifted(sev, "the memory leak", "src/a.rs:12", "T2");
+    let orders = [
+        vec![x("Low"), t1("Low"), t2("Low")],
+        vec![t1("Low"), t2("Low"), x("Low")],
+        vec![t1("Low"), x("High"), t2("Low")],
+        vec![x("Low"), t1("High"), t2("High")],
+    ];
+    for order in orders {
+        let c = collapse_repeats(order);
+        assert_eq!(c.kept.len(), 2, "{c:?}");
+        let held = threads(&c);
+        assert!(held.iter().all(|t| t.len() == 1), "{held:?}");
+        assert_ne!(held[0], held[1]);
+    }
+}
+
+#[test]
+fn a_thread_already_kept_takes_its_own_copy_never_a_twin_without_one() {
+    let x = sifted("Low", "memory leak", "src/a.rs:11", "");
+    let near = sifted("Low", "leak of memory", "src/a.rs:10", "T1");
+    let far = sifted("Low", "other words", "src/z.rs:90", "T1");
+    let t2 = sifted("Low", "the memory leak", "src/a.rs:12", "T2");
+    for order in orders(&[x, near, far, t2]) {
+        let c = collapse_repeats(order);
+        let held = threads(&c);
+        assert!(held.iter().all(|t| t.len() <= 1), "{held:?}");
+        let all: Vec<&JsString> = held.iter().flatten().collect();
+        let distinct: std::collections::BTreeSet<&JsString> = all.iter().copied().collect();
+        assert_eq!(all.len(), distinct.len(), "{held:?}");
+        assert_eq!(distinct.len(), 2, "{held:?}");
+    }
 }

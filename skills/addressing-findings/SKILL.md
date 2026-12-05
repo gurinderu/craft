@@ -158,7 +158,7 @@ the step-0 records) adds; its ledger rows with `sifted: true` (their reason open
 BEFORE VALIDATION`) were settled by the sift — a repeat or a record's answer — not judged on the
 code. It names the plan file it wrote — read that `plan.json`: `plan_markdown` (the plan), `ledger` and `issues` (title, body)
 for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone). A failed recall in this session (step 0) does not mean the
-workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode, below).
+workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode or pi, below).
 
 **Right after it returns, the main session** — not a subagent — writes every disposition to memory
 (each `reject` as a decision, each `defer` and `needs-decision` as a question, the PR-thread
@@ -173,11 +173,11 @@ memory write, since a second sift would see the first's fresh records and set it
 aside — and steps 5–8 run as usual. A disposition that changes while
 fixing (a planned fix turns out wrong) is re-decided and recorded then, once.
 
-**In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool
-(`craft triage run --backend opencode`, each task a child session): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. Its
-delegated agents cannot read an MCP store, so the session's own recall (step 0) is the triage's memory: write
-its records to a JSON file, a list in the `priorDecisions` shape — `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]` — passed as `prior-decisions`; a failed recall there is never "launch anyway" (the triage would settle nothing, its memory line `not read`).
-**In Codex** the main session runs the same triage as the `craft:codex-triage` command (`craft triage run --backend codex`, each task its own `codex exec`), the arguments above by the binary's flag names but never `--pr`: Codex's agents have no network, so the session fetches the PR's review threads itself into the `--report` file, as that skill says; its answer the `plan.json` to read. Its agents cannot read an MCP store either: with one, the session's recall (step 0) goes in as `--prior-decisions <file>`, and a failed recall is put to the human before a triage without memory; with any other backend, no memory flag.
+**In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool (`craft triage run --backend opencode`, each task a child session), **in pi** as its `craft_triage` tool
+(`craft triage run --backend pi`, each task its own `pi -p` process): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. Its
+delegated agents (pi's tasks too) cannot read an MCP store, so the session's own recall (step 0) is the triage's memory: write
+its records to a JSON file, a list in the `priorDecisions` shape — `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]` — passed as `prior-decisions` with `recall` "false" (`--no-recall`: the run asks no recall of its own); a recall that failed or was cut short there is never "launch anyway" unsaid: pass `recall-degraded` (`--recall-degraded=<why>`) too, and the plan says its memory may be incomplete.
+**In Codex** the main session runs the same triage as the `craft:codex-triage` command (`craft triage run --backend codex`, each task its own `codex exec`), with the same memory flags, but never `--pr`: Codex's agents have no network, so the session fetches the PR's review threads itself into the `--report` file, as that skill says.
 **When no triage engine runs** (the Codex command cannot start or fails) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule
 answers, citing it; raise again every Critical one, every High that neither a human's decision nor a project rule answers, and every one whose record's code changed since its commit; collapse repeats.
 Then it validates the rest inline, names each noise class and turns a finding the PR did not introduce into an issue; it says in one line that the sift ran by hand because no triage engine ran.
@@ -187,10 +187,10 @@ Then it validates the rest inline, names each noise class and turns a finding th
 Before a single finding is validated, memory answers what it already settled — so a finding
 decided in another PR is not decided again, and the opposite way:
 
-- **Repeats** — the same finding under another id in the same batch (same thread, or same file
-  within a few lines and the same title words) is one finding: the most severe copy goes on, the
-  rest are rejected as its repeats, each row naming that copy in `repeat_of` — in the review
-  ledger a repeat takes its copy's disposition, not its own `reject` (below).
+- **Repeats** — the same finding under another id in the batch (same thread, or same file within a
+  few lines and title words; two threads never, a thread-less finding joins one at most) is one
+  finding: the most severe copy goes on, the rest are rejected as its repeats, each naming it in
+  `repeat_of` — in the review ledger a repeat takes its copy's disposition, not its own `reject` (below).
 - **Answered by memory** — a finding an active decision answers is `reject`, one a deferred
   question answers `defer`, one a project rule covers `reject`; the ledger reason cites the
   record (who, when, link) and how it matched. Matching is the review engine's own: the anchor or
@@ -281,7 +281,7 @@ one itself). Only a **lesson** waits for the author's yes (below).
   confirmed the call (the user's own reject or justification, a PR-thread rejection by the PR author
   or a maintainer — `craft pr rejections` writes it so), `"agent"` for a validator's reject recorded
   without the human's word — only a `"human"` decision sets a High aside in the next review, commit = `git rev-parse HEAD` at triage, line =
-  the finding's line, lens = the lens that raised it (the review ledger row's `source` / `sources` — the engine's lens names; the record's `lens` comes from the finding's lens, never from the normalized finding's `source`, which names only where it came from: `review`, `adversarial-review`, `rust-audit`, `rust-reviewer`, `nix-review`, `report` or `github-pr`; or
+  the finding's line, lens = the lens that raised it (the review ledger row's `source` / `sources` — the engine's lens names; the record's `lens` comes from the finding's lens, never from the normalized finding's `source`, which names only where it came from: `review`, `audit`, `adversarial-review`, `rust-audit` (a report of the retired Rust audit), `rust-reviewer`, `nix-review`, `report` or `github-pr`; or
   adversarial-review's `lens`; leave either out when the finding has none), toolRule = the gate
   tool's own rule name — a clippy lint, a semgrep rule id, a statix code — read, like the lens, from
   the review ledger row's `toolRule` (else from the report's brackets — only the part labelled `tool:`,
@@ -402,12 +402,12 @@ being closed, or the ledger will report a defect as resolved while an instance o
 
 ## Stable id & the triage ledger
 
-Every finding gets a **stable id** = `source::location::title` (a composite key — deterministic,
-readable). A **triage ledger** records the verdict + reason for each finding keyed by stable id.
-This one mechanism gives: **idempotent re-runs** (already-`reject`/`defer`/`needs-decision`
-findings aren't re-litigated), **re-review identity** (tell "same finding" from "new" so "loop
-until green" measures progress, not churn), and **deferred tracking** (deferred findings stay
-visible). Schema details → [schema.md](schema.md).
+Every finding gets a **stable id** = `source::location::title`, plus `::thread_id` for a PR review
+thread (a composite key — deterministic, readable). A **triage ledger** records the verdict +
+reason for each finding keyed by stable id. This one mechanism gives: **idempotent re-runs**
+(already-`reject`/`defer`/`needs-decision` findings aren't re-litigated), **re-review identity**
+(tell "same finding" from "new" so "loop until green" measures progress, not churn), and
+**deferred tracking** (deferred findings stay visible). Schema details → [schema.md](schema.md).
 
 ## Writing dispositions to the review ledger
 

@@ -185,9 +185,12 @@ points at another repository.
 
 Continue a stopped run with `craft triage run --backend codex --run /path/to/run`. A continuation
 keeps the recorded repository and sources; new `--report`, `--pr`, `--base`, `--pr-base`,
-`--prior-ledger` and `--prior-decisions` arguments are refused. An unfinished or stopped run exits
-nonzero. Host tool permissions stay the same as for review; unavailable project memory is
-reported as degraded. OpenCode's `/triage-findings` runs this command with `--delegate`, each task a
+`--prior-ledger`, `--prior-decisions`, `--no-recall` and `--recall-degraded` arguments are refused.
+An unfinished or stopped run exits nonzero. Host tool permissions stay the same as for review;
+unavailable project memory is reported as degraded. When the host's agents cannot reach the
+project's memory store (an MCP store), recall in the calling session and pass
+`--no-recall --prior-decisions <file>`: the run asks no recall of its own and applies only those
+records; add `--recall-degraded=<why>` if that recall failed or was cut short, and the plan says so. OpenCode's `/triage-findings` runs this command with `--delegate`, each task a
 child session of the calling session; installed-host behavior has not yet been observed.
 
 ### Audit with the binary

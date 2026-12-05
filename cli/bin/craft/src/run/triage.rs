@@ -26,7 +26,7 @@ pub(crate) struct RunArgs {
     #[command(flatten)]
     pub(crate) start: crate::triage::StartArgs,
     /// Resume this run; source arguments belong to its start and cannot be replaced.
-    #[arg(long, conflicts_with_all = ["run_dir", "report", "pr", "base", "pr_base", "prior_ledger", "prior_decisions"])]
+    #[arg(long, conflicts_with_all = ["run_dir", "report", "pr", "base", "pr_base", "prior_ledger", "prior_decisions", "no_recall", "recall_degraded"])]
     pub(crate) run: Option<PathBuf>,
     /// Craft's plugin root, found above the executable when absent.
     #[arg(long, env = "CRAFT_ROOT")]

@@ -2,7 +2,8 @@
 //! GitHub pull request URLs among its links, and the merge on the trunk of the first that names
 //! this repository, which anchors a record that names no commit (realm @nick/craft, node #682).
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,8 @@ pub(crate) struct Repo<'p> {
     pub(crate) path: &'p Path,
     trunk: OnceCell<Option<String>>,
     origin: OnceCell<Option<String>>,
+    /// What git found of each pull request asked of; git failing keeps nothing.
+    merges: RefCell<BTreeMap<u64, Merged>>,
 }
 
 impl<'p> Repo<'p> {
@@ -39,6 +42,7 @@ impl<'p> Repo<'p> {
             path,
             trunk: OnceCell::new(),
             origin: OnceCell::new(),
+            merges: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -51,7 +55,7 @@ impl<'p> Repo<'p> {
     /// before an `@` in an `https://` host and one trailing `/` dropped, is `https://github.com/`,
     /// `git@github.com:` or `ssh://git@github.com/` followed by the repository, `.git` after it or
     /// not. An ssh host alias or `www.github.com` names none: the record falls back to its date.
-    fn ours<'a>(&self, pulls: &'a [Pull]) -> Option<&'a Pull> {
+    pub(in crate::memory) fn ours<'a>(&self, pulls: &'a [Pull]) -> Option<&'a Pull> {
         let url = self.origin.get_or_init(|| git::origin_url(self.path));
         let rest = named(url.as_deref()?)?;
         pulls
@@ -65,8 +69,17 @@ impl<'p> Repo<'p> {
     pub(super) fn merge(&self, pulls: &[Pull]) -> Option<(String, u64)> {
         let pull = self.ours(pulls)?;
         let tip = self.trunk()?;
-        let commit = git::merge_of(self.path, tip, pull.number).ok()??;
-        Some((commit, pull.number))
+        let n = pull.number;
+        let found = git::merge_of(self.path, tip, n).ok()?;
+        let looked = found.clone().map_or(Merged::Not, Merged::At);
+        self.merges.borrow_mut().insert(n, looked);
+        Some((found?, n))
+    }
+
+    /// What a scope check already found of pull request `n` on the trunk; `None` when it did not
+    /// look, or git failed.
+    pub(in crate::memory) fn found_merge(&self, n: u64) -> Option<Merged> {
+        self.merges.borrow().get(&n).cloned()
     }
 
     /// The base of a record anchored by `pulls`: the merge of the first of this repository
@@ -92,6 +105,13 @@ impl<'p> Repo<'p> {
         };
         with_date(base, day.map(|d| super::dated(self, d, today))).map(Some)
     }
+}
+
+/// A pull request's merge on the trunk, as git found it: its commit, or none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::memory) enum Merged {
+    At(String),
+    Not,
 }
 
 /// A merge's `base` with its decision date's base `dated` beside it, when the record names a day:

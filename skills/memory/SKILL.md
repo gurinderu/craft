@@ -258,13 +258,15 @@ above) on every launch. Passing `priorDecisions` never replaces that recall — 
 are **added** to the recalled ones (one per `id`; on a clash the recalled record wins, being the
 store's current state; a passed record the store withdrew or superseded is held back and named, unless it is dated later), and the report's `memory:` line names both parts. A session recalls for its own work as below; it passes records only when it
 holds some the store may not — rejections just read from PR threads, say — and never relies on
-passing to stand in for the engine's recall. **OpenCode is the exception:** there the engine's recall runs on
-a delegated read-only agent that cannot read an MCP store (its memory line reads `not read`), so the session
-recalls itself and always passes what it recalled, as the `prior-decisions` file of the `triage-findings`
-tool (a JSON list of the records in the shape below, e.g. `[{"kind":"rule","title":"…","scope":".","body":"…","date":"2026-05-01","author":"…","links":[]}]`).
-**In Codex, with an MCP store,** the same holds: each agent is a `codex exec` that cannot reach the store, so the session
-recalls itself and passes the records as `--prior-decisions <file>` of the Codex skills' commands; each of those skills
-says which memory flags its run takes.
+passing to stand in for the engine's recall. **OpenCode's and pi's triage and audit are the exception:** there the
+engine's recall runs on a delegated read-only agent (pi: a `pi -p` task with no MCP server) that cannot read an MCP
+store (its memory line reads `not read`), so the session recalls itself and always passes what it recalled, as the
+`prior-decisions` file of OpenCode's `triage-findings` and `audit` tools and pi's `craft_triage` and `craft_audit`
+(a JSON list of the records in the shape below, e.g. `[{"kind":"rule","title":"…","scope":".","body":"…","date":"2026-05-01","author":"…","links":[]}]`),
+with `recall` "false" — and `recall-degraded` when that recall failed or was cut short.
+**In Codex, with an MCP store,** the same holds for the review, the triage and the audit: each agent is a `codex exec`
+that cannot reach the store, so the session recalls itself and passes `--no-recall --prior-decisions <file>` (and
+`--recall-degraded=<why>` after a failed recall) to the Codex skills' commands.
 
 1. `recall(<no topic>, <each path of the diff>)` — `git diff --name-only <base>...HEAD`. Decisions
    and questions (`kind: decision`, `kind: question`) for those paths, and every project rule

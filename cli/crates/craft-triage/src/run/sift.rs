@@ -7,7 +7,7 @@ use craft_store::js::Js;
 use serde_json::Value;
 
 use crate::TriageError;
-use crate::finding::id_of;
+use crate::finding::stable_id;
 use crate::kind::TriageKind;
 use crate::memory::{NOT_RECALLED, NOTE, Settled, as_values, recall_paths, settled};
 use crate::prompts::directive;
@@ -36,13 +36,19 @@ fn asked(args: &Args, kind: TriageKind, a: craft_review::memory::Ask) -> Ask {
 }
 
 /// The memory once the recall is in: the launcher's records merged with what it recalled for the
-/// kept findings' files; none asked when no finding names a file.
+/// kept findings' files; none asked when no finding names a file, or when the launcher recalled
+/// itself (`--no-recall`), its records alone then applying.
 fn recalled(
     args: &Args,
     answers: &dyn Answers,
     kept: &[Sifted],
 ) -> Result<Ready<Memory>, TriageError> {
     let mut memory = Memory::open(args.prior_decisions.clone());
+    if args.no_recall {
+        return Ok(Ready::Got(
+            memory.recalling(false, args.recall_degraded.as_deref()),
+        ));
+    }
     let paths = recall_paths(kept);
     if paths.is_empty() {
         memory.not_recalled(NOT_RECALLED);
@@ -73,7 +79,7 @@ pub(crate) fn sift(
     let collapsed = collapse_repeats(
         got.raw
             .iter()
-            .map(|f| Sifted::new(f.clone(), id_of(f)))
+            .map(|f| Sifted::new(f.clone(), stable_id(f)))
             .collect(),
     );
     let mut memory = match recalled(args, answers, &collapsed.kept)? {
@@ -116,3 +122,7 @@ pub(crate) fn sift(
         settled,
     }))
 }
+
+#[cfg(test)]
+#[path = "sift_tests.rs"]
+mod tests;

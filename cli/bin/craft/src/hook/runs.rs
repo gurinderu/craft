@@ -96,7 +96,7 @@ pub fn look(store: &Path, here: &Here, git: &dyn Git) -> Found {
 }
 
 /// A top-level craft:review run: the review's name either driver files (`review`, or the CLI's
-/// interim `cli-review`, as the store's `retro::depth::is_review`). A nested run is a rust-audit crate slice, never one.
+/// interim `cli-review`, as the store's `retro::depth::is_review`). A nested run is a crate slice of the retired rust-audit, which older stores hold, never one.
 fn is_review(line: &Line) -> bool {
     matches!(line.name.as_deref(), Some("review" | "cli-review")) && line.nested != Some(true)
 }

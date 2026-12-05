@@ -68,3 +68,22 @@ fn ids_apart_only_in_an_unpaired_surrogate_stay_apart() {
         Some("two".into())
     );
 }
+
+#[test]
+fn a_thread_finding_takes_its_plain_rows_verdict_only_when_it_alone_holds_that_plain_id() {
+    let by = ledger(
+        r#"[{"stable_id":"b","verdict":"reject","reason":"old"},
+            {"stable_id":"b::T2","verdict":"defer","reason":"new"},
+            {"stable_id":"s","verdict":"reject","reason":"x","sifted":true}]"#,
+    );
+    let reason = |id: &str, base: &str, sole| {
+        carried_prior(&by, &id.into(), &base.into(), sole).map(|e| e.text("reason").into_owned())
+    };
+    assert_eq!(reason("b::T1", "b", true), Some("old".into()));
+    assert_eq!(reason("b::T1", "b", false), None);
+    assert_eq!(reason("b::T2", "b", false), Some("new".into()));
+    assert_eq!(reason("b::T2", "b", true), Some("new".into()));
+    assert_eq!(reason("b", "b", false), Some("old".into()));
+    assert_eq!(reason("s::T1", "s", true), None);
+    assert_eq!(reason("c::T1", "c", true), None);
+}

@@ -485,6 +485,8 @@ fn every_flag_a_triage_starts_engine_arguments_stand_for_is_refused_beside_them(
             ("repo", &["--repo=/w"]),
             ("prior_ledger", &["--prior-ledger=f"]),
             ("prior_decisions", &["--prior-decisions=f"]),
+            ("no_recall", &["--no-recall"]),
+            ("recall_degraded", &["--recall-degraded=x"]),
         ],
         &["cwd", "run_dir", "record", "record_root", "craft_root"],
     );

@@ -15,7 +15,7 @@ are the plugin's tools, each with a command of its own; call them in this sessio
 | A review of a diff, a branch or a PR, in any language | the `review` tool (`/craft-review`), the review's flags in its `args`; its description says which memory flags to pass after recalling with the `memory` skill. The rubric alone, without the run: the `rust-review`, `nix-review` or `sql-review` skill |
 | Review findings or PR comments — triage, fixes, replies | the `addressing-findings` skill |
 | A re-review of fix commits | step 7 of the `addressing-findings` skill: it checks for a merge since the reviewed commit, then calls the `review` tool with the re-review flags |
-| Triage of findings into a fix plan | the `triage-findings` tool (`/triage-findings`), called in this session as the `addressing-findings` skill says ("Who triages"), the records you recalled passed as `prior-decisions` |
+| Triage of findings into a fix plan | the `triage-findings` tool (`/triage-findings`), called in this session as the `addressing-findings` skill says ("Who triages"), the records you recalled passed as `prior-decisions` with `recall` "false" (and `recall-degraded` when that recall failed or was cut short) |
 | An audit of a whole project as it stands | the `audit` tool (`/audit`); load the `audit` skill first for its arguments and how to read its report |
 | The reviewer profile — integration points, CI map, lenses | the `review-init` skill |
 | Project memory — decisions, rules, open questions, lessons | the `memory` skill |

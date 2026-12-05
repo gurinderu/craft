@@ -333,8 +333,8 @@ live-data/news tooling (crate/docs/changelog fetchers). LSP navigation is now co
 its default export carries both entries, and a host layer (`host.ts`, with `host-v1.ts` and `host-v2.ts`)
 (`host-v1-child.ts` owns 1.x child creation, prompting, cancellation and bounded stopping, with lifecycle and review-queue tests beside it)
 gives the `review`, `triage-findings` and `audit` tools
-(`bin/craft review|triage|audit run --backend opencode --events json` through `integrations/shared/craft-run.mjs` (with `craft-run-events.mjs`, `craft-run-delegation.mjs` and `craft-run-answer.mjs`), one runner for each kind, by `binary-run.ts`, the binary's resume line put in the tool's form by `resume-form.ts`; `triage-findings.ts` and `audit.ts` map their
-arguments to the binary's flags by name; on the calling session's model, on both lines with `--delegate`, each task handed back to the plugin and run as a child
+(`bin/craft review|triage|audit run --backend opencode --events json` through `integrations/shared/craft-run.mjs` (with `craft-run-events.mjs`, `craft-run-delegation.mjs` and `craft-run-answer.mjs`), one runner for each kind, by `binary-run.ts`, the binary's resume line put in the tool's form by `integrations/shared/craft-run-resume.mjs`, which pi's tools share; `triage-findings.ts` and `audit.ts` declare their
+arguments, which `integrations/shared/craft-run-flags.mjs` maps to the binary's flags by name, as for pi's tools; on the calling session's model, on both lines with `--delegate`, each task handed back to the plugin and run as a child
 session of the calling session (`review-children.ts`, `child-run.ts`, the binary's `run/delegate.rs` and `run/delegate_read.rs`); the binary files their run records) and craft's work hook one surface on either runtime; `review-task` is kept light on both lines — on 2.x `light-agent.ts`, its
 `context`, `compaction` and `generate` hooks cutting the repository's instructions and every tool but four out of that agent's
 model requests; on 1.x `light-agent-v1.ts`, its `experimental.chat.system.transform` hook cutting the repository's instructions out of that agent's
@@ -460,7 +460,13 @@ file is unchanged since the same anchor carried without an adjudicator (`cli/cra
 record and a finding decided by a match judge, then a finding a project rule covers set aside under its own,
 decided by a rule judge — past their bounds (60 recalled paths, 100 records, 40 pairs per judge) the paths are
 recalled by directory and the records and pairs closest to the reviewed paths kept, by
-`cli/crates/craft-review/src/memory/bounds.rs`
+`cli/crates/craft-review/src/memory/bounds.rs` — and each lens handed the records over its slice as claims to check
+(`memory/slot.rs` and `slot/`: at most eight, closest first, each with what git shows of its intent — the pull request
+its `Links:` names merged or not, the tags holding the merge, its scope since — read by `memory/history.rs`),
+answering what it set aside on a ground it checked (`setAside`, `content/schemas/set-aside.schema.json`) and what it
+raised against a record (`againstRecord`, never set aside by the memory: `memory/against.rs`); a set-aside stands
+before verification only where the record would set the finding aside without the lens, else it is verified, and an
+intent the history cannot show asks the owner (`memory/before/lens.rs` and `lens/`)
 (on a re-review a red team attacks each resolved Critical or High prior first;
 the reviewed repository's own reviewing agents run as extra lenses beside the first round — named, or discovered on a light
 pass among the session project's `.claude/agents`; on a large or security-sensitive plan a completeness critic names roster
@@ -602,7 +608,7 @@ craft/
 │   ├── shared/           # tested helpers and hooks; config/ tools, fixtures/semgrep/ examples
 │   ├── opencode/          # the OpenCode adapter layer (agents, commands, plugin, its own craft entry skill, install.sh)
 │   ├── codex/             # where the Codex delivery lives, and why its manifest stays at the root
-│   └── pi/                # the pi package's craft-review and craft entry skills; its craft_review tool is integrations/pi/pi-extension.mjs (new)
+│   └── pi/                # the pi package's craft-review and craft entry skills; its craft_review, craft_triage and craft_audit tools are integrations/pi/pi-extension.mjs over run-tool.mjs (new)
 ├── bin/craft              # the sh wrapper Codex, pi and OpenCode run the craft binary of this version through
 ├── content/               # prompts and schemas the engines and the CLI render
 ├── cli/                   # the craft Rust CLI; cli/xtask, the repository's own checks (`cargo xtask`), never shipped
@@ -648,9 +654,12 @@ tests read). Each built delivery lays its own host's body of the entry skill as 
 branch `skills/craft/claude-code.md`, the OpenCode package (and `install.sh`'s link) `integrations/opencode/skills/craft/`; `integrations/codex/` explains the
 Codex delivery's place at the root, and `integrations/pi/` holds the pi package's `craft-review` skill and its body of the
 entry skill `craft`: the repository is a pi package whose manifest, the root `package.json`'s `pi` key, loads those two
-skills and one extension, `integrations/pi/pi-extension.mjs`, whose `craft_review` tool runs `bin/craft review run --backend pi
---events json` (`integrations/shared/craft-run.mjs`, shared with the OpenCode tools), streams its progress and draws the verdict,
-findings and report — new, seen running end to end from a checkout, not yet as an installed pi package.
+skills and one extension, `integrations/pi/pi-extension.mjs`, whose `craft_review`, `craft_triage` and `craft_audit` tools
+run `bin/craft review|triage|audit run --backend pi --events json` (`integrations/pi/run-tool.mjs` over
+`integrations/shared/craft-run.mjs`, shared with the OpenCode tools; the triage's and the audit's named arguments read into
+the binary's flags by `integrations/shared/craft-run-flags.mjs`, as OpenCode's are), stream their progress and draw the
+end — the review's verdict, findings and report, the triage's or the audit's end and answer — new: the review seen
+running end to end from a checkout, none yet as an installed pi package.
 The pi package installs at the release tag:
 
 <!-- x-release-please-start-version -->

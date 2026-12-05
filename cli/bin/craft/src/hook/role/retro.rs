@@ -1,6 +1,6 @@
 //! The session start's offer of a retro (realm @nick/craft, node #658): read from the run store's
 //! index without an agent or the network — this repository's review runs of the hook's own craft
-//! version since its last `retro` record, a rust-audit's per-crate slices aside — and said at most
+//! version since its last `retro` record, the retired rust-audit's per-crate slices aside — and said at most
 //! once a day per repository ([`super::retro_offered`]), so a retro, which spends tokens, is
 //! offered and never run unasked. Silenced by `CRAFT_RETRO_HOOK=0`, which craft's own task
 //! subprocesses carry. A release's full review offers none yet: its record does not say it is one.

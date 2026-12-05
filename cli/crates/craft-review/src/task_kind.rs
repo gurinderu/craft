@@ -10,7 +10,8 @@ use crate::agent::AgentKind;
 use crate::state::{Task, TaskKind};
 use crate::validate;
 
-/// A review task's CONSUMERS lines, kept right after its kind in the state.
+/// A review task's CONSUMERS lines and the memory records its prompt showed, kept right after its
+/// kind in the state.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Marks {
     /// The CONSUMERS lines (`file:line`) its prompt lists, each of which its answer is to mark.
@@ -20,6 +21,10 @@ pub struct Marks {
     /// @nick/craft, node #531).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unmarked: Vec<String>,
+    /// The ids of the memory's records a lens's prompt showed, the only ones its set-aside may
+    /// cite (realm @nick/craft, node #874); none in a state written before it, which cites none.
+    #[serde(default, rename = "memoryShown", skip_serializing_if = "Vec::is_empty")]
+    pub memory_shown: Vec<String>,
 }
 
 /// A review task's flags, kept last in the state: none since no task reaches for the code graph's

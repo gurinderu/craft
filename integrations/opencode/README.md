@@ -96,7 +96,9 @@ opencode. The links point into this checkout, but a checkout does not change wha
   work goes in OpenCode, is OpenCode's own (`skills/craft/` here): `install.sh` links it and the 2.x package lays it
   at `skills/craft/` in place of the checkout's, which switches between the other hosts.
 - **Agents** — `rust-reviewer`, `rust-architecture-reviewer`, `rust-security-scanner` and `rust-miri`
-  are hidden subagents (they don't clutter `@`-autocomplete); the workflows dispatch them. Their
+  are hidden subagents (they don't clutter `@`-autocomplete). `/audit` runs its `rust-contracts` dimension on
+  `rust-reviewer` and its other Rust dimensions on `review-task`; the other three are dispatched by hand, by the
+  skills that name them (`rust-review`, `rust-security`, `rust-architecture-review`, `debugging`). Their
   external-directory allowance covers the installed craft `skills/` tree only. `install.sh` writes the
   path into the linked lens files; the 2.x package plugin sets it when registering the agents. Other
   external directories follow OpenCode's ordinary policy. If the installation path cannot be used as
@@ -218,15 +220,18 @@ calling session's model unless `models` or `CRAFT_OPENCODE_MODELS` names one, at
 children at once; on 1.x a native TUI notification shows their progress, on 2.x the footer line. The
 tools' arguments are the binary's flags by name: the audit's `path` (space-separated, one `--path` each),
 `batch-bytes`, `lens-agents`, `cwd`, `run` and `dimensions` (`false`: `--no-dimensions`); the triage's `report`, `pr`, `base`, `pr-base`, `repo`,
-`prior-ledger`, `prior-decisions` (files: `-` is refused, the binary's stdin carries the replies) and
-`run`. The binary files each run's record. The answer is the binary's — the audit's verdict and report
+`prior-ledger`, `prior-decisions` (files: `-` is refused, the binary's stdin carries the replies),
+`recall` (`false`: `--no-recall`), `recall-degraded` (`--recall-degraded=<why>`) and `run`. The binary files each run's record. The answer is the binary's — the audit's verdict and report
 path, the triage's plan file — and a run that did not finish is titled `stopped` or `INCOMPLETE` and
 headed INCOMPLETE; the binary's line for going on (`craft … run --backend opencode --run '<dir>'`) is
 rewritten into the call that does it, the tool again with `run` alone (the review's: `args` = `--run '<dir>'`).
 The delegated agents cannot read an MCP store, so a triage's or a review's own memory recall reads nothing
 there and says `memory: not read`, degraded: the session recalls itself and passes the records as
 `prior-decisions`, a JSON list in the `priorDecisions` shape. For the review: Recall with the `memory` skill as usual. If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability — the run's own agents cannot reach it, so always pass `--no-recall`, write what you recalled (possibly an empty list, in the `priorDecisions` shape) to a file and pass `--prior-decisions <file>`; if that recall failed or was cut short, also pass `--recall-degraded=<why>`, quoted as one word, e.g. `'--recall-degraded=iskron_search refused'`. If the backend is not MCP (harness, repo files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass no memory flags.
-Neither has been seen in a real OpenCode session yet.
+The triage and the audit take it with no condition on the store, in their arguments' names: the session always
+recalls itself and passes `recall` "false" beside `prior-decisions`, and `recall-degraded` when that recall
+failed or was cut short; on a resume, `run` alone.
+Neither the triage's nor the audit's run has been seen in a real OpenCode session yet.
 
 ## Model strategy
 
