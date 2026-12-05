@@ -22,7 +22,8 @@ pub const BACKOFF_CAP: Duration = Duration::from_secs(60);
 pub const HINT_CAP: Duration = Duration::from_secs(120);
 /// Refusals in a row at one run at a time after which the pace gives up.
 pub const GIVE_UP_REFUSALS: u32 = 8;
-/// The wait at one run at a time, since the last accepted request, after which the pace gives up.
+/// The waits slept at one run at a time since the last accepted request: the refusal that comes
+/// once they reach it gives up.
 pub const GIVE_UP_WAIT: Duration = Duration::from_mins(10);
 /// How many windows of accepted requests widen a lane to the width it was last refused at.
 const PROBE_WINDOWS: usize = 4;
@@ -226,10 +227,11 @@ impl Pace {
         lane.refused_at = Some(in_flight.max(1));
         if from == 1 {
             lane.at_one += 1;
-            lane.waited_at_one = lane.waited_at_one.saturating_add(wait);
+            // Only the waits slept count: the one this refusal would set is never slept on giving up.
             if lane.at_one >= GIVE_UP_REFUSALS || lane.waited_at_one >= GIVE_UP_WAIT {
                 return Paced::GaveUp;
             }
+            lane.waited_at_one = lane.waited_at_one.saturating_add(wait);
         }
         let to = (from.min(in_flight) / 2).max(1);
         lane.width = to;

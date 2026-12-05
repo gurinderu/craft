@@ -214,8 +214,9 @@ fn refusals_at_one_give_up_once_their_wait_runs_past_the_budget() {
     let now = Instant::now();
     let per = HINT_CAP;
     let before = u32::try_from(GIVE_UP_WAIT.as_secs() / per.as_secs()).unwrap();
-    assert!(before < GIVE_UP_REFUSALS, "the wait budget comes first");
-    for _ in 1..before {
+    assert!(before + 1 < GIVE_UP_REFUSALS, "the wait budget comes first");
+    // Each of these waits is slept; the refusal after the last of them gives up.
+    for _ in 0..before {
         assert!(matches!(
             p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now),
             Paced::Slowed { .. }
