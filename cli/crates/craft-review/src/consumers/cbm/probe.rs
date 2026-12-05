@@ -11,9 +11,10 @@ use crate::project::{CodeGraph, GraphState};
 pub const RECORD: &str = "record it with `craft init --write` and every point, CI entry and lens to \
                           keep (`craft init --propose` lists them)";
 
-/// What `craft init` finds for the repository whose roots (its top level, and its main checkout
-/// for a linked worktree) are `roots` and whose project of craft's own is `own` (why not, when it
-/// could not be named): whether `tool` answers and which project indexes it, one at a root before
+/// What `craft init` finds: whether `tool` answers and which project indexes the repository.
+///
+/// `roots` are the repository's top level and, for a linked worktree, its main checkout; `own` is
+/// craft's own project of it, or why it could not be named. A project at a root comes before
 /// craft's own.
 #[must_use]
 pub fn probe(tool: &str, roots: &[String], own: Result<&str, &str>) -> CodeGraph {
