@@ -13,7 +13,8 @@
 //!   and uses none ([`Paced::Again`]); either way the request is asked again at no attempt. Past its
 //!   free asks the refusal only holds the lane: it is the task's failure and spends an attempt.
 //! - Only [`Paced::Slowed`] refusals at one run at a time count toward giving up:
-//!   [`GIVE_UP_REFUSALS`] of them in a row, or their waits reaching [`GIVE_UP_WAIT`], give up, and
+//!   [`GIVE_UP_REFUSALS`] of them in a row, or the time the lane was held for them — the hold in
+//!   force at each, each stretch counted once — reaching [`GIVE_UP_WAIT`], give up, and
 //!   the caller stops the run with the rate's resumable cause. The counts are each model's lane's,
 //!   the batch's own, and any accepted request of the model ends them.
 //!
@@ -70,16 +71,19 @@ pub struct Refusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Paced {
     /// A refusal within free asks at the lane's current rate (one that came after the lane last
-    /// slowed): its model starts nothing for `wait`, then keeps `to` in flight (was `from`; both one
-    /// when it was one already); the request uses a free ask to be asked again, and at one at a time
-    /// the refusal counts toward giving up.
+    /// slowed): its model starts nothing for `wait` — the hold in force, this refusal's backoff or a
+    /// longer one set before — then keeps `to` in flight (was `from`; both one when it was one
+    /// already); the request uses a free ask to be asked again, and at one at a time the refusal
+    /// counts toward giving up, with the time held past what was counted already.
     Slowed {
         from: usize,
         to: usize,
         wait: Duration,
     },
     /// The run started before the lane last slowed, so its refusal is that slowing's: the lane is
-    /// held at least its current backoff, the run asked again, no free ask used, nothing counted.
+    /// held for its current backoff level — jittered as every backoff is, so from half of it up —
+    /// or the provider's hint when that is longer, a later hold in force kept; the run is asked
+    /// again, no free ask used, nothing counted.
     Again,
     /// Refusals within free asks past the bound at one run at a time: nothing more starts, and the
     /// caller stops the run.
@@ -96,9 +100,12 @@ struct Lane {
     streak: usize,
     /// Refusals since the last accepted request: the backoff's exponent.
     refusals: u32,
-    /// Of them, those at one run at a time, and what they waited.
+    /// Of them, those counted toward giving up, and the time the lane was held for them.
     at_one: u32,
     waited_at_one: Duration,
+    /// Where the hold time counted in `waited_at_one` ends: a later counted refusal adds only what
+    /// lies past it, so no stretch of a hold is counted twice.
+    counted_until: Option<Instant>,
     /// No run of the model starts before this.
     resume_at: Option<Instant>,
     /// How many runs were in flight at the last refusal.
@@ -108,8 +115,32 @@ struct Lane {
 impl Lane {
     /// No run starts before `until`, nor before a hold already set: the longer is kept, so no
     /// refusal shortens a wait another asked for.
-    fn hold(&mut self, until: Instant) {
-        self.resume_at = Some(self.resume_at.map_or(until, |at| at.max(until)));
+    fn hold(&mut self, until: Instant) -> Instant {
+        let at = self.held_to(until);
+        self.resume_at = Some(at);
+        at
+    }
+
+    /// Where the hold would end with one to `until` set: the later of it and the hold in force.
+    fn held_to(&self, until: Instant) -> Instant {
+        self.resume_at.map_or(until, |at| at.max(until))
+    }
+
+    /// The time the lane is held to `until` counted toward giving up, as of `now`: what of it lies
+    /// past the time counted already.
+    fn count_held(&mut self, now: Instant, until: Instant) {
+        let from = self.counted_until.map_or(now, |at| at.max(now));
+        self.waited_at_one = self
+            .waited_at_one
+            .saturating_add(until.saturating_duration_since(from));
+        self.counted_until = Some(until.max(from));
+    }
+
+    /// The counts toward giving up started again.
+    fn uncount(&mut self) {
+        self.at_one = 0;
+        self.waited_at_one = Duration::ZERO;
+        self.counted_until = None;
     }
 
     const fn new(width: usize) -> Self {
@@ -120,6 +151,7 @@ impl Lane {
             refusals: 0,
             at_one: 0,
             waited_at_one: Duration::ZERO,
+            counted_until: None,
             resume_at: None,
             refused_at: None,
         }
@@ -286,7 +318,7 @@ impl Pace {
         now: Instant,
     ) -> Paced {
         if epoch < self.epoch(model) {
-            // The slowing's own refusal: held at least the lane's current backoff, nothing counted.
+            // The slowing's own refusal: held for the lane's current backoff level, nothing counted.
             let refusals = self.lane(model).refusals.max(1);
             let wait = self.wait(refusals, refusal.hint);
             self.lane(model).hold(now + wait);
@@ -299,41 +331,45 @@ impl Pace {
         lane.refusals = refusals;
         lane.streak = 0;
         lane.refused_at = Some(in_flight.max(1));
+        let until = lane.held_to(now + wait);
         if from == 1 {
             lane.at_one += 1;
-            // Only the waits slept count: the one this refusal would set is never slept on giving up.
+            // Only the time held already counts: the hold this refusal would set is never slept
+            // on giving up.
             if lane.at_one >= GIVE_UP_REFUSALS || lane.waited_at_one >= GIVE_UP_WAIT {
                 return Paced::GaveUp;
             }
-            lane.waited_at_one = lane.waited_at_one.saturating_add(wait);
+            lane.count_held(now, until);
         }
         let to = (from.min(in_flight) / 2).max(1);
         lane.width = to;
         lane.epoch += 1;
-        lane.hold(now + wait);
-        Paced::Slowed { from, to, wait }
+        lane.hold(until);
+        Paced::Slowed {
+            from,
+            to,
+            wait: until.saturating_duration_since(now),
+        }
     }
 
     /// A new batch: every lane's count toward giving up starts again — the counts are the batch's
     /// own, so a resume or the next round never inherits them. Widths and holds stay.
     pub fn begin_batch(&mut self) {
         for lane in self.lanes.values_mut() {
-            lane.at_one = 0;
-            lane.waited_at_one = Duration::ZERO;
+            lane.uncount();
         }
     }
 
     /// A refusal of `model` past its request's free asks: the lane is held for the backoff before
     /// its next start, as for any refusal, but neither slowed nor counted toward giving up — the
-    /// refusal is the task's failure. The wait it set.
+    /// refusal is the task's failure. The hold in force then, from `now`.
     pub fn held(&mut self, model: &str, refusal: &Refusal, now: Instant) -> Duration {
         let refusals = self.lane(model).refusals.saturating_add(1);
         let wait = self.wait(refusals, refusal.hint);
         let lane = self.lane(model);
         lane.refusals = refusals;
         lane.streak = 0;
-        lane.hold(now + wait);
-        wait
+        lane.hold(now + wait).saturating_duration_since(now)
     }
 
     /// A request of `model` the provider accepted: the refusals in a row end, and after a run of
@@ -344,8 +380,7 @@ impl Pace {
         // A model never refused has no lane: it is at the ceiling already.
         let lane = self.lanes.get_mut(model)?;
         lane.refusals = 0;
-        lane.at_one = 0;
-        lane.waited_at_one = Duration::ZERO;
+        lane.uncount();
         let from = lane.width;
         if from >= ceiling {
             return None;

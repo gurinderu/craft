@@ -120,8 +120,10 @@ fn the_providers_hint_is_waited_for_up_to_its_cap() {
     ));
     // A hint shorter than the backoff waits the backoff: the second refusal's, two seconds
     // doubled and jittered up to the whole.
+    // (After the first refusal's hold has run out, so the hold in force is this one's.)
+    let later = now + Duration::from_secs(60);
     assert!(matches!(
-        j.refused(M, 1, 1, &rate(Some(0)), now),
+        j.refused(M, 1, 1, &rate(Some(0)), later),
         Paced::Slowed { wait, .. } if wait == BACKOFF_BASE * 2
     ));
 }
@@ -217,15 +219,18 @@ fn refusals_at_one_give_up_once_their_wait_runs_past_the_budget() {
     let per = HINT_CAP;
     let before = u32::try_from(GIVE_UP_WAIT.as_secs() / per.as_secs()).unwrap();
     assert!(before + 1 < GIVE_UP_REFUSALS, "the wait budget comes first");
-    // Each of these waits is slept; the refusal after the last of them gives up.
+    // Each of these holds is slept, the next refusal coming as it ends; the refusal after the
+    // last of them gives up.
+    let mut at = now;
     for _ in 0..before {
         assert!(matches!(
-            p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now),
+            p.refused(M, p.epoch(M), 1, &rate(Some(3600)), at),
             Paced::Slowed { .. }
         ));
+        at += per;
     }
     assert_eq!(
-        p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now),
+        p.refused(M, p.epoch(M), 1, &rate(Some(3600)), at),
         Paced::GaveUp
     );
 }
@@ -295,12 +300,14 @@ fn an_accepted_request_ends_the_wait_counted_toward_giving_up() {
     let per = u32::try_from(GIVE_UP_WAIT.as_secs() / HINT_CAP.as_secs()).unwrap();
     // Each round of refusals waits just short of the budget; without the reset the second round
     // would start past it and give up at once.
+    let mut at = now;
     for _ in 0..2 {
         for _ in 0..per {
             assert!(matches!(
-                p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now),
+                p.refused(M, p.epoch(M), 1, &rate(Some(3600)), at),
                 Paced::Slowed { .. }
             ));
+            at += HINT_CAP;
         }
         p.accepted(M);
     }
@@ -348,12 +355,14 @@ fn a_new_batch_counts_toward_giving_up_afresh_and_keeps_the_lane() {
     // The wait at one starts afresh too.
     let mut p = pace(1);
     let per = u32::try_from(GIVE_UP_WAIT.as_secs() / HINT_CAP.as_secs()).unwrap();
+    let mut at = now;
     for _ in 0..per {
-        p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now);
+        p.refused(M, p.epoch(M), 1, &rate(Some(3600)), at);
+        at += HINT_CAP;
     }
     p.begin_batch();
     assert!(matches!(
-        p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now),
+        p.refused(M, p.epoch(M), 1, &rate(Some(3600)), at),
         Paced::Slowed { .. }
     ));
 }
@@ -378,19 +387,73 @@ fn a_backoff_from_another_first_wait_stops_as_many_first_waits_up() {
 
 #[test]
 fn a_refusal_of_a_run_started_before_the_slowing_holds_the_lane_too() {
-    let mut p = pace(8);
+    let mut p = pace(16);
     let now = Instant::now();
-    assert!(matches!(
-        p.refused(M, 0, 8, &rate(None), now),
-        Paced::Slowed { wait, .. } if wait == BACKOFF_BASE / 2
-    ));
-    // The slowing's hold has run out when a run started before it is refused: held again.
-    let later = now + BACKOFF_BASE * 5;
+    // Slowed three times: the lane's backoff is at its third level now, four seconds unjittered
+    // (eight's half), past the first level's one.
+    for in_flight in [16, 8, 4] {
+        p.refused(M, p.epoch(M), in_flight, &rate(None), now);
+    }
+    assert_eq!(p.width(M), 2);
+    // The slowings' holds have run out when a run started before them is refused: held again for
+    // the current level, not the first.
+    let later = now + Duration::from_secs(60);
     assert_eq!(p.held_until(M, later), None);
     assert_eq!(p.refused(M, 0, 7, &rate(None), later), Paced::Again);
-    assert_eq!(p.held_until(M, later), Some(later + BACKOFF_BASE / 2));
-    // Nothing counted, the width as the slowing left it.
-    assert_eq!(p.width(M), 4);
+    assert_eq!(p.held_until(M, later), Some(later + BACKOFF_BASE * 2));
+    // Jittered as every backoff is: never below that level's half.
+    let mut j = Pace::new(NonZeroUsize::new(16).unwrap()).jittered(all);
+    for in_flight in [16, 8, 4] {
+        j.refused(M, j.epoch(M), in_flight, &rate(None), now);
+    }
+    j.refused(M, 0, 7, &rate(None), later);
+    assert_eq!(j.held_until(M, later), Some(later + BACKOFF_BASE * 4));
+    // A provider's hint longer than the backoff is honoured.
+    let much_later = later + Duration::from_secs(60);
+    assert_eq!(
+        p.refused(M, 0, 7, &rate(Some(30)), much_later),
+        Paced::Again
+    );
+    assert_eq!(
+        p.held_until(M, much_later),
+        Some(much_later + Duration::from_secs(30))
+    );
+    // Nothing counted, the width as the slowings left it.
+    assert_eq!(p.width(M), 2);
+}
+
+#[test]
+fn the_time_held_counts_toward_giving_up_each_stretch_once() {
+    let mut p = pace(1);
+    let now = Instant::now();
+    let per = u32::try_from(GIVE_UP_WAIT.as_secs() / HINT_CAP.as_secs()).unwrap();
+    let mut at = now;
+    // Each counted refusal comes under a long hold another refusal set — one past free asks, its
+    // two minutes uncounted — and asks a second itself: the hold in force is what it waits and what
+    // counts, so the bound is reached on the time actually held.
+    for _ in 0..per {
+        p.held(M, &rate(Some(3600)), at);
+        let slowed = p.refused(M, p.epoch(M), 1, &rate(Some(0)), at);
+        assert_eq!(
+            slowed,
+            Paced::Slowed {
+                from: 1,
+                to: 1,
+                wait: HINT_CAP
+            }
+        );
+        // A second counted refusal within the same hold, the first time round, adds nothing: were
+        // the stretch counted twice, the bound would come a hold early.
+        if at == now {
+            let again = p.refused(M, p.epoch(M), 1, &rate(Some(0)), at);
+            assert!(matches!(again, Paced::Slowed { .. }));
+        }
+        at += HINT_CAP;
+    }
+    assert_eq!(
+        p.refused(M, p.epoch(M), 1, &rate(Some(0)), at),
+        Paced::GaveUp
+    );
 }
 
 #[test]
