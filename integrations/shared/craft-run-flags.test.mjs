@@ -27,6 +27,10 @@ test("a host's own argument joins the kind's; a name of the other kind's, or of 
 })
 
 test('a value that is not text, or a switch neither true nor false, is refused', () => {
-  assert.deepEqual(runFlags('audit', { path: ['a'] }), { refused: 'path refused: not text. Nothing ran.' })
+  assert.deepEqual(runFlags('audit', { path: ['a'] }), { refused: '`path` refused: not text. Nothing ran.' })
+  for (const blank of ['', ' \t'])
+    assert.deepEqual(runFlags('audit', { recall: 'false', 'recall-degraded': blank }), {
+      refused: '`recall-degraded` refused: blank; say why the recall failed, or leave it out. Nothing ran.',
+    })
   assert.deepEqual(runFlags('audit', { recall: 'no' }), { refused: 'recall="no" refused: not "true" or "false". Nothing ran.' })
 })

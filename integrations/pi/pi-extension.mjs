@@ -23,7 +23,8 @@ const AUDIT =
 const MODELS = "The pi model for every tier, or `opus=<model>,sonnet=<model>,haiku=<model>`; default pi's own configured model."
 const THINKING =
   "pi's thinking level (off, minimal, low, medium, high, xhigh, max) for every tier, or `opus=<level>,sonnet=<level>,haiku=<level>`; default opus high, sonnet medium, haiku low."
-const RUN = 'A run directory, alone, to resume the run or go on with it.'
+const RUN =
+  "A run directory, to resume the run or go on with it, with the arguments the answer's resume names beside it (the `models`, `thinking` and `concurrency` it started with: the run does not read them back)."
 const CONCURRENCY = 'Agents at once, 1 to 16 (default 4).'
 const PRIORS = 'A JSON file (never `-`) of the records recalled, a list in the priorDecisions shape.'
 

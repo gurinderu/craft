@@ -65,19 +65,21 @@ function switched(names, args) {
   return { flags }
 }
 
-/** Why the arguments are refused before their values are read: a name that is no flag, a value that is not text. @param {string} kind @param {readonly string[]} names @param {ToolArgs} args */
+/** Why the arguments are refused before their values are read: a name that is no flag, a value that is not text, a blank recall-degraded. @param {string} kind @param {readonly string[]} names @param {ToolArgs} args */
 function misnamed(kind, names, args) {
   const given = Object.keys(args).filter(k => args[k] !== undefined)
   const unknown = given.filter(k => !names.includes(k))
   if (unknown.length) return `${unknown.map(k => `\`${k}\``).join(', ')} refused: no \`craft ${kind} run\` argument of that name. Nothing ran.`
   const odd = given.find(k => textOf(args[k]) === undefined)
-  return odd ? `${odd} refused: not text. Nothing ran.` : null
+  if (odd) return `\`${odd}\` refused: not text. Nothing ran.`
+  const degraded = textOf(args[DEGRADED])
+  return degraded?.trim() === '' ? `\`${DEGRADED}\` refused: blank; say why the recall failed, or leave it out. Nothing ran.` : null
 }
 
 /**
  * The flags of `craft <kind> run` for a tool's arguments, or why it refused them before the binary ran: an argument
- * that is no flag of the kind (`extra` adds a host's own, pi's `thinking`), a value that is not text, a switch that is
- * not "true" or "false". The valued arguments come first in the order the names list them, then the switches, then
+ * that is no flag of the kind (`extra` adds a host's own, pi's `thinking`), a value that is not text, a blank
+ * `recall-degraded`, a switch that is not "true" or "false". The valued arguments come first in the order the names list them, then the switches, then
  * `--recall-degraded=<why>` when given.
  * @param {'triage' | 'audit'} kind @param {ToolArgs} args @param {readonly string[]} [extra] @returns {Flags}
  */

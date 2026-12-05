@@ -150,7 +150,7 @@ test("the audit's arguments are `craft audit run`'s flags: each path its own, th
   )
 })
 
-test('an audit that exited non-zero is headed INCOMPLETE; a stopped one is titled stopped and resumes with its run alone', async () => {
+test('an audit that exited non-zero is headed INCOMPLETE; a stopped one is titled stopped, and its resume names the tool with the flags the run was driven with', async () => {
   binary([{ ...AUDITED, unread: { count: 4, file: '/r/unread.txt' }, exit_code: 1 }], 'The audit is INCOMPLETE.', 1)
   const left = await tools['craft_audit']?.['execute']('id', {}, undefined, undefined, CTX)
   assert.equal(left.details.end, 'INCOMPLETE')
@@ -172,7 +172,12 @@ test('a parameter the tool does not name, or a switch neither true nor false, is
     ['craft_audit', { bogus: 'x' }, /^`bogus` refused: no `craft audit run` argument of that name\. Nothing ran\.$/],
     ['craft_triage', { report: '/f.md', dimensions: 'false' }, /^`dimensions` refused: no `craft triage run` argument/],
     ['craft_audit', { dimensions: 'off' }, /^dimensions="off" refused: not "true" or "false"\. Nothing ran\.$/],
-    ['craft_audit', { path: ['src'] }, /^path refused: not text\. Nothing ran\.$/],
+    ['craft_audit', { path: ['src'] }, /^`path` refused: not text\. Nothing ran\.$/],
+    [
+      'craft_audit',
+      { recall: 'false', 'recall-degraded': ' ' },
+      /^`recall-degraded` refused: blank; say why the recall failed, or leave it out\. Nothing ran\.$/,
+    ],
     ['craft_review', { base: 'main' }, /^## Verdict\n\nINCOMPLETE — `base` refused: the review takes its flags in `args` alone\. Nothing ran\.$/],
     ['craft_review', { args: ['--base'] }, /^## Verdict\n\nINCOMPLETE — `args` refused: not one string of flags\. Nothing ran\.$/],
   ])

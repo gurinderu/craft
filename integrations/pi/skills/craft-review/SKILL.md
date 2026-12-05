@@ -47,8 +47,10 @@ How it runs:
   trust), and starts `pi -p` processes that call the model with this pi installation's login.
   Those processes get no write or edit tool, but pi has no sandbox: their bash runs with your
   permissions.
-- It prints `run=<directory>` as soon as the run starts. If the call is cut off or the run stops
-  on the usage limit, resume it with `--run <that directory>` alone.
+- It prints `run=<directory>` on stderr as soon as the run starts. If the run stops on the usage
+  limit, its answer names the resume: the tool with those flags in `args`. If the call is cut off
+  and gave no answer, resume with `--run <that directory>` and the `--models`, `--thinking` and
+  `--concurrency` you started it with: the run does not read them back.
 - If it says pi is not logged in, tell the human to log in to pi (`pi`, then `/login`) and
   resume with the `--run` it names.
 
