@@ -231,7 +231,7 @@ there and says `memory: not read`, degraded: the session recalls itself and pass
 The triage and the audit take it with no condition on the store, in their arguments' names: the session always
 recalls itself and passes `recall` "false" beside `prior-decisions`, and `recall-degraded` when that recall
 failed or was cut short; on a resume, `run` alone.
-Neither has been seen in a real OpenCode session yet.
+Neither the triage's nor the audit's run has been seen in a real OpenCode session yet.
 
 ## Model strategy
 

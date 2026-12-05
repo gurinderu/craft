@@ -42,7 +42,7 @@ const ARGUMENTS = {
   'lens-agents': 'The lens agents one pass buys at most; the rest stays unread for a resume.',
   cwd: 'A directory inside the repository to audit.',
   dimensions: '"false" runs none of the agents that judge the whole scope at once; a dimension that did not run leaves the audit INCOMPLETE at Warning.',
-  recall: '"false" recalls nothing: only `prior-decisions` apply (an MCP memory store).',
+  recall: '"false" recalls nothing: only `prior-decisions` apply; always "false", beside the records this session recalled.',
   'recall-degraded': 'Why the recall behind `prior-decisions` failed or was cut short, in a few words; only beside `recall` "false".',
   run: RUN,
   models: MODELS,

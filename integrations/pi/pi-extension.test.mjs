@@ -74,7 +74,7 @@ test('the extension registers the review, the triage and the audit, each refusin
   assert.ok(tools['craft_audit']?.['parameters'].properties['recall-degraded'])
   for (const name of ['recall', 'recall-degraded']) assert.ok(tools['craft_triage']['parameters'].properties[name], name)
   for (const name of ['craft_triage', 'craft_audit']) {
-    const d = tools[name]['description']
+    const d = tools[name]?.['description'] ?? ''
     assert.match(
       d,
       /cannot reach an MCP store, so always recall first in this session, write the records \(possibly `\[\]`, in the `priorDecisions` shape\) to a JSON file and pass `prior-decisions` with `recall` "false", and `recall-degraded` if that recall failed or was cut short\./,

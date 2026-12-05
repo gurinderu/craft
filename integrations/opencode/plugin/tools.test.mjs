@@ -193,7 +193,7 @@ test("the review's description carries each branch of the memory rule", () => {
   assert.match(d, /On a resume \(`--run <dir>`\) pass no memory flags\./)
 })
 
-test("the audit's description carries the memory rule the memory skill states for OpenCode, in its arguments' names", () => {
+test("the audit's description always takes the session's recalled memory, in its arguments' names, with no condition on the store", () => {
   const audit = TOOLS.find(t => t.name === 'audit')
   assert.ok(audit)
   const d = audit.description
@@ -202,7 +202,10 @@ test("the audit's description carries the memory rule the memory skill states fo
     /its delegated agents cannot read an MCP store, so recall with the `memory` skill first and always pass what you recalled — written \(possibly an empty list, in the `priorDecisions` shape\) to a JSON file, passed as `prior-decisions` \(never `-`\) — with `recall` "false"/,
   )
   assert.match(d, /if that recall failed or was cut short, also pass `recall-degraded` \(why, in a few words\)/)
-  assert.doesNotMatch(d, /not MCP|pass no memory arguments: the run recalls for itself/)
+  assert.doesNotMatch(
+    d,
+    /not MCP|If its memory backend is an MCP store|if the project's memory store is an MCP store|otherwise pass no memory arguments|pass no memory arguments: the run recalls for itself/,
+  )
   assert.match(d, /On a resume \(`run`\) pass no memory arguments\./)
 })
 
