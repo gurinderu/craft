@@ -383,6 +383,32 @@ fn a_run_that_chose_no_mutant_on_changed_rust_points_at_the_paths_not_at_a_clean
 }
 
 #[test]
+fn a_run_cut_short_says_how_many_it_found_not_only_how_many_it_reached() {
+    let (top, run, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let unended = MISSED_BIG.replace("\"end_time\":\"t\"", "\"end_time\":null");
+    work(
+        top.path(),
+        run.path(),
+        &cargo(bin.path(), &unended, 0, 2),
+        30,
+    );
+    let list: Vec<String> = (0..56).map(|i| format!(r#"{{"name":"m{i}"}}"#)).collect();
+    std::fs::write(
+        run.path().join("mutants/mutants.out/mutants.json"),
+        format!("[{}]", list.join(",")),
+    )
+    .unwrap();
+    let mut m = launched(top.path(), run.path());
+    let (_, line) = join(&mut m, Duration::ZERO);
+    let line = line.unwrap();
+    assert!(line.contains("run short: 2 of 56 tested"), "{line}");
+}
+
+#[test]
 fn a_run_cut_short_is_said_short() {
     let (top, run, bin) = (
         repo(),

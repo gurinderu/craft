@@ -61,7 +61,10 @@ fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
     };
     let stopped = !matches!(came, Some(Came::Exited { .. }));
     match outcomes::parse(&text) {
-        Ok(o) => said(&o, (&m.workspace, &dir), &lines, stopped),
+        Ok(mut o) => {
+            o.total = o.total.max(outcomes::found(&dir));
+            said(&o, (&m.workspace, &dir), &lines, stopped)
+        }
         Err(e) => (
             Vec::new(),
             Some(format!(

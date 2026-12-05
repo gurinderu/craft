@@ -87,6 +87,16 @@ struct RawPos {
     line: u32,
 }
 
+/// How many mutants cargo-mutants found on the diff, as `mutants.out/mutants.json` under `dir`
+/// lists them before any is tested: `outcomes.json`'s `total_mutants` counts only those it got to
+/// when the run is stopped short. 0 when it wrote none, or none that reads.
+pub(crate) fn found(dir: &std::path::Path) -> u32 {
+    let text = std::fs::read_to_string(dir.join("mutants.out").join("mutants.json"));
+    text.ok()
+        .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok())
+        .map_or(0, |all| u32::try_from(all.len()).unwrap_or(u32::MAX))
+}
+
 /// `outcomes.json`'s text read; `Err` names what was wrong with it.
 pub(crate) fn parse(text: &str) -> Result<Outcomes, String> {
     let raw: Raw = serde_json::from_str(text).map_err(|e| format!("outcomes.json: {e}"))?;
@@ -213,6 +223,22 @@ mod tests {
     fn a_failed_baseline_is_read_as_such() {
         let text = file("null", &[(r#""Baseline""#.into(), "Failure")]);
         assert!(!parse(&text).unwrap().baseline_ok);
+    }
+
+    #[test]
+    fn the_mutants_found_are_counted_from_their_list() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(found(dir.path()), 0);
+        let out = dir.path().join("mutants.out");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(
+            out.join("mutants.json"),
+            r#"[{"name":"a"},{"name":"b"},{"name":"c"}]"#,
+        )
+        .unwrap();
+        assert_eq!(found(dir.path()), 3);
+        std::fs::write(out.join("mutants.json"), "{not a list").unwrap();
+        assert_eq!(found(dir.path()), 0);
     }
 
     #[test]
