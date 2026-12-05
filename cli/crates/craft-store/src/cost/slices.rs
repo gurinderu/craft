@@ -1,6 +1,6 @@
 //! Which of a run's transcripts belong to which record it filed (realm @nick/craft, nodes #393,
-//! #389): sliced by engine first, then by time within one engine — rust-audit and the
-//! rust-review/nix-review entries run a nested engine in the same run, whose agents interleave
+//! #389): sliced by engine first, then by time within one engine — the retired rust-audit and
+//! rust-review/nix-review entries ran a nested engine in the same run, whose agents interleaved
 //! with the outer engine's, so a cut by time alone gives one engine's agents to the other's record.
 
 use std::collections::HashMap;

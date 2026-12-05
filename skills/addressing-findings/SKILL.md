@@ -281,7 +281,7 @@ one itself). Only a **lesson** waits for the author's yes (below).
   confirmed the call (the user's own reject or justification, a PR-thread rejection by the PR author
   or a maintainer — `craft pr rejections` writes it so), `"agent"` for a validator's reject recorded
   without the human's word — only a `"human"` decision sets a High aside in the next review, commit = `git rev-parse HEAD` at triage, line =
-  the finding's line, lens = the lens that raised it (the review ledger row's `source` / `sources` — the engine's lens names; the record's `lens` comes from the finding's lens, never from the normalized finding's `source`, which names only where it came from: `review`, `adversarial-review`, `rust-audit`, `rust-reviewer`, `nix-review`, `report` or `github-pr`; or
+  the finding's line, lens = the lens that raised it (the review ledger row's `source` / `sources` — the engine's lens names; the record's `lens` comes from the finding's lens, never from the normalized finding's `source`, which names only where it came from: `review`, `audit`, `adversarial-review`, `rust-audit` (a report of the retired Rust audit), `rust-reviewer`, `nix-review`, `report` or `github-pr`; or
   adversarial-review's `lens`; leave either out when the finding has none), toolRule = the gate
   tool's own rule name — a clippy lint, a semgrep rule id, a statix code — read, like the lens, from
   the review ledger row's `toolRule` (else from the report's brackets — only the part labelled `tool:`,

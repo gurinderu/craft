@@ -37,11 +37,31 @@ fn the_fields_read_are_the_ones_the_raw_schema_requires() {
 
 #[test]
 fn a_report_source_is_a_known_engine_trimmed_else_report() {
+    assert_eq!(report_source(Some(" audit ")), "audit");
     assert_eq!(report_source(Some(" rust-audit ")), "rust-audit");
     assert_eq!(report_source(Some("\u{feff}review")), "review");
     assert_eq!(report_source(Some("weird")), "report");
     assert_eq!(report_source(Some("")), "report");
     assert_eq!(report_source(None), "report");
+}
+
+/// A content file's text, as the triage reads it.
+fn content(name: &str) -> String {
+    let file = format!("{}/../../../content/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(file).unwrap()
+}
+
+#[test]
+fn the_gatherer_is_told_every_report_source_it_may_set() {
+    let prompt = content("prompts/triage-gather-report.md");
+    let schema = parse(&content("schemas/triage-raw.schema.json")).unwrap();
+    let path = ["properties", "source", "description"];
+    let said = path.iter().fold(&schema, |v, k| field::at(v, k));
+    let listed: Vec<&str> = said.as_str().unwrap().split(" | ").collect();
+    for source in REPORT_SOURCES {
+        assert!(prompt.contains(&format!("\"{source}\"")), "{source}");
+        assert!(listed.contains(&source), "{source}");
+    }
 }
 
 #[test]
