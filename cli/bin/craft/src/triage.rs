@@ -177,3 +177,6 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         args,
     })
 }
+
+#[cfg(test)]
+mod tests;
