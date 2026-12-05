@@ -27,6 +27,48 @@ pub struct Marks {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Flags {}
 
+impl TaskKind {
+    /// The lens a lens task or a critic's lens runs, and every profile it judges for: its own, then
+    /// those it carries (realm @nick/craft, node #845); `None` for any other task.
+    #[must_use]
+    pub fn lens_members(&self) -> Option<(&str, Vec<&str>)> {
+        match self {
+            Self::Lens {
+                profile,
+                lens,
+                with,
+                ..
+            }
+            | Self::CriticLens {
+                profile,
+                lens,
+                with,
+                ..
+            } => Some((
+                lens,
+                std::iter::once(profile)
+                    .chain(with)
+                    .map(String::as_str)
+                    .collect(),
+            )),
+            Self::Scout { .. }
+            | Self::Seam { .. }
+            | Self::Dedup
+            | Self::Verify { .. }
+            | Self::VerifyBatch { .. }
+            | Self::Adjudicate { .. }
+            | Self::CarryCheck { .. }
+            | Self::Recall { .. }
+            | Self::RedTeam { .. }
+            | Self::MatchJudge
+            | Self::RuleJudge
+            | Self::Warmup
+            | Self::Critic { .. }
+            | Self::Extra { .. } => None,
+        }
+    }
+}
+
 impl craft_step::Kind for TaskKind {
     type Agent = AgentKind;
     type Marks = Marks;
@@ -84,6 +126,7 @@ mod tests {
                 lens: s(),
                 round: 1,
                 slice: None,
+                with: Vec::new(),
             },
             TaskKind::Seam { profile: s() },
             TaskKind::Dedup,
@@ -105,6 +148,7 @@ mod tests {
             TaskKind::CriticLens {
                 profile: s(),
                 lens: s(),
+                with: Vec::new(),
             },
             TaskKind::Extra { agent: s() },
         ] {

@@ -22,6 +22,7 @@ fn dispatch(lens: &str, round: u32, slice: Option<&str>, found: &[&str]) -> Task
             lens: lens.into(),
             round,
             slice: slice.map(str::to_owned),
+            with: Vec::new(),
         },
     );
     let findings: Vec<Value> = found.iter().map(|x| f(x)).collect();
@@ -84,13 +85,16 @@ fn a_dispatch_runs_again_only_on_a_finding_the_pool_lacked() {
         ..Rounds::default()
     };
     assert_eq!(r.rerun, None, "unknown before the first round");
-    r.absorb(&[
-        dispatch("errors", 1, None, &["a"]),
-        dispatch("intent", 1, None, &["a"]),
-        dispatch("tests", 1, None, &[]),
-        dispatch("errors", 1, Some("src"), &["b"]),
-        dead("compat", 1),
-    ]);
+    r.absorb(
+        &[
+            dispatch("errors", 1, None, &["a"]),
+            dispatch("intent", 1, None, &["a"]),
+            dispatch("tests", 1, None, &[]),
+            dispatch("errors", 1, Some("src"), &["b"]),
+            dead("compat", 1),
+        ],
+        &Owners::default(),
+    );
     let y = |v: &[&str]| Some(v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
     assert_eq!(
         r.rerun,
@@ -99,10 +103,13 @@ fn a_dispatch_runs_again_only_on_a_finding_the_pool_lacked() {
          is a hole, not sent again"
     );
     r.round = 2;
-    r.absorb(&[
-        dispatch("errors", 2, None, &["a"]),
-        dispatch("intent", 2, None, &["a", "c"]),
-    ]);
+    r.absorb(
+        &[
+            dispatch("errors", 2, None, &["a"]),
+            dispatch("intent", 2, None, &["a", "c"]),
+        ],
+        &Owners::default(),
+    );
     assert_eq!(r.rerun, y(&["rust:intent"]), "a pooled finding is not new");
 }
 
@@ -316,10 +323,10 @@ fn a_dispatch_that_answered_then_died_is_a_hole() {
         round: 1,
         ..Rounds::default()
     };
-    r.absorb(&[dispatch("errors", 1, None, &["a"])]);
+    r.absorb(&[dispatch("errors", 1, None, &["a"])], &Owners::default());
     assert!(r.holes("rust").is_empty());
     r.round = 2;
-    r.absorb(&[dead("errors", 2)]);
+    r.absorb(&[dead("errors", 2)], &Owners::default());
     assert_eq!(
         r.holes("rust"),
         ["errors: returned no result (skipped or died without an error)"]
@@ -355,10 +362,13 @@ fn a_lens_limited_to_one_round_is_not_sent_again_though_it_found_something_new()
         ["errors", "maintainability"],
         "the first round sends the limited lens too"
     );
-    r.absorb(&[
-        dispatch("errors", 1, None, &["a"]),
-        dispatch("maintainability", 1, None, &["b"]),
-    ]);
+    r.absorb(
+        &[
+            dispatch("errors", 1, None, &["a"]),
+            dispatch("maintainability", 1, None, &["b"]),
+        ],
+        &Owners::default(),
+    );
     r.round = 2;
     assert_eq!(
         sent(&tasks(&ctx, (&rust, &plan), &files, &[], &r).unwrap()),

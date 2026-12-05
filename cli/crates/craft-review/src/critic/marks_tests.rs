@@ -70,6 +70,7 @@ fn the_lines_an_admitted_lens_left_unmarked_are_the_run_s() {
             TaskKind::CriticLens {
                 profile: "rust".into(),
                 lens: id.into(),
+                with: Vec::new(),
             },
         );
         t.state = TaskState::Answered;
