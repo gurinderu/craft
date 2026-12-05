@@ -24,6 +24,8 @@ pub(in crate::memory) use section::{is_lens_aside, owner_section, section};
 /// The field a set-aside taken from a lens carries: its lens, where the ground was checked, and
 /// the intent with what it was checked against.
 pub(in crate::memory) const LENS_ASIDE: &str = "lensAside";
+/// The field a lens's set-aside is kept with naming the records its lens's prompt showed.
+const SHOWN: &str = "shownRecords";
 
 /// `f` set aside by `d` on `item`, a lens's set-aside.
 fn taken(f: &Value, d: &PriorDecision, item: &Value) -> Value {

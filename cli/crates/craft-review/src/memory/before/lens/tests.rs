@@ -16,9 +16,10 @@ mod stores;
 mod take;
 
 /// A lens's set-aside of `f` on record `id`, its ground checked at `at` and holding when `holds`,
-/// claiming `intent`.
+/// claiming `intent`, its lens's prompt having shown that record.
 pub(super) fn item(id: &str, f: &Value, at: &str, holds: bool, intent: &str) -> Value {
     json!({"record": id, "finding": f, "groundCheckedAt": at, "groundHolds": holds, "lens": "errors",
+           "shownRecords": [id],
            "intent": {"claim": intent, "checkedAgainst": if intent.is_empty() { "" } else { "History: …" }}})
 }
 

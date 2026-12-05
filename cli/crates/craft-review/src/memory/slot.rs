@@ -18,7 +18,7 @@ mod pathspec;
 #[cfg(test)]
 mod tests;
 
-pub use block::lens_block;
+pub use block::{lens_block, lens_shown};
 
 /// One record as the lenses are handed it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

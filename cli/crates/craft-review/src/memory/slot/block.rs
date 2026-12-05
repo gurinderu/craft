@@ -102,30 +102,51 @@ fn cut_line(cut: &[&SlotRecord]) -> String {
     )
 }
 
+/// The records of `lens` over `spec` its block shows, each with its fenced text, and those it
+/// withholds: the closest first, up to [`RECORDS_MAX`] in [`CHARS_MAX`].
+fn chosen<'a>(
+    slot: &'a Slot,
+    spec: &str,
+    lens: &str,
+) -> (Vec<(&'a SlotRecord, String)>, Vec<&'a SlotRecord>) {
+    let (mut kept, mut used, mut cut) = (Vec::new(), 0, Vec::new());
+    for r in ordered(slot, spec, lens) {
+        let text = fenced(r);
+        let len = text.chars().count();
+        if kept.len() < RECORDS_MAX && (kept.is_empty() || used + len <= CHARS_MAX) {
+            used += len;
+            kept.push((r, text));
+        } else {
+            cut.push(r);
+        }
+    }
+    (kept, cut)
+}
+
+/// The ids of the records the block of `lens` over `spec` shows, the withheld ones not among
+/// them: what a set-aside of that lens may cite (realm @nick/craft, node #874).
+#[must_use]
+pub fn lens_shown(slot: &Slot, spec: &str, lens: &str) -> Vec<String> {
+    chosen(slot, spec, lens)
+        .0
+        .into_iter()
+        .map(|(r, _)| r.id.clone())
+        .collect()
+}
+
 /// The PROJECT MEMORY block of `lens` over `spec`; '' when no record is in its slice.
 ///
 /// # Errors
 /// When its content file is missing.
 pub fn lens_block(slot: &Slot, spec: &str, lens: &str) -> Result<String, ContentError> {
-    let all = ordered(slot, spec, lens);
-    if all.is_empty() {
+    let (kept, cut) = chosen(slot, spec, lens);
+    if kept.is_empty() {
         return Ok(String::new());
     }
-    let (mut kept, mut used) = (Vec::new(), 0);
-    let mut cut = Vec::new();
-    for r in all {
-        let text = fenced(r);
-        let len = text.chars().count();
-        if kept.len() < RECORDS_MAX && (kept.is_empty() || used + len <= CHARS_MAX) {
-            used += len;
-            kept.push(text);
-        } else {
-            cut.push(r);
-        }
-    }
+    let texts: Vec<String> = kept.into_iter().map(|(_, t)| t).collect();
     let block = content::prompt(
         "lens-memory",
-        &vars([("records", kept.join("\n")), ("cut", cut_line(&cut))]),
+        &vars([("records", texts.join("\n")), ("cut", cut_line(&cut))]),
     )?;
     Ok(format!("\n{block}"))
 }

@@ -59,6 +59,8 @@ impl Memory {
                 let mut o = item.as_object().cloned().unwrap_or_default();
                 o.insert("finding".into(), pooled(item, profile, lens, round));
                 o.insert("lens".into(), json!(lens));
+                // What its prompt showed, the only records it may cite (realm @nick/craft, #874).
+                o.insert(super::SHOWN.into(), json!(t.marks.memory_shown));
                 self.lens_aside.push(Value::Object(o));
             }
         }

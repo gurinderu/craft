@@ -52,8 +52,10 @@ fn each_answered_lens_set_aside_is_taken_as_a_finding_of_its_lens_and_round() {
         with: Vec::new(),
     };
     let answer = json!({"lens": "x", "findings": [], "setAside": [aside("src/a.rs")]});
+    let mut shown = task(lens.clone(), answer.clone(), TaskState::Answered);
+    shown.marks.memory_shown = vec!["decision-1".into()];
     let tasks = [
-        task(lens.clone(), answer.clone(), TaskState::Answered),
+        shown,
         task(lens, answer.clone(), TaskState::Failed),
         task(critic, answer.clone(), TaskState::Answered),
         task(TaskKind::Dedup, answer, TaskState::Answered),
@@ -62,6 +64,9 @@ fn each_answered_lens_set_aside_is_taken_as_a_finding_of_its_lens_and_round() {
     m.take_lens_aside(&tasks, &owners());
     assert_eq!(m.lens_aside.len(), 2, "{:?}", m.lens_aside);
     let (first, second) = (&m.lens_aside[0], &m.lens_aside[1]);
+    // Each keeps what its own task's prompt showed: the critic's lens showed none.
+    assert_eq!(first["shownRecords"], json!(["decision-1"]));
+    assert_eq!(second["shownRecords"], json!([]));
     assert_eq!(
         (&first["lens"], &first["record"]),
         (&json!("errors"), &json!("decision-1"))

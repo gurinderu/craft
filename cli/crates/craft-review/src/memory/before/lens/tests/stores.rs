@@ -18,8 +18,11 @@ fn stored(head: &str) -> PriorDecision {
 #[test]
 fn a_set_aside_naming_the_stores_id_stands_as_one_naming_the_records() {
     let (t, head) = repo();
-    let it = item("store-7", &finding("Medium"), AT, true, "");
-    assert_eq!(back(t.path(), vec![stored(&head)], it, vec![], true), "");
+    let d = stored(&head);
+    let mut it = item("store-7", &finding("Medium"), AT, true, "");
+    // Its prompt showed the record under its own id.
+    it["shownRecords"] = json!([d.id]);
+    assert_eq!(back(t.path(), vec![d], it, vec![], true), "");
 }
 
 #[test]

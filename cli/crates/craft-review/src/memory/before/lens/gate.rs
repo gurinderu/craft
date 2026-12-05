@@ -75,8 +75,8 @@ fn memory_refuses(f: &Value, d: &PriorDecision, scope: &Scope) -> String {
     }
 }
 
-/// The record `item` names, when the lenses were handed it — not superseded, in force over a
-/// changed file — and the finding's file lies in its scope, as any match of a record needs
+/// The record `item` names, when its lens's prompt showed it — not withheld, not another slice's,
+/// not superseded — and the finding's file lies in its scope, as any match of a record needs
 /// (realm @nick/craft, nodes #874, #230); else why the set-aside goes back.
 fn handed<'a>(item: &Value, f: &Value, g: &Gates<'a>) -> Result<&'a PriorDecision, Back> {
     let id = text(item.get("record"));
@@ -85,9 +85,14 @@ fn handed<'a>(item: &Value, f: &Value, g: &Gates<'a>) -> Result<&'a PriorDecisio
             "it names record `{id}`, which this run does not hold"
         )));
     };
-    if g.slot.record(&d.id).is_none() {
+    let shown = item.get(super::SHOWN).and_then(Value::as_array);
+    if !shown
+        .into_iter()
+        .flatten()
+        .any(|s| s.as_str() == Some(&d.id))
+    {
         return Err(Back::because(format!(
-            "record {} was not handed to the lenses (superseded, or over no changed file)",
+            "record {} was not shown to its lens (withheld, shown to another slice, or not handed to the lenses)",
             d.id
         )));
     }

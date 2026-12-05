@@ -324,6 +324,7 @@ fn lens_task(
         Some((i, s)) => (format!("-s{i}"), format!(" {}", s.key)),
     };
     let names: Vec<&str> = check.iter().map(|d| d.profile.id.as_str()).collect();
+    let shown = prompts::merged_memory_shown(ctx, &members, slices.as_deref())?;
     let mut task = Task::new(
         format!("lens-{}-{lens}-r{round}{id}", profile.id),
         format!("lens:{}:{lens} r{round}{label}", names.join("+")),
@@ -344,6 +345,7 @@ fn lens_task(
     // host's.
     task.agent_type = merge::shared_agent(check.iter().map(|d| d.profile.agent_of(lens)));
     task.marks.consumers = crate::validate::listed(&task.prompt, &ctx.consumers);
+    task.marks.memory_shown = shown;
     Ok(task)
 }
 
