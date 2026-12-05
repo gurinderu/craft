@@ -220,10 +220,20 @@ fn the_usage_limit_a_missing_login_and_an_answer_are_no_refusal() {
                 &[],
             ),
         ),
+        // A missing login beside the host's own rate words: the login stops the run, so it is no
+        // refusal — the words alone would be one.
         (
             Codex,
             quit(
-                "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header; rate limit",
+                "ERROR: exceeded retry limit, last status: 429 Too Many Requests\nNot logged in",
+                "",
+                &[],
+            ),
+        ),
+        (
+            Pi,
+            quit(
+                "429 Too Many Requests\nNo API key found for openai",
                 "",
                 &[],
             ),
