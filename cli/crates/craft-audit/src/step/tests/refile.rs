@@ -11,7 +11,7 @@ fn a_record_that_did_not_land_leads_the_report_and_a_resume_files_it_again_as_a_
     clean(&s.run, &step);
     let done = next(&s.run, &w, &Said::default());
     assert_eq!(done["filing"]["record"], "failed", "{done}");
-    let resume = craft_step::stop::resume("audit", &s.run);
+    let resume = craft_step::stop::resume_of("audit", &s.run, None);
     assert_eq!(
         done["resume"],
         resume.as_str(),

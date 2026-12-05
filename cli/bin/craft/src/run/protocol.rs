@@ -11,9 +11,11 @@ use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done};
 use super::ending::{Answer, Ending};
+use super::lock::{locked, submitting};
 use super::report::resume_hint;
 use crate::comment::{CommentArgs, comment_step};
 use crate::steps::{StartArgs, SubmitArgs, start_step, status_step, submit_step};
+use crate::unfinished::Kind;
 
 /// What a submit tells the binary of the step's tasks.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -82,8 +84,8 @@ impl Lifecycle for Review {
         is_done(step)
     }
 
-    fn hint(run: &str, again: &str) -> String {
-        resume_hint(run, again)
+    fn hint(_run: &str, again: &str) -> String {
+        resume_hint(again)
     }
 
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
@@ -116,21 +118,24 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        submit_step(&SubmitArgs {
-            run: run.to_path_buf(),
-            answers: None,
-            degraded: said.degraded.clone(),
-            limit: said.limit.clone(),
-            resume: said.resume,
-            abandoned: said.abandoned.clone(),
-            died: said.died.clone(),
-            observed: None,
-            agents: Some(said.agents),
-            // Neither host prints what its tasks spent in output tokens alone.
-            output_tokens: None,
-            output_tokens_scope: None,
-            record_root: Some(self.record_root.clone()),
-            paging: crate::paged::Paging::default(),
+        let w = &crate::filing_worker::BoundedWriter;
+        submitting(run, said.resume, (Kind::Review, w), || {
+            submit_step(&SubmitArgs {
+                run: run.to_path_buf(),
+                answers: None,
+                degraded: said.degraded.clone(),
+                limit: said.limit.clone(),
+                resume: said.resume,
+                abandoned: said.abandoned.clone(),
+                died: said.died.clone(),
+                observed: None,
+                agents: Some(said.agents),
+                // Neither host prints what its tasks spent in output tokens alone.
+                output_tokens: None,
+                output_tokens_scope: None,
+                record_root: Some(self.record_root.clone()),
+                paging: crate::paged::Paging::default(),
+            })
         })
     }
 
@@ -139,15 +144,25 @@ impl Protocol for InProcess {
     }
 
     fn comment(&self, run: &Path) -> Result<Value> {
-        comment_step(&CommentArgs {
-            run: run.to_path_buf(),
-            pr: self.start.pr,
-            record_root: Some(self.record_root.clone()),
-            paging: crate::paged::Paging::default(),
+        locked(run, || {
+            comment_step(&CommentArgs {
+                run: run.to_path_buf(),
+                pr: self.start.pr,
+                record_root: Some(self.record_root.clone()),
+                paging: crate::paged::Paging::default(),
+            })
         })
     }
 
     fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
-        filing::unfinished(run, not_run, &crate::filing_worker::BoundedWriter)
+        // Its filing saves a note in the run's state when its record does not land.
+        let filed = locked(run, || {
+            Ok(filing::unfinished(
+                run,
+                not_run,
+                &crate::filing_worker::BoundedWriter,
+            ))
+        });
+        filed.unwrap_or_else(|e| Some(vec![format!("the run record — {e:#}")]))
     }
 }

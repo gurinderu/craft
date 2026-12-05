@@ -9,6 +9,8 @@ use serde::Deserialize;
 use crate::agent::{AgentKind, Model};
 use crate::content::{self, ContentError};
 
+pub use refine::Refinement;
+
 /// The profiles a run may review with, in the order a changed file is offered to them.
 pub const IDS: [&str; 5] = ["rust", "nix", "sql", "runbook", "general"];
 
@@ -67,7 +69,7 @@ pub const SECURITY: &str = "security";
 #[serde(rename_all = "camelCase")]
 pub struct Lens {
     pub id: String,
-    /// Its brief, `content/prompts/<brief>.md`.
+    /// Its brief, `content/prompts/<brief>.md`; with its refinements, [`Lens::brief_text`].
     pub brief: String,
     pub model: Model,
     /// In the optional pass: admitted only on an explicit request.
@@ -108,6 +110,11 @@ pub struct Lens {
     /// a skill ships a `rules.md` catalog and no exclusion file of its own.
     #[serde(default)]
     pub rubric: Option<String>,
+    /// The refinements of its brief by the profiles extending the one that declares it, root
+    /// first, each for its own language's files: the brief stays whole beside them (realm
+    /// @nick/craft, node #845). Written by the merge, never by a profile.
+    #[serde(default)]
+    pub refinements: Vec<Refinement>,
 }
 
 fn with_catalog() -> bool {
@@ -365,5 +372,6 @@ pub fn literal_pathspec(files: &[String]) -> String {
 }
 
 mod inherit;
+mod refine;
 #[cfg(test)]
 mod tests;

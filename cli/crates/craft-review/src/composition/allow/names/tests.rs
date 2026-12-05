@@ -52,3 +52,14 @@ fn a_list_names_the_contract_lens_of_a_profile_with_units_and_a_reviewer_as_extr
     );
     assert_eq!(refused(&["extra:"]), Refused::NotQualified("extra:".into()));
 }
+
+/// A lens Rust refines keeps its name: the list allows it as `rust:<id>`, the refined lens itself
+/// (realm @nick/craft, nodes #844, #845).
+#[test]
+fn a_refined_lens_is_named_by_its_profile_and_its_own_id() {
+    let p = profiles();
+    let errors = p[0].lens("errors").unwrap();
+    assert!(!errors.refinements.is_empty());
+    let ok = names(&["rust:errors", "rust:intent", "general:errors"]);
+    assert_eq!(check(&ok, &p), Ok(()));
+}

@@ -64,15 +64,17 @@ impl Said {
         self.open() || matches!(self.status, Status::Unavailable { .. })
     }
 
-    /// One line of the report.
+    /// One line of the report: why it did not run is an agent's words as often as craft's, so one
+    /// plain line ([`craft_review::plain::line`]).
     #[must_use]
     pub fn line(&self) -> String {
+        let plain = craft_review::plain::line;
         match &self.status {
             Status::Ran { findings } => format!("{}: ran, {findings} finding(s)", self.name),
             Status::NotRun { why, .. } | Status::Unavailable { why } => {
-                format!("{}: NOT RUN ({why})", self.name)
+                format!("{}: NOT RUN ({})", self.name, plain(why))
             }
-            Status::NotNeeded { why } => format!("{}: {why}", self.name),
+            Status::NotNeeded { why } => format!("{}: {}", self.name, plain(why)),
         }
     }
 }

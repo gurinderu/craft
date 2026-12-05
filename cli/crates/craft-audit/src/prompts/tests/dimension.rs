@@ -32,11 +32,33 @@ fn every_dimension_renders_with_its_scope_the_rules_and_the_answer_it_must_give(
             "{name}"
         );
         assert!(p.contains("REVIEW RULES") && p.contains("HARM"), "{name}");
+        assert!(p.contains(super::REPO_RULE_LINE), "{name}");
         assert!(p.contains("EVIDENCE (required field `evidence`"), "{name}");
         assert!(p.contains(&format!("Return {{lens: \"{name}\"")), "{name}");
         assert!(!p.contains("{{"), "{name}: a placeholder left");
     }
     dimension_prompt(&ctx(None), &s, "unknown-dimension").unwrap_err();
+}
+
+#[test]
+fn the_architecture_dimension_rates_a_broken_repository_rule_at_most_medium() {
+    let p = dimension_prompt(&ctx(None), &state(Dimensions::default()), "architecture").unwrap();
+    assert!(
+        p.contains("one that breaks a rule the repository states is at most Medium"),
+        "{p}"
+    );
+    assert!(!p.contains("or breaks a rule the repository states"), "{p}");
+}
+
+#[test]
+fn the_rust_security_dimension_rates_a_denied_license_by_its_own_harm_not_as_a_repo_rule() {
+    let p = dimension_prompt(&ctx(None), &state(Dimensions::default()), "rust-security").unwrap();
+    assert!(
+        p.contains("A license the project's policy denies (its `deny.toml`, or a policy it writes down) is no form rule of the repository and no `repo-rule` finding"),
+        "{p}"
+    );
+    assert!(p.contains("`harmLevel` `irreversible`"), "{p}");
+    assert!(!p.contains("denies breaks a repository rule"), "{p}");
 }
 
 #[test]

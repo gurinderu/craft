@@ -1,14 +1,14 @@
 // The review driver publishing a finished run's findings after the fact (`run=` with `comment=true`,
 // integrations/shared/cli-review-steps.mjs; realm @nick/craft, node #270): it runs the binary's `craft review comment` through the
-// service agent and answers with the run's verdict and what landed on the PR, files nothing itself — not even when the
-// binary refuses, which is said in its own words — and still refuses comment=false or any other start option beside
-// run=.
+// service agent, handed the engine's arguments, and answers with the run's verdict and what landed on the PR, files
+// nothing itself when the binary refuses the run, which is said in its own words; the binary's refusal of the arguments
+// (any start option beside run=, a pr= that is no number) is filed apart from the run.
 import { afterEach, beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runEngine } from './engine-harness.mjs'
+import { binaryRefusal, engineArgsOf, filedUnfinished, runEngine } from './engine-harness.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -42,7 +42,10 @@ test('run= with comment=true publishes the finished run through the binary and f
     },
   })
   const comment = run.calls.find(c => c.label === 'step:comment')
-  assert.match(comment?.prompt ?? '', new RegExp(`^/opt/craft review comment --run '${RUN}' --record-root '/plugin' --paged$`, 'm'))
+  assert.match(
+    comment?.prompt ?? '',
+    new RegExp(`^/opt/craft review comment --run '${RUN}' --record-root '/plugin' --paged --engine-args - <<'CRAFT_ENGINE_ARGS'$`, 'm'),
+  )
   assert.match(run.report, /^## Verdict\n\n⛔ Block — 1 High/)
   assert.match(run.report, /PR comments: 1 of 1 defect\(s\) posted, 0 already on the PR — PR #7 https:\/\/github\.com\/o\/r\/pull\/7\./)
   assert.ok(
@@ -89,18 +92,20 @@ test('a write of the record that did not land is said with the answer', async ()
   assert.match(run.report, /the publication in the run record — record not readable/)
 })
 
-test('comment=false and any other start option beside run= are still refused', async () => {
+test('the arguments the binary refuses beside run= are the answer, filed apart from the run, nothing published', async () => {
+  const why = 'review cannot honour `depth` beside run=: … Nothing ran.'
+  const cls = 'an argument value review cannot use was refused, nothing ran'
   const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft', run: RUN, comment: false },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
+    args: { craftBin: '/opt/craft', craftRoot: '/plugin', run: RUN, comment: true, depth: 'light' },
+    script: {
+      'step:root': { exitCode: 0, stdout: 'root=/plugin\n', stderr: '' },
+      'step:comment': binaryRefusal([[why, cls]]),
+      'step:unfinished': ran({ filed: true, lost: [] }),
+    },
   })
-  assert.match(run.report, /review cannot honour `comment` beside run=/)
-  const both = await runEngine('review', {
-    args: { craftBin: '/opt/craft', run: RUN, comment: true, depth: 'light' },
-    script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } },
-  })
-  assert.match(both.report, /review cannot honour `depth` beside run=/)
-  assert.ok(!both.calls.some(c => c.label === 'step:comment'))
+  assert.match(run.report, /^## Verdict\n\n⚠️ INCOMPLETE — review cannot honour `depth` beside run=/)
+  assert.deepEqual([filedUnfinished(run)?.['refused'], filedUnfinished(run)?.['run']], [cls, undefined])
+  assert.doesNotMatch(run.report, /whether anything was posted/)
 })
 
 test('a lost step or a dead service agent is no refusal: the outcome is said unknown, with how to check it', async () => {
@@ -117,35 +122,18 @@ test('a lost step or a dead service agent is no refusal: the outcome is said unk
   }
 })
 
-test('pr= names the pull request of a run reviewed on a detached HEAD, and beside run= goes only with comment=true', async () => {
+test("pr= reaches the binary in the engine's arguments, for a publication and for a start alike", async () => {
   const run = await runEngine('review', {
     args: { craftBin: '/opt/craft', craftRoot: '/plugin', run: RUN, comment: true, pr: 42 },
     script: { 'step:root': { exitCode: 0, stdout: 'root=/plugin\n', stderr: '' }, 'step:comment': ran(PUBLISHED()) },
   })
-  assert.match(
-    run.calls.find(c => c.label === 'step:comment')?.prompt ?? '',
-    new RegExp(`^/opt/craft review comment --run '${RUN}' --pr 42 --record-root '/plugin' --paged$`, 'm'),
-  )
-  for (const args of [
-    { craftBin: '/opt/craft', run: RUN, pr: 42 },
-    { craftBin: '/opt/craft', pr: 0 },
-    { craftBin: '/opt/craft', run: RUN, comment: true, pr: '42; rm' },
-  ]) {
-    const refused = await runEngine('review', { args, script: { 'log-run': { ok: true, output: ['wrote /store/r.json'] } } })
-    assert.match(refused.report, /pr=/, JSON.stringify(args))
-    assert.ok(!refused.calls.some(c => c.label === 'step:comment' || c.label === 'step:start'), JSON.stringify(args))
-  }
-})
-
-test("pr= on a start names the pull request under review, whose head branch keys a detached HEAD's chain", async () => {
-  const run = await runEngine('review', {
+  assert.doesNotMatch(run.calls.find(c => c.label === 'step:comment')?.prompt ?? '', / --pr /)
+  assert.equal(/** @type {{ pr?: unknown }} */ (engineArgsOf(run, 'step:comment'))?.pr, 42)
+  const start = await runEngine('review', {
     args: { repo: '/work/repo', craftBin: '/opt/craft', craftRoot: '/plugin', pr: 1488 },
     script: { 'step:root': { exitCode: 0, stdout: 'root=/plugin\n', stderr: '' }, 'step:start': { exitCode: 1, stdout: '', stderr: 'craft: stop\n' } },
   })
-  assert.match(
-    run.calls.find(c => c.label === 'step:start')?.prompt ?? '',
-    /^\/opt\/craft review start --cwd '\/work\/repo' --pr 1488 --craft-root '\/plugin'/m,
-  )
+  assert.equal(/** @type {{ pr?: unknown }} */ (engineArgsOf(start, 'step:start'))?.pr, 1488)
 })
 
 test('a stopped run given comment=true is told to resume first, then publish', async () => {

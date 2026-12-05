@@ -200,7 +200,7 @@ pub(super) fn common_vars(
         ("lens", lens.to_owned()),
         ("lang", profile.lang.clone()),
         ("rubricSkill", profile.rubric_of(lens).to_owned()),
-        ("brief", content::text(&spec.brief)?),
+        ("brief", spec.brief_text()?),
         ("catalogue", catalogue_line(ctx, spec)?),
         ("rules", rules(ctx)?),
         ("strict", strict_line(ctx, lens)?),
@@ -275,7 +275,7 @@ pub(super) fn lens_prompt_in(
         crate::complexity::lens_body(&spec.brief, &v)?
     } else if lens == "negative-space" {
         let already = content::prompt("already-found", &vars([("summary", at.prior.to_owned())]))?;
-        negative_space(ctx, profile, at.plan, already)?
+        negative_space(ctx, (profile, spec), at.plan, already)?
     } else {
         let nav = !profile.nav_skill.is_empty();
         let mut v = common_vars(ctx, at, spec)?;
@@ -347,10 +347,11 @@ pub fn rule_id(profile: &Profile, lens: &str) -> Result<String, ContentError> {
     }
 }
 
-/// The negative-space lens: the bug the diff enables in code it did not touch.
+/// The negative-space lens: the bug the diff enables in code it did not touch, its brief with its
+/// refinements carried as every judging lens's are (realm @nick/craft, node #845).
 fn negative_space(
     ctx: &PromptContext,
-    profile: &Profile,
+    (profile, lens): (&Profile, &Lens),
     plan: &Plan,
     already: String,
 ) -> Result<String, ContentError> {
@@ -377,6 +378,7 @@ fn negative_space(
         "lens-negative-space",
         &vars([
             ("lang", profile.lang.clone()),
+            ("brief", lens.brief_text()?),
             ("navUse", nav_use),
             ("base", base_label(ctx)),
             ("intent", intent_line(&plan.intent)),

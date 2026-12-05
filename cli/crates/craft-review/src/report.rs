@@ -14,6 +14,8 @@ mod gate_cap;
 #[cfg(test)]
 mod gate_cap_tests;
 mod light;
+#[cfg(test)]
+mod plain_tests;
 mod reduced_cap;
 #[cfg(test)]
 mod reduced_cap_tests;
@@ -172,8 +174,10 @@ fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
+/// What an agent wrote, as the report renders it: one line, its escapes and control characters
+/// dropped ([`crate::plain::plain`]), so none reaches the terminal that shows the report.
 fn one_line(s: &str) -> String {
-    s.replace('\n', " ")
+    crate::plain::plain(s)
 }
 
 /// One finding as a report entry.
@@ -191,10 +195,11 @@ fn entry(f: &Value) -> String {
         .map(|from| format!(" (line corrected from {from})"))
         .unwrap_or_default();
     let mut e = format!(
-        "- **{}** `{}:{line}`{corrected} — {} ({by})\n  - Why: {}\n",
-        field(f, "severity"),
-        field(f, "file"),
-        field(f, "title"),
+        "- **{}** `{}:{line}`{corrected} — {} ({})\n  - Why: {}\n",
+        one_line(field(f, "severity")),
+        one_line(field(f, "file")),
+        one_line(field(f, "title")),
+        one_line(&by),
         one_line(field(f, "why")),
     );
     if let Some(v) = Some(field(f, "verifierReason")).filter(|r| !r.is_empty()) {
@@ -346,28 +351,29 @@ fn in_verdict(state: &RunState) -> Vec<Value> {
         .collect()
 }
 
-/// The report's memory part, verbatim: what memory set aside, the rules covered and the findings
+/// The report's memory part, as the report renders it and plain ([`crate::plain::block`]): what
+/// memory set aside, the rules covered and the findings
 /// going against a record, the `## Memory` line followed by what the decisions and the rules did
 /// (the `prior decisions:` and `project rules:` notes the report lists under Notes — how many were
-/// given, set aside and raised again), what was refused, and the tools' finding titles. The finished
-/// step carries it (`memorySections`), so a parent engine that reads only the step's answer lifts
-/// each of its sections by heading (realm @nick/craft, node #196).
+/// given, set aside and raised again), what was refused, and the tools' finding titles — their
+/// words kept, their escapes dropped, a title holding control characters an edge no record is
+/// matched by. The finished step carries it (`memorySections`), so a parent engine that reads only
+/// the step's answer lifts each of its sections by heading, whichever driver prints it (realm
+/// @nick/craft, node #196).
 #[must_use]
 pub fn memory_sections(state: &RunState) -> String {
     let in_verdict = in_verdict(state);
-    let line = format!("\n## Memory\n- {}\n", state.memory.source.line());
-    let applied: String = state
+    let applied: Vec<&str> = state
         .notes
         .iter()
+        .map(String::as_str)
         .filter(|n| n.starts_with("prior decisions: ") || n.starts_with("project rules: "))
-        .map(|n| format!("- {n}\n"))
         .collect();
-    let memory = state.memory.report(&state.chain.deferred(), &in_verdict);
-    format!(
-        "{}{}",
-        memory.replacen(&line, &format!("{line}{applied}"), 1),
-        crate::tool::titles_section(&in_verdict)
-    )
+    let memory = state
+        .memory
+        .report_noting(&state.chain.deferred(), &in_verdict, &applied);
+    let titles = crate::plain::block(&crate::tool::titles_section(&in_verdict));
+    format!("{memory}{titles}")
 }
 
 /// Writes the report of the run in `dir`, and beside it the findings it holds apart
@@ -383,7 +389,11 @@ pub(crate) fn write(
     // The file first: a report never names one its write did not leave.
     unverified::write(dir, state)?;
     let path = crate::state::report_path(dir);
-    std::fs::write(&path, markdown(state, verdict))
+    // The backstop of every section: what an agent, a host or a tool wrote never reaches the file
+    // as an escape, whichever section renders it. The tool finding titles, kept verbatim for
+    // memory to match, lose theirs too — a title holding control characters is an edge no
+    // record is matched by.
+    std::fs::write(&path, crate::plain::block(&markdown(state, verdict)))
         .map_err(|source| crate::step::StepError::NoReport { path, source })
 }
 
@@ -393,7 +403,7 @@ pub(crate) fn write(
 pub fn markdown(state: &RunState, verdict: &str) -> String {
     let mut out = format!(
         "# craft review\n\n## Verdict\n\n{}\n\n{}",
-        verdict_line(state, verdict),
+        one_line(&verdict_line(state, verdict)),
         header(state)
     );
     out.push_str(&rereview::section(state));
@@ -422,13 +432,13 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
     out.push_str(&crate::units::section(&state.units));
     out.push_str("\n## Not run\n\n");
     for n in &not_run(state) {
-        out.push_str(&format!("- {n}\n"));
+        out.push_str(&format!("- {}\n", one_line(n)));
     }
     out.push_str(&format!("- {}\n", light::cli_not_run(state)));
     if !state.notes.is_empty() {
         out.push_str("\n## Notes\n\n");
         for n in &state.notes {
-            out.push_str(&format!("- {n}\n"));
+            out.push_str(&format!("- {}\n", one_line(n)));
         }
     }
     if state.light {

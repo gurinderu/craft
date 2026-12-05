@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'vitest'
 
-import { recoveryFailure, stopCause, stopRead } from './cli-review-stop.mjs'
+import { limitStop, recoveryFailure, seenOf, stopRead } from './cli-review-stop.mjs'
 
 const parity = JSON.parse(fs.readFileSync(new URL('../../content/parity/stop-causes.json', import.meta.url), 'utf8'))
 
@@ -10,10 +10,13 @@ test('every cause the driver stops for is one the binary files a line for (conte
   for (const cause of ['start', 'limit', 'harness', 'step', 'rounds']) assert.ok(cause in parity.causes, cause)
 })
 
-test("a stop's cause: the harness's refusal, the usage limit, else the caller's", () => {
-  assert.equal(stopCause({ error: 'refused', harness: '' }, 'step'), 'harness')
-  assert.equal(stopCause({ error: "stopped: usage limit reached (You've hit your limit)" }, 'start'), 'limit')
-  assert.equal(stopCause({ error: 'the command printed no JSON' }, 'step'), 'step')
+test('what the driver saw of a lost step is said, never its cause, which the binary chooses (cli/bin/craft/src/unfinished/cause.rs)', () => {
+  assert.deepEqual(seenOf({ error: 'refused', harness: '' }, 'weekly'), { harness: true, limit: 'weekly' })
+  assert.deepEqual(seenOf({ error: 'the command printed no JSON' }, ''), { harness: false, limit: '' })
+  assert.deepEqual(seenOf({ error: 'stopped: usage limit reached (weekly (soon))' }, ''), { harness: false, limit: 'weekly (soon)' }, 'the read stopped on it')
+  assert.equal(limitStop({ error: "stopped: usage limit reached (You've hit your limit)" }), true)
+  assert.equal(limitStop({ error: 'stopped: usage limit reached', harness: '' }), false)
+  assert.equal(limitStop({ error: 'the command printed no JSON' }), false)
 })
 
 test('a known limit replaces a lost answer, but not an explicit harness refusal', () => {
