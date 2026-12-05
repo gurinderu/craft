@@ -305,3 +305,22 @@ async fn the_ceiling_holds_over_every_model_together() {
     assert!(complete(batch).iter().all(Result::is_ok));
     assert_eq!(provider.peak_all.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_hold_that_ends_between_the_starts_and_the_wake_still_wakes_the_batch() {
+    let mut pace = pace(1);
+    let now = Instant::now();
+    let hold = Duration::from_secs(5);
+    let refusal = Refusal {
+        said: "429".into(),
+        hint: Some(hold),
+    };
+    pace.refused("", 0, 1, &refusal, now);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut s = Sched::new(Arc::new(Provider::capped(9)), reqs(1), &mut pace, tx);
+    s.fill(now);
+    assert_eq!(s.total, 0, "held: nothing starts");
+    // The clock moves past the hold before the wake is set: it is still set, from the same `now`.
+    tokio::time::advance(hold * 2).await;
+    assert_eq!(s.wake(now), Some(now + hold));
+}

@@ -124,13 +124,16 @@ where
     let mut s = Sched::new(backend, requests, pace, events);
     let mut stop = std::pin::pin!(stop);
     loop {
+        // One reading of the clock for the pass: a hold that ends between the starts and the
+        // wake would otherwise start nothing and set no wake, and the batch would never move.
+        let now = Instant::now();
         if !s.halted {
-            s.fill(Instant::now());
+            s.fill(now);
         }
         if s.tasks.is_empty() && (s.halted || s.queue.is_empty()) {
             return Batch::Complete(s.finish());
         }
-        let wake = s.wake();
+        let wake = s.wake(now);
         tokio::select! {
             biased;
             joined = s.tasks.join_next(), if !s.tasks.is_empty() => match joined {
@@ -236,13 +239,13 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
         });
     }
 
-    /// When the first lane holding a waiting request may start again, while nothing else would
-    /// wake the batch sooner than a run's end.
-    fn wake(&self) -> Option<Instant> {
+    /// When the first lane holding a waiting request may start again, as of `now` — the moment
+    /// [`Self::fill`] started what it could — while nothing else would wake the batch sooner than
+    /// a run's end.
+    fn wake(&self, now: Instant) -> Option<Instant> {
         if self.halted {
             return None;
         }
-        let now = Instant::now();
         self.queue
             .iter()
             .filter_map(|i| self.pace.held_until(self.model(*i), now))
