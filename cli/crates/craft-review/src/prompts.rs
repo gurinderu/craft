@@ -59,6 +59,11 @@ pub(crate) const SPEC_MAX: usize = 4000;
 #[serde(rename_all = "camelCase")]
 pub struct PromptContext {
     pub repo: String,
+    /// The repository's top, which the change's paths are read from, when the run started below it
+    /// (`--cwd` a subdirectory); empty when it is `repo`. Optional, so a state written before it
+    /// reads as a run started at the top.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub top: String,
     pub base: String,
     /// The commit messages of the change, capped: the lenses' STATED SPEC block.
     pub spec: String,
@@ -126,6 +131,16 @@ pub struct PromptContext {
 }
 
 impl PromptContext {
+    /// The repository's top: [`Self::top`] when the run started below it, else `repo`.
+    #[must_use]
+    pub fn top(&self) -> &str {
+        if self.top.is_empty() {
+            &self.repo
+        } else {
+            &self.top
+        }
+    }
+
     /// The pathspec of `profile`'s part `files` of the change a lens reads: under a scope its
     /// files themselves, since the profile's globs would reach every file of the change; else the
     /// profile's own ([`Profile::pathspec`](crate::profile::Profile::pathspec)).

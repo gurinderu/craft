@@ -394,7 +394,7 @@ impl RunState {
             .iter()
             .flat_map(|t| t.read_paths().into_iter().map(|f| (f, t.profile.clone())))
             .collect();
-        crate::rounds::Owners::new(self.context.repo.clone(), by_path)
+        crate::rounds::Owners::new(self.context.top(), by_path)
     }
 }
 

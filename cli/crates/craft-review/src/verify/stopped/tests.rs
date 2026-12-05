@@ -7,15 +7,15 @@ use super::stood;
 use crate::agent::Model;
 use crate::state::{RunState, STATE_VERSION, Task, TaskKind, TaskState};
 
-/// A run stopped in the lens rounds of a Rust and a general track, the shared check of `errors`
-/// answered with `findings`, nothing pooled yet.
+/// A run started in `/r/web` of the repository `/r`, stopped in the lens rounds of a Rust and a
+/// general track, the shared check of `errors` answered with `findings`, nothing pooled yet.
 fn stopped_with(findings: &Value) -> RunState {
     let plan = json!({"sizeBucket": "small", "lenses": ["errors"], "maxRounds": 1, "verifyVotes": 1,
         "isLibrary": false, "securitySensitive": false, "intent": "", "spec": "", "churn": [],
         "repoRules": [], "surfaceDropped": [], "lightSkipped": []});
     let mut run: RunState = serde_json::from_value(json!({
         "version": STATE_VERSION,
-        "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "context": {"repo": "/r/web", "top": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
         "diff": {"base": "origin/main", "mergeBase": "m", "head": "h", "dirty": false,
                  "files": ["src/lib.rs", "web/app.ts"], "stat": "", "log": ""},
         "tracks": [{"profile": "rust", "files": ["src/lib.rs"], "plan": plan},
@@ -48,8 +48,9 @@ fn stopped_with(findings: &Value) -> RunState {
 #[test]
 fn a_stop_mid_round_gives_a_shared_checks_findings_to_their_owners() {
     let mut run = stopped_with(&json!([
-        {"severity": "High", "title": "rs", "file": "src/lib.rs", "line": 1},
-        {"severity": "High", "title": "ts", "file": "./web/app.ts", "line": 1}
+        {"severity": "High", "title": "rs", "file": "/r/src/lib.rs", "line": 1},
+        {"severity": "High", "title": "ts", "file": "/r/web/app.ts", "line": 1},
+        {"severity": "High", "title": "dotted", "file": "./web/app.ts", "line": 2}
     ]));
     stood(&mut run);
     let mut got: Vec<(&str, &str)> = run
@@ -58,5 +59,8 @@ fn a_stop_mid_round_gives_a_shared_checks_findings_to_their_owners() {
         .map(|f| (f["title"].as_str().unwrap(), f["profile"].as_str().unwrap()))
         .collect();
     got.sort_unstable();
-    assert_eq!(got, [("rs", "rust"), ("ts", "general")]);
+    assert_eq!(
+        got,
+        [("dotted", "general"), ("rs", "rust"), ("ts", "general")]
+    );
 }

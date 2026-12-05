@@ -46,11 +46,13 @@ fn task<'a>(step: &'a Value, id: &str) -> &'a Value {
 
 /// A Rust and a TypeScript file, each medium by the lines the binary counts (realm @nick/craft,
 /// node #655), so each profile plans a second round of `correctness`, a lens they share and neither
-/// limits to one round.
-fn mixed(out: &Path) -> (tempfile::TempDir, PathBuf, Value) {
+/// limits to one round. The run starts in the repository's directory `from`, its top when empty.
+fn mixed(out: &Path, from: &str) -> (tempfile::TempDir, PathBuf, Value) {
     let lines = "// note\n".repeat(100);
     let repo = repo(&["src/lib.rs", "web/app.ts"], &lines);
-    step::start(&common::opts(repo.path(), out)).unwrap();
+    let mut opts = common::opts(repo.path(), out);
+    opts.cwd = repo.path().join(from);
+    step::start(&opts).unwrap();
     let run = out.join("run");
     let s = submit(
         &run,
@@ -117,7 +119,7 @@ fn owned() -> Vec<(String, String)> {
 #[test]
 fn a_shared_checks_findings_go_to_each_profile_whose_file_holds_them_and_each_runs_again() {
     let out = tempfile::tempdir().unwrap();
-    let (_repo, run, s) = mixed(out.path());
+    let (_repo, run, s) = mixed(out.path(), "");
     let answers: serde_json::Map<String, Value> = ids(&s)
         .into_iter()
         .map(|id| {
@@ -153,4 +155,31 @@ fn a_shared_checks_findings_go_to_each_profile_whose_file_holds_them_and_each_ru
             "{title} is verified under its own profile: {p}"
         );
     }
+}
+
+#[test]
+fn a_run_started_below_the_top_reads_an_absolute_path_from_the_top() {
+    let out = tempfile::tempdir().unwrap();
+    let (repo, run, s) = mixed(out.path(), "web");
+    let top = std::fs::canonicalize(repo.path()).unwrap();
+    let top = top.display();
+    let findings = [
+        at(&format!("{top}/src/lib.rs"), "rounds a price down"),
+        at(&format!("{top}/web/app.ts"), "sums prices as floats"),
+    ];
+    let answers: serde_json::Map<String, Value> = ids(&s)
+        .into_iter()
+        .map(|id| {
+            let mine = id == "lens-rust-correctness-r1";
+            let a = lens(&id, if mine { &findings } else { &[] });
+            (id, a)
+        })
+        .collect();
+    let s = submit(&run, Value::Object(answers));
+    assert_eq!(profiles(&state(&run)["rounds"]["pool"]), owned());
+    assert_eq!(
+        task(&s, "lens-rust-correctness-r2")["label"],
+        json!("lens:rust+general:correctness r2"),
+        "{s}"
+    );
 }
