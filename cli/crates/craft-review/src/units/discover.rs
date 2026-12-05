@@ -1,8 +1,8 @@
 //! The Rust profile's unit discovery, run by the binary itself (it replaced the engine's probe agent and
 //! its units CLI, the former `integrations/shared/craft-units.mjs`; realm @nick/craft, #362, #377): a unit is a Cargo package —
-//! every tracked `Cargo.toml` with a `[package]` table, never a `[workspace]` alone — with its name,
-//! its dependencies by the names Cargo matches (`-` taken as `_`, a `package = "…"` rename winning)
-//! and the diff's changed lines by file.
+//! every tracked `Cargo.toml` with a `[package]` table, never a `[workspace]` alone — with its name
+//! and its dependencies by the names Cargo matches (`-` taken as `_`, a `package = "…"` rename
+//! winning).
 
 use std::path::Path;
 
