@@ -50,8 +50,16 @@ fn raised_against(kept: &[Value], f: &Value, d: &PriorDecision) -> bool {
 }
 
 /// Why record `d` could not set `f` aside on its own: by severity and scope for a decision or a
-/// deferral (nodes #602, #184, #676, #682), by its scope, its lens and severity for a rule (#273).
+/// deferral (nodes #602, #184, #676, #682), by its scope, its lens and severity for a rule (#273);
+/// and, but for a human's decision, when a harm it claims could let verification raise it to High,
+/// as the look before verification refuses it (node #868).
 fn memory_refuses(f: &Value, d: &PriorDecision, scope: &Scope) -> String {
+    if !matching::human_decision(d) && crate::harm::raise::may_be_must_fix(f) {
+        return format!(
+            "a harm it claims could let verification raise it to High, and record {} is not a human's decision",
+            d.id
+        );
+    }
     match d.kind {
         RecordKind::Rule if !rules::candidate(f, d) => {
             format!("the finding lies outside rule {}'s scope or lens", d.id)
@@ -70,7 +78,7 @@ fn memory_refuses(f: &Value, d: &PriorDecision, scope: &Scope) -> String {
 /// The record `item` names, when the lenses were handed it — not superseded, in force over a
 /// changed file — and the finding's file lies in its scope, as any match of a record needs
 /// (realm @nick/craft, nodes #874, #230); else why the set-aside goes back.
-fn handed<'a>(item: &Value, g: &Gates<'a>) -> Result<&'a PriorDecision, Back> {
+fn handed<'a>(item: &Value, f: &Value, g: &Gates<'a>) -> Result<&'a PriorDecision, Back> {
     let id = text(item.get("record"));
     let Some(d) = record(g.records, &id) else {
         return Err(Back::because(format!(
@@ -83,7 +91,7 @@ fn handed<'a>(item: &Value, g: &Gates<'a>) -> Result<&'a PriorDecision, Back> {
             d.id
         )));
     }
-    let file = text(item.get("finding").and_then(|f| f.get("file")));
+    let file = text(f.get("file"));
     if !matching::in_scope(&file, &d.scope) {
         return Err(Back::because(format!(
             "its file `{file}` lies outside record {}'s scope `{}`",
@@ -93,9 +101,9 @@ fn handed<'a>(item: &Value, g: &Gates<'a>) -> Result<&'a PriorDecision, Back> {
     Ok(d)
 }
 
-/// Whether the set-aside `item` stands; else why it goes back to verification.
-pub(super) fn check(item: &Value, g: &Gates<'_>) -> Result<(), Back> {
-    let d = handed(item, g)?;
+/// Whether the set-aside `item` of the finding `f` stands; else why it goes back to verification.
+pub(super) fn check(item: &Value, f: &Value, g: &Gates<'_>) -> Result<(), Back> {
+    let d = handed(item, f, g)?;
     let holds = item.get("groundHolds").and_then(Value::as_bool) == Some(true);
     let at = text(item.get("groundCheckedAt"));
     if !holds || at.trim().is_empty() {
@@ -104,14 +112,13 @@ pub(super) fn check(item: &Value, g: &Gates<'_>) -> Result<(), Back> {
             d.id
         )));
     }
-    let f = item.get("finding").cloned().unwrap_or_default();
-    if raised_against(g.kept, &f, d) {
+    if raised_against(g.kept, f, d) {
         return Err(Back::because(format!(
             "another lens raised it against record {} — raising wins",
             d.id
         )));
     }
-    let refused = memory_refuses(&f, d, g.scope);
+    let refused = memory_refuses(f, d, g.scope);
     if !refused.is_empty() {
         return Err(Back::because(refused));
     }

@@ -29,7 +29,7 @@ fn setting_aside(prompt: &str) -> Value {
     let mut answer = lens("errors", &[]);
     answer["setAside"] = json!([{
         "record": id,
-        "finding": {"severity": "Medium", "title": "the flag is never turned on", "file": "src/lib.rs", "line": 1, "why": "dead feature"},
+        "finding": {"severity": "Medium", "title": "the flag is never turned on", "file": "src/lib.rs", "line": 1, "why": "dead feature", "harm": "the feature stays unreachable until an operator turns it on", "harmLevel": "operator-recovery"},
         "groundCheckedAt": "src/lib.rs:1 FLAG is false and nothing reads it yet",
         "groundHolds": true,
         "intent": {"claim": CLAIM, "checkedAgainst": format!("History: {history}")}

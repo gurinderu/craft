@@ -82,6 +82,9 @@ fn a_judging_lens_must_say_what_it_set_aside_and_the_negative_space_lens_need_no
     let units = answer_schema(&rust, "errors", true).unwrap();
     assert!(required(&units).contains(&"setAside"));
     let item = &units["properties"]["setAside"]["items"];
+    // A set-aside names the harm it claims, so the engine judges it as verification would.
+    let finding = required(&item["properties"]["finding"]);
+    assert!(finding.ends_with(&["harm", "harmLevel"]), "{finding:?}");
     assert_eq!(
         required(item),
         [

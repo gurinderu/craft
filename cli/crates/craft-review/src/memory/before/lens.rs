@@ -69,7 +69,8 @@ impl Memory {
         let (mut aside, mut back, mut twice) = (Vec::new(), Vec::new(), 0);
         let mut seen: Vec<String> = self.set_aside.iter().chain(kept.iter()).map(key).collect();
         for item in &items {
-            let f = item.get("finding").cloned().unwrap_or_default();
+            // At the severity its harm allows, as verification would settle it.
+            let f = crate::harm::cap(&item.get("finding").cloned().unwrap_or_default());
             if seen.contains(&key(&f)) {
                 twice += 1;
                 continue;
@@ -81,7 +82,7 @@ impl Memory {
                 slot,
                 kept,
             };
-            match gate::check(item, &g) {
+            match gate::check(item, &f, &g) {
                 Ok(()) => {
                     let id = crate::js::text(item.get("record"));
                     let d = gate::record(&self.decisions, &id)

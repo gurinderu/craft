@@ -8,6 +8,7 @@ use crate::memory::{Memory, PriorDecision, Slot, SlotRecord};
 
 mod gates;
 mod handed;
+mod harm;
 mod raised;
 mod report;
 mod stores;
