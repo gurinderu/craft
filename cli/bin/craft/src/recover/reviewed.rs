@@ -10,7 +10,7 @@ use craft_review::filing::Writer;
 use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
-use super::ending::{Stop, cause, ending, stopped, unknown};
+use super::ending::{Stop, Unhad, cause, ending, stopped, unknown};
 use super::review::{Ended, by_brief, by_status};
 use super::{ReviewRecoverArgs, absolute};
 use crate::unfinished::Kind;
@@ -74,7 +74,7 @@ pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Re
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
     let held = match b.hold(&run) {
         Ok(h) => h,
-        Err(e) => return Ok(unknown(&run, cause, &e)),
+        Err(e) => return Ok(unknown(&run, cause, Unhad::Lock, &e)),
     };
     let read = if a.brief {
         b.brief(&run)
@@ -83,7 +83,7 @@ pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Re
     };
     let status = match read {
         Ok(s) => s,
-        Err(e) => return Ok(unknown(&run, cause, &e)),
+        Err(e) => return Ok(unknown(&run, cause, Unhad::Status, &e)),
     };
     let ended = if a.brief {
         by_brief(&status, || b.refile(&run), || b.brief(&run).ok())

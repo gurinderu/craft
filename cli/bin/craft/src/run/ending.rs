@@ -271,8 +271,7 @@ pub(crate) fn review_recovered<P: Protocol>(
         Recovered::Unknown(failure) => {
             // The review's answer names no resume of its own: the run and how to resume it are
             // said here, as a stop says them.
-            let why =
-                stepped::unavailable_why::<P>(error, &format!("status unavailable: {failure}"), r);
+            let why = stepped::unavailable_why::<P>(error, &failure, r);
             Ending::Unrecorded(format!(
                 "{why}. The run is in {}. {}",
                 run.display(),

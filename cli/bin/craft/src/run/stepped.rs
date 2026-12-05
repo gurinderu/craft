@@ -51,9 +51,7 @@ pub(crate) fn recovered<P: Protocol>(
 ) -> Ending {
     let log = |l: &str| d.log(l);
     match recover(d, run, r) {
-        Recovered::Unknown(failure) => {
-            unavailable::<P>(error, &format!("status unavailable: {failure}"), r)
-        }
+        Recovered::Unknown(failure) => unavailable::<P>(error, &failure, r),
         // A refile that hands out work instead leaves the run unfinished.
         Recovered::Unrecorded { why, .. } => {
             Ending::Unrecorded(format!("{}; {why}", reason(error, r)))

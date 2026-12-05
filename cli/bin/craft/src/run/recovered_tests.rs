@@ -24,9 +24,9 @@ pub(crate) fn stopped(run: &Path, standing: &str, phase: &str, filed: &Value) ->
         "phase": phase, "gateCut": false, "filed": filed})
 }
 
-/// A run whose completion is unknown, for `failure`.
+/// A run whose completion is unknown, its status not read for `failure`.
 pub(crate) fn unknown(failure: &str) -> Value {
-    json!({"ending": "unknown", "cause": "step", "failure": failure})
+    json!({"ending": "unknown", "cause": "step", "failed": "status", "failure": failure})
 }
 
 #[test]
@@ -54,8 +54,14 @@ fn each_ending_is_read_as_the_recovery_printed_it() {
         }
     );
     assert_eq!(
-        read(&unknown("taking the run's lock: timed out")),
-        Recovered::Unknown("taking the run's lock: timed out".into())
+        read(&unknown("reading the run state: gone")),
+        Recovered::Unknown("status unavailable: reading the run state: gone".into())
+    );
+    let lock = json!({"ending": "unknown", "cause": "step", "failed": "lock",
+        "failure": "taking the run's lock: timed out"});
+    assert_eq!(
+        read(&lock),
+        Recovered::Unknown("lock unavailable: taking the run's lock: timed out".into())
     );
 }
 

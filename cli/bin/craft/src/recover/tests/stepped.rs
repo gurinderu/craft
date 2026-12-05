@@ -110,6 +110,7 @@ fn a_status_that_cannot_be_read_leaves_completion_unknown_and_files_nothing() {
         (&json!("unknown"), &json!("harness")),
         "{got}"
     );
+    assert_eq!(got["failed"], json!("status"), "{got}");
     assert!(got["failure"].as_str().unwrap().contains("gone"), "{got}");
 }
 

@@ -175,7 +175,7 @@ fn a_review_whose_lock_cannot_be_had_is_of_unknown_completion_and_files_nothing(
     let said = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(1), "{said}");
     for line in [
-        "status unavailable: taking the run's lock in ",
+        "lock unavailable: taking the run's lock in ",
         "The review's completion could not be established; no fallback record was filed",
     ] {
         assert!(said.contains(line), "{line}: {said}");

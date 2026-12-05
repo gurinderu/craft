@@ -12,7 +12,8 @@
 //! filed. It prints the ending as one JSON object: `{run, ending, …}`, `ending` one of `finished`
 //! (`step`), `unread` (a review's `brief` status), `unrecorded` (`verdict`, `report`; a triage's or
 //! an audit's `why` too), `stopped` (`cause`, `standing`, `phase`, `gateCut`, `filed` as
-//! `unfinished` prints it) and `unknown` (`cause`, `failure`). A `stopped` ending's `cause` is the
+//! `unfinished` prints it) and `unknown` (`cause`, `failed` — `lock` or `status`, what could not be
+//! had —, `failure`). A `stopped` ending's `cause` is the
 //! cause this call files, or would have filed: when an earlier recovery filed the stop, that record
 //! stands (`filed.filed` false) and keeps its own cause. Held in step with the JavaScript reader
 //! and drivers by `content/parity/recover-endings.json`.

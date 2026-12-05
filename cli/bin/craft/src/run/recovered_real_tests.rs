@@ -156,7 +156,7 @@ async fn unknown_when_its_lock_cannot_be_had<L: Lifecycle>(kind: Kind) {
     let a = bench.drive(&real).await;
     assert!(!a.finished, "{kind:?}: {}", a.text);
     for said in [
-        "lost submit response; status unavailable: taking the run's lock in ",
+        "lost submit response; lock unavailable: taking the run's lock in ",
         "completion could not be established; no fallback record was filed",
     ] {
         assert!(a.text.contains(said), "{kind:?}: {said}: {}", a.text);

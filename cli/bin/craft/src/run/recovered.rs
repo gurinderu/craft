@@ -54,7 +54,8 @@ pub(crate) enum Recovered {
         phase: String,
         filed: Refiled,
     },
-    /// The run's lock or status could not be had: its completion unknown, nothing filed — why.
+    /// The run's lock or status could not be had: its completion unknown, nothing filed — what
+    /// could not be had, and why.
     Unknown(String),
 }
 
@@ -92,7 +93,11 @@ fn read(ending: &Value) -> Recovered {
             phase: text("phase"),
             filed: refiled::read(ending.get("filed").unwrap_or(&Value::Null)),
         },
-        "unknown" => Recovered::Unknown(text("failure")),
+        // Said by what could not be had, as the recovery names it.
+        "unknown" if text("failed") == "lock" => {
+            Recovered::Unknown(format!("lock unavailable: {}", text("failure")))
+        }
+        "unknown" => Recovered::Unknown(format!("status unavailable: {}", text("failure"))),
         other => Recovered::Unknown(format!(
             "the recovery answered an ending this driver does not know: `{other}`"
         )),

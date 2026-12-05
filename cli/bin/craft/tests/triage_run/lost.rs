@@ -72,7 +72,7 @@ fn a_triage_whose_lock_cannot_be_had_is_of_unknown_completion_and_files_nothing(
     b.expect(&out, 1);
     let said = String::from_utf8_lossy(&out.stdout);
     for line in [
-        "status unavailable: taking the run's lock in ",
+        "lock unavailable: taking the run's lock in ",
         "The triage's completion could not be established; no fallback record was filed",
     ] {
         assert!(said.contains(line), "{line}: {said}");

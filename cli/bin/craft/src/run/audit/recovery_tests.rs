@@ -76,10 +76,7 @@ async fn a_pass_that_leaves_work_names_the_lost_step_as_why_not_as_a_lost_write(
 
 #[tokio::test]
 async fn an_unreadable_run_after_a_lost_submit_establishes_nothing() {
-    for ended in [
-        None,
-        Some(unknown("taking the run's lock in /r: timed out")),
-    ] {
+    for ended in [None, Some(unknown("reading the run state: gone"))] {
         let b = Bench::new(HostKind::Codex);
         let mut f = audit(&b);
         f.ended = ended;

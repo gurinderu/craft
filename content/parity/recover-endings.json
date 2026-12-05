@@ -182,6 +182,7 @@
       "printed": {
         "cause": "limit",
         "ending": "unknown",
+        "failed": "status",
         "failure": "reading the run state: gone",
         "run": "/tmp/run-r"
       }
@@ -237,6 +238,7 @@
       "printed": {
         "cause": "harness",
         "ending": "unknown",
+        "failed": "status",
         "failure": "reading the run state: gone",
         "run": "/tmp/run-t"
       }
