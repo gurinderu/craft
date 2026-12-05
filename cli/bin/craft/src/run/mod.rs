@@ -300,7 +300,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
             repo: &repo,
             concurrency,
             deadline: None,
-            backoff: paced::backoff_set(),
+            backoff: None,
             log: &log,
             emit: &emit,
             stop: stop.clone(),

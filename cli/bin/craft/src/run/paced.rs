@@ -42,13 +42,21 @@ pub(crate) fn load(run: &Path, ceiling: NonZeroUsize, log: &dyn Fn(&str)) -> Pac
     Pace::resumed(ceiling, kept.widths)
 }
 
-/// The pace's first backoff wait `CRAFT_PACE_BACKOFF_MS` sets, in milliseconds; `None` when it is
-/// unset or not a number, and the pace's own (`craft_agent::pace::BACKOFF_BASE`) holds.
+/// The pace's first backoff wait `CRAFT_PACE_BACKOFF_MS` sets, in milliseconds, in a debug build
+/// alone — the binary's integration tests run one, and wait no backoff out; `None` when it is unset
+/// or not a number, and always in a release build: a shipped binary never waits less than the
+/// pace's own (`craft_agent::pace::BACKOFF_BASE`), so no setting makes it hammer a provider
+/// (realm @nick/craft, node #889).
 pub(crate) fn backoff_set() -> Option<Duration> {
-    backoff_of(std::env::var("CRAFT_PACE_BACKOFF_MS").ok().as_deref())
+    let value = std::env::var("CRAFT_PACE_BACKOFF_MS").ok();
+    backoff_in(cfg!(debug_assertions), value.as_deref())
 }
 
-fn backoff_of(value: Option<&str>) -> Option<Duration> {
+/// The first backoff wait `value` sets, in a debug build (`debug`) alone.
+fn backoff_in(debug: bool, value: Option<&str>) -> Option<Duration> {
+    if !debug {
+        return None;
+    }
     value?.trim().parse().ok().map(Duration::from_millis)
 }
 
@@ -135,14 +143,19 @@ mod tests {
     }
 
     #[test]
-    fn the_first_backoff_wait_is_set_in_milliseconds_or_left_to_the_pace() {
-        assert_eq!(backoff_of(Some("1")), Some(Duration::from_millis(1)));
+    fn the_first_backoff_wait_is_set_in_milliseconds_in_a_debug_build_alone() {
         assert_eq!(
-            backoff_of(Some(" 2500 ")),
+            backoff_in(false, Some("1")),
+            None,
+            "a release build never reads it"
+        );
+        assert_eq!(backoff_in(true, Some("1")), Some(Duration::from_millis(1)));
+        assert_eq!(
+            backoff_in(true, Some(" 2500 ")),
             Some(Duration::from_millis(2500))
         );
-        assert_eq!(backoff_of(Some("soon")), None);
-        assert_eq!(backoff_of(None), None);
+        assert_eq!(backoff_in(true, Some("soon")), None);
+        assert_eq!(backoff_in(true, None), None);
     }
 
     #[test]

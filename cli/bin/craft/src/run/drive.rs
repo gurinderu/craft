@@ -213,7 +213,7 @@ async fn rounds<P: Protocol>(
     let name = P::Life::NAME;
     // A resume starts at the widths the run reached (realm @nick/craft, node #889).
     let mut pace = super::paced::load(run, d.round.concurrency, d.round.log);
-    if let Some(base) = d.round.backoff {
+    if let Some(base) = d.round.backoff.or_else(super::paced::backoff_set) {
         pace = pace.backing_off(base);
     }
     for round in 1.. {
