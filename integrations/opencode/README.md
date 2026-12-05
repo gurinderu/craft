@@ -228,9 +228,10 @@ rewritten into the call that does it, the tool again with `run` alone (the revie
 The delegated agents cannot read an MCP store, so a triage's or a review's own memory recall reads nothing
 there and says `memory: not read`, degraded: the session recalls itself and passes the records as
 `prior-decisions`, a JSON list in the `priorDecisions` shape. For the review: Recall with the `memory` skill as usual. If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability — the run's own agents cannot reach it, so always pass `--no-recall`, write what you recalled (possibly an empty list, in the `priorDecisions` shape) to a file and pass `--prior-decisions <file>`; if that recall failed or was cut short, also pass `--recall-degraded=<why>`, quoted as one word, e.g. `'--recall-degraded=iskron_search refused'`. If the backend is not MCP (harness, repo files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass no memory flags.
-The triage takes the same rule in its arguments' names: `recall` "false" beside `prior-decisions`, and
-`recall-degraded` when that recall failed or was cut short.
-Neither has been seen in a real OpenCode session yet.
+The triage and the audit take it with no condition on the store, in their arguments' names: the session always
+recalls itself and passes `recall` "false" beside `prior-decisions`, and `recall-degraded` when that recall
+failed or was cut short; on a resume, `run` alone.
+Neither the triage's nor the audit's run has been seen in a real OpenCode session yet.
 
 ## Model strategy
 

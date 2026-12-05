@@ -73,10 +73,24 @@ test('the extension registers the review, the triage and the audit, each refusin
   assert.ok(tools['craft_triage']?.['parameters'].properties.thinking, "pi's own thinking level")
   assert.ok(tools['craft_audit']?.['parameters'].properties['recall-degraded'])
   for (const name of ['recall', 'recall-degraded']) assert.ok(tools['craft_triage']['parameters'].properties[name], name)
-  assert.match(
-    tools['craft_triage']['description'],
-    /pass `prior-decisions` with `recall` "false", and `recall-degraded` if that recall failed or was cut short/,
-  )
+  for (const name of ['craft_triage', 'craft_audit']) {
+    const d = tools[name]?.['description'] ?? ''
+    assert.match(
+      d,
+      /cannot reach an MCP store, so always recall first in this session, write the records \(possibly `\[\]`, in the `priorDecisions` shape\) to a JSON file and pass `prior-decisions` with `recall` "false", and `recall-degraded` if that recall failed or was cut short\./,
+      name,
+    )
+    assert.doesNotMatch(d, /if the project's memory store is an MCP store|otherwise pass no memory arguments/, name)
+    assert.match(d, /On a resume \(`run`\) pass no memory arguments\./, name)
+  }
+})
+
+test('`recall` "false" is for a new run only, whatever the store', () => {
+  for (const name of ['craft_triage', 'craft_audit']) {
+    const recall = tools[name]?.['parameters'].properties.recall?.description ?? ''
+    assert.match(recall, /always "false" on a new run, beside the records this session recalled; never on a resume \(`run`\)\./, name)
+    assert.doesNotMatch(recall, /\(an MCP memory store\)/, name)
+  }
 })
 
 test("the triage's recall arguments are `craft triage run`'s --no-recall and --recall-degraded=<why>", async () => {
