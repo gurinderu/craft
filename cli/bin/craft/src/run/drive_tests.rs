@@ -687,6 +687,9 @@ mod busy;
 #[path = "declined_drive_tests.rs"]
 mod declined;
 
+#[path = "publish_drive_tests.rs"]
+mod publish;
+
 #[path = "norun_drive_tests.rs"]
 mod norun;
 
