@@ -6,8 +6,8 @@
 //! exponential backoff, or the provider's own hint when it asks longer, capped — jittered; the
 //! refused run is asked again without spending an attempt while its request has free asks left
 //! ([`FREE_ASKS_AGAIN`]), and past them fails as any run does. A run of accepted requests widens
-//! the lane by one, never above the batch's ceiling. Refusals within free asks that keep coming at
-//! one at a time past a bound give up, and the caller stops the run.
+//! the lane by one, never above the batch's ceiling. Refusals that keep coming at one at a time
+//! past a bound give up, and the caller stops the run.
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, Hasher};
@@ -32,13 +32,16 @@ pub const GIVE_UP_WAIT: Duration = Duration::from_mins(10);
 ///
 /// A refusal at the lane's current rate is one that slowed it, or came at one at a time; a refusal
 /// of a run started before the lane last slowed is that slowing's own and always free. Past its
-/// free asks a request's refusal is a failure like any other: it spends an attempt and counts
-/// nothing toward the pace's give-up. A request refused this often at its lane's own rate is most
-/// likely refused for itself — larger than a tokens-per-minute budget, say — and asking it again
-/// for free would hold its model's lane down and, at one at a time, stop the whole run on it.
-/// Three asks are enough for the provider to say "no" three times at the width the lane settled
-/// at; a provider refusing everything still reaches [`GIVE_UP_REFUSALS`] over three requests'
-/// asks (realm @nick/craft, node #889).
+/// free asks a request's refusal is a failure like any other — it spends an attempt — and still a
+/// refusal to the pace: its lane is held for the backoff before the next start, and at one at a
+/// time it counts toward [`GIVE_UP_REFUSALS`]. A request refused this often at its lane's own rate
+/// is most likely refused for itself — larger than a tokens-per-minute budget, say — and asking it
+/// again for free would hold its model's lane down. Among requests the provider takes it cannot
+/// stop the run, since each accepted one ends the refusals in a row; alone at a run's tail it
+/// makes three free refusals, one past them and one per later attempt (three attempts in all:
+/// six), short of the bound, and fails as a task; two or more refused for everything at the tail
+/// reach the bound and stop the run with the rate's resumable cause (realm @nick/craft, node
+/// #889).
 pub const FREE_ASKS_AGAIN: u32 = 3;
 /// How many windows of accepted requests widen a lane to the width it was last refused at.
 const PROBE_WINDOWS: usize = 4;

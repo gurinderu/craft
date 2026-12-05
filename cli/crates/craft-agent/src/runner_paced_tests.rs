@@ -144,6 +144,10 @@ fn reqs(n: usize) -> Vec<AgentRequest> {
     (0..n).map(|i| req(format!("r{i}"), None)).collect()
 }
 
+fn reqs_named(labels: &[&str]) -> Vec<AgentRequest> {
+    labels.iter().map(|l| req((*l).to_owned(), None)).collect()
+}
+
 fn none(_: u64) -> u64 {
     0
 }
@@ -455,10 +459,10 @@ async fn an_ordinary_failure_does_not_widen_the_lane() {
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_failure_does_not_end_the_refusals_in_a_row() {
     // The first request is refused within its three free asks and once past them (that refusal
-    // its failure, counting nothing), the second three times and then fails; the third's second
+    // its failure, counted all the same), the second three times and then fails; the third's
     // refusal is the eighth counted at one.
     let mut script = vec!["refuse"; 7];
-    script.extend(["fail", "refuse", "refuse"]);
+    script.extend(["fail", "refuse"]);
     let provider = scripted(&script);
     let (batch, _) = paced(&provider, reqs(3), &mut pace(1), std::future::pending()).await;
     let out = complete(batch);
@@ -537,22 +541,119 @@ async fn throttling_from_any_width_down_to_the_provider_s_spends_no_attempt() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn refusals_past_free_asks_fail_their_tasks_and_never_stop_the_run() {
-    // Two requests refused whatever comes: their refusals within free asks are six at most, short
-    // of the pace's bound, and past them each fails as a task.
+/// A provider refusing `refused` whatever comes, no wait asked, and taking the rest.
+fn refusing(refused: Vec<&'static str>) -> Arc<Provider> {
     let mut provider = Provider::capped(99);
-    provider.refused = vec!["bad", "worse"];
+    provider.refused = refused;
     provider.hint = Some(0);
-    let provider = Arc::new(provider);
-    let requests = vec![req("bad".into(), None), req("worse".into(), None)];
-    let (batch, _) = paced(&provider, requests, &mut pace(1), std::future::pending()).await;
+    Arc::new(provider)
+}
+
+/// When `provider` was asked `label`'s requests, in order.
+fn asked_at(provider: &Provider, label: &str) -> Vec<Instant> {
+    let asked = provider.asked.lock().unwrap();
+    asked
+        .iter()
+        .filter(|(l, _)| l == label)
+        .map(|(_, at)| *at)
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_past_free_asks_still_holds_the_lane_before_the_next_start() {
+    let provider = refusing(vec!["bad"]);
+    let mut pace = pace(1);
+    let (batch, _) = paced(
+        &provider,
+        reqs_named(&["bad"]),
+        &mut pace,
+        std::future::pending(),
+    )
+    .await;
+    assert!(matches!(&complete(batch)[0], Err(AgentError::Quit { .. })));
+    // Its next attempt, in the run's next batch, waits out the backoff of that last refusal: the
+    // fourth in a row, a wait of eight seconds unjittered.
+    let (batch, _) = paced(
+        &provider,
+        reqs_named(&["bad"]),
+        &mut pace,
+        std::future::pending(),
+    )
+    .await;
+    assert!(matches!(&complete(batch)[0], Err(AgentError::Quit { .. })));
+    let at = asked_at(&provider, "bad");
+    let free = usize::try_from(crate::pace::FREE_ASKS_AGAIN).unwrap();
+    assert_eq!(at.len(), free + 2);
+    let gap = at[free + 1] - at[free];
+    assert!(gap >= Duration::from_secs(8), "{gap:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_request_refused_for_itself_alone_at_the_tail_fails_in_every_attempt() {
+    // Three attempts, each a batch of the run: three free refusals and one past them, then one
+    // per later attempt — six counted, short of the bound.
+    let provider = refusing(vec!["bad"]);
+    let mut pace = pace(1);
+    for attempt in 1..=3 {
+        let (batch, _) = paced(
+            &provider,
+            reqs_named(&["bad"]),
+            &mut pace,
+            std::future::pending(),
+        )
+        .await;
+        let out = complete(batch);
+        assert!(
+            matches!(&out[0], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
+            "attempt {attempt}: {out:?}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_requests_refused_for_everything_at_the_tail_stop_the_run_for_the_rate() {
+    // Four refusals of each — three free and one past them — are the eight in a row of the bound.
+    let provider = refusing(vec!["bad", "worse"]);
+    let (batch, _) = paced(
+        &provider,
+        reqs_named(&["bad", "worse"]),
+        &mut pace(1),
+        std::future::pending(),
+    )
+    .await;
     let out = complete(batch);
     assert!(
-        out.iter()
-            .all(|o| matches!(o, Err(AgentError::Quit { stderr, .. }) if stderr.contains("429"))),
+        matches!(&out[0], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
         "{out:?}"
     );
+    assert!(
+        matches!(&out[1], Err(AgentError::RateRefused(said)) if said.contains("429")),
+        "{out:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_past_free_asks_with_others_in_flight_fails_it_alone() {
+    // The refused request's model is its own; the others, each an hour's work, are still in
+    // flight when it fails past its free asks: they answer, and nothing stops.
+    let mut provider = Provider::models(&[("busy", 99)]);
+    provider.refused = vec!["bad"];
+    provider.hint = Some(0);
+    provider.work = Duration::from_secs(3600);
+    let provider = Arc::new(provider);
+    let mut requests: Vec<AgentRequest> =
+        (0..3).map(|i| req(format!("b{i}"), Some("busy"))).collect();
+    requests.push(req("bad".into(), Some("refused")));
+    let (batch, _) = paced(&provider, requests, &mut pace(4), std::future::pending()).await;
+    let out = complete(batch);
+    assert!(out[..3].iter().all(Result::is_ok), "{out:?}");
+    assert!(
+        matches!(&out[3], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
+        "{out:?}"
+    );
+    let at = asked_at(&provider, "bad");
+    let busy_done = asked_at(&provider, "b0")[0] + Duration::from_secs(3600);
+    assert!(at.iter().all(|t| *t < busy_done), "{at:?}");
 }
 
 #[tokio::test(start_paused = true)]
