@@ -473,3 +473,43 @@ fn unit_mode_weighs_a_move_by_its_edit() {
     let batches = units.slices("rust").len();
     assert!(batches <= 1, "{batches} batches: {units:?}");
 }
+
+/// A path git quotes in a plain numstat — non-ASCII, a `"`, a `\`, a space — weighs its own edit in
+/// unit mode, not the fallback for a file the count missed (realm @nick/craft, node #829): seven
+/// such files of 150 lines in each crate are 2100 lines, two batches, where the fallback would
+/// weigh 840 and pack both crates into one.
+#[test]
+fn unit_mode_weighs_a_quoted_path_by_its_edit() {
+    let dir = workspace(7, 1);
+    let d = dir.path();
+    git(d, &["config", "core.quotePath", "true"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    // 150 lines a file, none a public signature, so only the change's lines weigh.
+    let text: String = (0..150).map(|i| format!("// line {i}\n")).collect();
+    let named = |c: &str, i: usize| match c {
+        "a" => format!("crates/a/src/ünï{i}.rs"),
+        _ if i.is_multiple_of(2) => format!("crates/b/src/say \"hi\" {i}.rs"),
+        _ => format!("crates/b/src/back\\slash {i}.rs"),
+    };
+    for c in ["a", "b"] {
+        for i in 0..7 {
+            std::fs::write(d.join(named(c, i)), &text).unwrap();
+        }
+    }
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "feat: quoted names"]);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&unit_opts(d, out.path())).unwrap();
+    let units = craft_review::state::load(&out.path().join("run"))
+        .unwrap()
+        .units;
+    let slices = units.slices("rust");
+    let keys: Vec<&str> = slices.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(keys, ["unit:crates/a", "unit:crates/b"], "{units:?}");
+    for (s, c) in slices.iter().zip(["a", "b"]) {
+        for i in 0..7 {
+            let f = named(c, i);
+            assert!(s.files.contains(&f), "{f} in {}: {:?}", s.key, s.files);
+        }
+    }
+}
