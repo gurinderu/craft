@@ -10,6 +10,15 @@ fn row(ts: &str, verdict: &str) -> Row {
     Row {
         ts: ts.to_owned(),
         verdict: verdict.to_owned(),
+        ..Row::default()
+    }
+}
+
+fn release(ts: &str, verdict: &str, pr: Option<u64>) -> Row {
+    Row {
+        release: true,
+        pr,
+        ..row(ts, verdict)
     }
 }
 
@@ -174,4 +183,90 @@ fn the_index_read_keeps_this_repositorys_own_reviews_after_its_retro_in_time_ord
         "after its own retro, the run filed with it and a rust-audit slice aside, oldest first"
     );
     assert_eq!(since.last_retro.as_deref(), Some("2026-11-01T10-00-00Z"));
+}
+
+#[test]
+fn a_finished_release_review_calls_for_a_retro_alone_and_an_unfinished_one_does_not() {
+    let today = day("2026-11-02");
+    let since = |runs| Since {
+        runs,
+        last_retro: None,
+    };
+    let finished = vec![
+        row("2026-11-01T09-00-00Z", "Warning"),
+        release("2026-11-01T10-00-00Z", "Approve", Some(41)),
+    ];
+    assert_eq!(
+        decide(&since(finished), today),
+        Some(Why::Release(Some(41)))
+    );
+    let blocked = vec![release("2026-11-01T10-00-00Z", "Block", None)];
+    assert_eq!(
+        decide(&since(blocked), today),
+        Some(Why::Release(None)),
+        "a Block is a finished review"
+    );
+    for verdict in ["INCOMPLETE", ""] {
+        let unfinished = vec![release("2026-11-01T10-00-00Z", verdict, Some(41))];
+        assert_eq!(decide(&since(unfinished), today), None, "{verdict:?}");
+    }
+    let ordinary = vec![Row {
+        pr: Some(7),
+        ..row("2026-11-01T10-00-00Z", "Approve")
+    }];
+    assert_eq!(
+        decide(&since(ordinary), today),
+        None,
+        "a PR alone is no release"
+    );
+    let mut twenty = runs(20, "Warning");
+    twenty[3] = release("2026-11-01T10-03-00Z", "Warning", Some(9));
+    assert_eq!(
+        decide(&since(twenty), today),
+        Some(Why::Release(Some(9))),
+        "the release named before the count"
+    );
+}
+
+#[test]
+fn the_index_read_takes_the_mark_and_pr_and_reads_old_lines_as_before() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("runs");
+    let mut marked = review("2026-11-01T11-00-00Z", KEY, V);
+    marked["pr"] = serde_json::json!(41);
+    marked["release"] = serde_json::json!(true);
+    let mut odd = review("2026-11-01T12-00-00Z", KEY, V);
+    odd["pr"] = serde_json::json!("41");
+    odd["release"] = serde_json::json!("true");
+    index(
+        &store,
+        &[review("2026-11-01T10-00-00Z", KEY, V), marked, odd],
+    );
+    let since = read(&store, KEY, V);
+    let got: Vec<(bool, Option<u64>)> = since.runs.iter().map(|r| (r.release, r.pr)).collect();
+    assert_eq!(got, [(false, None), (true, Some(41)), (false, None)]);
+}
+
+#[test]
+fn the_offer_names_a_finished_release_review() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join(".craft").join("runs");
+    let mut marked = review("2026-11-01T11-00-00Z", KEY, V);
+    marked["pr"] = serde_json::json!(41);
+    marked["release"] = serde_json::json!(true);
+    index(&store, &[marked]);
+    let said = offer(&ctx(home.path(), "2026-11-02T08:00:00Z", &[]), KEY, V).unwrap();
+    assert!(
+        said.starts_with(
+            "craft: 1 review run(s) of craft 0.9.0 in this repository since the first of them, a release's review (PR #41) among them."
+        ),
+        "{said}"
+    );
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join(".craft").join("runs");
+    index(&store, &[review("2026-11-01T11-00-00Z", KEY, V)]);
+    assert_eq!(
+        offer(&ctx(home.path(), "2026-11-02T08:00:00Z", &[]), KEY, V),
+        None
+    );
 }
