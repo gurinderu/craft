@@ -83,6 +83,20 @@ pub fn id_of(f: &Finding) -> JsString {
     JsString::join(&parts, "::")
 }
 
+/// A gathered finding's id: its [`id_of`], and for a finding of a review thread `::<thread_id>`
+/// on it, so two threads at one site under one title are two findings and a thread's id does
+/// not hang on what else the batch holds; a finding without a thread keeps its plain id
+/// (realm @nick/craft, node #887).
+#[must_use]
+pub fn stable_id(f: &Finding) -> JsString {
+    let id = id_of(f);
+    let thread = f.0.text_units("thread_id");
+    if thread.is_empty() {
+        return id;
+    }
+    JsString::join(&[id, thread], "::")
+}
+
 /// A severity's rank, Critical first, compared without case; an unknown one last.
 #[must_use]
 pub fn severity_rank(s: &str) -> usize {

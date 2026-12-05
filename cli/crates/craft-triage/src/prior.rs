@@ -45,5 +45,25 @@ pub fn settled_prior<'a>(prior: &'a BTreeMap<JsString, Row>, id: &JsString) -> O
     Some(p)
 }
 
+/// The settled row a finding under `id` carries: its own; else, for a thread's finding whose
+/// plain id `base` no other finding of the batch shares (`sole`), the row a ledger written
+/// before thread ids were in the id keeps under `base` — never one old verdict onto two threads
+/// (realm @nick/craft, node #887).
+#[must_use]
+pub fn carried_prior<'a>(
+    prior: &'a BTreeMap<JsString, Row>,
+    id: &JsString,
+    base: &JsString,
+    sole: bool,
+) -> Option<&'a Row> {
+    settled_prior(prior, id).or_else(|| {
+        if sole && id != base {
+            settled_prior(prior, base)
+        } else {
+            None
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests;

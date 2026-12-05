@@ -11,6 +11,10 @@ mod plan;
 mod sift;
 mod validate;
 
+#[cfg(test)]
+#[path = "run/threads_tests.rs"]
+mod threads_tests;
+
 use craft_review::memory::{PriorDecision, Scope};
 use craft_step::Model;
 use craft_store::js::Js;

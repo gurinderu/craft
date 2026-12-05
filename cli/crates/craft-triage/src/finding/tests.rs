@@ -74,6 +74,55 @@ fn the_id_is_source_location_title_with_no_loc_for_none() {
     assert_eq!(id_of(&Finding(Obj::new())), "undefined::no-loc::undefined");
 }
 
+fn threaded(location: &str, title: &str, thread: &str) -> Finding {
+    Finding(
+        at("github-pr", location, title)
+            .0
+            .with("thread_id", Js::str(thread)),
+    )
+}
+
+#[test]
+fn a_thread_findings_id_is_its_plain_id_and_its_thread_whatever_the_batch() {
+    assert_eq!(
+        stable_id(&threaded("src/a.rs:1", "t", "T1")),
+        "github-pr::src/a.rs:1::t::T1"
+    );
+    assert_eq!(
+        stable_id(&threaded("", "t", "T2")),
+        "github-pr::no-loc::t::T2"
+    );
+}
+
+#[test]
+fn a_finding_without_a_thread_keeps_its_plain_id() {
+    for f in [
+        threaded("src/a.rs:1", "t", ""),
+        at("review", "src/a.rs:1", "t"),
+        Finding(Obj::new()),
+    ] {
+        assert_eq!(stable_id(&f), id_of(&f));
+    }
+}
+
+/// The PR gatherer's prompt: one finding per open thread, its node id, never one per comment.
+#[test]
+fn the_pr_gatherer_reads_open_threads_and_gives_each_its_node_id() {
+    let prompt = content("prompts/triage-gather-pr.md");
+    for said in [
+        "reviewThreads(first:100, after:$endCursor)",
+        "pageInfo { hasNextPage endCursor }",
+        "isResolved",
+        "isOutdated",
+        "comments(first:1)",
+        "thread_id = the thread's node `id`",
+        "a reply is never a finding of its own",
+    ] {
+        assert!(prompt.contains(said), "{said}");
+    }
+    assert!(!prompt.contains("/comments --paginate"), "{prompt}");
+}
+
 #[test]
 fn a_location_names_its_file_and_line() {
     let parts = |s: &str| location_parts(s);

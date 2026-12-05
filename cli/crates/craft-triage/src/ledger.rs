@@ -78,16 +78,17 @@ impl Row {
         Ok(Self(o.clone()))
     }
 
-    /// A prior ledger's settled row carried: no agent, so no fresh premise check.
+    /// A prior ledger's settled row carried onto the finding under `id`: no agent, so no fresh
+    /// premise check.
     #[must_use]
-    pub fn carried(prior: &Self) -> Self {
+    pub fn carried(prior: &Self, id: &JsString) -> Self {
         let reason = field::cat(&[
             "carried from prior run: ".into(),
             field::js_text(&prior.0, "reason"),
         ]);
         Self(
             Obj::new()
-                .with("stable_id", Js::Str(prior.id()))
+                .with("stable_id", Js::Str(id.clone()))
                 .with("verdict", Js::Str(field::js_text(&prior.0, "verdict")))
                 .with("reason", Js::Str(reason))
                 .with("fix_pointer", Js::str(""))
