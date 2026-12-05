@@ -39,6 +39,15 @@ the run notes it. Every run says on stderr which root it uses. The line a run pr
 report (an audit's `finished.json` too) — names the command that last ran it, with the flags that shaped how its tasks ran
 (`--models`, `--thinking`, `--host-bin`, `--concurrency`), so it works copied as it is.
 
+`--concurrency` is a ceiling, not a promise. When the provider refuses a task for its request rate (a 429, "too
+many requests", a rate limit), the run halves the tasks it keeps in flight for that model, never below one, and holds
+the next one back — as long as the provider asked, up to two minutes, else a backoff from one second to a minute, with
+some jitter — then asks the refused task again; the refusal does not count as a failed attempt. Tasks already running
+are left to finish. After a run of tasks the provider accepts, it adds one back, never above `--concurrency`. Each
+change is one progress line (`⏬`, `⏳`, `⏫`). The width reached is kept in the run, so a continuation starts there. A
+provider that keeps refusing one task at a time — eight times in a row, or ten minutes of waiting — stops the run
+INCOMPLETE with that cause, to continue later. An account's usage limit still stops the run at once.
+
 ### Claude Code
 
 ```
