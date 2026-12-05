@@ -22,6 +22,9 @@
         "$ref": "finding-item.schema.json"
       }
     },
+    "setAside": {
+      "$ref": "set-aside.schema.json"
+    },
     "questions": {
       "type": "array",
       "items": {

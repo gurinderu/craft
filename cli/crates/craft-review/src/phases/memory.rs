@@ -23,6 +23,10 @@ pub(super) fn before_verify(run: &mut RunState) {
         .before_verify(&repo, findings, &run.chain, &run.diff.files);
     run.findings = before.kept;
     run.notes.extend(before.notes);
+    // What the lenses set aside on a record's checked ground (realm @nick/craft, node #874).
+    let slot = &run.context.memory;
+    let notes = run.memory.lens_set_aside(&repo, &mut run.findings, slot);
+    run.notes.extend(notes);
 }
 
 /// Once verification settled: a lens finding repeating a live prior is absorbed into it, then the

@@ -7,7 +7,7 @@ use crate::plan::Plan;
 use crate::profile::Profile;
 use crate::prompts::{LensIn, PromptContext};
 
-fn plan() -> Plan {
+pub(super) fn plan() -> Plan {
     Plan {
         size_bucket: "small".into(),
         lenses: Vec::new(),
