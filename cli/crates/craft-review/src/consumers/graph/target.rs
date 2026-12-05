@@ -15,7 +15,7 @@ use crate::consumers::cbm::Index;
 /// # Errors
 /// When the repository's shared git directory cannot be read.
 pub fn own(top: &Path) -> Result<String, GraphError> {
-    let common = crate::git::common_dir(top).map_err(|e| GraphError::Profile(e.to_string()))?;
+    let common = crate::git::common_dir(top).map_err(|e| GraphError::NoGitDir(e.to_string()))?;
     Ok(format!(
         "craft-review-{}",
         crate::project::project_id(&common)
