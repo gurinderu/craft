@@ -147,6 +147,22 @@ test("the review runs the binary with the opencode backend on the caller's model
   assert.deepEqual(answer, { title: 'craft review: Approve', output: '## Verdict\n\n✅ Approve' })
 })
 
+test('a review whose run another process held is titled busy, not INCOMPLETE, its verdict block said as it is', async () => {
+  fakeBinary()
+  const bin = process.env['CRAFT_BIN']
+  assert.ok(bin)
+  const result = JSON.stringify({ type: 'result', verdict: null, report: null, run: '/r', findings: 0, exit_code: 75 })
+  writeExecutable(
+    bin,
+    `#!/bin/sh\nif [ "$1" = init ]; then printf '{"exists":true}\\n'; exit 0; fi\necho '${result}' >&2\nprintf '## Verdict\\n\\n⚠️ INCOMPLETE — review could not resume: another process holds the run in /r\\n'\nexit 75\n`,
+  )
+  const review = TOOLS.find(t => t.name === 'review')
+  const answer = await review?.run(fakeHost(), { args: '--run /r' }, {})
+  assert.ok(typeof answer === 'object')
+  assert.equal(answer.title, 'craft review: busy')
+  assert.match(answer.output, /^## Verdict\n\n⚠️ INCOMPLETE — review could not resume: another process holds the run in \/r$/)
+})
+
 test("the session's recalled records reach the binary as --prior-decisions, its own recall off with --no-recall", async () => {
   const argv = fakeBinary()
   const review = TOOLS.find(t => t.name === 'review')

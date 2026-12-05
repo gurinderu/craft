@@ -415,7 +415,7 @@ test('a run another process held is answered and titled busy, never finished, fo
     assert.equal(endOf(got, kind), 'busy', kind)
     assert.equal(
       answerText(got, kind),
-      `⚠️ BUSY — another process holds this ${kind}'s run: \`craft ${kind} run\` exited 75 and took nothing of it; try again once that process lets it go.\n\n${held}`,
+      `⚠️ BUSY — another process holds this ${kind}'s run: \`craft ${kind} run\` exited 75 because its step could not take the run; try again once that process lets it go.\n\n${held}`,
       kind,
     )
   }
@@ -430,4 +430,5 @@ test('a run another process held is answered and titled busy, never finished, fo
     onTask: () => Promise.resolve(''),
   })
   assert.equal(answerText(review), verdict)
+  assert.equal(summaryOf(review).verdict, 'busy', 'titled busy, not INCOMPLETE')
 })

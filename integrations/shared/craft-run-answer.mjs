@@ -20,7 +20,9 @@ function findingLines(answer) {
 /** The verdict, the report, the run and the findings of an ended run. @param {Outcome} o @returns {Summary} */
 export function summaryOf(o) {
   const text = (/** @type {string} */ k) => (typeof o.result?.[k] === 'string' && o.result[k] ? o.result[k] : null)
-  return { verdict: text('verdict') ?? 'INCOMPLETE', report: text('report'), run: text('run'), findings: findingLines(o.answer) }
+  // A run another process held ended on no verdict of its own: it is busy, to be tried again (exit 75).
+  const verdict = o.code === BUSY_EXIT ? 'busy' : (text('verdict') ?? 'INCOMPLETE')
+  return { verdict, report: text('report'), run: text('run'), findings: findingLines(o.answer) }
 }
 
 /**
@@ -37,7 +39,7 @@ export function answerText(o, kind = 'review') {
   if (kind === 'review') return answer || `## Verdict\n\n${none}`
   if (!answer) return `⚠️ ${none}`
   if (o.code === BUSY_EXIT)
-    return `⚠️ BUSY — another process holds this ${kind}'s run: \`craft ${kind} run\` exited ${BUSY_EXIT} and took nothing of it; try again once that process lets it go.\n\n${answer}`
+    return `⚠️ BUSY — another process holds this ${kind}'s run: \`craft ${kind} run\` exited ${BUSY_EXIT} because its step could not take the run; try again once that process lets it go.\n\n${answer}`
   return o.code === 0 ? answer : `⚠️ INCOMPLETE — \`craft ${kind} run\` exited ${o.code}: this ${kind} did not finish.\n\n${answer}`
 }
 

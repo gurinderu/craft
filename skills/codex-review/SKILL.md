@@ -34,8 +34,8 @@ It exits 1 when the review's work was cut short (`INCOMPLETE`, `Warning (INCOMPL
 is still its answer, with its `## Verdict` block: relay it, and its `## What the agents said` section when there is one — the errors the
 review agents died on (a model the account does not support, for one, is fixed with `--models`). A run with nothing to review — `INCOMPLETE (empty diff)` or
 `INCOMPLETE (no language profile)` — exits 0. It exits 2 when it refused its arguments and ran
-nothing; the `## Verdict` block says why. It exits 75 when another process held the run, so nothing
-of it was taken: its `## Verdict` block says so; run the same command again once that process is
+nothing; the `## Verdict` block says why. It exits 75 when another process held the run, so its step
+did not run: its `## Verdict` block says so; run the same command again once that process is
 done.
 
 This route is new and not yet observed running in a real Codex session. If the command cannot

@@ -202,7 +202,9 @@ test('an audit or a triage whose run another process held is titled busy and tol
   const audit = await tools['craft_audit']?.['execute']('id', { run: '/r' }, undefined, undefined, CTX)
   assert.equal(audit.details.end, 'busy')
   assert.ok(
-    audit.content[0].text.startsWith("⚠️ BUSY — another process holds this audit's run: `craft audit run` exited 75 and took nothing of it; try again"),
+    audit.content[0].text.startsWith(
+      "⚠️ BUSY — another process holds this audit's run: `craft audit run` exited 75 because its step could not take the run; try again",
+    ),
     audit.content[0].text,
   )
   assert.equal(tools['craft_audit']?.['renderResult'](audit, { isPartial: false, expanded: false }, THEME).text.split('\n')[0], '<warning>*craft audit: busy*')

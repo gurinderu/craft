@@ -128,7 +128,9 @@ test('an audit whose run another process held is titled busy and told to try aga
   assert.ok(typeof answer === 'object')
   assert.equal(answer.title, 'craft audit: busy')
   assert.ok(
-    answer.output.startsWith("⚠️ BUSY — another process holds this audit's run: `craft audit run` exited 75 and took nothing of it; try again"),
+    answer.output.startsWith(
+      "⚠️ BUSY — another process holds this audit's run: `craft audit run` exited 75 because its step could not take the run; try again",
+    ),
     answer.output,
   )
 })
