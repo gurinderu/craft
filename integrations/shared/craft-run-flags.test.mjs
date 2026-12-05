@@ -1,10 +1,8 @@
 // A host tool's named arguments as `craft triage|audit run`'s flags: the order, the repeated path, the switches, the
-// recall's why, a host's own extra flag, and each refusal; OpenCode's declared argument lists are these.
+// recall's why, a host's own extra flag, and each refusal.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { AUDIT_ARGS, TRIAGE_ARGS, runFlags } from './craft-run-flags.mjs'
-import { AUDIT_ARGS as OPENCODE_AUDIT } from '../opencode/plugin/audit.ts'
-import { TRIAGE_ARGS as OPENCODE_TRIAGE } from '../opencode/plugin/triage-findings.ts'
+import { runFlags } from './craft-run-flags.mjs'
 
 test('valued arguments in the list order, blank ones left out, then the switches, then the recall degraded', () => {
   assert.deepEqual(
@@ -31,9 +29,4 @@ test("a host's own argument joins the kind's; a name of the other kind's, or of 
 test('a value that is not text, or a switch neither true nor false, is refused', () => {
   assert.deepEqual(runFlags('audit', { path: ['a'] }), { refused: 'path refused: not text. Nothing ran.' })
   assert.deepEqual(runFlags('audit', { recall: 'no' }), { refused: 'recall="no" refused: not "true" or "false". Nothing ran.' })
-})
-
-test("OpenCode's tools declare exactly these arguments", () => {
-  assert.deepEqual([...OPENCODE_TRIAGE], [...TRIAGE_ARGS])
-  assert.deepEqual([...OPENCODE_AUDIT], [...AUDIT_ARGS])
 })

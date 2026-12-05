@@ -54,12 +54,14 @@ const listed = parts => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -
  */
 function toolCall(host, kind, dir, flags, line) {
   const tool = TOOLS[host][kind]
+  /** @type {[string, string][]} */
+  const named = [['run', dir], ...flags]
   if (kind === 'review') {
-    const args = [['run', dir], ...flags].map(([name, value]) => `--${name} ${argWord(value)}`).join(' ')
+    const args = named.map(([name, value]) => `--${name} ${argWord(value)}`).join(' ')
     return `the \`${tool}\` tool again with \`args\` set to \`${args}\``
   }
   if (flags.some(([name]) => !TAKEN[host].includes(name))) return line
-  const set = [['run', dir], ...flags].map(([name, value]) => `\`${name}\` set to \`${value}\``)
+  const set = named.map(([name, value]) => `\`${name}\` set to \`${value}\``)
   return `the \`${tool}\` tool again with ${listed(set)}${flags.length ? '' : ' alone'}`
 }
 
