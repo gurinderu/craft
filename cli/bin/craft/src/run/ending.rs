@@ -183,9 +183,11 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             }
             stopped(&why, r, run)
         }
-        // Its stop was filed by the recovery, what did not land noted: said as any stop is.
-        Ending::Recovered(why, ..) => stopped(&why, r, run),
-        Ending::NoRun(why) | Ending::Declined(why, _) => stopped(&why, r, run),
+        // A stop the recovery filed (what did not land noted), or none to file — no run, a resume
+        // refused outright —: said as any stop is.
+        Ending::Recovered(why, ..) | Ending::NoRun(why) | Ending::Declined(why, _) => {
+            stopped(&why, r, run)
+        }
     }
 }
 
