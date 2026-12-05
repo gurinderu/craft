@@ -108,3 +108,67 @@ fn files_apart_only_in_an_unpaired_surrogate_are_two_sites() {
     assert!(!repeats_finding(&a, &b));
     assert!(repeats_finding(&a, &at(" \\ud800.rs:12")));
 }
+
+// The Codex route (`codex-triage`) relies on today's repeat check: two review threads at one site whose titles share
+// most words fold into one finding, judged there, the other left a repeat row the session answers too. This pins that
+// behaviour as it stands; keeping two threads apart is deferred (realm @nick/craft, #887).
+
+#[test]
+fn two_threads_at_one_site_with_near_titles_fold_into_one_and_leave_a_repeat_row() {
+    let a = sifted(
+        "Medium",
+        "off by one (thread …aaa111)",
+        "src/a.rs:4",
+        "PRRT_aaa111",
+    );
+    let b = sifted(
+        "Medium",
+        "off by one (thread …bbb222)",
+        "src/a.rs:4",
+        "PRRT_bbb222",
+    );
+    assert_ne!(a.stable_id, b.stable_id);
+    let c = collapse_repeats(vec![a.clone(), b.clone()]);
+    assert_eq!(c.kept, std::slice::from_ref(&a));
+    let rows: Vec<Js> = c
+        .repeated
+        .iter()
+        .map(|r| Js::from(repeat_entry(r)))
+        .collect();
+    assert_eq!(rows.len(), 1);
+    let row = rows[0].as_obj().unwrap();
+    assert_eq!(row.text_units("stable_id"), b.stable_id);
+    assert_eq!(row.get("sifted"), Some(&Js::Bool(true)));
+    assert_eq!(row.text_units("repeat_of"), a.stable_id);
+    // Two suggestion-only threads, both titled by the fallback, fold too with real thread-id tails.
+    let s = |tail: &str, id: &str| {
+        sifted(
+            "Low",
+            &format!("review thread (thread …{tail})"),
+            "src/a.rs:4",
+            id,
+        )
+    };
+    assert!(repeats_finding(
+        &s("6_xGph", "PRRT_kwDODKw3uc6_xGph"),
+        &s("6_5GTL", "PRRT_kwDODKw3uc6_5GTL")
+    ));
+}
+
+#[test]
+fn a_thread_and_a_finding_without_one_at_one_site_fold_by_their_words() {
+    let thread = sifted(
+        "Low",
+        "off by one (thread …aaa111)",
+        "src/a.rs:4",
+        "PRRT_aaa111",
+    );
+    let bare = sifted("High", "off by one", "src/a.rs:5", "");
+    assert!(repeats_finding(&thread, &bare));
+    let c = collapse_repeats(vec![thread.clone(), bare.clone()]);
+    assert_eq!(c.kept, std::slice::from_ref(&bare));
+    assert_eq!(
+        (&c.repeated[0].finding, &c.repeated[0].of),
+        (&thread, &bare.stable_id)
+    );
+}
