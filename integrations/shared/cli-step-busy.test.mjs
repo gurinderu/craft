@@ -15,8 +15,10 @@ const PARITY = JSON.parse(readFileSync(new URL('../../content/parity/busy-refusa
 
 /** @param {unknown} value @param {number} [exitCode] */
 const ran = (value, exitCode = 0) => ({ exitCode, stderr: '', stdout: typeof value === 'string' ? value : JSON.stringify(value) })
-/** The busy line, as the binary prints it, for the run in `run`. @param {string} run */
-const busy = run => ran({ busy: { ...PARITY.printed.busy, run } }, PARITY.exit)
+/** The run the busy line names, apart from the driver's run directory, so the answer is seen to take it from the line. */
+const HELD = '/held/run'
+/** The busy line, as the binary prints it, naming the run another process holds. */
+const busy = () => ran({ busy: { ...PARITY.printed.busy, run: HELD } }, PARITY.exit)
 
 test('the busy line the binary prints is read, and no other outcome is', () => {
   assert.deepEqual(busyOf(ran(PARITY.printed, PARITY.exit)), PARITY.printed.busy)
@@ -60,11 +62,21 @@ const answers = ({ prompt }) => {
   return 'done'
 }
 
-/** The busy answer: the run another process holds, and to try again. @param {string} report @param {string} run */
-function busyAnswered(report, run) {
-  for (const said of [`could not take its step: another process holds the run in ${run} (`, 'nothing was taken, filed or marked — try again'])
+/**
+ * The busy answer: the run the line names, the lock's reason, to try again, and how to resume the driver's own run.
+ * @param {string} report @param {string} hint  the driver's resume hint
+ */
+function busyAnswered(report, hint) {
+  for (const said of [
+    `could not take its step: another process holds the run in ${HELD} (${PARITY.printed.busy.why}); nothing was taken, filed or marked — try again once that process lets the run go. ${hint}`,
+  ])
     assert.ok(report.includes(said), `${said}\n${report}`)
 }
+/** The review's resume hint for `run`. @param {string} run */
+const reviewHint = run =>
+  `To resume it once agents can answer again: the Workflow \`craft:review run=${run}\`, or the binary \`craft review submit --run '${run}' --resume\`.`
+/** A step kind's resume hint for `run` under `engine`. @param {string} engine @param {string} run */
+const stepHint = (engine, run) => `To resume it once agents can answer again: the Workflow \`craft:${engine} run=${run}\` alone.`
 
 /** No recovery ran and nothing was filed. @param {{ calls: Array<{ label: string }> }} run */
 function untouched(run) {
@@ -80,21 +92,21 @@ test('the review: a round whose submit another process held the run from is answ
       'step:locate': ran('root=/opt/plugin\n'),
       'step:start': ran({ run, done: false, phase: 'lenses', tasks: [taskOf('lens:a', run)] }),
       lens: answers,
-      'step:submit:1': busy(run),
+      'step:submit:1': busy(),
     },
   })
   untouched(got)
-  busyAnswered(got.report, run)
+  busyAnswered(got.report, reviewHint(run))
 })
 
 test('the review: a resume another process held the run from is answered busy, never recovered', async () => {
   const run = `${DIR}/run-r`
   const got = await runEngine('review', {
     args: { craftBin: '/opt/craft', run },
-    script: { 'step:locate': ran('root=/opt/plugin\n'), 'step:resume': busy(run) },
+    script: { 'step:locate': ran('root=/opt/plugin\n'), 'step:resume': busy() },
   })
   untouched(got)
-  busyAnswered(got.report, run)
+  busyAnswered(got.report, reviewHint(run))
 })
 
 test('the triage: a round whose submit another process held the run from is answered busy, never recovered', async () => {
@@ -105,37 +117,42 @@ test('the triage: a round whose submit another process held the run from is answ
       'step:resolve': ran('root=/p/craft\nbin=/b/craft\n'),
       'step:start': ran({ run, done: false, phase: 'gather', tasks: [taskOf('plan', run)] }),
       plan: answers,
-      'step:submit:1': busy(run),
+      'step:submit:1': busy(),
     },
   })
   untouched(got)
-  busyAnswered(got.report, run)
+  busyAnswered(got.report, stepHint('triage-findings', run))
 })
 
 test('the triage: a resume another process held the run from is answered busy, never recovered', async () => {
   const run = `${DIR}/run-t`
-  const got = await runEngine('triage-findings', { args: { run }, script: { 'step:resolve': ran('root=/p/craft\nbin=/b/craft\n'), 'step:resume': busy(run) } })
+  const got = await runEngine('triage-findings', { args: { run }, script: { 'step:resolve': ran('root=/p/craft\nbin=/b/craft\n'), 'step:resume': busy() } })
   untouched(got)
-  busyAnswered(got.report, run)
+  busyAnswered(got.report, stepHint('triage-findings', run))
 })
 
 test('the audit: a round whose submit another process held the run from is answered busy, never recovered', async () => {
   const run = `${DIR}/run-a`
   const got = await runEngine('audit', {
     args: {},
-    script: { 'step:resolve': RESOLVED, 'step:start': pending(run, [lens(run)]), [LENS_LABEL]: writes({ findings: [] }), 'step:submit:1': busy(run) },
+    script: { 'step:resolve': RESOLVED, 'step:start': pending(run, [lens(run)]), [LENS_LABEL]: writes({ findings: [] }), 'step:submit:1': busy() },
   })
   untouched(got)
-  busyAnswered(got.report, run)
+  busyAnswered(got.report, stepHint('audit', run))
 })
 
 test('the review: a publication another process held the run from posted nothing, and says so', async () => {
   const run = `${DIR}/run-r`
   const got = await runEngine('review', {
     args: { craftBin: '/opt/craft', run, comment: true },
-    script: { 'step:locate': ran('root=/opt/plugin\n'), 'step:comment': busy(run) },
+    script: { 'step:locate': ran('root=/opt/plugin\n'), 'step:comment': busy() },
   })
   untouched(got)
-  assert.ok(got.report.startsWith('## Verdict\n\n⚠️ Nothing was posted on the PR — review could not take its step: another process holds the run'), got.report)
+  assert.ok(
+    got.report.startsWith(
+      `## Verdict\n\n⚠️ Nothing was posted on the PR — review could not take its step: another process holds the run in ${HELD} (${PARITY.printed.busy.why});`,
+    ),
+    got.report,
+  )
   assert.ok(got.report.includes(`Publish it again with \`craft:review run=${run} comment=true\`.`), got.report)
 })
