@@ -95,7 +95,13 @@ fn can_shut() -> bool {
 
 async fn a_resume_of_no_run_directory<L: Lifecycle>(at: At) {
     if matches!(at, At::Unsearchable) && !can_shut() {
-        eprintln!("skipped: no unsearchable parent can be laid here (not Unix, or root)");
+        #[expect(
+            clippy::print_stderr,
+            reason = "a case skipped says so where the test runs"
+        )]
+        {
+            eprintln!("skipped: no unsearchable parent can be laid here (not Unix, or root)");
+        }
         return;
     }
     let bench = Bench::new(HostKind::Codex);
