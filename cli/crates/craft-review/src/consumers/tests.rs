@@ -34,6 +34,7 @@ mod structural;
 mod structural_bounds;
 mod structural_gaps;
 mod structural_imports;
+mod unnamed;
 mod walk;
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> String {

@@ -15,7 +15,7 @@ use crate::consumers::cbm::Index;
 /// # Errors
 /// When the repository's shared git directory cannot be read.
 pub fn own(top: &Path) -> Result<String, GraphError> {
-    let common = crate::git::common_dir(top).map_err(|e| GraphError::NoGitDir(e.to_string()))?;
+    let common = crate::git::common_dir(top).map_err(|e| GraphError::NoGitDir(with_causes(&e)))?;
     Ok(format!(
         "craft-review-{}",
         crate::project::project_id(&common)
@@ -43,3 +43,19 @@ pub(super) fn of_this_checkout(project: &str, index: &Index, top: &Path) -> Resu
         checkout,
     })
 }
+
+/// `e` and each error under it, one after another: `GitError::Spawn` names its cause only there.
+fn with_causes(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    let mut cause = e.source();
+    while let Some(c) = cause {
+        out.push_str(": ");
+        out.push_str(&c.to_string());
+        cause = c.source();
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "target_tests.rs"]
+mod tests;

@@ -24,26 +24,32 @@ pub fn probe(tool: &str, roots: &[String], own: Result<&str, &str>) -> CodeGraph
             note: why.to_string(),
         },
         Ok(None) => GraphState::Unindexed {
-            note: own.map_or_else(
-                |why| {
-                    format!(
-                        "no project indexes {}, and craft's own project could not be named ({why})",
-                        roots.join(" or ")
-                    )
-                },
-                |own| {
-                    format!(
-                        "no project indexes {} nor is named {own}",
-                        roots.join(" or ")
-                    )
-                },
-            ),
+            note: unindexed(roots, own),
         },
         Ok(Some(project)) => GraphState::Indexed { project },
     };
     CodeGraph {
         tool: tool.to_owned(),
         state,
+    }
+}
+
+/// Why no project of the repository was found: none at its `roots` (or none of them could be
+/// read) and none named `own` (or why it could not be named).
+fn unindexed(roots: &[String], own: Result<&str, &str>) -> String {
+    let at = roots.join(" or ");
+    match (at.is_empty(), own) {
+        (false, Ok(own)) => format!("no project indexes {at} nor is named {own}"),
+        (false, Err(why)) => {
+            format!("no project indexes {at}, and craft's own project could not be named ({why})")
+        }
+        (true, Ok(own)) => {
+            format!("no root of this repository could be read, and no project is named {own}")
+        }
+        (true, Err(why)) => format!(
+            "no root of this repository could be read, and craft's own project could not be \
+             named ({why})"
+        ),
     }
 }
 

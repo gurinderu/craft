@@ -130,26 +130,6 @@ fn craft_s_own_project_is_listed_by_name_after_one_at_a_root_or_past_a_cut() {
 }
 
 #[test]
-fn a_directory_outside_any_repository_says_craft_s_own_project_could_not_be_named() {
-    let t = tempfile::tempdir().unwrap();
-    let g = graph(t.path(), "x");
-    let outside = t.path().join("outside");
-    std::fs::create_dir_all(&outside).unwrap();
-    let why = crate::consumers::craft_project(&outside)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        why.starts_with("the repository's shared git directory could not be read: "),
-        "{why}"
-    );
-    let (graph, _) = cbm::look(&g.tool, &outside);
-    assert!(
-        matches!(&graph.state, GraphState::Unindexed { note } if note.contains(&format!("craft's own project could not be named ({why})"))),
-        "{graph:?}"
-    );
-}
-
-#[test]
 fn a_linked_worktree_s_roots_are_its_top_level_and_its_main_checkout_once_each() {
     let t = tempfile::tempdir().unwrap();
     let repo = fixture(t.path(), "");
