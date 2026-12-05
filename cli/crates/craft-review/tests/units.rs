@@ -12,6 +12,7 @@
 
 mod common;
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use common::workspace::{body, workspace};
@@ -472,4 +473,82 @@ fn unit_mode_weighs_a_move_by_its_edit() {
         .units;
     let batches = units.slices("rust").len();
     assert!(batches <= 1, "{batches} batches: {units:?}");
+}
+
+/// `n` lines, the first `edited` of them changed from the base's, none a public signature.
+fn text(n: usize, edited: usize) -> String {
+    let mut s = String::new();
+    for i in 0..n {
+        let word = if i < edited { "edit" } else { "line" };
+        writeln!(s, "// {word} {i}").unwrap();
+    }
+    s
+}
+
+/// The unit batches of a change that edits six files in each crate (realm @nick/craft, node #829):
+/// crate a's plain ones by 75 lines each (900 changed), crate b's — named by `name` — by 55 each
+/// (660 changed), in two modules. All are 300-line files from before the base, so b's edit (660)
+/// and its whole text differ: weighed by its 1800 lines b is over the budget alone and split by
+/// module. By their edits the two crates are 1560 lines, over the 1500 budget, so two batches,
+/// each holding its own crate's files; were b's six to fall back to the 60 lines a file the count
+/// missed gets, they would weigh 360 and both crates would pack into one batch.
+fn batches_with_b_named(name: fn(usize) -> String) {
+    let dir = workspace(7, 1);
+    let d = dir.path();
+    git(d, &["config", "core.quotePath", "true"]);
+    let a = |i: usize| format!("crates/a/src/f{i}.rs");
+    // Two modules, so b weighed by its whole text would be split between them.
+    let b = |i: usize| format!("crates/b/src/m{}/{}", i % 2, name(i));
+    // No public signature anywhere, so only the change's lines weigh.
+    for i in 0..7 {
+        std::fs::write(d.join(a(i)), text(300, 0)).unwrap();
+        std::fs::write(d.join(format!("crates/b/src/f{i}.rs")), text(300, 0)).unwrap();
+    }
+    for i in 0..6 {
+        let path = d.join(b(i));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text(300, 0)).unwrap();
+    }
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "chore: bodies"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    for i in 0..6 {
+        std::fs::write(d.join(a(i)), text(300, 75)).unwrap();
+        std::fs::write(d.join(b(i)), text(300, 55)).unwrap();
+    }
+    git(d, &["commit", "-qam", "fix: the edit"]);
+    let out = tempfile::tempdir().unwrap();
+    step::start(&unit_opts(d, out.path())).unwrap();
+    let units = craft_review::state::load(&out.path().join("run"))
+        .unwrap()
+        .units;
+    let slices = units.slices("rust");
+    let keys: Vec<&str> = slices.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(keys, ["unit:crates/a", "unit:crates/b"], "{units:?}");
+    let own: [Vec<String>; 2] = [(0..6).map(a).collect(), (0..6).map(b).collect()];
+    for (s, files) in slices.iter().zip(&own) {
+        for f in files {
+            assert!(s.files.contains(f), "{f} in {}: {:?}", s.key, s.files);
+        }
+    }
+}
+
+/// A non-ASCII path, which git quotes in a plain numstat, weighs its own edit in unit mode.
+#[test]
+fn unit_mode_weighs_a_non_ascii_path_by_its_edit() {
+    batches_with_b_named(|i| format!("ünï{i}.rs"));
+}
+
+/// A path holding a `"`, which git quotes, weighs its own edit; Windows forbids the name.
+#[cfg(unix)]
+#[test]
+fn unit_mode_weighs_a_path_with_a_double_quote_by_its_edit() {
+    batches_with_b_named(|i| format!("say\"hi\"{i}.rs"));
+}
+
+/// A path holding a `\`, which git quotes, weighs its own edit; on Windows it is a separator.
+#[cfg(unix)]
+#[test]
+fn unit_mode_weighs_a_path_with_a_backslash_by_its_edit() {
+    batches_with_b_named(|i| format!("back\\slash{i}.rs"));
 }
