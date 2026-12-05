@@ -190,7 +190,9 @@ decided in another PR is not decided again, and the opposite way:
 - **Repeats** — the same finding under another id in the same batch (same thread, or same file
   within a few lines and the same title words) is one finding: the most severe copy goes on, the
   rest are rejected as its repeats, each row naming that copy in `repeat_of` — in the review
-  ledger a repeat takes its copy's disposition, not its own `reject` (below).
+  ledger a repeat takes its copy's disposition, not its own `reject` (below). Two different
+  review threads are never repeats of each other, whatever their site and words, and a finding
+  with no thread joins one thread at most — each open thread is answered on its own.
 - **Answered by memory** — a finding an active decision answers is `reject`, one a deferred
   question answers `defer`, one a project rule covers `reject`; the ledger reason cites the
   record (who, when, link) and how it matched. Matching is the review engine's own: the anchor or

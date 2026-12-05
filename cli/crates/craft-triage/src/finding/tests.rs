@@ -74,6 +74,47 @@ fn the_id_is_source_location_title_with_no_loc_for_none() {
     assert_eq!(id_of(&Finding(Obj::new())), "undefined::no-loc::undefined");
 }
 
+fn threaded(location: &str, title: &str, thread: &str) -> Finding {
+    Finding(
+        at("github-pr", location, title)
+            .0
+            .with("thread_id", Js::str(thread)),
+    )
+}
+
+#[test]
+fn two_threads_sharing_an_id_each_take_their_thread_on_it() {
+    let raw = [
+        threaded("src/a.rs:1", "t", "T1"),
+        threaded("src/a.rs:1", "t", "T2"),
+        threaded("src/a.rs:1", "t", "T1"),
+        threaded("src/a.rs:1", "t", ""),
+        threaded("src/b.rs:1", "t", "T3"),
+    ];
+    assert_eq!(
+        stable_ids(&raw),
+        [
+            "github-pr::src/a.rs:1::t::T1",
+            "github-pr::src/a.rs:1::t::T2",
+            "github-pr::src/a.rs:1::t::T1",
+            "github-pr::src/a.rs:1::t",
+            "github-pr::src/b.rs:1::t",
+        ]
+    );
+}
+
+#[test]
+fn an_id_one_thread_or_none_holds_is_the_plain_id() {
+    for threads in [["T1", "T1"], ["T1", ""], ["", "T1"], ["", ""]] {
+        let raw = threads.map(|t| threaded("src/a.rs:1", "t", t));
+        assert_eq!(
+            stable_ids(&raw),
+            ["github-pr::src/a.rs:1::t", "github-pr::src/a.rs:1::t"],
+            "{threads:?}"
+        );
+    }
+}
+
 #[test]
 fn a_location_names_its_file_and_line() {
     let parts = |s: &str| location_parts(s);

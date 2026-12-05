@@ -6,7 +6,8 @@ One schema for both sources. The first four fields are a craft report's finding 
 
 ```
 {
-  stable_id,      // source::location::title — durable identity (dedup, ledger, idempotent re-runs)
+  stable_id,      // source::location::title — durable identity (dedup, ledger, idempotent re-runs);
+                  //   ::thread_id appended when two different threads would share it
   source,         // "review" | "audit" | "adversarial-review" | "rust-reviewer" | "nix-review" | "github-pr" | "report" | ...
   severity,       // Critical | High | Medium | Low | Info   (same vocabulary as craft's reports)
   title,          // short "what"

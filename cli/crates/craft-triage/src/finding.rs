@@ -2,6 +2,7 @@
 //! and the file and line its location names.
 
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 
 use craft_store::js::{JsStr, JsString, Obj};
 
@@ -81,6 +82,38 @@ pub fn id_of(f: &Finding) -> JsString {
         field::js_text(&f.0, "title"),
     ];
     JsString::join(&parts, "::")
+}
+
+/// Each gathered finding's id: its [`id_of`], but where findings of two or more different review
+/// threads share one, each of them carrying a thread takes `::<thread_id>` on it, so no thread is
+/// dropped as another's copy and the id does not hang on which thread was gathered first; an id
+/// one thread or none holds stays as it was, and so do the ledger rows keyed by it
+/// (realm @nick/craft, node #887).
+#[must_use]
+pub fn stable_ids(raw: &[Finding]) -> Vec<JsString> {
+    let ids: Vec<JsString> = raw.iter().map(id_of).collect();
+    let mut threads: BTreeMap<&JsString, BTreeSet<JsString>> = BTreeMap::new();
+    for (id, f) in ids.iter().zip(raw) {
+        let thread = f.0.text_units("thread_id");
+        if !thread.is_empty() {
+            threads.entry(id).or_default().insert(thread);
+        }
+    }
+    let apart: BTreeSet<&JsString> = threads
+        .into_iter()
+        .filter(|(_, t)| t.len() > 1)
+        .map(|(id, _)| id)
+        .collect();
+    ids.iter()
+        .zip(raw)
+        .map(|(id, f)| {
+            let thread = f.0.text_units("thread_id");
+            if thread.is_empty() || !apart.contains(id) {
+                return id.clone();
+            }
+            JsString::join(&[id.clone(), thread], "::")
+        })
+        .collect()
 }
 
 /// A severity's rank, Critical first, compared without case; an unknown one last.

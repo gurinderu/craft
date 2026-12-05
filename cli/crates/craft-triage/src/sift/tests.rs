@@ -108,3 +108,93 @@ fn files_apart_only_in_an_unpaired_surrogate_are_two_sites() {
     assert!(!repeats_finding(&a, &b));
     assert!(repeats_finding(&a, &at(" \\ud800.rs:12")));
 }
+
+/// The batch under the ids the run gives it ([`crate::finding::stable_ids`]).
+fn batch(findings: &[Sifted]) -> Vec<Sifted> {
+    let raw: Vec<Finding> = findings.iter().map(|s| s.finding.clone()).collect();
+    raw.iter()
+        .zip(crate::finding::stable_ids(&raw))
+        .map(|(f, id)| Sifted::new(f.clone(), id))
+        .collect()
+}
+
+fn thread_of(s: &Sifted) -> JsString {
+    s.finding.0.text_units("thread_id")
+}
+
+/// The threads each kept finding was judged for: its own and its repeats'.
+fn threads(c: &Collapsed) -> Vec<std::collections::BTreeSet<JsString>> {
+    c.kept
+        .iter()
+        .map(|k| {
+            let repeats = c.repeated.iter().filter(|r| r.of == k.stable_id);
+            std::iter::once(thread_of(k))
+                .chain(repeats.map(|r| thread_of(&r.finding)))
+                .filter(|t| !t.is_empty())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn findings_of_two_threads_never_repeat() {
+    let a = sifted("Low", "memory leak", "src/a.rs:10", "T1");
+    assert!(!repeats_finding(
+        &a,
+        &sifted("Low", "memory leak", "src/a.rs:10", "T2")
+    ));
+    assert!(!repeats_finding(
+        &sifted("Low", "memory leak", "src/a.rs", "T1"),
+        &sifted("Low", "memory leak", "src/a.rs", "T2")
+    ));
+    assert!(repeats_finding(
+        &a,
+        &sifted("Low", "leak of memory", "src/a.rs:12", "")
+    ));
+}
+
+#[test]
+fn two_threads_at_one_site_with_one_title_are_two_findings() {
+    let c = collapse_repeats(batch(&[
+        sifted("Low", "memory leak", "src/a.rs:10", "T1"),
+        sifted("Low", "memory leak", "src/a.rs:10", "T2"),
+    ]));
+    assert_eq!(c.kept.len(), 2, "{c:?}");
+    assert!(c.repeated.is_empty(), "{c:?}");
+    assert_ne!(c.kept[0].stable_id, c.kept[1].stable_id);
+}
+
+#[test]
+fn the_same_thread_twice_is_one_finding_even_under_a_twin_without_one() {
+    let first = sifted("Low", "x", "src/a.rs:1", "T1");
+    let c = collapse_repeats(batch(&[first.clone(), first]));
+    assert_eq!((c.kept.len(), c.repeated.len()), (1, 0), "{c:?}");
+    let c = collapse_repeats(batch(&[
+        sifted("Low", "memory leak", "src/a.rs:10", "T1"),
+        sifted("High", "leak of memory", "src/a.rs:11", ""),
+        sifted("Low", "other words", "src/z.rs:90", "T1"),
+    ]));
+    assert_eq!(c.kept.len(), 1, "{c:?}");
+    assert_eq!(thread_of(&c.kept[0]), "");
+    assert_eq!(threads(&c), [std::iter::once("T1".into()).collect()]);
+}
+
+#[test]
+fn a_finding_without_a_thread_near_two_threads_folds_onto_one_at_most() {
+    let x = |sev| sifted(sev, "memory leak", "src/a.rs:11", "");
+    let t1 = |sev| sifted(sev, "leak of memory", "src/a.rs:10", "T1");
+    let t2 = |sev| sifted(sev, "the memory leak", "src/a.rs:12", "T2");
+    let orders = [
+        vec![x("Low"), t1("Low"), t2("Low")],
+        vec![t1("Low"), t2("Low"), x("Low")],
+        vec![t1("Low"), x("High"), t2("Low")],
+        vec![x("Low"), t1("High"), t2("High")],
+    ];
+    for order in orders {
+        let c = collapse_repeats(batch(&order));
+        assert_eq!(c.kept.len(), 2, "{c:?}");
+        let held = threads(&c);
+        assert!(held.iter().all(|t| t.len() == 1), "{held:?}");
+        assert_ne!(held[0], held[1]);
+    }
+}
