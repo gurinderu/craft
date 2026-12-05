@@ -74,11 +74,14 @@ Each line carries `thread_id` (the thread's node id, which resolving it needs), 
 first comment's `databaseId`, which a reply answers), `location` (`path:line`, or the path alone for
 a file-level thread), `title` and `detail` (the first comment's body). The title is the body's first
 non-empty line outside a code fence (a `suggestion` block skipped), `review thread` when there is
-none, followed by the end of the thread's id — the triage tells findings apart by
-source, location and title, so two threads on one line stay two findings. A thread with no comment
-is skipped. The plan's `ledger` keys each finding by `stable_id`, which ends with its title and so
-with that `(thread …<tail>)`: look the line up in this file by the tail to get its `thread_id` (to
-resolve it) and `comment_id` (to reply). Then set each
+none, followed by the end of the thread's id, so each thread's stable id (source, location and
+title) stays its own. Two threads at one site whose titles are nearly the same may still be folded
+by the triage's repeat check into one finding: the folded thread stays in the plan's `ledger` as a
+row with `sifted: true` and `repeat_of` naming the finding it was folded into, judged only there —
+so before replying, read those repeat rows and answer each folded thread too, as its twin's verdict
+says. A thread with no comment is skipped. The plan's `ledger` keys each finding by `stable_id`,
+which ends with its title and so with that `(thread …<tail>)`: look the line up in this file by the
+tail to get its `thread_id` (to resolve it) and `comment_id` (to reply). Then set each
 line's `severity` yourself, by the rule the binary's PR gatherer gives its agent
 (`content/prompts/triage-gather-pr.md`): "severity = your best estimate
 (Critical|High|Medium|Low|Info)" — read from the comment, never left null: the triage's report
