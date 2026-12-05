@@ -26,16 +26,15 @@ impl Lifecycle for Audit {
         stepped::hint(again)
     }
 
-    /// An audit done already, ended on its red gate or cut during it, or a state of another
-    /// format.
+    /// An audit cut during its gate, which no resume goes on with, or a state of another format.
+    /// One done already or ended on its red gate is answered by its status, which ends it on its
+    /// pass, filing nothing.
     fn declines(e: &anyhow::Error) -> bool {
         use craft_audit::AuditError;
         e.downcast_ref::<AuditError>().is_some_and(|a| {
             matches!(
                 a,
-                AuditError::Done(_)
-                    | AuditError::GateRed(_)
-                    | AuditError::GateCut(_)
+                AuditError::GateCut(_)
                     | AuditError::State(craft_audit::state::StateError::Version { .. })
             )
         })

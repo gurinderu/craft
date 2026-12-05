@@ -24,14 +24,14 @@ impl Lifecycle for Triage {
         stepped::hint(again)
     }
 
-    /// A triage done already, or a state of another format.
+    /// A state of another format. A triage done already is answered by its status, which ends
+    /// it on its plan, filing nothing.
     fn declines(e: &anyhow::Error) -> bool {
         use craft_triage::TriageError;
         e.downcast_ref::<TriageError>().is_some_and(|t| {
             matches!(
                 t,
-                TriageError::Done(_)
-                    | TriageError::State(craft_triage::state::StateError::Version { .. })
+                TriageError::State(craft_triage::state::StateError::Version { .. })
             )
         })
     }

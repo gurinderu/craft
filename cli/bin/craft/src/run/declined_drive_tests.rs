@@ -1,5 +1,5 @@
-//! A resume the binary refuses outright — the review's checkout moved, a triage done already, an
-//! audit ended on its red gate or cut during it — took nothing of the run: it is answered as that
+//! A resume the binary refuses outright — the review's checkout moved, a state of another format, an
+//! audit cut during its gate — took nothing of the run: it is answered as that
 //! refusal, never recovered as a lost step, nothing filed or marked and no resume offered. An audit
 //! cut during its gate is answered from the refusal itself, never from its state, which another
 //! process may hold; one another process holds is answered busy, cut or not.
@@ -105,16 +105,29 @@ async fn a_review_resume_over_a_moved_checkout_is_answered_as_refused() {
 }
 
 #[tokio::test]
-async fn a_triage_resume_of_a_done_triage_is_answered_as_refused() {
-    let done = |run: &Path| anyhow::Error::new(craft_triage::TriageError::Done(run.to_owned()));
-    a_refused_resume_is_answered_as_refused::<crate::run::triage::Triage>(done, "the triage in ")
-        .await;
+async fn a_triage_resume_of_a_state_of_another_format_is_answered_as_refused() {
+    let other = |run: &Path| {
+        anyhow::Error::new(craft_triage::TriageError::State(
+            craft_triage::state::StateError::Version {
+                path: run.join("state.json"),
+                found: 999,
+            },
+        ))
+    };
+    a_refused_resume_is_answered_as_refused::<crate::run::triage::Triage>(other, "").await;
 }
 
 #[tokio::test]
-async fn an_audit_resume_over_its_red_gate_is_answered_as_refused() {
-    let red = |run: &Path| anyhow::Error::new(craft_audit::AuditError::GateRed(run.to_owned()));
-    a_refused_resume_is_answered_as_refused::<crate::run::audit::Audit>(red, "the audit in ").await;
+async fn an_audit_resume_of_a_state_of_another_format_is_answered_as_refused() {
+    let other = |run: &Path| {
+        anyhow::Error::new(craft_audit::AuditError::State(
+            craft_audit::state::StateError::Version {
+                path: run.join("state.json"),
+                found: 999,
+            },
+        ))
+    };
+    a_refused_resume_is_answered_as_refused::<crate::run::audit::Audit>(other, "").await;
 }
 
 #[tokio::test]
