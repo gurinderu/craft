@@ -113,6 +113,18 @@ mod tests {
     }
 
     #[test]
+    fn a_pace_that_cannot_be_read_for_any_reason_but_its_absence_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(file(dir.path())).unwrap();
+        let said = std::cell::RefCell::new(Vec::new());
+        let pace = load(dir.path(), NonZeroUsize::new(2).unwrap(), &|l| {
+            said.borrow_mut().push(l.to_owned());
+        });
+        assert_eq!(pace.width(""), 2);
+        assert_eq!(said.into_inner().len(), 1);
+    }
+
+    #[test]
     fn each_move_is_one_plain_line() {
         let s = Some(Duration::from_millis(2500));
         assert_eq!(
