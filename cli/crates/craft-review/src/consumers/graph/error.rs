@@ -10,6 +10,9 @@ pub enum GraphError {
     NoProfiles,
     #[error("the review profile could not be read: {0}")]
     Profile(String),
+    /// craft's own project could not be named (realm @nick/craft, node #640).
+    #[error("the repository's shared git directory could not be read: {0}")]
+    NoGitDir(String),
     #[error(
         "the review profile names no code graph (`craft init --propose` checks for one and \
          prints the write that records it)"
