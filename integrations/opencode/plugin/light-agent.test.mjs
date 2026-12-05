@@ -519,6 +519,9 @@ for (const hook of /** @type {const} */ (['context', 'compaction', 'generate']))
   })
 }
 
+// A child's deadline catches a hang (a FIFO read), not a slow run: a loaded host takes seconds per run.
+const CHILD_DEADLINE_MS = 30_000
+
 /** Install the real delivery into the isolated project or XDG tree; never update dependencies in the checkout under test. @param {string} scope */
 function install(scope, script = fileURLToPath(new URL('../install.sh', import.meta.url))) {
   const npm = path.join(directory, 'npm')
@@ -526,6 +529,7 @@ function install(scope, script = fileURLToPath(new URL('../install.sh', import.m
   execFileSync('bash', [script, scope], {
     cwd: directory,
     env: { ...process.env, PATH: `${directory}:${process.env['PATH']}` },
+    timeout: CHILD_DEADLINE_MS,
   })
 }
 
@@ -692,7 +696,7 @@ test('the hooks require the exact registration and an ordinary, complete render 
   execFileSync('mkfifo', [out])
   const module = new URL('./lens-permissions.ts', import.meta.url).href
   const probe = `const {hasConsumerAgentFile} = await import(process.argv[1]); if (!hasConsumerAgentFile(process.cwd(), process.argv[2])) process.exit(1)`
-  execFileSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', probe, module, id], { cwd: directory, timeout: 3000 })
+  execFileSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', probe, module, id], { cwd: directory, timeout: CHILD_DEADLINE_MS })
   fs.unlinkSync(out)
   fs.writeFileSync(out, stock)
   const input = request(id)
