@@ -51,6 +51,33 @@ fn the_index_line_leaves_out_what_the_record_lacks() {
 }
 
 #[test]
+fn the_index_line_names_a_release_reviews_pr_and_mark_and_only_then() {
+    let line = |extra: &str| {
+        let r = obj(&format!(
+            r#"{{"ts":"t","kind":"workflow","name":"review","findings":{{"total":0}},"nested":false,"via":null{extra}}}"#
+        ));
+        Js::Obj(index_projection(&r)).compact()
+    };
+    assert!(
+        line(r#","pr":41,"release":true"#).contains(r#""via":null,"pr":41,"release":true,"#),
+        "{}",
+        line(r#","pr":41,"release":true"#)
+    );
+    let plain = line("");
+    assert!(
+        !plain.contains("\"pr\"") && !plain.contains("release"),
+        "{plain}"
+    );
+    for odd in [
+        r#","pr":"41","release":"yes""#,
+        r#","pr":null,"release":false"#,
+    ] {
+        let l = line(odd);
+        assert!(!l.contains("\"pr\"") && !l.contains("release"), "{l}");
+    }
+}
+
+#[test]
 fn a_file_name_holds_only_what_a_name_can() {
     let r = obj(r#"{"ts":"2026-01-01T00-00-00Z","kind":"work flow","name":"a/b"}"#);
     assert_eq!(filename(&r), "2026-01-01T00-00-00Z-work-flow-a-b.json");

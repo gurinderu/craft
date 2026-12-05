@@ -236,6 +236,14 @@ pub fn index_projection(r: &Obj) -> Obj {
     for k in ["nested", "via"] {
         as_is(&mut o, k);
     }
+    // The pull request a review ran on and the release mark, read from the index alone by the
+    // session start's retro offer; left out where the record has none (realm @nick/craft, #763).
+    if let Some(pr) = crate::cli_record::pr_of(r.get("pr")) {
+        o.set("pr", Js::Num(pr));
+    }
+    if r.get("release") == Some(&Js::Bool(true)) {
+        o.set("release", Js::Bool(true));
+    }
     or_null(&mut o, "outputTokens");
     // As `scopeField`: neither null nor an empty string.
     let named = |s: &&Js| **s != Js::Null && s.as_str() != Some("");
