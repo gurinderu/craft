@@ -71,7 +71,7 @@ fn a_review_start_takes_every_switch_from_the_engines_arguments() {
     ];
     assert_eq!(switches, [true; 8]);
     assert!(!s.no_gate);
-    assert_eq!(s.depth, Depth::Light);
+    assert_eq!(s.depth, Some(Depth::Light));
     assert_eq!(s.full_every, 2);
     assert_eq!(s.pr, Some(7));
     assert_eq!(
@@ -107,13 +107,21 @@ fn a_review_start_given_nothing_keeps_the_binarys_defaults() {
     let s = &c.start;
     assert_eq!(
         (s.cwd.clone(), s.base.clone(), s.depth, s.full_every),
-        (PathBuf::from("."), None, Depth::Full, 3)
+        (PathBuf::from("."), None, None, 3)
     );
     assert!(s.no_gate && !s.nested && !s.no_recall);
     assert_eq!(
         (s.via.clone(), s.pr, s.prior_decisions_read.clone()),
         (None, None, None)
     );
+}
+
+#[test]
+fn a_review_start_keeps_a_named_full_depth_apart_from_none() {
+    let f = args_file(r#"{"depth":"full","delta":true}"#);
+    let mut c: crate::steps::StartCommand = parsed(&["--engine-args", path_of(&f)]);
+    review_start(&mut c).unwrap().unwrap();
+    assert_eq!(c.start.depth, Some(Depth::Full));
 }
 
 #[test]

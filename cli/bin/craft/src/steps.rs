@@ -49,8 +49,9 @@ pub struct StartArgs {
     pub craft_root: Option<PathBuf>,
     /// `light`: the diff-scoped lenses, one round, only Medium and above verified (and a weak
     /// assertion naming its regression, for the change's promise); `full`: the whole review.
-    #[arg(long, value_enum, default_value_t = Depth::Full)]
-    pub depth: Depth,
+    /// Absent, full, but light on a `--delta` round.
+    #[arg(long, value_enum)]
+    pub depth: Option<Depth>,
     /// Start a new chain of review rounds: build on no earlier round of this branch.
     #[arg(long)]
     pub fresh: bool,
@@ -110,7 +111,7 @@ pub struct StartArgs {
     /// The repository's own reviewing agents to run as extra lenses, each over the whole change:
     /// their names, separated by commas or spaces, or `off`. Absent, a light pass discovers them
     /// among the agents the session's project declares under `.claude/agents` (when `--cwd` is that
-    /// project or one of its worktrees) and a full review runs none.
+    /// project or one of its worktrees) and a full review or a `--delta` round runs none.
     #[arg(long)]
     pub extra_lenses: Option<String>,
     /// Unit mode, experimental and off by default: each sliceable lens confined to a batch of the
@@ -337,6 +338,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
     let lenses = lenses_of(&args.cwd);
     let allowed = profile_section(&args.cwd, craft_review::project::allowed::of);
     let project = profile_section(&args.cwd, craft_review::project::properties::of);
+    let (light, extra_lenses) = round_depth(args);
     let opts = step::StartOptions {
         cwd: args.cwd.clone(),
         base: args.base.clone(),
@@ -344,7 +346,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
             .with_context(|| format!("resolving {}", run_dir.display()))?,
         craft_root,
         craft_version,
-        light: args.depth == Depth::Light,
+        light,
         fresh: args.fresh,
         delta: args.delta,
         full_every: args.full_every,
@@ -376,7 +378,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
             .map(std::path::absolute)
             .transpose()
             .context("resolving --gate-from")?,
-        extra_lenses: args.extra_lenses.clone(),
+        extra_lenses,
         session: None,
         unit_scope: args.unit_scope,
         path: args.path.clone(),
@@ -401,6 +403,15 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         ),
         None => step,
     })
+}
+
+/// Whether the run is light, and the extra lenses it asks for: a delta round whose caller names
+/// neither goes light and without the repository's own reviewers, every other run full by default
+/// (realm @nick/craft, node #594); a named depth or extra lenses win.
+fn round_depth(args: &StartArgs) -> (bool, Option<String>) {
+    let light = args.depth.map_or(args.delta, |d| d == Depth::Light);
+    let extra = args.extra_lenses.clone();
+    (light, extra.or_else(|| args.delta.then(|| "off".into())))
 }
 
 /// `craft review gate`: the mechanical gate alone, printed as one JSON value
@@ -724,7 +735,44 @@ fn mutants_setup(cwd: &std::path::Path) -> Option<craft_review::gate::mutants::M
 mod tests {
     use std::path::PathBuf;
 
-    use super::{installed_copy, run_dir_in};
+    use clap::Parser;
+
+    use super::{StartArgs, installed_copy, round_depth, run_dir_in};
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        start: StartArgs,
+    }
+
+    /// The depth and extra lenses of a start given `argv`.
+    fn round(argv: &[&str]) -> (bool, Option<String>) {
+        let cli = Cli::try_parse_from(std::iter::once("craft").chain(argv.iter().copied()));
+        round_depth(&cli.unwrap().start)
+    }
+
+    #[test]
+    fn a_delta_round_naming_neither_goes_light_without_the_repos_reviewers() {
+        assert_eq!(round(&["--delta"]), (true, Some("off".into())));
+    }
+
+    #[test]
+    fn a_named_depth_or_extra_lenses_win_on_a_delta_round() {
+        assert_eq!(
+            round(&["--delta", "--depth", "full"]),
+            (false, Some("off".into()))
+        );
+        assert_eq!(
+            round(&["--delta", "--extra-lenses", "reviewer"]),
+            (true, Some("reviewer".into()))
+        );
+    }
+
+    #[test]
+    fn a_run_that_is_no_delta_keeps_its_defaults() {
+        assert_eq!(round(&[]), (false, None));
+        assert_eq!(round(&["--depth", "light"]), (true, None));
+    }
 
     #[test]
     fn with_an_empty_home_the_run_dir_is_under_the_passwd_home_beside_the_store() {
