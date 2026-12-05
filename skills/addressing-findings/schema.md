@@ -6,7 +6,8 @@ One schema for both sources. The first four fields are a craft report's finding 
 
 ```
 {
-  stable_id,      // source::location::title — durable identity (dedup, ledger, idempotent re-runs)
+  stable_id,      // source::location::title — durable identity (dedup, ledger, idempotent re-runs);
+                  //   a PR thread's finding adds ::thread_id, whatever else the batch holds
   source,         // "review" | "audit" | "adversarial-review" | "rust-reviewer" | "nix-review" | "github-pr" | "report" | ...
   severity,       // Critical | High | Medium | Low | Info   (same vocabulary as craft's reports)
   title,          // short "what"
@@ -47,7 +48,10 @@ aside before validation (a repeat, a record's answer); a repeat's row also carri
 `stable_id` of the copy it was collapsed onto and judged with. Read it at the start of a re-run so
 already-`reject`/`defer`/`needs-decision` findings are carried, not re-litigated, and so the
 re-review loop can tell a recurring finding from a new one — except a `sifted` row: the sift
-decides it again from the memory as it stands now, and no decision is recorded for it.
+decides it again from the memory as it stands now, and no decision is recorded for it. A ledger
+written before a thread's id carried `::thread_id` keeps its row under the plain id: that row
+carries onto the thread's finding only while no other finding of the batch shares the plain id,
+never one old verdict onto two threads.
 
 ## Review-ledger record
 
