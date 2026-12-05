@@ -18,6 +18,24 @@ static HINTS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ])
 });
 
+/// A wait in hours, minutes and seconds together, as a provider writes it: "try again in 1m30s",
+/// "6m0s", "1h2m3s" — at least hours or minutes, so "28ms" and "20s" are the single units'.
+static HINT_HMS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:try again|retry) in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?\b").ok()
+});
+
+/// The wait "try again in 1m30s" names, read by [`HINT_HMS`]; `None` without hours or minutes.
+fn hms_of(text: &str) -> Option<Duration> {
+    let c = HINT_HMS.as_ref()?.captures(text)?;
+    let part = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<f64>().ok());
+    let (h, m) = (part(1), part(2));
+    if h.is_none() && m.is_none() {
+        return None;
+    }
+    let secs = h.unwrap_or(0.0) * 3600.0 + m.unwrap_or(0.0) * 60.0 + part(3).unwrap_or(0.0);
+    Duration::try_from_secs_f64(secs).ok()
+}
+
 /// How many seconds one of `unit` is.
 fn seconds_in(unit: &str) -> f64 {
     match unit.to_ascii_lowercase().as_str() {
@@ -28,7 +46,7 @@ fn seconds_in(unit: &str) -> f64 {
 }
 
 /// The wait `text` asks for: a `Retry-After` (`retry_after`, `retry-after-ms`) or a "try again in
-/// N s"; `None` when it names none. The pace caps it (`craft_agent::pace::HINT_CAP`).
+/// N s" (or "1m30s"); `None` when it names none. The pace caps it (`craft_agent::pace::HINT_CAP`).
 pub(crate) fn retry_hint(text: &str) -> Option<Duration> {
     let number = |s: &str| s.parse::<f64>().ok();
     if let Some(ms) = HINT_MS
@@ -37,6 +55,9 @@ pub(crate) fn retry_hint(text: &str) -> Option<Duration> {
         .and_then(|c| number(c.get(1)?.as_str()))
     {
         return Duration::try_from_secs_f64(ms / 1000.0).ok();
+    }
+    if let Some(wait) = hms_of(text) {
+        return Some(wait);
     }
     HINTS.iter().find_map(|re| {
         let c = re.captures(text)?;

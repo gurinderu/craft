@@ -266,6 +266,14 @@ fn the_wait_a_provider_names_is_read_in_its_unit() {
         ("Please try again in 20 seconds.", Some(secs(20))),
         ("try again in 2 minutes", Some(secs(120))),
         ("retry in 250ms", Some(Duration::from_millis(250))),
+        ("Please try again in 1m30s.", Some(secs(90))),
+        ("try again in 6m0s", Some(secs(360))),
+        (
+            "try again in 1h2m3.5s",
+            Some(Duration::from_millis(3_723_500)),
+        ),
+        ("try again in 2h", Some(secs(7200))),
+        ("try again in 20s", Some(secs(20))),
         ("429 Too Many Requests", None),
         ("try again in a while", None),
     ] {

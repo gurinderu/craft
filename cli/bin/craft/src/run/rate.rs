@@ -71,9 +71,9 @@ fn codex_errors(stderr: &str) -> String {
 
 /// What the host itself said of a failed task, where a refusal is read — never the agent's prose
 /// or a tool's output, which quote the repository and can say "rate limit" of its code: opencode's
-/// error events; Codex's own rate errors; pi's failed final message (its error event — not the
-/// agent's final text, which its backend falls back to beside it) and its stderr; a delegated
-/// task's runtime error.
+/// error events; Codex's own rate errors; pi's error — its failed final message, or on a failed
+/// exit what it printed with no event (no turn ran), never the agent's final text, which its
+/// backend falls back to beside it — and its stderr; a delegated task's runtime error.
 fn host_words(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<String> {
     let Err(e) = outcome else { return None };
     match (host.kind, e) {
