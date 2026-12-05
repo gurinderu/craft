@@ -10,6 +10,8 @@ import path from 'node:path'
 import { writeExecutable } from './write-executable.mjs'
 
 const INSTALL = path.resolve(import.meta.dirname, '../..', 'integrations', 'opencode', 'install.sh')
+// A run's deadline catches a hung install (a FIFO read), not a slow one: a loaded host takes seconds per run.
+const INSTALL_DEADLINE_MS = 30_000
 // The fake npm: logs its argv, and `ci --prefix <dir>` lays out an installed tree there as npm would.
 const FAKE_NPM = `#!/bin/sh
 echo "$*" >> "$NPM_LOG"
@@ -47,7 +49,7 @@ const install = (script = path.join(at.oc, 'install.sh'), scope = '--project') =
     cwd: at.project,
     env: { ...process.env, PATH: `${at.bin}:${process.env['PATH']}`, NPM_LOG: at.log, XDG_CONFIG_HOME: path.join(at.dir, 'config'), CRAFT_ROOT: at.project },
     stdio: 'pipe',
-    timeout: 3000,
+    timeout: INSTALL_DEADLINE_MS,
   })
 const npmRuns = () => (fs.existsSync(at.log) ? fs.readFileSync(at.log, 'utf8').trim().split('\n') : [])
 /** @param {string} rel */
@@ -241,7 +243,7 @@ test('a failed render leaves the working registration and its full contents in p
   install()
   const before = linkOf(rel)
   put(path.join(at.oc, rel), '---\ntools: {}\n')
-  assert.throws(() => install())
+  assert.throws(() => install(), { status: 1 })
   assert.equal(linkOf(rel), before)
   assert.equal(fs.readFileSync(path.join(at.project, '.opencode', rel), 'utf8'), rendered(at.repo))
 })
@@ -273,7 +275,7 @@ test.each(['.opencode', '.opencode/agents'])('refuses a redirected output direct
   put(path.join(at.oc, 'agents/rust-reviewer.md'), source)
   fs.mkdirSync(path.dirname(path.join(at.project, dir)), { recursive: true })
   fs.symlinkSync(outside, path.join(at.project, dir))
-  assert.throws(() => install())
+  assert.throws(() => install(), { status: 1 })
   assert.deepEqual(fs.readdirSync(outside), [])
 })
 
@@ -479,7 +481,7 @@ for (const fault of ['ln', 'interrupt']) {
     put(path.join(at.oc, rel), source)
     const stop = fault === 'interrupt' ? 'kill -TERM "$PPID"; exit 143' : 'exit 28'
     intercept('ln', `case "$*" in *' ${id}.md') ${stop} ;; esac`)
-    assert.throws(() => install())
+    assert.throws(() => install(), { status: fault === 'interrupt' ? 143 : 1 })
     assert.equal(linkOf(rel), null)
     assert.deepEqual(stages(path.join(at.project, '.opencode')), [])
     fs.unlinkSync(path.join(at.bin, 'ln'))
@@ -544,7 +546,7 @@ test('a preoccupied rendered filename cannot redirect publication', () => {
   fs.mkdirSync(outside)
   const out = path.basename(registration('rust-reviewer', rendered(at.repo)))
   preLink(out, outside)
-  assert.throws(() => install())
+  assert.throws(() => install(), { status: 1 })
   assert.deepEqual(fs.readdirSync(outside), [])
   assert.equal(linkOf(rel), null)
 })
@@ -627,7 +629,7 @@ test.each(lenses)('%s refuses a mode-qualified destination whose permissions wer
   const out = path.join(at.project, '.opencode', path.basename(registration(id, rendered(at.repo), 0o600)))
   put(out, rendered(at.repo))
   fs.chmodSync(out, 0o644)
-  assert.throws(() => install())
+  assert.throws(() => install(), { status: 1 })
   assert.equal(fs.statSync(out).mode & 0o777, 0o644)
   assert.equal(linkOf(rel), null)
 })
