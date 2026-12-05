@@ -99,3 +99,26 @@ fn a_shared_file_no_profile_takes_past_the_cap_is_in_a_slice_not_dropped() {
     assert_eq!(shared.len(), MAX_SHARED_PER_SLICE);
     assert!(!owned.iter().any(|f| general(f)), "{owned:?}");
 }
+
+/// The profile's own manifests take the riders' places first: a crate's manifest is not pushed out
+/// by lockfiles, toolchain or CI files sorting before it.
+#[test]
+fn a_manifest_is_never_pushed_out_of_the_riders_by_other_shared_files() {
+    let fs: Vec<String> = files(&UNTAKEN)
+        .into_iter()
+        .chain(files(&["crates/a/Cargo.toml", "crates/a/src/x.rs"]))
+        .collect();
+    let parts = Parts {
+        owns: &rust_part,
+        elsewhere: &none,
+    };
+    let (shared, owned) = partition_owned(&fs, parts);
+    assert!(
+        shared.contains(&"crates/a/Cargo.toml".to_owned()),
+        "{shared:?}"
+    );
+    assert!(
+        !owned.contains(&"crates/a/Cargo.toml".to_owned()),
+        "{owned:?}"
+    );
+}

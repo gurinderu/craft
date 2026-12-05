@@ -58,14 +58,15 @@ impl Parts<'_> {
 }
 
 /// The changed files split into those riding along in every slice and those partitioned: shared
-/// wins over owned. At most [`MAX_SHARED_PER_SLICE`] ride, to bound each slice's context, by depth
-/// and name. One the cap evicted that only this profile's lenses can read — its own,
+/// wins over owned. At most [`MAX_SHARED_PER_SLICE`] ride, to bound each slice's context: the
+/// profile's own first — its manifests are not pushed out by lockfiles, toolchain or CI files —
+/// then by depth and name. One the cap evicted that only this profile's lenses can read — its own,
 /// or one no profile takes — is partitioned, so no lens of the run leaves it unread; one another
 /// profile's part holds is that profile's to read (realm @nick/craft, node #891).
 #[must_use]
 pub fn partition_owned(all: &[String], parts: Parts<'_>) -> (Vec<String>, Vec<String>) {
     let mut shared_all: Vec<&String> = all.iter().filter(|f| is_shared(f)).collect();
-    shared_all.sort_by_cached_key(|f| (f.split('/').count(), f.as_str()));
+    shared_all.sort_by_cached_key(|f| (!parts.owns(f), f.split('/').count(), f.as_str()));
     let shared = shared_all
         .iter()
         .take(MAX_SHARED_PER_SLICE)
