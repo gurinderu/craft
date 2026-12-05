@@ -104,8 +104,10 @@ fn named(pr: &Value, how: &str) -> Result<Named, String> {
         .unwrap_or_default()
         .to_owned();
     // A release PR is told by the head branch gh names already, no call more; a fork's branch of
-    // that name is no release of this repository (realm @nick/craft, node #763).
-    let release = !fork && head.starts_with(RELEASE_BRANCH);
+    // that name is no release of this repository, nor one gh did not say is the repository's own
+    // (realm @nick/craft, node #763).
+    let own = pr.get("isCrossRepository").and_then(Value::as_bool) == Some(false);
+    let release = own && head.starts_with(RELEASE_BRANCH);
     Ok(Named {
         name,
         from,

@@ -103,6 +103,19 @@ fn a_release_pr_given_on_a_checked_out_branch_is_marked_too() {
 }
 
 #[test]
+fn a_pr_gh_does_not_say_is_the_repositorys_own_is_no_release() {
+    let (keep, runs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = detached(runs.path());
+    let head = rev(repo.path(), "HEAD");
+    let mut view = pr(41, "release-please--branches--main", &head);
+    view.as_object_mut().unwrap().remove("isCrossRepository");
+    let gh = pr_gh(&keep.path().join("gh"), "", &view.to_string());
+    let (_, done) = finished(repo.path(), runs.path(), "r2", &gh, Some(41));
+    assert_eq!(done["pr"], json!(41));
+    assert_eq!(done.get("release"), None, "{done}");
+}
+
+#[test]
 fn a_run_with_no_pr_names_neither() {
     let (keep, runs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let repo = common::fixture(true);
