@@ -230,7 +230,7 @@ async fn a_refusal_that_keeps_coming_at_one_gives_up_and_starts_nothing_more() {
         |f: fn(&Result<AgentReply, AgentError>) -> bool| out.iter().filter(|o| f(o)).count();
     let spent = count(|o| matches!(o, Err(AgentError::Quit { .. })));
     let not_started = count(|o| matches!(o, Err(AgentError::NotStarted)));
-    assert_eq!((spent, not_started), (3, 2), "{out:?}");
+    assert_eq!((spent, not_started), (2, 3), "{out:?}");
     assert!(
         began.elapsed() < crate::pace::GIVE_UP_WAIT,
         "{:?}",
@@ -454,11 +454,11 @@ async fn an_ordinary_failure_does_not_widen_the_lane() {
 
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_failure_does_not_end_the_refusals_in_a_row() {
-    // The first request is refused past its free asks (four refusals, the last spending its
-    // attempt), the second three times and then fails; the third's refusal is the eighth at one.
-    let n = usize::try_from(crate::pace::GIVE_UP_REFUSALS).unwrap();
-    let mut script = vec!["refuse"; n - 1];
-    script.extend(["fail", "refuse"]);
+    // The first request is refused within its three free asks and once past them (that refusal
+    // its failure, counting nothing), the second three times and then fails; the third's second
+    // refusal is the eighth counted at one.
+    let mut script = vec!["refuse"; 7];
+    script.extend(["fail", "refuse", "refuse"]);
     let provider = scripted(&script);
     let (batch, _) = paced(&provider, reqs(3), &mut pace(1), std::future::pending()).await;
     let out = complete(batch);
@@ -480,17 +480,20 @@ async fn a_request_refused_every_time_fails_past_its_free_asks_and_the_others_go
     provider.hint = Some(0);
     provider.work = Duration::from_secs(1);
     let provider = Arc::new(provider);
-    let mut requests = vec![req("bad".into(), None)];
-    requests.extend(reqs(6));
+    // The refused request is fourth here and second in the next batch: its free asks are its
+    // own, whatever place it holds.
+    let mut requests = reqs(6);
+    requests.insert(3, req("bad".into(), None));
     let mut pace = pace(4);
     let (batch, _) = paced(&provider, requests, &mut pace, std::future::pending()).await;
     let out = complete(batch);
     // The refused request ends as a failure that spent its attempt, never the batch's stop.
     assert!(
-        matches!(&out[0], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
+        matches!(&out[3], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
         "{out:?}"
     );
-    assert!(out[1..].iter().all(Result::is_ok), "{out:?}");
+    let others = out.iter().enumerate().filter(|(i, _)| *i != 3);
+    assert!(others.clone().all(|(_, o)| o.is_ok()), "{out:?}");
     let asked = |label: &str| {
         provider
             .asked
@@ -505,11 +508,65 @@ async fn a_request_refused_every_time_fails_past_its_free_asks_and_the_others_go
     // Its next attempt, in the run's next batch, has no free ask left.
     let (batch, _) = paced(
         &provider,
-        vec![req("bad".into(), None)],
+        vec![req("good".into(), None), req("bad".into(), None)],
         &mut pace,
         std::future::pending(),
     )
     .await;
-    assert!(matches!(&complete(batch)[0], Err(AgentError::Quit { .. })));
+    let out = complete(batch);
+    assert!(matches!(&out[1], Err(AgentError::Quit { .. })), "{out:?}");
     assert_eq!(asked("bad"), free + 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn throttling_from_any_width_down_to_the_provider_s_spends_no_attempt() {
+    // The provider takes one at a time; the lane halves down to it from each ceiling, and every
+    // refusal on the way is the batch's own rate: each request still answers.
+    for ceiling in [1, 4, 16] {
+        let provider = Arc::new(Provider::capped(1));
+        let (batch, _) = paced(
+            &provider,
+            reqs(40),
+            &mut pace(ceiling),
+            std::future::pending(),
+        )
+        .await;
+        let out = complete(batch);
+        let failed = out.iter().filter(|o| o.is_err()).count();
+        assert_eq!(failed, 0, "ceiling {ceiling}: {out:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn refusals_past_free_asks_fail_their_tasks_and_never_stop_the_run() {
+    // Two requests refused whatever comes: their refusals within free asks are six at most, short
+    // of the pace's bound, and past them each fails as a task.
+    let mut provider = Provider::capped(99);
+    provider.refused = vec!["bad", "worse"];
+    provider.hint = Some(0);
+    let provider = Arc::new(provider);
+    let requests = vec![req("bad".into(), None), req("worse".into(), None)];
+    let (batch, _) = paced(&provider, requests, &mut pace(1), std::future::pending()).await;
+    let out = complete(batch);
+    assert!(
+        out.iter()
+            .all(|o| matches!(o, Err(AgentError::Quit { stderr, .. }) if stderr.contains("429"))),
+        "{out:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn three_requests_refused_whatever_comes_stop_the_run_within_their_free_asks() {
+    let mut provider = Provider::capped(99);
+    provider.refused = vec!["a", "b", "c"];
+    provider.hint = Some(0);
+    let provider = Arc::new(provider);
+    let requests = ["a", "b", "c"].map(|l| req(l.into(), None)).to_vec();
+    let (batch, _) = paced(&provider, requests, &mut pace(1), std::future::pending()).await;
+    let out = complete(batch);
+    let gave_up = out
+        .iter()
+        .filter(|o| matches!(o, Err(AgentError::RateRefused(_))))
+        .count();
+    assert_eq!(gave_up, 1, "{out:?}");
 }

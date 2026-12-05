@@ -310,9 +310,11 @@ fn an_accepted_request_ends_the_wait_counted_toward_giving_up() {
 fn a_request_is_asked_again_for_free_a_bounded_number_of_times_each() {
     let mut p = pace(4);
     for _ in 0..FREE_ASKS_AGAIN {
-        assert!(p.ask_again("a"));
+        assert!(p.free_ask_left("a"));
+        p.use_free_ask("a");
     }
-    assert!(!p.ask_again("a"));
-    assert!(!p.ask_again("a"), "no free ask comes back");
-    assert!(p.ask_again("b"), "each request has its own");
+    assert!(!p.free_ask_left("a"));
+    p.use_free_ask("a");
+    assert!(!p.free_ask_left("a"), "no free ask comes back");
+    assert!(p.free_ask_left("b"), "each request has its own");
 }
