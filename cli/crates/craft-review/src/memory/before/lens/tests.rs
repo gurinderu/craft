@@ -7,6 +7,7 @@ use crate::memory::history::History;
 use crate::memory::{Memory, PriorDecision, Slot, SlotRecord};
 
 mod gates;
+mod handed;
 mod raised;
 mod report;
 mod stores;

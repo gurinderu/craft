@@ -108,10 +108,23 @@ fn a_rule_covers_a_medium_of_its_scope_and_never_a_high() {
     outside["file"] = json!("docs/a.md");
     let far = back(
         t.path(),
-        vec![r],
+        vec![r.clone()],
         item("rule-1", &outside, AT, true, ""),
         vec![],
         false,
     );
-    assert!(far.contains("outside rule rule-1's scope or lens"), "{far}");
+    assert!(
+        far.contains("its file `docs/a.md` lies outside record rule-1's scope `src`"),
+        "{far}"
+    );
+    let other_lens = PriorDecision {
+        lens: "security".into(),
+        ..r
+    };
+    let it = item("rule-1", &finding("Medium"), AT, true, "");
+    let lens = back(t.path(), vec![other_lens], it, vec![], false);
+    assert!(
+        lens.contains("outside rule rule-1's scope or lens"),
+        "{lens}"
+    );
 }

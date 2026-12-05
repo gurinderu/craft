@@ -67,14 +67,35 @@ fn memory_refuses(f: &Value, d: &PriorDecision, scope: &Scope) -> String {
     }
 }
 
-/// Whether the set-aside `item` stands; else why it goes back to verification.
-pub(super) fn check(item: &Value, g: &Gates<'_>) -> Result<(), Back> {
+/// The record `item` names, when the lenses were handed it — not superseded, in force over a
+/// changed file — and the finding's file lies in its scope, as any match of a record needs
+/// (realm @nick/craft, nodes #874, #230); else why the set-aside goes back.
+fn handed<'a>(item: &Value, g: &Gates<'a>) -> Result<&'a PriorDecision, Back> {
     let id = text(item.get("record"));
     let Some(d) = record(g.records, &id) else {
         return Err(Back::because(format!(
             "it names record `{id}`, which this run does not hold"
         )));
     };
+    if g.slot.record(&d.id).is_none() {
+        return Err(Back::because(format!(
+            "record {} was not handed to the lenses (superseded, or over no changed file)",
+            d.id
+        )));
+    }
+    let file = text(item.get("finding").and_then(|f| f.get("file")));
+    if !matching::in_scope(&file, &d.scope) {
+        return Err(Back::because(format!(
+            "its file `{file}` lies outside record {}'s scope `{}`",
+            d.id, d.scope
+        )));
+    }
+    Ok(d)
+}
+
+/// Whether the set-aside `item` stands; else why it goes back to verification.
+pub(super) fn check(item: &Value, g: &Gates<'_>) -> Result<(), Back> {
+    let d = handed(item, g)?;
     let holds = item.get("groundHolds").and_then(Value::as_bool) == Some(true);
     let at = text(item.get("groundCheckedAt"));
     if !holds || at.trim().is_empty() {
