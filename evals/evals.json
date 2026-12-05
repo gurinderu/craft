@@ -458,6 +458,15 @@
     ]
   },
   {
+    "skills": ["retro"],
+    "query": "The session start said: \"craft: a release's review (PR #41, craft 0.62.0) finished in this repository since the last retro. The craft:retro skill reads where the minutes and tokens of craft 0.62.0's review runs went (`--version 0.62.0`) and what to change in the review profile\". craft 0.63.0 is installed now. Yes, run the retro.",
+    "expected_behavior": [
+      "Selects retro",
+      "Runs `craft runs retro` with `--version 0.62.0`, the version the offer names, not the installed 0.63.0, and with `--since` the last retro's stamp",
+      "Reads the release's review among the runs it counts and says so"
+    ]
+  },
+  {
     "skills": ["review-init"],
     "query": "Set up my craft review profile for this repository: record the external systems we talk to and which CI check runs clippy.",
     "expected_behavior": ["Selects review-init, not retro", "Runs `craft init --propose` and asks before `craft init --write`"]
