@@ -109,24 +109,27 @@ fn files_apart_only_in_an_unpaired_surrogate_are_two_sites() {
     assert!(repeats_finding(&a, &at(" \\ud800.rs:12")));
 }
 
-// The Codex route (`codex-triage`) relies on today's repeat check: two review threads at one site whose titles share
-// most words fold into one finding, judged there, the other left a repeat row the session answers too. This pins that
-// behaviour as it stands; keeping two threads apart is deferred (realm @nick/craft, #887).
+// The Codex route (`codex-triage`) relies on today's repeat check: two review threads at one site fold into one
+// finding, judged there and the other left a repeat row the session answers too, when their titles share at least 60%
+// of their words — and the thread-id tail the skill appends to each title counts among those words, so whether two
+// threads fold depends on their tails. These pin that behaviour as it stands; keeping two threads apart whatever their
+// titles is deferred (realm @nick/craft, #887).
+
+/// A review thread at `src/a.rs:4` as the Codex skill writes it: `title (thread …<tail>)`, its id ending in the tail.
+fn thread(severity: &str, title: &str, tail: &str) -> Sifted {
+    sifted(
+        severity,
+        &format!("{title} (thread …{tail})"),
+        "src/a.rs:4",
+        &format!("PRRT_kwDODKw3uc{tail}"),
+    )
+}
 
 #[test]
-fn two_threads_at_one_site_with_near_titles_fold_into_one_and_leave_a_repeat_row() {
-    let a = sifted(
-        "Medium",
-        "off by one (thread …aaa111)",
-        "src/a.rs:4",
-        "PRRT_aaa111",
-    );
-    let b = sifted(
-        "Medium",
-        "off by one (thread …bbb222)",
-        "src/a.rs:4",
-        "PRRT_bbb222",
-    );
+fn two_threads_at_one_site_fold_when_their_titles_and_tails_share_most_words() {
+    // `off by one 6 xgph` against `off by one 6 5gtl`: 5 of 6 words.
+    let a = thread("Medium", "off by one", "6_xGph");
+    let b = thread("Medium", "off by one", "6_5GTL");
     assert_ne!(a.stable_id, b.stable_id);
     let c = collapse_repeats(vec![a.clone(), b.clone()]);
     assert_eq!(c.kept, std::slice::from_ref(&a));
@@ -140,18 +143,38 @@ fn two_threads_at_one_site_with_near_titles_fold_into_one_and_leave_a_repeat_row
     assert_eq!(row.text_units("stable_id"), b.stable_id);
     assert_eq!(row.get("sifted"), Some(&Js::Bool(true)));
     assert_eq!(row.text_units("repeat_of"), a.stable_id);
-    // Two suggestion-only threads, both titled by the fallback, fold too with real thread-id tails.
-    let s = |tail: &str, id: &str| {
-        sifted(
-            "Low",
-            &format!("review thread (thread …{tail})"),
-            "src/a.rs:4",
-            id,
-        )
-    };
+}
+
+#[test]
+fn two_threads_with_one_title_stay_apart_when_their_tails_share_too_little() {
+    // `off by one 6 xgph` against `off by one c7 a b`: 4 of 7 words, under 60%.
+    let a = thread("Medium", "off by one", "6_xGph");
+    let b = thread("Medium", "off by one", "c7-a_b");
+    assert!(!repeats_finding(&a, &b));
+    let c = collapse_repeats(vec![a.clone(), b.clone()]);
+    assert_eq!((c.kept, c.repeated.len()), (vec![a, b], 0));
+}
+
+#[test]
+fn two_threads_at_one_site_with_dissimilar_titles_stay_apart() {
+    let a = thread("Medium", "off by one", "6_xGph");
+    let b = thread("High", "unwrap on user input", "c7-a_b");
+    assert!(!repeats_finding(&a, &b));
+    let c = collapse_repeats(vec![a.clone(), b.clone()]);
+    assert_eq!((c.kept, c.repeated.len()), (vec![a, b], 0));
+}
+
+#[test]
+fn suggestion_only_threads_fold_or_not_by_their_tails() {
+    // Both titled by the fallback `review thread`: 3 of 4 words with these tails, 2 of 5 with those.
+    let x = thread("Low", "review thread", "6_xGph");
     assert!(repeats_finding(
-        &s("6_xGph", "PRRT_kwDODKw3uc6_xGph"),
-        &s("6_5GTL", "PRRT_kwDODKw3uc6_5GTL")
+        &x,
+        &thread("Low", "review thread", "6_5GTL")
+    ));
+    assert!(!repeats_finding(
+        &x,
+        &thread("Low", "review thread", "c7-a_b")
     ));
 }
 
