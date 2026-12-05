@@ -115,6 +115,24 @@ fn an_id_one_thread_or_none_holds_is_the_plain_id() {
     }
 }
 
+/// The PR gatherer's prompt: one finding per open thread, its node id, never one per comment.
+#[test]
+fn the_pr_gatherer_reads_open_threads_and_gives_each_its_node_id() {
+    let prompt = content("prompts/triage-gather-pr.md");
+    for said in [
+        "reviewThreads(first:100, after:$endCursor)",
+        "pageInfo { hasNextPage endCursor }",
+        "isResolved",
+        "isOutdated",
+        "comments(first:1)",
+        "thread_id = the thread's node `id`",
+        "a reply is never a finding of its own",
+    ] {
+        assert!(prompt.contains(said), "{said}");
+    }
+    assert!(!prompt.contains("/comments --paginate"), "{prompt}");
+}
+
 #[test]
 fn a_location_names_its_file_and_line() {
     let parts = |s: &str| location_parts(s);
