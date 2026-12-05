@@ -30,6 +30,7 @@ import { telemetryLostSection } from './review-coverage.mjs'
 import { normalizeArgs } from './workflow-args.mjs'
 import { runBudget } from './run-budget.mjs'
 import { UNKNOWN_COMPLETION, recoveryFailure, seenOf, stopRead } from './cli-review-stop.mjs'
+import { busyRead, busyText } from './cli-step-busy.mjs'
 
 /**
  * What the driver reads of the review engine's arguments before the binary judges them whole: what every kind's driver
@@ -107,10 +108,13 @@ async function paged(serve, label, title, bin, got) {
  * binary's own words, and `refused` says so, so no resume of it is offered. A command cut off (a timeout's 124, a
  * signal's 128 and above) or a service agent that died (under the account's limit agent() usually comes back null with
  * no text, realm @nick/craft, #300) or ran into the limit is reported as itself.
+ * Another process holding the run is no refusal: its resume never ran, and the run is read busy.
  * @param {string} run @param {unknown} got @param {string} [done]  what the binary refused to do with the run
- * @returns {{ step: Step } | { error: string, harness?: string, refused?: true }}
+ * @returns {{ step: Step } | { error: string, harness?: string, refused?: true, busy?: import('./cli-step-busy.mjs').Busy }}
  */
 function resumed(run, got, done = 'resumed') {
+  const busy = busyRead(got)
+  if (busy) return busy
   const read = readStep(got)
   // A command the harness refused never ran: the run can still be resumed (realm @nick/craft, node #485).
   if (!('error' in read) || 'harness' in read || !isObject(got) || got['exitCode'] !== BINARY_REFUSED) return read
@@ -144,7 +148,7 @@ function stoppedAt(standing, read, run, bin) {
 
 /** @typedef {import('./cli-review-ended.mjs').Brief} Brief */
 /** @typedef {import('./cli-review-stop.mjs').Why} Why */
-/** @typedef {{ finished: Finished } | { stopped: string, why: Why } | { unknown: string } | { unrecorded: string } | { unread: Brief } | { refused: Array<[string, string]> }} Ending  stopped: why the run stopped, and how its record is filed; refused: the binary refused the engine's arguments before any work, each with its class; unknown: recovery failed without establishing completion; unrecorded: the binary finished the run but left nothing to file its record from; unread: the binary ended it, but only its brief status could be read */
+/** @typedef {{ finished: Finished } | { stopped: string, why: Why } | { unknown: string } | { unrecorded: string } | { unread: Brief } | { refused: Array<[string, string]> } | { busy: string }} Ending  busy: another process held the run, nothing taken, filed or marked — to be tried again; stopped: why the run stopped, and how its record is filed; refused: the binary refused the engine's arguments before any work, each with its class; unknown: recovery failed without establishing completion; unrecorded: the binary finished the run but left nothing to file its record from; unread: the binary ended it, but only its brief status could be read */
 /** @typedef {import('./cli-review-recovered.mjs').Recovery} Recovery */
 /** @typedef {ReturnType<typeof cliRecorder>} Recorder */
 /** @typedef {import('./cli-step-loop.mjs').Rounds<Exclude<Step, Finished>, Finished, Ending>} Rounds  the review's part of the step rounds */
@@ -194,6 +198,8 @@ async function endedAnswer(sb, ending, recorder) {
   // Never an INCOMPLETE record of a run the binary finished: its record is said missing.
   if ('unrecorded' in ending) return withNotes(stoppedAnswer(`review lost the run's last step: ${ending.unrecorded}`), [recorder.missing(ending.unrecorded)])
   if ('unread' in ending) return withNotes(unreadAnswer(ending.unread), [unreadNotes(ending.unread, recorder)])
+  // Another process held the run: nothing is filed, and the session is told to try again.
+  if ('busy' in ending) return withNotes(stoppedAnswer(ending.busy), [recorder.notes()])
   return refusedAnswer(sb, recorder, ending.refused)
 }
 
@@ -271,12 +277,15 @@ async function publishAfter(sb, o, craftVersion, serve) {
 
 /**
  * The answer for a publication whose step brought no finished run back: refused by the harness, the command never ran,
- * so nothing was posted (realm @nick/craft, node #485); refused by the binary, said in its words; otherwise unknown.
- * @param {string} run @param {{ error: string, harness?: string, refused?: true }} read @param {string} bin  the binary
- *   as the commands spell it @returns {string}
+ * so nothing was posted (realm @nick/craft, node #485); another process holding the run, so the publication never ran;
+ * refused by the binary, said in its words; otherwise unknown.
+ * @param {string} run @param {{ error: string, harness?: string, refused?: true, busy?: import('./cli-step-busy.mjs').Busy }} read
+ * @param {string} bin  the binary as the commands spell it @returns {string}
  */
 function unpublished(run, read, bin) {
   if (read.harness !== undefined) return `## Verdict\n\n⚠️ Nothing was posted on the PR — ${harnessRefused(read.harness, bin)}`
+  if (read.busy)
+    return `## Verdict\n\n⚠️ Nothing was posted on the PR — ${busyText('review', read.busy, `Publish it again with \`craft:review run=${run} comment=true\`.`)}`
   return read.refused ? `## Verdict\n\n⚠️ Nothing was posted on the PR — ${read.error}${notFinishedHint(run, read.error)}` : unknownPublication(run, read.error)
 }
 
@@ -360,7 +369,7 @@ async function drive(sb, o, craftVersion, service, recorder) {
  * harness refused a later page step. A start that named no run, a refused resume and one the harness never ran stop
  * where they are.
  * @param {Watched} sb @param {Options} o @param {string} bin @param {Serve} serve @param {Recorder} recorder
- * @param {{ error: string, harness?: string, refused?: true, run?: string }} started @returns {Promise<Ending>}
+ * @param {{ error: string, harness?: string, refused?: true, run?: string, busy?: import('./cli-step-busy.mjs').Busy }} started @returns {Promise<Ending>}
  */
 async function openingLost(sb, o, bin, serve, recorder, started) {
   const ran = started.harness === undefined || started.run !== undefined
@@ -383,7 +392,7 @@ const runOfStop = (started, o) => (started.refused ? '' : o.run)
  * refused of them before any work (`argument`).
  * @param {Watched} sb @param {Options} o @param {string} craftVersion @param {Serve} serve
  * @param {{ bin: string, root: string, filedThrough: string }} where
- * @returns {Promise<{ step: Step } | { error: string, harness?: string, refused?: true, run?: string } | { argument: Array<[string, string]> }>}
+ * @returns {Promise<{ step: Step } | { error: string, harness?: string, refused?: true, run?: string, busy?: import('./cli-step-busy.mjs').Busy } | { argument: Array<[string, string]> }>}
  */
 async function opening(sb, o, craftVersion, serve, where) {
   if (o.run) {
@@ -460,7 +469,7 @@ async function rounds(sb, bin, first, serve, recorder) {
       const said = { observed: await tasks.observed(round), limit: sb.limit.seen() }
       const got = await submitStep(serve, `step:submit:${round}`, 'Submit', bin, step.run, said, spentSoFar(sb))
       for (const line of hostLogOf(got)) sb.log(line)
-      return readStep(got)
+      return busyRead(got) ?? readStep(got)
     },
     heard: step => {
       tasks.submitted()
@@ -479,9 +488,11 @@ async function rounds(sb, bin, first, serve, recorder) {
  * else stopped where it stands — the record's cause the binary's, from what the driver saw of the lost step; a recovery
  * that failed leaves its completion unknown (realm @nick/craft, nodes #731, #736, #754).
  * @param {Watched} sb @param {string} bin @param {string} run @param {Serve} serve @param {Recorder} recorder
- * @param {{ error: string, harness?: string }} read @returns {Promise<Ending>}
+ * @param {{ error: string, harness?: string, busy?: import('./cli-step-busy.mjs').Busy }} read @returns {Promise<Ending>}
  */
 async function afterLost(sb, bin, run, serve, recorder, read) {
+  // Another process held the run: its step never ran, so nothing is recovered, filed or marked.
+  if (read.busy) return { busy: busyText('review', read.busy, resumeHint(run)) }
   const truth = await recovered(sb, bin, run, serve, recorder, seenOf(read, sb.limit.seen()))
   // A limit first seen while recovering is said in the answer as one seen before it; the record keeps the cause the
   // binary's recovery filed, which an earlier recovery's filing outranks.

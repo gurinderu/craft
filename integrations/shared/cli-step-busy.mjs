@@ -1,0 +1,46 @@
+// A step another process kept from running: the binary held past its wait for the run's lock, which that process holds
+// (cli/bin/craft/src/run/lock.rs, busy_printed), so nothing of the run was taken. It is no lost step: the driver tells
+// the session another process holds the run and to try again, and never runs `craft <kind> recover`, which could mark
+// and file a stop on a run that process is moving on. Held to the binary by content/parity/busy-refusal.json.
+import { isObject } from './cli-review-step.mjs'
+import { harnessRefusal } from './cli-review-refusal.mjs'
+
+/** The exit of a step another process held the run from (`EX_TEMPFAIL`). */
+const BUSY_EXIT = 75
+
+/** @typedef {{ run: string, why: string }} Busy  the run another process holds, and why the step could not take it */
+
+/**
+ * The busy line a step command printed (`{"busy":{"run","why"}}` on stdout, exit 75), null for any other outcome — a
+ * harness refusal included, whose command never ran.
+ * @param {unknown} got @returns {Busy | null}
+ */
+export function busyOf(got) {
+  if (!isObject(got) || got['exitCode'] !== BUSY_EXIT || harnessRefusal(got) || typeof got['stdout'] !== 'string') return null
+  try {
+    /** @type {unknown} */
+    const v = JSON.parse(got['stdout'])
+    const busy = isObject(v) ? v['busy'] : null
+    return isObject(busy) && typeof busy['run'] === 'string' && typeof busy['why'] === 'string' ? { run: busy['run'], why: busy['why'] } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The busy line a step command printed (`got`) as the read of a step that could not be read, so the run's ending
+ * answers it as busy (`busy`) and never recovers it; null for any other outcome.
+ * @param {unknown} got @returns {{ error: string, busy: Busy } | null}
+ */
+export function busyRead(got) {
+  const busy = busyOf(got)
+  return busy ? { error: busy.why, busy } : null
+}
+
+/**
+ * Why the run ended short: another process holds it, nothing taken, filed or marked, and how to try again.
+ * @param {string} kind @param {Busy} busy @param {string} hint  how to resume the run
+ * @returns {string}
+ */
+export const busyText = (kind, busy, hint) =>
+  `${kind} could not take its step: another process holds the run in ${busy.run} (${busy.why}); nothing was taken, filed or marked — try again once that process lets the run go. ${hint}`
