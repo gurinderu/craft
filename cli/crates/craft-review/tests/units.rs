@@ -580,3 +580,66 @@ fn unit_batches_carry_no_data_another_profile_reads_and_keep_what_no_profile_tak
         assert!(s.files.contains(&"rust-toolchain.toml".to_owned()), "{s:?}");
     }
 }
+
+/// Shared files no profile takes, ten of them, a CI workflow two directories down among them: more
+/// than the eight that ride on a slice.
+const UNTAKEN: [&str; 10] = [
+    "Cargo.lock",
+    "clippy.toml",
+    "codecov.yml",
+    "deny.toml",
+    "renovate.json",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    ".github/dependabot.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/x.yml",
+];
+
+/// `workspace(per_crate, lines)` with `extra` files added in one more commit of the change.
+fn workspace_with(per_crate: usize, lines: usize, extra: &[&str]) -> tempfile::TempDir {
+    let dir = workspace(per_crate, lines);
+    let d = dir.path();
+    for f in extra {
+        let path = d.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("# {f}\n")).unwrap();
+    }
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", "chore: shared files"]);
+    dir
+}
+
+/// No shared file is read by no lens in unit mode: past the eight that ride on every batch, one no
+/// profile takes is partitioned into a slice of its own, and its lens task names it (realm
+/// @nick/craft, node #891).
+#[test]
+fn every_shared_file_no_profile_takes_is_read_by_a_unit_mode_lens() {
+    let repo = workspace_with(7, 120, &UNTAKEN);
+    let out = tempfile::tempdir().unwrap();
+    let run = out.path().join("run");
+    step::start(&unit_opts(repo.path(), out.path())).unwrap();
+    let s = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));
+    let sliced: Vec<String> = s["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| {
+            t["id"]
+                .as_str()
+                .unwrap()
+                .starts_with("lens-rust-errors-r1-s")
+        })
+        .map(prompt_of)
+        .collect();
+    assert!(sliced.len() > 2, "{:?}", ids(&s));
+    for f in UNTAKEN {
+        let spec = format!("':(literal){f}'");
+        assert!(
+            sliced.iter().any(|p| p.contains(&spec)),
+            "{f} read by no lens task"
+        );
+    }
+    let state = craft_review::state::load(&run).unwrap();
+    assert!(craft_review::coverage::gap(&state.uncovered).is_empty());
+}

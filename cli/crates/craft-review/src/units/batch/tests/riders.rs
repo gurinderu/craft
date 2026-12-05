@@ -61,7 +61,11 @@ fn a_shared_file_leaves_the_unit_batches_only_for_another_profile_s_lenses() {
     };
     let owns = |f: &str| rust_part.iter().any(|x| x == f);
     let elsewhere = |f: &str| general.iter().any(|x| x == f);
-    let slices = batch_by_unit(&change(), &g, BATCH_BUDGET, &owns, &elsewhere);
+    let parts = Parts {
+        owns: &owns,
+        elsewhere: &elsewhere,
+    };
+    let slices = batch_by_unit(&change(), &g, BATCH_BUDGET, parts);
     assert_eq!(slices.len(), 2, "{slices:?}");
     let on = |f: &str| {
         slices

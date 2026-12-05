@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::batch::{BATCH_BUDGET, Graph, batch_by_unit};
-use super::dirs::slice_count;
+use super::dirs::{Parts, slice_count};
 use super::scope::{MAX_SLICES, UNIT_MIN_FILES, touched_units};
 use super::{Slice, UnitTrack, Units, dirs, discover};
 use crate::profile::Profile;
@@ -42,8 +42,12 @@ pub fn open(
                 .iter()
                 .any(|t| t.profile != p.id && t.files.iter().any(|x| x == f))
         };
+        let parts = Parts {
+            owns: &owns,
+            elsewhere: &elsewhere,
+        };
         if asked {
-            match open_track(top, base, files, p, &owns, &elsewhere) {
+            match open_track(top, base, files, p, parts) {
                 Ok(t) => {
                     units.tracks.push(t);
                     continue;
@@ -53,7 +57,7 @@ pub fn open(
                 )),
             }
         }
-        let slices = normal_slices(p, track, files, by_file.as_ref());
+        let slices = normal_slices(p, track, &elsewhere, files, by_file.as_ref());
         if !slices.is_empty() {
             units.directory.insert(p.id.clone(), slices);
         }
@@ -73,10 +77,15 @@ pub fn open(
 pub(super) fn normal_slices(
     p: &Profile,
     track: &Track,
+    elsewhere: &dyn Fn(&str) -> bool,
     files: &[String],
     by_file: Option<&BTreeMap<String, u64>>,
 ) -> Vec<Slice> {
     let owns = |f: &str| track.files.iter().any(|x| x == f);
+    let parts = Parts {
+        owns: &owns,
+        elsewhere,
+    };
     let source: Vec<String> = track
         .files
         .iter()
@@ -84,10 +93,10 @@ pub(super) fn normal_slices(
         .cloned()
         .collect();
     let riders = if p.detect.rest { &source } else { files };
-    let lines = sliced_lines(p, riders, &owns, by_file);
+    let lines = sliced_lines(p, riders, parts, by_file);
     let most = slice_count(lines, BATCH_BUDGET, MAX_SLICES);
     if most > 1 {
-        dirs::slice_diff(riders, UNIT_MIN_FILES, most, &owns)
+        dirs::slice_diff(riders, UNIT_MIN_FILES, most, parts)
     } else {
         Vec::new()
     }
@@ -98,14 +107,14 @@ pub(super) fn normal_slices(
 fn sliced_lines(
     p: &Profile,
     riders: &[String],
-    owns: &dyn Fn(&str) -> bool,
+    parts: Parts<'_>,
     by_file: Option<&BTreeMap<String, u64>>,
 ) -> Option<u64> {
     if !crate::size::counted(&p.id) {
         return None;
     }
     let by_file = by_file?;
-    let (_, owned) = dirs::partition_owned(riders, owns);
+    let (_, owned) = dirs::partition_owned(riders, parts);
     Some(owned.iter().filter_map(|f| by_file.get(f)).sum())
 }
 
@@ -116,8 +125,7 @@ fn open_track(
     base: &str,
     files: &[String],
     p: &Profile,
-    owns: &dyn Fn(&str) -> bool,
-    elsewhere: &dyn Fn(&str) -> bool,
+    parts: Parts<'_>,
 ) -> Result<UnitTrack, String> {
     let Some(words) = &p.units else {
         return Err(format!(
@@ -145,10 +153,10 @@ fn open_track(
         packages: &packages,
         numstat: &numstat,
     };
-    let slices = batch_by_unit(files, &graph, BATCH_BUDGET, owns, elsewhere);
+    let slices = batch_by_unit(files, &graph, BATCH_BUDGET, parts);
     if slices.is_empty() {
         // Counted as the batching counted them.
-        let owned = super::batch::riders(files, owns, elsewhere).1.len();
+        let owned = super::batch::riders(files, parts).1.len();
         return Err(format!("skipped, change too small to slice: {owned} files"));
     }
     Ok(UnitTrack {

@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use super::Slice;
-use super::dirs::{is_shared, partition_owned};
+use super::dirs::{Parts, is_shared, partition_owned};
 use super::graph::Package;
 use super::scope::{UNIT_MIN_FILES, loose_groups, unit_of};
 use groups::batch_groups;
@@ -43,16 +43,9 @@ impl Graph<'_> {
 
 /// The batches of a unit-mode review, files in no unit kept on the directory slicing; empty — "do
 /// not slice" — with fewer owned files than [`UNIT_MIN_FILES`], or no unit and one directory slice.
-/// `owns` names the files of the profile's part, `elsewhere` those of another profile's part.
 #[must_use]
-pub fn batch_by_unit(
-    files: &[String],
-    g: &Graph<'_>,
-    budget: u64,
-    owns: &dyn Fn(&str) -> bool,
-    elsewhere: &dyn Fn(&str) -> bool,
-) -> Vec<Slice> {
-    let (shared, owned) = riders(files, owns, elsewhere);
+pub fn batch_by_unit(files: &[String], g: &Graph<'_>, budget: u64, parts: Parts<'_>) -> Vec<Slice> {
+    let (shared, owned) = riders(files, parts);
     if owned.len() < UNIT_MIN_FILES {
         return Vec::new();
     }
@@ -95,7 +88,7 @@ pub fn batch_by_unit(
     let sliced = !groups.is_empty();
     let all: Vec<Slice> = groups
         .into_iter()
-        .chain(loose_groups(&loose, &shared, owns))
+        .chain(loose_groups(&loose, &shared, parts))
         .collect();
     // One batch is still a boundary (the unit rule holds at its edge); only one directory slice is
     // "do not slice".
@@ -109,20 +102,17 @@ pub fn batch_by_unit(
 /// The changed files split into those riding on every unit batch and those partitioned, as
 /// [`partition_owned`] splits them, but a shared file of data ([`crate::coverage::is_data`]) or
 /// project configuration ([`crate::coverage::is_project_config`]) that another profile's part holds
-/// (`elsewhere`) rides on none: that profile's lenses read it. One no profile takes rides as before,
-/// or no lens of the run would read it (realm @nick/craft, node #891).
-pub(super) fn riders(
-    files: &[String],
-    owns: &dyn Fn(&str) -> bool,
-    elsewhere: &dyn Fn(&str) -> bool,
-) -> (Vec<String>, Vec<String>) {
+/// holds rides on none: that profile's lenses read it. One no profile takes rides as before or,
+/// past the riders' cap, is partitioned: either way a lens of the run reads it (realm @nick/craft,
+/// node #891).
+pub(super) fn riders(files: &[String], parts: Parts<'_>) -> (Vec<String>, Vec<String>) {
     let off = |f: &&String| {
         is_shared(f)
             && (crate::coverage::is_data(f) || crate::coverage::is_project_config(f))
-            && elsewhere(f)
+            && (parts.elsewhere)(f)
     };
     let ride: Vec<String> = files.iter().filter(|f| !off(f)).cloned().collect();
-    partition_owned(&ride, owns)
+    partition_owned(&ride, parts)
 }
 
 #[cfg(test)]

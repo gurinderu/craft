@@ -40,7 +40,7 @@ fn a_crate_depending_on_all_others_is_not_crumbled_by_their_signature_lines() {
         packages: &packages,
         numstat: &numstat,
     };
-    let slices = batch_by_unit(&all, &g, BATCH_BUDGET, &rust, &none);
+    let slices = batch_by_unit(&all, &g, BATCH_BUDGET, PARTS);
     let app: Vec<&Slice> = slices
         .iter()
         .filter(|s| s.units.contains(&"bin/app".to_owned()))
@@ -67,7 +67,7 @@ fn small_crates_leaning_on_a_core_share_a_batch_beside_a_big_one() {
         packages: &packages,
         numstat: &numstat,
     };
-    let slices = batch_by_unit(&all, &g, BATCH_BUDGET, &rust, &none);
+    let slices = batch_by_unit(&all, &g, BATCH_BUDGET, PARTS);
     assert_eq!(keys(&slices).len(), 2, "{:?}", keys(&slices));
     let small: Vec<String> = (0..10).map(|i| format!("s{i}")).collect();
     assert!(
