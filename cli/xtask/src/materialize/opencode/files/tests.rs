@@ -268,13 +268,18 @@ fn the_checkouts_package_carries_the_entries_what_they_reach_and_the_opencode_co
             "{f}"
         );
     }
-    // Named here, not read from SKIPPED_SKILLS, so dropping it from the list reddens this: it drives craft's
-    // engines through a tool OpenCode lacks (`codex exec`).
-    assert_eq!(SKIPPED_SKILLS, ["codex-review"]);
-    assert!(
-        !files.iter().any(|f| f.starts_with("skills/codex-review/")),
-        "codex-review"
-    );
+    // Named here, not read from SKIPPED_SKILLS, so dropping one from the list reddens this: each drives craft's
+    // runs through a tool OpenCode lacks (`codex exec`).
+    let codex_only = ["codex-review", "codex-triage", "codex-audit"];
+    assert_eq!(SKIPPED_SKILLS, codex_only);
+    for skill in codex_only {
+        assert!(
+            !files
+                .iter()
+                .any(|f| f.starts_with(&format!("skills/{skill}/"))),
+            "{skill}"
+        );
+    }
     // The entry skill: OpenCode's own body alone, not the checkout's switch or another host's file beside it.
     let entry: Vec<&String> = files
         .iter()

@@ -333,3 +333,7 @@ fn report_to(outcome: anyhow::Result<ExitCode>, out: &mut impl std::io::Write) -
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "skill_flags_tests.rs"]
+mod skill_flags_tests;

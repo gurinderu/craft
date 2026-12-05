@@ -19,8 +19,9 @@ drives the review itself, each task its own `codex exec --ephemeral -s read-only
 -C <repo> -`, the prompt on stdin. Codex has no agent types, so a task naming a craft agent runs with that agent's
 prompt body from `integrations/claude-code/agents/` (a real directory in the plugin root) before its own prompt; and
 Codex sends `--output-schema` in the API's strict mode, so a task schema with optional fields is handed over as a
-strict copy and the nulls it forces are dropped from the answer. The other workflow engines (`triage-findings`,
-`audit`) are Claude Code only.
+strict copy and the nulls it forces are dropped from the answer. The triage of findings and the audit of a whole
+project take the same route, equally new and unobserved: the `codex-triage` skill runs `bin/craft triage run --backend
+codex`, the `codex-audit` skill `bin/craft audit run --backend codex`.
 
 ## Sandbox on Ubuntu 24.04 (bwrap: loopback: Failed RTM_NEWADDR)
 
@@ -73,7 +74,7 @@ request while its head carries fixes no craft review has read (Codex's `Command 
 human's waiver. It has the role hooks' switch: `CRAFT_ROLE_HOOK=0` turns it off for you, a `craft-role-hook: off`
 line in AGENTS.md or CLAUDE.md for the repository.
 
-The review command runs its tasks in parallel, 4 at once by default (`--concurrency <n>`), on Codex's configured
+The review, triage and audit commands run their tasks in parallel, 4 at once by default (`--concurrency <n>`), on Codex's configured
 model unless `--models <model>` or `--models opus=<m>,sonnet=<m>,haiku=<m>` (or `CRAFT_CODEX_MODELS`) names one per
 tier, each with the session's login. It writes under `~/.craft` and starts model calls, so it runs outside Codex's
 sandbox.
