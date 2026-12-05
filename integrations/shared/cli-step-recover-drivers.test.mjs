@@ -149,3 +149,26 @@ test('a review whose recovery another process held the run from is answered busy
   assert.ok(run.report.includes('review could not take its step: another process holds the run in /tmp/run-r ('), run.report)
   assert.ok(!run.report.includes('Status recovery failed'), run.report)
 })
+
+test('a review whose brief recovery another process held the run from is answered busy, nothing filed', async () => {
+  const held = PARITY.cases.find(c => c.exit !== undefined)
+  assert.ok(held)
+  const busy = { busy: { ...held.printed['busy'], run: '/tmp/run-r' } }
+  const run = await runEngine('review', {
+    args: { craftBin: '/opt/craft', repo: '/work/repo' },
+    script: {
+      'step:locate': ran('root=/opt/plugin\n'),
+      'step:start': ran({ run: '/tmp/run-r', done: false, phase: 'lenses', tasks: [taskOf('lens:a', '/tmp/run-r')] }),
+      lens: 'done',
+      'step:submit:1': ran('Error: the output was cut'),
+      'step:unfinished': ran({ filed: true, lost: [] }),
+      'step:recover': CUT,
+      'step:recover:brief': ran(busy, held.exit),
+    },
+  })
+  const labels = run.calls.map(x => x.label)
+  assert.ok(labels.includes('step:recover:brief'), labels.join(', '))
+  assert.ok(!labels.includes('step:unfinished'), labels.join(', '))
+  assert.ok(run.report.includes('review could not take its step: another process holds the run in /tmp/run-r ('), run.report)
+  assert.ok(!run.report.includes('Status recovery failed'), run.report)
+})

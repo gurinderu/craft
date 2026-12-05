@@ -521,13 +521,14 @@ async function recovered(sb, bin, run, serve, recorder, seen) {
   const ask = (/** @type {boolean} */ brief) => recoverCommand(bin, run, seen, spentSoFar(sb), brief)
   let cmd = ask(false)
   let said = await paged(serve, 'step:recover', 'Submit', bin, serve('step:recover', 'Submit', submitPrompt(cmd), cmd))
-  // Another process held the run past the wait: the recovery never ran, nothing read or filed.
-  const held = busyOf(said)
-  if (held) return { busy: held }
-  if (endingUnread(said)) {
+  if (!busyOf(said) && endingUnread(said)) {
     cmd = ask(true)
     said = await serve('step:recover:brief', 'Submit', servicePrompt(`Run exactly this one command, ${SUBMIT_TIMEOUT}:\n\n${cmd}`), cmd)
   }
+  // Another process held the run past the wait, the first ask's or the brief one's: the recovery
+  // never ran, nothing read or filed.
+  const held = busyOf(said)
+  if (held) return { busy: held }
   const failed = recoveryFailure(said, cmd)
   if (failed) return { failed: failed.harness === undefined ? failed.error : harnessRefused(failed.harness, bin) }
   const v = recoveredOf(said)
