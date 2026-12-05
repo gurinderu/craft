@@ -13,6 +13,7 @@ pub struct StartCommand {
     /// of the flags they stand for.
     #[arg(long, value_name = "FILE", conflicts_with_all = [
         "report", "pr", "base", "pr_base", "repo", "prior_ledger", "prior_decisions",
+        "no_recall", "recall_degraded",
     ])]
     pub engine_args: Option<PathBuf>,
 }
@@ -54,6 +55,12 @@ pub struct StartArgs {
     /// `--prior-decisions`.
     #[arg(skip)]
     pub prior_decisions_text: Option<String>,
+    /// Recall nothing: only the launcher's own records apply.
+    #[arg(long)]
+    pub no_recall: bool,
+    /// Why the launcher's recall was incomplete, kept in the plan and record.
+    #[arg(long, requires = "no_recall", require_equals = true, value_parser = crate::steps::recall_note)]
+    pub recall_degraded: Option<String>,
     /// File the run's record under this craft version, as the triage engine's own run: written
     /// into the run store (`~/.craft/runs`) by the binary itself when the run ends. Absent,
     /// `triage start` files nothing; `triage run` uses the binary's own version.

@@ -157,6 +157,8 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
             (None, None) => None,
         }
         .map(|r| r.map_err(|e| format!("{e:#}"))),
+        no_recall: a.no_recall,
+        recall_degraded: a.recall_degraded.clone(),
         craft_version: a
             .record
             .clone()
