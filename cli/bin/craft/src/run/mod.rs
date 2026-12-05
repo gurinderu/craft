@@ -163,6 +163,21 @@ fn ended(sink: &Sink, answer: &str, result: Event, code: u8) -> Result<ExitCode>
 }
 
 /// A refusal before anything ran: its answer and the last event, exit 2.
+/// Why a resume (`--run`) is refused before any step, if it is.
+fn resume_refused(args: &RunArgs) -> Option<String> {
+    let run = args.run.as_deref()?;
+    if args.start.all_lenses {
+        // A resume keeps the lenses its start chose: the flag would read as taken and not be.
+        return Some(
+            "--all-lenses goes with a start: a resumed run keeps the lenses it started with".into(),
+        );
+    }
+    // A directory that holds no run is refused as the triage's and the audit's are: there is
+    // nothing to recover, nor to file.
+    (!run.join("state.json").exists())
+        .then(|| format!("{} holds no run (no state.json) to resume", run.display()))
+}
+
 fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
     ended(
         sink,
@@ -242,24 +257,8 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
             "--delegate cannot share stdin with --prior-decisions (-)",
         );
     }
-    if args.run.is_some() && args.start.all_lenses {
-        // A resume keeps the lenses its start chose: the flag would read as taken and not be.
-        return refused(
-            &sink,
-            "--all-lenses goes with a start: a resumed run keeps the lenses it started with",
-        );
-    }
-    // A resume of a directory that holds no run is refused before any step, as the triage's and
-    // the audit's are: there is nothing to recover, nor to file.
-    if let Some(run) = args
-        .run
-        .as_deref()
-        .filter(|r| !r.join("state.json").exists())
-    {
-        return refused(
-            &sink,
-            &format!("{} holds no run (no state.json) to resume", run.display()),
-        );
+    if let Some(why) = resume_refused(&args) {
+        return refused(&sink, &why);
     }
     let repo = std::path::absolute(&args.start.cwd)?;
     // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
