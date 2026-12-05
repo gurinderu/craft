@@ -31,8 +31,8 @@ way. Their arguments are named, each the binary's flag of that name (the same na
 `audit` tools), plus pi's `thinking`; a name the run does not take is refused before anything runs. A run is resumed by
 the same tool with `run` and the arguments the answer names beside it (`models`, `thinking`, `concurrency` as the run
 started with them). The tasks run with no MCP server, so with an MCP memory store the session recalls first
-and passes the records as `prior-decisions` (the audit also `recall` "false", and `recall-degraded` when that recall
-failed). The `craft` entry skill routes to them.
+and passes the records as `prior-decisions` with `recall` "false", and `recall-degraded` when that recall
+failed. The `craft` entry skill routes to them.
 
 ## How a task runs
 

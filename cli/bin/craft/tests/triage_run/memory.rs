@@ -1,0 +1,146 @@
+//! The launcher's own recall on `craft triage run` (`--no-recall`, `--recall-degraded`), as the
+//! audit's: no recall agent, the plan's memory line and degraded note, the flags' refusals.
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "fixture observations fail the owning test"
+)]
+use super::fixture::{Bench, read};
+
+fn kinds(b: &Bench) -> Vec<String> {
+    read(&b.path("run/state.json"))["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["kind"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn prior(b: &Bench) -> String {
+    let p = b.path("prior records.json");
+    std::fs::write(
+        &p,
+        r#"[{"id":"D-1","kind":"decision","title":"known","scope":"elsewhere.py","body":"accepted"}]"#,
+    )
+    .unwrap();
+    p.display().to_string()
+}
+
+#[test]
+fn no_recall_runs_no_recall_agent_and_the_plan_says_the_launcher_asked_none() {
+    let b = Bench::new();
+    let prior = prior(&b);
+    let out = b
+        .new_run("codex", "nonempty")
+        .args(["--no-recall", "--prior-decisions", &prior])
+        .output()
+        .unwrap();
+    b.expect(&out, 0);
+    assert_eq!(kinds(&b), ["gatherReport", "validate", "plan"]);
+    let plan = read(&b.path("run/plan.json"));
+    assert_eq!(
+        plan["memory"],
+        "memory: none — not recalled — the launcher asked for none (--no-recall): only its own records apply; plus 1 passed by the launcher"
+    );
+    assert!(plan.get("memoryDegraded").is_none(), "{plan}");
+    let record = read(&b.path("run/record.json"));
+    assert_eq!(record["memory"]["passed"], 1);
+}
+
+#[test]
+fn recall_degraded_reaches_the_plan_as_a_degraded_note() {
+    let b = Bench::new();
+    let prior = prior(&b);
+    let out = b
+        .new_run("pi", "nonempty")
+        .args([
+            "--no-recall",
+            "--prior-decisions",
+            &prior,
+            "--recall-degraded=iskron_search refused",
+        ])
+        .output()
+        .unwrap();
+    b.expect(&out, 0);
+    assert_eq!(kinds(&b), ["gatherReport", "validate", "plan"]);
+    let plan = read(&b.path("run/plan.json"));
+    assert_eq!(
+        plan["memoryDegraded"],
+        serde_json::json!([
+            "memory: the launcher's recall may not have read the whole store (iskron_search refused): only the records it handed on were applied"
+        ])
+    );
+    let record = read(&b.path("run/record.json"));
+    assert_eq!(record["memory"]["recallDegraded"], "iskron_search refused");
+}
+
+#[test]
+fn recall_degraded_is_taken_only_with_an_equals_sign_a_text_and_no_recall() {
+    for extra in [
+        &["--no-recall", "--recall-degraded"][..],
+        &["--no-recall", "--recall-degraded", "kg refused"][..],
+        &["--no-recall", "--recall-degraded="][..],
+        &["--no-recall", "--recall-degraded= \u{1b} "][..],
+        &["--recall-degraded=q refused"][..],
+    ] {
+        let b = Bench::new();
+        let out = b.new_run("codex", "ok").args(extra).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{extra:?}");
+        assert!(b.calls().is_empty(), "{extra:?}");
+        assert!(!b.path("run/state.json").exists(), "{extra:?}");
+    }
+}
+
+#[test]
+fn a_resume_refuses_memory_options_before_spawning_a_host() {
+    for extra in [
+        vec!["--no-recall"],
+        vec!["--no-recall", "--recall-degraded=down"],
+    ] {
+        let b = Bench::new();
+        b.expect(&b.start("codex", "ok"), 0);
+        let before = b.calls().len();
+        let out = b
+            .command("codex", "ok")
+            .arg("--run")
+            .arg(b.path("run"))
+            .args(extra)
+            .output()
+            .unwrap();
+        b.expect(&out, 2);
+        assert_eq!(b.calls().len(), before);
+    }
+}
+
+#[test]
+fn the_step_protocols_start_takes_the_launchers_recall_too() {
+    let b = Bench::new();
+    let prior = prior(&b);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args([
+            "triage",
+            "start",
+            "--no-recall",
+            "--prior-decisions",
+            &prior,
+        ])
+        .arg("--recall-degraded=store down")
+        .arg("--report")
+        .arg(b.path("report.md"))
+        .arg("--run-dir")
+        .arg(b.path("run"))
+        .arg("--cwd")
+        .arg(b.path("repo"))
+        .env("HOME", b.path("home"))
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let args = &read(&b.path("run/state.json"))["args"];
+    assert_eq!(args["noRecall"], true);
+    assert_eq!(args["recallDegraded"], "store down");
+}

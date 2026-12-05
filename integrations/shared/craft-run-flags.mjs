@@ -1,12 +1,25 @@
 // A host tool's named arguments as the flags of `craft triage run` or `craft audit run`, each argument the flag of its
 // name — OpenCode's `triage-findings` and `audit` tools (integrations/opencode/plugin/binary-run.ts) and pi's
 // `craft_triage` and `craft_audit` (integrations/pi/pi-extension.mjs) read them alike (realm @nick/craft, nodes #616,
-// #774). The audit's `path` is repeatable, `dimensions` and `recall` are switches whose "false" is the `--no-*` flag, and
-// `recall-degraded` is written `--recall-degraded=<why>`, the one form the binary takes.
+// #774). The audit's `path` is repeatable, `dimensions` and `recall` (the triage's too) are switches whose "false" is the
+// `--no-*` flag, and `recall-degraded` is written `--recall-degraded=<why>`, the one form the binary takes.
 import { flagWords } from './craft-run.mjs'
 
 /** The triage's arguments, each the `craft triage run` flag of its name. */
-export const TRIAGE_ARGS = Object.freeze(['report', 'pr', 'base', 'pr-base', 'repo', 'prior-ledger', 'prior-decisions', 'run', 'models', 'concurrency'])
+export const TRIAGE_ARGS = Object.freeze([
+  'report',
+  'pr',
+  'base',
+  'pr-base',
+  'repo',
+  'prior-ledger',
+  'prior-decisions',
+  'recall',
+  'recall-degraded',
+  'run',
+  'models',
+  'concurrency',
+])
 
 /** The audit's arguments, each the `craft audit run` flag of its name. */
 export const AUDIT_ARGS = Object.freeze([
