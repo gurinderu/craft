@@ -29,7 +29,8 @@ without the extension, run `sh <package root>/bin/craft review run --backend pi`
 It also registers `craft_triage` and `craft_audit`, which run `bin/craft triage run` and `bin/craft audit run` the same
 way. Their arguments are named, each the binary's flag of that name (the same names as OpenCode's `triage-findings` and
 `audit` tools), plus pi's `thinking`; a name the run does not take is refused before anything runs. A run is resumed by
-the same tool with `run` alone. The tasks run with no MCP server, so with an MCP memory store the session recalls first
+the same tool with `run` and the arguments the answer names beside it (`models`, `thinking`, `concurrency` as the run
+started with them). The tasks run with no MCP server, so with an MCP memory store the session recalls first
 and passes the records as `prior-decisions` (the audit also `recall` "false", and `recall-degraded` when that recall
 failed). The `craft` entry skill routes to them.
 

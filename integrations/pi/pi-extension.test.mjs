@@ -155,11 +155,15 @@ test('an audit that exited non-zero is headed INCOMPLETE; a stopped one is title
   const left = await tools['craft_audit']?.['execute']('id', {}, undefined, undefined, CTX)
   assert.equal(left.details.end, 'INCOMPLETE')
   assert.match(left.content[0].text, /^⚠️ INCOMPLETE — `craft audit run` exited 1: this audit did not finish\.\n\nThe audit is INCOMPLETE\.$/)
-  const resume = "Audit stopped: the usage limit.\n\nTo resume: `craft audit run --backend pi --run '/r'`."
+  const resume = "Audit stopped: the usage limit.\n\nTo resume: `craft audit run --backend pi --run '/r' --thinking 'low'`."
   const argv = binary([{ ...AUDITED, verdict: null, stopped: { kind: 'usage_limit' }, exit_code: 1 }], resume, 1)
   const stopped = await tools['craft_audit']?.['execute']('id', { run: '/r' }, undefined, undefined, CTX)
   assert.equal(stopped.details.end, 'stopped')
-  assert.match(stopped.content[0].text, /\n\nTo resume: the `craft_audit` tool again with `run` set to `\/r` alone\.$/, 'the resume named as the tool')
+  assert.match(
+    stopped.content[0].text,
+    /\n\nTo resume: the `craft_audit` tool again with `run` set to `\/r` and `thinking` set to `low`\.$/,
+    'the resume named as the tool',
+  )
   assert.deepEqual(argvOf(argv).slice(6), ['--run', '/r'])
 })
 
