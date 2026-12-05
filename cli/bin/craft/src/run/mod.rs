@@ -21,6 +21,8 @@ mod findings;
 mod host;
 mod limit;
 mod lock;
+#[cfg(test)]
+pub(crate) use lock::Waiting;
 pub(crate) use lock::{BUSY_EXIT, busy_printed, locked, not_held, wait};
 #[cfg(test)]
 pub(crate) mod locked_tests;

@@ -108,3 +108,25 @@ test('a failed, stopped or throwing service cannot silently lose the unfinished 
     assert.equal(losses[0]?.[2], false)
   }
 })
+
+test('a filing another process held the run from is said not filed now, never an answer the binary did not give', async () => {
+  /** @type {Array<[string, string, boolean]>} */
+  const losses = []
+  const busy = {
+    busy: { run: '/held/run', why: "taking the run's lock in /held/run: writing /held/run/host-observed.lock: another step held it for over 45s" },
+  }
+  await fileUnfinished(
+    async () => ({ stdout: JSON.stringify(busy), stderr: '', exitCode: 75 }),
+    (...loss) => losses.push(loss),
+    "'/craft'",
+    'triage',
+    stopped,
+  )
+  assert.deepEqual(losses, [
+    [
+      'the run record',
+      `not filed now: another process holds the run in /held/run (${busy.busy.why}); a resume files the stop once that process lets the run go`,
+      false,
+    ],
+  ])
+})

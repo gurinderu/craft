@@ -10,6 +10,7 @@ import { seenFlags } from './cli-step-commands.mjs'
 import { servicePrompt } from './cli-step-service.mjs'
 import { commandOutput, isObject } from './cli-review-step.mjs'
 import { RECORD_WAITS } from './review-coverage.mjs'
+import { busyOf } from './cli-step-busy.mjs'
 
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-stop.mjs').StopCause} StopCause */
 /** @typedef {import('./cli-review-stop.mjs').Seen} Seen */
@@ -101,6 +102,17 @@ export async function fileUnfinished(serve, noteLoss, bin, kind, u) {
     got = await serve('step:unfinished', 'Record', servicePrompt(`Run exactly this one command:\n\n${cmd}`), cmd)
   } catch (e) {
     noteLoss('the run record', `its step threw: ${String(/** @type {{ message?: unknown } | null} */ (e)?.message ?? e).slice(0, 160)}`, false)
+    return
+  }
+  // Another process held the run: nothing was filed now, and that process — or a resume once it lets go — files
+  // what this stop leaves; said so, never as an answer the binary did not give.
+  const busy = busyOf(got)
+  if (busy) {
+    noteLoss(
+      'the run record',
+      `not filed now: another process holds the run in ${busy.run} (${busy.why}); a resume files the stop once that process lets the run go`,
+      false,
+    )
     return
   }
   const out = commandOutput(got)
