@@ -27,8 +27,9 @@ pub(super) trait Binary {
     fn hold(&self, run: &Path) -> Result<Held>;
 }
 
-/// The binary's commands in this process.
-pub(super) struct InProcess<'a>(pub(super) &'a ReviewRecoverArgs);
+/// The binary's commands in this process, a refile filed through the writer the recovery files
+/// its stop through.
+pub(super) struct InProcess<'a>(pub(super) &'a ReviewRecoverArgs, pub(super) &'a dyn Writer);
 
 impl Binary for InProcess<'_> {
     fn status(&self, run: &Path) -> Result<Value> {
@@ -40,7 +41,7 @@ impl Binary for InProcess<'_> {
     }
 
     fn refile(&self, run: &Path) -> Result<Value> {
-        crate::steps::submit_step(&crate::steps::SubmitArgs {
+        let args = crate::steps::SubmitArgs {
             run: run.to_path_buf(),
             answers: None,
             degraded: Vec::new(),
@@ -54,7 +55,8 @@ impl Binary for InProcess<'_> {
             output_tokens_scope: self.0.output_tokens_scope.clone(),
             record_root: self.0.record_root.clone(),
             paging: crate::paged::Paging::default(),
-        })
+        };
+        crate::steps::submit_step_with(&args, self.1)
     }
 
     fn hold(&self, run: &Path) -> Result<Held> {

@@ -52,7 +52,7 @@ pub fn review(a: &ReviewRecoverArgs) -> Result<ExitCode> {
 /// # Errors
 /// When the run directory cannot be resolved.
 pub(crate) fn review_ending(a: &ReviewRecoverArgs, w: &dyn Writer) -> Result<Value> {
-    reviewed::ended(a, &reviewed::InProcess(a), w)
+    reviewed::ended(a, &reviewed::InProcess(a, w), w)
 }
 
 /// `craft triage recover`.

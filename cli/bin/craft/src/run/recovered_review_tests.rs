@@ -1,8 +1,10 @@
 //! The native loop over a real review's state, a step's response lost and the run recovered by
 //! `craft review recover`'s own code ([`crate::recover`]) into a real run store, as the review's
 //! own driver builds its arguments: a resume lost is recovered as a submit lost is — its stop
-//! filed once and marked, no second record when one landed already (realm @nick/craft, node #883).
-use craft_review::filing::{Ctx, StopCause, UNFINISHED};
+//! filed once and marked, no second record when one landed already (realm @nick/craft, node #883);
+//! a run the binary finished ends on its finished step, its record filed again once when it did
+//! not land, or unrecorded when it kept no step — never a status the loop cannot read.
+use craft_review::filing::{Call, Ctx, Host, StopCause, UNFINISHED, WriteError, Writer};
 
 use super::*;
 use crate::unfinished::tests::{rows, store_of};
@@ -37,8 +39,18 @@ impl Protocol for Real<'_> {
     }
 }
 
-/// A review in `run` over `repo` standing in `phase`, recording into `store`; `verdict` its own.
-pub(super) fn laid(run: &Path, repo: &Path, store: &Path, phase: &str, verdict: Option<&str>) {
+/// A store that takes no write.
+struct Down;
+
+impl Writer for Down {
+    fn write(&self, _: &Call<'_>) -> Result<Value, WriteError> {
+        Err(WriteError::Broken("the store is down".into()))
+    }
+}
+
+/// A review in `run` over `repo` standing in `phase`, `verdict` its own, its filing opened through
+/// `w` — none, a run that files no record.
+fn laid(run: &Path, repo: &Path, w: Option<&dyn Writer>, phase: &str, verdict: Option<&str>) {
     std::fs::create_dir_all(run).unwrap();
     let state: craft_review::state::RunState = serde_json::from_value(json!({
         "version": craft_review::state::STATE_VERSION,
@@ -57,7 +69,25 @@ pub(super) fn laid(run: &Path, repo: &Path, store: &Path, phase: &str, verdict: 
         ..Ctx::default()
     };
     let pending = json!({"run": run, "done": false, "tasks": [], "phase": "verify"});
-    craft_review::filing::open(run, ctx, "", &pending, &store_of(store));
+    if let Some(w) = w {
+        craft_review::filing::open(run, ctx, "", &pending, w);
+    }
+}
+
+/// A review in `run` the binary finished with `Approve` whose record the store did not take.
+fn finished_unfiled(run: &Path, repo: &Path) {
+    laid(run, repo, Some(&Down), "done", Some("Approve"));
+    let done = json!({"run": run, "done": true, "verdict": "Approve", "line": "Approve",
+        "report": run.join("report.md"), "findings": [], "notRun": []});
+    let host = Host {
+        agents: Some(1),
+        output_tokens: None,
+        output_tokens_scope: None,
+        resume: false,
+        session: String::new(),
+    };
+    let said = craft_review::filing::submitted(run, &done, &host, Vec::new(), &Down).unwrap();
+    assert_eq!(said["record"], json!("failed"), "{said}");
 }
 
 #[tokio::test]
@@ -67,7 +97,13 @@ async fn a_lost_review_resume_is_recovered_its_stop_filed_once_and_marked() {
         let bench = Bench::new(HostKind::Codex);
         let (repo, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let run = bench.path("run");
-        laid(&run, repo.path(), store.path(), "verify", None);
+        laid(
+            &run,
+            repo.path(),
+            Some(&store_of(store.path())),
+            "verify",
+            None,
+        );
         let lines = [UNFINISHED, StopCause::Start.note()];
         if landed {
             assert_eq!(
@@ -106,4 +142,57 @@ async fn a_lost_review_resume_is_recovered_its_stop_filed_once_and_marked() {
             "{landed}: the lost resume alone, nothing after it: {submits:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_lost_submit_of_a_review_the_binary_finished_ends_on_its_step_its_record_filed_once() {
+    let bench = Bench::new(HostKind::Codex);
+    let (repo, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let run = bench.path("run");
+    finished_unfiled(&run, repo.path());
+    let real = Real {
+        inner: bench.fake(vec![Spec("a", "do a", None)]),
+        store: store.path(),
+    };
+    let a = bench.drive(&real).await;
+    assert!(a.finished, "{}", a.text);
+    let step = a.step.as_ref().unwrap();
+    assert_eq!(
+        (&step["verdict"], &step["filing"]["record"]),
+        (&json!("Approve"), &json!("filed")),
+        "the record filed again, the run ended on its step: {step}"
+    );
+    assert_eq!(rows(store.path()).len(), 1);
+    // Lost again, on a resume: the record stands, none filed beside it.
+    let again = bench.drive_from(&real, Some(&run)).await;
+    assert!(again.finished, "{}", again.text);
+    assert_eq!(rows(store.path()).len(), 1, "filed once");
+    assert!(
+        !craft_step::recovered::marked(&run),
+        "a finished run is not marked"
+    );
+}
+
+#[tokio::test]
+async fn a_lost_submit_of_a_review_finished_with_no_step_kept_is_unrecorded() {
+    let bench = Bench::new(HostKind::Codex);
+    let (repo, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let run = bench.path("run");
+    laid(&run, repo.path(), None, "done", Some("Block"));
+    let real = Real {
+        inner: bench.fake(vec![Spec("a", "do a", None)]),
+        store: store.path(),
+    };
+    let a = bench.drive(&real).await;
+    assert!(!a.finished, "{}", a.text);
+    assert!(
+        a.text
+            .contains("the craft binary finished the run (Block; its report is ")
+            && a.text
+                .contains("but kept no finished step to file its record from"),
+        "{}",
+        a.text
+    );
+    assert!(rows(store.path()).is_empty(), "nothing filed");
+    assert!(!craft_step::recovered::marked(&run), "nothing marked");
 }
