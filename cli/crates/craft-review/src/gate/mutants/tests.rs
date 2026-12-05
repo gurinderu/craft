@@ -433,7 +433,7 @@ fn a_baseline_that_failed_in_the_copy_is_said_with_its_cause_and_log() {
     let line = line.unwrap();
     assert!(found.is_empty());
     assert!(
-        line.contains("outside its workspace") && line.contains("baseline.log"),
+        line.contains("its log could not be read") && line.contains("baseline.log"),
         "{line}"
     );
 }

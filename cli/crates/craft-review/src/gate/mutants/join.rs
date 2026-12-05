@@ -136,7 +136,8 @@ fn said(
     if !o.baseline_ok {
         let log = dir.join("mutants.out").join("log").join("baseline.log");
         let why = format!(
-            "the unmutated workspace did not build or pass its tests in cargo-mutants' copy of it, so no mutant's outcome means anything — a crate that reads files outside its workspace fails there (realm @nick/craft, node #653); its log: {}",
+            "the unmutated workspace did not build or pass its tests ({}), so no mutant's outcome means anything — they run in a copy of the checkout's tracked and unignored files (realm @nick/craft, node #653); its log: {}",
+            super::baseline::cause(&log),
             log.display()
         );
         return (Vec::new(), Some(not_run(&why)), true);
