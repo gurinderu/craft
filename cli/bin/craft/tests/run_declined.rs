@@ -1,0 +1,128 @@
+//! `craft review run --run` whose resume the binary refuses having taken nothing of the run — its
+//! checkout moved, or gone — through the real binary and its real submit: answered as that
+//! refusal, never recovered as a lost step, so no INCOMPLETE record is filed and the run is not
+//! marked stopped, and no resume that would fail the same way is offered.
+#![cfg(unix)]
+#![expect(
+    clippy::unwrap_used,
+    reason = "the fixture helpers fail the test loudly, like the tests they serve"
+)]
+
+mod common;
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .output()
+        .unwrap();
+    assert!(ok.status.success(), "git {args:?}");
+}
+
+fn craft(home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(args)
+        .env("HOME", home)
+        .env("CRAFT_CODE_GRAPH", "")
+        .env_remove("CLAUDE_PLUGIN_ROOT")
+        .env_remove("CRAFT_ROOT")
+        .output()
+        .unwrap()
+}
+
+/// A review started recording over a branch that adds `src/lib.rs`: its repository and run.
+fn started(tmp: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (code, run) = (tmp.join("repo"), tmp.join("run"));
+    std::fs::create_dir_all(code.join("src")).unwrap();
+    git(&code, &["init", "-q", "-b", "main"]);
+    std::fs::write(code.join("README.md"), "x\n").unwrap();
+    git(&code, &["add", "."]);
+    git(&code, &["commit", "-qm", "init"]);
+    git(&code, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    std::fs::write(code.join("src/lib.rs"), "pub fn f() -> u8 { 1 }\n").unwrap();
+    git(&code, &["add", "."]);
+    git(&code, &["commit", "-qm", "feat: add f"]);
+    let mut args = vec!["review", "start", "--run-dir", run.to_str().unwrap()];
+    args.extend(["--base", "origin/main", "--no-recall", "--no-gate"]);
+    args.extend(["--record", "9.9.9", "--cwd", code.to_str().unwrap()]);
+    let out = craft(tmp, &args);
+    assert!(out.status.success(), "{out:?}");
+    (code, run)
+}
+
+/// The native review resumed over `run`, its tasks' host a stand-in that must not run.
+fn resumed(tmp: &Path, run: &Path) -> Output {
+    let host = tmp.join("codex");
+    common::write_executable(&host, "#!/bin/sh\necho 'no task may run' >&2\nexit 1\n").unwrap();
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut args = vec!["review", "run", "--backend", "codex", "--run"];
+    args.extend([run.to_str().unwrap(), "--host-bin", host.to_str().unwrap()]);
+    args.extend(["--craft-root", checkout.to_str().unwrap()]);
+    craft(tmp, &args)
+}
+
+/// The INCOMPLETE review records the store under `home` holds.
+fn incomplete(home: &Path) -> Vec<Value> {
+    let Ok(dir) = std::fs::read_dir(home.join(".craft/runs")) else {
+        return Vec::new();
+    };
+    dir.map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().ends_with("-workflow-review.json"))
+        .map(|p| serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap())
+        .filter(|r: &Value| r["verdict"] == "INCOMPLETE")
+        .collect()
+}
+
+/// The resume was answered as the refusal `said`: nothing filed, nothing marked, no resume.
+fn declined(tmp: &Path, run: &Path, out: &Output, said: &str) {
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains(&format!("review could not resume: {said}")),
+        "{stdout}"
+    );
+    for unsaid in ["To resume it", "review stopped (the binary reports"] {
+        assert!(!stdout.contains(unsaid), "{unsaid}: {stdout}");
+    }
+    assert!(incomplete(tmp).is_empty(), "{:?}", incomplete(tmp));
+    assert!(!craft_step::recovered::marked(run), "not marked");
+}
+
+#[test]
+fn a_review_resumed_over_a_moved_checkout_is_answered_as_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (code, run) = started(tmp.path());
+    std::fs::write(code.join("src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
+    git(&code, &["commit", "-qam", "fix: f"]);
+    let out = resumed(tmp.path(), &run);
+    declined(
+        tmp.path(),
+        &run,
+        &out,
+        "HEAD moved since this run stopped (",
+    );
+}
+
+#[test]
+fn a_review_resumed_over_a_checkout_that_is_gone_is_answered_as_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (code, run) = started(tmp.path());
+    std::fs::remove_dir_all(&code).unwrap();
+    let out = resumed(tmp.path(), &run);
+    declined(tmp.path(), &run, &out, "git rev-parse HEAD failed: ");
+}

@@ -44,7 +44,12 @@ pub(crate) fn submitting<T>(
             let filed = refiled(held, kind, run, w);
             return Err(Refusal { refused, filed }.into());
         }
-        step()
+        // A resume that fails having taken nothing is told apart from one whose step went on.
+        if resume {
+            super::untaken::resumed(run, step)
+        } else {
+            step()
+        }
     })
 }
 

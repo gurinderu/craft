@@ -15,8 +15,8 @@ use super::report::{said_section, text};
 
 const LOST: &str = "the step whose response was lost";
 
-/// What came of a resume the binary refused outright: nothing of the run changed.
-pub(crate) const DECLINED: &str = "No record was filed and the run was not marked: the binary refused the resume, and nothing of the run changed.";
+/// What came of a resume the binary refused before its step changed the run's state.
+pub(crate) const DECLINED: &str = "No record of this stop was filed and the run was not marked: the binary refused the resume before its step changed the run's state.";
 
 /// What came of a resume naming no run: nothing to file a record of.
 pub(crate) const NO_RUN: &str = "No record was filed: there is no run to file one of.";

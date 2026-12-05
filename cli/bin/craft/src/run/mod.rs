@@ -40,6 +40,7 @@ mod report;
 mod rerun;
 mod round;
 mod stepped;
+mod untaken;
 pub(crate) use stepped::{terminal, unfiled};
 mod task;
 mod telemetry;

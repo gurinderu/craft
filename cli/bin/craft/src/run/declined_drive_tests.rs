@@ -9,6 +9,12 @@ use craft_step::handoff::HandoffError;
 
 use super::*;
 use crate::run::protocol::Lifecycle;
+use crate::run::untaken::Untaken;
+
+/// A resume's error as the real submit makes it when its step took nothing of the run.
+fn untaken(e: impl Into<anyhow::Error>) -> anyhow::Error {
+    Untaken(e.into()).into()
+}
 
 /// [`Fake`]'s start, every resume failing as `refusal` makes it.
 struct Refusing<L> {
@@ -89,13 +95,12 @@ async fn a_refused_resume_is_answered_as_refused<L: Lifecycle>(
 #[tokio::test]
 async fn a_review_resume_over_a_moved_checkout_is_answered_as_refused() {
     let moved = |_: &Path| {
-        anyhow::Error::new(crate::steps::Refused {
-            error: craft_review::Error::Step(craft_review::step::StepError::Moved {
+        untaken(craft_review::Error::Step(
+            craft_review::step::StepError::Moved {
                 old: "aaa".into(),
                 new: "bbb".into(),
-            }),
-            told: String::new(),
-        })
+            },
+        ))
     };
     a_refused_resume_is_answered_as_refused::<crate::run::protocol::Review>(
         moved,
@@ -107,7 +112,7 @@ async fn a_review_resume_over_a_moved_checkout_is_answered_as_refused() {
 #[tokio::test]
 async fn a_triage_resume_of_a_state_of_another_format_is_answered_as_refused() {
     let other = |run: &Path| {
-        anyhow::Error::new(craft_triage::TriageError::State(
+        untaken(craft_triage::TriageError::State(
             craft_triage::state::StateError::Version {
                 path: run.join("state.json"),
                 found: 999,
@@ -120,7 +125,7 @@ async fn a_triage_resume_of_a_state_of_another_format_is_answered_as_refused() {
 #[tokio::test]
 async fn an_audit_resume_of_a_state_of_another_format_is_answered_as_refused() {
     let other = |run: &Path| {
-        anyhow::Error::new(craft_audit::AuditError::State(
+        untaken(craft_audit::AuditError::State(
             craft_audit::state::StateError::Version {
                 path: run.join("state.json"),
                 found: 999,
@@ -134,7 +139,7 @@ async fn an_audit_resume_of_a_state_of_another_format_is_answered_as_refused() {
 async fn an_audit_resume_refused_as_cut_during_its_gate_says_so_from_the_refusal() {
     let bench = Bench::new(HostKind::Codex);
     // The run's state says nothing of a cut: the answer is the refusal's, not the state's.
-    let cut = |run: &Path| anyhow::Error::new(craft_audit::AuditError::GateCut(run.to_owned()));
+    let cut = |run: &Path| untaken(craft_audit::AuditError::GateCut(run.to_owned()));
     let (a, recovered, filed) = resumed::<crate::run::audit::Audit>(&bench, cut).await;
     assert!(!a.finished, "{}", a.text);
     assert!(
@@ -178,4 +183,22 @@ async fn an_audit_cut_during_its_gate_that_another_process_holds_is_answered_bus
     }
     assert!(!a.text.contains("cut short"), "{}", a.text);
     assert!(!recovered && filed.is_empty(), "{filed:?}");
+}
+
+/// A resume whose step changed the run before it failed is no refusal: it is recovered as a lost
+/// step, as is an audit the binary ended already, which its status answers.
+#[tokio::test]
+async fn a_resume_that_took_something_or_an_audit_already_ended_is_recovered() {
+    let bench = Bench::new(HostKind::Codex);
+    let lost = |_: &Path| anyhow::anyhow!("the state could not be saved");
+    let (_, recovered, _) = resumed::<crate::run::triage::Triage>(&bench, lost).await;
+    assert!(recovered, "a lost resume is recovered");
+    let bench = Bench::new(HostKind::Codex);
+    let done = |run: &Path| untaken(craft_audit::AuditError::Done(run.to_owned()));
+    let (_, recovered, _) = resumed::<crate::run::audit::Audit>(&bench, done).await;
+    assert!(recovered, "a done audit is answered by its status");
+    let bench = Bench::new(HostKind::Codex);
+    let done = |run: &Path| untaken(craft_triage::TriageError::Done(run.to_owned()));
+    let (_, recovered, _) = resumed::<crate::run::triage::Triage>(&bench, done).await;
+    assert!(recovered, "a done triage is answered by its status");
 }

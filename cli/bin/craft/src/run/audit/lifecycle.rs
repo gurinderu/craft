@@ -26,18 +26,12 @@ impl Lifecycle for Audit {
         stepped::hint(again)
     }
 
-    /// An audit cut during its gate, which no resume goes on with, or a state of another format.
-    /// One done already or ended on its red gate is answered by its status, which ends it on its
-    /// pass, filing nothing.
-    fn declines(e: &anyhow::Error) -> bool {
+    /// An audit done already, or ended on its red gate: its status ends it on its pass, filing
+    /// nothing.
+    fn answered_by_status(e: &anyhow::Error) -> bool {
         use craft_audit::AuditError;
-        e.downcast_ref::<AuditError>().is_some_and(|a| {
-            matches!(
-                a,
-                AuditError::GateCut(_)
-                    | AuditError::State(craft_audit::state::StateError::Version { .. })
-            )
-        })
+        crate::run::untaken::as_cause::<AuditError>(e)
+            .is_some_and(|a| matches!(a, AuditError::Done(_) | AuditError::GateRed(_)))
     }
 
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {

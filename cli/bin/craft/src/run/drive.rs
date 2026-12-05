@@ -23,6 +23,7 @@ use super::refiled::Refusal;
 use super::round::{RoundCtx, RoundResult, run_round};
 use super::task::{Task, tasks_of};
 use super::telemetry::Lost;
+use super::untaken::Untaken;
 
 /// A backstop only — the binary decides when the run is done: sixteen steps, each asked at most
 /// three times, and three spare (integrations/shared/cli-review-commands.mjs, `MAX_ROUNDS`).
@@ -118,9 +119,9 @@ pub(crate) async fn steps<P: Protocol>(
                         run.display()
                     ));
                 }
-                // A resume the binary refused outright took nothing: answered as that refusal,
-                // never recovered as a lost step, nothing filed or marked.
-                if P::Life::declines(&e) {
+                // A resume the binary refused having taken nothing of the run is answered as that
+                // refusal, never recovered as a lost step: nothing filed or marked.
+                if e.is::<Untaken>() && !P::Life::answered_by_status(&e) {
                     return Ending::Declined(format!("{name} could not resume: {e:#}"), e);
                 }
                 r.run = Some(run.to_owned());

@@ -24,16 +24,10 @@ impl Lifecycle for Triage {
         stepped::hint(again)
     }
 
-    /// A state of another format. A triage done already is answered by its status, which ends
-    /// it on its plan, filing nothing.
-    fn declines(e: &anyhow::Error) -> bool {
-        use craft_triage::TriageError;
-        e.downcast_ref::<TriageError>().is_some_and(|t| {
-            matches!(
-                t,
-                TriageError::State(craft_triage::state::StateError::Version { .. })
-            )
-        })
+    /// A triage done already: its status ends it on its plan, filing nothing.
+    fn answered_by_status(e: &anyhow::Error) -> bool {
+        crate::run::untaken::as_cause::<craft_triage::TriageError>(e)
+            .is_some_and(|t| matches!(t, craft_triage::TriageError::Done(_)))
     }
 
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {

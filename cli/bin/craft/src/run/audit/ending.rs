@@ -24,7 +24,8 @@ const START_AGAIN: &str =
 /// any other ending, another process holding the run included.
 fn cut_of<'a>(ending: &'a Ending, r: &Running) -> Option<(PathBuf, Option<&'a str>)> {
     match ending {
-        Ending::Declined(_, e) => match e.downcast_ref::<craft_audit::AuditError>() {
+        Ending::Declined(_, e) => match crate::run::untaken::as_cause::<craft_audit::AuditError>(e)
+        {
             Some(craft_audit::AuditError::GateCut(dir)) => Some((dir.clone(), None)),
             _ => None,
         },

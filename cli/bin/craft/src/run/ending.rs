@@ -38,7 +38,7 @@ pub(crate) enum Ending {
     Busy(String),
     /// A resume naming a directory that does not exist: why. There is no run to file or resume.
     NoRun(String),
-    /// A resume the binary refused outright ([`super::protocol::Lifecycle::declines`]): why, and
+    /// A resume the binary refused having taken nothing ([`super::untaken::Untaken`]): why, and
     /// the refusal. Nothing of the run was taken, filed or marked.
     Declined(String, anyhow::Error),
 }
