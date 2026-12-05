@@ -361,7 +361,7 @@ fn owners() -> Owners {
         .into_iter()
         .map(|(f, p)| (f.to_owned(), p.to_owned()))
         .collect();
-    Owners::new("/work/repo", by_path)
+    Owners::new("/work/repo", "/work/repo", by_path)
 }
 
 #[test]

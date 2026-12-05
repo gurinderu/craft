@@ -68,7 +68,12 @@ fn mixed(out: &Path, from: &str) -> (tempfile::TempDir, PathBuf, Value) {
 
 /// A finding at `file:1` titled `title`.
 fn at(file: &str, title: &str) -> Value {
-    let mut f = titled("High", 1, title);
+    at_line(file, 1, title)
+}
+
+/// A finding at `file:line` titled `title`.
+fn at_line(file: &str, line: u32, title: &str) -> Value {
+    let mut f = titled("High", line, title);
     if let Some(o) = f.as_object_mut() {
         o.insert("file".into(), json!(file));
     }
@@ -157,29 +162,86 @@ fn a_shared_checks_findings_go_to_each_profile_whose_file_holds_them_and_each_ru
     }
 }
 
-#[test]
-fn a_run_started_below_the_top_reads_an_absolute_path_from_the_top() {
-    let out = tempfile::tempdir().unwrap();
-    let (repo, run, s) = mixed(out.path(), "web");
+/// The first round of the run in `out` started in `from`, the shared check answering with
+/// `findings` (each made by `at` from the repository's canonical top) and every other lens with
+/// none; the pool's findings by profile, and the next step.
+fn first_round(
+    out: &Path,
+    from: &str,
+    findings: &dyn Fn(&str) -> Vec<Value>,
+) -> (Vec<(String, String)>, Value) {
+    let (repo, run, s) = mixed(out, from);
     let top = std::fs::canonicalize(repo.path()).unwrap();
-    let top = top.display();
-    let findings = [
-        at(&format!("{top}/src/lib.rs"), "rounds a price down"),
-        at(&format!("{top}/web/app.ts"), "sums prices as floats"),
-    ];
+    let found = findings(&top.display().to_string());
     let answers: serde_json::Map<String, Value> = ids(&s)
         .into_iter()
         .map(|id| {
             let mine = id == "lens-rust-correctness-r1";
-            let a = lens(&id, if mine { &findings } else { &[] });
+            let a = lens(&id, if mine { &found } else { &[] });
             (id, a)
         })
         .collect();
     let s = submit(&run, Value::Object(answers));
-    assert_eq!(profiles(&state(&run)["rounds"]["pool"]), owned());
+    (profiles(state(&run).pointer("/rounds/pool").unwrap()), s)
+}
+
+/// The second round runs the shared check again for both profiles.
+fn both_again(s: &Value) {
     assert_eq!(
-        task(&s, "lens-rust-correctness-r2")["label"],
+        task(s, "lens-rust-correctness-r2")["label"],
         json!("lens:rust+general:correctness r2"),
         "{s}"
     );
+}
+
+#[test]
+fn a_run_started_at_the_top_reads_an_absolute_path_from_the_top() {
+    let out = tempfile::tempdir().unwrap();
+    let (pool, s) = first_round(out.path(), "", &|top| {
+        vec![
+            at(&format!("{top}/src/lib.rs"), "rounds a price down"),
+            at(&format!("{top}/web/app.ts"), "sums prices as floats"),
+        ]
+    });
+    assert_eq!(pool, owned());
+    both_again(&s);
+}
+
+#[test]
+fn a_run_started_below_the_top_reads_an_absolute_path_from_the_top() {
+    let out = tempfile::tempdir().unwrap();
+    let (pool, s) = first_round(out.path(), "web", &|top| {
+        vec![
+            at(&format!("{top}/src/lib.rs"), "rounds a price down"),
+            at(&format!("{top}/web/app.ts"), "sums prices as floats"),
+        ]
+    });
+    assert_eq!(pool, owned());
+    both_again(&s);
+}
+
+/// The prompt tells the agents every path is relative to the directory the run started in: a
+/// relative path is read from there first, then, as git prints it, from the top.
+#[test]
+fn a_run_started_below_the_top_reads_a_relative_path_from_there_then_from_the_top() {
+    let out = tempfile::tempdir().unwrap();
+    let (pool, s) = first_round(out.path(), "web", &|_| {
+        vec![
+            at("src/lib.rs", "rounds a price down"),
+            at("./app.ts", "sums prices as floats"),
+            at_line("web/app.ts", 2, "sums prices as floats, said from the top"),
+            at_line("app.ts", 3, "sums prices as floats, said bare"),
+        ]
+    });
+    let general = |t: &str| (t.to_owned(), "general".to_owned());
+    assert_eq!(
+        pool,
+        [
+            ("rounds a price down".to_owned(), "rust".to_owned()),
+            general("sums prices as floats"),
+            general("sums prices as floats, said bare"),
+            general("sums prices as floats, said from the top"),
+        ]
+    );
+    both_again(&s);
 }

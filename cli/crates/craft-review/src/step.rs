@@ -126,6 +126,8 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let (diff, re_review) = rereview::scope(&cwd, &mut chain, branch_diff)?;
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
     let repo = cwd.display().to_string();
+    // A top git cannot name leaves `top` empty: the run then reads its paths from `repo`, as it
+    // did before it kept the top, and says nothing more of it.
     let top = crate::git::toplevel(&cwd)
         .map(|t| t.display().to_string())
         .unwrap_or_default();

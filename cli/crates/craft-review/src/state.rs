@@ -385,7 +385,8 @@ impl RunState {
         self.track(profile).and_then(|t| t.plan.as_ref())
     }
 
-    /// Each path a track reads, by the profile of that track, read from the repository's top:
+    /// Each path a track reads, by the profile of that track, read from the repository's top and
+    /// the directory the run started in:
     /// whose a finding of one check over several profiles' parts is (realm @nick/craft, node #845).
     #[must_use]
     pub fn owners(&self) -> crate::rounds::Owners {
@@ -394,7 +395,7 @@ impl RunState {
             .iter()
             .flat_map(|t| t.read_paths().into_iter().map(|f| (f, t.profile.clone())))
             .collect();
-        crate::rounds::Owners::new(self.context.top(), by_path)
+        crate::rounds::Owners::new(self.context.top(), &self.context.repo, by_path)
     }
 }
 

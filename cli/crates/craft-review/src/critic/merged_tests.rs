@@ -134,6 +134,29 @@ fn a_checks_finding_is_its_owners_however_its_file_is_spelled() {
 }
 
 #[test]
+fn a_run_started_below_the_top_reads_a_checks_relative_path_from_there() {
+    let mut run = answered(Some(json!([
+        {"file": "./app.ts", "line": 1, "title": "dotted"},
+        {"file": "web/app.ts", "line": 2, "title": "from the top"}
+    ])));
+    run.context.top = run.context.repo.clone();
+    run.context.repo = format!("{}/web", run.context.top);
+    let got: Vec<(String, String)> = fresh(&mut run, &profiles())
+        .iter()
+        .map(|f| {
+            (
+                f["title"].as_str().unwrap().into(),
+                f["profile"].as_str().unwrap().into(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [("dotted", "general"), ("from the top", "general")].map(|(a, b)| (a.into(), b.into()))
+    );
+}
+
+#[test]
 fn different_lenses_or_one_declared_apart_are_checks_of_their_own() {
     let mut run = two_critics();
     run.tasks[1].answer = Some(json!({"missingLenses": ["maintainability"], "notes": ""}));
