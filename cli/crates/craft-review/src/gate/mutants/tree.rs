@@ -32,16 +32,6 @@ pub(super) fn copy(top: &Path, to: &Path) -> Result<(), String> {
     copier.listed(Path::new(""))
 }
 
-/// The copy's directory, removed when it is dropped — a worker that panics still removes it.
-/// `remove_dir_all` removes a link, never what it points at.
-pub(super) struct Scratch(pub PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.0));
-    }
-}
-
 /// The checkout and its copy, both canonical.
 struct Copier {
     top: PathBuf,
@@ -59,6 +49,7 @@ impl Copier {
                 "--cached",
                 "--others",
                 "--exclude-standard",
+                "--deduplicate",
             ],
         )
         .map_err(|e| format!("git could not list the checkout's files: {e}"))?;
@@ -77,6 +68,11 @@ impl Copier {
             return Ok(());
         }
         let (src, dest) = (self.top.join(rel), self.to.join(rel));
+        // Listed again: an unmerged path's stages, a tracked file a directory replaced (listed as
+        // `a` and as `a/x`), a path a directory's own listing already copied.
+        if std::fs::symlink_metadata(&dest).is_ok() {
+            return Ok(());
+        }
         let meta = match std::fs::symlink_metadata(&src) {
             Ok(m) => m,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
@@ -130,6 +126,10 @@ impl Copier {
         if let Ok(inside) = target.strip_prefix(&self.top) {
             return symlink(&self.to.join(inside), dest);
         }
+        // A directory holding the checkout: through it the checkout is reached again.
+        if self.top.starts_with(&target) {
+            return Ok(());
+        }
         if target.is_file() {
             return self.file(&target, dest);
         }
@@ -140,7 +140,7 @@ impl Copier {
     /// that stands, nor through a link, nor onto `src` itself.
     fn file(&self, src: &Path, dest: &Path) -> std::io::Result<()> {
         inside_and_apart(src, dest, &self.to)?;
-        let mut from = std::fs::File::open(src)?;
+        let mut from = open_regular(src)?;
         let mut into = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -148,6 +148,26 @@ impl Copier {
         std::io::copy(&mut from, &mut into)?;
         into.set_permissions(from.metadata()?.permissions())
     }
+}
+
+/// `path` opened for reading only if it is a regular file: opened without blocking, so a FIFO
+/// put in its place after it was looked at cannot hold the worker, then refused as no file.
+pub(super) fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        nix::fcntl::OFlag::O_NONBLOCK.bits(),
+    );
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(Error::other(format!(
+            "{} is not a regular file",
+            path.display()
+        )));
+    }
+    Ok(file)
 }
 
 /// Refuses a `dest` whose directory resolves outside `root`, or that resolves to `src`.

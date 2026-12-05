@@ -18,6 +18,7 @@ mod findings;
 mod join;
 mod launch;
 mod outcomes;
+mod scratch;
 mod tree;
 mod worker;
 

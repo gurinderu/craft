@@ -216,6 +216,7 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
         budget_secs: p.setup.budget.as_secs(),
         cargo: p.setup.cargo.clone(),
         nix: p.setup.nix.clone(),
+        scratch: None,
     };
     let text = serde_json::to_string(&req).map_err(|source| MutantsError::Json {
         what: "the worker's request".into(),

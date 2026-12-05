@@ -4,7 +4,7 @@
 //! its group reaches every test it runs; the worker stops it past its budget, or once the join
 //! asks by writing `stop` — only the worker signals it, holding it as its child, so no process id
 //! is signalled after another took it. cargo-mutants runs in the worker's own copy of the checkout
-//! ([`super::tree`]), removed once it ends. What it came to it writes last, as `result.json`, beside
+//! ([`super::tree`]), made in the OS temp directory and removed once it ends ([`super::scratch`]). What it came to it writes last, as `result.json`, beside
 //! cargo-mutants' own `mutants.out/`; a request it cannot read is a result too.
 
 use std::fs::File;
@@ -39,6 +39,9 @@ pub(crate) struct Request {
     /// The program nix is, for the dev shell: `nix`, or a stand-in under test.
     #[serde(default = "nix")]
     pub nix: String,
+    /// Where the checkout's copy is made: the OS temp directory when none ([`super::scratch`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<PathBuf>,
 }
 
 fn nix() -> String {
@@ -69,8 +72,6 @@ pub(crate) const RESULT: &str = "result.json";
 pub(crate) const STOP: &str = "stop";
 pub(crate) const ERR: &str = "worker.err";
 pub(crate) const DIFF: &str = "change.diff";
-/// The copy of the checkout cargo-mutants runs in ([`super::tree`]), removed once it ends.
-pub(crate) const TREE: &str = "tree";
 /// What cargo-mutants 27.1.0 says on stderr, exiting 0 with no `mutants.out/`, when the diff
 /// holds no mutant: no mutant in its lines, no Rust source in it (a manifest-only change), or no
 /// line at all.
@@ -85,8 +86,9 @@ const NO_MUTANTS: [&str; 3] = [
 /// # Errors
 /// When the result cannot be written.
 pub fn work(dir: &Path) -> Result<(), MutantsError> {
+    let start = Instant::now();
     let came = match request(dir) {
-        Ok(req) => run(dir, &req),
+        Ok(req) => run(dir, &req, start),
         Err(e) => Came::Broken {
             message: e.to_string(),
         },
@@ -121,17 +123,16 @@ fn write_result(dir: &Path, came: &Came) -> Result<(), MutantsError> {
 }
 
 /// Runs cargo-mutants in a copy of the checkout ([`super::tree`]; realm @nick/craft, node #653),
-/// its budget counted from before the copy, and removes the copy once it ends.
-fn run(dir: &Path, req: &Request) -> Came {
-    let start = Instant::now();
+/// its budget counted from `start`, before the copy, and removes the copy once it ends — as it
+/// unwinds too ([`super::scratch`]).
+pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> Came {
     let diff = dir.join(DIFF);
     if let Err(message) = write_diff(req, &diff) {
         return Came::Broken { message };
     }
-    let tree = dir.join(TREE);
-    // A copy a run killed before it could remove it.
-    drop(std::fs::remove_dir_all(&tree));
-    let scratch = super::tree::Scratch(tree);
+    let root = req.scratch.clone().unwrap_or_else(std::env::temp_dir);
+    super::scratch::sweep(&root);
+    let scratch = super::scratch::Scratch(super::scratch::path(&root));
     match super::tree::copy(&req.top, &scratch.0) {
         Ok(()) => mutate(dir, req, &scratch.0, start),
         Err(e) => Came::Broken {
@@ -140,9 +141,20 @@ fn run(dir: &Path, req: &Request) -> Came {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Makes the worker panic once its copy is made: a test of what it leaves when it does.
+    pub(super) static PANIC_AFTER_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// cargo-mutants `--in-place` in `tree`, the run's own copy of the checkout: what it copies of a
 /// workspace itself leaves out every file above it.
 fn mutate(dir: &Path, req: &Request, tree: &Path, start: Instant) -> Came {
+    #[cfg(test)]
+    assert!(
+        !PANIC_AFTER_COPY.with(std::cell::Cell::get),
+        "the worker panics after its copy"
+    );
     let diff = dir.join(DIFF);
     let ws = tree.join(&req.workspace);
     let (diff, out, ws) = (

@@ -6,7 +6,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use super::{Copier, Scratch, copy, inside_and_apart};
+use super::{Copier, copy, inside_and_apart, open_regular};
+use crate::gate::mutants::scratch::Scratch;
 use crate::gate::tests::git;
 
 fn read(p: &Path) -> Option<String> {
@@ -267,20 +268,6 @@ fn the_copy_writes_through_no_link_of_its_own_and_onto_no_entry_that_stands() {
 }
 
 #[test]
-fn the_copy_is_removed_even_when_the_worker_panics() {
-    let out = tempfile::tempdir().unwrap();
-    let to = out.path().join("tree");
-    std::fs::create_dir_all(to.join("a")).unwrap();
-    let held = to.clone();
-    let caught = std::panic::catch_unwind(move || {
-        let _scratch = Scratch(held);
-        panic!("the worker broke");
-    });
-    assert!(caught.is_err());
-    assert!(!to.exists());
-}
-
-#[test]
 fn a_listed_file_that_cannot_be_read_is_an_error_not_left_out() {
     use std::os::unix::fs::PermissionsExt;
     let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -303,6 +290,83 @@ fn a_listed_file_that_cannot_be_read_is_an_error_not_left_out() {
     }
     let err = copied.unwrap_err();
     assert!(err.contains("d/f"), "{err}");
+}
+
+#[test]
+fn an_unmerged_path_listed_once_per_stage_is_copied_once() {
+    let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let t = top.path();
+    checkout(t, &[("f", "base\n")]);
+    git(t, &["checkout", "-q", "-b", "other"]);
+    std::fs::write(t.join("f"), "theirs\n").unwrap();
+    git(t, &["commit", "-qam", "theirs"]);
+    git(t, &["checkout", "-q", "main"]);
+    std::fs::write(t.join("f"), "ours\n").unwrap();
+    git(t, &["commit", "-qam", "ours"]);
+    let merged = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "merge",
+            "-q",
+            "other",
+        ])
+        .current_dir(t)
+        .output()
+        .unwrap();
+    assert!(!merged.status.success(), "the merge leaves f unmerged");
+    let to = out.path().join("tree");
+    copy(t, &to).unwrap();
+    assert!(
+        read(&to.join("f")).is_some_and(|f| f.contains("<<<<<<<")),
+        "as it stands"
+    );
+}
+
+#[test]
+fn a_tracked_file_a_directory_replaced_is_copied_as_that_directory() {
+    let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let t = top.path();
+    checkout(t, &[("g", "was a file\n")]);
+    std::fs::remove_file(t.join("g")).unwrap();
+    std::fs::create_dir(t.join("g")).unwrap();
+    std::fs::write(t.join("g/x"), "now a directory\n").unwrap();
+    let to = out.path().join("tree");
+    copy(t, &to).unwrap();
+    assert_eq!(read(&to.join("g/x")).as_deref(), Some("now a directory\n"));
+}
+
+#[test]
+fn a_link_to_a_directory_holding_the_checkout_is_left_out() {
+    let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let t = top.path();
+    checkout(t, &[("keep.txt", "k")]);
+    symlink("..", t.join("up")).unwrap();
+    let to = out.path().join("tree");
+    copy(t, &to).unwrap();
+    assert!(
+        std::fs::symlink_metadata(to.join("up")).is_err(),
+        "through it the copy would reach the checkout"
+    );
+    assert_eq!(read(&to.join("keep.txt")).as_deref(), Some("k"));
+}
+
+#[test]
+fn a_fifo_in_a_file_s_place_is_refused_without_waiting_for_a_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("f");
+    nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || drop(tx.send(open_regular(&fifo).map(drop))));
+    let opened = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("opening a FIFO waited for a writer");
+    let err = opened.unwrap_err();
+    assert!(err.to_string().contains("not a regular file"), "{err}");
+    std::fs::write(dir.path().join("r"), "x").unwrap();
+    open_regular(&dir.path().join("r")).unwrap();
 }
 
 #[test]

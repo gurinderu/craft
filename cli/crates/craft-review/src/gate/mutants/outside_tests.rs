@@ -41,18 +41,47 @@ fn repo() -> tempfile::TempDir {
 }
 
 /// Runs the worker over `top`'s workspace `ws` with `cargo`, and joins it.
-fn run(top: &Path, run: &Path, cargo: &str) -> (Came, Vec<serde_json::Value>, String) {
-    let dir = run.join("mutants");
-    std::fs::create_dir_all(&dir).unwrap();
-    let req = worker::Request {
+/// The request for `top`'s workspace `ws` with `cargo`, its copy made under `run/scratch`.
+fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> worker::Request {
+    std::fs::create_dir_all(run.join("mutants")).unwrap();
+    std::fs::create_dir_all(run.join("scratch")).unwrap();
+    worker::Request {
         top: top.to_owned(),
         workspace: "ws".into(),
         base: "main".into(),
         inside: false,
-        budget_secs: 300,
+        budget_secs,
         cargo: cargo.into(),
         nix: "nix".into(),
-    };
+        scratch: Some(run.join("scratch")),
+    }
+}
+
+/// A copy under `run/scratch` named for a process that ran and is gone.
+fn left_by_a_gone_worker(run: &Path) -> std::path::PathBuf {
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let who = craft_store::process_identity::query(pid).unwrap().unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let stale = run
+        .join("scratch")
+        .join(format!("craft-mutants-{pid}-{who}-0"));
+    std::fs::create_dir_all(stale.join("cli/target")).unwrap();
+    stale
+}
+
+/// The copies left under `run/scratch`.
+fn left(run: &Path) -> usize {
+    std::fs::read_dir(run.join("scratch")).unwrap().count()
+}
+
+fn run(top: &Path, run: &Path, cargo: &str) -> (Came, Vec<serde_json::Value>, String) {
+    let dir = run.join("mutants");
+    let req = request(top, run, cargo, 300);
     std::fs::write(
         dir.join(worker::REQUEST),
         serde_json::to_string(&req).unwrap(),
@@ -109,20 +138,73 @@ fn a_crate_reading_a_file_above_its_workspace_has_its_mutants_tested_in_a_copy_o
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
+    let stale = left_by_a_gone_worker(dir.path());
     let (came, found, line) = run(top.path(), dir.path(), &standin(bin.path()));
+    assert!(
+        !stale.exists(),
+        "the worker sweeps a copy a gone worker left"
+    );
     assert_eq!(came, Came::Exited { code: Some(2) }, "{line}");
     assert_eq!(found.len(), 1, "{line}");
     assert_eq!(found[0]["file"], "ws/src/lib.rs");
     assert!(line.contains("1 survived of 1 tested"), "{line}");
     let given = std::fs::read_to_string(bin.path().join("dir")).unwrap();
     assert!(
-        given.trim().starts_with(&dir.path().display().to_string()),
-        "the run's own copy is mutated, never the checkout: {given}"
+        given
+            .trim()
+            .starts_with(&dir.path().join("scratch").display().to_string()),
+        "the worker's own copy is mutated, never the checkout: {given}"
+    );
+    assert_eq!(left(dir.path()), 0, "the copy is removed once the run ends");
+}
+
+/// A cargo-mutants that answers its version and otherwise sleeps.
+fn sleeper(bin: &Path) -> String {
+    let path = bin.join("cargo");
+    exe::write_executable(
+        &path,
+        "#!/bin/sh\n[ \"$2\" = --version ] && { echo 'cargo-mutants 27.1.0'; exit 0; }\nsleep 30\n",
+    )
+    .unwrap();
+    path.display().to_string()
+}
+
+#[test]
+fn the_budget_counts_from_before_the_copy() {
+    let (top, dir, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
+    let began = std::time::Instant::now();
+    let start = began.checked_sub(Duration::from_secs(60)).unwrap();
+    let came = worker::run(&dir.path().join("mutants"), &req, start);
+    assert!(
+        matches!(came, Came::TimedOut { secs } if secs >= 60),
+        "{came:?}"
     );
     assert!(
-        !dir.path().join("mutants").join(worker::TREE).exists(),
-        "the copy is removed once the run ends"
+        began.elapsed() < Duration::from_secs(15),
+        "the time spent before cargo-mutants started is no part of the budget's count"
     );
+    assert_eq!(left(dir.path()), 0);
+}
+
+#[test]
+fn a_worker_that_panics_after_its_copy_leaves_no_copy() {
+    let (top, dir, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
+    let mutants = dir.path().join("mutants");
+    worker::PANIC_AFTER_COPY.with(|p| p.set(true));
+    let ran = std::panic::catch_unwind(|| worker::run(&mutants, &req, std::time::Instant::now()));
+    worker::PANIC_AFTER_COPY.with(|p| p.set(false));
+    assert!(ran.is_err(), "it panicked");
+    assert_eq!(left(dir.path()), 0, "its copy went as it unwound");
 }
 
 #[test]

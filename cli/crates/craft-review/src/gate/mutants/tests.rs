@@ -89,6 +89,7 @@ fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> std::path::
         budget_secs,
         cargo: cargo.into(),
         nix: "nix".into(),
+        scratch: None,
     };
     std::fs::write(
         dir.join(worker::REQUEST),
