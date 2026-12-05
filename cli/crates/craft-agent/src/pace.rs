@@ -21,8 +21,9 @@
 //! So a request refused for itself, alone or among requests the provider takes, fails as a task in
 //! every round and never stops the run. Three or more requests of one model refused for everything
 //! in one batch stop it; requests of different models are counted apart, so fewer per model fail
-//! as tasks. Two of one model refused for everything stop it only if their counted waits reach ten
-//! minutes — long provider hints — and else fail as tasks.
+//! as tasks. Two of one model refused for everything stop it only if the time held for their
+//! counted refusals, each stretch once, reaches ten minutes — long provider hints — and else fail
+//! as tasks.
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, Hasher};
@@ -43,8 +44,9 @@ const CAP_IN_BASES: u32 = 30;
 pub const HINT_CAP: Duration = Duration::from_secs(120);
 /// Refusals in a row at one run at a time after which the pace gives up.
 pub const GIVE_UP_REFUSALS: u32 = 8;
-/// The waits slept at one run at a time since the last accepted request: the refusal that comes
-/// once they reach it gives up.
+/// The time a lane was held for its counted refusals at one run at a time — each stretch once,
+/// counted per batch and reset by an accepted request: the counted refusal that comes once it
+/// reaches this gives up.
 pub const GIVE_UP_WAIT: Duration = Duration::from_mins(10);
 /// How many refusals of one request in one batch are asked again at no attempt (the rule: this
 /// module's doc).
@@ -137,7 +139,7 @@ impl Lane {
     }
 
     /// The counts toward giving up started again.
-    fn uncount(&mut self) {
+    const fn uncount(&mut self) {
         self.at_one = 0;
         self.waited_at_one = Duration::ZERO;
         self.counted_until = None;

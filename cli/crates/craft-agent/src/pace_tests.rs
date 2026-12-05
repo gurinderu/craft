@@ -428,9 +428,9 @@ fn the_time_held_counts_toward_giving_up_each_stretch_once() {
     let now = Instant::now();
     let per = u32::try_from(GIVE_UP_WAIT.as_secs() / HINT_CAP.as_secs()).unwrap();
     let mut at = now;
-    // Each counted refusal comes under a long hold another refusal set — one past free asks, its
-    // two minutes uncounted — and asks a second itself: the hold in force is what it waits and what
-    // counts, so the bound is reached on the time actually held.
+    // Each counted refusal comes under a long hold another refusal set — one past free asks, which
+    // itself counts nothing — and asks a second itself: the hold in force, the two minutes, is what
+    // it waits and what it counts, so the bound is reached on the time actually held.
     for _ in 0..per {
         p.held(M, &rate(Some(3600)), at);
         let slowed = p.refused(M, p.epoch(M), 1, &rate(Some(0)), at);
@@ -470,4 +470,16 @@ fn no_refusal_shortens_a_hold_another_set() {
     assert_eq!(p.held_until(M, soon), long);
     p.held(M, &rate(Some(0)), soon);
     assert_eq!(p.held_until(M, soon), long);
+}
+
+#[test]
+fn a_refusal_past_free_asks_reports_the_hold_in_force() {
+    let mut p = pace(1);
+    let now = Instant::now();
+    // With no hold before it: its own backoff, the first level's half unjittered.
+    assert_eq!(p.held(M, &rate(Some(0)), now), BACKOFF_BASE / 2);
+    // Under a provider's two-minute hold: that hold, not its own shorter backoff.
+    let mut q = pace(1);
+    q.refused(M, 0, 1, &rate(Some(3600)), now);
+    assert_eq!(q.held(M, &rate(Some(0)), now), HINT_CAP);
 }
