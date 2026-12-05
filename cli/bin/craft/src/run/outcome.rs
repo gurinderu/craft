@@ -3,7 +3,14 @@
 //! a failure that says the account's usage limit, that the host is not logged in, or — in a delegated
 //! run — that the process running the tasks stopped answering (`AgentError::HostGone`), stops the run;
 //! any other failure, and a process that gave no answer, is left unanswered — the binary hands it
-//! out again.
+//! out again; a process the host refused tool uses to and that gave no answer could not look — when
+//! nothing it tried went through or a refusal was aimed at the task's own files — and is answered
+//! so where its schema lets it say that, and one that answered despite refusals is said degraded
+//! (realm @nick/craft, node #857).
+
+mod refused;
+
+pub(crate) use refused::refused_notes;
 
 use craft_agent::{AgentError, AgentReply};
 use craft_review::{blocked, plain};
@@ -17,6 +24,10 @@ use super::task::Task;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Answered,
+    /// It answered though the host refused some of its tool uses: its answer is written, and these
+    /// are the refused tool uses, each once, for the round's degraded note that says it may rest on
+    /// less than its task asked it to read (realm @nick/craft, node #857).
+    AnsweredRefused(Vec<String>),
     Abandoned,
     /// The usage limit, as the host said it.
     Limit(String),
@@ -46,7 +57,8 @@ impl Outcome {
     /// The log line of an outcome that is not an answer.
     pub(crate) fn log_line(&self) -> Option<String> {
         match self {
-            Self::Answered | Self::NotStarted => None,
+            // A refused answer's note is the round's degraded note, said apart.
+            Self::Answered | Self::AnsweredRefused(_) | Self::NotStarted => None,
             Self::Abandoned => Some("abandoned — past its deadline".into()),
             Self::Limit(t) => Some(format!("limit — {t}")),
             Self::Login(t) => Some(format!("login — {t}")),
@@ -152,6 +164,7 @@ fn own_words(e: &AgentError) -> Option<String> {
         AgentError::Failed { subtype } => runtime_words(subtype),
         AgentError::Quit { .. }
         | AgentError::NoAnswer { .. }
+        | AgentError::Denied { .. }
         | AgentError::Spawn { .. }
         | AgentError::Io(_)
         | AgentError::TimedOut(_)
@@ -183,6 +196,7 @@ pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
         | AgentError::NoStructuredOutput
         | AgentError::NotYet { .. }
         | AgentError::NoAnswer { .. }
+        | AgentError::Denied { .. }
         | AgentError::NotStarted => false,
     }
 }
@@ -216,7 +230,14 @@ pub(crate) fn outcome_of(
     host: &Host,
 ) -> Outcome {
     match reply {
-        Ok(r) => write_answer(task, &r),
+        Ok(r) => {
+            let written = write_answer(task, &r);
+            if written == Outcome::Answered && !r.denials.is_empty() {
+                Outcome::AnsweredRefused(refused::refused_once(&r.denials))
+            } else {
+                written
+            }
+        }
         Err(AgentError::NotStarted) => Outcome::NotStarted,
         // No later task can answer: the run stops as on a missing login, to be resumed (round.rs).
         Err(e @ AgentError::HostGone(_)) => Outcome::Gone(e.to_string()),
@@ -230,6 +251,23 @@ pub(crate) fn outcome_of(
         Err(AgentError::Failed { subtype }) if let Some(limit) = usage_limit_text(&subtype) => {
             Outcome::Limit(limit)
         }
+        Err(AgentError::Denied {
+            denials,
+            looked,
+            cwd,
+            stderr,
+            stdout,
+        }) => refused::no_answer(
+            task,
+            &refused::Refusal {
+                denials: &denials,
+                looked,
+                cwd: &cwd,
+                stderr: &stderr,
+                stdout: &stdout,
+            },
+            host,
+        ),
         Err(AgentError::NoAnswer { stderr, stdout }) => Outcome::Unanswered {
             why: format!("{} gave no answer: {}", host.name(), tail(&stderr, &stdout)),
             said: last_words(host, &stderr, &stdout),
