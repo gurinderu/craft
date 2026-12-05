@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use craft_agent::Usage;
 
@@ -72,8 +73,12 @@ fn a_refusal_for_the_request_rate_is_read_from_the_host_s_own_words() {
         (Codex, quit(&codex_progress(codex), "", &[]), codex),
         (
             Codex,
-            quit("[2026-01-01T00:00:00] ERROR: HTTP 429", "", &[]),
-            "[2026-01-01T00:00:00] ERROR: HTTP 429",
+            quit(
+                "[2026-01-01T00:00:00] ERROR: unexpected status 429 Too Many Requests: slow down",
+                "",
+                &[],
+            ),
+            "[2026-01-01T00:00:00] ERROR: unexpected status 429 Too Many Requests: slow down",
         ),
         (Codex, no_answer(&codex_progress(codex), ""), codex),
         (
@@ -93,8 +98,20 @@ fn a_refusal_for_the_request_rate_is_read_from_the_host_s_own_words() {
             "provider.rate-limit: Rate limit reached for requests",
         ),
         (
+            // An opencode error event whose words say no rate, its 429 said after them
+            // (`craft_agent::opencode`).
+            OpenCode,
+            quit(
+                "",
+                "Provider returned error (status 429)",
+                &["Provider returned error (status 429)"],
+            ),
+            "Provider returned error (status 429)",
+        ),
+        (
             Pi,
-            quit("", "429 Too Many Requests", &[]),
+            // pi's failed final message: its words and its error event both (`craft_agent::pi`).
+            quit("", "429 Too Many Requests", &["429 Too Many Requests"]),
             "429 Too Many Requests",
         ),
         (
@@ -146,6 +163,23 @@ fn an_error_exit_whose_output_quotes_the_repository_is_an_ordinary_failure() {
             quit(&codex_progress(""), "The rate limit code returns 429.", &[]),
         ),
         (Codex, no_answer(&codex_progress(""), "")),
+        // A repository's own `ERROR:` lines in a command's output: not one of Codex's shapes.
+        (
+            Codex,
+            quit(
+                &codex_progress(
+                    "exec\ncat logs/up.txt succeeded:\nERROR: upstream returned 429\nERROR: rate limit hit, try again in 2s",
+                ),
+                "",
+                &[],
+            ),
+        ),
+        // pi's non-zero exit with no failure event: its words fall back to the agent's final
+        // text, which is no error event.
+        (
+            Pi,
+            quit("", "the limiter returns 429 too many requests", &[]),
+        ),
         (OpenCode, quit("", event_stream, &[])),
         (OpenCode, quit("", "boom", &["boom"])),
         (OpenCode, no_answer("", "This code has a rate limit bug.")),
@@ -177,7 +211,7 @@ fn the_usage_limit_a_missing_login_and_an_answer_are_no_refusal() {
         (
             Codex,
             quit(
-                "ERROR: 429 Too Many Requests",
+                "ERROR: exceeded retry limit, last status: 429 Too Many Requests",
                 "You've hit your usage limit. Try again in 3 hours.",
                 &[],
             ),
