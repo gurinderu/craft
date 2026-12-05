@@ -87,6 +87,10 @@ pub fn merged_lens_prompt(
         v.insert("rubricSkill".into(), rubric);
         v.insert("navLoad".into(), nav);
         v.insert("brief".into(), spec.brief_text()?);
+        // One memory block over every member's files, capped as one lens's (realm @nick/craft,
+        // node #874): each member's, said for its language, would repeat the records shared.
+        let memory = crate::memory::lens_block(&ctx.memory, &pathspec, first.lens)?;
+        v.insert("memory".into(), memory);
         v.insert("pathspec".into(), pathspec);
         v.insert("plan".into(), plan_lines(&plans, &langs)?);
         if let Some(s) = &slice {
@@ -134,5 +138,7 @@ fn union_slice(slices: &[&Slice]) -> Slice {
 mod vars;
 use vars::{joined, load_line, merge, plan_lines};
 
+#[cfg(test)]
+mod memory_tests;
 #[cfg(test)]
 mod tests;
