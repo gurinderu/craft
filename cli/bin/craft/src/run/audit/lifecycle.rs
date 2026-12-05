@@ -17,7 +17,6 @@ pub(crate) struct Audit;
 
 impl Lifecycle for Audit {
     const NAME: &'static str = "audit";
-    const RECOVERS_RESUME: bool = true;
 
     fn terminal(step: &Value) -> bool {
         stepped::terminal(step)

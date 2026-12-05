@@ -107,12 +107,13 @@ pub(crate) async fn steps<P: Protocol>(
         (Ok(s), _) => s,
         (Err(e), Some(code)) => return ending(code, Some(format!("{e:#}"))),
         (Err(e), None) => {
-            if let Some(run) = resume.filter(|_| e.is::<Busy>()) {
+            // A resume whose response was lost is recovered as any lost step is, whatever the
+            // kind, unless another process's lock kept it from running at all.
+            if let Some(run) = resume {
                 r.run = Some(run.to_owned());
-                return busy::<P>(run, doing, &e);
-            }
-            if let Some(run) = resume.filter(|_| P::Life::RECOVERS_RESUME) {
-                r.run = Some(run.to_owned());
+                if e.is::<Busy>() {
+                    return busy::<P>(run, doing, &e);
+                }
                 return recovered(d, run, &format!("{e:#}"), r);
             }
             return Ending::Stopped(format!("{name} could not {doing}: {e:#}"), StopCause::Start);

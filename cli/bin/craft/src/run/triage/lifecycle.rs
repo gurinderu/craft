@@ -15,7 +15,6 @@ pub(crate) struct Triage;
 
 impl Lifecycle for Triage {
     const NAME: &'static str = "triage";
-    const RECOVERS_RESUME: bool = true;
 
     fn terminal(step: &Value) -> bool {
         stepped::terminal(step)

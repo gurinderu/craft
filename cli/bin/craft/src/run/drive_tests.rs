@@ -686,6 +686,9 @@ mod recovered;
 #[path = "recovered_real_tests.rs"]
 mod recovered_real;
 
+#[path = "recovered_review_tests.rs"]
+mod recovered_review;
+
 #[path = "refused_drive_tests.rs"]
 mod refused;
 

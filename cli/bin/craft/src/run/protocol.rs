@@ -60,8 +60,6 @@ pub(crate) trait Protocol {
 pub(crate) trait Lifecycle {
     /// The kind's name in the loop's own lines.
     const NAME: &'static str;
-    /// Whether a resume the binary refused is recovered from `status` rather than stopped.
-    const RECOVERS_RESUME: bool;
     /// Whether `step` ends the loop.
     fn terminal(step: &Value) -> bool;
     /// How a stop says to resume `run`, `again` this command on it.
@@ -82,7 +80,6 @@ pub(crate) struct Review;
 
 impl Lifecycle for Review {
     const NAME: &'static str = "review";
-    const RECOVERS_RESUME: bool = false;
 
     fn terminal(step: &Value) -> bool {
         is_done(step)
@@ -103,6 +100,24 @@ impl Lifecycle for Review {
         r: &mut Running,
     ) -> Ending {
         super::ending::review_recovered(d, run, error, r)
+    }
+}
+
+/// What the review's recovery of the run in `run` is told by this loop, which `seen` it: the full
+/// status read, never the brief one a driver that cannot copy the full one asks for, so a run the
+/// binary ended ends on its finished step; a re-filed record stamped with `record_root`.
+pub(crate) fn review_told(
+    record_root: Option<&Path>,
+    run: &Path,
+    seen: &Seen<'_>,
+) -> ReviewRecoverArgs {
+    ReviewRecoverArgs {
+        lost: seen.told(run),
+        agents: Some(seen.agents),
+        output_tokens_scope: None,
+        brief: false,
+        paging: crate::paged::Paging::default(),
+        record_root: record_root.map(Path::to_path_buf),
     }
 }
 
@@ -145,14 +160,7 @@ impl Protocol for InProcess {
 
     fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
         crate::recover::review_ending(
-            &ReviewRecoverArgs {
-                lost: seen.told(run),
-                agents: Some(seen.agents),
-                output_tokens_scope: None,
-                brief: false,
-                paging: crate::paged::Paging::default(),
-                record_root: Some(self.record_root.clone()),
-            },
+            &review_told(Some(&self.record_root), run, seen),
             &crate::filing_worker::BoundedWriter,
         )
     }
