@@ -21,6 +21,7 @@ mod half_asked;
 mod heads;
 mod heartbeat;
 mod index;
+mod linked;
 mod lists;
 mod lock;
 mod metrics;
