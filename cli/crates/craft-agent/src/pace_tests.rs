@@ -307,14 +307,70 @@ fn an_accepted_request_ends_the_wait_counted_toward_giving_up() {
 }
 
 #[test]
-fn a_request_is_asked_again_for_free_a_bounded_number_of_times_each() {
-    let mut p = pace(4);
-    for _ in 0..FREE_ASKS_AGAIN {
-        assert!(p.free_ask_left("a"));
-        p.use_free_ask("a");
+fn a_refusal_past_free_asks_holds_the_lane_and_counts_nothing_toward_giving_up() {
+    let mut p = pace(1);
+    let now = Instant::now();
+    let at_one = |p: &mut Pace| p.refused(M, p.epoch(M), 1, &rate(None), now);
+    for _ in 1..GIVE_UP_REFUSALS {
+        assert!(matches!(at_one(&mut p), Paced::Slowed { .. }));
     }
-    assert!(!p.free_ask_left("a"));
-    p.use_free_ask("a");
-    assert!(!p.free_ask_left("a"), "no free ask comes back");
-    assert!(p.free_ask_left("b"), "each request has its own");
+    // Held, long: each past-free refusal holds the lane for the next backoff, nothing counted.
+    for _ in 0..20 {
+        let wait = p.held(M, &rate(Some(3600)), now);
+        assert_eq!(wait, HINT_CAP);
+        assert_eq!(p.held_until(M, now), Some(now + HINT_CAP));
+    }
+    assert_eq!(at_one(&mut p), Paced::GaveUp, "the eighth counted refusal");
+}
+
+#[test]
+fn a_new_batch_counts_toward_giving_up_afresh_and_keeps_the_lane() {
+    let mut p = pace(4);
+    let now = Instant::now();
+    p.refused(M, 0, 2, &rate(None), now);
+    assert_eq!(p.width(M), 1);
+    for _ in 1..GIVE_UP_REFUSALS {
+        assert!(matches!(
+            p.refused(M, p.epoch(M), 1, &rate(Some(0)), now),
+            Paced::Slowed { .. }
+        ));
+    }
+    let held = p.held_until(M, now);
+    p.begin_batch();
+    assert_eq!((p.width(M), p.held_until(M, now)), (1, held));
+    for _ in 1..GIVE_UP_REFUSALS {
+        assert!(matches!(
+            p.refused(M, p.epoch(M), 1, &rate(Some(0)), now),
+            Paced::Slowed { .. }
+        ));
+    }
+    // The wait at one starts afresh too.
+    let mut p = pace(1);
+    let per = u32::try_from(GIVE_UP_WAIT.as_secs() / HINT_CAP.as_secs()).unwrap();
+    for _ in 0..per {
+        p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now);
+    }
+    p.begin_batch();
+    assert!(matches!(
+        p.refused(M, p.epoch(M), 1, &rate(Some(3600)), now),
+        Paced::Slowed { .. }
+    ));
+}
+
+#[test]
+fn a_backoff_from_another_first_wait_stops_as_many_first_waits_up() {
+    assert_eq!(BACKOFF_BASE * CAP_IN_BASES, BACKOFF_CAP);
+    let base = Duration::from_millis(10);
+    let mut p = pace(1).jittered(all).backing_off(base);
+    let now = Instant::now();
+    let mut longest = Duration::ZERO;
+    for _ in 0..GIVE_UP_REFUSALS - 1 {
+        if let Paced::Slowed { wait, .. } = p.refused(M, p.epoch(M), 1, &rate(None), now) {
+            longest = longest.max(wait);
+        }
+    }
+    for _ in 0..20 {
+        longest = longest.max(p.held(M, &rate(None), now));
+    }
+    assert_eq!(longest, base * CAP_IN_BASES);
 }

@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
-use crate::pace::{Pace, Paced, Refusal};
+use crate::pace::{FREE_ASKS_AGAIN, Pace, Paced, Refusal};
 use crate::{AgentBackend, AgentError, AgentReply, AgentRequest};
 
 /// What happened to the request at `index` of the batch.
@@ -102,12 +102,13 @@ where
 /// [`run_until`] under `pace`: at most its ceiling in flight, and of each model at most its lane's
 /// width.
 ///
-/// A request's model is its own, `""` for the backend's. An outcome `refused` reads as a
-/// provider's refusal for its request rate slows its lane ([`Pace::refused`]); while the request
-/// has free asks left ([`crate::pace::FREE_ASKS_AGAIN`]) it is no outcome and the request is asked
+/// A request's model is its own, `""` for the backend's. This call is one batch of the pace's rule
+/// (`crate::pace`): an outcome `refused` reads as a provider's refusal for its request rate holds
+/// its lane; within the request's free asks in this batch it is no outcome and the request is asked
 /// again first, no attempt spent; past them the refusal is its outcome, a failure as any other.
-/// Once the pace gives up, that request's outcome is [`AgentError::RateRefused`] and no other
-/// starts (each one not started [`AgentError::NotStarted`]). A run in flight is never cut when its
+/// The counts toward giving up start afresh here ([`Pace::begin_batch`]). Once the pace gives up,
+/// that request's outcome is [`AgentError::RateRefused`] and no other starts (each one not started
+/// [`AgentError::NotStarted`]). A run in flight is never cut when its
 /// lane narrows. An accepted request widens it in time ([`Pace::accepted`]); each move is a
 /// [`RunEvent::Paced`].
 ///
@@ -125,6 +126,7 @@ where
     B: AgentBackend + 'static,
     S: Future<Output = ()>,
 {
+    pace.begin_batch();
     let mut s = Sched::new(backend, requests, pace, events);
     let mut stop = std::pin::pin!(stop);
     loop {
@@ -173,6 +175,8 @@ struct Sched<'p, B> {
     events: mpsc::UnboundedSender<RunEvent>,
     /// The pace gave up: nothing more starts.
     halted: bool,
+    /// How many free asks each request used in this batch, by its index.
+    free_asks: Vec<u32>,
 }
 
 impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
@@ -199,6 +203,7 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
             pace,
             events,
             halted: false,
+            free_asks: vec![0; count],
         }
     }
 
@@ -284,12 +289,11 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
         self.kept(index, outcome);
     }
 
-    /// A refused run, its lane slowed and held ([`Pace::refused`]) and the refusal counted toward
-    /// the pace's give-up, whether or not its request has free asks left. Within them it is asked
-    /// again first: a refusal at the lane's current rate uses a free ask, one of a run started
-    /// before the lane last slowed ([`Paced::Again`]) is that slowing's and free. Past them it is
-    /// kept as the failure it is, an attempt spent — its next attempt still waits the hold out.
-    /// Once the pace gives up, the batch's stop.
+    /// A refused run, by the pace's rule (`crate::pace`): within its request's free asks in this
+    /// batch, the lane slows ([`Pace::refused`]) and it is asked again first, a refusal at the
+    /// lane's current rate using a free ask; past them, the lane is held ([`Pace::held`]) and the
+    /// refusal kept as the run's failure, an attempt spent. Once the pace gives up, the batch's
+    /// stop.
     fn again(
         &mut self,
         model: &str,
@@ -297,31 +301,36 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
         r: Refusal,
         outcome: Result<AgentReply, AgentError>,
     ) {
-        let label = self.requests.get(index).map_or("", |q| q.label.as_str());
-        let free = self.pace.free_ask_left(label);
-        let paced = self
-            .pace
-            .refused(model, epoch, in_flight, &r, self.pace.now());
+        let now = self.pace.now();
+        let width = self.pace.width(model);
+        if self.free_asks_used(index) >= FREE_ASKS_AGAIN {
+            let wait = self.pace.held(model, &r, now);
+            self.kept(index, outcome);
+            self.paced(model, (width, width), Some(wait), Some(r.said));
+            return;
+        }
+        let paced = self.pace.refused(model, epoch, in_flight, &r, now);
         if paced == Paced::GaveUp {
             self.halted = true;
             self.kept(index, Err(AgentError::RateRefused(r.said)));
             return;
         }
-        if free {
-            let _unwatched = self.events.send(RunEvent::Failed {
-                index,
-                error: format!("refused for its request rate, asked again: {}", r.said),
-            });
-            if matches!(paced, Paced::Slowed { .. }) {
-                self.pace.use_free_ask(label);
-            }
-            self.queue.push_front(index);
-        } else {
-            self.kept(index, outcome);
-        }
+        let _unwatched = self.events.send(RunEvent::Failed {
+            index,
+            error: format!("refused for its request rate, asked again: {}", r.said),
+        });
         if let Paced::Slowed { from, to, wait } = paced {
+            if let Some(used) = self.free_asks.get_mut(index) {
+                *used += 1;
+            }
             self.paced(model, (from, to), Some(wait), Some(r.said));
         }
+        self.queue.push_front(index);
+    }
+
+    /// How many free asks the request at `index` used in this batch.
+    fn free_asks_used(&self, index: usize) -> u32 {
+        self.free_asks.get(index).copied().unwrap_or(0)
     }
 
     fn paced(

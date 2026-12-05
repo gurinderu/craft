@@ -1,13 +1,25 @@
 //! How many runs of one model a batch keeps in flight against a provider that refuses for its
 //! request rate (realm @nick/craft, node #889).
 //!
-//! Additive increase, multiplicative decrease, one lane per model. A refusal halves the runs of
-//! its model in flight (never below one) and holds the model's next start for a while — an
-//! exponential backoff, or the provider's own hint when it asks longer, capped — jittered; the
-//! refused run is asked again without spending an attempt while its request has free asks left
-//! ([`FREE_ASKS_AGAIN`]), and past them fails as any run does. A run of accepted requests widens
-//! the lane by one, never above the batch's ceiling. Refusals that keep coming at one at a time
-//! past a bound give up, and the caller stops the run.
+//! Additive increase, multiplicative decrease, one lane per model: a run of accepted requests
+//! widens the lane by one, never above the batch's ceiling. One rule for every refusal:
+//!
+//! - Every refusal holds its model's lane before its next start — for an exponential backoff, or
+//!   the provider's own hint when it asks longer, capped — jittered, so nothing goes out in a burst.
+//!   A refusal at the lane's current rate also halves it, never below one ([`Paced::Slowed`]); one
+//!   of a run started before the lane last slowed is that slowing's own ([`Paced::Again`]).
+//! - In one batch each request has [`FREE_ASKS_AGAIN`] free asks: a refusal within them is asked
+//!   again at no attempt, and uses one unless it is [`Paced::Again`]. Past them the refusal is the
+//!   task's failure and spends an attempt.
+//! - Only refusals within free asks count toward giving up: at one run at a time,
+//!   [`GIVE_UP_REFUSALS`] of them in a row, or their waits reaching [`GIVE_UP_WAIT`], give up, and
+//!   the caller stops the run with the rate's resumable cause. The counts are the batch's own, and
+//!   any accepted request of the model ends them.
+//!
+//! So a request refused for itself, alone or among requests the provider takes, fails as a task in
+//! every round and never stops the run; three or more refused for everything in one batch stop it;
+//! two refused for everything stop it only if their counted waits reach ten minutes — long
+//! provider hints — and else fail as tasks.
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, Hasher};
@@ -20,6 +32,9 @@ use tokio::time::Instant;
 pub const BACKOFF_BASE: Duration = Duration::from_secs(2);
 /// The longest wait of a backoff.
 pub const BACKOFF_CAP: Duration = Duration::from_secs(60);
+/// How many first waits the longest wait of a backoff is: [`BACKOFF_CAP`] over [`BACKOFF_BASE`],
+/// so a backoff begun from another first wait ([`Pace::backing_off`]) stops as far up.
+const CAP_IN_BASES: u32 = 30;
 /// The longest wait a provider's hint is trusted for: a longer one is a usage limit's, not a
 /// rate's, and is cut to this.
 pub const HINT_CAP: Duration = Duration::from_secs(120);
@@ -28,20 +43,14 @@ pub const GIVE_UP_REFUSALS: u32 = 8;
 /// The waits slept at one run at a time since the last accepted request: the refusal that comes
 /// once they reach it gives up.
 pub const GIVE_UP_WAIT: Duration = Duration::from_mins(10);
-/// How many refusals of one request at its lane's current rate are asked again for free.
+/// How many refusals of one request in one batch are asked again at no attempt (the rule: this
+/// module's doc).
 ///
-/// A refusal at the lane's current rate is one that slowed it, or came at one at a time; a refusal
-/// of a run started before the lane last slowed is that slowing's own and always free. Past its
-/// free asks a request's refusal is a failure like any other — it spends an attempt — and still a
-/// refusal to the pace: its lane is held for the backoff before the next start, and at one at a
-/// time it counts toward [`GIVE_UP_REFUSALS`]. A request refused this often at its lane's own rate
-/// is most likely refused for itself — larger than a tokens-per-minute budget, say — and asking it
-/// again for free would hold its model's lane down. Among requests the provider takes it cannot
-/// stop the run, since each accepted one ends the refusals in a row; alone at a run's tail it
-/// makes three free refusals, one past them and one per later attempt (three attempts in all:
-/// six), short of the bound, and fails as a task; two or more refused for everything at the tail
-/// reach the bound and stop the run with the rate's resumable cause (realm @nick/craft, node
-/// #889).
+/// A request refused this often at its lane's own rate is most likely refused for itself — larger
+/// than a tokens-per-minute budget, say: asking it again for free would hold its model's lane down
+/// and, counted toward giving up, stop the run on it. Three refusals within free asks per request
+/// are also what makes three requests refused for everything reach [`GIVE_UP_REFUSALS`] in a batch
+/// (realm @nick/craft, node #889).
 pub const FREE_ASKS_AGAIN: u32 = 3;
 /// How many windows of accepted requests widen a lane to the width it was last refused at.
 const PROBE_WINDOWS: usize = 4;
@@ -58,18 +67,20 @@ pub struct Refusal {
 /// What the pace made of one refusal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Paced {
-    /// A refusal at the lane's current rate: its model starts nothing for `wait`, then keeps `to`
-    /// in flight (was `from`; both one when it was one already), and the run's request uses a free
-    /// ask to be asked again.
+    /// A refusal within free asks at the lane's current rate (one that came after the lane last
+    /// slowed): its model starts nothing for `wait`, then keeps `to` in flight (was `from`; both one
+    /// when it was one already); the request uses a free ask to be asked again, and at one at a time
+    /// the refusal counts toward giving up.
     Slowed {
         from: usize,
         to: usize,
         wait: Duration,
     },
-    /// The run started before the lane last slowed, so its refusal is that slowing's: it is asked
-    /// again, no free ask used, and nothing else changes.
+    /// The run started before the lane last slowed, so its refusal is that slowing's, under the
+    /// hold that slowing set: it is asked again, no free ask used, nothing counted.
     Again,
-    /// Refused past the bound at one run at a time: nothing more starts.
+    /// Refusals within free asks past the bound at one run at a time: nothing more starts, and the
+    /// caller stops the run.
     GaveUp,
 }
 
@@ -112,10 +123,6 @@ impl Lane {
 pub struct Pace {
     ceiling: NonZeroUsize,
     lanes: HashMap<String, Lane>,
-    /// How many free asks each request used, by its label: kept across the batches this pace
-    /// runs — a request's next attempt in the same invocation has none left — and not in the
-    /// run's pace file, so a resume starts each request afresh.
-    asked_again: HashMap<String, u32>,
     /// A number from 0 to the one given, both included: how a wait is jittered.
     jitter: fn(u64) -> u64,
     /// The backoff's first wait.
@@ -147,7 +154,6 @@ impl Pace {
         Self {
             ceiling,
             lanes: HashMap::new(),
-            asked_again: HashMap::new(),
             jitter: random_to,
             base: BACKOFF_BASE,
             clock: Instant::now,
@@ -176,8 +182,8 @@ impl Pace {
         self
     }
 
-    /// The pace with `base` as its backoff's first wait, in place of [`BACKOFF_BASE`]; the
-    /// backoff still stops at [`BACKOFF_CAP`].
+    /// The pace with `base` as its backoff's first wait, in place of [`BACKOFF_BASE`]; the backoff
+    /// stops as many first waits up as the default's does, never past [`BACKOFF_CAP`].
     #[must_use]
     pub const fn backing_off(mut self, base: Duration) -> Self {
         self.base = base;
@@ -251,7 +257,8 @@ impl Pace {
     fn wait(&self, refusals: u32, hint: Option<Duration>) -> Duration {
         let ms = |n| Duration::from_millis(n);
         let doubled = 1u32 << refusals.saturating_sub(1).min(16);
-        let full = self.base.saturating_mul(doubled).min(BACKOFF_CAP);
+        let cap = self.base.saturating_mul(CAP_IN_BASES).min(BACKOFF_CAP);
+        let full = self.base.saturating_mul(doubled).min(cap);
         let half = full / 2;
         let backoff = half + ms((self.jitter)(millis(full.saturating_sub(half))));
         hint.map_or(backoff, |hint| {
@@ -260,8 +267,8 @@ impl Pace {
         })
     }
 
-    /// A refusal of a run of `model` started at `epoch`, `in_flight` of its runs in flight then,
-    /// this one among them.
+    /// A refusal within its request's free asks of a run of `model` started at `epoch`, `in_flight`
+    /// of its runs in flight then, this one among them: counted toward giving up at one at a time.
     pub fn refused(
         &mut self,
         model: &str,
@@ -295,20 +302,27 @@ impl Pace {
         Paced::Slowed { from, to, wait }
     }
 
-    /// Whether the request named `label` has a free ask left ([`FREE_ASKS_AGAIN`]).
-    #[must_use]
-    pub fn free_ask_left(&self, label: &str) -> bool {
-        self.asked_again.get(label).copied().unwrap_or(0) < FREE_ASKS_AGAIN
+    /// A new batch: every lane's count toward giving up starts again — the counts are the batch's
+    /// own, so a resume or the next round never inherits them. Widths and holds stay.
+    pub fn begin_batch(&mut self) {
+        for lane in self.lanes.values_mut() {
+            lane.at_one = 0;
+            lane.waited_at_one = Duration::ZERO;
+        }
     }
 
-    /// One free ask of the request named `label` used: by a refusal at its lane's current rate.
-    pub fn use_free_ask(&mut self, label: &str) {
-        match self.asked_again.get_mut(label) {
-            Some(asked) => *asked = asked.saturating_add(1),
-            None => {
-                self.asked_again.insert(label.to_owned(), 1);
-            }
-        }
+    /// A refusal of `model` past its request's free asks: the lane is held for the backoff before
+    /// its next start, as for any refusal, but neither slowed nor counted toward giving up — the
+    /// refusal is the task's failure. The wait it set.
+    pub fn held(&mut self, model: &str, refusal: &Refusal, now: Instant) -> Duration {
+        let refusals = self.lane(model).refusals.saturating_add(1);
+        let wait = self.wait(refusals, refusal.hint);
+        let lane = self.lane(model);
+        lane.refusals = refusals;
+        lane.streak = 0;
+        let until = now + wait;
+        lane.resume_at = Some(lane.resume_at.map_or(until, |at| at.max(until)));
+        wait
     }
 
     /// A request of `model` the provider accepted: the refusals in a row end, and after a run of

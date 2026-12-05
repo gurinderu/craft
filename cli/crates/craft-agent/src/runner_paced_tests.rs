@@ -458,22 +458,21 @@ async fn an_ordinary_failure_does_not_widen_the_lane() {
 
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_failure_does_not_end_the_refusals_in_a_row() {
-    // The first request is refused within its three free asks and once past them (that refusal
-    // its failure, counted all the same), the second three times and then fails; the third's
-    // refusal is the eighth counted at one.
-    let mut script = vec!["refuse"; 7];
-    script.extend(["fail", "refuse"]);
+    // The first two requests are refused within their three free asks and then fail; the third's
+    // second refusal is the eighth counted at one — the failures between end nothing.
+    let script = [
+        "refuse", "refuse", "refuse", "fail", "refuse", "refuse", "refuse", "fail", "refuse",
+        "refuse",
+    ];
     let provider = scripted(&script);
     let (batch, _) = paced(&provider, reqs(3), &mut pace(1), std::future::pending()).await;
     let out = complete(batch);
-    assert!(
-        matches!(&out[0], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
-        "{out:?}"
-    );
-    assert!(
-        matches!(&out[1], Err(AgentError::Quit { stderr, .. }) if stderr == "boom"),
-        "{out:?}"
-    );
+    for failed in &out[..2] {
+        assert!(
+            matches!(failed, Err(AgentError::Quit { stderr, .. }) if stderr == "boom"),
+            "{out:?}"
+        );
+    }
     assert!(matches!(out[2], Err(AgentError::RateRefused(_))), "{out:?}");
 }
 
@@ -509,7 +508,7 @@ async fn a_request_refused_every_time_fails_past_its_free_asks_and_the_others_go
     };
     let free = usize::try_from(crate::pace::FREE_ASKS_AGAIN).unwrap();
     assert_eq!(asked("bad"), free + 1);
-    // Its next attempt, in the run's next batch, has no free ask left.
+    // Its next attempt, in the run's next batch, has its free asks again: four more asks.
     let (batch, _) = paced(
         &provider,
         vec![req("good".into(), None), req("bad".into(), None)],
@@ -519,7 +518,7 @@ async fn a_request_refused_every_time_fails_past_its_free_asks_and_the_others_go
     .await;
     let out = complete(batch);
     assert!(matches!(&out[1], Err(AgentError::Quit { .. })), "{out:?}");
-    assert_eq!(asked("bad"), free + 2);
+    assert_eq!(asked("bad"), 2 * (free + 1));
 }
 
 #[tokio::test(start_paused = true)]
@@ -583,15 +582,16 @@ async fn a_refusal_past_free_asks_still_holds_the_lane_before_the_next_start() {
     assert!(matches!(&complete(batch)[0], Err(AgentError::Quit { .. })));
     let at = asked_at(&provider, "bad");
     let free = usize::try_from(crate::pace::FREE_ASKS_AGAIN).unwrap();
-    assert_eq!(at.len(), free + 2);
+    // Each batch has its own free asks: four asks in each, the second's first after the hold.
+    assert_eq!(at.len(), 2 * (free + 1));
     let gap = at[free + 1] - at[free];
     assert!(gap >= Duration::from_secs(8), "{gap:?}");
 }
 
 #[tokio::test(start_paused = true)]
 async fn one_request_refused_for_itself_alone_at_the_tail_fails_in_every_attempt() {
-    // Three attempts, each a batch of the run: three free refusals and one past them, then one
-    // per later attempt — six counted, short of the bound.
+    // Three attempts, each a batch of the run: three refusals counted in each — the counts the
+    // batch's own — and one past them, its failure.
     let provider = refusing(vec!["bad"]);
     let mut pace = pace(1);
     for attempt in 1..=3 {
@@ -611,8 +611,8 @@ async fn one_request_refused_for_itself_alone_at_the_tail_fails_in_every_attempt
 }
 
 #[tokio::test(start_paused = true)]
-async fn two_requests_refused_for_everything_at_the_tail_stop_the_run_for_the_rate() {
-    // Four refusals of each — three free and one past them — are the eight in a row of the bound.
+async fn two_requests_refused_for_everything_stop_the_run_only_on_long_waits() {
+    // Three counted refusals each are six, short of eight: with no wait asked they fail as tasks.
     let provider = refusing(vec!["bad", "worse"]);
     let (batch, _) = paced(
         &provider,
@@ -623,9 +623,23 @@ async fn two_requests_refused_for_everything_at_the_tail_stop_the_run_for_the_ra
     .await;
     let out = complete(batch);
     assert!(
-        matches!(&out[0], Err(AgentError::Quit { stderr, .. }) if stderr.contains("429")),
+        out.iter()
+            .all(|o| matches!(o, Err(AgentError::Quit { stderr, .. }) if stderr.contains("429"))),
         "{out:?}"
     );
+    // Asked to wait two minutes each time, their counted waits reach ten minutes: the rate stop.
+    let mut provider = Provider::capped(99);
+    provider.refused = vec!["bad", "worse"];
+    provider.hint = Some(120);
+    let provider = Arc::new(provider);
+    let (batch, _) = paced(
+        &provider,
+        reqs_named(&["bad", "worse"]),
+        &mut pace(1),
+        std::future::pending(),
+    )
+    .await;
+    let out = complete(batch);
     assert!(
         matches!(&out[1], Err(AgentError::RateRefused(said)) if said.contains("429")),
         "{out:?}"
@@ -670,4 +684,187 @@ async fn three_requests_refused_whatever_comes_stop_the_run_within_their_free_as
         .filter(|o| matches!(o, Err(AgentError::RateRefused(_))))
         .count();
     assert_eq!(gave_up, 1, "{out:?}");
+}
+
+/// Requests refused whatever comes, by label.
+const BAD: [&str; 10] = [
+    "bad0", "bad1", "bad2", "bad3", "bad4", "bad5", "bad6", "bad7", "bad8", "bad9",
+];
+
+/// One scenario of the pace's rule (`crate::pace`), run as a run's rounds run it: each batch asks
+/// again the requests the last one failed, up to `batches` batches — a task's attempts.
+struct Row {
+    name: &'static str,
+    ceiling: usize,
+    /// Requests of `m` the provider takes up to `cap` in flight, labelled `g<n>`.
+    good: usize,
+    cap: usize,
+    /// Requests refused whatever comes ([`BAD`]), of `m` unless `bad_model` says another.
+    bad: usize,
+    bad_model: &'static str,
+    /// The wait each refusal asks for, in seconds.
+    hint: u64,
+    /// How each request ends while it lasts, in place of the above (`refuse`, `fail`, `ok`).
+    script: &'static [&'static str],
+    batches: usize,
+    /// What came of it: requests answered, attempts spent on failures, and whether the pace gave
+    /// up (the run's rate stop).
+    expect: (usize, usize, bool),
+}
+
+const fn row(name: &'static str, ceiling: usize, (good, cap): (usize, usize), bad: usize) -> Row {
+    Row {
+        name,
+        ceiling,
+        good,
+        cap,
+        bad,
+        bad_model: "m",
+        hint: 0,
+        script: &[],
+        batches: 3,
+        expect: (0, 0, false),
+    }
+}
+
+impl Row {
+    const fn hint(mut self, secs: u64) -> Self {
+        self.hint = secs;
+        self
+    }
+
+    const fn bad_on(mut self, model: &'static str) -> Self {
+        self.bad_model = model;
+        self
+    }
+
+    const fn script(mut self, script: &'static [&'static str]) -> Self {
+        self.script = script;
+        self
+    }
+
+    const fn expect(mut self, answered: usize, spent: usize, stopped: bool) -> Self {
+        self.expect = (answered, spent, stopped);
+        self
+    }
+
+    async fn run(&self) -> (usize, usize, bool) {
+        let mut provider = Provider::models(&[("m", self.cap), ("n", 99)]);
+        provider.refused = BAD[..self.bad].to_vec();
+        provider.hint = Some(self.hint);
+        provider.work = Duration::from_secs(10);
+        provider.script = std::sync::Mutex::new(self.script.iter().copied().collect());
+        let provider = Arc::new(provider);
+        let mut requests: Vec<AgentRequest> = (0..self.good)
+            .map(|i| req(format!("g{i}"), Some("m")))
+            .chain(
+                BAD[..self.bad]
+                    .iter()
+                    .map(|l| req((*l).to_owned(), Some(self.bad_model))),
+            )
+            .collect();
+        let mut pace = pace(self.ceiling);
+        let (mut answered, mut spent) = (0, 0);
+        for _ in 0..self.batches {
+            let (batch, _) = paced(
+                &provider,
+                requests.clone(),
+                &mut pace,
+                std::future::pending(),
+            )
+            .await;
+            let out = complete(batch);
+            answered += out.iter().filter(|o| o.is_ok()).count();
+            let failed =
+                |o: &Result<AgentReply, AgentError>| matches!(o, Err(AgentError::Quit { .. }));
+            spent += out.iter().filter(|o| failed(o)).count();
+            if out
+                .iter()
+                .any(|o| matches!(o, Err(AgentError::RateRefused(_))))
+            {
+                return (answered, spent, true);
+            }
+            requests = requests
+                .into_iter()
+                .zip(&out)
+                .filter(|(_, o)| failed(o))
+                .map(|(r, _)| r)
+                .collect();
+            if requests.is_empty() {
+                break;
+            }
+        }
+        (answered, spent, false)
+    }
+}
+
+/// Refused, then an ordinary failure, for each of ten requests.
+const ALTERNATING: &[&str] = &[
+    "refuse", "fail", "refuse", "fail", "refuse", "fail", "refuse", "fail", "refuse", "fail",
+    "refuse", "fail", "refuse", "fail", "refuse", "fail", "refuse", "fail", "refuse", "fail",
+];
+
+#[tokio::test(start_paused = true)]
+async fn the_pace_s_rule_over_its_scenarios() {
+    let rows = [
+        // The provider takes some of the batch at once: only the lane's own rate, no attempt.
+        row("takes 1 at a time, ceiling 1", 1, (40, 1), 0).expect(40, 0, false),
+        row("takes 1 at a time, ceiling 4", 4, (40, 1), 0).expect(40, 0, false),
+        row("takes 1 at a time, ceiling 16", 16, (40, 1), 0).expect(40, 0, false),
+        row("takes 4 at a time, ceiling 16", 16, (40, 4), 0).expect(40, 0, false),
+        // One request refused for itself: a task's failure in every round, never the run's stop.
+        row("one refused among good", 4, (6, 99), 1).expect(6, 3, false),
+        row("one refused among good, hint 120", 4, (6, 99), 1)
+            .hint(120)
+            .expect(6, 3, false),
+        row("one refused alone", 1, (0, 99), 1).expect(0, 3, false),
+        row("one refused alone, hint 120", 1, (0, 99), 1)
+            .hint(120)
+            .expect(0, 3, false),
+        // Refused for everything.
+        row("all refused: 1", 4, (0, 99), 1).expect(0, 3, false),
+        row("all refused: 1, hint 120", 4, (0, 99), 1)
+            .hint(120)
+            .expect(0, 3, false),
+        // Two: three counted refusals each a batch, short of eight; only their waits can give up.
+        // At ceiling 4 the first refusal halves the lane uncounted, so it takes the second round.
+        row("all refused: 2", 4, (0, 99), 2).expect(0, 6, false),
+        row("all refused: 2, hint 120", 4, (0, 99), 2)
+            .hint(120)
+            .expect(0, 3, true),
+        row("all refused: 2, hint 120, ceiling 1", 1, (0, 99), 2)
+            .hint(120)
+            .expect(0, 1, true),
+        // Three or more: their counted refusals reach eight in the first round.
+        row("all refused: 3", 4, (0, 99), 3).expect(0, 2, true),
+        row("all refused: 3, ceiling 1", 1, (0, 99), 3).expect(0, 2, true),
+        row("all refused: 3, ceiling 16", 16, (0, 99), 3).expect(0, 2, true),
+        row("all refused: 3, hint 120", 4, (0, 99), 3)
+            .hint(120)
+            .expect(0, 1, true),
+        row("all refused: 10", 4, (0, 99), 10).expect(0, 2, true),
+        row("all refused: 10, hint 120", 4, (0, 99), 10)
+            .hint(120)
+            .expect(0, 2, true),
+        // Refused, then failed, request after request: the failures end nothing.
+        row("alternating refuse and fail", 1, (10, 99), 0)
+            .script(ALTERNATING)
+            .expect(0, 7, true),
+        // Two models, one refusing: the other's answers go on.
+        row("two models, one refusing", 4, (4, 99), 2)
+            .bad_on("n")
+            .expect(4, 6, false),
+        row("two models, one refusing, hint 120", 4, (4, 99), 2)
+            .bad_on("n")
+            .hint(120)
+            .expect(4, 3, true),
+    ];
+    let mut wrong = Vec::new();
+    for r in &rows {
+        let got = r.run().await;
+        if got != r.expect {
+            wrong.push(format!("{}: expected {:?}, got {got:?}", r.name, r.expect));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
