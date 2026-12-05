@@ -77,8 +77,9 @@ pub enum AgentError {
         code: Option<i32>,
         stderr: String,
         stdout: String,
-        /// The message of each error event it printed, for a host that prints them (opencode's
-        /// error events, pi's failed final message); empty for another, and where it printed none.
+        /// The message of each error event it printed, for a host that prints them: opencode's
+        /// error events; pi's failed final message, or on a failed exit what it printed with no
+        /// event at all (no turn ran). Empty for another, and where it printed none.
         errors: Vec<String>,
     },
     /// A host CLI that exited cleanly with no answer to read.

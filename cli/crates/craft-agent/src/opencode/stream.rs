@@ -108,19 +108,38 @@ fn error_of(event: &Value) -> String {
     }
 }
 
-/// Whether `words` say 429 as a number of its own, not inside an id or another number.
+/// Whether `words` say 429 as a number of its own: not inside an id or another number — no letter
+/// or digit beside it, and no `.` or `,` joining it to a digit (`1.429`, `22,429`).
 fn says_429(words: &str) -> bool {
-    words
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|t| t == "429")
+    let chars: Vec<char> = words.chars().collect();
+    let joins = |sep: Option<&char>, digit: Option<&char>| {
+        sep.is_some_and(|c| matches!(c, '.' | ',')) && digit.is_some_and(char::is_ascii_digit)
+    };
+    chars.windows(3).enumerate().any(|(i, w)| {
+        let (before, after) = (
+            i.checked_sub(1).and_then(|b| chars.get(b)),
+            chars.get(i + 3),
+        );
+        let bounded = |c: Option<&char>| c.is_none_or(|c| !c.is_alphanumeric());
+        w == ['4', '2', '9']
+            && bounded(before)
+            && bounded(after)
+            && !joins(before, i.checked_sub(2).and_then(|b| chars.get(b)))
+            && !joins(after, chars.get(i + 4))
+    })
 }
 
 /// The wait the provider asked for, as a refusal's hint is read: opencode 2.4.3's
-/// `error.retryAfterMs` (`retry-after-ms: <n>`), else a 1.x provider's `retry-after-ms` or
+/// `error.retryAfterMs` (`retry-after-ms: <n>`, a fraction rounded up to a whole millisecond) —
+/// first, before any header —, else a 1.x provider's `retry-after-ms` or
 /// `retry-after` response header, in whole milliseconds or seconds — a date is passed over.
 fn wait_of(error: &Value, data: &Value) -> Option<String> {
-    if let Some(ms) = error.get("retryAfterMs").and_then(Value::as_u64) {
-        return Some(format!("retry-after-ms: {ms}"));
+    if let Some(ms) = error
+        .get("retryAfterMs")
+        .and_then(Value::as_f64)
+        .filter(|ms| ms.is_finite() && *ms >= 0.0)
+    {
+        return Some(format!("retry-after-ms: {}", ms.ceil()));
     }
     let headers = data.get("responseHeaders").and_then(Value::as_object)?;
     let header = |name: &str| {
@@ -302,7 +321,12 @@ not json
 {"type":"error","error":{"message":"refused (request 14290)","status":null,"data":{"statusCode":429}}}
 {"type":"error","error":{"name":"APIError","data":{"message":"slow down","statusCode":429,"responseHeaders":{"Retry-After":"12","content-type":"application/json"}}}}
 {"type":"error","error":{"name":"APIError","data":{"message":"slow down","responseHeaders":{"retry-after-ms":"1500","retry-after":"2"}}}}
-{"type":"error","error":{"name":"APIError","data":{"message":"later","responseHeaders":{"retry-after":"Wed, 21 Oct 2026 07:28:00 GMT"}}}}"#;
+{"type":"error","error":{"name":"APIError","data":{"message":"later","responseHeaders":{"retry-after":"Wed, 21 Oct 2026 07:28:00 GMT"}}}}
+{"type":"error","error":{"message":"slow","status":429,"retryAfterMs":1500.2,"data":{"responseHeaders":{"retry-after-ms":"9000","retry-after":"9"}}}}
+{"type":"error","error":{"message":"slow","retryAfterMs":-5}}
+{"type":"error","error":{"message":"took 1.429 s","status":429}}
+{"type":"error","error":{"message":"used 22,429 tokens","status":429}}
+{"type":"error","error":{"message":"HTTP 429.","status":429}}"#;
         assert_eq!(
             read(out).errors,
             [
@@ -317,6 +341,13 @@ not json
                 "slow down (status 429; retry-after: 12)",
                 "slow down (retry-after-ms: 1500)",
                 "later",
+                // The event's own wait wins over the headers', rounded up to a millisecond.
+                "slow (status 429; retry-after-ms: 1501)",
+                "slow",
+                // A 429 inside another number is none.
+                "took 1.429 s (status 429)",
+                "used 22,429 tokens (status 429)",
+                "HTTP 429.",
             ]
         );
     }
