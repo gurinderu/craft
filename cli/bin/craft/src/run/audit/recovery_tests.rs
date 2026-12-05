@@ -157,3 +157,28 @@ async fn a_refiling_that_hands_out_work_leaves_the_audit_unfinished_and_names_th
         assert!(a.step.is_none());
     }
 }
+
+#[tokio::test]
+async fn a_cut_run_whose_lost_resume_was_recovered_says_what_its_filing_did() {
+    let b = Bench::new(HostKind::Codex);
+    let (run, repo) = (b.path("run"), tempfile::tempdir().unwrap());
+    crate::unfinished::tests::kinds::audit(&run, repo.path(), craft_audit::state::Phase::Lens);
+    let mut state = craft_audit::state::load(&run).unwrap();
+    state.gate_cut = true;
+    craft_audit::state::save(&run, &state).unwrap();
+    let mut f = audit(&b);
+    f.ended = Some(stopped(
+        &run,
+        "",
+        "lens",
+        &json!({"filed": true, "lost": []}),
+    ));
+    let a = b.drive_from(&f, Some(&run)).await;
+    assert!(!a.finished);
+    for said in [
+        "was cut short while its mechanical gate ran",
+        "The stop's INCOMPLETE record is in the run store.",
+    ] {
+        assert!(a.text.contains(said), "{said}: {}", a.text);
+    }
+}

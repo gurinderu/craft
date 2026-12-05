@@ -24,11 +24,12 @@ fn gate_cut(run: &Path) -> bool {
 }
 
 /// The answer to a resume of a run its start cut short during the gate: a new audit, never a
-/// resume hint.
-fn cut_answer(run: &Path, r: &Running) -> Answer {
+/// resume hint — and, when the resume's recovery filed the stop, what that filing did (`record`).
+fn cut_answer(run: &Path, r: &Running, record: Option<&str>) -> Answer {
+    let record = record.map(|line| format!("{line}\n\n")).unwrap_or_default();
     Answer {
         text: format!(
-            "Audit stopped: the run in {} was cut short while its mechanical gate ran, so no lens ran, and a resume does not run the gate again.\n\nStart a new audit: this command without `--run`; a `--run-dir` you give must be another directory than {0}.\n\n{}",
+            "Audit stopped: the run in {} was cut short while its mechanical gate ran, so no lens ran, and a resume does not run the gate again.\n\nStart a new audit: this command without `--run`; a `--run-dir` you give must be another directory than {0}.\n\n{record}{}",
             run.display(),
             craft_review::plain::block(&r.lost.section())
         ),
@@ -51,7 +52,11 @@ pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Runn
         };
     }
     if let Some(run) = r.run.clone().filter(|run| gate_cut(run)) {
-        return cut_answer(&run, r);
+        let record = match &ending {
+            Ending::Recovered(_, line) | Ending::Refused(_, line) => Some(line.as_str()),
+            _ => None,
+        };
+        return cut_answer(&run, r, record);
     }
     match stepped::finished_step::<P>(ending) {
         Ok(step) => {
@@ -143,12 +148,29 @@ mod tests {
             "\u{1b}]0;x\u{7}the run record \u{1b}[31mread-only\u{1b}[0m".into(),
             &|_| {},
         );
-        let a = super::cut_answer(std::path::Path::new("/runs/a"), &r);
+        let a = super::cut_answer(std::path::Path::new("/runs/a"), &r, None);
         assert!(a.text.contains("the run record read-only"), "{}", a.text);
         assert!(
             !a.text.contains('\u{1b}') && !a.text.contains('\u{7}'),
             "{:?}",
             a.text
         );
+    }
+
+    /// A cut run whose resume's recovery filed its stop says what that filing did, beside the new
+    /// audit it asks for; one with no such filing says none.
+    #[test]
+    fn a_cut_run_says_what_its_recovery_filed() {
+        let r = Running::default();
+        let run = std::path::Path::new("/runs/a");
+        let line = crate::run::refiled::NOT_LANDED;
+        let a = super::cut_answer(run, &r, Some(line));
+        assert!(
+            a.text.contains(&format!("than /runs/a.\n\n{line}")),
+            "{}",
+            a.text
+        );
+        let none = super::cut_answer(run, &r, None);
+        assert!(!none.text.contains("INCOMPLETE record"), "{}", none.text);
     }
 }
