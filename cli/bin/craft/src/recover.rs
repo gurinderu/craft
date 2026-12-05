@@ -1,6 +1,7 @@
 //! `craft review | triage | audit recover`: how a run ended whose step the Claude Code driver lost
 //! — a submit or a resume it could not read, a start whose first page named its run — decided by
-//! the binary, whose sandboxed driver runs no process (realm @nick/craft, nodes #638, #731). It
+//! the binary, whose sandboxed driver runs no process (realm @nick/craft, nodes #638, #731); the
+//! binary's own drivers (`craft <kind> run`) call the same code in their process. It
 //! holds the run's step lock, which a submit still running on the lost step holds across its whole
 //! step (#841), and reads the run's status in this process; a run the binary ended ends as it says,
 //! its record filed again when it did not land — a refile that fails said in the step's telemetry

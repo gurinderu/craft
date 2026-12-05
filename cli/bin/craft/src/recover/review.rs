@@ -2,7 +2,7 @@
 //! #731): the step the binary finished it with — its record filed again when it did not land —, a
 //! finished run that kept no step to file its record from, or where an unfinished run stands. The
 //! full status and the brief one (for a driver that could not copy the full one) are read alike;
-//! `craft review run`'s own recovery reads the full one through [`by_status`] too.
+//! `craft review run`'s own recovery, which is this one called in its process, reads the full one.
 
 use serde_json::Value;
 
