@@ -264,12 +264,16 @@ pub(crate) fn answer_schema(
     units: bool,
 ) -> Result<Value, ContentError> {
     if profile.metrics_only(lens) {
-        crate::complexity::findings_schema()
-    } else if units {
-        content::schema("unit-findings")
-    } else {
-        content::schema("findings")
+        return crate::complexity::findings_schema();
     }
+    let schema = content::schema(if units { "unit-findings" } else { "findings" })?;
+    // A lens handed the memory's records says what it set aside, [] for nothing (realm
+    // @nick/craft, node #874); the negative-space lens is handed none.
+    Ok(if lens == "negative-space" {
+        schema
+    } else {
+        crate::memory::requiring_set_aside(schema)
+    })
 }
 
 /// One check's task: its dispatches, one or more profiles' of one lens over one part, as one
@@ -320,6 +324,7 @@ fn lens_task(
         Some((i, s)) => (format!("-s{i}"), format!(" {}", s.key)),
     };
     let names: Vec<&str> = check.iter().map(|d| d.profile.id.as_str()).collect();
+    let shown = prompts::merged_memory_shown(ctx, &members, slices.as_deref())?;
     let mut task = Task::new(
         format!("lens-{}-{lens}-r{round}{id}", profile.id),
         format!("lens:{}:{lens} r{round}{label}", names.join("+")),
@@ -340,6 +345,7 @@ fn lens_task(
     // host's.
     task.agent_type = merge::shared_agent(check.iter().map(|d| d.profile.agent_of(lens)));
     task.marks.consumers = crate::validate::listed(&task.prompt, &ctx.consumers);
+    task.marks.memory_shown = shown;
     Ok(task)
 }
 

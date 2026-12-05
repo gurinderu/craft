@@ -211,6 +211,7 @@ fn lens_task(
     );
     task.agent_type = crate::rounds::shared_agent(members.iter().map(|(p, _)| p.agent_of(lens)));
     task.marks.consumers = crate::validate::listed(&task.prompt, &run.context.consumers);
+    task.marks.memory_shown = prompts::merged_memory_shown(&run.context, &ins, None)?;
     Ok(task)
 }
 
