@@ -4,12 +4,15 @@
 //! rules last; newer first within each), at most [`RECORDS_MAX`] in [`CHARS_MAX`], each fenced as
 //! data and the ones cut named.
 
+mod cut;
+
 use std::cmp::Reverse;
 
 use super::{Slot, SlotRecord, pathspec};
 use crate::content::{self, ContentError, vars};
 use crate::memory::scope_parts;
 use crate::tool::lens_words;
+use cut::cut_line;
 
 /// The most records one lens is handed.
 const RECORDS_MAX: usize = 8;
@@ -18,8 +21,6 @@ const CHARS_MAX: usize = 6000;
 /// How much of a record's title and ground a lens is shown.
 const TITLE_MAX: usize = 200;
 const REASON_MAX: usize = 600;
-/// How many of the cut records' ids are named.
-const CUT_NAMED: usize = 20;
 
 /// How far `r`'s scope is from the closest of the changed files the lens is shown: 0 for the file
 /// itself, 1 its directory, more for broader; a whole-repository rule after every other.
@@ -83,22 +84,6 @@ fn fenced(r: &SlotRecord) -> String {
         title = line(&r.title, TITLE_MAX),
         reason = line(&r.reason, REASON_MAX),
         history = line(&r.history.line, REASON_MAX),
-    )
-}
-
-/// The line naming the records cut; '' when none was.
-fn cut_line(cut: &[&SlotRecord]) -> String {
-    if cut.is_empty() {
-        return String::new();
-    }
-    let mut ids: Vec<&str> = cut.iter().take(CUT_NAMED).map(|r| r.id.as_str()).collect();
-    if cut.len() > CUT_NAMED {
-        ids.push("…");
-    }
-    format!(
-        "\n{} more record(s) in your slice withheld to keep this prompt small, farther from your files: {}",
-        cut.len(),
-        ids.join(", ")
     )
 }
 
