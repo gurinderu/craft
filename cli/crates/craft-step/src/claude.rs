@@ -13,7 +13,7 @@ pub mod observed;
 pub mod plan;
 pub mod words;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -104,6 +104,40 @@ pub fn note_lock(dir: &Path) -> Result<lock::Held, HostError> {
     }
 }
 
+/// A round's `observed` and `degraded` notes set aside in the run, each in a file of its own, with
+/// no lock on it: the driver's submit found another process holding the run, which may forget
+/// what it keeps as its step ends. The next step that takes observations or notes under the lock
+/// takes them; observations it cannot read set a note saying so aside. The paths it wrote.
+///
+/// # Errors
+/// When a file cannot be written.
+pub fn set_aside(
+    dir: &Path,
+    observed: Option<&str>,
+    degraded: &[String],
+) -> Result<Vec<PathBuf>, HostError> {
+    let (given, unread) = read(observed);
+    let mut wrote = Vec::new();
+    if let Some(round) = given.filter(|r| !r.tasks.is_empty()) {
+        wrote.push(observed::set_aside(dir, &round)?);
+    }
+    let notes: Vec<String> = unread.into_iter().chain(degraded.iter().cloned()).collect();
+    wrote.extend(noted::set_aside(dir, &notes)?);
+    Ok(wrote)
+}
+
+/// The notes the observations set aside in the run give, each taken (`observed::taken`) for
+/// `crate::noted::forget` to remove once a saved state holds them: for a step that takes no
+/// observations of its own — the native driver's — so a round set aside is never read as a full
+/// one. The caller holds the run's lock.
+pub(crate) fn aside_notes(dir: &Path) -> Vec<String> {
+    let (rounds, any) = observed::taken(dir, Vec::new());
+    if !any {
+        return Vec::new();
+    }
+    derive::derive(&rounds, &memo::load(dir)).notes
+}
+
 /// A note step: its `observed` laid over what the run kept, the notes they give kept in place of
 /// the ones the kept observations gave, beside `degraded` in place of `replaces`, and what the run
 /// holds then. The notes are written before the observations, so observations are never kept
@@ -126,7 +160,8 @@ pub fn noting(
     let given = given.filter(|g| !memo.is_submitted(g.round));
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
-    let fresh = given.is_some();
+    let (kept, aside) = observed::taken(dir, kept);
+    let fresh = given.is_some() || aside;
     let merged = observed::merge(kept, given);
     let mut notes = derive::derive(&merged, &memo).notes;
     notes.extend(unread);
@@ -135,6 +170,7 @@ pub fn noting(
     let held = noted::replace(dir, &notes, &gone)?;
     if fresh {
         observed::keep(dir, &merged)?;
+        observed::forget_taken(dir);
     }
     Ok(held)
 }
@@ -167,6 +203,8 @@ pub fn submitting(
     }
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
+    // Rounds set aside while another held the run are an earlier submit's, kept as a note step's.
+    let (kept, _) = observed::taken(dir, kept);
     // A resume's own observations are its session's; the kept ones are an earlier session's.
     let own = given.clone().filter(|_| resume);
     let merged = observed::merge(kept, given);
@@ -175,6 +213,7 @@ pub fn submitting(
     let notes: Vec<String> = d.notes.iter().cloned().chain(unread).collect();
     noted::replace(dir, &notes, &before)?;
     observed::keep(dir, &merged)?;
+    observed::forget_taken(dir);
     let (retired, retired_log) = if resume {
         let mine = own.map(|o| derive::derive(&[o], &memo)).unwrap_or_default();
         (mine.retired, mine.retired_log)

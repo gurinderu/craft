@@ -9,11 +9,25 @@ use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
 use crate::handoff::HandoffError;
-use crate::take;
+use crate::{aside, take};
 
-mod aside;
+/// What names the notes a host sets aside ([`set_aside`]).
+const STEM: &str = "host-degraded";
 
-pub use aside::set_aside;
+/// Sets `notes` aside in a file of its own, for a host holding no lock on the run
+/// (`crate::aside`): each once, whole or not at all; the path it wrote, `None` when there is no
+/// note.
+///
+/// # Errors
+/// When the file cannot be written.
+pub fn set_aside(dir: &Path, notes: &[String]) -> Result<Option<PathBuf>, HandoffError> {
+    let mut kept = Vec::new();
+    take::note(&mut kept, notes);
+    if kept.is_empty() {
+        return Ok(None);
+    }
+    aside::write(dir, STEM, &kept).map(Some)
+}
 
 /// `<run>/host-degraded.json`: the notes kept for the next submit, as a JSON array of strings.
 #[must_use]
@@ -77,18 +91,23 @@ pub fn replace(
 #[must_use]
 pub fn kept(dir: &Path) -> Vec<String> {
     let mut all = held(dir);
-    for taken in aside::take(dir) {
+    for taken in aside::take(dir, STEM) {
         take::note(&mut all, &read(&taken));
     }
+    // Observations set aside that no driver's submit took — a run its native driver resumed —
+    // still say the round ran weaker.
+    take::note(&mut all, &crate::claude::aside_notes(dir));
     all
 }
 
-/// Where notes a host kept for the run in `dir` wait, if any: its file, or one set aside.
+/// Where notes a host kept for the run in `dir` wait, if any: its file, or one set aside — notes,
+/// or observations that give them (`crate::claude::observed::set_aside`).
 #[must_use]
 pub fn left(dir: &Path) -> Option<PathBuf> {
     Some(file(dir))
         .filter(|f| f.exists())
-        .or_else(|| aside::left(dir))
+        .or_else(|| aside::left(dir, STEM))
+        .or_else(|| aside::left(dir, crate::claude::observed::STEM))
 }
 
 /// The notes the file holds, as [`kept`] reads them.
@@ -111,7 +130,8 @@ fn read(path: &Path) -> Vec<String> {
 /// kept once.
 pub fn forget(dir: &Path) {
     let _gone = std::fs::remove_file(file(dir));
-    aside::forget(dir);
+    aside::forget(dir, STEM);
+    crate::claude::observed::forget_taken(dir);
 }
 
 fn unread(path: &Path, why: impl Display) -> String {

@@ -13,6 +13,7 @@ import { harnessRefused } from './cli-review-refusal.mjs'
 import { recoveryFailure, seenOf, stopRead } from './cli-review-stop.mjs'
 import { recoveredOf } from './cli-step-recover.mjs'
 import { busyRead, busyText } from './cli-step-busy.mjs'
+import { asideStep } from './cli-step-noted.mjs'
 
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox */
 /** @typedef {import('./cli-step-read.mjs').KindPending} KindPending @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
@@ -55,7 +56,9 @@ export function roundsOf(k, sb, serve, where, runDir, { tasks, limit }) {
       const said = { observed: await tasks.observed(round), limit: limit.seen(), craftRoot: root }
       const got = await runCommand(serve, `step:submit:${round}`, 'Submit', submit(bin, step.run, said), SUBMIT_TIMEOUT)
       for (const line of hostLogOf(got)) sb.log(line)
-      return busyRead(got) ?? readStepWith(got, k.finished)
+      const busy = busyRead(got)
+      if (busy) return { ...busy, busy: { ...busy.busy, kept: await asideStep(serve, k.kind, bin, step.run, said.observed) } }
+      return readStepWith(got, k.finished)
     },
     heard: () => tasks.submitted(),
     lost: async lostRead => recovered(k, serve, where, runDir, lostRead, limit),

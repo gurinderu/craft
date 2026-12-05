@@ -1,7 +1,9 @@
 //! What the Claude Code driver saw of a round's tasks (`--observed`), as it ran each by its plan:
 //! never a conclusion, only which agent each run was on and how it came back. A round's
 //! observations a note step sent are kept in the run (`<run>/host-observed.json`) beside the notes
-//! they gave, so the next submit, a resume's too, reads them whole.
+//! they gave, so the next submit, a resume's too, reads them whole. A round whose submit found
+//! another process holding the run is set aside in a file of its own instead ([`set_aside`]),
+//! which the next step that takes the observations under the lock folds in ([`taken`]).
 
 use std::path::{Path, PathBuf};
 
@@ -59,6 +61,9 @@ pub struct Event {
     pub said: Option<String>,
 }
 
+/// What names the observations a host sets aside (`crate::aside`).
+pub(crate) const STEM: &str = "host-observed";
+
 /// `<run>/host-observed.json`: the rounds' observations a note step sent, not yet submitted.
 #[must_use]
 pub fn file(dir: &Path) -> PathBuf {
@@ -89,6 +94,36 @@ pub fn keep(dir: &Path, rounds: &[Observed]) -> Result<(), HandoffError> {
 /// Forgets the kept observations once a submit took them.
 pub fn forget(dir: &Path) {
     let _gone = std::fs::remove_file(file(dir));
+}
+
+/// Sets one round's observations aside in a file of its own, for a host holding no lock on the
+/// run: its submit found another process holding it. The path it wrote.
+///
+/// # Errors
+/// When the file cannot be written.
+pub fn set_aside(dir: &Path, round: &Observed) -> Result<PathBuf, HandoffError> {
+    crate::aside::write(dir, STEM, round)
+}
+
+/// `kept` with every round set aside folded in, in the order they were set aside, as [`merge`]
+/// lays a round over the kept ones, and whether any was: each is taken under the run's lock, so
+/// [`forget_taken`] removes it once the run's file holds it. A file that cannot be read is passed
+/// over, and taken again next time.
+#[must_use]
+pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> (Vec<Observed>, bool) {
+    let files = crate::aside::take(dir, STEM);
+    for f in &files {
+        let round = std::fs::read_to_string(f)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Observed>(&t).ok());
+        kept = merge(kept, round);
+    }
+    (kept, !files.is_empty())
+}
+
+/// Forgets the rounds set aside that [`taken`] took, once the run's file holds them.
+pub fn forget_taken(dir: &Path) {
+    crate::aside::forget(dir, STEM);
 }
 
 /// `given` laid over `kept`: a task's run said again replaces the one said before in place, and a

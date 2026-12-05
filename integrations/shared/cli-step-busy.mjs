@@ -8,7 +8,7 @@ import { harnessRefusal } from './cli-review-refusal.mjs'
 /** The exit of a step another process held the run from (`EX_TEMPFAIL`), a run command's too. */
 export const BUSY_EXIT = 75
 
-/** @typedef {{ run: string, why: string }} Busy  the run another process holds, and why the step could not take it */
+/** @typedef {{ run: string, why: string, kept?: string }} Busy  the run another process holds, why the step could not take it, and what became of the round's observations (integrations/shared/cli-step-noted.mjs, asideStep) */
 
 /**
  * The busy line a step command printed (`{"busy":{"run","why"}}` on stdout, exit 75), null for any other outcome — a
@@ -43,4 +43,4 @@ export function busyRead(got) {
  * @returns {string}
  */
 export const busyText = (kind, busy, hint) =>
-  `${kind} could not take its step: another process holds the run in ${busy.run} (${busy.why}); nothing was taken, filed or marked — try again once that process lets the run go. ${hint}`
+  `${kind} could not take its step: another process holds the run in ${busy.run} (${busy.why}); nothing was taken, filed or marked — try again once that process lets the run go.${busy.kept ? ` ${busy.kept}` : ''} ${hint}`

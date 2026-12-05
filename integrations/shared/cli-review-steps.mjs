@@ -11,7 +11,7 @@
 // as every kind's driver does (integrations/shared/cli-step-binary.mjs).
 import { binAndRoot } from './cli-step-binary.mjs'
 import { servicePrompt, serveWith, serviceOf } from './cli-step-service.mjs'
-import { keptTasks, noteStep } from './cli-step-noted.mjs'
+import { asideStep, keptTasks, noteStep } from './cli-step-noted.mjs'
 import { cliRecorder } from './cli-review-record.mjs'
 import { finishedAnswer, resumeHint, stoppedAnswer, unreadAnswer } from './cli-review-verdict.mjs'
 import { runClock } from './cli-review-clock.mjs'
@@ -469,7 +469,9 @@ async function rounds(sb, bin, first, serve, recorder) {
       const said = { observed: await tasks.observed(round), limit: sb.limit.seen() }
       const got = await submitStep(serve, `step:submit:${round}`, 'Submit', bin, step.run, said, spentSoFar(sb))
       for (const line of hostLogOf(got)) sb.log(line)
-      return busyRead(got) ?? readStep(got)
+      const busy = busyRead(got)
+      if (busy) return { ...busy, busy: { ...busy.busy, kept: await asideStep(serve, 'review', bin, step.run, said.observed) } }
+      return readStep(got)
     },
     heard: step => {
       tasks.submitted()

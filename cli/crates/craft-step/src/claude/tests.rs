@@ -460,3 +460,6 @@ fn a_note_lock_that_fails_for_another_reason_is_not_said_as_a_submit() {
     std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(matches!(refused, Err(HostError::Handoff(_))), "{refused:?}");
 }
+
+#[path = "aside_tests.rs"]
+mod aside;
