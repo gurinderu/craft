@@ -34,7 +34,7 @@ The corpus deliberately mixes two kinds of case:
 
 Covered high-traffic skills: `rust-review`, `nix-review`, `debugging`, `addressing-findings`,
 `sql-review`, `rust-testing`, `rust-errors`, `rust-ownership`, `rust-concurrency`, `rust-performance`, `specs`,
-`distributed-races`, `compatibility`, `memory`, `codex-review` (a Codex session must select it; a Claude Code or OpenCode session must not),
+`distributed-races`, `compatibility`, `memory`, `codex-review`, `codex-triage` and `codex-audit` (a Codex session must select them; a Claude Code or OpenCode session must not),
 `craft` (the entry skill: loaded first for a review, findings or PR comments, or an audit, then followed to the route it names).
 
 ## Running it

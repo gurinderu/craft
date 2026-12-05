@@ -320,3 +320,7 @@ fn report(outcome: anyhow::Result<ExitCode>) -> ExitCode {
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "skill_flags_tests.rs"]
+mod skill_flags_tests;

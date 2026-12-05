@@ -27,7 +27,7 @@ Run it **once, in this session**, never in a subagent, and relay what it prints 
 names for the details. Do not review the diff yourself beside it.
 
 The review never submits a GitHub review verdict: no `gh pr review --approve` or
-`--request-changes`, no approving and no merging. Its verdict goes to the user only; findings
+`gh pr review --request-changes`, no approving and no merging. Its verdict goes to the user only; findings
 reach the PR only through craft's `--comment`, and only when the user asked for that.
 
 It exits 1 when the review's work was cut short (`INCOMPLETE`, `Warning (INCOMPLETE)`, …); that
@@ -52,9 +52,22 @@ How to run it:
   need Codex's own sandbox to start. If that sandbox itself cannot start here (every command
   fails, `bwrap: …` errors), tell the user that and stop.
 - It prints `run=<directory>` on stderr as soon as the run starts. If the call is cut off or the
-  run stops on the usage limit, resume it with `--run <that directory>` alone (beside
-  `--backend codex`).
+  run stops on the usage limit, resume it with `--run <that directory>` (beside
+  `--backend codex`): a stopped run's answer prints that line as `craft review run --backend codex --run '<dir>' …`,
+  with the flags that shaped its tasks; run it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`.
+  A call your shell's timeout cut off prints no answer: take the directory from `run=` and add the
+  `--models` and `--concurrency` you started it with.
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
+
+Project memory: recall with `craft:memory` as usual (read its SKILL.md). If its memory backend is
+an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line in AGENTS.md or CLAUDE.md, or
+found by capability — the review's own agents (`codex exec`) cannot reach it: recall in this
+session for the diff's paths, write the records to a JSON file in the session's temporary
+directory (a list in the `priorDecisions` shape, `[]` when there are none) and add
+`--no-recall --prior-decisions <file>`; if that recall failed or was cut short, also add
+`'--recall-degraded=<why>'`, quoted as one word. If the backend is not MCP (harness memory, repo
+files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass
+no memory flags.
 
 Flags:
 - `--cwd <repository>` (default: the current directory), `--base <ref>` (default: the
