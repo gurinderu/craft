@@ -4,7 +4,7 @@
 
 use super::reindex::{INDEXED, ROW, graph_of_own, reindexed};
 use super::{diff_of, fixture, git, repo_root};
-use crate::consumers::{NAME_SEARCH, build, craft_project};
+use crate::consumers::{GRAPH, NAME_SEARCH, build, craft_project};
 
 #[test]
 fn a_project_moved_back_to_the_main_checkout_after_the_index_is_not_asked() {
@@ -122,7 +122,7 @@ fn a_review_of_a_linked_worktree_indexes_the_project_init_names_from_the_main_ch
     git(&repo, &["worktree", "add", "-q", "--detach", &wt_arg]);
     let top = wt.canonicalize().unwrap().display().to_string();
     let g = graph_of_own(t.path(), ("/elsewhere", &top), INDEXED, ROW, false);
-    build(&wt, &diff_of(&wt), Ok(g));
+    let c = build(&wt, &diff_of(&wt), Ok(g));
     // What `craft init` looks for when run in the main checkout (realm @nick/craft, node #640).
     let init_looks_for = craft_project(&repo).unwrap();
     let log = reindexed(t.path());
@@ -131,4 +131,5 @@ fn a_review_of_a_linked_worktree_indexes_the_project_init_names_from_the_main_ch
             && log.contains(&format!(r#""name":"{init_looks_for}""#)),
         "{log}"
     );
+    assert_eq!(c.sources, vec![NAME_SEARCH, GRAPH], "{}", c.graph_skipped);
 }
