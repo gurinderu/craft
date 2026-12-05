@@ -1,7 +1,3 @@
-#![expect(
-    clippy::unwrap_used,
-    reason = "test failures must fail the owning test"
-)]
 //! `craft triage run --run` on a run another process holds: its resume waits the lock's own bound
 //! (45 s, nothing shortened), never runs, and the command exits 75 — the run commands' busy exit,
 //! for its caller to try again — its result event saying so, nothing filed and nothing marked.

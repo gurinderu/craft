@@ -78,10 +78,8 @@ pub(super) fn take(dir: &Path) -> Vec<PathBuf> {
         let Some(name) = aside.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let taken = dir.join(name.replacen(ASIDE, TAKEN, 1));
-        if std::fs::rename(&aside, &taken).is_err() {
-            continue;
-        }
+        // One that cannot be renamed is read where it is below.
+        let _left = std::fs::rename(&aside, dir.join(name.replacen(ASIDE, TAKEN, 1)));
     }
     [named(dir, TAKEN), named(dir, ASIDE)].concat()
 }
