@@ -83,13 +83,13 @@ fn report_of(status: &Value) -> String {
 /// A triage's `submit --resume`: the step it printed.
 pub(super) fn triage_refile(run: &Path) -> Result<Value> {
     crate::triage::submit(&crate::triage::SubmitArgs {
-        host_errors: Vec::new(),
         run: run.to_path_buf(),
         answers: None,
         degraded: Vec::new(),
         limit: None,
         resume: true,
         abandoned: Vec::new(),
+        host_errors: Vec::new(),
         observed: None,
     })
 }
@@ -97,13 +97,13 @@ pub(super) fn triage_refile(run: &Path) -> Result<Value> {
 /// An audit's `submit --resume` bound against `craft_root` when given: the step it printed.
 pub(super) fn audit_refile(run: &Path, craft_root: Option<&Path>) -> Result<Value> {
     crate::audit::submit(&crate::audit::SubmitArgs {
-        host_errors: Vec::new(),
         run: run.to_path_buf(),
         answers: None,
         degraded: Vec::new(),
         limit: None,
         resume: true,
         abandoned: Vec::new(),
+        host_errors: Vec::new(),
         observed: None,
         craft_root: craft_root.map(Path::to_path_buf),
     })

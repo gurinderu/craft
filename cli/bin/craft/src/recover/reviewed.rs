@@ -41,13 +41,13 @@ impl Binary for InProcess<'_> {
 
     fn refile(&self, run: &Path) -> Result<Value> {
         crate::steps::submit_step(&crate::steps::SubmitArgs {
-            host_errors: Vec::new(),
             run: run.to_path_buf(),
             answers: None,
             degraded: Vec::new(),
             limit: None,
             resume: true,
             abandoned: Vec::new(),
+            host_errors: Vec::new(),
             died: Vec::new(),
             observed: None,
             agents: self.0.agents,
