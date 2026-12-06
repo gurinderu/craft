@@ -1,9 +1,13 @@
 //! The way to the copies (realm @nick/craft, node #653): every directory from `/` down to their
 //! root the user's own or root's, and writable by no one else — the user's private group, which
 //! holds the user alone, aside, and a sticky directory open to all. A group is the user's alone
-//! only when the system's lookup can say so whole: its account sources list every account.
+//! only when the system's lookup can say so whole: its account sources list every account. And a
+//! directory its private group may write passes only when its POSIX ACL lets no one else write it
+//! ([`acl`]): with an ACL the mode's group bits are its mask, which a named user hides behind.
 
 use std::path::Path;
+
+mod acl;
 
 /// Makes `root` where it is missing, each directory it makes private to the user, then checks every
 /// directory from `/` down to `root`, as written and as it resolves: none a link but on the way
@@ -53,12 +57,13 @@ fn private_root(root: &Path) -> std::io::Result<()> {
 fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, me: &Me) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     let private = |gid| me.group_is_private(gid);
+    let acl = || acl::other_writer(&acl::read(dir), me.uid);
     judge_dir(
         meta.is_dir(),
         (meta.uid(), meta.gid()),
         meta.mode(),
         me.uid,
-        &private,
+        (&private, &acl),
     )
     .map(|why| {
         format!(
@@ -76,14 +81,15 @@ fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, _me: &Me) -> Option<String> 
 }
 
 /// What is wrong with a directory owned by `(uid, gid)` of `mode` on the copies' way, for the
-/// user `me`, a group it may write passing only when `private` says it is the user's own; the fix
-/// it names spells the directory as `{dir}`.
+/// user `me`, a group it may write passing only when `private` says it is the user's own and its
+/// ACL, read by `acl` then alone (the mode's group bits are an ACL's mask), lets no one else write
+/// it; the fix it names spells the directory as `{dir}`.
 fn judge_dir(
     is_dir: bool,
     (uid, gid): (u32, u32),
     mode: u32,
     me: u32,
-    private: &dyn Fn(u32) -> bool,
+    (private, acl): (&dyn Fn(u32) -> bool, &dyn Fn() -> Option<String>),
 ) -> Option<String> {
     if !is_dir {
         return Some("is no directory".into());
@@ -93,9 +99,18 @@ fn judge_dir(
             "belongs to another user (uid {uid}): the copies' way must be the user's own or root's"
         ));
     }
-    let group = mode & 0o020 != 0 && !private(gid);
+    if mode & 0o1000 != 0 {
+        return None;
+    }
+    let group_writes = mode & 0o020 != 0;
+    let group = group_writes && !private(gid);
+    if group_writes && !group {
+        // The private group's pass alone accepts it: only if its ACL lets no one else write.
+        if let Some(why) = acl() {
+            return Some(why);
+        }
+    }
     let open = match (group, mode & 0o002 != 0) {
-        _ if mode & 0o1000 != 0 => return None,
         (true, true) => ("its group and others", "go"),
         (true, false) => ("its group", "g"),
         (false, true) => ("others", "o"),
@@ -222,7 +237,7 @@ fn group_facts_under(nsswitch: &str, gid: u32) -> Option<GroupFacts> {
 /// local files, and systemd's own users.
 const WHOLE: [&str; 2] = ["files", "systemd"];
 
-/// Whether the `passwd` and `group` databases `nsswitch` names read only sources that list every
+/// Whether the `passwd`, `group` and `initgroups` databases `nsswitch` names read only sources that list every
 /// account: another (`sss`, `ldap`, `nis`, `compat`) may hold an account it does not list, which
 /// may share the user's group unseen. A database it does not name reads the local files.
 fn lists_every_account(nsswitch: &str) -> bool {
@@ -231,7 +246,7 @@ fn lists_every_account(nsswitch: &str) -> bool {
         let Some((db, sources)) = line.split_once(':') else {
             return true;
         };
-        if !matches!(db.trim(), "passwd" | "group") {
+        if !matches!(db.trim(), "passwd" | "group" | "initgroups") {
             return true;
         }
         sources

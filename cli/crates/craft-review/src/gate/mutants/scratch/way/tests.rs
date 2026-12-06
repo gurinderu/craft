@@ -76,45 +76,49 @@ fn a_private_group_is_looked_up_once() {
 fn a_directory_judged_by_its_owner_group_and_mode() {
     let none = |_: u32| false;
     let mine = |gid: u32| gid == 1000;
-    assert_eq!(judge_dir(true, (ME, 1000), 0o40700, ME, &none), None);
+    let clean = || None;
     assert_eq!(
-        judge_dir(true, (0, 0), 0o40755, ME, &none),
+        judge_dir(true, (ME, 1000), 0o40700, ME, (&none, &clean)),
+        None
+    );
+    assert_eq!(
+        judge_dir(true, (0, 0), 0o40755, ME, (&none, &clean)),
         None,
         "root's own"
     );
     assert_eq!(
-        judge_dir(true, (0, 0), 0o41777, ME, &none),
+        judge_dir(true, (0, 0), 0o41777, ME, (&none, &clean)),
         None,
         "sticky, open to all"
     );
-    let other = judge_dir(true, (1234, 1234), 0o40700, ME, &none).unwrap();
+    let other = judge_dir(true, (1234, 1234), 0o40700, ME, (&none, &clean)).unwrap();
     assert!(other.contains("another user (uid 1234)"), "{other}");
     assert!(
-        judge_dir(false, (ME, 1000), 0o100_600, ME, &none)
+        judge_dir(false, (ME, 1000), 0o100_600, ME, (&none, &clean))
             .unwrap()
             .contains("no directory")
     );
-    let shared = judge_dir(true, (ME, 1000), 0o40775, ME, &none).unwrap();
+    let shared = judge_dir(true, (ME, 1000), 0o40775, ME, (&none, &clean)).unwrap();
     assert!(shared.contains("by its group ("), "{shared}");
     assert_eq!(
-        judge_dir(true, (ME, 1000), 0o40775, ME, &mine),
+        judge_dir(true, (ME, 1000), 0o40775, ME, (&mine, &clean)),
         None,
         "the user's private group"
     );
     assert!(
-        judge_dir(true, (ME, 1001), 0o40775, ME, &mine)
+        judge_dir(true, (ME, 1001), 0o40775, ME, (&mine, &clean))
             .unwrap()
             .contains("by its group ("),
         "a group not private"
     );
     assert!(
-        judge_dir(true, (ME, 1000), 0o40777, ME, &mine)
+        judge_dir(true, (ME, 1000), 0o40777, ME, (&mine, &clean))
             .unwrap()
             .contains("by others ("),
         "a private group lets no one else write"
     );
     assert!(
-        judge_dir(true, (ME, 1000), 0o40772, ME, &none)
+        judge_dir(true, (ME, 1000), 0o40772, ME, (&none, &clean))
             .unwrap()
             .contains("by its group and others (")
     );
@@ -183,6 +187,7 @@ fn only_sources_that_list_every_account_are_trusted_to_name_a_group_s_holders() 
         ("ldap groups", "passwd: files\ngroup: files ldap\n"),
         ("nis by compat", "passwd: compat\n"),
         ("winbind", "passwd: files winbind\n"),
+        ("sssd memberships", "passwd: files\ninitgroups: files sss\n"),
     ] {
         assert!(!lists_every_account(text), "{says}");
     }
@@ -219,4 +224,66 @@ fn an_nsswitch_that_is_missing_reads_the_local_files_and_one_unreadable_says_not
         super::nss_text(Err(Error::from(ErrorKind::PermissionDenied))),
         None
     );
+}
+
+#[test]
+fn a_private_group_s_pass_holds_only_when_its_acl_lets_no_one_else_write() {
+    let mine = |gid: u32| gid == 1000;
+    let none = |_: u32| false;
+    let written = || Some("has an ACL letting user 65534 write it".to_owned());
+    let why = judge_dir(true, (ME, 1000), 0o40770, ME, (&mine, &written)).unwrap();
+    assert!(why.contains("user 65534"), "{why}");
+    let unread =
+        || -> Option<String> { panic!("the ACL is read only for the private group's pass") };
+    assert_eq!(
+        judge_dir(true, (ME, 1000), 0o40750, ME, (&mine, &unread)),
+        None
+    );
+    assert!(judge_dir(true, (ME, 1000), 0o40770, ME, (&none, &unread)).is_some());
+    assert_eq!(
+        judge_dir(true, (0, 0), 0o41777, ME, (&mine, &unread)),
+        None,
+        "sticky"
+    );
+}
+
+/// Over a real ACL, where `setfacl` is on this host's PATH; elsewhere it says why it did not run.
+#[test]
+fn a_directory_a_real_acl_lets_another_account_write_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let setfacl = |args: &[&str]| std::process::Command::new("setfacl").args(args).status();
+    if !setfacl(&["--version"]).is_ok_and(|s| s.success()) {
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"skipped: setfacl is not on this host's PATH, so no real ACL was set\n",
+        ));
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let root = home.path().join("way/root");
+    super::ready(&root).unwrap();
+    let way = home.path().join("way");
+    std::fs::set_permissions(&way, std::fs::Permissions::from_mode(0o770)).unwrap();
+    let gid = std::os::unix::fs::MetadataExt::gid(&std::fs::metadata(&way).unwrap());
+    let private = Me::now().group_is_private(gid);
+    assert_eq!(super::ready(&root).is_ok(), private, "the mode alone");
+    let at = way.display().to_string();
+    assert!(setfacl(&["-m", "u:nobody:rwx", &at]).unwrap().success());
+    let err = super::ready(&root).unwrap_err();
+    assert!(err.contains(&at), "{err}");
+    if private {
+        assert!(err.contains("setfacl -x u:"), "{err}");
+    }
+    assert!(setfacl(&["-b", &at]).unwrap().success());
+    std::fs::set_permissions(&way, std::fs::Permissions::from_mode(0o770)).unwrap();
+    assert!(setfacl(&["-m", "g:nogroup:rwx", &at]).unwrap().success());
+    let err = super::ready(&root).unwrap_err();
+    if private {
+        assert!(err.contains("setfacl -x g:"), "{err}");
+    }
+    assert!(setfacl(&["-b", &at]).unwrap().success());
+    std::fs::set_permissions(&way, std::fs::Permissions::from_mode(0o770)).unwrap();
+    assert!(setfacl(&["-m", "m::rwx", &at]).unwrap().success());
+    assert_eq!(super::ready(&root).is_ok(), private, "a mask alone");
 }
