@@ -239,7 +239,9 @@ than the release that brought the list ignores it and chooses the lenses as with
 - `writtenFrom`, `newSince` (with a list held) — the craft that wrote the list, and the lenses of
   `current` craft added since, which neither the list nor the roster it was written from names: the
   list cuts them, and a review under it names them in its notes. `null` when the profile does not
-  say what the list was written from (written by hand, or by a craft before this one): a review
+  say what the list was written from (written by hand, or by a craft before this one), or what it
+  says was written with another list — an older craft writes or removes the list and keeps the
+  record as it was, so it then describes a list no longer held: a review
   then says it cannot name them; `writtenFromUnread` says why it could not be read.
 
 Ask the reviewer in words whether they want a list. If they do, show `current` — the lenses that run
@@ -308,8 +310,8 @@ The allowed list is the one exception to replacing: a write with no `--allow` ke
 so a write about something else never widens a review; `--allow` replaces it whole (one per lens,
 every lens to keep), `--allow-current` replaces it with `current` as the binary reads it at the
 write (refused when no tracked file is taken by a profile: that list would allow nothing),
-`--no-allow` removes it. Every list is written with `[allowed_from]`, this craft and the roster it
-was written from (`allowedFrom` in the answer). A name of no lens, or one named twice, is refused
+`--no-allow` removes it. Every list is written with `[allowed_from]`, this craft, the roster it
+was written from and the list itself (`allowedFrom` in the answer). A name of no lens, or one named twice, is refused
 and nothing is written. A fresh confirmation is a resolved
 candidate's `ci` as printed, or the same JSON with the command line you quoted from the recipe
 and the recipe files in `sources`; its files are hashed at the write. An entry already held is

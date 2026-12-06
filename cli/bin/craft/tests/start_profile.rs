@@ -162,3 +162,31 @@ fn a_review_under_a_list_init_wrote_names_a_lens_craft_added_since() {
         "{said}"
     );
 }
+
+#[test]
+fn a_list_an_older_craft_rewrote_beside_the_stamp_is_said_to_say_nothing_of_what_it_came_from() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (code, home) = (tmp.path().join("repo"), tmp.path().join("home"));
+    branch(&code);
+    let code = std::fs::canonicalize(&code).unwrap();
+    let args = ["init", "--write", "--allow", "rust:tests", "--cwd"];
+    let out = craft(&home, &[&args[..], &[code.to_str().unwrap()]].concat());
+    assert!(out.status.success(), "{out:?}");
+    let written: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let profile = written["profile"].as_str().unwrap();
+    // What an older craft's `--write --allow` leaves: its own list, the unknown stamp kept.
+    let text = std::fs::read_to_string(profile).unwrap();
+    let rewritten = text.replace(
+        "[allowed]\nlenses = [\"rust:tests\"]",
+        "[allowed]\nlenses = [\"rust:tests\", \"rust:errors\"]",
+    );
+    assert_ne!(text, rewritten, "{text}");
+    // As if the stamp's roster lacked a lens the older craft never knew.
+    let rewritten = rewritten.replace("\"rust:failure-windows\", ", "");
+    std::fs::write(profile, rewritten).unwrap();
+    let said = started(&home, &code, &[])["notes"].to_string();
+    assert!(
+        said.contains("does not say what it was written from") && !said.contains("new since"),
+        "{said}"
+    );
+}

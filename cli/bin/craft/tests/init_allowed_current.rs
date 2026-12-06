@@ -210,3 +210,23 @@ fn allow_current_writes_no_empty_list() {
     );
     assert_eq!(allowed(t, &repo)["held"], Value::Null);
 }
+
+#[test]
+fn a_stamp_beside_a_list_it_does_not_describe_tells_nothing_new() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (t, repo) = (tmp.path(), repo(tmp.path(), &["src/lib.rs"]));
+    let out = json_of(&write(t, &repo, &["--allow", "rust:tests"]));
+    let profile = out["profile"].as_str().unwrap();
+    let text = std::fs::read_to_string(profile).unwrap();
+    // An older craft's `--write --allow rust:errors`: its list, the stamp it does not know kept,
+    // whose roster lacks a lens that older craft never knew.
+    let older = text
+        .replace("lenses = [\"rust:tests\"]", "lenses = [\"rust:errors\"]")
+        .replace("\"rust:failure-windows\", ", "");
+    assert_ne!(text, older);
+    std::fs::write(profile, &older).unwrap();
+    let a = allowed(t, &repo);
+    assert_eq!(a["held"], json!(["rust:errors"]));
+    assert_eq!(a["writtenFrom"], Value::Null, "{a}");
+    assert_eq!(a["newSince"], Value::Null, "{a}");
+}

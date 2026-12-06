@@ -127,3 +127,66 @@ fn a_list_written_without_what_it_was_written_from_reads_as_none() {
     let e = from(&path).unwrap_err().to_string();
     assert!(e.contains("[allowed_from]"), "{e}");
 }
+
+/// The profile at `path` with its `[allowed]` section as `edit` leaves it, every other section
+/// kept as it was: what a craft that does not know `[allowed_from]` writes.
+fn rewrite_list(path: &std::path::Path, edit: impl FnOnce(&mut toml::Table)) {
+    let mut table: toml::Table = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    edit(&mut table);
+    std::fs::write(path, toml::to_string(&table).unwrap()).unwrap();
+}
+
+fn list_of(names: &[&str]) -> toml::Value {
+    let mut section = toml::Table::new();
+    section.insert(
+        "lenses".into(),
+        toml::Value::Array(names.iter().map(|n| toml::Value::from(*n)).collect()),
+    );
+    toml::Value::Table(section)
+}
+
+#[test]
+fn a_stamp_beside_a_list_rewritten_after_it_is_no_stamp() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("review.toml");
+    crate::project::save(&path, &profile(set(vec!["rust:tests".into()]))).unwrap();
+    rewrite_list(&path, |t| {
+        t.insert("allowed".into(), list_of(&["rust:errors", "rust:tests"]));
+    });
+    assert_eq!(
+        of(&path).unwrap(),
+        Some(vec!["rust:errors".to_owned(), "rust:tests".to_owned()])
+    );
+    assert_eq!(from(&path).unwrap(), None, "it describes another list");
+}
+
+#[test]
+fn a_stamp_left_behind_with_no_list_is_no_stamp() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("review.toml");
+    crate::project::save(&path, &profile(set(vec!["rust:tests".into()]))).unwrap();
+    rewrite_list(&path, |t| {
+        t.remove("allowed");
+    });
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("[allowed_from]")
+    );
+    assert_eq!(of(&path).unwrap(), None);
+    assert_eq!(from(&path).unwrap(), None);
+}
+
+#[test]
+fn a_stamp_describes_its_list_in_any_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("review.toml");
+    let written = vec!["rust:tests".to_owned(), "rust:errors".to_owned()];
+    crate::project::save(&path, &profile(set(written))).unwrap();
+    assert_eq!(from(&path).unwrap(), Some(stamp()));
+    // The same list written again by a craft that keeps the stamp as it was, in another order.
+    rewrite_list(&path, |t| {
+        t.insert("allowed".into(), list_of(&["rust:errors", "rust:tests"]));
+    });
+    assert_eq!(from(&path).unwrap(), Some(stamp()));
+}

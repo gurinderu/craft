@@ -66,7 +66,7 @@ fn since(
     const TAKE: &str = "`craft init --propose` offers them";
     let Some(from) = &opts.allowed_from else {
         let why = if opts.allowed_from_unread.is_empty() {
-            "the reviewer's allowed list does not say what it was written from (written by hand, or by a craft that did not record it)".to_owned()
+            "the reviewer's allowed list does not say what it was written from (written by hand, by a craft that did not record it, or rewritten or removed by one since)".to_owned()
         } else {
             format!(
                 "the reviewer's profile's [allowed_from] section could not be read ({})",

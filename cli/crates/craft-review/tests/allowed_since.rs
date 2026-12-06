@@ -78,7 +78,7 @@ fn nothing_is_said_when_craft_added_nothing_since() {
 fn a_list_that_does_not_say_what_it_was_written_from_is_said_to_cut_new_lenses_unnamed() {
     let s = said(&["rust:tests"], None, "", false);
     assert!(
-        s.contains("the reviewer's allowed list does not say what it was written from (written by hand, or by a craft that did not record it): a lens craft added since is cut without being named — `craft init --write --allow-current`"),
+        s.contains("the reviewer's allowed list does not say what it was written from (written by hand, by a craft that did not record it, or rewritten or removed by one since): a lens craft added since is cut without being named — `craft init --write --allow-current`"),
         "{s}"
     );
     let s = said(

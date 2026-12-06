@@ -5,7 +5,9 @@
 //! Beside it, `[allowed_from]`: the craft version and the roster a list was written from, so a
 //! review names each lens craft added since, which the list cuts (realm @nick/craft, node #899) —
 //! a section of its own, as a binary that knows `[allowed]` alone refuses a field it does not know
-//! there, and a list it cannot read allows nothing.
+//! there, and a list it cannot read allows nothing. That binary keeps the section on its writes as
+//! it was, whatever list it writes or removes, so the section holds the list it was written with
+//! too, and stands for no list but that one: beside another list, or none, it is no stamp at all.
 
 use std::path::Path;
 
@@ -34,6 +36,14 @@ pub struct AllowedFrom {
     pub roster: Vec<String>,
 }
 
+/// `[allowed_from]` as the profile holds it: what the list was written from, and that list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Stamp {
+    craft: String,
+    roster: Vec<String>,
+    list: Vec<String>,
+}
+
 /// What a write does with the section: keeps the one the profile holds, replaces it with a list
 /// and what it was written from, or removes both.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -53,13 +63,26 @@ pub fn of(path: &Path) -> Result<Option<Vec<String>>, SectionError> {
     Ok(section.map(|s| s.lenses))
 }
 
-/// What the profile at `path` says its list was written from; `None` when the profile or the
-/// section is absent (a list written before craft recorded it, or by hand).
+/// What the profile at `path` says its list was written from; `None` when the profile, the list or
+/// the section is absent (a list written before craft recorded it, or by hand), or the section was
+/// written with another list than the one the profile holds — a craft that does not know it wrote
+/// or removed the list since, keeping the section as it was.
 ///
 /// # Errors
-/// When the profile cannot be read, is not TOML, or the section is not of its shape.
+/// When the profile cannot be read, is not TOML, or either section is not of its shape.
 pub fn from(path: &Path) -> Result<Option<AllowedFrom>, SectionError> {
-    super::section::of(path, FROM)
+    let Some(stamp) = super::section::of::<Stamp>(path, FROM)? else {
+        return Ok(None);
+    };
+    let sorted = |mut l: Vec<String>| {
+        l.sort_unstable();
+        l
+    };
+    let held = of(path)?.map(sorted);
+    Ok((held == Some(sorted(stamp.list))).then_some(AllowedFrom {
+        craft: stamp.craft,
+        roster: stamp.roster,
+    }))
 }
 
 /// `table`, a profile about to be written, with the section as `allowing` says.
@@ -81,9 +104,14 @@ pub(super) fn write(table: &mut toml::Table, allowing: &Allowing) -> Result<(), 
                 SECTION.to_owned(),
                 toml::Value::Table(toml::Table::try_from(section)?),
             );
+            let stamp = Stamp {
+                craft: from.craft.clone(),
+                roster: from.roster.clone(),
+                list: lenses.clone(),
+            };
             table.insert(
                 FROM.to_owned(),
-                toml::Value::Table(toml::Table::try_from(from)?),
+                toml::Value::Table(toml::Table::try_from(stamp)?),
             );
         }
     }
