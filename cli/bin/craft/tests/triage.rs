@@ -181,6 +181,27 @@ fn submit_names_the_error_a_host_reported_for_a_task() {
     let first = start(&home, &repo, &run, &[]);
     let id = first["tasks"][0]["id"].as_str().unwrap().to_owned();
     let reported = format!("{id}=provider.internal: upstream exploded");
+    // Beside the answers handed in, which leave the task out (realm @nick/craft, node #639).
+    let none = d.path().join("none.json");
+    std::fs::write(&none, "{}").unwrap();
+    let none = none.to_str().unwrap();
+    submit(&home, &run, &["--host-error", &reported, "--answers", none]);
+    let missing = |run: &Path| {
+        let state: Value =
+            serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap())
+                .unwrap();
+        state["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == id.as_str())
+            .map(|t| t["error"].clone())
+            .unwrap()
+    };
+    assert_eq!(
+        missing(&run),
+        "no answer was submitted; its host reported: provider.internal: upstream exploded"
+    );
     submit(&home, &run, &["--host-error", &reported]);
     let state: Value =
         serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap()).unwrap();

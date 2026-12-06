@@ -29,6 +29,29 @@ fn a_host_error_handed_in_names_the_task_s_failure() {
     let first = start(&s, &[]);
     let id = ids(&first)[0].clone();
     let reported = format!("{id}=provider.internal: upstream exploded");
+    // Beside the answers handed in, which leave the task out (realm @nick/craft, node #639).
+    let none = s.run.join("none.json");
+    std::fs::write(&none, "{}").unwrap();
+    submit(
+        &s,
+        &[
+            "--host-error",
+            &reported,
+            "--answers",
+            none.to_str().unwrap(),
+        ],
+    );
+    let error = |s: &super::Scratch| {
+        let state: Value =
+            serde_json::from_str(&std::fs::read_to_string(s.run.join("state.json")).unwrap())
+                .unwrap();
+        let tasks = state["tasks"].as_array().unwrap().clone();
+        tasks.into_iter().find(|t| t["id"] == id.as_str()).unwrap()["error"].clone()
+    };
+    assert_eq!(
+        error(&s),
+        "no answer was submitted; its host reported: provider.internal: upstream exploded"
+    );
     submit(&s, &["--host-error", &reported]);
     let state: Value =
         serde_json::from_str(&std::fs::read_to_string(s.run.join("state.json")).unwrap()).unwrap();

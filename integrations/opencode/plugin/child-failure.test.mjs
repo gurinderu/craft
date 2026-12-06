@@ -12,6 +12,9 @@ test('the kind is the type, then the status, then each code the body names once'
   // A body wrapped in a list, its error's code a number and its status a word: no code.
   const wrapped = '[{"error":{"code":429,"message":"Quota exceeded for metric","status":"RESOURCE_EXHAUSTED"}}]'
   assert.equal(failureKind('provider.quota', { status: 429, body: wrapped }), 'provider.quota; status 429')
+  // The first item of a list read for its codes.
+  const listed = '[{"error":{"type":"insufficient_quota","message":"m"}},{"error":{"type":"other"}}]'
+  assert.equal(failureKind('provider.quota', { status: 429, body: listed }), 'provider.quota; status 429; insufficient_quota')
   // A body whose error is at its top, as OpenCode Zen's are.
   assert.equal(failureKind('provider.quota', { body: '{"type":"CreditLimitExceeded","message":"m"}' }), 'provider.quota; CreditLimitExceeded')
 })
