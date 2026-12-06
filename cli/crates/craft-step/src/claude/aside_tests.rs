@@ -246,7 +246,11 @@ fn unreadable_notes_set_aside_are_kept_and_named_until_they_read() {
         "the degraded notes the host kept in {} could not be read (",
         broken.display()
     );
-    assert!(kept.iter().any(|n| n.starts_with(&named)), "{kept:?}");
+    assert!(
+        kept.iter()
+            .any(|n| n.starts_with(&named) && n.contains("at line 1 column")),
+        "the parser's own words: {kept:?}"
+    );
     noted::forget(d.path());
     assert!(broken.exists(), "kept after the step forgot");
     std::fs::write(&broken, "[\"read at last\"]").unwrap();
