@@ -250,12 +250,17 @@ fn the_probe_starts_outside_the_checkout_with_no_repository_of_a_hook_s() {
     common::write_executable(
         &bin.join("cargo"),
         &format!(
-            "#!/bin/sh\nif [ \"$1 $2\" = 'mutants --version' ]; then env > '{s}/env'; pwd > '{s}/pwd'; echo 'cargo-mutants 27.1.0'; fi\nexit 0\n",
+            "#!/bin/sh\nif [ \"$1 $2\" = 'mutants --version' ]; then env > '{s}/env'; pwd > '{s}/pwd'; cat rust-toolchain.toml > '{s}/toolchain' 2>/dev/null; echo 'cargo-mutants 27.1.0'; fi\nexit 0\n",
             s = seen.display()
         ),
     )
     .unwrap();
     let (code, _home) = package(tmp.path(), "");
+    std::fs::write(
+        code.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.99.0\"\n",
+    )
+    .unwrap();
     let run = tmp.path().join("run");
     let mut args = vec!["review", "start", "--no-recall", "--cwd"];
     args.extend([code.to_str().unwrap(), "--run-dir", run.to_str().unwrap()]);
@@ -282,4 +287,11 @@ fn the_probe_starts_outside_the_checkout_with_no_repository_of_a_hook_s() {
     let pwd = PathBuf::from(std::fs::read_to_string(seen.join("pwd")).unwrap().trim());
     let code = std::fs::canonicalize(&code).unwrap();
     assert!(!pwd.starts_with(&code), "{}", pwd.display());
+    assert_eq!(
+        std::fs::read_to_string(seen.join("toolchain"))
+            .ok()
+            .as_deref(),
+        Some("[toolchain]\nchannel = \"1.99.0\"\n"),
+        "the probe answers under the checkout's toolchain, as the run does"
+    );
 }

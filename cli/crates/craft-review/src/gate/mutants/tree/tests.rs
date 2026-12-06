@@ -478,19 +478,19 @@ fn the_toolchain_file_nearest_the_workspace_is_carried_beside_the_copy() {
     let out = tempfile::tempdir().unwrap();
     let tree = out.path().join("tree");
     std::fs::create_dir_all(tree.join("ws/inner")).unwrap();
-    carry_toolchain(&tree, "ws/inner").unwrap();
+    carry_toolchain(&tree, "ws/inner", out.path()).unwrap();
     assert!(
         !out.path().join("rust-toolchain.toml").exists(),
         "none to carry"
     );
     std::fs::write(tree.join("rust-toolchain.toml"), "top").unwrap();
-    carry_toolchain(&tree, "ws/inner").unwrap();
+    carry_toolchain(&tree, "ws/inner", out.path()).unwrap();
     assert_eq!(
         read(&out.path().join("rust-toolchain.toml")).as_deref(),
         Some("top")
     );
     std::fs::write(tree.join("ws/rust-toolchain"), "nearer").unwrap();
-    carry_toolchain(&tree, "ws/inner").unwrap();
+    carry_toolchain(&tree, "ws/inner", out.path()).unwrap();
     assert_eq!(
         read(&out.path().join("rust-toolchain")).as_deref(),
         Some("nearer")
@@ -499,7 +499,7 @@ fn the_toolchain_file_nearest_the_workspace_is_carried_beside_the_copy() {
     std::fs::remove_file(tree.join("rust-toolchain.toml")).unwrap();
     std::fs::remove_file(tree.join("ws/rust-toolchain")).unwrap();
     std::fs::remove_file(out.path().join("rust-toolchain")).unwrap();
-    carry_toolchain(&tree, "ws/inner").unwrap();
+    carry_toolchain(&tree, "ws/inner", out.path()).unwrap();
     assert_eq!(
         read(&out.path().join("rust-toolchain.toml")).as_deref(),
         Some("outside"),

@@ -96,7 +96,7 @@ fn plan<'a>(at: &Launch<'a>) -> Result<Plan<'a>, Option<String>> {
     let workspace = roots
         .next()
         .ok_or_else(|| Some("no Cargo package holds the changed Rust files".to_owned()))?;
-    probe(at, setup, track.dev_shell).map_err(Some)?;
+    probe(at, setup, (track.dev_shell, &workspace)).map_err(Some)?;
     if at.cancel.is_cancelled() {
         return Err(Some("the run was stopped before they started".into()));
     }
@@ -132,14 +132,23 @@ fn status_word(s: Status) -> &'static str {
     }
 }
 
-/// Whether `cargo mutants --version` answers where the gate's cargo ran; `Err` why not.
-fn probe(at: &Launch<'_>, setup: &MutantsSetup, inside: bool) -> Result<(), String> {
+/// Whether `cargo mutants --version` answers where the gate's cargo ran, under the checkout's
+/// toolchain; `Err` why not.
+fn probe(
+    at: &Launch<'_>,
+    setup: &MutantsSetup,
+    (inside, workspace): (bool, &str),
+) -> Result<(), String> {
     let runner = Runner::new(PROBE_MAX, None, at.run_dir.join(DIR).join("probe"))
         .stopped_by(at.cancel.clone());
     let args = ["mutants", "--version"];
     // Outside the checkout, as the run itself starts (realm @nick/craft, node #653): its cargo
     // config (an `[alias] mutants`) answers for neither, nor does a hook's repository reach them.
     let here = at.run_dir.join(DIR);
+    // The checkout's toolchain file beside it, as beside the run's copy: rustup reads it there.
+    craft_store::home_dir::create_dir_all(&here)
+        .and_then(|()| super::tree::carry_toolchain(at.top, workspace, &here))
+        .map_err(|e| format!("the checkout's toolchain file could not be carried over: {e}"))?;
     let top = std::path::absolute(at.top).unwrap_or_else(|_| at.top.to_owned());
     let top = top.display().to_string();
     let unset = crate::sources::REPO_VARS;

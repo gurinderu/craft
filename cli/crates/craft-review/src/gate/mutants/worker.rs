@@ -185,7 +185,7 @@ pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> (Came, Option<Sc
                 .map_err(|e| format!("the checkout's copy could not be made a git repository: {e}"))
         });
     let copied = copied.and_then(|()| {
-        super::tree::carry_toolchain(&tree, &req.workspace)
+        super::tree::carry_toolchain(&tree, &req.workspace, &scratch.0)
             .map_err(|e| format!("the checkout's toolchain file could not be carried over: {e}"))
     });
     let came = match copied {
