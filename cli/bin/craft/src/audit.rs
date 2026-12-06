@@ -96,6 +96,7 @@ fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json:
         resume: a.resume,
         abandoned,
         craft_root: root.as_deref(),
+        host_errors: &a.host_errors,
     };
     Ok(step::submit(
         &absolute(&a.run)?,

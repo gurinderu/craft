@@ -28,6 +28,9 @@ pub(crate) struct Said {
     pub(crate) abandoned: Vec<String>,
     /// What each task that gave no answer last wrote.
     pub(crate) died: Vec<String>,
+    /// The error each task that gave no answer met as its host reported it, as `<task id>=<line>`
+    /// (realm @nick/craft, node #639).
+    pub(crate) host_errors: Vec<String>,
     pub(crate) limit: Option<String>,
     pub(crate) resume: bool,
     /// The task agents dispatched so far, for the run's telemetry.
@@ -159,6 +162,7 @@ impl Protocol for InProcess {
                 resume: said.resume,
                 abandoned: said.abandoned.clone(),
                 died: said.died.clone(),
+                host_errors: said.host_errors.clone(),
                 observed: None,
                 agents: Some(said.agents),
                 // Neither host prints what its tasks spent in output tokens alone.

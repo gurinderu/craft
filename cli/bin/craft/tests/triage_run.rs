@@ -132,6 +132,19 @@ fn usage_limit_stops_then_resumes_without_changing_the_recorded_host() {
     assert!(b.calls().iter().all(|c| c["cwd"] == json!(b.path("repo"))));
 }
 
+/// A task whose host reported a provider's error fails naming it, not only the missing answer
+/// (realm @nick/craft, node #639).
+#[test]
+fn a_provider_error_the_host_reported_is_named_in_the_task_s_failure() {
+    let b = Bench::new();
+    let out = b.start("codex", "provider-error");
+    b.expect(&out, 1);
+    let state = read(&b.path("run/state.json"));
+    let said = "no answer came back; its host reported: ERROR: We’re currently experiencing high demand, which may cause temporary errors.";
+    let tasks = state["tasks"].as_array().unwrap();
+    assert!(tasks.iter().any(|t| t["error"] == json!(said)), "{state}");
+}
+
 #[test]
 fn absent_or_malformed_answers_and_a_failed_plan_never_succeed() {
     for mode in ["missing", "malformed", "plan-fails"] {

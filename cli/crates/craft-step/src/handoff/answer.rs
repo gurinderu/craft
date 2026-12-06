@@ -19,6 +19,12 @@ const MAX_ANSWER: u64 = 64 * 1024 * 1024;
 /// set-aside gives up.
 const SLOTS: u32 = 100;
 
+/// Why there is no answer to read when its agent wrote none — said of whatever host carried it, and
+/// naming no file: an agent that prints its answer is told to write none, and its retry must not
+/// point it at one; the one agent that writes the file, Claude Code's, has it named in its brief at
+/// every launch (realm @nick/craft, node #857).
+pub const NO_ANSWER: &str = "no answer came back";
+
 /// What the agent of a task left in its answer file.
 #[derive(Debug)]
 pub struct Written {
@@ -51,14 +57,7 @@ fn read_capped(path: &Path, cap: u64) -> Written {
     let file = match fs::File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            return unread(
-                // Said of whatever host carried it, and naming no file: an agent that prints its
-                // answer is told to write none, and its retry must not point it at one; the one
-                // agent that writes the file, Claude Code's, has it named in its brief at every
-                // launch (realm @nick/craft, node #857).
-                "no answer came back".to_owned(),
-                None,
-            );
+            return unread(NO_ANSWER.to_owned(), None);
         }
         Err(e) => {
             return unread(

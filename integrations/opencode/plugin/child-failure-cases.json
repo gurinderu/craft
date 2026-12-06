@@ -1,0 +1,42 @@
+[
+  {
+    "type": "provider.quota",
+    "detail": "You exceeded your current quota, please check your plan and billing details. Please retry in 27.6s.",
+    "side": {
+      "status": 429,
+      "body": "{\"error\": {\"code\": 429, \"status\": \"RESOURCE_EXHAUSTED\"}}"
+    },
+    "message": "the child session failed (provider.quota; status 429): You exceeded your current quota, please check your plan and billing details. Please retry in 27.6s.",
+    "stop": "paced"
+  },
+  {
+    "type": "provider.quota",
+    "detail": "Payment needed",
+    "side": {
+      "status": 402,
+      "body": "{\"error\": {\"message\": \"Payment needed\", \"type\": \"insufficient_balance_error\", \"code\": \"invalid_request_error\"}}"
+    },
+    "message": "the child session failed (provider.quota; status 402; insufficient_balance_error; invalid_request_error): Payment needed",
+    "stop": "balance"
+  },
+  {
+    "type": "provider.quota",
+    "detail": "You exceeded your current quota, please check your plan and billing details.",
+    "side": {
+      "status": 429,
+      "body": "{\"error\": {\"type\": \"insufficient_quota\", \"code\": \"insufficient_quota\"}}"
+    },
+    "message": "the child session failed (provider.quota; status 429; insufficient_quota): You exceeded your current quota, please check your plan and billing details.",
+    "stop": "balance"
+  },
+  {
+    "type": "provider.model-budget-limit",
+    "detail": "You've reached the spend limit for this model. Switch models to keep going.",
+    "side": {
+      "status": 429,
+      "body": "{\"error\": {\"type\": \"BudgetLimitError\", \"message\": \"Budget limit\", \"coverage\": \"models\"}}"
+    },
+    "message": "the child session failed (provider.model-budget-limit; status 429; BudgetLimitError): You've reached the spend limit for this model. Switch models to keep going.",
+    "stop": "usage"
+  }
+]

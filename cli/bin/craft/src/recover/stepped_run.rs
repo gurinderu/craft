@@ -97,6 +97,7 @@ pub(super) fn triage_refile(run: &Path) -> Result<Value> {
         limit: None,
         resume: true,
         abandoned: Vec::new(),
+        host_errors: Vec::new(),
         observed: None,
     })
 }
@@ -110,6 +111,7 @@ pub(super) fn audit_refile(run: &Path, craft_root: Option<&Path>) -> Result<Valu
         limit: None,
         resume: true,
         abandoned: Vec::new(),
+        host_errors: Vec::new(),
         observed: None,
         craft_root: craft_root.map(Path::to_path_buf),
     })
