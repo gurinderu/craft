@@ -240,13 +240,43 @@ fn mutate(dir: &Path, req: &Request, tree: &Path, start: Instant) -> Came {
         !PANIC_AFTER_COPY.with(std::cell::Cell::get),
         "the worker panics after its copy"
     );
-    let diff = dir.join(DIFF);
-    let ws = tree.join(&req.workspace);
-    let (diff, out, ws) = (
-        diff.display().to_string(),
-        dir.display().to_string(),
-        ws.display().to_string(),
+    let (program, mut cmd) = cargo_mutants(req, dir, tree);
+    let logs = (
+        File::create(dir.join("cargo-mutants.out")),
+        File::create(dir.join("cargo-mutants.err")),
     );
+    let (Ok(o), Ok(e)) = logs else {
+        return Came::Broken {
+            message: "its log files could not be created".into(),
+        };
+    };
+    cmd.stdin(Stdio::null()).stdout(o).stderr(e);
+    crate::cancel::detached(&mut cmd);
+    match cmd.spawn() {
+        Ok(child) => watch(child, dir, start, Duration::from_secs(req.budget_secs)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Came::Missing,
+        Err(e) => Came::Broken {
+            message: format!("{program} could not start: {e}"),
+        },
+    }
+}
+
+/// The command that runs cargo-mutants over the copy at `tree`, and the program it starts (realm
+/// @nick/craft, node #653). Started from the copy's private directory, beside the copy, with every
+/// path it needs absolute: the reviewed checkout's own cargo config (an `[alias] mutants`) cannot
+/// redirect it, as it would from the checkout. In the dev shell of the checkout's flake, named by
+/// its absolute path, when the gate's cargo ran in it. None of the variables that locate a
+/// repository, which a hook git runs sets to the checkout's own, reaches it, nor so the tests it
+/// runs in the copy.
+pub(super) fn cargo_mutants(req: &Request, dir: &Path, tree: &Path) -> (String, Command) {
+    // Absolute: it starts elsewhere than where a relative run directory was named from.
+    let whole = |p: PathBuf| std::path::absolute(&p).unwrap_or(p).display().to_string();
+    let (diff, out, ws) = (
+        whole(dir.join(DIFF)),
+        whole(dir.to_owned()),
+        whole(tree.join(&req.workspace)),
+    );
+    let top = whole(req.top.clone());
     let args = [
         "mutants",
         "--in-diff",
@@ -261,32 +291,21 @@ fn mutate(dir: &Path, req: &Request, tree: &Path, start: Instant) -> Came {
         "never",
     ];
     let (program, all): (&str, Vec<&str>) = if req.inside {
-        (&req.nix, super::super::devshell::inside(&req.cargo, &args))
+        (
+            &req.nix,
+            super::super::devshell::inside_of(&top, &req.cargo, &args),
+        )
     } else {
         (&req.cargo, args.to_vec())
     };
-    let logs = (
-        File::create(dir.join("cargo-mutants.out")),
-        File::create(dir.join("cargo-mutants.err")),
-    );
-    let (Ok(o), Ok(e)) = logs else {
-        return Came::Broken {
-            message: "its log files could not be created".into(),
-        };
-    };
     let mut cmd = Command::new(program);
     cmd.args(&all)
-        .current_dir(&req.top)
+        .current_dir(tree.parent().unwrap_or(tree))
         .env("CARGO_TERM_COLOR", "never");
-    cmd.stdin(Stdio::null()).stdout(o).stderr(e);
-    crate::cancel::detached(&mut cmd);
-    match cmd.spawn() {
-        Ok(child) => watch(child, dir, start, Duration::from_secs(req.budget_secs)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Came::Missing,
-        Err(e) => Came::Broken {
-            message: format!("{program} could not start: {e}"),
-        },
+    for var in crate::sources::REPO_VARS {
+        cmd.env_remove(var);
     }
+    (program.to_owned(), cmd)
 }
 
 /// Waits for cargo-mutants, stopping its group past `budget` from `start` or once `stop` appears

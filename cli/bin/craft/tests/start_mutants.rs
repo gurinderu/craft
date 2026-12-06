@@ -177,3 +177,49 @@ fn the_hidden_worker_command_writes_a_result_for_a_request_it_cannot_read() {
         "{came}"
     );
 }
+
+/// A worker started by a git hook (a linked worktree's sets an absolute `GIT_DIR`) hands none of
+/// the hook's repository variables to cargo-mutants, which would hand them to the tests it runs in
+/// the copy; and starts it beside the copy, not in the checkout, whose cargo config would apply
+/// (realm @nick/craft, node #653).
+#[test]
+fn the_worker_starts_cargo_mutants_beside_the_copy_with_no_repository_of_a_hook_s() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (code, _home) = package(tmp.path(), "");
+    let (dir, seen) = (tmp.path().join("run/mutants"), tmp.path().join("seen"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&seen).unwrap();
+    let cargo = tmp.path().join("bin/record-cargo");
+    common::write_executable(
+        &cargo,
+        &format!(
+            "#!/bin/sh\nenv > '{s}/env'\npwd > '{s}/pwd'\nexit 0\n",
+            s = seen.display()
+        ),
+    )
+    .unwrap();
+    let scratch = tmp.path().join("scratch");
+    let request = json!({"top": code, "workspace": "", "base": "origin/main", "inside": false,
+        "budgetSecs": 60, "cargo": cargo, "nix": "nix", "scratch": scratch});
+    std::fs::write(dir.join("request.json"), request.to_string()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(["__craft-mutants", dir.to_str().unwrap()])
+        .env("HOME", tmp.path().join("home"))
+        .env("GIT_DIR", code.join(".git"))
+        .env("GIT_INDEX_FILE", code.join(".git/index"))
+        .env("GIT_WORK_TREE", &code)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let env = std::fs::read_to_string(seen.join("env"))
+        .unwrap_or_else(|e| panic!("cargo-mutants was not started ({e}): {out:?}"));
+    for var in ["GIT_DIR=", "GIT_INDEX_FILE=", "GIT_WORK_TREE="] {
+        assert!(!env.lines().any(|l| l.starts_with(var)), "{var}: {env}");
+    }
+    let pwd = PathBuf::from(std::fs::read_to_string(seen.join("pwd")).unwrap().trim());
+    assert!(
+        pwd.starts_with(std::fs::canonicalize(&scratch).unwrap()) && !pwd.starts_with(&code),
+        "{}",
+        pwd.display()
+    );
+}

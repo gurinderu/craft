@@ -5,7 +5,7 @@
 //! is installed.
 #![cfg(unix)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::super::tests::{exe, git};
@@ -309,5 +309,69 @@ fn cargo_mutants_itself_tests_the_mutants_of_a_crate_reading_above_its_workspace
     assert!(
         found.iter().all(|f| f["file"] == "ws/src/lib.rs") && !found.is_empty(),
         "{found:?}"
+    );
+}
+
+#[test]
+fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_of_the_caller_s() {
+    let mut req = worker::Request {
+        top: PathBuf::from("/checkout"),
+        workspace: "ws".into(),
+        base: "main".into(),
+        inside: false,
+        budget_secs: 30,
+        cargo: "cargo".into(),
+        nix: "nix".into(),
+        scratch: None,
+    };
+    let (dir, tree) = (Path::new("run/mutants"), Path::new("/scratch/copy-1/tree"));
+    let (program, cmd) = worker::cargo_mutants(&req, dir, tree);
+    assert_eq!(program, "cargo");
+    assert_eq!(
+        cmd.get_current_dir(),
+        Some(Path::new("/scratch/copy-1")),
+        "not the checkout, whose cargo config would apply"
+    );
+    let args: Vec<String> = cmd
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let here = std::env::current_dir().unwrap();
+    for (flag, at) in [
+        ("--in-diff", here.join("run/mutants/change.diff")),
+        ("-o", here.join("run/mutants")),
+        ("-d", PathBuf::from("/scratch/copy-1/tree/ws")),
+    ] {
+        let i = args.iter().position(|a| a == flag).unwrap();
+        assert_eq!(args[i + 1], at.display().to_string(), "{flag}");
+    }
+    let removed: Vec<&std::ffi::OsStr> = cmd
+        .get_envs()
+        .filter(|(_, v)| v.is_none())
+        .map(|(k, _)| k)
+        .collect();
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+    ] {
+        assert!(removed.contains(&std::ffi::OsStr::new(var)), "{var}");
+    }
+    req.inside = true;
+    let (program, cmd) = worker::cargo_mutants(&req, dir, tree);
+    assert_eq!(program, "nix");
+    let args: Vec<String> = cmd
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let flake = args
+        .iter()
+        .position(|a| a == "--no-write-lock-file")
+        .unwrap()
+        + 1;
+    assert_eq!(
+        args[flake], "/checkout",
+        "the checkout's flake, named whole"
     );
 }
