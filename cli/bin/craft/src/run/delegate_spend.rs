@@ -3,26 +3,34 @@
 //! non-negative price, as the OpenCode plugin reads them from its child session's records
 //! (`integrations/opencode/plugin/child-spend.ts`). Numbers only, kept for the run's task ledger
 //! and never for a prompt; anything else — absent, as an older plugin or 1.x sends, or malformed —
-//! is unknown, never zero (#892). They are read from the line apart from the rest of the reply, so
-//! a spend no number type holds (`1e400`) leaves the reply standing.
+//! is unknown, never zero (#892). Each is read from the line apart from the rest of the reply and
+//! from the other, so a part no number type holds (`1e400`) leaves the reply and the other part
+//! standing.
 
 use craft_agent::Usage;
 use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Deserialize)]
-struct Said {
+struct TokensPart {
     #[serde(default)]
     tokens: Value,
+}
+
+#[derive(Deserialize)]
+struct CostPart {
     #[serde(default)]
     cost_usd: Value,
 }
 
-/// The tokens and the price a reply `line` says; either unknown when it says none it can read.
+/// The tokens and the price a reply `line` says; each unknown when it says none it can read.
 pub(super) fn spend_of(line: &str) -> (Option<Usage>, Option<f64>) {
-    serde_json::from_str::<Said>(line).map_or((None, None), |s| {
-        (tokens_of(&s.tokens), cost_of(&s.cost_usd))
-    })
+    let tokens = serde_json::from_str::<TokensPart>(line).ok();
+    let cost = serde_json::from_str::<CostPart>(line).ok();
+    (
+        tokens.and_then(|t| tokens_of(&t.tokens)),
+        cost.and_then(|c| cost_of(&c.cost_usd)),
+    )
 }
 
 /// The tokens, when every count is a whole number of tokens.

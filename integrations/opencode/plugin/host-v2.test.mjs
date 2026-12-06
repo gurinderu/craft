@@ -434,8 +434,26 @@ test("once a reply is read, the session's totals say what the loop spent; a fail
   /** @type {unknown[]} */
   const unknown = []
   assert.equal(await v2Host(unreadable.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', onSpend: s => unknown.push(s) }), 'done', 'the reply stands')
-  assert.deepEqual(unknown, [{ tokens: null, cost_usd: null }])
+  const thrown = fakeCtx([answered('done')])
+  thrown.ctx.session.get = () => {
+    throw new Error('no session')
+  }
+  assert.equal(await v2Host(thrown.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', onSpend: s => unknown.push(s) }), 'done', 'a throw too')
+  const hung = fakeCtx([answered('done')])
+  const stop = new AbortController()
+  hung.ctx.session.get = () => {
+    stop.abort()
+    return new Promise(() => {})
+  }
+  assert.equal(
+    await v2Host(hung.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', signal: stop.signal, onSpend: s => unknown.push(s) }),
+    'done',
+    'a session read that never settles holds the reply no longer than the task is awaited',
+  )
+  assert.deepEqual(unknown, [UNKNOWN_SPEND, UNKNOWN_SPEND, UNKNOWN_SPEND])
 })
+
+const UNKNOWN_SPEND = { tokens: null, cost_usd: null }
 
 test("a child's own context requests reach onIdentity while it runs, and the hook is let go when it ends", async () => {
   const f = fakeCtx([answered('done')])

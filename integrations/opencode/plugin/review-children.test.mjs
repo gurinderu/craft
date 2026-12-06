@@ -196,6 +196,23 @@ test("a task's reply carries its children's spend, known only when every child i
   assert.deepEqual(await ran(['ok'], [{ tokens, cost_usd: null }]), { text: 'ok', tokens })
 })
 
+test('a reply carries both what the child said of who answered and what it spent', async () => {
+  const tokens = { input: 1, output: 2, cache_read: 3, cache_write: 4 }
+  const host = fakeHost(req => {
+    req.onIdentity?.({ actual_agent: 'review-task', actual_models: ['p/m'], identity_source: 'opencode context request' })
+    req.onSpend?.({ tokens, cost_usd: 0.5 })
+    return Promise.resolve('ok')
+  })
+  assert.deepEqual(await childTasks(host, 'c')(task(), new AbortController().signal), {
+    text: 'ok',
+    actual_agent: 'review-task',
+    actual_models: ['p/m'],
+    identity_source: 'opencode context request',
+    tokens,
+    cost_usd: 0.5,
+  })
+})
+
 test("on 1.x a child's spend is not read: its task's spend is unknown", async () => {
   // The SDK types give a 1.x assistant message tokens and a cost, but its prompt answers only the last step's, and no
   // 1.x was run to observe it (realm @nick/craft, node #904).

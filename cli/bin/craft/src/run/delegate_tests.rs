@@ -240,11 +240,16 @@ async fn the_spend_a_reply_says_is_read_and_a_malformed_or_absent_one_is_unknown
         assert_eq!((reply.usage, reply.cost_usd), expected, "{payload}");
         assert_eq!(reply.structured, Some(json!({"findings":[]})));
     }
-    // A number past what a float holds cannot be read as one: the spend is unknown, the reply
-    // stands.
-    for spend in [
-        r#""cost_usd":1e400"#,
-        r#""tokens":{"input":1e400,"output":2,"cache_read":3,"cache_write":4}"#,
+    // A number past what a float holds cannot be read as one: that part is unknown, the other part
+    // and the reply stand.
+    let tokens = r#""tokens":{"input":1,"output":2,"cache_read":3,"cache_write":4}"#;
+    for (spend, expected) in [
+        (format!(r#""cost_usd":1e400,{tokens}"#), (Some(usage), None)),
+        (
+            r#""cost_usd":0.5,"tokens":{"input":1e400,"output":2,"cache_read":3,"cache_write":4}"#
+                .to_owned(),
+            (None, Some(0.5)),
+        ),
     ] {
         let (d, events) = kept();
         let running = tokio::spawn({
@@ -256,7 +261,7 @@ async fn the_spend_a_reply_says_is_read_and_a_malformed_or_absent_one_is_unknown
         d.deliver(&format!(r#"{{"key":{key},"text":{text},{spend}}}"#))
             .unwrap();
         let reply = bounded(running).await.unwrap().unwrap();
-        assert_eq!((reply.usage, reply.cost_usd), (None, None), "{spend}");
+        assert_eq!((reply.usage, reply.cost_usd), expected, "{spend}");
         assert_eq!(reply.structured, Some(json!({"findings":[]})));
     }
 }

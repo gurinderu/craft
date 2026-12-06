@@ -89,7 +89,7 @@ async function interrupted(ctx: V2Context, sessionID: string, p: Polling): Promi
 // loop ended; between reads the loop pauses `pollMs`. An abort (the caller's deadline) ends the polling, even mid-`wait`:
 // the session itself is interrupted by `stopOnAbort`. Polling given up after `maxPolls` stops the session first, so no
 // loop outlives its reader. Once a reply is read, the session's totals say what the loop spent (`onSpend`): a session
-// that cannot be read said nothing, and the reply stands.
+// that cannot be read, or is not read before the abort, said nothing, and the reply stands.
 async function awaitReply(ctx: V2Context, sessionID: string, p: Polling, req: ChildRequest): Promise<string> {
   const { signal, onSpend } = req
   for (let i = 0; i < p.maxPolls; i++) {
@@ -98,7 +98,13 @@ async function awaitReply(ctx: V2Context, sessionID: string, p: Polling, req: Ch
     if (signal?.aborted) throw new Error(STOPPED)
     const reply = finishedReply(await ctx.session.context({ sessionID }))
     if (reply !== null) {
-      if (onSpend) onSpend(await ctx.session.get({ sessionID }).then(sessionSpend, () => UNKNOWN))
+      if (onSpend)
+        onSpend(
+          await untilAbort(
+            Promise.resolve().then(() => ctx.session.get({ sessionID })),
+            signal,
+          ).then(sessionSpend, () => UNKNOWN),
+        )
       return reply
     }
     await pause(p.pollMs)
