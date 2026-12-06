@@ -91,15 +91,21 @@ pub fn replace(
     Ok(all)
 }
 
-/// The notes kept for the next submit, each once: the file's, then those set aside, each taken —
-/// so [`forget`] removes it once a saved state holds them —; none without them, and one saying so
-/// for a file that cannot be read, so it still marks the run as weaker than asked. The step that
-/// takes them holds the run's lock.
+/// The notes kept for the next submit, each once: the file's, then those the step's snapshot
+/// ([`snapshot`]) took of the ones set aside — [`forget`] removes each read once a saved state
+/// holds them —; none without them, and one saying so for a file that cannot be read, so it still
+/// marks the run as weaker than asked. A file set aside that cannot be read gets its set-aside name
+/// back as the read fails, so it is never forgotten, and the next step takes it again. The step
+/// that takes them holds the run's lock.
 #[must_use]
 pub fn kept(dir: &Path) -> Vec<String> {
     let mut all = held(dir);
     for taken in aside::taken(dir, STEM) {
-        take::note(&mut all, &read(&taken));
+        let notes = match readable(&taken) {
+            Ok(notes) => notes,
+            Err(why) => vec![unread(&aside::unread(&taken), why)],
+        };
+        take::note(&mut all, &notes);
     }
     // Observations set aside that no driver's submit took — a run its native driver resumed —
     // still say the round ran weaker.
@@ -124,16 +130,44 @@ fn held(dir: &Path) -> Vec<String> {
 
 /// The notes `path` holds: none without it, one saying so when it cannot be read.
 fn read(path: &Path) -> Vec<String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(e) => return vec![unread(path, e)],
-    };
-    serde_json::from_str(&text).unwrap_or_else(|e| vec![unread(path, e)])
+    match readable(path) {
+        Ok(notes) => notes,
+        Err(Unread::Missing) => Vec::new(),
+        Err(why) => vec![unread(path, why)],
+    }
 }
 
-/// Forgets the kept notes once a saved state holds them — the file's and those [`kept`] took; one
-/// set aside since keeps waiting. A file left behind is only taken once more, each of its notes
+/// Why a notes file could not be read.
+enum Unread {
+    Missing,
+    Io(std::io::Error),
+    Json(serde_json::Error),
+}
+
+impl Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => f.write_str("it is gone"),
+            Self::Io(e) => e.fmt(f),
+            Self::Json(e) => e.fmt(f),
+        }
+    }
+}
+
+/// The notes `path` holds, or why they cannot be read.
+fn readable(path: &Path) -> Result<Vec<String>, Unread> {
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Unread::Missing
+        } else {
+            Unread::Io(e)
+        }
+    })?;
+    serde_json::from_str(&text).map_err(Unread::Json)
+}
+
+/// Forgets the kept notes once a saved state holds them — the file's and those [`kept`] read of
+/// the ones its snapshot took; one it could not read, and one set aside since, keep waiting. A file left behind is only taken once more, each of its notes
 /// kept once.
 pub fn forget(dir: &Path) {
     let _gone = std::fs::remove_file(file(dir));

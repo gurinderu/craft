@@ -132,13 +132,20 @@ pub fn set_aside(
 /// one. The caller holds the run's lock.
 pub(crate) fn aside_notes(dir: &Path) -> Vec<String> {
     let t = observed::taken(dir, Vec::new());
-    let mut notes = if t.any {
+    let derived = if t.any {
         derive::derive(&t.rounds, &memo::load(dir)).notes
     } else {
         Vec::new()
     };
-    notes.extend(t.unread);
-    notes
+    aside_said(derived, t.unread)
+}
+
+/// The notes a step says of the rounds it took of those set aside: `derived`, what the rounds it
+/// read give, then one naming each file it could not read (`observed::Taken::unread`), which waits
+/// in the run for the next step.
+fn aside_said(mut derived: Vec<String>, unread: Vec<String>) -> Vec<String> {
+    derived.extend(unread);
+    derived
 }
 
 /// A note step: its `observed` laid over what the run kept, the notes they give kept in place of
@@ -167,7 +174,7 @@ pub fn noting(
     let aside = observed::taken(dir, kept);
     let fresh = given.is_some() || aside.any;
     let merged = observed::merge(aside.rounds, given);
-    let mut notes = derive::derive(&merged, &memo).notes;
+    let mut notes = aside_said(derive::derive(&merged, &memo).notes, aside.unread);
     notes.extend(unread);
     notes.extend_from_slice(degraded);
     let gone = [before.as_slice(), replaces].concat();
@@ -216,7 +223,10 @@ pub fn submitting(
     let merged = observed::merge(aside.rounds, given);
     let abandoned = deadlines(&merged);
     let d = derive::derive(&merged, &memo);
-    let notes: Vec<String> = d.notes.iter().cloned().chain(unread).collect();
+    let notes: Vec<String> = aside_said(d.notes.clone(), aside.unread)
+        .into_iter()
+        .chain(unread)
+        .collect();
     noted::replace(dir, &notes, &before)?;
     observed::keep(dir, &merged)?;
     observed::forget_taken(dir);

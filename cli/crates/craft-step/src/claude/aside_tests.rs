@@ -163,18 +163,22 @@ fn a_round_set_aside_mid_step_waits_whole_for_the_next_step() {
 }
 
 /// Observations set aside that cannot be read are kept, never forgotten, and named in a note by
-/// every step that takes them, so the run never reads as a full one.
+/// every step that takes them, so the run never reads as a full one: the file gets its set-aside
+/// name back as its read fails, and the next step's snapshot takes it again.
 #[test]
 fn unreadable_observations_set_aside_are_kept_and_named_in_a_note() {
     let d = tempfile::tempdir().unwrap();
     let broken = d.path().join("host-observed.aside-0-0-0.json");
     std::fs::write(&broken, "{not json").unwrap();
     submit_now(d.path(), None, true).unwrap();
-    let taken = d.path().join("host-observed.taken-0-0-0.json");
-    assert!(taken.exists(), "kept, as taken: {:?}", asides(d.path()));
+    assert!(
+        broken.exists(),
+        "kept, set aside again: {:?}",
+        asides(d.path())
+    );
     let named = format!(
         "the observations of a round set aside in {} could not be read (",
-        taken.display()
+        broken.display()
     );
     let kept = noted::kept(d.path());
     assert_eq!(
@@ -184,10 +188,70 @@ fn unreadable_observations_set_aside_are_kept_and_named_in_a_note() {
     );
     noted::forget(d.path());
     submitted(d.path());
-    assert!(taken.exists(), "still kept after the step forgot");
+    assert!(broken.exists(), "still kept after the step forgot");
     noted::snapshot(d.path());
     assert!(
         noted::kept(d.path()).iter().any(|n| n.starts_with(&named)),
         "said again by the next step"
     );
+}
+
+/// A note step over observations set aside that cannot be read names the file in its answer, as
+/// the step that takes the run's answers would.
+#[test]
+fn a_note_step_over_unreadable_observations_set_aside_names_them() {
+    let d = tempfile::tempdir().unwrap();
+    let broken = d.path().join("host-observed.aside-0-0-0.json");
+    std::fs::write(&broken, "{not json").unwrap();
+    let held = note_now(d.path(), None, &[], &[]).unwrap();
+    let named = format!(
+        "the observations of a round set aside in {} could not be read (",
+        broken.display()
+    );
+    assert!(held.iter().any(|n| n.starts_with(&named)), "{held:?}");
+    assert!(broken.exists(), "kept for the next step");
+}
+
+/// A file the step could not read as it took it, readable by the time the step forgets, is not
+/// forgotten unread: whether it is forgotten was decided as it was read, and the next step takes
+/// it, its round folded in whole.
+#[test]
+fn a_file_unreadable_as_taken_and_readable_at_the_forget_waits_for_the_next_step() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("host-observed.aside-0-0-0.json"), "{not").unwrap();
+    noted::snapshot(d.path());
+    let t = observed::taken(d.path(), Vec::new());
+    assert!(!t.any && t.unread.len() == 1, "{:?}", t.unread);
+    // The passing failure clears: the file reads now, wherever it is.
+    let names = asides(d.path());
+    assert_eq!(names.len(), 1, "{names:?}");
+    std::fs::write(d.path().join(&names[0]), obs(3, cut())).unwrap();
+    observed::forget_taken(d.path());
+    assert_eq!(asides(d.path()).len(), 1, "not forgotten unread");
+    let next = submit_now(d.path(), None, true).unwrap();
+    assert_eq!(next.abandoned, ["z"], "its round folded in");
+    assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
+}
+
+/// Notes set aside that cannot be read are kept and named, as observations are: never forgotten
+/// unread, taken again by the next step.
+#[test]
+fn unreadable_notes_set_aside_are_kept_and_named_until_they_read() {
+    let d = tempfile::tempdir().unwrap();
+    let broken = d.path().join("host-degraded.aside-0-0-0.json");
+    std::fs::write(&broken, "{not json").unwrap();
+    noted::snapshot(d.path());
+    let kept = noted::kept(d.path());
+    let named = format!(
+        "the degraded notes the host kept in {} could not be read (",
+        broken.display()
+    );
+    assert!(kept.iter().any(|n| n.starts_with(&named)), "{kept:?}");
+    noted::forget(d.path());
+    assert!(broken.exists(), "kept after the step forgot");
+    std::fs::write(&broken, "[\"read at last\"]").unwrap();
+    noted::snapshot(d.path());
+    assert_eq!(noted::kept(d.path()), ["read at last"]);
+    noted::forget(d.path());
+    assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
 }

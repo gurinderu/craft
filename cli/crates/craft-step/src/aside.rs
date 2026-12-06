@@ -5,7 +5,8 @@
 //! the run can drop it: a step holding the run's lock takes one snapshot as it begins
 //! ([`snapshot`]), renaming each to `<stem>.taken-<nonce>.json`, reads only the files taken, and
 //! forgets only those once the run holds them. One set aside after that snapshot keeps its name,
-//! and waits for the next step.
+//! and waits for the next step; one the step could not read gets its set-aside name back as the
+//! read fails ([`unread`]), so the step's forget leaves it and the next snapshot takes it again.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -96,7 +97,23 @@ pub(crate) fn taken(dir: &Path, stem: &str) -> Vec<PathBuf> {
     named(dir, &format!("{stem}{TAKEN}"))
 }
 
-/// Forgets the files a step took; one set aside since keeps its name.
+/// A file the step took (`taken`) whose content could not be read, given its set-aside name back
+/// then: the step's [`forget`] leaves it, and the next step's snapshot takes it again. The path it
+/// waits at.
+pub(crate) fn unread(taken: &Path) -> PathBuf {
+    let Some(name) = taken.file_name().and_then(|n| n.to_str()) else {
+        return taken.to_owned();
+    };
+    let back = taken.with_file_name(name.replacen(TAKEN, ASIDE, 1));
+    if std::fs::rename(taken, &back).is_ok() {
+        back
+    } else {
+        taken.to_owned()
+    }
+}
+
+/// Forgets the files a step took and read — one it could not read has its set-aside name back
+/// ([`unread`]); one set aside since keeps its name.
 pub(crate) fn forget(dir: &Path, stem: &str) {
     for taken in named(dir, &format!("{stem}{TAKEN}")) {
         let _gone = std::fs::remove_file(taken);

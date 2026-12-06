@@ -118,7 +118,9 @@ pub struct Taken {
 
 /// `kept` with every round the step's snapshot took (`crate::aside::snapshot`) folded in, in the
 /// order they were set aside; [`forget_taken`] removes each read once the run's file holds it. A
-/// file that cannot be read is kept, and named in a note saying the run may be weaker than said.
+/// file that cannot be read is given its set-aside name back as the read fails
+/// (`crate::aside::unread`), so it is never forgotten, and named in a note saying the run may be
+/// weaker than said; the next step takes it again.
 #[must_use]
 pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Taken {
     let mut t = Taken::default();
@@ -130,7 +132,7 @@ pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Taken {
             }
             Err(why) => t.unread.push(format!(
                 "the observations of a round set aside in {} could not be read ({why}): that round may have run weaker than this run says",
-                f.display()
+                crate::aside::unread(&f).display()
             )),
         }
     }
@@ -144,14 +146,10 @@ fn read_round(f: &Path) -> Result<Observed, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
-/// Forgets the rounds the step took that the run's file now holds: each that could be read; one
-/// that could not stays, said again by the next step.
+/// Forgets the rounds the step took and [`taken`] read, once the run's file holds them; one it
+/// could not read has its set-aside name back already, and stays for the next step.
 pub fn forget_taken(dir: &Path) {
-    for f in crate::aside::taken(dir, STEM) {
-        if read_round(&f).is_ok() {
-            let _gone = std::fs::remove_file(f);
-        }
-    }
+    crate::aside::forget(dir, STEM);
 }
 
 /// `given` laid over `kept`: a task's run said again replaces the one said before in place, and a
