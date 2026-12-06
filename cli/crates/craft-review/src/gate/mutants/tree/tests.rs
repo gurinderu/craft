@@ -339,6 +339,18 @@ fn a_tracked_file_a_directory_replaced_is_copied_as_that_directory() {
 }
 
 #[test]
+fn a_tracked_path_whose_directory_a_file_replaced_is_left_out_not_a_failed_copy() {
+    let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let t = top.path();
+    checkout(t, &[("p/x", "tracked\n")]);
+    std::fs::remove_dir_all(t.join("p")).unwrap();
+    std::fs::write(t.join("p"), "now a file\n").unwrap();
+    let to = out.path().join("tree");
+    copy(t, &to).unwrap();
+    assert_eq!(read(&to.join("p")).as_deref(), Some("now a file\n"));
+}
+
+#[test]
 fn a_link_to_a_directory_holding_the_checkout_is_left_out() {
     let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let t = top.path();

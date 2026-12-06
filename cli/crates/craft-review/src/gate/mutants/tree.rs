@@ -5,7 +5,13 @@
 //! (`--exclude-standard`), as it stands in the working tree, so the review's uncommitted edits are
 //! in it — and runs cargo-mutants `--in-place` in that copy, which nothing else reads. `.git` and
 //! ignored files (a `target/`) are left out, as cargo-mutants leaves them out of its own copy; a
-//! nested repository (a submodule, an untracked clone or worktree) is listed by its own git.
+//! nested repository (a submodule, an untracked clone or worktree) is listed by its own git. A path
+//! git lists more than once (an unmerged path's stages, a tracked file a directory replaced) is
+//! copied once, the first time: no `--deduplicate`, which a git before 2.31 refuses.
+//!
+//! What the copy does not carry: a dependency by a relative `path =` that leaves the checkout
+//! resolves from the copy's place, not the checkout's, and `--in-place` rewrites no such path, so
+//! a workspace that reaches above its checkout so does not build there.
 //!
 //! Nothing is ever written through a symbolic link: a listed path beyond a link in the checkout is
 //! left out, as git itself reads it as deleted; every entry of the copy is made new, refused where
@@ -49,7 +55,6 @@ impl Copier {
                 "--cached",
                 "--others",
                 "--exclude-standard",
-                "--deduplicate",
             ],
         )
         .map_err(|e| format!("git could not list the checkout's files: {e}"))?;
@@ -75,7 +80,10 @@ impl Copier {
         }
         let meta = match std::fs::symlink_metadata(&src) {
             Ok(m) => m,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            // Gone from the working tree, or a directory above it replaced by a file.
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                return Ok(());
+            }
             Err(e) => return Err(e.to_string()),
         };
         self.parents(rel).map_err(|e| e.to_string())?;
