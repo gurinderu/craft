@@ -2,6 +2,7 @@
 //! start, reply and failure of each process, named by its task.
 
 use craft_agent::AgentRequest;
+use craft_agent::Spent;
 use craft_agent::runner::RunEvent;
 use craft_review::{blocked, plain};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -71,20 +72,35 @@ pub(crate) fn task_event(named: &[Named], event: RunEvent) -> Option<Event> {
             id: named.get(index)?.id.clone(),
             reason: plain::line(&error),
         },
-        // Said as a progress line ([`watch`]).
-        RunEvent::Paced { .. } => return None,
+        // Said as a progress line ([`watch`]); a refusal's process is said by its `Failed`, its
+        // spend kept by [`watch`] for the ledger.
+        RunEvent::Paced { .. } | RunEvent::Refused { .. } => return None,
     })
 }
 
+/// A run refused for its request rate and set aside: its index, what its host said it spent, and
+/// whether it was asked again (else the batch gave up on it).
+pub(crate) type Refused = (usize, Spent, bool);
+
 /// Each runner event, as the stream's, until the batch's last sender is gone; a move of the pace
-/// as a progress line (realm @nick/craft, node #889).
+/// as a progress line (realm @nick/craft, node #889). The runs refused and set aside, in order, for
+/// the run's task ledger (realm @nick/craft, node #892).
 pub(crate) async fn watch(
     mut events: UnboundedReceiver<RunEvent>,
     named: &[Named],
     emit: &dyn Fn(Event),
     log: &dyn Fn(&str),
-) {
+) -> Vec<Refused> {
+    let mut refused = Vec::new();
     while let Some(e) = events.recv().await {
+        if let RunEvent::Refused {
+            index,
+            spent,
+            again,
+        } = &e
+        {
+            refused.push((*index, *spent, *again));
+        }
         if let RunEvent::Paced {
             model,
             from,
@@ -112,6 +128,7 @@ pub(crate) async fn watch(
             emit(event);
         }
     }
+    refused
 }
 
 #[cfg(test)]

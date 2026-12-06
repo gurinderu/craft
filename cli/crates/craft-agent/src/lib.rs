@@ -102,6 +102,8 @@ pub enum AgentError {
         cwd: PathBuf,
         stderr: String,
         stdout: String,
+        /// What its host still said it spent; boxed, so the error stays small.
+        spent: Box<Spent>,
     },
     /// The process a delegated run hands its tasks to stopped answering — its input ended or a
     /// task could not be handed to it: no later task can answer either.

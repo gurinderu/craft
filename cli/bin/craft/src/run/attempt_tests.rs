@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use craft_agent::{AgentError, AgentReply, Identity, Spent, Usage};
 use craft_step::ledger::{Attempt, Line, Tokens};
 
-use super::{Host, Outcome, Said, Task, attempt};
+use super::{Host, Outcome, Said, Task, attempt, refused};
 use crate::run::HostKind;
 use crate::run::delegate::Delegate;
 use crate::run::models::thinking_table;
@@ -178,4 +178,48 @@ fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
         &Outcome::Abandoned,
     ));
     assert_eq!(a.backend, "opencode");
+}
+
+/// A process refused for its request rate and asked again is its own attempt, `refused`, with
+/// what its host said it spent; a denial with no answer keeps its spend too.
+#[test]
+fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
+    let pi = host(HostKind::Pi);
+    let spent = Spent {
+        usage: Some(Usage {
+            input: 1,
+            output: 2,
+            cache_read: 3,
+            cache_write: 4,
+        }),
+        cost_usd: Some(0.5),
+    };
+    let Line::Attempt(a) = refused(&task(), (&pi, Some("p/m")), spent) else {
+        panic!("not an attempt");
+    };
+    assert_eq!(
+        (
+            a.got.as_str(),
+            a.model.as_deref(),
+            a.tokens.map(|t| t.total),
+            a.cost_usd
+        ),
+        ("refused", Some("p/m"), Some(10), Some(0.5))
+    );
+    let denied = Err(AgentError::Denied {
+        denials: Vec::new(),
+        looked: false,
+        cwd: PathBuf::from("/"),
+        stderr: String::new(),
+        stdout: String::new(),
+        spent: Box::new(spent),
+    });
+    let blocked = Outcome::Blocked("x".into());
+    let a = of(attempt(&task(), (&pi, None), &Said::of(&denied), &blocked));
+    assert_eq!(
+        (a.tokens.map(|t| t.total), a.cost_usd),
+        (Some(10), Some(0.5))
+    );
+    let a = of(attempt(&task(), (&pi, None), &Said::from(spent), &blocked));
+    assert_eq!(a.cost_usd, Some(0.5));
 }

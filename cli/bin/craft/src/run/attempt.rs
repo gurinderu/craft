@@ -1,8 +1,9 @@
 //! Each process a round ran, as the run's task ledger keeps it (`craft_step::ledger`; realm
 //! @nick/craft, nodes #892, #904): its task, the host and the model asked for, the models the
 //! host said answered, and the tokens and price the host said it spent — none said is unknown,
-//! never zero. A process that gave no answer keeps what its host said it spent, since it spent
-//! it; any other failure said no spend this driver can read, so its tokens are unknown.
+//! never zero. A process that gave no answer, a denial included, keeps what its host said it spent;
+//! so does one refused for its request rate, an attempt `refused` of its own. Any other failure's
+//! error carries no spend, so its tokens are unknown.
 
 use craft_agent::{AgentError, AgentReply, Spent};
 use craft_step::ledger::{Attempt, Line, Tokens, now_ms};
@@ -45,26 +46,25 @@ pub(crate) struct Said {
 }
 
 impl Said {
-    /// From its reply, or from a failure that kept its spend: no answer, whose spend the host
-    /// still said.
+    /// From its reply, or from a failure that kept its spend ([`Spent::of`]).
     pub(crate) fn of(reply: &Result<AgentReply, AgentError>) -> Self {
-        match reply {
-            Ok(r) => Self {
-                models: r
-                    .identity
-                    .as_ref()
-                    .map(|i| i.models.clone())
-                    .unwrap_or_default(),
-                spent: Spent {
-                    usage: r.usage,
-                    cost_usd: r.cost_usd,
-                },
-            },
-            Err(AgentError::NoAnswer { spent, .. }) => Self {
-                models: Vec::new(),
-                spent: *spent,
-            },
-            Err(_) => Self::default(),
+        Self {
+            models: reply
+                .as_ref()
+                .ok()
+                .and_then(|r| r.identity.as_ref())
+                .map(|i| i.models.clone())
+                .unwrap_or_default(),
+            spent: Spent::of(reply),
+        }
+    }
+}
+
+impl From<Spent> for Said {
+    fn from(spent: Spent) -> Self {
+        Self {
+            models: Vec::new(),
+            spent,
         }
     }
 }
@@ -73,12 +73,21 @@ impl Said {
 /// what it `said` of itself.
 pub(crate) fn attempt(
     task: &Task,
-    (host, model): (&Host, Option<&str>),
+    host: (&Host, Option<&str>),
     said: &Said,
     outcome: &Outcome,
 ) -> Option<Line> {
-    let got = got(outcome)?;
-    Some(Line::Attempt(Attempt {
+    Some(line(task, host, said, got(outcome)?))
+}
+
+/// The `attempt` line of a process of `task` refused for its request rate and asked again, with
+/// what its host still said it `spent`.
+pub(crate) fn refused(task: &Task, host: (&Host, Option<&str>), spent: Spent) -> Line {
+    line(task, host, &Said::from(spent), "refused")
+}
+
+fn line(task: &Task, (host, model): (&Host, Option<&str>), said: &Said, got: &str) -> Line {
+    Line::Attempt(Attempt {
         id: task.id.clone(),
         label: task.label.clone(),
         backend: backend(host).to_owned(),
@@ -95,7 +104,7 @@ pub(crate) fn attempt(
         cost_usd: said.spent.cost_usd,
         got: got.to_owned(),
         at_ms: now_ms(),
-    }))
+    })
 }
 
 #[cfg(test)]

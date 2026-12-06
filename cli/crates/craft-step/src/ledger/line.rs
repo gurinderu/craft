@@ -47,7 +47,8 @@ pub struct Attempt {
     pub tokens: Option<Tokens>,
     #[serde(default)]
     pub cost_usd: Option<f64>,
-    /// How the process came back, as the host driver reads it.
+    /// How the process came back, as the host driver reads it; `refused`, refused for its
+    /// request rate and asked again.
     pub got: String,
     #[serde(default)]
     pub at_ms: Option<u64>,

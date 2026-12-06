@@ -100,14 +100,16 @@ impl AgentBackend for OpenCode {
         let Some(answer) = answer else {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             let stdout = read.text.trim().to_owned();
+            // What its steps spent, kept whether or not they answered.
+            let spent = Spent {
+                usage: read.usage,
+                cost_usd: read.cost_usd,
+            };
             return Err(if read.denials.is_empty() {
                 AgentError::NoAnswer {
                     stderr,
                     stdout,
-                    spent: Spent {
-                        usage: read.usage,
-                        cost_usd: read.cost_usd,
-                    },
+                    spent,
                 }
             } else {
                 AgentError::Denied {
@@ -116,6 +118,7 @@ impl AgentBackend for OpenCode {
                     cwd: request.cwd.clone(),
                     stderr,
                     stdout,
+                    spent: Box::new(spent),
                 }
             });
         };

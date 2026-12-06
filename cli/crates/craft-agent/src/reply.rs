@@ -50,6 +50,23 @@ pub struct Spent {
     pub cost_usd: Option<f64>,
 }
 
+impl Spent {
+    /// What the run whose outcome this is spent: its reply's, or what its host still said beside
+    /// no answer (`NoAnswer`, `Denied`); any other failure carries none.
+    #[must_use]
+    pub fn of(outcome: &Result<AgentReply, AgentError>) -> Self {
+        match outcome {
+            Ok(r) => Self {
+                usage: r.usage,
+                cost_usd: r.cost_usd,
+            },
+            Err(AgentError::NoAnswer { spent, .. }) => *spent,
+            Err(AgentError::Denied { spent, .. }) => **spent,
+            Err(_) => Self::default(),
+        }
+    }
+}
+
 /// What one run answered and spent.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AgentReply {

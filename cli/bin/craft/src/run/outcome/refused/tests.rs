@@ -43,6 +43,7 @@ pub(super) fn denied_in(targets: &[&str], looked: bool, cwd: &Path) -> AgentErro
         cwd: cwd.to_path_buf(),
         stderr: "warn: slow".into(),
         stdout: "Out of turns.".into(),
+        spent: Box::default(),
     }
 }
 

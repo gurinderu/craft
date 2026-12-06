@@ -158,3 +158,53 @@ fn a_task_whose_agent_wrote_nothing_is_not_said_to_have_died_of_anything() {
     assert!(r.all_died);
     assert!(r.died.is_empty(), "{:?}", r.died);
 }
+
+/// Each run asked again for its request rate is a `refused` attempt of the task its request ran
+/// for, in the order refused; the one the pace gave up on is kept by its request's index, for its
+/// task's own attempt to carry its spend (realm @nick/craft, node #892).
+#[test]
+fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
+    let host = Host {
+        kind: super::super::HostKind::Pi,
+        models: std::iter::empty().collect(),
+        thinking: crate::run::models::thinking_table("", "--thinking").unwrap(),
+        command: PathBuf::from("x"),
+        agents: None,
+        archived: true,
+        delegate: None,
+    };
+    let tasks: Vec<Task> = ["a", "b", "c"].into_iter().map(task).collect();
+    let spent = |cost| Spent {
+        usage: None,
+        cost_usd: Some(cost),
+    };
+    // Requests 0 and 1 ran for tasks 2 and 0.
+    let set_aside = [
+        (1, spent(1.0), true),
+        (0, spent(2.0), true),
+        (1, spent(3.0), false),
+    ];
+    let asked = [Some("p/two".to_owned()), None];
+    let (lines, gave_up) = asked_again(&set_aside, (&[2, 0], &tasks), (&host, &asked));
+    let said: Vec<(String, Option<String>, Option<f64>, String)> = lines
+        .into_iter()
+        .map(|l| match l {
+            craft_step::ledger::Line::Attempt(a) => (a.id, a.model, a.cost_usd, a.got),
+            other @ (craft_step::ledger::Line::Settled(_)
+            | craft_step::ledger::Line::Verified(_)) => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("a".into(), None, Some(1.0), "refused".into()),
+            (
+                "c".into(),
+                Some("p/two".into()),
+                Some(2.0),
+                "refused".into()
+            )
+        ]
+    );
+    assert_eq!(gave_up, [(1, spent(3.0))].into_iter().collect());
+}

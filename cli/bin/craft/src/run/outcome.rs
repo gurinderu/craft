@@ -262,6 +262,7 @@ pub(crate) fn outcome_of(
             cwd,
             stderr,
             stdout,
+            ..
         }) => refused::no_answer(
             task,
             &refused::Refusal {

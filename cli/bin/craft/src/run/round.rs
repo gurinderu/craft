@@ -22,16 +22,16 @@ use std::time::Duration;
 
 use craft_agent::pace::Pace;
 use craft_agent::runner::{Batch, run_paced};
-use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
+use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent};
 
-use super::attempt::{Said, attempt};
+use super::attempt::{Said, attempt, refused};
 use super::deadline::deadline_of;
 use super::events::Event;
 use super::host::Host;
 use super::outcome::{Outcome, outcome_of, refused_notes};
 use super::prepare::{Prepared, prepare};
 use super::task::Task;
-use super::watch::{Named, watch};
+use super::watch::{Named, Refused, watch};
 
 /// What a round runs with.
 #[derive(Clone)]
@@ -148,7 +148,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     };
     let host = ctx.host;
     let refused = |o: &Result<AgentReply, AgentError>| super::rate::refusal_of(host, o);
-    let (batch, ()) = tokio::join!(
+    let (batch, set_aside) = tokio::join!(
         run_paced(gated, requests, pace, &refused, events, stopped),
         watch(heard, &named, ctx.emit, ctx.log)
     );
@@ -165,10 +165,14 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
             })
             .collect(),
     };
-    let mut attempts = Vec::new();
+    let (mut attempts, gave_up) = asked_again(&set_aside, (&ran, tasks), (ctx.host, &asked));
     for ((i, reply), model) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
-            let said = Said::of(&reply);
+            // The run the pace gave up on: its outcome is the give-up, its spend the refusal's.
+            let said = match (&reply, gave_up.get(&i)) {
+                (Err(AgentError::RateRefused(_)), Some(spent)) => Said::from(*spent),
+                _ => Said::of(&reply),
+            };
             let o = outcome_of(task, reply, ctx.host);
             let host = (ctx.host, model.as_deref());
             attempts.extend(attempt(task, host, &said, &o));
@@ -184,6 +188,29 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         (ctx.emit)(Event::UsageLimit { text: text.clone() });
     }
     r
+}
+
+/// The `refused` attempts of the runs the batch asked again, in the order refused, each of the
+/// task its request `ran` for; and what the run the pace gave up on spent, by its request's index.
+fn asked_again(
+    set_aside: &[Refused],
+    (ran, tasks): (&[usize], &[Task]),
+    (host, asked): (&Host, &[Option<String>]),
+) -> (Vec<craft_step::ledger::Line>, BTreeMap<usize, Spent>) {
+    let mut lines = Vec::new();
+    let mut gave_up = BTreeMap::new();
+    for &(index, spent, again) in set_aside {
+        if !again {
+            gave_up.insert(index, spent);
+            continue;
+        }
+        let task = ran.get(index).and_then(|i| tasks.get(*i));
+        if let Some(task) = task {
+            let model = asked.get(index).and_then(Option::as_deref);
+            lines.push(refused(task, (host, model), spent));
+        }
+    }
+    (lines, gave_up)
 }
 
 /// The round's result from each task's outcome, the tasks never started left out; the tasks that

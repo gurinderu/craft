@@ -185,7 +185,10 @@ fn moves(events: &[RunEvent]) -> Vec<(Option<String>, usize, usize)> {
             RunEvent::Paced {
                 model, from, to, ..
             } => Some((model.clone(), *from, *to)),
-            RunEvent::Started { .. } | RunEvent::Finished { .. } | RunEvent::Failed { .. } => None,
+            RunEvent::Started { .. }
+            | RunEvent::Finished { .. }
+            | RunEvent::Failed { .. }
+            | RunEvent::Refused { .. } => None,
         })
         .collect()
 }
@@ -264,7 +267,10 @@ async fn the_providers_hint_holds_the_next_start() {
     );
     let wait = events.iter().find_map(|e| match e {
         RunEvent::Paced { wait, said, .. } => Some((*wait, said.clone())),
-        RunEvent::Started { .. } | RunEvent::Finished { .. } | RunEvent::Failed { .. } => None,
+        RunEvent::Started { .. }
+        | RunEvent::Finished { .. }
+        | RunEvent::Failed { .. }
+        | RunEvent::Refused { .. } => None,
     });
     assert_eq!(
         wait,
@@ -401,7 +407,10 @@ async fn a_hold_that_ends_between_the_starts_and_the_wake_still_wakes_the_batch(
     assert!(complete(batch).iter().all(Result::is_ok));
     let wait = events.iter().find_map(|e| match e {
         RunEvent::Paced { wait, .. } => *wait,
-        RunEvent::Started { .. } | RunEvent::Finished { .. } | RunEvent::Failed { .. } => None,
+        RunEvent::Started { .. }
+        | RunEvent::Finished { .. }
+        | RunEvent::Failed { .. }
+        | RunEvent::Refused { .. } => None,
     });
     assert_eq!(wait, Some(Duration::from_micros(1500)));
 }

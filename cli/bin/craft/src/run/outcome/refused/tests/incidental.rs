@@ -118,6 +118,7 @@ fn an_incidental_refusal_with_nothing_on_stderr_is_the_words_it_died_with() {
             cwd: dir.path().to_path_buf(),
             stderr: String::new(),
             stdout: "Out of turns.".into(),
+            spent: Box::default(),
         }),
         &host(HostKind::OpenCode),
     );

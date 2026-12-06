@@ -296,6 +296,19 @@ async fn opencode_refusing_the_tool_uses_of_a_run_with_no_answer_is_a_denial_not
         err.to_string(),
         "gave no answer; the host denied external_directory for /work/outside/note.txt; external_directory for /home/user/.craft/runs/cli/1796230324-816816/tasks/dimension-1-rust-contracts.md"
     );
+    // Denied, it still spent what its steps said: both printings' steps, as the stream reads them.
+    let twice = craft_agent::opencode::stream::read(&format!("{DENIED_RUN}{DENIED_RUN}"));
+    let AgentError::Denied { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert!(twice.usage.is_some());
+    assert_eq!(
+        *spent,
+        Spent {
+            usage: twice.usage,
+            cost_usd: twice.cost_usd
+        }
+    );
 }
 
 /// A run with no answer whose other tool uses went through says so beside its refusals: its

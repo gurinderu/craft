@@ -11,7 +11,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::pace::{FREE_ASKS_AGAIN, Pace, Paced, Refusal};
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent};
 
 /// What happened to the request at `index` of the batch.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +26,14 @@ pub enum RunEvent {
     Failed {
         index: usize,
         error: String,
+    },
+    /// The run at `index` was refused for its request rate, and its outcome set aside: asked
+    /// again (`again`), or replaced by the batch's give-up. `spent`, what its host still said it
+    /// spent, the only trace of that process past this event (realm @nick/craft, node #892).
+    Refused {
+        index: usize,
+        spent: Spent,
+        again: bool,
     },
     /// The runs of `model` (`None`: the host's own) the batch keeps in flight moved from `from` to
     /// `to` — or stayed at one — `wait` before its next start after a refusal (`said`).
@@ -310,7 +318,14 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
             return;
         }
         let paced = self.pace.refused(model, epoch, in_flight, &r, now);
-        if paced == Paced::GaveUp {
+        let spent = Spent::of(&outcome);
+        let again = paced != Paced::GaveUp;
+        let _unwatched = self.events.send(RunEvent::Refused {
+            index,
+            spent,
+            again,
+        });
+        if !again {
             self.halted = true;
             self.kept(index, Err(AgentError::RateRefused(r.said)));
             return;
@@ -378,6 +393,10 @@ impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
 #[cfg(test)]
 #[path = "runner_paced_tests.rs"]
 mod paced_tests;
+
+#[cfg(test)]
+#[path = "runner_spent_tests.rs"]
+mod spent_tests;
 
 #[cfg(test)]
 mod tests {
@@ -467,7 +486,9 @@ mod tests {
             match event {
                 RunEvent::Started { .. } => started += 1,
                 RunEvent::Finished { .. } | RunEvent::Failed { .. } => ended += 1,
-                RunEvent::Paced { .. } => panic!("an unpaced batch moved its pace"),
+                RunEvent::Paced { .. } | RunEvent::Refused { .. } => {
+                    panic!("an unpaced batch moved its pace")
+                }
             }
         }
         assert_eq!((started, ended), (labels.len(), labels.len()));
