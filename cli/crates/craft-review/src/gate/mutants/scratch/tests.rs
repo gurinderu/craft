@@ -2,7 +2,9 @@
 //! gone, and by their own worker as it unwinds (realm @nick/craft, node #653).
 #![cfg(unix)]
 
-use super::{Scratch, path, sweep};
+use std::os::unix::fs::{PermissionsExt, symlink};
+
+use super::{Scratch, make, make_named, path, sweep};
 
 /// The identity of a process that ran and is gone, and its id.
 fn gone_maker() -> (u32, String) {
@@ -36,6 +38,8 @@ fn a_copy_whose_maker_is_gone_is_swept_and_a_live_or_unknown_one_is_kept() {
     for d in [&dead, &live, &reused, &unknown, &other] {
         std::fs::create_dir_all(d.join("cli/target")).unwrap();
     }
+    // Private as a worker makes it: its maker's mode does not keep the sweep out.
+    std::fs::set_permissions(&dead, std::fs::Permissions::from_mode(0o700)).unwrap();
     sweep(r);
     assert!(!dead.exists(), "its maker is gone");
     assert!(!reused.exists(), "another process took its maker's id");
@@ -71,4 +75,54 @@ fn the_copy_is_removed_even_when_the_worker_panics() {
     });
     assert!(caught.is_err());
     assert!(!to.exists());
+}
+
+fn mode(p: &std::path::Path) -> u32 {
+    std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777
+}
+
+#[test]
+fn the_copy_s_directory_is_private_to_its_user_whatever_the_umask() {
+    use nix::sys::stat::{Mode, umask};
+    let root = tempfile::tempdir().unwrap();
+    let was = umask(Mode::empty());
+    let made = make(root.path());
+    umask(was);
+    let made = made.unwrap();
+    assert_eq!(
+        mode(&made.0),
+        0o700,
+        "no other user may list or read the copy"
+    );
+    let name = made.0.file_name().unwrap().to_str().unwrap().to_owned();
+    assert!(name.starts_with("craft-mutants-"), "{name}");
+}
+
+#[test]
+fn a_name_where_anything_stands_is_never_taken_over_nor_removed() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    let (open, link, free) = (r.join("open"), r.join("link"), r.join("free"));
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::write(open.join("theirs"), "kept").unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    symlink(elsewhere.path(), &link).unwrap();
+    let made = make_named([open.clone(), link.clone(), free.clone()].into_iter()).unwrap();
+    assert_eq!(made.0, free);
+    drop(made);
+    assert!(!free.exists(), "its own is removed");
+    assert_eq!(
+        mode(&open),
+        0o777,
+        "another's directory is not made private"
+    );
+    assert!(open.join("theirs").exists(), "nor emptied");
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    let err = make_named([open.clone(), link].into_iter()).err().unwrap();
+    assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists, "{err}");
+    assert!(
+        open.join("theirs").exists(),
+        "a refused name is left as it is"
+    );
 }

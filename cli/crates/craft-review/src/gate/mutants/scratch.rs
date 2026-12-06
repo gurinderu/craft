@@ -6,12 +6,21 @@
 //! killer) cannot, so each worker first removes every copy whose maker is gone. A copy that names
 //! no identity — the host could not tell it — is never removed by another: no one can tell its
 //! maker is gone.
+//!
+//! The temp directory is shared by every local user, and the copy holds what the checkout holds —
+//! an untracked file nobody ignored, a `.env` among them. So each copy's directory is made with
+//! mode 0700 in the one `mkdir` that makes it, whatever the umask, and nothing in it is reachable
+//! by another user; a name where anything already stands is never taken over, nor removed: the
+//! next name is tried.
 
+use std::io::{Error, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// What every copy's name starts with.
 const PREFIX: &str = "craft-mutants-";
+/// How many names [`make`] tries: one stands only if it was left or planted there.
+const TRIES: usize = 16;
 
 /// The copy's directory, removed when it is dropped — a worker that panics still removes it.
 /// `remove_dir_all` removes a link, never what it points at.
@@ -21,6 +30,45 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         drop(std::fs::remove_dir_all(&self.0));
     }
+}
+
+/// A new copy's directory under `root`, named for this process and made private to its user.
+///
+/// # Errors
+/// When no name is free after [`TRIES`], or the directory cannot be made.
+pub(super) fn make(root: &Path) -> std::io::Result<Scratch> {
+    make_named(std::iter::repeat_with(|| path(root)).take(TRIES))
+}
+
+/// The first of `names` made anew, private to this user; one where anything stands — a stale
+/// copy, another user's directory, a link — is passed over and left as it is.
+fn make_named(names: impl Iterator<Item = PathBuf>) -> std::io::Result<Scratch> {
+    let mut taken = 0;
+    for at in names {
+        match private_dir(&at) {
+            Ok(()) => return Ok(Scratch(at)),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => taken += 1,
+            Err(e) => return Err(Error::new(e.kind(), format!("{}: {e}", at.display()))),
+        }
+    }
+    Err(Error::new(
+        ErrorKind::AlreadyExists,
+        format!("every name tried for the copy is taken ({taken})"),
+    ))
+}
+
+/// `at` made with mode 0700 by the `mkdir` itself, so no other user can reach it even for a
+/// moment; `mkdir` refuses where anything stands, a link included, and follows none.
+#[cfg(unix)]
+fn private_dir(at: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(at)
+}
+
+/// The mutants run only on Unix hosts ([`super::launch`]).
+#[cfg(not(unix))]
+fn private_dir(at: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(at)
 }
 
 /// A new copy's path under `root`, named for this process.

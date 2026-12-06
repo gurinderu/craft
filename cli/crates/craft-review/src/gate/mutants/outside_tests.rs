@@ -117,6 +117,7 @@ fn standin(bin: &Path) -> String {
 inplace=; out=; d=
 while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; -d) d=$2; shift;; --in-place) inplace=1;; esac; shift; done
 echo "$d" > '{bin}/dir'
+stat -c %a "$(dirname "$(dirname "$d")")" > '{bin}/mode'
 if [ -z "$inplace" ]; then c=$(mktemp -d); cp -R "$d" "$c/ws"; d="$c/ws"; fi
 mkdir -p "$out/mutants.out/log"
 if [ -f "$d/../data.txt" ]; then cp '{bin}/ok.json' "$out/mutants.out/outcomes.json"; exit 2; fi
@@ -154,6 +155,13 @@ fn a_crate_reading_a_file_above_its_workspace_has_its_mutants_tested_in_a_copy_o
             .trim()
             .starts_with(&dir.path().join("scratch").display().to_string()),
         "the worker's own copy is mutated, never the checkout: {given}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(bin.path().join("mode"))
+            .unwrap()
+            .trim(),
+        "700",
+        "the copy sits in a directory only its user reaches"
     );
     assert_eq!(left(dir.path()), 0, "the copy is removed once the run ends");
 }

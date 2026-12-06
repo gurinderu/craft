@@ -72,6 +72,8 @@ pub(crate) const RESULT: &str = "result.json";
 pub(crate) const STOP: &str = "stop";
 pub(crate) const ERR: &str = "worker.err";
 pub(crate) const DIFF: &str = "change.diff";
+/// The checkout's copy, inside the worker's private directory ([`super::scratch`]).
+const TREE: &str = "tree";
 /// What cargo-mutants 27.1.0 says on stderr, exiting 0 with no `mutants.out/`, when the diff
 /// holds no mutant: no mutant in its lines, no Rust source in it (a manifest-only change), or no
 /// line at all.
@@ -132,9 +134,17 @@ pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> Came {
     }
     let root = req.scratch.clone().unwrap_or_else(std::env::temp_dir);
     super::scratch::sweep(&root);
-    let scratch = super::scratch::Scratch(super::scratch::path(&root));
-    match super::tree::copy(&req.top, &scratch.0) {
-        Ok(()) => mutate(dir, req, &scratch.0, start),
+    let scratch = match super::scratch::make(&root) {
+        Ok(s) => s,
+        Err(e) => {
+            return Came::Broken {
+                message: format!("the copy's private directory could not be made: {e}"),
+            };
+        }
+    };
+    let tree = scratch.0.join(TREE);
+    match super::tree::copy(&req.top, &tree) {
+        Ok(()) => mutate(dir, req, &tree, start),
         Err(e) => Came::Broken {
             message: format!("the checkout could not be copied for them: {e}"),
         },
