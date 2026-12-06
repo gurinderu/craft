@@ -24,7 +24,7 @@ use craft_agent::pace::Pace;
 use craft_agent::runner::{Batch, run_paced};
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
 
-use super::attempt::attempt;
+use super::attempt::{Said, attempt};
 use super::deadline::deadline_of;
 use super::events::Event;
 use super::host::Host;
@@ -168,10 +168,10 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     let mut attempts = Vec::new();
     for ((i, reply), model) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
-            let said = reply.as_ref().ok().cloned();
+            let said = Said::of(&reply);
             let o = outcome_of(task, reply, ctx.host);
             let host = (ctx.host, model.as_deref());
-            attempts.extend(attempt(task, host, said.as_ref(), &o));
+            attempts.extend(attempt(task, host, &said, &o));
             outcomes.insert(i, o);
         }
     }

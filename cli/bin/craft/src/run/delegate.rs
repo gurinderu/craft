@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use craft_agent::pi::answer::answer_of;
-use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest, Identity, Usage};
+use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest, Identity, Spent, Usage};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
@@ -166,6 +166,7 @@ fn reply_of(said: Said) -> Result<AgentReply, AgentError> {
         return Err(AgentError::NoAnswer {
             stderr: String::new(),
             stdout: text.trim().to_owned(),
+            spent: Spent { usage, cost_usd },
         });
     };
     Ok(AgentReply {

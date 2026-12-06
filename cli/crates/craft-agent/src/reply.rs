@@ -42,6 +42,14 @@ impl Usage {
     }
 }
 
+/// What a run spent, as its host said it; each part `None` when it said none, which is unknown and
+/// never zero (realm @nick/craft, node #892).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Spent {
+    pub usage: Option<Usage>,
+    pub cost_usd: Option<f64>,
+}
+
 /// What one run answered and spent.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AgentReply {

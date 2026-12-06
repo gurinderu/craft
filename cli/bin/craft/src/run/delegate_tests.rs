@@ -267,6 +267,37 @@ async fn the_spend_a_reply_says_is_read_and_a_malformed_or_absent_one_is_unknown
 }
 
 #[tokio::test]
+async fn a_text_with_no_answer_keeps_the_spend_its_line_said() {
+    let (d, events) = kept();
+    let running = tokio::spawn({
+        let d = d.clone();
+        async move { d.run(&request("spend")).await }
+    });
+    let key = key_of(&events, 1).await;
+    d.deliver(
+        &json!({"key": key, "text": "no answer here",
+            "tokens": {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}, "cost_usd": 0.5})
+        .to_string(),
+    )
+    .unwrap();
+    let Err(AgentError::NoAnswer { spent, .. }) = bounded(running).await.unwrap() else {
+        panic!("a text with no answer is no answer");
+    };
+    assert_eq!(
+        spent,
+        craft_agent::Spent {
+            usage: Some(craft_agent::Usage {
+                input: 1,
+                output: 2,
+                cache_read: 3,
+                cache_write: 4
+            }),
+            cost_usd: Some(0.5)
+        }
+    );
+}
+
+#[tokio::test]
 async fn a_reply_with_no_answer_is_no_answer_and_an_error_is_a_failed_exit() {
     let (d, events) = kept();
     let running = tokio::spawn({

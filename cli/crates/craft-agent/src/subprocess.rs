@@ -8,8 +8,8 @@ use std::process::{Output, Stdio};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-use crate::AgentError;
 use crate::process_group::{self, GroupGuard};
+use crate::{AgentError, Spent};
 
 /// What one subprocess is started as.
 #[derive(Debug, Clone, Copy)]
@@ -72,10 +72,12 @@ pub(crate) fn quit(output: &Output) -> AgentError {
     }
 }
 
-/// A clean exit that left no answer, both streams kept for what the process last said.
-pub(crate) fn no_answer(output: &Output) -> AgentError {
+/// A clean exit that left no answer, both streams kept for what the process last said, and what
+/// its host said it spent.
+pub(crate) fn no_answer(output: &Output, spent: Spent) -> AgentError {
     AgentError::NoAnswer {
         stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         stdout: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        spent,
     }
 }

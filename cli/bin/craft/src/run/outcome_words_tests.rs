@@ -23,6 +23,7 @@ fn an_opencode_task_with_no_answer_said_its_reply_text() {
     let no_answer = |stderr: &str| AgentError::NoAnswer {
         stderr: stderr.into(),
         stdout: reply.into(),
+        spent: craft_agent::Spent::default(),
     };
     assert_eq!(
         said(HostKind::OpenCode, no_answer("")).as_deref(),
@@ -39,6 +40,7 @@ fn an_opencode_task_with_no_answer_said_its_reply_text() {
             AgentError::NoAnswer {
                 stderr: "overloaded".into(),
                 stdout: String::new(),
+                spent: craft_agent::Spent::default(),
             }
         )
         .as_deref(),
@@ -49,6 +51,7 @@ fn an_opencode_task_with_no_answer_said_its_reply_text() {
         let e = |stderr: &str| AgentError::NoAnswer {
             stderr: stderr.into(),
             stdout: pi_events.into(),
+            spent: craft_agent::Spent::default(),
         };
         assert_eq!(said(kind, e("")), None, "{kind:?}");
         assert_eq!(said(kind, e("boom")).as_deref(), Some("boom"), "{kind:?}");
@@ -65,6 +68,7 @@ fn a_reply_ending_on_a_fence_said_its_last_words_before_it() {
     let no_answer = |stderr: &str, stdout: &str| AgentError::NoAnswer {
         stderr: stderr.into(),
         stdout: stdout.into(),
+        spent: craft_agent::Spent::default(),
     };
     let fenced = "Then I stop: the task files are outside my reach.\n```json\n```\n---\n}\n";
     assert_eq!(
@@ -99,6 +103,7 @@ fn what_an_agent_wrote_reaches_the_summary_plain() {
     let no_answer = |stderr: &str, stdout: &str| AgentError::NoAnswer {
         stderr: stderr.into(),
         stdout: stdout.into(),
+        spent: craft_agent::Spent::default(),
     };
     // opencode's reply text, then its stderr when the reply says nothing.
     assert_eq!(

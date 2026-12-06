@@ -10,7 +10,7 @@ use craft_agent::codex::Codex;
 use craft_agent::opencode::OpenCode;
 use craft_agent::opencode::stream::said_once;
 use craft_agent::pi::Pi;
-use craft_agent::{AgentBackend, AgentError, AgentRequest};
+use craft_agent::{AgentBackend, AgentError, AgentRequest, Spent, Usage};
 use serde_json::json;
 
 fn script(dir: &Path, name: &str, body: &str) -> std::io::Result<PathBuf> {
@@ -134,8 +134,29 @@ async fn pi_printing_no_object_is_no_answer_and_a_failure_keeps_its_words() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::NoAnswer { stderr, .. } if stderr == "last"),
+        matches!(&err, AgentError::NoAnswer { stderr, spent, .. } if stderr == "last" && *spent == Spent::default()),
         "{err:?}"
+    );
+    // A JSON stream with no answer still spent what its assistant messages said (pi 1.7.0's form).
+    let said = r#"echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"all done"}],"usage":{"input":5,"output":6,"cacheRead":7,"cacheWrite":8,"reasoning":0,"totalTokens":26,"cost":{"total":0.5}}}}'"#;
+    let err = pi(script(dir.path(), "pi3", said).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    let AgentError::NoAnswer { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        spent,
+        Spent {
+            usage: Some(Usage {
+                input: 5,
+                output: 6,
+                cache_read: 7,
+                cache_write: 8
+            }),
+            cost_usd: Some(0.5)
+        }
     );
     let err = pi(script(
         dir.path(),
@@ -223,8 +244,29 @@ async fn opencode_error_events_are_its_words_and_no_block_is_no_answer() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::NoAnswer { stderr, stdout } if stderr == "hm" && stdout == "all done"),
+        matches!(&err, AgentError::NoAnswer { stderr, stdout, spent } if stderr == "hm" && stdout == "all done" && *spent == Spent::default()),
         "{err:?}"
+    );
+    // A run with no answer still spent what its steps said (the `step_finish` form of opencode 2.4.3).
+    let spent = r#"cat > /dev/null; echo '{"type":"text","part":{"id":"a","text":"all done"}}'; echo '{"type":"step_finish","part":{"type":"step-finish","reason":"stop","cost":0.25,"tokens":{"input":1,"output":2,"reasoning":1,"cache":{"read":3,"write":4}}}}'"#;
+    let err = opencode(script(dir.path(), "opencode4", spent).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    let AgentError::NoAnswer { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        spent,
+        Spent {
+            usage: Some(Usage {
+                input: 1,
+                output: 3,
+                cache_read: 3,
+                cache_write: 4
+            }),
+            cost_usd: Some(0.25)
+        }
     );
 }
 

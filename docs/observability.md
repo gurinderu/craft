@@ -394,8 +394,9 @@ having no task. Unknown is `null` (or absent), never `0`.
   messages are summed; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
   its child session's own totals in its reply line (`tokens {input, output, cache_read,
   cache_write}` and `cost_usd`, reasoning counted as output, every step and compaction counted; a
-  task retried after a child that broke reports none). `codex exec`, the 1.x plugin, an older plugin and a failed process report
-  none, so their `tokens` is `null`. The Claude Code
+  task retried after a child that broke reports none). A process that gave no answer keeps the
+  spend its host said (`got` `unanswered`). `codex exec`, the 1.x plugin, an older plugin and a
+  process that failed otherwise report none, so their `tokens` is `null`. The Claude Code
   Workflow driver writes no attempt: its per-task spend never reaches the binary (`craft runs
   enrich-cost` folds only the run's total).
 - `settled` — one task as a submit took it out of the pending set, under every driver and for a
@@ -413,7 +414,8 @@ having no task. Unknown is `null` (or absent), never `0`.
 filters keep (through each record's `cliRun`) or of the run directories named: one row per task —
 its attempts' tokens summed only when every attempt reported one —, or per lens, host and model the
 task count, `n` (the tasks whose tokens are known), the median tokens and lines, the tokens per
-thousand changed lines over the tasks with both known, and the findings raised and confirmed.
+thousand changed lines over the tasks with both known, and the findings raised and confirmed. A
+sum past what a count holds, or a price past a finite number, is unknown, never a wrapped number.
 
 ## Does a re-review get cheaper? — the round-pair measurement
 

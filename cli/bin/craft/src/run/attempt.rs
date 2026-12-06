@@ -1,9 +1,10 @@
 //! Each process a round ran, as the run's task ledger keeps it (`craft_step::ledger`; realm
 //! @nick/craft, nodes #892, #904): its task, the host and the model asked for, the models the
 //! host said answered, and the tokens and price the host said it spent — none said is unknown,
-//! never zero. A failed process said no spend this driver can read, so its tokens are unknown too.
+//! never zero. A process that gave no answer keeps what its host said it spent, since it spent
+//! it; any other failure said no spend this driver can read, so its tokens are unknown.
 
-use craft_agent::AgentReply;
+use craft_agent::{AgentError, AgentReply, Spent};
 use craft_step::ledger::{Attempt, Line, Tokens, now_ms};
 
 use super::HostKind;
@@ -36,12 +37,44 @@ fn got(outcome: &Outcome) -> Option<&'static str> {
     })
 }
 
+/// What a process said of itself: the models its host said answered and what it spent.
+#[derive(Debug, Default)]
+pub(crate) struct Said {
+    models: Vec<String>,
+    spent: Spent,
+}
+
+impl Said {
+    /// From its reply, or from a failure that kept its spend: no answer, whose spend the host
+    /// still said.
+    pub(crate) fn of(reply: &Result<AgentReply, AgentError>) -> Self {
+        match reply {
+            Ok(r) => Self {
+                models: r
+                    .identity
+                    .as_ref()
+                    .map(|i| i.models.clone())
+                    .unwrap_or_default(),
+                spent: Spent {
+                    usage: r.usage,
+                    cost_usd: r.cost_usd,
+                },
+            },
+            Err(AgentError::NoAnswer { spent, .. }) => Self {
+                models: Vec::new(),
+                spent: *spent,
+            },
+            Err(_) => Self::default(),
+        }
+    }
+}
+
 /// The `attempt` line of `task`'s process, run on `model` (`None`, the host's default) by `host`,
-/// its reply `said` when it gave one.
+/// what it `said` of itself.
 pub(crate) fn attempt(
     task: &Task,
     (host, model): (&Host, Option<&str>),
-    said: Option<&AgentReply>,
+    said: &Said,
     outcome: &Outcome,
 ) -> Option<Line> {
     let got = got(outcome)?;
@@ -51,18 +84,15 @@ pub(crate) fn attempt(
         backend: backend(host).to_owned(),
         tier: task.model.clone(),
         model: model.map(str::to_owned),
-        models: said
-            .and_then(|r| r.identity.as_ref())
-            .map(|i| i.models.clone())
-            .unwrap_or_default(),
-        tokens: said.and_then(|r| r.usage).map(|u| Tokens {
+        models: said.models.clone(),
+        tokens: said.spent.usage.map(|u| Tokens {
             input: u.input,
             output: u.output,
             cache_read: u.cache_read,
             cache_write: u.cache_write,
             total: u.total(),
         }),
-        cost_usd: said.and_then(|r| r.cost_usd),
+        cost_usd: said.spent.cost_usd,
         got: got.to_owned(),
         at_ms: now_ms(),
     }))

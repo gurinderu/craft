@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, subprocess};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
 
 /// The tools a task needs: reading the change and its files, git through bash. No write or edit
 /// tool. Bash is not contained: pi has no sandbox.
@@ -112,10 +112,11 @@ impl AgentBackend for Pi {
             return Err(quit(said.clone()));
         }
         let (text, identity) = stream::read(&stdout);
-        let Some(answer) = answer::answer_of(&text) else {
-            return Err(subprocess::no_answer(&output));
-        };
+        // What its assistant messages spent, kept whether or not they answered.
         let (usage, cost_usd) = stream::spend(&stdout);
+        let Some(answer) = answer::answer_of(&text) else {
+            return Err(subprocess::no_answer(&output, Spent { usage, cost_usd }));
+        };
         Ok(AgentReply {
             structured: Some(Value::Object(answer)),
             text: Some(text),

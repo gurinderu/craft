@@ -102,6 +102,7 @@ fn a_dead_agent_wrote_only_its_own_words() {
     let no_answer = |stderr: &str| AgentError::NoAnswer {
         stderr: stderr.into(),
         stdout: "Here is my review in prose.".into(),
+        spent: craft_agent::Spent::default(),
     };
     assert_eq!(wrote(no_answer("")), None);
     assert_eq!(

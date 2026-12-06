@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::pi::answer::answer_of;
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, subprocess};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
 
 /// Runs agents through `opencode run`.
 #[derive(Debug, Clone)]
@@ -101,7 +101,14 @@ impl AgentBackend for OpenCode {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             let stdout = read.text.trim().to_owned();
             return Err(if read.denials.is_empty() {
-                AgentError::NoAnswer { stderr, stdout }
+                AgentError::NoAnswer {
+                    stderr,
+                    stdout,
+                    spent: Spent {
+                        usage: read.usage,
+                        cost_usd: read.cost_usd,
+                    },
+                }
             } else {
                 AgentError::Denied {
                     denials: read.denials,

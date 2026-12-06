@@ -21,7 +21,7 @@ use std::future::Future;
 use std::path::PathBuf;
 
 pub use process_group::{settle_stops, stops_pending};
-pub use reply::{AgentReply, Identity, Usage};
+pub use reply::{AgentReply, Identity, Spent, Usage};
 
 /// One agent to run.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,9 +82,14 @@ pub enum AgentError {
         /// event at all (no turn ran). Empty for another, and where it printed none.
         errors: Vec<String>,
     },
-    /// A host CLI that exited cleanly with no answer to read.
+    /// A host CLI that exited cleanly with no answer to read; `spent`, what its host still said it
+    /// spent.
     #[error("gave no answer")]
-    NoAnswer { stderr: String, stdout: String },
+    NoAnswer {
+        stderr: String,
+        stdout: String,
+        spent: Spent,
+    },
     /// A host CLI that exited cleanly with no answer after the host refused tool uses its agent
     /// made (`denials`); `looked`, another of its tool uses went through; `cwd`, the directory its
     /// tool uses ran in, against which a relative target is read. Whether it could not look — asked

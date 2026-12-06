@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use craft_agent::{AgentReply, Identity, Usage};
+use craft_agent::{AgentError, AgentReply, Identity, Spent, Usage};
 use craft_step::ledger::{Attempt, Line, Tokens};
 
-use super::{Host, Outcome, Task, attempt};
+use super::{Host, Outcome, Said, Task, attempt};
 use crate::run::HostKind;
 use crate::run::delegate::Delegate;
 use crate::run::models::thinking_table;
@@ -69,7 +69,7 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
     let a = of(attempt(
         &task(),
         (&pi, Some("p/m")),
-        Some(&said),
+        &Said::of(&Ok(said)),
         &Outcome::Answered,
     ));
     assert_eq!(
@@ -94,7 +94,7 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
     let a = of(attempt(
         &task(),
         (&codex, None),
-        Some(&silent),
+        &Said::of(&Ok(silent)),
         &Outcome::Answered,
     ));
     assert_eq!(
@@ -106,15 +106,56 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
         said: None,
         wrote: None,
     };
-    let a = of(attempt(&task(), (&pi, None), None, &failed));
+    let a = of(attempt(&task(), (&pi, None), &Said::default(), &failed));
     assert_eq!((a.tokens, a.got.as_str()), (None, "unanswered"));
+}
+
+/// A process that gave no answer still spent what its host said: it is kept on its attempt; any
+/// other failure said no spend this driver reads.
+#[test]
+fn a_spend_said_beside_no_answer_is_kept_and_another_failure_says_none() {
+    let pi = host(HostKind::Pi);
+    let usage = Usage {
+        input: 1,
+        output: 2,
+        cache_read: 3,
+        cache_write: 4,
+    };
+    let unanswered = Outcome::Unanswered {
+        why: "x".into(),
+        said: None,
+        wrote: None,
+    };
+    let none = Err(AgentError::NoAnswer {
+        stderr: String::new(),
+        stdout: "no answer block".into(),
+        spent: Spent {
+            usage: Some(usage),
+            cost_usd: Some(0.5),
+        },
+    });
+    let a = of(attempt(&task(), (&pi, None), &Said::of(&none), &unanswered));
+    assert_eq!(
+        (a.tokens.map(|t| t.total), a.cost_usd, a.got.as_str()),
+        (Some(10), Some(0.5), "unanswered")
+    );
+    let failed = Err(AgentError::Failed {
+        subtype: "x".into(),
+    });
+    let a = of(attempt(
+        &task(),
+        (&pi, None),
+        &Said::of(&failed),
+        &unanswered,
+    ));
+    assert_eq!((a.tokens, a.cost_usd), (None, None));
 }
 
 #[test]
 fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
     let pi = host(HostKind::Pi);
     assert_eq!(
-        attempt(&task(), (&pi, None), None, &Outcome::NotStarted),
+        attempt(&task(), (&pi, None), &Said::default(), &Outcome::NotStarted),
         None
     );
     let mut delegated = host(HostKind::OpenCode);
@@ -122,7 +163,7 @@ fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
     let a = of(attempt(
         &task(),
         (&delegated, None),
-        None,
+        &Said::default(),
         &Outcome::Abandoned,
     ));
     assert_eq!(
@@ -130,6 +171,11 @@ fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
         ("opencode-delegated", "abandoned")
     );
     let own = host(HostKind::OpenCode);
-    let a = of(attempt(&task(), (&own, None), None, &Outcome::Abandoned));
+    let a = of(attempt(
+        &task(),
+        (&own, None),
+        &Said::default(),
+        &Outcome::Abandoned,
+    ));
     assert_eq!(a.backend, "opencode");
 }

@@ -31,6 +31,7 @@ fn no_answer(stderr: &str, stdout: &str) -> Result<AgentReply, AgentError> {
     Err(AgentError::NoAnswer {
         stderr: stderr.into(),
         stdout: stdout.into(),
+        spent: craft_agent::Spent::default(),
     })
 }
 

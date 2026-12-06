@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, subprocess};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
 
 /// Runs agents through `codex exec`.
 #[derive(Debug, Clone)]
@@ -117,7 +117,8 @@ impl Codex {
         if scratch.answer().exists() {
             Ok(())
         } else {
-            Err(subprocess::no_answer(&output))
+            // Codex says no spend (`reply_of`): unknown.
+            Err(subprocess::no_answer(&output, Spent::default()))
         }
     }
 }
