@@ -173,6 +173,24 @@ All three views accept `--store`, `--project`, `--active` or `--history`, and
 `--limit` / `--offset` for history (100 runs per page by default). Live runs are
 never removed by the history limit. The store defaults to `~/.craft/runs`.
 
+### What each task cost
+
+```sh
+craft runs tasks --project my-repo
+craft runs tasks --by-lens --since 2026-12-01
+craft runs tasks --run ~/.craft/runs/cli/<run> --json
+```
+
+`craft runs tasks` prints one row per task of the runs the filters keep: its lens
+and round, the host and model, the changed files and lines it was given, the
+tokens the host reported, how it ended (answered, retried, died or abandoned), the
+findings it raised and how many were confirmed. `--by-lens` sums them per lens,
+host and model: the task count, the median tokens and lines, and the tokens per
+thousand changed lines. A spend the host did not report shows as `?` (`null` in
+`--json`), never 0: opencode and pi report it, Codex and a task delegated to the
+OpenCode plugin do not yet, and under Claude Code the per-task spend is not
+reported to the binary. Runs from before this release have no per-task data.
+
 Live snapshots cover native `review run`, `triage run` and `audit run` on Codex,
 pi and OpenCode, including the OpenCode plugin's delegated children. Claude Code's
 Workflow-driven runs appear through their finished records; they do not publish

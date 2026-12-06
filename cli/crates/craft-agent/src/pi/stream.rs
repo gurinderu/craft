@@ -1,7 +1,7 @@
 //! pi's JSON assistant messages, selected by `--mode json` (realm @nick/craft, nodes #825, #830).
 //! Each assistant `message_end` carries what that one request spent in `message.usage` —
 //! `input`, `output`, `cacheRead`, `cacheWrite` and its price in `cost.total` (pi 1.7.0, observed;
-//! realm @nick/craft, node #892); `turn_end` and `agent_end` repeat those messages and are not
+//! realm @nick/craft, node #904); `turn_end` and `agent_end` repeat those messages and are not
 //! counted again.
 use serde_json::Value;
 

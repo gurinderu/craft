@@ -134,7 +134,7 @@ fn reply_of(text: String, schema: Option<&Value>) -> AgentReply {
         structured,
         text: Some(text),
         // `codex exec` without `--json` prints no spend: unknown, never zero (realm @nick/craft,
-        // node #892).
+        // node #904).
         usage: None,
         cost_usd: None,
         denials: Vec::new(),

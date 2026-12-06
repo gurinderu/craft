@@ -1,7 +1,7 @@
 //! Each process a round ran, as the run's task ledger keeps it (`craft_step::ledger`; realm
-//! @nick/craft, node #892): its task, the host and the model asked for, the models the host said
-//! answered, and the tokens and price the host said it spent — none said is unknown, never zero.
-//! A failed process said no spend this driver can read, so its tokens are unknown too.
+//! @nick/craft, nodes #892, #904): its task, the host and the model asked for, the models the
+//! host said answered, and the tokens and price the host said it spent — none said is unknown,
+//! never zero. A failed process said no spend this driver can read, so its tokens are unknown too.
 
 use craft_agent::AgentReply;
 use craft_step::ledger::{Attempt, Line, Tokens, now_ms};

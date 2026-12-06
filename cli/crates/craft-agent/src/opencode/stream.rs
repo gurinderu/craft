@@ -1,7 +1,8 @@
 //! What `opencode run --format json` printed: one JSON event per line (observed on opencode 2.2.7
 //! and 1.19.5; realm @nick/craft, node #502). A step opens with `step_start`, carries its `text`
 //! parts (`part.text`, each part with an `id` of its own) and tool uses, and closes with
-//! `step_finish`, whose `part.tokens` and `part.cost` are what the step spent. A failure is an
+//! `step_finish`, whose `part.tokens` and `part.cost` are what the step spent (2.4.3, observed;
+//! node #904; none said, unknown). A failure is an
 //! `error` event on stdout, with a failed exit; its words are `error.message`, else the message
 //! under `error.data` (opencode 1.19.6), else `error.type`. A tool use the agent's permissions
 //! refuse is a `tool_use` event whose `part.state` has `status` `error`, its `error`
