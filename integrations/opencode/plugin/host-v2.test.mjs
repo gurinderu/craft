@@ -201,6 +201,20 @@ test("a failed loop's message carries the provider's status and its body's codes
   )
 })
 
+test("the idle entry 2.4.3 keeps for a provider's 402 is read whole", () => {
+  // As OpenCode 2.4.3 kept it in its session store for a stand-in provider answering deepseek's 402 body (observed;
+  // realm @nick/craft, node #639).
+  const idle = JSON.parse(
+    '{"time":{"created":1796568824640},"outcome":"failed","error":{"type":"provider.quota","message":"Insufficient Balance","status":402,"response":{"body":"{\\"error\\": {\\"message\\": \\"Insufficient Balance\\", \\"type\\": \\"insufficient_balance_error\\", \\"param\\": null, \\"code\\": \\"invalid_request_error\\"}}"}}}',
+  )
+  assert.throws(
+    () => finishedReply([{ type: 'user' }, { type: 'idle', ...idle }]),
+    (/** @type {unknown} */ e) =>
+      e instanceof ChildSessionFailed &&
+      e.message === 'the child session failed (provider.quota; status 402; insufficient_balance_error; invalid_request_error): Insufficient Balance',
+  )
+})
+
 test('a child whose loop failed rejects with that error, not a silent empty reply', async () => {
   const f = fakeCtx([
     [{ type: 'user' }],

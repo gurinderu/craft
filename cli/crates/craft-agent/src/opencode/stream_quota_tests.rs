@@ -109,3 +109,21 @@ fn a_usage_cap_is_marked_by_its_type_and_a_balance_cap_by_its_code() {
         assert!(!BALANCE_CODES.contains(&code), "{code}");
     }
 }
+
+/// A balance code is read from a body wrapped in a list, from its first item, and from a body whose
+/// error is at its top (realm @nick/craft, node #639).
+#[test]
+fn a_balance_code_is_read_from_a_listed_body_and_from_one_at_its_top() {
+    let out = concat!(
+        r#"{"type":"error","error":{"type":"provider.quota","message":"m","status":429,"response":{"body":"[{\"error\":{\"type\":\"insufficient_quota\"}},{\"error\":{\"type\":\"usage_not_included\"}}]"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"type":"provider.quota","message":"m","status":429,"response":{"body":"{\"type\":\"usage_not_included\",\"message\":\"m\"}"}}}"#,
+    );
+    assert_eq!(
+        read(out).errors,
+        [
+            format!("m ({STATUS_429}; {QUOTA}; insufficient_quota)"),
+            format!("m ({STATUS_429}; {QUOTA}; usage_not_included)"),
+        ]
+    );
+}

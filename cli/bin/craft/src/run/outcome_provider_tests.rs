@@ -133,3 +133,26 @@ fn a_delegated_account_cap_takes_the_same_stop() {
     let credit = "the child session failed (provider.quota; status 429; CreditLimitExceeded): Credit limit exceeded";
     assert!(matches!(took(|| delegated(credit)), Took::Balance(_)));
 }
+
+/// The opencode plugin's own messages for a failed child (`integrations/opencode/plugin/
+/// child-failure-cases.json`, held to the plugin's output by its tests), each taking its stop.
+#[test]
+fn the_plugin_s_messages_take_the_stops_their_cases_name() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../integrations/opencode/plugin/child-failure-cases.json");
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let message = case["message"].as_str().unwrap().to_owned();
+        let got = took(|| delegated(&message));
+        let stop = case["stop"].as_str().unwrap();
+        let matched = match stop {
+            "paced" => got == Took::Paced,
+            "balance" => matches!(got, Took::Balance(_)),
+            "usage" => matches!(got, Took::UsageLimit(_)),
+            other => panic!("{other}"),
+        };
+        assert!(matched, "{message}: {got:?}, not {stop}");
+    }
+}

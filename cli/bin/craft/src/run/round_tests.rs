@@ -185,3 +185,29 @@ fn the_stop_s_log_line_names_its_cause() {
         assert!(lines.borrow().contains(&stop), "{:?}", lines.borrow());
     }
 }
+
+/// Only a task that gave no answer tells the binary the error its host reported: one that stopped
+/// the run or answered tells nothing (realm @nick/craft, node #639).
+#[test]
+fn only_a_task_left_unanswered_tells_its_host_s_error() {
+    let line = || Some("ERROR: unexpected status 401 Unauthorized: Missing bearer".to_owned());
+    for stopped in [
+        Outcome::Limit("the provider refused for its account's balance or quota: x".into()),
+        Outcome::Login("Codex is not logged in".into()),
+        Outcome::Gone("gone".into()),
+        Outcome::Answered,
+        Outcome::Abandoned,
+    ] {
+        assert_eq!(host_error("a", &stopped, line()), None, "{stopped:?}");
+    }
+    let unanswered = Outcome::Unanswered {
+        why: "x".into(),
+        said: None,
+        wrote: None,
+    };
+    assert_eq!(
+        host_error("a", &unanswered, line()).as_deref(),
+        Some("a=ERROR: unexpected status 401 Unauthorized: Missing bearer")
+    );
+    assert_eq!(host_error("a", &unanswered, None), None);
+}

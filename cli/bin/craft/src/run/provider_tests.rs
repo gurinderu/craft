@@ -397,3 +397,14 @@ fn a_command_s_error_line_on_codex_s_stderr_names_nothing() {
         assert_eq!(reported(&host(Codex), &e), None, "{e:?}");
     }
 }
+
+/// Of opencode's error events, the last is the one named (realm @nick/craft, node #639).
+#[test]
+fn opencode_s_last_error_event_is_the_one_named() {
+    let errors = ["first refusal".to_owned(), "upstream exploded".to_owned()];
+    let e = quit("", &errors.join("\n"), &errors);
+    assert_eq!(
+        reported(&host(OpenCode), &e).as_deref(),
+        Some("upstream exploded")
+    );
+}

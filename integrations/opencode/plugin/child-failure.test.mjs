@@ -27,3 +27,14 @@ test('nothing beside the type is said when the error carries nothing readable', 
   assert.equal(failureKind('x', { body: '{"error":{"code":"a) b","type":"x"}}' }), 'x')
   assert.equal(failureKind('x', { body: '{"error":{"code":"a;b"}}' }), 'x')
 })
+
+// The messages the binary's tests read from the same file and take the stop of
+// (`cli/bin/craft/src/run/outcome_provider_tests.rs`), so what the plugin says and what the binary reads are one.
+test('each case of child-failure-cases.json is the message a child failed so throws', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const { ChildSessionFailed } = await import('./host.ts')
+  /** @type {{ type: string, detail: string, side: { status: number, body: string }, message: string }[]} */
+  const cases = JSON.parse(await readFile(new URL('./child-failure-cases.json', import.meta.url), 'utf8'))
+  assert.equal(cases.length, 4)
+  for (const c of cases) assert.equal(new ChildSessionFailed(c.type, c.detail, c.side).message, c.message)
+})

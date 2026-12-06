@@ -172,9 +172,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
                 .err()
                 .and_then(|e| super::provider::reported(ctx.host, e));
             let outcome = outcome_of(task, reply, ctx.host);
-            if let (Outcome::Unanswered { .. }, Some(line)) = (&outcome, reported) {
-                host_errors.push(format!("{}={line}", task.id));
-            }
+            host_errors.extend(host_error(&task.id, &outcome, reported));
             outcomes.insert(i, outcome);
         }
     }
@@ -187,6 +185,14 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         (ctx.emit)(Event::UsageLimit { text: text.clone() });
     }
     r
+}
+
+/// The `<task id>=<line>` the binary is told of the error `reported` for task `id`, only when it
+/// gave no answer and is to be asked again: a task that stopped the run (the usage limit, a
+/// missing login) or answered names none (realm @nick/craft, node #639).
+fn host_error(id: &str, outcome: &Outcome, reported: Option<String>) -> Option<String> {
+    let line = reported?;
+    matches!(outcome, Outcome::Unanswered { .. }).then(|| format!("{id}={line}"))
 }
 
 /// The round's result from each task's outcome, the tasks never started left out; the tasks that
