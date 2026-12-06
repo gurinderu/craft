@@ -247,3 +247,29 @@ fn a_worker_whose_way_to_the_copies_others_may_write_makes_no_copy() {
     assert!(copy.is_none());
     assert_eq!(left(dir.path()), 0);
 }
+
+#[test]
+fn the_copies_under_a_way_that_is_refused_are_named_though_not_swept() {
+    let (top, dir, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
+    let left = dir.path().join("scratch/craft-mutants-1-unknown-unknown-0");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o757)).unwrap();
+    let (came, _) = worker::run(&dir.path().join("mutants"), &req, std::time::Instant::now());
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let Came::Broken { message } = came else {
+        panic!("{came:?}");
+    };
+    assert!(
+        message.contains("1 copies of a checkout") && message.contains("not swept"),
+        "{message}"
+    );
+    assert!(
+        left.exists(),
+        "nothing is removed under a way others may write"
+    );
+}

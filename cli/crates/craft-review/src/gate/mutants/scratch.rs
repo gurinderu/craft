@@ -59,6 +59,16 @@ pub(super) fn home_root(home: &Path) -> PathBuf {
     home.join(".craft").join("scratch").join("mutants")
 }
 
+/// How many copies stand under `root`, judged or not.
+pub(super) fn copies_in(root: &Path) -> usize {
+    std::fs::read_dir(root).map_or(0, |entries| {
+        entries
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(name::PREFIX))
+            .count()
+    })
+}
+
 /// What the report says of the copies a sweep under `root` left because no worker here can tell
 /// whether they are in use.
 pub(super) fn others_note(root: &Path, left: &[PathBuf]) -> String {
