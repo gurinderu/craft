@@ -1,0 +1,259 @@
+{
+  "cases": [
+    {
+      "kind": "review",
+      "name": "a review the binary finished",
+      "printed": {
+        "ending": "finished",
+        "run": "/tmp/run-r",
+        "step": {
+          "done": true,
+          "filing": {
+            "lost": [],
+            "record": "filed"
+          },
+          "findings": [],
+          "line": "Block — 1 High",
+          "report": "/tmp/run-r/report.md",
+          "run": "/tmp/run-r",
+          "verdict": "Block"
+        }
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review whose refile failed",
+      "printed": {
+        "ending": "finished",
+        "run": "/tmp/run-r",
+        "step": {
+          "done": true,
+          "filing": {
+            "lost": [
+              "the record's refiling — the store is down"
+            ],
+            "record": "failed"
+          },
+          "findings": [],
+          "line": "Block — 1 High",
+          "report": "/tmp/run-r/report.md",
+          "run": "/tmp/run-r",
+          "verdict": "Block"
+        }
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review read in brief",
+      "printed": {
+        "brief": {
+          "brief": true,
+          "done": true,
+          "filing": {
+            "kept": true,
+            "lost": [],
+            "pending": 0,
+            "record": "filed"
+          },
+          "line": "Block — 1 High",
+          "phase": "done",
+          "report": "/tmp/run-r/report.md",
+          "round": 1,
+          "run": "/tmp/run-r",
+          "stopped": false,
+          "verdict": "Block"
+        },
+        "ending": "unread",
+        "run": "/tmp/run-r"
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review read in brief whose writes did not all land",
+      "printed": {
+        "brief": {
+          "brief": true,
+          "done": true,
+          "filing": {
+            "kept": true,
+            "lost": [
+              "the run directory (the record itself landed) — disk full"
+            ],
+            "pending": 1,
+            "record": "filed"
+          },
+          "line": "Block — 1 High",
+          "phase": "done",
+          "report": "/tmp/run-r/report.md",
+          "round": 1,
+          "run": "/tmp/run-r",
+          "stopped": false,
+          "verdict": "Block"
+        },
+        "ending": "unread",
+        "run": "/tmp/run-r"
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review held stopped, read in brief",
+      "printed": {
+        "brief": {
+          "brief": true,
+          "done": false,
+          "filing": {
+            "kept": true,
+            "lost": [],
+            "pending": 0,
+            "record": "filed"
+          },
+          "phase": "lenses",
+          "round": 2,
+          "run": "/tmp/run-r",
+          "stop": {
+            "cause": "limit",
+            "text": "weekly"
+          },
+          "stopped": true
+        },
+        "ending": "unread",
+        "run": "/tmp/run-r"
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review held stopped whose writes did not all land, read in brief",
+      "printed": {
+        "brief": {
+          "brief": true,
+          "done": false,
+          "filing": {
+            "kept": true,
+            "lost": [
+              "the run directory (the record itself landed) — disk full"
+            ],
+            "pending": 1,
+            "record": "filed"
+          },
+          "phase": "lenses",
+          "round": 2,
+          "run": "/tmp/run-r",
+          "stop": {
+            "cause": "limit",
+            "text": "weekly"
+          },
+          "stopped": true
+        },
+        "ending": "unread",
+        "run": "/tmp/run-r"
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review finished with no step kept",
+      "printed": {
+        "ending": "unrecorded",
+        "report": "/tmp/run-r/report.md",
+        "run": "/tmp/run-r",
+        "verdict": "Block"
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review the binary did not finish",
+      "printed": {
+        "cause": "limit",
+        "ending": "stopped",
+        "filed": {
+          "filed": false,
+          "lost": [
+            "the run record — /tmp/run-r holds no run (no state.json): <the OS's error>"
+          ]
+        },
+        "gateCut": false,
+        "phase": "verify",
+        "run": "/tmp/run-r",
+        "standing": "round 2, phase verify"
+      }
+    },
+    {
+      "kind": "review",
+      "name": "a review whose status cannot be read",
+      "printed": {
+        "cause": "limit",
+        "ending": "unknown",
+        "failed": "status",
+        "failure": "reading the run state: gone",
+        "run": "/tmp/run-r"
+      }
+    },
+    {
+      "kind": "triage",
+      "name": "a triage the binary finished",
+      "printed": {
+        "ending": "finished",
+        "run": "/tmp/run-t",
+        "step": {
+          "done": true,
+          "filing": {
+            "record": "filed"
+          },
+          "planFile": "/tmp/run-t/plan.json",
+          "run": "/tmp/run-t"
+        }
+      }
+    },
+    {
+      "kind": "triage",
+      "name": "a triage whose refile handed out work",
+      "printed": {
+        "ending": "unrecorded",
+        "report": "/tmp/run-t/plan.json",
+        "run": "/tmp/run-t",
+        "verdict": "",
+        "why": "filing the finished run's record again handed out new work instead, so the run is not finished"
+      }
+    },
+    {
+      "kind": "triage",
+      "name": "a triage whose start a stop cut during its gate",
+      "printed": {
+        "cause": "step",
+        "ending": "stopped",
+        "filed": {
+          "filed": false,
+          "lost": [
+            "the run record — /tmp/run-t holds no run (no state.json): <the OS's error>"
+          ]
+        },
+        "gateCut": true,
+        "phase": "validate",
+        "run": "/tmp/run-t",
+        "standing": ""
+      }
+    },
+    {
+      "kind": "triage",
+      "name": "a triage whose status cannot be read",
+      "printed": {
+        "cause": "harness",
+        "ending": "unknown",
+        "failed": "status",
+        "failure": "reading the run state: gone",
+        "run": "/tmp/run-t"
+      }
+    },
+    {
+      "exit": 75,
+      "kind": "triage",
+      "name": "a triage whose run another process holds past the wait",
+      "printed": {
+        "busy": {
+          "run": "/tmp/run-t",
+          "why": "taking the run's lock in /tmp/run-t: writing /tmp/run-t/host-observed.lock: another step held it for over 45s"
+        }
+      }
+    }
+  ],
+  "note": "One example of each ending `craft <kind> recover` prints, as it prints it (cli/bin/craft/src/recover.rs), its run named /tmp/run-r or /tmp/run-t and an operating system's error said alike; a case with an `exit` prints no ending but the busy line a step prints, exiting so (another process held the run's lock past the wait). Written by `CRAFT_UPDATE_PARITY=1 cargo test -p craft recover::tests::parity`; read by integrations/shared/cli-step-recover.test.mjs."
+}

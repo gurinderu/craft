@@ -1,13 +1,12 @@
 // The answer a review run returns (integrations/shared/cli-review-steps.mjs): a `## Verdict` heading whose first line is the
-// verdict, in the form every reader of a review report parses (integrations/shared/rust-audit-verdict.mjs, verdictLine), then where the
+// verdict, then where the
 // report is. The line is the binary's own (the finished step's `line`, the report's verdict line, which says why when
 // nothing or not everything was reviewed), marked with the glyph review's verdicts open with; with `comment`, what
 // landed on the PR and how many findings wait for the reviewer — the caller asked for comments, so whether they landed
 // is part of the answer. Then a `## Findings` list built from the binary's JSON (integrations/shared/cli-review-findings.mjs), so a
-// parent reading the answer (rust-audit's reviewResult, integrations/shared/rust-audit-verdict.mjs) has each finding the report
+// reader of the answer (the hosts' review summary, integrations/shared/craft-run-answer.mjs) has each finding the report
 // lists — and the count of those it holds apart — without any model copying the report; and a
-// run the binary held on the usage limit says `stopped: usage limit reached (<text>)`, the words a parent reads the
-// stop by (limitInReport, integrations/shared/limit-report.mjs).
+// run the binary held on the usage limit says `stopped: usage limit reached (<text>)`.
 import { findingsList, oneLine } from './cli-review-findings.mjs'
 
 /** @typedef {import('./cli-review-record.mjs').Finding} Finding */
@@ -79,7 +78,7 @@ export function finishedAnswer(step, driver) {
   const line = step.line || step.verdict
   const verdict = block(line, [`The report is ${step.report} — read that file for the findings (run ${step.run}).`, ...endedParts(step, line, driver)])
   // The report's memory part, verbatim and before the findings list, so a parent lifts what memory set aside and the
-  // nested memory line as it lifts a review's (integrations/shared/prior-decision-report.mjs; realm @nick/craft, node #196).
+  // nested memory line as it lifts a review's (realm @nick/craft, node #196).
   const memory = (step.memorySections ?? '').trim()
   return `${verdict}\n\n${memory ? `${memory}\n\n` : ''}${findingsList(step.findings ?? [], step.unverifiedLow ?? null)}`
 }
@@ -88,9 +87,8 @@ export function finishedAnswer(step, driver) {
 const sentence = text => (text ? [`${text}.`] : [])
 
 /**
- * The Degraded line, then each of the binary's notes verbatim, one bullet each: a parent reads them as its nested
- * review's agents that ran on the default type (rust-audit, integrations/shared/rust-audit-verdict.mjs, cliDegraded; realm @nick/craft,
- * node #153).
+ * The Degraded line, then each of the binary's notes verbatim, one bullet each: the agents of the
+ * review that ran on the default type (realm @nick/craft, node #153).
  * @param {string[]} notes @returns {string}
  */
 const degradedBlock = notes => [DEGRADED_LINE, ...notes.map(n => `- ${oneLine(n)}`)].join('\n')

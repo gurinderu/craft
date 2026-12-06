@@ -31,6 +31,32 @@ Pick your host. The `craft` binary the review runs is downloaded on first use in
 `curl` or `wget`); `~/.craft/current` links to the newest one run here, for running `craft` by hand (not on Windows). What
 else a host needs is said under it.
 
+Run by hand, `craft review|triage|audit run` has no plugin above the binary to read craft's agents and skills from. It
+takes Claude Code's installed copy of its own version when there is one; otherwise name the plugin with
+`--craft-root <dir>` (an installed plugin's directory or a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses
+the root its run saved unless named another; one no longer there is passed over for the one found as above, and
+the run notes it. Every run says on stderr which root it uses. The line a run prints to continue it — in its answer and its
+report (an audit's `finished.json` too) — names the command that last ran it, with the flags that shaped how its tasks ran
+(`--models`, `--thinking`, `--host-bin`, `--concurrency`), so it works copied as it is.
+
+`--concurrency` is a ceiling, not a promise. When the provider refuses a task for its request rate (a 429, "too many
+requests", a rate limit), the run holds that model's next task back — a backoff from one second to a minute, or as
+long as the provider asked when that is longer, up to two minutes, with some jitter — and every refusal does so, a
+longer hold already set kept. In each round a task is asked again after a refusal without spending an attempt; three
+such refusals per task are free, and a refusal of a task already in flight when the model last slowed uses none of
+them. A refusal within those three that is not one already in flight when the model last slowed also halves the tasks
+the run keeps in flight for that model, never below one. Past those three, a task the provider still refuses only
+holds its model back and fails as any other does. Tasks already running are left to finish. After a run of tasks the
+provider accepts, it adds one back, never above `--concurrency`. Each change is one progress line (`⏬`, `⏳`, `⏫`),
+with the hold in force. The width reached is kept in the run, so a continuation starts there. At one task at a time,
+the refusals within free asks that are not ones already in flight when the model last slowed count toward stopping the
+run: eight in a row, or ten minutes of the holds they waited, stop it INCOMPLETE with that cause, to continue later;
+the counts are each model's and each round's own, and any task of that model the provider takes ends them. So a task
+the provider refuses for itself — alone or among tasks it takes — fails as a task and never stops the run; three or
+more tasks of one model refused for everything in a round stop it, while tasks of different models are counted apart,
+so fewer per model fail as tasks; two of one model refused for everything stop it only if the holds they waited reach
+ten minutes (long provider hints), and else fail as tasks. An account's usage limit still stops the run at once.
+
 ### Claude Code
 
 ```
@@ -44,7 +70,7 @@ OpenCode 2.x:
 
 <!-- x-release-please-start-version -->
 ```bash
-opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.62.0
+opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.63.0
 ```
 <!-- x-release-please-end -->
 
@@ -55,7 +81,7 @@ model strategy and what differs from Claude Code: [integrations/opencode/README.
 
 <!-- x-release-please-start-version -->
 ```
-codex plugin marketplace add gurinderu/craft --ref v0.62.0
+codex plugin marketplace add gurinderu/craft --ref v0.63.0
 codex plugin add craft@craft
 ```
 <!-- x-release-please-end -->
@@ -67,7 +93,7 @@ To move to a new release, remove the marketplace first — Codex refuses to add 
 <!-- x-release-please-start-version -->
 ```
 codex plugin marketplace remove craft
-codex plugin marketplace add gurinderu/craft --ref v0.62.0
+codex plugin marketplace add gurinderu/craft --ref v0.63.0
 codex plugin add craft@craft
 ```
 <!-- x-release-please-end -->
@@ -79,7 +105,7 @@ Why the tag is pinned, and the sandbox fix for Ubuntu 24.04:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.62.0
+pi install git:github.com/gurinderu/craft@v0.63.0
 ```
 <!-- x-release-please-end -->
 
@@ -117,12 +143,11 @@ and a draft issue about craft itself, sent only if you choose.
 
 | | Claude Code | OpenCode | Codex | pi |
 |---|---|---|---|---|
-| Skills | all | all but `develop` and `codex-review` | all | `craft-review` only |
+| Skills | all | all but `codex-review`, `codex-triage`, `codex-audit` | all | `craft` and `craft-review` only |
+| Entry skill `craft` — where each kind of review work goes | Claude Code's routes | OpenCode's routes | Codex's routes | pi's routes |
 | Diff review | yes | yes | yes — new, not yet observed in a real session | yes — observed from a checkout, not yet as an installed package |
-| `triage-findings` workflow | yes | yes (`/triage-findings`, the binary's) — new, not yet observed in a real session | no | no |
-| `rust-audit` workflow | yes | 1.x only; on 2.x it refuses to run | no | no |
-| `audit` workflow (the whole project) | yes — new, not yet observed in a real session | yes (`/audit`, the binary's) — new, not yet observed in a real session | no | no |
-| The `craft:develop` cycle up to a PR | yes | no | no | no |
+| `triage-findings` workflow | yes | yes (`/triage-findings`, the binary's) — new, not yet observed in a real session | yes (the `craft:codex-triage` skill, the binary's) — new, not yet observed in a real session | no |
+| `audit` workflow (the whole project) | yes — new, not yet observed in a real session | yes (`/audit`, the binary's) — new, not yet observed in a real session | yes (the `craft:codex-audit` skill, the binary's) — new, not yet observed in a real session | no |
 
 Linux and macOS. On Windows the binary is built for x86_64, but craft has not been run there.
 
@@ -167,7 +192,9 @@ craft triage run --backend codex --report review.md
 craft triage run --backend pi --pr 123 --cwd /path/to/repo
 ```
 
-Use `--backend opencode` for OpenCode. `--models` and `--concurrency` configure the host just as
+Use `--backend opencode` for OpenCode. On Codex `--pr` gathers nothing — each task is a `codex exec -s read-only`,
+which has no network — so fetch the PR's review threads into the `--report` file yourself, as the `craft:codex-triage`
+skill says. `--models` and `--concurrency` configure the host just as
 for `craft review run`; `--help` lists the other options. Progress goes to stderr; stdout names
 the plan file and summarizes the outcome. The calling session reads `plan.json` and handles the
 fixes and issues. The command itself gathers and checks findings, then writes the plan and its
@@ -176,9 +203,12 @@ points at another repository.
 
 Continue a stopped run with `craft triage run --backend codex --run /path/to/run`. A continuation
 keeps the recorded repository and sources; new `--report`, `--pr`, `--base`, `--pr-base`,
-`--prior-ledger` and `--prior-decisions` arguments are refused. An unfinished or stopped run exits
-nonzero. Host tool permissions stay the same as for review; unavailable project memory is
-reported as degraded. OpenCode's `/triage-findings` runs this command with `--delegate`, each task a
+`--prior-ledger`, `--prior-decisions`, `--no-recall` and `--recall-degraded` arguments are refused.
+An unfinished or stopped run exits nonzero. Host tool permissions stay the same as for review;
+unavailable project memory is reported as degraded. When the host's agents cannot reach the
+project's memory store (an MCP store), recall in the calling session and pass
+`--no-recall --prior-decisions <file>`: the run asks no recall of its own and applies only those
+records; add `--recall-degraded=<why>` if that recall failed or was cut short, and the plan says so. OpenCode's `/triage-findings` runs this command with `--delegate`, each task a
 child session of the calling session; installed-host behavior has not yet been observed.
 
 ### Audit with the binary
@@ -208,12 +238,18 @@ verified) and crate decomposition. Three of them are given what `codebase-memory
 project when it answers, indexed as the review indexes it. A dimension that did not run — a tool it needs
 missing, an answer naming no evidence, an agent that died — is named NOT RUN in the report and holds a
 clean verdict at Warning until a continuation runs it; `--no-dimensions` runs none and the report names
-them skipped. Progress goes to
+them skipped. A finding resting only on a broken form rule the repository writes down (file or
+function size, layout, naming, style) is at most Medium — no change brought it — so alone it never
+blocks; any other written rule is judged as the review judges it. A finding placed on a file under
+none of the `--path`s stays in the report, marked outside the requested scope with why, and is
+judged as one inside them: Medium and above verified, all counted in the verdict as usual. Progress goes to
 stderr; stdout gives the verdict, the path of `report.md` and the counts of files left unread,
 findings left unjudged and unverified Low and Info findings. The command writes the report and
 its run record; it posts nothing. It exits 0 only when the audit read every file and judged
 every finding at Medium or above, or ended Block on a red gate before any lens; an INCOMPLETE,
-stopped or unfinished audit exits nonzero, and a refused argument exits 2 before anything runs.
+stopped or unfinished audit exits nonzero, a refused argument exits 2 before anything runs, and a
+run another process holds exits 75, its step not run: run the same command again once it is
+done.
 
 Continue with `craft audit run --backend codex --run /path/to/run`: a stopped audit goes on, and
 a finished one reads what it left unread or unjudged. A continuation keeps the recorded repository
@@ -234,7 +270,9 @@ beside the lens rounds, for up to 10 minutes. A suite with side effects (a datab
 then too. The reviewer's profile turns this off or bounds it: ask the `craft:review-init` skill to turn the mutants
 off or give them a budget, and it writes the `[mutants]` section of `~/.craft/projects/<id>/review.toml` while
 keeping the rest. Do not run `craft init --write --mutants off` alone: a write rebuilds the whole profile from the
-flags it is given, so it would drop your integration points, CI map and lenses. For a branch you do not trust, pass `gate=false`
+flags it is given, so it would drop your integration points, CI map and lenses (an allowed list of lenses, the
+`[allowed]` section, is the one part a write keeps unless it names it; a craft binary older than the release that
+brought the list ignores it and chooses the lenses as without one). For a branch you do not trust, pass `gate=false`
 (`--no-gate` on the command line): it turns off both.
 
 On pi and OpenCode that is not enough. pi has no sandbox: a review task's shell runs with your permissions, so
@@ -246,13 +284,13 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
 ## What is inside
 
 - **The review** — `review`, the diff review; beside it `audit`, the audit of a whole project in any language — every
-  tracked file as it stands, not a diff —, `rust-audit`, a whole-crate audit before a release, and
-  `triage-findings`, which turns review findings and PR comments into one ordered fix plan.
+  tracked file as it stands, not a diff —, and `triage-findings`, which turns review findings and PR comments into one ordered fix plan.
 - **Skills** — Rust (testing, errors, ownership, concurrency, traits, performance, unsafe, architecture, security
   and the domains: web, CLI, fintech, cloud-native, embedded, ML), Nix (flakes, packaging, dev shells, NixOS), the
   review rubrics and rules, backward compatibility, controller races, project memory.
-- **Hooks** — in a repository that declares its own agent roles or review rules, craft tells the session how those
-  run with craft's tools; these are silent elsewhere and off with `CRAFT_ROLE_HOOK=0`. One more hook speaks in any
+- **Hooks** — in a repository that declares its own agent roles or review rules, craft tells the session to load its
+  entry skill, `craft`, for a review, review findings, PR comments or an audit, and gives a subagent the line for its
+  own brief; the rules themselves live in the skills. These are silent elsewhere and off with `CRAFT_ROLE_HOOK=0`. One more hook speaks in any
   repository and has no switch: after `gh pr create` in Claude Code it warns when the new PR has no finished full
   craft review. In a repository with roles or rules, a hook refuses — the command does not run — a command that
   replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) while the PR's head
@@ -260,9 +298,9 @@ PR's own OpenCode configuration and plugins, so its code runs even with `--no-ga
   OpenCode 1.x). Run the light re-review it names on a clean tree; or, when you have waived the re-review, repeat
   the command with `CRAFT_REREVIEW_WAIVED=1` in front of `gh`. It has the same switch as the role hooks:
   `CRAFT_ROLE_HOOK=0` turns it off for you, a `craft-role-hook: off` line in AGENTS.md or CLAUDE.md for the
-  repository. And in any repository where your reviews have piled up — 20 runs, the last 3 without a clean
-  verdict, or two weeks and 5 runs since the last retro — the session start offers `craft:retro`, at most once a
-  day; it never runs it for you, and `CRAFT_RETRO_HOOK=0` turns the offer off.
+  repository. And in any repository where a release's review has finished (a review of a release-please release
+  PR) or your reviews have piled up — 20 runs, the last 3 without a clean verdict, or two weeks and 5 runs since
+  the last retro — the session start offers `craft:retro`, at most once a day; it never runs it for you, and `CRAFT_RETRO_HOOK=0` turns the offer off.
 
 The full catalogue, what each hook says and when, how the workflows run and how the repository is laid out:
 [MAP.md](https://github.com/gurinderu/craft/blob/main/MAP.md). The run records the workflows write: [docs/observability.md](https://github.com/gurinderu/craft/blob/main/docs/observability.md). Working on

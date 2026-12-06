@@ -1,14 +1,30 @@
 // The audit engine's resumes and lost steps (integrations/shared/cli-step-driver.mjs over `craft audit`), scripted by
 // integrations/shared/audit-engine-script.mjs: run= resumes with `submit --resume`; a run stopped on the usage limit
-// says how to resume and is filed by no one here; a step that cannot be read is read back from the binary's status, in
-// the shape `craft audit status` prints, before anything is filed (realm @nick/craft, node #588).
+// says how to resume and is filed by no one here; a step that cannot be read is recovered by the binary (`craft audit
+// recover`), which decides how the run ended and files what that ending files, before the driver files anything (realm
+// @nick/craft, nodes #588, #731); its decisions are held by cli/bin/craft/src/recover/tests/.
 import { afterEach, beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { filedRecord, runEngine } from './engine-harness.mjs'
-import { LENS_LABEL, RESOLVED, command, done, endedStatus, goingStatus, lens, logged, pending, ran, writes } from './audit-engine-script.mjs'
+import { engineArgsOf, filedUnfinished, runEngine } from './engine-harness.mjs'
+import {
+  FILED,
+  LENS_LABEL,
+  RESOLVED,
+  command,
+  done,
+  endedStatus,
+  goingStatus,
+  heldStatus,
+  issued,
+  lens,
+  logged,
+  pending,
+  ran,
+  writes,
+} from './audit-engine-script.mjs'
 
 let RUN = ''
 beforeEach(() => {
@@ -18,7 +34,7 @@ afterEach(() => {
   rmSync(RUN, { recursive: true, force: true })
 })
 
-/** A run whose lens round answered and whose submit then printed `submit`, its status `status`. @param {unknown} submit @param {unknown} status @param {Record<string, unknown>} [more] */
+/** A run whose lens round answered and whose submit then printed `submit`, its recovery `status`. @param {unknown} submit @param {unknown} status @param {Record<string, unknown>} [more] */
 const lostAfterLens = (submit, status, more = {}) =>
   runEngine('audit', {
     args: {},
@@ -27,15 +43,16 @@ const lostAfterLens = (submit, status, more = {}) =>
       'step:start': pending(RUN, [lens(RUN)]),
       [LENS_LABEL]: writes({}),
       'step:submit:1': submit,
-      'step:status': status,
-      'log-run': { ok: true },
+      'step:recover': status,
+      'step:unfinished': FILED,
       ...more,
     },
   })
 
 test('run= resumes the run with the binary’s submit --resume, never a start', async () => {
   const run = await runEngine('audit', { args: { run: '/r/run-1', repo: '/work/repo' }, script: { 'step:resolve': RESOLVED, 'step:resume': done('/r/run-1') } })
-  assert.equal(command(run, 'step:resume'), "/b/craft audit submit --run '/r/run-1' --resume --craft-root '/p/craft'")
+  assert.equal(issued(run, 'step:resume'), "/b/craft audit submit --run '/r/run-1' --resume --craft-root '/p/craft'")
+  assert.deepEqual(engineArgsOf(run, 'step:resume'), { run: '/r/run-1', repo: '/work/repo' })
   assert.ok(!run.calls.some(c => c.label === 'step:start'))
   assert.match(run.report, /^## Audit\n\nVerdict: Warning/)
 })
@@ -51,7 +68,7 @@ for (const [name, args, script, tail] of /** @type {[string, Record<string, unkn
 ]))
   test(`a resume names the plugin root the prompts read the skills under, not the one its start froze — ${name}`, async () => {
     const run = await runEngine('audit', { args: { run: '/r/run-1', repo: '/work/repo', ...args }, script: { ...script, 'step:resume': done('/r/run-1') } })
-    assert.equal(command(run, 'step:resume'), `/b/craft audit submit --run '/r/run-1' --resume${tail}`)
+    assert.equal(issued(run, 'step:resume'), `/b/craft audit submit --run '/r/run-1' --resume${tail}`)
   })
 
 test('a run the binary stopped on the usage limit says how to resume it and is filed by no one here', async () => {
@@ -70,51 +87,52 @@ test('a run the binary stopped on the usage limit says how to resume it and is f
 })
 
 for (const missing of ['report', 'verdict'])
-  test(`a finished step that names no ${missing} is read back from the status`, async () => {
+  test(`a finished step that names no ${missing} is recovered by the binary`, async () => {
     const run = await lostAfterLens(done(RUN, { [missing]: undefined }), endedStatus(RUN))
-    assert.match(command(run, 'step:status'), /^\/b\/craft audit status --run /)
+    assert.match(command(run, 'step:recover'), /^\/b\/craft audit recover --run '[^']+' --output-tokens \d+ --craft-root '\/p\/craft'$/)
     assert.match(run.report, /^## Audit\n\nVerdict: Warning/)
     assert.deepEqual(logged(run), [])
   })
 
-test('a lost submit of a pass that left a finding unjudged reads INCOMPLETE from the status', async () => {
+test('a lost submit of a pass that left a finding unjudged reads INCOMPLETE from the recovery', async () => {
   const run = await lostAfterLens(null, endedStatus(RUN, { verdict: 'INCOMPLETE', unjudged: 2, resume: 'r' }))
   assert.ok(run.report.startsWith('## Audit\n\n⚠️ INCOMPLETE — verdict INCOMPLETE: '), run.report)
   assert.ok(run.report.includes('unjudged=2 finding(s)'), run.report)
   assert.deepEqual(logged(run), [])
 })
 
-test('a lost submit of a run still going stops it INCOMPLETE, filed under audit with the stop’s lines', async () => {
+test('a lost submit of a run still going stops it INCOMPLETE where the binary says, filed by the binary from its directory', async () => {
   const run = await lostAfterLens(null, goingStatus(RUN))
   assert.match(run.report, /^## Audit\n\n⚠️ INCOMPLETE — audit stopped \(the binary reports the lens phase\): /)
-  const record = filedRecord(run)
-  assert.deepEqual([record?.name, record?.verdict], ['audit', 'INCOMPLETE'])
-  assert.deepEqual(record?.notRun, ['the craft binary did not finish the run', 'stopped: a step of the binary was lost'])
+  assert.deepEqual(logged(run), [], 'the binary filed it')
+  // The tokens spent up to the recovery: its own service step is not yet counted.
+  assert.equal(command(run, 'step:recover'), `/b/craft audit recover --run '${RUN}' --output-tokens 5000 --craft-root '/p/craft'`)
 })
 
-test('a lost submit of a finished pass whose record did not land has it filed again', async () => {
-  const run = await lostAfterLens(null, endedStatus(RUN, { filing: { pass: 1, record: 'failed', file: '', lost: ['x'] } }), { 'step:refile': done(RUN) })
-  assert.equal(command(run, 'step:refile'), `/b/craft audit submit --run '${RUN}' --resume --craft-root '/p/craft'`)
-  assert.doesNotMatch(run.report, /Telemetry lost/)
+test('a lost submit whose recovery could not be read stops the run and has the binary file the lost step', async () => {
+  const run = await lostAfterLens(null, ran('cut'))
+  const filed = filedUnfinished(run)
+  assert.deepEqual([filed?.kind, filed?.['run'], filed?.['lost']], ['audit', RUN, 'step'])
+  assert.equal(command(run, 'step:unfinished'), `/b/craft audit unfinished --run '${RUN}' --lost 'step' --output-tokens 6000`)
 })
 
 test('a lost submit of a run the binary stopped on the limit ends stopped, filed by no one here', async () => {
-  const run = await lostAfterLens(null, goingStatus(RUN, { stopped: { cause: 'limit', text: 'weekly limit' } }))
+  const run = await lostAfterLens(null, heldStatus(RUN, 'weekly limit'))
   assert.match(run.report, /^## Audit\n\n⚠️ INCOMPLETE — stopped: usage limit reached \(weekly limit\)\. The run is in /)
   assert.deepEqual(logged(run), [])
 })
 
-test('a resumed run with no repository named that stops files no record, and says why', async () => {
-  const run = await runEngine('audit', { args: { run: '/r/run-1' }, script: { 'step:resolve': RESOLVED, 'step:resume': null, 'log-run': { ok: true } } })
+test('a resumed run with no repository named that stops is filed from its directory, which names its repository', async () => {
+  const run = await runEngine('audit', { args: { run: '/r/run-1' }, script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:unfinished': FILED } })
   assert.match(run.report, /^## Audit\n\n⚠️ INCOMPLETE — audit stopped: .+\. The run is in \/r\/run-1\./)
-  assert.ok(run.report.includes("No run record was filed: the resumed run's repository is unknown"), run.report)
-  assert.deepEqual(logged(run), [])
+  assert.equal(filedUnfinished(run)?.['run'], '/r/run-1')
+  assert.equal(logged(run).length, 1)
 })
 
 test('run= on an audit its start cut short during the gate says to start a new one, and offers no resume', async () => {
   const run = await runEngine('audit', {
     args: { run: RUN },
-    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:status': goingStatus(RUN, { gateCut: true, tasks: [] }), 'log-run': { ok: true } },
+    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:recover': goingStatus(RUN, { gateCut: true }), 'step:unfinished': FILED },
   })
   assert.ok(run.report.includes('its start was cut short while the mechanical gate ran, so no lens ran'), run.report)
   assert.ok(run.report.includes('Start a new audit: launch `craft:audit` again without run=.'), run.report)

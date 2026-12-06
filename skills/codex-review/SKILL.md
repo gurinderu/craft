@@ -27,14 +27,16 @@ Run it **once, in this session**, never in a subagent, and relay what it prints 
 names for the details. Do not review the diff yourself beside it.
 
 The review never submits a GitHub review verdict: no `gh pr review --approve` or
-`--request-changes`, no approving and no merging. Its verdict goes to the user only; findings
+`gh pr review --request-changes`, no approving and no merging. Its verdict goes to the user only; findings
 reach the PR only through craft's `--comment`, and only when the user asked for that.
 
 It exits 1 when the review's work was cut short (`INCOMPLETE`, `Warning (INCOMPLETE)`, …); that
 is still its answer, with its `## Verdict` block: relay it, and its `## What the agents said` section when there is one — the errors the
 review agents died on (a model the account does not support, for one, is fixed with `--models`). A run with nothing to review — `INCOMPLETE (empty diff)` or
 `INCOMPLETE (no language profile)` — exits 0. It exits 2 when it refused its arguments and ran
-nothing; the `## Verdict` block says why.
+nothing; the `## Verdict` block says why. It exits 75 when another process held the run, so its step
+did not run: its `## Verdict` block says so; run the same command again once that process is
+done.
 
 This route is new and not yet observed running in a real Codex session. If the command cannot
 run here, or fails without a `## Verdict` block, say so plainly and review the diff yourself
@@ -52,14 +54,27 @@ How to run it:
   need Codex's own sandbox to start. If that sandbox itself cannot start here (every command
   fails, `bwrap: …` errors), tell the user that and stop.
 - It prints `run=<directory>` on stderr as soon as the run starts. If the call is cut off or the
-  run stops on the usage limit, resume it with `--run <that directory>` alone (beside
-  `--backend codex`).
+  run stops on the usage limit, resume it with `--run <that directory>` (beside
+  `--backend codex`): a stopped run's answer prints that line as `craft review run --backend codex --run '<dir>' …`,
+  with the flags that shaped its tasks; run it as printed, `craft` replaced by `sh "<plugin root>/bin/craft"`.
+  A call your shell's timeout cut off prints no answer: take the directory from `run=` and add the
+  `--models` and `--concurrency` you started it with.
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
+
+Project memory: recall with `craft:memory` as usual (read its SKILL.md). If its memory backend is
+an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line in AGENTS.md or CLAUDE.md, or
+found by capability — the review's own agents (`codex exec`) cannot reach it: recall in this
+session for the diff's paths, write the records to a JSON file in the session's temporary
+directory (a list in the `priorDecisions` shape, `[]` when there are none) and add
+`--no-recall --prior-decisions <file>`; if that recall failed or was cut short, also add
+`'--recall-degraded=<why>'`, quoted as one word. If the backend is not MCP (harness memory, repo
+files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass
+no memory flags.
 
 Flags:
 - `--cwd <repository>` (default: the current directory), `--base <ref>` (default: the
   merge-base with origin's default branch), `--depth light|full`, `--path <directory>`.
-- Re-review of fix commits: `--base <the commit the review was made on> --fresh --delta --full-every 0 --depth light --extra-lenses off` (`--delta`: a clean re-review of fix commits reads Warning, never Approve — Approve comes only from a full review). `--delta` needs a base after the merge-base: with the merge-base or an older commit — or no `--base` and no earlier round of the branch — the binary refuses it before anything runs, since that round would review the whole branch.
+- Re-review of fix commits: `--base <the commit the review was made on> --fresh --delta --full-every 0 --depth light --extra-lenses off` (`--delta`: a clean re-review of fix commits reads Warning, never Approve — Approve comes only from a full review). `--delta` needs a base after the merge-base: with the merge-base or an older commit — or no `--base` and no earlier round of the branch — the binary refuses it before anything runs, since that round would review the whole branch. Run it as step 7 of `craft:addressing-findings` says: if `git rev-list --merges <that commit>..HEAD` lists a merge (trunk merged in since the review), say so and ask the human first.
 - `--strict`, `--no-gate`, `--optional all|<lens,...>`, `--pr <number>`, `--comment`
   (post the defects on the PR; doubtful findings stay in the report for the human),
   `--extra-lenses <agent,...>|off`, `--prior-decisions <file>` (a JSON list of the launcher's

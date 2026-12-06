@@ -2,8 +2,8 @@ import { isAgentTypeMissing } from './agent-fallback.mjs'
 
 // The soft path a dispatch on a non-default agent type takes when that type fails: the call re-run once on the
 // default type, and the type retired for the rest of the run when it cannot launch. One implementation for every
-// such dispatch: the engines' service steps (integrations/shared/service-agent.mjs, realm @nick/craft, node #397) and the CLI
-// driver's typed tasks (integrations/shared/cli-review-task.mjs, node #465).
+// such dispatch: the engines' service steps (integrations/shared/service-agent.mjs, realm @nick/craft, node #397). The CLI
+// driver's tasks run by the binary's plan instead (cli/crates/craft-step/src/claude/plan.rs, node #841).
 
 /** @typedef {{ agentType?: string | undefined, schema?: object | undefined, label?: string | undefined }} TypedOpts */
 
@@ -26,7 +26,7 @@ export function fitsSchema(got, schema) {
  * schema, only `agentType` dropped — like every other non-default type in the engines (integrations/shared/agent-fallback.mjs,
  * realm @nick/craft #113, #116): when the typed agent threw, returned nothing, or answered off its schema.
  * A throw alone is not a failed launch: agent({schema}) also throws when a launched agent ends without its
- * structured answer (integrations/shared/run-logging.mjs, realm @nick/craft #247), so it reruns that one call only. The type is
+ * structured answer (realm @nick/craft #247), so it reruns that one call only. The type is
  * retired for the rest of the run — every later call on it straight to the default type (`route` does the same
  * for a dispatch made outside `run`), logged once — when a throw reads as an unregistered type
  * (isAgentTypeMissing), or, as a backstop since the sandbox's wording for that is unobserved (#152), on a second

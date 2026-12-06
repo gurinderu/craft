@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { filedRecord, runEngine } from './engine-harness.mjs'
+import { askedRecover, binaryRefusal, engineArgsOf, filedUnfinished, runEngine, withPlan } from './engine-harness.mjs'
 import { VERSION } from './audit-engine-script.mjs'
 
 let RUN = ''
@@ -22,15 +22,16 @@ afterEach(() => {
 })
 
 /** A task as the binary prints it. @param {string} id @param {string} label @param {string} model @param {string} kind */
-const task = (id, label, model, kind) => ({
-  id,
-  label,
-  model,
-  kind,
-  promptFile: `${RUN}/tasks/${id}.md`,
-  schemaFile: `${RUN}/tasks/${id}.schema.json`,
-  answerFile: `${RUN}/answers/${id}.json`,
-})
+const task = (id, label, model, kind) =>
+  withPlan({
+    id,
+    label,
+    model,
+    kind,
+    promptFile: `${RUN}/tasks/${id}.md`,
+    schemaFile: `${RUN}/tasks/${id}.schema.json`,
+    answerFile: `${RUN}/answers/${id}.json`,
+  })
 /** A service agent's answer carrying `value` as stdout. @param {unknown} value @param {number} [exitCode] @param {string} [stderr] */
 const ran = (value, exitCode = 0, stderr = '') => ({ exitCode, stdout: typeof value === 'string' ? value : JSON.stringify(value), stderr })
 const RESOLVED = ran('root=/p/craft\nbin=/b/craft\n')
@@ -62,14 +63,36 @@ const command = (run, label) => {
   assert.ok(c, `no ${label}: ${run.calls.map(x => x.label).join(', ')}`)
   return /\n\n(.+)\n\nReturn \{exitCode/s.exec(c.prompt)?.[1] ?? ''
 }
-const logged = (/** @type {{ calls: { label: string }[] }} */ run) => run.calls.filter(c => /^log-run/.test(c.label))
+/** The command a service step was asked to run, the engine's arguments it hands the binary aside. @param {{ calls: { label: string, prompt: string }[] }} run @param {string} label */
+const issued = (run, label) =>
+  command(run, label)
+    .split('\n')[0]
+    ?.replace(/ --engine-args - <<'CRAFT_ENGINE_ARGS'$/, '') ?? ''
+const logged = (/** @type {{ calls: { label: string }[] }} */ run) => run.calls.filter(c => c.label === 'step:unfinished')
+/** What `craft triage unfinished` printed when its record landed. */
+const FILED = { exitCode: 0, stdout: JSON.stringify({ filed: true, file: '/store/r.json', lost: [] }), stderr: '' }
+
+/** `craft triage recover`'s printed ending (cli/bin/craft/src/recover.rs), whose decisions its own tests hold. @param {Record<string, unknown>} ending */
+const recovers = ending => ran({ run: RUN, ...ending })
+/** The run the binary ended, its step `done(more)` prints. @param {Record<string, unknown>} [more] */
+const ended = (more = {}) => recovers({ ending: 'finished', step: JSON.parse(done(more).stdout) })
+/** A run the binary did not end, standing at `phase` and filed by the binary as `filed` says. @param {string} phase @param {Record<string, unknown>} [more] */
+const standing = (phase, more = {}) =>
+  recovers({ ending: 'stopped', cause: 'step', standing: '', phase, gateCut: false, filed: { filed: true, lost: [] }, ...more })
 
 const GATHER = () => task('gather-report', 'gather:report', 'sonnet', 'gatherReport')
 const PLAN = () => task('plan', 'plan', 'opus', 'plan')
 
 test('a run gets the binary, starts with the engine’s arguments, runs each step’s tasks and names the plan file', async () => {
+  const args = {
+    report: '/r/report.md',
+    base: 'abc123',
+    prBase: 'def456',
+    repo: '/work/repo',
+    priorLedger: [{ stable_id: 'x', verdict: 'reject', reason: 'r' }],
+  }
   const run = await runEngine('triage-findings', {
-    args: { report: '/r/report.md', base: 'abc123', prBase: 'def456', repo: '/work/repo', priorLedger: [{ stable_id: 'x', verdict: 'reject', reason: 'r' }] },
+    args,
     script: {
       'step:resolve': RESOLVED,
       'step:start': pending([GATHER()]),
@@ -80,10 +103,8 @@ test('a run gets the binary, starts with the engine’s arguments, runs each ste
     },
   })
   // Whole, so a flag the shared driver hands other kinds (the audit's `--craft-root`) cannot reach the triage unseen.
-  assert.equal(
-    command(run, 'step:start'),
-    `/b/craft triage start --repo '/work/repo' --report '/r/report.md' --base 'abc123' --pr-base 'def456' --prior-ledger <(printf '%s' '[{"stable_id":"x","verdict":"reject","reason":"r"}]') --record '${VERSION}' --record-root '/p/craft'`,
-  )
+  assert.equal(issued(run, 'step:start'), `/b/craft triage start --record '${VERSION}' --record-root '/p/craft'`)
+  assert.deepEqual(engineArgsOf(run, 'step:start'), args, 'the arguments whole, for the binary to judge and take')
   assert.equal(command(run, 'step:submit:2'), `/b/craft triage submit --run '${RUN}'`)
   assert.equal(run.calls.find(c => c.label === 'plan')?.opts.model, 'opus', 'the task runs on the model the binary named')
   assert.match(run.report, new RegExp(`^## Triage\\n\\nThe plan is ${PLAN_FILE()} — read that file for the plan`))
@@ -98,12 +119,13 @@ for (const [name, args, script, root] of /** @type {[string, Record<string, unkn
 ]))
   test(`a local build ${name} starts with the record’s root and nothing else`, async () => {
     const run = await runEngine('triage-findings', { args: { report: '/r.md', craftBin: '/b/craft', ...args }, script: { ...script, 'step:start': done() } })
-    assert.equal(command(run, 'step:start'), `/b/craft triage start --report '/r.md' --record '${VERSION}' --record-root '${root}'`)
+    assert.equal(issued(run, 'step:start'), `/b/craft triage start --record '${VERSION}' --record-root '${root}'`)
   })
 
 test('run= resumes the run with the binary’s submit --resume, never a start', async () => {
   const run = await runEngine('triage-findings', { args: { run: '/r/run-1', repo: '/work/repo' }, script: { 'step:resolve': RESOLVED, 'step:resume': done() } })
-  assert.equal(command(run, 'step:resume'), "/b/craft triage submit --run '/r/run-1' --resume")
+  assert.equal(issued(run, 'step:resume'), "/b/craft triage submit --run '/r/run-1' --resume")
+  assert.deepEqual(engineArgsOf(run, 'step:resume'), { run: '/r/run-1', repo: '/work/repo' })
   assert.ok(!run.calls.some(c => c.label === 'step:start'))
   assert.match(run.report, /^## Triage\n\nThe plan is /)
 })
@@ -131,18 +153,17 @@ test('a plan that failed is said in the binary’s words', async () => {
   assert.match(run.report, /^## Triage\n\nTriage failed: the Plan-phase agent returned no result\.\n\nThe plan file .+plan\.json holds the same/)
 })
 
-test('a lost submit is read back from the status: a run the binary ended ends as it says', async () => {
-  const status = ran({ run: RUN, phase: 'done', done: true, tasks: [], planFile: PLAN_FILE(), recordFile: `${RUN}/record.json`, summary: 'S' })
+test('a lost submit is recovered by the binary: a run it ended ends as it says', async () => {
   const run = await runEngine('triage-findings', {
     args: { report: '/r.md' },
-    script: { 'step:resolve': RESOLVED, 'step:start': pending([PLAN()]), plan: writes({}), 'step:submit:1': null, 'step:status': status },
+    script: { 'step:resolve': RESOLVED, 'step:start': pending([PLAN()]), plan: writes({}), 'step:submit:1': null, 'step:recover': ended() },
   })
+  assert.match(command(run, 'step:recover'), new RegExp(`^/b/craft triage recover --run '${RUN}' --output-tokens \\d+$`))
   assert.match(run.report, /^## Triage\n\nThe plan is /)
   assert.deepEqual(logged(run), [])
 })
 
-test('a lost submit of a run still going stops it INCOMPLETE, filed with the stop’s lines', async () => {
-  const status = ran({ run: RUN, phase: 'validate', done: false, tasks: [] })
+test('a lost submit of a run still going stops it INCOMPLETE where the binary says, filed by the binary', async () => {
   const run = await runEngine('triage-findings', {
     args: { report: '/r.md' },
     script: {
@@ -150,24 +171,75 @@ test('a lost submit of a run still going stops it INCOMPLETE, filed with the sto
       'step:start': pending([PLAN()]),
       plan: writes({}),
       'step:submit:1': null,
-      'step:status': status,
-      'log-run': { ok: true },
+      'step:recover': standing('validate', { filed: { filed: false, lost: ['the run record — disk full'] } }),
+      'step:unfinished': FILED,
     },
   })
   assert.match(run.report, /^## Triage\n\n⚠️ INCOMPLETE — triage stopped \(the binary reports the validate phase\): /)
-  const record = filedRecord(run)
-  assert.equal(record?.verdict, 'INCOMPLETE')
-  assert.deepEqual(record?.notRun, ['the craft binary did not finish the run', 'stopped: a step of the binary was lost'])
+  assert.deepEqual(logged(run), [], 'the binary filed it')
+  assert.match(run.report, /Telemetry lost[\s\S]*the run record — disk full/, 'what its filing lost is said')
 })
 
-test('an argument the engine does not take is refused before any agent but the logger', async () => {
-  const run = await runEngine('triage-findings', { args: { report: '/r.md', depth: 'light' }, script: { 'log-run': { ok: true } } })
-  assert.deepEqual(
-    run.calls.map(c => c.label.replace(/:.*$/, '')),
-    ['log-run'],
+test("every refusal the binary printed of the engine's arguments is the answer, filed with the first one's class", async () => {
+  const unknown = 'triage-findings cannot honour `depth`: not an argument it takes (it takes …). Nothing ran — re-launch without it.'
+  const repo = 'repo="rel" refused: repo= must be an absolute path. Nothing ran — …'
+  const run = await runEngine('triage-findings', {
+    args: { report: '/r.md', depth: 'light', repo: 'rel' },
+    script: {
+      'step:resolve': RESOLVED,
+      'step:start': binaryRefusal([
+        [unknown, 'an argument the engine does not take was refused, nothing ran'],
+        [repo, '`repo` argument refused — not a path an agent can `cd` to, nothing ran'],
+      ]),
+      'step:unfinished': FILED,
+    },
+  })
+  assert.equal(run.report.split('\n\n')[0], `## Verdict\n⚠️ INCOMPLETE — ${unknown} ${repo}`)
+  assert.equal(filedUnfinished(run)?.['refused'], 'an argument the engine does not take was refused, nothing ran')
+  assert.ok(!run.calls.some(c => c.label.startsWith('gather')), 'no agent past the refusal')
+})
+
+test('arguments that did not reach the binary whole stop the start as a lost step, never filed as a refused argument', async () => {
+  const why =
+    "the engine's arguments did not reach the binary as one JSON object: they are not JSON (x). Nothing ran — their hand-off garbled them, not the caller: launch the run again."
+  const run = await runEngine('triage-findings', {
+    args: { report: '/r.md' },
+    script: {
+      'step:resolve': RESOLVED,
+      'step:start': binaryRefusal([[why, "the engine's arguments did not reach the binary whole, nothing ran"]]),
+      'step:unfinished': FILED,
+    },
+  })
+  assert.match(run.report, /INCOMPLETE — triage stopped: the command exited 2: craft: the engine's arguments did not reach the binary/)
+  const filed = filedUnfinished(run)
+  assert.equal(filed?.['refused'], undefined)
+  assert.equal(filed?.['lost'], 'start')
+})
+
+test('a command line clap refused at a start is a lost step, filed as one, never a refused argument', async () => {
+  const run = await runEngine('triage-findings', {
+    args: { report: '/r.md' },
+    script: { 'step:resolve': RESOLVED, 'step:start': ran('', 2, "error: unexpected argument '--engine-args' found\n"), 'step:unfinished': FILED },
+  })
+  assert.match(run.report, /INCOMPLETE — triage stopped: the craft binary is older than this engine: it does not know --engine-args/)
+  const filed = filedUnfinished(run)
+  assert.equal(filed?.['refused'], undefined)
+  assert.equal(filed?.['lost'], 'start')
+})
+
+test('a binary too old for --engine-args on a resume is a lost step: recovered, the mismatch named, the resume offered', async () => {
+  const clap = ran('', 2, "error: unexpected argument '--engine-args' found\n")
+  const run = await runEngine('triage-findings', {
+    args: { run: '/r/run-1' },
+    script: { 'step:resolve': RESOLVED, 'step:resume': clap, 'step:recover': clap, 'step:unfinished': FILED },
+  })
+  assert.ok(
+    run.calls.some(c => c.label === 'step:recover'),
+    'the lost step is recovered, not refused',
   )
-  assert.match(run.report, /^## Verdict\n⚠️ INCOMPLETE — triage-findings cannot honour `depth`/)
-  assert.equal(filedRecord(run)?.verdict, 'INCOMPLETE (argument refused)')
+  assert.match(run.report, /the craft binary is older than this engine: it does not know --engine-args/)
+  assert.ok(run.report.includes('craft:triage-findings run=/r/run-1'), run.report)
+  assert.equal(filedUnfinished(run)?.['refused'], undefined)
 })
 
 test('an argument the binary refuses at the start is filed as a refusal, in the binary’s words', async () => {
@@ -175,12 +247,15 @@ test('an argument the binary refuses at the start is filed as a refusal, in the 
     args: { base: 'x' },
     script: {
       'step:resolve': RESOLVED,
-      'step:start': ran('', 2, 'craft: a triage needs a source: a report file and/or a pull request'),
-      'log-run': { ok: true },
+      // As the binary prints a value only its run judges to a driver (cli/bin/craft/src/engine_args.rs, `judged`).
+      'step:start': binaryRefusal([
+        ['triage: a triage needs a source: a report file and/or a pull request. Nothing ran.', 'an argument value triage cannot use was refused, nothing ran'],
+      ]),
+      'step:unfinished': FILED,
     },
   })
   assert.match(run.report, /INCOMPLETE — triage: a triage needs a source: a report file and\/or a pull request\. Nothing ran\./)
-  assert.deepEqual(filedRecord(run)?.notRun, ['an argument value triage cannot use was refused, nothing ran'])
+  assert.equal(filedUnfinished(run)?.['refused'], 'an argument value triage cannot use was refused, nothing ran')
 })
 
 test('a write the binary could not land is said in the answer', async () => {
@@ -194,18 +269,20 @@ test('a write the binary could not land is said in the answer', async () => {
   assert.match(run.report, /Telemetry lost[\s\S]*the run record — the index lock stayed taken/)
 })
 
-test('a resumed run with no repository named that stops files no record, and says why', async () => {
+test('a resumed run with no repository named that stops is filed from its directory, which names its repository', async () => {
   const run = await runEngine('triage-findings', {
     args: { run: '/r/run-1' },
-    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'log-run': { ok: true } },
+    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:unfinished': FILED },
   })
   assert.match(run.report, /^## Triage\n\n⚠️ INCOMPLETE — triage stopped: .+\. The run is in \/r\/run-1\./)
-  assert.ok(run.report.includes("No run record was filed: the resumed run's repository is unknown"), run.report)
-  assert.deepEqual(logged(run), [])
+  assert.equal(filedUnfinished(run)?.['run'], '/r/run-1')
 })
 
 test('a lost submit of a run the binary stopped on the limit ends stopped, filed by no one here', async () => {
-  const status = ran({ run: RUN, phase: 'validate', done: false, tasks: [], stopped: { cause: 'limit', text: 'weekly limit' } })
+  const status = recovers({
+    ending: 'finished',
+    step: { run: RUN, phase: 'validate', done: false, tasks: [], stopped: { cause: 'limit', text: 'weekly limit' } },
+  })
   const run = await runEngine('triage-findings', {
     args: { report: '/r.md' },
     script: {
@@ -213,102 +290,79 @@ test('a lost submit of a run the binary stopped on the limit ends stopped, filed
       'step:start': pending([PLAN()]),
       plan: writes({}),
       'step:submit:1': null,
-      'step:status': status,
-      'log-run': { ok: true },
+      'step:recover': status,
+      'step:unfinished': FILED,
     },
   })
   assert.match(run.report, /^## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached \(weekly limit\)\. The run is in /)
   assert.deepEqual(logged(run), [], 'the binary files it when the resumed run finishes')
 })
 
-test('a lost submit of a finished run whose record did not land has it filed again, and ends as the re-file says', async () => {
-  const status = ran({
-    run: RUN,
-    phase: 'done',
-    done: true,
-    tasks: [],
-    planFile: PLAN_FILE(),
-    recordFile: `${RUN}/record.json`,
-    summary: 'S',
-    filing: { runDir: '', rejoin: false, lost: ['x'], record: 'failed' },
-  })
-  const run = await runEngine('triage-findings', {
-    args: { report: '/r.md' },
-    script: {
-      'step:resolve': RESOLVED,
-      'step:start': pending([PLAN()]),
-      plan: writes({}),
-      'step:submit:1': null,
-      'step:status': status,
-      'step:refile': done(),
-    },
-  })
-  assert.match(command(run, 'step:refile'), /triage submit --run '.+' --resume/)
-  assert.ok(!/Telemetry lost/.test(run.report), `the re-file landed: ${run.report}`)
-})
-
-test('a resumed run keys its record to the repository the binary names', async () => {
+test('a resumed run has its record filed from the run directory, which the binary keys to its repository', async () => {
   const run = await runEngine('triage-findings', {
     args: { run: '/r/run-1' },
     script: {
       'step:resolve': RESOLVED,
       'step:resume': ran({ run: '/r/run-1', done: false, repo: '/work/named', tasks: [PLAN()] }),
       'step:submit:1': null,
-      'step:status': null,
-      'log-run': { ok: true },
+      'step:recover': null,
+      'step:unfinished': FILED,
     },
   })
   assert.match(run.report, /INCOMPLETE/)
-  const write = run.calls.find(c => /^log-run/.test(c.label))
-  assert.ok(write && write.prompt.includes("cd '/work/named'"), String(write?.prompt).slice(0, 400))
+  const filed = filedUnfinished(run)
+  assert.deepEqual([filed?.['run'], filed?.['cwd'], filed?.['lost']], ['/r/run-1', undefined, 'step'], 'a recovery not read: the lost step filed')
 })
 
-for (const [key, value] of Object.entries({ pr: 7, report: '/r.md', base: 'HEAD', prBase: 'main', priorLedger: [], priorDecisions: [] })) {
-  test(`run= refuses ${key} before any service or task agent`, async () => {
-    const run = await runEngine('triage-findings', { args: { run: '/r/run', [key]: value }, script: { 'log-run': { ok: true } } })
-    assert.deepEqual(
-      run.calls.map(c => c.label.replace(/:.*$/, '')),
-      ['log-run'],
-    )
-    assert.match(run.report, /beside run=/)
-    assert.equal(filedRecord(run)?.verdict, 'INCOMPLETE (argument refused)')
+test('a resume the binary refuses beside its start options files the refusal apart from the run', async () => {
+  const why =
+    'triage-findings cannot honour `pr` beside run=: a resumed run keeps its start options. Drop them to resume it, or start a new run to change them. Nothing ran.'
+  const run = await runEngine('triage-findings', {
+    args: { run: '/r/run', pr: 7 },
+    script: {
+      'step:resolve': RESOLVED,
+      'step:resume': binaryRefusal([[why, 'start options beside run= were refused, nothing ran']]),
+      'step:unfinished': FILED,
+    },
   })
-}
+  assert.match(run.report, /beside run=/)
+  const filed = filedUnfinished(run)
+  assert.deepEqual([filed?.['refused'], filed?.['run']], ['start options beside run= were refused, nothing ran', undefined])
+  assert.ok(!run.calls.some(c => c.label === 'step:status'), 'a refused resume is no lost step')
+})
 
 for (const [name, reply] of Object.entries({
   'already done': ran('', 1, 'craft: the triage is done'),
   'lost completion': null,
   'unreadable completion': ran('cut JSON'),
 })) {
-  test(`resume ${name} reads status and returns the filed plan without a second record`, async () => {
+  test(`resume ${name} is recovered by the binary and returns the filed plan without a second record`, async () => {
     const run = await runEngine('triage-findings', {
       args: { run: RUN, repo: '/work/repo' },
-      script: { 'step:resolve': RESOLVED, 'step:resume': reply, 'step:status': done(), 'log-run': { ok: true } },
+      script: { 'step:resolve': RESOLVED, 'step:resume': reply, 'step:recover': ended(), 'step:unfinished': FILED },
     })
-    assert.match(command(run, 'step:status'), /triage status --run/)
+    assert.match(command(run, 'step:recover'), /triage recover --run/)
     assert.match(run.report, /^## Triage\n\nThe plan is /)
     assert.deepEqual(logged(run), [])
-    assert.ok(!run.calls.some(c => c.label === 'step:refile'), 'a filed record is not retried')
   })
 }
 
-test('a failed resume reads a limit-stopped status without driver filing', async () => {
+test('a failed resume ends on a stop the binary holds, without driver filing', async () => {
   const run = await runEngine('triage-findings', {
     args: { run: RUN, repo: '/work/repo' },
     script: {
       'step:resolve': RESOLVED,
       'step:resume': null,
-      'step:status': ran({ run: RUN, done: false, phase: 'validate', stopped: { cause: 'limit', text: 'weekly limit' } }),
-      'log-run': { ok: true },
+      'step:recover': recovers({ ending: 'finished', step: { run: RUN, done: false, phase: 'validate', stopped: { cause: 'limit', text: 'weekly limit' } } }),
+      'step:unfinished': FILED,
     },
   })
   assert.match(run.report, /stopped: usage limit reached \(weekly limit\)/)
   assert.deepEqual(logged(run), [])
-  assert.ok(!run.calls.some(c => c.label === 'step:refile'))
 })
 
 for (const resume of [false, true])
-  test(`a lost ${resume ? 'resume' : 'submit'} keeps a limit first seen while reading status`, async () => {
+  test(`a lost ${resume ? 'resume' : 'submit'} keeps a limit first seen while recovering`, async () => {
     const run = await runEngine('triage-findings', {
       args: resume ? { run: RUN, repo: '/work/repo' } : { report: '/r/report.md' },
       script: {
@@ -317,18 +371,19 @@ for (const resume of [false, true])
         plan: writes({ plan_markdown: 'BODY', summary: 'S', ledger: [] }),
         'step:submit:1': ran('cut JSON'),
         'step:resume': ran('cut JSON'),
-        'step:status': () => {
+        'step:recover': () => {
           throw new Error("You've hit your limit · resets 3am (Europe/Berlin)")
         },
-        'log-run': { ok: true },
+        'step:unfinished': FILED,
       },
     })
     assert.match(run.report, /stopped: usage limit reached \(You've hit your limit/)
     assert.ok(run.report.includes(`craft:triage-findings run=${RUN}`), run.report)
-    assert.deepEqual(filedRecord(run)?.notRun, ['the craft binary did not finish the run', 'stopped: the usage limit was reached'])
+    const filed = filedUnfinished(run)
+    assert.deepEqual([filed?.['lost'], filed?.['limit']], ['step', "You've hit your limit · resets 3am (Europe/Berlin)"])
   })
 
-test('a recovered triage plan takes precedence over the limit the driver saw', async () => {
+test('a recovered triage plan takes precedence over the limit the driver saw, which the binary is told', async () => {
   const run = await runEngine('triage-findings', {
     args: { report: '/r/report.md' },
     script: {
@@ -338,51 +393,95 @@ test('a recovered triage plan takes precedence over the limit the driver saw', a
         throw new Error("You've hit your limit")
       },
       'step:submit:1': ran('cut JSON'),
-      'step:status': done(),
+      'step:recover': ended(),
     },
   })
+  assert.equal(askedRecover(run)?.['limit'], "You've hit your limit")
   assert.match(run.report, /^## Triage\n\nThe plan is /)
   assert.deepEqual(logged(run), [], 'no driver record over the binary’s plan')
 })
 
-for (const lands of [true, false])
-  test(`a lost resume retries the failed filing; refile readable=${lands}`, async () => {
-    const run = await runEngine('triage-findings', {
-      args: { run: RUN, repo: '/work/repo' },
-      script: {
-        'step:resolve': RESOLVED,
-        'step:resume': null,
-        'step:status': done({ filing: { record: 'failed', lost: ['transient failure'] } }),
-        'step:refile': lands ? done() : null,
-        'log-run': { ok: true },
-      },
-    })
-    assert.equal(command(run, 'step:refile'), `/b/craft triage submit --run '${RUN}' --resume`)
-    assert.match(run.report, /^## Triage\n\nThe plan is /)
-    assert.equal(run.report.includes('Telemetry lost'), !lands)
-    assert.deepEqual(logged(run), [])
+test('a plan whose record the binary could not file again says so', async () => {
+  const run = await runEngine('triage-findings', {
+    args: { run: RUN, repo: '/work/repo' },
+    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:recover': ended({ filing: { record: 'failed', lost: ['transient failure'] } }) },
   })
+  assert.match(run.report, /^## Triage\n\nThe plan is /)
+  assert.match(run.report, /Telemetry lost[\s\S]*transient failure/)
+  assert.deepEqual(logged(run), [])
+})
 
-for (const [name, status] of Object.entries({
-  pending: ran({ run: '/r/run', done: false, phase: 'validate', tasks: [] }),
-  unreadable: ran('cut'),
-})) {
-  test(`a failed resume with ${name} status stops honestly after checking status`, async () => {
+for (const [name, recover, filed] of /** @type {const} */ ([
+  ['stands where the binary says', standing('validate'), false],
+  ['could not be read', ran('cut'), true],
+])) {
+  test(`a failed resume whose recovery ${name} stops honestly`, async () => {
     const run = await runEngine('triage-findings', {
       args: { run: '/r/run', repo: '/work/repo' },
-      script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:status': status, 'log-run': { ok: true } },
+      script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:recover': recover, 'step:unfinished': FILED },
     })
-    assert.match(command(run, 'step:status'), /triage status --run/)
+    assert.match(command(run, 'step:recover'), /triage recover --run '\/r\/run'/)
     assert.match(run.report, /INCOMPLETE — triage stopped/)
-    assert.equal(logged(run).length, 1)
-    assert.equal(filedRecord(run)?.verdict, 'INCOMPLETE')
-    assert.ok(!run.calls.some(c => c.label === 'step:refile'))
+    assert.equal(logged(run).length, filed ? 1 : 0)
+    if (filed) assert.deepEqual([filedUnfinished(run)?.['run'], filedUnfinished(run)?.['lost']], ['/r/run', 'step'])
   })
 }
 
+test('a start cut short during its gate stops on that, filed by the binary, and asks for a new run', async () => {
+  const run = await runEngine('triage-findings', {
+    args: { run: RUN, repo: '/work/repo' },
+    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:recover': standing('scout', { gateCut: true }) },
+  })
+  assert.match(run.report, /its start was cut short while the mechanical gate ran/)
+  assert.deepEqual(logged(run), [])
+})
+
 for (const resume of [false, true])
-  for (const refused of [false, true])
-    test(`a ${refused ? 'refused' : 'failed'} triage status after a lost ${resume ? 'resume' : 'submit'} preserves both failures and files no guessed record`, async () => {
+  test(`a finished triage whose refile handed out work after a lost ${resume ? 'resume' : 'submit'} stops unrecorded and files nothing`, async () => {
+    const run = await runEngine('triage-findings', {
+      args: resume ? { run: RUN, repo: '/work/repo' } : { report: '/r/report.md' },
+      script: {
+        'step:resolve': RESOLVED,
+        'step:start': pending([PLAN()]),
+        plan: writes({}),
+        'step:submit:1': ran('cut JSON'),
+        'step:resume': ran('cut JSON'),
+        'step:recover': ran({
+          run: RUN,
+          ending: 'unrecorded',
+          verdict: '',
+          report: '/r/plan.json',
+          why: "filing the finished run's record again handed out new work instead, so the run is not finished",
+        }),
+        'step:unfinished': FILED,
+      },
+    })
+    assert.match(
+      run.report,
+      /INCOMPLETE — triage stopped: the command printed no JSON: cut JSON; filing the finished run's record again handed out new work instead/,
+    )
+    assert.ok(run.report.includes(`craft:triage-findings run=${RUN}`), run.report)
+    assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
+    assert.deepEqual(logged(run), [])
+  })
+
+/** @type {Array<[string, unknown, RegExp]>} */
+const RECOVERY_FAILURES = [
+  [
+    'refused',
+    ran('', 1, 'Permission for this action was denied. The command was not run.'),
+    /the harness's permission check refused the command, not craft[\s\S]*\/permissions/,
+  ],
+  ['exited', ran('', 1, 'cannot read state'), /Status recovery failed:.*triage recover --run.*the command exited 1: cannot read state/],
+  [
+    'unknown',
+    ran({ run: '/r', ending: 'unknown', cause: 'step', failure: 'reading the triage state: gone' }),
+    /Status recovery failed: `[^`\n]* triage recover --run [^`\n]*`: reading the triage state: gone/,
+  ],
+]
+for (const resume of [false, true])
+  for (const [failed, recover, why] of RECOVERY_FAILURES)
+    test(`a ${failed} triage recovery after a lost ${resume ? 'resume' : 'submit'} preserves both failures and files no guessed record`, async () => {
       const run = await runEngine('triage-findings', {
         args: resume ? { run: RUN, repo: '/work/repo' } : { report: '/r/report.md' },
         script: {
@@ -391,23 +490,19 @@ for (const resume of [false, true])
           plan: writes({}),
           'step:submit:1': ran('cut JSON'),
           'step:resume': ran('cut JSON'),
-          'step:status': ran('', 1, refused ? 'Permission for this action was denied. The command was not run.' : 'cannot read state'),
-          'log-run': { ok: true },
+          'step:recover': recover,
+          'step:unfinished': FILED,
         },
       })
-      if (refused) assert.match(run.report, /the harness's permission check refused the command, not craft/)
-      else assert.match(run.report, /Status recovery failed:.*the command exited 1: cannot read state/)
+      assert.match(run.report, why)
       assert.match(run.report, /triage stopped: the command printed no JSON: cut JSON/)
-      assert.ok(run.report.includes(`/b/craft triage status --run '${RUN}'`), run.report)
-      if (refused) assert.match(run.report, /\/permissions/)
       assert.ok(run.report.includes(`craft:triage-findings run=${RUN}`), run.report)
-      assert.match(run.report, /whether the binary finished the run is unknown/)
-      assert.match(run.report, /No additional run record was filed by this driver/)
+      assert.match(run.report, /No additional run record was filed by this driver: whether the binary finished the run is unknown/)
       assert.deepEqual(logged(run), [])
     })
 
 for (const resume of [false, true])
-  test(`a failed triage status after ${resume ? 'resume' : 'submit'} preserves the limit and files nothing`, async () => {
+  test(`a failed triage recovery after ${resume ? 'resume' : 'submit'} preserves the limit and files nothing`, async () => {
     const run = await runEngine('triage-findings', {
       args: resume ? { run: RUN, repo: '/work/repo' } : { report: '/r/report.md' },
       script: {
@@ -416,30 +511,13 @@ for (const resume of [false, true])
         plan: writes({}),
         'step:submit:1': { limit: "You've hit your limit" },
         'step:resume': { limit: "You've hit your limit" },
-        'step:status': ran('', 1, 'cannot read state'),
-        'log-run': { ok: true },
+        'step:recover': ran('', 1, 'cannot read state'),
+        'step:unfinished': FILED,
       },
     })
     assert.match(run.report, /stopped: usage limit reached \(You've hit your limit\)/)
     assert.match(run.report, /Status recovery failed:.*the command exited 1: cannot read state/)
-    assert.ok(run.report.includes(`/b/craft triage status --run '${RUN}'`), run.report)
+    assert.ok(run.report.includes(`/b/craft triage recover --run '${RUN}' --limit`), run.report)
     assert.match(run.report, /No additional run record was filed by this driver: whether the binary finished the run is unknown/)
     assert.deepEqual(logged(run), [])
   })
-
-test('a known triage ending survives refused re-filing', async () => {
-  const run = await runEngine('triage-findings', {
-    args: { run: RUN, repo: '/work/repo' },
-    script: {
-      'step:resolve': RESOLVED,
-      'step:resume': null,
-      'step:status': done({ filing: { record: 'failed', lost: ['record write failed'] } }),
-      'step:refile': ran('', 1, 'Permission for this action was denied. The command was not run.'),
-      'log-run': { ok: true },
-    },
-  })
-  assert.match(run.report, /^## Triage\n\nThe plan is /)
-  assert.match(run.report, /record write failed/)
-  assert.doesNotMatch(run.report, /whether the binary finished the run is unknown/)
-  assert.deepEqual(logged(run), [])
-})

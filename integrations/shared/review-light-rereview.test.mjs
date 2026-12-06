@@ -8,8 +8,9 @@ import fs from 'node:fs'
 
 // base...HEAD is the fix commits only while no merge sits between: a trunk merged in after the review rides along.
 // The engine harness scripts git's answers, so a merged history is not observable here; the guard is the session's
-// step before the run, checked in the texts that send the session to it.
-test('step 7 and the hook texts check for a merge since the reviewed commit before a light re-review', () => {
+// step before the run, checked in the skill that holds it. The hooks carry no rule of their own (realm @nick/craft,
+// node #854): the re-review nudge sends the session to the entry skill, which routes it to step 7.
+test('step 7 checks for a merge since the reviewed commit before a light re-review, and the hook nudge sends the session to the entry skill', () => {
   const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
   const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
   assert.match(step7, /--is-ancestor <that commit> HEAD`[\s\S]*`git rev-list --merges <that commit>\.\.HEAD`[\s\S]*ask[\s\S]*the human/)
@@ -18,24 +19,80 @@ test('step 7 and the hook texts check for a merge since the reviewed commit befo
   const cases = JSON.parse(fs.readFileSync(new URL('../../content/parity/hook-cases.json', import.meta.url), 'utf8')).cases
   const nudges = cases.filter((/** @type {{ entry: { reason?: string } | null }} */ c) => c.entry?.reason === 're-review-nudge')
   assert.deepEqual([...new Set(nudges.map((/** @type {{ entry: { harness: string } }} */ c) => c.entry.harness))].sort(), ['claude-code', 'codex'])
-  for (const c of nudges) assert.match(c.stdout, /a merge since it, as trunk merged in, means ask the human first/)
+  for (const c of nudges) {
+    assert.match(c.stdout, /follow the craft:craft skill/)
+    assert.doesNotMatch(c.stdout, /fresh|depth|merge/)
+  }
 })
 
 // A re-review round over fix commits runs at depth light (the diff-scoped lenses once, Medium and above verified,
-// every prior the chain left open adjudicated whatever the depth); full depth runs in develop's first round and its
-// final full review only.
-test("develop's later rounds, step 7 and the hook nudges run the re-review at depth light", () => {
-  const develop = fs.readFileSync(new URL('../../skills/develop/SKILL.md', import.meta.url), 'utf8')
-  const row = (/** @type {string} */ name) => develop.split('\n').find(l => l.startsWith(`| ${name} |`)) ?? ''
-  assert.match(row('1'), /`\{ base: <trunk>, fresh: true, fullEvery: 0 \}`/)
-  assert.match(row('2 and later, light'), /`\{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
-  const phase5 = develop.slice(develop.indexOf('## Phase 5'), develop.indexOf('## Phase 6'))
-  assert.match(phase5, /`\{ base: <trunk>, strict: true, fresh: true \}`/)
-  assert.doesNotMatch(phase5, /depth: 'light'/)
+// every prior the chain left open adjudicated whatever the depth), fresh from the reviewed commit or chained to the
+// branch's last craft:review round; full depth is for a first review and the final full review.
+test('step 7, chained or fresh, and the review skills each host routes to run the re-review at depth light', () => {
   const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
   const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
   assert.match(step7, /`\{ base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
-  const cases = JSON.parse(fs.readFileSync(new URL('../../content/parity/hook-cases.json', import.meta.url), 'utf8')).cases
-  const nudges = cases.filter((/** @type {{ entry: { reason?: string } | null }} */ c) => c.entry?.reason === 're-review-nudge')
-  for (const c of nudges) assert.match(c.stdout, /fullEvery: 0, depth: 'light', extraLenses: \[\] \}|--full-every 0 --depth light --extra-lenses off/)
+  assert.match(step7, /chain to that run with\s+`\{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
+  // Codex's and pi's review skills list the same flags; their re-review line sends the session through step 7.
+  for (const rel of ['../../skills/codex-review/SKILL.md', '../pi/skills/craft-review/SKILL.md']) {
+    const line =
+      fs
+        .readFileSync(new URL(rel, import.meta.url), 'utf8')
+        .split('\n')
+        .find(l => l.startsWith('- Re-review of fix commits:')) ?? ''
+    assert.match(line, /--fresh --delta --full-every 0 --depth light --extra-lenses off/, rel)
+    assert.match(
+      line,
+      /step 7 of `[^`]*addressing-findings[^`]*` says: if `git rev-list --merges <that commit>\.\.HEAD` lists a merge[^.]*ask the human first/,
+      rel,
+    )
+  }
+})
+
+// One route for a re-review on every host (realm @nick/craft, node #854): each host's entry body sends it to step 7,
+// and step 7 names each host's run and checks for a merge before any of them.
+test("every host's entry body routes a re-review of fix commits to step 7, which names each host's run after the merge check", () => {
+  const read = (/** @type {string} */ rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const bodies = {
+    '../../skills/craft/claude-code.md': '`craft:addressing-findings`',
+    '../../skills/craft/codex.md': '`craft:addressing-findings`',
+    '../opencode/skills/craft/SKILL.md': 'the `addressing-findings` skill',
+    '../pi/skills/craft/SKILL.md': '`skills/addressing-findings`',
+  }
+  for (const [rel, skill] of Object.entries(bodies)) {
+    const rows = read(rel)
+      .split('\n')
+      .filter(l => /re-review of fix commits/i.test(l))
+    assert.deepEqual(rows.length, 1, `${rel}: one route for a re-review of fix commits`)
+    assert.ok(rows[0]?.startsWith(`| A re-review of fix commits | step 7 of ${skill}:`), `${rel}: ${String(rows[0])}`)
+  }
+  const skill = read('../../skills/addressing-findings/SKILL.md')
+  const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
+  const guard = step7.indexOf('`git rev-list --merges <that commit>..HEAD`')
+  assert.ok(guard > 0, 'the merge check')
+  assert.match(step7, /Both checks come first on every host\./)
+  const after = step7.slice(guard)
+  for (const run of [
+    /In Claude\s+Code run the\s+`craft:review` workflow/,
+    /`--fresh --delta --full-every 0 --depth light --extra-lenses off`/,
+    /in OpenCode the `review` tool, the flags\s+in its `args`/,
+    /in Codex the `craft:codex-review` command/,
+    /in pi the `craft_review`\s+tool/,
+    /Only when that run cannot start or fails/,
+  ]) {
+    assert.match(after, run)
+  }
+  assert.doesNotMatch(step7, /Without the Workflow\s+tool \(Codex, OpenCode\) the re-review is this session's own review pass/)
+})
+
+// The runs of OpenCode, Codex and pi read project memory through their own agents, which may not reach an MCP store
+// (pi starts them with --no-mcp): step 7 passes what the session recalled, as /craft-review's tool says.
+test("step 7 passes the recalled records to the other hosts' re-review when the memory store is MCP", () => {
+  const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
+  const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
+  const others = step7.slice(step7.indexOf('On the other hosts'))
+  assert.match(others, /MCP\s+memory\s+store/)
+  assert.match(others, /`--no-recall --prior-decisions <file>`/)
+  assert.match(others, /`--recall-degraded=<why>`/)
+  assert.ok(others.indexOf('--no-recall') < others.indexOf('Only when that run cannot start or fails'))
 })

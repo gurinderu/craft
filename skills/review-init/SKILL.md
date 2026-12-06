@@ -1,7 +1,7 @@
 ---
 name: review-init
 description: >-
-  Your own review profile of a repository for the craft CLI review — `craft init` — in ~/.craft/projects/<id>/review.toml, never committed. Integration points: the external systems this code talks to (kube-ovn), each with its source git URL and deployed tag or commit; it proposes the project memory's `external` records to confirm. CI map: which GitHub CI check runs clippy, tests, fmt or the build, by the workflow's command — read when the gate cannot build. Lenses held to the first round or turned off, by what they found here. Project properties: published library, rule files, controllers, security paths, contracts. Use before a repository's first review, on `not recorded: <system>`, when a deployed version changes, when the gate's build signal is unknown or its CI map missing, or to turn off a lens that finds nothing. Triggers: craft init, set up my review profile, integration points, CI map, turn off a lens, mark security paths. Not for library dependencies, nor the project's shared memory (memory).
+  Your own review profile of a repository for the craft CLI review — `craft init` — in ~/.craft/projects/<id>/review.toml, never committed. Integration points: the external systems this code talks to (kube-ovn), each with its source git URL and deployed tag or commit; it proposes the memory's `external` records. CI map: which GitHub CI check runs clippy, tests, fmt or the build — read when the gate cannot build. Lenses held to the first round or turned off, by what they found here, or the only lenses allowed to run. Project properties: published library, rule files, controllers, security paths, contracts. Use before a repository's first review, on `not recorded: <system>`, when a deployed version changes, when the gate's build signal is unknown or its CI map missing, or to turn off a lens that finds nothing. Triggers: craft init, set up my review profile, integration points, CI map, turn off a lens, allowed lenses, mark security paths. Not for library dependencies, nor the project's shared memory (memory).
 ---
 
 # review-init — your review profile of a repository
@@ -199,6 +199,41 @@ drop a held one. Nothing is written without their word. A review started with `-
 (`allLenses: true` in the Claude Code engine) sets the composition aside, so what they turn off
 is still checked by a release's full review.
 
+## 3c'. The allowed lenses: show, then ask
+
+`allowed` is the reviewer's own list of the lenses an ordinary review may run on this repository
+— the whole composition, not a floor beside it: a lens it does not name is off, the security
+lens, a profile's safety lens, the always and required lenses and a lens the diff signals
+included. The scout chooses among the listed alone and may run fewer for a given change; a part of
+the change the list leaves with no lens is named unread in the report and holds the verdict at
+Warning. Without a list the lenses are chosen as before, `[lenses]` included. A craft binary older
+than the release that brought the list ignores it and chooses the lenses as without one.
+
+- `held` — the list the profile holds, each as the `--allow` that writes it again; `null` with
+  none. `heldUnread` says why the section could not be read, and then a review allows no lens at
+  all: every part is named unread, until the list is written again or removed.
+- `roster` — every lens of every profile (`rust:tests`, `general:correctness`, the floor's
+  `negative-space` too, and `rust:contract`, the lens unit mode runs on each crate), the names a
+  list is confirmed from; unit mode's seam pass, which answers that lens's questions, runs under a
+  list only when it names `rust:contract`. The repository's own reviewers are named as
+  `extra:<agent>`: under a list each one it names runs on every review, light or full, when the
+  session's project has its agent file under `.claude/agents` and the agent cannot edit, whatever
+  its description says (one that fails either check is named unread, with which; where the reviewed
+  repository is not the session's project, one only the list names is named unread and one
+  `extraLenses` names too runs as asked), and no other runs — one named in `extraLenses` included.
+  One named in `extraLenses` that dies leaves the review INCOMPLETE, as without a list; one only the
+  list adds that dies is named unread, with what its agent last wrote. When no part has a lens, the
+  listed reviewers run alone: if every one of them dies, the review stops, resumable, saying what
+  they wrote; if they all die again on that resume, it ends INCOMPLETE, naming them.
+
+Ask the reviewer in words whether they want a list. If they do, show the roster of the profiles
+this repository's changes take and let them name every lens to keep, in full — nothing is added for
+them, the security lens included; for a held list, whether to keep it as it is. Nothing is written
+without their word. `[lenses]` still applies to a listed lens: `first-round` holds it, `off`
+turns it off. A review started with `--all-lenses` runs every lens — the reviewers the list names
+beside those the run asks for or discovers, each the run names handed out as asked, unchecked, as
+without a list — and names in its report what the list would have cut.
+
 ## 3d. The mutants of a change: show, then ask
 
 On a Rust change whose gate's checks passed (a seed tool that did not answer leaves its track
@@ -239,6 +274,7 @@ numbered list: each offer with its files, and each held entry, to confirm, corre
   --ci '{"check":"Rust","signal":"clippy","command":"cargo clippy --all-targets -- -D warnings","workflow":".github/workflows/ci.yml","sources":[]}' \
   --ci '{"check":"lint","signal":"clippy","command":"cargo clippy --workspace -- -D warnings","workflow":".github/workflows/ci.yml","sources":["justfile"]}' \
   --lens 'rust:money=off' --lens 'general:concurrency=first-round' \
+  --allow 'rust:tests' --allow 'rust:correctness' \
   --mutants-budget 900 \
   --library no --rule AGENTS.md --security-path src/auth
 ```
@@ -249,7 +285,11 @@ path is trimmed of a leading `./` and a trailing `/`, and one named twice is ref
 beside `--mutants off` is refused — and for the lenses: one `--lens` per
 entry to keep, a held one as `held` prints it — a write with none leaves the profile with no
 composition. A lens entry a review would refuse (the security or a safety lens, the concurrency
-lens off, a lens no profile has) or a lens named twice is named on stderr and nothing is written. A fresh confirmation is a resolved
+lens off, a lens no profile has) or a lens named twice is named on stderr and nothing is written.
+The allowed list is the one exception to replacing: a write with no `--allow` keeps the list held,
+so a write about something else never widens a review; `--allow` replaces it whole (one per lens,
+every lens to keep), `--no-allow` removes it. A name of no lens, or one named twice, is refused
+and nothing is written. A fresh confirmation is a resolved
 candidate's `ci` as printed, or the same JSON with the command line you quoted from the recipe
 and the recipe files in `sources`; its files are hashed at the write. An entry already held is
 passed back exactly as `ci` prints it, `hashes` included: those are kept as recorded, so a
@@ -264,7 +304,7 @@ local `uses:` it does not list, or whose `hashes` miss one of its files, is refu
 is written.
 At most 8; a name is letters, digits, `.`, `_` or `-`. A confirmed memory record goes in as its
 `point`, as printed. A refused point is named on stderr and nothing is written; so is a profile
-written by a craft of another format. Report the file's path, the points, the CI map entries, the lenses, the mutants and the project's properties written,
+written by a craft of another format. Report the file's path, the points, the CI map entries, the lenses, the allowed list, the mutants and the project's properties written,
 and `codeGraphSays` in one line.
 
 ## Allowing the review's commands

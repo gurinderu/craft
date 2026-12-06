@@ -402,3 +402,33 @@ test("a delegated triage's passed-over events are said under its own name", asyn
   const got = await runCraft({ kind: 'triage', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper, onTask: () => Promise.resolve('x') })
   assert.deepEqual(got.said, ['craft triage: a task event with no number key was passed over'])
 })
+
+test('a run another process held is answered and titled busy, never finished, for every kind', async () => {
+  const held =
+    'triage could not resume: another process holds the run in /r (taking the lock in /r: …); nothing was taken, filed or marked — try again once that process lets the run go.'
+  for (const [kind, event] of /** @type {Array<['triage' | 'audit', object]>} */ ([
+    ['triage', { ...PLAN, plan_file: null, summary: null, exit_code: 75 }],
+    ['audit', { ...AUDIT, verdict: null, report: null, exit_code: 75 }],
+  ])) {
+    const got = await runCraft({ kind, backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: ending([event], held, 75), onTask: () => Promise.resolve('') })
+    assert.equal(got.code, 75, kind)
+    assert.equal(endOf(got, kind), 'busy', kind)
+    assert.equal(
+      answerText(got, kind),
+      `⚠️ BUSY — another process holds this ${kind}'s run: \`craft ${kind} run\` exited 75 because its step could not take the run; try again once that process lets it go.\n\n${held}`,
+      kind,
+    )
+  }
+  // The review's answer is its own `## Verdict` block, which says the run is held.
+  const verdict = `## Verdict\n\n⚠️ INCOMPLETE — ${held}`
+  const review = await runCraft({
+    kind: 'review',
+    backend: 'opencode',
+    args: [],
+    cwd: os.tmpdir(),
+    wrapper: ending([{ type: 'result', verdict: null, report: null, run: '/r', findings: 0, exit_code: 75 }], verdict, 75),
+    onTask: () => Promise.resolve(''),
+  })
+  assert.equal(answerText(review), verdict)
+  assert.equal(summaryOf(review).verdict, 'busy', 'titled busy, not INCOMPLETE')
+})

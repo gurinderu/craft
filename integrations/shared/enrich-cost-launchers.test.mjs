@@ -13,7 +13,7 @@ const SENTENCE = (/** @type {string} */ cmd) =>
   // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   new RegExp(
     [
-      '(?:' + ['a workflow run', 'a run of either', 'each engine run of this cycle', 'the `craft:review` run'].map(esc).join('|') + ')',
+      '(?:' + ['a workflow run', 'a run of either', 'the `craft:review` run'].map(esc).join('|') + ')',
       esc('has ended (completed, failed or stopped — not while you may still resume it), fold its real cost into the records it filed:'),
       esc(cmd) + '[^,]*' + esc(', with the run id the Workflow completion names. Best-effort: if it fails, say so in one line and go on.'),
     ].join('\\s+'),
@@ -21,7 +21,7 @@ const SENTENCE = (/** @type {string} */ cmd) =>
 const ENGINE_CMD = '`sh "<craft plugin root>/integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`'
 const SKILL_CMD = '`sh "<this skill\'s base directory>/../../integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`'
 
-for (const engine of ['review', 'rust-audit', 'triage-findings']) {
+for (const engine of ['review', 'triage-findings', 'audit']) {
   test(`${engine}: whenToUse teaches enrich-cost after the run`, () => {
     const src = fs.readFileSync(`integrations/claude-code/src/${engine}.js`, 'utf8')
     const whenToUse = String(src.match(/whenToUse: '((?:[^'\\]|\\.)*)'/)?.[1]).replace(/\\'/g, "'")
@@ -34,7 +34,7 @@ for (const engine of ['review', 'rust-audit', 'triage-findings']) {
   })
 }
 
-for (const skill of ['rust-review', 'nix-review', 'develop', 'addressing-findings']) {
+for (const skill of ['rust-review', 'nix-review', 'addressing-findings']) {
   test(`${skill}: the skill teaches enrich-cost after the run`, () => {
     assert.match(fs.readFileSync(`skills/${skill}/SKILL.md`, 'utf8'), SENTENCE(SKILL_CMD))
   })

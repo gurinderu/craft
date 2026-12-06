@@ -1,7 +1,5 @@
-// The step the `craft` binary prints, as the review driver (integrations/shared/cli-review-steps.mjs) and the binary's own record
-// writer (cli/crates/craft-store, held to integrations/shared/binary-filing-replay.mjs) read it: a pending step's tasks, or a finished step's verdict, findings,
-// ledger, publication and lens figures, each field checked and defaulted the one way both read it.
-import { isTaskModel } from './cli-review-task.mjs'
+// The step the `craft` binary prints, as the review driver (integrations/shared/cli-review-steps.mjs) reads it:
+// a pending step's tasks, or a finished step's verdict, findings, publication and lens figures.
 import { millis } from './cli-review-clock.mjs'
 import { hasControl } from './cli-review-keys.mjs'
 import { harnessRefusal } from './cli-review-refusal.mjs'
@@ -9,7 +7,14 @@ import { chainOf, findingsOf, heldOf, isObject, publicationOf, roundOf, stepText
 
 export { isObject }
 
-/** @typedef {{ id: string, label: string, model: string, promptFile: string, schemaFile: string, answerFile: string, agentType?: string, consumerAgent?: string, kind?: string }} Task  consumerAgent: the reviewed repository's own agent, by the name it gives it; kind: what the task is for, by which its deadline is set */
+/**
+ * @typedef {{ agent: string | null, model: string | null, deadlineMs: number, floorMs: number, fallback: 'none' | 'default-degraded' | 'default-quiet', insteadOf?: string }} Plan
+ *   how the driver runs a task, as the binary plans it for Claude Code (cli/crates/craft-step/src/claude/plan.rs; realm
+ *   @nick/craft, node #841): the agent (null the default one) and model by Claude Code's names, the deadline and the
+ *   floor below which no fallback is launched, and what follows when the agent answers nothing or throws; a default
+ *   agent with a fallback stands in from the start for `insteadOf`
+ */
+/** @typedef {{ id: string, label: string, model: string, promptFile: string, schemaFile: string, answerFile: string, plan: Plan, agentType?: string, consumerAgent?: string, kind?: string }} Task  model, agentType, consumerAgent and kind: what the task names in the binary's own tokens, its plan their Claude Code reading */
 /** @typedef {import('./cli-review-record.mjs').Finding} Finding */
 /** @typedef {{ runDir: string, rejoin: boolean, lost: string[], record: string }} Filing  what the binary's telemetry write after this step did (cli/crates/craft-review/src/filing.rs): the run directory its checkpoints went to ('' none yet), whether a later write re-enters it, each write that did not land as `<what> — <why>`, and on a finished step the record: `filed`, `failed`, '' when none was attempted */
 /** @typedef {import('./cli-review-record.mjs').LedgerRow} LedgerRow */
@@ -23,6 +28,23 @@ export { isObject }
  */
 export const absolutePath = v => (typeof v === 'string' && (v.startsWith('/') || /^[A-Za-z]:[\\/]/.test(v)) && !hasControl(v) ? v : null)
 
+const FALLBACKS = new Set(['none', 'default-degraded', 'default-quiet'])
+
+/** Whether `p` is a task's plan. @param {unknown} p @returns {p is Plan} */
+function isPlan(p) {
+  if (!isObject(p)) return false
+  const nameOrNull = /** @param {string} k */ k => p[k] === null || (typeof p[k] === 'string' && p[k] !== '')
+  const ms = /** @param {string} k */ k => typeof p[k] === 'number' && Number.isFinite(p[k]) && p[k] >= 0
+  return (
+    nameOrNull('agent') &&
+    nameOrNull('model') &&
+    ms('deadlineMs') &&
+    ms('floorMs') &&
+    FALLBACKS.has(String(p['fallback'])) &&
+    (p['insteadOf'] === undefined || typeof p['insteadOf'] === 'string')
+  )
+}
+
 /** @param {unknown} t @returns {t is Task} */
 export function isTask(t) {
   if (!isObject(t)) return false
@@ -30,15 +52,10 @@ export function isTask(t) {
   const file = /** @param {string} k */ k => absolutePath(t[k]) !== null
   const optional = /** @param {string} k */ k => t[k] === undefined || s(k)
   return (
-    s('id') &&
-    s('label') &&
-    isTaskModel(t['model']) &&
-    file('promptFile') &&
-    file('schemaFile') &&
-    file('answerFile') &&
-    optional('agentType') &&
-    optional('consumerAgent') &&
-    optional('kind')
+    ['id', 'label', 'model'].every(s) &&
+    isPlan(t['plan']) &&
+    ['promptFile', 'schemaFile', 'answerFile'].every(file) &&
+    ['agentType', 'consumerAgent', 'kind'].every(optional)
   )
 }
 
@@ -54,20 +71,28 @@ export const STOPPED = 'stopped: '
  * @param {unknown} got @returns {{ stdout: string } | { error: string, harness?: string }}
  */
 export function commandOutput(got) {
-  // The note a parent reads a nested run's stop by (limitInReport, integrations/shared/limit-report.mjs).
+  // The note the answer says a run's stop by.
   if (isObject(got) && typeof got['limit'] === 'string') return { error: `${STOPPED}usage limit reached (${got['limit']})` }
   const refused = harnessRefusal(got)
   if (refused)
     return { error: `the harness's permission check refused the command, not craft: ${refused.command || 'it quoted none'}`, harness: refused.command }
   if (!isObject(got) || typeof got['stdout'] !== 'string') return { error: unread(got) }
-  if (got['exitCode'] !== 0)
-    return {
-      error: `the command exited ${String(got['exitCode'])}: ${String(got['stderr'] ?? '')
-        .trim()
-        .slice(0, 400)}`,
-    }
+  if (got['exitCode'] !== 0) {
+    const stderr = String(got['stderr'] ?? '').trim()
+    return { error: `${tooOld(stderr)}the command exited ${String(got['exitCode'])}: ${stderr.slice(0, 400)}` }
+  }
   return { stdout: got['stdout'] }
 }
+
+/**
+ * What a binary too old for this engine says on a failed command: one that does not know `--engine-args`, the flag
+ * every engine hands its arguments on by — a craftBin built before it, or another version than the engine's; '' else.
+ * @param {string} stderr @returns {string}
+ */
+const tooOld = stderr =>
+  /unexpected argument '--engine-args'/.test(stderr)
+    ? "the craft binary is older than this engine: it does not know --engine-args, by which the engine hands it its arguments — pass craftBin=<a binary of this engine's version>, or no craftBin to get the released one; "
+    : ''
 
 /**
  * Why an answer carries no command output: a paged step whose pages could not all be read
@@ -78,22 +103,21 @@ const unread = got => (isObject(got) && typeof got['cut'] === 'string' ? `${UNRE
 /** Why a paged step's answer carries no output: its pages could not all be read (integrations/shared/cli-review-paged.mjs). */
 export const UNREAD_WHOLE = "the command's output could not be read whole"
 
-/** The exit of a `craft` command that refused an argument before any work, as clap's own usage errors exit (main.rs). */
-const ARGUMENT_REFUSED = 2
-
 /**
- * Why the binary refused an argument it was given — the command ran and exited 2, its reason on stderr — said as the
- * driver says its own refused arguments; null for any other outcome, a harness refusal included (realm @nick/craft,
- * node #523).
- * @param {unknown} got @param {string} [engine]  the engine whose start refused it, as its answers name it @returns {string | null}
+ * The lines the binary asks the driver to log beside a step it printed (`hostLog`: a fallback that made the run only
+ * costlier, an agent that could not launch); none when it printed no readable step.
+ * @param {unknown} got @returns {string[]}
  */
-export function argumentRefused(got, engine = 'review') {
-  if (!isObject(got) || got['exitCode'] !== ARGUMENT_REFUSED || harnessRefusal(got)) return null
-  const why = String(got['stderr'] ?? '')
-    .trim()
-    .replace(/^craft: /, '')
-    .slice(0, 600)
-  return why ? `${engine}: ${why}. Nothing ran.` : null
+export function hostLogOf(got) {
+  const out = commandOutput(got)
+  if ('error' in out) return []
+  try {
+    /** @type {unknown} */
+    const v = JSON.parse(out.stdout)
+    return isObject(v) ? strings(v['hostLog']) : []
+  } catch {
+    return []
+  }
 }
 
 /**

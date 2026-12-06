@@ -12,13 +12,12 @@ import { layOut } from './laid-out.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-test('the shipped entries are the run-record CLI, the SessionStart hook, the reviewer-dispatch hook, the engine source-map reader stub, the craft binary fetcher, the run-record adapter that binary runs, the pi extension, the OpenCode plugin and its TUI footer entry, each a real file', () => {
+test('the shipped entries are the engine source-map reader stub, the craft binary fetcher, the pi extension, the OpenCode plugin and its TUI footer entry, each a real file', () => {
   assert.deepEqual([...SHIPPED_NODE_ENTRIES].sort(), [
     'integrations/opencode/plugin/index.ts',
     'integrations/opencode/plugin/tui/tui.mjs',
     'integrations/pi/pi-extension.mjs',
     'integrations/shared/craft-bin.mjs',
-    'integrations/shared/craft-log-run.mjs',
     'integrations/shared/engine-source-map.mjs',
   ])
   for (const entry of SHIPPED_NODE_ENTRIES) assert.ok(fs.statSync(path.join(root, entry)).isFile(), entry)

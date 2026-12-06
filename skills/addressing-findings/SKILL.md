@@ -1,7 +1,7 @@
 ---
 name: addressing-findings
 description: >-
-  Fix loop for review findings — gather them from craft reviews, rust-audit reports and PR comments of any reviewer; triage always through the triage-findings workflow launched by the main session, never a subagent (it sifts out what project memory settled, files a finding the PR did not introduce as an issue); write each rejection or justification (PR-thread rejections included) as a decision (a project-wide stance, on the human's word, as a project rule) and each deferral as an open question at once, without asking; let the human post or record each doubtful finding a review held back; offer a lesson per finding recurring across branches; subagents only fix the plan's file groups; verify, re-review the fix commits until green before any reply is posted. OpenCode: the triage-findings tool; in Codex the main session sifts and validates by hand. Use after a review or audit, on PR comments, or to decide what to fix first. Triggers: address review comments, fix the findings, triage findings, what to fix first.
+  Fix loop for review findings — gather them from craft reviews, audit reports and PR comments of any reviewer; triage always through the triage-findings workflow launched by the main session, never a subagent (it sifts out what project memory settled, files a finding the PR did not introduce as an issue); write each rejection or justification (PR-thread rejections included) as a decision (a project-wide stance, on the human's word, as a project rule) and each deferral as an open question at once, without asking; let the human post or record each doubtful finding a review held back; offer a lesson per finding recurring across branches; subagents only fix the plan's file groups; verify, re-review the fix commits until green before any reply is posted. OpenCode: the triage-findings tool; Codex: the codex-triage skill's command. Use after a review or audit, on PR comments, or to decide what to fix first. Triggers: address review comments, fix the findings, triage findings, what to fix first.
 ---
 
 # Addressing Findings
@@ -12,9 +12,9 @@ concrete, Rust-aware process and points at the topic skills for *how* to fix eac
 
 ## When to use
 
-- After a review / `rust-audit` produces findings, or you're working through PR comments.
+- After a review / `craft:audit` produces findings, or you're working through PR comments.
 - Deciding what to fix first and proving each fix landed.
-- **Not** for *doing* the review (→ `rust-review`) or *running* the agents (→ `rust-audit`).
+- **Not** for *doing* the review (→ `rust-review`) or *running* an audit of the whole project (→ `audit`).
 
 ## The fix loop
 
@@ -30,18 +30,17 @@ not one of them: it is the main session's (→ "Who triages").
                a recall that fails or errors here is one line (`memory: recall failed — <why>`),
                never a reason to skip or replace the triage workflow, which recalls for itself
 1. Gather    — name the sources for the triage workflow, which reads them itself; at least one:
-               • a report: a review engine's report, a rust-audit report, a rust-reviewer
+               • a report: a review engine's report, an audit report, a rust-reviewer
                  verdict → whenever the findings live in one, written to a file in the
                  session's temporary directory if it lives only in the session, passed as
                  `report`
                • GitHub: whenever there is a PR, its number, passed as `pr` (it reads the
                  inline thread comments only; → github.md)
-               the PR-thread rejections are read here too (step 0). Only without the Workflow
-               tool does the session collect the findings itself, a subagent per source if
-               they are many
+               the PR-thread rejections are read here too (step 0). Only with no triage engine
+               does the session collect the findings itself, a subagent per source if many
    Steps 2–4 are the `craft:triage-findings` workflow, launched by the main session
    (→ "Who triages"); the lines below say what it does, and what the main session does
-   itself only where there is no Workflow tool.
+   itself only when no triage engine runs.
 2. Normalize — to the unified schema; tag source; compute stable_id        (→ schema.md)
 2b. Sift     — before any validator: repeats in the batch collapse onto one; a finding an
                active decision, deferred question or project rule (step 0) already answers is
@@ -65,55 +64,58 @@ not one of them: it is the main session's (→ "Who triages").
                first, RED→GREEN                                                (→ rust.md)
 6. Verify    — per fix: every facet · your own check · sibling sweep ·
                falsify per element · bounds reached                           (→ below, rust.md)
-7. Re-review — a gate, in the main session, once every fix has landed (each fixer subagent
-               returned, its fix committed — pushed where there is a PR). Light by default: it
-               reviews only the fix commits, from the commit the addressed review was made on
-               (its base) to HEAD. That base is, for a GitHub PR review, the review's `commit_id`
-               (`gh api repos/<owner>/<repo>/pulls/<N>/reviews` → `.commit_id`; for inline
-               comments `.../pulls/<N>/comments` → `original_commit_id`, else `commit_id`; several
-               reviews → the oldest), and for a previous engine run, the HEAD it reviewed. Check
+7. Re-review — a gate, in the main session, once every fix has landed (each fixer subagent returned,
+               its fix committed — pushed where there is a PR). Light by default: it reviews only the
+               fix commits, from the commit the addressed review was made on (its base) to HEAD. That
+               base is, for a GitHub PR review, the review's `commit_id`
+               (`gh api repos/<owner>/<repo>/pulls/<N>/reviews` → `.commit_id`; for inline comments
+               `.../pulls/<N>/comments` → `original_commit_id`, else `commit_id`; several reviews →
+               the oldest), and for a previous engine run, the HEAD it reviewed. Check
                `git merge-base --is-ancestor <that commit> HEAD`; if it fails (a rebase, a
-               force-push, the commit missing), say so and ask the human — the full PR review
-               only on their word. Then check `git rev-list --merges <that commit>..HEAD`; if it
-               lists a merge (trunk or another branch merged in since the review), the diff from
-               that commit carries the merged code too, not the fix commits only: say so and ask
-               the human: the whole PR (`base: <trunk>`, still `fresh: true`), or the fix
-               commits named, or a base after the merge. Run the `craft:review` workflow, on a
-               diff in any language — Rust, Nix and SQL under their profiles, other source under
-               its general lenses — with
-               `{ base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }` when the findings did not
-               come from its last round on this branch (a human's PR review, any other review):
-               `fresh` keeps it from chaining to an older run on the branch, which would widen
-               the scan and carry that run's settled findings, `depth: 'light'` runs the
-               diff-scoped lenses once and verifies Medium and above (a chained run still
-               adjudicates every finding its previous round left open), `extraLenses: []` keeps
-               the light pass from running the repository's own reviewers over the fix commits,
-               and `delta` tells it the run
-               covers only the fix commits, so a clean one reads Warning, never Approve (Approve
-               comes only from a full review; the whole-PR base above drops `delta`, and the
-               binary refuses `delta` before anything runs when its base reaches back to or past
-               where the branch leaves trunk, as no base does with no earlier round of the branch:
-               `delta` needs a base after the merge-base); when they
-               did, chain as `develop` does (Phase 4, a later light round), which is a delta
-               round already. Add `repo` and `intent` as
-               usual; one run per PR. The findings the fixes touch were checked in step 6;
-               `craft:review` re-checks its previous round's where it chains. The whole diff only
-               on the human's word, or as the final pass the repo's rules ask for. Never handed to a subagent (it has no Workflow tool). Without the Workflow
-               tool (Codex, OpenCode) the re-review is this session's own review pass over the fix
-               commits (`git diff <that commit>..HEAD`), with the `rust-review` or `nix-review`
-               rubric where it applies. Once the `craft:review`
-               run has ended (completed, failed or stopped — not while you may still resume
+               force-push, the commit missing), say so and ask the human — the full PR review only on
+               their word. Then check `git rev-list --merges <that commit>..HEAD`; if it lists a
+               merge (trunk or another branch merged in since the review), the diff from that commit
+               carries the merged code too, not the fix commits only: say so and ask the human: the
+               whole PR (`base: <trunk>`, still `fresh: true`), or the fix commits named, or a base
+               after the merge. Both checks come first on every host. In Claude Code run the
+               `craft:review` workflow, on a diff in any language (each file under its profile), with
+               `{ base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
+               when the findings did not come from its last round on this branch (a human's PR
+               review, any other review): `fresh` keeps it from chaining to an older run on the
+               branch, which would widen the scan and carry that run's settled findings,
+               `depth: 'light'` runs the diff-scoped lenses once and verifies Medium and above (a
+               chained run still adjudicates every finding its previous round left open),
+               `extraLenses: []` keeps the light pass from running the repository's own reviewers
+               over the fix commits, and `delta` tells it the run covers only the fix commits, so a
+               clean one reads Warning, never Approve (Approve comes only from a full review; the
+               whole-PR base above drops `delta`, and the binary refuses `delta` before anything runs
+               when its base reaches back to or past where the branch leaves trunk, as no base does
+               with no earlier round of the branch: `delta` needs a base after the merge-base); when
+               they did, chain to that run with
+               `{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: [] }` (no `fresh`: it
+               scans the fix commits only and checks again every finding that round left open), which
+               is a delta round already. Add `repo` and `intent` as usual; one run per PR. The whole
+               diff only on the human's word, or as the final pass the repo's rules ask for. Never
+               handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
+               `--fresh --delta --full-every 0 --depth light --extra-lenses off` (chained:
+               `--base <trunk>`, without `--fresh --delta`): in OpenCode the `review` tool, the flags
+               in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review` tool
+               (its `craft-review` skill). Their agents may not reach an MCP memory store (pi's run
+               without MCP): with one, recall for the fix commits' paths, write the records (`[]` if none,
+               `priorDecisions` shape) to a file and add `--no-recall --prior-decisions <file>`, and
+               `--recall-degraded=<why>` if that recall failed or was cut short; else no memory flags.
+               Only when that run cannot start or fails, say so and review `git diff <that commit>..HEAD`
+               in this session, with the `rust-review` or `nix-review` rubric where it applies. Once the
+               `craft:review` run has ended (completed, failed or stopped — not while you may still resume
                it), fold its real cost into the records it filed:
                `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`,
-               with the run id the Workflow completion names. Best-effort: if it fails, say
-               so in one line and go on.
-               PR-thread rejections recorded again; the review workflow recalls the active
-               decisions and questions itself on every launch — `priorDecisions` (an object
-               argument, each record with its `kind`, `title` and `scope`; the `id` may be left
-               out, the engine derives it by the memory skill's rule) only ADDS records the store
-               may not hold yet, never replaces that recall (→ `memory`, "Before a review");
-               new findings go back through the triage workflow (steps 2–4), then steps
-               5–6; the ledger dedups; repeat until
+               with the run id the Workflow completion names. Best-effort: if it fails, say so in one
+               line and go on. PR-thread rejections recorded again; the review workflow recalls the
+               active decisions and questions itself on every launch — `priorDecisions` (an object
+               argument, each record with its `kind`, `title` and `scope`; the `id` may be left out, the
+               engine derives it by the memory skill's rule) only ADDS records the store may not hold
+               yet, never replaces that recall (→ `memory`, "Before a review"); new findings go back
+               through the triage workflow (steps 2–4), then steps 5–6; the ledger dedups; repeat until
                no Medium-or-higher finding is open (→ rust.md)
 8. Close loop— (GitHub) draft replies (what was fixed / why rejected + commit); drafts may be
                written during step 7, but none is posted before the re-review is green (or
@@ -124,13 +126,12 @@ not one of them: it is the main session's (→ "Who triages").
 ## Who triages
 
 **The main session, through the `craft:triage-findings` workflow — whatever the batch size**, one
-finding or a fat `rust-audit` report. The sift, the noise classes and the not-this-PR issue list
+finding or a fat `craft:audit` report. The sift, the noise classes and the not-this-PR issue list
 live in that workflow; triage done anywhere else skips them, and project memory then never fills.
 A subagent launched with the Agent tool has no Workflow tool, so triage is **never handed to a
 subagent** — not "triage and fix the review", not "triage these findings": the main session runs
-the workflow, then briefs subagents with the fix work only (step 5).
-If `craft:triage-findings` or `craft:review` fails with `at workflow.js:<line>:<column>`,
-that place is in the bundled engine:
+the workflow, then briefs subagents with the fix work only (step 5); a subagent asked to triage reports that back and stops.
+If `craft:triage-findings` or `craft:review` fails with `at workflow.js:<line>:<column>`, that place is in the bundled engine:
 `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" engine-map <engine> workflow.js:<line>:<column>`
 gives it in the plugin's source.
 Once a run of either has ended (completed, failed or stopped — not while you may still resume it),
@@ -145,7 +146,7 @@ report's findings reach triage only through `report`); at least one — the work
 with neither — and `prBase` = the output of `git merge-base origin/<trunk> <reviewed head>` (the commit
 the PR forks from), only when the reviewed head is a branch diverging from trunk (that merge-base
 differs from the head), and with it `base` = the reviewed head's SHA: only there can a finding be
-shown not to be this PR's. On trunk or with no branch (a `rust-audit` of trunk) leave `prBase` out —
+shown not to be this PR's. On trunk or with no branch (a `craft:audit` of trunk) leave `prBase` out —
 the workflow counts it only beside a `base` it differs from, so one with no `base`, one equal to
 `base`, or `HEAD` is absent — and every such finding goes to you as `needs-decision`. `base` keeps
 its meaning — the ref the findings were generated against, the reviewed head, which validation pins to. When the
@@ -157,7 +158,7 @@ the step-0 records) adds; its ledger rows with `sifted: true` (their reason open
 BEFORE VALIDATION`) were settled by the sift — a repeat or a record's answer — not judged on the
 code. It names the plan file it wrote — read that `plan.json`: `plan_markdown` (the plan), `ledger` and `issues` (title, body)
 for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone). A failed recall in this session (step 0) does not mean the
-workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode, below).
+workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode, pi or Codex, below).
 
 **Right after it returns, the main session** — not a subagent — writes every disposition to memory
 (each `reject` as a decision, each `defer` and `needs-decision` as a question, the PR-thread
@@ -166,29 +167,30 @@ the PR body is recorded as a decision later, when that is written), files the `i
 (→ "Not this PR's — an issue"), and only then hands the plan's file groups to fixers.
 
 **Entered with a plan already made** — when the caller has already run the workflow, recorded its
-dispositions and filed its issues (`develop`'s round does this in its triage step), this skill is
+dispositions and filed its issues, this skill is
 entered at step 5 with the plan in hand: steps 0–4 are skipped — no second recall, sift, triage or
 memory write, since a second sift would see the first's fresh records and set its own findings
-aside — and steps 5–8 run as usual (`develop` stops after step 6). A disposition that changes while
+aside — and steps 5–8 run as usual. A disposition that changes while
 fixing (a planned fix turns out wrong) is re-decided and recorded then, once.
 
-**In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool
-(`craft triage run --backend opencode`, each task a child session): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. Its
-delegated agents cannot read an MCP store, so the session's own recall (step 0) is the triage's memory: write
-its records to a JSON file, a list in the `priorDecisions` shape — `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]` — passed as `prior-decisions`; a failed recall there is never "launch anyway" (the triage would settle nothing, its memory line `not read`).
-**Without either** (Codex) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule
+**In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool (`craft triage run --backend opencode`, each task a child session), **in pi** as its `craft_triage` tool
+(`craft triage run --backend pi`, each task its own `pi -p` process): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. Its
+delegated agents (pi's tasks too) cannot read an MCP store, so the session's own recall (step 0) is the triage's memory: write
+its records to a JSON file, a list in the `priorDecisions` shape — `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]` — passed as `prior-decisions` with `recall` "false" (`--no-recall`: the run asks no recall of its own); a recall that failed or was cut short there is never "launch anyway" unsaid: pass `recall-degraded` (`--recall-degraded=<why>`) too, and the plan says its memory may be incomplete.
+**In Codex** the main session runs the same triage as the `craft:codex-triage` command (`craft triage run --backend codex`, each task its own `codex exec`), with the same memory flags, but never `--pr`: Codex's agents have no network, so the session fetches the PR's review threads itself into the `--report` file, as that skill says.
+**When no triage engine runs** (the Codex command cannot start or fails) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule
 answers, citing it; raise again every Critical one, every High that neither a human's decision nor a project rule answers, and every one whose record's code changed since its commit; collapse repeats.
-Then it validates the rest inline, names each noise class and turns a finding the PR did not introduce into an issue; it says in one line that the sift ran by hand because there is no Workflow tool.
+Then it validates the rest inline, names each noise class and turns a finding the PR did not introduce into an issue; it says in one line that the sift ran by hand because no triage engine ran.
 
 ## The sift before triage (step 2b)
 
 Before a single finding is validated, memory answers what it already settled — so a finding
 decided in another PR is not decided again, and the opposite way:
 
-- **Repeats** — the same finding under another id in the same batch (same thread, or same file
-  within a few lines and the same title words) is one finding: the most severe copy goes on, the
-  rest are rejected as its repeats, each row naming that copy in `repeat_of` — in the review
-  ledger a repeat takes its copy's disposition, not its own `reject` (below).
+- **Repeats** — the same finding under another id in the batch (same thread, or same file within a
+  few lines and title words; two threads never, a thread-less finding joins one at most) is one
+  finding: the most severe copy goes on, the rest are rejected as its repeats, each naming it in
+  `repeat_of` — in the review ledger a repeat takes its copy's disposition, not its own `reject` (below).
 - **Answered by memory** — a finding an active decision answers is `reject`, one a deferred
   question answers `defer`, one a project rule covers `reject`; the ledger reason cites the
   record (who, when, link) and how it matched. Matching is the review engine's own: the anchor or
@@ -279,7 +281,7 @@ one itself). Only a **lesson** waits for the author's yes (below).
   confirmed the call (the user's own reject or justification, a PR-thread rejection by the PR author
   or a maintainer — `craft pr rejections` writes it so), `"agent"` for a validator's reject recorded
   without the human's word — only a `"human"` decision sets a High aside in the next review, commit = `git rev-parse HEAD` at triage, line =
-  the finding's line, lens = the lens that raised it (the review ledger row's `source` / `sources` — the engine's lens names; the record's `lens` comes from the finding's lens, never from the normalized finding's `source`, which names only where it came from: `review`, `adversarial-review`, `rust-audit`, `rust-reviewer`, `nix-review`, `report` or `github-pr`; or
+  the finding's line, lens = the lens that raised it (the review ledger row's `source` / `sources` — the engine's lens names; the record's `lens` comes from the finding's lens, never from the normalized finding's `source`, which names only where it came from: `review`, `audit`, `adversarial-review`, `rust-audit` (a report of the retired Rust audit), `rust-reviewer`, `nix-review`, `report` or `github-pr`; or
   adversarial-review's `lens`; leave either out when the finding has none), toolRule = the gate
   tool's own rule name — a clippy lint, a semgrep rule id, a statix code — read, like the lens, from
   the review ledger row's `toolRule` (else from the report's brackets — only the part labelled `tool:`,
@@ -400,12 +402,12 @@ being closed, or the ledger will report a defect as resolved while an instance o
 
 ## Stable id & the triage ledger
 
-Every finding gets a **stable id** = `source::location::title` (a composite key — deterministic,
-readable). A **triage ledger** records the verdict + reason for each finding keyed by stable id.
-This one mechanism gives: **idempotent re-runs** (already-`reject`/`defer`/`needs-decision`
-findings aren't re-litigated), **re-review identity** (tell "same finding" from "new" so "loop
-until green" measures progress, not churn), and **deferred tracking** (deferred findings stay
-visible). Schema details → [schema.md](schema.md).
+Every finding gets a **stable id** = `source::location::title`, plus `::thread_id` for a PR review
+thread (a composite key — deterministic, readable). A **triage ledger** records the verdict +
+reason for each finding keyed by stable id. This one mechanism gives: **idempotent re-runs**
+(already-`reject`/`defer`/`needs-decision` findings aren't re-litigated), **re-review identity**
+(tell "same finding" from "new" so "loop until green" measures progress, not churn), and
+**deferred tracking** (deferred findings stay visible). Schema details → [schema.md](schema.md).
 
 ## Writing dispositions to the review ledger
 
@@ -444,13 +446,12 @@ After **Triage (step 3)** and again after **Verify (step 6)**, write disposition
 Where craft's fix loop fans out across subagents:
 
 - **Gather (1)** — not a fan-out where the Workflow tool exists: the triage workflow reads `pr` and
-  `report` itself, as OpenCode's `triage-findings` tool does. Only without either (Codex) may independent sources go to one subagent per
-  source, whose output the main session then sifts and triages.
+  `report` itself, as OpenCode's `triage-findings` tool does; Codex's `craft:codex-triage` reads `report` only, the PR's
+  threads fetched into it by the session. Only with no triage engine may sources go one subagent each.
 - **Triage (2–4)** — not a fan-out of yours: the main session launches the `craft:triage-findings`
   workflow, which fans its own validators out (→ "Who triages").
 - **Fix (5)** — the workflow's plan is grouped by file so **independent groups run concurrently**,
-  one subagent per group, each briefed with its group's verdicts and recalled records; worktree isolation only when groups could touch shared files. Within a
-  group, serial.
+  one subagent per group, each briefed with its group's verdicts and recalled records; worktree isolation only when groups could touch shared files. Within a group, serial.
 - **Re-review (7)** — not a fan-out of yours: the main session launches the review workflow, which
   fans its own lenses out.
 

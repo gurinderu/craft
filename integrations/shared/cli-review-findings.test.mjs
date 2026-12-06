@@ -1,12 +1,11 @@
 // The answer's `## Findings` list as the JS driver writes it (integrations/shared/cli-review-findings.mjs): the unverified
 // Low and Info findings the binary held apart leave the list, one sentence names their count and file (realm @nick/craft,
-// node #636) — the same cases as the binary's own writer (cli/bin/craft/src/run/findings.rs) — and the parents reading the
-// list keep that sentence: rust-audit's nested reviews and the hosts' review summary.
+// node #636) — the same cases as the binary's own writer (cli/bin/craft/src/run/findings.rs) — and the hosts' review
+// summary reading the list keeps that sentence.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { findingsList } from './cli-review-findings.mjs'
 import { finishedAnswer } from './cli-review-verdict.mjs'
-import { cliFindings } from './rust-audit-nested.mjs'
 import { summaryOf } from './craft-run-answer.mjs'
 import { START } from './craft-run-events.mjs'
 import { finishedStep } from './cli-review-step.mjs'
@@ -67,18 +66,8 @@ test('the finished answer lists what the step names and leaves out what it held 
   assert.ok(whole.includes('— naming (unverified)') && !whole.includes('not listed'), whole)
 })
 
-test('a parent reading the list keeps the count and file of what was held apart', () => {
+test("the hosts' review summary keeps the count and file of what was held apart", () => {
   const answer = `## Verdict\n\nBlock\n\n${findingsList(FINDINGS, HELD)}`
-  const rows = cliFindings(answer)
-  assert.deepEqual(
-    rows.map(r => [r.severity, r.location, r.title]),
-    [
-      ['High', 'a.rs:1', 'bug (confirmed)'],
-      ['Medium', 'a.rs:2', 'dead check (unverified)'],
-      ['Low', 'c.rs:5', 'checked (confirmed)'],
-      ['Info', '/r/unverified.md', '2 unverified Low or Info finding(s) held apart'],
-    ],
-  )
   const summary = summaryOf({ code: 0, answer, result: { type: 'result', verdict: 'Block', report: '/r/report.md', run: '/r' }, said: [], progress: START })
   assert.equal(summary.findings.at(-1), SENTENCE)
   assert.equal(summary.findings.length, 4)

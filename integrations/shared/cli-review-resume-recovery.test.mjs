@@ -1,36 +1,32 @@
 // A resume (`run=`) whose own output the driver could not read may still have finished the run and filed its record
-// (integrations/shared/cli-review-steps.mjs, opening and afterLost): the binary's status is asked before the driver files
-// anything, as after a lost submit (realm @nick/craft, nodes #731, #736).
+// (integrations/shared/cli-review-steps.mjs, opening and afterLost): the binary's recovery (`craft review recover`) is
+// asked before the driver files anything, as after a lost submit, and the driver acts on the ending it prints (realm
+// @nick/craft, nodes #731, #736). How the binary decides each ending is held by cli/bin/craft/src/recover/tests/.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { runEngine } from './engine-harness.mjs'
+import { askedRecover, filedUnfinished, runEngine } from './engine-harness.mjs'
 
 const RUN = '/tmp/run-r'
 const REFUSED = 'Permission for this action was denied. The command was not run.'
 
-/** @param {boolean} done */
-const statusSays = done => {
-  const finished = done
-    ? {
-        run: RUN,
-        done: true,
-        report: `${RUN}/report.md`,
-        verdict: 'Block',
-        line: 'Block',
-        head: 'abc1234',
-        notRun: [],
-        filing: { runDir: '', rejoin: false, lost: [], record: 'filed', recordFile: '/store/r.json' },
-      }
-    : null
-  const status = {
+/** The recovery's printed ending. @param {Record<string, unknown>} ending */
+const says = ending => ({ exitCode: 0, stderr: '', stdout: JSON.stringify({ run: RUN, ...ending }) })
+
+const FINISHED = says({
+  ending: 'finished',
+  step: {
     run: RUN,
-    phase: done ? 'done' : 'verify',
-    done,
-    ...(done ? { verdict: 'Block', report: `${RUN}/report.md` } : {}),
-    filing: { record: done ? 'filed' : 'none', recordFile: done ? '/store/r.json' : '', finished, pending: 0 },
-  }
-  return { exitCode: 0, stderr: '', stdout: JSON.stringify(status) }
-}
+    done: true,
+    report: `${RUN}/report.md`,
+    verdict: 'Block',
+    line: 'Block',
+    head: 'abc1234',
+    notRun: [],
+    filing: { record: 'filed', lost: [] },
+  },
+})
+/** @param {string} cause */
+const STOPPED = cause => says({ ending: 'stopped', cause, standing: 'phase verify', phase: 'verify', gateCut: false, filed: { filed: true, lost: [] } })
 
 /** @param {Record<string, unknown>} script */
 const lostResume = script =>
@@ -39,7 +35,7 @@ const lostResume = script =>
     script: {
       'step:locate': { exitCode: 0, stdout: 'root=/opt/plugin\n', stderr: '' },
       'step:resume': { exitCode: 0, stderr: '', stdout: 'Error: the output was cut' },
-      'log-run': { ok: true, output: ['wrote /store/r.json'] },
+      'step:unfinished': { exitCode: 0, stdout: JSON.stringify({ filed: true, file: '/store/r.json', lost: [] }), stderr: '' },
       ...script,
     },
   })
@@ -47,117 +43,127 @@ const lostResume = script =>
 /** @param {{ calls: Array<{ label: string }> }} run */
 const labels = run => run.calls.map(c => c.label)
 
-test('a lost resume whose run the binary finished and filed ends as the binary left it, with no second record', async () => {
-  const run = await lostResume({ 'step:status': statusSays(true) })
-  assert.deepEqual(labels(run), ['step:locate', 'step:resume', 'step:status'])
+test('a lost resume whose run the binary ended ends as the binary left it, with no record of the driver’s', async () => {
+  const run = await lostResume({ 'step:recover': FINISHED })
+  assert.deepEqual(labels(run), ['step:locate', 'step:resume', 'step:recover'])
   assert.match(run.report, /^## Verdict\n\n⛔ Block/, run.report)
-  assert.ok(run.calls.find(c => c.label === 'step:status')?.prompt.includes(`--run '${RUN}'`), 'the status of the resumed run itself')
+  const asked = askedRecover(run)
+  assert.deepEqual(
+    [asked?.['run'], asked?.['harness'], asked?.['limit'], asked?.['paged'], asked?.['output-tokens-scope']],
+    [RUN, undefined, undefined, 'true', 'turn-delta'],
+    'the resumed run itself, nothing seen beside the lost step, and the telemetry a re-file carries',
+  )
 })
 
-test('a lost resume whose run the binary did not finish stops where the binary says, and files the INCOMPLETE record', async () => {
-  const run = await lostResume({ 'step:status': statusSays(false) })
-  assert.deepEqual(labels(run), ['step:locate', 'step:resume', 'step:status', 'log-run'])
-  assert.match(run.report, /review stopped \(the binary reports [^)]*verify[^)]*\): the command printed no JSON/, run.report)
+test('a lost resume whose run the binary did not end stops where the binary says, filed there by the binary', async () => {
+  const run = await lostResume({ 'step:recover': STOPPED('step') })
+  assert.deepEqual(labels(run), ['step:locate', 'step:resume', 'step:recover'])
+  assert.match(run.report, /review stopped \(the binary reports phase verify\): the command printed no JSON/, run.report)
   assert.ok(run.report.includes(`craft:review run=${RUN}`), run.report)
-  /** @type {{ notRun?: unknown } | null} */
-  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
-  assert.deepEqual(rec?.notRun, ['the craft binary did not finish the run', 'stopped: a step of the binary was lost'], 'the resume ran: its step was lost')
+  assert.equal(filedUnfinished(run), null, 'the recovery filed the INCOMPLETE record itself')
 })
 
-for (const refused of [false, true])
-  test(`a lost resume whose status ${refused ? 'the harness refused' : 'failed'} leaves completion unknown and files nothing`, async () => {
-    const run = await lostResume({ 'step:status': { exitCode: 1, stdout: '', stderr: refused ? REFUSED : 'cannot read state' } })
-    assert.ok(!labels(run).includes('log-run'), String(labels(run)))
+for (const [failed, recover, why] of /** @type {Array<[string, unknown, RegExp]>} */ ([
+  ['was refused', { exitCode: 1, stdout: '', stderr: REFUSED }, /the harness's permission check refused the command, not craft/],
+  ['failed', { exitCode: 1, stdout: '', stderr: 'cannot read state' }, /Status recovery failed:.*review recover.*the command exited 1: cannot read state/],
+  [
+    'could not read the status',
+    says({ ending: 'unknown', cause: 'step', failure: 'reading the run state: gone' }),
+    /Status recovery failed: `[^`\n]* review recover --run '\/tmp\/run-r'[^`\n]*`: reading the run state: gone/,
+  ],
+]))
+  test(`a lost resume whose recovery ${failed} leaves completion unknown and files nothing`, async () => {
+    const run = await lostResume({ 'step:recover': recover })
+    assert.ok(!labels(run).includes('step:unfinished'), String(labels(run)))
     assert.match(run.report, /whether the binary finished the run is unknown/)
     assert.match(run.report, /the command printed no JSON/, "the resume's own failure kept")
-    assert.match(
-      run.report,
-      refused ? /the harness's permission check refused the command, not craft/ : /Status recovery failed:.*the command exited 1: cannot read state/,
-    )
+    assert.match(run.report, why)
   })
 
-test('a resume the binary refused, or the harness never ran, asks no status', async () => {
+test('a resume the binary refused, or the harness never ran, asks no recovery and has the binary file the lost start', async () => {
   const binary = await lostResume({ 'step:resume': { exitCode: 1, stdout: '', stderr: 'craft: reading the run state /tmp/run-r/state.json' } })
   assert.match(binary.report, /cannot be resumed: reading the run state/)
+  assert.deepEqual([filedUnfinished(binary)?.['lost'], filedUnfinished(binary)?.['harness']], ['start', undefined])
   const harness = await lostResume({ 'step:resume': { exitCode: 1, stdout: '', stderr: REFUSED } })
   assert.match(harness.report, /the harness's permission check refused the command, not craft/)
-  for (const run of [binary, harness]) assert.ok(!labels(run).includes('step:status'), String(labels(run)))
+  assert.deepEqual([filedUnfinished(harness)?.['lost'], filedUnfinished(harness)?.['harness']], ['start', 'true'])
+  for (const run of [binary, harness]) assert.ok(!labels(run).includes('step:recover'), String(labels(run)))
 })
 
-test('a start whose step was lost asks no status: no run of its own is known to resume', async () => {
+test('a start whose step was lost asks no recovery: no run of its own is known to resume', async () => {
   const run = await runEngine('review', {
     args: { craftBin: '/opt/craft', repo: '/work/repo' },
     script: {
       'step:locate': { exitCode: 0, stdout: 'root=/opt/plugin\n', stderr: '' },
       'step:start': { exitCode: 0, stderr: '', stdout: 'Error: the output was cut' },
-      'log-run': { ok: true, output: ['wrote /store/r.json'] },
+      'step:unfinished': { exitCode: 0, stdout: JSON.stringify({ filed: true, file: '/store/r.json', lost: [] }), stderr: '' },
     },
   })
-  assert.ok(!labels(run).includes('step:status'), String(labels(run)))
+  assert.ok(!labels(run).includes('step:recover'), String(labels(run)))
   assert.match(run.report, /review stopped: the command printed no JSON/)
+  assert.equal(filedUnfinished(run)?.['lost'], 'start')
 })
 
-test('a resume whose first page named its run but whose page step the harness refused still asks the status', async () => {
-  const step = JSON.stringify({ run: RUN, done: false, tasks: [] })
-  const run = await lostResume({
-    'step:resume': { exitCode: 0, stderr: '', stdout: `craft-out ${RUN} ${String(step.length)} 0 5\n${step.slice(0, 5)}\ncraft-page 5\n` },
-    'step:resume:page': { exitCode: 1, stdout: '', stderr: REFUSED },
-    'step:status': statusSays(true),
-  })
-  assert.ok(labels(run).includes('step:status'), String(labels(run)))
-  assert.ok(!labels(run).includes('log-run'), 'no second record beside the binary’s own')
+/** A first page naming `named` whose next page step the harness refused. @param {string} named */
+const pageRefused = named => {
+  const step = JSON.stringify({ run: named, done: false, tasks: [] })
+  return { exitCode: 0, stderr: '', stdout: `craft-out ${named} ${String(step.length)} 0 5\n${step.slice(0, 5)}\ncraft-page 5\n` }
+}
+
+test('a resume whose first page named its run but whose page step the harness refused still asks the recovery', async () => {
+  const run = await lostResume({ 'step:resume': pageRefused(RUN), 'step:resume:page': { exitCode: 1, stdout: '', stderr: REFUSED }, 'step:recover': FINISHED })
+  assert.equal(askedRecover(run)?.['harness'], 'true', 'the refusal said to the binary')
+  assert.ok(!labels(run).includes('step:unfinished'), 'no second record beside the binary’s own')
   assert.match(run.report, /^## Verdict\n\n⛔ Block/, run.report)
 })
 
 /** A start whose first page named its run and whose next page was not read. @param {Record<string, unknown>} script */
-const lostStartPage = script => {
-  const step = JSON.stringify({ run: RUN, done: false, tasks: [] })
-  return runEngine('review', {
+const lostStartPage = script =>
+  runEngine('review', {
     args: { craftBin: '/opt/craft', repo: '/work/repo' },
     script: {
       'step:locate': { exitCode: 0, stdout: 'root=/opt/plugin\n', stderr: '' },
-      'step:start': { exitCode: 0, stderr: '', stdout: `craft-out ${RUN} ${String(step.length)} 0 5\n${step.slice(0, 5)}\ncraft-page 5\n` },
+      'step:start': pageRefused(RUN),
       'step:start:page': { exitCode: 1, stdout: '', stderr: REFUSED },
-      'log-run': { ok: true, output: ['wrote /store/r.json'] },
       ...script,
     },
   })
-}
 
-test('a start whose first page named its run but whose next page was not read asks the status of that run', async () => {
-  const run = await lostStartPage({ 'step:status': statusSays(true) })
-  assert.ok(labels(run).includes('step:status'), String(labels(run)))
-  assert.ok(run.calls.find(c => c.label === 'step:status')?.prompt.includes(`--run '${RUN}'`), 'the status of the run the page named')
-  assert.ok(!labels(run).includes('log-run'), 'no second record beside the binary’s own')
+test('a start whose first page named its run but whose next page was not read has that run recovered', async () => {
+  const run = await lostStartPage({ 'step:recover': FINISHED })
+  assert.deepEqual([askedRecover(run)?.['run'], askedRecover(run)?.['harness']], [RUN, 'true'])
+  assert.ok(!labels(run).includes('step:unfinished'), 'no second record beside the binary’s own')
   assert.match(run.report, /^## Verdict\n\n⛔ Block/, run.report)
 })
 
-test('a start whose named run the binary did not finish files one INCOMPLETE record and offers its resume', async () => {
-  const run = await lostStartPage({ 'step:status': statusSays(false) })
-  assert.ok(labels(run).includes('step:status'), String(labels(run)))
-  assert.equal(labels(run).filter(l => l === 'log-run').length, 1, String(labels(run)))
+test('a start whose named run the binary did not end is filed once, by the binary, and offers its resume', async () => {
+  const run = await lostStartPage({ 'step:recover': STOPPED('harness') })
+  assert.ok(!labels(run).includes('step:unfinished'), String(labels(run)))
   assert.ok(run.report.includes(`craft:review run=${RUN}`), run.report)
-  /** @type {{ notRun?: unknown, cliRun?: unknown } | null} */
-  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
-  assert.deepEqual(rec?.notRun, ['the craft binary did not finish the run', 'stopped: the harness refused a service command'], 'the page step was refused')
-  assert.equal(rec.cliRun, RUN, 'the record names the run its resume will file under, so the store folds the two')
 })
 
-test('a start whose named run could not be recovered, its status refused, files nothing and says completion is unknown', async () => {
-  const run = await lostStartPage({ 'step:status': { exitCode: 1, stdout: '', stderr: REFUSED } })
-  assert.ok(!labels(run).includes('log-run'), String(labels(run)))
+test('a start whose named run could not be recovered, its recovery refused, files nothing and says completion is unknown', async () => {
+  const run = await lostStartPage({ 'step:recover': { exitCode: 1, stdout: '', stderr: REFUSED } })
+  assert.ok(!labels(run).includes('step:unfinished'), String(labels(run)))
   assert.match(run.report, /whether the binary finished the run is unknown/)
 })
 
-test('a resume keeps the run it was given in its record, whatever directory its unread first page named', async () => {
-  const other = '/tmp/run-other'
-  const step = JSON.stringify({ run: other, done: false, tasks: [] })
+test('a resume recovers the run it was given, whatever directory its unread first page named', async () => {
   const run = await lostResume({
-    'step:resume': { exitCode: 0, stderr: '', stdout: `craft-out ${other} ${String(step.length)} 0 5\n${step.slice(0, 5)}\ncraft-page 5\n` },
+    'step:resume': pageRefused('/tmp/run-other'),
     'step:resume:page': { exitCode: 1, stdout: '', stderr: REFUSED },
-    'step:status': statusSays(false),
+    'step:recover': STOPPED('harness'),
   })
-  /** @type {{ cliRun?: unknown } | null} */
-  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
-  assert.equal(rec?.cliRun, RUN, 'the run= given, not the name an unread page carried')
+  assert.equal(askedRecover(run)?.['run'], RUN, 'the run= given, not the name an unread page carried')
 })
+
+for (const [what, recover, brief] of /** @type {const} */ ([
+  ['was cut', { exitCode: 0, stderr: '', stdout: 'cut' }, true],
+  ['names no ending', says({ ending: 'what' }), false],
+]))
+  test(`a recovery whose output ${what} stops the run and has the binary file the lost step`, async () => {
+    const run = await lostResume({ 'step:recover': recover })
+    assert.equal(labels(run).includes('step:recover:brief'), brief, 'an output not read whole is asked again in brief')
+    assert.deepEqual([filedUnfinished(run)?.['run'], filedUnfinished(run)?.['lost']], [RUN, 'step'])
+    assert.match(run.report, /review stopped: the command printed no JSON/, run.report)
+  })

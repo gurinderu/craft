@@ -14,17 +14,24 @@ const refused = denied => ({
 })
 /** The verdict line of a run's report. @param {{ report: string }} run */
 const verdictOf = run => run.report.split('\n')[2] ?? ''
-/** The command a step's prompt has the service agent run. @param {{ calls: { label: string, prompt: string }[] }} run @param {string} label */
-const commandOf = (run, label) => run.calls.find(c => c.label === label)?.prompt.split('\n\n')[1] ?? ''
+/** The first line of the command a step's prompt has the service agent run. @param {{ calls: { label: string, prompt: string }[] }} run @param {string} label */
+const commandOf = (run, label) =>
+  run.calls
+    .find(c => c.label === label)
+    ?.prompt.split('\n\n')[1]
+    ?.split('\n')[0] ?? ''
 /** The prefix the `Bash(<prefix>:*)` rule in `said` names. @param {string} said */
 const rulePrefix = said => /`Bash\((.+?):\*\)`/.exec(said)?.[1]
 
 test('a gate alone the harness refused names who refused it and the rule for the command it issued, no resume', async () => {
-  const command = `${BIN} review gate --cwd .`
+  const command = `${BIN} review gate --engine-args - <<'CRAFT_ENGINE_ARGS'`
   const run = await runEngine('review', { args: { gateOnly: true, craftBin: BIN }, script: { 'step:gate': refused(command) } })
   const line = verdictOf(run)
   assert.equal(commandOf(run, 'step:gate'), command, 'the binary bare, as the rule spells it')
-  assert.ok(line.includes(`the harness's permission check refused the command, not craft — it was not run: \`${command}\`.`), line)
+  assert.ok(
+    line.includes(`the harness's permission check refused the command, not craft — it was not run: \`${command}\` (the engine's arguments on stdin).`),
+    line,
+  )
   assert.ok(command.startsWith(`${String(rulePrefix(line))} `), line)
   assert.doesNotMatch(line, /run=|resume|continue/)
 })
@@ -52,11 +59,6 @@ test('a fetch the harness refused names who refused it and offers no resume', as
   )
   assert.ok(line.includes('approve the command when the harness asks'), line)
   assert.doesNotMatch(line, /run=|resume|continue/)
-  /** @type {{ notRun?: unknown } | null} */
-  const rec = JSON.parse(String(run.calls.find(c => c.label === 'log-run')?.prompt).split(/\nRECORD:\n/)[1] ?? 'null')
-  assert.deepEqual(
-    rec?.notRun,
-    ['the craft binary did not finish the run', 'stopped: the harness refused a service command'],
-    'the cause (realm @nick/craft, node #638)',
-  )
+  assert.ok(!run.calls.some(c => c.label === 'step:unfinished'), 'no binary was got to file a record with')
+  assert.ok(run.report.includes('No run record was filed: the craft binary that files it was never got.'), run.report)
 })

@@ -68,6 +68,23 @@
       "type": "string",
       "description": "line-tolerant fingerprint; empty if not from a ledger"
     },
+    "againstRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record",
+        "why"
+      ],
+      "description": "only when you raise this finding BECAUSE a record of the PROJECT MEMORY block would set it aside and its ground has fallen: that record's id and what you opened that shows the ground gone; omit otherwise",
+      "properties": {
+        "record": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      }
+    },
     "symbol": {
       "type": "string",
       "description": "enclosing fn/type name; empty if unknown"
@@ -124,6 +141,10 @@
         "text": {
           "type": "string",
           "description": "the rule, quoted from that file"
+        },
+        "form": {
+          "type": "boolean",
+          "description": "true when the rule is about the code's form — file or function size, layout, naming, style — not what the code must do; omit or false otherwise"
         }
       }
     },

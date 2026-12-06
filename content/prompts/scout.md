@@ -3,7 +3,7 @@ You are scouting a {{lang}} diff to plan an elastic review. Use shell + read onl
 Diff base: {{base}}. Consider only this profile's files ({{globs}}).
 1. {{sizeStep}}
 2. lenses: choose from {{lenses}}.
-   - small: only the touched categories (minimum 2; always include the dominant category, and include '{{safetyLens}}' unless the diff clearly touches nothing related to {{securityHints}}).
+   - small: only the touched categories (minimum {{minimum}}; always include the dominant category{{safetyPick}}).
    - medium: the categories plausibly in play.
    - large: all of them, EXCEPT {{conditionalLenses}} — the
      engine adds those itself off a code signal in the diff, so picking one here only pays for an

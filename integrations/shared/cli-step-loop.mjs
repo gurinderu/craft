@@ -10,9 +10,9 @@
  * @typedef {object} Rounds
  * @property {number} maxRounds  the rounds after which the driver gives up, a backstop: the binary decides when the run is done
  * @property {(step: P, round: number) => Promise<void>} dispatch  runs the step's tasks
- * @property {(step: P, round: number) => Promise<{ step: P | F } | { error: string, harness?: string }>} submit  hands their answers back and reads the next step
+ * @property {(step: P, round: number) => Promise<{ step: P | F } | { error: string, harness?: string, busy?: import('./cli-step-busy.mjs').Busy }>} submit  hands their answers back and reads the next step
  * @property {(step: P | F) => void} heard  a step read, as the kind keeps it
- * @property {(read: { error: string, harness?: string }) => Promise<E>} lost  how the run ends when a step could not be read
+ * @property {(read: { error: string, harness?: string, busy?: import('./cli-step-busy.mjs').Busy }) => Promise<E>} lost  how the run ends when a step could not be read
  * @property {(step: P) => E} gaveUp  how it ends past `maxRounds`
  * @property {(step: F) => E} finished  how it ends once the binary is done
  */
@@ -23,7 +23,7 @@
  * @param {P | F} first @param {Rounds<P, F, E>} kind @returns {Promise<E>}
  */
 export async function stepRounds(first, kind) {
-  /** @type {{ step: P | F } | { error: string, harness?: string }} */
+  /** @type {{ step: P | F } | { error: string, harness?: string, busy?: import('./cli-step-busy.mjs').Busy }} */
   let read = { step: first }
   for (let round = 1; ; round++) {
     if ('error' in read) return kind.lost(read)

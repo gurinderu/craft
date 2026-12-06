@@ -22,7 +22,6 @@ const listed = (dir, ext) =>
 
 const FILES = [
   'integrations/claude-code/src/review.js',
-  'integrations/claude-code/src/rust-audit.js',
   'integrations/claude-code/src/triage-findings.js',
   // triage-findings' prompts as content (triage-content.mjs, the JavaScript the binary replaced).
   ...listed('content/prompts', /^triage-.*\.md$/),
@@ -98,44 +97,10 @@ test('only the exact throwaway-copy clause of the dependency-source prompt may r
   assert.deepEqual(unlockedCalls(`${DEPENDENCY_SOURCE_HOW} Also run \`cargo fetch --verbose\`.`, 'x'), ['x: cargo fetch --verbose'])
 })
 
-// Exempt, by name and count — not a hole: rust-audit's dependency-hygiene dimension runs a plain
-// `cargo tree -d`. Locking it alone protects nothing while its sibling dimensions (build matrix, the
-// nested review gate, test coverage) run unlocked build/test commands in parallel, and `--locked`
-// fails outright on a library with no committed Cargo.lock. It waits for the owner's pending
-// decision on the gate's build/test commands; a new unlocked call anywhere still fails this test.
-const PENDING_GATE_DECISION = [
-  'integrations/claude-code/src/rust-audit.js: cargo tree -d',
-  'integrations/claude-code/src/rust-audit.js: cargo tree -d',
-  'integrations/opencode/plugin/rust-audit.ts: cargo tree -d',
-]
-
 test('no metadata/tree/fetch call in the engines, review skills or OpenCode delivery runs unlocked on the reviewed checkout', () => {
-  assert.ok(FILES.includes('integrations/opencode/plugin/rust-audit.ts') && FILES.includes('integrations/opencode/agents/rust-architecture-reviewer.md'))
+  assert.ok(FILES.includes('integrations/opencode/plugin/binary-run.ts') && FILES.includes('integrations/opencode/agents/rust-architecture-reviewer.md'))
   assert.deepEqual(
     FILES.flatMap(rel => unlockedCalls(read(rel), rel)),
-    PENDING_GATE_DECISION,
+    [],
   )
-})
-
-test('rust-audit: the graph is read locked, and falls back to --no-deps, never to an unlocked call', () => {
-  const src = read('integrations/claude-code/src/rust-audit.js')
-  const edges = /** @type {string} */ (/7\. edges = [^\n]*/.exec(src)?.[0])
-  assert.match(edges, /`cargo metadata --locked --format-version 1`/)
-  assert.match(edges, /`--locked` refuses[^\n]*`cargo metadata --no-deps --format-version 1`/)
-  const orphans = /** @type {string} */ (/\(a\) ORPHAN workspace members[^\n]*/.exec(src)?.[0])
-  assert.match(orphans, /`cargo metadata --locked --format-version 1`/)
-  assert.match(orphans, /`--locked` refuses[^\n]*`cargo metadata --no-deps --format-version 1`/)
-})
-
-test('OpenCode rust-audit: the same locked graph and the --no-deps fallback', () => {
-  const ts = read('integrations/opencode/plugin/rust-audit.ts')
-  assert.match(ts, /`cargo metadata --locked --format-version 1`[^\n]*`--locked` refuses[^\n]*`cargo metadata --no-deps --format-version 1`/)
-})
-
-test('rust-audit deps dimension, both deliveries: unchanged until the gate decision — no --locked, no refusal path', () => {
-  for (const rel of ['integrations/claude-code/src/rust-audit.js', 'integrations/opencode/plugin/rust-audit.ts']) {
-    const hygiene = /** @type {string} */ (/Audit dependency HYGIENE[^\n]*/.exec(read(rel))?.[0])
-    assert.match(hygiene, /`cargo tree -d` \(duplicate/, rel)
-    assert.doesNotMatch(hygiene, /--locked|duplicates not inspected/, rel)
-  }
 })

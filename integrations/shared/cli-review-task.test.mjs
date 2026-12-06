@@ -1,261 +1,253 @@
-// The review driver's typed tasks (integrations/shared/cli-review-task.mjs), driven end to end through the engine: the agent a
-// task names, the soft fallback to the default type when that agent throws or answers nothing, and the degraded
-// note the next submit hands the binary so its report says the run was weaker.
-import { afterEach, beforeEach, test } from 'vitest'
+// The Workflow driver's task runner (integrations/shared/cli-review-task.mjs) as mechanics only: it runs each task as the
+// binary's plan says — the agent and model, the deadline, the fallback — and says what it saw of each run. What that
+// means (the notes, the agents retired, the tasks abandoned) is the binary's, held by its own tests
+// (cli/crates/craft-step/src/claude/).
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { runEngine } from './engine-harness.mjs'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { taskRunner } from './cli-review-task.mjs'
+import { observedArg } from './cli-step-noted.mjs'
 
-let RUN = ''
-beforeEach(() => {
-  RUN = mkdtempSync(join(tmpdir(), 'craft-run-'))
-})
-afterEach(() => {
-  rmSync(RUN, { recursive: true, force: true })
-})
+/** @typedef {import('./cli-review-step.mjs').Plan} Plan @typedef {{ prompt: string, opts: Record<string, unknown> }} Call */
 
-/** A task as the binary prints it, naming `agentType`. @param {string} id @param {string} [agentType] */
-const task = (id, agentType) => ({
+/** @param {Partial<Plan>} plan @param {string} [id] @returns {import('./cli-review-step.mjs').Task} */
+const task = (plan, id = 'a') => ({
   id,
   label: `lens:${id}`,
   model: 'opus',
-  ...(agentType ? { agentType } : {}),
-  promptFile: `${RUN}/tasks/${id}.md`,
-  schemaFile: `${RUN}/tasks/${id}.schema.json`,
-  answerFile: `${RUN}/answers/${id}.json`,
+  promptFile: `/r/tasks/${id}.md`,
+  schemaFile: `/r/tasks/${id}.schema.json`,
+  answerFile: `/r/answers/${id}.json`,
+  plan: { agent: null, model: 'opus', deadlineMs: 1800000, floorMs: 60000, fallback: 'none', ...plan },
 })
-const FINDINGS = { lens: 'intent', findings: [] }
-/** @param {unknown} value */
-const ran = value => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: '' })
-/** @param {object[]} tasks */
-const pending = tasks => ran({ run: RUN, tasks, done: false })
-/** @param {string[]} [degraded]  the notes the binary kept */
-const done = degraded => ran({ run: RUN, done: true, report: `${RUN}/report.md`, verdict: 'Approve', ...(degraded ? { degraded } : {}) })
-/** @typedef {{ prompt: string, opts: { agentType?: string }, callIndex: number }} ScriptCall */
-/** A task agent that writes its answer file, then says done. @param {ScriptCall} c */
-const writes = c => {
-  const file = /to (\/\S+\.json) \(create/.exec(c.prompt)?.[1]
-  assert.ok(file, c.prompt)
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify(FINDINGS))
-  return 'done'
-}
-/** The task agent on `craft:rust-reviewer` fails as `fail` does; on the default type it answers. @param {(c: ScriptCall) => unknown} fail */
-const failsTyped = fail => (/** @type {ScriptCall} */ c) => (c.opts.agentType ? fail(c) : writes(c))
-/** The `--degraded` notes of a submit's command, unquoted. @param {string} prompt */
-const notes = prompt => [...prompt.matchAll(/ --degraded '((?:[^']|'\\'')*)'/g)].map(m => String(m[1]).replaceAll("'\\''", "'"))
-
-/** Two rounds of typed tasks, the first failing on the typed agent as `fail` does. @param {(c: ScriptCall) => unknown} fail */
-const twoRounds = fail =>
-  runEngine('review', {
-    args: { craftBin: '/opt/craft' },
-    script: {
-      'step:start': pending([task('a', 'rust-reviewer'), task('v')]),
-      'lens:a': failsTyped(fail),
-      'lens:v': writes,
-      'step:submit:1': pending([task('b', 'rust-reviewer')]),
-      'lens:b': failsTyped(fail),
-      'step:submit:2': done(['kept']),
-    },
-  })
+const TYPED = { agent: 'craft:rust-reviewer', fallback: /** @type {const} */ ('default-degraded') }
 
 /**
- * What every fallback test pins: each typed task ends answered on the default type, and the submits carry the notes,
- * each saying what the first failure said.
- * @param {{ calls: import('./engine-harness.mjs').Call[], report: string }} run @param {string} why
+ * A sandbox whose agent answers as `answer` does, each call kept.
+ * @param {(c: Call) => unknown} answer @param {{ stopped?: () => boolean }} [o]
  */
-function assertFellBack(run, why) {
-  const lens = run.calls.filter(c => c.label === 'lens:a' || c.label === 'lens:b').map(c => [c.label, c.opts.agentType])
-  assert.deepEqual(lens.at(-1), ['lens:b', undefined], 'the last typed task ends on the default type')
-  assert.deepEqual(lens.filter(([l]) => l === 'lens:a').at(-1), ['lens:a', undefined], 're-run on the default type in the same round')
-  assert.ok(existsSync(`${RUN}/answers/a.json`) && existsSync(`${RUN}/answers/b.json`), 'both answered')
-  const submits = run.calls.filter(c => c.label.startsWith('step:submit:')).map(c => notes(c.prompt))
-  assert.equal(submits.length, 2)
-  for (const [i, n] of submits.entries()) {
-    assert.equal(n.length, 1, `submit ${i + 1}: ${JSON.stringify(n)}`)
-    assert.match(
-      String(n[0]),
-      new RegExp(
-        `^round ${i + 1}: 1 task\\(s\\) on \`craft:rust-reviewer\` ran on the default agent type instead, without its rubric .* weaker than a normal one, not broken\\.$`,
-      ),
-    )
-    assert.ok(String(n[0]).includes(`(the first ${why})`), String(n[0]))
+function sandbox(answer, { stopped = () => false } = {}) {
+  /** @type {Call[]} */
+  const calls = []
+  /** @type {string[]} */
+  const logs = []
+  let arose = 0
+  const sb = {
+    args: {},
+    phase() {},
+    parallel: async () => [],
+    log: (/** @type {string} */ l) => logs.push(l),
+    agent: async (/** @type {string} */ prompt, /** @type {Record<string, unknown>} */ opts = {}) => {
+      calls.push({ prompt, opts })
+      return answer({ prompt, opts })
+    },
   }
-  assert.match(run.report, /^## Verdict\n\n✅ Approve\n.*\n\n⚠️ Degraded: part of this review ran weaker than asked/s, "the driver's answer says so too")
+  const runner = taskRunner(sb, stopped, () => arose++)
+  return { runner, calls, logs, arose: () => arose }
 }
 
-test('a task naming a reviewer agent without a prefix launches as that plugin agent', async () => {
-  const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft' },
-    script: { 'step:start': pending([task('a', 'rust-reviewer'), task('v')]), 'lens:a': writes, 'lens:v': writes, 'step:submit:1': done() },
-  })
-  const byLabel = Object.fromEntries(run.calls.map(c => [c.label, c.opts.agentType]))
-  assert.equal(byLabel['lens:a'], 'craft:rust-reviewer', 'a task naming rust-reviewer runs on the plugin agent')
-  assert.equal(byLabel['lens:a'], 'craft:rust-reviewer')
-  assert.equal(byLabel['lens:v'], undefined, 'a task naming no agent runs on the default type')
-  assert.ok(
-    run.calls.every(c => !/--degraded/.test(c.prompt)),
-    'a run that fell back on nothing submits no note',
-  )
-  assert.doesNotMatch(run.report, /Degraded/)
-})
-
-test("an extra lens runs on the reviewed repository's own agent, by its own name and model, with no fallback", async () => {
-  const extra = { ...task('x'), consumerAgent: 'team.reviewer' }
-  const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft' },
-    script: { 'step:start': pending([extra]), 'lens:x': () => null, 'step:submit:1': done() },
-  })
-  const calls = run.calls.filter(c => c.label === 'lens:x')
-  assert.equal(calls.length, 1, 'a dead consumer agent is not re-run on a generic one')
-  const opts = /** @type {{ agentType?: string, model?: string }} */ (calls[0]?.opts ?? {})
-  assert.equal(opts.agentType, 'team.reviewer')
-  assert.equal(opts.model, undefined, "the agent's own model")
-  assert.ok(
-    run.calls.every(c => !/--degraded/.test(c.prompt)),
-    'no fallback, so nothing to note: the binary names the dead lens',
-  )
-  const thrown = await runEngine('review', {
-    args: { craftBin: '/opt/craft' },
-    script: {
-      'step:start': pending([extra]),
-      'lens:x': () => {
-        throw new Error("Agent type 'team.reviewer' not found")
-      },
-      'step:submit:1': done(),
-    },
-  })
-  assert.equal(thrown.calls.filter(c => c.label === 'lens:x').length, 1)
-  assert.ok(
-    thrown.logs.some(l => l.includes('extra lens team.reviewer threw')),
-    thrown.logs.join('\n'),
-  )
-  assert.match(thrown.report, /Approve/, "the run goes on to the binary's next step")
-})
-
-test('a task naming nix-reviewer launches as that plugin agent', async () => {
-  const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft' },
-    script: {
-      'step:start': pending([task('n', 'nix-reviewer'), task('r', 'rust-reviewer')]),
-      'lens:n': writes,
-      'lens:r': writes,
-      'step:submit:1': done(),
-    },
-  })
-  const byLabel = Object.fromEntries(run.calls.map(c => [c.label, c.opts.agentType]))
-  assert.equal(byLabel['lens:n'], 'craft:nix-reviewer', "the Nix lens runs on the plugin's Nix reviewer agent")
-  assert.equal(byLabel['lens:n'], 'craft:nix-reviewer')
-  assert.equal(byLabel['lens:r'], 'craft:rust-reviewer', "each task on its own profile's agent")
-  assert.ok(
-    run.calls.every(c => !/--degraded/.test(c.prompt)),
-    'nothing fell back',
-  )
-})
-
-test('the session Agent tool\'s "not found" wording: recognised, the type retired at once, later tasks straight to the default', async () => {
-  const run = await twoRounds(() => {
-    throw new Error("Agent type 'craft:rust-reviewer' not found. Available agents: general-purpose")
-  })
-  assertFellBack(run, 'failed with "Error: Agent type \'craft:rust-reviewer\' not found. Available agents: general-purpose"')
+test("each task runs on its plan's agent and model; the default agent is no agent type, and a null model none", async () => {
+  const s = sandbox(() => 'done')
+  assert.equal(await s.runner.run(task({ ...TYPED, model: 'sonnet' })), 'done')
+  await s.runner.run(task({ model: null }, 'b'))
   assert.deepEqual(
-    run.calls.filter(c => c.label === 'lens:b').map(c => c.opts.agentType),
-    [undefined],
-    'retired: never tried again',
+    s.calls.map(c => c.opts),
+    [
+      { label: 'lens:a', phase: 'Agents', model: 'sonnet', agentType: 'craft:rust-reviewer' },
+      { label: 'lens:b', phase: 'Agents' },
+    ],
   )
-  assert.equal(
-    run.logs.filter(l => /craft:rust-reviewer could not launch: it and every later task of this run go to the default agent type/.test(l)).length,
-    1,
-    run.logs.join('\n'),
-  )
+  assert.match(String(s.calls[0]?.prompt), /^Read the file \/r\/tasks\/a\.md and do exactly what it says/)
+  assert.deepEqual(observedArg(1, s.runner.observed()), '', 'answers on the planned agent say nothing worth a command')
 })
 
-test('a typed task that returns null is re-run on the default type, each time without memory: the type is never retired', async () => {
-  const run = await twoRounds(() => null)
-  assertFellBack(run, 'returned nothing')
-  assert.deepEqual(
-    run.calls.filter(c => c.label === 'lens:b').map(c => c.opts.agentType),
-    ['craft:rust-reviewer', undefined],
-    'tried on the type again, then re-run',
-  )
-  assert.equal(run.logs.filter(l => /as craft:rust-reviewer returned no result — re-running it once/.test(l)).length, 2, run.logs.join('\n'))
-  assert.ok(
-    run.logs.every(l => !/could not launch/.test(l)),
-    run.logs.join('\n'),
-  )
+test('the launch text says only the answer file is read, not an answer handed back in the reply', async () => {
+  const s = sandbox(() => 'done')
+  await s.runner.run(task({}))
+  const prompt = String(s.calls[0]?.prompt)
+  const write = prompt.indexOf("cat > '/r/answers/a.json' <<'JSON'")
+  const unread = prompt.search(/only answer read: an answer in your reply or in the final report you hand back \(SubagentHandback\) is never read/)
+  assert.ok(write > 0 && unread > write, 'the reply is said to be unread after the file is named')
+  assert.match(prompt, /write the file first, then hand back only the word done\.$/)
 })
 
-test('a typed task that throws in wording the driver does not recognise is re-run on the default type, never left to fail', async () => {
-  const run = await twoRounds(() => {
-    throw new Error('subagent "craft:rust-reviewer" is unknown to this runtime')
-  })
-  assertFellBack(run, 'failed with "Error: subagent "craft:rust-reviewer" is unknown to this runtime"')
+test('an agent that answers nothing falls back once on the default agent, on the same model', async () => {
+  const s = sandbox(c => (c.opts['agentType'] ? null : 'done'))
+  assert.equal(await s.runner.run(task(TYPED)), 'done')
+  assert.equal(s.arose(), 1, 'a degraded fallback is said to the note keeper')
   assert.deepEqual(
-    run.calls.filter(c => c.label === 'lens:b').map(c => c.opts.agentType),
-    ['craft:rust-reviewer', undefined],
-    'not retired',
+    s.calls.map(c => c.opts['agentType'] ?? 'default'),
+    ['craft:rust-reviewer', 'default'],
   )
-  assert.equal(
-    run.logs.filter(l =>
-      /as craft:rust-reviewer threw .* re-running this step once on the default agent type; later tasks still try craft:rust-reviewer/.test(l),
-    ).length,
-    2,
-    run.logs.join('\n'),
-  )
-  assert.ok(
-    run.logs.every(l => !/could not launch/.test(l)),
-    run.logs.join('\n'),
-  )
-})
-
-test('two concurrent failures in one round leave the typed agent to the next round; the note quotes the first, trimmed', async () => {
-  const long = `transient ${'x'.repeat(300)}`
-  const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft' },
-    script: {
-      'step:start': pending([task('a', 'rust-reviewer'), task('c', 'rust-reviewer')]),
-      'lens:a': failsTyped(() => {
-        throw new Error(long)
-      }),
-      'lens:c': failsTyped(() => null),
-      'step:note': ran({ run: RUN, kept: [] }),
-      'step:submit:1': pending([task('b', 'rust-reviewer')]),
-      'lens:b': writes,
-      'step:submit:2': done(),
-    },
-  })
-  assert.deepEqual(
-    run.calls.filter(c => c.label === 'lens:b').map(c => c.opts.agentType),
-    ['craft:rust-reviewer'],
-    'round 2 runs on the typed agent',
-  )
-  assert.ok(
-    run.logs.every(l => !/could not launch/.test(l)),
-    run.logs.join('\n'),
-  )
-  const submits = run.calls.filter(c => c.label.startsWith('step:submit:')).map(c => notes(c.prompt))
-  assert.equal(submits[0]?.length, 1, JSON.stringify(submits))
-  assert.match(
-    String(submits[0][0]),
-    /^round 1: 2 task\(s\) on `craft:rust-reviewer` .*\(the first (failed with "Error: transient x{140,170}"|returned nothing)\)/,
-  )
-  assert.deepEqual(submits[1], [], 'round 2 fell back on nothing')
-})
-
-test('an agent name this plugin does not ship runs on the default type, said once in the log and noted per round', async () => {
-  const run = await runEngine('review', {
-    args: { craftBin: '/opt/craft' },
-    script: { 'step:start': pending([task('a', 'no-such-agent'), task('b', 'no-such-agent')]), 'lens:a': writes, 'lens:b': writes, 'step:submit:1': done() },
-  })
-  assert.deepEqual(
-    run.calls.filter(c => c.label.startsWith('lens:')).map(c => c.opts.agentType),
-    [undefined, undefined],
-  )
-  assert.equal(run.logs.filter(l => l.includes("task agent 'no-such-agent' is not one this plugin ships")).length, 1, run.logs.join('\n'))
-  const submit = run.calls.find(c => c.label === 'step:submit:1')
-  assert.deepEqual(notes(submit?.prompt ?? ''), [
-    'round 1: 2 task(s) named `no-such-agent`, which this plugin does not ship, and ran on the default agent type — this run is weaker than a normal one, not broken.',
+  assert.deepEqual(s.calls[1]?.opts['model'], 'opus')
+  assert.deepEqual(s.runner.take(), [
+    { id: 'a', on: 'named', agent: 'craft:rust-reviewer', got: 'empty' },
+    { id: 'a', on: 'default', agent: 'craft:rust-reviewer', got: 'answered' },
   ])
+  assert.deepEqual(s.runner.observed(), [], 'taken')
+  assert.ok(
+    s.logs.some(l => /returned no result — re-running it once on the default agent type/.test(l)),
+    s.logs.join('\n'),
+  )
+})
+
+test('the fallback run is said before it runs, with no outcome yet', async () => {
+  /** @type {unknown[]} */
+  let atFallback = []
+  /** @type {ReturnType<typeof taskRunner> | null} */
+  let runner = null
+  runner = taskRunner(
+    {
+      args: {},
+      phase() {},
+      parallel: async () => [],
+      log() {},
+      agent: async (_p, o) => {
+        if (o?.['agentType']) throw new Error('boom')
+        atFallback = runner?.observed() ?? []
+        return 'done'
+      },
+    },
+    () => false,
+  )
+  await runner.run(task(TYPED))
+  assert.deepEqual(atFallback, [
+    { id: 'a', on: 'named', agent: 'craft:rust-reviewer', got: 'threw', said: 'Error: boom' },
+    { id: 'a', on: 'default', agent: 'craft:rust-reviewer' },
+  ])
+})
+
+test('a quiet fallback runs the same but calls no note keeper', async () => {
+  const s = sandbox(c => (c.opts['agentType'] ? null : 'done'))
+  assert.equal(await s.runner.run(task({ agent: 'craft:review-task', fallback: 'default-quiet' })), 'done')
+  assert.equal(s.calls.length, 2)
+  assert.equal(s.arose(), 0)
+})
+
+test("a fallback's throw is raised after a throw, kept as nothing after an empty answer", async () => {
+  const both = sandbox(c => {
+    throw new Error(c.opts['agentType'] ? 'typed' : 'default')
+  })
+  await assert.rejects(both.runner.run(task(TYPED)), /default/)
+  const afterNull = sandbox(c => {
+    if (c.opts['agentType']) return null
+    throw new Error('default')
+  })
+  assert.equal(await afterNull.runner.run(task(TYPED)), null)
+  assert.ok(afterNull.logs.some(l => /on the default agent type threw \(Error: default\) — keeping what craft:rust-reviewer answered/.test(l)))
+})
+
+test('a plan with no fallback leaves no answer: a throw logged, never re-run', async () => {
+  const s = sandbox(() => {
+    throw new Error("Agent type 'team.reviewer' not found")
+  })
+  assert.equal(await s.runner.run(task({ agent: 'team.reviewer', model: null })), null)
+  assert.equal(s.calls.length, 1)
+  assert.deepEqual(s.calls[0]?.opts, { label: 'lens:a', phase: 'Agents', agentType: 'team.reviewer' })
+  assert.ok(
+    s.logs.some(l => l.includes("task agent 'lens:a' on team.reviewer threw: Error: Agent type")),
+    s.logs.join('\n'),
+  )
+  assert.deepEqual(s.runner.observed(), [{ id: 'a', on: 'named', agent: 'team.reviewer', got: 'threw', said: "Error: Agent type 'team.reviewer' not found" }])
+})
+
+test('a stopped run falls back on nothing: an empty answer stays empty, a throw is raised', async () => {
+  const empty = sandbox(() => null, { stopped: () => true })
+  assert.equal(await empty.runner.run(task(TYPED)), null)
+  assert.equal(empty.calls.length, 1)
+  const threw = sandbox(
+    () => {
+      throw new Error('limit')
+    },
+    { stopped: () => true },
+  )
+  await assert.rejects(threw.runner.run(task(TYPED)), /limit/)
+  assert.equal(threw.calls.length, 1)
+})
+
+test('a plan standing in from the start runs on the default agent, said first, its throw raised', async () => {
+  const s = sandbox(() => 'done')
+  await s.runner.run(task({ agent: null, fallback: 'default-degraded', insteadOf: 'their-own' }))
+  assert.deepEqual(s.calls[0]?.opts, { label: 'lens:a', phase: 'Agents', model: 'opus' })
+  assert.equal(s.arose(), 1)
+  assert.deepEqual(s.runner.observed(), [{ id: 'a', on: 'default', agent: 'their-own', got: 'answered' }])
+  assert.match(observedArg(2, s.runner.observed()), /^\{"round":2,"tasks":\[\{"id":"a","on":"default","agent":"their-own"/, 'a stand-in is worth saying')
+  const plain = sandbox(() => {
+    throw new Error('x')
+  })
+  await assert.rejects(plain.runner.run(task({})), /x/)
+  assert.equal(plain.arose(), 0)
+})
+
+test("a run past its plan's deadline is abandoned and never re-run; a fallback goes out only above the floor", async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const hang = sandbox(() => new Promise(() => {}))
+    const got = hang.runner.run(task({ ...TYPED, deadlineMs: 1000, floorMs: 500 }))
+    await vi.advanceTimersByTimeAsync(1000)
+    assert.equal(await got, null)
+    assert.equal(hang.calls.length, 1)
+    assert.deepEqual(hang.runner.observed(), [{ id: 'a', on: 'named', agent: 'craft:rust-reviewer', got: 'deadline' }])
+    assert.match(String(hang.logs[0]), /^⏱️ task agent 'lens:a' exhausted its 1s budget with no response/)
+    assert.equal(vi.getTimerCount(), 0, 'no timer left armed')
+    // Dies with 400 ms of its second left, under the 500 ms floor.
+    const late = sandbox(c => (c.opts['agentType'] ? new Promise(r => setTimeout(() => r(null), 600)) : 'done'))
+    const fell = late.runner.run(task({ ...TYPED, deadlineMs: 1000, floorMs: 500 }))
+    await vi.advanceTimersByTimeAsync(600)
+    assert.equal(await fell, null)
+    assert.equal(late.calls.length, 1, 'no fallback launched')
+    assert.deepEqual(late.runner.observed().at(-1), { id: 'a', on: 'default', agent: 'craft:rust-reviewer', got: 'skipped' })
+    assert.ok(
+      late.logs.some(l => /less than the 1s floor left of its 1s deadline budget — NOT re-dispatching/.test(l)),
+      late.logs.join('\n'),
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('observations name only the tasks the binary reads, each with all its runs in the order seen', () => {
+  assert.equal(observedArg(1, []), '')
+  assert.equal(observedArg(1, [{ id: 'a', on: 'named', agent: 'x', got: 'answered' }]), '')
+  assert.equal(observedArg(1, [{ id: 'a', on: 'default', got: 'empty' }]), '', 'a dead task with nothing in its place')
+  assert.equal(observedArg(1, [{ id: 'a', on: 'named', agent: 'x', got: 'threw', said: 'e' }]), '', 'a consumer agent that threw')
+  const fell = [
+    { id: 'a', on: /** @type {const} */ ('named'), agent: 'x', got: /** @type {const} */ ('empty') },
+    { id: 'b', on: /** @type {const} */ ('named'), agent: 'x', got: /** @type {const} */ ('answered') },
+    { id: 'a', on: /** @type {const} */ ('default'), agent: 'x', got: /** @type {const} */ ('answered') },
+    { id: 'c', on: /** @type {const} */ ('default'), got: /** @type {const} */ ('deadline') },
+  ]
+  assert.deepEqual(JSON.parse(observedArg(3, fell)), { round: 3, tasks: [fell[0], fell[2], fell[3]] })
+})
+
+test('the lean agent ships with the plugin: read-only tools, no project instructions, no pinned model', () => {
+  const file = fileURLToPath(new URL('../claude-code/agents/review-task.md', import.meta.url))
+  const head = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(file, 'utf8'))?.[1] ?? ''
+  assert.match(head, /^name: review-task$/m)
+  assert.match(head, /^tools: Read, Grep, Glob, Bash$/m)
+  assert.match(head, /^omitClaudeMd: true$/m)
+  assert.doesNotMatch(head, /^model:/m, 'each task passes its own model')
+})
+
+test("a throw's text is said folded and cut at a code point, never inside a pair, a lone surrogate replaced", async () => {
+  const smile = '\u{1F600}'
+  const long = `Error:   ${'a'.repeat(190)}\n\n  ${smile.repeat(50)}`
+  const lone = `Error: half \ud83d of a pair`
+  const said = []
+  for (const text of [long, lone]) {
+    const s = sandbox(c => {
+      if (c.opts['agentType']) throw new Error(text.replace(/^Error: /, ''))
+      return 'done'
+    })
+    await s.runner.run(task(TYPED))
+    said.push(String(s.runner.observed()[0]?.said))
+  }
+  const [cut, mended] = said
+  const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+  assert.ok(!LONE.test(String(cut)), JSON.stringify(cut))
+  assert.equal(Array.from(String(cut)).length, 200, 'cut to 200 code points')
+  assert.ok(String(cut).startsWith(`Error: ${'a'.repeat(190)} ${smile}`), 'its whitespace folded as the binary quotes it')
+  assert.equal(mended, 'Error: half \ufffd of a pair')
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify({ said: cut })))
 })
