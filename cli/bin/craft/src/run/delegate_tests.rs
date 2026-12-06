@@ -240,6 +240,25 @@ async fn the_spend_a_reply_says_is_read_and_a_malformed_or_absent_one_is_unknown
         assert_eq!((reply.usage, reply.cost_usd), expected, "{payload}");
         assert_eq!(reply.structured, Some(json!({"findings":[]})));
     }
+    // A number past what a float holds cannot be read as one: the spend is unknown, the reply
+    // stands.
+    for spend in [
+        r#""cost_usd":1e400"#,
+        r#""tokens":{"input":1e400,"output":2,"cache_read":3,"cache_write":4}"#,
+    ] {
+        let (d, events) = kept();
+        let running = tokio::spawn({
+            let d = d.clone();
+            async move { d.run(&request("spend")).await }
+        });
+        let key = key_of(&events, 1).await;
+        let text = json!("```craft-answer\n{\"findings\":[]}\n```");
+        d.deliver(&format!(r#"{{"key":{key},"text":{text},{spend}}}"#))
+            .unwrap();
+        let reply = bounded(running).await.unwrap().unwrap();
+        assert_eq!((reply.usage, reply.cost_usd), (None, None), "{spend}");
+        assert_eq!(reply.structured, Some(json!({"findings":[]})));
+    }
 }
 
 #[tokio::test]

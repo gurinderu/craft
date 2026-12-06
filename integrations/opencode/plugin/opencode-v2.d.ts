@@ -42,18 +42,20 @@ export interface V2Session {
   model?: V2ModelRef
   agent?: string
   title?: string
+  // The session's running totals, every step and compaction counted: `tokens {input, output, reasoning, cache {read,
+  // write}}` and `cost` in dollars (observed on 2.4.3, node #904; read as unknown data by child-spend.ts).
+  tokens?: unknown
+  cost?: unknown
 }
 
 // A session's context entries as 2.2.7 returns them (observed, realm @nick/craft, node #626): the messages, then — once
 // the agent loop is done — an `idle` entry whose `outcome` is `succeeded`, `failed` (with the runtime's `error` beside
 // it) or `interrupted`, the three its session schema names (read from the 2.2.7 binary, node #627). Only `assistant` and
-// `idle` are read. An assistant entry carries what its step spent, `tokens {input, output, reasoning, cache {read,
-// write}}` and `cost` in dollars (observed on 2.4.3, node #904; read as unknown data by child-spend.ts).
+// `idle` are read. Only the entries after the last compaction are there, a `compaction` entry first (observed on
+// 2.4.3, node #904), so a session's spend is read from its totals (`V2Session`), never summed from these.
 export interface V2Message {
   type: string
   content?: { type: string; text?: string }[]
-  tokens?: unknown
-  cost?: unknown
   finish?: string
   time?: { created: number; completed?: number }
   outcome?: string

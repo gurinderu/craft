@@ -392,9 +392,9 @@ having no task. Unknown is `null` (or absent), never `0`.
   and `costUsd` as the host reported them, `got` (`answered`, `blocked`, `unanswered`, `abandoned`,
   `limit`, `login`, `gone`), `atMs`. opencode's `run --format json` step spends and pi's assistant
   messages are summed; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
-  its child's assistant entries summed in its reply line (`tokens {input, output, cache_read,
-  cache_write}` and `cost_usd`, reasoning counted as output; a task retried after a child that
-  broke reports none). `codex exec`, the 1.x plugin, an older plugin and a failed process report
+  its child session's own totals in its reply line (`tokens {input, output, cache_read,
+  cache_write}` and `cost_usd`, reasoning counted as output, every step and compaction counted; a
+  task retried after a child that broke reports none). `codex exec`, the 1.x plugin, an older plugin and a failed process report
   none, so their `tokens` is `null`. The Claude Code
   Workflow driver writes no attempt: its per-task spend never reaches the binary (`craft runs
   enrich-cost` folds only the run's total).

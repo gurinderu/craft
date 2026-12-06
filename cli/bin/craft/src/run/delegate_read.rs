@@ -11,7 +11,7 @@ use std::io::BufRead;
 
 use serde::Deserialize;
 
-use super::spend::{cost_of, tokens_of};
+use super::spend::spend_of;
 use super::{Delegate, Heard, Said};
 
 /// The longest reply line read: a task's whole answer fits well within it.
@@ -34,10 +34,6 @@ struct Reply {
     actual_models: serde_json::Value,
     #[serde(default)]
     identity_source: serde_json::Value,
-    #[serde(default)]
-    tokens: serde_json::Value,
-    #[serde(default)]
-    cost_usd: serde_json::Value,
 }
 
 impl Reply {
@@ -156,12 +152,15 @@ impl Delegate {
         let identity = reply.identity();
         let said: Said = match (reply.text, reply.error) {
             (_, Some(error)) => Err(error),
-            (Some(text), None) => Ok(Heard {
-                text,
-                identity,
-                usage: tokens_of(&reply.tokens),
-                cost_usd: cost_of(&reply.cost_usd),
-            }),
+            (Some(text), None) => {
+                let (usage, cost_usd) = spend_of(line);
+                Ok(Heard {
+                    text,
+                    identity,
+                    usage,
+                    cost_usd,
+                })
+            }
             (None, None) => {
                 return Err(format!(
                     "reply {} carries neither text nor error",

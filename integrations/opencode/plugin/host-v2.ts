@@ -6,7 +6,7 @@ import type { V2Context, V2Event, V2Message, V2ModelRef, V2ToolDefinition } from
 import { shellIn } from './shell.mjs'
 import { progressChannel, withProgress, type ProgressChannel, type Say } from './progress-rpc.ts'
 import { observeIdentity } from './child-identity.ts'
-import { contextSpend } from './child-spend.ts'
+import { UNKNOWN, sessionSpend } from './child-spend.ts'
 
 export { ChildSessionFailed }
 
@@ -88,17 +88,17 @@ async function interrupted(ctx: V2Context, sessionID: string, p: Polling): Promi
 // `wait` resolves at once on 2.2.7 (realm @nick/craft, node #626), so the context is read until its `idle` entry says the
 // loop ended; between reads the loop pauses `pollMs`. An abort (the caller's deadline) ends the polling, even mid-`wait`:
 // the session itself is interrupted by `stopOnAbort`. Polling given up after `maxPolls` stops the session first, so no
-// loop outlives its reader. The context a reply is read from says what the loop spent (`onSpend`).
+// loop outlives its reader. Once a reply is read, the session's totals say what the loop spent (`onSpend`): a session
+// that cannot be read said nothing, and the reply stands.
 async function awaitReply(ctx: V2Context, sessionID: string, p: Polling, req: ChildRequest): Promise<string> {
-  const { signal } = req
+  const { signal, onSpend } = req
   for (let i = 0; i < p.maxPolls; i++) {
     if (signal?.aborted) throw new Error(STOPPED)
     await untilAbort(ctx.session.wait({ sessionID }), signal)
     if (signal?.aborted) throw new Error(STOPPED)
-    const entries = await ctx.session.context({ sessionID })
-    const reply = finishedReply(entries)
+    const reply = finishedReply(await ctx.session.context({ sessionID }))
     if (reply !== null) {
-      req.onSpend?.(contextSpend(entries))
+      if (onSpend) onSpend(await ctx.session.get({ sessionID }).then(sessionSpend, () => UNKNOWN))
       return reply
     }
     await pause(p.pollMs)

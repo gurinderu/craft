@@ -406,23 +406,35 @@ test('polling given up after its last read stops the session before it returns n
   assert.deepEqual(spent, [], 'a loop never seen to end said no spend')
 })
 
-test('the context a reply is read from says what the loop spent; a failed loop says none', async () => {
-  // A step's spend as opencode 2.4.3 records it on its assistant entry (child-spend.ts).
-  const step = { ...assistant('done'), tokens: { input: 2, output: 3, reasoning: 1, cache: { read: 4, write: 5 } }, cost: 0.5 }
-  const f = fakeCtx([
-    [{ type: 'user' }, { ...step, content: [] }],
-    [{ type: 'user' }, { ...step, content: [] }, step, IDLE],
-  ])
+test("once a reply is read, the session's totals say what the loop spent; a failed loop or an unreadable session says none", async () => {
+  // The totals as opencode 2.4.3's `session.get` answers them (child-spend.ts).
+  const totals = { id: 'ses_1', tokens: { input: 2, output: 3, reasoning: 1, cache: { read: 4, write: 5 } }, cost: 0.5 }
+  const f = fakeCtx([[{ type: 'user' }], answered('done')])
+  /** @type {string[]} */
+  const got = []
+  f.ctx.session.get = (/** @type {{ sessionID: string }} */ { sessionID }) => {
+    got.push(sessionID)
+    return Promise.resolve(totals)
+  }
   /** @type {unknown[]} */
   const spent = []
   assert.equal(await v2Host(f.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', onSpend: s => spent.push(s) }), 'done')
-  assert.deepEqual(spent, [{ tokens: { input: 4, output: 8, cache_read: 8, cache_write: 10 }, cost_usd: 1 }], 'said once, from the finished context')
+  assert.deepEqual(spent, [{ tokens: { input: 2, output: 4, cache_read: 4, cache_write: 5 }, cost_usd: 0.5 }], 'said once, after the loop ended')
+  assert.deepEqual(got, ['ses_1'])
 
-  const failed = fakeCtx([[step, { type: 'idle', outcome: 'failed', error: { type: 'provider.x', message: 'm' } }]])
+  const failed = fakeCtx([[{ type: 'idle', outcome: 'failed', error: { type: 'provider.x', message: 'm' } }]])
+  failed.ctx.session.get = () => Promise.resolve(totals)
   /** @type {unknown[]} */
   const none = []
   await assert.rejects(v2Host(failed.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', onSpend: s => none.push(s) }), ChildSessionFailed)
   assert.deepEqual(none, [])
+
+  const unreadable = fakeCtx([answered('done')])
+  unreadable.ctx.session.get = () => Promise.reject(new Error('no session'))
+  /** @type {unknown[]} */
+  const unknown = []
+  assert.equal(await v2Host(unreadable.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', onSpend: s => unknown.push(s) }), 'done', 'the reply stands')
+  assert.deepEqual(unknown, [{ tokens: null, cost_usd: null }])
 })
 
 test("a child's own context requests reach onIdentity while it runs, and the hook is let go when it ends", async () => {

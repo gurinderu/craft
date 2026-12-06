@@ -1,7 +1,9 @@
-// What a child session spent, as its 2.x context says it: each assistant entry's `tokens {input, output, reasoning,
-// cache {read, write}}` and `cost` in dollars (observed on opencode 2.4.3, fixtures/context-2.4.3-child.json; realm
-// @nick/craft, node #904). Numbers only, and none made up: an entry missing either, or holding anything but a
-// non-negative number there, leaves that part of the spend unknown (`null`), never 0 (#892) — the delegation goes on.
+// What a child session spent, as its 2.x session says it once its loop ended: the session's own running totals, `tokens
+// {input, output, reasoning, cache {read, write}}` and `cost` in dollars, which count every step and every compaction
+// (observed on opencode 2.4.3, fixtures/child-2.4.3.json through the plugin's `session.get`, and
+// fixtures/compacted-2.4.3.json; realm @nick/craft, node #904) — never its context, which holds only the entries after
+// the last compaction. Numbers only, and none made up: a total missing, or anything but a non-negative number there,
+// leaves that part unknown (`null`), never 0 (#892) — the delegation goes on.
 import { field } from './host-v1-read.ts'
 
 /** Tokens as the binary's reply line takes them: reasoning counted as output, as `opencode run`'s are. */
@@ -32,10 +34,16 @@ function tokensOf(t: unknown): Tokens | null {
     field(cache, 'write'),
   ].map(count)
   if (input === undefined || output === undefined || reasoning === undefined || read === undefined || write === undefined) return null
-  return { input, output: output + reasoning, cache_read: read, cache_write: write }
+  const out = output + reasoning
+  return Number.isSafeInteger(out) ? { input, output: out, cache_read: read, cache_write: write } : null
 }
 
 const costOf = (c: unknown): number | null => (typeof c === 'number' && Number.isFinite(c) && c >= 0 ? c : null)
+
+/** What the session `session.get` answered spent, by its totals. */
+export function sessionSpend(session: unknown): Spend {
+  return { tokens: tokensOf(field(session, 'tokens')), cost_usd: costOf(field(session, 'cost')) }
+}
 
 function addTokens(a: Tokens, b: Tokens): Tokens | null {
   const sum = { input: a.input + b.input, output: a.output + b.output, cache_read: a.cache_read + b.cache_read, cache_write: a.cache_write + b.cache_write }
@@ -52,12 +60,5 @@ export function sumSpends(spends: readonly Spend[]): Spend {
       cost_usd: sum.cost_usd !== null && s.cost_usd !== null ? sum.cost_usd + s.cost_usd : null,
     }),
     first,
-  )
-}
-
-/** What the session whose context entries these are spent: its assistant entries' spends summed. */
-export function contextSpend(entries: readonly unknown[]): Spend {
-  return sumSpends(
-    entries.filter(e => field(e, 'type') === 'assistant').map(e => ({ tokens: tokensOf(field(e, 'tokens')), cost_usd: costOf(field(e, 'cost')) })),
   )
 }
