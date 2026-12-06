@@ -1,5 +1,7 @@
 //! The delegating process's replies as `craft review run --delegate` reads them from stdin: one
-//! JSON line each, `{"key":n,"text":…}` or `{"key":n,"error":…}`. A line over [`MAX_LINE`], not
+//! JSON line each, `{"key":n,"text":…}` or `{"key":n,"error":…}`, a text's line carrying the
+//! host's identity and spend when the plugin read them, each unknown when absent or malformed and
+//! never failing the reply. A line over [`MAX_LINE`], not
 //! UTF-8, or not such a reply is logged, and fails at once the dispatch whose key it opens with (as
 //! the plugin writes it, the key first), which waits its deadline otherwise; a line naming no
 //! dispatch still waiting is logged. The end of the input, or an error reading it (logged), closes
@@ -9,7 +11,8 @@ use std::io::BufRead;
 
 use serde::Deserialize;
 
-use super::{Delegate, Said};
+use super::spend::{cost_of, tokens_of};
+use super::{Delegate, Heard, Said};
 
 /// The longest reply line read: a task's whole answer fits well within it.
 pub(super) const MAX_LINE: usize = 16 * 1024 * 1024;
@@ -31,6 +34,10 @@ struct Reply {
     actual_models: serde_json::Value,
     #[serde(default)]
     identity_source: serde_json::Value,
+    #[serde(default)]
+    tokens: serde_json::Value,
+    #[serde(default)]
+    cost_usd: serde_json::Value,
 }
 
 impl Reply {
@@ -149,7 +156,12 @@ impl Delegate {
         let identity = reply.identity();
         let said: Said = match (reply.text, reply.error) {
             (_, Some(error)) => Err(error),
-            (Some(text), None) => Ok((text, identity)),
+            (Some(text), None) => Ok(Heard {
+                text,
+                identity,
+                usage: tokens_of(&reply.tokens),
+                cost_usd: cost_of(&reply.cost_usd),
+            }),
             (None, None) => {
                 return Err(format!(
                     "reply {} carries neither text nor error",

@@ -206,6 +206,43 @@ async fn optional_host_identity_is_read_without_making_bad_metadata_an_invalid_a
 }
 
 #[tokio::test]
+async fn the_spend_a_reply_says_is_read_and_a_malformed_or_absent_one_is_unknown() {
+    let tokens = json!({"input": 1, "output": 2, "cache_read": 3, "cache_write": 4});
+    let usage = craft_agent::Usage {
+        input: 1,
+        output: 2,
+        cache_read: 3,
+        cache_write: 4,
+    };
+    let payloads = [
+        (
+            json!({"tokens": tokens, "cost_usd": 0.5}),
+            (Some(usage), Some(0.5)),
+        ),
+        (json!({"tokens": tokens}), (Some(usage), None)),
+        (json!({"cost_usd": 0}), (None, Some(0.0))),
+        (
+            json!({"tokens": {"input": -1, "output": 2, "cache_read": 3, "cache_write": 4}, "cost_usd": "1"}),
+            (None, None),
+        ),
+        (json!({"tokens": "many", "cost_usd": -1}), (None, None)),
+    ];
+    for (mut payload, expected) in payloads {
+        let (d, events) = kept();
+        let running = tokio::spawn({
+            let d = d.clone();
+            async move { d.run(&request("spend")).await }
+        });
+        payload["key"] = json!(key_of(&events, 1).await);
+        payload["text"] = json!("```craft-answer\n{\"findings\":[]}\n```");
+        d.deliver(&payload.to_string()).unwrap();
+        let reply = bounded(running).await.unwrap().unwrap();
+        assert_eq!((reply.usage, reply.cost_usd), expected, "{payload}");
+        assert_eq!(reply.structured, Some(json!({"findings":[]})));
+    }
+}
+
+#[tokio::test]
 async fn a_reply_with_no_answer_is_no_answer_and_an_error_is_a_failed_exit() {
     let (d, events) = kept();
     let running = tokio::spawn({

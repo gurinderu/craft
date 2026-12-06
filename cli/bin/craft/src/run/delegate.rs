@@ -3,7 +3,8 @@
 //! session of the calling session, which `opencode run` cannot make. A task goes out as a `task`
 //! event on the event stream, its key fresh per dispatch and its working directory the repository
 //! the run reviews; its reply comes back on stdin as one JSON line, `{"key":n,"text":…}` or
-//! `{"key":n,"error":…}` (`delegate_read.rs`). The text is read as an `opencode run` reply is
+//! `{"key":n,"error":…}` (`delegate_read.rs`), a text with the host's identity and spend beside it
+//! when the plugin read them (`delegate_spend.rs`). The text is read as an `opencode run` reply is
 //! ([`answer_of`]); an error as the agent's failed turn, whose words are read for a usage limit as
 //! a failed exit's are, so it stops the run as there. A dispatch dropped before its reply — past
 //! its deadline, or its round stopped — is said with a `task_cancelled` event, for the plugin to
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use craft_agent::pi::answer::answer_of;
-use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
+use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest, Identity, Usage};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
@@ -25,9 +26,20 @@ use super::task::Task;
 
 #[path = "delegate_read.rs"]
 mod read;
+#[path = "delegate_spend.rs"]
+mod spend;
 
-/// A reply: the task's text, or its failure's words.
-type Said = Result<(String, Option<craft_agent::Identity>), String>;
+/// A task's text, with what the host said of who answered and what it spent.
+#[derive(Debug)]
+struct Heard {
+    text: String,
+    identity: Option<Identity>,
+    usage: Option<Usage>,
+    cost_usd: Option<f64>,
+}
+
+/// A reply: what was heard, or the failure's words.
+type Said = Result<Heard, String>;
 type Pending = HashMap<u64, oneshot::Sender<Said>>;
 
 struct Shared {
@@ -144,7 +156,12 @@ impl Drop for Waiting<'_> {
 
 /// The reply as the round reads an agent's: an answer, no answer, or a failure's words.
 fn reply_of(said: Said) -> Result<AgentReply, AgentError> {
-    let (text, identity) = said.map_err(|subtype| AgentError::Failed { subtype })?;
+    let Heard {
+        text,
+        identity,
+        usage,
+        cost_usd,
+    } = said.map_err(|subtype| AgentError::Failed { subtype })?;
     let Some(answer) = answer_of(&text) else {
         return Err(AgentError::NoAnswer {
             stderr: String::new(),
@@ -154,8 +171,8 @@ fn reply_of(said: Said) -> Result<AgentReply, AgentError> {
     Ok(AgentReply {
         structured: Some(Value::Object(answer)),
         text: Some(text),
-        usage: None,
-        cost_usd: None,
+        usage,
+        cost_usd,
         denials: Vec::new(),
         identity,
     })

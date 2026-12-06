@@ -391,8 +391,11 @@ having no task. Unknown is `null` (or absent), never `0`.
   for, the `models` the host said answered, `tokens {input, output, cacheRead, cacheWrite, total}`
   and `costUsd` as the host reported them, `got` (`answered`, `blocked`, `unanswered`, `abandoned`,
   `limit`, `login`, `gone`), `atMs`. opencode's `run --format json` step spends and pi's assistant
-  messages are summed; `codex exec`, a task the OpenCode plugin ran as a child session
-  (`--delegate`) and a failed process report none, so their `tokens` is `null`. The Claude Code
+  messages are summed; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
+  its child's assistant entries summed in its reply line (`tokens {input, output, cache_read,
+  cache_write}` and `cost_usd`, reasoning counted as output; a task retried after a child that
+  broke reports none). `codex exec`, the 1.x plugin, an older plugin and a failed process report
+  none, so their `tokens` is `null`. The Claude Code
   Workflow driver writes no attempt: its per-task spend never reaches the binary (`craft runs
   enrich-cost` folds only the run's total).
 - `settled` — one task as a submit took it out of the pending set, under every driver and for a

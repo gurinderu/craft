@@ -4,6 +4,8 @@
 // The workflows (the binary's runs: binary-run.ts) and the work hook's core
 // see only these types, so they are tested once, against a fake host.
 
+import type { Spend } from './child-spend.ts'
+
 // A model as both runtimes name it: OpenCode's `providerID/modelID`. Absent means the session's own model.
 export interface ModelRef {
   providerID: string
@@ -25,6 +27,9 @@ export interface ChildRequest {
   onSession?: (id: string) => void
   // Evidence from a host model request or response, separate from the requested model above.
   onIdentity?: (identity: { actual_agent?: string; actual_models?: string[]; identity_source: string }) => void
+  // What the child spent, as the runtime records it (child-spend.ts), once its loop succeeded; never called where the
+  // runtime's records are not read (1.x), so its spend stays unknown.
+  onSpend?: (spend: Spend) => void
   // Aborted when the caller gives up (its deadline): the host stops the child session and gives up on its reply.
   signal?: AbortSignal
 }

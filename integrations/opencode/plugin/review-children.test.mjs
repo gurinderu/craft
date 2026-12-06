@@ -44,9 +44,10 @@ test('a delegated task runs as one child session under the caller, on its agent 
   const marked = []
   const stop = new AbortController()
   assert.equal(await childTasks(host, 'ses_caller')(task({ model: 'p/m#v' }), stop.signal), 'reply')
-  const { onSession, onIdentity, ...asked } = host.asked[0] ?? {}
+  const { onSession, onIdentity, onSpend, ...asked } = host.asked[0] ?? {}
   assert.ok(onSession)
   assert.ok(onIdentity)
+  assert.ok(onSpend)
   assert.deepEqual(asked, {
     title: 'craft review: lens a',
     agent: 'review-task',
@@ -160,6 +161,61 @@ test('a given-up task is never tried again, whether its child broke or gave noth
   const empty = given(() => Promise.resolve(''))
   assert.equal(await empty.ran, '', 'its empty reply stands: no retry was asked for')
   assert.equal(empty.host.asked.length, 1)
+})
+
+test("a task's reply carries its children's spend, known only when every child it ran said it", async () => {
+  const tokens = { input: 1, output: 2, cache_read: 3, cache_write: 4 }
+  /** @param {(string | Error)[]} answers @param {(import('./child-spend.ts').Spend | null)[]} spends */
+  const ran = (answers, spends) =>
+    childTasks(
+      fakeHost(req => {
+        const spend = spends.shift()
+        if (spend) req.onSpend?.(spend)
+        const answer = answers.shift() ?? ''
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)
+      }),
+      'c',
+    )(task(), new AbortController().signal)
+  assert.deepEqual(await ran(['ok'], [{ tokens, cost_usd: 0.5 }]), { text: 'ok', tokens, cost_usd: 0.5 })
+  assert.deepEqual(
+    await ran(
+      ['', 'ok'],
+      [
+        { tokens, cost_usd: 0.5 },
+        { tokens, cost_usd: 0.25 },
+      ],
+    ),
+    {
+      text: 'ok',
+      tokens: { input: 2, output: 4, cache_read: 6, cache_write: 8 },
+      cost_usd: 0.75,
+    },
+  )
+  assert.equal(await ran([new Error('broke'), 'ok'], [null, { tokens, cost_usd: 0.5 }]), 'ok', 'a broken first child said nothing: unknown')
+  assert.deepEqual(await ran(['ok'], [{ tokens: null, cost_usd: 0 }]), { text: 'ok', cost_usd: 0 }, 'only the known part, a zero kept')
+  assert.deepEqual(await ran(['ok'], [{ tokens, cost_usd: null }]), { text: 'ok', tokens })
+})
+
+test("on 1.x a child's spend is not read: its task's spend is unknown", async () => {
+  // The SDK types give a 1.x assistant message tokens and a cost, but its prompt answers only the last step's, and no
+  // 1.x was run to observe it (realm @nick/craft, node #904).
+  const client = {
+    app: { agents: () => Promise.resolve({ data: [] }) },
+    session: {
+      create: () => Promise.resolve({ data: { id: 'ses_child' } }),
+      prompt: () =>
+        Promise.resolve({
+          data: {
+            info: { role: 'assistant', tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 1 },
+            parts: [{ type: 'text', text: 'ok' }],
+          },
+        }),
+      abort: () => Promise.resolve({ data: true }),
+      messages: () => Promise.resolve({ data: [] }),
+    },
+  }
+  const host = v1Host({ client, directory: os.tmpdir(), worktree: os.tmpdir() })
+  assert.equal(await childTasks(host, 'ses_caller')(task(), new AbortController().signal), 'ok')
 })
 
 test('when the retry fails too, the first error is kept and the retry said beside it', async () => {

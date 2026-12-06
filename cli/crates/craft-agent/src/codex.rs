@@ -133,8 +133,9 @@ fn reply_of(text: String, schema: Option<&Value>) -> AgentReply {
     AgentReply {
         structured,
         text: Some(text),
-        // `codex exec` without `--json` prints no spend: unknown, never zero (realm @nick/craft,
-        // node #904).
+        // `codex exec` without `--json` prints only a total, on stderr among the agent's own
+        // output, and `--json` moves its error lines off stderr, where the limit and rate readers
+        // look (codex-cli 0.172.0, observed): unknown, never zero (realm @nick/craft, node #904).
         usage: None,
         cost_usd: None,
         denials: Vec::new(),

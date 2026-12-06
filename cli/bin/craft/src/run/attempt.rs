@@ -11,8 +11,8 @@ use super::host::Host;
 use super::outcome::Outcome;
 use super::task::Task;
 
-/// The host as the ledger names it: a delegated opencode task apart, as its child session's spend
-/// does not reach this driver.
+/// The host as the ledger names it: a delegated opencode task apart, its spend what the plugin read
+/// from its child session (2.x) and unknown where it read none (1.x, an older plugin).
 fn backend(host: &Host) -> &'static str {
     match host.kind {
         HostKind::Codex => "codex",
