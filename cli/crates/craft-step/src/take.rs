@@ -99,7 +99,7 @@ pub fn take_pending<K: Kind>(
 mod answer;
 mod reported;
 
-pub use answer::take_answer;
+pub use answer::{NOT_SUBMITTED, take_answer};
 pub use reported::name_host_errors;
 
 #[cfg(test)]

@@ -187,8 +187,9 @@ fn another_provider_error_is_named_in_the_task_s_failure() {
     );
 }
 
-#[test]
-fn review_submit_host_error_names_the_host_s_error_in_the_task_s_failure() {
+/// The prompt of the first task of a fresh review after one submit with `--host-error` naming it,
+/// beside `extra`: the missing answer's failure it was handed out again with.
+fn prompt_after_host_error(extra: &[&str]) -> (String, String) {
     let tmp = tempfile::tempdir().unwrap();
     let (code, home, run) = (
         tmp.path().join("repo"),
@@ -201,24 +202,52 @@ fn review_submit_host_error_names_the_host_s_error_in_the_task_s_failure() {
     let out = craft(&home, &args);
     assert!(out.status.success(), "{out:?}");
     let first: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let id = first["tasks"][0]["id"].as_str().unwrap().to_owned();
-    let said = "provider.internal: upstream exploded";
-    let reported = format!("{id}={said}");
+    let id = first
+        .pointer("/tasks/0/id")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_owned();
+    let reported = format!("{id}=provider.internal: upstream exploded");
+    let none = tmp.path().join("none.json");
+    std::fs::write(&none, "{}").unwrap();
     let mut args = vec!["review", "submit", "--run", run.to_str().unwrap()];
     args.extend(["--host-error", reported.as_str()]);
+    for e in extra {
+        args.push(if *e == "NONE" {
+            none.to_str().unwrap()
+        } else {
+            e
+        });
+    }
     let out = craft(&home, &args);
     assert!(out.status.success(), "{out:?}");
     let next: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let task = next["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == json!(id))
-        .unwrap_or_else(|| panic!("{next}"));
-    let prompt = std::fs::read_to_string(task["promptFile"].as_str().unwrap()).unwrap();
+    let task = next
+        .get("tasks")
+        .and_then(Value::as_array)
+        .and_then(|tasks| tasks.iter().find(|t| t.get("id") == Some(&json!(id))));
+    assert!(task.is_some(), "{next}");
+    let task = task.unwrap();
+    let file = task.get("promptFile").and_then(Value::as_str).unwrap();
+    (std::fs::read_to_string(file).unwrap(), next.to_string())
+}
+
+#[test]
+fn review_submit_host_error_names_the_host_s_error_in_the_task_s_failure() {
+    let said = "provider.internal: upstream exploded";
+    // No answer file was written.
+    let (prompt, _) = prompt_after_host_error(&[]);
     assert!(
         prompt.contains(&format!(
             "Your previous answer was invalid: no answer came back; its host reported: {said}."
+        )),
+        "{prompt}"
+    );
+    // The answers handed in leave the task out (realm @nick/craft, node #639).
+    let (prompt, _) = prompt_after_host_error(&["--answers", "NONE"]);
+    assert!(
+        prompt.contains(&format!(
+            "Your previous answer was invalid: no answer was submitted; its host reported: {said}."
         )),
         "{prompt}"
     );

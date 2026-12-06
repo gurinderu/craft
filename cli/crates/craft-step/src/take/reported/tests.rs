@@ -69,3 +69,27 @@ fn only_a_missing_answer_of_a_task_the_host_named_is_renamed() {
     name_host_errors(&mut tasks, &[format!("t={SAID}")]);
     assert_eq!(tasks[0].error, None);
 }
+
+/// A task missing from the answers handed in (`--answers`) is named by its host's error as one
+/// with no answer file is (realm @nick/craft, node #639).
+#[test]
+fn a_task_missing_from_the_answers_handed_in_names_the_error_its_host_reported() {
+    let d = tempfile::tempdir().unwrap();
+    let mut tasks = [task()];
+    let given = serde_json::Map::new();
+    let mut aside = Aside::default();
+    take_pending(
+        d.path(),
+        &mut tasks,
+        Some(&given),
+        Hold::Nothing,
+        &mut aside,
+    )
+    .unwrap();
+    let missing = tasks[0].error.clone().unwrap();
+    name_host_errors(&mut tasks, &[format!("t={SAID}")]);
+    assert_eq!(
+        tasks[0].error.as_deref(),
+        Some(format!("{missing}; its host reported: {SAID}").as_str())
+    );
+}
