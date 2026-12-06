@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use craft_review::cancel::Cancel;
+use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
 use super::HostKind;
@@ -28,7 +29,7 @@ use super::exe::write_executable;
 use super::host::Host;
 use super::limit::{MAX_RATE, MAX_RATE_EVENT};
 use super::models::ModelTable;
-use super::protocol::{Protocol, Said, Seen};
+use super::protocol::{Protocol, Said, Seen, Stepped};
 use super::round::RoundCtx;
 use provider::{
     CODEX_402, CODEX_500, OPENCODE_402, OPENCODE_500, OPENCODE_PER_MINUTE, PI_402, PI_PER_MINUTE,
@@ -141,9 +142,9 @@ impl Protocol for Fake {
         Ok(self.pending(&self.tasks.iter().collect::<Vec<_>>()))
     }
 
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         if self.broken {
-            bail!("the step could not be read");
+            return Err(anyhow::anyhow!("the step could not be read").into());
         }
         self.submits.borrow_mut().push(said.clone());
         let submits = self.submits.borrow();
@@ -166,7 +167,7 @@ impl Protocol for Fake {
         ))
     }
 
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, run: &Path, seen: &Seen<'_>, _: Option<Held>) -> Result<Value> {
         self.recovered
             .borrow_mut()
             .push(seen.limit.map(str::to_owned));
@@ -753,6 +754,9 @@ mod recovered_review;
 
 #[path = "refused_drive_tests.rs"]
 mod refused;
+
+#[path = "one_lock_drive_tests.rs"]
+mod one_lock;
 
 #[path = "paced_drive_tests.rs"]
 mod paced;

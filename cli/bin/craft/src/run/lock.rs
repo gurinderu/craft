@@ -21,10 +21,38 @@ use crate::unfinished::Kind;
 /// # Errors
 /// When the run's lock cannot be had, or as `step`.
 pub(crate) fn locked<T>(run: &Path, step: impl FnOnce() -> Result<T>) -> Result<T> {
-    holding(run, |_| step())
+    holding(run, |_| step()).map_err(|f| f.error)
 }
 
-/// A submit's `step` on `run` under the run's lock ([`locked`]), refused before it takes anything
+/// A step that failed: why, and the hold of the run's lock it failed under — `None` when the lock
+/// was not had —, which the recovery of the step takes over, so no other process moves the run on
+/// between the failed step and its recovery (realm @nick/craft, node #893). Dropped, it lets the
+/// lock go.
+#[derive(Debug)]
+pub(crate) struct Failed {
+    pub(crate) error: anyhow::Error,
+    pub(crate) held: Option<Held>,
+}
+
+impl From<anyhow::Error> for Failed {
+    /// A failure under no hold of the run's lock.
+    fn from(error: anyhow::Error) -> Self {
+        Self { error, held: None }
+    }
+}
+
+impl std::fmt::Display for Failed {
+    /// Said as its error is.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.error, f)
+    }
+}
+
+/// A step's outcome: what it gave, or [`Failed`].
+pub(crate) type Stepped<T> = std::result::Result<T, Failed>;
+
+/// A submit's `step` on `run` under the run's lock ([`locked`]) — a step that fails still holding
+/// it ([`Failed`]), for its recovery to take over —, refused before it takes anything
 /// on a run a recovery marked stopped unless it is a `resume`, as the Claude Code driver's submit
 /// is ([`crate::observed::fence`]): the recovery filed the run's stop, so a plain submit going on
 /// would file a finished record beside it. A refused submit files that stop again as the `kind`'s
@@ -32,13 +60,14 @@ pub(crate) fn locked<T>(run: &Path, step: impl FnOnce() -> Result<T>) -> Result<
 /// did not land, and with no window for a resume to move the run on between the two.
 ///
 /// # Errors
-/// When the run's lock cannot be had, [`Refusal`] on a marked run, or as `step`.
+/// When the run's lock cannot be had, [`Refusal`] on a marked run, or as `step`: a [`Failed`]
+/// still holding the lock when it was had.
 pub(crate) fn submitting<T>(
     run: &Path,
     resume: bool,
     (kind, w): (Kind, &dyn Writer),
     step: impl FnOnce() -> Result<T>,
-) -> Result<T> {
+) -> Stepped<T> {
     holding(run, |held| {
         if let Err(refused) = fence::refused(held, run, resume) {
             let filed = refiled(held, kind, run, w);
@@ -141,13 +170,17 @@ pub(crate) fn not_held(run: &Path, e: HandoffError) -> anyhow::Error {
     anyhow::Error::new(e).context(format!("taking the run's lock in {}", run.display()))
 }
 
-fn holding<T>(run: &Path, step: impl FnOnce(&Held) -> Result<T>) -> Result<T> {
+/// `step` on `run` under the run's lock: let go once it gave its value; still held by the
+/// [`Failed`] it failed with, for its recovery to take over.
+fn holding<T>(run: &Path, step: impl FnOnce(&Held) -> Result<T>) -> Stepped<T> {
     let held = craft_step::claude::lock::hold_within(run, wait()).map_err(|e| not_held(run, e))?;
     #[cfg(test)]
     super::locked_tests::seen(run);
     let stepped = step(&held);
     #[cfg(test)]
     super::locked_tests::seen(run);
-    drop(held);
-    stepped
+    stepped.map_err(|error| Failed {
+        error,
+        held: Some(held),
+    })
 }

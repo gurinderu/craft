@@ -11,6 +11,7 @@ use craft_agent::pace::Pace;
 use craft_agent::pi::Pi;
 use craft_review::cancel::Cancel;
 use craft_review::filing::StopCause;
+use craft_step::claude::lock::Held;
 use serde_json::Value;
 use tokio::runtime::{Handle, RuntimeFlavor};
 use tokio::task::block_in_place;
@@ -18,7 +19,7 @@ use tokio::task::block_in_place;
 use super::HostKind;
 use super::ending::{Caught, Ending, recovered};
 use super::events::Event;
-use super::lock::Busy;
+use super::lock::{Busy, Failed};
 use super::protocol::{Lifecycle, Protocol, Said};
 use super::refiled::Refusal;
 use super::round::{RoundCtx, RoundResult, run_round};
@@ -95,7 +96,7 @@ pub(crate) async fn steps<P: Protocol>(
                 ..Said::default()
             },
         ),
-        None => start(d),
+        None => start(d).map_err(Failed::from),
     };
     // A stopping signal that came while the binary opened the run ends it here, before any round:
     // a start it cut short asks for a fresh review, a resume for another resume.
@@ -107,8 +108,8 @@ pub(crate) async fn steps<P: Protocol>(
     };
     let step = match (first, signalled) {
         (Ok(s), _) => s,
-        (Err(e), Some(code)) => return ending(code, Some(format!("{e:#}"))),
-        (Err(e), None) => {
+        (Err(Failed { error: e, .. }), Some(code)) => return ending(code, Some(format!("{e:#}"))),
+        (Err(Failed { error: e, held }), None) => {
             // A resume whose response was lost is recovered as any lost step is, whatever the
             // kind, unless another process's lock kept it from running at all.
             if let Some(run) = resume {
@@ -129,7 +130,9 @@ pub(crate) async fn steps<P: Protocol>(
                 if e.is::<Busy>() {
                     return busy::<P>(run, doing, &e);
                 }
-                return recovered(d, run, &format!("{e:#}"), r);
+                // Under the lock the resume failed holding: no other process moves the run on
+                // before its recovery (realm @nick/craft, node #893).
+                return recovered(d, run, (&format!("{e:#}"), held), r);
             }
             return Ending::Stopped(format!("{name} could not {doing}: {e:#}"), StopCause::Start);
         }
@@ -252,7 +255,8 @@ async fn rounds<P: Protocol>(
         }
         let tasks = match tasks_of(&at) {
             Ok(t) => t,
-            Err(e) => return recovered(d, run, &e, r),
+            // The step went through, its lock let go: the recovery takes the lock itself.
+            Err(e) => return recovered(d, run, (&e, None), r),
         };
         let phase = at.get("phase").and_then(Value::as_str).unwrap_or_default();
         announce(d, (round, phase), &tasks, &mut last_phase);
@@ -269,14 +273,14 @@ async fn rounds<P: Protocol>(
         // A stopping signal cut the round short (its tasks' groups stopped): nothing is submitted,
         // and the round's degraded notes wait in the run beside the answers that landed.
         if let Some(code) = *d.round.stop.borrow() {
-            keep(d, run, &res.degraded);
+            keep(d, run, &res.degraded, None);
             return Ending::Signalled(code, Caught::Running);
         }
         let said = heard(r, res);
         // Not logged in: no task can answer, so nothing is submitted; a resume hands the step's
         // missing answers out again.
         if let Some(login) = said.1 {
-            keep(d, run, &said.0.degraded);
+            keep(d, run, &said.0.degraded, None);
             let hint = d.hint(run);
             return Ending::Stopped(
                 format!("{login}. The run is in {}. {hint}", run.display()),
@@ -288,12 +292,13 @@ async fn rounds<P: Protocol>(
                 r.lost.heard(&step, &|l| d.log(l));
                 at = step;
             }
-            Err(e) => {
+            Err(Failed { error: e, held }) => {
                 // The submit may have failed before its state held the notes: they wait in the
-                // run, set aside where no step holding it forgets them — another process holds it
-                // when the run is busy —, taken once by the resume (or the recovery's refiling)
-                // that comes next with the answers that landed.
-                keep(d, run, &said.0.degraded);
+                // run for the step that comes next — under the lock the submit failed holding, in
+                // the file its recovery's refiling and a resume take; another process holding the
+                // run (busy), set aside where no step holding it forgets them —, taken once with
+                // the answers that landed.
+                keep(d, run, &said.0.degraded, held.as_ref());
                 if e.is::<Busy>() {
                     return busy_noting::<P>(run, "submit its round", &e, &said.0.degraded);
                 }
@@ -305,7 +310,9 @@ async fn rounds<P: Protocol>(
                     }
                     return Ending::Refused(refusal.to_string(), refusal.filed.line.clone());
                 }
-                return recovered(d, run, &format!("{e:#}"), r);
+                // Under the lock the submit failed holding: no other process moves the run on
+                // before its recovery (realm @nick/craft, node #893).
+                return recovered(d, run, (&format!("{e:#}"), held), r);
             }
         }
     }
@@ -355,9 +362,15 @@ fn busy_text<P: Protocol>(run: &Path, doing: &str, why: &str, notes: &[String]) 
 
 /// The degraded notes of a round no submit carries, kept in the run for the next submit to take
 /// (realm @nick/craft, node #752); notes that cannot be kept are said, so they are not lost unseen.
-fn keep<P>(d: &Driver<'_, P>, run: &Path, notes: &[String]) {
-    // Set aside, not kept in the file a step forgets: this driver holds no lock on the run here.
-    if let Err(e) = craft_step::noted::set_aside(run, notes) {
+/// Under the run's lock (`held`), in the run's own notes file, which the next step holding it
+/// reads — a recovery's refiling too; with no lock, set aside in a file of their own, which no
+/// step holding the run forgets unread.
+fn keep<P>(d: &Driver<'_, P>, run: &Path, notes: &[String], held: Option<&Held>) {
+    let kept = match held {
+        Some(_) => craft_step::noted::keep(run, notes),
+        None => craft_step::noted::set_aside(run, notes).map(drop),
+    };
+    if let Err(e) = kept {
         let why = craft_step::left::chain(&e);
         d.log(&format!(
             "⚠️ the round's degraded notes could not be kept for the resume ({why}); a resumed run will not say them: {}",

@@ -50,6 +50,7 @@ fn a_held_stop_ends_as_the_binary_holds_it() {
         &args(&nowhere(), false, None),
         &steps(&status, NO_REFILE),
         &Unasked,
+        None,
     )
     .unwrap();
     assert_eq!(got["ending"], json!("finished"), "{got}");
@@ -73,6 +74,7 @@ fn a_finished_run_is_refiled_only_when_its_record_did_not_land() {
             &args(&nowhere(), false, None),
             &steps(&status, &refile),
             &Unasked,
+            None,
         )
         .unwrap();
         assert_eq!(got["step"]["planFile"], json!(plan), "{got}");
@@ -92,7 +94,7 @@ fn an_audit_that_leaves_work_is_never_refiled() {
         refiles: crate::run::audit::refiles,
         ..steps(&status, NO_REFILE)
     };
-    let got = ended(&args(&nowhere(), false, None), &k, &Unasked).unwrap();
+    let got = ended(&args(&nowhere(), false, None), &k, &Unasked, None).unwrap();
     assert_eq!(got["ending"], json!("finished"), "{got}");
 }
 
@@ -103,6 +105,7 @@ fn a_status_that_cannot_be_read_leaves_completion_unknown_and_files_nothing() {
         &args(&nowhere(), true, None),
         &steps(&status, NO_REFILE),
         &Unasked,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -122,6 +125,7 @@ fn a_start_cut_during_its_gate_stops_on_a_lost_step_whatever_the_driver_saw() {
         &args(&nowhere(), true, Some("w")),
         &steps(&status, NO_REFILE),
         &Unasked,
+        None,
     );
     let got = got.unwrap();
     assert_eq!(

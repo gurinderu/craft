@@ -25,15 +25,22 @@ pub(super) struct Steps<'a> {
     pub(super) hold: &'a dyn Fn(&Path) -> Result<Held>,
 }
 
-/// How the run ended, as `recover` prints it.
+/// How the run ended, as `recover` prints it: under `held`, the run's lock its caller holds
+/// already, or one this recovery takes (`None`).
 ///
 /// # Errors
-/// When the run directory cannot be resolved.
-pub(super) fn ended(a: &RecoverArgs, k: &Steps<'_>, w: &dyn Writer) -> Result<Value> {
+/// When the run directory cannot be resolved, or [`crate::run::Busy`] when the recovery takes the
+/// lock and another process holds it past the wait.
+pub(super) fn ended(
+    a: &RecoverArgs,
+    k: &Steps<'_>,
+    w: &dyn Writer,
+    held: Option<Held>,
+) -> Result<Value> {
     let run = absolute(&a.run)?;
     let lost = cause(a);
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
-    let held = match (k.hold)(&run) {
+    let held = match held.map_or_else(|| (k.hold)(&run), Ok) {
         Ok(h) => h,
         Err(e) if super::lock::busy(&e) => return Err(e),
         Err(e) => return Ok(unknown(&run, lost, Unhad::Lock, &e)),

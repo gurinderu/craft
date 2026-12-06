@@ -20,7 +20,7 @@ fn a_run_gone_on_past_a_kept_stop_stands_where_it_is_and_is_filed_for_its_cause(
             status: Some(on),
             ..Fake::default()
         };
-        let got = ended(&args(false, Some("weekly"), false), &f, &Unasked).unwrap();
+        let got = ended(&args(false, Some("weekly"), false), &f, &Unasked, None).unwrap();
         assert_eq!(
             (&got["ending"], &got["cause"], &got["standing"]),
             (
@@ -41,7 +41,13 @@ fn a_status_that_cannot_be_read_leaves_completion_unknown_and_files_nothing() {
         (true, Some("weekly"), "harness"),
     ] {
         for brief in [false, true] {
-            let got = ended(&args(harness, limit, brief), &Fake::default(), &Unasked).unwrap();
+            let got = ended(
+                &args(harness, limit, brief),
+                &Fake::default(),
+                &Unasked,
+                None,
+            )
+            .unwrap();
             assert_eq!(
                 (&got["ending"], &got["cause"]),
                 (&json!("unknown"), &json!(cause)),
@@ -70,7 +76,7 @@ fn a_run_the_binary_did_not_finish_stops_where_it_stands_and_is_filed_for_its_ca
                 ),
                 ..Fake::default()
             };
-            let got = ended(&args(harness, limit, false), &f, &Unasked).unwrap();
+            let got = ended(&args(harness, limit, false), &f, &Unasked, None).unwrap();
             assert_eq!(
                 (
                     &got["ending"],

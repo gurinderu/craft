@@ -5,6 +5,7 @@
 //! writer.
 use std::path::Path;
 
+use craft_step::claude::lock::Held;
 use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done};
@@ -51,12 +52,12 @@ pub(crate) struct Recovery {
 pub(crate) fn recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
-    error: &str,
+    (error, held): (&str, Option<Held>),
     kind: &Recovery,
     r: &mut Running,
 ) -> Ending {
     let log = |l: &str| d.log(l);
-    match recover(d, run, r) {
+    match recover(d, run, held, r) {
         Recovered::Unknown(failure) => unavailable::<P>(error, &failure, r),
         Recovered::Busy(why) => super::drive::busy_said::<P>(run, "recover its lost step", &why),
         // A refile that hands out work instead leaves the run unfinished.

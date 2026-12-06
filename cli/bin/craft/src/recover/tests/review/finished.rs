@@ -13,7 +13,7 @@ fn a_run_the_binary_finished_and_filed_ends_as_it_left_it_with_nothing_refiled()
         status: Some(status(true, "filed", Some(&finished("filed")))),
         ..Fake::default()
     };
-    let got = ended(&args(false, Some("weekly"), false), &f, &Unasked).unwrap();
+    let got = ended(&args(false, Some("weekly"), false), &f, &Unasked, None).unwrap();
     assert_eq!(got["ending"], json!("finished"), "{got}");
     assert_eq!(got["step"]["verdict"], json!("Block"));
     assert!(
@@ -44,7 +44,7 @@ fn a_finished_run_whose_record_did_not_land_is_refiled_and_ends_as_the_refile_le
             refiled,
             ..Fake::default()
         };
-        let got = ended(&args(false, None, false), &f, &Unasked).unwrap();
+        let got = ended(&args(false, None, false), &f, &Unasked, None).unwrap();
         assert_eq!(got["step"]["verdict"], json!(verdict), "{got}");
         let said = got.pointer("/step/filing/lost/0").and_then(Value::as_str);
         assert_eq!(said, lost, "a refile that failed says why: {got}");
@@ -61,7 +61,7 @@ fn a_finished_run_with_no_filing_is_unrecorded_never_stopped() {
         status: Some(done),
         ..Fake::default()
     };
-    let got = ended(&args(false, Some("weekly"), false), &f, &Unasked).unwrap();
+    let got = ended(&args(false, Some("weekly"), false), &f, &Unasked, None).unwrap();
     assert_eq!(
         (&got["ending"], &got["verdict"]),
         (&json!("unrecorded"), &json!("Block")),
@@ -78,7 +78,7 @@ fn a_held_stop_is_never_refiled() {
         status: Some(held),
         ..Fake::default()
     };
-    let got = ended(&args(false, None, false), &f, &Unasked).unwrap();
+    let got = ended(&args(false, None, false), &f, &Unasked, None).unwrap();
     assert_eq!(got["ending"], json!("finished"), "{got}");
     assert_eq!(*f.asked.borrow(), ["hold", "status"]);
 }
@@ -89,7 +89,7 @@ fn a_finished_run_that_kept_no_step_is_unrecorded_and_files_nothing() {
         status: Some(status(true, "none", None)),
         ..Fake::default()
     };
-    let got = ended(&args(false, None, false), &f, &Unasked).unwrap();
+    let got = ended(&args(false, None, false), &f, &Unasked, None).unwrap();
     assert_eq!(
         (&got["ending"], &got["verdict"], &got["report"]),
         (

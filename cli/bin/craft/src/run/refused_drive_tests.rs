@@ -22,18 +22,18 @@ impl<L: Lifecycle> Protocol for Refusing<L> {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());
-        Err(Refusal {
+        Err(anyhow::Error::new(Refusal {
             refused: Refused(run.to_owned()),
             filed: Refiled {
                 line: "THE STOP'S RECORD, AS FILED AGAIN".into(),
                 lost: vec!["the run record — the store is down".into()],
             },
-        }
+        })
         .into())
     }
-    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, _: &Path, _: &Seen<'_>, _: Option<Held>) -> Result<Value> {
         self.recovered.set(true);
         bail!("a refused submit asks no recovery")
     }
