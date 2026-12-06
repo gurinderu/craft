@@ -168,11 +168,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     let (mut attempts, gave_up) = asked_again(&set_aside, (&ran, tasks), (ctx.host, &asked));
     for ((i, reply), model) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
-            // The run the pace gave up on: its outcome is the give-up, its spend the refusal's.
-            let said = match (&reply, gave_up.get(&i)) {
-                (Err(AgentError::RateRefused(_)), Some(spent)) => Said::from(*spent),
-                _ => Said::of(&reply),
-            };
+            let said = said_of(&reply, gave_up.get(&i));
             let o = outcome_of(task, reply, ctx.host);
             let host = (ctx.host, model.as_deref());
             attempts.extend(attempt(task, host, &said, &o));
@@ -188,6 +184,15 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         (ctx.emit)(Event::UsageLimit { text: text.clone() });
     }
     r
+}
+
+/// What a run said of itself; the run the pace gave up on, whose outcome is the give-up, by what
+/// its refusal said it spent (`gave_up`).
+fn said_of(reply: &Result<AgentReply, AgentError>, gave_up: Option<&Spent>) -> Said {
+    match (reply, gave_up) {
+        (Err(AgentError::RateRefused(_)), Some(spent)) => Said::from(*spent),
+        _ => Said::of(reply),
+    }
 }
 
 /// The `refused` attempts of the runs the batch asked again, in the order refused, each of the

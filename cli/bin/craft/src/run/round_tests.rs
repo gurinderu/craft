@@ -208,3 +208,37 @@ fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
     );
     assert_eq!(gave_up, [(1, spent(3.0))].into_iter().collect());
 }
+
+/// The run the pace gave up on carries its refusal's spend on its own attempt; any other run what
+/// its outcome says, a refusal's spend for another run never taken.
+#[test]
+fn the_given_up_run_carries_its_refusal_s_spend() {
+    let host = Host {
+        kind: super::super::HostKind::Pi,
+        models: std::iter::empty().collect(),
+        thinking: crate::run::models::thinking_table("", "--thinking").unwrap(),
+        command: PathBuf::from("x"),
+        agents: None,
+        archived: true,
+        delegate: None,
+    };
+    let spent = Spent {
+        usage: None,
+        cost_usd: Some(0.5),
+    };
+    let cost = |reply: &Result<AgentReply, AgentError>, gave_up: Option<&Spent>| {
+        let said = said_of(reply, gave_up);
+        let limit = Outcome::Limit("x".into());
+        match crate::run::attempt::attempt(&task("a"), (&host, None), &said, &limit) {
+            Some(craft_step::ledger::Line::Attempt(a)) => a.cost_usd,
+            other => panic!("{other:?}"),
+        }
+    };
+    let gave_up = Err(AgentError::RateRefused("429".into()));
+    assert_eq!(cost(&gave_up, Some(&spent)), Some(0.5));
+    assert_eq!(cost(&gave_up, None), None);
+    let failed = Err(AgentError::Failed {
+        subtype: "x".into(),
+    });
+    assert_eq!(cost(&failed, Some(&spent)), None);
+}
