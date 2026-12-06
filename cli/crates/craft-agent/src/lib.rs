@@ -81,6 +81,8 @@ pub enum AgentError {
         /// error events; pi's failed final message, or on a failed exit what it printed with no
         /// event at all (no turn ran). Empty for another, and where it printed none.
         errors: Vec<String>,
+        /// What its host still said it spent before it failed; boxed, so the error stays small.
+        spent: Box<Spent>,
     },
     /// A host CLI that exited cleanly with no answer to read; `spent`, what its host still said it
     /// spent.

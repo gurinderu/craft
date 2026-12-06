@@ -78,6 +78,7 @@ impl AgentBackend for Provider {
                 stderr: "boom".into(),
                 stdout: String::new(),
                 errors: Vec::new(),
+                spent: Box::default(),
             });
         }
         let refuse = scripted.map_or(now > cap, |s| s == "refuse")
@@ -92,6 +93,7 @@ impl AgentBackend for Provider {
                 stderr: format!("429 Too Many Requests{hint}"),
                 stdout: String::new(),
                 errors: Vec::new(),
+                spent: Box::default(),
             });
         }
         self.peak.fetch_max(now, Ordering::SeqCst);

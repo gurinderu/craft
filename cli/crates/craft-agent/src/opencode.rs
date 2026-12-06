@@ -87,6 +87,11 @@ impl AgentBackend for OpenCode {
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
         let read = stream::read(&String::from_utf8_lossy(&output.stdout));
         let answer = answer_of(&read.text);
+        // What its steps spent, kept whether or not they answered.
+        let spent = Spent {
+            usage: read.usage,
+            cost_usd: read.cost_usd,
+        };
         // An error event with no answer is a failure even on a clean exit: its words may say the
         // login or the usage limit.
         if !output.status.success() || (answer.is_none() && !read.errors.is_empty()) {
@@ -95,16 +100,12 @@ impl AgentBackend for OpenCode {
                 stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
                 stdout: said(&read.errors, &output.stdout),
                 errors: read.errors.clone(),
+                spent: Box::new(spent),
             });
         }
         let Some(answer) = answer else {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             let stdout = read.text.trim().to_owned();
-            // What its steps spent, kept whether or not they answered.
-            let spent = Spent {
-                usage: read.usage,
-                cost_usd: read.cost_usd,
-            };
             return Err(if read.denials.is_empty() {
                 AgentError::NoAnswer {
                     stderr,

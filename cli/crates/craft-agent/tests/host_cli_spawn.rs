@@ -427,7 +427,7 @@ echo 'boom' >&2; exit 3"#;
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::Quit { code: Some(3), stderr, stdout, errors }
+        matches!(&err, AgentError::Quit { code: Some(3), stderr, stdout, errors, .. }
             if stderr == "boom" && stdout == "half" && errors.is_empty()),
         "{err:?}"
     );
@@ -465,5 +465,57 @@ async fn pi_failing_exit_with_no_event_keeps_what_it_printed_as_its_error() {
             if stdout == "Error: 429 Too Many Requests"
                 && errors == &["Error: 429 Too Many Requests"]),
         "{err:?}"
+    );
+}
+
+/// A run that failed after its steps spent still says what they spent: opencode's error event on a
+/// clean exit (its rate refusal's form) and pi's failed final message, each in the host's own
+/// form (opencode 2.4.3's `step_finish`, pi 1.7.0's `message_end` usage).
+#[tokio::test]
+async fn a_run_that_failed_after_spending_keeps_its_spend() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat > /dev/null
+echo '{"type":"step_finish","part":{"type":"step-finish","reason":"stop","cost":0.25,"tokens":{"input":1,"output":2,"reasoning":1,"cache":{"read":3,"write":4}}}}'
+echo '{"type":"error","error":{"type":"provider.rate","message":"Rate limit exceeded"}}'"#;
+    let err = opencode(script(dir.path(), "opencode", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    let AgentError::Quit { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        *spent,
+        Spent {
+            usage: Some(Usage {
+                input: 1,
+                output: 3,
+                cache_read: 3,
+                cache_write: 4
+            }),
+            cost_usd: Some(0.25)
+        }
+    );
+    let body = r#"cat <<'JSON'
+{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"429 Too Many Requests","content":[],"usage":{"input":5,"output":6,"cacheRead":7,"cacheWrite":8,"reasoning":0,"totalTokens":26,"cost":{"total":0.5}}}}
+JSON"#;
+    let err = pi(script(dir.path(), "pi", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    let AgentError::Quit { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        *spent,
+        Spent {
+            usage: Some(Usage {
+                input: 5,
+                output: 6,
+                cache_read: 7,
+                cache_write: 8
+            }),
+            cost_usd: Some(0.5)
+        }
     );
 }

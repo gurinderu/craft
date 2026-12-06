@@ -125,6 +125,7 @@ fn what_an_agent_wrote_reaches_the_summary_plain() {
         stderr: raw.into(),
         stdout: String::new(),
         errors: vec!["\u{1b}[1mAPIError\u{1b}[0m:\r\n upstream".into()],
+        spent: Box::default(),
     };
     let o = quit_or(HostKind::Codex, quit);
     let Outcome::Unanswered {

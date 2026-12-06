@@ -252,6 +252,7 @@ pub(crate) fn outcome_of(
             stderr,
             stdout,
             errors,
+            ..
         }) => quit(host, code, (&stderr, &stdout), &errors),
         Err(AgentError::Failed { subtype }) if let Some(limit) = usage_limit_text(&subtype) => {
             Outcome::Limit(limit)

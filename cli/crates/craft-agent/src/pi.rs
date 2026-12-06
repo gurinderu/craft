@@ -98,11 +98,15 @@ impl AgentBackend for Pi {
                 .then(|| stream::bare(&stdout))
                 .flatten()
         });
+        // What its assistant messages spent, kept whether or not they answered.
+        let (usage, cost_usd) = stream::spend(&stdout);
+        let spent = Spent { usage, cost_usd };
         let quit = |said: String| AgentError::Quit {
             code: output.status.code(),
             stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             stdout: said,
             errors: own.iter().cloned().collect(),
+            spent: Box::new(spent),
         };
         if !output.status.success() {
             return Err(quit(stream::words(&stdout)));
@@ -112,10 +116,8 @@ impl AgentBackend for Pi {
             return Err(quit(said.clone()));
         }
         let (text, identity) = stream::read(&stdout);
-        // What its assistant messages spent, kept whether or not they answered.
-        let (usage, cost_usd) = stream::spend(&stdout);
         let Some(answer) = answer::answer_of(&text) else {
-            return Err(subprocess::no_answer(&output, Spent { usage, cost_usd }));
+            return Err(subprocess::no_answer(&output, spent));
         };
         Ok(AgentReply {
             structured: Some(Value::Object(answer)),

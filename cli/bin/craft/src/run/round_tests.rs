@@ -160,8 +160,9 @@ fn a_task_whose_agent_wrote_nothing_is_not_said_to_have_died_of_anything() {
 }
 
 /// Each run asked again for its request rate is a `refused` attempt of the task its request ran
-/// for, in the order refused; the one the pace gave up on is kept by its request's index, for its
-/// task's own attempt to carry its spend (realm @nick/craft, node #892).
+/// for, in the order refused; the one the pace gave up on is kept by the index of the task its
+/// request ran for, as the round's own attempts are made, for that task's attempt to carry its
+/// spend (realm @nick/craft, node #892).
 #[test]
 fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
     let host = Host {
@@ -206,7 +207,11 @@ fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
             )
         ]
     );
-    assert_eq!(gave_up, [(1, spent(3.0))].into_iter().collect());
+    assert_eq!(
+        gave_up,
+        [(0, spent(3.0))].into_iter().collect(),
+        "request 1 ran for task 0"
+    );
 }
 
 /// The run the pace gave up on carries its refusal's spend on its own attempt; any other run what

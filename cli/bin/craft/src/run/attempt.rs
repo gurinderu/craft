@@ -1,9 +1,10 @@
 //! Each process a round ran, as the run's task ledger keeps it (`craft_step::ledger`; realm
 //! @nick/craft, nodes #892, #904): its task, the host and the model asked for, the models the
 //! host said answered, and the tokens and price the host said it spent — none said is unknown,
-//! never zero. A process that gave no answer, a denial included, keeps what its host said it spent;
-//! so does one refused for its request rate, an attempt `refused` of its own. Any other failure's
-//! error carries no spend, so its tokens are unknown.
+//! never zero. A process that gave no answer or failed after its host said what it spent (a
+//! failed exit or an error event) keeps it; so does one refused for its request rate, an attempt
+//! `refused` of its own. A failure whose host said nothing — a timeout, a spawn that failed, a
+//! delegated child's failed turn, Codex — leaves its tokens unknown ([`Spent::of`]).
 
 use craft_agent::{AgentError, AgentReply, Spent};
 use craft_step::ledger::{Attempt, Line, Tokens, now_ms};

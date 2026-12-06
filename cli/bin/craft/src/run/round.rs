@@ -196,7 +196,8 @@ fn said_of(reply: &Result<AgentReply, AgentError>, gave_up: Option<&Spent>) -> S
 }
 
 /// The `refused` attempts of the runs the batch asked again, in the order refused, each of the
-/// task its request `ran` for; and what the run the pace gave up on spent, by its request's index.
+/// task its request `ran` for; and what the run the pace gave up on spent, by the index of the task
+/// its request ran for.
 fn asked_again(
     set_aside: &[Refused],
     (ran, tasks): (&[usize], &[Task]),
@@ -205,12 +206,12 @@ fn asked_again(
     let mut lines = Vec::new();
     let mut gave_up = BTreeMap::new();
     for &(index, spent, again) in set_aside {
+        let Some(&i) = ran.get(index) else { continue };
         if !again {
-            gave_up.insert(index, spent);
+            gave_up.insert(i, spent);
             continue;
         }
-        let task = ran.get(index).and_then(|i| tasks.get(*i));
-        if let Some(task) = task {
+        if let Some(task) = tasks.get(i) {
             let model = asked.get(index).and_then(Option::as_deref);
             lines.push(refused(task, (host, model), spent));
         }

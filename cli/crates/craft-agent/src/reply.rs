@@ -52,7 +52,8 @@ pub struct Spent {
 
 impl Spent {
     /// What the run whose outcome this is spent: its reply's, or what its host still said beside
-    /// no answer (`NoAnswer`, `Denied`); any other failure carries none.
+    /// no answer (`NoAnswer`, `Denied`) or a failure it printed (`Quit`); any other failure — a
+    /// spawn, a timeout, a delegated run's failed turn — carries none.
     #[must_use]
     pub fn of(outcome: &Result<AgentReply, AgentError>) -> Self {
         match outcome {
@@ -61,7 +62,7 @@ impl Spent {
                 cost_usd: r.cost_usd,
             },
             Err(AgentError::NoAnswer { spent, .. }) => *spent,
-            Err(AgentError::Denied { spent, .. }) => **spent,
+            Err(AgentError::Denied { spent, .. } | AgentError::Quit { spent, .. }) => **spent,
             Err(_) => Self::default(),
         }
     }
