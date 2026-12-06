@@ -37,7 +37,13 @@ fn craft_first_in(home: Option<&Path>, path: &Path) -> std::io::Result<()> {
         return Ok(());
     };
     let craft = resolved(home).join(CRAFT);
-    if !resolved(path).starts_with(&craft) {
+    // Under it, or through it on the way out by `..`: `create_dir_all` makes each ancestor as
+    // written, so one that reads as `~/.craft` makes it.
+    let through = || {
+        path.components().any(|c| c == Component::ParentDir)
+            && path.ancestors().any(|a| resolved(a) == craft)
+    };
+    if !resolved(path).starts_with(&craft) && !through() {
         return Ok(());
     }
     std::fs::create_dir_all(home)?;
@@ -178,6 +184,14 @@ mod tests {
             0o700,
             "a path through `..` out of a directory not made yet"
         );
+    }
+
+    #[test]
+    fn a_path_that_makes_the_home_s_craft_directory_on_its_way_out_makes_it_private() {
+        let home = tempfile::tempdir().unwrap();
+        let out = home.path().join(".craft/x/../../elsewhere");
+        under_umask_002(|| create_in(home.path(), &out)).unwrap();
+        assert_eq!(mode(&home.path().join(".craft")), 0o700);
     }
 
     #[test]
