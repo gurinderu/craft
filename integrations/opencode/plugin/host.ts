@@ -4,6 +4,7 @@
 // The workflows (the binary's runs: binary-run.ts) and the work hook's core
 // see only these types, so they are tested once, against a fake host.
 
+import { failureKind, type ProviderSide } from './child-failure.ts'
 import type { Spend } from './child-spend.ts'
 
 // A model as both runtimes name it: OpenCode's `providerID/modelID`. Absent means the session's own model.
@@ -37,6 +38,7 @@ export interface ChildRequest {
 /**
  * A child session whose agent loop did not succeed: the runtime's error by its type and message when it failed
  * (realm @nick/craft, node #626), else the outcome it ended with (2.x's `interrupted`, or one its reader does not know).
+ * Beside its type, the provider's status and its body's codes when the runtime kept them (child-failure.ts; node #639).
  * Both sides throw it; the binary reads its wording (`cli/bin/craft/src/run/outcome.rs`), and a review's task that
  * failed so is not tried again (review-children.ts).
  */
@@ -44,8 +46,9 @@ export class ChildSessionFailed extends Error {
   constructor(
     readonly type: string,
     readonly detail: string,
+    side?: ProviderSide,
   ) {
-    super(`the child session failed (${type})${detail ? `: ${detail}` : ''}`)
+    super(`the child session failed (${failureKind(type, side)})${detail ? `: ${detail}` : ''}`)
     this.name = 'ChildSessionFailed'
   }
 }

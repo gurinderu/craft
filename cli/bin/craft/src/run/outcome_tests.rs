@@ -63,11 +63,11 @@ fn a_failed_exit_wrote_its_error_not_its_stream_or_reply() {
     assert_eq!(
         wrote(quit(
             "loading plugins",
-            "Insufficient Balance",
-            &["Insufficient Balance"]
+            "Model unavailable: nope/none",
+            &["Model unavailable: nope/none"]
         ))
         .as_deref(),
-        Some("Insufficient Balance")
+        Some("Model unavailable: nope/none")
     );
     // A provider's raw error body opens as an event does, and is still the error.
     let body = "{\"type\":\"error\",\"error\":{\"message\":\"overloaded\"}}";
@@ -135,8 +135,8 @@ fn a_delegated_failure_is_read_by_the_runtime_error_alone() {
         Some("provider.no-route")
     );
     assert_eq!(
-        failed("the child session failed (unknown): Insufficient Balance").as_deref(),
-        Some("Insufficient Balance")
+        failed("the child session failed (unknown): Model unavailable: nope/none").as_deref(),
+        Some("Model unavailable: nope/none")
     );
     assert_eq!(
         failed("the child session failed (api.error): upstream refused\n  retry later").as_deref(),
@@ -174,3 +174,6 @@ mod words;
 
 #[path = "outcome_plain_tests.rs"]
 mod plain_words;
+
+#[path = "outcome_provider_tests.rs"]
+mod provider;

@@ -41,7 +41,7 @@ fn a_recovery_marks_its_stop_with_the_cause_it_filed_for_whether_or_not_the_fili
             refile: &triage_refile,
             hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
         };
-        let got = ended(&args(dir.path(), harness, limit), &k, &Down).unwrap();
+        let got = ended(&args(dir.path(), harness, limit), &k, &Down, None).unwrap();
         assert_eq!(
             (&got["cause"], &got["filed"]["filed"]),
             (&json!(cause), &json!(false)),

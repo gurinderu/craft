@@ -18,14 +18,14 @@ impl Protocol for Audit {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
-    fn submit(&self, _: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.calls.borrow_mut().push(said.clone());
         match (self.calls.borrow().len(), &self.first) {
             (1, Some(step)) => Ok(step.clone()),
-            _ => bail!("lost submit response"),
+            _ => Err(anyhow::anyhow!("lost submit response").into()),
         }
     }
-    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, _: &Path, _: &Seen<'_>, _: Option<Held>) -> Result<Value> {
         Ok(self
             .ended
             .clone()

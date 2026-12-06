@@ -20,11 +20,11 @@ impl Protocol for Triage {
             .clone()
             .map_or_else(|| self.inner.start(cancel), Ok)
     }
-    fn submit(&self, _: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.calls.borrow_mut().push(said.clone());
-        bail!("lost submit response")
+        Err(anyhow::anyhow!("lost submit response").into())
     }
-    fn recover(&self, _: &Path, seen: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, _: &Path, seen: &Seen<'_>, _: Option<Held>) -> Result<Value> {
         self.recovered
             .borrow_mut()
             .push(seen.limit.map(str::to_owned));

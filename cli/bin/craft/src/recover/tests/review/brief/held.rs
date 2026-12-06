@@ -18,7 +18,7 @@ fn a_held_stop_read_in_brief_ends_on_that_stop_never_refiled_nor_filed_again() {
         briefs: vec![held.clone()].into(),
         ..Fake::default()
     };
-    let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
+    let got = ended(&args(false, Some("weekly"), true), &f, &Unasked, None).unwrap();
     assert_eq!(
         got["ending"],
         json!("unread"),
@@ -41,7 +41,7 @@ fn a_held_stop_with_no_step_kept_stands_where_it_is_read_in_brief() {
         briefs: vec![held].into(),
         ..Fake::default()
     };
-    let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
+    let got = ended(&args(false, Some("weekly"), true), &f, &Unasked, None).unwrap();
     assert_eq!(
         (&got["ending"], &got["standing"]),
         (&json!("stopped"), &json!("round 2, phase lenses")),
@@ -60,7 +60,7 @@ fn a_run_gone_on_past_a_kept_stop_stands_where_it_is_read_in_brief() {
             briefs: vec![on].into(),
             ..Fake::default()
         };
-        let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
+        let got = ended(&args(false, Some("weekly"), true), &f, &Unasked, None).unwrap();
         assert_eq!(
             (&got["ending"], &got["cause"], &got["standing"]),
             (

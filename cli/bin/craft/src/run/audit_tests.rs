@@ -27,7 +27,7 @@ fn a_native_audit_submit_refuses_a_run_a_recovery_marked_stopped() {
     };
     crate::run::marked_tests::refuses_a_marked_run(
         crate::run::marked_tests::audit,
-        |run, said| proto.submit(run, said),
+        |run, said| proto.submit(run, said).map_err(|f| f.error),
         true,
     );
 }
@@ -41,7 +41,7 @@ fn a_native_audit_files_a_refused_run_s_stop_as_an_audit() {
     };
     crate::run::marked_tests::refiles_as_its_kind(
         crate::run::marked_tests::audit,
-        |run, said| proto.submit(run, said),
+        |run, said| proto.submit(run, said).map_err(|f| f.error),
         "the run was started without --record: it files no record",
     );
 }

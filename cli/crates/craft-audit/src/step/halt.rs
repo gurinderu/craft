@@ -31,6 +31,10 @@ pub struct Said<'a> {
     /// Where the craft installation it runs is: a run whose installation moved binds its tasks
     /// from now on against this one; `None`, or one holding no skills, keeps the saved root.
     pub craft_root: Option<&'a str>,
+    /// The error each task that gave no answer met as its host reported it, as `<task id>=<line>`
+    /// (`--host-error`): its failure names it rather than only the missing answer (realm
+    /// @nick/craft, node #639).
+    pub host_errors: &'a [String],
 }
 
 /// Stops the run on the host's limit `text`, its pending tasks held for a resume.

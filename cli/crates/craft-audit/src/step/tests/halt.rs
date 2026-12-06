@@ -105,3 +105,33 @@ fn a_lens_that_says_it_could_not_look_fails_and_its_files_stay_unread() {
         "{t:?}"
     );
 }
+
+/// A task whose agent gave no answer for an error its host reported fails naming it, not only the
+/// missing answer (realm @nick/craft, node #639).
+#[test]
+fn a_missing_answer_names_the_error_its_host_reported() {
+    let s = scratch(&FILES);
+    let w = Fake::default();
+    let step = open(&s, args(None), &w);
+    let lens = ids(&step);
+    let reported = [format!("{}=provider.internal: upstream exploded", lens[0])];
+    let said = Said {
+        host_errors: &reported,
+        ..Said::default()
+    };
+    next(&s.run, &w, &said);
+    let st = state::load(&s.run).unwrap();
+    let error = |id: &str| {
+        st.tasks
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.error.clone())
+    };
+    assert_eq!(
+        error(&lens[0]).as_deref(),
+        Some("no answer came back; its host reported: provider.internal: upstream exploded")
+    );
+    if let Some(other) = lens.get(1) {
+        assert_eq!(error(other).as_deref(), Some("no answer came back"));
+    }
+}

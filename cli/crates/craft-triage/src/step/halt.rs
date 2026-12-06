@@ -27,6 +27,10 @@ pub struct Said<'a> {
     /// The tasks whose agents it abandoned at their deadline: failed at once, never handed out
     /// again.
     pub abandoned: &'a [String],
+    /// The error each task that gave no answer met as its host reported it, as `<task id>=<line>`
+    /// (`--host-error`): its failure names it rather than only the missing answer (realm
+    /// @nick/craft, node #639).
+    pub host_errors: &'a [String],
 }
 
 /// Stops the run on the host's limit `text`, its pending tasks held for a resume; the tasks of the

@@ -10,7 +10,8 @@ use craft_store::js::JsStr;
 use std::path::{Path, PathBuf};
 
 use super::agent_type_form;
-use super::frontmatter::{Definition, read_definitions};
+use super::files_read::{AgentFiles, read_agent_files};
+use super::frontmatter::Definition;
 use crate::git;
 
 /// What discovery says when the reviewed repository is not the session's project.
@@ -50,11 +51,17 @@ const EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// The agent definitions the session's project declares directly under `.claude/agents`, for a
 /// review of `repo`; none read when `repo` is not that project.
 pub(crate) fn declared(session: &Path, repo: &Path) -> Option<Vec<Definition>> {
+    declared_files(session, repo).map(|f| f.defs)
+}
+
+/// The agent files the session's project declares directly under `.claude/agents`, those it could
+/// not read named, for a review of `repo`; none read when `repo` is not that project.
+pub(crate) fn declared_files(session: &Path, repo: &Path) -> Option<AgentFiles> {
     if !applies(session, repo) {
         return None;
     }
     let root = git::toplevel(session).unwrap_or_else(|_| session.to_path_buf());
-    Some(read_definitions(&root.join(".claude").join("agents")))
+    Some(read_agent_files(&root.join(".claude").join("agents")))
 }
 
 /// What discovery chose among the session project's agents.

@@ -88,6 +88,7 @@ fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json:
         limit: a.limit.as_deref(),
         resume: a.resume,
         abandoned,
+        host_errors: &a.host_errors,
     };
     Ok(step::submit(
         &absolute(&a.run)?,

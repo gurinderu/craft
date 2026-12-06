@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use craft_review::cancel::Cancel;
 use craft_review::filing;
+use craft_step::claude::lock::Held;
 use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done};
 use super::ending::{Answer, Ending};
+pub(crate) use super::lock::Stepped;
 use super::lock::{locked, submitting};
 pub(crate) use super::recovered::Seen;
 use super::report::resume_hint;
@@ -26,6 +28,9 @@ pub(crate) struct Said {
     pub(crate) abandoned: Vec<String>,
     /// What each task that gave no answer last wrote.
     pub(crate) died: Vec<String>,
+    /// The error each task that gave no answer met as its host reported it, as `<task id>=<line>`
+    /// (realm @nick/craft, node #639).
+    pub(crate) host_errors: Vec<String>,
     pub(crate) limit: Option<String>,
     pub(crate) resume: bool,
     /// The task agents dispatched so far, for the run's telemetry.
@@ -40,12 +45,15 @@ pub(crate) trait Protocol {
     /// Opens the run: its first step; a stop asked through `cancel` cuts its gate, sources and
     /// consumers list short, each saying so.
     fn start(&self, cancel: &Cancel) -> Result<Value>;
-    /// Hands in the step's answers: the next step.
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value>;
+    /// Hands in the step's answers: the next step; a step that failed under the run's lock fails
+    /// still holding it ([`super::lock::Failed`]), for its recovery to take over.
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value>;
     /// How the run in `run` ended after a step whose response was lost, decided as `craft <kind>
-    /// recover` decides it, in this process ([`crate::recover`]; realm @nick/craft, node #731),
-    /// told what the loop `seen`: the ending it prints.
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value>;
+    /// recover` decides it, in this process ([`crate::recover`]; realm @nick/craft, nodes #731,
+    /// #893), told what the loop `seen`: the ending it prints. Under `held`, the run's lock the
+    /// failed step held, so no other process moves the run on between that step and this recovery;
+    /// `None`, the recovery takes the lock itself.
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value>;
     /// Publishes a finished run on its PR: its finished step.
     fn comment(&self, run: &Path) -> Result<Value>;
     /// Files the INCOMPLETE record of a run the loop stopped driving, `not_run` saying why: what
@@ -72,11 +80,12 @@ pub(crate) trait Lifecycle {
     }
     /// The answer to how the loop ended.
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer;
-    /// The ending of a run whose step's response was lost for `error`.
+    /// The ending of a run whose step's response was lost for `error`, recovered under `held`, the
+    /// run's lock the failed step held ([`Protocol::recover`]).
     fn recovered<P: Protocol>(
         d: &Driver<'_, P>,
         run: &Path,
-        error: &str,
+        lost: (&str, Option<Held>),
         r: &mut Running,
     ) -> Ending;
 }
@@ -102,10 +111,10 @@ impl Lifecycle for Review {
     fn recovered<P: Protocol>(
         d: &Driver<'_, P>,
         run: &Path,
-        error: &str,
+        (error, held): (&str, Option<Held>),
         r: &mut Running,
     ) -> Ending {
-        super::ending::review_recovered(d, run, error, r)
+        super::ending::review_recovered(d, run, (error, held), r)
     }
 }
 
@@ -142,7 +151,7 @@ impl Protocol for InProcess {
         start_step(&self.start, cancel)
     }
 
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         let w = &crate::filing_worker::BoundedWriter;
         submitting(run, said.resume, (Kind::Review, w), || {
             submit_step(&SubmitArgs {
@@ -153,6 +162,7 @@ impl Protocol for InProcess {
                 resume: said.resume,
                 abandoned: said.abandoned.clone(),
                 died: said.died.clone(),
+                host_errors: said.host_errors.clone(),
                 observed: None,
                 agents: Some(said.agents),
                 // Neither host prints what its tasks spent in output tokens alone.
@@ -164,10 +174,11 @@ impl Protocol for InProcess {
         })
     }
 
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
         crate::recover::review_ending(
             &review_told(Some(&self.record_root), run, seen),
             &crate::filing_worker::BoundedWriter,
+            held,
         )
     }
 

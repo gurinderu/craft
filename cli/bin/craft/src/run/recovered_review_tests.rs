@@ -23,14 +23,15 @@ impl Protocol for Real<'_> {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
-    fn submit(&self, _: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());
-        bail!("lost step response")
+        Err(anyhow::anyhow!("lost step response").into())
     }
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
         crate::recover::review_ending(
             &crate::run::protocol::review_told(self.root.as_deref(), run, seen),
             &store_of(self.store),
+            held,
         )
     }
     fn comment(&self, _: &Path) -> Result<Value> {
@@ -52,7 +53,13 @@ impl Writer for Down {
 
 /// A review in `run` over `repo` standing in `phase`, `verdict` its own, its filing opened through
 /// `w` — none, a run that files no record.
-fn laid(run: &Path, repo: &Path, w: Option<&dyn Writer>, phase: &str, verdict: Option<&str>) {
+pub(super) fn laid(
+    run: &Path,
+    repo: &Path,
+    w: Option<&dyn Writer>,
+    phase: &str,
+    verdict: Option<&str>,
+) {
     std::fs::create_dir_all(run).unwrap();
     let state: craft_review::state::RunState = serde_json::from_value(json!({
         "version": craft_review::state::STATE_VERSION,
@@ -77,7 +84,7 @@ fn laid(run: &Path, repo: &Path, w: Option<&dyn Writer>, phase: &str, verdict: O
 }
 
 /// A review in `run` the binary finished with `Approve` whose record the store did not take.
-fn finished_unfiled(run: &Path, repo: &Path) {
+pub(super) fn finished_unfiled(run: &Path, repo: &Path) {
     laid(run, repo, Some(&Down), "done", Some("Approve"));
     let done = json!({"run": run, "done": true, "verdict": "Approve", "line": "Approve",
         "report": run.join("report.md"), "findings": [], "notRun": []});

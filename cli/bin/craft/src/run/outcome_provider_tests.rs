@@ -1,0 +1,159 @@
+//! A delegated task's failure for the account's balance stops the run, and one for a per-minute
+//! quota does not (realm @nick/craft, node #639).
+
+use super::*;
+
+const BALANCE_FAILED: &str = "the child session failed (provider.quota): Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3)";
+const PER_MINUTE_FAILED: &str = "the child session failed (provider.quota): You exceeded your current quota, please check your plan and billing details. Please retry in 27.6s.";
+
+fn delegated(subtype: &str) -> AgentError {
+    AgentError::Failed {
+        subtype: subtype.into(),
+    }
+}
+
+#[test]
+fn a_delegated_balance_refusal_stops_the_run_naming_it() {
+    let e = delegated(BALANCE_FAILED);
+    assert!(stops(&host(HostKind::OpenCode), &e));
+    assert_eq!(
+        quit_or(HostKind::OpenCode, e),
+        Outcome::Limit(format!(
+            "{}provider.quota: Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3)",
+            crate::run::provider::BALANCE
+        ))
+    );
+}
+
+#[test]
+fn a_delegated_per_minute_quota_stops_nothing_and_is_named() {
+    let e = delegated(PER_MINUTE_FAILED);
+    assert!(!stops(&host(HostKind::OpenCode), &e));
+    let o = quit_or(HostKind::OpenCode, e);
+    let Outcome::Unanswered { wrote, .. } = o else {
+        panic!("{o:?}")
+    };
+    assert!(
+        wrote
+            .as_deref()
+            .is_some_and(|w| w.starts_with("provider.quota: You exceeded your current quota")),
+        "{wrote:?}"
+    );
+}
+
+/// opencode 2.4.3's error event for each account cap its classifier names, as `opencode run
+/// --format json` printed it against a stand-in provider answering the cap's body, one per line in
+/// this order: `FreeUsageLimitError`, `BudgetLimitError`, `BudgetLimitError` with `"coverage":
+/// "models"`, `GoUsageLimitError`, `CreditLimitExceeded`, a 400 `billing_error`,
+/// `usage_not_included`, "Your package has expired", "Your plan does not yet include this model"
+/// and "Monthly budget exceeded" (realm @nick/craft, node #639).
+const CAPS: &str =
+    include_str!("../../../../crates/craft-agent/src/opencode/fixtures/account-caps-2.4.3.jsonl");
+
+/// What a run takes of one failure: the usage limit's stop, the balance's, or none.
+#[derive(Debug, PartialEq, Eq)]
+enum Took {
+    UsageLimit(String),
+    Balance(String),
+    Paced,
+}
+
+fn took(make: impl Fn() -> AgentError) -> Took {
+    let opencode = host(HostKind::OpenCode);
+    let stopped = stops(&opencode, &make());
+    let paced = crate::run::rate::refusal_of(&opencode, &Err(make())).is_some();
+    let o = quit_or(HostKind::OpenCode, make());
+    let Outcome::Limit(text) = o else {
+        assert!(!stopped && paced, "{o:?}");
+        return Took::Paced;
+    };
+    assert!(stopped, "{text}");
+    let cause = crate::run::provider::stop_cause(&text);
+    if let Some(line) = text.strip_prefix(crate::run::provider::BALANCE) {
+        assert_eq!(cause, text);
+        return Took::Balance(line.to_owned());
+    }
+    assert_eq!(cause, format!("usage limit reached ({text})"));
+    Took::UsageLimit(text)
+}
+
+fn event(line: &str) -> AgentError {
+    let errors = craft_agent::opencode::stream::read(line).errors;
+    AgentError::Quit {
+        code: Some(1),
+        stderr: String::new(),
+        stdout: errors.join("\n"),
+        errors,
+        spent: Box::default(),
+    }
+}
+
+/// The caps that reset stop as the usage limit, named so and resumed after the reset; the caps no
+/// wait cures stop as a refusal for the balance; a budget "exceeded" on a 429 is paced.
+#[test]
+fn each_account_cap_takes_the_stop_its_real_wording_names() {
+    let usage = |s: &str| Took::UsageLimit(s.to_owned());
+    let balance = |s: &str| Took::Balance(s.to_owned());
+    let expected = [
+        usage(
+            "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models. (status 429; provider.free-limit)",
+        ),
+        usage(
+            "Workspace usage limit reached. Model use is paused until the limit resets. (status 429; provider.budget-limit)",
+        ),
+        usage(
+            "You've reached the spend limit for this model. Switch models to keep going. (status 429; provider.model-budget-limit)",
+        ),
+        usage(
+            "OpenCode Go weekly usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going. (status 429; provider.go-limit)",
+        ),
+        balance("Credit limit exceeded (status 429; provider.quota; creditlimitexceeded)"),
+        balance("Your credit balance is too low to access the API (provider.quota; billing_error)"),
+        balance("Usage not included in your plan (status 429; provider.quota; usage_not_included)"),
+        balance("Your package has expired (status 429; provider.quota)"),
+        balance("Your plan does not yet include this model (status 429; provider.quota)"),
+        Took::Paced,
+    ];
+    let lines: Vec<&str> = CAPS.lines().collect();
+    assert_eq!(lines.len(), expected.len());
+    for (line, want) in lines.into_iter().zip(expected) {
+        assert_eq!(took(|| event(line)), want, "{line}");
+    }
+}
+
+/// A delegated child's error for the same caps, as the opencode plugin words it.
+#[test]
+fn a_delegated_account_cap_takes_the_same_stop() {
+    let spend = "the child session failed (provider.model-budget-limit; status 429; BudgetLimitError): You've reached the spend limit for this model. Switch models to keep going.";
+    assert!(matches!(took(|| delegated(spend)), Took::UsageLimit(_)));
+    let free = "the child session failed (provider.free-limit; status 429; FreeUsageLimitError): Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.";
+    assert!(matches!(took(|| delegated(free)), Took::UsageLimit(_)));
+    // A 1.x child's error is typed by its name: the spend limit is read by its code alone.
+    let spend_1x = "the child session failed (APIError; status 429; BudgetLimitError): You've reached the spend limit for this model. Switch models to keep going.";
+    assert!(matches!(took(|| delegated(spend_1x)), Took::UsageLimit(_)));
+    let credit = "the child session failed (provider.quota; status 429; CreditLimitExceeded): Credit limit exceeded";
+    assert!(matches!(took(|| delegated(credit)), Took::Balance(_)));
+}
+
+/// The opencode plugin's own messages for a failed child (`integrations/opencode/plugin/
+/// child-failure-cases.json`, held to the plugin's output by its tests), each taking its stop.
+#[test]
+fn the_plugin_s_messages_take_the_stops_their_cases_name() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../integrations/opencode/plugin/child-failure-cases.json");
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let message = case["message"].as_str().unwrap().to_owned();
+        let got = took(|| delegated(&message));
+        let stop = case["stop"].as_str().unwrap();
+        let matched = match stop {
+            "paced" => got == Took::Paced,
+            "balance" => matches!(got, Took::Balance(_)),
+            "usage" => matches!(got, Took::UsageLimit(_)),
+            other => panic!("{other}"),
+        };
+        assert!(matched, "{message}: {got:?}, not {stop}");
+    }
+}

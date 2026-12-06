@@ -29,6 +29,11 @@ const textOf = (message: V2Message | undefined) =>
 // its session schema, realm @nick/craft, node #627).
 const SUCCEEDED = 'succeeded'
 
+// A failed loop's error as the child's failure, the provider's status and body beside its type (child-failure.ts).
+function failedChild(error: V2Message['error']): ChildSessionFailed {
+  return new ChildSessionFailed(error?.type || 'unknown', error?.message ?? '', { status: error?.status, body: error?.response?.body })
+}
+
 // The session's reply once its agent loop is idle: the text of the last assistant message before the `idle` entry that
 // ends the context (observed on 2.2.7, realm @nick/craft, node #626), "" when it said nothing; null while that entry is
 // not there, the loop still running. An assistant message alone is no reply: one that ends a step mid-loop looks finished
@@ -36,7 +41,7 @@ const SUCCEEDED = 'succeeded'
 export function finishedReply(messages: readonly V2Message[]): string | null {
   const last = messages.at(-1)
   if (last?.type !== 'idle') return null
-  if (last.outcome === 'failed') throw new ChildSessionFailed(last.error?.type || 'unknown', last.error?.message ?? '')
+  if (last.outcome === 'failed') throw failedChild(last.error)
   if (last.outcome !== SUCCEEDED) throw new ChildSessionFailed(`outcome ${last.outcome ?? 'none'}`, 'the agent loop ended without succeeding')
   return textOf([...messages].reverse().find(m => m.type === 'assistant'))
 }

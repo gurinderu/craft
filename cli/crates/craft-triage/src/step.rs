@@ -73,6 +73,7 @@ pub fn submit(
     } else {
         let hold = Hold::of(said.limit.is_some(), said.resume);
         take::take_pending(dir, &mut s.tasks, given, hold, &mut aside)?;
+        take::name_host_errors(&mut s.tasks, said.host_errors);
         said.limit
     };
     // Each task this submit settled, in the run's task ledger (realm @nick/craft, node #892).

@@ -70,6 +70,9 @@ pub(crate) struct RoundResult {
     /// What each task whose agent gave no answer last wrote, as `<task id>=<line>`, for the
     /// binary's stop on a round that died whole; a task whose agent wrote nothing is not in it.
     pub(crate) died: Vec<String>,
+    /// The error each task that gave no answer met as its host reported it, as `<task id>=<line>`
+    /// ([`super::provider::reported`]), for its failure to name (realm @nick/craft, node #639).
+    pub(crate) host_errors: Vec<String>,
     /// No task of the round answered.
     pub(crate) all_died: bool,
     /// Each process it ran, as the run's task ledger keeps it ([`attempt`]).
@@ -166,17 +169,24 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
             .collect(),
     };
     let (mut attempts, gave_up) = asked_again(&set_aside, (&ran, tasks), (ctx.host, &asked));
+    let mut host_errors = Vec::new();
     for ((i, reply), model) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
             let said = said_of(&reply, gave_up.get(&i));
+            let reported = reply
+                .as_ref()
+                .err()
+                .and_then(|e| super::provider::reported(ctx.host, e));
             let o = outcome_of(task, reply, ctx.host);
             let host = (ctx.host, model.as_deref());
             attempts.extend(attempt(task, host, &said, &o));
+            host_errors.extend(host_error(&task.id, &o, reported));
             outcomes.insert(i, o);
         }
     }
     let mut r = gather(tasks, &outcomes, notes, ctx.host.name(), ctx.log);
     r.attempts = attempts;
+    r.host_errors = host_errors;
     for note in &r.degraded {
         (ctx.emit)(Event::Degraded { note: note.clone() });
     }
@@ -217,6 +227,14 @@ fn asked_again(
         }
     }
     (lines, gave_up)
+}
+
+/// The `<task id>=<line>` the binary is told of the error `reported` for task `id`, only when it
+/// gave no answer and is to be asked again: a task that stopped the run (the usage limit, a
+/// missing login) or answered names none (realm @nick/craft, node #639).
+fn host_error(id: &str, outcome: &Outcome, reported: Option<String>) -> Option<String> {
+    let line = reported?;
+    matches!(outcome, Outcome::Unanswered { .. }).then(|| format!("{id}={line}"))
 }
 
 /// The round's result from each task's outcome, the tasks never started left out; the tasks that
@@ -269,7 +287,8 @@ fn gather(
     r.degraded.extend(refused_notes(host, &refused));
     if let Some(limit) = &r.limit {
         log(&format!(
-            "⛔ usage limit reached ({limit}) — no further task is started; the run reports what it has as INCOMPLETE"
+            "⛔ {} — no further task is started; the run reports what it has as INCOMPLETE",
+            super::provider::stop_cause(limit)
         ));
     }
     r.all_died = r.dispatched > 0 && !answered;

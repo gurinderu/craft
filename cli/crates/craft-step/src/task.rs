@@ -116,13 +116,15 @@ impl<K: Kind> Task<K> {
         }
     }
 
-    /// The task's prompt as its agent reads it; a retry's carries why the last answer was refused.
+    /// The task's prompt as its agent reads it; a retry's carries why the last answer was refused,
+    /// never the words of an error its host reported (`take::reported`).
     #[must_use]
     pub fn prompt_text(&self) -> String {
         match &self.error {
             Some(e) => format!(
-                "{}\n\nYour previous answer was invalid: {e}. Answer again, matching the schema exactly.",
-                self.prompt
+                "{}\n\nYour previous answer was invalid: {}. Answer again, matching the schema exactly.",
+                self.prompt,
+                crate::take::reported::for_the_agent(e)
             ),
             None => self.prompt.clone(),
         }

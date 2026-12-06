@@ -132,7 +132,7 @@ fn a_run_whose_lock_cannot_be_had_is_unknown_and_nothing_is_read_or_filed() {
             locked: true,
             ..Fake::default()
         };
-        let got = ended(&args(false, Some("weekly"), brief), &f, &Unasked).unwrap();
+        let got = ended(&args(false, Some("weekly"), brief), &f, &Unasked, None).unwrap();
         assert_eq!(
             (&got["ending"], &got["cause"]),
             (&json!("unknown"), &json!("limit")),
