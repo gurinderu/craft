@@ -31,6 +31,13 @@
 # 64 KiB), how it ended in <version>.status. --failure prints the line that says a failed try, once per failing
 # streak: <version>.told stays across the retries until a try succeeds; a new version has its own.
 
+# Directory $1 and every one missing above it made private to the user (umask 077), ~/.craft among them when this
+# is the first to make it: under Ubuntu's umask 002 it would be open to the user's group (realm @nick/craft, node
+# #653). One that stands is left as it is.
+_cf_mkdir() {
+  (umask 077 && mkdir -p "$1")
+}
+
 # Fetch the binary of version $1 unless it is there; $2 `--background` leaves when another holds the lock.
 craft_fetch() {
   _cf_version=$1
@@ -47,7 +54,7 @@ craft_fetch() {
   fi
   _cf_target=${CRAFT_TARGET:-$(_cf_target)} || exit 127
   _cf_tools
-  mkdir -p "$_cf_dir" || _cf_die "cannot create $_cf_dir"
+  _cf_mkdir "$_cf_dir" || _cf_die "cannot create $_cf_dir"
   _cf_lock "$_cf_mode" || return 0
   # A background try counts from the moment it holds the lock: one that left for another holder is not one.
   [ "$_cf_mode" != --background ] || : >"$(_cf_state "$_cf_version" attempt)"
@@ -133,7 +140,7 @@ craft_fetch_failing() {
 craft_fetch_background() {
   [ -n "${HOME:-}" ] || return 0
   craft_fetch_due "$1" || return 0
-  mkdir -p "$HOME/.craft/bin" 2>/dev/null || return 0
+  _cf_mkdir "$HOME/.craft/bin" 2>/dev/null || return 0
   _cf_log=$(_cf_state "$1" log)
   [ ! -f "$_cf_log" ] || [ "$(wc -c <"$_cf_log")" -le 65536 ] || : >"$_cf_log"
   (craft_fetch "$1" --background) >>"$_cf_log" 2>&1 </dev/null

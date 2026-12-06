@@ -123,7 +123,8 @@ fn tmp_of(target: &Path) -> PathBuf {
 /// Fetches `rev` into a temporary sibling of `target` and renames it into place.
 fn place(git: &Git, url: &str, rev: &str, target: &Path, now: SystemTime) -> Result<(), String> {
     if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("could not make the cache: {e}"))?;
+        craft_store::home_dir::create_dir_all(parent)
+            .map_err(|e| format!("could not make the cache: {e}"))?;
     }
     sweep_stale_tmp(target, now);
     let tmp = tmp_of(target);

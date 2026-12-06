@@ -127,7 +127,7 @@ impl Runner {
             self.dir.join(format!("{n}-{name}.out")),
             self.dir.join(format!("{n}-{name}.err")),
         );
-        let child = std::fs::create_dir_all(&self.dir)
+        let child = craft_store::home_dir::create_dir_all(&self.dir)
             .and_then(|()| Ok((File::create(&out)?, File::create(&err)?)))
             .map_err(|e| Spawn::Other(e.to_string()))
             .and_then(|(o, e)| self.spawn(cwd, program, args, unset, o, e));

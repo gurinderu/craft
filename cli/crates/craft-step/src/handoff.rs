@@ -118,7 +118,8 @@ where
         return Ok(());
     }
     for d in [tasks_dir(dir), answers_dir(dir)] {
-        std::fs::create_dir_all(&d).map_err(|source| HandoffError::NoDir { path: d, source })?;
+        craft_store::home_dir::create_dir_all(&d)
+            .map_err(|source| HandoffError::NoDir { path: d, source })?;
     }
     for task in pending {
         let (prompt_path, schema_path) = (prompt_file(dir, &task.id)?, schema_file(dir, &task.id)?);

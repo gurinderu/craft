@@ -125,7 +125,7 @@ pub(crate) fn recover_filings(store: &Path) -> Result<Vec<String>, StoreError> {
     if !store.join(".filing-intents").exists() {
         return Ok(Vec::new());
     }
-    std::fs::create_dir_all(store).map_err(|e| StoreError::io(store, &e))?;
+    crate::home_dir::create_dir_all(store).map_err(|e| StoreError::io(store, &e))?;
     with_index_lock(store, || filing::recover(store))
 }
 
@@ -160,7 +160,7 @@ pub(crate) fn write_proven(
     over: Option<&Path>,
     proof: Option<Proof<'_>>,
 ) -> Result<(PathBuf, Obj, Stand), StoreError> {
-    std::fs::create_dir_all(&w.store).map_err(|e| StoreError::io(&w.store, &e))?;
+    crate::home_dir::create_dir_all(&w.store).map_err(|e| StoreError::io(&w.store, &e))?;
     let raw = with_git(input, git_id);
     let seen = w.observed();
     with_index_lock(&w.store, || {

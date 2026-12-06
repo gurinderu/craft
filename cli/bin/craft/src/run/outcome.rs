@@ -317,7 +317,7 @@ fn write_answer(task: &Task, reply: &AgentReply) -> Outcome {
     let written = task
         .answer_file
         .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
+        .map_or(Ok(()), craft_store::home_dir::create_dir_all)
         .and_then(|()| std::fs::write(&task.answer_file, text));
     match written {
         Ok(()) => blocked_in(reply).map_or(Outcome::Answered, Outcome::Blocked),

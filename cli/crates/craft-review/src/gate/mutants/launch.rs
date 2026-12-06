@@ -207,7 +207,7 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
         let what = format!("{what} in {}", dir.display());
         move |source| MutantsError::Io { what, source }
     };
-    std::fs::create_dir_all(&dir).map_err(io("creating the mutants' directory"))?;
+    craft_store::home_dir::create_dir_all(&dir).map_err(io("creating the mutants' directory"))?;
     let req = Request {
         top: at.top.to_owned(),
         workspace: p.workspace.clone(),

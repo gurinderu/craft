@@ -262,7 +262,7 @@ fn mint(record: &Obj, store: &Path, now: i64) -> Result<PathBuf, StoreError> {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => bump += 1,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && remakes < 2 => {
                 remakes += 1;
-                std::fs::create_dir_all(&root).map_err(|e| StoreError::io(&root, &e))?;
+                crate::home_dir::create_dir_all(&root).map_err(|e| StoreError::io(&root, &e))?;
             }
             Err(e) => return Err(StoreError::io(&dir, &e)),
         }
@@ -284,7 +284,7 @@ pub fn write_checkpoint(
     (project, session): (&str, &str),
     now: i64,
 ) -> Result<PathBuf, StoreError> {
-    std::fs::create_dir_all(dir).map_err(|e| StoreError::io(dir, &e))?;
+    crate::home_dir::create_dir_all(dir).map_err(|e| StoreError::io(dir, &e))?;
     let entries = std::fs::read_dir(dir)
         .map_err(|e| StoreError::io(dir, &e))?
         .collect::<std::io::Result<Vec<_>>>()

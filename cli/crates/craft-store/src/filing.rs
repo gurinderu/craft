@@ -131,7 +131,7 @@ pub(super) fn commit(
     finalizing: Option<&Path>,
 ) -> Result<(), StoreError> {
     let root = store.join(INTENTS);
-    std::fs::create_dir_all(&root).map_err(|e| StoreError::io(&root, &e))?;
+    crate::home_dir::create_dir_all(&root).map_err(|e| StoreError::io(&root, &e))?;
     sync(store)?;
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let intent = Obj::new()

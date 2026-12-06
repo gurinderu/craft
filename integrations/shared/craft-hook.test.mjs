@@ -227,6 +227,22 @@ test('a binary that fails is said to the human once per session, then on stderr 
   assert.deepEqual(fs.readdirSync(path.join(HOME, '.craft', 'hook-failed')).sort(), ['s1', 's_2'])
 })
 
+test('the marker of a failed binary makes ~/.craft private to its user, whatever the umask (realm #653)', () => {
+  const local = path.join(HOME, 'failing')
+  fs.writeFileSync(local, '#!/bin/sh\nexit 126\n', { mode: 0o755 })
+  const hook = commands().get('UserPromptSubmit')
+  assert.ok(hook)
+  const r = spawnSync('sh', ['-c', `umask 002; ${hook.command}`], {
+    input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', cwd: REPO, session_id: 's1' }),
+    env: { PATH: `${SHIM}:/usr/bin:/bin`, HOME, CLAUDE_PLUGIN_ROOT: path.join(ROOT, 'integrations', 'claude-code'), CRAFT_BIN: local },
+    encoding: 'utf8',
+    cwd: REPO,
+  })
+  assert.match(String(parsed(r.stdout).systemMessage), /did not run/)
+  assert.ok(fs.existsSync(path.join(HOME, '.craft', 'hook-failed', 's1')))
+  assert.equal(fs.statSync(path.join(HOME, '.craft')).mode & 0o777, 0o700)
+})
+
 test('CRAFT_BIN runs a local build and downloads nothing; a path with a quote is escaped in the notice', () => {
   const local = path.join(HOME, 'my"craft')
   assert.match(String(parsed(run('SessionStart', { env: { CRAFT_BIN: local } }).stdout).systemMessage), /not on this machine yet \(.*my\\?"craft\)\.$/)

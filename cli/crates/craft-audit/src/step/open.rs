@@ -148,7 +148,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
     every_path_holds_files(&opts.args, &files)?;
     let profiles = scout::profiles()?;
     let dir = &opts.run_dir;
-    std::fs::create_dir_all(dir).map_err(|source| AuditError::NoDir {
+    craft_store::home_dir::create_dir_all(dir).map_err(|source| AuditError::NoDir {
         path: dir.clone(),
         source,
     })?;
