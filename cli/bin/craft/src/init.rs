@@ -12,7 +12,9 @@
 //! lenses it offers to hold or turn off, `--write --lens` records what the reviewer confirmed
 //! ([`lenses`]); the allowed lenses (node #844), the whole composition of an ordinary review:
 //! `--propose` prints every lens of every profile and the list held, `--write --allow` replaces it,
-//! `--no-allow` removes it, neither keeps it ([`allowed`]); beside it the `[mutants]` section,
+//! `--no-allow` removes it, neither keeps it, and `--allow-current` writes the composition the
+//! repository runs today whole (node #899), every list stamped with what it was written from
+//! ([`allowed`]); beside it the `[mutants]` section,
 //! shown as held and written by `--mutants` and `--mutants-budget` ([`mutants`]); and the `[project]` properties, offered from the repository's
 //! files and written by `--library`, `--rule`, `--controllers`, `--security-path` and `--contract`
 //! ([`properties`]).
@@ -75,13 +77,20 @@ pub struct InitArgs {
     pub lenses: Vec<String>,
     /// A lens the allowed list names, `<profile:lens>`; repeatable. The list is the whole
     /// composition of an ordinary review, any lens it does not name off; it replaces the list held.
-    /// Neither this nor `--no-allow` keeps the list held. Refused whole on a name of no lens.
+    /// None of this, `--allow-current` and `--no-allow` keeps the list held. Refused whole on a name
+    /// of no lens.
     #[arg(
         long = "allow",
-        conflicts_with_all = ["propose", "no_allow"],
+        conflicts_with_all = ["propose", "no_allow", "allow_current"],
         value_name = "PROFILE:LENS"
     )]
     pub allow: Vec<String>,
+    /// Write as the allowed list the composition this repository runs today, as `--propose` prints
+    /// it in `allowed.current`: every lens of the profiles its tracked files take, the contract lens
+    /// of one with units, and the reviewers discovery picks as `extra:<agent>`. It replaces the list
+    /// held.
+    #[arg(long = "allow-current", conflicts_with_all = ["propose", "no_allow"])]
+    pub allow_current: bool,
     /// Remove the allowed list: the lenses are chosen as without one.
     #[arg(long = "no-allow", conflicts_with = "propose")]
     pub no_allow: bool,
@@ -166,7 +175,8 @@ pub fn init(args: &InitArgs) -> Result<ExitCode> {
         let entries = ci::confirmed(&args.ci, &args.cwd)?;
         let mut profile = ProjectProfile::new(common, points, entries)?;
         profile.lenses = lenses::confirmed(&args.lenses)?;
-        profile.allowed = allowed::confirmed(&args.allow, args.no_allow)?;
+        profile.allowed =
+            allowed::confirmed(&args.allow, (args.allow_current, args.no_allow), &args.cwd)?;
         profile.mutants = mutants::confirmed(args.mutants, args.mutants_budget)?;
         profile.project = properties::confirmed(&args.project)?;
         let held = project::load(&path)
@@ -175,13 +185,14 @@ pub fn init(args: &InitArgs) -> Result<ExitCode> {
         let (graph, says) = graph::recorded(cbm::look(cbm::TOOL, &args.cwd), held);
         profile.code_graph.clone_from(&graph);
         project::save(&path, &profile)?;
-        let (listed, unread) = allowed::written(&path);
+        let (listed, from, unread) = allowed::written(&path);
         return print(&json!({
             "profile": path,
             "integrations": profile.integrations,
             "ci": profile.ci,
             "lenses": profile.lenses,
             "allowed": listed,
+            "allowedFrom": from,
             "allowedUnread": unread,
             "mutants": mutants::proposed(&path),
             "project": properties::written(&profile.project),
@@ -212,7 +223,7 @@ pub fn init(args: &InitArgs) -> Result<ExitCode> {
         "ci": ci::held(&held_ci, &args.cwd),
         "ciCandidates": ci::proposed(&args.cwd),
         "lenses": lenses::proposed(&args.cwd, &path)?,
-        "allowed": allowed::proposed(&path)?,
+        "allowed": allowed::proposed(&args.cwd, &path)?,
         "mutants": mutants::proposed(&path),
         "project": properties::proposed(git::toplevel(&args.cwd).ok().as_deref(), &path),
         "codeGraph": held.as_ref().and_then(|p| p.code_graph.clone()),
@@ -220,7 +231,7 @@ pub fn init(args: &InitArgs) -> Result<ExitCode> {
             cbm::look(cbm::TOOL, &args.cwd),
             held.as_ref().and_then(|p| p.code_graph.as_ref()),
         ),
-        "write": "craft init --write --point <name>=<git url>@<tag or full commit> … --ci '<entry JSON>' … --lens <profile:lens>=<state> … [--allow <profile:lens> … | --no-allow] [--mutants off] [--mutants-budget <seconds>] [--library yes|no] [--rule <path>] … | [--no-rules] [--controllers] [--security-path <glob>] … [--contract <glob>] … (every point, CI entry and lens to keep, a held lens as `lenses.held` prints it, the allowed list as `allowed.held` prints it — kept when neither `--allow` nor `--no-allow` is given, any lens it does not name off —, the mutants as `mutants.flags` and the project as `project.flags` print them, a held entry as `ci` prints it, one with `unusable` dropped or replaced; a branch is refused when a review prepares the sources)",
+        "write": "craft init --write --point <name>=<git url>@<tag or full commit> … --ci '<entry JSON>' … --lens <profile:lens>=<state> … [--allow <profile:lens> … | --allow-current | --no-allow] [--mutants off] [--mutants-budget <seconds>] [--library yes|no] [--rule <path>] … | [--no-rules] [--controllers] [--security-path <glob>] … [--contract <glob>] … (every point, CI entry and lens to keep, a held lens as `lenses.held` prints it, the allowed list as `allowed.held` prints it, or `--allow-current` for `allowed.current` — kept when none of `--allow`, `--allow-current` and `--no-allow` is given, any lens it does not name off —, the mutants as `mutants.flags` and the project as `project.flags` print them, a held entry as `ci` prints it, one with `unusable` dropped or replaced; a branch is refused when a review prepares the sources)",
     }))
 }
 

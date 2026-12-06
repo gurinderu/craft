@@ -1,10 +1,11 @@
 //! The reviewer's allowed lenses a run takes at its start (realm @nick/craft, node #844), and the
 //! line the report says of them: the list it applies, an entry that allows nothing, that
 //! `--all-lenses` reads it without applying it, or why it could not be read, which allows nothing —
-//! never silently.
+//! never silently; and the lenses craft added since the list was written, which it cuts (node
+//! #899).
 
 use super::StartOptions;
-use crate::composition::allow::{Allowed, refused};
+use crate::composition::allow::{Allowed, current, refused};
 use crate::profile::Profile;
 use crate::state::RunState;
 
@@ -44,8 +45,51 @@ pub(super) fn read(opts: &StartOptions, profiles: &[Profile], run: &mut RunState
     } else {
         format!("the reviewer's allowed list is the whole composition: {listed} — any other lens is off")
     });
+    if !unread {
+        run.notes.extend(since(opts, profiles, run, &lenses));
+    }
     run.context.allowed = Some(Allowed {
         lenses,
         widened: opts.all_lenses,
     });
+}
+
+/// What the run says of the lenses craft added since the list was written, of the profiles its
+/// parts take: those the list does not name, cut by it, or that it cannot tell, the profile not
+/// saying what the list was written from (realm @nick/craft, node #899).
+fn since(
+    opts: &StartOptions,
+    profiles: &[Profile],
+    run: &RunState,
+    listed: &[String],
+) -> Option<String> {
+    const TAKE: &str = "`craft init --propose` offers them";
+    let Some(from) = &opts.allowed_from else {
+        let why = if opts.allowed_from_unread.is_empty() {
+            "the reviewer's allowed list does not say what it was written from (written by hand, or by a craft that did not record it)".to_owned()
+        } else {
+            format!(
+                "the reviewer's profile's [allowed_from] section could not be read ({})",
+                opts.allowed_from_unread
+            )
+        };
+        return Some(format!(
+            "{why}: a lens craft added since is cut without being named — `craft init --write --allow-current`, or `--allow` with each lens to keep, writes it again"
+        ));
+    };
+    let taking = |p: &&Profile| run.tracks.iter().any(|t| t.profile == p.id);
+    let names: Vec<String> = profiles
+        .iter()
+        .filter(taking)
+        .flat_map(current::names_of)
+        .collect();
+    let new = current::new_since(&names, &from.roster, listed);
+    let verb = if opts.all_lenses { "would cut" } else { "cuts" };
+    (!new.is_empty()).then(|| {
+        format!(
+            "new since the reviewer's allowed list was written (craft {}): {} — the list {verb} them; {TAKE}",
+            from.craft,
+            new.join(", ")
+        )
+    })
 }

@@ -337,6 +337,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
     };
     let lenses = lenses_of(&args.cwd);
     let allowed = profile_section(&args.cwd, craft_review::project::allowed::of);
+    let allowed_from = profile_section(&args.cwd, craft_review::project::allowed::from);
     let project = profile_section(&args.cwd, craft_review::project::properties::of);
     let (light, extra_lenses) = round_depth(args);
     let opts = step::StartOptions {
@@ -358,6 +359,8 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         lenses_unread: lenses.err().unwrap_or_default(),
         allowed: allowed.clone().unwrap_or_default(),
         allowed_unread: allowed.err().unwrap_or_default(),
+        allowed_from: allowed_from.clone().unwrap_or_default(),
+        allowed_from_unread: allowed_from.err().unwrap_or_default(),
         project: project.clone().unwrap_or_default(),
         project_unread: project.err().unwrap_or_default(),
         recall: !args.no_recall,

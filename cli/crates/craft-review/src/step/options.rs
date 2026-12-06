@@ -49,6 +49,11 @@ pub struct StartOptions {
     /// could not be read.
     pub allowed: Option<Vec<String>>,
     pub allowed_unread: String,
+    /// What the list was written from, `[allowed_from]` (realm @nick/craft, node #899): `None` when
+    /// the profile does not say, and with `allowed_from_unread` naming why when it could not be
+    /// read; either way the run says it cannot name the lenses craft added since.
+    pub allowed_from: Option<crate::project::allowed::AllowedFrom>,
+    pub allowed_from_unread: String,
     /// The reviewer's profile's `[project]` section ([`crate::project::properties`]); none set,
     /// with `project_unread` naming why, when it could not be read.
     pub project: crate::project::properties::Properties,

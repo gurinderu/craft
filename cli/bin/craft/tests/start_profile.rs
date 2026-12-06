@@ -137,3 +137,28 @@ fn the_allowed_list_init_wrote_reaches_a_review_and_all_lenses_only_reads_it() {
         json!({"lenses": ["rust:tests"], "widened": true})
     );
 }
+
+#[test]
+fn a_review_under_a_list_init_wrote_names_a_lens_craft_added_since() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (code, home) = (tmp.path().join("repo"), tmp.path().join("home"));
+    branch(&code);
+    let code = std::fs::canonicalize(&code).unwrap();
+    let args = ["init", "--write", "--allow", "rust:tests", "--cwd"];
+    let out = craft(&home, &[&args[..], &[code.to_str().unwrap()]].concat());
+    assert!(out.status.success(), "{out:?}");
+    let notes = |state: &Value| state["notes"].to_string();
+    assert!(!notes(&started(&home, &code, &[])).contains("new since"));
+    std::fs::remove_dir_all(home.join("run")).unwrap();
+    let written: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let profile = written["profile"].as_str().unwrap();
+    let text = std::fs::read_to_string(profile).unwrap();
+    std::fs::write(profile, text.replace("\"rust:failure-windows\", ", "")).unwrap();
+    let said = notes(&started(&home, &code, &[]));
+    assert!(
+        said.contains(
+            "): rust:failure-windows — the list cuts them; `craft init --propose` offers them"
+        ),
+        "{said}"
+    );
+}
