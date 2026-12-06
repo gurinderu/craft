@@ -190,15 +190,11 @@ fn failed(e: &std::io::Error) -> Xattr {
     }
 }
 
-/// Elsewhere no attribute is read: a group's write is never let pass on it, and none is said
-/// against a directory whose mode lets no one else write it.
+/// Elsewhere no attribute is read (macOS keeps ACLs of its own, which may let others write a
+/// directory whatever its mode): no directory is judged safe there.
 #[cfg(not(target_os = "linux"))]
-fn xattr(_dir: &Path, name: &std::ffi::CStr) -> Xattr {
-    if name == c"system.nfs4_acl" {
-        Xattr::Absent
-    } else {
-        Xattr::Failed("ACLs are read on Linux only".into())
-    }
+fn xattr(_dir: &Path, _name: &std::ffi::CStr) -> Xattr {
+    Xattr::Failed("craft reads directory ACLs on Linux only".into())
 }
 
 #[cfg(test)]
@@ -348,6 +344,13 @@ mod tests {
             None,
             "a local file system keeps none"
         );
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn elsewhere_no_directory_is_judged_safe() {
+        let here = tempfile::tempdir().unwrap();
+        assert!(super::nfs4_of(here.path()).is_some());
     }
 
     #[test]
