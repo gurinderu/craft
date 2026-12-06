@@ -188,18 +188,24 @@ fn group_facts(gid: u32) -> Option<GroupFacts> {
         .output()
         .ok()
         .filter(|o| o.status.success())?;
+    Some(GroupFacts {
+        members: group.mem,
+        primaries: primaries_of(&String::from_utf8(out.stdout).ok()?, gid)?,
+    })
+}
+
+/// The accounts in `passwd` (as `getent passwd` prints it) whose primary group is `gid`; none when
+/// a line does not read.
+fn primaries_of(passwd: &str, gid: u32) -> Option<Vec<String>> {
     let mut primaries = Vec::new();
-    for line in String::from_utf8(out.stdout).ok()?.lines() {
+    for line in passwd.lines() {
         let mut fields = line.split(':');
         let (name, primary) = (fields.next()?, fields.nth(2)?);
         if primary.parse::<u32>().ok()? == gid {
             primaries.push(name.to_owned());
         }
     }
-    Some(GroupFacts {
-        members: group.mem,
-        primaries,
-    })
+    Some(primaries)
 }
 
 #[cfg(test)]

@@ -34,14 +34,11 @@ pub fn craft_first(path: &Path) -> std::io::Result<()> {
     else {
         return Ok(());
     };
-    if std::fs::symlink_metadata(craft).is_ok() {
-        return Ok(());
-    }
     if let Some(above) = craft.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(above)?;
     }
     match private_dir(craft) {
-        // Another process made it in between: it stands, and is left as it is.
+        // It stands — a link, too, which `mkdir` does not follow —, and is left as it is.
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
         made => made,
     }
@@ -97,6 +94,28 @@ mod tests {
         assert_eq!(mode(&craft), 0o755);
         under_umask_002(|| create_dir_all(&craft)).unwrap();
         assert_eq!(mode(&craft), 0o755, "the `.craft` itself, asked for again");
+    }
+
+    #[test]
+    fn a_craft_directory_that_cannot_be_made_is_an_error() {
+        let top = tempfile::tempdir().unwrap();
+        let home = top.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let made = super::craft_first(&home.join(".craft/runs"));
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if home.join(".craft").exists() {
+            // Written to the process's stderr, which a passing test's output keeps.
+            drop(std::io::Write::write_all(
+                &mut std::io::stderr(),
+                b"skipped: this user writes where no one may\n",
+            ));
+            return;
+        }
+        assert_eq!(
+            made.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
     }
 
     #[test]

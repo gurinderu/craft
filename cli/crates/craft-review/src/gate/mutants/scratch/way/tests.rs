@@ -1,7 +1,7 @@
 //! A directory on the copies' way judged by its owner, group and mode, the user's private group
 //! read through an injected lookup (realm @nick/craft, node #653).
 
-use super::{GroupFacts, Me, judge_dir};
+use super::{GroupFacts, Me, judge_dir, primaries_of};
 
 const ME: u32 = 1000;
 
@@ -118,4 +118,46 @@ fn a_directory_judged_by_its_owner_group_and_mode() {
             .unwrap()
             .contains("by its group and others (")
     );
+}
+
+#[test]
+fn the_accounts_of_a_primary_group_are_read_from_passwd() {
+    let passwd = "root:x:0:0:root:/root:/bin/sh\nme:x:1000:1000::/home/me:/bin/sh\nthem:x:1001:1000::/home/them:/bin/sh\nother:x:1002:1002::/:/bin/sh\n";
+    assert_eq!(
+        primaries_of(passwd, 1000),
+        Some(vec!["me".to_owned(), "them".to_owned()])
+    );
+    assert_eq!(primaries_of(passwd, 1003), Some(vec![]));
+    assert_eq!(
+        primaries_of("me:x:1000\n", 1000),
+        None,
+        "a line short of its group"
+    );
+    assert_eq!(
+        primaries_of("me:x:1000:many:\n", 1000),
+        None,
+        "a group that is no number"
+    );
+}
+
+#[test]
+fn this_host_says_who_holds_the_user_s_primary_group() {
+    let uid = nix::unistd::geteuid();
+    let me = nix::unistd::User::from_uid(uid).unwrap().unwrap();
+    let getent = std::process::Command::new("getent")
+        .arg("passwd")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !getent {
+        // Written to the process's stderr, which a passing test's output keeps: why it says nothing.
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"skipped: `getent passwd` does not answer on this host\n",
+        ));
+        return;
+    }
+    let facts = super::group_facts(me.gid.as_raw()).expect("the host answers its own lookup");
+    assert!(facts.primaries.contains(&me.name), "{facts:?}");
+    let group = nix::unistd::Group::from_gid(me.gid).unwrap().unwrap();
+    assert_eq!(facts.members, group.mem);
 }
