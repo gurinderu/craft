@@ -215,7 +215,7 @@ fn prepare_or_end(
     opts: &StartOptions,
     run: &mut RunState,
 ) {
-    allowed::read(opts, profiles, run);
+    allowed::read(cwd, opts, profiles, run);
     if let Some(exit) = &run.exit {
         run.not_run.extend(exit.not_run.clone());
         return;

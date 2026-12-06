@@ -28,20 +28,28 @@ pub struct AllowedSection {
     pub lenses: Vec<String>,
 }
 
-/// What a list was written from: the craft that wrote it and every name a list could hold then
-/// ([`crate::composition::allow::current::roster`]).
+/// What a list was written from: the craft that wrote it, every name a list could hold then
+/// ([`crate::composition::allow::current::roster`]), and the repository's own reviewers then, each
+/// `extra:<agent>` ([`crate::extra::present`]) — `None` in a record written before craft kept them
+/// (realm @nick/craft, node #916).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AllowedFrom {
     pub craft: String,
     pub roster: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewers: Option<Vec<String>>,
 }
 
-/// `[allowed_from]` as the profile holds it: what the list was written from, and that list.
+/// `[allowed_from]` as the profile holds it: what the list was written from, and that list. A field
+/// of its own for the reviewers, where a craft that does not know it reads the record as before:
+/// none of these fields refuses one it does not know.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Stamp {
     craft: String,
     roster: Vec<String>,
     list: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reviewers: Option<Vec<String>>,
 }
 
 /// What a write does with the section: keeps the one the profile holds, replaces it with a list
@@ -82,6 +90,7 @@ pub fn from(path: &Path) -> Result<Option<AllowedFrom>, SectionError> {
     Ok((held == Some(sorted(stamp.list))).then_some(AllowedFrom {
         craft: stamp.craft,
         roster: stamp.roster,
+        reviewers: stamp.reviewers,
     }))
 }
 
@@ -108,6 +117,7 @@ pub(super) fn write(table: &mut toml::Table, allowing: &Allowing) -> Result<(), 
                 craft: from.craft.clone(),
                 roster: from.roster.clone(),
                 list: lenses.clone(),
+                reviewers: from.reviewers.clone(),
             };
             table.insert(
                 FROM.to_owned(),

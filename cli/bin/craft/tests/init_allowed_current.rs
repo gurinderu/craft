@@ -92,25 +92,60 @@ fn propose_prints_the_profiles_the_tracked_files_take_and_what_lenses_turns_off(
     );
 }
 
-#[test]
-fn the_repositorys_own_reviewer_is_in_the_composition_and_never_new_since() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (t, repo) = (tmp.path(), repo(tmp.path(), &["src/lib.rs"]));
-    let agents = Path::new(&repo).join(".claude/agents");
+/// A reviewer named `name` under the repository's `.claude/agents`, which discovery picks.
+fn reviewer(repo: &str, name: &str) {
+    let agents = Path::new(repo).join(".claude/agents");
     std::fs::create_dir_all(&agents).unwrap();
     std::fs::write(
-        agents.join("auditor.md"),
-        "---\nname: auditor\ndescription: Cold review of a finished batch.\ntools: Read, Grep\n---\nBody.\n",
+        agents.join(format!("{name}.md")),
+        format!("---\nname: {name}\ndescription: Cold review of a finished batch.\ntools: Read, Grep\n---\nBody.\n"),
     )
     .unwrap();
+}
+
+#[test]
+fn the_repositorys_own_reviewer_is_in_the_composition_and_new_since_only_when_added_after() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (t, repo) = (tmp.path(), repo(tmp.path(), &["src/lib.rs"]));
+    reviewer(&repo, "auditor");
     let a = allowed(t, &repo);
     assert_eq!(names(&a["current"]).last().unwrap(), "extra:auditor", "{a}");
-    json_of(&write(t, &repo, &["--allow", "rust:tests"]));
-    assert_eq!(
-        allowed(t, &repo)["newSince"],
-        json!([]),
-        "a reviewer is no lens craft adds"
-    );
+    let out = json_of(&write(t, &repo, &["--allow", "rust:tests"]));
+    assert_eq!(out["allowedFrom"]["reviewers"], json!(["extra:auditor"]));
+    let a = allowed(t, &repo);
+    assert_eq!(a["newSince"], json!([]), "left out on purpose: {a}");
+    assert_eq!(a["newSinceUnread"], json!([]));
+    // One added after the list was written: the list cuts it, and --propose offers it.
+    reviewer(&repo, "critic");
+    std::fs::write(Path::new(&repo).join(".claude/agents/ghost.md"), [0xff]).unwrap();
+    let a = allowed(t, &repo);
+    assert_eq!(a["newSince"], json!(["extra:critic"]), "{a}");
+    assert_eq!(a["newSinceUnread"], json!(["ghost.md"]), "{a}");
+}
+
+#[test]
+fn a_list_whose_record_does_not_say_which_reviewers_it_had_offers_each_it_does_not_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (t, repo) = (tmp.path(), repo(tmp.path(), &["src/lib.rs"]));
+    reviewer(&repo, "auditor");
+    reviewer(&repo, "critic");
+    let out = json_of(&write(
+        t,
+        &repo,
+        &["--allow", "rust:tests", "--allow", "extra:critic"],
+    ));
+    let profile = out["profile"].as_str().unwrap();
+    // As the craft before this one wrote it: no reviewers in the record.
+    let text = std::fs::read_to_string(profile).unwrap();
+    let older: String = text
+        .lines()
+        .filter(|l| !l.starts_with("reviewers ="))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(text, older);
+    std::fs::write(profile, older).unwrap();
+    let a = allowed(t, &repo);
+    assert_eq!(a["newSince"], json!(["extra:auditor"]), "{a}");
 }
 
 #[test]

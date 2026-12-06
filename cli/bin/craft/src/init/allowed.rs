@@ -8,6 +8,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, anyhow};
 use craft_review::composition::allow::{self, current};
+use craft_review::extra::Present;
 use craft_review::profile::Profile;
 use craft_review::project::allowed::{self, AllowedFrom, Allowing};
 use serde_json::{Map, Value, json};
@@ -36,15 +37,24 @@ pub fn confirmed(names: &[String], (today, remove): (bool, bool), cwd: &Path) ->
         ));
     }
     allow::check(&names, &profiles).map_err(|e| anyhow!("--allow: {e}"))?;
-    Ok(Allowing::Set(names, stamp(&profiles)))
+    Ok(Allowing::Set(names, stamp(&profiles, cwd)))
 }
 
-/// What a list written now is written from: this craft and every name a list may hold.
-fn stamp(profiles: &[Profile]) -> AllowedFrom {
+/// What a list written now is written from: this craft, every name a list may hold, and the
+/// reviewers discovery picks in the repository at `cwd` (realm @nick/craft, node #916), so a review
+/// names one added since and never one the list leaves out on purpose.
+fn stamp(profiles: &[Profile], cwd: &Path) -> AllowedFrom {
     AllowedFrom {
         craft: env!("CARGO_PKG_VERSION").to_owned(),
         roster: current::roster(profiles),
+        reviewers: Some(current::reviewer_entries(&reviewers(cwd).agents)),
     }
+}
+
+/// The reviewers discovery picks in the repository at `cwd` today, and the agent files it could not
+/// read ([`craft_review::extra::present`]).
+fn reviewers(cwd: &Path) -> Present {
+    craft_review::extra::present(cwd, cwd).unwrap_or_default()
 }
 
 /// The composition the repository at `cwd` runs today ([`current::of_repo`]).
@@ -99,34 +109,42 @@ pub fn proposed(cwd: &Path, profile: &Path) -> Result<Value> {
         "currentOff": off,
     });
     if let (Some(list), Some(o)) = (&held, out.as_object_mut()) {
-        o.extend(since(profile, list, today.as_deref()));
+        o.extend(since(profile, list, today.as_deref(), &reviewers(cwd)));
     }
     Ok(out)
 }
 
 /// Of a held `list`: what it was written from (`writtenFrom`, `null` when the profile does not say,
-/// `writtenFromUnread` when it could not be read) and the names of `today` craft added since, which
-/// the list cuts (`newSince`, `null` when it cannot be told: no roster, or no composition read).
-fn since(profile: &Path, list: &[String], today: Option<&[String]>) -> Map<String, Value> {
+/// `writtenFromUnread` when it could not be read); the names of `today` craft added since and the
+/// reviewers of `present` the repository added since, which the list cuts (`newSince`, `null` when
+/// it cannot be told: no roster, or no composition read) — each reviewer it does not name when the
+/// record does not say which the repository had (realm @nick/craft, node #916); and the agent files
+/// that could not be read, a reviewer among them neither named nor offered (`newSinceUnread`).
+fn since(
+    profile: &Path,
+    list: &[String],
+    today: Option<&[String]>,
+    present: &Present,
+) -> Map<String, Value> {
     let (from, unread) = match allowed::from(profile) {
         Ok(f) => (f, None),
         Err(e) => (None, Some(e.to_string())),
     };
-    let new = from
-        .as_ref()
-        .zip(today)
-        .map(|(f, today)| current::new_since(today, &f.roster, list));
-    // The repository's own reviewers are no lens craft adds.
+    // The repository's own reviewers are no lens craft adds: they are new against its own record.
     let reviewer = format!("{}:", allow::EXTRA);
-    let new = new.map(|n| {
-        n.into_iter()
-            .filter(|l| !l.starts_with(&reviewer))
-            .collect::<Vec<_>>()
+    let new = from.as_ref().zip(today).map(|(f, today)| {
+        let lenses = current::new_since(today, &f.roster, list)
+            .into_iter()
+            .filter(|l| !l.starts_with(&reviewer));
+        let had = f.reviewers.as_deref().unwrap_or_default();
+        let theirs = current::new_since(&current::reviewer_entries(&present.agents), had, list);
+        lenses.chain(theirs).collect::<Vec<_>>()
     });
     [
         ("writtenFrom", json!(from.map(|f| f.craft))),
         ("writtenFromUnread", json!(unread)),
         ("newSince", json!(new)),
+        ("newSinceUnread", json!(present.unread)),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
