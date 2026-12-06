@@ -33,6 +33,7 @@ mod outcome;
 mod paced;
 mod prepare;
 mod protocol;
+mod provider;
 mod rate;
 mod refiled;
 mod report;

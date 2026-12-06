@@ -122,6 +122,28 @@ fn weaker_parts_ride_the_brief(run: &std::path::Path) {
     );
 }
 
+/// A missing answer whose host reported an error names it in the retry and the failure (realm
+/// @nick/craft, node #639).
+#[test]
+fn a_missing_answer_names_the_error_its_host_reported() {
+    let repo = fixture(true);
+    let out = tempfile::tempdir().unwrap();
+    let run = out.path().join("run");
+    step::start(&opts(repo.path(), out.path())).unwrap();
+    let reported = ["scout-rust=provider.internal: upstream exploded".to_owned()];
+    let said = step::Said {
+        host_errors: &reported,
+        ..step::Said::default()
+    };
+    let s = step::submit_with(&run, None, &said).unwrap();
+    assert!(
+        prompt_of(&s["tasks"][0]).contains(
+            "Your previous answer was invalid: no answer came back; its host reported: provider.internal: upstream exploded. Answer again"
+        ),
+        "{s}"
+    );
+}
+
 #[test]
 fn a_missing_an_unparsable_and_an_invalid_file_are_each_asked_again_then_fail() {
     let repo = fixture(true);

@@ -267,3 +267,28 @@ fn a_driven_run_s_stop_names_its_own_resume() {
         "{step}"
     );
 }
+
+/// A task whose agent gave no answer for an error its host reported fails naming it, not only the
+/// missing answer (realm @nick/craft, node #639).
+#[test]
+fn a_missing_answer_names_the_error_its_host_reported() {
+    let (_repo, dir, ids) = started();
+    let reported = [format!("{}=provider.internal: upstream exploded", ids[0])];
+    let said = Said {
+        host_errors: &reported,
+        ..Said::default()
+    };
+    submit(dir.path(), None, &said, &Unused).unwrap();
+    let s = state::load(dir.path()).unwrap();
+    let error = |id: &str| {
+        s.tasks
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.error.clone())
+    };
+    assert_eq!(
+        error(&ids[0]).as_deref(),
+        Some("no answer came back; its host reported: provider.internal: upstream exploded")
+    );
+    assert_eq!(error(&ids[1]).as_deref(), Some("no answer came back"));
+}

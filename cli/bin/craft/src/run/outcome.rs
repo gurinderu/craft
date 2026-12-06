@@ -1,7 +1,9 @@
 //! What came of one task's process, by the one rule both hosts follow (realm @nick/craft, node
 //! #453): an answer is written to the task's answer file; past the deadline the task is abandoned;
-//! a failure that says the account's usage limit, that the host is not logged in, or — in a delegated
-//! run — that the process running the tasks stopped answering (`AgentError::HostGone`), stops the run;
+//! a failure that says the account's usage limit, that the host is not logged in, that the provider
+//! refused for the account's balance or quota in the host's own words (`provider.rs`, node #639),
+//! or — in a delegated run — that the process running the tasks stopped answering
+//! (`AgentError::HostGone`), stops the run;
 //! any other failure, and a process that gave no answer, is left unanswered — the binary hands it
 //! out again; a process the host refused tool uses to and that gave no answer could not look — when
 //! nothing it tried went through or a refusal was aimed at the task's own files — and is answered
@@ -18,6 +20,7 @@ use craft_review::{blocked, plain};
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
+use super::provider::balance_of;
 use super::task::Task;
 
 /// One task's outcome.
@@ -29,7 +32,8 @@ pub(crate) enum Outcome {
     /// less than its task asked it to read (realm @nick/craft, node #857).
     AnsweredRefused(Vec<String>),
     Abandoned,
-    /// The usage limit, as the host said it.
+    /// The usage limit, as the host said it — or the provider's refusal for the request rate past
+    /// the pace's bound, or for the account's balance or quota, its cause named.
     Limit(String),
     /// Why the host is not logged in, and how to log in.
     Login(String),
@@ -111,7 +115,7 @@ fn tail(stderr: &str, stdout: &str) -> String {
 }
 
 /// `text` as one plain line ([`plain::line`]), capped at 300 characters; `None` when it is blank.
-fn one_line(text: &str) -> Option<String> {
+pub(super) fn one_line(text: &str) -> Option<String> {
     let one = plain::line(text);
     (!one.is_empty()).then(|| cap(&one))
 }
@@ -178,9 +182,12 @@ fn own_words(e: &AgentError) -> Option<String> {
     }
 }
 
-/// Whether the failure `e` stops the run: the usage limit, no login, or a refusal for the request
-/// rate past the pace's bound.
+/// Whether the failure `e` stops the run: the usage limit, no login, a refusal for the account's
+/// balance or quota, or a refusal for the request rate past the pace's bound.
 pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
+    if balance_of(host, e).is_some() {
+        return true;
+    }
     match e {
         AgentError::Quit { stderr, stdout, .. } => {
             let said = format!("{stderr}\n{stdout}");
@@ -247,6 +254,10 @@ pub(crate) fn outcome_of(
         // Refused for the request rate past the pace's bound: the run stops as on the usage limit,
         // its cause named, to be resumed (realm @nick/craft, node #889).
         Err(e @ AgentError::RateRefused(_)) => Outcome::Limit(e.to_string()),
+        // Refused for the account's balance or quota, in the host's own words: every later task
+        // meets the same, so the run stops as on the usage limit, its cause named, to be resumed
+        // once the account is paid (realm @nick/craft, node #639).
+        Err(ref e) if let Some(stop) = balance_of(host, e) => Outcome::Limit(stop),
         Err(AgentError::Quit {
             code,
             stderr,

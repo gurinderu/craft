@@ -206,6 +206,10 @@ pub struct SubmitArgs {
     /// not handed out again, and an answer its agent writes later is never read.
     #[arg(long)]
     pub abandoned: Vec<String>,
+    /// The error a task that gave no answer met, as its host reported it, as `<task id>=<line>`;
+    /// repeatable. The task's failure names it rather than only the missing answer.
+    #[arg(long = "host-error")]
+    pub host_errors: Vec<String>,
     /// What a task that gave no answer last wrote, as `<task id>=<line>`; repeatable. A round whose
     /// agents all died names what most of them said rather than a guess.
     #[arg(long)]
@@ -584,6 +588,7 @@ fn submit_abandoning(args: &SubmitArgs, abandoned: &[String]) -> Result<Value> {
         post: None,
         abandoned,
         died: &args.died,
+        host_errors: &args.host_errors,
     };
     let stepped = step::submit_with(&run, given.as_ref(), &said).map_err(|e| {
         // A refused resume still says what its re-filing of the stopped parts lost. A run an

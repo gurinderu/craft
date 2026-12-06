@@ -96,6 +96,10 @@ pub struct SubmitArgs {
     /// not handed out again.
     #[arg(long)]
     pub abandoned: Vec<String>,
+    /// The error a task that gave no answer met, as its host reported it, as `<task id>=<line>`;
+    /// repeatable. The task's failure names it rather than only the missing answer.
+    #[arg(long = "host-error")]
+    pub host_errors: Vec<String>,
     /// What the Claude Code driver saw of this round's tasks, as one JSON object
     /// (`craft_step::claude::observed`): the binary derives from it the degraded notes, the tasks
     /// abandoned at their deadline and the agents that could not launch.

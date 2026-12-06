@@ -2,8 +2,8 @@
 //! #889): a 429, "too many requests", a rate limit by any spelling — and the wait it asked for,
 //! when it named one. The runner slows its model's lane and asks such a task again, no attempt
 //! spent, while it has free asks left (`craft_agent::pace`). The account's usage limit, the sustained rate limit
-//! known by its words (`limit.rs`, node #715) and a missing login are not this: they stop the run,
-//! and are read first.
+//! known by its words (`limit.rs`, node #715), a missing login and a refusal for the account's
+//! balance or quota (`provider.rs`, node #639) are not this: they stop the run, and are read first.
 
 mod hint;
 
@@ -17,10 +17,11 @@ use regex::Regex;
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
+use super::provider::balance_text;
 
 pub(crate) use hint::retry_hint;
 
-fn compiled(patterns: &[&str]) -> Vec<Regex> {
+pub(super) fn compiled(patterns: &[&str]) -> Vec<Regex> {
     patterns.iter().filter_map(|p| Regex::new(p).ok()).collect()
 }
 
@@ -47,23 +48,26 @@ pub(crate) fn rate_text(text: &str) -> Option<String> {
         .map(|l| l.chars().take(200).collect())
 }
 
-/// Codex's own words for a provider's refusal for its request rate, as codex-cli 0.172.0 writes
-/// them on stderr: `ERROR: ` and its turn error — the retries spent, `exceeded retry limit, last
-/// status: 429 Too Many Requests[, request id: …]` (observed against a stand-in server); a status
-/// it did not retry, `unexpected status 429 …` (its `UnexpectedResponseError`); or the provider's
-/// refusal in the stream, `rate limit exceeded: <the provider's message>` (its `RateLimitExceeded`,
-/// for the `rate_limit_exceeded` and `slow_down` codes), whose message may say "try again in
-/// 11.054s" — an older Codex putting a `[<time>]` before them. Only these shapes: any other
-/// `ERROR:` line may be a repository's own text in a command's output.
+/// Codex's own words for a provider's refusal, as codex-cli 0.172.0 writes them on stderr: `ERROR: `
+/// and its turn error — the retries spent, `exceeded retry limit, last status: 429 Too Many
+/// Requests[, request id: …]` (observed against a stand-in server); a status it did not retry or
+/// gave up on, `unexpected status <code> …` (its `UnexpectedResponseError`: `unexpected status 402
+/// Payment Required: Insufficient Balance, url: …` observed against a stand-in server); the
+/// provider's refusal in the stream, `rate limit exceeded: <the provider's message>` (its
+/// `RateLimitExceeded`, for the `rate_limit_exceeded` and `slow_down` codes), whose message may say
+/// "try again in 11.054s"; or its `QuotaExceeded` for an `insufficient_quota` code, `Quota
+/// exceeded. Check your plan and billing details.` (observed; realm @nick/craft, node #639) — an
+/// older Codex putting a `[<time>]` before them. Only these shapes: any other `ERROR:` line may be
+/// a repository's own text in a command's output.
 static CODEX_ERROR: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:exceeded retry limit, last status: 429\b|unexpected status 429\b|rate limit exceeded: )",
+        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:exceeded retry limit, last status: \d{3}\b|unexpected status \d{3}\b|rate limit exceeded: |Quota exceeded\. )",
     )
     .ok()
 });
 
-/// Codex's own rate errors in its stderr, where the rest is its progress: the agent's commands,
-/// their output and its prose, which quote the repository.
+/// Codex's own provider errors in its stderr, where the rest is its progress: the agent's
+/// commands, their output and its prose, which quote the repository.
 fn codex_errors(stderr: &str) -> String {
     let re = CODEX_ERROR.as_ref();
     plain::lines(stderr)
@@ -77,8 +81,7 @@ fn codex_errors(stderr: &str) -> String {
 /// error events; Codex's own rate errors; pi's error — its failed final message, or on a failed
 /// exit what it printed with no event (no turn ran), never the agent's final text, which its
 /// backend falls back to beside it — and its stderr; a delegated task's runtime error.
-fn host_words(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<String> {
-    let Err(e) = outcome else { return None };
+pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
     match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => super::outcome::runtime_words(subtype),
         (HostKind::OpenCode, AgentError::Quit { errors, .. }) => Some(errors.join("\n")),
@@ -96,26 +99,34 @@ fn host_words(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<S
 
 /// All a failed task said, as the stop on the usage limit or a missing login reads it
 /// (`outcome::stops`): a failure that says either is never a refusal, or the stop would be lost.
-fn whole(outcome: &Result<AgentReply, AgentError>) -> String {
-    match outcome {
-        Err(AgentError::Quit {
-            stderr,
-            stdout,
-            errors,
-            ..
-        }) => format!("{}\n{stderr}\n{stdout}", errors.join("\n")),
-        Err(AgentError::Failed { subtype }) => subtype.clone(),
-        _ => String::new(),
+pub(super) fn whole(e: &AgentError) -> String {
+    if let AgentError::Quit {
+        stderr,
+        stdout,
+        errors,
+        ..
+    } = e
+    {
+        format!("{}\n{stderr}\n{stdout}", errors.join("\n"))
+    } else if let AgentError::Failed { subtype } = e {
+        subtype.clone()
+    } else {
+        String::new()
     }
 }
 
 /// The refusal for the request rate `outcome` is, on `host`, read from the host's own words
-/// ([`host_words`]); `None` for an answer, any other failure, and one that says the usage limit
-/// or a missing login, which stop the run instead.
+/// ([`host_words`]); `None` for an answer, any other failure, and one that says the usage limit,
+/// a missing login or a refusal for the account's balance or quota — a 429 for an exhausted quota
+/// among them —, which stop the run instead.
 pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<Refusal> {
-    let words = host_words(host, outcome)?;
-    let all = whole(outcome);
-    if usage_limit_text(&all).is_some() || host.not_logged_in(&all).is_some() {
+    let Err(e) = outcome else { return None };
+    let words = host_words(host, e)?;
+    let all = whole(e);
+    if usage_limit_text(&all).is_some()
+        || host.not_logged_in(&all).is_some()
+        || balance_text(&words).is_some()
+    {
         return None;
     }
     Some(Refusal {

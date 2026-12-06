@@ -1,0 +1,99 @@
+//! A provider's error in what a task's host itself said (realm @nick/craft, node #639) — never the
+//! agent's prose or a tool's output, which quote the repository: read from the same host words
+//! as a refusal for the request rate (`rate.rs`). A refusal for the account's balance or quota —
+//! a 402, "Insufficient Balance", `insufficient_quota`, a credit balance too low — fails every
+//! later task the same way until the account is paid, so it stops the run as the usage limit does,
+//! resumable; any other error the host reported for a task that gave no answer is named in its
+//! failure rather than only that no answer came back.
+
+use std::sync::LazyLock;
+
+use craft_agent::AgentError;
+use craft_review::plain;
+use regex::Regex;
+
+use super::HostKind;
+use super::host::Host;
+use super::limit::usage_limit_text;
+use super::outcome::{one_line, runtime_words};
+use super::rate::{compiled, host_words, whole};
+
+/// How the stop names its cause, before the host's line.
+pub(crate) const BALANCE: &str = "the provider refused for its account's balance or quota: ";
+
+/// A refusal for the account's balance or quota as the hosts word it: deepseek's 402 `Insufficient
+/// Balance` (`insufficient_balance_error`), openai's `insufficient_quota` ("You exceeded your
+/// current quota, please check your plan and billing details", Codex's own "Quota exceeded. Check
+/// your plan and billing details.") and `billing_hard_limit_reached`, anthropic's "credit balance
+/// is too low", a 402 itself — opencode's mark of it (`craft_agent::opencode::stream::STATUS_402`),
+/// Codex's `unexpected status 402 Payment Required`, pi's `402: <body>` — and opencode's own quota
+/// type (`craft_agent::opencode::stream::QUOTA`, its mark or a delegated child's error type).
+static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    compiled(&[
+        r"(?i)\binsufficient[ _-]?balance\b",
+        r"(?i)\binsufficient[ _-]?quota\b",
+        r"(?i)\bexceeded your current quota\b",
+        r"(?i)\bcheck your plan and billing details\b",
+        r"(?i)\bbilling[ _-]hard[ _-]limit\b",
+        r"(?i)\bcredit balance is too low\b",
+        r"(?i)\bpayment required\b",
+        r"(?i)\bstatus:? 402\b",
+        r"^402:",
+        r"\bprovider\.quota\b",
+    ])
+});
+
+/// The line of `text` that says a refusal for the balance or quota, plain as it reaches a terminal
+/// ([`plain`]) and cut to 200 characters; `None` when no line does.
+pub(crate) fn balance_text(text: &str) -> Option<String> {
+    text.split(['\n', '\r'])
+        .map(plain::line)
+        .find(|l| BALANCE_WORDS.iter().any(|re| re.is_match(l)))
+        .map(|l| l.chars().take(200).collect())
+}
+
+/// The stop's text for a failure `e` the provider refused for its account's balance or quota, read
+/// from `host`'s own words; `None` for any other failure, and one that says the usage limit or a
+/// missing login, whose own stops are read first.
+pub(crate) fn balance_of(host: &Host, e: &AgentError) -> Option<String> {
+    let words = host_words(host, e)?;
+    let all = whole(e);
+    if usage_limit_text(&all).is_some() || host.not_logged_in(&all).is_some() {
+        return None;
+    }
+    balance_text(&words).map(|line| format!("{BALANCE}{line}"))
+}
+
+/// A line Codex itself wrote of an error, `ERROR: ` and what failed, an older Codex putting a
+/// `[<time>]` before it.
+static CODEX_OWN: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^(?:\[[^\]]*\]\s*)?ERROR: \S").ok());
+
+/// The error the host reported for a task that gave no answer, as one line: opencode's last error
+/// event and pi's failed final message, as their backends read them; Codex's last line on stderr
+/// when it is Codex's own `ERROR:` line — its final word on a failed turn — and not the agent's;
+/// a delegated task's runtime error. `None` where the host reported none.
+pub(crate) fn reported(host: &Host, e: &AgentError) -> Option<String> {
+    match (host.kind, e) {
+        (_, AgentError::Failed { subtype }) => runtime_words(subtype),
+        (HostKind::OpenCode | HostKind::Pi, AgentError::Quit { errors, .. }) => {
+            errors.iter().rev().find_map(|e| one_line(e))
+        }
+        (
+            HostKind::Codex,
+            AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
+        ) => {
+            let last = plain::lines(stderr).rfind(|l| !l.is_empty())?;
+            CODEX_OWN
+                .as_ref()
+                .is_some_and(|re| re.is_match(&last))
+                .then(|| one_line(&last))
+                .flatten()
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "provider_tests.rs"]
+mod tests;

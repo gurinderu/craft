@@ -72,6 +72,7 @@ pub fn submit(
     } else {
         let hold = Hold::of(said.limit.is_some(), said.resume);
         take::take_pending(dir, &mut s.tasks, given, hold, &mut aside)?;
+        take::name_host_errors(&mut s.tasks, said.host_errors);
         said.limit
     };
     let next = step(dir, &mut s, aside, limit, w)?;

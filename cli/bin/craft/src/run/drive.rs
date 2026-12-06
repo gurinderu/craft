@@ -347,6 +347,7 @@ fn heard(r: &mut Running, res: RoundResult) -> (Said, Option<String>) {
         degraded: res.degraded,
         abandoned: res.abandoned,
         died: res.died,
+        host_errors: res.host_errors,
         limit: res.limit,
         resume: false,
         agents: r.agents,
