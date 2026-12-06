@@ -236,25 +236,17 @@ fn a_run_the_filters_leave_out_gives_no_row_and_its_newest_record_stands_for_it(
         ..Filter::default()
     };
     assert!(printed_with(store.path(), &other).is_empty());
-    // A record of the same run filed later under a name that sorts first, and one filed earlier
-    // under a name that sorts last: the latest in time stands for the run.
+    // Records of the same run filed earlier under names that sort first and last, and the latest
+    // in time under a name between them: the latest in time stands for the run.
     let new = store.path().join("cli/new");
-    record_as(
-        store.path(),
-        ("2026-12-00-z", "2026-12-09T00:00:00Z"),
-        Some(&new),
-        ("p", "pi"),
-    );
-    record_as(
-        store.path(),
-        ("2026-12-99-a", "2026-12-01T00:00:00Z"),
-        Some(&new),
-        ("p", "codex"),
-    );
+    let at = |file, ts, runtime| record_as(store.path(), (file, ts), Some(&new), ("p", runtime));
+    at("2026-12-00-a", "2026-12-01T00:00:00Z", "codex");
+    at("2026-12-50-m", "2026-12-09T00:00:00Z", "pi");
+    at("2026-12-99-z", "2026-12-01T00:00:00Z", "codex");
     let rows = printed_with(store.path(), &Filter::default());
     let scout = rows.iter().find(|r| r["id"] == "scout-rust").unwrap();
     assert_eq!(scout["backend"], "pi");
-    assert_eq!(scout["record"], "2026-12-00-z-workflow-review.json");
+    assert_eq!(scout["record"], "2026-12-50-m-workflow-review.json");
 }
 
 #[test]
