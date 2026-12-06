@@ -203,3 +203,20 @@ fn a_lookup_under_a_source_that_does_not_list_every_account_says_nothing() {
         );
     }
 }
+
+#[test]
+fn an_nsswitch_that_is_missing_reads_the_local_files_and_one_unreadable_says_nothing() {
+    use std::io::{Error, ErrorKind};
+    assert_eq!(
+        super::nss_text(Ok("passwd: files\n".into())).as_deref(),
+        Some("passwd: files\n")
+    );
+    assert_eq!(
+        super::nss_text(Err(Error::from(ErrorKind::NotFound))).as_deref(),
+        Some("")
+    );
+    assert_eq!(
+        super::nss_text(Err(Error::from(ErrorKind::PermissionDenied))),
+        None
+    );
+}

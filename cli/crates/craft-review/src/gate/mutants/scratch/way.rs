@@ -182,12 +182,20 @@ impl Me {
 /// them ([`lists_every_account`]).
 #[cfg(unix)]
 fn group_facts(gid: u32) -> Option<GroupFacts> {
-    let nss = match std::fs::read_to_string("/etc/nsswitch.conf") {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(_) => return None,
-    };
-    group_facts_under(&nss, gid)
+    group_facts_under(
+        &nss_text(std::fs::read_to_string("/etc/nsswitch.conf"))?,
+        gid,
+    )
+}
+
+/// The text of `nsswitch.conf` as `read` gave it: none of it when there is no such file, every
+/// lookup then reading the local files; none at all when it is there but cannot be read.
+fn nss_text(read: std::io::Result<String>) -> Option<String> {
+    match read {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
+        Err(_) => None,
+    }
 }
 
 /// [`group_facts`] under the account sources `nsswitch` names.
