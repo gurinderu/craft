@@ -57,6 +57,15 @@ more tasks of one model refused for everything in a round stop it, while tasks o
 so fewer per model fail as tasks; two of one model refused for everything stop it only if the holds they waited reach
 ten minutes (long provider hints), and else fail as tasks. An account's usage limit still stops the run at once.
 
+A refusal for the account's balance or quota — a 402, "Insufficient Balance", `insufficient_quota`, "credit balance is
+too low", or OpenCode's own `provider.quota` — stops the run at once too, INCOMPLETE as on the usage limit, naming the
+cause as `the provider refused for its account's balance or quota: <the host's line>`, to continue once the account is
+paid; no other task is started. It is read only from what the host itself reported — OpenCode's error events, Codex's
+own `ERROR:` lines, pi's failed final message — never from the agent's text or a tool's output. Any other error the
+host reported for a task that gave no answer is named in that task's failure, its retry and the report
+(`no answer came back; its host reported: <line>`), rather than only that no answer came back; such a task is retried
+as before.
+
 ### Claude Code
 
 ```

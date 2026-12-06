@@ -36,7 +36,11 @@ three free asks of the round, shows as a failed attempt whose reason begins
 `refused for its request rate, asked again`, then its next attempt: the native
 driver asks it again in the same round, and that refusal spends none of the run's
 attempts. Past its free asks the refusal is the task's failure, its reason the
-provider's words, and spends an attempt as any failure does. Delegated OpenCode reports collect model identities across
+provider's words, and spends an attempt as any failure does. A refusal for the
+account's balance or quota stops the run as the usage limit does; any other error
+the host reported for a task that gave no answer is named in the binary's failure
+of that task — its retry and the run's report — as `no answer came back; its host
+reported: <line>`. Delegated OpenCode reports collect model identities across
 its internal child retries; those retries belong to the driver's one task attempt.
 
 Publication precedes the bounded progress-event queue, so losing a stderr event
