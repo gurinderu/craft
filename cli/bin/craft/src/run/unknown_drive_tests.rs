@@ -1,13 +1,16 @@
-//! A review whose submit was lost and whose status cannot be read: its completion is unknown, so
-//! no fallback record is filed (realm @nick/craft, node #731).
+//! A review whose submit was lost and whose recovery could not have the run's lock or status: its
+//! completion is unknown, so no fallback record is filed (realm @nick/craft, node #731).
 use super::*;
 
 #[tokio::test]
-async fn a_lost_submit_whose_status_fails_files_nothing_and_says_completion_is_unknown() {
+async fn a_lost_submit_whose_recovery_cannot_read_the_run_files_nothing_and_says_completion_is_unknown()
+ {
     let bench = Bench::new(HostKind::Codex);
     let mut fake = bench.fake(vec![Spec("a", "do a", None)]);
     fake.broken = true;
-    fake.status_fails = Some("reading the run state: gone");
+    fake.ended = Some(crate::run::recovered::tests::unknown(
+        "reading the run state: gone",
+    ));
     let answer = bench.drive(&fake).await;
     assert!(!answer.finished);
     assert!(
@@ -17,7 +20,7 @@ async fn a_lost_submit_whose_status_fails_files_nothing_and_says_completion_is_u
     );
     for said in [
         "the step could not be read",
-        "reading the run state: gone",
+        "status unavailable: reading the run state: gone",
         "completion could not be established",
         "no fallback record was filed",
         &format!("The run is in {}.", bench.path("run").display()),

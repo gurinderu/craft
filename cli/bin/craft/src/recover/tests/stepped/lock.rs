@@ -24,8 +24,8 @@ fn a_run_whose_lock_cannot_be_had_is_unknown_and_nothing_is_read_or_filed() {
     };
     let got = ended(&args(&nowhere(), false, Some("w")), &k, &Unasked).unwrap();
     assert_eq!(
-        (&got["ending"], &got["cause"]),
-        (&json!("unknown"), &json!("limit")),
+        (&got["ending"], &got["cause"], &got["failed"]),
+        (&json!("unknown"), &json!("limit"), &json!("lock")),
         "{got}"
     );
     assert!(got["failure"].as_str().unwrap().contains("45s"), "{got}");

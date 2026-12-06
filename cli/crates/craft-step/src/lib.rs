@@ -9,6 +9,7 @@
 //! a kind (the review, `craft-review`) brings its own phases, its task kinds, agents and fields
 //! ([`Kind`]) and its finished step.
 
+mod aside;
 pub mod claude;
 pub mod handoff;
 mod kind;

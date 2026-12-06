@@ -94,6 +94,7 @@ pub(super) fn args(harness: bool, limit: Option<&str>, brief: bool) -> ReviewRec
         output_tokens_scope: None,
         brief,
         paging: crate::paged::Paging::default(),
+        record_root: None,
     }
 }
 
@@ -137,6 +138,7 @@ fn a_run_whose_lock_cannot_be_had_is_unknown_and_nothing_is_read_or_filed() {
             (&json!("unknown"), &json!("limit")),
             "{got}"
         );
+        assert_eq!(got["failed"], json!("lock"), "{got}");
         assert!(got["failure"].as_str().unwrap().contains("45s"), "{got}");
         assert_eq!(*f.asked.borrow(), ["hold"]);
     }

@@ -18,11 +18,13 @@ use tokio::task::block_in_place;
 use super::HostKind;
 use super::ending::{Caught, Ending, recovered};
 use super::events::Event;
+use super::lock::Busy;
 use super::protocol::{Lifecycle, Protocol, Said};
 use super::refiled::Refusal;
 use super::round::{RoundCtx, RoundResult, run_round};
 use super::task::{Task, tasks_of};
 use super::telemetry::Lost;
+use super::untaken::Untaken;
 
 /// A backstop only — the binary decides when the run is done: sixteen steps, each asked at most
 /// three times, and three spare (integrations/shared/cli-review-commands.mjs, `MAX_ROUNDS`).
@@ -107,8 +109,26 @@ pub(crate) async fn steps<P: Protocol>(
         (Ok(s), _) => s,
         (Err(e), Some(code)) => return ending(code, Some(format!("{e:#}"))),
         (Err(e), None) => {
-            if let Some(run) = resume.filter(|_| P::Life::RECOVERS_RESUME) {
+            // A resume whose response was lost is recovered as any lost step is, whatever the
+            // kind, unless another process's lock kept it from running at all.
+            if let Some(run) = resume {
+                // No run directory there — none, a file, or one that cannot be searched: nothing to
+                // recover, file or resume.
+                if !run.is_dir() {
+                    return Ending::NoRun(format!(
+                        "{name} could not resume: there is no run directory at {} ({e:#})",
+                        run.display()
+                    ));
+                }
+                // A resume the binary refused having taken nothing of the run is answered as that
+                // refusal, never recovered as a lost step: nothing filed or marked.
+                if e.is::<Untaken>() && !P::Life::answered_by_status(&e) {
+                    return Ending::Declined(format!("{name} could not resume: {e:#}"), e);
+                }
                 r.run = Some(run.to_owned());
+                if e.is::<Busy>() {
+                    return busy::<P>(run, doing, &e);
+                }
                 return recovered(d, run, &format!("{e:#}"), r);
             }
             return Ending::Stopped(format!("{name} could not {doing}: {e:#}"), StopCause::Start);
@@ -270,8 +290,13 @@ async fn rounds<P: Protocol>(
             }
             Err(e) => {
                 // The submit may have failed before its state held the notes: they wait in the
-                // run, taken once by the resume (or the recovery's refiling) that comes next.
+                // run, set aside where no step holding it forgets them — another process holds it
+                // when the run is busy —, taken once by the resume (or the recovery's refiling)
+                // that comes next with the answers that landed.
                 keep(d, run, &said.0.degraded);
+                if e.is::<Busy>() {
+                    return busy_noting::<P>(run, "submit its round", &e, &said.0.degraded);
+                }
                 if let Some(refusal) = e.downcast_ref::<Refusal>() {
                     // The recovery that marked the run may not have filed its stop: the refusing
                     // submit filed it again, once, under the same hold.
@@ -287,10 +312,52 @@ async fn rounds<P: Protocol>(
     Ending::Stopped(format!("{name} ran out of rounds"), StopCause::Rounds)
 }
 
+/// A step that could not `doing` because another process held the run's lock past the wait
+/// (`e`, [`Busy`]): it never ran, so the run is not recovered — nothing is filed or marked — and
+/// is the other process's until it lets go.
+fn busy<P: Protocol>(run: &Path, doing: &str, e: &anyhow::Error) -> Ending {
+    busy_noting::<P>(run, doing, e, &[])
+}
+
+/// [`busy`], said by why the lock was not had (`why`): a recovery's, which the run's lock another
+/// process held past the wait kept from running.
+pub(super) fn busy_said<P: Protocol>(run: &Path, doing: &str, why: &str) -> Ending {
+    busy_text::<P>(run, doing, why, &[])
+}
+
+/// [`busy`], with the degraded notes of the round it did not submit (`notes`) said in it, as they
+/// wait in the run for the resume that takes its answers.
+fn busy_noting<P: Protocol>(
+    run: &Path,
+    doing: &str,
+    e: &anyhow::Error,
+    notes: &[String],
+) -> Ending {
+    busy_text::<P>(run, doing, &format!("{e:#}"), notes)
+}
+
+/// The busy ending of a step that could not `doing` for `why`, the round's `notes` said in it.
+fn busy_text<P: Protocol>(run: &Path, doing: &str, why: &str, notes: &[String]) -> Ending {
+    let weaker = if notes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; this round ran weaker than asked, as its notes kept in the run for the resume say: {}",
+            notes.join("; ")
+        )
+    };
+    Ending::Busy(format!(
+        "{} could not {doing}: another process holds the run in {} ({why}); nothing was taken, filed or marked — try again once that process lets the run go{weaker}",
+        P::Life::NAME,
+        run.display()
+    ))
+}
+
 /// The degraded notes of a round no submit carries, kept in the run for the next submit to take
 /// (realm @nick/craft, node #752); notes that cannot be kept are said, so they are not lost unseen.
 fn keep<P>(d: &Driver<'_, P>, run: &Path, notes: &[String]) {
-    if let Err(e) = craft_step::noted::keep(run, notes) {
+    // Set aside, not kept in the file a step forgets: this driver holds no lock on the run here.
+    if let Err(e) = craft_step::noted::set_aside(run, notes) {
         let why = craft_step::left::chain(&e);
         d.log(&format!(
             "⚠️ the round's degraded notes could not be kept for the resume ({why}); a resumed run will not say them: {}",

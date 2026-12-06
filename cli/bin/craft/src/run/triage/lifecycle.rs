@@ -15,7 +15,6 @@ pub(crate) struct Triage;
 
 impl Lifecycle for Triage {
     const NAME: &'static str = "triage";
-    const RECOVERS_RESUME: bool = true;
 
     fn terminal(step: &Value) -> bool {
         stepped::terminal(step)
@@ -23,6 +22,12 @@ impl Lifecycle for Triage {
 
     fn hint(_run: &str, again: &str) -> String {
         stepped::hint(again)
+    }
+
+    /// A triage done already: its status ends it on its plan, filing nothing.
+    fn answered_by_status(e: &anyhow::Error) -> bool {
+        crate::run::untaken::as_cause::<craft_triage::TriageError>(e)
+            .is_some_and(|t| matches!(t, craft_triage::TriageError::Done(_)))
     }
 
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {

@@ -26,9 +26,9 @@ async fn recovery_validates_the_terminal_file_and_never_advertises_an_invalid_pl
         std::fs::write(&path, plan).unwrap();
         let f = fake(
             &b,
-            Some(
-                json!({"done":true,"planFile":path,"summary":"stale", "filing":{"record":"filed"}}),
-            ),
+            Some(finished(
+                &json!({"done":true,"planFile":path,"summary":"stale", "filing":{"record":"filed"}}),
+            )),
         );
         let a = b.drive(&f).await;
         assert!(!a.finished);

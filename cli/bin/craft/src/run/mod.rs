@@ -21,7 +21,9 @@ mod findings;
 mod host;
 mod limit;
 mod lock;
-pub(crate) use lock::locked;
+#[cfg(test)]
+pub(crate) use lock::Waiting;
+pub(crate) use lock::{BUSY_EXIT, Busy, busy_printed, locked, not_held, wait};
 #[cfg(test)]
 pub(crate) mod locked_tests;
 #[cfg(test)]
@@ -34,11 +36,13 @@ mod paced;
 mod prepare;
 mod protocol;
 mod rate;
+mod recovered;
 mod refiled;
 mod report;
 mod rerun;
 mod round;
 mod stepped;
+mod untaken;
 pub(crate) use stepped::{terminal, unfiled};
 mod task;
 mod telemetry;
@@ -160,6 +164,22 @@ fn ended(sink: &Sink, answer: &str, result: Event, code: u8) -> Result<ExitCode>
     Ok(ExitCode::from(code))
 }
 
+/// Why a resume (`--run`) is refused before any step, if it is.
+fn resume_refused(args: &RunArgs) -> Option<String> {
+    let run = args.run.as_deref()?;
+    if args.start.all_lenses {
+        // A resume keeps the lenses its start chose: the flag would read as taken and not be.
+        return Some(
+            "--all-lenses goes with a start: a resumed run keeps the lenses it started with".into(),
+        );
+    }
+    // A directory that holds no run is refused as the triage's and the audit's are: there is
+    // nothing to recover, nor to file. One that does not exist is answered by the loop, which says
+    // there is no run directory there.
+    (run.is_dir() && !run.join("state.json").exists())
+        .then(|| format!("{} holds no run (no state.json) to resume", run.display()))
+}
+
 /// A refusal before anything ran: its answer and the last event, exit 2.
 fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
     ended(
@@ -240,12 +260,8 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
             "--delegate cannot share stdin with --prior-decisions (-)",
         );
     }
-    if args.run.is_some() && args.start.all_lenses {
-        // A resume keeps the lenses its start chose: the flag would read as taken and not be.
-        return refused(
-            &sink,
-            "--all-lenses goes with a start: a resumed run keeps the lenses it started with",
-        );
+    if let Some(why) = resume_refused(&args) {
+        return refused(&sink, &why);
     }
     let repo = std::path::absolute(&args.start.cwd)?;
     // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
@@ -307,12 +323,22 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         },
         again: &again,
     };
-    let answer = ending::drive(&driver, args.run.as_deref().map(Path::new), comment).await;
-    let code = (*stop.borrow()).unwrap_or(u8::from(!answer.finished));
+    let (answer, code) = ending::drive(&driver, args.run.as_deref().map(Path::new), comment).await;
     ended(
         &sink,
         &answer.text,
         Event::result(answer.step.as_ref(), answer.run, code),
         code,
     )
+}
+
+/// A run command's exit: the stopping signal's, when one stopped it; [`BUSY_EXIT`] when another
+/// process held the run so its step never ran, as a step command exits for its caller to try
+/// again; else 1 for a run not finished whole, 0 for one that was.
+pub(crate) fn exit_of(stopped: Option<u8>, answer: &ending::Answer, busy: bool) -> u8 {
+    stopped.unwrap_or(if busy {
+        BUSY_EXIT
+    } else {
+        u8::from(!answer.finished)
+    })
 }

@@ -55,7 +55,7 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
             );
             note = Some(lands);
             // The kind's step: it takes the notes the run kept, saves, and forgets them.
-            let taken = craft_step::noted::kept(run);
+            let taken = craft_step::noted::kept(run).unwrap();
             craft_step::noted::forget(run);
             Ok(json!({"run": run.display().to_string(), "taken": taken}))
         },
@@ -83,7 +83,7 @@ fn a_note_that_lands_while_a_submit_runs_waits_and_what_it_kept_stays_in_the_run
     }
     assert!(!locked(run), "let go once the submit and the note are done");
     assert!(said.contains(&late), "{said:?}");
-    let in_run = craft_step::noted::kept(run);
+    let in_run = craft_step::noted::kept(run).unwrap();
     for kept in &said {
         assert!(
             in_run.contains(kept),

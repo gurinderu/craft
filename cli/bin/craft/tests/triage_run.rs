@@ -4,7 +4,12 @@
 mod blocked;
 #[path = "triage_run/boundaries.rs"]
 mod boundaries;
+#[cfg(unix)]
+#[path = "triage_run/busy.rs"]
+mod busy;
 mod common;
+#[path = "triage_run/declined.rs"]
+mod declined;
 #[path = "triage_run/delegate.rs"]
 mod delegate;
 #[path = "triage_run/events.rs"]
@@ -25,6 +30,9 @@ mod late;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/late_reader.rs"]
 mod late_reader;
+#[cfg(unix)]
+#[path = "triage_run/lost.rs"]
+mod lost;
 #[path = "triage_run/memory.rs"]
 mod memory;
 #[path = "triage_run/nonempty.rs"]

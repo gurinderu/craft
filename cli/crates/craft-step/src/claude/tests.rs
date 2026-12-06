@@ -136,7 +136,7 @@ fn a_submit_keeps_the_rounds_notes_in_place_of_the_kept_ones_and_retires_the_mis
     let Taken { abandoned, log } = submit_now(d.path(), Some(&obs(1, whole)), false).unwrap();
     assert_eq!(abandoned, ["b"]);
     assert_eq!(log.len(), 1, "{log:?}");
-    let kept = noted::kept(d.path());
+    let kept = noted::kept(d.path()).unwrap();
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(
         kept[0].starts_with("round 1: 2 task(s) on `craft:rust-reviewer`"),
@@ -170,7 +170,7 @@ fn a_resumes_submit_takes_the_kept_round_abandons_its_deadlines_and_retires_noth
     assert_eq!(taken.abandoned, ["z"], "{taken:?}");
     assert!(taken.log.is_empty(), "nothing retired to say: {taken:?}");
     assert_eq!(
-        noted::kept(d.path()),
+        noted::kept(d.path()).unwrap(),
         notes,
         "the kept notes stand as they were"
     );
@@ -272,7 +272,7 @@ fn notes_landing_together_keep_every_observation() {
     let kept = observed::kept(d.path());
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].tasks.len(), 160, "no note's observations lost");
-    let notes = noted::kept(d.path());
+    let notes = noted::kept(d.path()).unwrap();
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].starts_with("round 1: 80 task(s)"), "{notes:?}");
     drop(super::lock::bounded(
@@ -309,7 +309,7 @@ fn a_submit_with_observations_it_cannot_read_goes_on_and_says_the_run_may_be_wea
         let d = tempfile::tempdir().unwrap();
         let taken = submit_now(d.path(), Some(bad), false).unwrap();
         assert!(taken.abandoned.is_empty(), "{bad}: {taken:?}");
-        let kept = noted::kept(d.path());
+        let kept = noted::kept(d.path()).unwrap();
         assert_eq!(kept.len(), 1, "{bad}: {kept:?}");
         assert!(
             kept[0].starts_with(
@@ -379,7 +379,7 @@ fn a_submit_whose_memo_cannot_be_saved_goes_on_and_says_so() {
         "{taken:?}"
     );
     assert_eq!(
-        noted::kept(d.path()).len(),
+        noted::kept(d.path()).unwrap().len(),
         1,
         "the round's note still kept"
     );
@@ -460,3 +460,6 @@ fn a_note_lock_that_fails_for_another_reason_is_not_said_as_a_submit() {
     std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(matches!(refused, Err(HostError::Handoff(_))), "{refused:?}");
 }
+
+#[path = "aside_tests.rs"]
+mod aside;

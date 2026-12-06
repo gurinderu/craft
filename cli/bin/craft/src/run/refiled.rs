@@ -84,8 +84,9 @@ fn unfiled(why: &str) -> String {
     format!("No INCOMPLETE record of the stop was filed now: {why}.")
 }
 
-/// What the filing's answer `{filed, lost, why?}` says.
-fn read(filed: &Value) -> Refiled {
+/// What the filing's answer `{filed, lost, why?}` says — a refused submit's filing again, or a
+/// recovery's of its stop.
+pub(crate) fn read(filed: &Value) -> Refiled {
     let lost: Vec<String> = filed
         .get("lost")
         .and_then(Value::as_array)
@@ -95,9 +96,11 @@ fn read(filed: &Value) -> Refiled {
         .map(str::to_owned)
         .collect();
     let why = filed.get("why").and_then(Value::as_str).unwrap_or_default();
+    // A filing that says why it filed nothing filed nothing to lose: what its answer lost beside
+    // it (a recovery's stop mark) is said on its own.
     let line = if filed.get("filed") == Some(&Value::Bool(true)) {
         "The stop's INCOMPLETE record is in the run store.".to_owned()
-    } else if !lost.is_empty() {
+    } else if why.is_empty() && !lost.is_empty() {
         NOT_LANDED.to_owned()
     } else {
         unfiled(why)

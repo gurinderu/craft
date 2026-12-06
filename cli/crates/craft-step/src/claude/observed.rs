@@ -1,7 +1,10 @@
 //! What the Claude Code driver saw of a round's tasks (`--observed`), as it ran each by its plan:
 //! never a conclusion, only which agent each run was on and how it came back. A round's
 //! observations a note step sent are kept in the run (`<run>/host-observed.json`) beside the notes
-//! they gave, so the next submit, a resume's too, reads them whole.
+//! they gave, so the next submit, a resume's too, reads them whole. A round whose submit found
+//! another process holding the run is set aside in a file of its own instead ([`set_aside`]),
+//! which the snapshot of the next step under the lock takes (`crate::aside::snapshot`) and that
+//! step folds in ([`taken`]).
 
 use std::path::{Path, PathBuf};
 
@@ -59,6 +62,9 @@ pub struct Event {
     pub said: Option<String>,
 }
 
+/// What names the observations a host sets aside (`crate::aside`).
+pub(crate) const STEM: &str = "host-observed";
+
 /// `<run>/host-observed.json`: the rounds' observations a note step sent, not yet submitted.
 #[must_use]
 pub fn file(dir: &Path) -> PathBuf {
@@ -89,6 +95,90 @@ pub fn keep(dir: &Path, rounds: &[Observed]) -> Result<(), HandoffError> {
 /// Forgets the kept observations once a submit took them.
 pub fn forget(dir: &Path) {
     let _gone = std::fs::remove_file(file(dir));
+}
+
+/// Sets one round's observations aside in a file of its own, for a host holding no lock on the
+/// run: its submit found another process holding it. The path it wrote.
+///
+/// # Errors
+/// When the file cannot be written.
+pub fn set_aside(dir: &Path, round: &Observed) -> Result<PathBuf, HandoffError> {
+    crate::aside::write(dir, STEM, round)
+}
+
+/// What the rounds a step took of those set aside come to.
+#[derive(Debug, Default)]
+pub struct Taken {
+    /// The kept rounds with each one read laid over them, as [`merge`] lays a round.
+    pub rounds: Vec<Observed>,
+    /// Whether any was read.
+    pub any: bool,
+    /// A note for each file that could not be read: it stays in the run, said by every step.
+    pub unread: Vec<String>,
+}
+
+/// `kept` with every round the step's snapshot took (`crate::aside::snapshot`) added, in the
+/// order they were set aside ([`add`]); [`forget_taken`] removes each read once the run's file
+/// holds it. A file that cannot be read is given its set-aside name back as the read fails
+/// (`crate::aside::unread`), so it is never forgotten, and named in a note saying the run may be
+/// weaker than said; the next step takes it again.
+///
+/// # Errors
+/// When a file that cannot be read cannot be given its set-aside name back: it stays taken, and
+/// the step fails here, before it keeps or forgets any observations, so the next step reads it
+/// again.
+pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Result<Taken, HandoffError> {
+    let mut t = Taken::default();
+    for f in crate::aside::taken(dir, STEM) {
+        match read_round(&f) {
+            Ok(round) => {
+                kept = add(kept, round);
+                t.any = true;
+            }
+            Err(why) => t.unread.push(format!(
+                "the observations of a round set aside in {} could not be read ({why}): that round may have run weaker than this run says",
+                crate::aside::unread(&f)?.display()
+            )),
+        }
+    }
+    t.rounds = kept;
+    Ok(t)
+}
+
+/// `aside`, a round set aside — perhaps another session's of the same number —, laid beside
+/// `kept`, each run keyed as [`merge`] keys it, by its task and the agent it was on: a run the
+/// round does not hold is added; one it holds with no outcome yet takes the set-aside run's
+/// outcome; one it holds with an outcome keeps it — an answer is never replaced by a set-aside
+/// timeout.
+fn add(mut kept: Vec<Observed>, aside: Observed) -> Vec<Observed> {
+    let Some(round) = kept.iter_mut().find(|r| r.round == aside.round) else {
+        kept.push(aside);
+        return kept;
+    };
+    for e in aside.tasks {
+        match round
+            .tasks
+            .iter_mut()
+            .find(|k| k.id == e.id && k.on == e.on)
+        {
+            Some(k) if k.got.is_none() => *k = e,
+            Some(_) => {}
+            None => round.tasks.push(e),
+        }
+    }
+    kept
+}
+
+/// The round a file set aside holds, or why it cannot be read.
+fn read_round(f: &Path) -> Result<Observed, String> {
+    let text = std::fs::read_to_string(f).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+/// Forgets the rounds the step took and [`taken`] read, once the run's file holds them; one it
+/// could not read has its set-aside name back already, and stays for the next step.
+pub fn forget_taken(dir: &Path) {
+    crate::aside::forget(dir, STEM);
 }
 
 /// `given` laid over `kept`: a task's run said again replaces the one said before in place, and a

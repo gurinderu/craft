@@ -1,17 +1,29 @@
 //! What the kinds that end in files the session reads — the triage's plan, the audit's report —
 //! share around the loop (realm @nick/craft, nodes #588, #616): a stop on disk ends the loop as
 //! the binary's last word, a stop says to resume with this command, and a step whose response was
-//! lost is recovered from the binary's `status`, never answered by review's fallback writer.
+//! lost is recovered as `craft <kind> recover` recovers it, never answered by review's fallback
+//! writer.
 use std::path::Path;
 
 use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done};
 use super::ending::{Answer, Caught, Ending};
-use super::protocol::{Lifecycle, Protocol, Said};
+use super::protocol::{Lifecycle, Protocol};
+use super::recovered::{Recovered, note_lost, recover};
 use super::report::{said_section, text};
 
 const LOST: &str = "the step whose response was lost";
+
+/// What came of a resume the binary refused before its step changed the run's state.
+pub(crate) const DECLINED: &str = "No record of this stop was filed and the run was not marked: the binary refused the resume before its step changed the run's state.";
+
+/// What came of a resume naming no run: nothing to file a record of.
+pub(crate) const NO_RUN: &str = "No record was filed: there is no run to file one of.";
+
+/// What came of a run another process held: no record, no mark.
+pub(crate) const BUSY: &str =
+    "No INCOMPLETE record was filed and the run was not marked: another process holds it.";
 
 /// A finished step, or the stop the binary keeps — which a held run's `status` says beside
 /// `done: false`.
@@ -24,16 +36,18 @@ pub(crate) fn hint(again: &str) -> String {
     format!("To resume it: {again}.")
 }
 
-/// What a kind says of its finished `status` when a step's response was lost: whether a
-/// `--resume` files again a record that did not land, and nothing more; and whether the run still
-/// leaves work a resume would hand out — the lost step's error then explains why it was not done.
+/// What a kind says of the finished step a recovery ended its run with: whether its `--resume`
+/// files again a record that did not land, and nothing more — still unfiled after the recovery,
+/// its refile did not land —; and whether the run still leaves work a resume would hand out — the
+/// lost step's error then explains why it was not done.
 pub(crate) struct Recovery {
     pub(crate) refiles: fn(&Value) -> bool,
     pub(crate) leaves_work: fn(&Value) -> bool,
 }
 
-/// Recovers the authoritative terminal state of the run in `run` after a lost in-process response
-/// for `error`, as `kind` reads its finished status.
+/// The run in `run` after a step whose response was lost for `error`, recovered as `craft <kind>
+/// recover` recovers it ([`super::recovered`]; realm @nick/craft, node #731), its finished step
+/// read as `kind` reads it.
 pub(crate) fn recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
@@ -41,57 +55,49 @@ pub(crate) fn recovered<P: Protocol>(
     kind: &Recovery,
     r: &mut Running,
 ) -> Ending {
-    let status = match d.proto.status(run) {
-        Ok(s) => s,
-        Err(e) => return unavailable::<P>(error, &format!("status unavailable: {e:#}"), r),
-    };
     let log = |l: &str| d.log(l);
-    // status of a held run says done=false: the stop still wins over every file. The stop on
-    // disk need not explain the step that failed, so that failure is named beside it.
-    if status.get("stopped").is_some_and(Value::is_object) {
-        r.lost.note(LOST, error, &log);
-        return Ending::Finished(status);
-    }
-    if !is_done(&status) {
-        return unavailable::<P>(
-            error,
-            &format!("the binary reports phase {}", text(&status, "phase")),
-            r,
-        );
-    }
-    // A finished run that still leaves work did not take the step that would have handed it out:
-    // the answer says why, beside what is left — no write was lost.
-    if (kind.leaves_work)(&status) {
-        r.failed_step = Some(error.to_owned());
-    }
-    // A refile that lands answers for the lost step; one that does not names both failures, and
-    // one that hands out work instead leaves the run unfinished.
-    let again = if (kind.refiles)(&status) {
-        let said = Said {
-            resume: true,
-            ..Said::default()
-        };
-        match d.proto.submit(run, &said) {
-            Ok(s) if P::Life::terminal(&s) => Some(s),
-            Ok(_) => {
-                return Ending::Unrecorded(format!(
-                    "{}; filing the finished run's record again handed out new work instead, so the run is not finished",
-                    reason(error, r)
-                ));
-            }
-            Err(e) => {
-                r.lost.note(LOST, error, &log);
-                r.lost
-                    .note("the record's refiling", &format!("{e:#}"), &log);
-                None
-            }
+    match recover(d, run, r) {
+        Recovered::Unknown(failure) => unavailable::<P>(error, &failure, r),
+        Recovered::Busy(why) => super::drive::busy_said::<P>(run, "recover its lost step", &why),
+        // A refile that hands out work instead leaves the run unfinished.
+        Recovered::Unrecorded { why, .. } => {
+            Ending::Unrecorded(format!("{}; {why}", reason(error, r)))
         }
-    } else {
-        None
-    };
-    let last = again.unwrap_or(status);
-    r.lost.heard(&last, &log);
-    Ending::Finished(last)
+        Recovered::Stopped {
+            phase,
+            filed,
+            gate_cut,
+            ..
+        } => {
+            note_lost(d, &filed, r);
+            let at = if phase.is_empty() {
+                String::new()
+            } else {
+                format!("; the binary reports phase {phase}")
+            };
+            Ending::Recovered(format!("{}{at}", reason(error, r)), filed.line, gate_cut)
+        }
+        // status of a held run says done=false: the stop still wins over every file. The stop on
+        // disk need not explain the step that failed, so that failure is named beside it.
+        Recovered::Finished(step) if step.get("stopped").is_some_and(Value::is_object) => {
+            r.lost.note(LOST, error, &log);
+            Ending::Finished(step)
+        }
+        Recovered::Finished(step) => {
+            // A finished run that still leaves work did not take the step that would have handed
+            // it out: the answer says why, beside what is left — no write was lost.
+            if (kind.leaves_work)(&step) {
+                r.failed_step = Some(error.to_owned());
+            }
+            // A refile that landed answers for the lost step; one that did not names both
+            // failures, its own said in the step's telemetry.
+            if (kind.refiles)(&step) {
+                r.lost.note(LOST, error, &log);
+            }
+            r.lost.heard(&step, &log);
+            Ending::Finished(step)
+        }
+    }
 }
 
 /// Why the loop ended short of a finished run's step, and — for a submit refused on a run a
@@ -113,7 +119,19 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
     match ending {
         Ending::Finished(step) => Ok(step),
         Ending::Stopped(why, _) | Ending::Unrecorded(why) => Err(why.into()),
-        Ending::Refused(why, record) => Err(Short {
+        Ending::Busy(why) => Err(Short {
+            why,
+            record: Some(BUSY.to_owned()),
+        }),
+        Ending::NoRun(why) => Err(Short {
+            why,
+            record: Some(NO_RUN.to_owned()),
+        }),
+        Ending::Declined(why, _) => Err(Short {
+            why,
+            record: Some(DECLINED.to_owned()),
+        }),
+        Ending::Refused(why, record) | Ending::Recovered(why, record, _) => Err(Short {
             why,
             record: Some(record),
         }),
@@ -133,7 +151,8 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
 }
 
 /// The answer to a run that ended `short` of its finished step: why, how to resume it, that
-/// `none` was established — or, for a refused submit, what came of the stop's INCOMPLETE record —,
+/// `none` was established — or, for a refused submit or a recovered stop, what came of the stop's
+/// INCOMPLETE record —,
 /// what the dead agents said and what was lost.
 pub(crate) fn incomplete<P: Protocol>(
     d: &Driver<'_, P>,
@@ -144,7 +163,12 @@ pub(crate) fn incomplete<P: Protocol>(
     let why = &short.why;
     let none = short.record.as_deref().unwrap_or(none);
     let run = r.run.as_ref().map(|p| p.display().to_string());
-    let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
+    // A run never named has no resume to say.
+    let hint = r
+        .run
+        .as_deref()
+        .map(|run| format!("{}\n\n", d.hint(run)))
+        .unwrap_or_default();
     let mut name = P::Life::NAME.chars();
     let title: String = name
         .next()
@@ -153,7 +177,7 @@ pub(crate) fn incomplete<P: Protocol>(
     // Why is what the binary or a host said: the answer is plain line by line.
     Answer {
         text: craft_review::plain::block(&format!(
-            "{title} incomplete: {why}.\n\n{hint}\n\n{none}\n{}{}",
+            "{title} incomplete: {why}.\n\n{hint}{none}\n{}{}",
             said_section(&r.said, &r.blocked),
             r.lost.section()
         )),

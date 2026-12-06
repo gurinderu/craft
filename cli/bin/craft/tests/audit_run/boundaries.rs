@@ -120,6 +120,13 @@ fn a_fresh_start_over_a_run_directory_in_use_is_refused() {
     let calls = b.calls().len();
     let out = b.start("codex", "ok");
     b.expect(&out, 2);
-    assert!(stdout(&out).contains("holds an audit already"));
+    assert!(
+        stdout(&out).contains(&format!(
+            "{} holds an audit already: resume it with `--run`, or start this one in another directory",
+            b.path("run").display()
+        )),
+        "{}",
+        stdout(&out)
+    );
     assert_eq!(b.calls().len(), calls);
 }

@@ -98,3 +98,34 @@ fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
     assert_eq!(root_of(None, Some(&gone)), Ok(above));
     root_of(Some(&d.path().join("none")), None).unwrap_err();
 }
+
+/// What a resume is refused for before any step: `--all-lenses` beside it, or a directory that
+/// exists and holds no run; a start, a run's directory, and one that does not exist are not.
+#[test]
+fn a_resume_is_refused_before_any_step_only_for_all_lenses_or_a_directory_with_no_run() {
+    let d = tempfile::tempdir().unwrap();
+    let refused = |argv: &[&str]| {
+        let cli = Cli::try_parse_from([&["craft", "--backend", "codex"], argv].concat()).unwrap();
+        crate::run::resume_refused(&cli.run)
+    };
+    let empty = d.path().join("empty");
+    let held = d.path().join("held");
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::create_dir_all(&held).unwrap();
+    std::fs::write(held.join("state.json"), "{}").unwrap();
+    let (empty, held) = (empty.to_str().unwrap(), held.to_str().unwrap());
+    assert_eq!(refused(&[]), None);
+    assert_eq!(refused(&["--all-lenses"]), None);
+    assert_eq!(refused(&["--run", held]), None);
+    assert_eq!(refused(&["--run", "/nonexistent/run"]), None);
+    assert_eq!(
+        refused(&["--run", empty]),
+        Some(format!("{empty} holds no run (no state.json) to resume"))
+    );
+    assert_eq!(
+        refused(&["--run", held, "--all-lenses"]),
+        Some(
+            "--all-lenses goes with a start: a resumed run keeps the lenses it started with".into()
+        )
+    );
+}

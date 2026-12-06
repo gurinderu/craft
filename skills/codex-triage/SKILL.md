@@ -119,7 +119,8 @@ none), pass no memory flags. On a resume (`--run <dir>`) pass no source or memor
   off prints no such line: take the directory from that `run=<directory>` and resume with
   `sh "<plugin root>/bin/craft" triage run --backend codex --run <directory>`, adding the
   `--models` and `--concurrency` you started it with. A stopped or unfinished run exits non-zero;
-  it exits 2 when it refused its arguments and ran nothing.
+  it exits 2 when it refused its arguments and ran nothing, and 75 when another process held the
+  run, so its step did not run: run the same resume again once that process is done.
 - If it says Codex is not logged in, tell the human to run `codex login`, then resume.
 
 ## The plan
