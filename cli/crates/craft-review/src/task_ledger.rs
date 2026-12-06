@@ -109,3 +109,7 @@ fn write(dir: &Path, run: &mut RunState, lines: &[Line]) {
         craft_step::take::note(&mut run.notes, &[note]);
     }
 }
+
+#[cfg(test)]
+#[path = "task_ledger_tests.rs"]
+mod tests;

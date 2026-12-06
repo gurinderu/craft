@@ -5,25 +5,33 @@ use craft_store::filter::Filter;
 use craft_store::read::Skipped;
 use serde_json::{Value, json};
 
-use super::report;
+use super::fit::by_lens;
+use super::{Row, Source, report, rows_of};
 
 fn attempt(id: &str, total: Option<u64>) -> Line {
-    Line::Attempt(Attempt {
+    Line::Attempt(spent(
+        id,
+        total.map(|total| Tokens {
+            input: total,
+            total,
+            ..Tokens::default()
+        }),
+    ))
+}
+
+fn spent(id: &str, tokens: Option<Tokens>) -> Attempt {
+    Attempt {
         id: id.into(),
         label: id.into(),
         backend: "opencode".into(),
         tier: "opus".into(),
         model: Some("m/asked".into()),
         models: vec!["m/said".into()],
-        tokens: total.map(|total| Tokens {
-            input: total,
-            total,
-            ..Tokens::default()
-        }),
+        tokens,
         cost_usd: None,
         got: "answered".into(),
         at_ms: None,
-    })
+    }
 }
 
 fn settled(id: &str, lens: &str, lines: u64, keys: &[&str]) -> Line {
@@ -48,8 +56,19 @@ fn settled(id: &str, lens: &str, lines: u64, keys: &[&str]) -> Line {
 }
 
 fn record(store: &Path, name: &str, cli_run: Option<&Path>) {
-    let mut r = json!({"schemaVersion": 1, "ts": name, "name": "review", "kind": "workflow",
-        "project": "p", "runtime": "opencode", "verdict": "Approve"});
+    record_as(store, (name, name), cli_run, ("p", "opencode"));
+}
+
+/// A record filed as `file`, written at `ts`, of `project` on `runtime`.
+fn record_as(
+    store: &Path,
+    (file, ts): (&str, &str),
+    cli_run: Option<&Path>,
+    (project, runtime): (&str, &str),
+) {
+    let name = file;
+    let mut r = json!({"schemaVersion": 1, "ts": ts, "name": "review", "kind": "workflow",
+        "project": project, "runtime": runtime, "verdict": "Approve"});
     if let Some(d) = cli_run {
         r["cliRun"] = json!(d.display().to_string());
     }
@@ -200,4 +219,161 @@ fn a_run_named_by_its_directory_is_read_without_a_record() {
         (&rows[0]["record"], &rows[2]["backend"]),
         (&Value::Null, &Value::Null)
     );
+}
+
+fn printed_with(store: &Path, filter: &Filter) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut skipped = Skipped::default();
+    report(&mut out, store, (filter, &[]), (false, true), &mut skipped).unwrap();
+    lines(&String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn a_run_the_filters_leave_out_gives_no_row_and_its_newest_record_stands_for_it() {
+    let store = store();
+    let other = Filter {
+        project: Some("other".into()),
+        ..Filter::default()
+    };
+    assert!(printed_with(store.path(), &other).is_empty());
+    // A record of the same run filed later under a name that sorts first, and one filed earlier
+    // under a name that sorts last: the latest in time stands for the run.
+    let new = store.path().join("cli/new");
+    record_as(
+        store.path(),
+        ("2026-12-00-z", "2026-12-09T00:00:00Z"),
+        Some(&new),
+        ("p", "pi"),
+    );
+    record_as(
+        store.path(),
+        ("2026-12-99-a", "2026-12-01T00:00:00Z"),
+        Some(&new),
+        ("p", "codex"),
+    );
+    let rows = printed_with(store.path(), &Filter::default());
+    let scout = rows.iter().find(|r| r["id"] == "scout-rust").unwrap();
+    assert_eq!(scout["backend"], "pi");
+    assert_eq!(scout["record"], "2026-12-00-z-workflow-review.json");
+}
+
+#[test]
+fn a_ledger_that_does_not_read_is_counted_passed_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = dir.path().join("good");
+    let broken = dir.path().join("broken");
+    let unreadable = dir.path().join("unreadable");
+    for d in [&good, &broken, &unreadable] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    append(&good, &[attempt("a", Some(1))]).unwrap();
+    std::fs::write(craft_step::ledger::file(&broken), "{\"type\":\"nope\"}\n").unwrap();
+    std::fs::create_dir(craft_step::ledger::file(&unreadable)).unwrap();
+    let source = |d: &Path| Source {
+        dir: d.to_path_buf(),
+        ..Source::default()
+    };
+    let mut skipped = Skipped::default();
+    let rows = rows_of(&[source(&good)], &mut skipped);
+    assert_eq!((rows.len(), skipped.records.len()), (1, 0));
+    let rows = rows_of(&[source(&broken), source(&unreadable)], &mut skipped);
+    assert!(rows.is_empty());
+    let why: Vec<&str> = skipped.records.iter().map(|(_, w)| w.as_str()).collect();
+    assert_eq!(why.len(), 2, "{why:?}");
+    assert_eq!(why[0], "1 line(s) of its task ledger do not read");
+}
+
+fn row(lens: &str, tokens: Option<u64>, lines: Option<u64>) -> Row {
+    Row {
+        lens: Some(lens.into()),
+        backend: Some("pi".into()),
+        model: Some("p/m".into()),
+        tokens: tokens.map(|total| Tokens {
+            total,
+            ..Tokens::default()
+        }),
+        lines,
+        ..Row::default()
+    }
+}
+
+#[test]
+fn a_lens_fit_takes_the_middle_and_a_rate_only_over_changed_lines() {
+    let fit = |rows: &[Row]| by_lens(rows).remove(0);
+    let odd = fit(&[
+        row("l", Some(5), None),
+        row("l", Some(1), None),
+        row("l", Some(3), None),
+    ]);
+    assert_eq!(odd.median_tokens, Some(3));
+    let even = [1, 2, 3, 10].map(|t| row("l", Some(t), Some(t * 10)));
+    let even = fit(&even);
+    assert_eq!((even.median_tokens, even.median_lines), (Some(2), Some(25)));
+    assert_eq!((even.backend.as_str(), even.model.as_str()), ("pi", "p/m"));
+    let two = fit(&[row("l", Some(4), Some(0)), row("l", Some(8), Some(2))]);
+    assert_eq!(two.median_tokens, Some(6));
+    assert_eq!(
+        two.tokens_per_1k_lines,
+        Some(4000.0),
+        "a task of no changed line is no rate"
+    );
+    let none = fit(&[row("l", None, Some(2))]);
+    assert_eq!(
+        (none.n, none.median_tokens, none.tokens_per_1k_lines),
+        (0, None, None)
+    );
+}
+
+#[test]
+fn each_part_of_a_tasks_spend_is_summed_over_its_attempts() {
+    let dir = tempfile::tempdir().unwrap();
+    let part = |n: u64| {
+        let tokens = Tokens {
+            input: n,
+            output: 2 * n,
+            cache_read: 3 * n,
+            cache_write: 4 * n,
+            total: 10 * n,
+        };
+        Line::Attempt(spent("t", Some(tokens)))
+    };
+    append(dir.path(), &[part(1), part(2)]).unwrap();
+    let mut out = Vec::new();
+    let run = [dir.path().to_path_buf()];
+    let mut skipped = Skipped::default();
+    report(
+        &mut out,
+        Path::new("/nowhere"),
+        (&Filter::default(), &run),
+        (false, true),
+        &mut skipped,
+    )
+    .unwrap();
+    let rows = lines(&String::from_utf8(out).unwrap());
+    assert_eq!(
+        rows[0]["tokens"],
+        json!({"input": 3, "output": 6, "cacheRead": 9, "cacheWrite": 12, "total": 30})
+    );
+}
+
+#[test]
+fn a_cell_nothing_named_is_a_dash_in_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    append(dir.path(), &[settled("scout-rust", "x", 0, &[])]).unwrap();
+    let mut out = Vec::new();
+    let run = [dir.path().to_path_buf()];
+    let mut skipped = Skipped::default();
+    report(
+        &mut out,
+        Path::new("/nowhere"),
+        (&Filter::default(), &run),
+        (false, false),
+        &mut skipped,
+    )
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    let row = text.lines().find(|l| l.contains("scout-rust")).unwrap();
+    let cells: Vec<&str> = row.split(['┆', '│']).map(str::trim).collect();
+    // The cells: "", RUN, TASK, LENS, ROUND, BACKEND, …: no host ran it and no record names one.
+    assert_eq!(cells[5], "-", "{text}");
 }

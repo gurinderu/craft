@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::TaskState;
-use crate::test_kind::task;
+use crate::test_kind::{Plain, task};
 
 fn key(f: &Value) -> String {
     f.get("title")
@@ -161,4 +161,26 @@ fn a_submits_settled_tasks_are_recorded_and_a_ledger_that_cannot_be_written_is_a
     let gone = dir.path().join("no-such-run");
     let note = record(&gone, &before, &[t], &key).unwrap();
     assert!(note.starts_with("the task ledger "), "{note}");
+}
+
+#[test]
+fn the_line_carries_the_kinds_own_fields_and_the_clock_it_was_written_at() {
+    let mut t = task();
+    t.kind = Plain::Fielded { n: 3 };
+    let s = settled_of(settled(&t, &extra(None)));
+    assert_eq!(s.task, json!({"kind": "fielded", "n": 3}));
+    // Written after 2026-01-01, as a clock reads it.
+    assert!(
+        s.at_ms.is_some_and(|ms| ms > 1_767_225_600_000),
+        "{:?}",
+        s.at_ms
+    );
+    assert!(now_ms().is_some_and(|ms| ms > 1_767_225_600_000));
+}
+
+#[test]
+fn a_ledger_that_is_there_and_cannot_be_read_is_an_error_not_none() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(file(dir.path())).unwrap();
+    read(dir.path()).unwrap_err();
 }

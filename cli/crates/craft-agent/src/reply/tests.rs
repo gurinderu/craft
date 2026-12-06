@@ -133,3 +133,11 @@ fn denials_read_as_tool_and_squashed_detail_cut_short() {
     assert_eq!(d[2].len(), "Bash()".len() + DENIAL_DETAIL);
     assert_eq!(d[3], "?()");
 }
+
+#[test]
+fn a_negative_cost_is_no_cost() {
+    let s = real_with(|o| {
+        o.insert("total_cost_usd".into(), json!(-1.0));
+    });
+    assert_eq!(parse(&s, false).unwrap().cost_usd, None);
+}

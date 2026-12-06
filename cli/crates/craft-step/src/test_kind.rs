@@ -13,6 +13,9 @@ pub struct Empty {}
 pub enum Plain {
     #[serde(rename = "plain")]
     Plain,
+    /// A kind with a field of its own, which a task's ledger line carries.
+    #[serde(rename = "fielded")]
+    Fielded { n: u32 },
 }
 
 impl Kind for Plain {
@@ -21,7 +24,10 @@ impl Kind for Plain {
     type Flags = Empty;
 
     fn tag(&self) -> &'static str {
-        "plain"
+        match self {
+            Self::Plain => "plain",
+            Self::Fielded { .. } => "fielded",
+        }
     }
 
     fn blocked(_task: &Task<Self>, answer: &serde_json::Value) -> Option<String> {

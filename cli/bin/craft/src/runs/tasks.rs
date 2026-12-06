@@ -59,29 +59,21 @@ fn from_records(store: &Path, filter: &Filter, skipped: &mut Skipped) -> Result<
     Ok(sources.into_iter().map(|(_, s)| s).collect())
 }
 
-/// The rows of every task of `sources`; a ledger that cannot be read, or a line that does not
-/// read, is said on stderr and passed over.
-pub(crate) fn rows_of(sources: &[Source]) -> Vec<Row> {
-    let mut err = std::io::stderr().lock();
+/// The rows of every task of `sources`; a ledger that cannot be read, or its lines that do not
+/// read, are passed over and counted in `skipped` by the ledger's path.
+pub(crate) fn rows_of(sources: &[Source], skipped: &mut Skipped) -> Vec<Row> {
     let mut rows = Vec::new();
     for s in sources {
+        let file = craft_step::ledger::file(&s.dir).display().to_string();
         match craft_step::ledger::read(&s.dir) {
             Ok(read) => {
                 if read.skipped > 0 {
-                    drop(writeln!(
-                        err,
-                        "craft runs tasks: passed over {} line(s) of {} that do not read",
-                        read.skipped,
-                        craft_step::ledger::file(&s.dir).display()
-                    ));
+                    let why = format!("{} line(s) of its task ledger do not read", read.skipped);
+                    skipped.records.push((file, why));
                 }
                 rows.extend(join::rows(s, &read.lines));
             }
-            Err(e) => drop(writeln!(
-                err,
-                "craft runs tasks: passed over {}: {e}",
-                craft_step::ledger::file(&s.dir).display()
-            )),
+            Err(e) => skipped.records.push((file, e.to_string())),
         }
     }
     rows
@@ -109,7 +101,7 @@ pub(crate) fn report(
             })
             .collect()
     };
-    let rows = rows_of(&sources);
+    let rows = rows_of(&sources, skipped);
     if by_lens {
         show::fits(out, &fit::by_lens(&rows), json)?;
     } else {

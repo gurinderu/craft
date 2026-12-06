@@ -174,6 +174,12 @@ mod tests {
         );
         assert!(cost.is_some_and(|c| c > 0.0));
         assert_eq!(spend("plain answer"), (None, None));
+        // A message whose turn never ended is counted all the same; only `message_end` is read.
+        let lone = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":4,"output":1}}}"#;
+        assert_eq!(spend(lone).0.map(|u| u.total()), Some(5));
+        let echo =
+            r#"{"type":"turn_end","message":{"role":"assistant","usage":{"input":4,"output":1}}}"#;
+        assert_eq!(spend(echo), (None, None), "a turn's echo is not a request");
         assert_eq!(
             spend(
                 r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"final"}]}}"#
