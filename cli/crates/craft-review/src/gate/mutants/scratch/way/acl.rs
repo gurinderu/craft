@@ -124,7 +124,7 @@ pub(super) fn read(dir: &Path) -> Acl {
 }
 
 /// What a failed read of the attribute says: only its absence (`ENODATA`) proves no ACL. A file
-/// system that keeps no POSIX ACL (`ENOTSUP`: NFS among them) may keep another kind, NFSv4's,
+/// system that keeps no POSIX ACL (`ENOTSUP`: NFS among them) may keep another kind, `NFSv4`'s,
 /// which this does not read; any other failure is a read that did not happen.
 #[cfg(target_os = "linux")]
 fn refused(e: &std::io::Error) -> Acl {
@@ -236,10 +236,11 @@ mod tests {
             let acl = refused(&Error::from_raw_os_error(errno));
             assert!(matches!(acl, Acl::Unknown(_)), "{errno}: {acl:?}");
         }
-        let Acl::Unknown(why) = refused(&Error::from_raw_os_error(nix::libc::ENOTSUP)) else {
-            unreachable!()
-        };
-        assert!(why.contains("NFSv4"), "{why}");
+        let acl = refused(&Error::from_raw_os_error(nix::libc::ENOTSUP));
+        assert!(
+            matches!(&acl, Acl::Unknown(why) if why.contains("NFSv4")),
+            "{acl:?}"
+        );
     }
 
     #[test]
