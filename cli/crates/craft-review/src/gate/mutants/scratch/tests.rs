@@ -125,4 +125,10 @@ fn a_name_where_anything_stands_is_never_taken_over_nor_removed() {
         open.join("theirs").exists(),
         "a refused name is left as it is"
     );
+    let err = make(&r.join("missing")).err().unwrap();
+    assert_eq!(
+        err.kind(),
+        std::io::ErrorKind::NotFound,
+        "only a taken name is passed over: {err}"
+    );
 }

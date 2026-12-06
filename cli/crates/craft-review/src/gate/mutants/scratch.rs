@@ -43,17 +43,16 @@ pub(super) fn make(root: &Path) -> std::io::Result<Scratch> {
 /// The first of `names` made anew, private to this user; one where anything stands — a stale
 /// copy, another user's directory, a link — is passed over and left as it is.
 fn make_named(names: impl Iterator<Item = PathBuf>) -> std::io::Result<Scratch> {
-    let mut taken = 0;
     for at in names {
         match private_dir(&at) {
             Ok(()) => return Ok(Scratch(at)),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => taken += 1,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => return Err(Error::new(e.kind(), format!("{}: {e}", at.display()))),
         }
     }
     Err(Error::new(
         ErrorKind::AlreadyExists,
-        format!("every name tried for the copy is taken ({taken})"),
+        "every name tried for the copy is taken",
     ))
 }
 
