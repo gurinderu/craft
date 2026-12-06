@@ -1,6 +1,7 @@
 //! The way to the copies (realm @nick/craft, node #653): every directory from `/` down to their
 //! root the user's own or root's, and writable by no one else — the user's private group, which
-//! holds the user alone, aside, and a sticky directory open to all.
+//! holds the user alone, aside, and a sticky directory open to all. A group is the user's alone
+//! only when the system's lookup can say so whole: its account sources list every account.
 
 use std::path::Path;
 
@@ -177,9 +178,24 @@ impl Me {
 /// What the system's group and account databases say of group `gid`: its members through
 /// `getgrgid`, the accounts whose primary group it is through `getent passwd`, which walks the
 /// same databases (NSS) without a non-reentrant `getpwent` in this process. None when either
-/// cannot answer whole.
+/// cannot answer whole — a source that does not list every account (SSSD, LDAP, NIS) among
+/// them ([`lists_every_account`]).
 #[cfg(unix)]
 fn group_facts(gid: u32) -> Option<GroupFacts> {
+    let nss = match std::fs::read_to_string("/etc/nsswitch.conf") {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    group_facts_under(&nss, gid)
+}
+
+/// [`group_facts`] under the account sources `nsswitch` names.
+#[cfg(unix)]
+fn group_facts_under(nsswitch: &str, gid: u32) -> Option<GroupFacts> {
+    if !lists_every_account(nsswitch) {
+        return None;
+    }
     let group = nix::unistd::Group::from_gid(nix::unistd::Gid::from_raw(gid)).ok()??;
     let out = std::process::Command::new("getent")
         .arg("passwd")
@@ -191,6 +207,29 @@ fn group_facts(gid: u32) -> Option<GroupFacts> {
     Some(GroupFacts {
         members: group.mem,
         primaries: primaries_of(&String::from_utf8(out.stdout).ok()?, gid)?,
+    })
+}
+
+/// The sources an account or group lookup may name, each of which lists every entry it holds: the
+/// local files, and systemd's own users.
+const WHOLE: [&str; 2] = ["files", "systemd"];
+
+/// Whether the `passwd` and `group` databases `nsswitch` names read only sources that list every
+/// account: another (`sss`, `ldap`, `nis`, `compat`) may hold an account it does not list, which
+/// may share the user's group unseen. A database it does not name reads the local files.
+fn lists_every_account(nsswitch: &str) -> bool {
+    nsswitch.lines().all(|line| {
+        let line = line.split('#').next().unwrap_or("");
+        let Some((db, sources)) = line.split_once(':') else {
+            return true;
+        };
+        if !matches!(db.trim(), "passwd" | "group") {
+            return true;
+        }
+        sources
+            .split_whitespace()
+            .filter(|s| !s.starts_with('['))
+            .all(|s| WHOLE.contains(&s))
     })
 }
 

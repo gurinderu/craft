@@ -46,8 +46,10 @@ notice() {
   if [ -n "$session" ]; then
     mark=$HOME/.craft/hook-failed/pr-reply-$session-$(printf '%s' "$root" | cksum | cut -d' ' -f1)
     [ ! -e "$mark" ] || exit 0
-    # A marker a day old is pruned as the next is written; the marker is written whatever the prune does.
-    { mkdir -p "${mark%/*}" && { find "${mark%/*}" -type f -mtime +0 -exec rm -f {} + || :; } && : >"$mark"; } 2>/dev/null
+    # A marker a day old is pruned as the next is written; the marker is written whatever the prune does. Its
+    # directory, and ~/.craft when this is the first to make it, private to the user whatever the umask (realm
+    # @nick/craft, #653).
+    { (umask 077 && mkdir -p "${mark%/*}") && { find "${mark%/*}" -type f -mtime +0 -exec rm -f {} + || :; } && : >"$mark"; } 2>/dev/null
   fi
   why=$(printf '%s' "$1" | sed 's/[\\"]/\\&/g' | tr -d '\000-\037')
   printf '{"systemMessage":"craft: could not check this PR reply for a re-review of its fix commits: %s."}\n' "$why"

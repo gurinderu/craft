@@ -138,6 +138,21 @@ test('an absent or failing binary is said once per session and repo; without HOM
   }
 })
 
+test('its marker makes ~/.craft private to its user, whatever the umask (realm #653)', () => {
+  const input = JSON.stringify({
+    session_id: 's',
+    cwd: REPO,
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Bash',
+    tool_input: { command: 'gh pr comment 7 -b ok' },
+  })
+  const env = { PATH: process.env['PATH'] ?? '', HOME, CLAUDE_PLUGIN_ROOT: path.join(ROOT, 'integrations', 'claude-code') }
+  const out = spawnSync('sh', ['-c', `umask 002; ${prReply().command}`], { input, env, encoding: 'utf8' })
+  assert.ok(human(out.stdout).startsWith(ABSENT), out.stdout)
+  assert.equal(fs.readdirSync(path.join(HOME, '.craft', 'hook-failed')).length, 1)
+  assert.equal(fs.statSync(path.join(HOME, '.craft')).mode & 0o777, 0o700)
+})
+
 test('a 400 KB command is let go in well under a second, under dash and bash', () => {
   const shells = ['dash', 'bash'].filter(sh => spawnSync(sh, ['-c', ':']).status === 0)
   assert.ok(shells.includes('bash'), 'bash is on PATH')

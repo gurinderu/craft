@@ -1,7 +1,7 @@
 //! A directory on the copies' way judged by its owner, group and mode, the user's private group
 //! read through an injected lookup (realm @nick/craft, node #653).
 
-use super::{GroupFacts, Me, judge_dir, primaries_of};
+use super::{GroupFacts, Me, judge_dir, lists_every_account, primaries_of};
 
 const ME: u32 = 1000;
 
@@ -160,4 +160,46 @@ fn this_host_says_who_holds_the_user_s_primary_group() {
     assert!(facts.primaries.contains(&me.name), "{facts:?}");
     let group = nix::unistd::Group::from_gid(me.gid).unwrap().unwrap();
     assert_eq!(facts.members, group.mem);
+}
+
+#[test]
+fn only_sources_that_list_every_account_are_trusted_to_name_a_group_s_holders() {
+    let ubuntu = "# comment\npasswd:         files systemd\ngroup:          files systemd\nhosts: files dns\n";
+    assert!(lists_every_account(ubuntu));
+    assert!(
+        lists_every_account(""),
+        "no file: every lookup reads the local files"
+    );
+    assert!(
+        lists_every_account("passwd: files # sss once\n"),
+        "a comment is no source"
+    );
+    assert!(
+        lists_every_account("passwd: files [NOTFOUND=return] systemd\n"),
+        "an action is no source"
+    );
+    for (says, text) in [
+        ("sssd", "passwd: files sss\ngroup: files sss\n"),
+        ("ldap groups", "passwd: files\ngroup: files ldap\n"),
+        ("nis by compat", "passwd: compat\n"),
+        ("winbind", "passwd: files winbind\n"),
+    ] {
+        assert!(!lists_every_account(text), "{says}");
+    }
+}
+
+#[test]
+fn a_lookup_under_a_source_that_does_not_list_every_account_says_nothing() {
+    let gid = nix::unistd::getegid().as_raw();
+    assert!(super::group_facts_under("passwd: files sss\n", gid).is_none());
+    let getent = std::process::Command::new("getent")
+        .arg("passwd")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if getent {
+        assert!(
+            super::group_facts_under("passwd: files\n", gid).is_some(),
+            "the same lookup under files alone answers"
+        );
+    }
 }
