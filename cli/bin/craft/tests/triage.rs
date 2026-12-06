@@ -167,6 +167,36 @@ fn submit_takes_the_hosts_limit_a_resume_and_an_abandoned_task() {
     );
 }
 
+/// `--host-error <id>=<line>` names the error a task's host reported in its failure (realm
+/// @nick/craft, node #639).
+#[test]
+fn submit_names_the_error_a_host_reported_for_a_task() {
+    let d = tempfile::tempdir().unwrap();
+    let (home, repo, run) = (
+        d.path().join("home"),
+        d.path().join("repo"),
+        d.path().join("run"),
+    );
+    std::fs::create_dir_all(&repo).unwrap();
+    let first = start(&home, &repo, &run, &[]);
+    let id = first["tasks"][0]["id"].as_str().unwrap().to_owned();
+    let reported = format!("{id}=provider.internal: upstream exploded");
+    submit(&home, &run, &["--host-error", &reported]);
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap()).unwrap();
+    let task = state["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id.as_str())
+        .unwrap();
+    assert_eq!(
+        task["error"],
+        "no answer came back; its host reported: provider.internal: upstream exploded",
+        "{task}"
+    );
+}
+
 #[test]
 fn a_submit_and_a_note_whose_observations_cannot_be_read_go_on_and_say_so() {
     let d = tempfile::tempdir().unwrap();

@@ -172,3 +172,6 @@ mod words;
 
 #[path = "outcome_plain_tests.rs"]
 mod plain_words;
+
+#[path = "outcome_provider_tests.rs"]
+mod provider;
