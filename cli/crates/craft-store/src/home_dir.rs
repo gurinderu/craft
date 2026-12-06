@@ -4,15 +4,14 @@
 //! plain `create_dir_all` would leave it open to the user's group. Every craft creator of a path
 //! under it goes through [`create_dir_all`]; a `~/.craft` that already stands is left as it is.
 
-use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::Path;
 
-/// The name of craft's own directory, wherever the home is.
+/// The name of craft's own directory in the user's home.
 const CRAFT: &str = ".craft";
 
-/// Makes `path` and every directory missing above it, as [`std::fs::create_dir_all`] does, but a
-/// `.craft` among them made with mode 0700 ([`craft_first`]).
+/// Makes `path` and every directory missing above it, as [`std::fs::create_dir_all`] does, but
+/// the user's `~/.craft` among them made with mode 0700 ([`craft_first`]).
 ///
 /// # Errors
 /// When a directory cannot be made.
@@ -21,23 +20,28 @@ pub fn create_dir_all(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)
 }
 
-/// Makes the `.craft` directory `path` is in, or is, with mode 0700 when it does not stand yet —
-/// the directories above it as the umask leaves them, none of craft's own — and leaves one that
-/// stands as it is. Nothing when `path` is in no `.craft`.
+/// Makes the user's `~/.craft` — under the home the run store takes ([`crate::read::home`]) —
+/// with mode 0700 when `path` is it or under it and it does not stand yet; the home itself as the
+/// umask leaves it, none of craft's own. A `~/.craft` that stands is left as it is, and a `.craft`
+/// anywhere else (a directory the user named) is made as any other.
 ///
 /// # Errors
-/// When it, or a directory above it, cannot be made.
+/// When it, or the home, cannot be made.
 pub fn craft_first(path: &Path) -> std::io::Result<()> {
-    let Some(craft) = path
-        .ancestors()
-        .find(|a| a.file_name() == Some(OsStr::new(CRAFT)))
-    else {
+    craft_first_in(crate::read::home().as_deref(), path)
+}
+
+/// [`craft_first`] for the home `home`.
+fn craft_first_in(home: Option<&Path>, path: &Path) -> std::io::Result<()> {
+    let Some(home) = home else {
         return Ok(());
     };
-    if let Some(above) = craft.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(above)?;
+    let craft = home.join(CRAFT);
+    if !path.starts_with(&craft) {
+        return Ok(());
     }
-    match private_dir(craft) {
+    std::fs::create_dir_all(home)?;
+    match private_dir(&craft) {
         // It stands — a link, too, which `mkdir` does not follow —, and is left as it is.
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
         made => made,
@@ -59,11 +63,18 @@ fn private_dir(at: &Path) -> std::io::Result<()> {
 #[cfg(unix)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
-    use super::create_dir_all;
+    use super::craft_first_in;
 
-    fn mode(p: &std::path::Path) -> u32 {
+    fn mode(p: &Path) -> u32 {
         std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    /// [`super::create_dir_all`] for the home `home`.
+    fn create_in(home: &Path, path: &Path) -> std::io::Result<()> {
+        craft_first_in(Some(home), path)?;
+        std::fs::create_dir_all(path)
     }
 
     /// Runs `f` under umask 002, as Ubuntu gives its users: one at a time, the umask being the
@@ -81,12 +92,46 @@ mod tests {
     }
 
     #[test]
-    fn a_craft_directory_it_makes_is_private_and_the_rest_as_the_umask_leaves_them() {
+    fn the_home_s_craft_directory_it_makes_is_private_and_the_rest_as_the_umask_leaves_them() {
         let home = tempfile::tempdir().unwrap();
         let runs = home.path().join(".craft/runs/cli/1");
-        under_umask_002(|| create_dir_all(&runs)).unwrap();
+        under_umask_002(|| create_in(home.path(), &runs)).unwrap();
         assert_eq!(mode(&home.path().join(".craft")), 0o700);
         assert_eq!(mode(&runs), 0o775, "below `.craft`, as before");
+    }
+
+    #[test]
+    fn a_craft_directory_elsewhere_is_made_as_any_other() {
+        let top = tempfile::tempdir().unwrap();
+        let home = top.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let named = top.path().join("project/.craft/runs");
+        under_umask_002(|| create_in(&home, &named)).unwrap();
+        assert_eq!(mode(&top.path().join("project/.craft")), 0o775);
+        assert!(
+            !home.join(".craft").exists(),
+            "the home's is not made for it"
+        );
+        let inner = home.join(".craft/runs/x/.craft/y");
+        under_umask_002(|| create_in(&home, &inner)).unwrap();
+        assert_eq!(mode(&home.join(".craft")), 0o700, "the home's own");
+        assert_eq!(
+            mode(&home.join(".craft/runs/x/.craft")),
+            0o775,
+            "one inside it"
+        );
+    }
+
+    #[test]
+    fn with_no_home_nothing_is_made_private() {
+        let top = tempfile::tempdir().unwrap();
+        let path = top.path().join("h/.craft/runs");
+        under_umask_002(|| {
+            craft_first_in(None, &path)?;
+            std::fs::create_dir_all(&path)
+        })
+        .unwrap();
+        assert_eq!(mode(&top.path().join("h/.craft")), 0o775);
     }
 
     #[test]
@@ -95,9 +140,9 @@ mod tests {
         let craft = home.path().join(".craft");
         std::fs::create_dir(&craft).unwrap();
         std::fs::set_permissions(&craft, std::fs::Permissions::from_mode(0o755)).unwrap();
-        under_umask_002(|| create_dir_all(&craft.join("projects/x"))).unwrap();
+        under_umask_002(|| create_in(home.path(), &craft.join("projects/x"))).unwrap();
         assert_eq!(mode(&craft), 0o755);
-        under_umask_002(|| create_dir_all(&craft)).unwrap();
+        under_umask_002(|| create_in(home.path(), &craft)).unwrap();
         assert_eq!(mode(&craft), 0o755, "the `.craft` itself, asked for again");
     }
 
@@ -107,7 +152,7 @@ mod tests {
         let home = top.path().join("home");
         std::fs::create_dir(&home).unwrap();
         std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o500)).unwrap();
-        let made = super::craft_first(&home.join(".craft/runs"));
+        let made = craft_first_in(Some(&home), &home.join(".craft/runs"));
         std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
         if home.join(".craft").exists() {
             // Written to the process's stderr, which a passing test's output keeps.
@@ -124,18 +169,10 @@ mod tests {
     }
 
     #[test]
-    fn a_path_in_no_craft_directory_is_made_as_before() {
-        let top = tempfile::tempdir().unwrap();
-        let store = top.path().join("store/runs");
-        under_umask_002(|| create_dir_all(&store)).unwrap();
-        assert_eq!(mode(&top.path().join("store")), 0o775);
-    }
-
-    #[test]
     fn a_home_that_is_missing_too_is_made_with_its_craft_directory_private() {
         let top = tempfile::tempdir().unwrap();
         let home = top.path().join("home");
-        under_umask_002(|| create_dir_all(&home.join(".craft"))).unwrap();
+        under_umask_002(|| create_in(&home, &home.join(".craft"))).unwrap();
         assert_eq!(mode(&home), 0o775, "not craft's own");
         assert_eq!(mode(&home.join(".craft")), 0o700);
     }
