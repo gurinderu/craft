@@ -25,9 +25,9 @@ fn a_recovery_another_process_holds_the_run_from_is_busy_for_every_kind() {
         ("review", |run| {
             let mut a = args(false, Some("weekly"), false);
             a.lost.run = run.to_path_buf();
-            review_ending(&a, &Unasked)
+            review_ending(&a, &Unasked, None)
         }),
-        ("triage", |run| triage_ending(&lost(run), &Unasked)),
+        ("triage", |run| triage_ending(&lost(run), &Unasked, None)),
         ("audit", |run| {
             audit_ending(
                 &AuditRecoverArgs {
@@ -35,6 +35,7 @@ fn a_recovery_another_process_holds_the_run_from_is_busy_for_every_kind() {
                     craft_root: None,
                 },
                 &Unasked,
+                None,
             )
         }),
     ];

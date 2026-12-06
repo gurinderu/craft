@@ -109,7 +109,7 @@ fn a_native_review_submit_refuses_a_run_a_recovery_marked_stopped() {
     let p = review();
     super::marked_tests::refuses_a_marked_run(
         super::marked_tests::review,
-        |run, said| p.submit(run, said),
+        |run, said| p.submit(run, said).map_err(|f| f.error),
         false,
     );
 }
@@ -145,7 +145,7 @@ fn a_native_review_files_a_refused_run_s_stop_as_a_review() {
     let p = review();
     super::marked_tests::refiles_as_its_kind(
         super::marked_tests::review,
-        |run, said| p.submit(run, said),
+        |run, said| p.submit(run, said).map_err(|f| f.error),
         "the run files no record",
     );
 }

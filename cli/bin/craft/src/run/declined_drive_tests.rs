@@ -30,11 +30,11 @@ impl<L: Lifecycle> Protocol for Refusing<L> {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());
-        Err((self.refusal)(run))
+        Err((self.refusal)(run).into())
     }
-    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, _: &Path, _: &Seen<'_>, _: Option<Held>) -> Result<Value> {
         self.recovered.set(true);
         bail!("a refused resume is not recovered")
     }

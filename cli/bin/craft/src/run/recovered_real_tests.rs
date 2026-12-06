@@ -28,20 +28,20 @@ impl<L: Lifecycle> Protocol for Real<'_, L> {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
-    fn submit(&self, _: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());
-        bail!("lost submit response")
+        Err(anyhow::anyhow!("lost submit response").into())
     }
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
         let w = store_of(self.store);
         if self.kind == Kind::Audit {
             let a = crate::recover::AuditRecoverArgs {
                 lost: seen.told(run),
                 craft_root: None,
             };
-            return crate::recover::audit_ending(&a, &w);
+            return crate::recover::audit_ending(&a, &w, held);
         }
-        crate::recover::triage_ending(&seen.told(run), &w)
+        crate::recover::triage_ending(&seen.told(run), &w, held)
     }
     fn comment(&self, _: &Path) -> Result<Value> {
         bail!("not asked")
@@ -52,7 +52,7 @@ impl<L: Lifecycle> Protocol for Real<'_, L> {
 }
 
 /// The bench's run laid out as a `kind` the binary has not ended, keyed to `repo`.
-fn lay(kind: Kind, run: &Path, repo: &Path) {
+pub(super) fn lay(kind: Kind, run: &Path, repo: &Path) {
     if kind == Kind::Audit {
         kinds::audit(run, repo, craft_audit::state::Phase::Verify);
     } else {
@@ -113,7 +113,10 @@ async fn stops_once_for_the_cause_seen<L: Lifecycle>(kind: Kind) {
             || -> Result<Value> { panic!("a marked run takes no plain submit") },
         )
         .unwrap_err();
-        assert!(refused.downcast_ref::<Refusal>().is_some(), "{refused:#}");
+        assert!(
+            refused.error.downcast_ref::<Refusal>().is_some(),
+            "{refused:#}"
+        );
         assert_eq!(
             rows(store.path()).len(),
             1,

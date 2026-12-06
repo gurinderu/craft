@@ -23,7 +23,7 @@ fn review(name: &str, f: &Fake, brief: bool) -> Value {
     let dir = tempfile::tempdir().unwrap();
     let mut a = args(false, Some("weekly"), brief);
     a.lost.run = dir.path().to_path_buf();
-    let printed = reviewed(&a, f, &Unasked).unwrap();
+    let printed = reviewed(&a, f, &Unasked, None).unwrap();
     json!({"name": name, "kind": "review", "printed": held(&printed, dir.path(), "/tmp/run-r")})
 }
 
@@ -45,7 +45,7 @@ fn triage(name: &str, said: Result<Value>, refile: Result<Value>) -> Value {
         limit: None,
         output_tokens: None,
     };
-    let printed = stepped(&a, &k, &Unasked).unwrap();
+    let printed = stepped(&a, &k, &Unasked, None).unwrap();
     json!({"name": name, "kind": "triage", "printed": held(&printed, dir.path(), "/tmp/run-t")})
 }
 
@@ -75,7 +75,7 @@ fn busy(name: &str) -> Value {
         limit: None,
         output_tokens: None,
     };
-    let e = stepped(&a, &k, &Unasked).expect_err("busy");
+    let e = stepped(&a, &k, &Unasked, None).expect_err("busy");
     let printed = crate::run::busy_printed(&e).expect("the busy line");
     json!({"name": name, "kind": "triage", "exit": crate::run::BUSY_EXIT,
         "printed": held(&printed, dir.path(), "/tmp/run-t")})

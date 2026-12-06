@@ -20,6 +20,7 @@ fn refiled(refile: &dyn Fn(&Path) -> Result<Value>) -> Value {
         &args(&nowhere(), false, None),
         &steps(&status, refile),
         &Unasked,
+        None,
     )
     .unwrap()
 }
