@@ -217,11 +217,33 @@ fn a_worker_with_no_home_and_no_place_of_its_own_makes_no_copy() {
     let home = Path::new("/h");
     assert_eq!(
         worker::place(None, Some(home.to_owned())).unwrap(),
-        (home.join(".craft/scratch/mutants"), home.join(".craft"))
+        home.join(".craft/scratch/mutants")
     );
     let own = Path::new("/r/scratch");
     assert_eq!(
         worker::place(Some(own), Some(home.to_owned())).unwrap(),
-        (own.to_owned(), PathBuf::from("/r"))
+        own.to_owned()
     );
+}
+
+#[test]
+fn a_worker_whose_way_to_the_copies_others_may_write_makes_no_copy() {
+    let (top, dir, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o775)).unwrap();
+    let (came, copy) = worker::run(&dir.path().join("mutants"), &req, std::time::Instant::now());
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let Came::Broken { message } = came else {
+        panic!("{came:?}");
+    };
+    assert!(
+        message.contains(&format!("chmod g-w {}", dir.path().display())),
+        "{message}"
+    );
+    assert!(copy.is_none());
+    assert_eq!(left(dir.path()), 0);
 }

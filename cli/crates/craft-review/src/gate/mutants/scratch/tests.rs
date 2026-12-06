@@ -37,6 +37,13 @@ fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
+/// A temporary directory only its user may write, whatever the umask.
+fn private_dir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    dir
+}
+
 fn mode(p: &Path) -> u32 {
     std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777
 }
@@ -82,7 +89,7 @@ fn a_copy_whose_maker_is_gone_from_here_is_swept_and_any_other_kept() {
     }
     // Private as a worker makes it: its maker's mode does not keep the sweep out.
     std::fs::set_permissions(&dead, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let left = sweep(r);
+    let left = sweep(r).unjudged;
     assert!(!dead.exists(), "its maker is gone");
     assert!(!reused.exists(), "another process took its maker's id");
     assert!(live.exists(), "its maker is this process");
@@ -125,12 +132,11 @@ fn the_copy_is_removed_even_when_the_worker_panics() {
 #[test]
 fn the_copy_s_directory_is_private_to_its_user_whatever_the_umask() {
     use nix::sys::stat::{Mode, umask};
-    let home = tempfile::tempdir().unwrap();
-    let (root, above) = home_root(home.path());
+    let home = private_dir();
+    let root = home_root(home.path());
     assert_eq!(root, home.path().join(".craft/scratch/mutants"));
-    assert_eq!(above, home.path().join(".craft"));
     let was = umask(Mode::empty());
-    let made = ready(&root, &above)
+    let made = ready(&root)
         .map_err(std::io::Error::other)
         .and_then(|()| make(&root, |_| Ok(())));
     umask(was);
@@ -147,26 +153,90 @@ fn the_copy_s_directory_is_private_to_its_user_whatever_the_umask() {
 
 #[test]
 fn a_way_to_the_copies_another_could_write_or_replace_is_refused_and_left_as_it_is() {
-    let home = tempfile::tempdir().unwrap();
-    let (root, above) = home_root(home.path());
+    let home = private_dir();
+    let root = home_root(home.path());
+    let craft = home.path().join(".craft");
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::set_permissions(&above, std::fs::Permissions::from_mode(0o775)).unwrap();
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let scratch = above.join("scratch");
+    for d in [&craft, &craft.join("scratch"), &root] {
+        std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    ready(&root).expect("a way the user alone may write");
+    for (mode_of, says) in [
+        (0o775, "chmod g-w"),
+        (0o757, "chmod o-w"),
+        (0o777, "chmod go-w"),
+    ] {
+        std::fs::set_permissions(&craft, std::fs::Permissions::from_mode(mode_of)).unwrap();
+        let err = ready(&root).unwrap_err();
+        assert!(
+            err.contains(&format!("{says} {}", craft.display())),
+            "`.craft` open to others is refused with its fix: {err}"
+        );
+        assert_eq!(mode(&craft), mode_of, "another's way is not changed");
+    }
+    std::fs::set_permissions(&craft, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let scratch = craft.join("scratch");
     std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o775)).unwrap();
-    let err = ready(&root, &above).unwrap_err();
-    assert!(
-        err.contains(&scratch.display().to_string()) && err.contains("writable"),
-        "{err}"
-    );
-    assert_eq!(mode(&scratch), 0o775, "another's way is not changed");
+    let err = ready(&root).unwrap_err();
+    assert!(err.contains(&scratch.display().to_string()), "{err}");
     std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700)).unwrap();
-    ready(&root, &above).expect("`.craft` itself, open to a group, is the user's to keep so");
     std::fs::remove_dir(&root).unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
     symlink(elsewhere.path(), &root).unwrap();
-    let err = ready(&root, &above).unwrap_err();
-    assert!(err.contains("is no directory"), "{err}");
+    let err = ready(&root).unwrap_err();
+    assert!(err.contains("is a link"), "{err}");
+}
+
+#[test]
+fn a_directory_above_the_copies_is_checked_however_far_up_and_through_a_link() {
+    let top = private_dir();
+    let open = top.path().join("open");
+    let root = open.join("deep/er/root");
+    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
+        .create(&root)
+        .unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let err = ready(&root).unwrap_err();
+    assert!(
+        err.contains(&format!("chmod g-w {}", open.display())),
+        "{err}"
+    );
+    // The same way reached through a link the user's own directory holds.
+    let via = top.path().join("via");
+    symlink(open.join("deep"), &via).unwrap();
+    let err = ready(&via.join("er/root")).unwrap_err();
+    assert!(err.contains(&open.display().to_string()), "{err}");
+}
+
+#[test]
+fn a_directory_judged_by_its_owner_and_mode() {
+    use super::judge_dir;
+    let me = 1000;
+    assert_eq!(judge_dir(true, me, 0o40700, me), None);
+    assert_eq!(judge_dir(true, 0, 0o40755, me), None, "root's own");
+    assert_eq!(judge_dir(true, 0, 0o41777, me), None, "sticky, open to all");
+    let other = judge_dir(true, 1234, 0o40700, me).unwrap();
+    assert!(other.contains("another user (uid 1234)"), "{other}");
+    assert!(
+        judge_dir(false, me, 0o100_600, me)
+            .unwrap()
+            .contains("no directory")
+    );
+    assert!(
+        judge_dir(true, me, 0o40770, me)
+            .unwrap()
+            .contains("by its group (")
+    );
+    assert!(
+        judge_dir(true, me, 0o40702, me)
+            .unwrap()
+            .contains("by others (")
+    );
+    assert!(
+        judge_dir(true, me, 0o40722, me)
+            .unwrap()
+            .contains("by its group and others (")
+    );
 }
 
 #[test]
@@ -292,5 +362,54 @@ fn the_copies_left_are_named_five_at_most() {
     assert!(
         note.ends_with("/r/c4"),
         "five are all named, none more: {note}"
+    );
+}
+
+#[test]
+fn a_copy_whose_maker_is_gone_that_cannot_be_removed_is_named_with_why() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    let (pid, who) = gone_maker();
+    let dead = copy(r, pid, &who, &own_ns());
+    let locked = dead.join("locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(locked.join("f"), "x").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let swept = sweep(r);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+    if !dead.exists() {
+        #[expect(
+            clippy::print_stdout,
+            reason = "a skipped case says so in the test's output"
+        )]
+        {
+            println!("skipped: this user removes what no one may write");
+        }
+        return;
+    }
+    assert_eq!(swept.failed.len(), 1, "{swept:?}");
+    assert_eq!(swept.failed[0].0, dead);
+    let notes = swept.notes(r).join("\n");
+    assert!(
+        notes.contains(&dead.display().to_string()) && notes.contains("could not be removed"),
+        "{notes}"
+    );
+}
+
+#[test]
+fn a_copy_whose_maker_cannot_be_looked_up_is_left_as_it_stands() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    let who = craft_store::process_identity::query(std::process::id())
+        .unwrap()
+        .unwrap();
+    // Process id 0 is one the store refuses to look up.
+    let unlooked = copy(r, 0, &who, &own_ns());
+    std::fs::create_dir_all(&unlooked).unwrap();
+    let swept = sweep(r);
+    assert!(unlooked.exists());
+    assert!(
+        swept.unjudged.is_empty() && swept.failed.is_empty(),
+        "{swept:?}"
     );
 }

@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use super::{Copier, copy, inside_and_apart, open_regular};
+use super::{Copier, as_repo, copy, inside_and_apart, open_regular};
 use crate::gate::mutants::scratch::Scratch;
 use crate::gate::tests::git;
 
@@ -386,4 +386,52 @@ fn a_checkout_git_cannot_list_is_an_error_not_an_empty_copy() {
     let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let err = copy(top.path(), &out.path().join("tree")).unwrap_err();
     assert!(err.contains("could not list"), "{err}");
+}
+
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn the_copy_is_a_repository_listing_what_the_checkout_holds_now() {
+    let (top, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let t = top.path();
+    checkout(
+        t,
+        &[(".gitignore", "*.log\n"), ("src/lib.rs", "pub fn f() {}\n")],
+    );
+    // Tracked though an ignore rule matches it.
+    std::fs::write(t.join("kept.log"), "tracked\n").unwrap();
+    git(t, &["add", "-f", "kept.log"]);
+    git(t, &["commit", "-qm", "kept"]);
+    std::fs::write(t.join("src/lib.rs"), "pub fn f() { g() }\n").unwrap();
+    std::fs::write(t.join("new.txt"), "untracked\n").unwrap();
+    let to = out.path().join("tree");
+    copy(t, &to).unwrap();
+    as_repo(&to).unwrap();
+    let listed = git_out(&to, &["ls-files"]);
+    let mut listed: Vec<&str> = listed.lines().collect();
+    listed.sort_unstable();
+    assert_eq!(listed, [".gitignore", "kept.log", "new.txt", "src/lib.rs"]);
+    assert_eq!(
+        git_out(&to, &["show", "HEAD:src/lib.rs"]),
+        "pub fn f() { g() }\n",
+        "the uncommitted edit is in its one commit"
+    );
+    assert_eq!(
+        git_out(&to, &["status", "--porcelain"]),
+        "",
+        "nothing left out"
+    );
+    assert!(
+        git_out(t, &["status", "--porcelain"]).contains("new.txt"),
+        "the checkout's own repository is untouched"
+    );
 }

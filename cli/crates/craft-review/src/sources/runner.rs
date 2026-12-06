@@ -22,7 +22,7 @@ const SSH: &str = "ssh -o BatchMode=yes -o ConnectTimeout=20";
 /// What locates a repository for git: set by a hook git runs, they would point a fetch or a
 /// checkout at the reviewer's own repository (`git rev-parse --local-env-vars`, configuration
 /// aside, which the caller may set on purpose).
-const REPO_VARS: [&str; 14] = [
+pub(crate) const REPO_VARS: [&str; 14] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_IMPLICIT_WORK_TREE",

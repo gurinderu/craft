@@ -12,8 +12,9 @@ use super::super::tests::{exe, git};
 use super::worker::{self, Came};
 use super::{Mutants, join};
 
-/// A checkout whose workspace `ws/` holds a crate reading `data.txt` above it; the branch under
-/// review changes `big`, and `main` is the base.
+/// A checkout whose workspace `ws/` holds a crate reading `data.txt` above it and whose test asks
+/// git for its files, an untracked `ws/extra.txt` among them; the branch under review changes
+/// `big`, and `main` is the base.
 pub(super) fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
@@ -28,7 +29,7 @@ pub(super) fn repo() -> tempfile::TempDir {
     .unwrap();
     let lib = |cmp: &str| {
         format!(
-            "pub const DATA: &str = include_str!(\"../../data.txt\");\npub fn big(x: i32) -> bool {{ x {cmp} 10 }}\n#[cfg(test)]\nmod t {{\n    #[test]\n    fn d() {{\n        assert_eq!(super::DATA, \"hello\\n\");\n        assert!(super::big(11));\n    }}\n}}\n"
+            "pub const DATA: &str = include_str!(\"../../data.txt\");\npub fn big(x: i32) -> bool {{ x {cmp} 10 }}\n#[cfg(test)]\nmod t {{\n    #[test]\n    fn d() {{\n        assert_eq!(super::DATA, \"hello\\n\");\n        assert!(super::big(11));\n        let listed = std::process::Command::new(\"git\").args([\"ls-files\"]).output().unwrap();\n        let listed = String::from_utf8(listed.stdout).unwrap();\n        assert!(listed.lines().any(|l| l == \"extra.txt\"), \"{{listed}}\");\n    }}\n}}\n"
         )
     };
     std::fs::write(d.join("ws/src/lib.rs"), lib(">")).unwrap();
@@ -37,11 +38,14 @@ pub(super) fn repo() -> tempfile::TempDir {
     git(d, &["checkout", "-q", "-b", "change"]);
     std::fs::write(d.join("ws/src/lib.rs"), lib(">=")).unwrap();
     git(d, &["commit", "-qam", "feat: big"]);
+    std::fs::write(d.join("ws/extra.txt"), "not yet committed\n").unwrap();
     dir
 }
 
 /// The request for `top`'s workspace `ws` with `cargo`, its copy made under `run/scratch`.
 pub(super) fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> worker::Request {
+    // Private whatever the umask: the copies' way must be (realm @nick/craft, node #653).
+    std::fs::set_permissions(run, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     std::fs::create_dir_all(run.join("mutants")).unwrap();
     worker::Request {
         top: top.to_owned(),
@@ -117,7 +121,8 @@ const SURVIVED: &str = r#"{"outcomes":[{"scenario":"Baseline","summary":"Success
 const FAILED: &str = r#"{"outcomes":[{"scenario":"Baseline","summary":"Failure"}],"total_mutants":1,"end_time":"t"}"#;
 
 /// A stand-in cargo-mutants: it copies the `-d` directory alone unless `--in-place`, as 27.1.0
-/// does, and its baseline passes only where `../data.txt` is beside that directory; it names the
+/// does, and its baseline passes only where `../data.txt` is beside that directory and git, asked
+/// there, lists the checkout's untracked `extra.txt`, as the crate's own test asks it; it names the
 /// directory it was given in `<bin>/dir`.
 pub(super) fn standin(bin: &Path) -> String {
     std::fs::write(bin.join("ok.json"), SURVIVED).unwrap();
@@ -131,7 +136,7 @@ echo "$d" > '{bin}/dir'
 stat -c %a "$(dirname "$(dirname "$d")")" > '{bin}/mode'
 if [ -z "$inplace" ]; then c=$(mktemp -d); cp -R "$d" "$c/ws"; d="$c/ws"; fi
 mkdir -p "$out/mutants.out/log"
-if [ -f "$d/../data.txt" ]; then cp '{bin}/ok.json' "$out/mutants.out/outcomes.json"; exit 2; fi
+if [ -f "$d/../data.txt" ] && git -C "$d" ls-files | grep -qx extra.txt; then cp '{bin}/ok.json' "$out/mutants.out/outcomes.json"; exit 2; fi
 echo "error: couldn't read \`src/../../data.txt\`: No such file or directory (os error 2)" > "$out/mutants.out/log/baseline.log"
 cp '{bin}/failed.json' "$out/mutants.out/outcomes.json"
 exit 4
@@ -267,13 +272,14 @@ fn cargo_mutants_itself_tests_the_mutants_of_a_crate_reading_above_its_workspace
         .output()
         .is_ok_and(|o| o.status.success());
     if !has {
-        #[expect(
-            clippy::print_stdout,
-            reason = "a skipped case says so in the test's output"
-        )]
-        {
-            println!("skipped: cargo-mutants is not installed where this test's cargo runs");
-        }
+        // Written to the process's stderr, not through `eprintln!`, which the test harness keeps
+        // from a passing test's output: a skip shows wherever the suite runs, CI's `rust` job
+        // among them, which installs no cargo-mutants. The stand-in tests above hold the same
+        // behaviour there.
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"skipped: cargo-mutants is not installed where this test's cargo runs, so the real run over a crate reading above its workspace was not made\n",
+        ));
         return;
     }
     let (top, dir) = (repo(), tempfile::tempdir().unwrap());

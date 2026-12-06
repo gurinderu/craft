@@ -90,9 +90,9 @@ fn a_run_that_ends_before_its_rounds_names_the_copy_its_worker_left_in_its_repor
     std::fs::create_dir_all(&copy).unwrap();
     std::fs::write(run.path().join("mutants/copy"), copy.display().to_string()).unwrap();
     super::finish(run.path(), &mut state).unwrap();
-    let said = state.notes.join("\n");
+    let report = std::fs::read_to_string(crate::state::report_path(run.path())).unwrap();
     assert!(
-        said.contains("abandoned with the run") && said.contains(&copy.display().to_string()),
-        "{said}"
+        report.contains("abandoned with the run") && report.contains(&copy.display().to_string()),
+        "{report}"
     );
 }

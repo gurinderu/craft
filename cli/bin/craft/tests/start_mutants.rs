@@ -37,7 +37,14 @@ fn git(dir: &Path, args: &[&str]) {
 /// profile holding `mutants` as its `[mutants]` section; the checkout and the home.
 fn package(t: &Path, mutants: &str) -> (PathBuf, PathBuf) {
     let (code, home) = (t.join("repo"), t.join("home"));
+    std::fs::set_permissions(t, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     std::fs::create_dir_all(code.join("src")).unwrap();
+    // A home and a `.craft` only their user may write, as the mutants' copies need (realm
+    // @nick/craft, node #653).
+    for d in [&home, &home.join(".craft")] {
+        std::fs::create_dir_all(d).unwrap();
+        std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    }
     git(&code, &["init", "-q", "-b", "main"]);
     std::fs::write(
         code.join("Cargo.toml"),
@@ -122,11 +129,13 @@ fn the_profiles_budget_reaches_the_worker_this_binary_runs() {
     assert_eq!(came["ran"], json!("broken"), "{came}");
     // Its copy of the checkout was made in the user's own directory, private to them (realm
     // @nick/craft, node #653), never the shared temp directory.
-    let scratch = home.join(".craft/scratch/mutants");
-    let mode = std::os::unix::fs::PermissionsExt::mode(
-        &std::fs::metadata(&scratch).unwrap().permissions(),
-    );
-    assert_eq!(mode & 0o777, 0o700, "{}", scratch.display());
+    for made in [".craft/scratch", ".craft/scratch/mutants"] {
+        let made = home.join(made);
+        let bits = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(&made).unwrap().permissions(),
+        );
+        assert_eq!(bits & 0o777, 0o700, "{}", made.display());
+    }
 }
 
 #[test]

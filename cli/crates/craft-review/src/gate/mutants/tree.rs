@@ -9,6 +9,11 @@
 //! git lists more than once (an unmerged path's stages, a tracked file a directory replaced) is
 //! copied once, the first time: no `--deduplicate`, which a git before 2.31 refuses.
 //!
+//! The copy is a git repository of its own ([`as_repo`]): a test that asks git for the checkout's
+//! files (`git ls-files`, `git rev-parse`) gets the copy's, uncommitted edits included, from one
+//! commit made with a fixed identity, no hook and no signature. Not a worktree, which would write
+//! into the checkout's own `.git`, nor a clone, which leaves the uncommitted edits out.
+//!
 //! What the copy does not carry: a dependency by a relative `path =` that leaves the checkout
 //! resolves from the copy's place, not the checkout's, and `--in-place` rewrites no such path, so
 //! a workspace that reaches above its checkout so does not build there.
@@ -176,6 +181,54 @@ pub(super) fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
         )));
     }
     Ok(file)
+}
+
+/// Makes the copy at `to` a git repository of its own whose one commit holds every file in it.
+///
+/// # Errors
+/// When git cannot make it, with git's last word.
+pub(super) fn as_repo(to: &Path) -> Result<(), String> {
+    let run = |args: &[&str]| {
+        let mut cmd = std::process::Command::new("git");
+        cmd.arg("-C").arg(to);
+        for c in [
+            "core.hooksPath=/dev/null",
+            "commit.gpgsign=false",
+            "user.name=craft",
+            "user.email=craft@localhost",
+            "init.defaultBranch=main",
+            "core.autocrlf=false",
+            "gc.auto=0",
+        ] {
+            cmd.args(["-c", c]);
+        }
+        cmd.args(args);
+        // The caller's own repository, set by a hook git runs, is never this one's.
+        for var in crate::sources::REPO_VARS {
+            cmd.env_remove(var);
+        }
+        crate::cancel::no_prompt_env(&mut cmd);
+        match cmd.output() {
+            Ok(o) if o.status.success() => Ok(()),
+            Ok(o) => Err(format!(
+                "git {}: {}",
+                args.first().unwrap_or(&""),
+                crate::plain::line(&String::from_utf8_lossy(&o.stderr))
+            )),
+            Err(e) => Err(format!("git could not run: {e}")),
+        }
+    };
+    run(&["init", "-q"])?;
+    // Forced: a file the checkout tracks though it matches an ignore rule is in the copy too.
+    run(&["add", "-A", "--force"])?;
+    run(&[
+        "commit",
+        "-q",
+        "--no-verify",
+        "--allow-empty",
+        "-m",
+        "craft: the checkout as the review read it",
+    ])
 }
 
 /// Refuses a `dest` whose directory resolves outside `root`, or that resolves to `src`.

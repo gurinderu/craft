@@ -79,6 +79,8 @@ fn launched(top: &Path, run: &Path) -> Mutants {
 
 /// Writes the request the launch would for `top` with `cargo`.
 fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> std::path::PathBuf {
+    // Private whatever the umask: the copies' way must be (realm @nick/craft, node #653).
+    std::fs::set_permissions(run, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let dir = run.join("mutants");
     std::fs::create_dir_all(&dir).unwrap();
     let req = worker::Request {
@@ -823,6 +825,11 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
         tempfile::tempdir().unwrap(),
     );
     let cargo = cargo(bin.path(), MISSED_BIG, 0, 2);
+    std::fs::set_permissions(
+        run.path(),
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
     let (log, nix) = (bin.path().join("nix.log"), bin.path().join("nix"));
     // A stand-in nix: logs its arguments and runs what follows `-c`.
     let script = format!(
@@ -856,6 +863,11 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     )
     .unwrap();
     assert!(req.inside && req.nix == s.nix);
+    assert_eq!(
+        req.scratch,
+        Some(run.path().join("scratch")),
+        "the worker is told the setup's place for its copy"
+    );
     worker::work(&run.path().join("mutants")).unwrap();
     let calls = std::fs::read_to_string(&log).unwrap();
     let develop = format!("develop --no-write-lock-file . -c {cargo} mutants");

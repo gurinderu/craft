@@ -173,48 +173,45 @@ pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> (Came, Option<Sc
     if let Err(message) = write_diff(req, &dir.join(DIFF)) {
         return broken(message);
     }
-    let placed = place(req.scratch.as_deref(), craft_store::read::home());
-    let (root, above) = match placed {
-        Ok(p) => p,
+    let scratch = match made(dir, req) {
+        Ok(s) => s,
         Err(message) => return broken(message),
     };
-    if let Err(e) = super::scratch::ready(&root, &above) {
-        return broken(format!("the copy's directory cannot be used: {e}"));
-    }
-    let left = super::scratch::sweep(&root);
-    if !left.is_empty()
-        && let Err(e) = std::fs::write(dir.join(NOTES), super::scratch::others_note(&root, &left))
-    {
-        return broken(format!(
-            "the note of the copies left could not be written: {e}"
-        ));
-    }
-    let scratch = match super::scratch::make(&root, |at| record(&dir.join(COPY), at)) {
-        Ok(s) => s,
-        Err(e) => {
-            return broken(format!(
-                "the copy's private directory could not be made, or its place recorded: {e}"
-            ));
-        }
-    };
     let tree = scratch.0.join(TREE);
-    let came = match super::tree::copy(&req.top, &tree) {
+    let copied = super::tree::copy(&req.top, &tree)
+        .map_err(|e| format!("the checkout could not be copied for them: {e}"))
+        .and_then(|()| {
+            super::tree::as_repo(&tree)
+                .map_err(|e| format!("the checkout's copy could not be made a git repository: {e}"))
+        });
+    let came = match copied {
         Ok(()) => mutate(dir, req, &tree, start),
-        Err(e) => Came::Broken {
-            message: format!("the checkout could not be copied for them: {e}"),
-        },
+        Err(message) => Came::Broken { message },
     };
     (came, Some(scratch))
 }
 
-/// Where the copy goes, and the directory below which its way is checked: the request's own
-/// place, or `.craft/scratch/mutants` under the user's `home`.
-pub(super) fn place(
-    scratch: Option<&Path>,
-    home: Option<PathBuf>,
-) -> Result<(PathBuf, PathBuf), String> {
+/// The copy's private directory, made once its way is checked, the copies a sweep left noted to
+/// [`NOTES`] and its path recorded to [`COPY`]; `Err` why it was not made.
+fn made(dir: &Path, req: &Request) -> Result<Scratch, String> {
+    let root = place(req.scratch.as_deref(), craft_store::read::home())?;
+    super::scratch::ready(&root)
+        .map_err(|e| format!("the copy's directory cannot be used: {e}"))?;
+    let notes = super::scratch::sweep(&root).notes(&root);
+    if !notes.is_empty() {
+        std::fs::write(dir.join(NOTES), notes.join("; "))
+            .map_err(|e| format!("the note of the copies left could not be written: {e}"))?;
+    }
+    super::scratch::make(&root, |at| record(&dir.join(COPY), at)).map_err(|e| {
+        format!("the copy's private directory could not be made, or its place recorded: {e}")
+    })
+}
+
+/// Where the copy goes: the request's own place, or `.craft/scratch/mutants` under the user's
+/// `home`.
+pub(super) fn place(scratch: Option<&Path>, home: Option<PathBuf>) -> Result<PathBuf, String> {
     match (scratch, home) {
-        (Some(root), _) => Ok((root.to_owned(), root.parent().unwrap_or(root).to_owned())),
+        (Some(root), _) => Ok(root.to_owned()),
         (None, Some(home)) => Ok(super::scratch::home_root(&home)),
         (None, None) => Err("no home directory to make the checkout's copy in".into()),
     }
