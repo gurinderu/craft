@@ -40,7 +40,6 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
-/// Runs the worker over `top`'s workspace `ws` with `cargo`, and joins it.
 /// The request for `top`'s workspace `ws` with `cargo`, its copy made under `run/scratch`.
 fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> worker::Request {
     std::fs::create_dir_all(run.join("mutants")).unwrap();
@@ -79,6 +78,7 @@ fn left(run: &Path) -> usize {
     std::fs::read_dir(run.join("scratch")).unwrap().count()
 }
 
+/// Runs the worker over `top`'s workspace `ws` with `cargo`, and joins it.
 fn run(top: &Path, run: &Path, cargo: &str) -> (Came, Vec<serde_json::Value>, String) {
     let dir = run.join("mutants");
     let req = request(top, run, cargo, 300);
@@ -187,7 +187,7 @@ fn the_budget_counts_from_before_the_copy() {
     let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
     let began = std::time::Instant::now();
     let start = began.checked_sub(Duration::from_secs(60)).unwrap();
-    let came = worker::run(&dir.path().join("mutants"), &req, start);
+    let (came, copy) = worker::run(&dir.path().join("mutants"), &req, start);
     assert!(
         matches!(came, Came::TimedOut { secs } if secs >= 60),
         "{came:?}"
@@ -196,7 +196,35 @@ fn the_budget_counts_from_before_the_copy() {
         began.elapsed() < Duration::from_secs(15),
         "the time spent before cargo-mutants started is no part of the budget's count"
     );
+    assert_eq!(
+        left(dir.path()),
+        1,
+        "the copy outlives the run, for its result to be written first"
+    );
+    drop(copy);
     assert_eq!(left(dir.path()), 0);
+}
+
+#[test]
+fn a_copy_no_later_worker_sweeps_is_named_in_the_report() {
+    let (top, dir, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let cargo = standin(bin.path());
+    super::scratch::NO_IDENTITY.with(|n| n.set(true));
+    let (came, _, line) = run(top.path(), dir.path(), &cargo);
+    super::scratch::NO_IDENTITY.with(|n| n.set(false));
+    assert_eq!(came, Came::Exited { code: Some(2) }, "{line}");
+    assert!(
+        line.contains("1 survived of 1 tested")
+            && line.contains("no later worker removes its copy of the checkout")
+            && line.contains("-unknown-"),
+        "{line}"
+    );
+    let (_, _, line) = run(top.path(), dir.path(), &cargo);
+    assert!(!line.contains("no later worker"), "{line}");
 }
 
 #[test]

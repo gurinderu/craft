@@ -26,6 +26,11 @@ pub(crate) fn join(m: &mut Mutants, wait: Duration) -> (Vec<Value>, Option<Strin
     }
     m.joined = true;
     let (found, line, short) = joined(m, wait);
+    let unswept = std::fs::read_to_string(Path::new(&m.dir).join(worker::UNSWEPT));
+    let line = match (line, unswept) {
+        (Some(l), Ok(note)) => Some(format!("{l}; {note}")),
+        (line, _) => line,
+    };
     if let (true, Some(line)) = (short, &line) {
         m.short.clone_from(line);
     }

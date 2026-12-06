@@ -104,7 +104,7 @@ fn notes(state: &Value) -> String {
 #[test]
 fn the_profiles_budget_reaches_the_worker_this_binary_runs() {
     let tmp = tempfile::tempdir().unwrap();
-    let (code, _home) = package(tmp.path(), "budget_secs = 77");
+    let (code, home) = package(tmp.path(), "budget_secs = 77");
     let (state, run) = started(tmp.path(), &code, &[]);
     assert_eq!(state["gate"]["mutants"]["dir"], json!(run.join("mutants")));
     assert_eq!(state["context"]["mutants"], json!(true));
@@ -120,6 +120,13 @@ fn the_profiles_budget_reaches_the_worker_this_binary_runs() {
     }
     let came: Value = serde_json::from_str(&std::fs::read_to_string(result).unwrap()).unwrap();
     assert_eq!(came["ran"], json!("broken"), "{came}");
+    // Its copy of the checkout was made in the user's own directory, private to them (realm
+    // @nick/craft, node #653), never the shared temp directory.
+    let scratch = home.join(".craft/scratch/mutants");
+    let mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(&scratch).unwrap().permissions(),
+    );
+    assert_eq!(mode & 0o777, 0o700, "{}", scratch.display());
 }
 
 #[test]

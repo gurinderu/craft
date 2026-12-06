@@ -4,7 +4,8 @@
 //! its group reaches every test it runs; the worker stops it past its budget, or once the join
 //! asks by writing `stop` — only the worker signals it, holding it as its child, so no process id
 //! is signalled after another took it. cargo-mutants runs in the worker's own copy of the checkout
-//! ([`super::tree`]), made in the OS temp directory and removed once it ends ([`super::scratch`]). What it came to it writes last, as `result.json`, beside
+//! ([`super::tree`]), made in a directory of the user's own and removed once its result is written
+//! ([`super::scratch`]). What it came to it writes last, as `result.json`, beside
 //! cargo-mutants' own `mutants.out/`; a request it cannot read is a result too.
 
 use std::fs::File;
@@ -15,6 +16,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::MutantsError;
+use super::scratch::Scratch;
 
 /// How often the running cargo-mutants is checked for having exited or being asked to stop.
 const POLL: Duration = Duration::from_millis(200);
@@ -74,6 +76,8 @@ pub(crate) const ERR: &str = "worker.err";
 pub(crate) const DIFF: &str = "change.diff";
 /// The checkout's copy, inside the worker's private directory ([`super::scratch`]).
 const TREE: &str = "tree";
+/// What the report says of a copy no later worker removes, when the worker made one.
+pub(crate) const UNSWEPT: &str = "unswept";
 /// What cargo-mutants 27.1.0 says on stderr, exiting 0 with no `mutants.out/`, when the diff
 /// holds no mutant: no mutant in its lines, no Rust source in it (a manifest-only change), or no
 /// line at all.
@@ -89,13 +93,19 @@ const NO_MUTANTS: [&str; 3] = [
 /// When the result cannot be written.
 pub fn work(dir: &Path) -> Result<(), MutantsError> {
     let start = Instant::now();
-    let came = match request(dir) {
+    let (came, copy) = match request(dir) {
         Ok(req) => run(dir, &req, start),
-        Err(e) => Came::Broken {
-            message: e.to_string(),
-        },
+        Err(e) => (
+            Came::Broken {
+                message: e.to_string(),
+            },
+            None,
+        ),
     };
-    write_result(dir, &came)
+    let written = write_result(dir, &came);
+    // The copy goes once the result is written: removing it takes no part of a stop's grace.
+    drop(copy);
+    written
 }
 
 fn request(dir: &Path) -> Result<Request, MutantsError> {
@@ -125,30 +135,41 @@ fn write_result(dir: &Path, came: &Came) -> Result<(), MutantsError> {
 }
 
 /// Runs cargo-mutants in a copy of the checkout ([`super::tree`]; realm @nick/craft, node #653),
-/// its budget counted from `start`, before the copy, and removes the copy once it ends — as it
-/// unwinds too ([`super::scratch`]).
-pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> Came {
-    let diff = dir.join(DIFF);
-    if let Err(message) = write_diff(req, &diff) {
-        return Came::Broken { message };
+/// its budget counted from `start`, before the copy; what it came to, and the copy, which is
+/// removed when it is dropped — as it unwinds too ([`super::scratch`]).
+pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> (Came, Option<Scratch>) {
+    let broken = |message: String| (Came::Broken { message }, None);
+    // A note an earlier worker in this directory left.
+    drop(std::fs::remove_file(dir.join(UNSWEPT)));
+    if let Err(message) = write_diff(req, &dir.join(DIFF)) {
+        return broken(message);
     }
-    let root = req.scratch.clone().unwrap_or_else(std::env::temp_dir);
+    let Some(root) = req.scratch.clone().or_else(super::scratch::root) else {
+        return broken("no home directory to make the checkout's copy in".into());
+    };
     super::scratch::sweep(&root);
     let scratch = match super::scratch::make(&root) {
         Ok(s) => s,
         Err(e) => {
-            return Came::Broken {
-                message: format!("the copy's private directory could not be made: {e}"),
-            };
+            return broken(format!(
+                "the copy's private directory could not be made: {e}"
+            ));
         }
     };
+    if scratch.unswept() {
+        drop(std::fs::write(
+            dir.join(UNSWEPT),
+            super::scratch::unswept_note(&scratch.0),
+        ));
+    }
     let tree = scratch.0.join(TREE);
-    match super::tree::copy(&req.top, &tree) {
+    let came = match super::tree::copy(&req.top, &tree) {
         Ok(()) => mutate(dir, req, &tree, start),
         Err(e) => Came::Broken {
             message: format!("the checkout could not be copied for them: {e}"),
         },
-    }
+    };
+    (came, Some(scratch))
 }
 
 #[cfg(test)]

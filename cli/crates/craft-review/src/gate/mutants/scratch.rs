@@ -1,17 +1,20 @@
 //! Where the checkout's copy is made, and how one a killed worker left is removed (realm
-//! @nick/craft, node #653): in the OS temp directory, where cargo-mutants makes its own copies,
-//! each named for the worker that made it — its process id and the store's identity of that
+//! @nick/craft, node #653): under `~/.craft/scratch/mutants`, a directory of the user's own,
+//! each copy named for the worker that made it — its process id and the store's identity of that
 //! process (`craft_store::process_identity`), which a reused process id does not share. A worker
 //! that panics removes its copy as it unwinds ([`Scratch`]); one killed outright (SIGKILL, the OOM
 //! killer) cannot, so each worker first removes every copy whose maker is gone. A copy that names
 //! no identity — the host could not tell it — is never removed by another: no one can tell its
-//! maker is gone.
+//! maker is gone, so the report names it ([`unswept_note`]) for its user to remove.
 //!
-//! The temp directory is shared by every local user, and the copy holds what the checkout holds —
-//! an untracked file nobody ignored, a `.env` among them. So each copy's directory is made with
-//! mode 0700 in the one `mkdir` that makes it, whatever the umask, and nothing in it is reachable
-//! by another user; a name where anything already stands is never taken over, nor removed: the
-//! next name is tried.
+//! Not the OS temp directory: cargo reads every `.cargo/config.toml` from the directory it runs in
+//! up to the root, and any local user can plant `/tmp/.cargo/config.toml` (a `rustc-wrapper` runs
+//! as the reviewer); any local user can also take every name a worker would try there, and a worker
+//! in another process namespace sharing it would read a live copy's maker as gone. Above the
+//! user's home, only root writes. The copy holds what the checkout holds — an untracked file nobody
+//! ignored, a `.env` among them — so its directories are made with mode 0700 by the `mkdir` that
+//! makes each: the umask can only take bits away from that, never give another user any. A name
+//! where anything already stands is never taken over, nor removed: the next name is tried.
 
 use std::io::{Error, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -32,12 +35,56 @@ impl Drop for Scratch {
     }
 }
 
-/// A new copy's directory under `root`, named for this process and made private to its user.
+impl Scratch {
+    /// Whether no later worker's [`sweep`] removes this copy: its name gives no identity.
+    pub(super) fn unswept(&self) -> bool {
+        self.0
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(maker)
+            .is_none()
+    }
+}
+
+/// Where the copies are made: `.craft/scratch/mutants` under the user's home, none without one.
+pub(super) fn root() -> Option<PathBuf> {
+    craft_store::read::home().map(|h| root_in(&h))
+}
+
+fn root_in(home: &Path) -> PathBuf {
+    home.join(".craft").join("scratch").join("mutants")
+}
+
+/// What the report says of a copy no later worker removes.
+pub(super) fn unswept_note(copy: &Path) -> String {
+    format!(
+        "the worker could not read its own process identity, so no later worker removes its copy of the checkout ({}) if it was killed: if it is still there, remove it by hand",
+        copy.display()
+    )
+}
+
+/// A new copy's directory under `root`, named for this process and made private to its user;
+/// `root` made first where it is missing, each directory of it made private.
 ///
 /// # Errors
-/// When no name is free after [`TRIES`], or the directory cannot be made.
+/// When `root` cannot be made, no name is free after [`TRIES`], or the directory cannot be made.
 pub(super) fn make(root: &Path) -> std::io::Result<Scratch> {
+    private_root(root).map_err(|e| Error::new(e.kind(), format!("{}: {e}", root.display())))?;
     make_named(std::iter::repeat_with(|| path(root)).take(TRIES))
+}
+
+#[cfg(unix)]
+fn private_root(root: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)
+}
+
+#[cfg(not(unix))]
+fn private_root(root: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(root)
 }
 
 /// The first of `names` made anew, private to this user; one where anything stands — a stale
@@ -74,12 +121,18 @@ fn private_dir(at: &Path) -> std::io::Result<()> {
 pub(super) fn path(root: &Path) -> PathBuf {
     static MADE: AtomicU64 = AtomicU64::new(0);
     let pid = std::process::id();
-    let who = craft_store::process_identity::query(pid)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "unknown".into());
+    let who = craft_store::process_identity::query(pid).ok().flatten();
+    #[cfg(test)]
+    let who = who.filter(|_| !NO_IDENTITY.with(std::cell::Cell::get));
+    let who = who.unwrap_or_else(|| "unknown".into());
     let n = MADE.fetch_add(1, Ordering::Relaxed);
     root.join(format!("{PREFIX}{pid}-{who}-{n}"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Makes this thread's copies name no identity, as a host that cannot tell one does.
+    pub(super) static NO_IDENTITY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Removes every copy under `root` whose maker is gone: no process has its id, or another

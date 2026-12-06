@@ -4,7 +4,7 @@
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 
-use super::{Scratch, make, make_named, path, sweep};
+use super::{Scratch, make, make_named, path, root_in, sweep, unswept_note};
 
 /// The identity of a process that ran and is gone, and its id.
 fn gone_maker() -> (u32, String) {
@@ -84,9 +84,11 @@ fn mode(p: &std::path::Path) -> u32 {
 #[test]
 fn the_copy_s_directory_is_private_to_its_user_whatever_the_umask() {
     use nix::sys::stat::{Mode, umask};
-    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let root = root_in(home.path());
+    assert_eq!(root, home.path().join(".craft/scratch/mutants"));
     let was = umask(Mode::empty());
-    let made = make(root.path());
+    let made = make(&root);
     umask(was);
     let made = made.unwrap();
     assert_eq!(
@@ -94,6 +96,9 @@ fn the_copy_s_directory_is_private_to_its_user_whatever_the_umask() {
         0o700,
         "no other user may list or read the copy"
     );
+    for d in [".craft", ".craft/scratch", ".craft/scratch/mutants"] {
+        assert_eq!(mode(&home.path().join(d)), 0o700, "{d}");
+    }
     let name = made.0.file_name().unwrap().to_str().unwrap().to_owned();
     assert!(name.starts_with("craft-mutants-"), "{name}");
 }
@@ -125,10 +130,55 @@ fn a_name_where_anything_stands_is_never_taken_over_nor_removed() {
         open.join("theirs").exists(),
         "a refused name is left as it is"
     );
-    let err = make(&r.join("missing")).err().unwrap();
+    let err = make_named([r.join("missing/x")].into_iter()).err().unwrap();
     assert_eq!(
         err.kind(),
         std::io::ErrorKind::NotFound,
         "only a taken name is passed over: {err}"
     );
+}
+
+#[test]
+fn the_sweep_removes_a_planted_link_and_never_what_it_points_at() {
+    let (root, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (r, e) = (root.path(), elsewhere.path());
+    let (pid, who) = gone_maker();
+    std::fs::create_dir(e.join("dir")).unwrap();
+    std::fs::write(e.join("dir/kept"), "precious").unwrap();
+    std::fs::write(e.join("file"), "precious").unwrap();
+    let (to_dir, to_file) = (
+        r.join(format!("craft-mutants-{pid}-{who}-0")),
+        r.join(format!("craft-mutants-{pid}-{who}-1")),
+    );
+    symlink(e.join("dir"), &to_dir).unwrap();
+    symlink(e.join("file"), &to_file).unwrap();
+    sweep(r);
+    assert!(
+        std::fs::symlink_metadata(&to_dir).is_err(),
+        "the link is removed"
+    );
+    assert!(
+        std::fs::symlink_metadata(&to_file).is_err(),
+        "the link is removed"
+    );
+    assert_eq!(read(&e.join("dir/kept")).as_deref(), Some("precious"));
+    assert_eq!(read(&e.join("file")).as_deref(), Some("precious"));
+}
+
+#[test]
+fn a_copy_named_for_no_identity_is_one_no_sweep_removes_and_is_said_so() {
+    let root = tempfile::tempdir().unwrap();
+    let known = make(root.path()).unwrap();
+    assert!(!known.unswept());
+    super::NO_IDENTITY.with(|n| n.set(true));
+    let unknown = make(root.path());
+    super::NO_IDENTITY.with(|n| n.set(false));
+    let unknown = unknown.unwrap();
+    assert!(unknown.unswept(), "{}", unknown.0.display());
+    let note = unswept_note(&unknown.0);
+    assert!(note.contains(&unknown.0.display().to_string()), "{note}");
+}
+
+fn read(p: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(p).ok()
 }
