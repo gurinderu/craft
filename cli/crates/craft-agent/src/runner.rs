@@ -1,19 +1,41 @@
-//! Many agents under a concurrency cap, each one's start and end reported on a channel.
+//! Many agents under a concurrency cap, each one's start and end reported on a channel, paced per
+//! model against a provider's request-rate refusals ([`crate::pace`]; realm @nick/craft, node #889).
 
+use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::Duration;
 
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
+use crate::pace::{FREE_ASKS_AGAIN, Pace, Paced, Refusal};
 use crate::{AgentBackend, AgentError, AgentReply, AgentRequest};
 
 /// What happened to the request at `index` of the batch.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RunEvent {
-    Started { index: usize },
-    Finished { index: usize, reply: AgentReply },
-    Failed { index: usize, error: String },
+    Started {
+        index: usize,
+    },
+    Finished {
+        index: usize,
+        reply: AgentReply,
+    },
+    Failed {
+        index: usize,
+        error: String,
+    },
+    /// The runs of `model` (`None`: the host's own) the batch keeps in flight moved from `from` to
+    /// `to` — or stayed at one — `wait` before its next start after a refusal (`said`).
+    Paced {
+        model: Option<String>,
+        from: usize,
+        to: usize,
+        wait: Option<Duration>,
+        said: Option<String>,
+    },
 }
 
 /// How a batch ended: every run done, or stopped with the runs that had finished by then.
@@ -73,55 +95,289 @@ where
     B: AgentBackend + 'static,
     S: Future<Output = ()>,
 {
-    let permits = Arc::new(Semaphore::new(concurrency.get()));
-    let mut tasks = JoinSet::new();
-    let count = requests.len();
-    for (index, request) in requests.into_iter().enumerate() {
-        let (backend, permits, events) =
-            (Arc::clone(&backend), Arc::clone(&permits), events.clone());
-        tasks.spawn(async move {
-            // The semaphore is never closed, so acquiring cannot fail; a closed one would only
-            // lift the cap.
-            let _permit = permits.acquire_owned().await.ok();
-            // A gone receiver means nobody watches; the run goes on.
-            let _unwatched = events.send(RunEvent::Started { index });
-            let outcome = backend.run(&request).await;
-            let event = match &outcome {
-                Ok(reply) => RunEvent::Finished {
-                    index,
-                    reply: reply.clone(),
-                },
-                Err(e) => RunEvent::Failed {
-                    index,
-                    error: e.to_string(),
-                },
-            };
-            let _unwatched = events.send(event);
-            (index, outcome)
-        });
-    }
-    drop(events);
-    let mut slots: Vec<Option<Result<AgentReply, AgentError>>> = (0..count).map(|_| None).collect();
+    let mut pace = Pace::new(concurrency);
+    run_paced(backend, requests, &mut pace, &|_| None, events, stop).await
+}
+
+/// [`run_until`] under `pace`: at most its ceiling in flight, and of each model at most its lane's
+/// width.
+///
+/// A request's model is its own, `""` for the backend's. This call is one batch of the pace's rule
+/// (`crate::pace`): an outcome `refused` reads as a provider's refusal for its request rate holds
+/// its lane; within the request's free asks in this batch it is no outcome and the request is asked
+/// again first, no attempt spent; past them the refusal is its outcome, a failure as any other.
+/// The counts toward giving up start afresh here ([`Pace::begin_batch`]). Once the pace gives up,
+/// that request's outcome is [`AgentError::RateRefused`] and no other starts (each one not started
+/// [`AgentError::NotStarted`]). A run in flight is never cut when its
+/// lane narrows. An accepted request widens it in time ([`Pace::accepted`]); each move is a
+/// [`RunEvent::Paced`].
+///
+/// # Panics
+/// Re-raises a panic from a backend's run.
+pub async fn run_paced<B, S>(
+    backend: Arc<B>,
+    requests: Vec<AgentRequest>,
+    pace: &mut Pace,
+    refused: &dyn Fn(&Result<AgentReply, AgentError>) -> Option<Refusal>,
+    events: mpsc::UnboundedSender<RunEvent>,
+    stop: S,
+) -> Batch
+where
+    B: AgentBackend + 'static,
+    S: Future<Output = ()>,
+{
+    pace.begin_batch();
+    let mut s = Sched::new(backend, requests, pace, events);
     let mut stop = std::pin::pin!(stop);
     loop {
+        // One reading of the clock for the pass: a hold that ends between the starts and the
+        // wake would otherwise start nothing and set no wake, and the batch would never move.
+        let now = s.pace.now();
+        if !s.halted {
+            s.fill(now);
+        }
+        if s.tasks.is_empty() && (s.halted || s.queue.is_empty()) {
+            return Batch::Complete(s.finish());
+        }
+        let wake = s.wake(now);
         tokio::select! {
             biased;
-            joined = tasks.join_next() => match joined {
-                Some(Ok((index, outcome))) => {
-                    if let Some(slot) = slots.get_mut(index) {
-                        *slot = Some(outcome);
-                    }
-                }
+            joined = s.tasks.join_next(), if !s.tasks.is_empty() => match joined {
+                Some(Ok((index, epoch, outcome))) => s.settle(refused, (index, epoch), outcome),
                 Some(Err(e)) => std::panic::resume_unwind(e.into_panic()),
-                None => return Batch::Complete(slots.into_iter().flatten().collect()),
+                None => {}
             },
             () = &mut stop => {
-                tasks.shutdown().await;
-                return Batch::Stopped(slots);
+                s.tasks.shutdown().await;
+                return Batch::Stopped(s.slots);
             }
+            () = tokio::time::sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => {}
         }
     }
 }
+
+type Ran = (usize, u64, Result<AgentReply, AgentError>);
+
+/// A batch in flight: what waits, what runs, what came of each.
+struct Sched<'p, B> {
+    backend: Arc<B>,
+    requests: Vec<Arc<AgentRequest>>,
+    /// Each request's model, as its lane is named.
+    models: Vec<String>,
+    /// The requests not yet started, or asked again, in the order they start.
+    queue: VecDeque<usize>,
+    /// The runs in flight, by model and in all.
+    flying: HashMap<String, usize>,
+    total: usize,
+    tasks: JoinSet<Ran>,
+    slots: Vec<Option<Result<AgentReply, AgentError>>>,
+    pace: &'p mut Pace,
+    events: mpsc::UnboundedSender<RunEvent>,
+    /// The pace gave up: nothing more starts.
+    halted: bool,
+    /// How many free asks each request used in this batch, by its index.
+    free_asks: Vec<u32>,
+}
+
+impl<'p, B: AgentBackend + 'static> Sched<'p, B> {
+    fn new(
+        backend: Arc<B>,
+        requests: Vec<AgentRequest>,
+        pace: &'p mut Pace,
+        events: mpsc::UnboundedSender<RunEvent>,
+    ) -> Self {
+        let models = requests
+            .iter()
+            .map(|r| r.model.clone().unwrap_or_default())
+            .collect();
+        let count = requests.len();
+        Self {
+            backend,
+            requests: requests.into_iter().map(Arc::new).collect(),
+            models,
+            queue: (0..count).collect(),
+            flying: HashMap::new(),
+            total: 0,
+            tasks: JoinSet::new(),
+            slots: (0..count).map(|_| None).collect(),
+            pace,
+            events,
+            halted: false,
+            free_asks: vec![0; count],
+        }
+    }
+
+    fn model(&self, index: usize) -> &str {
+        self.models.get(index).map_or("", String::as_str)
+    }
+
+    fn in_flight(&self, model: &str) -> usize {
+        self.flying.get(model).copied().unwrap_or(0)
+    }
+
+    /// Starts each waiting request, in order, that its lane and the ceiling have room for now.
+    fn fill(&mut self, now: Instant) {
+        let mut kept = VecDeque::with_capacity(self.queue.len());
+        while let Some(index) = self.queue.pop_front() {
+            let model = self.model(index);
+            let room = self.total < self.pace.ceiling().get()
+                && self.in_flight(model) < self.pace.width(model)
+                && self.pace.held_until(model, now).is_none();
+            if room {
+                self.launch(index);
+            } else {
+                kept.push_back(index);
+            }
+        }
+        self.queue = kept;
+    }
+
+    fn launch(&mut self, index: usize) {
+        let model = self.model(index).to_owned();
+        let epoch = self.pace.epoch(&model);
+        *self.flying.entry(model).or_default() += 1;
+        self.total += 1;
+        let Some(request) = self.requests.get(index).map(Arc::clone) else {
+            return;
+        };
+        let (backend, events) = (Arc::clone(&self.backend), self.events.clone());
+        self.tasks.spawn(async move {
+            // A gone receiver means nobody watches; the run goes on.
+            let _unwatched = events.send(RunEvent::Started { index });
+            (index, epoch, backend.run(&request).await)
+        });
+    }
+
+    /// When the first lane holding a waiting request may start again, as of `now` — the moment
+    /// [`Self::fill`] started what it could — while nothing else would wake the batch sooner than
+    /// a run's end.
+    fn wake(&self, now: Instant) -> Option<Instant> {
+        if self.halted {
+            return None;
+        }
+        self.queue
+            .iter()
+            .filter_map(|i| self.pace.held_until(self.model(*i), now))
+            .min()
+    }
+
+    /// One run's end: asked again on a rate refusal, else its outcome kept and said.
+    fn settle(
+        &mut self,
+        refused: &dyn Fn(&Result<AgentReply, AgentError>) -> Option<Refusal>,
+        (index, epoch): (usize, u64),
+        outcome: Result<AgentReply, AgentError>,
+    ) {
+        let model = self.model(index).to_owned();
+        let in_flight = self.in_flight(&model);
+        if let Some(n) = self.flying.get_mut(&model) {
+            *n = n.saturating_sub(1);
+        }
+        self.total = self.total.saturating_sub(1);
+        let started = !matches!(outcome, Err(AgentError::NotStarted));
+        if let Some(refusal) = refused(&outcome).filter(|_| started) {
+            self.again(&model, (index, epoch, in_flight), refusal, outcome);
+            return;
+        }
+        // Only an answer is a request the provider took: a failure neither widens the lane nor
+        // ends its refusals in a row.
+        if outcome.is_ok()
+            && let Some((from, to)) = self.pace.accepted(&model)
+        {
+            self.paced(&model, (from, to), None, None);
+        }
+        self.kept(index, outcome);
+    }
+
+    /// A refused run, by the pace's rule (`crate::pace`): within its request's free asks in this
+    /// batch, the lane slows ([`Pace::refused`]) and it is asked again first, a refusal at the
+    /// lane's current rate using a free ask; past them, the lane is held ([`Pace::held`]) and the
+    /// refusal kept as the run's failure, an attempt spent. Once the pace gives up, the batch's
+    /// stop.
+    fn again(
+        &mut self,
+        model: &str,
+        (index, epoch, in_flight): (usize, u64, usize),
+        r: Refusal,
+        outcome: Result<AgentReply, AgentError>,
+    ) {
+        let now = self.pace.now();
+        let width = self.pace.width(model);
+        if self.free_asks_used(index) >= FREE_ASKS_AGAIN {
+            let wait = self.pace.held(model, &r, now);
+            self.kept(index, outcome);
+            self.paced(model, (width, width), Some(wait), Some(r.said));
+            return;
+        }
+        let paced = self.pace.refused(model, epoch, in_flight, &r, now);
+        if paced == Paced::GaveUp {
+            self.halted = true;
+            self.kept(index, Err(AgentError::RateRefused(r.said)));
+            return;
+        }
+        let _unwatched = self.events.send(RunEvent::Failed {
+            index,
+            error: format!("refused for its request rate, asked again: {}", r.said),
+        });
+        if let Paced::Slowed { from, to, wait } = paced {
+            if let Some(used) = self.free_asks.get_mut(index) {
+                *used += 1;
+            }
+            self.paced(model, (from, to), Some(wait), Some(r.said));
+        }
+        self.queue.push_front(index);
+    }
+
+    /// How many free asks the request at `index` used in this batch.
+    fn free_asks_used(&self, index: usize) -> u32 {
+        self.free_asks.get(index).copied().unwrap_or(0)
+    }
+
+    fn paced(
+        &self,
+        model: &str,
+        (from, to): (usize, usize),
+        wait: Option<Duration>,
+        said: Option<String>,
+    ) {
+        let _unwatched = self.events.send(RunEvent::Paced {
+            model: (!model.is_empty()).then(|| model.to_owned()),
+            from,
+            to,
+            wait,
+            said,
+        });
+    }
+
+    fn kept(&mut self, index: usize, outcome: Result<AgentReply, AgentError>) {
+        let event = match &outcome {
+            Ok(reply) => RunEvent::Finished {
+                index,
+                reply: reply.clone(),
+            },
+            Err(e) => RunEvent::Failed {
+                index,
+                error: e.to_string(),
+            },
+        };
+        let _unwatched = self.events.send(event);
+        if let Some(slot) = self.slots.get_mut(index) {
+            *slot = Some(outcome);
+        }
+    }
+
+    /// Every outcome in request order, one never started [`AgentError::NotStarted`].
+    fn finish(self) -> Vec<Result<AgentReply, AgentError>> {
+        self.slots
+            .into_iter()
+            .map(|s| s.unwrap_or(Err(AgentError::NotStarted)))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+#[path = "runner_paced_tests.rs"]
+mod paced_tests;
 
 #[cfg(test)]
 mod tests {
@@ -211,6 +467,7 @@ mod tests {
             match event {
                 RunEvent::Started { .. } => started += 1,
                 RunEvent::Finished { .. } | RunEvent::Failed { .. } => ended += 1,
+                RunEvent::Paced { .. } => panic!("an unpaced batch moved its pace"),
             }
         }
         assert_eq!((started, ended), (labels.len(), labels.len()));

@@ -10,6 +10,8 @@
 //! and `output` beside it (opencode 2.4.3, observed). The reply is the text of the last step:
 //! earlier steps are the agent's work before it, not its answer.
 
+use std::time::Duration;
+
 use serde_json::Value;
 
 use crate::Usage;
@@ -75,20 +77,67 @@ fn spent(s: &mut Stream, part: &Value) {
     s.cost_usd += part.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
 }
 
+/// How an error event's words say the provider's own status was a 429 ([`error_of`]): the mark a
+/// refusal for the request rate is read by, whatever the words say.
+pub const STATUS_429: &str = "status 429";
+
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
-/// printed.
+/// printed. After them, in brackets, what the event carries apart from its words and a refusal for
+/// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
+/// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
+/// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
+/// and never the words' own number; and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
     let error = event.get("error").unwrap_or(&Value::Null);
     let data = error.get("data").unwrap_or(&Value::Null);
-    [
+    let words = [
         str_at(error, "message"),
         str_at(data, "message"),
         str_at(error, "type"),
     ]
     .into_iter()
     .find(|s| !s.is_empty())
-    .map_or_else(|| event.to_string(), str::to_owned)
+    .map_or_else(|| event.to_string(), str::to_owned);
+    let status = error
+        .get("status")
+        .and_then(Value::as_u64)
+        .or_else(|| data.get("statusCode").and_then(Value::as_u64));
+    let mut more = Vec::new();
+    if status == Some(429) {
+        more.push(STATUS_429.to_owned());
+    }
+    more.extend(wait_of(error, data));
+    if more.is_empty() {
+        words
+    } else {
+        format!("{words} ({})", more.join("; "))
+    }
+}
+
+/// The wait the provider asked for, as a refusal's hint is read: opencode 2.4.3's
+/// `error.retryAfterMs` (`retry-after-ms: <n>`, a fraction rounded up to a whole millisecond) —
+/// first, before any header, unless it is negative or past any wait a run could hold —, else a 1.x provider's `retry-after-ms` or
+/// `retry-after` response header, in whole milliseconds or seconds — a date is passed over.
+fn wait_of(error: &Value, data: &Value) -> Option<String> {
+    if let Some(ms) = error
+        .get("retryAfterMs")
+        .and_then(Value::as_f64)
+        .filter(|ms| *ms >= 0.0 && Duration::try_from_secs_f64(ms / 1000.0).is_ok())
+    {
+        return Some(format!("retry-after-ms: {}", ms.ceil()));
+    }
+    let headers = data.get("responseHeaders").and_then(Value::as_object)?;
+    let header = |name: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .and_then(|(_, v)| v.as_str())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+    };
+    header("retry-after-ms")
+        .map(|ms| format!("retry-after-ms: {ms}"))
+        .or_else(|| header("retry-after").map(|s| format!("retry-after: {s}")))
 }
 
 /// Whether a `tool_use` event's tool use went through (`status` `completed`).
@@ -244,6 +293,68 @@ not json
                 "a permission for /y",
                 "external_directory for **/*.rs",
                 "webfetch for webfetch"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_429_status_and_a_wait_are_said_after_the_words_whatever_they_say() {
+        let out = r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Rate limit reached for requests","status":429,"retryAfterMs":30000}}
+{"type":"error","error":{"name":"APIError","data":{"message":"Provider returned error","statusCode":429}}}
+{"type":"error","error":{"message":"429 Too Many Requests","status":429}}
+{"type":"error","error":{"message":"Bad gateway","status":502}}
+{"type":"error","error":{"message":"overloaded","status":"429"}}
+{"type":"error","error":{"message":"refused (request 14290)","status":null,"data":{"statusCode":429}}}
+{"type":"error","error":{"name":"APIError","data":{"message":"slow down","statusCode":429,"responseHeaders":{"Retry-After":"12","content-type":"application/json"}}}}
+{"type":"error","error":{"name":"APIError","data":{"message":"slow down","responseHeaders":{"retry-after-ms":"1500","retry-after":"2"}}}}
+{"type":"error","error":{"name":"APIError","data":{"message":"later","responseHeaders":{"retry-after":"Wed, 21 Oct 2026 07:28:00 GMT"}}}}
+{"type":"error","error":{"message":"slow","status":429,"retryAfterMs":1500.2,"data":{"responseHeaders":{"retry-after-ms":"9000","retry-after":"9"}}}}
+{"type":"error","error":{"message":"slow","retryAfterMs":-5}}
+{"type":"error","error":{"message":"took 1.429 s","status":429}}
+{"type":"error","error":{"message":"used 22,429 tokens","status":429}}
+{"type":"error","error":{"message":"HTTP 429.","status":429}}
+{"type":"error","error":{"message":"took 1.429 s"}}
+{"type":"error","error":{"message":"(429)","status":429}}
+{"type":"error","error":{"message":"HTTP/1.1 429","status":429}}
+{"type":"error","error":{"message":"429","status":429}}
+{"type":"error","error":{"message":"upstream returned 429","status":429}}
+{"type":"error","error":{"message":"got 429 from upstream","status":429}}
+{"type":"error","error":{"message":"slow","status":429,"retryAfterMs":1e300,"data":{"responseHeaders":{"retry-after":"7"}}}}
+{"type":"error","error":{"message":"slow","retryAfterMs":-5,"data":{"responseHeaders":{"retry-after":"3"}}}}
+{"type":"error","error":{"message":"slow","retryAfterMs":1e17,"data":{"responseHeaders":{"retry-after":"3"}}}}"#;
+        assert_eq!(
+            read(out).errors,
+            [
+                // opencode 2.4.3's refusal, as it printed it against a stand-in provider.
+                "Rate limit reached for requests (status 429; retry-after-ms: 30000)",
+                "Provider returned error (status 429)",
+                // The host's own 429 is marked whatever the words say of it.
+                "429 Too Many Requests (status 429)",
+                "Bad gateway",
+                "overloaded",
+                // A null status leaves the data's to say it.
+                "refused (request 14290) (status 429)",
+                "slow down (status 429; retry-after: 12)",
+                "slow down (retry-after-ms: 1500)",
+                "later",
+                // The event's own wait wins over the headers', rounded up to a millisecond.
+                "slow (status 429; retry-after-ms: 1501)",
+                "slow",
+                "took 1.429 s (status 429)",
+                "used 22,429 tokens (status 429)",
+                "HTTP 429. (status 429)",
+                // No host status: the words alone, a number with 429 in it marking nothing.
+                "took 1.429 s",
+                "(429) (status 429)",
+                "HTTP/1.1 429 (status 429)",
+                "429 (status 429)",
+                "upstream returned 429 (status 429)",
+                "got 429 from upstream (status 429)",
+                // A wait no run could hold, or a negative one, leaves the headers to say it.
+                "slow (status 429; retry-after: 7)",
+                "slow (retry-after: 3)",
+                // A long wait still within reach is the event's own; the pace caps it.
+                "slow (retry-after-ms: 100000000000000000)",
             ]
         );
     }

@@ -30,8 +30,10 @@ mod models;
 mod monitor;
 mod opencode;
 mod outcome;
+mod paced;
 mod prepare;
 mod protocol;
+mod rate;
 mod refiled;
 mod report;
 mod rerun;
@@ -298,6 +300,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
             repo: &repo,
             concurrency,
             deadline: None,
+            backoff: None,
             log: &log,
             emit: &emit,
             stop: stop.clone(),

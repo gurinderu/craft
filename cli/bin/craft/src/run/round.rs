@@ -4,6 +4,14 @@
 //! binary fails at once; one that failed or gave no answer is left unanswered, for the binary to
 //! hand out again. Once a task ran into the account's usage limit, or found the host not logged in,
 //! no other is started: the limit goes to the submit (`--limit`), a missing login stops the run.
+//! A task the provider refused for its request rate goes by the pace's rule (`craft_agent::pace`):
+//! every refusal holds its model's lane; within the task's free asks in the round it is asked
+//! again, no attempt spent — and at one task at a time, a refusal within free asks that is not one
+//! already in flight when the model last slowed counts toward giving up; past them it only holds
+//! the lane and fails as any task. Giving up stops the run as the usage limit does: a task refused
+//! for itself never does; three or more of one model refused for everything in a round do, tasks
+//! of different models counted apart; two of one model do only if the holds they waited reach ten
+//! minutes (realm @nick/craft, node #889).
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
@@ -12,7 +20,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use craft_agent::runner::{Batch, run_until};
+use craft_agent::pace::Pace;
+use craft_agent::runner::{Batch, run_paced};
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
 
 use super::deadline::deadline_of;
@@ -32,6 +41,9 @@ pub(crate) struct RoundCtx<'a> {
     pub(crate) concurrency: NonZeroUsize,
     /// Every task's deadline, in place of its kind's (tests).
     pub(crate) deadline: Option<Duration>,
+    /// The pace's first backoff wait, in place of its own (tests; a debug build's integration
+    /// tests set it by `CRAFT_PACE_BACKOFF_MS`, `paced::backoff_set`).
+    pub(crate) backoff: Option<Duration>,
     pub(crate) log: &'a dyn Fn(&str),
     /// Where each event of the round goes (`--events json`).
     pub(crate) emit: &'a dyn Fn(Event),
@@ -91,12 +103,12 @@ impl<B: AgentBackend> AgentBackend for Gated<B> {
     }
 }
 
-/// Runs `tasks` through `backend`, their answers written to their answer files.
+/// Runs `tasks` through `backend` under `pace`, their answers written to their answer files.
 pub(crate) async fn run_round<B: AgentBackend + 'static>(
     backend: B,
-    tasks: &[Task],
-    round: usize,
+    (tasks, round): (&[Task], usize),
     ctx: &RoundCtx<'_>,
+    pace: &mut Pace,
 ) -> RoundResult {
     let prepared = prepare(tasks, ctx);
     let notes = prepared.notes(round, ctx.host.name());
@@ -130,9 +142,11 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
             std::future::pending::<()>().await;
         }
     };
+    let host = ctx.host;
+    let refused = |o: &Result<AgentReply, AgentError>| super::rate::refusal_of(host, o);
     let (batch, ()) = tokio::join!(
-        run_until(gated, requests, ctx.concurrency, events, stopped),
-        watch(heard, &named, ctx.emit)
+        run_paced(gated, requests, pace, &refused, events, stopped),
+        watch(heard, &named, ctx.emit, ctx.log)
     );
     let replies: Vec<_> = match batch {
         Batch::Complete(replies) => replies,

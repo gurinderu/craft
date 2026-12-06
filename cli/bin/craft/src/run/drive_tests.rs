@@ -4,9 +4,11 @@
 //! usage limit, MAX-RATE-TEXT says a sustained rate limit's words on stderr and MAX-RATE the host's
 //! error event for it on stdout (realm @nick/craft, node #715), NOLOGIN says no account is logged
 //! in, BLOCKED (Codex, opencode) answers that it could not look, PROSE (opencode) answers in prose
-//! alone, DENIED (opencode) has its reads refused and answers nothing — and otherwise answer. With a
-//! `deaf` file in the log the script ignores SIGTERM from its first line and says so with
-//! `deaf-ready`, once its `call-` file is written.
+//! alone, DENIED (opencode) has its reads refused and answers nothing, RATE refuses for the request
+//! rate while as many RATE tasks as the `cap` file in the log says are answering (counted under a
+//! lock, so exactly) and RATE-ALWAYS always, each try of either a line in `tries` (realm @nick/craft,
+//! node #889) — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from
+//! its first line and says so with `deaf-ready`, once its `call-` file is written.
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
@@ -41,7 +43,8 @@ static SETTLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 struct Spec(&'static str, &'static str, Option<&'static str>);
 
 /// The stand-in binary: one step of tasks; each submit hands out again (twice at most) each task
-/// with no answer that was not abandoned, then finishes with one finding and `verdict`.
+/// with no answer that was not abandoned — none once a submit carries a limit — then finishes with
+/// one finding and `verdict`.
 struct Fake {
     run: PathBuf,
     tasks: Vec<Spec>,
@@ -155,7 +158,9 @@ impl Protocol for Fake {
                     && !abandoned.iter().any(|a| *a == s.0)
             })
             .collect();
-        if !missing.is_empty() && submits.len() < 3 {
+        // A limit stops the run, as the binary stops it: nothing is handed out again.
+        let limited = said.limit.is_some();
+        if !missing.is_empty() && submits.len() < 3 && !limited {
             return Ok(self.pending(&missing));
         }
         Ok(self.placed(
@@ -191,10 +196,17 @@ fn host_script(log: &Path, read: &str, answer: &str) -> String {
 if [ -f '{log}/deaf' ]; then trap '' TERM; fi
 {read}
 mkdir -p '{log}/live'; touch '{log}/live/'$$; ls '{log}/live' | wc -l >> '{log}/alive'
+case "$input" in
+  *RATE-ALWAYS*) echo $$ >> '{log}/tries'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1;;
+  *RATE*) echo $$ >> '{log}/tries'; until mkdir '{log}/lock' 2>/dev/null; do sleep 0.01; done
+    mkdir -p '{log}/held'; n=$(ls '{log}/held' | wc -l)
+    if [ "$n" -ge "$(cat '{log}/cap')" ]; then rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
+    touch '{log}/held/'$$; rmdir '{log}/lock';;
+esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
 case "$input" in *HANG*) sleep 30;; esac
-sleep 0.3; rm -f '{log}/live/'$$
+sleep 0.3; rm -f '{log}/live/'$$ '{log}/held/'$$
 case "$input" in
   *FAIL-ONCE*) if [ ! -f '{log}/failed-once' ]; then touch '{log}/failed-once'; echo boom >&2; exit 1; fi;;
   *FAIL*) echo boom >&2; exit 1;;
@@ -234,10 +246,14 @@ struct Bench {
     kind: HostKind,
     concurrency: usize,
     deadline: Option<Duration>,
+    /// The pace's first backoff wait: a millisecond, so no test sleeps through a backoff.
+    backoff: Duration,
     agents: Option<Vec<String>>,
     /// opencode's tasks handed to this delegate rather than run as `opencode run`.
     delegate: Option<super::delegate::Delegate>,
     events: RefCell<Vec<Event>>,
+    /// The progress lines the drive said.
+    lines: RefCell<Vec<String>>,
     /// A stopping signal's exit status, sent this long after the drive starts.
     stop_after: Option<(Duration, u8)>,
     /// A file the stopping signal also waits for, sent once it exists or after [`STOP_ONCE_BOUND`].
@@ -270,9 +286,11 @@ impl Bench {
             kind,
             concurrency: 4,
             deadline: None,
+            backoff: Duration::from_millis(1),
             agents: None,
             delegate: None,
             events: RefCell::default(),
+            lines: RefCell::default(),
             stop_after: None,
             stop_once: None,
         }
@@ -315,7 +333,8 @@ impl Bench {
             repo: &repo,
             concurrency: NonZeroUsize::new(self.concurrency).unwrap(),
             deadline: self.deadline,
-            log: &|_| {},
+            backoff: Some(self.backoff),
+            log: &|l| self.lines.borrow_mut().push(l.to_owned()),
             emit: &|e| self.events.borrow_mut().push(e),
             stop: {
                 let (send, stop) = tokio::sync::watch::channel(None);
@@ -680,6 +699,9 @@ mod recovered;
 
 #[path = "refused_drive_tests.rs"]
 mod refused;
+
+#[path = "paced_drive_tests.rs"]
+mod paced;
 
 #[path = "triage/recovery_tests.rs"]
 mod triage;
