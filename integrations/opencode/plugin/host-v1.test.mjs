@@ -203,6 +203,16 @@ test("a turn that failed inside throws the runtime's error by its type and messa
     (/** @type {unknown} */ e) =>
       e instanceof ChildSessionFailed && e.type === 'APIError' && e.detail === limit && e.message === `the child session failed (APIError): ${limit}`,
   )
+  // As opencode 1.19.6 carries a provider's refusal: its status and response body under the error's data.
+  const quota = { message: 'You exceeded your current quota', statusCode: 429, responseBody: '{"error":{"code":"insufficient_quota"}}' }
+  const refused = fakeClient({ data: { info: { role: 'assistant', error: { name: 'APIError', data: quota } }, parts: [] } })
+  await assert.rejects(
+    v1Host({ client: refused, directory: '', worktree: '' }).runChild({ title: 't', agent: '', prompt: 'p' }),
+    (/** @type {unknown} */ e) =>
+      e instanceof ChildSessionFailed &&
+      e.type === 'APIError' &&
+      e.message === 'the child session failed (APIError; status 429; insufficient_quota): You exceeded your current quota',
+  )
   const bare = fakeClient({ data: { info: { role: 'assistant', error: { data: {} } }, parts: [{ type: 'text', text: 'half' }] } })
   await assert.rejects(
     v1Host({ client: bare, directory: '', worktree: '' }).runChild({ title: 't', agent: '', prompt: 'p' }),

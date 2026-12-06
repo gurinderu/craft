@@ -60,7 +60,10 @@ ten minutes (long provider hints), and else fail as tasks. An account's usage li
 A refusal for the account's balance or quota stops the run at once too, INCOMPLETE as on the usage limit, naming the
 cause as `the provider refused for its account's balance or quota: <the host's line>`, to continue once the account is
 paid; no other task is started. Only a sign that names the balance stops it: a 402, an `insufficient_quota` or
-`insufficient_balance_error` code, the words "Insufficient Balance", or Codex's own `ERROR: Quota exceeded.` line. The
+`insufficient_balance_error` code, the words "Insufficient Balance", Codex's own `ERROR: Quota exceeded.` line, or one of
+the account caps OpenCode names, which no wait cures — the codes `CreditLimitExceeded`, `billing_error`,
+`BudgetLimitError`, `FreeUsageLimitError` and `usage_not_included`, or the words "package has expired" or "plan does not
+yet include". The
 words "exceeded your current quota" or "check your plan and billing details" alone, and OpenCode's `provider.quota`
 type alone, do not: a free tier's per-minute quota says them on a 429 that asks for a wait, and it is paced as a refusal
 for the request rate. The sign is read only from what the host itself reported, never from the agent's text or a tool's
@@ -68,7 +71,10 @@ output: OpenCode's error events (their words, their status, their type and a bal
 Codex's own error lines on stderr in the shapes it gives a provider's refusal (`ERROR: unexpected status …`,
 `ERROR: exceeded retry limit, last status: …`, `ERROR: rate limit exceeded: …`, `ERROR: Quota exceeded. …`); pi's failed
 final message — or, on a failed exit with no event, what it printed — and its stderr; and a delegated task's runtime
-error. Any other error the host reported for a task that gave no answer is named in that task's failure, its retry and
+error, which the OpenCode plugin words with the provider's status and its body's codes beside the error's type
+(`the child session failed (provider.quota; status 402; insufficient_quota): …`). A plugin older than the binary words
+neither: a delegated 402 or `insufficient_quota` whose words name no balance is then paced, not stopped, until the
+plugin is updated. Any other error the host reported for a task that gave no answer is named in that task's failure, its retry and
 the report (`no answer came back; its host reported: <line>`), rather than only that no answer came back; such a task
 is retried as before. That line is OpenCode's last error event, pi's failed final message, Codex's last line on stderr
 when it is an `ERROR:` line, or a delegated task's runtime error.

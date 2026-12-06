@@ -392,6 +392,8 @@ format, atomic publication and process-identity-aware reader; `cli/bin/craft/src
 and `run/monitor/` feed it from the shared native driver before lossy event output.
 `integrations/opencode/plugin/child-identity.ts` reads host identity evidence and
 `integrations/shared/craft-run-delegation.mjs` carries it in delegated replies.
+`integrations/opencode/plugin/child-failure.ts` words a failed child's error with the
+provider's status and its body's codes, which the binary reads a refusal by.
 `cli/bin/craft/tests/monitor_tree.rs` exercises the CLI reader; dashboard tests sit
 beside its state model. Ordinary tables share comfy-table through
 `cli/bin/craft/src/runs/render.rs`, with focused tests in `runs/render/tests.rs`.

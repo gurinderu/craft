@@ -186,6 +186,21 @@ test('a failed loop throws its error, by type and message', () => {
   assert.throws(() => finishedReply([{ type: 'idle', outcome: 'failed' }]), /the child session failed \(unknown\)$/)
 })
 
+test("a failed loop's message carries the provider's status and its body's codes, its type kept", () => {
+  // The idle entry OpenCode 2.2.7 kept for a task of a craft run on a `deepseek` model refused for its balance (its
+  // session store, run `1795546808-1491547`; realm @nick/craft, node #639).
+  const body = '{"error":{"message":"Insufficient Balance (request_id: a18f)","type":"insufficient_balance_error","param":null,"code":"invalid_request_error"}}'
+  const error = { type: 'provider.quota', message: 'Insufficient Balance (request_id: a18f)', status: 402, response: { body } }
+  assert.throws(
+    () => finishedReply([{ type: 'user' }, { type: 'idle', outcome: 'failed', error }]),
+    (/** @type {unknown} */ e) =>
+      e instanceof ChildSessionFailed &&
+      e.type === 'provider.quota' &&
+      e.message ===
+        'the child session failed (provider.quota; status 402; insufficient_balance_error; invalid_request_error): Insufficient Balance (request_id: a18f)',
+  )
+})
+
 test('a child whose loop failed rejects with that error, not a silent empty reply', async () => {
   const f = fakeCtx([
     [{ type: 'user' }],

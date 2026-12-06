@@ -392,3 +392,25 @@ fn each_account_cap_opencode_names_stops_the_run() {
         assert!(stop(OpenCode, &opencode_quit(&event)).is_some(), "{words}");
     }
 }
+
+/// A delegated child's error as the plugin words it (`integrations/opencode/plugin/child-failure.ts`):
+/// a 402 or a balance code stops the run whatever its words say; a per-minute quota's 429 is paced.
+#[test]
+fn a_delegated_refusal_is_read_by_the_marks_the_plugin_carries() {
+    for e in [
+        "the child session failed (provider.quota; status 402; invalid_request_error): Payment needed",
+        "the child session failed (provider.quota; status 429; insufficient_quota): You exceeded your current quota, please check your plan and billing details.",
+        "the child session failed (APIError; status 429; insufficient_quota): You exceeded your current quota",
+    ] {
+        assert!(stop(OpenCode, &failed(e)).is_some(), "{e}");
+    }
+    let per_minute = failed(
+        "the child session failed (provider.quota; status 429): You exceeded your current quota, please check your plan and billing details. Please retry in 27.6s.",
+    );
+    assert_eq!(stop(OpenCode, &per_minute), None);
+    let paced = crate::run::rate::refusal_of(&host(OpenCode), &Err(per_minute));
+    assert_eq!(
+        paced.and_then(|r| r.hint),
+        Some(std::time::Duration::from_millis(27_600))
+    );
+}
