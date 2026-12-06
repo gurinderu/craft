@@ -59,6 +59,7 @@ fn tests_lens(off: bool, rules: bool) -> (String, Value) {
             cargo: cargo.display().to_string(),
             nix: "nix".into(),
             note: String::new(),
+            scratch: None,
         }),
         ..opts(repo.path(), out.path())
     })

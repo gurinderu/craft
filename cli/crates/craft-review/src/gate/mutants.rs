@@ -17,6 +17,7 @@ mod baseline;
 mod findings;
 mod join;
 mod launch;
+mod left;
 mod outcomes;
 mod scratch;
 mod tree;
@@ -49,6 +50,9 @@ pub struct MutantsSetup {
     /// Why the reviewer's profile's `[mutants]` section could not be read, the defaults taken; ''
     /// when it was.
     pub note: String,
+    /// Where the worker makes the checkout's copy: `.craft/scratch/mutants` under the user's home
+    /// when none, as a review runs; a place of its own under test.
+    pub scratch: Option<PathBuf>,
 }
 
 /// Where a run's mutants stand.

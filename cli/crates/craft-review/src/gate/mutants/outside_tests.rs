@@ -14,7 +14,7 @@ use super::{Mutants, join};
 
 /// A checkout whose workspace `ws/` holds a crate reading `data.txt` above it; the branch under
 /// review changes `big`, and `main` is the base.
-fn repo() -> tempfile::TempDir {
+pub(super) fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     git(d, &["init", "-q", "-b", "main"]);
@@ -41,9 +41,8 @@ fn repo() -> tempfile::TempDir {
 }
 
 /// The request for `top`'s workspace `ws` with `cargo`, its copy made under `run/scratch`.
-fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> worker::Request {
+pub(super) fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> worker::Request {
     std::fs::create_dir_all(run.join("mutants")).unwrap();
-    std::fs::create_dir_all(run.join("scratch")).unwrap();
     worker::Request {
         top: top.to_owned(),
         workspace: "ws".into(),
@@ -66,20 +65,32 @@ fn left_by_a_gone_worker(run: &Path) -> std::path::PathBuf {
     let who = craft_store::process_identity::query(pid).unwrap().unwrap();
     child.kill().unwrap();
     child.wait().unwrap();
+    let link = std::fs::read_link("/proc/self/ns/pid").unwrap();
+    let ns = link
+        .to_str()
+        .unwrap()
+        .trim_start_matches("pid:[")
+        .trim_end_matches(']')
+        .to_owned();
     let stale = run
         .join("scratch")
-        .join(format!("craft-mutants-{pid}-{who}-0"));
+        .join(format!("craft-mutants-{pid}-{who}-{ns}-0"));
     std::fs::create_dir_all(stale.join("cli/target")).unwrap();
+    std::fs::set_permissions(
+        run.join("scratch"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
     stale
 }
 
 /// The copies left under `run/scratch`.
-fn left(run: &Path) -> usize {
-    std::fs::read_dir(run.join("scratch")).unwrap().count()
+pub(super) fn left(run: &Path) -> usize {
+    std::fs::read_dir(run.join("scratch")).map_or(0, Iterator::count)
 }
 
 /// Runs the worker over `top`'s workspace `ws` with `cargo`, and joins it.
-fn run(top: &Path, run: &Path, cargo: &str) -> (Came, Vec<serde_json::Value>, String) {
+pub(super) fn run(top: &Path, run: &Path, cargo: &str) -> (Came, Vec<serde_json::Value>, String) {
     let dir = run.join("mutants");
     let req = request(top, run, cargo, 300);
     std::fs::write(
@@ -108,7 +119,7 @@ const FAILED: &str = r#"{"outcomes":[{"scenario":"Baseline","summary":"Failure"}
 /// A stand-in cargo-mutants: it copies the `-d` directory alone unless `--in-place`, as 27.1.0
 /// does, and its baseline passes only where `../data.txt` is beside that directory; it names the
 /// directory it was given in `<bin>/dir`.
-fn standin(bin: &Path) -> String {
+pub(super) fn standin(bin: &Path) -> String {
     std::fs::write(bin.join("ok.json"), SURVIVED).unwrap();
     std::fs::write(bin.join("failed.json"), FAILED).unwrap();
     let script = format!(
@@ -164,10 +175,16 @@ fn a_crate_reading_a_file_above_its_workspace_has_its_mutants_tested_in_a_copy_o
         "the copy sits in a directory only its user reaches"
     );
     assert_eq!(left(dir.path()), 0, "the copy is removed once the run ends");
+    assert_eq!(
+        worker::COPY_AT_RESULT.get(),
+        Some(true),
+        "the copy is removed only once the result is written"
+    );
+    assert!(!line.contains("still there"), "{line}");
 }
 
 /// A cargo-mutants that answers its version and otherwise sleeps.
-fn sleeper(bin: &Path) -> String {
+pub(super) fn sleeper(bin: &Path) -> String {
     let path = bin.join("cargo");
     exe::write_executable(
         &path,
@@ -203,28 +220,6 @@ fn the_budget_counts_from_before_the_copy() {
     );
     drop(copy);
     assert_eq!(left(dir.path()), 0);
-}
-
-#[test]
-fn a_copy_no_later_worker_sweeps_is_named_in_the_report() {
-    let (top, dir, bin) = (
-        repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
-    );
-    let cargo = standin(bin.path());
-    super::scratch::NO_IDENTITY.with(|n| n.set(true));
-    let (came, _, line) = run(top.path(), dir.path(), &cargo);
-    super::scratch::NO_IDENTITY.with(|n| n.set(false));
-    assert_eq!(came, Came::Exited { code: Some(2) }, "{line}");
-    assert!(
-        line.contains("1 survived of 1 tested")
-            && line.contains("no later worker removes its copy of the checkout")
-            && line.contains("-unknown-"),
-        "{line}"
-    );
-    let (_, _, line) = run(top.path(), dir.path(), &cargo);
-    assert!(!line.contains("no later worker"), "{line}");
 }
 
 #[test]

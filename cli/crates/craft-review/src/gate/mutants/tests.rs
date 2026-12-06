@@ -590,6 +590,7 @@ fn setup(cargo: String) -> MutantsSetup {
         cargo,
         nix: "nix".into(),
         note: String::new(),
+        scratch: None,
     }
 }
 
@@ -834,6 +835,8 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     let s = MutantsSetup {
         exe: worker,
         nix: nix.display().to_string(),
+        // Its own place, not the user's home (realm @nick/craft, node #653).
+        scratch: Some(run.path().join("scratch")),
         ..setup(cargo.clone())
     };
     let files = ["src/lib.rs".to_owned()];

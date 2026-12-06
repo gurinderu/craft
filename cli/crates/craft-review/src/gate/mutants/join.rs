@@ -26,10 +26,10 @@ pub(crate) fn join(m: &mut Mutants, wait: Duration) -> (Vec<Value>, Option<Strin
     }
     m.joined = true;
     let (found, line, short) = joined(m, wait);
-    let unswept = std::fs::read_to_string(Path::new(&m.dir).join(worker::UNSWEPT));
-    let line = match (line, unswept) {
-        (Some(l), Ok(note)) => Some(format!("{l}; {note}")),
-        (line, _) => line,
+    let left = super::left::said(Path::new(&m.dir), STOP_GRACE);
+    let line = match line {
+        Some(l) if !left.is_empty() => Some(format!("{l}; {}", left.join("; "))),
+        line => line,
     };
     if let (true, Some(line)) = (short, &line) {
         m.short.clone_from(line);
@@ -90,15 +90,21 @@ pub(crate) fn join_now(m: &mut Mutants) -> (Vec<Value>, Option<String>) {
     join(m, JOIN_MAX)
 }
 
-/// Stops a worker that was launched and never joined (the run ended before its rounds did).
-pub(crate) fn abandon(m: &mut Mutants) {
-    if m.running() {
-        m.joined = true;
-        let dir = PathBuf::from(&m.dir);
-        if wait_for(&dir, Duration::ZERO).is_none() {
-            stop(&dir);
-        }
+/// Stops a worker that was launched and never joined (the run ended before its rounds did), and
+/// says what it left, as the join would.
+pub(crate) fn abandon(m: &mut Mutants) -> Vec<String> {
+    if !m.running() {
+        return Vec::new();
     }
+    m.joined = true;
+    let dir = PathBuf::from(&m.dir);
+    if wait_for(&dir, Duration::ZERO).is_none() {
+        stop(&dir);
+    }
+    super::left::said(&dir, STOP_GRACE)
+        .into_iter()
+        .map(|n| format!("mutants of the change, abandoned with the run: {n}"))
+        .collect()
 }
 
 /// Asks the worker to stop and waits [`STOP_GRACE`] for what it then wrote.

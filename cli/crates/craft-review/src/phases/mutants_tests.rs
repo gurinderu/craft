@@ -80,3 +80,19 @@ fn the_rounds_end_pools_the_survivors_and_says_what_came_of_the_mutants() {
     );
     assert!(!state.gate.mutants.running(), "joined once");
 }
+
+#[test]
+fn a_run_that_ends_before_its_rounds_names_the_copy_its_worker_left_in_its_report() {
+    let (top, run) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    git(top.path(), &["init", "-q", "-b", "main"]);
+    let mut state = run_at_rounds_end(top.path(), run.path());
+    let copy = run.path().join("scratch/craft-mutants-1-unknown-unknown-0");
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(run.path().join("mutants/copy"), copy.display().to_string()).unwrap();
+    super::finish(run.path(), &mut state).unwrap();
+    let said = state.notes.join("\n");
+    assert!(
+        said.contains("abandoned with the run") && said.contains(&copy.display().to_string()),
+        "{said}"
+    );
+}

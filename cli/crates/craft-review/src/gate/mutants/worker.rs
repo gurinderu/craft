@@ -41,7 +41,8 @@ pub(crate) struct Request {
     /// The program nix is, for the dev shell: `nix`, or a stand-in under test.
     #[serde(default = "nix")]
     pub nix: String,
-    /// Where the checkout's copy is made: the OS temp directory when none ([`super::scratch`]).
+    /// Where the checkout's copy is made: `.craft/scratch/mutants` under the user's home when none
+    /// ([`super::scratch`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scratch: Option<PathBuf>,
 }
@@ -76,8 +77,11 @@ pub(crate) const ERR: &str = "worker.err";
 pub(crate) const DIFF: &str = "change.diff";
 /// The checkout's copy, inside the worker's private directory ([`super::scratch`]).
 const TREE: &str = "tree";
-/// What the report says of a copy no later worker removes, when the worker made one.
-pub(crate) const UNSWEPT: &str = "unswept";
+/// The worker's copy's path, written before the copy is made; a line after it says why its
+/// removal failed.
+pub(crate) const COPY: &str = "copy";
+/// What the report says of the copies the sweep left as they stand.
+pub(crate) const NOTES: &str = "notes";
 /// What cargo-mutants 27.1.0 says on stderr, exiting 0 with no `mutants.out/`, when the diff
 /// holds no mutant: no mutant in its lines, no Rust source in it (a manifest-only change), or no
 /// line at all.
@@ -103,9 +107,30 @@ pub fn work(dir: &Path) -> Result<(), MutantsError> {
         ),
     };
     let written = write_result(dir, &came);
+    #[cfg(test)]
+    COPY_AT_RESULT.set(copy.as_ref().map(|c| c.0.exists()));
     // The copy goes once the result is written: removing it takes no part of a stop's grace.
-    drop(copy);
+    if let Some(mut copy) = copy
+        && let Err(e) = copy.remove()
+    {
+        // The join names a copy still standing, with this.
+        drop(append(&dir.join(COPY), &format!("\n{e}")));
+    }
     written
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether the copy stood when the result was written: none when there was none.
+    pub(super) static COPY_AT_RESULT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+fn append(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 fn request(dir: &Path) -> Result<Request, MutantsError> {
@@ -136,32 +161,42 @@ fn write_result(dir: &Path, came: &Came) -> Result<(), MutantsError> {
 
 /// Runs cargo-mutants in a copy of the checkout ([`super::tree`]; realm @nick/craft, node #653),
 /// its budget counted from `start`, before the copy; what it came to, and the copy, which is
-/// removed when it is dropped — as it unwinds too ([`super::scratch`]).
+/// removed when it is dropped — as it unwinds too ([`super::scratch`]). The copy's path is written
+/// to [`COPY`] before the copy is made, and the copies the sweep left to [`NOTES`], so the report
+/// can name every copy that stays, a crash between included; a note that cannot be written ends
+/// the run here.
 pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> (Came, Option<Scratch>) {
     let broken = |message: String| (Came::Broken { message }, None);
-    // A note an earlier worker in this directory left.
-    drop(std::fs::remove_file(dir.join(UNSWEPT)));
+    for stale in [COPY, NOTES] {
+        drop(std::fs::remove_file(dir.join(stale)));
+    }
     if let Err(message) = write_diff(req, &dir.join(DIFF)) {
         return broken(message);
     }
-    let Some(root) = req.scratch.clone().or_else(super::scratch::root) else {
-        return broken("no home directory to make the checkout's copy in".into());
+    let placed = place(req.scratch.as_deref(), craft_store::read::home());
+    let (root, above) = match placed {
+        Ok(p) => p,
+        Err(message) => return broken(message),
     };
-    super::scratch::sweep(&root);
-    let scratch = match super::scratch::make(&root) {
+    if let Err(e) = super::scratch::ready(&root, &above) {
+        return broken(format!("the copy's directory cannot be used: {e}"));
+    }
+    let left = super::scratch::sweep(&root);
+    if !left.is_empty()
+        && let Err(e) = std::fs::write(dir.join(NOTES), super::scratch::others_note(&root, &left))
+    {
+        return broken(format!(
+            "the note of the copies left could not be written: {e}"
+        ));
+    }
+    let scratch = match super::scratch::make(&root, |at| record(&dir.join(COPY), at)) {
         Ok(s) => s,
         Err(e) => {
             return broken(format!(
-                "the copy's private directory could not be made: {e}"
+                "the copy's private directory could not be made, or its place recorded: {e}"
             ));
         }
     };
-    if scratch.unswept() {
-        drop(std::fs::write(
-            dir.join(UNSWEPT),
-            super::scratch::unswept_note(&scratch.0),
-        ));
-    }
     let tree = scratch.0.join(TREE);
     let came = match super::tree::copy(&req.top, &tree) {
         Ok(()) => mutate(dir, req, &tree, start),
@@ -170,6 +205,28 @@ pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> (Came, Option<Sc
         },
     };
     (came, Some(scratch))
+}
+
+/// Where the copy goes, and the directory below which its way is checked: the request's own
+/// place, or `.craft/scratch/mutants` under the user's `home`.
+pub(super) fn place(
+    scratch: Option<&Path>,
+    home: Option<PathBuf>,
+) -> Result<(PathBuf, PathBuf), String> {
+    match (scratch, home) {
+        (Some(root), _) => Ok((root.to_owned(), root.parent().unwrap_or(root).to_owned())),
+        (None, Some(home)) => Ok(super::scratch::home_root(&home)),
+        (None, None) => Err("no home directory to make the checkout's copy in".into()),
+    }
+}
+
+/// Writes `copy`'s path to `to`, as its bytes are.
+fn record(to: &Path, copy: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(copy.as_os_str()).to_vec();
+    #[cfg(not(unix))]
+    let bytes = copy.display().to_string().into_bytes();
+    std::fs::write(to, bytes)
 }
 
 #[cfg(test)]

@@ -493,7 +493,8 @@ fn file_round(dir: &Path, run: &mut RunState) -> Result<(), Error> {
 /// When the report cannot be written.
 pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     // A run that ended before its rounds did leaves no worker running past it.
-    crate::gate::mutants::abandon(&mut run.gate.mutants);
+    let abandoned = crate::gate::mutants::abandon(&mut run.gate.mutants);
+    run.notes.extend(abandoned);
     run.chain.ledger = rereview::ledger(&run.chain, &run.settled);
     run.chain.ledger.extend(run.memory.ledger_rows());
     file_round(dir, run)?;

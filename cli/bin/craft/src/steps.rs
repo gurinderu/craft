@@ -722,6 +722,7 @@ fn mutants_setup(cwd: &std::path::Path) -> Option<craft_review::gate::mutants::M
         cargo: "cargo".into(),
         nix: "nix".into(),
         note,
+        scratch: None,
     })
 }
 
