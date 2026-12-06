@@ -22,7 +22,7 @@ use super::rate::{compiled, host_words, whole};
 pub(crate) const BALANCE: &str = "the provider refused for its account's balance or quota: ";
 
 /// A refusal for the account's balance or quota as the hosts word it — only by a sign that names
-/// the account's balance: a 402 itself (opencode's mark of it,
+/// the account's balance: a 402 itself, by its status (opencode's mark of it,
 /// `craft_agent::opencode::stream::STATUS_402`; Codex's `unexpected status 402 Payment Required`
 /// or `last status: 402`; pi's `402: <body>`), a balance code (deepseek's
 /// `insufficient_balance_error`, openai's `insufficient_quota` — in pi's body, or opencode's mark of
@@ -35,7 +35,6 @@ static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     compiled(&[
         r"(?i)\binsufficient[ _-]?balance",
         r"(?i)\binsufficient[ _-]?quota",
-        r"(?i)\bpayment required\b",
         r"(?i)\bstatus:? 402\b",
         r"^402:",
         r"^(?:\[[^\]]*\]\s*)?ERROR: Quota exceeded\.",

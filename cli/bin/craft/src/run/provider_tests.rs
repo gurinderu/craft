@@ -117,6 +117,17 @@ fn a_refusal_for_the_balance_or_quota_is_read_from_the_host_s_own_words() {
         ),
         (Pi, quit("", PI_402, &[PI_402.into()]), PI_402.into()),
         (Pi, quit("", PI_QUOTA, &[PI_QUOTA.into()]), PI_QUOTA.into()),
+        // A 402 alone, its words naming no balance: opencode's mark of its status, pi's status.
+        (
+            OpenCode,
+            opencode_quit(r#"{"type":"error","error":{"message":"Provider returned error","status":402}}"#),
+            "Provider returned error (status 402)".into(),
+        ),
+        (
+            Pi,
+            quit("", r#"402: {"message":"no credits"}"#, &[r#"402: {"message":"no credits"}"#.into()]),
+            r#"402: {"message":"no credits"}"#.into(),
+        ),
         // Codex's line once its retries are spent, should a 402 be retried.
         (
             Codex,
