@@ -5,7 +5,8 @@
 //! A scratch repository, an isolated HOME and run store, and a controlled host CLI (`host.mjs`)
 //! that answers each audit task by its kind as `MODE` says: `ok` finds nothing, `medium` finds one
 //! Medium finding its verifier confirms, `unjudged` finds it and its verifier dies, `limit` says
-//! the account's usage limit, `hang` waits for a signal.
+//! the account's usage limit, `provider-error` says Codex's own error line for a provider's 500,
+//! `hang` waits for a signal.
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

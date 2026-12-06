@@ -111,3 +111,15 @@ fn a_round_a_signal_cut_short_keeps_its_note_for_the_resume_to_say() {
     assert!(stdout(&out).contains(NOTE), "{}", stdout(&out));
     assert!(!b.path("run/host-degraded.json").exists());
 }
+
+/// A task whose host reported a provider's error fails naming it, not only the missing answer
+/// (realm @nick/craft, node #639).
+#[test]
+fn a_provider_error_the_host_reported_is_named_in_the_task_s_failure() {
+    let b = Bench::new();
+    b.start("codex", "provider-error");
+    let state = read(&b.path("run/state.json"));
+    let said = "no answer came back; its host reported: ERROR: We are currently experiencing high demand, which may cause temporary errors.";
+    let tasks = state["tasks"].as_array().unwrap();
+    assert!(tasks.iter().any(|t| t["error"] == json!(said)), "{state}");
+}

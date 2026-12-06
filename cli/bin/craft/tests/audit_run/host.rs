@@ -26,6 +26,7 @@ const task = state.tasks.filter(t => t.state === 'pending' && lines(t).every(l =
 const kind = typeof task.kind === 'string' ? task : task.kind;
 fs.appendFileSync(at + '/calls', JSON.stringify({cwd: process.cwd(), args, id: task.id, kind: kind.kind}) + '\n');
 if (mode === 'limit') { console.error("You've hit your usage limit. Try again in 3 hours."); process.exit(1); }
+if (mode === 'provider-error') { console.error('ERROR: We are currently experiencing high demand, which may cause temporary errors.'); process.exit(1); }
 if (mode === 'hang') {
   fs.writeFileSync(at + '/pid.tmp', String(process.pid));
   fs.renameSync(at + '/pid.tmp', at + '/pid');

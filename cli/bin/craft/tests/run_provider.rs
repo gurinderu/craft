@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 /// codex-cli 0.172.0's own line for a provider's 402 (observed against a stand-in provider).
 const CODEX_402: &str = "ERROR: unexpected status 402 Payment Required: Insufficient Balance, url: http://127.0.0.1:18402/v1/responses";
 const BALANCE: &str = "the provider refused for its account's balance or quota: ";
+/// codex-cli 0.172.0's own line for a provider's 500, after its reconnects.
+const CODEX_500: &str =
+    "ERROR: We are currently experiencing high demand, which may cause temporary errors.";
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
@@ -161,6 +164,27 @@ fn the_same_words_in_the_agent_s_own_output_are_an_ordinary_death() {
     assert!(said.contains("died with no answer"), "{said}");
     assert!(!said.contains(BALANCE), "{said}");
     assert_eq!(events.last().unwrap()["verdict"], "INCOMPLETE");
+}
+
+#[test]
+fn another_provider_error_is_named_in_the_task_s_failure() {
+    let review = Review::new();
+    // The correctness lens answers, off its schema, so no round dies whole; the others fail.
+    review.host(&format!(
+        "#!/bin/sh\ninput=$(cat)\nprev=''; for a in \"$@\"; do [ \"$prev\" = -o ] && out=\"$a\"; prev=\"$a\"; done\ncase \"$input\" in *correctness*) printf '{{}}' > \"$out\"; exit 0;; esac\necho 'exec' >&2\necho '{CODEX_500}' >&2\nexit 1\n"
+    ));
+    let (_, said, events) = review.run(None);
+    let run = events.last().unwrap()["run"].as_str().unwrap().to_owned();
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(Path::new(&run).join("state.json")).unwrap())
+            .unwrap();
+    let failed = format!("no answer came back; its host reported: {CODEX_500}");
+    let tasks = state["tasks"].as_array().unwrap();
+    assert!(
+        tasks.iter().any(|t| t["error"] == json!(failed)),
+        "{said}\n{}",
+        state["tasks"]
+    );
 }
 
 #[test]
