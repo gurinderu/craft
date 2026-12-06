@@ -367,8 +367,9 @@ fn opencode_s_own_429_is_read_by_its_mark_whatever_its_words_say() {
 #[test]
 fn a_refusal_for_the_balance_or_quota_is_no_refusal_for_the_rate_whatever_its_status() {
     // opencode 2.4.3's event for a 429 with OpenAI's `insufficient_quota`, read by its backend:
-    // marked a 429 and a quota both — the quota's stop wins (realm @nick/craft, node #639).
-    let event = r#"{"type":"error","error":{"type":"provider.quota","message":"You exceeded your current quota, please check your plan and billing details.","status":429}}"#;
+    // marked a 429 and the body's balance code both — the balance's stop wins (realm @nick/craft,
+    // node #639). Without the code it is a per-minute quota's 429, paced (`provider_tests.rs`).
+    let event = r#"{"type":"error","error":{"type":"provider.quota","message":"You exceeded your current quota, please check your plan and billing details.","status":429,"response":{"body":"{\"error\": {\"type\": \"insufficient_quota\", \"code\": \"insufficient_quota\"}}"}}}"#;
     let errors = craft_agent::opencode::stream::read(event).errors;
     let said_by: Vec<&str> = errors.iter().map(String::as_str).collect();
     assert!(errors[0].contains("status 429"), "{errors:?}");
