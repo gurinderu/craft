@@ -40,7 +40,7 @@ fn a_round_set_aside_reaches_the_resume_s_notes_and_abandons_its_deadlines() {
     assert!(noted::left(d.path()).is_some_and(|l| wrote.contains(&l)));
     let taken = submit_now(d.path(), None, true).unwrap();
     assert_eq!(taken.abandoned, ["z"], "{taken:?}");
-    let kept = noted::kept(d.path());
+    let kept = noted::kept(d.path()).unwrap();
     assert!(
         kept.iter()
             .any(|n| n.starts_with("round 2: 1 task(s) on `craft:rust-reviewer`")),
@@ -104,7 +104,7 @@ fn nothing_observed_sets_nothing_aside_and_unreadable_observations_set_a_note_as
         "{wrote:?}"
     );
     noted::snapshot(d.path());
-    let kept = noted::kept(d.path());
+    let kept = noted::kept(d.path()).unwrap();
     assert_eq!(kept.len(), 2, "{kept:?}");
     assert!(
         kept[0].starts_with(
@@ -123,16 +123,20 @@ fn a_round_set_aside_gives_its_notes_to_a_step_that_takes_no_observations() {
     set_aside(d.path(), Some(&obs(4, cut())), &[]).unwrap();
     noted::snapshot(d.path());
     let mut all = Vec::new();
-    take::note(&mut all, &noted::kept(d.path()));
+    take::note(&mut all, &noted::kept(d.path()).unwrap());
     assert!(
         all.iter()
             .any(|n| n.starts_with("round 4: 1 task(s) on `craft:rust-reviewer`")),
         "{all:?}"
     );
-    assert_eq!(noted::kept(d.path()), all, "taken again until forgotten");
+    assert_eq!(
+        noted::kept(d.path()).unwrap(),
+        all,
+        "taken again until forgotten"
+    );
     noted::forget(d.path());
     assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
-    assert!(noted::kept(d.path()).is_empty());
+    assert!(noted::kept(d.path()).unwrap().is_empty());
 }
 
 /// A round set aside after a step's snapshot — landing while the step runs — is neither read nor
@@ -150,14 +154,14 @@ fn a_round_set_aside_mid_step_waits_whole_for_the_next_step() {
     ]);
     set_aside(d.path(), Some(&obs(2, late)), &[]).unwrap();
     // The kind's step reads the notes and forgets them: the late round is no part of it.
-    let read = noted::kept(d.path());
+    let read = noted::kept(d.path()).unwrap();
     assert!(!read.iter().any(|n| n.starts_with("round 2:")), "{read:?}");
     noted::forget(d.path());
     submitted(d.path());
     assert_eq!(asides(d.path()).len(), 1, "the late round waits");
     let next = submit_now(d.path(), None, true).unwrap();
     assert_eq!(next.abandoned, ["y"], "its deadline abandoned");
-    let kept = noted::kept(d.path());
+    let kept = noted::kept(d.path()).unwrap();
     assert!(kept.iter().any(|n| n.starts_with("round 2:")), "{kept:?}");
     assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
 }
@@ -180,7 +184,7 @@ fn unreadable_observations_set_aside_are_kept_and_named_in_a_note() {
         "the observations of a round set aside in {} could not be read (",
         broken.display()
     );
-    let kept = noted::kept(d.path());
+    let kept = noted::kept(d.path()).unwrap();
     assert_eq!(
         kept.iter().filter(|n| n.starts_with(&named)).count(),
         1,
@@ -191,7 +195,10 @@ fn unreadable_observations_set_aside_are_kept_and_named_in_a_note() {
     assert!(broken.exists(), "still kept after the step forgot");
     noted::snapshot(d.path());
     assert!(
-        noted::kept(d.path()).iter().any(|n| n.starts_with(&named)),
+        noted::kept(d.path())
+            .unwrap()
+            .iter()
+            .any(|n| n.starts_with(&named)),
         "said again by the next step"
     );
 }
@@ -220,7 +227,7 @@ fn a_file_unreadable_as_taken_and_readable_at_the_forget_waits_for_the_next_step
     let d = tempfile::tempdir().unwrap();
     std::fs::write(d.path().join("host-observed.aside-0-0-0.json"), "{not").unwrap();
     noted::snapshot(d.path());
-    let t = observed::taken(d.path(), Vec::new());
+    let t = observed::taken(d.path(), Vec::new()).unwrap();
     assert!(!t.any && t.unread.len() == 1, "{:?}", t.unread);
     // The passing failure clears: the file reads now, wherever it is.
     let names = asides(d.path());
@@ -241,7 +248,7 @@ fn unreadable_notes_set_aside_are_kept_and_named_until_they_read() {
     let broken = d.path().join("host-degraded.aside-0-0-0.json");
     std::fs::write(&broken, "{not json").unwrap();
     noted::snapshot(d.path());
-    let kept = noted::kept(d.path());
+    let kept = noted::kept(d.path()).unwrap();
     let named = format!(
         "the degraded notes the host kept in {} could not be read (",
         broken.display()
@@ -255,7 +262,123 @@ fn unreadable_notes_set_aside_are_kept_and_named_until_they_read() {
     assert!(broken.exists(), "kept after the step forgot");
     std::fs::write(&broken, "[\"read at last\"]").unwrap();
     noted::snapshot(d.path());
-    assert_eq!(noted::kept(d.path()), ["read at last"]);
+    assert_eq!(noted::kept(d.path()).unwrap(), ["read at last"]);
     noted::forget(d.path());
     assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
+}
+
+/// The run's directory made read-only until dropped, so no file in it can be renamed.
+struct ReadOnly<'a>(&'a std::path::Path);
+
+impl<'a> ReadOnly<'a> {
+    fn new(dir: &'a std::path::Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for ReadOnly<'_> {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _back = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+/// A file set aside that cannot be read, nor given its set-aside name back, fails the step before
+/// any forget: it stays taken, and the next step reads it again — never deleted unread.
+#[test]
+fn an_unread_file_that_cannot_be_renamed_back_fails_the_step_and_is_read_again() {
+    let d = tempfile::tempdir().unwrap();
+    let notes = d.path().join("host-degraded.aside-0-0-0.json");
+    let rounds = d.path().join("host-observed.aside-0-0-1.json");
+    std::fs::write(&notes, "{not json").unwrap();
+    std::fs::write(&rounds, "{not json").unwrap();
+    noted::snapshot(d.path());
+    let taken = |stem: &str| {
+        d.path().join(format!(
+            "{stem}.taken-0-0-{}.json",
+            u8::from(stem == "host-observed")
+        ))
+    };
+    {
+        let _shut = ReadOnly::new(d.path());
+        assert!(noted::kept(d.path()).is_err(), "the notes' step fails");
+        assert!(
+            observed::taken(d.path(), Vec::new()).is_err(),
+            "the observations' step fails"
+        );
+    }
+    for stem in ["host-degraded", "host-observed"] {
+        assert!(
+            taken(stem).exists(),
+            "{stem}: still taken: {:?}",
+            asides(d.path())
+        );
+    }
+    // Readable by the next step, which takes them.
+    std::fs::write(taken("host-degraded"), "[\"read at last\"]").unwrap();
+    std::fs::write(taken("host-observed"), obs(6, cut())).unwrap();
+    let next = submit_now(d.path(), None, true).unwrap();
+    assert_eq!(next.abandoned, ["z"], "the round folded in");
+    assert!(
+        noted::kept(d.path())
+            .unwrap()
+            .contains(&"read at last".to_owned())
+    );
+    noted::forget(d.path());
+    assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
+}
+
+/// A round set aside — another session's of the same number perhaps — only adds: a task the run
+/// answered keeps its answer over the aside's timeout, and the round it counts as submitted is its
+/// own, so its later notes are kept.
+#[test]
+fn a_round_set_aside_never_replaces_what_the_run_holds_nor_moves_the_submitted_round() {
+    let d = tempfile::tempdir().unwrap();
+    let timed_out = json!([{"id": "a", "on": "default", "agent": RUST, "got": "deadline"}]);
+    set_aside(d.path(), Some(&obs(2, timed_out)), &[]).unwrap();
+    let later = json!([{"id": "b", "on": "default", "agent": RUST, "got": "answered"}]);
+    set_aside(d.path(), Some(&obs(5, later)), &[]).unwrap();
+    let answered = json!([
+        {"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "a", "on": "default", "agent": RUST, "got": "answered"},
+    ]);
+    let taken = submit_now(d.path(), Some(&obs(2, answered)), false).unwrap();
+    assert!(taken.abandoned.is_empty(), "the answer stands: {taken:?}");
+    assert_eq!(
+        memo::load(d.path()).submitted_round,
+        Some(2),
+        "its own round"
+    );
+    let third = json!([{"id": "c", "on": "named", "agent": RUST, "got": "empty"}, {"id": "c", "on": "default", "agent": RUST}]);
+    let held = note_now(d.path(), Some(&obs(3, third)), &[], &[]).unwrap();
+    assert!(
+        held.iter().any(|n| n.starts_with("round 3:")),
+        "kept, not late: {held:?}"
+    );
+}
+
+/// Files set aside are read in the order they were written, whatever their names say.
+#[test]
+fn files_set_aside_are_read_in_the_order_they_were_written() {
+    let d = tempfile::tempdir().unwrap();
+    let at = |name: &str, note: &str, secs: u64| {
+        let path = d.path().join(name);
+        std::fs::write(&path, format!("[\"{note}\"]")).unwrap();
+        let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    };
+    at("host-degraded.aside-9-0-0.json", "written first", 1_000);
+    at("host-degraded.aside-1-0-0.json", "written second", 2_000);
+    noted::snapshot(d.path());
+    assert_eq!(
+        noted::kept(d.path()).unwrap(),
+        ["written first", "written second"]
+    );
 }

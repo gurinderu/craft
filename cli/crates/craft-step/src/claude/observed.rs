@@ -117,28 +117,46 @@ pub struct Taken {
     pub unread: Vec<String>,
 }
 
-/// `kept` with every round the step's snapshot took (`crate::aside::snapshot`) folded in, in the
-/// order they were set aside; [`forget_taken`] removes each read once the run's file holds it. A
-/// file that cannot be read is given its set-aside name back as the read fails
+/// `kept` with every round the step's snapshot took (`crate::aside::snapshot`) added, in the
+/// order they were set aside ([`add`]); [`forget_taken`] removes each read once the run's file
+/// holds it. A file that cannot be read is given its set-aside name back as the read fails
 /// (`crate::aside::unread`), so it is never forgotten, and named in a note saying the run may be
 /// weaker than said; the next step takes it again.
-#[must_use]
-pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Taken {
+///
+/// # Errors
+/// When a file that cannot be read cannot be given its set-aside name back: the step fails before
+/// any forget, and the next step reads it again.
+pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Result<Taken, HandoffError> {
     let mut t = Taken::default();
     for f in crate::aside::taken(dir, STEM) {
         match read_round(&f) {
             Ok(round) => {
-                kept = merge(kept, Some(round));
+                kept = add(kept, round);
                 t.any = true;
             }
             Err(why) => t.unread.push(format!(
                 "the observations of a round set aside in {} could not be read ({why}): that round may have run weaker than this run says",
-                crate::aside::unread(&f).display()
+                crate::aside::unread(&f)?.display()
             )),
         }
     }
     t.rounds = kept;
-    t
+    Ok(t)
+}
+
+/// `aside`, a round set aside — perhaps another session's of the same number —, laid beside
+/// `kept`: its tasks' runs only added, a task the run holds in that round keeping what the run
+/// holds.
+fn add(mut kept: Vec<Observed>, aside: Observed) -> Vec<Observed> {
+    let Some(round) = kept.iter_mut().find(|r| r.round == aside.round) else {
+        kept.push(aside);
+        return kept;
+    };
+    let held: Vec<String> = round.tasks.iter().map(|e| e.id.clone()).collect();
+    round
+        .tasks
+        .extend(aside.tasks.into_iter().filter(|e| !held.contains(&e.id)));
+    kept
 }
 
 /// The round a file set aside holds, or why it cannot be read.

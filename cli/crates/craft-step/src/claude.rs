@@ -130,14 +130,17 @@ pub fn set_aside(
 /// `crate::noted::forget` to remove once a saved state holds them: for a step that takes no
 /// observations of its own — the native driver's — so a round set aside is never read as a full
 /// one. The caller holds the run's lock and took the snapshot (`crate::aside::snapshot`).
-pub(crate) fn aside_notes(dir: &Path) -> Vec<String> {
-    let t = observed::taken(dir, Vec::new());
+///
+/// # Errors
+/// As `observed::taken`.
+pub(crate) fn aside_notes(dir: &Path) -> Result<Vec<String>, HandoffError> {
+    let t = observed::taken(dir, Vec::new())?;
     let derived = if t.any {
         derive::derive(&t.rounds, &memo::load(dir)).notes
     } else {
         Vec::new()
     };
-    aside_said(derived, t.unread)
+    Ok(aside_said(derived, t.unread))
 }
 
 /// The notes a step says of the rounds it took of those set aside: `derived`, what the rounds it
@@ -171,9 +174,11 @@ pub fn noting(
     let given = given.filter(|g| !memo.is_submitted(g.round));
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
-    let aside = observed::taken(dir, kept);
-    let fresh = given.is_some() || aside.any;
-    let merged = observed::merge(aside.rounds, given);
+    let fresh = given.is_some();
+    // Rounds set aside are added last, beside what the run and this step hold, never over it.
+    let aside = observed::taken(dir, observed::merge(kept, given))?;
+    let fresh = fresh || aside.any;
+    let merged = aside.rounds;
     let mut notes = aside_said(derive::derive(&merged, &memo).notes, aside.unread);
     notes.extend(unread);
     notes.extend_from_slice(degraded);
@@ -217,10 +222,14 @@ pub fn submitting(
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
     // Rounds set aside while another held the run are an earlier submit's, kept as a note step's.
-    let aside = observed::taken(dir, kept);
+    // This submit's own round, the one it counts as submitted: a round set aside — another
+    // session's perhaps — never moves the count.
+    let own_round = given.as_ref().map(|g| g.round);
     // A resume's own observations are its session's; the kept ones are an earlier session's.
     let own = given.clone().filter(|_| resume);
-    let merged = observed::merge(aside.rounds, given);
+    // Rounds set aside are added last, beside what the run and this submit hold, never over it.
+    let aside = observed::taken(dir, observed::merge(kept, given))?;
+    let merged = aside.rounds;
     let abandoned = deadlines(&merged);
     let d = derive::derive(&merged, &memo);
     let notes: Vec<String> = aside_said(d.notes.clone(), aside.unread)
@@ -241,11 +250,7 @@ pub fn submitting(
     memo.submitted_round = if resume {
         None
     } else {
-        merged
-            .iter()
-            .map(|r| r.round)
-            .chain(memo.submitted_round)
-            .max()
+        own_round.into_iter().chain(memo.submitted_round).max()
     };
     let mut log = d.log;
     log.extend(retired_log);

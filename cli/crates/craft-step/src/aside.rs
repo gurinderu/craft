@@ -55,7 +55,8 @@ pub(crate) fn write(
     Ok(path)
 }
 
-/// The files of the run in `dir` named `prefix<nonce>.json`, in name order.
+/// The files of the run in `dir` named `prefix<nonce>.json`, in the order they were written (their
+/// modification time, which a rename keeps), then by name.
 fn named(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -69,7 +70,10 @@ fn named(dir: &Path, prefix: &str) -> Vec<PathBuf> {
                 .is_some_and(|n| n.starts_with(prefix) && n.ends_with(JSON))
         })
         .collect();
-    all.sort();
+    all.sort_by_cached_key(|p| {
+        let written = std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        (written, p.clone())
+    });
     all
 }
 
@@ -100,16 +104,21 @@ pub(crate) fn taken(dir: &Path, stem: &str) -> Vec<PathBuf> {
 /// A file the step took (`taken`) whose content could not be read, given its set-aside name back
 /// then: the step's [`forget`] leaves it, and the next step's snapshot takes it again. The path it
 /// waits at.
-pub(crate) fn unread(taken: &Path) -> PathBuf {
-    let Some(name) = taken.file_name().and_then(|n| n.to_str()) else {
-        return taken.to_owned();
-    };
+///
+/// # Errors
+/// When it cannot be renamed back: the step fails then, before any forget, and the file, still
+/// taken, is read again by the next step.
+pub(crate) fn unread(taken: &Path) -> Result<PathBuf, HandoffError> {
+    let name = taken
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
     let back = taken.with_file_name(name.replacen(TAKEN, ASIDE, 1));
-    if std::fs::rename(taken, &back).is_ok() {
-        back
-    } else {
-        taken.to_owned()
-    }
+    std::fs::rename(taken, &back).map_err(|source| HandoffError::Unwritable {
+        path: back.clone(),
+        source,
+    })?;
+    Ok(back)
 }
 
 /// Forgets the files a step took and read — one it could not read has its set-aside name back

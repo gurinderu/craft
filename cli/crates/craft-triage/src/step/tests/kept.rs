@@ -86,7 +86,7 @@ fn a_submit_whose_state_could_not_be_saved_keeps_the_notes_for_the_next() {
     std::fs::remove_dir(&blocker).unwrap();
     assert!(failed.is_err(), "{failed:?}");
     assert_eq!(
-        craft_step::noted::kept(dir.path()),
+        craft_step::noted::kept(dir.path()).unwrap(),
         [NOTE],
         "kept until a saved state holds them"
     );

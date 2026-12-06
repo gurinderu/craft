@@ -97,20 +97,23 @@ pub fn replace(
 /// marks the run as weaker than asked. A file set aside that cannot be read gets its set-aside name
 /// back as the read fails, so it is never forgotten, and the next step takes it again. The step
 /// that takes them holds the run's lock.
-#[must_use]
-pub fn kept(dir: &Path) -> Vec<String> {
+///
+/// # Errors
+/// When a file set aside that cannot be read cannot be given its set-aside name back: the step
+/// fails before any forget, and the next step reads it again.
+pub fn kept(dir: &Path) -> Result<Vec<String>, HandoffError> {
     let mut all = held(dir);
     for taken in aside::taken(dir, STEM) {
         let notes = match readable(&taken) {
             Ok(notes) => notes,
-            Err(why) => vec![unread(&aside::unread(&taken), why)],
+            Err(why) => vec![unread(&aside::unread(&taken)?, why)],
         };
         take::note(&mut all, &notes);
     }
     // Observations set aside that no driver's submit took — a run its native driver resumed —
     // still say the round ran weaker.
-    take::note(&mut all, &crate::claude::aside_notes(dir));
-    all
+    take::note(&mut all, &crate::claude::aside_notes(dir)?);
+    Ok(all)
 }
 
 /// Where notes a host kept for the run in `dir` wait, if any: its file, or one set aside — notes,

@@ -271,7 +271,7 @@ async fn a_triage_whose_run_another_holds_past_the_wait_ends_busy_through_the_re
         "the holder's file untouched"
     );
     craft_step::noted::snapshot(&run);
-    let kept = craft_step::noted::kept(&run);
+    let kept = craft_step::noted::kept(&run).unwrap();
     assert!(
         kept.len() == 1 && kept[0].contains("`nix-reviewer`"),
         "{kept:?}"

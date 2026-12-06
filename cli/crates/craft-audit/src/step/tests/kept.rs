@@ -69,7 +69,7 @@ fn a_submit_whose_state_could_not_be_saved_keeps_the_notes_for_the_next() {
     std::fs::remove_dir(&blocker).unwrap();
     assert!(failed.is_err(), "{failed:?}");
     assert_eq!(
-        noted::kept(&s.run),
+        noted::kept(&s.run).unwrap(),
         [KEPT],
         "kept until a saved state holds them"
     );

@@ -106,7 +106,7 @@ fn a_submit_whose_state_could_not_be_saved_keeps_the_notes_for_the_next() {
     std::fs::remove_dir(&blocker).unwrap();
     assert!(failed.is_err(), "{failed:?}");
     assert_eq!(
-        noted::kept(&run),
+        noted::kept(&run).unwrap(),
         [NOTE],
         "kept until a saved state holds them"
     );
@@ -128,7 +128,7 @@ fn a_fresh_start_over_notes_a_host_kept_is_refused() {
         "{err}"
     );
     assert!(!state::state_path(&run).exists());
-    assert_eq!(noted::kept(&run), [NOTE], "left as it was");
+    assert_eq!(noted::kept(&run).unwrap(), [NOTE], "left as it was");
 }
 
 /// Notes a host holding no lock set aside — the native driver whose submit found the run busy —

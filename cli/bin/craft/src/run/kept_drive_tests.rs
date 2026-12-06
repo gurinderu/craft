@@ -49,7 +49,7 @@ fn tasks() -> Vec<Spec> {
 fn assert_kept(bench: &Bench) {
     // Read as the next step reads them, once its snapshot took what was set aside.
     noted::snapshot(&bench.path("run"));
-    let kept = noted::kept(&bench.path("run"));
+    let kept = noted::kept(&bench.path("run")).unwrap();
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(kept[0].contains("`nix-reviewer`"), "{kept:?}");
 }

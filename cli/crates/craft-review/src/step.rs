@@ -381,7 +381,7 @@ pub fn submit_with(
     }
     // The notes a round left unsubmitted come first, before this submit's (realm @nick/craft,
     // node #752); forgotten only once the state holding them is saved.
-    take::note(&mut run.degraded, &noted::kept(dir));
+    take::note(&mut run.degraded, &noted::kept(dir)?);
     take::note(&mut run.degraded, said.degraded);
     if let Some(id) = take::unknown(&run.tasks, given) {
         return Err(StepError::UnknownTask(id.clone()).into());
