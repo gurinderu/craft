@@ -283,8 +283,28 @@ fn cargo_mutants_itself_tests_the_mutants_of_a_crate_reading_above_its_workspace
         return;
     }
     let (top, dir) = (repo(), tempfile::tempdir().unwrap());
+    let status = || {
+        let out = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--ignored"])
+            .current_dir(top.path())
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let before = (
+        status(),
+        std::fs::read(top.path().join("ws/src/lib.rs")).unwrap(),
+    );
     let (came, found, line) = run(top.path(), dir.path(), "cargo");
     assert_eq!(came, Came::Exited { code: Some(2) }, "{line}");
+    assert_eq!(
+        (
+            status(),
+            std::fs::read(top.path().join("ws/src/lib.rs")).unwrap()
+        ),
+        before,
+        "the checkout is neither mutated nor built in"
+    );
     assert!(line.contains("survived of 3 tested"), "{line}");
     assert!(
         found.iter().all(|f| f["file"] == "ws/src/lib.rs") && !found.is_empty(),
