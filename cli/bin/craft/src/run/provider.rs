@@ -16,7 +16,7 @@ use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
 use super::outcome::{one_line, runtime_words};
-use super::rate::{compiled, host_words, whole};
+use super::rate::{codex_own, compiled, host_words, whole};
 
 /// How the stop names its cause, before the host's line.
 pub(crate) const BALANCE: &str = "the provider refused for its account's balance or quota: ";
@@ -107,15 +107,11 @@ pub(crate) fn usage_cap_of(host: &Host, e: &AgentError) -> Option<String> {
     usage_cap_text(&host_words(host, e)?)
 }
 
-/// A line Codex itself wrote of an error, `ERROR: ` and what failed, an older Codex putting a
-/// `[<time>]` before it.
-static CODEX_OWN: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^(?:\[[^\]]*\]\s*)?ERROR: \S").ok());
-
 /// The error the host reported for a task that gave no answer, as one line: opencode's last error
 /// event and pi's failed final message, as their backends read them; Codex's last line on stderr
-/// when it is Codex's own `ERROR:` line — its final word on a failed turn — and not the agent's;
-/// a delegated task's runtime error. `None` where the host reported none.
+/// when it is one of Codex's own error shapes (`rate.rs`'s `CODEX_ERROR`) — any other `ERROR:`
+/// line may be a command's output, the reviewed repository's text, and names nothing; a delegated
+/// task's runtime error. `None` where the host reported none.
 pub(crate) fn reported(host: &Host, e: &AgentError) -> Option<String> {
     match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => runtime_words(subtype),
@@ -127,11 +123,7 @@ pub(crate) fn reported(host: &Host, e: &AgentError) -> Option<String> {
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
         ) => {
             let last = plain::lines(stderr).rfind(|l| !l.is_empty())?;
-            CODEX_OWN
-                .as_ref()
-                .is_some_and(|re| re.is_match(&last))
-                .then(|| one_line(&last))
-                .flatten()
+            codex_own(&last).then(|| one_line(&last)).flatten()
         }
         _ => None,
     }

@@ -16,7 +16,7 @@ pub(super) const OPENCODE_402: &str = r#"{"type":"error","error":{"type":"provid
 pub(super) const PI_402: &str = r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"402: {\"message\":\"Insufficient Balance\",\"type\":\"insufficient_balance_error\"}"}}"#;
 /// codex-cli 0.172.0's own line for a provider's 500, after its reconnects.
 pub(super) const CODEX_500: &str =
-    "ERROR: We are currently experiencing high demand, which may cause temporary errors.";
+    "ERROR: We’re currently experiencing high demand, which may cause temporary errors.";
 /// opencode 2.4.3's error event for it, after its retries.
 pub(super) const OPENCODE_500: &str = r#"{"type":"error","error":{"type":"provider.internal","message":"upstream exploded","status":500}}"#;
 

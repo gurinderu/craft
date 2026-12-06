@@ -93,3 +93,31 @@ fn a_task_missing_from_the_answers_handed_in_names_the_error_its_host_reported()
         Some(format!("{missing}; its host reported: {SAID}").as_str())
     );
 }
+
+/// The retry's prompt says the host reported an error and never its words, which may quote the
+/// provider or the repository; the task's failure keeps them for the record (realm @nick/craft,
+/// node #639).
+#[test]
+fn the_retry_s_prompt_carries_none_of_the_host_s_words() {
+    let d = tempfile::tempdir().unwrap();
+    for given in [None, Some(serde_json::Map::new())] {
+        let mut tasks = [task()];
+        let mut aside = Aside::default();
+        take_pending(
+            d.path(),
+            &mut tasks,
+            given.as_ref(),
+            Hold::Nothing,
+            &mut aside,
+        )
+        .unwrap();
+        name_host_errors(&mut tasks, &[format!("t={SAID}")]);
+        assert!(tasks[0].error.as_deref().unwrap().ends_with(SAID));
+        let prompt = tasks[0].prompt_text();
+        assert!(!prompt.contains("upstream exploded"), "{prompt}");
+        assert!(
+            prompt.contains("; its host reported an error. Answer again"),
+            "{prompt}"
+        );
+    }
+}

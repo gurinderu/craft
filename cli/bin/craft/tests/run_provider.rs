@@ -20,7 +20,7 @@ const CODEX_402: &str = "ERROR: unexpected status 402 Payment Required: Insuffic
 const BALANCE: &str = "the provider refused for its account's balance or quota: ";
 /// codex-cli 0.172.0's own line for a provider's 500, after its reconnects.
 const CODEX_500: &str =
-    "ERROR: We are currently experiencing high demand, which may cause temporary errors.";
+    "ERROR: We’re currently experiencing high demand, which may cause temporary errors.";
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
@@ -60,23 +60,28 @@ fn craft(home: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
-/// A review on Codex stood in for by `script`, in `tmp`.
+/// A review on a host CLI (`backend`) stood in for by a script, in `tmp`.
 struct Review {
     tmp: tempfile::TempDir,
+    backend: &'static str,
 }
 
 impl Review {
     fn new() -> Self {
+        Self::on("codex")
+    }
+
+    fn on(backend: &'static str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         branch(&tmp.path().join("repo"));
-        Self { tmp }
+        Self { tmp, backend }
     }
 
     /// The stand-in host: `script`, each call counted in `calls` first.
     fn host(&self, script: &str) {
         let count = format!("echo x >> '{}'\n", self.path("calls").display());
         let script = script.replacen('\n', &format!("\n{count}"), 1);
-        common::write_executable(&self.path("codex"), &script).unwrap();
+        common::write_executable(&self.path(self.backend), &script).unwrap();
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -86,8 +91,8 @@ impl Review {
     /// `craft review run`, on the run in `run` when given: its stdout and events.
     fn run(&self, run: Option<&str>) -> (Option<i32>, String, Vec<Value>) {
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let (host, code) = (self.path("codex"), self.path("repo"));
-        let mut args = vec!["review", "run", "--backend", "codex", "--no-recall"];
+        let (host, code) = (self.path(self.backend), self.path("repo"));
+        let mut args = vec!["review", "run", "--backend", self.backend, "--no-recall"];
         args.extend(["--no-gate", "--depth", "light", "--base", "origin/main"]);
         args.extend(["--host-bin", host.to_str().unwrap(), "--cwd"]);
         args.extend([code.to_str().unwrap(), "--craft-root"]);
@@ -166,24 +171,57 @@ fn the_same_words_in_the_agent_s_own_output_are_an_ordinary_death() {
     assert_eq!(events.last().unwrap()["verdict"], "INCOMPLETE");
 }
 
-#[test]
-fn another_provider_error_is_named_in_the_task_s_failure() {
-    let review = Review::new();
-    // The correctness lens answers, off its schema, so no round dies whole; the others fail.
-    review.host(&format!(
-        "#!/bin/sh\ninput=$(cat)\nprev=''; for a in \"$@\"; do [ \"$prev\" = -o ] && out=\"$a\"; prev=\"$a\"; done\ncase \"$input\" in *correctness*) printf '{{}}' > \"$out\"; exit 0;; esac\necho 'exec' >&2\necho '{CODEX_500}' >&2\nexit 1\n"
-    ));
+/// pi 1.7.0's failed final message for a provider's 500 (observed against a stand-in server).
+const PI_500: &str = r#"500: {"message":"upstream exploded","type":"server_error"}"#;
+const PI_500_EVENT: &str = r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"500: {\"message\":\"upstream exploded\",\"type\":\"server_error\"}"}}"#;
+
+/// A review on `backend` whose correctness lens answers off its schema, so no round dies whole,
+/// and whose other tasks fail with the host's own error `line`: each such task's failure names
+/// `line` in the run's state and its report, and no prompt its retry is handed out with carries
+/// it (realm @nick/craft, node #639).
+fn named_but_never_prompted(backend: &'static str, script: &str, line: &str) {
+    let review = Review::on(backend);
+    review.host(script);
     let (_, said, events) = review.run(None);
-    let run = events.last().unwrap()["run"].as_str().unwrap().to_owned();
+    let run = PathBuf::from(events.last().unwrap()["run"].as_str().unwrap());
     let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(Path::new(&run).join("state.json")).unwrap())
-            .unwrap();
-    let failed = format!("no answer came back; its host reported: {CODEX_500}");
-    let tasks = state["tasks"].as_array().unwrap();
+        serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap()).unwrap();
+    let failed = format!("no answer came back; its host reported: {line}");
+    let tasks = state.get("tasks").and_then(Value::as_array).unwrap();
     assert!(
-        tasks.iter().any(|t| t["error"] == json!(failed)),
-        "{said}\n{}",
-        state["tasks"]
+        tasks.iter().any(|t| t.get("error") == Some(&json!(failed))),
+        "{backend}: {said}\n{tasks:?}"
+    );
+    let report = std::fs::read_to_string(run.join("report.md")).unwrap();
+    assert!(report.contains(&failed), "{backend}: {report}");
+    let mut retried = 0;
+    for entry in std::fs::read_dir(run.join("tasks")).unwrap() {
+        let prompt = std::fs::read_to_string(entry.unwrap().path()).unwrap_or_default();
+        assert!(!prompt.contains(line), "{backend}: {prompt}");
+        assert!(
+            !prompt.contains("its host reported:"),
+            "{backend}: {prompt}"
+        );
+        retried += usize::from(prompt.contains("its host reported an error"));
+    }
+    assert!(retried > 0, "{backend}: no retry was handed out");
+}
+
+#[test]
+fn another_provider_error_is_named_in_the_record_and_never_in_a_prompt() {
+    named_but_never_prompted(
+        "codex",
+        &format!(
+            "#!/bin/sh\ninput=$(cat)\nprev=''; for a in \"$@\"; do [ \"$prev\" = -o ] && out=\"$a\"; prev=\"$a\"; done\ncase \"$input\" in *correctness*) printf '{{}}' > \"$out\"; exit 0;; esac\necho 'exec' >&2\necho '{CODEX_500}' >&2\nexit 1\n"
+        ),
+        CODEX_500,
+    );
+    named_but_never_prompted(
+        "pi",
+        &format!(
+            "#!/bin/sh\nfor a in \"$@\"; do msg=\"$a\"; done\nfile=$(printf '%s' \"$msg\" | sed -n 's/^Read the file \\([^ ]*\\) and do.*/\\1/p')\ninput=$(cat \"$file\")\ncase \"$input\" in *correctness*) printf '```craft-answer\\n{{}}\\n```\\n'; exit 0;; esac\nprintf '%s\\n' '{PI_500_EVENT}'\nexit 0\n"
+        ),
+        PI_500,
     );
 }
 
@@ -234,21 +272,23 @@ fn prompt_after_host_error(extra: &[&str]) -> (String, String) {
 
 #[test]
 fn review_submit_host_error_names_the_host_s_error_in_the_task_s_failure() {
-    let said = "provider.internal: upstream exploded";
+    // The retry says the host reported an error, never its words (realm @nick/craft, node #639).
     // No answer file was written.
     let (prompt, _) = prompt_after_host_error(&[]);
     assert!(
-        prompt.contains(&format!(
-            "Your previous answer was invalid: no answer came back; its host reported: {said}."
-        )),
+        prompt.contains(
+            "Your previous answer was invalid: no answer came back; its host reported an error."
+        ),
         "{prompt}"
     );
-    // The answers handed in leave the task out (realm @nick/craft, node #639).
+    assert!(!prompt.contains("upstream exploded"), "{prompt}");
+    // The answers handed in leave the task out.
     let (prompt, _) = prompt_after_host_error(&["--answers", "NONE"]);
     assert!(
-        prompt.contains(&format!(
-            "Your previous answer was invalid: no answer was submitted; its host reported: {said}."
-        )),
+        prompt.contains(
+            "Your previous answer was invalid: no answer was submitted; its host reported an error."
+        ),
         "{prompt}"
     );
+    assert!(!prompt.contains("upstream exploded"), "{prompt}");
 }

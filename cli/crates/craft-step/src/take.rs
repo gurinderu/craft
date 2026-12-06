@@ -97,7 +97,7 @@ pub fn take_pending<K: Kind>(
 }
 
 mod answer;
-mod reported;
+pub(crate) mod reported;
 
 pub use answer::{NOT_SUBMITTED, take_answer};
 pub use reported::name_host_errors;

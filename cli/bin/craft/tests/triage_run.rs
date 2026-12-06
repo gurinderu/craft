@@ -140,7 +140,7 @@ fn a_provider_error_the_host_reported_is_named_in_the_task_s_failure() {
     let out = b.start("codex", "provider-error");
     b.expect(&out, 1);
     let state = read(&b.path("run/state.json"));
-    let said = "no answer came back; its host reported: ERROR: We are currently experiencing high demand, which may cause temporary errors.";
+    let said = "no answer came back; its host reported: ERROR: We’re currently experiencing high demand, which may cause temporary errors.";
     let tasks = state["tasks"].as_array().unwrap();
     assert!(tasks.iter().any(|t| t["error"] == json!(said)), "{state}");
 }

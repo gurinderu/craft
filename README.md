@@ -71,15 +71,18 @@ quota says them on a 429 that asks for a wait, so such a 429 is paced as a refus
 run only as the pace's bound does. The sign is read only from what the host itself reported, never from the agent's text or a tool's
 output: OpenCode's error events (their words, their status, their type and a balance code in the provider's body);
 Codex's own error lines on stderr in the shapes it gives a provider's refusal (`ERROR: unexpected status …`,
-`ERROR: exceeded retry limit, last status: …`, `ERROR: rate limit exceeded: …`, `ERROR: Quota exceeded. …`); pi's failed
+`ERROR: exceeded retry limit, last status: …`, `ERROR: rate limit exceeded: …`, `ERROR: Quota exceeded. …`,
+`ERROR: We’re currently experiencing high demand…`); pi's failed
 final message — or, on a failed exit with no event, what it printed — and its stderr; and a delegated task's runtime
 error, which the OpenCode plugin words with the provider's status and its body's codes beside the error's type
 (`the child session failed (provider.quota; status 402; insufficient_quota): …`). A plugin older than the binary words
 neither: a delegated 402 or `insufficient_quota` whose words name no balance is then paced, not stopped, until the
-plugin is updated. Any other error the host reported for a task that gave no answer is named in that task's failure, its retry and
+plugin is updated. Any other error the host reported for a task that gave no answer is named in that task's failure and
 the report (`no answer came back; its host reported: <line>`), rather than only that no answer came back; such a task
-is retried as before. That line is OpenCode's last error event, pi's failed final message, Codex's last line on stderr
-when it is an `ERROR:` line, or a delegated task's runtime error.
+is retried as before, its retry's prompt saying only that its host reported an error, never the error's words, which may
+quote the provider or the reviewed repository. That line is OpenCode's last error event, pi's failed final message,
+Codex's last line on stderr when it is one of Codex's own error lines above (any other `ERROR:` line may be a command's
+output, and names nothing), or a delegated task's runtime error.
 
 ### Claude Code
 

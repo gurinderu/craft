@@ -59,22 +59,29 @@ pub(crate) fn rate_text(text: &str) -> Option<String> {
 /// provider's refusal in the stream, `rate limit exceeded: <the provider's message>` (its
 /// `RateLimitExceeded`, for the `rate_limit_exceeded` and `slow_down` codes), whose message may say
 /// "try again in 11.054s"; or its `QuotaExceeded` for an `insufficient_quota` code, `Quota
-/// exceeded. Check your plan and billing details.` (observed; realm @nick/craft, node #639) — an
-/// older Codex putting a `[<time>]` before them. Only these shapes: any other `ERROR:` line may be
-/// a repository's own text in a command's output.
+/// exceeded. Check your plan and billing details.` (observed; realm @nick/craft, node #639); or its
+/// line for a provider's 500 after its reconnects, `We’re currently experiencing high demand, which
+/// may cause temporary errors.` (observed against a stand-in server) — an older Codex putting a
+/// `[<time>]` before them. Only these shapes: any other `ERROR:` line may be a repository's own
+/// text in a command's output, which is read neither for a refusal nor as the error a task's
+/// failure names (`provider.rs`).
 static CODEX_ERROR: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:exceeded retry limit, last status: \d{3}\b|unexpected status \d{3}\b|rate limit exceeded: |Quota exceeded\. )",
+        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:exceeded retry limit, last status: \d{3}\b|unexpected status \d{3}\b|rate limit exceeded: |Quota exceeded\. |We’re currently experiencing high demand\b)",
     )
     .ok()
 });
 
+/// Whether `line` is one of Codex's own error lines ([`CODEX_ERROR`]).
+pub(super) fn codex_own(line: &str) -> bool {
+    CODEX_ERROR.as_ref().is_some_and(|re| re.is_match(line))
+}
+
 /// Codex's own provider errors in its stderr, where the rest is its progress: the agent's
 /// commands, their output and its prose, which quote the repository.
 fn codex_errors(stderr: &str) -> String {
-    let re = CODEX_ERROR.as_ref();
     plain::lines(stderr)
-        .filter(|l| re.is_some_and(|re| re.is_match(l)))
+        .filter(|l| codex_own(l))
         .collect::<Vec<_>>()
         .join("\n")
 }
