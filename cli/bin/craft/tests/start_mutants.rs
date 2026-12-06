@@ -186,6 +186,12 @@ fn the_hidden_worker_command_writes_a_result_for_a_request_it_cannot_read() {
 fn the_worker_starts_cargo_mutants_beside_the_copy_with_no_repository_of_a_hook_s() {
     let tmp = tempfile::tempdir().unwrap();
     let (code, _home) = package(tmp.path(), "");
+    // The checkout's toolchain, which rustup reads from the directory cargo starts in.
+    std::fs::write(
+        code.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.99.0\"\n",
+    )
+    .unwrap();
     let (dir, seen) = (tmp.path().join("run/mutants"), tmp.path().join("seen"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::create_dir_all(&seen).unwrap();
@@ -193,7 +199,7 @@ fn the_worker_starts_cargo_mutants_beside_the_copy_with_no_repository_of_a_hook_
     common::write_executable(
         &cargo,
         &format!(
-            "#!/bin/sh\nenv > '{s}/env'\npwd > '{s}/pwd'\nexit 0\n",
+            "#!/bin/sh\nenv > '{s}/env'\npwd > '{s}/pwd'\ncat rust-toolchain.toml > '{s}/toolchain' 2>/dev/null\nexit 0\n",
             s = seen.display()
         ),
     )
@@ -222,4 +228,58 @@ fn the_worker_starts_cargo_mutants_beside_the_copy_with_no_repository_of_a_hook_
         "{}",
         pwd.display()
     );
+    assert_eq!(
+        // Read while cargo-mutants ran: the copy is removed once the worker is done.
+        std::fs::read_to_string(seen.join("toolchain"))
+            .ok()
+            .as_deref(),
+        Some("[toolchain]\nchannel = \"1.99.0\"\n"),
+        "the checkout's toolchain file selects its toolchain where cargo-mutants starts"
+    );
+}
+
+/// The probe of cargo-mutants starts outside the checkout, whose cargo config (an `[alias]
+/// mutants`) would answer for it, and hands it none of a hook's repository variables (realm
+/// @nick/craft, node #653).
+#[test]
+fn the_probe_starts_outside_the_checkout_with_no_repository_of_a_hook_s() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (bin, seen) = (tmp.path().join("bin"), tmp.path().join("seen"));
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&seen).unwrap();
+    common::write_executable(
+        &bin.join("cargo"),
+        &format!(
+            "#!/bin/sh\nif [ \"$1 $2\" = 'mutants --version' ]; then env > '{s}/env'; pwd > '{s}/pwd'; echo 'cargo-mutants 27.1.0'; fi\nexit 0\n",
+            s = seen.display()
+        ),
+    )
+    .unwrap();
+    let (code, _home) = package(tmp.path(), "");
+    let run = tmp.path().join("run");
+    let mut args = vec!["review", "start", "--no-recall", "--cwd"];
+    args.extend([code.to_str().unwrap(), "--run-dir", run.to_str().unwrap()]);
+    let path = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(&args)
+        .env("HOME", tmp.path().join("home"))
+        .env("PATH", path)
+        .env("CRAFT_CODE_GRAPH", "")
+        .env_remove("CRAFT_ROOT")
+        .env("GIT_DIR", code.join(".git"))
+        .env("GIT_WORK_TREE", &code)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let env = std::fs::read_to_string(seen.join("env"))
+        .unwrap_or_else(|e| panic!("the probe did not run ({e}): {out:?}"));
+    for var in ["GIT_DIR=", "GIT_WORK_TREE="] {
+        assert!(!env.lines().any(|l| l.starts_with(var)), "{var}: {env}");
+    }
+    let pwd = PathBuf::from(std::fs::read_to_string(seen.join("pwd")).unwrap().trim());
+    let code = std::fs::canonicalize(&code).unwrap();
+    assert!(!pwd.starts_with(&code), "{}", pwd.display());
 }

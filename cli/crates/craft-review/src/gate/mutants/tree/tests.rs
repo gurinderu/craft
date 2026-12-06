@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use super::{Copier, as_repo, copy, git_in, inside_and_apart, open_regular};
+use super::{Copier, as_repo, carry_toolchain, copy, git_in, inside_and_apart, open_regular};
 use crate::gate::mutants::scratch::Scratch;
 use crate::gate::tests::git;
 
@@ -471,4 +471,38 @@ fn a_copy_git_cannot_make_a_repository_of_is_an_error_with_git_s_word() {
     let out = tempfile::tempdir().unwrap();
     let err = as_repo(&out.path().join("missing")).unwrap_err();
     assert!(err.starts_with("git init:"), "{err}");
+}
+
+#[test]
+fn the_toolchain_file_nearest_the_workspace_is_carried_beside_the_copy() {
+    let out = tempfile::tempdir().unwrap();
+    let tree = out.path().join("tree");
+    std::fs::create_dir_all(tree.join("ws/inner")).unwrap();
+    carry_toolchain(&tree, "ws/inner").unwrap();
+    assert!(
+        !out.path().join("rust-toolchain.toml").exists(),
+        "none to carry"
+    );
+    std::fs::write(tree.join("rust-toolchain.toml"), "top").unwrap();
+    carry_toolchain(&tree, "ws/inner").unwrap();
+    assert_eq!(
+        read(&out.path().join("rust-toolchain.toml")).as_deref(),
+        Some("top")
+    );
+    std::fs::write(tree.join("ws/rust-toolchain"), "nearer").unwrap();
+    carry_toolchain(&tree, "ws/inner").unwrap();
+    assert_eq!(
+        read(&out.path().join("rust-toolchain")).as_deref(),
+        Some("nearer")
+    );
+    std::fs::write(out.path().join("rust-toolchain.toml"), "outside").unwrap();
+    std::fs::remove_file(tree.join("rust-toolchain.toml")).unwrap();
+    std::fs::remove_file(tree.join("ws/rust-toolchain")).unwrap();
+    std::fs::remove_file(out.path().join("rust-toolchain")).unwrap();
+    carry_toolchain(&tree, "ws/inner").unwrap();
+    assert_eq!(
+        read(&out.path().join("rust-toolchain.toml")).as_deref(),
+        Some("outside"),
+        "nothing is read above the copy's top"
+    );
 }

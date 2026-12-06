@@ -872,10 +872,13 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     let calls = std::fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = calls.lines().collect();
     assert_eq!(lines.len(), 2, "the probe and the run: {calls}");
-    let probe = format!("develop --no-write-lock-file . -c {cargo} mutants --version");
+    let probe = format!(
+        "develop --no-write-lock-file {} -c {cargo} mutants --version",
+        top.path().display()
+    );
     assert!(
         lines[0].ends_with(&probe),
-        "the probe, in the checkout: {calls}"
+        "the probe names the checkout's flake: {calls}"
     );
     // The run starts outside the checkout, so its dev shell names the checkout's flake.
     let run_in = format!(

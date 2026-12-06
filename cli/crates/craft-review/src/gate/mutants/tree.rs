@@ -210,6 +210,26 @@ pub(super) fn as_repo(to: &Path) -> Result<(), String> {
     ])
 }
 
+/// The toolchain file rustup would read for the workspace `workspace` of the copy at `tree` — the
+/// nearest `rust-toolchain` or `rust-toolchain.toml` from it up to the copy's top — copied beside
+/// the copy, where cargo-mutants starts (realm @nick/craft, node #653): rustup picks a toolchain
+/// from the directory a command starts in, and hands it to every cargo that command runs.
+pub(super) fn carry_toolchain(tree: &Path, workspace: &str) -> std::io::Result<()> {
+    let Some(beside) = tree.parent() else {
+        return Ok(());
+    };
+    let from = tree.join(workspace);
+    for dir in from.ancestors().take_while(|d| d.starts_with(tree)) {
+        for name in ["rust-toolchain", "rust-toolchain.toml"] {
+            let file = dir.join(name);
+            if std::fs::metadata(&file).is_ok_and(|m| m.is_file()) {
+                return std::fs::copy(&file, beside.join(name)).map(drop);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// git `args` in the copy at `to`: no hook, no signature, a fixed identity, and none of the
 /// variables that locate a repository, which a hook git runs sets to the caller's own.
 fn git_in(to: &Path, args: &[&str]) -> std::process::Command {

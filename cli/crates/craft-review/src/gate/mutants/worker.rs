@@ -184,6 +184,10 @@ pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> (Came, Option<Sc
             super::tree::as_repo(&tree)
                 .map_err(|e| format!("the checkout's copy could not be made a git repository: {e}"))
         });
+    let copied = copied.and_then(|()| {
+        super::tree::carry_toolchain(&tree, &req.workspace)
+            .map_err(|e| format!("the checkout's toolchain file could not be carried over: {e}"))
+    });
     let came = match copied {
         Ok(()) => mutate(dir, req, &tree, start),
         Err(message) => Came::Broken { message },
@@ -195,8 +199,16 @@ pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> (Came, Option<Sc
 /// [`NOTES`] and its path recorded to [`COPY`]; `Err` why it was not made.
 fn made(dir: &Path, req: &Request) -> Result<Scratch, String> {
     let root = place(req.scratch.as_deref(), craft_store::read::home())?;
-    super::scratch::ready(&root)
-        .map_err(|e| format!("the copy's directory cannot be used: {e}"))?;
+    super::scratch::ready(&root).map_err(|e| {
+        // Nothing is swept where others may write, but what is left there is named.
+        let left = super::scratch::copies_in(&root);
+        let left = if left > 0 {
+            format!("; {left} copies of a checkout under it are not swept until it is closed")
+        } else {
+            String::new()
+        };
+        format!("the copy's directory cannot be used: {e}{left}")
+    })?;
     let notes = super::scratch::sweep(&root).notes(&root);
     if !notes.is_empty() {
         std::fs::write(dir.join(NOTES), notes.join("; "))

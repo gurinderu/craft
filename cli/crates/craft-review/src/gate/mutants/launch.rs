@@ -137,14 +137,17 @@ fn probe(at: &Launch<'_>, setup: &MutantsSetup, inside: bool) -> Result<(), Stri
     let runner = Runner::new(PROBE_MAX, None, at.run_dir.join(DIR).join("probe"))
         .stopped_by(at.cancel.clone());
     let args = ["mutants", "--version"];
+    // Outside the checkout, as the run itself starts (realm @nick/craft, node #653): its cargo
+    // config (an `[alias] mutants`) answers for neither, nor does a hook's repository reach them.
+    let here = at.run_dir.join(DIR);
+    let top = std::path::absolute(at.top).unwrap_or_else(|_| at.top.to_owned());
+    let top = top.display().to_string();
+    let unset = crate::sources::REPO_VARS;
     let ran = if inside {
-        runner.run(
-            at.top,
-            &setup.nix,
-            &super::super::devshell::inside(&setup.cargo, &args),
-        )
+        let all = super::super::devshell::inside_of(&top, &setup.cargo, &args);
+        runner.run_without(&here, &setup.nix, &all, &unset)
     } else {
-        runner.run(at.top, &setup.cargo, &args)
+        runner.run_without(&here, &setup.cargo, &args, &unset)
     };
     match ran {
         Ran::Exited { ok: true, .. } => Ok(()),
