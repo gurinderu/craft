@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use craft_agent::codex::Codex;
 use craft_agent::opencode::OpenCode;
+use craft_agent::pace::Pace;
 use craft_agent::pi::Pi;
 use craft_review::cancel::Cancel;
 use craft_review::filing::StopCause;
@@ -230,6 +231,11 @@ async fn rounds<P: Protocol>(
 ) -> Ending {
     let mut last_phase = String::new();
     let name = P::Life::NAME;
+    // A resume starts at the widths the run reached (realm @nick/craft, node #889).
+    let mut pace = super::paced::load(run, d.round.concurrency, d.round.log);
+    if let Some(base) = d.round.backoff.or_else(super::paced::backoff_set) {
+        pace = pace.backing_off(base);
+    }
     for round in 1.. {
         if P::Life::terminal(&at) {
             return Ending::Finished(at);
@@ -250,7 +256,16 @@ async fn rounds<P: Protocol>(
         };
         let phase = at.get("phase").and_then(Value::as_str).unwrap_or_default();
         announce(d, (round, phase), &tasks, &mut last_phase);
-        let res = round_of(&d.round, &tasks, round).await;
+        let before = pace.widths();
+        let res = round_of(&d.round, (&tasks, round), &mut pace).await;
+        if pace.widths() != before
+            && let Err(e) = super::paced::save(run, &pace)
+        {
+            d.log(&format!(
+                "⚠️ the run's pace could not be kept for its resume ({e}); a resume starts at {} at once",
+                pace.ceiling()
+            ));
+        }
         // A stopping signal cut the round short (its tasks' groups stopped): nothing is submitted,
         // and the round's degraded notes wait in the run beside the answers that landed.
         if let Some(code) = *d.round.stop.borrow() {
@@ -406,8 +421,9 @@ fn heard(r: &mut Running, res: RoundResult) -> (Said, Option<String>) {
     (said, res.login)
 }
 
-/// A round through the host's backend, each process told the plugin root.
-async fn round_of(ctx: &RoundCtx<'_>, tasks: &[Task], round: usize) -> RoundResult {
+/// A round through the host's backend under `pace`, each process told the plugin root.
+async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) -> RoundResult {
+    let tasks = round.0;
     let env = vec![(
         "CLAUDE_PLUGIN_ROOT".to_owned(),
         ctx.root.display().to_string(),
@@ -420,7 +436,7 @@ async fn round_of(ctx: &RoundCtx<'_>, tasks: &[Task], round: usize) -> RoundResu
                 env,
                 ..Codex::default()
             };
-            run_round(codex, tasks, round, ctx).await
+            run_round(codex, round, ctx, pace).await
         }
         HostKind::Pi => {
             let pi = Pi {
@@ -428,11 +444,11 @@ async fn round_of(ctx: &RoundCtx<'_>, tasks: &[Task], round: usize) -> RoundResu
                 env,
                 ..Pi::default()
             };
-            run_round(pi, tasks, round, ctx).await
+            run_round(pi, round, ctx, pace).await
         }
         HostKind::OpenCode if let Some(delegate) = &ctx.host.delegate => {
             delegate.name(tasks);
-            run_round(delegate.clone(), tasks, round, ctx).await
+            run_round(delegate.clone(), round, ctx, pace).await
         }
         HostKind::OpenCode => {
             let opencode = OpenCode {
@@ -441,7 +457,7 @@ async fn round_of(ctx: &RoundCtx<'_>, tasks: &[Task], round: usize) -> RoundResu
                 archived: ctx.host.archived,
                 ..OpenCode::default()
             };
-            run_round(opencode, tasks, round, ctx).await
+            run_round(opencode, round, ctx, pace).await
         }
     }
 }

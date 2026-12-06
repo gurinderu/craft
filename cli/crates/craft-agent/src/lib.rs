@@ -3,13 +3,14 @@
 //! A backend turns an [`AgentRequest`] into an [`AgentReply`]: the shaped answer when a schema was
 //! given, the final text, and what the run spent. [`claude_code::ClaudeCode`] runs the `claude` CLI,
 //! [`codex::Codex`] the `codex` CLI, [`pi::Pi`] the `pi` CLI and [`opencode::OpenCode`] the
-//! `opencode` CLI, one subprocess per agent;
+//! `opencode` CLI, one subprocess per agent; [`runner`] runs many, paced per model ([`pace`]);
 //! [`anthropic_api::AnthropicApi`] is a stub until the API backend lands.
 
 pub mod anthropic_api;
 pub mod claude_code;
 pub mod codex;
 pub mod opencode;
+pub mod pace;
 pub mod pi;
 mod process_group;
 mod reply;
@@ -76,8 +77,9 @@ pub enum AgentError {
         code: Option<i32>,
         stderr: String,
         stdout: String,
-        /// The message of each error event it printed, for a host that prints them (opencode);
-        /// empty for another, and where it printed none.
+        /// The message of each error event it printed, for a host that prints them: opencode's
+        /// error events; pi's failed final message, or on a failed exit what it printed with no
+        /// event at all (no turn ran). Empty for another, and where it printed none.
         errors: Vec<String>,
     },
     /// A host CLI that exited cleanly with no answer to read.
@@ -100,6 +102,10 @@ pub enum AgentError {
     /// task could not be handed to it: no later task can answer either.
     #[error("the process that runs the tasks stopped answering: {0}")]
     HostGone(String),
+    /// The provider kept refusing for its request rate, one run at a time, past the pace's bound
+    /// (`pace.rs`): the batch starts nothing more (realm @nick/craft, node #889).
+    #[error("the provider kept refusing for its request rate: {0}")]
+    RateRefused(String),
     /// Never started: the batch was stopped before its turn came.
     #[error("not started: the batch was stopped before it")]
     NotStarted,

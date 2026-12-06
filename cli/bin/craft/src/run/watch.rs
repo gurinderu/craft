@@ -70,16 +70,35 @@ pub(crate) fn task_event(named: &[Named], event: RunEvent) -> Option<Event> {
             id: named.get(index)?.id.clone(),
             reason: plain::line(&error),
         },
+        // Said as a progress line ([`watch`]).
+        RunEvent::Paced { .. } => return None,
     })
 }
 
-/// Each runner event, as the stream's, until the batch's last sender is gone.
+/// Each runner event, as the stream's, until the batch's last sender is gone; a move of the pace
+/// as a progress line (realm @nick/craft, node #889).
 pub(crate) async fn watch(
     mut events: UnboundedReceiver<RunEvent>,
     named: &[Named],
     emit: &dyn Fn(Event),
+    log: &dyn Fn(&str),
 ) {
     while let Some(e) = events.recv().await {
+        if let RunEvent::Paced {
+            model,
+            from,
+            to,
+            wait,
+            said,
+        } = &e
+        {
+            log(&super::paced::line(
+                model.as_deref(),
+                (*from, *to),
+                *wait,
+                said.as_deref(),
+            ));
+        }
         if let RunEvent::Finished { index, reply } = &e
             && let (Some(n), Some(identity)) = (named.get(*index), &reply.identity)
         {

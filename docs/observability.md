@@ -31,7 +31,12 @@ owner `pid` and `process_identity`, `started_ms`, `updated_ms`, `finished_ms`,
 ID, label, phase, round and attempt number, requested `agent`, `model`, `tier`,
 host-observed `actual_agent`, `actual_models`, `identity_source`, timestamps,
 status, failure reason and measured tokens/cost when available. Prompts are not
-copied into snapshots. Delegated OpenCode reports collect model identities across
+copied into snapshots. A task the provider refused for its request rate, within its
+three free asks of the round, shows as a failed attempt whose reason begins
+`refused for its request rate, asked again`, then its next attempt: the native
+driver asks it again in the same round, and that refusal spends none of the run's
+attempts. Past its free asks the refusal is the task's failure, its reason the
+provider's words, and spends an attempt as any failure does. Delegated OpenCode reports collect model identities across
 its internal child retries; those retries belong to the driver's one task attempt.
 
 Publication precedes the bounded progress-event queue, so losing a stderr event

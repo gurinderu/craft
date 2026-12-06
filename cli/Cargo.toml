@@ -146,3 +146,10 @@ let_underscore_drop = "warn"
 elided_lifetimes_in_paths = "warn"
 unit_bindings = "warn"
 trivial_numeric_casts = "warn"
+
+# A dev build with debug assertions off: the code a release build compiles in place of a debug
+# one (`#[cfg(not(debug_assertions))]`), tested without the optimizer's cost. CI's `rust` job runs
+# the tests that hold it (realm @nick/craft, node #889).
+[profile.nodebug]
+inherits = "dev"
+debug-assertions = false
