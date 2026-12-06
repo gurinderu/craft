@@ -99,8 +99,10 @@ pub fn replace(
 /// that takes them holds the run's lock.
 ///
 /// # Errors
-/// When a file set aside that cannot be read cannot be given its set-aside name back: the step
-/// fails before any forget, and the next step reads it again.
+/// When a file set aside that cannot be read cannot be given its set-aside name back
+/// (`crate::aside::unread`): the step fails before it forgets any notes, and the next step reads it
+/// again; on the Claude Code driver's submit, the observations that submit took are already kept
+/// in the run's own file and its memo saved, and its retry takes them from there.
 pub fn kept(dir: &Path) -> Result<Vec<String>, HandoffError> {
     let mut all = held(dir);
     for taken in aside::taken(dir, STEM) {

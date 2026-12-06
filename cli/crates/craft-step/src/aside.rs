@@ -106,8 +106,12 @@ pub(crate) fn taken(dir: &Path, stem: &str) -> Vec<PathBuf> {
 /// waits at.
 ///
 /// # Errors
-/// When it cannot be renamed back: the step fails then, before any forget, and the file, still
-/// taken, is read again by the next step.
+/// When it cannot be renamed back: the step fails then, the file still taken, and the next step
+/// reads it again. A step that fails here has forgotten no file under this file's stem; on the
+/// Claude Code driver's submit, a notes file failing so fails the kind's step after that submit
+/// already kept the observations it took in the run's own file (`host-observed.json`), forgot
+/// their set-aside files and saved its memo — its retry takes those from the run's file, so nothing
+/// is lost.
 pub(crate) fn unread(taken: &Path) -> Result<PathBuf, HandoffError> {
     let name = taken
         .file_name()
