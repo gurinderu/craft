@@ -99,6 +99,7 @@ impl Protocol for InProcess {
                 limit: said.limit.clone(),
                 resume: said.resume,
                 abandoned: said.abandoned.clone(),
+                host_errors: said.host_errors.clone(),
                 observed: None,
                 craft_root: Some(self.craft_root.clone()),
             })

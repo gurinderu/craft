@@ -169,6 +169,7 @@ const state = JSON.parse(fs.readFileSync(at + '/run/state.json', 'utf8'));
 const task = state.tasks.find(t => t.state === 'pending');
 const plan = task.kind === 'plan';
 if ((mode === 'missing' && !plan) || (mode === 'plan-fails' && plan)) process.exit(1);
+if (mode === 'provider-error' && !plan) { console.error('ERROR: We’re currently experiencing high demand, which may cause temporary errors.'); process.exit(1); }
 let value = {source: 'review', findings: []};
 const full = mode === 'nonempty' || mode === 'unjudged';
 if (task.kind === 'gatherReport') {

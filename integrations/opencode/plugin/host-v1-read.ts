@@ -46,14 +46,24 @@ export function errorOf(res: unknown): string {
 }
 
 // How a turn failed inside, as opencode 1.19.6 answers one the provider refused (observed, realm @nick/craft, node
-// #719): the reply's assistant message carries `info.error` as `{ name, data: { message } }`; undefined when it has none.
-export function turnError(res: unknown): { type: string; message: string } | undefined {
+// #719): the reply's assistant message carries `info.error` as `{ name, data: { message } }`, a provider's refusal with
+// its `statusCode` and `responseBody` beside the message (as 1.19.6 prints its error event; node #639); undefined when it
+// has none.
+export function turnError(res: unknown): { type: string; message: string; status?: number; body?: string } | undefined {
   const root: unknown = Array.isArray(res) ? res[res.length - 1] : res
   const error = field(field(field(root, 'data') ?? root, 'info'), 'error')
   if (error === undefined || error === null) return undefined
   const type = field(error, 'name')
-  const message = field(field(error, 'data'), 'message')
-  return { type: typeof type === 'string' && type ? type : 'unknown', message: typeof message === 'string' ? message : '' }
+  const data = field(error, 'data')
+  const message = field(data, 'message')
+  const status = field(data, 'statusCode')
+  const body = field(data, 'responseBody')
+  return {
+    type: typeof type === 'string' && type ? type : 'unknown',
+    message: typeof message === 'string' ? message : '',
+    ...(typeof status === 'number' ? { status } : {}),
+    ...(typeof body === 'string' ? { body } : {}),
+  }
 }
 
 // The names of the agents a review task may run on in `app.agents()`'s answer (`GET /agent`); throws when it is refused

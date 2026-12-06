@@ -1,7 +1,9 @@
 //! What came of one task's process, by the one rule both hosts follow (realm @nick/craft, node
 //! #453): an answer is written to the task's answer file; past the deadline the task is abandoned;
-//! a failure that says the account's usage limit, that the host is not logged in, or — in a delegated
-//! run — that the process running the tasks stopped answering (`AgentError::HostGone`), stops the run;
+//! a failure that says the account's usage limit, that the host is not logged in, that the provider
+//! refused for the account's balance or quota in the host's own words (`provider.rs`, node #639),
+//! or — in a delegated run — that the process running the tasks stopped answering
+//! (`AgentError::HostGone`), stops the run;
 //! any other failure, and a process that gave no answer, is left unanswered — the binary hands it
 //! out again; a process the host refused tool uses to and that gave no answer could not look — when
 //! nothing it tried went through or a refusal was aimed at the task's own files — and is answered
@@ -18,6 +20,7 @@ use craft_review::{blocked, plain};
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
+use super::provider::{balance_of, usage_cap_of};
 use super::task::Task;
 
 /// One task's outcome.
@@ -29,7 +32,8 @@ pub(crate) enum Outcome {
     /// less than its task asked it to read (realm @nick/craft, node #857).
     AnsweredRefused(Vec<String>),
     Abandoned,
-    /// The usage limit, as the host said it.
+    /// The usage limit, as the host said it — or the provider's refusal for the request rate past
+    /// the pace's bound, or for the account's balance or quota, its cause named.
     Limit(String),
     /// Why the host is not logged in, and how to log in.
     Login(String),
@@ -111,7 +115,7 @@ fn tail(stderr: &str, stdout: &str) -> String {
 }
 
 /// `text` as one plain line ([`plain::line`]), capped at 300 characters; `None` when it is blank.
-fn one_line(text: &str) -> Option<String> {
+pub(super) fn one_line(text: &str) -> Option<String> {
     let one = plain::line(text);
     (!one.is_empty()).then(|| cap(&one))
 }
@@ -126,14 +130,18 @@ fn quit_words(errors: &[String], stderr: &str) -> Option<String> {
 }
 
 /// How the opencode plugin opens a failed child session's error (`integrations/opencode/plugin/
-/// host-v2.ts`, `ChildSessionFailed`): `the child session failed (<type>)`, then `: <message>`
-/// when the runtime gave one.
+/// host.ts`, `ChildSessionFailed`): `the child session failed (<kind>)`, then `: <message>` when
+/// the runtime gave one — the kind its type, then `; status <n>` and `; <code>` for each code the
+/// provider's body names, when the runtime kept them (`child-failure.ts`; realm @nick/craft, node
+/// #639).
 const CHILD_FAILED: &str = "the child session failed (";
 /// How the plugin names the failure of a child tried once more alone (`review-children.ts`).
 const RETRIED: &str = "(tried once more alone: ";
 
-/// The runtime's own error in a delegated task's failure, as one line: `<type>: <message>`, the
-/// type alone, or the message alone where the plugin had no type (`unknown`). A child tried once
+/// The runtime's own error in a delegated task's failure, as one line: `<kind>: <message>` — the
+/// type with its status and codes after it ([`CHILD_FAILED`]), which the readers of a refusal
+/// take as they take an `opencode run` event's marks — the kind alone, or the message alone where
+/// the plugin had no type and nothing beside it (`unknown`). A child tried once
 /// more alone is read by its last failure. The plugin's other words — a session that ended another
 /// way (`outcome …`), one stopped at its deadline, a type-less error with no message — and the
 /// binary's own are craft's, so `None`.
@@ -178,9 +186,12 @@ fn own_words(e: &AgentError) -> Option<String> {
     }
 }
 
-/// Whether the failure `e` stops the run: the usage limit, no login, or a refusal for the request
-/// rate past the pace's bound.
+/// Whether the failure `e` stops the run: the usage limit, no login, a refusal for the account's
+/// balance or quota, or a refusal for the request rate past the pace's bound.
 pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
+    if balance_of(host, e).is_some() || usage_cap_of(host, e).is_some() {
+        return true;
+    }
     match e {
         AgentError::Quit { stderr, stdout, .. } => {
             let said = format!("{stderr}\n{stdout}");
@@ -247,6 +258,13 @@ pub(crate) fn outcome_of(
         // Refused for the request rate past the pace's bound: the run stops as on the usage limit,
         // its cause named, to be resumed (realm @nick/craft, node #889).
         Err(e @ AgentError::RateRefused(_)) => Outcome::Limit(e.to_string()),
+        // Refused for the account's balance or quota, in the host's own words: every later task
+        // meets the same, so the run stops as on the usage limit, its cause named, to be resumed
+        // once the account is paid (realm @nick/craft, node #639).
+        // A usage limit of opencode's own service, which resets: the usage limit's stop, in its
+        // words (realm @nick/craft, node #639).
+        Err(ref e) if let Some(limit) = usage_cap_of(host, e) => Outcome::Limit(limit),
+        Err(ref e) if let Some(stop) = balance_of(host, e) => Outcome::Limit(stop),
         Err(AgentError::Quit {
             code,
             stderr,

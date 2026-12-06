@@ -80,6 +80,46 @@ fn spent(s: &mut Stream, part: &Value) {
 /// How an error event's words say the provider's own status was a 429 ([`error_of`]): the mark a
 /// refusal for the request rate is read by, whatever the words say.
 pub const STATUS_429: &str = "status 429";
+/// How an error event's words say the provider's own status was a 402, payment required
+/// ([`error_of`]): a mark a refusal for the account's balance is read by (realm @nick/craft, node
+/// #639).
+pub const STATUS_402: &str = "status 402";
+/// How an error event's words say opencode typed it a refusal for a quota (`error.type`, as 2.2.7
+/// and 2.4.3 print it). 2.4.3 types so a 402, a balance or quota code in the body, and any 429
+/// whose words say "insufficient quota", "quota exceeded" or "usage limit" — a free tier's
+/// per-minute quota among them, which asks for a wait — so the mark alone names no exhausted
+/// balance: it is read as a refusal for the rate unless a balance mark stands beside it (realm
+/// @nick/craft, node #639).
+pub const QUOTA: &str = "provider.quota";
+/// The types opencode 2.4.3 gives the usage limits of its own service, which reset (observed
+/// against a stand-in): `FreeUsageLimitError` is `provider.free-limit` ("Free usage limit reached.
+/// …"), `BudgetLimitError` is `provider.budget-limit` ("Workspace usage limit reached. Model use is
+/// paused until the limit resets.") or, for one model, `provider.model-budget-limit` ("You've
+/// reached the spend limit for this model. …"), and `GoUsageLimitError` is `provider.go-limit`
+/// ("OpenCode Go <limit> usage limit reached. …"). Each is said after the words, which a usage
+/// limit is read by whatever the words say (realm @nick/craft, node #639).
+pub const LIMIT_TYPES: [&str; 4] = [
+    "provider.free-limit",
+    "provider.budget-limit",
+    "provider.model-budget-limit",
+    "provider.go-limit",
+];
+/// The codes a provider's error body names an exhausted balance or an account's cap by, which no
+/// wait cures: openai's `insufficient_quota` (on a 429, beside the words a free tier's per-minute
+/// quota shares) and deepseek's `insufficient_balance_error` (on a 402), both observed; and the
+/// account caps opencode 2.4.3's own classifier types a quota by (read from its installed binary,
+/// each printed as `provider.quota` with the provider's words, observed against a stand-in) — a
+/// credit limit, a billing error and usage a plan does not include. Its `FreeUsageLimitError`,
+/// `BudgetLimitError` and `GoUsageLimitError` are left out: usage limits that reset, typed apart
+/// ([`LIMIT_TYPES`]). Matched whatever their case, each is said as a mark of its own, as listed,
+/// which a refusal of the account's balance is read by (realm @nick/craft, node #639).
+pub const BALANCE_CODES: [&str; 5] = [
+    "insufficient_quota",
+    "insufficient_balance_error",
+    "creditlimitexceeded",
+    "billing_error",
+    "usage_not_included",
+];
 
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
@@ -87,7 +127,9 @@ pub const STATUS_429: &str = "status 429";
 /// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
 /// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
 /// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
-/// and never the words' own number; and the wait the provider asked for ([`wait_of`]).
+/// and never the words' own number; [`STATUS_402`] for a 402, [`QUOTA`] or a [`LIMIT_TYPES`] for
+/// opencode's own quota or usage-limit type and the balance code its body names ([`balance_code_of`]), which a refusal of the account's
+/// balance or quota is read by (node #639); and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
     let error = event.get("error").unwrap_or(&Value::Null);
     let data = error.get("data").unwrap_or(&Value::Null);
@@ -104,15 +146,45 @@ fn error_of(event: &Value) -> String {
         .and_then(Value::as_u64)
         .or_else(|| data.get("statusCode").and_then(Value::as_u64));
     let mut more = Vec::new();
-    if status == Some(429) {
-        more.push(STATUS_429.to_owned());
+    match status {
+        Some(429) => more.push(STATUS_429.to_owned()),
+        Some(402) => more.push(STATUS_402.to_owned()),
+        _ => {}
     }
+    let kind = str_at(error, "type");
+    if (kind == QUOTA || LIMIT_TYPES.contains(&kind)) && words != kind {
+        more.push(kind.to_owned());
+    }
+    more.extend(balance_code_of(error, data).map(str::to_owned));
     more.extend(wait_of(error, data));
     if more.is_empty() {
         words
     } else {
         format!("{words} ({})", more.join("; "))
     }
+}
+
+/// The balance code ([`BALANCE_CODES`]) the provider's error body names as its error's `code` or
+/// `type`: opencode 2.4.3's `error.response.body`, else a 1.x provider's `data.responseBody`, a
+/// JSON object or a list whose first item is one, its error under `error` or at its top.
+fn balance_code_of(error: &Value, data: &Value) -> Option<&'static str> {
+    let printed = error.get("response").map_or("", |r| str_at(r, "body"));
+    let body = if printed.is_empty() {
+        str_at(data, "responseBody")
+    } else {
+        printed
+    };
+    let parsed: Value = serde_json::from_str(body).ok()?;
+    let top = parsed.as_array().and_then(|a| a.first()).unwrap_or(&parsed);
+    let inner = top.get("error").filter(|e| e.is_object()).unwrap_or(top);
+    ["code", "type"]
+        .into_iter()
+        .map(|k| str_at(inner, k))
+        .find_map(|c| {
+            BALANCE_CODES
+                .into_iter()
+                .find(|b| b.eq_ignore_ascii_case(c))
+        })
 }
 
 /// The wait the provider asked for, as a refusal's hint is read: opencode 2.4.3's
@@ -171,6 +243,10 @@ pub fn read(out: &str) -> Stream {
     s.text = step.text();
     s
 }
+
+#[cfg(test)]
+#[path = "stream_quota_tests.rs"]
+mod quota_tests;
 
 #[cfg(test)]
 mod tests {

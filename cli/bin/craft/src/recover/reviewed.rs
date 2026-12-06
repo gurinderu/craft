@@ -48,6 +48,7 @@ impl Binary for InProcess<'_> {
             limit: None,
             resume: true,
             abandoned: Vec::new(),
+            host_errors: Vec::new(),
             died: Vec::new(),
             observed: None,
             agents: self.0.agents,

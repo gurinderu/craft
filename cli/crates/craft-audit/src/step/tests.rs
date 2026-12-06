@@ -32,6 +32,7 @@ pub(super) const RESUME: Said<'static> = Said {
     resume: true,
     abandoned: &[],
     craft_root: None,
+    host_errors: &[],
 };
 
 /// A store writer that keeps each request and answers as told.

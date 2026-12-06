@@ -89,6 +89,7 @@ fn a_triage_recovered_stopped_takes_no_plain_submit_and_goes_on_by_resume() {
             limit: None,
             resume,
             abandoned: Vec::new(),
+            host_errors: Vec::new(),
             observed: None,
         })
     };
@@ -153,6 +154,7 @@ fn a_triage_a_driver_of_the_binary_s_own_moved_on_is_no_longer_marked() {
         limit: None,
         resume,
         abandoned: Vec::new(),
+        host_errors: Vec::new(),
         observed: None,
     };
     // `craft triage run`'s own step, which reads no mark: its save clears it.
