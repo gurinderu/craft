@@ -375,3 +375,25 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
         "the checkout's flake, named whole"
     );
 }
+
+#[test]
+fn a_cargo_that_cannot_start_is_missing_or_broken_by_why() {
+    let (top, dir, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let mutants = dir.path().join("mutants");
+    let absent = bin.path().join("no-cargo");
+    let req = request(top.path(), dir.path(), absent.to_str().unwrap(), 30);
+    let (came, _) = worker::run(&mutants, &req, std::time::Instant::now());
+    assert_eq!(came, Came::Missing);
+    let unrunnable = bin.path().join("cargo");
+    std::fs::write(&unrunnable, "not a program").unwrap();
+    let req = request(top.path(), dir.path(), unrunnable.to_str().unwrap(), 30);
+    let (came, _) = worker::run(&mutants, &req, std::time::Instant::now());
+    assert!(
+        matches!(&came, Came::Broken { message } if message.contains("could not start")),
+        "{came:?}"
+    );
+}

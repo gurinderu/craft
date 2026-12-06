@@ -337,6 +337,19 @@ mod tests {
         assert!(failed.contains("could not be asked for (EIO)"), "{failed}");
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_directory_whose_nfs4_acl_cannot_be_asked_for_is_not_judged_safe() {
+        let why = super::nfs4_of(std::path::Path::new("/nonexistent/craft-dir")).unwrap();
+        assert!(why.contains("could not be asked for"), "{why}");
+        let here = tempfile::tempdir().unwrap();
+        assert_eq!(
+            super::nfs4_of(here.path()),
+            None,
+            "a local file system keeps none"
+        );
+    }
+
     #[test]
     fn the_attribute_reads_as_its_entries() {
         assert_eq!(
