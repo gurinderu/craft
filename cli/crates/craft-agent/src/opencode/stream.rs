@@ -91,12 +91,23 @@ pub const STATUS_402: &str = "status 402";
 /// balance: it is read as a refusal for the rate unless a balance mark stands beside it (realm
 /// @nick/craft, node #639).
 pub const QUOTA: &str = "provider.quota";
-/// The codes a provider's error body names an exhausted balance or quota by, as observed:
-/// openai's `insufficient_quota` (on a 429, beside the words a free tier's per-minute quota shares)
-/// and deepseek's `insufficient_balance_error` (on a 402). Each is said as a mark of its own, the
-/// code itself, which a refusal of the account's balance is read by (realm @nick/craft, node
-/// #639).
-pub const BALANCE_CODES: [&str; 2] = ["insufficient_quota", "insufficient_balance_error"];
+/// The codes a provider's error body names an exhausted balance or an account's cap by, which no
+/// wait cures: openai's `insufficient_quota` (on a 429, beside the words a free tier's per-minute
+/// quota shares) and deepseek's `insufficient_balance_error` (on a 402), both observed; and the
+/// account caps opencode 2.4.3's own classifier types a quota by, read from its installed binary —
+/// a credit limit, a billing error, a workspace's budget, the free tier's usage and usage a plan
+/// does not include. Its `GoUsageLimitError` is left out: a usage limit that resets, its words read
+/// as the usage limit's. Matched whatever their case, each is said as a mark of its own, as listed,
+/// which a refusal of the account's balance is read by (realm @nick/craft, node #639).
+pub const BALANCE_CODES: [&str; 7] = [
+    "insufficient_quota",
+    "insufficient_balance_error",
+    "creditlimitexceeded",
+    "billing_error",
+    "budgetlimiterror",
+    "freeusagelimiterror",
+    "usage_not_included",
+];
 
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
@@ -156,7 +167,11 @@ fn balance_code_of(error: &Value, data: &Value) -> Option<&'static str> {
     ["code", "type"]
         .into_iter()
         .map(|k| str_at(inner, k))
-        .find_map(|c| BALANCE_CODES.into_iter().find(|b| *b == c))
+        .find_map(|c| {
+            BALANCE_CODES
+                .into_iter()
+                .find(|b| b.eq_ignore_ascii_case(c))
+        })
 }
 
 /// The wait the provider asked for, as a refusal's hint is read: opencode 2.4.3's

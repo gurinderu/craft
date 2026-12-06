@@ -26,7 +26,8 @@ pub(crate) const BALANCE: &str = "the provider refused for its account's balance
 /// `craft_agent::opencode::stream::STATUS_402`; Codex's `unexpected status 402 Payment Required`
 /// or `last status: 402`; pi's `402: <body>`), a balance code (deepseek's
 /// `insufficient_balance_error`, openai's `insufficient_quota` — in pi's body, or opencode's mark of
-/// it from its body, `craft_agent::opencode::stream::BALANCE_CODES`), deepseek's words
+/// it from its body, `craft_agent::opencode::stream::BALANCE_CODES`, an account cap among them, or a
+/// delegated child's error as the opencode plugin marks it), deepseek's words
 /// "Insufficient Balance", and Codex's own `ERROR: Quota exceeded.`, its line for an
 /// `insufficient_quota` code alone. Never the words "exceeded your current quota" or "check your
 /// plan and billing details", nor opencode's `provider.quota` type: a free tier's per-minute quota
@@ -38,6 +39,11 @@ static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?i)\bstatus:? 402\b",
         r"^402:",
         r"^(?:\[[^\]]*\]\s*)?ERROR: Quota exceeded\.",
+        // The account caps opencode 2.4.3's own classifier names, by code or words, which no wait
+        // cures (`craft_agent::opencode::stream::BALANCE_CODES`).
+        r"(?i)\b(?:creditlimitexceeded|billing_error|budgetlimiterror|freeusagelimiterror|usage_not_included)\b",
+        r"(?i)\bpackage has expired\b",
+        r"(?i)\bplan does not yet include\b",
     ])
 });
 
