@@ -4,7 +4,8 @@
 //! `system.posix_acl_access` extended attribute in its documented binary form (Linux's
 //! `acl_xattr.h`: a little-endian version 2, then 8-byte entries of tag, permissions and id), with
 //! `lgetxattr` through `nix`'s `libc` — no `getfacl`, which many hosts lack — and read fail-safe:
-//! an attribute that cannot be read, or is not in that form, says the directory is not known safe.
+//! an attribute that cannot be read, or is not in that form, or a file system that keeps no
+//! POSIX ACL and so may keep another kind, says the directory is not known safe.
 
 use std::path::Path;
 
@@ -116,15 +117,25 @@ pub(super) fn read(dir: &Path) -> Acl {
         )
     };
     let Ok(n) = usize::try_from(n) else {
-        let e = std::io::Error::last_os_error();
-        return match e.raw_os_error() {
-            // No such attribute, or none on this file system: no ACL beyond the mode.
-            Some(nix::libc::ENODATA | nix::libc::ENOTSUP) => Acl::None,
-            _ => Acl::Unknown(format!("its ACL could not be read ({e})")),
-        };
+        return refused(&std::io::Error::last_os_error());
     };
     buf.truncate(n);
     parse(&buf)
+}
+
+/// What a failed read of the attribute says: only its absence (`ENODATA`) proves no ACL. A file
+/// system that keeps no POSIX ACL (`ENOTSUP`: NFS among them) may keep another kind, NFSv4's,
+/// which this does not read; any other failure is a read that did not happen.
+#[cfg(target_os = "linux")]
+fn refused(e: &std::io::Error) -> Acl {
+    match e.raw_os_error() {
+        Some(nix::libc::ENODATA) => Acl::None,
+        Some(nix::libc::ENOTSUP) => Acl::Unknown(
+            "its file system keeps no POSIX ACL, so another kind (NFSv4's) cannot be ruled out"
+                .into(),
+        ),
+        _ => Acl::Unknown(format!("its ACL could not be read ({e})")),
+    }
 }
 
 /// Elsewhere the ACL is not read: a group's write is then never let pass on it.
@@ -210,6 +221,25 @@ mod tests {
             let why = other_writer(&acl, ME).unwrap();
             assert!(why.contains("setfacl -b {dir}"), "{acl:?}: {why}");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_an_absent_attribute_says_there_is_no_acl() {
+        use super::refused;
+        use std::io::Error;
+        assert_eq!(
+            refused(&Error::from_raw_os_error(nix::libc::ENODATA)),
+            Acl::None
+        );
+        for errno in [nix::libc::ENOTSUP, nix::libc::EIO, nix::libc::ERANGE] {
+            let acl = refused(&Error::from_raw_os_error(errno));
+            assert!(matches!(acl, Acl::Unknown(_)), "{errno}: {acl:?}");
+        }
+        let Acl::Unknown(why) = refused(&Error::from_raw_os_error(nix::libc::ENOTSUP)) else {
+            unreachable!()
+        };
+        assert!(why.contains("NFSv4"), "{why}");
     }
 
     #[test]
