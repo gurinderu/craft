@@ -4,6 +4,7 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { recoveredOf } from './cli-step-recover.mjs'
+import { busyOf } from './cli-step-busy.mjs'
 
 /** @param {unknown} v */
 const ran = v => ({ exitCode: 0, stderr: '', stdout: JSON.stringify(v) })
@@ -43,7 +44,7 @@ test('an output that names no ending it knows, or one off its form, is none', ()
     assert.equal(recoveredOf(got), null, JSON.stringify(got))
 })
 
-/** @typedef {{ name: string, kind: string, printed: Record<string, unknown> }} ParityCase */
+/** @typedef {{ name: string, kind: string, exit?: number, printed: Record<string, unknown> }} ParityCase */
 /** The endings the binary prints (content/parity/recover-endings.json, written by cli/bin/craft/src/recover/tests/parity.rs). */
 const PARITY = /** @type {{ cases: ParityCase[] }} */ (JSON.parse(readFileSync(new URL('../../content/parity/recover-endings.json', import.meta.url), 'utf8')))
 
@@ -52,6 +53,13 @@ const PARITY = /** @type {{ cases: ParityCase[] }} */ (JSON.parse(readFileSync(n
 test('each ending the binary prints is read, every top-level field taken as the binary printed it', () => {
   const endings = new Set()
   for (const c of PARITY.cases) {
+    // A recovery another process held the run from prints the busy line a step prints, and no ending.
+    if (c.exit !== undefined) {
+      const got = { exitCode: c.exit, stderr: '', stdout: JSON.stringify(c.printed) }
+      assert.deepEqual(busyOf(got), c.printed['busy'], `${c.name}: busy`)
+      assert.equal(recoveredOf(got), null, `${c.name}: no ending`)
+      continue
+    }
     const read = recoveredOf(ran(c.printed))
     assert.ok(read, `${c.name}: read`)
     endings.add(read.ending)

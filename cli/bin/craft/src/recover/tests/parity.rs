@@ -47,7 +47,7 @@ fn host_free_names_the_run_and_says_any_os_error_alike() {
 #[test]
 fn parity() {
     let got = json!({
-        "note": "One example of each ending `craft <kind> recover` prints, as it prints it (cli/bin/craft/src/recover.rs), its run named /tmp/run-r or /tmp/run-t and an operating system's error said alike. Written by `CRAFT_UPDATE_PARITY=1 cargo test -p craft recover::tests::parity`; read by integrations/shared/cli-step-recover.test.mjs.",
+        "note": "One example of each ending `craft <kind> recover` prints, as it prints it (cli/bin/craft/src/recover.rs), its run named /tmp/run-r or /tmp/run-t and an operating system's error said alike; a case with an `exit` prints no ending but the busy line a step prints, exiting so (another process held the run's lock past the wait). Written by `CRAFT_UPDATE_PARITY=1 cargo test -p craft recover::tests::parity`; read by integrations/shared/cli-step-recover.test.mjs.",
         "cases": cases::cases(),
     });
     let text = format!("{}\n", serde_json::to_string_pretty(&got).unwrap());

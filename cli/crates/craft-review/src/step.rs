@@ -47,7 +47,7 @@ pub enum StepError {
     },
     #[error("{} holds a run already", .0.display())]
     RunExists(PathBuf),
-    #[error("{} holds files of another run", .0.display())]
+    #[error("{} holds files of another run: resume that run, or start this one in another directory", .0.display())]
     Leftovers(PathBuf),
     #[error("creating {}", path.display())]
     NoDir {
@@ -385,7 +385,7 @@ pub fn submit_with(
     }
     // The notes a round left unsubmitted come first, before this submit's (realm @nick/craft,
     // node #752); forgotten only once the state holding them is saved.
-    take::note(&mut run.degraded, &noted::kept(dir));
+    take::note(&mut run.degraded, &noted::kept(dir)?);
     take::note(&mut run.degraded, said.degraded);
     if let Some(id) = take::unknown(&run.tasks, given) {
         return Err(StepError::UnknownTask(id.clone()).into());

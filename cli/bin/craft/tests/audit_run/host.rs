@@ -25,6 +25,14 @@ const task = state.tasks.filter(t => t.state === 'pending' && lines(t).every(l =
 // A task's kind is flattened into it.
 const kind = typeof task.kind === 'string' ? task : task.kind;
 fs.appendFileSync(at + '/calls', JSON.stringify({cwd: process.cwd(), args, id: task.id, kind: kind.kind}) + '\n');
+const RUN = process.env.RUN_DIR;
+// `LOSE` takes from the binary what its next submit needs, so the step's response is lost: the
+// run's lock (`lock`), or the save of its state (`save`); the run as it stands is left readable.
+const lose = process.env.LOSE;
+if (lose && fs.existsSync(RUN + '/state.json')) {
+  if (lose === 'lock') { fs.rmSync(RUN + '/host-observed.lock', {force: true}); fs.mkdirSync(RUN + '/host-observed.lock', {recursive: true}); }
+  if (lose === 'save') fs.mkdirSync(RUN + '/state.json.tmp', {recursive: true});
+}
 if (mode === 'limit') { console.error("You've hit your usage limit. Try again in 3 hours."); process.exit(1); }
 if (mode === 'provider-error') { console.error('ERROR: We are currently experiencing high demand, which may cause temporary errors.'); process.exit(1); }
 if (mode === 'hang') {

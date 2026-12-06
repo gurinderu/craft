@@ -63,7 +63,7 @@ pub enum TriageError {
         #[source]
         source: std::io::Error,
     },
-    #[error("{} holds a triage already", .0.display())]
+    #[error("{} holds a triage already: resume it with `--run`, or start this one in another directory", .0.display())]
     RunExists(std::path::PathBuf),
     #[error("the triage in {} is done", .0.display())]
     Done(std::path::PathBuf),

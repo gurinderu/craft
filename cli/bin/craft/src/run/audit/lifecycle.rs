@@ -17,7 +17,6 @@ pub(crate) struct Audit;
 
 impl Lifecycle for Audit {
     const NAME: &'static str = "audit";
-    const RECOVERS_RESUME: bool = true;
 
     fn terminal(step: &Value) -> bool {
         stepped::terminal(step)
@@ -25,6 +24,14 @@ impl Lifecycle for Audit {
 
     fn hint(_run: &str, again: &str) -> String {
         stepped::hint(again)
+    }
+
+    /// An audit done already, or ended on its red gate: its status ends it on its pass, filing
+    /// nothing.
+    fn answered_by_status(e: &anyhow::Error) -> bool {
+        use craft_audit::AuditError;
+        crate::run::untaken::as_cause::<AuditError>(e)
+            .is_some_and(|a| matches!(a, AuditError::Done(_) | AuditError::GateRed(_)))
     }
 
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {

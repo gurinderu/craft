@@ -49,6 +49,38 @@ fn triage(name: &str, said: Result<Value>, refile: Result<Value>) -> Value {
     json!({"name": name, "kind": "triage", "printed": held(&printed, dir.path(), "/tmp/run-t")})
 }
 
+/// A triage whose run's lock another process holds past the wait: no ending is printed, but the
+/// busy line a step prints, and the command exits [`crate::run::BUSY_EXIT`].
+fn busy(name: &str) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    let status = |_: &Path| -> Result<Value> { Err(anyhow!("not asked")) };
+    let k = Steps {
+        kind: Kind::Triage,
+        status: &status,
+        refiles: crate::run::unfiled,
+        refile: &status,
+        hold: &|run| {
+            Err(crate::run::not_held(
+                run,
+                craft_step::handoff::HandoffError::Busy {
+                    path: craft_step::claude::lock::file(run),
+                    source: std::io::Error::other("another step held it for over 45s"),
+                },
+            ))
+        },
+    };
+    let a = RecoverArgs {
+        run: dir.path().to_path_buf(),
+        harness: false,
+        limit: None,
+        output_tokens: None,
+    };
+    let e = stepped(&a, &k, &Unasked).expect_err("busy");
+    let printed = crate::run::busy_printed(&e).expect("the busy line");
+    json!({"name": name, "kind": "triage", "exit": crate::run::BUSY_EXIT,
+        "printed": held(&printed, dir.path(), "/tmp/run-t")})
+}
+
 fn finished(record: &str) -> Value {
     json!({"run": "/tmp/run-r", "done": true, "verdict": "Block", "line": "Block — 1 High",
         "report": "/tmp/run-r/report.md", "findings": [], "filing": {"record": record, "lost": []}})
@@ -143,5 +175,6 @@ pub(super) fn cases() -> Vec<Value> {
             Err(anyhow!("reading the run state: gone")),
             Err(anyhow!("not asked")),
         ),
+        busy("a triage whose run another process holds past the wait"),
     ]
 }

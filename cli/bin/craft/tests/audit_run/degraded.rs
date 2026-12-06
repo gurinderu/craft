@@ -102,14 +102,20 @@ fn a_round_a_signal_cut_short_keeps_its_note_for_the_resume_to_say() {
     assert!(term.success());
     let out = child.wait_with_output().unwrap();
     b.expect(&out, 143);
-    let kept: Value = read(&b.path("run/host-degraded.json"));
+    // Set aside where no step holding the run forgets it: this driver holds no lock on the run.
+    let aside = craft_step::noted::left(&b.path("run")).expect("the round's note kept");
+    let kept: Value = read(&aside);
     assert!(kept[0].as_str().unwrap().contains(NOTE), "{kept}");
     // The resume's own round names no agent: only the kept note can say it.
     set_agent(&b, None);
     let out = b.resume("codex", "ok");
     b.expect(&out, 0);
     assert!(stdout(&out).contains(NOTE), "{}", stdout(&out));
-    assert!(!b.path("run/host-degraded.json").exists());
+    assert_eq!(
+        craft_step::noted::left(&b.path("run")),
+        None,
+        "taken and forgotten"
+    );
 }
 
 /// A task whose host reported a provider's error fails naming it, not only the missing answer

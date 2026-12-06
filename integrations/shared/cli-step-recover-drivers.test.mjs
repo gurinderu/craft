@@ -15,14 +15,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { runEngine, withPlan } from './engine-harness.mjs'
 
-/** @typedef {{ name: string, kind: string, printed: Record<string, any> }} ParityCase */
+/** @typedef {{ name: string, kind: string, exit?: number, printed: Record<string, any> }} ParityCase */
 const PARITY = /** @type {{ cases: ParityCase[] }} */ (JSON.parse(readFileSync(new URL('../../content/parity/recover-endings.json', import.meta.url), 'utf8')))
 
 const TASKS = mkdtempSync(join(tmpdir(), 'craft-recover-parity-'))
 afterAll(() => rmSync(TASKS, { recursive: true, force: true }))
 
-/** @param {unknown} value */
-const ran = value => ({ exitCode: 0, stderr: '', stdout: typeof value === 'string' ? value : JSON.stringify(value) })
+/** @param {unknown} value @param {number} [exitCode] */
+const ran = (value, exitCode = 0) => ({ exitCode, stderr: '', stdout: typeof value === 'string' ? value : JSON.stringify(value) })
 /** @param {string} id @param {string} run */
 const taskOf = (id, run) =>
   withPlan({
@@ -46,8 +46,8 @@ const writes = ({ prompt }) => {
 /** An ending a service agent could not copy whole, so the review asks the brief recovery. */
 const CUT = { exitCode: 0, stderr: '', stdout: '{"run": "/tmp/run-r", "ending": "fin' }
 
-/** The review engine whose first submit was lost, recovered by `printed`. @param {Record<string, any>} printed */
-const review = printed =>
+/** The review engine whose first submit was lost, recovered by `printed`, exiting `exit`. @param {Record<string, any>} printed @param {number} [exit] */
+const review = (printed, exit) =>
   runEngine('review', {
     args: { craftBin: '/opt/craft', repo: '/work/repo' },
     script: {
@@ -56,12 +56,12 @@ const review = printed =>
       lens: 'done',
       'step:submit:1': ran('Error: the output was cut'),
       'step:unfinished': ran({ filed: true, lost: [] }),
-      ...(printed['ending'] === 'unread' ? { 'step:recover': CUT, 'step:recover:brief': ran(printed) } : { 'step:recover': ran(printed) }),
+      ...(printed['ending'] === 'unread' ? { 'step:recover': CUT, 'step:recover:brief': ran(printed) } : { 'step:recover': ran(printed, exit) }),
     },
   })
 
-/** The triage engine whose first submit was lost, recovered by `printed`. @param {Record<string, any>} printed */
-const triage = printed =>
+/** The triage engine whose first submit was lost, recovered by `printed`, exiting `exit`. @param {Record<string, any>} printed @param {number} [exit] */
+const triage = (printed, exit) =>
   runEngine('triage-findings', {
     args: { report: '/r.md' },
     script: {
@@ -70,7 +70,7 @@ const triage = printed =>
       plan: writes,
       'step:submit:1': null,
       'step:unfinished': ran({ filed: true, lost: [] }),
-      'step:recover': ran(printed),
+      'step:recover': ran(printed, exit),
     },
   })
 
@@ -113,6 +113,12 @@ const EXPECTED = {
     lost: true,
   }),
   'a triage whose status cannot be read': p => ({ says: [text(p['failure'], 'failure')], lost: false }),
+  'a triage whose run another process holds past the wait': p => ({
+    says: [
+      `could not take its step: another process holds the run in ${text(p['busy']?.['run'], 'busy.run')} (${text(p['busy']?.['why'], 'busy.why')}); nothing was taken, filed or marked`,
+    ],
+    lost: false,
+  }),
 }
 
 test('every ending the binary prints has its driver expectation, and every expectation its ending', () => {
@@ -124,7 +130,7 @@ for (const c of PARITY.cases) {
     const expected = EXPECTED[c.name]
     assert.ok(expected, c.name)
     const { says, lost } = expected(c.printed)
-    const run = await (c.kind === 'review' ? review(c.printed) : triage(c.printed))
+    const run = await (c.kind === 'review' ? review(c.printed, c.exit) : triage(c.printed, c.exit))
     const labels = run.calls.map(x => x.label)
     assert.ok(labels.includes('step:recover'), labels.join(', '))
     assert.ok(!labels.includes('step:unfinished'), `the binary's recovery filed what is filed; the driver files nothing: ${labels.join(', ')}`)
@@ -132,3 +138,40 @@ for (const c of PARITY.cases) {
     assert.equal(run.report.includes(TELEMETRY_LOST), lost, `${c.name}: a telemetry section only for a write that did not land\n${run.report}`)
   })
 }
+
+test('a review whose recovery another process held the run from is answered busy, nothing filed', async () => {
+  const held = PARITY.cases.find(c => c.exit !== undefined)
+  assert.ok(held)
+  const printed = { busy: { ...held.printed['busy'], run: '/tmp/run-r' } }
+  const run = await review(printed, held.exit)
+  const labels = run.calls.map(x => x.label)
+  for (const never of ['step:recover:brief', 'step:unfinished']) assert.ok(!labels.includes(never), labels.join(', '))
+  assert.ok(run.report.includes('review could not take its step: another process holds the run in /tmp/run-r ('), run.report)
+  assert.ok(run.report.includes('nothing was taken, filed or marked'), run.report)
+  assert.ok(!run.report.includes('Status recovery failed'), run.report)
+})
+
+test('a review whose brief recovery another process held the run from is answered busy, nothing filed', async () => {
+  const held = PARITY.cases.find(c => c.exit !== undefined)
+  assert.ok(held)
+  const busy = { busy: { ...held.printed['busy'], run: '/tmp/run-r' } }
+  const run = await runEngine('review', {
+    args: { craftBin: '/opt/craft', repo: '/work/repo' },
+    script: {
+      'step:locate': ran('root=/opt/plugin\n'),
+      'step:start': ran({ run: '/tmp/run-r', done: false, phase: 'lenses', tasks: [taskOf('lens:a', '/tmp/run-r')] }),
+      lens: 'done',
+      'step:submit:1': ran('Error: the output was cut'),
+      'step:unfinished': ran({ filed: true, lost: [] }),
+      'step:recover': CUT,
+      'step:recover:brief': ran(busy, held.exit),
+    },
+  })
+  const labels = run.calls.map(x => x.label)
+  assert.ok(labels.includes('step:recover:brief'), labels.join(', '))
+  assert.ok(!labels.includes('step:unfinished'), labels.join(', '))
+  assert.ok(run.report.includes('review could not take its step: another process holds the run in /tmp/run-r ('), run.report)
+  assert.ok(run.report.includes("the recovery's first ask ran before it, so it may already have stopped the run, filed its record and marked it"), run.report)
+  assert.ok(!run.report.includes('nothing was taken, filed or marked'), run.report)
+  assert.ok(!run.report.includes('Status recovery failed'), run.report)
+})

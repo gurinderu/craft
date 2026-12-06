@@ -21,7 +21,7 @@ async fn the_plan_s_summary_is_answered_plain() {
     let file = json!({"plan_markdown": "body", "summary": summary, "ledger": []});
     std::fs::write(&plan, file.to_string()).unwrap();
     let status = json!({"done":true,"planFile":plan,"filing":{"record":"filed","lost":[]}});
-    let a = b.drive(&fake(&b, Some(status))).await;
+    let a = b.drive(&fake(&b, Some(finished(&status)))).await;
     assert!(a.finished, "{}", a.text);
     assert!(a.text.contains("checked plan"), "{}", a.text);
     plain(&a.text);
@@ -30,13 +30,12 @@ async fn the_plan_s_summary_is_answered_plain() {
 #[tokio::test]
 async fn why_a_triage_could_not_be_established_is_answered_plain() {
     let b = Bench::new(HostKind::Codex);
-    let status = json!({"done": false, "phase": esc("gather")});
-    let a = b.drive(&fake(&b, Some(status))).await;
+    let filed = json!({"filed": false, "lost": [esc("the run record — down")]});
+    let ended = stopped(&b.path("run"), "", &esc("gather"), &filed);
+    let a = b.drive(&fake(&b, Some(ended))).await;
     assert!(!a.finished);
-    assert!(
-        a.text.contains("the binary reports phase gather"),
-        "{}",
-        a.text
-    );
+    for said in ["the binary reports phase gather", "the run record — down"] {
+        assert!(a.text.contains(said), "{said}: {}", a.text);
+    }
     plain(&a.text);
 }

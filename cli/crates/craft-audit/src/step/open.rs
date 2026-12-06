@@ -120,7 +120,7 @@ fn opened(opts: &StartOptions) -> Result<PathBuf, AuditError> {
     // and the degraded notes a host kept there would be read as this run's.
     if state::state_path(dir).exists()
         || filing::filing_path(dir).exists()
-        || craft_step::noted::file(dir).exists()
+        || craft_step::noted::left(dir).is_some()
     {
         return Err(AuditError::RunExists(dir.clone()));
     }

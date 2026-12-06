@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use craft_review::filing::Writer;
 use craft_step::claude::lock::Held;
+use craft_step::handoff::HandoffError;
 
 use super::refiled::{Refusal, refiled};
 use crate::observed::fence;
@@ -15,7 +16,7 @@ use crate::unfinished::Kind;
 /// ([`crate::observed::submit`]; realm @nick/craft, node #841): a recovery run by hand on the run
 /// marks its stop in the state this step saves, so each waits for the other rather than one save
 /// drop the other's. Held over the kind's step alone, never over its agents' work; a lock not had
-/// within its bound fails the step, as any step's failure.
+/// within its bound fails the step with [`Busy`].
 ///
 /// # Errors
 /// When the run's lock cannot be had, or as `step`.
@@ -43,13 +44,105 @@ pub(crate) fn submitting<T>(
             let filed = refiled(held, kind, run, w);
             return Err(Refusal { refused, filed }.into());
         }
-        step()
+        // The step's one snapshot of the notes and observations set aside: one landing later waits
+        // for the next step.
+        craft_step::noted::snapshot(run);
+        // A resume that fails having taken nothing is told apart from one whose step went on.
+        if resume {
+            super::untaken::resumed(run, step)
+        } else {
+            step()
+        }
     })
 }
 
+/// The run's lock another process held past the wait: the step never ran, so nothing of the run
+/// was taken, filed or marked — it is that process's, and the run is to be tried again once it
+/// lets go, never recovered as a step whose response was lost.
+#[derive(Debug)]
+pub(crate) struct Busy {
+    run: std::path::PathBuf,
+    source: HandoffError,
+}
+
+/// The exit of a step another process held the run from: `EX_TEMPFAIL`, a temporary failure to
+/// try again, apart from every other failure (1) and a refused argument (2).
+pub(crate) const BUSY_EXIT: u8 = 75;
+
+/// The line a step command prints on stdout when another process held the run's lock past the
+/// wait (`e` a [`Busy`]), for its Claude Code driver to answer as busy rather than recover a lost
+/// step (integrations/shared/cli-step-busy.mjs, held to it by `content/parity/busy-refusal.json`):
+/// `{"busy":{"run","why"}}`, `why` plain on one line; `None` for any other error.
+pub(crate) fn busy_printed(e: &anyhow::Error) -> Option<serde_json::Value> {
+    let busy = e.downcast_ref::<Busy>()?;
+    Some(serde_json::json!({"busy": {
+        "run": busy.run.display().to_string(),
+        "why": craft_review::plain::escaped_line(&format!("{e:#}")),
+    }}))
+}
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "taking the run's lock in {}", self.run.display())
+    }
+}
+
+impl std::error::Error for Busy {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A shorter wait for the steps this test thread runs ([`Waiting`]).
+    static WAIT: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// How long a step waits for another holder of the run's lock: the lock's own bound, which a test
+/// on this thread may shorten ([`Waiting`]).
+pub(crate) fn wait() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(w) = WAIT.with(std::cell::Cell::get) {
+        return w;
+    }
+    craft_step::claude::lock::TIMEOUT
+}
+
+/// The steps this test thread runs wait at most its wait for another holder, until it is dropped.
+#[cfg(test)]
+pub(crate) struct Waiting;
+
+#[cfg(test)]
+impl Waiting {
+    pub(crate) fn at_most(wait: std::time::Duration) -> Self {
+        WAIT.with(|w| w.set(Some(wait)));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        WAIT.with(|w| w.set(None));
+    }
+}
+
+/// Why the run's lock in `run` was not had: [`Busy`] when another held it past the wait, else the
+/// lock's own failure.
+pub(crate) fn not_held(run: &Path, e: HandoffError) -> anyhow::Error {
+    if matches!(e, HandoffError::Busy { .. }) {
+        return Busy {
+            run: run.to_owned(),
+            source: e,
+        }
+        .into();
+    }
+    anyhow::Error::new(e).context(format!("taking the run's lock in {}", run.display()))
+}
+
 fn holding<T>(run: &Path, step: impl FnOnce(&Held) -> Result<T>) -> Result<T> {
-    let held = craft_step::claude::lock::hold(run)
-        .with_context(|| format!("taking the run's lock in {}", run.display()))?;
+    let held = craft_step::claude::lock::hold_within(run, wait()).map_err(|e| not_held(run, e))?;
     #[cfg(test)]
     super::locked_tests::seen(run);
     let stepped = step(&held);

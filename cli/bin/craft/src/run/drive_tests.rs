@@ -28,7 +28,7 @@ use super::exe::write_executable;
 use super::host::Host;
 use super::limit::{MAX_RATE, MAX_RATE_EVENT};
 use super::models::ModelTable;
-use super::protocol::{Protocol, Said};
+use super::protocol::{Protocol, Said, Seen};
 use super::round::RoundCtx;
 use provider::{
     CODEX_402, CODEX_500, OPENCODE_402, OPENCODE_500, OPENCODE_PER_MINUTE, PI_402, PI_PER_MINUTE,
@@ -62,12 +62,11 @@ struct Fake {
     slow_start: Option<std::cell::Cell<bool>>,
     /// The start fails with this error once it returns.
     start_fails: Option<&'static str>,
-    /// The status fails with this error.
-    status_fails: Option<&'static str>,
-    /// What the status says, in place of a run standing in round 2.
-    status_says: Option<Value>,
-    /// What a resume prints, even of a broken binary.
-    refiled: Option<Value>,
+    /// What the recovery of a lost step prints, in place of a run it stopped in round 2, its stop
+    /// filed.
+    ended: Option<Value>,
+    /// What each recovery was told of the usage limit the loop saw.
+    recovered: RefCell<Vec<Option<String>>>,
 }
 
 impl Fake {
@@ -82,9 +81,8 @@ impl Fake {
             filed: RefCell::default(),
             slow_start: None,
             start_fails: None,
-            status_fails: None,
-            status_says: None,
-            refiled: None,
+            ended: None,
+            recovered: RefCell::default(),
         }
     }
 
@@ -144,10 +142,6 @@ impl Protocol for Fake {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
-        if let Some(step) = self.refiled.as_ref().filter(|_| said.resume) {
-            self.submits.borrow_mut().push(said.clone());
-            return Ok(step.clone());
-        }
         if self.broken {
             bail!("the step could not be read");
         }
@@ -172,14 +166,18 @@ impl Protocol for Fake {
         ))
     }
 
-    fn status(&self, _run: &Path) -> Result<Value> {
-        if let Some(why) = self.status_fails {
-            bail!("{why}");
-        }
-        if let Some(said) = &self.status_says {
-            return Ok(said.clone());
-        }
-        Ok(json!({"done": false, "round": 2, "phase": "lenses", "filing": {"finished": null}}))
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+        self.recovered
+            .borrow_mut()
+            .push(seen.limit.map(str::to_owned));
+        Ok(self.ended.clone().unwrap_or_else(|| {
+            super::recovered::tests::stopped(
+                run,
+                "round 2, phase lenses",
+                "lenses",
+                &json!({"filed": true, "lost": []}),
+            )
+        }))
     }
 
     fn comment(&self, _run: &Path) -> Result<Value> {
@@ -321,6 +319,16 @@ impl Bench {
     }
 
     async fn drive_from<P: Protocol>(&self, fake: &P, resume: Option<&Path>) -> Answer {
+        self.drive_exit_from(fake, resume, false).await.0
+    }
+
+    /// [`Self::drive_from`], a publication when `comment`, with the exit its run command ends with.
+    async fn drive_exit_from<P: Protocol>(
+        &self,
+        fake: &P,
+        resume: Option<&Path>,
+        comment: bool,
+    ) -> (Answer, u8) {
         let models: ModelTable = [("opus".to_owned(), "big".to_owned())]
             .into_iter()
             .collect();
@@ -374,7 +382,7 @@ impl Bench {
                 again: &again,
             },
             resume,
-            false,
+            comment,
         )
         .await
     }
@@ -625,24 +633,37 @@ async fn an_answer_that_could_not_look_is_a_failed_task_with_its_reason() {
 }
 
 #[tokio::test]
-async fn a_submit_that_fails_is_asked_of_status_and_the_run_said_where_it_stands() {
-    let bench = Bench::new(HostKind::Codex);
-    let mut fake = bench.fake(vec![Spec("a", "do a", None)]);
-    fake.broken = true;
-    let answer = bench.drive(&fake).await;
-    assert!(!answer.finished);
-    assert!(
-        answer.text.contains(
-            "review stopped (the binary reports round 2, phase lenses): the step could not be read."
+async fn a_submit_that_fails_is_recovered_and_the_run_said_where_it_stands() {
+    for (task, limit) in [
+        ("do a", None),
+        (
+            "LIMIT",
+            Some("ERROR: You've hit your usage limit. Try again in 3 hours."),
         ),
-        "{}",
-        answer.text
-    );
-    assert_eq!(
-        *fake.filed.borrow(),
-        ["the craft binary did not finish the run | stopped: a step of the binary was lost"],
-        "an unreadable step is the record's cause (realm @nick/craft, node #638)"
-    );
+    ] {
+        let bench = Bench::new(HostKind::Codex);
+        let mut fake = bench.fake(vec![Spec("a", task, None)]);
+        fake.broken = true;
+        let answer = bench.drive(&fake).await;
+        assert!(!answer.finished);
+        assert!(
+            answer.text.contains(
+                "review stopped (the binary reports round 2, phase lenses): the step could not be read."
+            ),
+            "{}",
+            answer.text
+        );
+        assert_eq!(
+            *fake.recovered.borrow(),
+            [limit.map(str::to_owned)],
+            "recovered once, told the limit the round met: its stop's cause (realm @nick/craft, node #731)"
+        );
+        assert!(
+            fake.filed.borrow().is_empty(),
+            "the recovery filed the stop, the loop files no second record: {:?}",
+            fake.filed.borrow()
+        );
+    }
 }
 
 #[tokio::test]
@@ -691,6 +712,21 @@ async fn a_stopping_signal_stops_the_round_s_tasks_and_files_the_run_incomplete(
 #[path = "audit/ending_tests.rs"]
 mod audit;
 
+#[path = "busy_drive_tests.rs"]
+mod busy;
+
+#[path = "declined_drive_tests.rs"]
+mod declined;
+
+#[path = "publish_drive_tests.rs"]
+mod publish;
+
+#[path = "recover_busy_drive_tests.rs"]
+mod recover_busy;
+
+#[path = "norun_drive_tests.rs"]
+mod norun;
+
 #[path = "exit_drive_tests.rs"]
 mod exit;
 
@@ -708,6 +744,12 @@ mod unknown;
 
 #[path = "recovered_drive_tests.rs"]
 mod recovered;
+
+#[path = "recovered_real_tests.rs"]
+mod recovered_real;
+
+#[path = "recovered_review_tests.rs"]
+mod recovered_review;
 
 #[path = "refused_drive_tests.rs"]
 mod refused;

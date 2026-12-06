@@ -12,12 +12,13 @@ import { stepText } from './cli-review-step-fields.mjs'
  * with no step kept to file its record from, or — a triage's or an audit's — whose refile handed out work instead
  * (`why`); a refile that failed is a line of the step's or brief status's `filing.lost`; `stopped` a run
  * the binary did not end — where it stands (a review's `standing`, a triage's or an audit's `phase`; `gateCut` a start
- * cut short during its gate) and what filing its INCOMPLETE record did; `unknown` a status that could not be read.
+ * cut short during its gate) and what filing its INCOMPLETE record did; `unknown` a lock or a status that could not
+ * be had (`failed`, `lock` or `status`, when the binary names it).
  * @typedef {{ ending: 'finished', step: Record<string, unknown> }
  *   | { ending: 'unread', brief: Record<string, unknown> }
  *   | { ending: 'unrecorded', verdict: string, report: string, why?: string }
  *   | { ending: 'stopped', standing: string, phase: string, gateCut: boolean, filed: unknown }
- *   | { ending: 'unknown', failure: string }} Recovered
+ *   | { ending: 'unknown', failed?: 'lock' | 'status', failure: string }} Recovered
  */
 
 /** Each ending as it is read, null when its fields are off their form. @type {Record<string, (v: Record<string, unknown>) => Recovered | null>} */
@@ -31,7 +32,11 @@ const READ = {
     ...(typeof v['why'] === 'string' ? { why: v['why'] } : {}),
   }),
   stopped: v => ({ ending: 'stopped', standing: stepText(v['standing']), phase: stepText(v['phase']), gateCut: v['gateCut'] === true, filed: v['filed'] }),
-  unknown: v => ({ ending: 'unknown', failure: stepText(v['failure']) }),
+  unknown: v => ({
+    ending: 'unknown',
+    ...(v['failed'] === 'lock' || v['failed'] === 'status' ? { failed: v['failed'] } : {}),
+    failure: stepText(v['failure']),
+  }),
 }
 
 /**

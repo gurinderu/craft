@@ -1,17 +1,20 @@
 //! `craft review | triage | audit recover`: how a run ended whose step the Claude Code driver lost
 //! — a submit or a resume it could not read, a start whose first page named its run — decided by
-//! the binary, whose sandboxed driver runs no process (realm @nick/craft, nodes #638, #731). It
+//! the binary, whose sandboxed driver runs no process (realm @nick/craft, nodes #638, #731); the
+//! binary's own drivers (`craft <kind> run`) call the same code in their process. It
 //! holds the run's step lock, which a submit still running on the lost step holds across its whole
 //! step (#841), and reads the run's status in this process; a run the binary ended ends as it says,
 //! its record filed again when it did not land — a refile that fails said in the step's telemetry
 //! (`filing.lost`); one it did not stops where it stands, filed INCOMPLETE here with the cause
 //! chosen from what the driver saw of the lost step and its stop marked in its state against a
-//! plain submit of that step still on its way (`crate::observed::fence`); a lock not had within
-//! its wait or a status that cannot be read leaves the run's completion unknown, and nothing is
-//! filed. It prints the ending as one JSON object: `{run, ending, …}`, `ending` one of `finished`
+//! plain submit of that step still on its way (`crate::observed::fence`); a lock another process
+//! holds past its wait is busy — the busy line a step prints, exit 75, nothing read or filed, for
+//! its caller to try again —; a lock that fails otherwise or a status that cannot be read leaves
+//! the run's completion unknown, and nothing is filed. It prints the ending as one JSON object: `{run, ending, …}`, `ending` one of `finished`
 //! (`step`), `unread` (a review's `brief` status), `unrecorded` (`verdict`, `report`; a triage's or
 //! an audit's `why` too), `stopped` (`cause`, `standing`, `phase`, `gateCut`, `filed` as
-//! `unfinished` prints it) and `unknown` (`cause`, `failure`). A `stopped` ending's `cause` is the
+//! `unfinished` prints it) and `unknown` (`cause`, `failed` — `lock` or `status`, what could not be
+//! had —, `failure`). A `stopped` ending's `cause` is the
 //! cause this call files, or would have filed: when an earlier recovery filed the stop, that record
 //! stands (`filed.filed` false) and keeps its own cause. Held in step with the JavaScript reader
 //! and drivers by `content/parity/recover-endings.json`.
@@ -20,7 +23,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use craft_review::filing::Writer;
+use serde_json::Value;
 
+use crate::filing_worker::BoundedWriter;
 use crate::unfinished::Kind;
 
 mod args;
@@ -39,12 +45,16 @@ pub use args::{AuditRecoverArgs, RecoverArgs, ReviewRecoverArgs};
 /// # Errors
 /// When the run directory cannot be resolved, or the ending cannot be printed.
 pub fn review(a: &ReviewRecoverArgs) -> Result<ExitCode> {
-    let out = reviewed::ended(
-        a,
-        &reviewed::InProcess(a),
-        &crate::filing_worker::BoundedWriter,
-    )?;
-    crate::paged::print(&out, &a.paging)
+    crate::paged::print(&review_ending(a, &BoundedWriter)?, &a.paging)
+}
+
+/// How a review whose step was lost ended, decided in this process, what it files filed through
+/// `w`: the ending `craft review recover` prints, which `craft review run` acts on too.
+///
+/// # Errors
+/// When the run directory cannot be resolved.
+pub(crate) fn review_ending(a: &ReviewRecoverArgs, w: &dyn Writer) -> Result<Value> {
+    reviewed::ended(a, &reviewed::InProcess(a, w), w)
 }
 
 /// `craft triage recover`.
@@ -52,6 +62,14 @@ pub fn review(a: &ReviewRecoverArgs) -> Result<ExitCode> {
 /// # Errors
 /// As [`review`].
 pub fn triage(a: &RecoverArgs) -> Result<ExitCode> {
+    crate::steps::print(&triage_ending(a, &BoundedWriter)?)
+}
+
+/// [`review_ending`] for a triage, which `craft triage run` acts on too.
+///
+/// # Errors
+/// As [`review_ending`].
+pub(crate) fn triage_ending(a: &RecoverArgs, w: &dyn Writer) -> Result<Value> {
     let steps = stepped_run::Steps {
         kind: Kind::Triage,
         status: &crate::triage::status,
@@ -59,11 +77,7 @@ pub fn triage(a: &RecoverArgs) -> Result<ExitCode> {
         refile: &stepped_run::triage_refile,
         hold: &lock::hold,
     };
-    crate::steps::print(&stepped_run::ended(
-        a,
-        &steps,
-        &crate::filing_worker::BoundedWriter,
-    )?)
+    stepped_run::ended(a, &steps, w)
 }
 
 /// `craft audit recover`.
@@ -71,6 +85,14 @@ pub fn triage(a: &RecoverArgs) -> Result<ExitCode> {
 /// # Errors
 /// As [`review`].
 pub fn audit(a: &AuditRecoverArgs) -> Result<ExitCode> {
+    crate::steps::print(&audit_ending(a, &BoundedWriter)?)
+}
+
+/// [`review_ending`] for an audit, which `craft audit run` acts on too.
+///
+/// # Errors
+/// As [`review_ending`].
+pub(crate) fn audit_ending(a: &AuditRecoverArgs, w: &dyn Writer) -> Result<Value> {
     let steps = stepped_run::Steps {
         kind: Kind::Audit,
         status: &crate::audit::status,
@@ -78,11 +100,7 @@ pub fn audit(a: &AuditRecoverArgs) -> Result<ExitCode> {
         refile: &|run| stepped_run::audit_refile(run, a.craft_root.as_deref()),
         hold: &lock::hold,
     };
-    crate::steps::print(&stepped_run::ended(
-        &a.lost,
-        &steps,
-        &crate::filing_worker::BoundedWriter,
-    )?)
+    stepped_run::ended(&a.lost, &steps, w)
 }
 
 /// The run directory made absolute, as the steps name it.

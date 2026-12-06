@@ -10,7 +10,7 @@ use craft_review::filing::{StopCause, Writer};
 use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
-use super::ending::{Stop, cause, ending, stopped, unknown};
+use super::ending::{Stop, Unhad, cause, ending, stopped, unknown};
 use super::stepped::{Ended, by_status};
 use super::{RecoverArgs, absolute};
 use crate::unfinished::Kind;
@@ -35,11 +35,12 @@ pub(super) fn ended(a: &RecoverArgs, k: &Steps<'_>, w: &dyn Writer) -> Result<Va
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
     let held = match (k.hold)(&run) {
         Ok(h) => h,
-        Err(e) => return Ok(unknown(&run, lost, &e)),
+        Err(e) if super::lock::busy(&e) => return Err(e),
+        Err(e) => return Ok(unknown(&run, lost, Unhad::Lock, &e)),
     };
     let status = match (k.status)(&run) {
         Ok(s) => s,
-        Err(e) => return Ok(unknown(&run, lost, &e)),
+        Err(e) => return Ok(unknown(&run, lost, Unhad::Status, &e)),
     };
     let verdict = |s: &Value, key: &str| {
         s.get(key)
