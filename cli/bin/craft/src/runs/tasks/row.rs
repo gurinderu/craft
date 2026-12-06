@@ -1,9 +1,9 @@
-//! A task's row, joined from its ledger lines: the binary's `settled` line, each `attempt` a host
-//! driver wrote of it, and the run's `verified` tiers.
+//! A task's row, from the binary's `settled` line, each `attempt` a host driver wrote of it, and
+//! the run's `verified` tiers.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use craft_step::ledger::{Attempt, Line, Settled, Tokens, Verified};
+use craft_step::ledger::{Attempt, Settled, Tokens, Verified};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -73,8 +73,8 @@ fn field<'v>(task: &'v Value, k: &str) -> Option<&'v str> {
     task.get(k).and_then(Value::as_str)
 }
 
-/// The row of task `id`, from its `settled` line and its attempts.
-fn row_of(
+/// The row of one task, from its `settled` line and its attempts.
+pub(super) fn row_of(
     s: &Source,
     (settled, attempts): (Option<&Settled>, &[&Attempt]),
     tiers: Option<&Verified>,
@@ -124,38 +124,4 @@ fn row_of(
             count(f.keys.iter().filter(confirmed).count())
         }),
     }
-}
-
-/// Every task of a run's ledger `lines`, in the order its first line names it.
-pub(crate) fn rows(s: &Source, lines: &[Line]) -> Vec<Row> {
-    let mut order: Vec<&str> = Vec::new();
-    let mut settled: BTreeMap<&str, &Settled> = BTreeMap::new();
-    let mut attempts: BTreeMap<&str, Vec<&Attempt>> = BTreeMap::new();
-    let mut tiers = None;
-    for line in lines {
-        let id = match line {
-            Line::Attempt(a) => {
-                attempts.entry(&a.id).or_default().push(a);
-                a.id.as_str()
-            }
-            Line::Settled(x) => {
-                settled.insert(&x.id, x);
-                x.id.as_str()
-            }
-            Line::Verified(v) => {
-                tiers = Some(v);
-                continue;
-            }
-        };
-        if !order.contains(&id) {
-            order.push(id);
-        }
-    }
-    order
-        .into_iter()
-        .map(|id| {
-            let tried = attempts.get(id).map_or(&[][..], Vec::as_slice);
-            row_of(s, (settled.get(id).copied(), tried), tiers)
-        })
-        .collect()
 }

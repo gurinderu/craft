@@ -7,6 +7,7 @@
 //! row, and a spend no host said stays unknown, never zero.
 
 mod fit;
+mod join;
 mod row;
 mod show;
 
@@ -74,7 +75,7 @@ pub(crate) fn rows_of(sources: &[Source]) -> Vec<Row> {
                         craft_step::ledger::file(&s.dir).display()
                     ));
                 }
-                rows.extend(row::rows(s, &read.lines));
+                rows.extend(join::rows(s, &read.lines));
             }
             Err(e) => drop(writeln!(
                 err,
