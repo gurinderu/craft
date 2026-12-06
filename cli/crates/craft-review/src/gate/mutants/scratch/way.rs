@@ -3,7 +3,9 @@
 //! holds the user alone, aside, and a sticky directory open to all. A group is the user's alone
 //! only when the system's lookup can say so whole: its account sources list every account. And a
 //! directory its private group may write passes only when its POSIX ACL lets no one else write it
-//! ([`acl`]): with an ACL the mode's group bits are its mask, which a named user hides behind.
+//! ([`acl`]): with an ACL the mode's group bits are its mask, which a named user hides behind. The
+//! POSIX ACL needs no reading where the group bits show no write: its mask then lets no entry
+//! write. An `NFSv4` ACL, which no mode bit bounds, is asked of every directory, and refuses it.
 
 use std::path::Path;
 
@@ -58,12 +60,13 @@ fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, me: &Me) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     let private = |gid| me.group_is_private(gid);
     let acl = || acl::other_writer(&acl::read(dir), me.uid);
+    let nfs4 = || acl::nfs4_of(dir);
     judge_dir(
         meta.is_dir(),
         (meta.uid(), meta.gid()),
         meta.mode(),
         me.uid,
-        (&private, &acl),
+        (&private, &acl, &nfs4),
     )
     .map(|why| {
         format!(
@@ -80,16 +83,20 @@ fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, _me: &Me) -> Option<String> 
     (!meta.is_dir()).then(|| format!("{} is no directory", dir.display()))
 }
 
+/// What one reading says against a directory, over `{dir}`; none when nothing.
+type Said<'a> = &'a dyn Fn() -> Option<String>;
+
 /// What is wrong with a directory owned by `(uid, gid)` of `mode` on the copies' way, for the
 /// user `me`, a group it may write passing only when `private` says it is the user's own and its
 /// ACL, read by `acl` then alone (the mode's group bits are an ACL's mask), lets no one else write
-/// it; the fix it names spells the directory as `{dir}`.
+/// it; and none carrying an `NFSv4` ACL, which `nfs4` asks of every one, its entries bound by no
+/// mode bit. The fix it names spells the directory as `{dir}`.
 fn judge_dir(
     is_dir: bool,
     (uid, gid): (u32, u32),
     mode: u32,
     me: u32,
-    (private, acl): (&dyn Fn(u32) -> bool, &dyn Fn() -> Option<String>),
+    (private, acl, nfs4): (&dyn Fn(u32) -> bool, Said<'_>, Said<'_>),
 ) -> Option<String> {
     if !is_dir {
         return Some("is no directory".into());
@@ -98,6 +105,9 @@ fn judge_dir(
         return Some(format!(
             "belongs to another user (uid {uid}): the copies' way must be the user's own or root's"
         ));
+    }
+    if let Some(why) = nfs4() {
+        return Some(why);
     }
     if mode & 0o1000 != 0 {
         return None;

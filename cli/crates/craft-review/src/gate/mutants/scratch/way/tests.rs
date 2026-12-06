@@ -78,47 +78,47 @@ fn a_directory_judged_by_its_owner_group_and_mode() {
     let mine = |gid: u32| gid == 1000;
     let clean = || None;
     assert_eq!(
-        judge_dir(true, (ME, 1000), 0o40700, ME, (&none, &clean)),
+        judge_dir(true, (ME, 1000), 0o40700, ME, (&none, &clean, &clean)),
         None
     );
     assert_eq!(
-        judge_dir(true, (0, 0), 0o40755, ME, (&none, &clean)),
+        judge_dir(true, (0, 0), 0o40755, ME, (&none, &clean, &clean)),
         None,
         "root's own"
     );
     assert_eq!(
-        judge_dir(true, (0, 0), 0o41777, ME, (&none, &clean)),
+        judge_dir(true, (0, 0), 0o41777, ME, (&none, &clean, &clean)),
         None,
         "sticky, open to all"
     );
-    let other = judge_dir(true, (1234, 1234), 0o40700, ME, (&none, &clean)).unwrap();
+    let other = judge_dir(true, (1234, 1234), 0o40700, ME, (&none, &clean, &clean)).unwrap();
     assert!(other.contains("another user (uid 1234)"), "{other}");
     assert!(
-        judge_dir(false, (ME, 1000), 0o100_600, ME, (&none, &clean))
+        judge_dir(false, (ME, 1000), 0o100_600, ME, (&none, &clean, &clean))
             .unwrap()
             .contains("no directory")
     );
-    let shared = judge_dir(true, (ME, 1000), 0o40775, ME, (&none, &clean)).unwrap();
+    let shared = judge_dir(true, (ME, 1000), 0o40775, ME, (&none, &clean, &clean)).unwrap();
     assert!(shared.contains("by its group ("), "{shared}");
     assert_eq!(
-        judge_dir(true, (ME, 1000), 0o40775, ME, (&mine, &clean)),
+        judge_dir(true, (ME, 1000), 0o40775, ME, (&mine, &clean, &clean)),
         None,
         "the user's private group"
     );
     assert!(
-        judge_dir(true, (ME, 1001), 0o40775, ME, (&mine, &clean))
+        judge_dir(true, (ME, 1001), 0o40775, ME, (&mine, &clean, &clean))
             .unwrap()
             .contains("by its group ("),
         "a group not private"
     );
     assert!(
-        judge_dir(true, (ME, 1000), 0o40777, ME, (&mine, &clean))
+        judge_dir(true, (ME, 1000), 0o40777, ME, (&mine, &clean, &clean))
             .unwrap()
             .contains("by others ("),
         "a private group lets no one else write"
     );
     assert!(
-        judge_dir(true, (ME, 1000), 0o40772, ME, (&none, &clean))
+        judge_dir(true, (ME, 1000), 0o40772, ME, (&none, &clean, &clean))
             .unwrap()
             .contains("by its group and others (")
     );
@@ -230,18 +230,19 @@ fn an_nsswitch_that_is_missing_reads_the_local_files_and_one_unreadable_says_not
 fn a_private_group_s_pass_holds_only_when_its_acl_lets_no_one_else_write() {
     let mine = |gid: u32| gid == 1000;
     let none = |_: u32| false;
+    let clean = || None;
     let written = || Some("has an ACL letting user 65534 write it".to_owned());
-    let why = judge_dir(true, (ME, 1000), 0o40770, ME, (&mine, &written)).unwrap();
+    let why = judge_dir(true, (ME, 1000), 0o40770, ME, (&mine, &written, &clean)).unwrap();
     assert!(why.contains("user 65534"), "{why}");
     let unread =
         || -> Option<String> { panic!("the ACL is read only for the private group's pass") };
     assert_eq!(
-        judge_dir(true, (ME, 1000), 0o40750, ME, (&mine, &unread)),
+        judge_dir(true, (ME, 1000), 0o40750, ME, (&mine, &unread, &clean)),
         None
     );
-    assert!(judge_dir(true, (ME, 1000), 0o40770, ME, (&none, &unread)).is_some());
+    assert!(judge_dir(true, (ME, 1000), 0o40770, ME, (&none, &unread, &clean)).is_some());
     assert_eq!(
-        judge_dir(true, (0, 0), 0o41777, ME, (&mine, &unread)),
+        judge_dir(true, (0, 0), 0o41777, ME, (&mine, &unread, &clean)),
         None,
         "sticky"
     );
@@ -286,4 +287,19 @@ fn a_directory_a_real_acl_lets_another_account_write_is_refused() {
     std::fs::set_permissions(&way, std::fs::Permissions::from_mode(0o770)).unwrap();
     assert!(setfacl(&["-m", "m::rwx", &at]).unwrap().success());
     assert_eq!(super::ready(&root).is_ok(), private, "a mask alone");
+}
+
+#[test]
+fn a_directory_that_carries_an_nfs4_acl_is_refused_whatever_its_mode() {
+    let mine = |gid: u32| gid == 1000;
+    let clean = || None;
+    let carried = || Some("carries an NFSv4 ACL, which craft does not read".to_owned());
+    for mode in [0o40700, 0o40755, 0o41777] {
+        let why = judge_dir(true, (ME, 1000), mode, ME, (&mine, &clean, &carried)).unwrap();
+        assert!(why.contains("NFSv4"), "{mode:o}: {why}");
+    }
+    assert_eq!(
+        judge_dir(true, (ME, 1000), 0o40700, ME, (&mine, &clean, &clean)),
+        None
+    );
 }
