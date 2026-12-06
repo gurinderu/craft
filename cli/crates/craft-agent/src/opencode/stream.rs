@@ -80,6 +80,14 @@ fn spent(s: &mut Stream, part: &Value) {
 /// How an error event's words say the provider's own status was a 429 ([`error_of`]): the mark a
 /// refusal for the request rate is read by, whatever the words say.
 pub const STATUS_429: &str = "status 429";
+/// How an error event's words say the provider's own status was a 402, payment required
+/// ([`error_of`]): a mark a refusal for the account's balance is read by (realm @nick/craft, node
+/// #639).
+pub const STATUS_402: &str = "status 402";
+/// How an error event's words say opencode named it a refusal for the account's quota
+/// (`error.type`, as 2.2.7 and 2.4.3 print it — a 402 for an exhausted balance and a 429 for an
+/// exhausted quota alike): a mark that refusal is read by (realm @nick/craft, node #639).
+pub const QUOTA: &str = "provider.quota";
 
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
@@ -87,7 +95,9 @@ pub const STATUS_429: &str = "status 429";
 /// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
 /// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
 /// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
-/// and never the words' own number; and the wait the provider asked for ([`wait_of`]).
+/// and never the words' own number; [`STATUS_402`] for a 402 and [`QUOTA`] for opencode's own
+/// quota type, which a refusal of the account's balance or quota is read by (node #639); and the
+/// wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
     let error = event.get("error").unwrap_or(&Value::Null);
     let data = error.get("data").unwrap_or(&Value::Null);
@@ -104,8 +114,13 @@ fn error_of(event: &Value) -> String {
         .and_then(Value::as_u64)
         .or_else(|| data.get("statusCode").and_then(Value::as_u64));
     let mut more = Vec::new();
-    if status == Some(429) {
-        more.push(STATUS_429.to_owned());
+    match status {
+        Some(429) => more.push(STATUS_429.to_owned()),
+        Some(402) => more.push(STATUS_402.to_owned()),
+        _ => {}
+    }
+    if str_at(error, "type") == QUOTA && words != QUOTA {
+        more.push(QUOTA.to_owned());
     }
     more.extend(wait_of(error, data));
     if more.is_empty() {
@@ -171,6 +186,10 @@ pub fn read(out: &str) -> Stream {
     s.text = step.text();
     s
 }
+
+#[cfg(test)]
+#[path = "stream_quota_tests.rs"]
+mod quota_tests;
 
 #[cfg(test)]
 mod tests {
