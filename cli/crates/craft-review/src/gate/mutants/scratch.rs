@@ -13,8 +13,9 @@
 //! directory from `/` down to the copies' root is checked before each use ([`ready`]): the user's
 //! own or root's, and writable by no one else — only a sticky directory open to all is let pass, so
 //! a root under the temp directory (a test's) is not refused, though there anyone could still plant
-//! a cargo config above it. A directory open to a group, `~/.craft` among them, stops the step with
-//! the `chmod` that closes it: craft changes no mode itself, but makes `~/.craft` 0700 when it is
+//! a cargo config above it. A directory a group may write passes only when that group is the
+//! user's private group, theirs alone, as Ubuntu gives each user under umask 002 ([`way`]); one
+//! open to any other group, `~/.craft` among them, stops the step with the `chmod` that closes it: craft changes no mode itself, but makes `~/.craft` 0700 when it is
 //! the one to make it. The copy holds what the checkout holds — an untracked file nobody ignored,
 //! a `.env` among them — so its directories are made with mode 0700 by the `mkdir` that makes
 //! each: a umask only takes bits away from that, never gives another user any. A name where
@@ -25,9 +26,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod name;
+pub(super) mod way;
 
 pub(super) use name::unjudgeable;
 use name::{Here, Judged};
+pub(super) use way::ready;
 
 /// How many names [`make`] tries: one stands only if it was left or planted there.
 const TRIES: usize = 16;
@@ -54,91 +57,6 @@ impl Scratch {
 /// Where the copies are made under `home`.
 pub(super) fn home_root(home: &Path) -> PathBuf {
     home.join(".craft").join("scratch").join("mutants")
-}
-
-/// Makes `root` where it is missing, each directory it makes private to the user, then checks every
-/// directory from `/` down to `root`, as written and as it resolves: none a link but on the way
-/// to `root`, each the user's own or root's, and none writable by others than its owner but a
-/// sticky one. `Err` names the first that is not and how to close it; nothing is changed that this
-/// user did not make.
-pub(super) fn ready(root: &Path) -> Result<(), String> {
-    let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
-    private_root(root).map_err(|e| at(root, e))?;
-    if std::fs::symlink_metadata(root)
-        .map_err(|e| at(root, e))?
-        .is_symlink()
-    {
-        return Err(format!("{} is a link, not a directory", root.display()));
-    }
-    let real = std::fs::canonicalize(root).map_err(|e| at(root, e))?;
-    for dir in root.ancestors().chain(real.ancestors()) {
-        let meta = std::fs::symlink_metadata(dir).map_err(|e| at(dir, e))?;
-        if meta.is_symlink() {
-            // Its own entry is its parent's, checked in turn; where it leads, along `real`.
-            continue;
-        }
-        if let Some(why) = unsafe_dir(dir, &meta) {
-            return Err(why);
-        }
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata) -> Option<String> {
-    use std::os::unix::fs::MetadataExt;
-    let me = nix::unistd::geteuid().as_raw();
-    judge_dir(meta.is_dir(), meta.uid(), meta.mode(), me).map(|why| {
-        format!(
-            "{} {why}, so another user could replace the copy or plant a cargo config above it",
-            dir.display()
-        )
-        .replace("{dir}", &dir.display().to_string())
-    })
-}
-
-/// The mutants run only on Unix hosts ([`super::launch`]).
-#[cfg(not(unix))]
-fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata) -> Option<String> {
-    (!meta.is_dir()).then(|| format!("{} is no directory", dir.display()))
-}
-
-/// What is wrong with a directory of `uid` and `mode` on the copies' way, for the user `me`; the
-/// fix it names spells the directory as `{dir}`.
-fn judge_dir(is_dir: bool, uid: u32, mode: u32, me: u32) -> Option<String> {
-    if !is_dir {
-        return Some("is no directory".into());
-    }
-    if uid != me && uid != 0 {
-        return Some(format!(
-            "belongs to another user (uid {uid}): the copies' way must be the user's own or root's"
-        ));
-    }
-    let open = match (mode & 0o020 != 0, mode & 0o002 != 0) {
-        _ if mode & 0o1000 != 0 => return None,
-        (true, true) => ("its group and others", "go"),
-        (true, false) => ("its group", "g"),
-        (false, true) => ("others", "o"),
-        (false, false) => return None,
-    };
-    Some(format!(
-        "is writable by {} (run `chmod {}-w {{dir}}` to close it)",
-        open.0, open.1
-    ))
-}
-
-#[cfg(unix)]
-fn private_root(root: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(root)
-}
-
-#[cfg(not(unix))]
-fn private_root(root: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(root)
 }
 
 /// What the report says of the copies a sweep under `root` left because no worker here can tell

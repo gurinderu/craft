@@ -234,14 +234,14 @@ fn a_worker_whose_way_to_the_copies_others_may_write_makes_no_copy() {
         tempfile::tempdir().unwrap(),
     );
     let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
-    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o757)).unwrap();
     let (came, copy) = worker::run(&dir.path().join("mutants"), &req, std::time::Instant::now());
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let Came::Broken { message } = came else {
         panic!("{came:?}");
     };
     assert!(
-        message.contains(&format!("chmod g-w {}", dir.path().display())),
+        message.contains(&format!("chmod o-w {}", dir.path().display())),
         "{message}"
     );
     assert!(copy.is_none());

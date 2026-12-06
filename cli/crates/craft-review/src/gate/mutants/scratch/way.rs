@@ -1,0 +1,206 @@
+//! The way to the copies (realm @nick/craft, node #653): every directory from `/` down to their
+//! root the user's own or root's, and writable by no one else — the user's private group, which
+//! holds the user alone, aside, and a sticky directory open to all.
+
+use std::path::Path;
+
+/// Makes `root` where it is missing, each directory it makes private to the user, then checks every
+/// directory from `/` down to `root`, as written and as it resolves: none a link but on the way
+/// to `root`, each the user's own or root's, and none writable by others than its owner but a
+/// sticky one. `Err` names the first that is not and how to close it; nothing is changed that this
+/// user did not make. A group may write a directory only when it is the user's private group
+/// ([`Me::group_is_private`]): Ubuntu's users have one each, under umask 002.
+pub(in crate::gate::mutants) fn ready(root: &Path) -> Result<(), String> {
+    let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    private_root(root).map_err(|e| at(root, e))?;
+    if std::fs::symlink_metadata(root)
+        .map_err(|e| at(root, e))?
+        .is_symlink()
+    {
+        return Err(format!("{} is a link, not a directory", root.display()));
+    }
+    let real = std::fs::canonicalize(root).map_err(|e| at(root, e))?;
+    let me = Me::now();
+    for dir in root.ancestors().chain(real.ancestors()) {
+        let meta = std::fs::symlink_metadata(dir).map_err(|e| at(dir, e))?;
+        if meta.is_symlink() {
+            // Its own entry is its parent's, checked in turn; where it leads, along `real`.
+            continue;
+        }
+        if let Some(why) = unsafe_dir(dir, &meta, &me) {
+            return Err(why);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn private_root(root: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)
+}
+
+#[cfg(not(unix))]
+fn private_root(root: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(root)
+}
+
+#[cfg(unix)]
+fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, me: &Me) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let private = |gid| me.group_is_private(gid);
+    judge_dir(
+        meta.is_dir(),
+        (meta.uid(), meta.gid()),
+        meta.mode(),
+        me.uid,
+        &private,
+    )
+    .map(|why| {
+        format!(
+            "{} {why}, so another user could replace the copy or plant a cargo config above it",
+            dir.display()
+        )
+        .replace("{dir}", &dir.display().to_string())
+    })
+}
+
+/// The mutants run only on Unix hosts ([`super::super::launch`]).
+#[cfg(not(unix))]
+fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, _me: &Me) -> Option<String> {
+    (!meta.is_dir()).then(|| format!("{} is no directory", dir.display()))
+}
+
+/// What is wrong with a directory owned by `(uid, gid)` of `mode` on the copies' way, for the
+/// user `me`, a group it may write passing only when `private` says it is the user's own; the fix
+/// it names spells the directory as `{dir}`.
+fn judge_dir(
+    is_dir: bool,
+    (uid, gid): (u32, u32),
+    mode: u32,
+    me: u32,
+    private: &dyn Fn(u32) -> bool,
+) -> Option<String> {
+    if !is_dir {
+        return Some("is no directory".into());
+    }
+    if uid != me && uid != 0 {
+        return Some(format!(
+            "belongs to another user (uid {uid}): the copies' way must be the user's own or root's"
+        ));
+    }
+    let group = mode & 0o020 != 0 && !private(gid);
+    let open = match (group, mode & 0o002 != 0) {
+        _ if mode & 0o1000 != 0 => return None,
+        (true, true) => ("its group and others", "go"),
+        (true, false) => ("its group", "g"),
+        (false, true) => ("others", "o"),
+        (false, false) => return None,
+    };
+    Some(format!(
+        "is writable by {} (run `chmod {}-w {{dir}}` to close it)",
+        open.0, open.1
+    ))
+}
+
+/// What the system says of a group: its listed members, and the accounts whose primary group it
+/// is.
+#[derive(Debug, Clone, Default)]
+pub(super) struct GroupFacts {
+    pub members: Vec<String>,
+    pub primaries: Vec<String>,
+}
+
+/// The user the copies are made for, and what decides whether a group is theirs alone.
+pub(super) struct Me {
+    pub uid: u32,
+    /// Their account's name and primary group, none when the system could not tell them.
+    pub account: Option<(String, u32)>,
+    /// What the system says of a group; none when it cannot say all of it.
+    pub lookup: Box<dyn Fn(u32) -> Option<GroupFacts>>,
+    seen: std::cell::OnceCell<bool>,
+}
+
+impl Me {
+    pub(super) fn new(
+        uid: u32,
+        account: Option<(String, u32)>,
+        lookup: Box<dyn Fn(u32) -> Option<GroupFacts>>,
+    ) -> Self {
+        Self {
+            uid,
+            account,
+            lookup,
+            seen: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// This process's user, as the system's user and group lookup tells them.
+    #[cfg(unix)]
+    pub(in crate::gate::mutants) fn now() -> Self {
+        let uid = nix::unistd::geteuid();
+        let account = nix::unistd::User::from_uid(uid)
+            .ok()
+            .flatten()
+            .map(|u| (u.name, u.gid.as_raw()));
+        Self::new(uid.as_raw(), account, Box::new(group_facts))
+    }
+
+    #[cfg(not(unix))]
+    pub(in crate::gate::mutants) fn now() -> Self {
+        Self::new(0, None, Box::new(|_| None))
+    }
+
+    /// Whether group `gid` is the user's private group: their primary group, listing no member but
+    /// them, and no other account's primary group. Looked up once; a lookup that fails or cannot
+    /// say all of it is no.
+    pub(super) fn group_is_private(&self, gid: u32) -> bool {
+        let Some((name, primary)) = &self.account else {
+            return false;
+        };
+        if gid != *primary {
+            return false;
+        }
+        *self.seen.get_or_init(|| {
+            (self.lookup)(gid).is_some_and(|f| {
+                f.members.iter().all(|m| m == name)
+                    && f.primaries.iter().all(|p| p == name)
+                    && f.primaries.contains(name)
+            })
+        })
+    }
+}
+
+/// What the system's group and account databases say of group `gid`: its members through
+/// `getgrgid`, the accounts whose primary group it is through `getent passwd`, which walks the
+/// same databases (NSS) without a non-reentrant `getpwent` in this process. None when either
+/// cannot answer whole.
+#[cfg(unix)]
+fn group_facts(gid: u32) -> Option<GroupFacts> {
+    let group = nix::unistd::Group::from_gid(nix::unistd::Gid::from_raw(gid)).ok()??;
+    let out = std::process::Command::new("getent")
+        .arg("passwd")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let mut primaries = Vec::new();
+    for line in String::from_utf8(out.stdout).ok()?.lines() {
+        let mut fields = line.split(':');
+        let (name, primary) = (fields.next()?, fields.nth(2)?);
+        if primary.parse::<u32>().ok()? == gid {
+            primaries.push(name.to_owned());
+        }
+    }
+    Some(GroupFacts {
+        members: group.mem,
+        primaries,
+    })
+}
+
+#[cfg(test)]
+mod tests;

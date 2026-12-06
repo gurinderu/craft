@@ -161,22 +161,18 @@ fn a_way_to_the_copies_another_could_write_or_replace_is_refused_and_left_as_it_
         std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     ready(&root).expect("a way the user alone may write");
-    for (mode_of, says) in [
-        (0o775, "chmod g-w"),
-        (0o757, "chmod o-w"),
-        (0o777, "chmod go-w"),
-    ] {
-        std::fs::set_permissions(&craft, std::fs::Permissions::from_mode(mode_of)).unwrap();
-        let err = ready(&root).unwrap_err();
-        assert!(
-            err.contains(&format!("{says} {}", craft.display())),
-            "`.craft` open to others is refused with its fix: {err}"
-        );
-        assert_eq!(mode(&craft), mode_of, "another's way is not changed");
-    }
+    // Open to every user, whatever the group: refused on any host. A group-writable one is
+    // judged by the group lookup (`way::tests`, and the next test over this host's own).
+    std::fs::set_permissions(&craft, std::fs::Permissions::from_mode(0o757)).unwrap();
+    let err = ready(&root).unwrap_err();
+    assert!(
+        err.contains(&format!("chmod o-w {}", craft.display())),
+        "`.craft` open to others is refused with its fix: {err}"
+    );
+    assert_eq!(mode(&craft), 0o757, "another's way is not changed");
     std::fs::set_permissions(&craft, std::fs::Permissions::from_mode(0o700)).unwrap();
     let scratch = craft.join("scratch");
-    std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o757)).unwrap();
     let err = ready(&root).unwrap_err();
     assert!(err.contains(&scratch.display().to_string()), "{err}");
     std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -195,10 +191,10 @@ fn a_directory_above_the_copies_is_checked_however_far_up_and_through_a_link() {
     std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
         .create(&root)
         .unwrap();
-    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o757)).unwrap();
     let err = ready(&root).unwrap_err();
     assert!(
-        err.contains(&format!("chmod g-w {}", open.display())),
+        err.contains(&format!("chmod o-w {}", open.display())),
         "{err}"
     );
     // The same way reached through a link the user's own directory holds.
@@ -206,37 +202,6 @@ fn a_directory_above_the_copies_is_checked_however_far_up_and_through_a_link() {
     symlink(open.join("deep"), &via).unwrap();
     let err = ready(&via.join("er/root")).unwrap_err();
     assert!(err.contains(&open.display().to_string()), "{err}");
-}
-
-#[test]
-fn a_directory_judged_by_its_owner_and_mode() {
-    use super::judge_dir;
-    let me = 1000;
-    assert_eq!(judge_dir(true, me, 0o40700, me), None);
-    assert_eq!(judge_dir(true, 0, 0o40755, me), None, "root's own");
-    assert_eq!(judge_dir(true, 0, 0o41777, me), None, "sticky, open to all");
-    let other = judge_dir(true, 1234, 0o40700, me).unwrap();
-    assert!(other.contains("another user (uid 1234)"), "{other}");
-    assert!(
-        judge_dir(false, me, 0o100_600, me)
-            .unwrap()
-            .contains("no directory")
-    );
-    assert!(
-        judge_dir(true, me, 0o40770, me)
-            .unwrap()
-            .contains("by its group (")
-    );
-    assert!(
-        judge_dir(true, me, 0o40702, me)
-            .unwrap()
-            .contains("by others (")
-    );
-    assert!(
-        judge_dir(true, me, 0o40722, me)
-            .unwrap()
-            .contains("by its group and others (")
-    );
 }
 
 #[test]
@@ -412,4 +377,21 @@ fn a_copy_whose_maker_cannot_be_looked_up_is_left_as_it_stands() {
         swept.unjudged.is_empty() && swept.failed.is_empty(),
         "{swept:?}"
     );
+}
+
+#[test]
+fn a_directory_its_group_may_write_passes_only_when_the_host_says_the_group_is_the_user_s_alone() {
+    use std::os::unix::fs::MetadataExt;
+    let home = private_dir();
+    let root = home_root(home.path());
+    ready(&root).unwrap();
+    let craft = home.path().join(".craft");
+    std::fs::set_permissions(&craft, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let gid = std::fs::metadata(&craft).unwrap().gid();
+    let private = super::way::Me::now().group_is_private(gid);
+    let judged = ready(&root);
+    assert_eq!(judged.is_ok(), private, "{judged:?}");
+    if !private {
+        assert!(judged.unwrap_err().contains("chmod g-w"));
+    }
 }
