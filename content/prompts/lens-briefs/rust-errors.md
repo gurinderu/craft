@@ -1,1 +1,1 @@
-error handling: recoverable failures handled with panic/unwrap, dropped #[must_use]/error values, Result-vs-panic, typed-error-vs-anyhow at API boundaries.
+Rust's forms of these: a recoverable failure handled with `panic!`/`unwrap`/`expect` where a `Result` belongs (Result-vs-panic); a dropped `#[must_use]` value or error value; a typed error versus `anyhow` at an API boundary.

@@ -1,7 +1,7 @@
 ---
 name: audit
 description: >-
-  Audit a whole project in any language through `craft:audit`: every tracked file, Rust/Nix gate once (red: Block), language-profile batches and whole-scope dimensions (architecture, dead code, duplication, test health; Rust checks too); Medium and above verified, one report and verdict. Reuses review memory once; OpenCode callers recall first and pass records or a degraded reason. No sampling: unread files and interrupted checks stay INCOMPLETE for run=; unavailable tools stay NOT RUN/Warning without retry. Posts nothing; findings go to addressing-findings. Claude Code: main session's Workflow tool, never a subagent; OpenCode: audit tool (/audit); not in Codex. For code no diff review read — a release, a repo taken over, a part (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or PR (review).
+  Audit a whole project in any language through `craft:audit`: every tracked file, Rust/Nix gate once (red: Block), language-profile batches and whole-scope dimensions (architecture, dead code, duplication, test health; Rust checks too); Medium and above verified, one report and verdict. Reuses review memory once; OpenCode callers recall first and pass records or a degraded reason. No sampling: unread files and interrupted checks stay INCOMPLETE for run=; unavailable tools stay NOT RUN/Warning without retry. Posts nothing; findings go to addressing-findings. Claude Code: main session's Workflow tool, never a subagent; OpenCode: audit tool (/audit); Codex: codex-audit skill. For code no diff review read — a release, a repo taken over, a part (path=). Triggers: audit the repo, full audit, audit the whole project, audit this codebase, аудит проекта. Not for a diff or PR (review).
 ---
 
 # audit — the whole project, as it stands
@@ -12,7 +12,10 @@ profile the review would (Rust, Nix, SQL, or the general lenses for any other la
 each profile's files into batches of whole files, runs the mechanical gate once over them, and
 runs each lens that judges code as it stands over each batch. Every finding at Medium and above is verified before it counts; Low and
 Info are held apart, unverified. Severity is held by the finding's harm alone — there is no
-"outside the diff" here: every finding is about the code as it is.
+"outside the diff" here: every finding is about the code as it is. So a broken form rule the
+repository writes down (file or function size, layout, naming, style) is at most Medium in an
+audit: no change brought it, and alone it never blocks. Any other written rule is judged as the
+review judges it.
 
 ## The mechanical gate
 
@@ -53,7 +56,7 @@ audit hands out one agent per **dimension**, each over the whole audited scope a
   directories and their cycles, dead-code the functions no caller outside a test file calls, and
   test-health those no test file calls — counts and short lists, leads to confirm in the code;
   without it, the prompt says so and the agent builds its picture itself;
-- with Rust, those `rust-audit` runs: **rust-security** (cargo-audit, cargo-deny, cargo-geiger, on
+- with Rust: **rust-security** (cargo-audit, cargo-deny, cargo-geiger, on
   the `craft:rust-security-scanner` agent), **rust-miri** (only when an audited file holds `unsafe`, on
   `craft:rust-miri`), **rust-semver** (only for a library crate meant for publishing),
   **rust-build-matrix**, **rust-deps**, **rust-unused-crates** (each candidate goes to a verifier
@@ -79,7 +82,7 @@ rule policy: applied decisions, deferrals, rule coverage, re-raised findings and
 stay visible in the report and record. A resume reuses the saved recall and pending judge work.
 Runs saved before memory was introduced continue without adding a recall.
 
-**OpenCode:** delegated agents cannot read an MCP store. Before a new audit, use `craft:memory`
+**OpenCode and pi:** delegated agents and `pi -p` tasks cannot read an MCP store. Before a new audit, use `craft:memory`
 in the calling session to recall records for the whole audited scope. Write the records as a JSON
 list in the session's scratch directory and pass its absolute path as `prior-decisions`, with
 `recall="false"`. Preserve the memory record fields, including scope, date, author, `decidedBy`,
@@ -100,16 +103,18 @@ the configured store depends on that host. In particular, direct OpenCode uses i
 - Any language: one audit covers every profile the project's files fall under, in one run.
 - **Not** for a change: a branch or a PR goes to the `craft:review` workflow, which reads the
   diff and builds on earlier rounds.
-- **Not yet** for mutation testing or a per-crate review of a Rust workspace: those stay with
-  the `craft:rust-audit` workflow (mutation testing there is opt-in).
 
 ## Launch
 
 In Claude Code the main session launches the `craft:audit` workflow: it needs the Workflow tool, which a
-subagent and Codex do not have. In OpenCode the `audit` tool (`/audit`) runs the same audit through the
+subagent does not have. In Codex the `craft:codex-audit` skill runs the same audit through the craft binary
+(`craft audit run --backend codex`), each task its own `codex exec`, with the binary's flags and memory as that
+skill says. In OpenCode the `audit` tool (`/audit`) runs the same audit through the
 craft binary (`craft audit run --backend opencode`), each task a child session of the calling session;
 its arguments are the binary's flags by name — `path` (space-separated), `batch-bytes`, `lens-agents`,
-`cwd`, `run`, and `dimensions` (`false` for `--no-dimensions`) — and it answers with the binary's own lines (below). The workflow's arguments, all optional:
+`cwd`, `run`, and `dimensions` (`false` for `--no-dimensions`) — and it answers with the binary's own lines (below).
+In pi the `craft_audit` tool runs it the same way (`craft audit run --backend pi`), each task its own `pi -p`
+process, with the same arguments and pi's own `thinking`. The workflow's arguments, all optional:
 
 | Argument | What it does |
 |---|---|
@@ -132,7 +137,7 @@ pass reads it.
 
 ## Reading the result
 
-The workflow returns an `## Audit` block (the OpenCode tool, the same facts as lines, headed INCOMPLETE
+The workflow returns an `## Audit` block (the OpenCode and pi tools, the same facts as lines, headed INCOMPLETE
 when the binary exited non-zero) — the verdict, the absolute path of `report.md`, and the
 counts: `unread` (files no answered lens read), `unjudged` (findings whose verifier died) and
 `unverifiedLow` (Low and Info findings held apart). Read the report from its file; never ask the
@@ -141,7 +146,9 @@ workflow to copy it. Beside it, in the run directory:
 - `report.md` — the `## Verdict` block (with the gate's line when it is red or unknown), the
   `## Gate` section, the `## Dimensions` section (each dimension ran with its findings, not
   needed, or NOT RUN with why), the findings by severity, and per profile the lenses the audit did
-  not run.
+  not run. A finding a dimension or a lens placed on a file under none of the paths given stays,
+  marked "Outside the requested scope" with why it is there, and is judged as one inside them:
+  Medium and above verified, all counted in the verdict as usual.
 - `unread.txt` — the files left unread, one a line, present only when there are any.
 - `unverified.md` — the Low and Info findings no verifier checked.
 
@@ -153,7 +160,7 @@ could have run. The answer names the dimensions NOT RUN. An INCOMPLETE audit is 
 ## Going on with a run
 
 Launch `craft:audit` with `run=<the run directory>` and nothing else (in OpenCode, the `audit` tool with
-`run` alone). It does what the run needs:
+`run` alone; in pi, the `craft_audit` tool with `run` and the arguments its answer names beside it). It does what the run needs:
 
 - a run stopped on the account's usage limit, or interrupted, goes on where it stood;
 - a finished pass that left files unread, findings unjudged or dimensions NOT RUN opens a new pass

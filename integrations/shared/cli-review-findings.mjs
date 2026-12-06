@@ -1,7 +1,7 @@
 // The answer's `## Findings` list, one line per reported finding: severity, `file:line`, title and tier, as the binary's
 // finished step names them. The unverified Low and Info findings the binary held apart are left out, one sentence naming
 // how many and the file they are in (realm @nick/craft, node #636), as the binary's own driver writes it
-// (cli/bin/craft/src/run/findings.rs); a parent reading the list (rust-audit, the hosts' review summary) reads that
+// (cli/bin/craft/src/run/findings.rs); a reader of the list (the hosts' review summary) reads that
 // sentence back by HELD_APART.
 
 /** @typedef {import('./cli-review-record.mjs').Finding} Finding */

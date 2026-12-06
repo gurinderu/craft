@@ -1,12 +1,14 @@
 ---
-description: Full Rust crate audit — fan out the craft review agents and synthesize one severity-ranked report.
+description: Retired — the Rust crate audit moved into /audit, the whole-project audit; this command runs nothing and is dropped after one release.
 ---
 
-Run the craft Rust audit by invoking the `rust-audit` tool.
+The craft Rust audit (`/rust-audit`) is retired: call no tool and run nothing. Answer the user in one short
+paragraph: the Rust crate audit moved into `/audit`, craft's audit of the whole project, which on a Rust
+project runs the Rust dimensions too (security, Miri, semver, build matrix, deps, unused crates, crate
+decomposition, test coverage, contracts); to audit, run `/audit` (its arguments: `path`, `batch-bytes`,
+`lens-agents`, `cwd`, `run`, `models`, `concurrency`, `dimensions`). This command is dropped after one
+release.
 
-If the user passed an argument, treat it as the diff base ref and call the tool with `base` set to it:
+What the user passed, which this command does not act on:
 
 `$ARGUMENTS`
-
-Otherwise call `rust-audit` with no arguments (it scouts the diff base itself). Return the tool's
-synthesized report verbatim.

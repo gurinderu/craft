@@ -1,23 +1,19 @@
 // The gate alone (`gateOnly`, integrations/shared/cli-review-steps.mjs): the `craft review gate` command and its answer. The binary
 // runs the mechanical gate a review start runs — clippy and semgrep for Rust, nix flake check, statix and deadnix for
 // Nix — over the whole change, with no run, no lens and no record (cli/crates/craft-review/src/gate/alone.rs), so a
-// parent that reviews a workspace crate by crate with `gate=false` gates it once (rust-audit; realm @nick/craft, node
-// #150). The answer is a `## Verdict` block in the form every reader of a review report parses
-// (integrations/shared/rust-audit-verdict.mjs, verdictLine), a red gate in the review's own words, then the report's `## Gate` section.
-import { shq } from './plugin-script.mjs'
+// parent that reviews a workspace part by part with `gate=false` gates it once (realm @nick/craft, node #150). The
+// answer is a `## Verdict` block, a red gate in the review's own words, then the report's `## Gate` section.
 import { absolutePath, commandOutput, isObject } from './cli-review-step.mjs'
 
 // The gate's budget is 300 s (cli/crates/craft-review/src/gate.rs), past a Bash call's default two minutes.
-const GATE_TIMEOUT = 'in one Bash call with a timeout of 420000 ms (it builds and lints the branch for the mechanical gate)'
+export const GATE_TIMEOUT = 'in one Bash call with a timeout of 420000 ms (it builds and lints the branch for the mechanical gate)'
 
 /**
- * The command that runs the gate alone over `repo` ('' the session's checkout) against `base` ('' the binary's default).
- * @param {string} bin  as the commands spell it (integrations/shared/plugin-script.mjs, shellWord) @param {{ repo: string, base: string }} o @returns {string}
+ * The command that runs the gate alone, the engine's arguments aside: the binary reads the repository and the base from
+ * them (integrations/shared/cli-step-args.mjs; realm @nick/craft, node #562).
+ * @param {string} bin  as the commands spell it (integrations/shared/plugin-script.mjs, shellWord) @returns {string}
  */
-export const gateShell = (bin, o) => `${bin} review gate --cwd ${o.repo ? shq(o.repo) : '.'}${o.base ? ` --base ${shq(o.base)}` : ''}`
-
-/** The service step's instruction to run the gate alone. @param {string} bin @param {{ repo: string, base: string }} o @returns {string} */
-export const gateCommand = (bin, o) => `Run exactly this one command, ${GATE_TIMEOUT}:\n\n${gateShell(bin, o)}`
+export const gateShell = bin => `${bin} review gate`
 
 /** @param {unknown} v @returns {string} */
 const textOf = v => (typeof v === 'string' ? v : '')

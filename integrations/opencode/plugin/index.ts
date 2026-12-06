@@ -1,7 +1,7 @@
 // craft-rust opencode plugin — one module for both OpenCode runtimes. Its default export carries both entries:
 //   • `server(input)` — 1.x reads `{id, server}` (observed on opencode 1.19.5) and gets the 1.x hooks (host-v1.ts)
 //   • `setup(ctx)`    — 2.x reads `{id, setup}` (observed on opencode 2.2.7, which ignores `server`) and gets the
-//                       same tools (the Rust audit refusing up front there: tools.ts, onV2) and hook through ctx.tool /
+//                       same tools and hook through ctx.tool /
 //                       ctx.session / ctx.event (host-v2.ts)
 // CONTAINED:
 //   • registers craft's workflow tools (tools.ts)
@@ -29,7 +29,7 @@ import { hookPrReply } from './pr-reply-hook.ts'
 import { progressChannel } from './progress-rpc.ts'
 import type { V2Context } from './opencode-v2.js'
 import { ENGINE_SESSIONS } from './child-run.ts'
-import { onV2, TOOLS, withoutContent } from './tools.ts'
+import { TOOLS, withoutContent } from './tools.ts'
 import { workHook } from './work-hook.ts'
 
 const craft: PluginModule & { id: string; setup(ctx: V2Context): Promise<() => Promise<void>> } = {
@@ -43,7 +43,7 @@ const craft: PluginModule & { id: string; setup(ctx: V2Context): Promise<() => P
   setup: async ctx => {
     // A 2.x whose editors refuse keeps the tools; the failure is logged and the review answers with it.
     const content = await registerOrSay(ctx)
-    const tools = content.failed === undefined ? onV2(TOOLS) : withoutContent(onV2(TOOLS), content.failed)
+    const tools = content.failed === undefined ? TOOLS : withoutContent(TOOLS, content.failed)
     // One footer channel: the review's progress and the pr-reply check's lines for the human.
     const channel = await progressChannel(ctx)
     const rest = await v2Setup(ctx, tools, workHook(ctx.location.directory, ENGINE_SESSIONS), channel)

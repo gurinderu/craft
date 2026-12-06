@@ -44,17 +44,14 @@ Rust mechanics for three of them:
 
 The re-review is the review workflow the main session runs (SKILL.md, step 7); on a Rust diff that
 is `craft:review` over the fix commits only: `{ base: <the commit the review was made on>,
-fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }` once step 7's ancestor and merge checks pass, or chained as `develop` does when the findings are its last round. To widen it on a Rust change, re-dispatch the craft review agents on those fix commits
+fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }` once step 7's ancestor and merge checks pass, or chained to the last `craft:review` round on the branch when the findings are that round's (SKILL.md, step 7). To widen it on a Rust change, re-dispatch the craft review agents on those fix commits
 as well (a **fresh** agent each time — they carry no memory of the prior round):
 
 - `craft:rust-reviewer` — the gate + the rubric.
 - `craft:rust-security-scanner` — when the change touched deps / `unsafe` / input handling.
 - `craft:rust-miri` — when the change touched `unsafe`.
-- or re-run the `craft:rust-audit` workflow for all of them at once — it recalls the active
-  decisions and questions itself, once, and hands them to its nested reviews; `priorDecisions` (an
-  object argument, each record with its `kind`, `title` and `scope`, and the finding's `line`,
-  `lens` and `toolRule` when known; the `id` may be left out — the engine derives it) only adds records the store may not hold yet,
-  never replaces that recall (→ `memory`, "Before a review").
+- or, to read the fixed files whole rather than the fix commits, the `craft:audit` workflow with
+  `path=` those files (→ `audit`).
 
 Feed the new findings back into the loop. The triage ledger (keyed by `stable_id`) dedups
 recurring findings from genuinely new ones, so "loop until green" terminates on progress, not

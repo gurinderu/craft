@@ -1,7 +1,7 @@
 // The host interface: everything craft's OpenCode workflows need from OpenCode, and nothing else. Two sides
 // implement it — host-v1.ts on the 1.x plugin API (the SDK `client` and `tool()`), host-v2.ts on the 2.x one
 // (`ctx.tool`, `ctx.session`, `ctx.event`) — and index.ts hands each runtime its own side from one module.
-// The workflows (orchestrator, rust-audit, the binary's runs: binary-run.ts) and the work hook's core
+// The workflows (the binary's runs: binary-run.ts) and the work hook's core
 // see only these types, so they are tested once, against a fake host.
 
 // A model as both runtimes name it: OpenCode's `providerID/modelID`. Absent means the session's own model.
@@ -18,8 +18,6 @@ export interface ChildRequest {
   // An OpenCode agent's name; "" means the default agent of a new session.
   agent: string
   prompt: string
-  // Automatic Rust audit children (1.x) read only installed rubric files.
-  disableSkill?: boolean
   model?: ModelRef
   // The session the child nests under (OpenCode's parentID): the one that called the tool, when known.
   parentID?: string
@@ -54,7 +52,7 @@ export interface Host {
   readonly worktree: string
   sh(cmd: string): Promise<string>
   // Run one child session to its end and return its final text ("" when it said nothing). Throws when the
-  // runtime refuses the session; a hang is the caller's to bound (orchestrator.ts).
+  // runtime refuses the session; a hang is the caller's to bound (review-children.ts).
   runChild(req: ChildRequest): Promise<string>
   // The model a session runs on, as the runtime records it; undefined when it records none (the runtime's default).
   callerModel(sessionID: string): Promise<ModelRef | undefined>

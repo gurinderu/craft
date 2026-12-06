@@ -10,7 +10,7 @@ import { observeIdentity } from './child-identity.ts'
 export { ChildSessionFailed }
 
 // How long to wait between reads of a child session that is not yet done, and how many reads before giving
-// up. The orchestrator's own deadline (orchestrator.ts) is the real bound; this only keeps the loop from
+// up. The caller's own deadline (review-children.ts) is the real bound; this only keeps the loop from
 // outliving it by much.
 const POLL_MS = 500
 const MAX_POLLS = 3 * 60 * 60 * 2
