@@ -42,23 +42,33 @@ pub(crate) struct Row {
     pub(crate) confirmed: Option<u64>,
 }
 
+/// Two spends' tokens added part by part; `None` when a part's sum is past what a count holds.
+fn added(a: Tokens, b: Tokens) -> Option<Tokens> {
+    Some(Tokens {
+        input: a.input.checked_add(b.input)?,
+        output: a.output.checked_add(b.output)?,
+        cache_read: a.cache_read.checked_add(b.cache_read)?,
+        cache_write: a.cache_write.checked_add(b.cache_write)?,
+        total: a.total.checked_add(b.total)?,
+    })
+}
+
+/// Every attempt's spend summed: the tokens known only when every attempt said them and no part's
+/// sum is past what a count holds, the price only when every attempt said one and the sum is a
+/// finite number (realm @nick/craft, node #892).
 fn sum(attempts: &[&Attempt]) -> (Option<Tokens>, Option<f64>) {
     if attempts.is_empty() {
         return (None, None);
     }
-    let mut t = Tokens::default();
-    for a in attempts {
-        let Some(s) = a.tokens else {
-            return (None, None);
-        };
-        t.input += s.input;
-        t.output += s.output;
-        t.cache_read += s.cache_read;
-        t.cache_write += s.cache_write;
-        t.total += s.total;
-    }
-    let cost = attempts.iter().map(|a| a.cost_usd).sum::<Option<f64>>();
-    (Some(t), cost)
+    let tokens = attempts
+        .iter()
+        .try_fold(Tokens::default(), |t, a| added(t, a.tokens?));
+    let cost = attempts
+        .iter()
+        .map(|a| a.cost_usd)
+        .sum::<Option<f64>>()
+        .filter(|c| c.is_finite());
+    (tokens, cost)
 }
 
 fn count(n: usize) -> u64 {

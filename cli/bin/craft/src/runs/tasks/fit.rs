@@ -39,7 +39,11 @@ fn median(mut v: Vec<u64>) -> Option<u64> {
     }
 }
 
-fn add(fit: &mut Fit, r: &Row, spent: &mut Vec<u64>, lines: &mut Vec<u64>, per: &mut (u64, u64)) {
+/// The tokens and the changed lines a lens's rate is over; `None` once a sum is past what a count
+/// holds, and the rate unknown.
+type Per = Option<(u64, u64)>;
+
+fn add(fit: &mut Fit, r: &Row, spent: &mut Vec<u64>, lines: &mut Vec<u64>, per: &mut Per) {
     fit.tasks += 1;
     fit.raised += r.raised.unwrap_or(0);
     if let Some(c) = r.confirmed {
@@ -52,14 +56,15 @@ fn add(fit: &mut Fit, r: &Row, spent: &mut Vec<u64>, lines: &mut Vec<u64>, per: 
     fit.n += 1;
     spent.push(t.total);
     if let Some(l) = r.lines.filter(|l| *l > 0) {
-        per.0 += t.total;
-        per.1 += l;
+        *per = per.and_then(|(tokens, lines)| {
+            Some((tokens.checked_add(t.total)?, lines.checked_add(l)?))
+        });
     }
 }
 
 /// The rows grouped by lens (else kind), host and model, each group's sums.
 pub(crate) fn by_lens(rows: &[Row]) -> Vec<Fit> {
-    type Acc = (Fit, Vec<u64>, Vec<u64>, (u64, u64));
+    type Acc = (Fit, Vec<u64>, Vec<u64>, Per);
     let mut groups: BTreeMap<(String, String, String), Acc> = BTreeMap::new();
     let dash = || "-".to_owned();
     for r in rows {
@@ -78,17 +83,19 @@ pub(crate) fn by_lens(rows: &[Row]) -> Vec<Fit> {
                 model: key.2,
                 ..Fit::default()
             };
-            (fit, Vec::new(), Vec::new(), (0, 0))
+            (fit, Vec::new(), Vec::new(), Some((0, 0)))
         });
         add(&mut g.0, r, &mut g.1, &mut g.2, &mut g.3);
     }
     groups
         .into_values()
-        .map(|(mut fit, spent, lines, (tokens, per))| {
+        .map(|(mut fit, spent, lines, per)| {
             fit.median_tokens = median(spent);
             fit.median_lines = median(lines);
             #[expect(clippy::cast_precision_loss, reason = "a rate shown, not summed again")]
-            let rate = (per > 0).then(|| tokens as f64 * 1000.0 / per as f64);
+            let rate = per
+                .filter(|(_, lines)| *lines > 0)
+                .map(|(tokens, lines)| tokens as f64 * 1000.0 / lines as f64);
             fit.tokens_per_1k_lines = rate;
             fit
         })

@@ -369,3 +369,75 @@ fn a_cell_nothing_named_is_a_dash_in_the_table() {
     // The cells: "", RUN, TASK, LENS, ROUND, BACKEND, …: no host ran it and no record names one.
     assert_eq!(cells[5], "-", "{text}");
 }
+
+/// Each part's sum past what a count holds, the tokens are unknown; the price, past a finite
+/// number, too — never a panic and never a sum that wrapped (realm @nick/craft, node #892).
+#[test]
+fn a_spend_summed_past_what_a_count_holds_is_unknown() {
+    let near = u64::MAX - 1;
+    let base = Tokens {
+        input: 2,
+        output: 2,
+        cache_read: 2,
+        cache_write: 2,
+        total: 8,
+    };
+    let parts: [fn(&mut Tokens, u64); 5] = [
+        |t, n| t.input = n,
+        |t, n| t.output = n,
+        |t, n| t.cache_read = n,
+        |t, n| t.cache_write = n,
+        |t, n| t.total = n,
+    ];
+    for (i, set) in parts.iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut big = base;
+        set(&mut big, near);
+        let mut a = spent("t", Some(big));
+        a.cost_usd = Some(1.0);
+        let mut b = spent("t", Some(base));
+        b.cost_usd = Some(2.0);
+        append(dir.path(), &[Line::Attempt(a), Line::Attempt(b)]).unwrap();
+        let rows = rows_at(dir.path());
+        assert_eq!(rows[0]["tokens"], Value::Null, "part {i}");
+        assert_eq!(rows[0]["costUsd"], json!(3.0), "part {i}: the price stands");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = spent("t", Some(base));
+    a.cost_usd = Some(f64::MAX);
+    let b = a.clone();
+    append(dir.path(), &[Line::Attempt(a), Line::Attempt(b)]).unwrap();
+    let rows = rows_at(dir.path());
+    assert_eq!(
+        rows[0]["costUsd"],
+        Value::Null,
+        "a price past a finite number"
+    );
+    assert_eq!(rows[0]["tokens"]["total"], json!(16));
+}
+
+/// A lens's rate over tokens summed past what a count holds is unknown.
+#[test]
+fn a_lens_rate_over_tokens_past_what_a_count_holds_is_unknown() {
+    let fit = by_lens(&[
+        row("l", Some(u64::MAX - 1), Some(1)),
+        row("l", Some(2), Some(1)),
+    ])
+    .remove(0);
+    assert_eq!((fit.n, fit.tokens_per_1k_lines), (2, None));
+}
+
+fn rows_at(dir: &Path) -> Vec<Value> {
+    let mut out = Vec::new();
+    let run = [dir.to_path_buf()];
+    let mut skipped = Skipped::default();
+    report(
+        &mut out,
+        Path::new("/nowhere"),
+        (&Filter::default(), &run),
+        (false, true),
+        &mut skipped,
+    )
+    .unwrap();
+    lines(&String::from_utf8(out).unwrap())
+}
