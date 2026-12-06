@@ -43,10 +43,11 @@ export function finishedReply(messages: readonly V2Message[]): string | null {
 
 const STOPPED = 'the child session was stopped at its deadline'
 
-// `work`, or a rejection as soon as `signal` aborts: a `wait` that never returns does not hold the loop past the abort.
-// Its listener goes once the race settles, so the polls do not pile them up on the signal.
+// `work`, or a rejection as soon as `signal` aborts, or at once when it already has: a `wait` that never returns does not
+// hold the loop past the abort. Its listener goes once the race settles, so the polls do not pile them up on the signal.
 function untilAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return work
+  if (signal.aborted) return Promise.reject(new Error(STOPPED))
   let onAbort = () => {}
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(new Error(STOPPED))

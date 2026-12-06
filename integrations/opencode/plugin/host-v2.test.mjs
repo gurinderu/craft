@@ -450,7 +450,17 @@ test("once a reply is read, the session's totals say what the loop spent; a fail
     'done',
     'a session read that never settles holds the reply no longer than the task is awaited',
   )
-  assert.deepEqual(unknown, [UNKNOWN_SPEND, UNKNOWN_SPEND, UNKNOWN_SPEND])
+  // Given up while the context was read: the session read that follows is not waited for at all.
+  const late = fakeCtx([answered('done')])
+  const gone = new AbortController()
+  const context = late.ctx.session.context.bind(late.ctx.session)
+  late.ctx.session.context = input => {
+    gone.abort()
+    return context(input)
+  }
+  late.ctx.session.get = () => new Promise(() => {})
+  assert.equal(await v2Host(late.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', signal: gone.signal, onSpend: s => unknown.push(s) }), 'done')
+  assert.deepEqual(unknown, [UNKNOWN_SPEND, UNKNOWN_SPEND, UNKNOWN_SPEND, UNKNOWN_SPEND])
 })
 
 const UNKNOWN_SPEND = { tokens: null, cost_usd: null }
