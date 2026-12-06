@@ -210,7 +210,9 @@ fn an_agent_file_that_cannot_be_read_is_named_never_passed_over() {
 fn a_review_of_another_project_than_the_sessions_names_no_reviewer() {
     let (repo, out) = (fixture(true), tempfile::tempdir().unwrap());
     declare(repo.path(), "critic");
+    // The session's own agents too: a read that ignored whose project it is would name this one.
     let elsewhere = tempfile::tempdir().unwrap();
+    declare(elsewhere.path(), "critic");
     let (run, _) = start(repo.path(), out.path(), Some(&["rust:tests"]), |o| {
         StartOptions {
             allowed_from: Some(written_with(Some(&[]))),

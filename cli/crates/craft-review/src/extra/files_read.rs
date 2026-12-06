@@ -19,8 +19,9 @@ pub(crate) struct AgentFiles {
 /// What stands for the directory itself among the unread.
 pub(crate) const THE_DIRECTORY: &str = "(the directory)";
 
-/// The `*.md` files directly in `dir`: each regular file read, every other one — a broken link, a
-/// pipe, a file that could not be read — named unread; none when `dir` is absent.
+/// The `*.md` files directly in `dir`: each regular file read, a directory (or a link to one)
+/// passed over as discovery passes it, every other one — a broken link, a pipe, a file that could
+/// not be read — named unread; none when `dir` is absent.
 pub(crate) fn read_agent_files(dir: &Path) -> AgentFiles {
     let mut out = AgentFiles::default();
     let entries = match std::fs::read_dir(dir) {

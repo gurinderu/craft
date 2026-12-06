@@ -2,8 +2,9 @@
 //! the reviewer confirmed, the whole composition of an ordinary review
 //! ([`crate::composition::allow`]). A section apart from `[lenses]`, so a binary that knows only
 //! that one neither misreads the list nor drops it on a write: it keeps a section it does not know.
-//! Beside it, `[allowed_from]`: the craft version and the roster a list was written from, so a
-//! review names each lens craft added since, which the list cuts (realm @nick/craft, node #899) —
+//! Beside it, `[allowed_from]`: the craft version, the roster and the repository's own reviewers a
+//! list was written from, so a review names each lens craft added since and each reviewer the
+//! repository added since, which the list cuts (realm @nick/craft, nodes #899, #916) —
 //! a section of its own, as a binary that knows `[allowed]` alone refuses a field it does not know
 //! there, and a list it cannot read allows nothing. That binary keeps the section on its writes as
 //! it was, whatever list it writes or removes, so the section holds the list it was written with

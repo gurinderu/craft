@@ -78,7 +78,8 @@ pub fn written(profile: &Path) -> (Value, Value, Value) {
 /// takes back (`null` with none), or why it could not be read; every lens of each profile, the
 /// floor's too, a full list to confirm; the composition the repository at `cwd` runs today, which
 /// `--allow-current` writes, and those of it `[lenses]` turns off; and, of a held list, what it was
-/// written from and the lenses craft added since, which it cuts.
+/// written from, the lenses craft added since and the reviewers the repository added since, which
+/// it cuts, and the agent files that could not be read.
 pub fn proposed(cwd: &Path, profile: &Path) -> Result<Value> {
     let (held, unread) = match allowed::of(profile) {
         Ok(list) => (list, None),
