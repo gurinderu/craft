@@ -5,7 +5,7 @@
 //! under it goes through [`create_dir_all`]; a `~/.craft` that already stands is left as it is.
 
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The name of craft's own directory in the user's home.
 const CRAFT: &str = ".craft";
@@ -48,15 +48,24 @@ fn craft_first_in(home: Option<&Path>, path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// `path` with its longest part that stands resolved (links followed, `..` taken), the rest as
-/// written: one directory under any spelling — through a link to the home, or past one — compares
-/// as one.
+/// `path` with its longest part that stands resolved (links followed, `..` taken), the rest taken
+/// as written, its `..` and `.` read lexically: one directory under any spelling — through a link
+/// to the home, past one, or out of a directory not made yet — compares as one.
 fn resolved(path: &Path) -> PathBuf {
     for above in path.ancestors() {
-        if let Ok(real) = std::fs::canonicalize(above) {
+        if let Ok(mut real) = std::fs::canonicalize(above) {
             // `above` is an ancestor of `path`, so the prefix always strips.
             let rest = path.strip_prefix(above).unwrap_or(Path::new(""));
-            return real.join(rest);
+            for part in rest.components() {
+                match part {
+                    Component::ParentDir => drop(real.pop()),
+                    Component::CurDir => {}
+                    Component::Normal(_) | Component::RootDir | Component::Prefix(_) => {
+                        real.push(part);
+                    }
+                }
+            }
+            return real;
         }
     }
     path.to_owned()
@@ -161,6 +170,14 @@ mod tests {
         std::fs::create_dir(real.join("sub")).unwrap();
         under_umask_002(|| create_in(&real, &dotted)).unwrap();
         assert_eq!(mode(&real.join(".craft")), 0o700, "a path through `..`");
+        std::fs::remove_dir_all(real.join(".craft")).unwrap();
+        let unmade = real.join("missing/../.craft/runs");
+        under_umask_002(|| create_in(&real, &unmade)).unwrap();
+        assert_eq!(
+            mode(&real.join(".craft")),
+            0o700,
+            "a path through `..` out of a directory not made yet"
+        );
     }
 
     #[test]
