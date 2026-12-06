@@ -175,7 +175,8 @@ pub fn noting(
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
     let fresh = given.is_some();
-    // Rounds set aside are added last, beside what the run and this step hold, never over it.
+    // Rounds set aside are added last (`observed::taken`): a run neither holds is added, one held
+    // with no outcome yet takes the set-aside outcome, and a held outcome is never replaced.
     let aside = observed::taken(dir, observed::merge(kept, given))?;
     let fresh = fresh || aside.any;
     let merged = aside.rounds;
@@ -227,7 +228,8 @@ pub fn submitting(
     let own_round = given.as_ref().map(|g| g.round);
     // A resume's own observations are its session's; the kept ones are an earlier session's.
     let own = given.clone().filter(|_| resume);
-    // Rounds set aside are added last, beside what the run and this submit hold, never over it.
+    // Rounds set aside are added last (`observed::taken`): a run neither holds is added, one held
+    // with no outcome yet takes the set-aside outcome, and a held outcome is never replaced.
     let aside = observed::taken(dir, observed::merge(kept, given))?;
     let merged = aside.rounds;
     let abandoned = deadlines(&merged);
@@ -276,12 +278,16 @@ fn read(text: Option<&str>) -> (Option<Observed>, Option<String>) {
     }
 }
 
-/// The tasks whose deadline fired in `rounds`, each once.
+/// The tasks whose deadline fired in `rounds` and that no run answered, each once: a task that
+/// answered on any agent is never abandoned by another agent's deadline — a round set aside by
+/// another session may hold one beside the answer the run holds — so its answer is read (realm
+/// @nick/craft, node #897).
 fn deadlines(rounds: &[Observed]) -> Vec<String> {
+    let events = || rounds.iter().flat_map(|r| &r.tasks);
+    let answered = |id: &str| events().any(|e| e.id == id && e.got == Some(Got::Answered));
     let mut out: Vec<String> = Vec::new();
-    let events = rounds.iter().flat_map(|r| &r.tasks);
-    for e in events.filter(|e| e.got == Some(Got::Deadline)) {
-        if !out.contains(&e.id) {
+    for e in events().filter(|e| e.got == Some(Got::Deadline)) {
+        if !out.contains(&e.id) && !answered(&e.id) {
             out.push(e.id.clone());
         }
     }

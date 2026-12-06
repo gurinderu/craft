@@ -143,6 +143,39 @@ fn a_deadline_a_note_kept_abandons_its_task_when_a_resume_submits_the_round() {
     assert_eq!(r.task(&id)["abandoned"], true, "{}", r.task(&id));
 }
 
+/// A round set aside that the submit took and cannot read, nor give its set-aside name back, fails
+/// the Claude Code driver's submit before the kind's step runs: the run's state stands as it was,
+/// the file stays taken, and the next submit folds the round in — its deadline abandoning the task.
+#[test]
+fn a_submit_over_a_round_set_aside_that_cannot_be_read_nor_renamed_back_runs_no_step() {
+    let (r, first) = started();
+    let id = first_id(&first);
+    let taken = r.run.join("host-observed.taken-0-0-0.json");
+    std::fs::write(&taken, "{not json").unwrap();
+    // A directory that is not empty at its set-aside name: no file can be renamed over it.
+    let back = r.run.join("host-observed.aside-0-0-0.json");
+    std::fs::create_dir_all(back.join("held")).unwrap();
+    let before = std::fs::read(r.run.join("state.json")).unwrap();
+    let out = r.craft(&["triage", "submit", "--run", r.at()]);
+    assert!(
+        !out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(
+        std::fs::read(r.run.join("state.json")).unwrap(),
+        before,
+        "the kind's step never ran"
+    );
+    assert!(taken.exists(), "still taken");
+    std::fs::remove_dir_all(&back).unwrap();
+    let late = serde_json::json!([{"id": id, "on": "named", "agent": LEAN, "got": "deadline"}]);
+    std::fs::write(&taken, obs(1, &late)).unwrap();
+    r.submit(&["--resume"]);
+    assert_eq!(r.task(&id)["abandoned"], true, "{}", r.task(&id));
+    assert!(!taken.exists(), "taken and forgotten");
+}
+
 #[test]
 fn a_note_that_lands_after_its_rounds_submit_changes_nothing() {
     let (r, first) = started();
