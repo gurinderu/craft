@@ -1,6 +1,7 @@
 // The tasks a craft binary's run hands back with `--delegate` (realm @nick/craft, nodes #496, #626, #627): each `task`
 // event run by the host's tool and its reply written to the binary's stdin under the event's key, a `task_cancelled`
-// event aborting that task (craft-run.mjs runs the binary).
+// event aborting that task (craft-run.mjs runs the binary). The OpenCode plugin's reply lines are held, for it and the
+// binary alike, by integrations/opencode/plugin/reply-line-cases.json.
 
 /** @typedef {import('./craft-run-events.mjs').Kind} Kind */
 /** @typedef {import('./craft-run-events.mjs').ReviewEvent} ReviewEvent */

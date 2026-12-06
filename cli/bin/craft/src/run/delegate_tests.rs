@@ -1006,3 +1006,68 @@ fn a_host_that_stopped_answering_stops_the_run_and_is_logged_as_a_stop() {
         )
     );
 }
+
+/// The plugin's reply lines (`integrations/opencode/plugin/reply-line-cases.json`, held to what the
+/// plugin writes by its own tests), each read as its case says: the names the plugin writes are
+/// the names read here.
+#[tokio::test]
+async fn the_plugin_s_reply_lines_read_as_their_cases_say() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../integrations/opencode/plugin/reply-line-cases.json");
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let (name, read) = (&case["name"], &case["read"]);
+        let (d, events) = kept();
+        let running = tokio::spawn({
+            let d = d.clone();
+            async move { d.run(&request("t1")).await }
+        });
+        assert_eq!(key_of(&events, 1).await, 1, "{name}");
+        d.deliver(case["line"].as_str().unwrap()).unwrap();
+        let usage = read["tokens"].as_object().map(|t| craft_agent::Usage {
+            input: t["input"].as_u64().unwrap(),
+            output: t["output"].as_u64().unwrap(),
+            cache_read: t["cache_read"].as_u64().unwrap(),
+            cache_write: t["cache_write"].as_u64().unwrap(),
+        });
+        let spent = craft_agent::Spent {
+            usage,
+            cost_usd: read["cost_usd"].as_f64(),
+        };
+        match bounded(running).await.unwrap() {
+            Ok(reply) => {
+                assert_eq!(read["answered"], true, "{name}");
+                assert_eq!(
+                    craft_agent::Spent {
+                        usage: reply.usage,
+                        cost_usd: reply.cost_usd
+                    },
+                    spent,
+                    "{name}"
+                );
+                let identity = reply.identity.as_ref();
+                assert_eq!(
+                    identity.and_then(|i| i.agent.as_deref()),
+                    read["agent"].as_str(),
+                    "{name}"
+                );
+                let models: Vec<&str> = identity
+                    .map(|i| i.models.iter().map(String::as_str).collect())
+                    .unwrap_or_default();
+                assert_eq!(json!(models), read["models"], "{name}");
+                assert_eq!(
+                    identity.map(|i| i.source.as_str()),
+                    read["source"].as_str(),
+                    "{name}"
+                );
+            }
+            Err(AgentError::NoAnswer { spent: got, .. }) => {
+                assert_eq!(read["answered"], false, "{name}");
+                assert_eq!(got, spent, "{name}");
+            }
+            Err(e) => panic!("{name}: {e:?}"),
+        }
+    }
+}

@@ -393,7 +393,8 @@ and `run/monitor/` feed it from the shared native driver before lossy event outp
 `integrations/opencode/plugin/child-identity.ts` reads host identity evidence and
 `child-spend.ts` a 2.x child's spend from its session's totals (`fixtures/child-2.4.3.json` and
 `compacted-2.4.3.json`, real ones); `integrations/shared/craft-run-delegation.mjs` carries both in delegated replies, which
-`cli/bin/craft/src/run/delegate_read.rs` and `delegate_spend.rs` read.
+`cli/bin/craft/src/run/delegate_read.rs` and `delegate_spend.rs` read, the line held for both sides'
+tests by `integrations/opencode/plugin/reply-line-cases.json`.
 `cli/bin/craft/tests/monitor_tree.rs` exercises the CLI reader; dashboard tests sit
 beside its state model. Ordinary tables share comfy-table through
 `cli/bin/craft/src/runs/render.rs`, with focused tests in `runs/render/tests.rs`.
