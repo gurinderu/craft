@@ -485,6 +485,10 @@ async function rounds(sb, bin, first, serve, recorder) {
   return stepRounds(first, review)
 }
 
+/** What came of a recovery held from its brief ask: its first ask ran, and its output was not read whole. */
+const AFTER_FIRST =
+  "the recovery's first ask ran before it, so it may already have stopped the run, filed its record and marked it — its brief answer, which would say so, was not had"
+
 /**
  * How a run ends whose submit, resume or named start output was lost (`read`): as the binary's recovery says it ended,
  * else stopped where it stands — the record's cause the binary's, from what the driver saw of the lost step; a recovery
@@ -496,7 +500,7 @@ async function afterLost(sb, bin, run, serve, recorder, read) {
   // Another process held the run: its step never ran, so nothing is recovered, filed or marked.
   if (read.busy) return { busy: busyText('review', read.busy, resumeHint(run)) }
   const truth = await recovered(sb, bin, run, serve, recorder, seenOf(read, sb.limit.seen()))
-  if ('busy' in truth) return { busy: busyText('review', truth.busy, resumeHint(run)) }
+  if ('busy' in truth) return { busy: busyText('review', truth.busy, resumeHint(run), truth.after ? AFTER_FIRST : undefined) }
   // A limit first seen while recovering is said in the answer as one seen before it; the record keeps the cause the
   // binary's recovery filed, which an earlier recovery's filing outranks.
   const why = stopRead(read, sb.limit.seen())
@@ -521,14 +525,16 @@ async function recovered(sb, bin, run, serve, recorder, seen) {
   const ask = (/** @type {boolean} */ brief) => recoverCommand(bin, run, seen, spentSoFar(sb), brief)
   let cmd = ask(false)
   let said = await paged(serve, 'step:recover', 'Submit', bin, serve('step:recover', 'Submit', submitPrompt(cmd), cmd))
-  if (!busyOf(said) && endingUnread(said)) {
+  const first = busyOf(said)
+  // Another process held the run past the wait: the recovery never ran, nothing read or filed.
+  if (first) return { busy: first }
+  if (endingUnread(said)) {
     cmd = ask(true)
     said = await serve('step:recover:brief', 'Submit', servicePrompt(`Run exactly this one command, ${SUBMIT_TIMEOUT}:\n\n${cmd}`), cmd)
+    // Held from the brief ask only: the first ask ran, and may have filed and marked the run's stop.
+    const held = busyOf(said)
+    if (held) return { busy: held, after: true }
   }
-  // Another process held the run past the wait, the first ask's or the brief one's: the recovery
-  // never ran, nothing read or filed.
-  const held = busyOf(said)
-  if (held) return { busy: held }
   const failed = recoveryFailure(said, cmd)
   if (failed) return { failed: failed.harness === undefined ? failed.error : harnessRefused(failed.harness, bin) }
   const v = recoveredOf(said)

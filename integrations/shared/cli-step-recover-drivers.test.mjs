@@ -147,6 +147,7 @@ test('a review whose recovery another process held the run from is answered busy
   const labels = run.calls.map(x => x.label)
   for (const never of ['step:recover:brief', 'step:unfinished']) assert.ok(!labels.includes(never), labels.join(', '))
   assert.ok(run.report.includes('review could not take its step: another process holds the run in /tmp/run-r ('), run.report)
+  assert.ok(run.report.includes('nothing was taken, filed or marked'), run.report)
   assert.ok(!run.report.includes('Status recovery failed'), run.report)
 })
 
@@ -170,5 +171,7 @@ test('a review whose brief recovery another process held the run from is answere
   assert.ok(labels.includes('step:recover:brief'), labels.join(', '))
   assert.ok(!labels.includes('step:unfinished'), labels.join(', '))
   assert.ok(run.report.includes('review could not take its step: another process holds the run in /tmp/run-r ('), run.report)
+  assert.ok(run.report.includes("the recovery's first ask ran before it, so it may already have stopped the run, filed its record and marked it"), run.report)
+  assert.ok(!run.report.includes('nothing was taken, filed or marked'), run.report)
   assert.ok(!run.report.includes('Status recovery failed'), run.report)
 })

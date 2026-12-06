@@ -37,10 +37,14 @@ export function busyRead(got) {
   return busy ? { error: busy.why, busy } : null
 }
 
+/** What a step another process held the run from did: nothing. */
+const NOTHING = 'nothing was taken, filed or marked'
+
 /**
- * Why the run ended short: another process holds it, nothing taken, filed or marked, and how to try again.
- * @param {string} kind @param {Busy} busy @param {string} hint  how to resume the run
+ * Why the run ended short: another process holds it, what came of the step (`did`, nothing unless a step before it ran),
+ * and how to try again.
+ * @param {string} kind @param {Busy} busy @param {string} hint  how to resume the run @param {string} [did]
  * @returns {string}
  */
-export const busyText = (kind, busy, hint) =>
-  `${kind} could not take its step: another process holds the run in ${busy.run} (${busy.why}); nothing was taken, filed or marked — try again once that process lets the run go.${busy.kept ? ` ${busy.kept}` : ''} ${hint}`
+export const busyText = (kind, busy, hint, did = NOTHING) =>
+  `${kind} could not take its step: another process holds the run in ${busy.run} (${busy.why}); ${did} — try again once that process lets the run go.${busy.kept ? ` ${busy.kept}` : ''} ${hint}`
