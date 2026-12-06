@@ -4,7 +4,7 @@
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 
-use super::{Scratch, make, make_named, path, root_in, sweep, unswept_note};
+use super::{Scratch, make, make_named, path, root, root_in, sweep, unswept_note};
 
 /// The identity of a process that ran and is gone, and its id.
 fn gone_maker() -> (u32, String) {
@@ -181,4 +181,10 @@ fn a_copy_named_for_no_identity_is_one_no_sweep_removes_and_is_said_so() {
 
 fn read(p: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
+}
+
+#[test]
+fn the_copies_are_made_under_the_user_s_own_craft_directory() {
+    let home = craft_store::read::home().expect("this host names a home");
+    assert_eq!(root(), Some(home.join(".craft/scratch/mutants")));
 }
