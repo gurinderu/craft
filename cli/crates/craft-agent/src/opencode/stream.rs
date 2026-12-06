@@ -91,21 +91,33 @@ pub const STATUS_402: &str = "status 402";
 /// balance: it is read as a refusal for the rate unless a balance mark stands beside it (realm
 /// @nick/craft, node #639).
 pub const QUOTA: &str = "provider.quota";
+/// The types opencode 2.4.3 gives the usage limits of its own service, which reset (observed
+/// against a stand-in): `FreeUsageLimitError` is `provider.free-limit` ("Free usage limit reached.
+/// …"), `BudgetLimitError` is `provider.budget-limit` ("Workspace usage limit reached. Model use is
+/// paused until the limit resets.") or, for one model, `provider.model-budget-limit` ("You've
+/// reached the spend limit for this model. …"), and `GoUsageLimitError` is `provider.go-limit`
+/// ("OpenCode Go <limit> usage limit reached. …"). Each is said after the words, which a usage
+/// limit is read by whatever the words say (realm @nick/craft, node #639).
+pub const LIMIT_TYPES: [&str; 4] = [
+    "provider.free-limit",
+    "provider.budget-limit",
+    "provider.model-budget-limit",
+    "provider.go-limit",
+];
 /// The codes a provider's error body names an exhausted balance or an account's cap by, which no
 /// wait cures: openai's `insufficient_quota` (on a 429, beside the words a free tier's per-minute
 /// quota shares) and deepseek's `insufficient_balance_error` (on a 402), both observed; and the
-/// account caps opencode 2.4.3's own classifier types a quota by, read from its installed binary —
-/// a credit limit, a billing error, a workspace's budget, the free tier's usage and usage a plan
-/// does not include. Its `GoUsageLimitError` is left out: a usage limit that resets, its words read
-/// as the usage limit's. Matched whatever their case, each is said as a mark of its own, as listed,
+/// account caps opencode 2.4.3's own classifier types a quota by (read from its installed binary,
+/// each printed as `provider.quota` with the provider's words, observed against a stand-in) — a
+/// credit limit, a billing error and usage a plan does not include. Its `FreeUsageLimitError`,
+/// `BudgetLimitError` and `GoUsageLimitError` are left out: usage limits that reset, typed apart
+/// ([`LIMIT_TYPES`]). Matched whatever their case, each is said as a mark of its own, as listed,
 /// which a refusal of the account's balance is read by (realm @nick/craft, node #639).
-pub const BALANCE_CODES: [&str; 7] = [
+pub const BALANCE_CODES: [&str; 5] = [
     "insufficient_quota",
     "insufficient_balance_error",
     "creditlimitexceeded",
     "billing_error",
-    "budgetlimiterror",
-    "freeusagelimiterror",
     "usage_not_included",
 ];
 
@@ -115,8 +127,8 @@ pub const BALANCE_CODES: [&str; 7] = [
 /// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
 /// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
 /// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
-/// and never the words' own number; [`STATUS_402`] for a 402, [`QUOTA`] for opencode's own quota
-/// type and the balance code its body names ([`balance_code_of`]), which a refusal of the account's
+/// and never the words' own number; [`STATUS_402`] for a 402, [`QUOTA`] or a [`LIMIT_TYPES`] for
+/// opencode's own quota or usage-limit type and the balance code its body names ([`balance_code_of`]), which a refusal of the account's
 /// balance or quota is read by (node #639); and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
     let error = event.get("error").unwrap_or(&Value::Null);
@@ -139,8 +151,9 @@ fn error_of(event: &Value) -> String {
         Some(402) => more.push(STATUS_402.to_owned()),
         _ => {}
     }
-    if str_at(error, "type") == QUOTA && words != QUOTA {
-        more.push(QUOTA.to_owned());
+    let kind = str_at(error, "type");
+    if (kind == QUOTA || LIMIT_TYPES.contains(&kind)) && words != kind {
+        more.push(kind.to_owned());
     }
     more.extend(balance_code_of(error, data).map(str::to_owned));
     more.extend(wait_of(error, data));

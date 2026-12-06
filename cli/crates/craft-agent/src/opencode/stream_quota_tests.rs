@@ -70,3 +70,42 @@ fn a_1x_402_and_balance_code_are_marked_from_its_data_and_a_bare_quota_type_is_n
         ]
     );
 }
+
+/// opencode 2.4.3's events for the account caps its classifier names (observed against a stand-in;
+/// realm @nick/craft, node #639): the caps that reset are marked by their type alone, never by a
+/// balance code — `GoUsageLimitError` among them —; the caps no wait cures by their code.
+const CAPS: &str = include_str!("fixtures/account-caps-2.4.3.jsonl");
+
+#[test]
+fn a_usage_cap_is_marked_by_its_type_and_a_balance_cap_by_its_code() {
+    let errors = read(CAPS).errors;
+    let marks: Vec<&str> = errors
+        .iter()
+        .map(|e| {
+            e.rsplit_once(" (")
+                .map_or("", |(_, m)| m.trim_end_matches(')'))
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            "status 429; provider.free-limit",
+            "status 429; provider.budget-limit",
+            "status 429; provider.model-budget-limit",
+            "status 429; provider.go-limit",
+            "status 429; provider.quota; creditlimitexceeded",
+            "provider.quota; billing_error",
+            "status 429; provider.quota; usage_not_included",
+            "status 429; provider.quota",
+            "status 429; provider.quota",
+            "status 429; provider.quota",
+        ]
+    );
+    for code in [
+        "freeusagelimiterror",
+        "budgetlimiterror",
+        "gousagelimiterror",
+    ] {
+        assert!(!BALANCE_CODES.contains(&code), "{code}");
+    }
+}

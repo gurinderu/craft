@@ -41,7 +41,7 @@ static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"^(?:\[[^\]]*\]\s*)?ERROR: Quota exceeded\.",
         // The account caps opencode 2.4.3's own classifier names, by code or words, which no wait
         // cures (`craft_agent::opencode::stream::BALANCE_CODES`).
-        r"(?i)\b(?:creditlimitexceeded|billing_error|budgetlimiterror|freeusagelimiterror|usage_not_included)\b",
+        r"(?i)\b(?:creditlimitexceeded|billing_error|usage_not_included)\b",
         r"(?i)\bpackage has expired\b",
         r"(?i)\bplan does not yet include\b",
     ])
@@ -78,6 +78,33 @@ pub(crate) fn stop_cause(limit: &str) -> String {
     } else {
         format!("usage limit reached ({limit})")
     }
+}
+
+/// The usage limits of opencode's own service, which reset: its types for them
+/// (`craft_agent::opencode::stream::LIMIT_TYPES`, marked on its events and the type of a delegated
+/// child's error) and the codes its classifier reads them by. A model's spend limit says no usage
+/// limit in its words ("You've reached the spend limit for this model"), so it is read by these.
+static USAGE_CAPS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    compiled(&[
+        r"\bprovider\.(?:free|budget|model-budget|go)-limit\b",
+        r"(?i)\b(?:freeusagelimiterror|budgetlimiterror|gousagelimiterror)\b",
+    ])
+});
+
+/// The line of `text` that names a usage limit of opencode's own service, plain and cut to 200
+/// characters; `None` when no line does.
+pub(crate) fn usage_cap_text(text: &str) -> Option<String> {
+    text.split(['\n', '\r'])
+        .map(plain::line)
+        .find(|l| USAGE_CAPS.iter().any(|re| re.is_match(l)))
+        .map(|l| l.chars().take(200).collect())
+}
+
+/// The usage-limit stop's text for a failure `e` that, in `host`'s own words, is a usage limit of
+/// opencode's own service — it resets, so the run stops as on the account's usage limit, resumed
+/// after the reset — `None` for any other (realm @nick/craft, node #639).
+pub(crate) fn usage_cap_of(host: &Host, e: &AgentError) -> Option<String> {
+    usage_cap_text(&host_words(host, e)?)
 }
 
 /// A line Codex itself wrote of an error, `ERROR: ` and what failed, an older Codex putting a

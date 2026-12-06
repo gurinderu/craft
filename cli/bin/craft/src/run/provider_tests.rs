@@ -357,42 +357,6 @@ fn codex_s_own_error_on_a_clean_exit_with_no_answer_is_named() {
     assert_eq!(reported(&host(Codex), &e).as_deref(), Some(CODEX_500));
 }
 
-/// The account caps OpenCode's own classifier (2.4.3) types a quota by, which no wait cures, each
-/// read from the body's code — of an `opencode run` event and of a delegated child's error as the
-/// plugin words it — or from its words: each stops the run (realm @nick/craft, node #639).
-#[test]
-fn each_account_cap_opencode_names_stops_the_run() {
-    for code in [
-        "CreditLimitExceeded",
-        "billing_error",
-        "BudgetLimitError",
-        "FreeUsageLimitError",
-        "usage_not_included",
-    ] {
-        let event = format!(
-            r#"{{"type":"error","error":{{"type":"provider.quota","message":"m","status":429,"response":{{"body":"{{\"type\":\"{code}\",\"message\":\"m\"}}"}}}}}}"#
-        );
-        assert!(
-            stop(OpenCode, &opencode_quit(&event)).is_some(),
-            "{code} in an event"
-        );
-        let delegated = format!("the child session failed (provider.quota; status 429; {code}): m");
-        assert!(
-            stop(OpenCode, &failed(&delegated)).is_some(),
-            "{code} delegated"
-        );
-    }
-    for words in [
-        "Your package has expired, renew it to go on",
-        "Your plan does not yet include this model",
-    ] {
-        let event = format!(
-            r#"{{"type":"error","error":{{"type":"provider.quota","message":"{words}","status":429}}}}"#
-        );
-        assert!(stop(OpenCode, &opencode_quit(&event)).is_some(), "{words}");
-    }
-}
-
 /// A delegated child's error as the plugin words it (`integrations/opencode/plugin/child-failure.ts`):
 /// a 402 or a balance code stops the run whatever its words say; a per-minute quota's 429 is paced.
 #[test]

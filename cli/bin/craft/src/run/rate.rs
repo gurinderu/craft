@@ -17,7 +17,7 @@ use regex::Regex;
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
-use super::provider::balance_text;
+use super::provider::{balance_text, usage_cap_text};
 
 pub(crate) use hint::retry_hint;
 
@@ -129,6 +129,7 @@ pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) 
     if usage_limit_text(&all).is_some()
         || host.not_logged_in(&all).is_some()
         || balance_text(&words).is_some()
+        || usage_cap_text(&words).is_some()
     {
         return None;
     }

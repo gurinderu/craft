@@ -61,12 +61,14 @@ A refusal for the account's balance or quota stops the run at once too, INCOMPLE
 cause as `the provider refused for its account's balance or quota: <the host's line>`, to continue once the account is
 paid; no other task is started. Only a sign that names the balance stops it: a 402, an `insufficient_quota` or
 `insufficient_balance_error` code, the words "Insufficient Balance", Codex's own `ERROR: Quota exceeded.` line, or one of
-the account caps OpenCode names, which no wait cures — the codes `CreditLimitExceeded`, `billing_error`,
-`BudgetLimitError`, `FreeUsageLimitError` and `usage_not_included`, or the words "package has expired" or "plan does not
-yet include". The
-words "exceeded your current quota" or "check your plan and billing details" alone, and OpenCode's `provider.quota`
-type alone, do not: a free tier's per-minute quota says them on a 429 that asks for a wait, and it is paced as a refusal
-for the request rate. The sign is read only from what the host itself reported, never from the agent's text or a tool's
+the account caps OpenCode names that no wait cures — the codes `CreditLimitExceeded`, `billing_error` and
+`usage_not_included`, or the words "package has expired" or "plan does not yet include". The usage limits of OpenCode's
+own service reset instead — its free usage limit, a workspace's budget, a model's spend limit ("You've reached the spend
+limit for this model") and OpenCode Go's usage limit — so they stop the run as the account's usage limit does, named so,
+to continue once the limit resets. The words "exceeded your current quota" or "check your plan and billing details"
+alone, a budget "exceeded" on a 429, and OpenCode's `provider.quota` type alone stop nothing: a free tier's per-minute
+quota says them on a 429 that asks for a wait, so such a 429 is paced as a refusal for the request rate, and stops the
+run only as the pace's bound does. The sign is read only from what the host itself reported, never from the agent's text or a tool's
 output: OpenCode's error events (their words, their status, their type and a balance code in the provider's body);
 Codex's own error lines on stderr in the shapes it gives a provider's refusal (`ERROR: unexpected status …`,
 `ERROR: exceeded retry limit, last status: …`, `ERROR: rate limit exceeded: …`, `ERROR: Quota exceeded. …`); pi's failed
