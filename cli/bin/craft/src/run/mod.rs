@@ -162,7 +162,6 @@ fn ended(sink: &Sink, answer: &str, result: Event, code: u8) -> Result<ExitCode>
     Ok(ExitCode::from(code))
 }
 
-/// A refusal before anything ran: its answer and the last event, exit 2.
 /// Why a resume (`--run`) is refused before any step, if it is.
 fn resume_refused(args: &RunArgs) -> Option<String> {
     let run = args.run.as_deref()?;
@@ -179,6 +178,7 @@ fn resume_refused(args: &RunArgs) -> Option<String> {
         .then(|| format!("{} holds no run (no state.json) to resume", run.display()))
 }
 
+/// A refusal before anything ran: its answer and the last event, exit 2.
 fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
     ended(
         sink,

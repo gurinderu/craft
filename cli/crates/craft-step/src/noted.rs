@@ -167,8 +167,8 @@ fn readable(path: &Path) -> Result<Vec<String>, Unread> {
 }
 
 /// Forgets the kept notes once a saved state holds them — the file's and those [`kept`] read of
-/// the ones its snapshot took; one it could not read, and one set aside since, keep waiting. A file left behind is only taken once more, each of its notes
-/// kept once.
+/// the ones the step's snapshot took; one it could not read, and one set aside since, keep
+/// waiting. A file left behind is only read once more, each of its notes kept once.
 pub fn forget(dir: &Path) {
     let _gone = std::fs::remove_file(file(dir));
     aside::forget(dir, STEM);

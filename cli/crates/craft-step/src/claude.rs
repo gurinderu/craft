@@ -126,10 +126,10 @@ pub fn set_aside(
     Ok(wrote)
 }
 
-/// The notes the observations set aside in the run give, each taken (`observed::taken`) for
+/// The notes the observations the step's snapshot took give (`observed::taken`), each read one for
 /// `crate::noted::forget` to remove once a saved state holds them: for a step that takes no
 /// observations of its own — the native driver's — so a round set aside is never read as a full
-/// one. The caller holds the run's lock.
+/// one. The caller holds the run's lock and took the snapshot (`crate::aside::snapshot`).
 pub(crate) fn aside_notes(dir: &Path) -> Vec<String> {
     let t = observed::taken(dir, Vec::new());
     let derived = if t.any {

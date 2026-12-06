@@ -3,7 +3,8 @@
 //! observations a note step sent are kept in the run (`<run>/host-observed.json`) beside the notes
 //! they gave, so the next submit, a resume's too, reads them whole. A round whose submit found
 //! another process holding the run is set aside in a file of its own instead ([`set_aside`]),
-//! which the next step that takes the observations under the lock folds in ([`taken`]).
+//! which the snapshot of the next step under the lock takes (`crate::aside::snapshot`) and that
+//! step folds in ([`taken`]).
 
 use std::path::{Path, PathBuf};
 
