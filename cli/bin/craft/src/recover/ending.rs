@@ -27,13 +27,31 @@ pub(super) fn ending(run: &Path, ending: &str, fields: Value) -> Value {
     Value::Object(o)
 }
 
-/// A run whose status could not be read: its completion unknown, nothing filed (realm
-/// @nick/craft, node #731).
-pub(super) fn unknown(run: &Path, cause: StopCause, failure: &anyhow::Error) -> Value {
+/// What a recovery could not have of the run, which leaves its completion unknown.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Unhad {
+    /// The run's lock, within its wait.
+    Lock,
+    /// The run's status.
+    Status,
+}
+
+/// A run whose lock or status could not be had (`failed`): its completion unknown, nothing filed
+/// (realm @nick/craft, node #731).
+pub(super) fn unknown(
+    run: &Path,
+    cause: StopCause,
+    failed: Unhad,
+    failure: &anyhow::Error,
+) -> Value {
+    let failed = match failed {
+        Unhad::Lock => "lock",
+        Unhad::Status => "status",
+    };
     ending(
         run,
         "unknown",
-        json!({"cause": cause_key(cause), "failure": format!("{failure:#}")}),
+        json!({"cause": cause_key(cause), "failed": failed, "failure": format!("{failure:#}")}),
     )
 }
 

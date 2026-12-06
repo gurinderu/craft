@@ -107,8 +107,8 @@ export function noteKeeper(keep, stopped = () => false) {
   }
 }
 
-/** Whether a note step's stdout is the binary's `{run, kept: string[]}`. @param {unknown} stdout @returns {boolean} */
-function noteLanded(stdout) {
+/** Whether a note step's stdout is the binary's `{run, <key>: string[]}`. @param {unknown} stdout @param {string} [key] @returns {boolean} */
+function noteLanded(stdout, key = 'kept') {
   /** @type {unknown} */
   let v
   try {
@@ -116,7 +116,7 @@ function noteLanded(stdout) {
   } catch {
     return false
   }
-  const kept = isObject(v) ? v['kept'] : null
+  const kept = isObject(v) ? v[key] : null
   return Array.isArray(kept) && kept.every(n => typeof n === 'string')
 }
 
@@ -125,10 +125,10 @@ const threwText = e => String(/** @type {{ message?: unknown } | null} */ (e)?.m
 
 /**
  * Why a note step that ran did not land: its exit and stderr, or the stdout that was not the binary's answer.
- * @param {Record<string, unknown>} got @returns {string}
+ * @param {Record<string, unknown>} got @param {string} [key] @returns {string}
  */
-function unlanded(got) {
-  if (got['exitCode'] === 0) return `its answer was not the binary's {run, kept}: ${JSON.stringify(String(got['stdout'] ?? '').slice(0, 120))}`
+function unlanded(got, key = 'kept') {
+  if (got['exitCode'] === 0) return `its answer was not the binary's {run, ${key}}: ${JSON.stringify(String(got['stdout'] ?? '').slice(0, 120))}`
   const stderr = String(got['stderr'] ?? '')
     .trim()
     .slice(0, 200)
@@ -168,6 +168,32 @@ export const noteStep = (serve, say, kind, bin, run) => async observed => {
   if (got['exitCode'] === 0 && noteLanded(got['stdout'])) return true
   lost(unlanded(got))
   return false
+}
+
+/**
+ * The round's observations (`observed`) set aside in the run `run` of the kind `kind` when its submit found another
+ * process holding it: `craft <kind> note --aside`, which takes no lock, so the next step that takes the run's answers
+ * takes them too and the run never reads as a full one. What became of them, as the busy answer says it ('' with
+ * none); a step that died, threw or failed is said, never raised.
+ * @param {Serve} serve @param {string} kind @param {string} bin @param {string} run @param {string} observed
+ * @returns {Promise<string>}
+ */
+export async function asideStep(serve, kind, bin, run, observed) {
+  if (!observed) return ''
+  const cmd = stepCommands(kind).aside(bin, run, observed)
+  const lost = (/** @type {string} */ why) =>
+    `This round's observations could not be set aside in the run (${why}): its resume will not say how this round ran weaker than asked.`
+  /** @type {unknown} */
+  let got
+  try {
+    got = await serve('step:aside', 'Submit', servicePrompt(`Run exactly this one command:\n\n${cmd}`), cmd)
+  } catch (e) {
+    return lost(`its agent threw: ${threwText(e)}`)
+  }
+  if (!isObject(got)) return lost('its agent died')
+  if (typeof got['limit'] === 'string') return lost(`usage limit reached: ${got['limit']}`)
+  if (got['exitCode'] === 0 && noteLanded(got['stdout'], 'aside')) return "This round's observations were set aside in the run for its resume."
+  return lost(unlanded(got, 'aside'))
 }
 
 /**

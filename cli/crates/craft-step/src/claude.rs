@@ -13,7 +13,7 @@ pub mod observed;
 pub mod plan;
 pub mod words;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -99,13 +99,56 @@ fn saved(dir: &Path, memo: &memo::Memo) -> Option<String> {
 pub fn note_lock(dir: &Path) -> Result<lock::Held, HostError> {
     match lock::hold(dir) {
         Ok(held) => Ok(held),
-        Err(HandoffError::Unwritable { source, .. })
-            if source.kind() == std::io::ErrorKind::TimedOut =>
-        {
-            Err(HostError::SubmitHeld(source))
-        }
+        Err(HandoffError::Busy { source, .. }) => Err(HostError::SubmitHeld(source)),
         Err(e) => Err(HostError::Handoff(e)),
     }
+}
+
+/// A round's `observed` and `degraded` notes set aside in the run, each in a file of its own, with
+/// no lock on it: the driver's submit found another process holding the run, which may forget
+/// what it keeps as its step ends. The next step that takes observations or notes under the lock
+/// takes them; observations it cannot read set a note saying so aside. The paths it wrote.
+///
+/// # Errors
+/// When a file cannot be written.
+pub fn set_aside(
+    dir: &Path,
+    observed: Option<&str>,
+    degraded: &[String],
+) -> Result<Vec<PathBuf>, HostError> {
+    let (given, unread) = read(observed);
+    let mut wrote = Vec::new();
+    if let Some(round) = given.filter(|r| !r.tasks.is_empty()) {
+        wrote.push(observed::set_aside(dir, &round)?);
+    }
+    let notes: Vec<String> = unread.into_iter().chain(degraded.iter().cloned()).collect();
+    wrote.extend(noted::set_aside(dir, &notes)?);
+    Ok(wrote)
+}
+
+/// The notes the observations the step's snapshot took give (`observed::taken`), each read one for
+/// `crate::noted::forget` to remove once a saved state holds them: for a step that takes no
+/// observations of its own — the native driver's — so a round set aside is never read as a full
+/// one. The caller holds the run's lock and took the snapshot (`crate::aside::snapshot`).
+///
+/// # Errors
+/// As `observed::taken`.
+pub(crate) fn aside_notes(dir: &Path) -> Result<Vec<String>, HandoffError> {
+    let t = observed::taken(dir, Vec::new())?;
+    let derived = if t.any {
+        derive::derive(&t.rounds, &memo::load(dir)).notes
+    } else {
+        Vec::new()
+    };
+    Ok(aside_said(derived, t.unread))
+}
+
+/// The notes a step says of the rounds it took of those set aside: `derived`, what the rounds it
+/// read give, then one naming each file it could not read (`observed::Taken::unread`), which waits
+/// in the run for the next step.
+fn aside_said(mut derived: Vec<String>, unread: Vec<String>) -> Vec<String> {
+    derived.extend(unread);
+    derived
 }
 
 /// A note step: its `observed` laid over what the run kept, the notes they give kept in place of
@@ -125,20 +168,25 @@ pub fn noting(
     degraded: &[String],
     replaces: &[String],
 ) -> Result<Vec<String>, HostError> {
+    crate::aside::snapshot(dir);
     let (given, unread) = read(observed);
     let memo = memo::load(dir);
     let given = given.filter(|g| !memo.is_submitted(g.round));
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
     let fresh = given.is_some();
-    let merged = observed::merge(kept, given);
-    let mut notes = derive::derive(&merged, &memo).notes;
+    // Rounds set aside are added last, beside what the run and this step hold, never over it.
+    let aside = observed::taken(dir, observed::merge(kept, given))?;
+    let fresh = fresh || aside.any;
+    let merged = aside.rounds;
+    let mut notes = aside_said(derive::derive(&merged, &memo).notes, aside.unread);
     notes.extend(unread);
     notes.extend_from_slice(degraded);
     let gone = [before.as_slice(), replaces].concat();
     let held = noted::replace(dir, &notes, &gone)?;
     if fresh {
         observed::keep(dir, &merged)?;
+        observed::forget_taken(dir);
     }
     Ok(held)
 }
@@ -163,6 +211,8 @@ pub fn submitting(
     observed: Option<&str>,
     resume: bool,
 ) -> Result<Taken, HostError> {
+    // The step's one snapshot of what is set aside: one landing later waits for the next step.
+    crate::aside::snapshot(dir);
     let (given, unread) = read(observed);
     let mut memo = memo::load(dir);
     let was = memo.clone();
@@ -171,14 +221,24 @@ pub fn submitting(
     }
     let kept = observed::kept(dir);
     let before = derive::derive(&kept, &memo).notes;
+    // Rounds set aside while another held the run are an earlier submit's, kept as a note step's.
+    // This submit's own round, the one it counts as submitted: a round set aside — another
+    // session's perhaps — never moves the count.
+    let own_round = given.as_ref().map(|g| g.round);
     // A resume's own observations are its session's; the kept ones are an earlier session's.
     let own = given.clone().filter(|_| resume);
-    let merged = observed::merge(kept, given);
+    // Rounds set aside are added last, beside what the run and this submit hold, never over it.
+    let aside = observed::taken(dir, observed::merge(kept, given))?;
+    let merged = aside.rounds;
     let abandoned = deadlines(&merged);
     let d = derive::derive(&merged, &memo);
-    let notes: Vec<String> = d.notes.iter().cloned().chain(unread).collect();
+    let notes: Vec<String> = aside_said(d.notes.clone(), aside.unread)
+        .into_iter()
+        .chain(unread)
+        .collect();
     noted::replace(dir, &notes, &before)?;
     observed::keep(dir, &merged)?;
+    observed::forget_taken(dir);
     let (retired, retired_log) = if resume {
         let mine = own.map(|o| derive::derive(&[o], &memo)).unwrap_or_default();
         (mine.retired, mine.retired_log)
@@ -190,11 +250,7 @@ pub fn submitting(
     memo.submitted_round = if resume {
         None
     } else {
-        merged
-            .iter()
-            .map(|r| r.round)
-            .chain(memo.submitted_round)
-            .max()
+        own_round.into_iter().chain(memo.submitted_round).max()
     };
     let mut log = d.log;
     log.extend(retired_log);

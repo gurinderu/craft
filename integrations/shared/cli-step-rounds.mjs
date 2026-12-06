@@ -12,6 +12,8 @@ import { dispatchTasks } from './cli-step-loop.mjs'
 import { harnessRefused } from './cli-review-refusal.mjs'
 import { recoveryFailure, seenOf, stopRead } from './cli-review-stop.mjs'
 import { recoveredOf } from './cli-step-recover.mjs'
+import { busyRead, busyText } from './cli-step-busy.mjs'
+import { asideStep } from './cli-step-noted.mjs'
 
 /** @typedef {import('./cli-step-service.mjs').Serve} Serve @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox */
 /** @typedef {import('./cli-step-read.mjs').KindPending} KindPending @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
@@ -19,7 +21,7 @@ import { recoveredOf } from './cli-step-recover.mjs'
 /** @typedef {import('./cli-step-noted.mjs').keptTasks} KeptTasks */
 /** @template {KindFinished} F @typedef {import('./cli-step-read.mjs').StepKind<F>} StepKind */
 /** @typedef {{ bin: string, root: string }} Where  the binary, and the plugin root its prompts name ('' the binary looks above itself) */
-/** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, why: import('./cli-review-stop.mjs').Why } | { unknown: string } | { unrecorded: string } | { argument: Array<[string, string]> }} Ending  argument: what the binary refused, each with its class; unrecorded: the binary finished the run, but filing its record again handed out work instead — nothing filed */
+/** @template {KindFinished} F @typedef {{ finished: F } | { stopped: string, why: import('./cli-review-stop.mjs').Why } | { unknown: string } | { unrecorded: string } | { argument: Array<[string, string]> } | { busy: string }} Ending  busy: another process held the run, nothing taken, filed or marked — to be tried again; argument: what the binary refused, each with its class; unrecorded: the binary finished the run, but filing its record again handed out work instead — nothing filed */
 /** @typedef {{ seen: () => string, spent: () => number | null }} Watch  the usage limit the driver saw ('' none), and the output tokens it saw spent (null none) */
 
 // A submit may file the record, waiting at most 45 s on the store's index lock (cli/crates/craft-store/src/lock.rs):
@@ -54,6 +56,8 @@ export function roundsOf(k, sb, serve, where, runDir, { tasks, limit }) {
       const said = { observed: await tasks.observed(round), limit: limit.seen(), craftRoot: root }
       const got = await runCommand(serve, `step:submit:${round}`, 'Submit', submit(bin, step.run, said), SUBMIT_TIMEOUT)
       for (const line of hostLogOf(got)) sb.log(line)
+      const busy = busyRead(got)
+      if (busy) return { ...busy, busy: { ...busy.busy, kept: await asideStep(serve, k.kind, bin, step.run, said.observed) } }
       return readStepWith(got, k.finished)
     },
     heard: () => tasks.submitted(),
@@ -78,9 +82,14 @@ export function roundsOf(k, sb, serve, where, runDir, { tasks, limit }) {
  * @returns {Promise<Ending<F>>}
  */
 export async function recovered(k, serve, where, runDir, lostRead, limit) {
+  // Another process held the run: its step never ran, so nothing is recovered, filed or marked.
+  if (lostRead.busy) return { busy: busyText(k.kind, lostRead.busy, resumeHint(k.engine, runDir)) }
   const told = seenOf(lostRead, limit.seen())
   const command = stepCommands(k.kind).recover(where.bin, runDir, told, { tokens: limit.spent(), craftRoot: where.root })
   const got = await runCommand(serve, 'step:recover', 'Submit', command, SUBMIT_TIMEOUT)
+  // Another process held the run past the wait: the recovery never ran, nothing read or filed.
+  const held = busyRead(got)
+  if (held) return { busy: busyText(k.kind, held.busy, resumeHint(k.engine, runDir)) }
   const v = recoveredOf(got)
   const ended = v ? endedAs(k, runDir, v) : null
   if (ended) return ended

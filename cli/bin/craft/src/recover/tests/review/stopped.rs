@@ -47,6 +47,7 @@ fn a_status_that_cannot_be_read_leaves_completion_unknown_and_files_nothing() {
                 (&json!("unknown"), &json!(cause)),
                 "{got}"
             );
+            assert_eq!(got["failed"], json!("status"), "{got}");
             let failure = got["failure"].as_str().unwrap();
             assert!(failure.contains("reading the run state: gone"), "{got}");
         }

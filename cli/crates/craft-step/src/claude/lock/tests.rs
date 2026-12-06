@@ -11,9 +11,10 @@ use crate::handoff::HandoffError;
 
 const SHORT: Duration = Duration::from_millis(50);
 
-/// The I/O error a refused hold carries.
+/// The I/O error a hold refused for another holder carries: the lock held past the wait, its own
+/// variant, apart from a lock that cannot be opened.
 fn why(refused: HandoffError) -> std::io::Error {
-    let HandoffError::Unwritable { source, .. } = refused else {
+    let HandoffError::Busy { source, .. } = refused else {
         panic!("{refused:?}");
     };
     source
@@ -126,12 +127,11 @@ fn a_lock_that_cannot_be_made_is_refused_at_once_saying_why() {
     std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o555)).unwrap();
     let refused = hold_within(&run, Duration::from_secs(30));
     std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let source = why(refused.unwrap_err());
-    assert_eq!(
-        source.kind(),
-        ErrorKind::PermissionDenied,
-        "not a wait for a holder: {source}"
-    );
+    // Not a wait for a holder: the lock's own failure, never said as another holding it.
+    let HandoffError::Unwritable { source, .. } = refused.unwrap_err() else {
+        panic!("a lock that cannot be made is no busy run");
+    };
+    assert_eq!(source.kind(), ErrorKind::PermissionDenied, "{source}");
 }
 
 #[test]

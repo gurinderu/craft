@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::drive::Driver;
 use super::events::{Event, Sink};
-use super::protocol::{Protocol, Said};
+use super::protocol::{Protocol, Said, Seen};
 use super::round::RoundCtx;
 use super::{EventFormat, HostArgs};
 
@@ -69,8 +69,8 @@ impl Protocol for InProcess {
         })
     }
 
-    fn status(&self, run: &Path) -> Result<Value> {
-        crate::triage::status(run)
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+        crate::recover::triage_ending(&seen.told(run), &crate::filing_worker::BoundedWriter)
     }
 
     fn comment(&self, _run: &Path) -> Result<Value> {
@@ -142,8 +142,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         },
         again: &again,
     };
-    let answer = super::ending::drive(&driver, p.resume.as_deref(), false).await;
-    let code = (*stop.borrow()).unwrap_or(u8::from(!answer.finished));
+    let (answer, code) = super::ending::drive(&driver, p.resume.as_deref(), false).await;
     let last = answer.step.as_ref();
     let text = |key| {
         last.and_then(|s| s.get(key))

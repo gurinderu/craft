@@ -247,7 +247,9 @@ stderr; stdout gives the verdict, the path of `report.md` and the counts of file
 findings left unjudged and unverified Low and Info findings. The command writes the report and
 its run record; it posts nothing. It exits 0 only when the audit read every file and judged
 every finding at Medium or above, or ended Block on a red gate before any lens; an INCOMPLETE,
-stopped or unfinished audit exits nonzero, and a refused argument exits 2 before anything runs.
+stopped or unfinished audit exits nonzero, a refused argument exits 2 before anything runs, and a
+run another process holds exits 75, its step not run: run the same command again once it is
+done.
 
 Continue with `craft audit run --backend codex --run /path/to/run`: a stopped audit goes on, and
 a finished one reads what it left unread or unjudged. A continuation keeps the recorded repository

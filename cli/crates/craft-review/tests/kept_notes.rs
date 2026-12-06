@@ -106,7 +106,7 @@ fn a_submit_whose_state_could_not_be_saved_keeps_the_notes_for_the_next() {
     std::fs::remove_dir(&blocker).unwrap();
     assert!(failed.is_err(), "{failed:?}");
     assert_eq!(
-        noted::kept(&run),
+        noted::kept(&run).unwrap(),
         [NOTE],
         "kept until a saved state holds them"
     );
@@ -128,5 +128,44 @@ fn a_fresh_start_over_notes_a_host_kept_is_refused() {
         "{err}"
     );
     assert!(!state::state_path(&run).exists());
-    assert_eq!(noted::kept(&run), [NOTE], "left as it was");
+    assert_eq!(noted::kept(&run).unwrap(), [NOTE], "left as it was");
+}
+
+/// Notes a host holding no lock set aside — the native driver whose submit found the run busy —
+/// reach the finished review its resume takes the answers into, the report saying it ran weaker.
+#[test]
+fn a_resume_takes_the_notes_a_busy_round_set_aside_into_the_finished_review() {
+    let repo = fixture(true);
+    let out = tempfile::tempdir().unwrap();
+    let (run, s) = small_run(repo.path(), out.path());
+    answers_landed(&s);
+    noted::set_aside(&run, &[NOTE.to_owned()]).unwrap();
+    // The step that holds the run takes its snapshot of what is set aside as it begins.
+    noted::snapshot(&run);
+    let resume = Said {
+        resume: true,
+        ..Said::default()
+    };
+    let s = step::submit_with(&run, None, &resume).unwrap();
+    assert_eq!(
+        (s["verdict"].clone(), s["degraded"].clone()),
+        (json!("Approve"), json!([NOTE])),
+        "{s}"
+    );
+    assert_eq!(noted::left(&run), None, "taken and forgotten");
+}
+
+#[test]
+fn a_fresh_start_over_notes_a_host_set_aside_is_refused() {
+    let repo = fixture(true);
+    let out = tempfile::tempdir().unwrap();
+    let run = out.path().join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let aside = noted::set_aside(&run, &[NOTE.to_owned()]).unwrap().unwrap();
+    let err = step::start(&opts(repo.path(), out.path())).unwrap_err();
+    assert!(
+        matches!(&err, Error::Step(StepError::Leftovers(f)) if *f == aside),
+        "{err}"
+    );
+    assert!(!state::state_path(&run).exists());
 }

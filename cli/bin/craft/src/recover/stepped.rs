@@ -1,11 +1,11 @@
 //! How a triage or an audit whose step was lost ended, as its status says it (realm @nick/craft,
-//! nodes #588, #616), read as the host driver's own recovery reads it (`run/stepped.rs`,
-//! `recovered`): a run the binary held on the usage limit ends on that stop; a finished one as its
-//! status says, its record filed again when it did not land and the kind's `--resume` would file
-//! it rather than hand out work — a refile that ends the run, or holds it stopped, answers for it,
-//! one that fails is said in the status's telemetry, and one that hands out work instead leaves
-//! the run unrecorded; an unfinished one stops where it stands — a start a stop cut short during
-//! its gate, which no resume goes on with, said apart.
+//! nodes #588, #616) — for `craft triage | audit recover` and for the native drivers, which call
+//! it in their process (`run/recovered.rs`): a run the binary held on the usage limit ends on that
+//! stop; a finished one as its status says, its record filed again when it did not land and the
+//! kind's `--resume` would file it rather than hand out work — a refile that ends the run, or
+//! holds it stopped, answers for it, one that fails is said in the status's telemetry, and one
+//! that hands out work instead leaves the run unrecorded; an unfinished one stops where it stands
+//! — a start a stop cut short during its gate, which no resume goes on with, said apart.
 
 use serde_json::Value;
 

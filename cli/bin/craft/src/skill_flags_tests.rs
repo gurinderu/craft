@@ -4,6 +4,9 @@
 //! `git` flag only on its own command; no `craft` command carries `--run` beside a memory flag; every
 //! `--recall-degraded` is written `'--recall-degraded=<…>'`; every code fence is closed.
 //!
+//! It also holds each skill's word for a run another process holds to the binary's own exit for it
+//! (`run::BUSY_EXIT`), as the flags are held to clap's.
+//!
 //! It does NOT check what the prose says about those flags — that the memory flags go only with an MCP store, none
 //! without one, none on a resume, or any other condition a sentence states. String matching cannot keep that promise
 //! (a sentence can always say the opposite in the words a check looks for); the skills' evals (`evals/evals.json`)
@@ -162,3 +165,19 @@ mod commands;
 
 #[path = "skill_flags_triage_tests.rs"]
 mod triage;
+
+/// Each Codex skill names the exit a run another process holds ends with, as the binary defines it:
+/// the session told to run it again, not to read it as a failure.
+#[test]
+fn each_codex_skill_names_the_exit_of_a_run_another_process_holds() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills");
+    for skill in ["codex-review", "codex-triage", "codex-audit"] {
+        let text = std::fs::read_to_string(root.join(skill).join("SKILL.md")).unwrap();
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let exit = crate::run::BUSY_EXIT;
+        assert!(
+            flat.contains(&format!("{exit} when another process held the run")),
+            "{skill} names exit {exit}"
+        );
+    }
+}

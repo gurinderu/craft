@@ -1,16 +1,16 @@
 //! How a driven run ends, and its answer (realm @nick/craft, nodes #40, #453): a finished run with
 //! its telemetry notes, and — when its work was cut short or a round died whole — what the dead
-//! agents said; a run the binary never finished, filed INCOMPLETE; a submit that failed, asked of
-//! `status` whether it finished the run anyway.
+//! agents said; a run the binary never finished, filed INCOMPLETE; a submit that failed, recovered
+//! as `craft review recover` recovers it.
 
 use std::path::Path;
 
 use serde_json::Value;
 
 use super::drive::{Driver, Running, is_done, steps};
-use super::protocol::{Lifecycle, Protocol, Said};
+use super::protocol::{Lifecycle, Protocol};
+use super::recovered::{Recovered, note_lost, recover};
 use super::stepped;
-use crate::recover::review::{Ended, by_status};
 use craft_review::filing::{StopCause, UNFINISHED};
 
 use super::report::{cut_short, finished_answer, resume_hint, said_section, stopped_answer, text};
@@ -29,6 +29,18 @@ pub(crate) enum Ending {
     /// A plain submit refused on a run a recovery run by hand marked stopped: the refusal's words,
     /// and what filing that recovery's stop again did ([`super::refiled`]).
     Refused(String, String),
+    /// A step whose response was lost, its run stopped where it stood by the recovery, which filed
+    /// its stop ([`super::recovered`]): why, what that filing did, and whether the recovery read
+    /// the run's start as cut short during its gate (an audit's).
+    Recovered(String, String, bool),
+    /// A step that never ran because another process held the run's lock ([`super::lock::Busy`]):
+    /// why. Nothing was filed or marked.
+    Busy(String),
+    /// A resume naming a directory that does not exist: why. There is no run to file or resume.
+    NoRun(String),
+    /// A resume the binary refused having taken nothing ([`super::untaken::Untaken`]): why, and
+    /// the refusal. Nothing of the run was taken, filed or marked.
+    Declined(String, anyhow::Error),
 }
 
 /// Where a stopping signal caught the run.
@@ -64,21 +76,35 @@ fn with_notes(answer: &str, notes: &[String]) -> String {
     parts.join("\n\n")
 }
 
-/// The review: a finished run published on its PR, or the step loop to its end.
+/// A finished run published on its PR, or the step loop to its end: its answer, and the exit
+/// every kind's run command ends with ([`super::exit_of`]) — the stopping signal's, the busy exit
+/// when another process held the run so its step never ran, or the answer's own.
 pub(crate) async fn drive<P: Protocol>(
     d: &Driver<'_, P>,
     resume: Option<&Path>,
     comment: bool,
-) -> Answer {
+) -> (Answer, u8) {
+    let (answer, busy) = driven(d, resume, comment).await;
+    let code = super::exit_of(*d.round.stop.borrow(), &answer, busy);
+    (answer, code)
+}
+
+/// [`drive`]'s answer, and whether another process held the run so its step never ran.
+async fn driven<P: Protocol>(
+    d: &Driver<'_, P>,
+    resume: Option<&Path>,
+    comment: bool,
+) -> (Answer, bool) {
     if let (Some(run), true) = (resume, comment) {
         return publish_after(d, run);
     }
     let mut r = Running::default();
     let ending = steps(d, resume, &mut r).await;
-    P::Life::ended(d, ending, &mut r)
+    let busy = matches!(ending, Ending::Busy(_));
+    (P::Life::ended(d, ending, &mut r), busy)
 }
 
-fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> Answer {
+fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> (Answer, bool) {
     let stopped = |why: String| Answer {
         text: stopped_answer(&why),
         finished: false,
@@ -86,21 +112,37 @@ fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> Answer {
         run: Some(run.display().to_string()),
     };
     match d.proto.comment(run) {
-        Err(e) => stopped(format!(
-            "the publication of {} did not finish: {e:#}",
-            run.display()
-        )),
-        Ok(step) if !is_done(&step) => stopped("the binary answered with no finished run".into()),
+        Err(e) if e.is::<super::lock::Busy>() => (
+            stopped(format!(
+                "the publication of {} could not take its step: another process holds the run ({e:#}); nothing was posted — try again once that process lets the run go",
+                run.display()
+            )),
+            true,
+        ),
+        Err(e) => (
+            stopped(format!(
+                "the publication of {} did not finish: {e:#}",
+                run.display()
+            )),
+            false,
+        ),
+        Ok(step) if !is_done(&step) => (
+            stopped("the binary answered with no finished run".into()),
+            false,
+        ),
         Ok(step) => {
             let mut r = Running::default();
             r.lost.heard(&step, &|l| d.log(l));
             let again = (d.again)(text(&step, "run"));
-            Answer {
-                text: with_notes(&finished_answer(&step, &again), &[r.lost.section()]),
-                finished: true,
-                run: Some(run.display().to_string()),
-                step: Some(step),
-            }
+            (
+                Answer {
+                    text: with_notes(&finished_answer(&step, &again), &[r.lost.section()]),
+                    finished: true,
+                    run: Some(run.display().to_string()),
+                    step: Some(step),
+                },
+                false,
+            )
         }
     }
 }
@@ -140,23 +182,8 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             }
         }
         Ending::Signalled(code, caught) => signalled(d, code, &caught, r),
-        Ending::Refused(why, record) => {
-            let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
-            Answer {
-                text: with_notes(
-                    &stopped_answer(&why),
-                    &[
-                        hint,
-                        record,
-                        said_section(&r.said, &r.blocked),
-                        r.lost.section(),
-                    ],
-                ),
-                finished: false,
-                step: None,
-                run,
-            }
-        }
+        Ending::Refused(why, record) => held(d, &why, record, r, run),
+        Ending::Busy(why) => held(d, &why, String::new(), r, run),
         Ending::Stopped(why, cause) => {
             let filed = r
                 .run
@@ -165,16 +192,53 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             for line in filed.into_iter().flatten() {
                 r.lost.note_line(line, &log);
             }
-            Answer {
-                text: with_notes(
-                    &stopped_answer(&why),
-                    &[said_section(&r.said, &r.blocked), r.lost.section()],
-                ),
-                finished: false,
-                step: None,
-                run,
-            }
+            stopped(&why, r, run)
         }
+        // A stop the recovery filed (what did not land noted), or none to file — no run, a resume
+        // refused outright —: said as any stop is.
+        Ending::Recovered(why, ..) | Ending::NoRun(why) | Ending::Declined(why, _) => {
+            stopped(&why, r, run)
+        }
+    }
+}
+
+/// The answer to a run whose step another process kept it from — a submit refused on a run a
+/// recovery marked, `record` saying what filing that stop again did, or a run another held —:
+/// `why`, and how to resume it.
+fn held<P: Protocol>(
+    d: &Driver<'_, P>,
+    why: &str,
+    record: String,
+    r: &Running,
+    run: Option<String>,
+) -> Answer {
+    let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
+    Answer {
+        text: with_notes(
+            &stopped_answer(why),
+            &[
+                hint,
+                record,
+                said_section(&r.said, &r.blocked),
+                r.lost.section(),
+            ],
+        ),
+        finished: false,
+        step: None,
+        run,
+    }
+}
+
+/// The answer to a run the loop stopped for `why`, its stop filed.
+fn stopped(why: &str, r: &Running, run: Option<String>) -> Answer {
+    Answer {
+        text: with_notes(
+            &stopped_answer(why),
+            &[said_section(&r.said, &r.blocked), r.lost.section()],
+        ),
+        finished: false,
+        step: None,
+        run,
     }
 }
 
@@ -230,37 +294,31 @@ pub(crate) fn recovered<P: Protocol>(
     P::Life::recovered(d, run, error, r)
 }
 
-/// A review's submit whose step could not be read may still have finished the run: `status` is
-/// asked, and read as `craft review recover` reads it ([`crate::recover::review::by_status`]). A
-/// finished run whose record did not land is filed again (`--resume`); one not finished is
-/// reported where it stands; a status that cannot be read leaves the run's completion unknown,
-/// and no fallback record is filed (realm @nick/craft, node #731).
+/// A review's step whose response was lost may still have finished the run: recovered as `craft
+/// review recover` recovers it ([`super::recovered`]). A finished run whose record did not land is
+/// filed again (`--resume`); one not finished is stopped where it stands, filed INCOMPLETE once for
+/// the cause the loop saw and marked against a plain submit; a run whose lock or status cannot be
+/// had leaves its completion unknown, and no fallback record is filed (realm @nick/craft, node
+/// #731).
 pub(crate) fn review_recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
     error: &str,
     r: &mut Running,
 ) -> Ending {
-    let status = match d.proto.status(run) {
-        Ok(s) => s,
-        Err(e) => {
+    match recover(d, run, r) {
+        Recovered::Busy(why) => super::drive::busy_said::<P>(run, "recover its lost step", &why),
+        Recovered::Unknown(failure) => {
             // The review's answer names no resume of its own: the run and how to resume it are
             // said here, as a stop says them.
-            let why =
-                stepped::unavailable_why::<P>(error, &format!("status unavailable: {e:#}"), r);
-            return Ending::Unrecorded(format!(
+            let why = stepped::unavailable_why::<P>(error, &failure, r);
+            Ending::Unrecorded(format!(
                 "{why}. The run is in {}. {}",
                 run.display(),
                 d.hint(run)
-            ));
+            ))
         }
-    };
-    let resume = Said {
-        resume: true,
-        ..Said::default()
-    };
-    match by_status(&status, || d.proto.submit(run, &resume)) {
-        Ended::Finished(last) => {
+        Recovered::Finished(last) => {
             d.log(&format!(
                 "the run's last step could not be read; the binary says it ended: {}",
                 text(&last, "verdict")
@@ -268,22 +326,28 @@ pub(crate) fn review_recovered<P: Protocol>(
             r.lost.heard(&last, &|l| d.log(l));
             Ending::Finished(last)
         }
-        Ended::Unrecorded { verdict, report } => Ending::Unrecorded(format!(
+        Recovered::Unrecorded {
+            verdict, report, ..
+        } => Ending::Unrecorded(format!(
             "the craft binary finished the run ({verdict}; its report is {report}) but kept no finished step to file its record from, so the run store has no record of it"
         )),
-        Ended::Standing(at) => {
-            let at = if at.is_empty() {
+        Recovered::Stopped {
+            standing, filed, ..
+        } => {
+            note_lost(d, &filed, r);
+            let at = if standing.is_empty() {
                 String::new()
             } else {
-                format!(" (the binary reports {at})")
+                format!(" (the binary reports {standing})")
             };
-            Ending::Stopped(
+            Ending::Recovered(
                 format!(
                     "review stopped{at}: {error}. The run is in {}. {}",
                     run.display(),
                     d.hint(run)
                 ),
-                StopCause::Step,
+                filed.line,
+                false,
             )
         }
     }

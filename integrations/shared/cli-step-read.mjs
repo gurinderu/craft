@@ -8,7 +8,7 @@ import { stepText, stopNoteOf, strings } from './cli-review-step-fields.mjs'
 /** @typedef {import('./cli-review-step.mjs').Task} Task @typedef {import('./cli-review-step.mjs').Filing} Filing */
 /** @typedef {{ run: string, done: false, tasks: Task[], phase: string, repo: string }} KindPending  repo: the repository the binary audits or triages, '' when it names none */
 /** @typedef {{ run: string, done: true, stopped: boolean, line: string, notes: string[], filing: Filing | null }} KindFinished  stopped: the binary held the run on the usage limit, `line` says why */
-/** @typedef {{ error: string, harness?: string }} Unread */
+/** @typedef {{ error: string, harness?: string, busy?: import('./cli-step-busy.mjs').Busy }} Unread  busy: another process held the run, nothing taken (integrations/shared/cli-step-busy.mjs) */
 
 /**
  * One kind of run the shared driver (integrations/shared/cli-step-driver.mjs) drives: the Workflow it is, the binary's

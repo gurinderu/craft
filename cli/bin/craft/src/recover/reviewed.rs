@@ -10,7 +10,7 @@ use craft_review::filing::Writer;
 use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
-use super::ending::{Stop, cause, ending, stopped, unknown};
+use super::ending::{Stop, Unhad, cause, ending, stopped, unknown};
 use super::review::{Ended, by_brief, by_status};
 use super::{ReviewRecoverArgs, absolute};
 use crate::unfinished::Kind;
@@ -27,8 +27,9 @@ pub(super) trait Binary {
     fn hold(&self, run: &Path) -> Result<Held>;
 }
 
-/// The binary's commands in this process.
-pub(super) struct InProcess<'a>(pub(super) &'a ReviewRecoverArgs);
+/// The binary's commands in this process, a refile filed through the writer the recovery files
+/// its stop through.
+pub(super) struct InProcess<'a>(pub(super) &'a ReviewRecoverArgs, pub(super) &'a dyn Writer);
 
 impl Binary for InProcess<'_> {
     fn status(&self, run: &Path) -> Result<Value> {
@@ -40,7 +41,7 @@ impl Binary for InProcess<'_> {
     }
 
     fn refile(&self, run: &Path) -> Result<Value> {
-        crate::steps::submit_step(&crate::steps::SubmitArgs {
+        let args = crate::steps::SubmitArgs {
             run: run.to_path_buf(),
             answers: None,
             degraded: Vec::new(),
@@ -52,9 +53,10 @@ impl Binary for InProcess<'_> {
             agents: self.0.agents,
             output_tokens: self.0.lost.output_tokens,
             output_tokens_scope: self.0.output_tokens_scope.clone(),
-            record_root: None,
+            record_root: self.0.record_root.clone(),
             paging: crate::paged::Paging::default(),
-        })
+        };
+        crate::steps::submit_step_with(&args, self.1)
     }
 
     fn hold(&self, run: &Path) -> Result<Held> {
@@ -72,7 +74,8 @@ pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Re
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
     let held = match b.hold(&run) {
         Ok(h) => h,
-        Err(e) => return Ok(unknown(&run, cause, &e)),
+        Err(e) if super::lock::busy(&e) => return Err(e),
+        Err(e) => return Ok(unknown(&run, cause, Unhad::Lock, &e)),
     };
     let read = if a.brief {
         b.brief(&run)
@@ -81,7 +84,7 @@ pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Re
     };
     let status = match read {
         Ok(s) => s,
-        Err(e) => return Ok(unknown(&run, cause, &e)),
+        Err(e) => return Ok(unknown(&run, cause, Unhad::Status, &e)),
     };
     let ended = if a.brief {
         by_brief(&status, || b.refile(&run), || b.brief(&run).ok())

@@ -543,18 +543,34 @@ pub fn submit(args: &SubmitArgs) -> Result<ExitCode> {
         "review",
         args.observed.as_deref(),
         args.resume,
-        |late| submit_abandoning(args, &[args.abandoned.as_slice(), late].concat()),
+        |late| {
+            submit_abandoning(
+                args,
+                &[args.abandoned.as_slice(), late].concat(),
+                &crate::filing_worker::BoundedWriter,
+            )
+        },
     )?;
     crate::paged::print(&step, &args.paging)
 }
 
 /// The step `submit` prints, with what its telemetry write did.
 pub(crate) fn submit_step(args: &SubmitArgs) -> Result<Value> {
-    submit_abandoning(args, &args.abandoned)
+    submit_step_with(args, &crate::filing_worker::BoundedWriter)
+}
+
+/// [`submit_step`], its telemetry filed through `w`: a recovery's refile files through the writer
+/// its stop would have been filed through.
+pub(crate) fn submit_step_with(args: &SubmitArgs, w: &dyn filing::Writer) -> Result<Value> {
+    submit_abandoning(args, &args.abandoned, w)
 }
 
 /// [`submit_step`] with `abandoned` the tasks abandoned at their deadline.
-fn submit_abandoning(args: &SubmitArgs, abandoned: &[String]) -> Result<Value> {
+fn submit_abandoning(
+    args: &SubmitArgs,
+    abandoned: &[String],
+    w: &dyn filing::Writer,
+) -> Result<Value> {
     let began = Instant::now();
     let given = args.answers.as_deref().map(given_answers).transpose()?;
     let run = std::path::absolute(&args.run)
@@ -566,13 +582,12 @@ fn submit_abandoning(args: &SubmitArgs, abandoned: &[String]) -> Result<Value> {
     // stopped parts that did not land are filed again; a finished run whose own record did not land
     // is filed again rather than refused.
     let earlier = if args.resume {
-        filing::resuming(&run, &crate::filing_worker::BoundedWriter)
+        filing::resuming(&run, w)
     } else {
         Vec::new()
     };
     if args.resume
-        && let Some(step) =
-            filing::refile(&run, earlier.clone(), &crate::filing_worker::BoundedWriter)
+        && let Some(step) = filing::refile(&run, earlier.clone(), w)
     {
         return Ok(step);
     }
@@ -593,14 +608,19 @@ fn submit_abandoning(args: &SubmitArgs, abandoned: &[String]) -> Result<Value> {
         // format's run is left to the craft that wrote it (realm @nick/craft, node #618).
         let mut lost = earlier.clone();
         if !args.resume && is_state_version_refusal(&e) {
-            lost.extend(refile_kept(&run));
+            lost.extend(refile_kept(&run, w));
         }
-        let told = if lost.is_empty() {
-            String::new()
+        // The step's own error is kept whole, its causes with it: a resume that failed on a file
+        // is told apart from one the binary refused (`crate::run::untaken`).
+        let e = anyhow::Error::new(e);
+        if lost.is_empty() {
+            e
         } else {
-            format!(" (the run's telemetry: {})", lost.join("; "))
-        };
-        anyhow::anyhow!("{e:#}{told}")
+            e.context(format!(
+                "the step failed, and the run's telemetry: {}",
+                lost.join("; ")
+            ))
+        }
     });
     let step = stamped(stepped?, began);
     let host = filing::Host {
@@ -610,18 +630,10 @@ fn submit_abandoning(args: &SubmitArgs, abandoned: &[String]) -> Result<Value> {
         resume: args.resume,
         session: session(),
     };
-    Ok(
-        match filing::submitted(
-            &run,
-            &step,
-            &host,
-            earlier,
-            &crate::filing_worker::BoundedWriter,
-        ) {
-            Some(filed) => filing::with_filing(step, filed),
-            None => step,
-        },
-    )
+    Ok(match filing::submitted(&run, &step, &host, earlier, w) {
+        Some(filed) => filing::with_filing(step, filed),
+        None => step,
+    })
 }
 
 /// Whether `e` refuses a run whose state another format wrote.
@@ -633,10 +645,9 @@ fn is_state_version_refusal(e: &craft_review::Error) -> bool {
 }
 
 /// The records of `run` it kept or lost, filed again as a resume files them; what did not land.
-fn refile_kept(run: &Path) -> Vec<String> {
-    let w = crate::filing_worker::BoundedWriter;
-    let mut lost = filing::resuming(run, &w);
-    let refiled = filing::refile(run, Vec::new(), &w);
+fn refile_kept(run: &Path, w: &dyn filing::Writer) -> Vec<String> {
+    let mut lost = filing::resuming(run, w);
+    let refiled = filing::refile(run, Vec::new(), w);
     let said = refiled.as_ref().and_then(|s| s.pointer("/filing/lost"));
     let said = said.and_then(Value::as_array).into_iter().flatten();
     lost.extend(said.filter_map(Value::as_str).map(str::to_owned));

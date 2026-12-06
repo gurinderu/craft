@@ -2,6 +2,8 @@
 //! (`craft_step::noted`, realm @nick/craft, nodes #752, #762), for a host that keeps them in no
 //! process of its own — the Claude Code driver, whose sandbox writes no file: the next submit, a
 //! resume's too, takes them, so a round cut before its submit still reads as weaker than asked.
+//! With `--aside` the round's are set aside with no lock on the run — its submit found another
+//! process holding it — for the next step that takes them (`craft_step::claude::set_aside`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -27,6 +29,10 @@ pub struct NoteArgs {
     /// run's earlier observations gave.
     #[arg(long)]
     pub observed: Option<String>,
+    /// Set the round's observations and notes aside, each in a file of its own, without the run's
+    /// lock: its submit found another process holding the run. Printed: `{run, aside}`, the files.
+    #[arg(long, conflicts_with = "replaces")]
+    pub aside: bool,
 }
 
 /// Keeps the notes in the run and prints what it holds then: `{run, kept}`. A directory with no
@@ -52,6 +58,12 @@ fn noted(a: &NoteArgs) -> Result<serde_json::Value> {
     let done = || bail!("the run in {} is done: no note was kept", run.display());
     if finished(&state) {
         return done();
+    }
+    if a.aside {
+        let wrote = craft_step::claude::set_aside(&run, a.observed.as_deref(), &a.degraded)
+            .with_context(|| format!("setting the round's notes aside in {}", run.display()))?;
+        let wrote: Vec<String> = wrote.iter().map(|p| p.display().to_string()).collect();
+        return Ok(json!({"run": run.display().to_string(), "aside": wrote}));
     }
     let held = craft_step::claude::note_lock(&run)
         .with_context(|| format!("keeping the degraded notes in {}", run.display()))?;

@@ -9,6 +9,7 @@ import { normalizeArgs } from './workflow-args.mjs'
 import { argsIssued, argsPrompt, argumentRefused, givenOf, withArgs } from './cli-step-args.mjs'
 import { stepCommands } from './cli-step-commands.mjs'
 import { readStepWith } from './cli-step-read.mjs'
+import { busyRead } from './cli-step-busy.mjs'
 import { SUBMIT_TIMEOUT, failureOf, recovered, roundsOf } from './cli-step-rounds.mjs'
 import { incompleteAnswer, withNotes } from './cli-step-answer.mjs'
 import { stepRecorder } from './cli-step-record.mjs'
@@ -61,6 +62,8 @@ async function endedAnswer(k, sb, recorder, ending) {
   if ('argument' in ending) return refusedAnswer(sb, recorder, ending.argument)
   if ('unknown' in ending) return withNotes(incompleteAnswer(k.title, ending.unknown), [UNKNOWN_COMPLETION, recorder.notes()])
   if ('unrecorded' in ending) return withNotes(incompleteAnswer(k.title, ending.unrecorded), [recorder.notes()])
+  // Another process held the run: nothing is filed, and the session is told to try again.
+  if ('busy' in ending) return withNotes(incompleteAnswer(k.title, ending.busy), [recorder.notes()])
   sb.phase('Record')
   await recorder.unfinished(ending.why)
   return withNotes(incompleteAnswer(k.title, ending.stopped), [recorder.notes()])
@@ -120,7 +123,7 @@ async function opening(k, serve, where, o, craftVersion, limit, say) {
   const argument = argumentRefused(got)
   if (argument) return { argument }
   for (const line of hostLogOf(got)) say(line)
-  const first = readStepWith(got, k.finished)
+  const first = busyRead(got) ?? readStepWith(got, k.finished)
   if (!('error' in first)) return first
   if (o.run) return recovered(k, serve, where, o.run, first, limit)
   // The binary chooses the record's cause from what the driver saw of the start (realm @nick/craft, node #731).

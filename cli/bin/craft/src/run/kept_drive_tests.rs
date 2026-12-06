@@ -18,8 +18,8 @@ impl Protocol for Triage {
     fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
         self.0.submit(run, said)
     }
-    fn status(&self, run: &Path) -> Result<Value> {
-        self.0.status(run)
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+        self.0.recover(run, seen)
     }
     fn comment(&self, run: &Path) -> Result<Value> {
         self.0.comment(run)
@@ -47,7 +47,9 @@ fn tasks() -> Vec<Spec> {
 
 /// The run's kept notes: the one for `nix-reviewer`'s missing body.
 fn assert_kept(bench: &Bench) {
-    let kept = noted::kept(&bench.path("run"));
+    // Read as the next step reads them, once its snapshot took what was set aside.
+    noted::snapshot(&bench.path("run"));
+    let kept = noted::kept(&bench.path("run")).unwrap();
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(kept[0].contains("`nix-reviewer`"), "{kept:?}");
 }

@@ -1,13 +1,18 @@
-//! A step whose response was lost, recovered from the audit's `status`: its stop wins, a complete
-//! pass's record filed again, no pass opened over what is left, nothing established unread.
+//! A step whose response was lost, recovered as `craft audit recover` recovers it: its stop wins,
+//! a complete pass whose record the recovery could not file again names both failures, a pass
+//! that leaves work names the lost step as why, a run the binary did not end is stopped with its
+//! stop filed, nothing established unread.
 use super::*;
+use crate::run::recovered::tests::{finished, stopped, unknown, unrecorded};
 
 #[tokio::test]
-async fn a_lost_submit_recovers_a_held_stop_from_status_naming_the_lost_step() {
+async fn a_lost_submit_recovers_a_held_stop_naming_the_lost_step() {
     let b = Bench::new(HostKind::Codex);
     let mut f = audit(&b);
-    f.status = Some(json!({"run": b.path("run"), "done": false, "phase": "lens",
-        "stopped": {"cause": "limit", "text": "wait"}}));
+    f.ended = Some(finished(
+        &json!({"run": b.path("run"), "done": false, "phase": "lens",
+        "stopped": {"cause": "limit", "text": "wait"}}),
+    ));
     let a = b.drive(&f).await;
     assert!(!a.finished);
     assert!(a.text.contains("Audit stopped: "), "{}", a.text);
@@ -21,43 +26,66 @@ async fn a_lost_submit_recovers_a_held_stop_from_status_naming_the_lost_step() {
 }
 
 #[tokio::test]
-async fn a_lost_submit_refiles_a_complete_pass_but_never_opens_a_pass_over_what_is_left() {
-    for (extra, refiled) in [
-        (json!({}), true),
-        (json!({"unread": {"count": 1, "file": "/u"}}), false),
-        (json!({"unjudged": 2}), false),
-    ] {
+async fn a_complete_pass_answers_for_the_lost_step_only_once_its_record_landed() {
+    for (record, lost) in [("filed", false), ("failed", true)] {
         let b = Bench::new(HostKind::Codex);
         let mut f = audit(&b);
-        let mut status = pass(&b, &extra);
-        status["filing"] = json!({"record": "failed", "lost": ["the run record — x"]});
-        f.status = Some(status.clone());
-        status["filing"] = json!({"record": "filed", "lost": []});
-        f.refile = Some(status);
+        let mut status = pass(&b, &json!({}));
+        status["filing"] = json!({"record": record, "lost": []});
+        f.ended = Some(finished(&status));
         let a = b.drive(&f).await;
-        let calls = f.calls.borrow();
-        assert_eq!(calls.len(), if refiled { 2 } else { 1 }, "{extra}");
-        if refiled {
-            assert!(calls[1].resume);
-            assert!(a.finished, "{}", a.text);
-            assert!(!a.text.contains("filed again"), "{}", a.text);
-        } else {
-            assert!(!a.finished, "{}", a.text);
-        }
+        assert!(a.finished, "{}", a.text);
+        assert_eq!(
+            a.text
+                .contains("the step whose response was lost — lost submit response"),
+            lost,
+            "{record}: {}",
+            a.text
+        );
+        assert_eq!(f.calls.borrow().len(), 1, "the loop refiles nothing itself");
     }
 }
 
 #[tokio::test]
-async fn an_unreadable_status_after_a_lost_submit_establishes_nothing() {
-    for status in [None, Some(json!({"done": false, "phase": "verify"}))] {
+async fn a_pass_that_leaves_work_names_the_lost_step_as_why_not_as_a_lost_write() {
+    for extra in [
+        json!({"unread": {"count": 1, "file": "/u"}}),
+        json!({"unjudged": 2}),
+    ] {
         let b = Bench::new(HostKind::Codex);
         let mut f = audit(&b);
-        f.status = status;
+        let mut status = pass(&b, &extra);
+        status["filing"] = json!({"record": "failed", "lost": []});
+        f.ended = Some(finished(&status));
+        let a = b.drive(&f).await;
+        assert!(!a.finished, "{}", a.text);
+        assert!(
+            a.text.contains(
+                "Its last step, which would have gone on with it, failed: lost submit response."
+            ),
+            "{extra}: {}",
+            a.text
+        );
+        assert!(
+            !a.text.contains("the step whose response was lost"),
+            "{extra}: {}",
+            a.text
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_run_after_a_lost_submit_establishes_nothing() {
+    for ended in [None, Some(unknown("reading the run state: gone"))] {
+        let b = Bench::new(HostKind::Codex);
+        let mut f = audit(&b);
+        f.ended = ended;
         let a = b.drive(&f).await;
         assert!(!a.finished);
         for said in [
             "Audit incomplete:",
             "lost submit response",
+            "status unavailable: ",
             "The audit's completion could not be established",
             "No finished pass was established",
         ] {
@@ -68,17 +96,43 @@ async fn an_unreadable_status_after_a_lost_submit_establishes_nothing() {
 }
 
 #[tokio::test]
+async fn an_audit_the_binary_did_not_finish_is_stopped_where_it_stands_its_stop_filed() {
+    let b = Bench::new(HostKind::Codex);
+    let mut f = audit(&b);
+    f.ended = Some(stopped(
+        &b.path("run"),
+        "",
+        "verify",
+        &json!({"filed": false, "lost": ["the run record — down"]}),
+    ));
+    let a = b.drive(&f).await;
+    assert!(!a.finished);
+    for said in [
+        "Audit incomplete: lost submit response; the binary reports phase verify.",
+        crate::run::refiled::NOT_LANDED,
+        "the run record — down",
+    ] {
+        assert!(a.text.contains(said), "{said}: {}", a.text);
+    }
+    assert!(
+        !a.text.contains("No finished pass was established"),
+        "{}",
+        a.text
+    );
+}
+
+#[tokio::test]
 async fn a_refiling_that_hands_out_work_leaves_the_audit_unfinished_and_names_the_lost_step() {
     for (task, limited) in [("do a", false), ("LIMIT", true)] {
         let b = Bench::new(HostKind::Codex);
         let mut f = audit(&b);
         f.inner = b.fake(vec![Spec("a", task, None)]);
-        let mut status = pass(&b, &json!({}));
-        status["filing"] = json!({"record": "failed", "lost": []});
-        f.status = Some(status);
-        f.refile = Some(json!({"run": b.path("run"), "done": false, "phase": "lens", "tasks": []}));
+        f.ended = Some(unrecorded(
+            "Approve",
+            "/r.md",
+            crate::recover::stepped::HANDED_OUT,
+        ));
         let a = b.drive(&f).await;
-        assert_eq!(f.calls.borrow().len(), 2);
         assert!(!a.finished, "{}", a.text);
         let limit = if limited {
             "usage limit reached: ERROR: You've hit your usage limit. Try again in 3 hours.; "
@@ -98,5 +152,24 @@ async fn a_refiling_that_hands_out_work_leaves_the_audit_unfinished_and_names_th
         );
         assert!(!a.text.contains("The audit is complete"), "{}", a.text);
         assert!(a.step.is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_cut_run_whose_lost_resume_was_recovered_says_what_its_filing_did() {
+    let b = Bench::new(HostKind::Codex);
+    let run = b.path("run");
+    // The cut is the recovery's reading, under the run's lock: the run's state says none.
+    let mut f = audit(&b);
+    let mut ended = stopped(&run, "", "lens", &json!({"filed": true, "lost": []}));
+    ended["gateCut"] = json!(true);
+    f.ended = Some(ended);
+    let a = b.drive_from(&f, Some(&run)).await;
+    assert!(!a.finished);
+    for said in [
+        "was cut short while its mechanical gate ran",
+        "The stop's INCOMPLETE record is in the run store.",
+    ] {
+        assert!(a.text.contains(said), "{said}: {}", a.text);
     }
 }

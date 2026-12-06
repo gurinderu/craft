@@ -292,6 +292,11 @@ async fn finish_with(outcome: anyhow::Result<ExitCode>, exit: &settle::Exit) -> 
 }
 
 fn report(outcome: anyhow::Result<ExitCode>) -> ExitCode {
+    report_to(outcome, &mut std::io::stdout().lock())
+}
+
+/// [`report`], what a driver reads of an error — a busy step's line — written to `out`.
+fn report_to(outcome: anyhow::Result<ExitCode>, out: &mut impl std::io::Write) -> ExitCode {
     match outcome {
         Ok(code) => code,
         Err(e) => {
@@ -306,6 +311,14 @@ fn report(outcome: anyhow::Result<ExitCode>) -> ExitCode {
                     "craft: {}",
                     craft_review::plain::escaped_lines(&format!("{e:#}"))
                 );
+            }
+            // A step another process held the run from is printed for its driver to try again,
+            // and exits apart from a failure, which it would recover as a lost step.
+            if let Some(busy) = run::busy_printed(&e) {
+                return match crate::printed::write_line(out, &busy) {
+                    Ok(()) => ExitCode::from(run::BUSY_EXIT),
+                    Err(_) => ExitCode::FAILURE,
+                };
             }
             // A refused argument exits as clap's own usage errors do, so a host tells it from a
             // failure (realm @nick/craft, node #523).

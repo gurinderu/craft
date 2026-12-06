@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::drive::Driver;
 use super::events::{Event, Sink};
-use super::protocol::{Protocol, Said};
+use super::protocol::{Protocol, Said, Seen};
 use super::round::RoundCtx;
 use super::{EventFormat, HostArgs};
 
@@ -104,8 +104,14 @@ impl Protocol for InProcess {
         })
     }
 
-    fn status(&self, run: &Path) -> Result<Value> {
-        crate::audit::status(run)
+    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+        crate::recover::audit_ending(
+            &crate::recover::AuditRecoverArgs {
+                lost: seen.told(run),
+                craft_root: Some(self.craft_root.clone()),
+            },
+            &crate::filing_worker::BoundedWriter,
+        )
     }
 
     fn comment(&self, _run: &Path) -> Result<Value> {
@@ -189,8 +195,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         },
         again: &again,
     };
-    let answer = super::ending::drive(&driver, p.resume.as_deref(), false).await;
-    let code = (*stop.borrow()).unwrap_or(u8::from(!answer.finished));
+    let (answer, code) = super::ending::drive(&driver, p.resume.as_deref(), false).await;
     // The audit ends as the review and the triage do: the last event joins the queue with the rest,
     // and the exit waits for what was offered (realm @nick/craft, node #690).
     super::ended(
