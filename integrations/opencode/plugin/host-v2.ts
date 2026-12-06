@@ -47,7 +47,11 @@ const STOPPED = 'the child session was stopped at its deadline'
 // hold the loop past the abort. Its listener goes once the race settles, so the polls do not pile them up on the signal.
 function untilAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return work
-  if (signal.aborted) return Promise.reject(new Error(STOPPED))
+  if (signal.aborted) {
+    // Not raced, so its own failure is handled here: never an unhandled rejection in the host.
+    work.catch(() => undefined)
+    return Promise.reject(new Error(STOPPED))
+  }
   let onAbort = () => {}
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(new Error(STOPPED))
@@ -90,7 +94,7 @@ async function interrupted(ctx: V2Context, sessionID: string, p: Polling): Promi
 // loop ended; between reads the loop pauses `pollMs`. An abort (the caller's deadline) ends the polling, even mid-`wait`:
 // the session itself is interrupted by `stopOnAbort`. Polling given up after `maxPolls` stops the session first, so no
 // loop outlives its reader. Once a reply is read, the session's totals say what the loop spent (`onSpend`): a session
-// that cannot be read, or is not read before the abort, said nothing, and the reply stands.
+// that cannot be read, or is not read before the abort, leaves the spend unknown, and the reply stands.
 async function awaitReply(ctx: V2Context, sessionID: string, p: Polling, req: ChildRequest): Promise<string> {
   const { signal, onSpend } = req
   for (let i = 0; i < p.maxPolls; i++) {
