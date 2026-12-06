@@ -13,6 +13,9 @@ use crate::state::RunState;
 
 mod reviewers;
 
+/// How what the list cuts, new since it was written, is taken into it.
+const TAKE: &str = "`craft init --propose` offers them";
+
 /// Sets the run's allowed list from `opts`, over `profiles`, for a review of `cwd`, and says what
 /// it is.
 pub(super) fn read(cwd: &Path, opts: &StartOptions, profiles: &[Profile], run: &mut RunState) {
@@ -96,10 +99,9 @@ fn since(
     new.extend(theirs.new);
     let lenses = (!new.is_empty()).then(|| {
         format!(
-            "new since the reviewer's allowed list was written (craft {}): {} — the list {verb} them; {}",
+            "new since the reviewer's allowed list was written (craft {}): {} — the list {verb} them; {TAKE}",
             from.craft,
-            new.join(", "),
-            reviewers::TAKE
+            new.join(", ")
         )
     });
     lenses.into_iter().chain(theirs.notes).collect()

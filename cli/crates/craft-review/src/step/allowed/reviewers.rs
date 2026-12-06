@@ -10,8 +10,7 @@ use crate::composition::allow::current;
 use crate::extra;
 use crate::project::allowed::AllowedFrom;
 
-/// How a reviewer named here is taken into the list.
-pub(super) const TAKE: &str = "`craft init --propose` offers them";
+use super::TAKE;
 
 /// What the run says of the repository's reviewers: those added since the list was written, to be
 /// named with the lenses craft added, and the notes of what it cannot tell.
