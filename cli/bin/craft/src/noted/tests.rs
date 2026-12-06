@@ -108,6 +108,7 @@ fn a_round_set_aside_while_the_run_was_held_reaches_the_resumed_triage_s_state()
         limit: None,
         resume: true,
         abandoned: Vec::new(),
+        host_errors: Vec::new(),
         observed: None,
     })
     .unwrap();

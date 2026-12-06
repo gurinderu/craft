@@ -308,6 +308,7 @@ fn a_busy_round_s_notes_reach_the_state_of_the_resume_that_takes_its_answers() {
             limit: None,
             resume: true,
             abandoned: Vec::new(),
+            host_errors: Vec::new(),
             observed: None,
         })
     })
