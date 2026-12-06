@@ -30,7 +30,9 @@ use super::limit::{MAX_RATE, MAX_RATE_EVENT};
 use super::models::ModelTable;
 use super::protocol::{Protocol, Said};
 use super::round::RoundCtx;
-use provider::{CODEX_402, CODEX_500, OPENCODE_402, OPENCODE_500, PI_402};
+use provider::{
+    CODEX_402, CODEX_500, OPENCODE_402, OPENCODE_500, OPENCODE_PER_MINUTE, PI_402, PI_PER_MINUTE,
+};
 
 /// How long the stopping signal waits for its file: past it the signal is sent anyway, and the
 /// test's own checks on what the file stands for fail instead of the test hanging.
@@ -221,6 +223,8 @@ case "$input" in
   *BALANCE-PI*) printf '%s\n' '{PI_402}'; exit 0;;
   *BALANCE*) echo 'ERROR: Reconnecting... 1/5' >&2; echo '{CODEX_402}' >&2; exit 1;;
   *PROVIDER-EVENT*) printf '%s\n' '{OPENCODE_500}'; exit 1;;
+  *PER-MINUTE-EVENT*) printf '%s\n' '{OPENCODE_PER_MINUTE}'; exit 1;;
+  *PER-MINUTE-PI*) printf '%s\n' '{PI_PER_MINUTE}'; exit 0;;
   *PROVIDER*) echo '{CODEX_500}' >&2; exit 1;;
   *BLOCKED*) blocked=1;;
   *DENIED*) denied=1;;

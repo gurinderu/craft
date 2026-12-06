@@ -3,7 +3,8 @@
 //! on stderr, BALANCE-EVENT opencode's error event for it on stdout and BALANCE-PI pi's failed
 //! final message; QUOTES-BALANCE has the agent's own output quote the same words before an
 //! ordinary failure; PROVIDER says Codex's own error line for a provider's 500, PROVIDER-EVENT
-//! opencode's event for it.
+//! opencode's event for it; PER-MINUTE-EVENT and PER-MINUTE-PI say a free tier's per-minute quota
+//! on a 429 in opencode's and pi's words, its wait cut to 10 ms.
 
 use super::*;
 
@@ -18,6 +19,12 @@ pub(super) const CODEX_500: &str =
     "ERROR: We are currently experiencing high demand, which may cause temporary errors.";
 /// opencode 2.4.3's error event for it, after its retries.
 pub(super) const OPENCODE_500: &str = r#"{"type":"error","error":{"type":"provider.internal","message":"upstream exploded","status":500}}"#;
+
+/// opencode 2.4.3's error event for a free tier's per-minute quota: typed `provider.quota`, a 429,
+/// its words those of openai's `insufficient_quota`, no balance code in its body.
+pub(super) const OPENCODE_PER_MINUTE: &str = r#"{"type":"error","error":{"type":"provider.quota","message":"You exceeded your current quota, please check your plan and billing details. Please retry in 0.01s.","status":429,"response":{"body":"{\"error\": {\"code\": 429, \"status\": \"RESOURCE_EXHAUSTED\"}}"}}}"#;
+/// pi 1.7.0's final message for the same: it exits 0.
+pub(super) const PI_PER_MINUTE: &str = r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429: {\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. Please retry in 0.01s.\",\"status\":\"RESOURCE_EXHAUSTED\"}"}}"#;
 
 const BALANCE: &str = "the provider refused for its account's balance or quota: ";
 
@@ -83,5 +90,30 @@ async fn another_provider_error_reaches_the_binary_by_its_task() {
         let (_bench, said) = first_submit(kind, word).await;
         assert_eq!(said.limit, None, "{kind:?}");
         assert_eq!(said.host_errors, [format!("a={line}")], "{kind:?}");
+    }
+}
+
+/// A free tier's per-minute quota on a 429, in the words openai's `insufficient_quota` shares and
+/// with no balance sign, is paced as a refusal for the rate — asked again in its round, no attempt
+/// spent — and stops nothing (realm @nick/craft, nodes #639, #889).
+#[tokio::test]
+async fn a_per_minute_quota_is_paced_and_stops_nothing() {
+    for (kind, word) in [
+        (HostKind::OpenCode, "PER-MINUTE-EVENT"),
+        (HostKind::Pi, "PER-MINUTE-PI"),
+    ] {
+        let mut bench = Bench::new(kind);
+        bench.concurrency = 1;
+        let fake = bench.fake(vec![Spec("a", word, None), Spec("b", "do b", None)]);
+        bench.drive(&fake).await;
+        let submits = fake.submits.borrow();
+        assert!(
+            submits.iter().all(|s| s.limit.is_none()),
+            "{kind:?}: {submits:?}"
+        );
+        // Its free asks in its first round: asked four times before the first submit's failure.
+        let asked = bench.calls().iter().filter(|c| c.contains(word)).count();
+        assert!(asked >= 4, "{kind:?}: asked {asked} times");
+        assert_eq!(bench.answer("b"), json!({"answer": "ok"}), "{kind:?}");
     }
 }

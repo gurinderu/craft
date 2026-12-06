@@ -21,25 +21,24 @@ use super::rate::{compiled, host_words, whole};
 /// How the stop names its cause, before the host's line.
 pub(crate) const BALANCE: &str = "the provider refused for its account's balance or quota: ";
 
-/// A refusal for the account's balance or quota as the hosts word it: deepseek's 402 `Insufficient
-/// Balance` (`insufficient_balance_error`), openai's `insufficient_quota` ("You exceeded your
-/// current quota, please check your plan and billing details", Codex's own "Quota exceeded. Check
-/// your plan and billing details.") and `billing_hard_limit_reached`, anthropic's "credit balance
-/// is too low", a 402 itself — opencode's mark of it (`craft_agent::opencode::stream::STATUS_402`),
-/// Codex's `unexpected status 402 Payment Required`, pi's `402: <body>` — and opencode's own quota
-/// type (`craft_agent::opencode::stream::QUOTA`, its mark or a delegated child's error type).
+/// A refusal for the account's balance or quota as the hosts word it — only by a sign that names
+/// the account's balance: a 402 itself (opencode's mark of it,
+/// `craft_agent::opencode::stream::STATUS_402`; Codex's `unexpected status 402 Payment Required`
+/// or `last status: 402`; pi's `402: <body>`), a balance code (deepseek's
+/// `insufficient_balance_error`, openai's `insufficient_quota` — in pi's body, or opencode's mark of
+/// it from its body, `craft_agent::opencode::stream::BALANCE_CODES`), deepseek's words
+/// "Insufficient Balance", and Codex's own `ERROR: Quota exceeded.`, its line for an
+/// `insufficient_quota` code alone. Never the words "exceeded your current quota" or "check your
+/// plan and billing details", nor opencode's `provider.quota` type: a free tier's per-minute quota
+/// says them on a 429 that asks for a wait, and is paced as a refusal for the rate (`rate.rs`).
 static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     compiled(&[
-        r"(?i)\binsufficient[ _-]?balance\b",
-        r"(?i)\binsufficient[ _-]?quota\b",
-        r"(?i)\bexceeded your current quota\b",
-        r"(?i)\bcheck your plan and billing details\b",
-        r"(?i)\bbilling[ _-]hard[ _-]limit\b",
-        r"(?i)\bcredit balance is too low\b",
+        r"(?i)\binsufficient[ _-]?balance",
+        r"(?i)\binsufficient[ _-]?quota",
         r"(?i)\bpayment required\b",
         r"(?i)\bstatus:? 402\b",
         r"^402:",
-        r"\bprovider\.quota\b",
+        r"^(?:\[[^\]]*\]\s*)?ERROR: Quota exceeded\.",
     ])
 });
 

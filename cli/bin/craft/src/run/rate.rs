@@ -36,6 +36,9 @@ static RATE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?i)\b(?:status|code|http|error)\b\W{0,3}429\b",
         r#"(?i)"?status_?(?:code)?"?\s*[:=]\s*429\b"#,
         r"(?i)\b429\b\W{0,3}too many",
+        // opencode's quota type with no balance sign beside it, which `provider.rs` reads first: a
+        // free tier's per-minute quota, typed so by opencode 2.4.3 (realm @nick/craft, node #639).
+        r"\bprovider\.quota\b",
     ])
 });
 

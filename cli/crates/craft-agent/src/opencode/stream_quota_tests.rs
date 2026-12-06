@@ -7,18 +7,25 @@ use super::*;
 /// `insufficient_balance_error`, 429 `insufficient_quota` and 500, one per run, as it printed them.
 const PRINTED: &str = include_str!("fixtures/provider-errors-2.4.3.jsonl");
 
-/// The error OpenCode 2.2.7 kept in its session store for a task of a craft run on a `deepseek` model refused
-/// for its balance (`~/.local/share/opencode/opencode.db`, run `1795546808-1491547`), as an event.
+/// The same against a stand-in answering a 429 in the words of a free tier's per-minute quota,
+/// "You exceeded your current quota … Please retry in 27.6s.", with no balance code — its native
+/// body, then wrapped in a list as an OpenAI-compatible endpoint does. opencode 2.4.3 types both
+/// `provider.quota`: its own words name no balance.
+const PER_MINUTE: &str = include_str!("fixtures/provider-quota-429-2.4.3.jsonl");
+
+/// The error OpenCode 2.2.7 kept in its session store for a task of a craft run on a `deepseek`
+/// model refused for its balance (`~/.local/share/opencode/opencode.db`, run `1795546808-1491547`),
+/// as an event.
 const STORED: &str = r#"{"type":"error","error":{"type":"provider.quota","message":"Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3)","status":402,"response":{"body":"{\"error\":{\"message\":\"Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3)\",\"type\":\"insufficient_balance_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"}}}"#;
 
 #[test]
-fn a_402_and_a_quota_error_are_said_after_the_words() {
+fn a_402_a_quota_type_and_a_balance_code_are_said_after_the_words() {
     assert_eq!(
         read(PRINTED).errors,
         [
-            format!("Insufficient Balance ({STATUS_402}; {QUOTA})"),
+            format!("Insufficient Balance ({STATUS_402}; {QUOTA}; insufficient_balance_error)"),
             format!(
-                "You exceeded your current quota, please check your plan and billing details. ({STATUS_429}; {QUOTA})"
+                "You exceeded your current quota, please check your plan and billing details. ({STATUS_429}; {QUOTA}; insufficient_quota)"
             ),
             "upstream exploded".to_owned(),
         ]
@@ -26,24 +33,38 @@ fn a_402_and_a_quota_error_are_said_after_the_words() {
     assert_eq!(
         read(STORED).errors,
         [format!(
-            "Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3) ({STATUS_402}; {QUOTA})"
+            "Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3) ({STATUS_402}; {QUOTA}; insufficient_balance_error)"
         )]
     );
 }
 
 #[test]
-fn a_1x_402_is_marked_from_its_status_code_and_a_bare_quota_type_is_not_said_twice() {
+fn a_per_minute_quota_s_429_carries_no_balance_code() {
+    let errors = read(PER_MINUTE).errors;
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    for e in &errors {
+        assert!(e.ends_with(&format!(" ({STATUS_429}; {QUOTA})")), "{e}");
+        assert!(e.contains("Please retry in 27.6s."), "{e}");
+        assert!(!e.contains("insufficient"), "{e}");
+    }
+}
+
+#[test]
+fn a_1x_402_and_balance_code_are_marked_from_its_data_and_a_bare_quota_type_is_not_said_twice() {
     let out = concat!(
         r#"{"type":"error","error":{"name":"APIError","data":{"message":"Payment required","statusCode":402}}}"#,
         "\n",
+        r#"{"type":"error","error":{"name":"APIError","data":{"message":"quota","statusCode":429,"responseBody":"{\"error\":{\"code\":\"insufficient_quota\",\"type\":\"insufficient_quota\"}}"}}}"#,
+        "\n",
         r#"{"type":"error","error":{"type":"provider.quota"}}"#,
         "\n",
-        r#"{"type":"error","error":{"type":"provider.auth","message":"unauthorized","status":401}}"#,
+        r#"{"type":"error","error":{"type":"provider.auth","message":"unauthorized","status":401,"response":{"body":"not json"}}}"#,
     );
     assert_eq!(
         read(out).errors,
         [
             format!("Payment required ({STATUS_402})"),
+            format!("quota ({STATUS_429}; insufficient_quota)"),
             QUOTA.to_owned(),
             "unauthorized".to_owned(),
         ]
