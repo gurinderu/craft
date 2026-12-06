@@ -182,6 +182,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
             repo: &p.repo,
             concurrency: p.concurrency,
             deadline: None,
+            backoff: None,
             log: &log,
             emit: &emit,
             stop: stop.clone(),

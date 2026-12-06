@@ -58,10 +58,7 @@ pub(super) fn words(stdout: &str) -> String {
     if let Some(said) = failure(stdout) {
         return said;
     }
-    let events = stdout
-        .lines()
-        .any(|l| serde_json::from_str::<Value>(l).is_ok_and(|v| v.is_object()));
-    if !events {
+    if !has_events(stdout) {
         return stdout.trim().to_owned();
     }
     stdout
@@ -72,6 +69,20 @@ pub(super) fn words(stdout: &str) -> String {
         .rfind(|m| m["role"] == "assistant")
         .map(|m| message_text(&m).trim().to_owned())
         .unwrap_or_default()
+}
+
+/// Whether pi printed a JSON event.
+fn has_events(stdout: &str) -> bool {
+    stdout
+        .lines()
+        .any(|l| serde_json::from_str::<Value>(l).is_ok_and(|v| v.is_object()))
+}
+
+/// What pi printed when it printed no JSON event: no turn ran, so the words are pi's own (realm
+/// @nick/craft, node #889); `None` when it printed an event, or nothing.
+pub(super) fn bare(stdout: &str) -> Option<String> {
+    let said = stdout.trim();
+    (!has_events(stdout) && !said.is_empty()).then(|| said.to_owned())
 }
 
 fn message_text(message: &Value) -> String {

@@ -258,6 +258,8 @@ async fn bridge(
                 agent: id(index),
                 reason: error,
             },
+            // This batch runs unpaced (`run_until`): its pace never moves.
+            RunEvent::Paced { .. } => continue,
         };
         if progress.send(event).is_err() {
             return;
@@ -381,6 +383,44 @@ mod tests {
         assert_eq!(
             stopped_by(stop_rx, std::future::pending()).await,
             INTERRUPTED
+        );
+    }
+
+    #[tokio::test]
+    async fn the_bridge_names_each_run_event_by_its_agent_and_passes_no_pace() {
+        let (runs, heard) = mpsc::unbounded_channel();
+        let (progress, mut shown) = mpsc::unbounded_channel();
+        for event in [
+            RunEvent::Started { index: 0 },
+            RunEvent::Paced {
+                model: None,
+                from: 2,
+                to: 1,
+                wait: None,
+                said: None,
+            },
+            RunEvent::Failed {
+                index: 1,
+                error: "boom".into(),
+            },
+        ] {
+            runs.send(event).unwrap();
+        }
+        drop(runs);
+        bridge(heard, progress, vec!["a".into()]).await;
+        let mut got = Vec::new();
+        while let Ok(e) = shown.try_recv() {
+            got.push(e);
+        }
+        assert_eq!(
+            got,
+            [
+                ProgressEvent::Started { agent: "a".into() },
+                ProgressEvent::Failed {
+                    agent: "1".into(),
+                    reason: "boom".into()
+                }
+            ]
         );
     }
 }
