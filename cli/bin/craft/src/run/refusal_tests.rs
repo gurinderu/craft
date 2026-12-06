@@ -40,7 +40,7 @@ fn refused(kind: Kind, run: &Path, w: &dyn Writer) -> (anyhow::Error, Vec<bool>)
             panic!("a marked run's plain submit takes nothing")
         })
     });
-    (got.unwrap_err(), seen)
+    (got.unwrap_err().error, seen)
 }
 
 #[test]

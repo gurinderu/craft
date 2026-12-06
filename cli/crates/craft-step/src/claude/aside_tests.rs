@@ -267,22 +267,14 @@ fn unreadable_notes_set_aside_are_kept_and_named_until_they_read() {
     assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
 }
 
-/// The run's directory made read-only until dropped, so no file in it can be renamed.
-struct ReadOnly<'a>(&'a std::path::Path);
-
-impl<'a> ReadOnly<'a> {
-    fn new(dir: &'a std::path::Path) -> Self {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for ReadOnly<'_> {
-    fn drop(&mut self) {
-        use std::os::unix::fs::PermissionsExt;
-        let _back = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
-    }
+/// Blocks the rename of `taken` back to its set-aside name: a directory that is not empty stands at
+/// that name, which no file can be renamed over, whoever runs the test. The directory, to remove
+/// once the rename may go through.
+fn blocked(taken: &std::path::Path) -> std::path::PathBuf {
+    let name = taken.file_name().unwrap().to_string_lossy();
+    let back = taken.with_file_name(name.replacen(".taken-", ".aside-", 1));
+    std::fs::create_dir_all(back.join("held")).unwrap();
+    back
 }
 
 /// A file set aside that cannot be read, nor given its set-aside name back, fails the step before
@@ -290,31 +282,31 @@ impl Drop for ReadOnly<'_> {
 #[test]
 fn an_unread_file_that_cannot_be_renamed_back_fails_the_step_and_is_read_again() {
     let d = tempfile::tempdir().unwrap();
-    let notes = d.path().join("host-degraded.aside-0-0-0.json");
-    let rounds = d.path().join("host-observed.aside-0-0-1.json");
-    std::fs::write(&notes, "{not json").unwrap();
-    std::fs::write(&rounds, "{not json").unwrap();
-    noted::snapshot(d.path());
     let taken = |stem: &str| {
         d.path().join(format!(
             "{stem}.taken-0-0-{}.json",
             u8::from(stem == "host-observed")
         ))
     };
-    {
-        let _shut = ReadOnly::new(d.path());
-        assert!(noted::kept(d.path()).is_err(), "the notes' step fails");
-        assert!(
-            observed::taken(d.path(), Vec::new()).is_err(),
-            "the observations' step fails"
-        );
+    let mut blocks = Vec::new();
+    for stem in ["host-degraded", "host-observed"] {
+        std::fs::write(taken(stem), "{not json").unwrap();
+        blocks.push(blocked(&taken(stem)));
     }
+    assert!(noted::kept(d.path()).is_err(), "the notes' step fails");
+    assert!(
+        observed::taken(d.path(), Vec::new()).is_err(),
+        "the observations' step fails"
+    );
     for stem in ["host-degraded", "host-observed"] {
         assert!(
             taken(stem).exists(),
             "{stem}: still taken: {:?}",
             asides(d.path())
         );
+    }
+    for block in blocks {
+        std::fs::remove_dir_all(block).unwrap();
     }
     // Readable by the next step, which takes them.
     std::fs::write(taken("host-degraded"), "[\"read at last\"]").unwrap();
@@ -330,11 +322,64 @@ fn an_unread_file_that_cannot_be_renamed_back_fails_the_step_and_is_read_again()
     assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
 }
 
-/// A round set aside — another session's of the same number perhaps — only adds: a task the run
-/// answered keeps its answer over the aside's timeout, and the round it counts as submitted is its
-/// own, so its later notes are kept.
+/// The Claude Code driver's submit over a round set aside that cannot be read, nor given its
+/// set-aside name back, fails before it keeps, forgets or saves anything: the run's rounds, notes
+/// and memo stand as they were, the files it took stay taken, and the next submit folds them.
 #[test]
-fn a_round_set_aside_never_replaces_what_the_run_holds_nor_moves_the_submitted_round() {
+fn a_submit_over_an_unread_file_that_cannot_be_renamed_back_keeps_and_forgets_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let begun = json!([
+        {"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "a", "on": "default", "agent": RUST},
+    ]);
+    note_now(d.path(), Some(&obs(2, begun)), &[], &[]).unwrap();
+    let files = [
+        observed::file(d.path()),
+        noted::file(d.path()),
+        memo::file(d.path()),
+    ];
+    let before = files.clone().map(|f| std::fs::read(f).ok());
+    assert!(before.iter().take(2).all(Option::is_some), "{before:?}");
+    set_aside(d.path(), Some(&obs(3, cut())), &[]).unwrap();
+    let broken = d.path().join("host-observed.taken-0-0-0.json");
+    std::fs::write(&broken, "{not json").unwrap();
+    let block = blocked(&broken);
+    let own = json!([{"id": "b", "on": "named", "agent": RUST, "got": "answered"}]);
+    submit_now(d.path(), Some(&obs(4, own)), false).unwrap_err();
+    assert_eq!(
+        files.map(|f| std::fs::read(f).ok()),
+        before,
+        "nothing kept or saved"
+    );
+    let taken: Vec<String> = asides(d.path())
+        .into_iter()
+        .filter(|n| n.starts_with("host-observed.taken-"))
+        .collect();
+    assert_eq!(taken.len(), 2, "both taken, none forgotten: {taken:?}");
+    std::fs::remove_dir_all(block).unwrap();
+    std::fs::write(
+        &broken,
+        obs(
+            5,
+            json!([{"id": "y", "on": "named", "agent": RUST, "got": "deadline"}]),
+        ),
+    )
+    .unwrap();
+    let mut abandoned = submit_now(d.path(), None, true).unwrap().abandoned;
+    abandoned.sort();
+    assert_eq!(
+        abandoned,
+        ["y", "z"],
+        "both rounds folded in: {abandoned:?}"
+    );
+    assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
+}
+
+/// A round set aside — another session's of the same number perhaps — never replaces a held
+/// outcome: a task the run answered keeps its answer over the aside's timeout, and the round it
+/// counts as submitted is its own, so its later notes are kept.
+#[test]
+fn a_round_set_aside_keeps_a_held_outcome_and_never_moves_the_submitted_round() {
     let d = tempfile::tempdir().unwrap();
     let timed_out = json!([{"id": "a", "on": "default", "agent": RUST, "got": "deadline"}]);
     set_aside(d.path(), Some(&obs(2, timed_out)), &[]).unwrap();
@@ -359,6 +404,22 @@ fn a_round_set_aside_never_replaces_what_the_run_holds_nor_moves_the_submitted_r
     );
 }
 
+/// A round set aside is folded in after the submit's own round, not before it: the submit's run
+/// with no outcome yet takes the set-aside outcome — laid first, the submit's own would have
+/// cleared it.
+#[test]
+fn a_round_set_aside_is_folded_in_after_the_submit_s_own_round() {
+    let d = tempfile::tempdir().unwrap();
+    let timed_out = json!([{"id": "x", "on": "default", "agent": RUST, "got": "deadline"}]);
+    set_aside(d.path(), Some(&obs(2, timed_out)), &[]).unwrap();
+    let begun = json!([
+        {"id": "x", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "x", "on": "default", "agent": RUST},
+    ]);
+    let taken = submit_now(d.path(), Some(&obs(2, begun)), false).unwrap();
+    assert_eq!(taken.abandoned, ["x"], "{taken:?}");
+}
+
 /// Files set aside are read in the order they were written, whatever their names say.
 #[test]
 fn files_set_aside_are_read_in_the_order_they_were_written() {
@@ -376,11 +437,16 @@ fn files_set_aside_are_read_in_the_order_they_were_written() {
     };
     at("host-degraded.aside-9-0-0.json", "written first", 1_000);
     at("host-degraded.aside-1-0-0.json", "written second", 2_000);
+    // Written in one tick, they are read by name: the order the directory lists them in decides
+    // nothing.
+    let tied = ["2-0-0", "2-1-0", "3-0-0", "4-7-1", "5-0-0", "6-0-0"];
+    for n in tied {
+        at(&format!("host-degraded.aside-{n}.json"), n, 3_000);
+    }
     noted::snapshot(d.path());
-    assert_eq!(
-        noted::kept(d.path()).unwrap(),
-        ["written first", "written second"]
-    );
+    let mut want = vec!["written first", "written second"];
+    want.extend(tied);
+    assert_eq!(noted::kept(d.path()).unwrap(), want);
 }
 
 /// One session: a note step kept round 2 as `a` falling back with no outcome yet; the busy submit's
@@ -409,6 +475,41 @@ fn a_set_aside_outcome_fills_the_held_run_that_had_none_and_its_deadline_is_aban
         .filter(|e| e.on == observed::On::Default)
         .collect();
     assert_eq!(fallback.len(), 1, "one run on the default agent: {round:?}");
+    assert_eq!(fallback[0].got, Some(observed::Got::Deadline));
+}
+
+/// Two files set aside of one round the run does not hold: the first adds the round, its fallback
+/// with no outcome yet, and the second — written after it — fills that run with its deadline, so
+/// the task is abandoned and the round holds one run on the default agent.
+#[test]
+fn a_second_file_set_aside_of_one_round_fills_the_first_s_run_that_had_none() {
+    let d = tempfile::tempdir().unwrap();
+    let begun = json!([
+        {"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "a", "on": "default", "agent": RUST},
+    ]);
+    let first = set_aside(d.path(), Some(&obs(2, begun)), &[]).unwrap();
+    let ended = json!([{"id": "a", "on": "default", "agent": RUST, "got": "deadline"}]);
+    let second = set_aside(d.path(), Some(&obs(2, ended)), &[]).unwrap();
+    // Their order in time is the order they were written in, whatever the clock's grain.
+    for (files, secs) in [(&first, 1_000), (&second, 2_000)] {
+        let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        let f = std::fs::File::options()
+            .write(true)
+            .open(&files[0])
+            .unwrap();
+        f.set_modified(when).unwrap();
+    }
+    let taken = submit_now(d.path(), None, true).unwrap();
+    assert_eq!(taken.abandoned, ["a"], "{taken:?}");
+    let rounds = observed::kept(d.path());
+    assert_eq!(rounds.len(), 1, "{rounds:?}");
+    let fallback: Vec<_> = rounds[0]
+        .tasks
+        .iter()
+        .filter(|e| e.on == observed::On::Default)
+        .collect();
+    assert_eq!(fallback.len(), 1, "{rounds:?}");
     assert_eq!(fallback[0].got, Some(observed::Got::Deadline));
 }
 
@@ -456,9 +557,33 @@ fn a_set_aside_run_on_another_agent_is_added_and_a_held_answer_is_kept() {
     );
 }
 
+/// Two sessions on one run (realm @nick/craft, node #897): the run holds round 2's `a` answered on
+/// its named agent; another session's round 2, set aside, holds `a` on the default agent at its
+/// deadline. A task that answered on any agent is never abandoned by another agent's deadline, so
+/// its answer is read.
+#[test]
+fn a_set_aside_deadline_on_another_agent_never_abandons_a_task_that_answered() {
+    let d = tempfile::tempdir().unwrap();
+    let answered = json!([{"id": "a", "on": "named", "agent": RUST, "got": "answered"}]);
+    note_now(d.path(), Some(&obs(2, answered)), &[], &[]).unwrap();
+    let late = json!([{"id": "a", "on": "default", "agent": RUST, "got": "deadline"}]);
+    set_aside(d.path(), Some(&obs(2, late)), &[]).unwrap();
+    let taken = submit_now(d.path(), None, true).unwrap();
+    assert!(taken.abandoned.is_empty(), "a answered: {taken:?}");
+    // A task that never answered is abandoned at its deadline as before.
+    let other = json!([
+        {"id": "b", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "b", "on": "default", "agent": RUST, "got": "deadline"},
+    ]);
+    set_aside(d.path(), Some(&obs(3, other)), &[]).unwrap();
+    let taken = submit_now(d.path(), None, true).unwrap();
+    assert_eq!(taken.abandoned, ["b"], "{taken:?}");
+}
+
 /// A note step folds the rounds set aside in after its own round and the run's kept one, by the
-/// same rule: a held outcome stands, a held run with none takes the set-aside outcome, a run or a
-/// round the run does not hold is added.
+/// same rule as a submit: a held outcome stands, a held run with none takes the set-aside outcome —
+/// the note's own run with none included, which laid after the aside would have cleared it —, a
+/// run the round does not hold is added, and so is a round it does not hold.
 #[test]
 fn a_note_step_adds_the_rounds_set_aside_after_its_own_and_the_kept_one() {
     let d = tempfile::tempdir().unwrap();
@@ -480,7 +605,11 @@ fn a_note_step_adds_the_rounds_set_aside_after_its_own_and_the_kept_one() {
         d.path(),
         Some(&obs(
             3,
-            json!([{"id": "c", "on": "default", "agent": RUST, "got": "deadline"}]),
+            json!([
+                {"id": "c", "on": "default", "agent": RUST, "got": "deadline"},
+                {"id": "f", "on": "default", "agent": RUST, "got": "deadline"},
+                {"id": "g", "on": "named", "agent": RUST, "got": "answered"},
+            ]),
         )),
         &[],
     )
@@ -497,34 +626,43 @@ fn a_note_step_adds_the_rounds_set_aside_after_its_own_and_the_kept_one() {
     let own = json!([
         {"id": "c", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
         {"id": "c", "on": "default", "agent": RUST, "got": "answered"},
+        {"id": "f", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "f", "on": "default", "agent": RUST},
     ]);
     note_now(d.path(), Some(&obs(3, own)), &[], &[]).unwrap();
     let rounds = observed::kept(d.path());
-    let got = |round: u32, id: &str| {
+    let got = |round: u32, id: &str, on: observed::On| {
         rounds
             .iter()
             .find(|r| r.round == round)
-            .and_then(|r| {
-                r.tasks
-                    .iter()
-                    .find(|e| e.id == id && e.on == observed::On::Default)
-            })
+            .and_then(|r| r.tasks.iter().find(|e| e.id == id && e.on == on))
             .and_then(|e| e.got)
     };
+    let default = observed::On::Default;
     assert_eq!(
-        got(2, "a"),
+        got(2, "a", default),
         Some(observed::Got::Deadline),
         "filled: {rounds:?}"
     );
     assert_eq!(
-        got(3, "c"),
+        got(3, "c", default),
         Some(observed::Got::Answered),
         "the note's own stands: {rounds:?}"
     );
     assert_eq!(
-        got(4, "e"),
+        got(3, "f", default),
+        Some(observed::Got::Deadline),
+        "the note's own run with none filled: {rounds:?}"
+    );
+    assert_eq!(
+        got(3, "g", observed::On::Named),
         Some(observed::Got::Answered),
-        "added: {rounds:?}"
+        "a run added: {rounds:?}"
+    );
+    assert_eq!(
+        got(4, "e", default),
+        Some(observed::Got::Answered),
+        "a round added: {rounds:?}"
     );
     assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
 }

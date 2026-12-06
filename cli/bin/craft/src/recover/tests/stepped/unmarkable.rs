@@ -35,6 +35,7 @@ fn a_mark_that_cannot_be_set_is_said_lost_and_the_stop_filed_all_the_same() {
             &args(dir.path(), false, None),
             &steps(kind),
             &store_of(store.path()),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -81,7 +82,7 @@ fn a_review_whose_mark_cannot_be_set_is_said_lost_and_its_stop_filed_all_the_sam
     };
     let mut a = super::super::review::args(false, None, false);
     a.lost.run = dir.path().to_path_buf();
-    let got = reviewed::ended(&a, &f, &w).unwrap();
+    let got = reviewed::ended(&a, &f, &w, None).unwrap();
     assert_eq!(
         (&got["ending"], &got["filed"]["filed"]),
         (&json!("stopped"), &json!(true)),

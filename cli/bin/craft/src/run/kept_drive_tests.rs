@@ -15,11 +15,11 @@ impl Protocol for Triage {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.0.start(cancel)
     }
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.0.submit(run, said)
     }
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
-        self.0.recover(run, seen)
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
+        self.0.recover(run, seen, held)
     }
     fn comment(&self, run: &Path) -> Result<Value> {
         self.0.comment(run)

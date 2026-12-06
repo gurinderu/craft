@@ -10,12 +10,13 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use craft_review::cancel::Cancel;
+use craft_step::claude::lock::Held;
 use craft_triage::step::StartOptions;
 use serde_json::Value;
 
 use super::drive::Driver;
 use super::events::{Event, Sink};
-use super::protocol::{Protocol, Said, Seen};
+use super::protocol::{Protocol, Said, Seen, Stepped};
 use super::round::RoundCtx;
 use super::{EventFormat, HostArgs};
 
@@ -51,7 +52,7 @@ impl Protocol for InProcess {
         )?)
     }
 
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         let refile = (
             crate::unfinished::Kind::Triage,
             &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
@@ -69,8 +70,8 @@ impl Protocol for InProcess {
         })
     }
 
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
-        crate::recover::triage_ending(&seen.told(run), &crate::filing_worker::BoundedWriter)
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
+        crate::recover::triage_ending(&seen.told(run), &crate::filing_worker::BoundedWriter, held)
     }
 
     fn comment(&self, _run: &Path) -> Result<Value> {

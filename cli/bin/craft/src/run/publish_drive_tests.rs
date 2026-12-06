@@ -18,11 +18,11 @@ impl Protocol for Publishing {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submit(run, said)
     }
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
-        self.inner.recover(run, seen)
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
+        self.inner.recover(run, seen, held)
     }
     fn comment(&self, run: &Path) -> Result<Value> {
         (self.comment)(run)

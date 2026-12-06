@@ -1,5 +1,6 @@
 //! A step whose response was lost, recovered as `craft <kind> recover` recovers it — the same code,
-//! in this process ([`super::protocol::Protocol::recover`]; realm @nick/craft, node #731) — and its
+//! in this process ([`super::protocol::Protocol::recover`]; realm @nick/craft, node #731), under
+//! the hold of the run's lock the failed step took (#893) — and its
 //! ending read for the loop: a run the binary ended ends as it says, its record filed again when it
 //! did not land; one it did not end is stopped where it stands, filed INCOMPLETE once for the cause
 //! the loop saw and marked against a plain submit; one whose lock another process held is busy,
@@ -7,6 +8,7 @@
 
 use std::path::Path;
 
+use craft_step::claude::lock::Held;
 use serde_json::Value;
 
 use super::drive::{Driver, Running};
@@ -66,13 +68,20 @@ pub(crate) enum Recovered {
 }
 
 /// The run in `run` recovered by `d`'s protocol after a step whose response was lost, as `r` saw
-/// it.
-pub(crate) fn recover<P: Protocol>(d: &Driver<'_, P>, run: &Path, r: &Running) -> Recovered {
+/// it, under `held`, the run's lock the failed step held — `None`, the recovery takes it — so no
+/// other process moves the run on between the failed step and its recovery (realm @nick/craft,
+/// node #893).
+pub(crate) fn recover<P: Protocol>(
+    d: &Driver<'_, P>,
+    run: &Path,
+    held: Option<Held>,
+    r: &Running,
+) -> Recovered {
     let seen = Seen {
         limit: r.limit.as_deref(),
         agents: r.agents,
     };
-    match d.proto.recover(run, &seen) {
+    match d.proto.recover(run, &seen, held) {
         Ok(ending) => read(&ending),
         Err(e) if e.is::<super::Busy>() => Recovered::Busy(format!("{e:#}")),
         Err(e) => Recovered::Unknown(format!("{e:#}")),

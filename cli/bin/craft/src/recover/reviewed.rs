@@ -64,15 +64,23 @@ impl Binary for InProcess<'_> {
     }
 }
 
-/// How the review ended, as `recover` prints it.
+/// How the review ended, as `recover` prints it: under `held`, the run's lock its caller holds
+/// already, or one this recovery takes (`None`). Its refile (`submit --resume`) runs under that
+/// hold and takes no lock of its own.
 ///
 /// # Errors
-/// When the run directory cannot be resolved.
-pub(super) fn ended(a: &ReviewRecoverArgs, b: &dyn Binary, w: &dyn Writer) -> Result<Value> {
+/// When the run directory cannot be resolved, or [`crate::run::Busy`] when the recovery takes the
+/// lock and another process holds it past the wait.
+pub(super) fn ended(
+    a: &ReviewRecoverArgs,
+    b: &dyn Binary,
+    w: &dyn Writer,
+    held: Option<Held>,
+) -> Result<Value> {
     let run = absolute(&a.lost.run)?;
     let cause = cause(&a.lost);
     // Held to the end: the status read, the refile and the INCOMPLETE record decided as one step.
-    let held = match b.hold(&run) {
+    let held = match held.map_or_else(|| b.hold(&run), Ok) {
         Ok(h) => h,
         Err(e) if super::lock::busy(&e) => return Err(e),
         Err(e) => return Ok(unknown(&run, cause, Unhad::Lock, &e)),

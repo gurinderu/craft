@@ -85,7 +85,7 @@ fn the_stop_is_marked_before_its_record_is_filed() {
             inner: &inner,
             marked: RefCell::new(Vec::new()),
         };
-        let got = ended(&args(dir.path(), false, None), &steps(kind), &w).unwrap();
+        let got = ended(&args(dir.path(), false, None), &steps(kind), &w, None).unwrap();
         assert_eq!(got["filed"]["filed"], json!(true), "{kind:?}: {got}");
         let seen = w.marked.into_inner();
         assert!(
@@ -112,7 +112,7 @@ fn a_stop_an_older_binary_saved_is_filed_once_however_often_it_is_filed() {
         assert_eq!(first["filed"], json!(true), "{kind:?}: {first}");
         let a = args(dir.path(), false, Some("weekly"));
         for _ in 0..2 {
-            let got = ended(&a, &steps(kind), &w).unwrap();
+            let got = ended(&a, &steps(kind), &w, None).unwrap();
             assert_eq!(got["ending"], json!("stopped"), "{kind:?}: {got}");
         }
         assert_eq!(

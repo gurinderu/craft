@@ -34,7 +34,7 @@ fn a_recovery_waits_while_a_submit_holds_the_run_s_lock() {
     let mut a = args(false, None, false);
     a.lost.run = run.path().to_path_buf();
     let f = Timed::new(Fake::default());
-    let got = ended(&a, &f, &Unasked).unwrap();
+    let got = ended(&a, &f, &Unasked, None).unwrap();
     submit.join().unwrap();
     let released = release.1.recv().unwrap();
     assert!(
@@ -54,7 +54,7 @@ fn a_finished_run_s_record_is_refiled_under_the_run_s_lock() {
         refiled: Some(json!({"done": true, "verdict": "Refiled"})),
         ..Fake::default()
     });
-    let got = ended(&a, &f, &Unasked).unwrap();
+    let got = ended(&a, &f, &Unasked, None).unwrap();
     assert_eq!(got["step"]["verdict"], json!("Refiled"), "{got}");
     assert_eq!(*f.under.borrow(), [("status", true), ("refile", true)]);
 }
@@ -87,7 +87,7 @@ fn an_unfinished_run_s_incomplete_record_is_filed_under_the_run_s_lock() {
         status: Some(status(false, "none", None)),
         ..Fake::default()
     });
-    let got = ended(&a, &f, &w).unwrap();
+    let got = ended(&a, &f, &w, None).unwrap();
     assert_eq!(
         (&got["ending"], &got["filed"]["filed"]),
         (&json!("stopped"), &json!(true)),

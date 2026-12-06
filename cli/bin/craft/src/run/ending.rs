@@ -12,6 +12,7 @@ use super::protocol::{Lifecycle, Protocol};
 use super::recovered::{Recovered, note_lost, recover};
 use super::stepped;
 use craft_review::filing::{StopCause, UNFINISHED};
+use craft_step::claude::lock::Held;
 
 use super::report::{cut_short, finished_answer, resume_hint, said_section, stopped_answer, text};
 
@@ -288,10 +289,10 @@ fn signalled<P: Protocol>(d: &Driver<'_, P>, code: u8, caught: &Caught, r: &mut 
 pub(crate) fn recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
-    error: &str,
+    (error, held): (&str, Option<Held>),
     r: &mut Running,
 ) -> Ending {
-    P::Life::recovered(d, run, error, r)
+    P::Life::recovered(d, run, (error, held), r)
 }
 
 /// A review's step whose response was lost may still have finished the run: recovered as `craft
@@ -303,10 +304,10 @@ pub(crate) fn recovered<P: Protocol>(
 pub(crate) fn review_recovered<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
-    error: &str,
+    (error, held): (&str, Option<Held>),
     r: &mut Running,
 ) -> Ending {
-    match recover(d, run, r) {
+    match recover(d, run, held, r) {
         Recovered::Busy(why) => super::drive::busy_said::<P>(run, "recover its lost step", &why),
         Recovered::Unknown(failure) => {
             // The review's answer names no resume of its own: the run and how to resume it are

@@ -109,7 +109,8 @@ pub fn set_aside(dir: &Path, round: &Observed) -> Result<PathBuf, HandoffError> 
 /// What the rounds a step took of those set aside come to.
 #[derive(Debug, Default)]
 pub struct Taken {
-    /// The kept rounds with each one read laid over them, as [`merge`] lays a round.
+    /// The kept rounds with each one read added to them, as `add` adds a round: unlike [`merge`],
+    /// a held outcome is kept.
     pub rounds: Vec<Observed>,
     /// Whether any was read.
     pub any: bool,
@@ -125,8 +126,11 @@ pub struct Taken {
 ///
 /// # Errors
 /// When a file that cannot be read cannot be given its set-aside name back: it stays taken, and
-/// the step fails here, before it keeps or forgets any observations, so the next step reads it
-/// again.
+/// the step fails here, so the next step reads it again. A note step or a driver's submit fails
+/// before it keeps or forgets any observations; the kind's read of the notes
+/// (`crate::noted::kept`, through `crate::claude::aside_notes`) fails after that submit already
+/// kept the rounds it took in the run's own file and forgot their files, and before the kind's
+/// step saves or forgets anything.
 pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Result<Taken, HandoffError> {
     let mut t = Taken::default();
     for f in crate::aside::taken(dir, STEM) {

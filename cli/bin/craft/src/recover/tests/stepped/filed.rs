@@ -31,14 +31,14 @@ fn an_unfinished_triage_is_filed_once_for_its_stop() {
     };
     let w = store_of(store.path());
     let a = args(dir.path(), false, Some("weekly"));
-    let first = ended(&a, &k, &w).unwrap();
+    let first = ended(&a, &k, &w, None).unwrap();
     assert_eq!(
         (&first["ending"], &first["cause"], &first["filed"]["filed"]),
         (&json!("stopped"), &json!("limit"), &json!(true)),
         "{first}"
     );
     assert!(!first["phase"].as_str().unwrap().is_empty(), "{first}");
-    let again = ended(&a, &k, &w).unwrap();
+    let again = ended(&a, &k, &w, None).unwrap();
     assert_eq!(again["filed"]["file"], first["filed"]["file"], "{again}");
     let rec = &rows(store.path())[0];
     assert_eq!(rec["verdict"], json!("INCOMPLETE"), "{rec}");
@@ -73,7 +73,13 @@ fn a_triage_recovered_stopped_takes_no_plain_submit_and_goes_on_by_resume() {
         refile: &triage_refile,
         hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
     };
-    let got = ended(&args(dir.path(), false, None), &k, &store_of(store.path())).unwrap();
+    let got = ended(
+        &args(dir.path(), false, None),
+        &k,
+        &store_of(store.path()),
+        None,
+    )
+    .unwrap();
     assert_eq!(got["filed"]["filed"], json!(true), "{got}");
     let submit = |resume| {
         crate::triage::submit_observed(&crate::triage::SubmitArgs {
@@ -132,7 +138,13 @@ fn a_triage_a_driver_of_the_binary_s_own_moved_on_is_no_longer_marked() {
         refile: &triage_refile,
         hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
     };
-    ended(&args(dir.path(), false, None), &k, &store_of(store.path())).unwrap();
+    ended(
+        &args(dir.path(), false, None),
+        &k,
+        &store_of(store.path()),
+        None,
+    )
+    .unwrap();
     assert!(craft_step::recovered::marked(dir.path()));
     let a = |resume| crate::triage::SubmitArgs {
         run: dir.path().to_path_buf(),

@@ -22,10 +22,10 @@ impl<L: Lifecycle> Protocol for LostThenHeld<L> {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
-    fn submit(&self, _: &Path, _: &Said) -> Result<Value> {
-        bail!("the step's response was lost")
+    fn submit(&self, _: &Path, _: &Said) -> Stepped<Value> {
+        Err(anyhow::anyhow!("the step's response was lost").into())
     }
-    fn recover(&self, run: &Path, _: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, run: &Path, _: &Seen<'_>, _: Option<Held>) -> Result<Value> {
         if self.broken {
             bail!("the lock file could not be written: read-only");
         }
