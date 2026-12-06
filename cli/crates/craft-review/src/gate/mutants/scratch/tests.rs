@@ -288,4 +288,9 @@ fn the_copies_left_are_named_five_at_most() {
         "{note}"
     );
     assert!(note.ends_with(" and 2 more"), "{note}");
+    let note = others_note(root, &left[..5]);
+    assert!(
+        note.ends_with("/r/c4"),
+        "five are all named, none more: {note}"
+    );
 }

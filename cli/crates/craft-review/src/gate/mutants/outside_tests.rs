@@ -180,7 +180,10 @@ fn a_crate_reading_a_file_above_its_workspace_has_its_mutants_tested_in_a_copy_o
         Some(true),
         "the copy is removed only once the result is written"
     );
-    assert!(!line.contains("still there"), "{line}");
+    assert!(
+        !line.contains("still there") && !line.ends_with("; "),
+        "{line}"
+    );
 }
 
 /// A cargo-mutants that answers its version and otherwise sleeps.

@@ -44,6 +44,48 @@ fn a_killed_worker_s_copy_is_named_by_the_join() {
         line.contains(&copy.display().to_string()) && line.contains("by hand"),
         "{line}"
     );
+    assert!(
+        !line.contains("could not be removed"),
+        "its worker recorded no failure: {line}"
+    );
+}
+
+/// A run directory whose worker answered and recorded a copy that still stands.
+fn answered_with_its_copy(run: &Path) -> (PathBuf, PathBuf) {
+    let (dir, copy) = killed_after_its_copy(run);
+    std::fs::write(dir.join(worker::RESULT), r#"{"ran":"stopped"}"#).unwrap();
+    (dir, copy)
+}
+
+#[test]
+fn a_worker_that_answered_is_given_the_wait_to_remove_its_copy() {
+    let run = tempfile::tempdir().unwrap();
+    let (dir, copy) = answered_with_its_copy(run.path());
+    let remover = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        std::fs::remove_dir_all(copy).unwrap();
+    });
+    let notes = super::said(&dir, Duration::from_secs(10));
+    remover.join().unwrap();
+    assert!(notes.is_empty(), "removed within the wait: {notes:?}");
+}
+
+#[test]
+fn a_worker_that_never_answered_is_not_waited_for() {
+    let run = tempfile::tempdir().unwrap();
+    let (dir, copy) = killed_after_its_copy(run.path());
+    let start = std::time::Instant::now();
+    let notes = super::said(&dir, Duration::from_secs(10));
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "waited for no one"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains(&copy.display().to_string())),
+        "{notes:?}"
+    );
 }
 
 #[test]
