@@ -63,6 +63,18 @@ pub(crate) fn balance_of(host: &Host, e: &AgentError) -> Option<String> {
     balance_text(&words).map(|line| format!("{BALANCE}{line}"))
 }
 
+/// The cause of a stop on `limit`, as the run's log says it: a refusal for the balance or quota
+/// ([`BALANCE`]) and the rate refused past the pace's bound (`AgentError::RateRefused`) name
+/// themselves; any other is the account's usage limit, in the host's words.
+pub(crate) fn stop_cause(limit: &str) -> String {
+    let rate = AgentError::RateRefused(String::new()).to_string();
+    if limit.starts_with(BALANCE) || limit.starts_with(&rate) {
+        limit.to_owned()
+    } else {
+        format!("usage limit reached ({limit})")
+    }
+}
+
 /// A line Codex itself wrote of an error, `ERROR: ` and what failed, an older Codex putting a
 /// `[<time>]` before it.
 static CODEX_OWN: LazyLock<Option<Regex>> =

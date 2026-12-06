@@ -239,7 +239,8 @@ fn gather(
     r.degraded.extend(refused_notes(host, &refused));
     if let Some(limit) = &r.limit {
         log(&format!(
-            "⛔ usage limit reached ({limit}) — no further task is started; the run reports what it has as INCOMPLETE"
+            "⛔ {} — no further task is started; the run reports what it has as INCOMPLETE",
+            super::provider::stop_cause(limit)
         ));
     }
     r.all_died = r.dispatched > 0 && !answered;

@@ -158,3 +158,30 @@ fn a_task_whose_agent_wrote_nothing_is_not_said_to_have_died_of_anything() {
     assert!(r.all_died);
     assert!(r.died.is_empty(), "{:?}", r.died);
 }
+
+/// The log names the cause a round stopped for: a refusal for the balance or the rate names
+/// itself, the account's usage limit is said so (realm @nick/craft, node #639).
+#[test]
+fn the_stop_s_log_line_names_its_cause() {
+    let balance = format!("{}402: no", super::super::provider::BALANCE);
+    let rate = AgentError::RateRefused("429".into()).to_string();
+    for (limit, said) in [
+        (balance.clone(), balance),
+        (rate.clone(), rate),
+        (
+            "hit your limit".to_owned(),
+            "usage limit reached (hit your limit)".to_owned(),
+        ),
+    ] {
+        let tasks = vec![task("a")];
+        let outcomes: BTreeMap<usize, Outcome> = [(0, Outcome::Limit(limit))].into_iter().collect();
+        let lines = std::cell::RefCell::new(Vec::new());
+        gather(&tasks, &outcomes, Vec::new(), "Codex", &|l| {
+            lines.borrow_mut().push(l.to_owned());
+        });
+        let stop = format!(
+            "⛔ {said} — no further task is started; the run reports what it has as INCOMPLETE"
+        );
+        assert!(lines.borrow().contains(&stop), "{:?}", lines.borrow());
+    }
+}
