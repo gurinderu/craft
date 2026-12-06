@@ -7,7 +7,8 @@
 //! alone, DENIED (opencode) has its reads refused and answers nothing, RATE refuses for the request
 //! rate while as many RATE tasks as the `cap` file in the log says are answering (counted under a
 //! lock, so exactly) and RATE-ALWAYS always, each try of either a line in `tries` (realm @nick/craft,
-//! node #889) — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from
+//! node #889); BALANCE and its kin refuse for the account's balance or fail at the provider, as
+//! `provider_drive_tests.rs` says (realm @nick/craft, node #639) — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from
 //! its first line and says so with `deaf-ready`, once its `call-` file is written.
 
 use std::cell::RefCell;
@@ -17,6 +18,7 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use craft_review::cancel::Cancel;
+use craft_step::claude::lock::Held;
 use serde_json::{Value, json};
 
 use super::HostKind;
@@ -27,8 +29,11 @@ use super::exe::write_executable;
 use super::host::Host;
 use super::limit::{MAX_RATE, MAX_RATE_EVENT};
 use super::models::ModelTable;
-use super::protocol::{Protocol, Said, Seen};
+use super::protocol::{Protocol, Said, Seen, Stepped};
 use super::round::RoundCtx;
+use provider::{
+    CODEX_402, CODEX_500, OPENCODE_402, OPENCODE_500, OPENCODE_PER_MINUTE, PI_402, PI_PER_MINUTE,
+};
 
 /// How long the stopping signal waits for its file: past it the signal is sent anyway, and the
 /// test's own checks on what the file stands for fail instead of the test hanging.
@@ -137,9 +142,9 @@ impl Protocol for Fake {
         Ok(self.pending(&self.tasks.iter().collect::<Vec<_>>()))
     }
 
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         if self.broken {
-            bail!("the step could not be read");
+            return Err(anyhow::anyhow!("the step could not be read").into());
         }
         self.submits.borrow_mut().push(said.clone());
         let submits = self.submits.borrow();
@@ -162,7 +167,7 @@ impl Protocol for Fake {
         ))
     }
 
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, run: &Path, seen: &Seen<'_>, _: Option<Held>) -> Result<Value> {
         self.recovered
             .borrow_mut()
             .push(seen.limit.map(str::to_owned));
@@ -212,6 +217,14 @@ case "$input" in
   *MAX-RATE-TEXT*) echo '{MAX_RATE}' >&2; exit 1;;
   *MAX-RATE*) printf '%s\n' '{MAX_RATE_EVENT}'; exit 1;;
   *LIMIT*) echo "ERROR: You've hit your usage limit. Try again in 3 hours." >&2; exit 1;;
+  *QUOTES-BALANCE*) echo 'src/pay.rs: 402 Payment Required: Insufficient Balance' >&2; echo boom >&2; exit 1;;
+  *BALANCE-EVENT*) printf '%s\n' '{OPENCODE_402}'; exit 1;;
+  *BALANCE-PI*) printf '%s\n' '{PI_402}'; exit 0;;
+  *BALANCE*) echo 'ERROR: Reconnecting... 1/5' >&2; echo '{CODEX_402}' >&2; exit 1;;
+  *PROVIDER-EVENT*) printf '%s\n' '{OPENCODE_500}'; exit 1;;
+  *PER-MINUTE-EVENT*) printf '%s\n' '{OPENCODE_PER_MINUTE}'; exit 1;;
+  *PER-MINUTE-PI*) printf '%s\n' '{PI_PER_MINUTE}'; exit 0;;
+  *PROVIDER*) echo '{CODEX_500}' >&2; exit 1;;
   *BLOCKED*) blocked=1;;
   *DENIED*) denied=1;;
   *REFUSED*) refused=1;;
@@ -742,8 +755,14 @@ mod recovered_review;
 #[path = "refused_drive_tests.rs"]
 mod refused;
 
+#[path = "one_lock_drive_tests.rs"]
+mod one_lock;
+
 #[path = "paced_drive_tests.rs"]
 mod paced;
+
+#[path = "provider_drive_tests.rs"]
+mod provider;
 
 #[path = "triage/recovery_tests.rs"]
 mod triage;

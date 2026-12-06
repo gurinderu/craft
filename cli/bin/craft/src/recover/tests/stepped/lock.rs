@@ -22,7 +22,7 @@ fn a_run_whose_lock_cannot_be_had_is_unknown_and_nothing_is_read_or_filed() {
         hold: &|_| Err(anyhow!("another step held it for over 45s")),
         ..steps(&status, NO_REFILE)
     };
-    let got = ended(&args(&nowhere(), false, Some("w")), &k, &Unasked).unwrap();
+    let got = ended(&args(&nowhere(), false, Some("w")), &k, &Unasked, None).unwrap();
     assert_eq!(
         (&got["ending"], &got["cause"], &got["failed"]),
         (&json!("unknown"), &json!("limit"), &json!("lock")),
@@ -47,6 +47,7 @@ fn the_status_and_the_refile_are_read_under_the_run_s_lock() {
         &args(run.path(), false, None),
         &steps(&status, &refile),
         &Unasked,
+        None,
     )
     .unwrap();
     assert_eq!(got["step"]["planFile"], json!("/again"), "{got}");
@@ -79,7 +80,7 @@ fn an_unfinished_run_s_incomplete_record_is_filed_under_the_run_s_lock() {
         inner: &inner,
         held: RefCell::new(Vec::new()),
     };
-    let got = ended(&args(dir.path(), false, Some("weekly")), &k, &w).unwrap();
+    let got = ended(&args(dir.path(), false, Some("weekly")), &k, &w, None).unwrap();
     assert_eq!(
         (&got["ending"], &got["filed"]["filed"]),
         (&json!("stopped"), &json!(true)),

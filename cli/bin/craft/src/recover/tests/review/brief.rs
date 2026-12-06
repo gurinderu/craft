@@ -20,7 +20,7 @@ fn a_run_the_binary_ended_and_filed_is_answered_by_its_brief_status() {
         briefs: vec![brief(true, "filed", true)].into(),
         ..Fake::default()
     };
-    let got = ended(&args(false, None, true), &f, &Unasked).unwrap();
+    let got = ended(&args(false, None, true), &f, &Unasked, None).unwrap();
     assert_eq!(got["ending"], json!("unread"), "{got}");
     assert_eq!(got["brief"]["line"], json!("Block — 1 High"));
     assert_eq!(*f.asked.borrow(), ["hold", "brief"]);
@@ -42,7 +42,7 @@ fn a_record_that_did_not_land_is_refiled_then_the_brief_status_asked_again() {
             refiled: Some(json!({"done": true, "verdict": "Block"})),
             ..Fake::default()
         };
-        let got = ended(&args(false, None, true), &f, &Unasked).unwrap();
+        let got = ended(&args(false, None, true), &f, &Unasked, None).unwrap();
         assert_eq!(got["ending"], json!("unread"), "{got}");
         assert_eq!(got["brief"]["filing"]["record"], json!(record), "{got}");
         assert_eq!(*f.asked.borrow(), ["hold", "brief", "refile", "brief"]);
@@ -55,7 +55,7 @@ fn a_brief_status_with_no_step_kept_is_unrecorded_or_stopped() {
         briefs: vec![brief(true, "none", false)].into(),
         ..Fake::default()
     };
-    let got = ended(&args(false, None, true), &unrecorded, &Unasked).unwrap();
+    let got = ended(&args(false, None, true), &unrecorded, &Unasked, None).unwrap();
     assert_eq!(got["ending"], json!("unrecorded"), "{got}");
     for stands in [
         brief(false, "none", false),
@@ -65,7 +65,7 @@ fn a_brief_status_with_no_step_kept_is_unrecorded_or_stopped() {
             briefs: vec![stands].into(),
             ..Fake::default()
         };
-        let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
+        let got = ended(&args(false, Some("weekly"), true), &f, &Unasked, None).unwrap();
         assert_eq!(
             (&got["ending"], &got["cause"], &got["standing"]),
             (
@@ -86,7 +86,7 @@ fn a_finished_kept_brief_status_that_names_no_verdict_stands_where_it_is() {
         briefs: vec![nameless].into(),
         ..Fake::default()
     };
-    let got = ended(&args(false, None, true), &f, &Unasked).unwrap();
+    let got = ended(&args(false, None, true), &f, &Unasked, None).unwrap();
     assert_eq!(got["ending"], json!("stopped"), "{got}");
 }
 
@@ -103,7 +103,7 @@ fn a_finished_run_with_no_filing_ends_on_its_brief_status_never_stopped() {
             briefs: vec![done].into(),
             ..Fake::default()
         };
-        let got = ended(&args(false, Some("weekly"), true), &f, &Unasked).unwrap();
+        let got = ended(&args(false, Some("weekly"), true), &f, &Unasked, None).unwrap();
         assert_eq!(got["ending"], json!(ending), "{got}");
         assert_eq!(*f.asked.borrow(), ["hold", "brief"]);
     }
@@ -115,7 +115,7 @@ fn a_refile_that_failed_is_said_in_the_brief_status_it_ends_on() {
         briefs: vec![brief(true, "failed", true)].into(),
         ..Fake::default()
     };
-    let got = ended(&args(false, None, true), &f, &Unasked).unwrap();
+    let got = ended(&args(false, None, true), &f, &Unasked, None).unwrap();
     assert_eq!(got["ending"], json!("unread"), "{got}");
     assert_eq!(
         got["brief"]["filing"]["lost"],

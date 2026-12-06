@@ -1,0 +1,129 @@
+//! The marks an error event carries apart from its words for a refusal of the account's balance or
+//! quota (realm @nick/craft, node #639).
+
+use super::*;
+
+/// `opencode run --format json` 2.4.3's error events against a stand-in provider answering 402
+/// `insufficient_balance_error`, 429 `insufficient_quota` and 500, one per run, as it printed them.
+const PRINTED: &str = include_str!("fixtures/provider-errors-2.4.3.jsonl");
+
+/// The same against a stand-in answering a 429 in the words of a free tier's per-minute quota,
+/// "You exceeded your current quota … Please retry in 27.6s.", with no balance code — its native
+/// body, then wrapped in a list as an OpenAI-compatible endpoint does. opencode 2.4.3 types both
+/// `provider.quota`: its own words name no balance.
+const PER_MINUTE: &str = include_str!("fixtures/provider-quota-429-2.4.3.jsonl");
+
+/// The error OpenCode 2.2.7 kept in its session store for a task of a craft run on a `deepseek`
+/// model refused for its balance (`~/.local/share/opencode/opencode.db`, run `1795546808-1491547`),
+/// as an event.
+const STORED: &str = r#"{"type":"error","error":{"type":"provider.quota","message":"Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3)","status":402,"response":{"body":"{\"error\":{\"message\":\"Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3)\",\"type\":\"insufficient_balance_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"}}}"#;
+
+#[test]
+fn a_402_a_quota_type_and_a_balance_code_are_said_after_the_words() {
+    assert_eq!(
+        read(PRINTED).errors,
+        [
+            format!("Insufficient Balance ({STATUS_402}; {QUOTA}; insufficient_balance_error)"),
+            format!(
+                "You exceeded your current quota, please check your plan and billing details. ({STATUS_429}; {QUOTA}; insufficient_quota)"
+            ),
+            "upstream exploded".to_owned(),
+        ]
+    );
+    assert_eq!(
+        read(STORED).errors,
+        [format!(
+            "Insufficient Balance (request_id: a18fed57-174d-4a39-9e4e-32b69cf6e4e3) ({STATUS_402}; {QUOTA}; insufficient_balance_error)"
+        )]
+    );
+}
+
+#[test]
+fn a_per_minute_quota_s_429_carries_no_balance_code() {
+    let errors = read(PER_MINUTE).errors;
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    for e in &errors {
+        assert!(e.ends_with(&format!(" ({STATUS_429}; {QUOTA})")), "{e}");
+        assert!(e.contains("Please retry in 27.6s."), "{e}");
+        assert!(!e.contains("insufficient"), "{e}");
+    }
+}
+
+#[test]
+fn a_1x_402_and_balance_code_are_marked_from_its_data_and_a_bare_quota_type_is_not_said_twice() {
+    let out = concat!(
+        r#"{"type":"error","error":{"name":"APIError","data":{"message":"Payment required","statusCode":402}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"name":"APIError","data":{"message":"quota","statusCode":429,"responseBody":"{\"error\":{\"code\":\"insufficient_quota\",\"type\":\"insufficient_quota\"}}"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"type":"provider.quota"}}"#,
+        "\n",
+        r#"{"type":"error","error":{"type":"provider.auth","message":"unauthorized","status":401,"response":{"body":"not json"}}}"#,
+    );
+    assert_eq!(
+        read(out).errors,
+        [
+            format!("Payment required ({STATUS_402})"),
+            format!("quota ({STATUS_429}; insufficient_quota)"),
+            QUOTA.to_owned(),
+            "unauthorized".to_owned(),
+        ]
+    );
+}
+
+/// opencode 2.4.3's events for the account caps its classifier names (observed against a stand-in;
+/// realm @nick/craft, node #639): the caps that reset are marked by their type alone, never by a
+/// balance code — `GoUsageLimitError` among them —; the caps no wait cures by their code.
+const CAPS: &str = include_str!("fixtures/account-caps-2.4.3.jsonl");
+
+#[test]
+fn a_usage_cap_is_marked_by_its_type_and_a_balance_cap_by_its_code() {
+    let errors = read(CAPS).errors;
+    let marks: Vec<&str> = errors
+        .iter()
+        .map(|e| {
+            e.rsplit_once(" (")
+                .map_or("", |(_, m)| m.trim_end_matches(')'))
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            "status 429; provider.free-limit",
+            "status 429; provider.budget-limit",
+            "status 429; provider.model-budget-limit",
+            "status 429; provider.go-limit",
+            "status 429; provider.quota; creditlimitexceeded",
+            "provider.quota; billing_error",
+            "status 429; provider.quota; usage_not_included",
+            "status 429; provider.quota",
+            "status 429; provider.quota",
+            "status 429; provider.quota",
+        ]
+    );
+    for code in [
+        "freeusagelimiterror",
+        "budgetlimiterror",
+        "gousagelimiterror",
+    ] {
+        assert!(!BALANCE_CODES.contains(&code), "{code}");
+    }
+}
+
+/// A balance code is read from a body wrapped in a list, from its first item, and from a body whose
+/// error is at its top (realm @nick/craft, node #639).
+#[test]
+fn a_balance_code_is_read_from_a_listed_body_and_from_one_at_its_top() {
+    let out = concat!(
+        r#"{"type":"error","error":{"type":"provider.quota","message":"m","status":429,"response":{"body":"[{\"error\":{\"type\":\"insufficient_quota\"}},{\"error\":{\"type\":\"usage_not_included\"}}]"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"type":"provider.quota","message":"m","status":429,"response":{"body":"{\"type\":\"usage_not_included\",\"message\":\"m\"}"}}}"#,
+    );
+    assert_eq!(
+        read(out).errors,
+        [
+            format!("m ({STATUS_429}; {QUOTA}; insufficient_quota)"),
+            format!("m ({STATUS_429}; {QUOTA}; usage_not_included)"),
+        ]
+    );
+}

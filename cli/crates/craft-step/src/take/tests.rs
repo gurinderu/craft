@@ -253,3 +253,16 @@ fn the_hosts_limit_holds_a_counted_file_found_there_again_uncounted() {
         (TaskState::Pending, 1, Some(true))
     );
 }
+
+#[test]
+fn an_answer_file_that_cannot_be_opened_is_said_unreadable_not_missing() {
+    let d = tempfile::tempdir().unwrap();
+    // The answers' directory is a plain file: opening an answer in it fails, and not as missing.
+    std::fs::write(answers_dir(d.path()), "").unwrap();
+    let mut tasks = [task()];
+    let mut aside = Aside::default();
+    take_pending(d.path(), &mut tasks, None, Hold::Nothing, &mut aside).unwrap();
+    let error = tasks[0].error.as_deref().unwrap();
+    assert!(error.contains("cannot be read"), "{error}");
+    assert_ne!(error, crate::handoff::NO_ANSWER);
+}

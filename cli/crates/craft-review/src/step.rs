@@ -348,6 +348,10 @@ pub struct Said<'a> {
     /// What each task that gave no answer last wrote, as `<task id>=<line>` (`--died`): a round
     /// that dies whole names what its agents said, not a guess ([`crate::stop`]).
     pub died: &'a [String],
+    /// The error each task that gave no answer met as its host reported it, as `<task id>=<line>`
+    /// (`--host-error`): its failure names it rather than only the missing answer (realm
+    /// @nick/craft, node #639).
+    pub host_errors: &'a [String],
 }
 
 /// [`submit`] with what the host `said`. A stopped run is resumed by a submit without a limit —
@@ -393,6 +397,7 @@ pub fn submit_with(
     stop::hear(&mut run, said.died);
     let hold = Hold::of(said.limit.is_some(), said.resume);
     run.watch.live |= take::take_pending(dir, &mut run.tasks, given, hold, &mut aside)?;
+    take::name_host_errors(&mut run.tasks, said.host_errors);
     move_on(dir, &mut run, said)?;
     let next = save_and_next(dir, &mut run, said, aside)?;
     noted::forget(dir);

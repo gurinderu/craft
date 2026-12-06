@@ -57,6 +57,33 @@ more tasks of one model refused for everything in a round stop it, while tasks o
 so fewer per model fail as tasks; two of one model refused for everything stop it only if the holds they waited reach
 ten minutes (long provider hints), and else fail as tasks. An account's usage limit still stops the run at once.
 
+A refusal for the account's balance or quota stops the run at once too, INCOMPLETE as on the usage limit, naming the
+cause as `the provider refused for its account's balance or quota: <the host's line>`, to continue once the account is
+paid; no other task is started. Only a sign that names the balance stops it: a 402, an `insufficient_quota` or
+`insufficient_balance_error` code, the words "Insufficient Balance", Codex's own `ERROR: Quota exceeded.` line, or one of
+the account caps OpenCode names that no wait cures — the codes `CreditLimitExceeded`, `billing_error` and
+`usage_not_included`, or the words "package has expired" or "plan does not yet include". The usage limits of OpenCode's
+own service reset instead — its free usage limit, a workspace's budget, a model's spend limit ("You've reached the spend
+limit for this model") and OpenCode Go's usage limit — so they stop the run as the account's usage limit does, named so,
+to continue once the limit resets. The words "exceeded your current quota" or "check your plan and billing details"
+alone, a budget "exceeded" on a 429, and OpenCode's `provider.quota` type alone stop nothing: a free tier's per-minute
+quota says them on a 429 that asks for a wait, so such a 429 is paced as a refusal for the request rate, and stops the
+run only as the pace's bound does. The sign is read only from what the host itself reported, never from the agent's text or a tool's
+output: OpenCode's error events (their words, their status, their type and a balance code in the provider's body);
+Codex's own error lines on stderr in the shapes it gives a provider's refusal (`ERROR: unexpected status …`,
+`ERROR: exceeded retry limit, last status: …`, `ERROR: rate limit exceeded: …`, `ERROR: Quota exceeded. …`,
+`ERROR: We’re currently experiencing high demand…`); pi's failed
+final message — or, on a failed exit with no event, what it printed — and its stderr; and a delegated task's runtime
+error, which the OpenCode plugin words with the provider's status and its body's codes beside the error's type
+(`the child session failed (provider.quota; status 402; insufficient_quota): …`). A plugin older than the binary words
+neither: a delegated 402 or `insufficient_quota` whose words name no balance is then paced, not stopped, until the
+plugin is updated. Any other error the host reported for a task that gave no answer is named in that task's failure and
+the report (`no answer came back; its host reported: <line>`), rather than only that no answer came back; such a task
+is retried as before, its retry's prompt saying only that its host reported an error, never the error's words, which may
+quote the provider or the reviewed repository. That line is OpenCode's last error event, pi's failed final message,
+Codex's last line on stderr when it is one of Codex's own error lines above (any other `ERROR:` line may be a command's
+output, and names nothing), or a delegated task's runtime error.
+
 ### Claude Code
 
 ```
@@ -70,7 +97,7 @@ OpenCode 2.x:
 
 <!-- x-release-please-start-version -->
 ```bash
-opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.62.0
+opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.63.0
 ```
 <!-- x-release-please-end -->
 
@@ -81,7 +108,7 @@ model strategy and what differs from Claude Code: [integrations/opencode/README.
 
 <!-- x-release-please-start-version -->
 ```
-codex plugin marketplace add gurinderu/craft --ref v0.62.0
+codex plugin marketplace add gurinderu/craft --ref v0.63.0
 codex plugin add craft@craft
 ```
 <!-- x-release-please-end -->
@@ -93,7 +120,7 @@ To move to a new release, remove the marketplace first — Codex refuses to add 
 <!-- x-release-please-start-version -->
 ```
 codex plugin marketplace remove craft
-codex plugin marketplace add gurinderu/craft --ref v0.62.0
+codex plugin marketplace add gurinderu/craft --ref v0.63.0
 codex plugin add craft@craft
 ```
 <!-- x-release-please-end -->
@@ -105,7 +132,7 @@ Why the tag is pinned, and the sandbox fix for Ubuntu 24.04:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.62.0
+pi install git:github.com/gurinderu/craft@v0.63.0
 ```
 <!-- x-release-please-end -->
 

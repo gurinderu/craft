@@ -66,7 +66,7 @@ async function prompted(client: V1Client, id: string, req: ChildRequest): Promis
   if (failed) throw new Error(failed)
   responseIdentity(res, req.onIdentity)
   const turn = turnError(res)
-  if (turn) throw new ChildSessionFailed(turn.type, turn.message)
+  if (turn) throw new ChildSessionFailed(turn.type, turn.message, turn)
   return extractText(res)
 }
 

@@ -1,6 +1,7 @@
 //! Triage's lifecycle around the shared loop (realm @nick/craft, node #616).
 use std::path::Path;
 
+use craft_step::claude::lock::Held;
 use serde_json::Value;
 
 use crate::run::drive::{Driver, Running};
@@ -37,13 +38,13 @@ impl Lifecycle for Triage {
     fn recovered<P: Protocol>(
         d: &Driver<'_, P>,
         run: &Path,
-        error: &str,
+        (error, held): (&str, Option<Held>),
         r: &mut Running,
     ) -> Ending {
         stepped::recovered(
             d,
             run,
-            error,
+            (error, held),
             &stepped::Recovery {
                 refiles: stepped::unfiled,
                 // A finished triage has its plan: nothing is left for a resume to hand out.

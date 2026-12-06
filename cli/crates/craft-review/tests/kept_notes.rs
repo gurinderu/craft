@@ -169,3 +169,39 @@ fn a_fresh_start_over_notes_a_host_set_aside_is_refused() {
     );
     assert!(!state::state_path(&run).exists());
 }
+
+/// Notes a step took of those set aside that cannot be read, nor given their set-aside name back,
+/// fail the review's submit before it saves or forgets anything: the state stands as it was, the
+/// file stays taken, and the next submit reads it — never deleted unread.
+#[test]
+fn a_submit_over_set_aside_notes_that_cannot_be_read_nor_renamed_back_saves_nothing() {
+    let repo = fixture(true);
+    let out = tempfile::tempdir().unwrap();
+    let (run, s) = small_run(repo.path(), out.path());
+    answers_landed(&s);
+    noted::keep(&run, &[NOTE.to_owned()]).unwrap();
+    let taken = run.join("host-degraded.taken-0-0-0.json");
+    std::fs::write(&taken, "{not json").unwrap();
+    // A directory that is not empty at its set-aside name: no file can be renamed over it.
+    let back = run.join("host-degraded.aside-0-0-0.json");
+    std::fs::create_dir_all(back.join("held")).unwrap();
+    let state = std::fs::read(state::state_path(&run)).unwrap();
+    let resume = Said {
+        resume: true,
+        ..Said::default()
+    };
+    let failed = step::submit_with(&run, None, &resume);
+    assert!(failed.is_err(), "{failed:?}");
+    assert_eq!(
+        std::fs::read(state::state_path(&run)).unwrap(),
+        state,
+        "nothing saved"
+    );
+    assert!(taken.exists(), "still taken");
+    assert!(noted::file(&run).exists(), "the kept notes not forgotten");
+    std::fs::remove_dir_all(&back).unwrap();
+    std::fs::write(&taken, "[\"read at last\"]").unwrap();
+    let s = step::submit_with(&run, None, &resume).unwrap();
+    assert_eq!(s["degraded"], json!([NOTE, "read at last"]), "{s}");
+    assert_eq!(noted::left(&run), None, "taken and forgotten");
+}

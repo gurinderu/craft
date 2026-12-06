@@ -65,11 +65,16 @@ impl<L: Lifecycle> Protocol for Held<L> {
     fn start(&self, cancel: &Cancel) -> Result<Value> {
         self.inner.start(cancel)
     }
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());
-        Err(busy(run))
+        Err(busy(run).into())
     }
-    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+    fn recover(
+        &self,
+        _: &Path,
+        _: &Seen<'_>,
+        _: Option<craft_step::claude::lock::Held>,
+    ) -> Result<Value> {
         self.recovered.set(true);
         bail!("a run another process holds is not recovered")
     }
@@ -209,14 +214,19 @@ impl Protocol for Locked<'_> {
         clippy::panic_in_result_fn,
         reason = "a step another holds the run from fails the test where it is asked"
     )]
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         *self.before.borrow_mut() = files(run);
         let w = store_of(self.store);
         submitting(run, said.resume, (Kind::Triage, &w), || -> Result<Value> {
             panic!("a submit another holds the run from never runs")
         })
     }
-    fn recover(&self, _: &Path, _: &Seen<'_>) -> Result<Value> {
+    fn recover(
+        &self,
+        _: &Path,
+        _: &Seen<'_>,
+        _: Option<craft_step::claude::lock::Held>,
+    ) -> Result<Value> {
         self.recovered.set(true);
         bail!("a run another process holds is not recovered")
     }
@@ -308,6 +318,7 @@ fn a_busy_round_s_notes_reach_the_state_of_the_resume_that_takes_its_answers() {
             limit: None,
             resume: true,
             abandoned: Vec::new(),
+            host_errors: Vec::new(),
             observed: None,
         })
     })

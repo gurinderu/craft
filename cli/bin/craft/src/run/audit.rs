@@ -14,11 +14,12 @@ use std::process::ExitCode;
 use anyhow::Result;
 use craft_audit::step::StartOptions;
 use craft_review::cancel::Cancel;
+use craft_step::claude::lock::Held;
 use serde_json::Value;
 
 use super::drive::Driver;
 use super::events::{Event, Sink};
-use super::protocol::{Protocol, Said, Seen};
+use super::protocol::{Protocol, Said, Seen, Stepped};
 use super::round::RoundCtx;
 use super::{EventFormat, HostArgs};
 
@@ -85,7 +86,7 @@ impl Protocol for InProcess {
         })
     }
 
-    fn submit(&self, run: &Path, said: &Said) -> Result<Value> {
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         let refile = (
             crate::unfinished::Kind::Audit,
             &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
@@ -98,19 +99,21 @@ impl Protocol for InProcess {
                 limit: said.limit.clone(),
                 resume: said.resume,
                 abandoned: said.abandoned.clone(),
+                host_errors: said.host_errors.clone(),
                 observed: None,
                 craft_root: Some(self.craft_root.clone()),
             })
         })
     }
 
-    fn recover(&self, run: &Path, seen: &Seen<'_>) -> Result<Value> {
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
         crate::recover::audit_ending(
             &crate::recover::AuditRecoverArgs {
                 lost: seen.told(run),
                 craft_root: Some(self.craft_root.clone()),
             },
             &crate::filing_worker::BoundedWriter,
+            held,
         )
     }
 

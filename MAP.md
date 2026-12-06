@@ -392,6 +392,8 @@ format, atomic publication and process-identity-aware reader; `cli/bin/craft/src
 and `run/monitor/` feed it from the shared native driver before lossy event output.
 `integrations/opencode/plugin/child-identity.ts` reads host identity evidence and
 `integrations/shared/craft-run-delegation.mjs` carries it in delegated replies.
+`integrations/opencode/plugin/child-failure.ts` words a failed child's error with the
+provider's status and its body's codes, which the binary reads a refusal by.
 `cli/bin/craft/tests/monitor_tree.rs` exercises the CLI reader; dashboard tests sit
 beside its state model. Ordinary tables share comfy-table through
 `cli/bin/craft/src/runs/render.rs`, with focused tests in `runs/render/tests.rs`.
@@ -402,7 +404,7 @@ in a live session (craft 0.41.0, a Rust diff, finished with Approve); the full-l
 now is not yet observed live. `bin/craft` (the command: `craft review start | submit | status | note`, the step
 protocol, with `--paged` writing a step to the run directory and printing it a page at a time, `craft review page` the next (`src/paged.rs`, read by `integrations/shared/cli-review-paged.mjs`); `craft triage run --backend codex|pi|opencode`, which drives triage to a plan through the shared host loop (`src/run/`, its triage adapter in `src/run/triage.rs` and `triage/`), calling the same in-process start and submit as the step commands; `craft audit run --backend codex|pi|opencode`, which drives the audit of a whole project to its verdict the same way (its adapter in `src/run/audit.rs` and `audit/`; what it shares with the triage's — a stop ends the loop, a lost step's recovery read for an answer that ends in files — in `src/run/stepped.rs`; a lost step of every kind, a resume included, recovered by `craft <kind> recover`'s own code in this process (`Protocol::recover`), its ending read for the loop in `src/run/recovered.rs`; a step another process's lock kept from running (`Busy` in `src/run/lock.rs`) answered as held, never recovered; each kind's lifecycle the `Lifecycle` trait of `src/run/protocol.rs`, the run's lock its saving steps hold, and the refusal of a plain submit on a run a recovery marked stopped, in `src/run/lock.rs`; the stop such a refusal files again, once, in case the recovery's own filing did not land — under the same hold of the run's lock and for the cause the recovery's mark names, a review's failed record sent again as a retry under its stop's identity — the segment's own, kept from its opening, and how far it went —, so one that landed is said filed already however late, through `craft-review`'s `src/filing/again.rs` —, in `src/run/refiled.rs`; the command a driven run is resumed by, which its answer, report and state name, and the plugin root a resume runs its tasks in, in `src/run/rerun.rs`); `craft review run --backend codex|pi|opencode`, which drives the review protocol itself to the verdict, each task its own
 `codex exec`, `pi -p` or `opencode run` process — or, with `--delegate`, handed back to the OpenCode plugin that runs it as a child session —, its progress as lines or `--events json`; `craft review probe`, one agent end to end; `filing_worker.rs` isolates a run-store write in a time-bounded child of the same binary; and `craft runs ls | show | stats | check | retro | hooks | round-pairs`, the run store read by streaming its files, a table or NDJSON — `retro` carries every section the retired JavaScript report printed (per workflow the refute basis, thinned panels, pool, cost by token part and surface gate; savings, harm cap, uncovered files, agents not registered; memory, contradictions, sorting, develop, depth; NOISE; the runs that did not finish), `hooks` reads `~/.craft/hooks.jsonl`, `round-pairs` the re-review pairs, all held to `content/parity/retro-cases.json` by `tests/retro_parity.rs`), `crates/craft-agent` (one agent run through a
-backend — the `claude`, `codex`, `pi` or `opencode` CLI — and many under a concurrency cap, paced per model against a provider's request-rate refusals, `src/pace.rs`; the host drivers read those refusals in `bin/craft/src/run/rate.rs` and keep the pace a run reached in `run/paced.rs`), `crates/craft-review` (the steps — each changed file to one profile (Rust, Nix, SQL, or the general lenses for source in
+backend — the `claude`, `codex`, `pi` or `opencode` CLI — and many under a concurrency cap, paced per model against a provider's request-rate refusals, `src/pace.rs`; the host drivers read those refusals in `bin/craft/src/run/rate.rs`, a refusal for the account's balance or quota and any other error a host reported in `run/provider.rs`, and keep the pace a run reached in `run/paced.rs`), `crates/craft-review` (the steps — each changed file to one profile (Rust, Nix, SQL, or the general lenses for source in
 any other language, `content/profiles/`; a Rust or general file whose changed lines hold a query string also gets the
 `sql-queries` lens, `src/embedded_sql.rs`; a Markdown file whose change touches a step — a shell block's or a
 numbered step's command against an external system, added, changed or removed — goes to the runbook profile, read from the working tree,
@@ -510,7 +512,7 @@ file unfinished records for all three kinds through Rust; `integrations/shared/c
 command adapter for their sandboxed drivers. `bin/craft/src/recover.rs` and `recover/` (`craft <kind> recover`) decide
 how a run ended whose step such a driver lost — its status read in-process, a record filed again or filed INCOMPLETE for
 the cause the binary chooses from the driver's flags (`unfinished/cause.rs`), an unreadable status answered unknown —
-and print that ending (the native drivers' `run/recovered.rs` acts on the same ending in-process), which `integrations/shared/cli-step-recover.mjs` reads (a step another process held the run from is no lost step: its busy line, `content/parity/busy-refusal.json`, is read by `cli-step-busy.mjs` and never recovered), the two held together by
+and print that ending (the native drivers' `run/recovered.rs` acts on the same ending in-process, under the hold of the run's lock their failed step took, `run/one_lock_drive_tests.rs`), which `integrations/shared/cli-step-recover.mjs` reads (a step another process held the run from is no lost step: its busy line, `content/parity/busy-refusal.json`, is read by `cli-step-busy.mjs` and never recovered), the two held together by
 `content/parity/recover-endings.json` (written by `bin/craft/src/recover/tests/parity.rs`); `bin/craft/tests/recover.rs` runs it
 through the binary. `bin/craft/tests/start_fold.rs` exercises a stopped review's record
 folding into its resumed final record through the actual binary and store.
@@ -666,6 +668,6 @@ The pi package installs at the release tag:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.62.0
+pi install git:github.com/gurinderu/craft@v0.63.0
 ```
 <!-- x-release-please-end -->

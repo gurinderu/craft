@@ -10,6 +10,9 @@ use crate::kind::Kind;
 use crate::task::{Counted, MAX_RETRIES, Task, TaskState};
 use crate::validate;
 
+/// Why there is no answer to read when the answers handed in (`--answers`) leave the task out.
+pub const NOT_SUBMITTED: &str = "no answer was submitted";
+
 /// Takes the answer of one pending task, from `given` or the file its agent wrote; one refused is
 /// asked for again until its retries are spent — unless `hold` keeps it waiting uncounted: every
 /// one on the host's limit, a missing one on a resume (handed out again as first written). The
@@ -30,10 +33,7 @@ pub fn take_answer<K: Kind>(
 ) -> Result<bool, HandoffError> {
     let (submitted, print) = if let Some(g) = given {
         let answer = g.get(&task.id).cloned();
-        (
-            answer.ok_or_else(|| "no answer was submitted".to_owned()),
-            None,
-        )
+        (answer.ok_or_else(|| NOT_SUBMITTED.to_owned()), None)
     } else {
         let written = handoff::read_answer(dir, task);
         (written.answer, written.print)
