@@ -127,6 +127,9 @@ fn a_delegated_account_cap_takes_the_same_stop() {
     assert!(matches!(took(|| delegated(spend)), Took::UsageLimit(_)));
     let free = "the child session failed (provider.free-limit; status 429; FreeUsageLimitError): Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.";
     assert!(matches!(took(|| delegated(free)), Took::UsageLimit(_)));
+    // A 1.x child's error is typed by its name: the spend limit is read by its code alone.
+    let spend_1x = "the child session failed (APIError; status 429; BudgetLimitError): You've reached the spend limit for this model. Switch models to keep going.";
+    assert!(matches!(took(|| delegated(spend_1x)), Took::UsageLimit(_)));
     let credit = "the child session failed (provider.quota; status 429; CreditLimitExceeded): Credit limit exceeded";
     assert!(matches!(took(|| delegated(credit)), Took::Balance(_)));
 }
