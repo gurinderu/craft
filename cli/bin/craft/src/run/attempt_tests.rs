@@ -222,4 +222,18 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
     );
     let a = of(attempt(&task(), (&pi, None), &Said::from(spent), &blocked));
     assert_eq!(a.cost_usd, Some(0.5));
+    // A failed exit or an error event — every opencode rate refusal's form — keeps its spend too.
+    let quit = Err(AgentError::Quit {
+        code: Some(0),
+        stderr: String::new(),
+        stdout: "Rate limit exceeded".into(),
+        errors: vec!["Rate limit exceeded".into()],
+        spent: Box::new(spent),
+    });
+    let limit = Outcome::Limit("x".into());
+    let a = of(attempt(&task(), (&pi, None), &Said::of(&quit), &limit));
+    assert_eq!(
+        (a.tokens.map(|t| t.total), a.cost_usd, a.got.as_str()),
+        (Some(10), Some(0.5), "limit")
+    );
 }
