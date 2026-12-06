@@ -48,11 +48,7 @@ pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) 
     if !discovering && run.extra.sought.is_empty() {
         return;
     }
-    let session = opts
-        .session
-        .clone()
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| cwd.to_path_buf());
+    let session = session_of(cwd, opts);
     let declared = extra::declared(&session, cwd);
     extra::seek(&mut run.extra, declared.as_deref());
     if !discovering {
@@ -69,6 +65,15 @@ pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) 
     if let Some(a) = allowed.as_ref().filter(|a| a.widened) {
         extra::cut(&mut run.extra, a);
     }
+}
+
+/// The session's project directory a review of `cwd` discovers its reviewers in: the one `opts`
+/// names, else the process's own, else `cwd`.
+pub(super) fn session_of(cwd: &Path, opts: &StartOptions) -> std::path::PathBuf {
+    opts.session
+        .clone()
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| cwd.to_path_buf())
 }
 
 /// The consumers list of the change (realm @nick/craft, node #529), the code graph indexed and

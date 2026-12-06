@@ -31,6 +31,7 @@ fn stamp() -> AllowedFrom {
     AllowedFrom {
         craft: "0.64.0".into(),
         roster: vec!["rust:tests".into(), "rust:errors".into()],
+        reviewers: Some(vec!["extra:auditor".into()]),
     }
 }
 
@@ -189,4 +190,30 @@ fn a_stamp_describes_its_list_in_any_order() {
         t.insert("allowed".into(), list_of(&["rust:errors", "rust:tests"]));
     });
     assert_eq!(from(&path).unwrap(), Some(stamp()));
+}
+
+#[test]
+fn a_stamp_written_before_the_reviewers_were_kept_reads_with_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("review.toml");
+    // As the craft before this one wrote it: no `reviewers`.
+    std::fs::write(
+        &path,
+        "version = 1\n[allowed]\nlenses = [\"rust:tests\"]\n[allowed_from]\ncraft = \"0.64.0\"\nroster = [\"rust:tests\"]\nlist = [\"rust:tests\"]\n",
+    )
+    .unwrap();
+    let got = from(&path).unwrap().unwrap();
+    assert_eq!(got.reviewers, None);
+    assert_eq!(got.roster, ["rust:tests"]);
+    // Written with none, the record holds none, not an empty list: the two say different things.
+    let mut none = stamp();
+    none.reviewers = None;
+    crate::project::save(
+        &path,
+        &profile(Allowing::Set(vec!["rust:tests".into()], none)),
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("reviewers"), "{text}");
+    assert_eq!(from(&path).unwrap().unwrap().reviewers, None);
 }

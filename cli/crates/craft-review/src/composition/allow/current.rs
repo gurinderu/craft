@@ -3,7 +3,8 @@
 //! lens of the roster and the floors, `[lenses]` states aside (a list leaves them to apply, so a
 //! listed lens turned off runs as it ran without a list when the run asks for it itself), the
 //! contract lens of a profile with units, and the reviewers discovery picks. And the lenses craft
-//! added since a list was written, which it cuts unless named.
+//! added since a list was written, and the reviewers the repository added (node #916), which it
+//! cuts unless named.
 
 use std::path::Path;
 
@@ -56,8 +57,14 @@ pub fn current(files: &[String], profiles: &[Profile], reviewers: &[String]) -> 
     taken(files, profiles)
         .into_iter()
         .flat_map(names_of)
-        .chain(reviewers.iter().map(|a| format!("{EXTRA}:{a}")))
+        .chain(reviewer_entries(reviewers))
         .collect()
+}
+
+/// The repository's own reviewers `agents` as a list names them, each `extra:<agent>`.
+#[must_use]
+pub fn reviewer_entries(agents: &[String]) -> Vec<String> {
+    agents.iter().map(|a| format!("{EXTRA}:{a}")).collect()
 }
 
 /// The composition of the repository at `top` today ([`current`]): its tracked files, and the
@@ -76,8 +83,9 @@ pub fn of_repo(top: &Path, profiles: &[Profile]) -> Result<Vec<String>, crate::g
     Ok(current(&files, profiles, &reviewers))
 }
 
-/// Of `names`, those neither `roster` — what craft offered when the list was written — nor
-/// `listed` holds: the lenses craft added since, which the list cuts.
+/// Of `names`, those neither `roster` — what craft offered when the list was written, or the
+/// reviewers the repository had then — nor `listed` holds: what was added since, which the list
+/// cuts.
 #[must_use]
 pub fn new_since(names: &[String], roster: &[String], listed: &[String]) -> Vec<String> {
     names

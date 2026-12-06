@@ -4,7 +4,6 @@
 //! (joined with spaces) — never a full YAML document.
 
 use craft_store::js::JsStr;
-use std::path::Path;
 
 /// One agent definition as discovery reads it; a field it lacks is empty, a name it lacks its file's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,27 +12,6 @@ pub struct Definition {
     pub description: String,
     pub tools: String,
     pub disallowed: String,
-}
-
-/// The definitions of the `*.md` files directly in `dir`, by file name; none when it is unreadable.
-pub(super) fn read_definitions(dir: &Path) -> Vec<Definition> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<_> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "md"))
-        .collect();
-    files.sort();
-    files
-        .iter()
-        .filter_map(|p| {
-            let text = std::fs::read_to_string(p).ok()?;
-            let stem = p.file_stem()?.to_string_lossy();
-            Some(parse_definition(&text, &stem))
-        })
-        .collect()
 }
 
 /// The definition in `text`, named `stem` when its frontmatter names none.

@@ -237,8 +237,12 @@ than the release that brought the list ignores it and chooses the lenses as with
   only. A file of a language the repository did not hold when the list was written gets no lens:
   its part is named unread, at Warning — run this again.
 - `writtenFrom`, `newSince` (with a list held) — the craft that wrote the list, and the lenses of
-  `current` craft added since, which neither the list nor the roster it was written from names: the
-  list cuts them, and a review under it names them in its notes. `null` when the profile does not
+  `current` craft added since, which neither the list nor the roster it was written from names,
+  then the repository's own reviewers (`extra:<agent>`) discovery picks today that neither the list
+  nor the reviewers recorded with it name — each it does not name, when the list was written by a
+  craft that recorded no reviewers: the list cuts them, and a review under it names them in its
+  notes. `newSinceUnread` names the agent files under `.claude/agents` that could not be read: a
+  reviewer among them is neither offered nor named. `null` when the profile does not
   say what the list was written from (written by hand, or by a craft before this one), or what it
   says was written with another list — an older craft writes or removes the list and keeps the
   record as it was, so it then describes a list no longer held: a review
@@ -311,7 +315,8 @@ so a write about something else never widens a review; `--allow` replaces it who
 every lens to keep), `--allow-current` replaces it with `current` as the binary reads it at the
 write (refused when no tracked file is taken by a profile: that list would allow nothing),
 `--no-allow` removes it. Every list is written with `[allowed_from]`, this craft, the roster it
-was written from and the list itself (`allowedFrom` in the answer). A name of no lens, or one named twice, is refused
+was written from, the reviewers discovery picks then and the list itself (`allowedFrom` in the
+answer). A name of no lens, or one named twice, is refused
 and nothing is written. A fresh confirmation is a resolved
 candidate's `ci` as printed, or the same JSON with the command line you quoted from the recipe
 and the recipe files in `sources`; its files are hashed at the write. An entry already held is
