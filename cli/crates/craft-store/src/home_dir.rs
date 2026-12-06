@@ -141,6 +141,12 @@ mod tests {
             !home.join(".craft").exists(),
             "the home's is not made for it"
         );
+        let dotted = top.path().join("project/x/../.craft/more");
+        under_umask_002(|| create_in(&home, &dotted)).unwrap();
+        assert!(
+            !home.join(".craft").exists(),
+            "nor for one elsewhere spelled through `..`"
+        );
         let inner = home.join(".craft/runs/x/.craft/y");
         under_umask_002(|| create_in(&home, &inner)).unwrap();
         assert_eq!(mode(&home.join(".craft")), 0o700, "the home's own");

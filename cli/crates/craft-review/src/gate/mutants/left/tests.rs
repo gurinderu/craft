@@ -244,6 +244,10 @@ fn a_worker_whose_way_to_the_copies_others_may_write_makes_no_copy() {
         message.contains(&format!("chmod o-w {}", dir.path().display())),
         "{message}"
     );
+    assert!(
+        !message.contains("copies of a checkout"),
+        "none to name: {message}"
+    );
     assert!(copy.is_none());
     assert_eq!(left(dir.path()), 0);
 }
