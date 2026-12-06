@@ -66,9 +66,14 @@ mod tests {
         std::fs::metadata(p).unwrap().permissions().mode() & 0o777
     }
 
-    /// Runs `f` under umask 002, as Ubuntu gives its users.
+    /// Runs `f` under umask 002, as Ubuntu gives its users: one at a time, the umask being the
+    /// process's, which a test restoring it would otherwise change under another.
     fn under_umask_002<T>(f: impl FnOnce() -> T) -> T {
         use nix::sys::stat::{Mode, umask};
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _held = ONE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let was = umask(Mode::from_bits_truncate(0o002));
         let out = f();
         umask(was);
