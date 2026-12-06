@@ -5,7 +5,7 @@
 //! under it goes through [`create_dir_all`]; a `~/.craft` that already stands is left as it is.
 
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The name of craft's own directory in the user's home.
 const CRAFT: &str = ".craft";
@@ -36,8 +36,8 @@ fn craft_first_in(home: Option<&Path>, path: &Path) -> std::io::Result<()> {
     let Some(home) = home else {
         return Ok(());
     };
-    let craft = home.join(CRAFT);
-    if !path.starts_with(&craft) {
+    let craft = resolved(home).join(CRAFT);
+    if !resolved(path).starts_with(&craft) {
         return Ok(());
     }
     std::fs::create_dir_all(home)?;
@@ -46,6 +46,20 @@ fn craft_first_in(home: Option<&Path>, path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
         made => made,
     }
+}
+
+/// `path` with its longest part that stands resolved (links followed, `..` taken), the rest as
+/// written: one directory under any spelling — through a link to the home, or past one — compares
+/// as one.
+fn resolved(path: &Path) -> PathBuf {
+    for above in path.ancestors() {
+        if let Ok(real) = std::fs::canonicalize(above) {
+            // `above` is an ancestor of `path`, so the prefix always strips.
+            let rest = path.strip_prefix(above).unwrap_or(Path::new(""));
+            return real.join(rest);
+        }
+    }
+    path.to_owned()
 }
 
 #[cfg(unix)]
@@ -120,6 +134,33 @@ mod tests {
             0o775,
             "one inside it"
         );
+    }
+
+    #[test]
+    fn the_home_s_craft_directory_is_made_private_under_any_spelling_of_the_home() {
+        let top = tempfile::tempdir().unwrap();
+        let real = top.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = top.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        under_umask_002(|| create_in(&link, &real.join(".craft/runs"))).unwrap();
+        assert_eq!(
+            mode(&real.join(".craft")),
+            0o700,
+            "the home named through a link"
+        );
+        std::fs::remove_dir_all(real.join(".craft")).unwrap();
+        under_umask_002(|| create_in(&real, &link.join(".craft/runs"))).unwrap();
+        assert_eq!(
+            mode(&real.join(".craft")),
+            0o700,
+            "the path named through a link"
+        );
+        std::fs::remove_dir_all(real.join(".craft")).unwrap();
+        let dotted = real.join("sub/../.craft/runs");
+        std::fs::create_dir(real.join("sub")).unwrap();
+        under_umask_002(|| create_in(&real, &dotted)).unwrap();
+        assert_eq!(mode(&real.join(".craft")), 0o700, "a path through `..`");
     }
 
     #[test]
