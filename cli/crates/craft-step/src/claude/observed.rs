@@ -124,8 +124,9 @@ pub struct Taken {
 /// weaker than said; the next step takes it again.
 ///
 /// # Errors
-/// When a file that cannot be read cannot be given its set-aside name back: the step fails before
-/// any forget, and the next step reads it again.
+/// When a file that cannot be read cannot be given its set-aside name back: it stays taken, and
+/// the step fails here, before it keeps or forgets any observations, so the next step reads it
+/// again.
 pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Result<Taken, HandoffError> {
     let mut t = Taken::default();
     for f in crate::aside::taken(dir, STEM) {
@@ -145,17 +146,26 @@ pub fn taken(dir: &Path, mut kept: Vec<Observed>) -> Result<Taken, HandoffError>
 }
 
 /// `aside`, a round set aside — perhaps another session's of the same number —, laid beside
-/// `kept`: its tasks' runs only added, a task the run holds in that round keeping what the run
-/// holds.
+/// `kept`, each run keyed as [`merge`] keys it, by its task and the agent it was on: a run the
+/// round does not hold is added; one it holds with no outcome yet takes the set-aside run's
+/// outcome; one it holds with an outcome keeps it — an answer is never replaced by a set-aside
+/// timeout.
 fn add(mut kept: Vec<Observed>, aside: Observed) -> Vec<Observed> {
     let Some(round) = kept.iter_mut().find(|r| r.round == aside.round) else {
         kept.push(aside);
         return kept;
     };
-    let held: Vec<String> = round.tasks.iter().map(|e| e.id.clone()).collect();
-    round
-        .tasks
-        .extend(aside.tasks.into_iter().filter(|e| !held.contains(&e.id)));
+    for e in aside.tasks {
+        match round
+            .tasks
+            .iter_mut()
+            .find(|k| k.id == e.id && k.on == e.on)
+        {
+            Some(k) if k.got.is_none() => *k = e,
+            Some(_) => {}
+            None => round.tasks.push(e),
+        }
+    }
     kept
 }
 

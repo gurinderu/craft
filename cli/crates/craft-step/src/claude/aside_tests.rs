@@ -382,3 +382,149 @@ fn files_set_aside_are_read_in_the_order_they_were_written() {
         ["written first", "written second"]
     );
 }
+
+/// One session: a note step kept round 2 as `a` falling back with no outcome yet; the busy submit's
+/// whole round 2, the fallback's deadline included, was set aside; the resume's submit takes it as
+/// that submit would have — `a` abandoned at its deadline, the set-aside outcome filling the held
+/// run that had none.
+#[test]
+fn a_set_aside_outcome_fills_the_held_run_that_had_none_and_its_deadline_is_abandoned() {
+    let d = tempfile::tempdir().unwrap();
+    let begun = json!([
+        {"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "a", "on": "default", "agent": RUST},
+    ]);
+    note_now(d.path(), Some(&obs(2, begun)), &[], &[]).unwrap();
+    let whole = json!([
+        {"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "a", "on": "default", "agent": RUST, "got": "deadline"},
+    ]);
+    set_aside(d.path(), Some(&obs(2, whole)), &[]).unwrap();
+    let taken = submit_now(d.path(), None, true).unwrap();
+    assert_eq!(taken.abandoned, ["a"], "{taken:?}");
+    let round = &observed::kept(d.path())[0];
+    let fallback: Vec<_> = round
+        .tasks
+        .iter()
+        .filter(|e| e.on == observed::On::Default)
+        .collect();
+    assert_eq!(fallback.len(), 1, "one run on the default agent: {round:?}");
+    assert_eq!(fallback[0].got, Some(observed::Got::Deadline));
+}
+
+/// A set-aside run on another agent than the held one — the fallback the run did not hold yet — is
+/// added, and its notes said; a held run with an outcome keeps it over a set-aside deadline.
+#[test]
+fn a_set_aside_run_on_another_agent_is_added_and_a_held_answer_is_kept() {
+    let d = tempfile::tempdir().unwrap();
+    let held = json!([
+        {"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "b", "on": "named", "agent": RUST, "got": "answered"},
+    ]);
+    note_now(d.path(), Some(&obs(2, held)), &[], &[]).unwrap();
+    let aside = json!([
+        {"id": "a", "on": "default", "agent": RUST, "got": "answered"},
+        {"id": "b", "on": "named", "agent": RUST, "got": "deadline"},
+    ]);
+    set_aside(d.path(), Some(&obs(2, aside)), &[]).unwrap();
+    let taken = submit_now(d.path(), None, true).unwrap();
+    assert!(taken.abandoned.is_empty(), "b's answer stands: {taken:?}");
+    let round = &observed::kept(d.path())[0];
+    let got = |id: &str, on: observed::On| {
+        round
+            .tasks
+            .iter()
+            .find(|e| e.id == id && e.on == on)
+            .and_then(|e| e.got)
+    };
+    assert_eq!(
+        got("a", observed::On::Default),
+        Some(observed::Got::Answered),
+        "{round:?}"
+    );
+    assert_eq!(
+        got("b", observed::On::Named),
+        Some(observed::Got::Answered),
+        "{round:?}"
+    );
+    assert!(
+        noted::kept(d.path())
+            .unwrap()
+            .iter()
+            .any(|n| n.starts_with("round 2: 1 task(s) on `craft:rust-reviewer`")),
+        "the fallback said"
+    );
+}
+
+/// A note step folds the rounds set aside in after its own round and the run's kept one, by the
+/// same rule: a held outcome stands, a held run with none takes the set-aside outcome, a run or a
+/// round the run does not hold is added.
+#[test]
+fn a_note_step_adds_the_rounds_set_aside_after_its_own_and_the_kept_one() {
+    let d = tempfile::tempdir().unwrap();
+    let kept_round = json!([
+        {"id": "a", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "a", "on": "default", "agent": RUST},
+    ]);
+    note_now(d.path(), Some(&obs(2, kept_round)), &[], &[]).unwrap();
+    set_aside(
+        d.path(),
+        Some(&obs(
+            2,
+            json!([{"id": "a", "on": "default", "agent": RUST, "got": "deadline"}]),
+        )),
+        &[],
+    )
+    .unwrap();
+    set_aside(
+        d.path(),
+        Some(&obs(
+            3,
+            json!([{"id": "c", "on": "default", "agent": RUST, "got": "deadline"}]),
+        )),
+        &[],
+    )
+    .unwrap();
+    set_aside(
+        d.path(),
+        Some(&obs(
+            4,
+            json!([{"id": "e", "on": "default", "agent": RUST, "got": "answered"}]),
+        )),
+        &[],
+    )
+    .unwrap();
+    let own = json!([
+        {"id": "c", "on": "named", "agent": RUST, "got": "threw", "said": MISSING},
+        {"id": "c", "on": "default", "agent": RUST, "got": "answered"},
+    ]);
+    note_now(d.path(), Some(&obs(3, own)), &[], &[]).unwrap();
+    let rounds = observed::kept(d.path());
+    let got = |round: u32, id: &str| {
+        rounds
+            .iter()
+            .find(|r| r.round == round)
+            .and_then(|r| {
+                r.tasks
+                    .iter()
+                    .find(|e| e.id == id && e.on == observed::On::Default)
+            })
+            .and_then(|e| e.got)
+    };
+    assert_eq!(
+        got(2, "a"),
+        Some(observed::Got::Deadline),
+        "filled: {rounds:?}"
+    );
+    assert_eq!(
+        got(3, "c"),
+        Some(observed::Got::Answered),
+        "the note's own stands: {rounds:?}"
+    );
+    assert_eq!(
+        got(4, "e"),
+        Some(observed::Got::Answered),
+        "added: {rounds:?}"
+    );
+    assert!(asides(d.path()).is_empty(), "{:?}", asides(d.path()));
+}
