@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use craft_agent::Usage;
-
 use super::*;
 use crate::run::HostKind;
 use crate::run::limit::{MAX_RATE, MAX_RATE_EVENT};
@@ -46,8 +44,8 @@ fn reply(text: &str, structured: bool) -> AgentReply {
     AgentReply {
         structured: structured.then(|| serde_json::json!({"answer": "ok"})),
         text: Some(text.into()),
-        usage: Usage::default(),
-        cost_usd: 0.0,
+        usage: None,
+        cost_usd: None,
         denials: Vec::new(),
         identity: None,
     }

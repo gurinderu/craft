@@ -258,6 +258,9 @@ async fn rounds<P: Protocol>(
         announce(d, (round, phase), &tasks, &mut last_phase);
         let before = pace.widths();
         let res = round_of(&d.round, (&tasks, round), &mut pace).await;
+        if let Some(why) = craft_step::ledger::unwritten(run, &res.attempts) {
+            r.lost.note_line(why, &|l| d.log(l));
+        }
         if pace.widths() != before
             && let Err(e) = super::paced::save(run, &pace)
         {

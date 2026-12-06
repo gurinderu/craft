@@ -251,8 +251,8 @@ async fn bridge(
             RunEvent::Started { index } => ProgressEvent::Started { agent: id(index) },
             RunEvent::Finished { index, reply } => ProgressEvent::Finished {
                 agent: id(index),
-                tokens: reply.usage.total(),
-                cost_usd: reply.cost_usd,
+                tokens: reply.usage.map_or(0, |u| u.total()),
+                cost_usd: reply.cost_usd.unwrap_or_default(),
             },
             RunEvent::Failed { index, error } => ProgressEvent::Failed {
                 agent: id(index),

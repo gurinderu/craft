@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::*;
-use crate::Usage;
 use crate::pace::BACKOFF_BASE;
 
 /// A provider that refuses a request of a model while more than its cap of that model are in
@@ -104,8 +103,8 @@ impl AgentBackend for Provider {
         Ok(AgentReply {
             structured: None,
             text: Some(request.label.clone()),
-            usage: Usage::default(),
-            cost_usd: 0.0,
+            usage: None,
+            cost_usd: None,
             denials: Vec::new(),
             identity: None,
         })

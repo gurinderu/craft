@@ -24,9 +24,10 @@ pub use super::denial::{Denial, each_once, said_once};
 pub struct Stream {
     /// The last step's text parts, in order, joined by newlines.
     pub text: String,
-    /// Every step's tokens, reasoning counted as output.
-    pub usage: Usage,
-    pub cost_usd: f64,
+    /// Every step's tokens, reasoning counted as output; `None` when no step said its tokens.
+    pub usage: Option<Usage>,
+    /// Every step's cost; `None` when no step said one.
+    pub cost_usd: Option<f64>,
     /// Each `error` event's message.
     pub errors: Vec<String>,
     /// Each tool use the host refused, in order.
@@ -67,14 +68,19 @@ fn count(v: &Value, key: &str) -> u64 {
 fn spent(s: &mut Stream, part: &Value) {
     if let Some(t) = part.get("tokens") {
         let cache = t.get("cache").unwrap_or(&Value::Null);
-        s.usage.add(&Usage {
-            input: count(t, "input"),
-            output: count(t, "output").saturating_add(count(t, "reasoning")),
-            cache_read: count(cache, "read"),
-            cache_write: count(cache, "write"),
-        });
+        Usage::add_to(
+            &mut s.usage,
+            &Usage {
+                input: count(t, "input"),
+                output: count(t, "output").saturating_add(count(t, "reasoning")),
+                cache_read: count(cache, "read"),
+                cache_write: count(cache, "write"),
+            },
+        );
     }
-    s.cost_usd += part.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
+    if let Some(cost) = part.get("cost").and_then(Value::as_f64) {
+        *s.cost_usd.get_or_insert(0.0) += cost;
+    }
 }
 
 /// How an error event's words say the provider's own status was a 429 ([`error_of`]): the mark a
@@ -176,6 +182,29 @@ pub fn read(out: &str) -> Stream {
 mod tests {
     use super::*;
 
+    /// A real `opencode run --format json` of opencode 2.4.3: two steps, a tool use between them.
+    const REAL: &str = include_str!("../../tests/fixtures/opencode-2.4.3-run-tools.jsonl");
+
+    #[test]
+    fn a_real_runs_steps_are_summed_and_a_run_that_said_no_spend_is_unknown() {
+        let s = read(REAL);
+        assert_eq!(
+            s.usage,
+            Some(Usage {
+                input: 20,
+                output: 290,
+                cache_read: 4209,
+                cache_write: 48026
+            })
+        );
+        assert!((s.cost_usd.unwrap() - 0.061_923_4).abs() < 1e-9);
+        let none = read(
+            r#"{"type":"step_start","part":{}}
+{"type":"text","part":{"id":"p","text":"hello"}}"#,
+        );
+        assert_eq!((none.usage, none.cost_usd), (None, None));
+    }
+
     #[test]
     fn the_last_steps_text_is_the_reply_and_every_steps_spend_is_counted() {
         let out = r#"{"type":"step_start","part":{}}
@@ -193,14 +222,14 @@ not json
         assert_eq!(s.text, "final\n```craft-answer");
         assert_eq!(
             s.usage,
-            Usage {
+            Some(Usage {
                 input: 11,
                 output: 4,
                 cache_read: 7,
                 cache_write: 1
-            }
+            })
         );
-        assert!((s.cost_usd - 0.75).abs() < 1e-9);
+        assert!((s.cost_usd.unwrap() - 0.75).abs() < 1e-9);
         assert!(s.errors.is_empty());
     }
 

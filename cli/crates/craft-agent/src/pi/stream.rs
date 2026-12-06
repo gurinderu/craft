@@ -1,6 +1,11 @@
 //! pi's JSON assistant messages, selected by `--mode json` (realm @nick/craft, nodes #825, #830).
+//! Each assistant `message_end` carries what that one request spent in `message.usage` —
+//! `input`, `output`, `cacheRead`, `cacheWrite` and its price in `cost.total` (pi 1.7.0, observed;
+//! realm @nick/craft, node #892); `turn_end` and `agent_end` repeat those messages and are not
+//! counted again.
 use serde_json::Value;
 
+use crate::Usage;
 use crate::reply::Identity;
 
 pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
@@ -29,6 +34,40 @@ pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
         source: "pi.message_end".into(),
     });
     (text.unwrap_or_else(|| stdout.to_owned()), identity)
+}
+
+/// Every assistant message's spend summed, and its price; each `None` when no message said one.
+pub(super) fn spend(stdout: &str) -> (Option<Usage>, Option<f64>) {
+    let mut usage = None;
+    let mut cost = None;
+    let count = |u: &Value, k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
+    for event in stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|e| e.get("type").and_then(Value::as_str) == Some("message_end"))
+    {
+        let Some(u) = event
+            .get("message")
+            .filter(|m| m["role"] == "assistant")
+            .and_then(|m| m.get("usage"))
+            .filter(|u| u.is_object())
+        else {
+            continue;
+        };
+        Usage::add_to(
+            &mut usage,
+            &Usage {
+                input: count(u, "input"),
+                output: count(u, "output"),
+                cache_read: count(u, "cacheRead"),
+                cache_write: count(u, "cacheWrite"),
+            },
+        );
+        if let Some(c) = u.pointer("/cost/total").and_then(Value::as_f64) {
+            *cost.get_or_insert(0.0) += c;
+        }
+    }
+    (usage, cost)
 }
 
 /// Why the final assistant message failed, when it did: in JSON mode pi exits 0 on a response
@@ -117,6 +156,31 @@ fn model_of(message: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A real `pi -p --mode json` of pi 1.7.0: three requests, two tool uses between them.
+    const REAL: &str = include_str!("../../tests/fixtures/pi-1.7.0-json-tools.jsonl");
+
+    #[test]
+    fn every_assistant_request_is_summed_once_and_no_usage_is_unknown() {
+        let (usage, cost) = spend(REAL);
+        assert_eq!(
+            usage,
+            Some(Usage {
+                input: 2429,
+                output: 60,
+                cache_read: 0,
+                cache_write: 0
+            })
+        );
+        assert!(cost.is_some_and(|c| c > 0.0));
+        assert_eq!(spend("plain answer"), (None, None));
+        assert_eq!(
+            spend(
+                r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"final"}]}}"#
+            ),
+            (None, None)
+        );
+    }
 
     #[test]
     fn only_assistant_output_proves_identity_and_all_reported_models_are_kept() {

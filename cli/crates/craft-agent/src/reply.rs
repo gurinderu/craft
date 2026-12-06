@@ -35,6 +35,11 @@ impl Usage {
         self.cache_read = self.cache_read.saturating_add(other.cache_read);
         self.cache_write = self.cache_write.saturating_add(other.cache_write);
     }
+
+    /// `other` added to what is known so far; the first known spend starts the sum.
+    pub fn add_to(sum: &mut Option<Self>, other: &Self) {
+        sum.get_or_insert_with(Self::default).add(other);
+    }
 }
 
 /// What one run answered and spent.
@@ -44,8 +49,11 @@ pub struct AgentReply {
     pub structured: Option<serde_json::Value>,
     /// The final text.
     pub text: Option<String>,
-    pub usage: Usage,
-    pub cost_usd: f64,
+    /// What the run spent, as its host reported it; `None` when the host reports no spend, which is
+    /// unknown and never zero (realm @nick/craft, node #892).
+    pub usage: Option<Usage>,
+    /// Its price in dollars as the host reported it; `None` when it reported none.
+    pub cost_usd: Option<f64>,
     /// Refused tool uses as `Tool(command or path)`: what to allow when an answer came back empty.
     pub denials: Vec<String>,
     /// Identity reported by the host, never the request's model or agent selection.
@@ -187,11 +195,8 @@ pub fn parse(stdout: &str, with_schema: bool) -> Result<AgentReply, AgentError> 
             models: raw.model_usage.keys().cloned().collect(),
             source: "claude.modelUsage".into(),
         }),
-        usage: raw.usage(),
-        cost_usd: raw
-            .total_cost_usd
-            .filter(|c| c.is_finite() && *c >= 0.0)
-            .unwrap_or(0.0),
+        usage: Some(raw.usage()),
+        cost_usd: raw.total_cost_usd.filter(|c| c.is_finite() && *c >= 0.0),
         denials: raw
             .permission_denials
             .iter()

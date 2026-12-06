@@ -24,6 +24,7 @@ use craft_agent::pace::Pace;
 use craft_agent::runner::{Batch, run_paced};
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
 
+use super::attempt::attempt;
 use super::deadline::deadline_of;
 use super::events::Event;
 use super::host::Host;
@@ -71,6 +72,8 @@ pub(crate) struct RoundResult {
     pub(crate) died: Vec<String>,
     /// No task of the round answered.
     pub(crate) all_died: bool,
+    /// Each process it ran, as the run's task ledger keeps it ([`attempt`]).
+    pub(crate) attempts: Vec<craft_step::ledger::Line>,
 }
 
 /// The host's backend with each request's deadline, started only while no task has stopped the run.
@@ -134,6 +137,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         stopped: AtomicBool::new(false),
     });
     let named = Named::of(&requests, &ran, tasks);
+    let asked: Vec<Option<String>> = requests.iter().map(|r| r.model.clone()).collect();
     let (events, heard) = tokio::sync::mpsc::unbounded_channel();
     let mut stop = ctx.stop.clone();
     let stopped = async move {
@@ -161,12 +165,18 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
             })
             .collect(),
     };
-    for (i, reply) in ran.into_iter().zip(replies) {
+    let mut attempts = Vec::new();
+    for ((i, reply), model) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
-            outcomes.insert(i, outcome_of(task, reply, ctx.host));
+            let said = reply.as_ref().ok().cloned();
+            let o = outcome_of(task, reply, ctx.host);
+            let host = (ctx.host, model.as_deref());
+            attempts.extend(attempt(task, host, said.as_ref(), &o));
+            outcomes.insert(i, o);
         }
     }
-    let r = gather(tasks, &outcomes, notes, ctx.host.name(), ctx.log);
+    let mut r = gather(tasks, &outcomes, notes, ctx.host.name(), ctx.log);
+    r.attempts = attempts;
     for note in &r.degraded {
         (ctx.emit)(Event::Degraded { note: note.clone() });
     }

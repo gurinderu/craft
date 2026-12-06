@@ -1,0 +1,135 @@
+use std::path::PathBuf;
+
+use craft_agent::{AgentReply, Identity, Usage};
+use craft_step::ledger::{Attempt, Line, Tokens};
+
+use super::{Host, Outcome, Task, attempt};
+use crate::run::HostKind;
+use crate::run::delegate::Delegate;
+use crate::run::models::thinking_table;
+
+fn host(kind: HostKind) -> Host {
+    Host {
+        kind,
+        models: std::iter::empty().collect(),
+        thinking: thinking_table("", "--thinking").unwrap(),
+        command: PathBuf::from("x"),
+        agents: None,
+        archived: true,
+        delegate: None,
+    }
+}
+
+fn task() -> Task {
+    Task {
+        id: "lens-rust-errors-r1".into(),
+        label: "lens:rust:errors r1".into(),
+        model: "opus".into(),
+        prompt_file: PathBuf::from("/p"),
+        schema_file: PathBuf::from("/s"),
+        answer_file: PathBuf::from("/a"),
+        agent_type: None,
+        consumer_agent: None,
+        kind: Some("lens".into()),
+    }
+}
+
+fn reply(usage: Option<Usage>, cost_usd: Option<f64>) -> AgentReply {
+    AgentReply {
+        structured: None,
+        text: None,
+        usage,
+        cost_usd,
+        denials: Vec::new(),
+        identity: Some(Identity {
+            agent: None,
+            models: vec!["p/m".into()],
+            source: "pi.message_end".into(),
+        }),
+    }
+}
+
+fn of(line: Option<Line>) -> Attempt {
+    let Some(Line::Attempt(a)) = line else {
+        panic!("not an attempt: {line:?}");
+    };
+    a
+}
+
+#[test]
+fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
+    let pi = host(HostKind::Pi);
+    let usage = Usage {
+        input: 3,
+        output: 2,
+        cache_read: 10,
+        cache_write: 1,
+    };
+    let said = reply(Some(usage), Some(0.25));
+    let a = of(attempt(
+        &task(),
+        (&pi, Some("p/m")),
+        Some(&said),
+        &Outcome::Answered,
+    ));
+    assert_eq!(
+        (a.backend.as_str(), a.tier.as_str(), a.model.as_deref()),
+        ("pi", "opus", Some("p/m"))
+    );
+    assert_eq!(a.models, ["p/m"]);
+    assert_eq!(
+        a.tokens,
+        Some(Tokens {
+            input: 3,
+            output: 2,
+            cache_read: 10,
+            cache_write: 1,
+            total: 16
+        })
+    );
+    assert_eq!((a.cost_usd, a.got.as_str()), (Some(0.25), "answered"));
+
+    let codex = host(HostKind::Codex);
+    let silent = reply(None, None);
+    let a = of(attempt(
+        &task(),
+        (&codex, None),
+        Some(&silent),
+        &Outcome::Answered,
+    ));
+    assert_eq!(
+        (a.backend.as_str(), a.tokens, a.cost_usd),
+        ("codex", None, None)
+    );
+    let failed = Outcome::Unanswered {
+        why: "x".into(),
+        said: None,
+        wrote: None,
+    };
+    let a = of(attempt(&task(), (&pi, None), None, &failed));
+    assert_eq!((a.tokens, a.got.as_str()), (None, "unanswered"));
+}
+
+#[test]
+fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
+    let pi = host(HostKind::Pi);
+    assert_eq!(
+        attempt(&task(), (&pi, None), None, &Outcome::NotStarted),
+        None
+    );
+    let mut delegated = host(HostKind::OpenCode);
+    delegated.delegate = Some(Delegate::new(|_| true, |_| {}));
+    let a = of(attempt(
+        &task(),
+        (&delegated, None),
+        None,
+        &Outcome::Abandoned,
+    ));
+    assert_eq!(
+        (a.backend.as_str(), a.got.as_str()),
+        ("opencode-delegated", "abandoned")
+    );
+    let own = host(HostKind::OpenCode);
+    let a = of(attempt(&task(), (&own, None), None, &Outcome::Abandoned));
+    assert_eq!(a.backend, "opencode");
+}

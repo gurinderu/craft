@@ -16,14 +16,14 @@ fn real_reply_yields_the_shaped_answer_text_usage_and_cost() {
     assert_eq!(r.text.as_deref(), Some(r#"{"ok":true,"note":"Done."}"#));
     assert_eq!(
         r.usage,
-        Usage {
+        Some(Usage {
             input: 2,
             output: 75,
             cache_read: 0,
             cache_write: 18093
-        }
+        })
     );
-    assert!((r.cost_usd - 0.003_656_3).abs() < 1e-9);
+    assert!((r.cost_usd.unwrap() - 0.003_656_3).abs() < 1e-9);
     assert!(r.denials.is_empty());
 }
 
@@ -40,12 +40,12 @@ fn usage_sums_every_model_over_the_session_usage() {
     });
     assert_eq!(
         parse(&s, false).unwrap().usage,
-        Usage {
+        Some(Usage {
             input: 3,
             output: 15,
             cache_read: 100,
             cache_write: 50
-        }
+        })
     );
     assert_eq!(
         parse(&s, false).unwrap().identity,
@@ -64,12 +64,12 @@ fn session_usage_when_no_model_is_listed() {
     });
     assert_eq!(
         parse(&s, false).unwrap().usage,
-        Usage {
+        Some(Usage {
             input: 2,
             output: 75,
             cache_read: 0,
             cache_write: 18093
-        }
+        })
     );
     assert_eq!(parse(&s, false).unwrap().identity, None);
 }

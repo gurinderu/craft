@@ -72,6 +72,7 @@ pub fn submit(
         return Err(AuditError::UnknownTask(id.clone()));
     }
     let mut aside = Aside::default();
+    let before = craft_step::ledger::pending_ids(&s.tasks);
     take::abandon(dir, &mut s.tasks, said.abandoned, &mut aside)?;
     // A stopped run goes on: given no answers, its held tasks are handed out again, none counted.
     let was_stopped = s.stopped.take().is_some();
@@ -82,6 +83,11 @@ pub fn submit(
         take::take_pending(dir, &mut s.tasks, given, hold, &mut aside)?;
         said.limit
     };
+    // Each task this submit settled, in the run's task ledger (realm @nick/craft, node #892).
+    let key = |f: &serde_json::Value| craft_review::rounds::key(f);
+    if let Some(note) = craft_step::ledger::record(dir, &before, &s.tasks, &key) {
+        take::note(&mut s.notes, &[note]);
+    }
     if moved {
         crate::prompts::root::rebind(&mut s)?;
     }

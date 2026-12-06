@@ -7,6 +7,7 @@
 //! before anything ran.
 
 mod args;
+mod attempt;
 pub(crate) mod audit;
 #[cfg(test)]
 mod blocked_tests;

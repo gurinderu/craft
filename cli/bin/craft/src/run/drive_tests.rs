@@ -461,6 +461,20 @@ async fn a_task_that_fails_once_is_handed_out_again_and_its_retry_answers() {
     assert!(answer.finished, "{}", answer.text);
     assert_eq!(fake.submits.borrow().len(), 2);
     assert_eq!(bench.answer("a"), json!({"answer": "ok"}));
+    // Both processes are in the run's task ledger; codex says no spend: unknown, never zero.
+    let ledger = craft_step::ledger::read(&bench.path("run")).unwrap();
+    let got: Vec<(String, bool)> = ledger
+        .lines
+        .iter()
+        .filter_map(|l| match l {
+            craft_step::ledger::Line::Attempt(a) => Some((a.got.clone(), a.tokens.is_none())),
+            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [("unanswered".into(), true), ("answered".into(), true)]
+    );
 }
 
 #[tokio::test]

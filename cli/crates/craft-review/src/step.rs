@@ -388,12 +388,15 @@ pub fn submit_with(
     }
     // The refused answer files are moved aside only once the state saying why is saved.
     let mut aside = Aside::default();
+    let before = crate::task_ledger::pending(&run);
     take::abandon(dir, &mut run.tasks, said.abandoned, &mut aside)?;
     stop::open(&mut run);
     stop::hear(&mut run, said.died);
     let hold = Hold::of(said.limit.is_some(), said.resume);
     run.watch.live |= take::take_pending(dir, &mut run.tasks, given, hold, &mut aside)?;
+    crate::task_ledger::settle(dir, &mut run, &before);
     move_on(dir, &mut run, said)?;
+    crate::task_ledger::verified(dir, &mut run);
     let next = save_and_next(dir, &mut run, said, aside)?;
     noted::forget(dir);
     Ok(next)

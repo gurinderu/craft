@@ -413,11 +413,11 @@ mod tests {
             Ok(AgentReply {
                 structured: None,
                 text: Some(request.label.clone()),
-                usage: Usage {
+                usage: Some(Usage {
                     output: 1,
                     ..Usage::default()
-                },
-                cost_usd: 0.5,
+                }),
+                cost_usd: Some(0.5),
                 denials: Vec::new(),
                 identity: None,
             })

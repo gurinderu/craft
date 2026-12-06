@@ -60,8 +60,8 @@ pub(super) fn reply(denials: &[&str]) -> AgentReply {
     AgentReply {
         structured: Some(serde_json::json!({"findings": []})),
         text: None,
-        usage: craft_agent::Usage::default(),
-        cost_usd: 0.0,
+        usage: None,
+        cost_usd: None,
         denials: denials.iter().map(|&d| d.to_owned()).collect(),
         identity: None,
     }

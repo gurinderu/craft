@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use craft_agent::{AgentBackend, AgentError, AgentRequest, Usage};
+use craft_agent::{AgentBackend, AgentError, AgentRequest};
 use serde_json::json;
 
 use super::super::events::stream;
@@ -147,8 +147,8 @@ async fn a_task_goes_out_as_an_event_and_its_reply_is_read_as_an_answer() {
     assert_eq!(reply.text.as_deref(), Some(text));
     // The reply line carries no usage, cost or denial, and none is made up: the task reads as
     // one whose cost the run cannot say.
-    assert_eq!(reply.usage, Usage::default());
-    assert_eq!(reply.cost_usd, 0.0);
+    assert_eq!(reply.usage, None);
+    assert_eq!(reply.cost_usd, None);
     assert!(reply.denials.is_empty());
     assert_eq!(reply.identity, None);
     assert_eq!(

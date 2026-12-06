@@ -62,8 +62,9 @@ pub(crate) fn task_event(named: &[Named], event: RunEvent) -> Option<Event> {
         }
         RunEvent::Finished { index, reply } => Event::TaskFinished {
             id: named.get(index)?.id.clone(),
-            tokens: Some(reply.usage.total()).filter(|t| *t > 0),
-            cost_usd: Some(reply.cost_usd).filter(|c| *c > 0.0),
+            // What the host said it spent, `None` when it said nothing (realm @nick/craft, node #892).
+            tokens: reply.usage.map(|u| u.total()),
+            cost_usd: reply.cost_usd,
         },
         // The failure carries what the agent wrote (`AgentError`'s words): plain on the stream.
         RunEvent::Failed { index, error } => Event::TaskFailed {
@@ -138,13 +139,13 @@ mod tests {
                 tier: "opus".into()
             })
         );
-        let reply = |input, cost_usd| AgentReply {
+        let reply = |input: Option<u64>, cost_usd| AgentReply {
             structured: None,
             text: None,
-            usage: Usage {
+            usage: input.map(|input| Usage {
                 input,
                 ..Usage::default()
-            },
+            }),
             cost_usd,
             denials: Vec::new(),
             identity: None,
@@ -154,7 +155,7 @@ mod tests {
                 &named,
                 RunEvent::Finished {
                     index: 0,
-                    reply: reply(5, 0.5)
+                    reply: reply(Some(5), Some(0.5))
                 }
             ),
             Some(Event::TaskFinished {
@@ -168,7 +169,7 @@ mod tests {
                 &named,
                 RunEvent::Finished {
                     index: 0,
-                    reply: reply(0, 0.0)
+                    reply: reply(None, None)
                 }
             ),
             Some(Event::TaskFinished {
@@ -176,6 +177,21 @@ mod tests {
                 tokens: None,
                 cost_usd: None
             })
+        );
+        assert_eq!(
+            task_event(
+                &named,
+                RunEvent::Finished {
+                    index: 0,
+                    reply: reply(Some(0), None)
+                }
+            ),
+            Some(Event::TaskFinished {
+                id: "t1".into(),
+                tokens: Some(0),
+                cost_usd: None
+            }),
+            "a spend the host said is kept, a zero too"
         );
         assert_eq!(task_event(&named, RunEvent::Started { index: 1 }), None);
     }
