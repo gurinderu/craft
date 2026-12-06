@@ -465,3 +465,10 @@ fn the_copy_s_git_drops_the_repository_a_hook_s_variables_name() {
         "{args:?}"
     );
 }
+
+#[test]
+fn a_copy_git_cannot_make_a_repository_of_is_an_error_with_git_s_word() {
+    let out = tempfile::tempdir().unwrap();
+    let err = as_repo(&out.path().join("missing")).unwrap_err();
+    assert!(err.starts_with("git init:"), "{err}");
+}
