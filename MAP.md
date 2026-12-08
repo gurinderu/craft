@@ -373,9 +373,8 @@ and `externals/`. The embedded regex engine is pinned through `cli/Cargo.lock`.
 `craft engine-map <engine> workflow.js:<line>:<column>` (`cli/bin/craft/src/engine_map.rs` over `cli/crates/craft-engine-map`:
 the map's segments in `src/vlq.rs`, the harness's line numbering in `src/harness.rs`) reads a position the Workflow tool reports in
 a built engine back to its source line, the plugin root named by `CRAFT_ROOT` as `integrations/shared/craft-cli.sh` sets
-it; the skills that run engines tell the agent to run it on a failure. `integrations/shared/engine-source-map.mjs` is a
-one-release stub naming the command, and `integrations/shared/engine-locate.mjs` the gate's own reader of the same maps,
-held to the binary's by that crate's `src/tests.rs`.
+it; the skills that run engines tell the agent to run it on a failure. `integrations/shared/engine-locate.mjs` is the gate's own
+reader of the same maps, held to the binary's by that crate's `src/tests.rs`.
 
 `craft memory reindex --dir <memory dir>` (`cli/bin/craft/src/memory.rs`, its pure text work in
 `memory/index.rs`, tests in `memory/tests.rs`) rebuilds `craft-memory.md`, craft's own index of

@@ -72,11 +72,10 @@ pub(crate) fn balance_of(host: &Host, e: &AgentError) -> Option<String> {
 /// ([`BALANCE`]) and the rate refused past the pace's bound (`AgentError::RateRefused`) name
 /// themselves; any other is the account's usage limit, in the host's words.
 pub(crate) fn stop_cause(limit: &str) -> String {
-    let rate = AgentError::RateRefused(String::new()).to_string();
-    if limit.starts_with(BALANCE) || limit.starts_with(&rate) {
+    if limit.starts_with(BALANCE) {
         limit.to_owned()
     } else {
-        format!("usage limit reached ({limit})")
+        craft_step::stop::limit_cause(limit)
     }
 }
 

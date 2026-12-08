@@ -104,6 +104,13 @@ fn a_provider_that_keeps_refusing_for_its_rate_stops_the_run_naming_why_at_one_t
         said.contains("--run"),
         "the answer names how to resume: {said}"
     );
+    // The pace's give-up is its own stop, not the account's usage limit (realm @nick/craft,
+    // node #889), and is still resumed.
+    assert!(!said.contains("usage limit"), "{said}");
+    assert!(
+        said.contains("Resume once the provider takes requests again: `craft review run"),
+        "{said}"
+    );
     let lines = log_lines(&events);
     assert!(
         lines.iter().any(|l| l.starts_with(
@@ -115,6 +122,14 @@ fn a_provider_that_keeps_refusing_for_its_rate_stops_the_run_naming_why_at_one_t
     // a second or more.
     let first = lines.iter().find(|l| l.starts_with('⏬')).unwrap();
     assert!(first.ends_with("its next task starts in 0.0s"), "{first}");
+    // The stream's stop names the rate too: a host's progress says it as it is.
+    assert!(
+        events.iter().any(|e| e["type"] == "usage_limit"
+            && e["text"]
+                .as_str()
+                .is_some_and(|t| t.starts_with(craft_step::stop::RATE_GIVE_UP))),
+        "{events:#?}"
+    );
     let result = events.last().unwrap();
     assert_eq!(result["type"], "result");
     assert_eq!(result["verdict"], "INCOMPLETE");
