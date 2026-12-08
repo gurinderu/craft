@@ -56,15 +56,16 @@ pub(super) fn spend(stdout: &str) -> (Option<Usage>, Option<f64>) {
             continue;
         };
         let price = u.pointer("/cost/total").and_then(Value::as_f64);
-        let Some(said) = message_usage(u) else {
-            // A count that is no whole number of tokens: the sum is unknown for good.
-            usage = Tally::Past;
-            continue;
-        };
-        if placeholder(message, &said, price) {
+        let said = message_usage(u);
+        if said.is_some_and(|s| placeholder(message, &s, price)) {
             continue;
         }
-        usage.add(&said);
+        match said {
+            Some(s) => usage.add(&s),
+            // A count that is no whole number of tokens: the sum is unknown for good, its price
+            // still a price.
+            None => usage = Tally::Past,
+        }
         if let Some(c) = crate::price(price) {
             *cost.get_or_insert(0.0) += c;
         }
@@ -239,7 +240,7 @@ mod tests {
                 r#"{{"type":"message_end","message":{{"role":"assistant","usage":{{{bad},"cost":{{"total":0.5}}}}}}}}
 {{"type":"message_end","message":{{"role":"assistant","usage":{{"input":1}}}}}}"#
             );
-            assert_eq!(spend(&out).0, None, "{bad}");
+            assert_eq!(spend(&out), (None, Some(0.5)), "{bad}: the price stands");
         }
     }
 
