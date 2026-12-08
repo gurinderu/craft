@@ -358,6 +358,15 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
     ] {
         assert!(removed.contains(&std::ffi::OsStr::new(var)), "{var}");
     }
+    let target = cmd
+        .get_envs()
+        .find(|(k, _)| *k == "CARGO_TARGET_DIR")
+        .and_then(|(_, v)| v);
+    assert_eq!(
+        target,
+        Some(std::ffi::OsStr::new("/scratch/copy-1/target")),
+        "its builds beside the copy, not in a target directory the caller's environment names"
+    );
     req.inside = true;
     let (program, cmd) = worker::cargo_mutants(&req, dir, tree);
     assert_eq!(program, "nix");

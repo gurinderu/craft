@@ -495,14 +495,15 @@ fn the_toolchain_file_nearest_the_workspace_is_carried_beside_the_copy() {
         read(&out.path().join("rust-toolchain")).as_deref(),
         Some("nearer")
     );
-    std::fs::write(out.path().join("rust-toolchain.toml"), "outside").unwrap();
+    let beside = tempfile::tempdir().unwrap();
+    std::fs::write(out.path().join("rust-toolchain.toml"), "above").unwrap();
     std::fs::remove_file(tree.join("rust-toolchain.toml")).unwrap();
     std::fs::remove_file(tree.join("ws/rust-toolchain")).unwrap();
     std::fs::remove_file(out.path().join("rust-toolchain")).unwrap();
-    carry_toolchain(&tree, "ws/inner", out.path()).unwrap();
+    carry_toolchain(&tree, "ws/inner", beside.path()).unwrap();
     assert_eq!(
-        read(&out.path().join("rust-toolchain.toml")).as_deref(),
-        Some("outside"),
-        "nothing is read above the copy's top"
+        read(&beside.path().join("rust-toolchain.toml")).as_deref(),
+        Some("above"),
+        "one above the checkout's top, which rustup reads from the checkout too"
     );
 }

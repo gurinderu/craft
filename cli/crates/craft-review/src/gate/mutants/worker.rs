@@ -185,7 +185,7 @@ pub(super) fn run(dir: &Path, req: &Request, start: Instant) -> (Came, Option<Sc
                 .map_err(|e| format!("the checkout's copy could not be made a git repository: {e}"))
         });
     let copied = copied.and_then(|()| {
-        super::tree::carry_toolchain(&tree, &req.workspace, &scratch.0)
+        super::tree::carry_toolchain(&req.top, &req.workspace, &scratch.0)
             .map_err(|e| format!("the checkout's toolchain file could not be carried over: {e}"))
     });
     let came = match copied {
@@ -310,10 +310,15 @@ pub(super) fn cargo_mutants(req: &Request, dir: &Path, tree: &Path) -> (String, 
     } else {
         (&req.cargo, args.to_vec())
     };
+    let beside = tree.parent().unwrap_or(tree);
     let mut cmd = Command::new(program);
+    // Its builds in the copy's own directory, removed with it: a target directory the caller's
+    // environment or cargo config names — the checkout's own among them — is not written over
+    // with mutated builds.
     cmd.args(&all)
-        .current_dir(tree.parent().unwrap_or(tree))
-        .env("CARGO_TERM_COLOR", "never");
+        .current_dir(beside)
+        .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TARGET_DIR", whole(beside.join("target")));
     for var in crate::sources::REPO_VARS {
         cmd.env_remove(var);
     }

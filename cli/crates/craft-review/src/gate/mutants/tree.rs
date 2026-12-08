@@ -210,14 +210,14 @@ pub(super) fn as_repo(to: &Path) -> Result<(), String> {
     ])
 }
 
-/// The toolchain file rustup would read for the workspace `workspace` of the copy at `tree` — the
-/// nearest `rust-toolchain` or `rust-toolchain.toml` from it up to the copy's top — copied beside
-/// the copy, where cargo-mutants starts, or wherever `to` names — the probe's directory (realm
-/// @nick/craft, node #653): rustup picks a toolchain from the directory a command starts in, and
-/// hands it to every cargo that command runs.
-pub(super) fn carry_toolchain(tree: &Path, workspace: &str, to: &Path) -> std::io::Result<()> {
-    let from = tree.join(workspace);
-    for dir in from.ancestors().take_while(|d| d.starts_with(tree)) {
+/// The toolchain file rustup reads for the workspace `workspace` of the checkout at `top` — the
+/// nearest `rust-toolchain` or `rust-toolchain.toml` from it up to `/`, above the checkout too, as
+/// rustup reads it from there — copied beside the copy, where cargo-mutants starts, or wherever
+/// `to` names — the probe's directory (realm @nick/craft, node #653): rustup picks a toolchain
+/// from the directory a command starts in, and hands it to every cargo that command runs.
+pub(super) fn carry_toolchain(top: &Path, workspace: &str, to: &Path) -> std::io::Result<()> {
+    let from = std::path::absolute(top.join(workspace))?;
+    for dir in from.ancestors() {
         for name in ["rust-toolchain", "rust-toolchain.toml"] {
             let file = dir.join(name);
             if std::fs::metadata(&file).is_ok_and(|m| m.is_file()) {
