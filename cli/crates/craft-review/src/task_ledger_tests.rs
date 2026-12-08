@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use craft_step::Model;
 use serde_json::json;
 
-use super::{files_of, size_of};
+use super::{files_of, size_of, tiers};
 use crate::state::{RunState, STATE_VERSION, Task, TaskKind};
 
 /// A run whose rust part is three files, cut into two directory slices.
@@ -79,4 +79,40 @@ fn a_size_sums_the_lines_git_counted_and_is_unknown_when_it_could_not() {
     let size = size_of(&files, Some(&counted));
     assert_eq!((size.files, size.lines), (3, Some(7)));
     assert_eq!(size_of(&files, None).lines, None);
+}
+
+/// A lens's finding counts by the one it settled as: moved to its symbol's line, or folded by a
+/// dedup into another — by a later dedup again — (realm @nick/craft, node #892).
+#[test]
+fn a_finding_is_tiered_by_every_key_it_was_raised_under() {
+    let mut r = run();
+    let f = |line: u32, title: &str| json!({"file": "a.rs", "line": line, "title": title});
+    let mut moved = f(3, "moved");
+    moved["lineFrom"] = json!(40);
+    moved["tier"] = json!("confirmed");
+    let mut kept = f(1, "kept");
+    kept["tier"] = json!("refuted");
+    r.settled = vec![moved, kept];
+    r.folded_keys = BTreeMap::from([
+        ("a.rs:1:kept copy".to_owned(), "a.rs:1:kept".to_owned()),
+        ("a.rs:9:first".to_owned(), "a.rs:9:second".to_owned()),
+        ("a.rs:9:second".to_owned(), "a.rs:40:moved".to_owned()),
+        ("a.rs:7:lost".to_owned(), "a.rs:8:gone".to_owned()),
+    ]);
+    let t = tiers(&r);
+    let at = |k: &str| t.get(k).map(String::as_str);
+    assert_eq!(at("a.rs:3:moved"), Some("confirmed"));
+    assert_eq!(
+        at("a.rs:40:moved"),
+        Some("confirmed"),
+        "the line it was raised at"
+    );
+    assert_eq!(at("a.rs:1:kept"), Some("refuted"));
+    assert_eq!(
+        at("a.rs:1:kept copy"),
+        Some("refuted"),
+        "folded into another"
+    );
+    assert_eq!(at("a.rs:9:first"), Some("confirmed"), "folded twice");
+    assert_eq!(at("a.rs:7:lost"), None, "folded into one never settled");
 }

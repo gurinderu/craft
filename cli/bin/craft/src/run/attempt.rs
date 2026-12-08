@@ -95,12 +95,15 @@ fn line(task: &Task, (host, model): (&Host, Option<&str>), said: &Said, got: &st
         tier: task.model.clone(),
         model: model.map(str::to_owned),
         models: said.models.clone(),
-        tokens: said.spent.usage.map(|u| Tokens {
-            input: u.input,
-            output: u.output,
-            cache_read: u.cache_read,
-            cache_write: u.cache_write,
-            total: u.total(),
+        // A total past what a count holds is unknown, never a clamped number (#892).
+        tokens: said.spent.usage.and_then(|u| {
+            Some(Tokens {
+                input: u.input,
+                output: u.output,
+                cache_read: u.cache_read,
+                cache_write: u.cache_write,
+                total: u.total()?,
+            })
         }),
         cost_usd: said.spent.cost_usd,
         got: got.to_owned(),

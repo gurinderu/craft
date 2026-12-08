@@ -237,3 +237,21 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         (Some(10), Some(0.5), "limit")
     );
 }
+
+#[test]
+fn counts_whose_total_is_past_a_count_leave_the_attempt_s_tokens_unknown() {
+    let pi = host(HostKind::Pi);
+    let usage = Usage {
+        input: u64::MAX,
+        output: 1,
+        ..Usage::default()
+    };
+    let a = of(attempt(
+        &task(),
+        (&pi, None),
+        &Said::of(&Ok(reply(Some(usage), Some(0.25)))),
+        &Outcome::Answered,
+    ));
+    assert_eq!(a.tokens, None, "never a clamped total");
+    assert_eq!(a.cost_usd, Some(0.25));
+}

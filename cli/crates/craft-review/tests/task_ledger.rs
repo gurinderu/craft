@@ -116,3 +116,94 @@ fn a_run_dir_with_no_ledger_reads_as_none() {
     let out = tempfile::tempdir().unwrap();
     assert_eq!(ledger::read(out.path()).unwrap(), ledger::Read::default());
 }
+
+/// A lens its host abandoned at its deadline settles as abandoned in the submit that heard so, and
+/// one whose agent died with no answer as died (realm @nick/craft, node #892).
+#[test]
+fn an_abandoned_lens_and_one_that_died_settle_as_such() {
+    let out = tempfile::tempdir().unwrap();
+    let repo = common::fixture(true);
+    let (run, s) = common::small_run(repo.path(), out.path());
+    common::write_answer(&s, "lens-rust-intent-r1", &lens("intent", &[]).to_string());
+    common::write_answer(&s, "lens-rust-tests-r1", &lens("tests", &[]).to_string());
+    let abandoned = ["lens-rust-errors-r1".to_owned()];
+    let said = step::Said {
+        abandoned: &abandoned,
+        ..step::Said::default()
+    };
+    // Correctness wrote nothing: its retries spent, it dies.
+    let mut at = step::submit_with(&run, None, &said).unwrap();
+    while at["done"] == json!(false) && ids(&at).iter().any(|i| i == "lens-rust-correctness-r1") {
+        at = step::submit_with(&run, None, &step::Said::default()).unwrap();
+    }
+    let read = ledger::read(&run).unwrap();
+    let all = settled(&read.lines);
+    let outcome = |id: &str| all.iter().find(|s| s.id == id).map(|s| s.outcome);
+    assert_eq!(
+        outcome("lens-rust-errors-r1"),
+        Some(Outcome::Abandoned),
+        "{all:?}"
+    );
+    assert_eq!(
+        outcome("lens-rust-correctness-r1"),
+        Some(Outcome::Died),
+        "{all:?}"
+    );
+    assert_eq!(outcome("lens-rust-intent-r1"), Some(Outcome::Answered));
+    drop(repo);
+}
+
+/// Two lenses word one defect at one spot: the dedup folds them into one finding, and each lens's
+/// own finding is tiered by the one it settled as (realm @nick/craft, node #892).
+#[test]
+fn a_finding_folded_into_another_lens_s_is_tiered_by_the_one_it_settled_as() {
+    let out = tempfile::tempdir().unwrap();
+    let repo = common::fixture(true);
+    let run = out.path().join("run");
+    step::start(&common::opts(repo.path(), out.path())).unwrap();
+    let mut s = submit(&run, json!({"scout-rust": scout("small", &["errors"])}));
+    let mine = |id: &str| match id {
+        "lens-rust-errors-r1" => vec![titled("High", 1, "f returns the constant one")],
+        "lens-rust-correctness-r1" => {
+            vec![titled("Medium", 1, "f returns the constant one always")]
+        }
+        _ => Vec::new(),
+    };
+    while s["done"] == json!(false) {
+        let mut answers = serde_json::Map::new();
+        for id in ids(&s) {
+            let a = if let Some(rest) = id.strip_prefix("lens-rust-") {
+                lens(rest.split('-').next().unwrap(), &mine(&id))
+            } else if id.starts_with("dedup-") {
+                json!({"groups": []})
+            } else {
+                common::verdict(false)
+            };
+            answers.insert(id, a);
+        }
+        s = submit(&run, Value::Object(answers));
+    }
+    let read = ledger::read(&run).unwrap();
+    let Some(Line::Verified(v)) = read.lines.last() else {
+        panic!("the last line is the run's tiers: {:?}", read.lines.last());
+    };
+    let all = settled(&read.lines);
+    for id in ["lens-rust-errors-r1", "lens-rust-correctness-r1"] {
+        let keys = &all
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .findings
+            .as_ref()
+            .unwrap()
+            .keys;
+        assert_eq!(keys.len(), 1, "{id}");
+        assert_eq!(
+            v.tiers.get(&keys[0]).map(String::as_str),
+            Some("confirmed"),
+            "{id}: {keys:?} against {:?}",
+            v.tiers
+        );
+    }
+    drop(repo);
+}

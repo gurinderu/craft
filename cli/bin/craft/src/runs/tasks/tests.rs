@@ -441,3 +441,55 @@ fn rows_at(dir: &Path) -> Vec<Value> {
     .unwrap();
     lines(&String::from_utf8(out).unwrap())
 }
+
+/// A task's price is known only when every attempt said one: one priced attempt beside one that
+/// said none is unknown, never the priced one alone (realm @nick/craft, node #892).
+#[test]
+fn a_price_one_attempt_did_not_say_leaves_the_task_s_price_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut priced = spent("t", None);
+    priced.cost_usd = Some(0.5);
+    let unpriced = spent("t", None);
+    append(
+        dir.path(),
+        &[Line::Attempt(priced.clone()), Line::Attempt(unpriced)],
+    )
+    .unwrap();
+    assert_eq!(rows_at(dir.path())[0]["costUsd"], Value::Null);
+    let dir = tempfile::tempdir().unwrap();
+    append(
+        dir.path(),
+        &[Line::Attempt(priced.clone()), Line::Attempt(priced)],
+    )
+    .unwrap();
+    assert_eq!(rows_at(dir.path())[0]["costUsd"], json!(1.0));
+}
+
+/// A row says how its task ended and what it was given, as its `settled` line says.
+#[test]
+fn a_row_says_its_task_s_outcome_round_and_what_it_was_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut died = settled("lens-d", "errors", 7, &["k"]);
+    if let Line::Settled(s) = &mut died {
+        s.outcome = Outcome::Died;
+        s.task["round"] = json!(2);
+        s.prompt_bytes = 42;
+    }
+    append(
+        dir.path(),
+        &[settled("lens-a", "errors", 3, &["k1", "k2"]), died],
+    )
+    .unwrap();
+    let rows = rows_at(dir.path());
+    let a = rows.iter().find(|r| r["id"] == "lens-a").unwrap();
+    assert_eq!(
+        (&a["outcome"], &a["round"], &a["files"], &a["promptBytes"]),
+        (&json!("answered"), &json!(1), &json!(1), &json!(10))
+    );
+    assert_eq!(a["bySeverity"], json!({"High": 2}));
+    let d = rows.iter().find(|r| r["id"] == "lens-d").unwrap();
+    assert_eq!(
+        (&d["outcome"], &d["round"], &d["promptBytes"], &d["lines"]),
+        (&json!("died"), &json!(2), &json!(42), &json!(7))
+    );
+}

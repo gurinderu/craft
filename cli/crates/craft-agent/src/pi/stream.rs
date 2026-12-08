@@ -5,8 +5,8 @@
 //! counted again.
 use serde_json::Value;
 
-use crate::Usage;
 use crate::reply::Identity;
+use crate::{Tally, Usage};
 
 pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
     let mut text = None;
@@ -36,9 +36,12 @@ pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
     (text.unwrap_or_else(|| stdout.to_owned()), identity)
 }
 
-/// Every assistant message's spend summed, and its price; each `None` when no message said one.
+/// Every assistant message's spend summed, and its price; each `None` when no message said one,
+/// and the tokens when a part's sum is past what a count holds. A failed message that says nothing
+/// was spent — every count and its price zero, the placeholder pi puts in place of a provider's
+/// reading — says no spend: unknown, never zero (realm @nick/craft, node #892).
 pub(super) fn spend(stdout: &str) -> (Option<Usage>, Option<f64>) {
-    let mut usage = None;
+    let mut usage = Tally::default();
     let mut cost = None;
     let count = |u: &Value, k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
     for event in stdout
@@ -46,28 +49,37 @@ pub(super) fn spend(stdout: &str) -> (Option<Usage>, Option<f64>) {
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .filter(|e| e.get("type").and_then(Value::as_str) == Some("message_end"))
     {
-        let Some(u) = event
-            .get("message")
-            .filter(|m| m["role"] == "assistant")
-            .and_then(|m| m.get("usage"))
-            .filter(|u| u.is_object())
-        else {
+        let Some(message) = event.get("message").filter(|m| m["role"] == "assistant") else {
             continue;
         };
-        Usage::add_to(
-            &mut usage,
-            &Usage {
-                input: count(u, "input"),
-                output: count(u, "output"),
-                cache_read: count(u, "cacheRead"),
-                cache_write: count(u, "cacheWrite"),
-            },
-        );
-        if let Some(c) = u.pointer("/cost/total").and_then(Value::as_f64) {
+        let Some(u) = message.get("usage").filter(|u| u.is_object()) else {
+            continue;
+        };
+        let said = Usage {
+            input: count(u, "input"),
+            output: count(u, "output"),
+            cache_read: count(u, "cacheRead"),
+            cache_write: count(u, "cacheWrite"),
+        };
+        let price = u.pointer("/cost/total").and_then(Value::as_f64);
+        if placeholder(message, &said, price) {
+            continue;
+        }
+        usage.add(&said);
+        if let Some(c) = crate::price(price) {
             *cost.get_or_insert(0.0) += c;
         }
     }
-    (usage, cost)
+    (usage.usage(), cost.filter(|c: &f64| c.is_finite()))
+}
+
+/// Whether a failed message's spend is pi's placeholder: nothing counted and no price.
+fn placeholder(message: &Value, said: &Usage, price: Option<f64>) -> bool {
+    let failed = matches!(
+        message.get("stopReason").and_then(Value::as_str),
+        Some("error" | "aborted")
+    );
+    failed && *said == Usage::default() && price.is_none_or(|c| c <= 0.0)
 }
 
 /// Why the final assistant message failed, when it did: in JSON mode pi exits 0 on a response
@@ -176,7 +188,7 @@ mod tests {
         assert_eq!(spend("plain answer"), (None, None));
         // A message whose turn never ended is counted all the same; only `message_end` is read.
         let lone = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":4,"output":1}}}"#;
-        assert_eq!(spend(lone).0.map(|u| u.total()), Some(5));
+        assert_eq!(spend(lone).0.and_then(|u| u.total()), Some(5));
         let echo =
             r#"{"type":"turn_end","message":{"role":"assistant","usage":{"input":4,"output":1}}}"#;
         assert_eq!(spend(echo), (None, None), "a turn's echo is not a request");
@@ -186,6 +198,36 @@ mod tests {
             ),
             (None, None)
         );
+    }
+
+    #[test]
+    fn a_failed_message_that_counted_nothing_says_no_spend() {
+        let placeholder = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"boom","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"total":0}}}}"#;
+        assert_eq!(spend(placeholder), (None, None));
+        let spent = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":4,"output":1,"cost":{"total":0.5}}}}"#;
+        let (usage, cost) = spend(&format!("{spent}\n{placeholder}"));
+        assert_eq!(usage.and_then(|u| u.total()), Some(5));
+        assert_eq!(cost, Some(0.5));
+        let failed_but_counted = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"error","usage":{"input":3,"output":0}}}"#;
+        assert_eq!(spend(failed_but_counted).0.and_then(|u| u.total()), Some(3));
+        let zero_answered = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":0,"output":0}}}"#;
+        assert_eq!(
+            spend(zero_answered).0,
+            Some(Usage::default()),
+            "a zero a message that ended well said is kept"
+        );
+    }
+
+    #[test]
+    fn a_bad_price_is_no_price_and_counts_past_a_count_are_unknown() {
+        let negative = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":1,"cost":{"total":-2.0}}}}"#;
+        assert_eq!(spend(negative).1, None);
+        let max = u64::MAX;
+        let past = format!(
+            r#"{{"type":"message_end","message":{{"role":"assistant","usage":{{"input":{max}}}}}}}
+{{"type":"message_end","message":{{"role":"assistant","usage":{{"input":1}}}}}}"#
+        );
+        assert_eq!(spend(&past).0, None);
     }
 
     #[test]

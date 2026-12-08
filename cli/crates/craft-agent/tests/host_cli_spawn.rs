@@ -199,7 +199,7 @@ printf '%s\n' '{"type":"step_finish","part":{"cost":0.25,"tokens":{"input":1,"ou
         .await
         .unwrap();
     assert_eq!(reply.structured, Some(json!({"a": "z"})));
-    assert_eq!(reply.usage.map(|u| u.total()), Some(7));
+    assert_eq!(reply.usage.and_then(|u| u.total()), Some(7));
     assert!((reply.cost_usd.unwrap() - 0.75).abs() < 1e-9);
     let read = |f: &str| std::fs::read_to_string(dir.path().join(f)).unwrap();
     assert_eq!(read("stdin.txt"), "the prompt");

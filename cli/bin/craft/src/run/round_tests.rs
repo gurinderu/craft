@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use super::*;
@@ -299,4 +299,40 @@ fn only_a_task_left_unanswered_tells_its_host_s_error() {
         Some("a=ERROR: unexpected status 401 Unauthorized: Missing bearer")
     );
     assert_eq!(host_error("a", &unanswered, None), None);
+}
+
+/// A stop finds one run cut off and another still waiting: only the one it cut off had a process,
+/// so only its outcome is a stopped failure the ledger keeps an attempt of (realm @nick/craft,
+/// node #892).
+#[test]
+fn a_stop_fails_the_run_it_cut_off_and_leaves_the_waiting_one_never_started() {
+    use craft_agent::runner::Batch;
+
+    let started = BTreeSet::from([0]);
+    let replies = stopped_replies(Batch::Stopped(vec![None, None]), &started);
+    assert!(
+        matches!(&replies[0], Err(AgentError::Failed { subtype }) if subtype == "stopped"),
+        "{replies:?}"
+    );
+    assert!(
+        matches!(replies[1], Err(AgentError::NotStarted)),
+        "{replies:?}"
+    );
+    let host = Host {
+        kind: super::super::HostKind::Pi,
+        models: std::iter::empty().collect(),
+        thinking: crate::run::models::thinking_table("", "--thinking").unwrap(),
+        command: PathBuf::from("x"),
+        agents: None,
+        archived: true,
+        delegate: None,
+    };
+    let [cut, waiting]: [Result<AgentReply, AgentError>; 2] = replies.try_into().unwrap();
+    let cut = outcome_of(&task("a"), cut, &host);
+    assert!(attempt(&task("a"), (&host, None), &Said::default(), &cut).is_some());
+    let waiting = outcome_of(&task("b"), waiting, &host);
+    assert!(
+        attempt(&task("b"), (&host, None), &Said::default(), &waiting).is_none(),
+        "a request a stop found waiting ran no process"
+    );
 }

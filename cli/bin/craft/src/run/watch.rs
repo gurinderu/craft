@@ -1,6 +1,8 @@
 //! A round's tasks as the event stream tells them (realm @nick/craft, node #506): the runner's
 //! start, reply and failure of each process, named by its task.
 
+use std::collections::BTreeSet;
+
 use craft_agent::AgentRequest;
 use craft_agent::Spent;
 use craft_agent::runner::RunEvent;
@@ -64,7 +66,7 @@ pub(crate) fn task_event(named: &[Named], event: RunEvent) -> Option<Event> {
         RunEvent::Finished { index, reply } => Event::TaskFinished {
             id: named.get(index)?.id.clone(),
             // What the host said it spent, `None` when it said nothing (realm @nick/craft, node #892).
-            tokens: reply.usage.map(|u| u.total()),
+            tokens: reply.usage.and_then(|u| u.total()),
             cost_usd: reply.cost_usd,
         },
         // The failure carries what the agent wrote (`AgentError`'s words): plain on the stream.
@@ -82,24 +84,41 @@ pub(crate) fn task_event(named: &[Named], event: RunEvent) -> Option<Event> {
 /// whether it was asked again (else the batch gave up on it).
 pub(crate) type Refused = (usize, Spent, bool);
 
+/// What the stream told of a round's runs, for the run's task ledger (realm @nick/craft, node
+/// #892): the runs refused and set aside, in order, and the requests whose last run started — one
+/// a stop cut off had a process; one it found still waiting, or asked again and not yet started,
+/// had none.
+#[derive(Debug, Default)]
+pub(crate) struct Heard {
+    pub(crate) refused: Vec<Refused>,
+    pub(crate) started: BTreeSet<usize>,
+}
+
 /// Each runner event, as the stream's, until the batch's last sender is gone; a move of the pace
-/// as a progress line (realm @nick/craft, node #889). The runs refused and set aside, in order, for
-/// the run's task ledger (realm @nick/craft, node #892).
+/// as a progress line (realm @nick/craft, node #889).
 pub(crate) async fn watch(
     mut events: UnboundedReceiver<RunEvent>,
     named: &[Named],
     emit: &dyn Fn(Event),
     log: &dyn Fn(&str),
-) -> Vec<Refused> {
-    let mut refused = Vec::new();
+) -> Heard {
+    let mut heard = Heard::default();
     while let Some(e) = events.recv().await {
-        if let RunEvent::Refused {
-            index,
-            spent,
-            again,
-        } = &e
-        {
-            refused.push((*index, *spent, *again));
+        match &e {
+            RunEvent::Started { index } => {
+                heard.started.insert(*index);
+            }
+            RunEvent::Refused {
+                index,
+                spent,
+                again,
+            } => {
+                heard.refused.push((*index, *spent, *again));
+                if *again {
+                    heard.started.remove(index);
+                }
+            }
+            RunEvent::Finished { .. } | RunEvent::Failed { .. } | RunEvent::Paced { .. } => {}
         }
         if let RunEvent::Paced {
             model,
@@ -128,7 +147,7 @@ pub(crate) async fn watch(
             emit(event);
         }
     }
-    refused
+    heard
 }
 
 #[cfg(test)]
@@ -231,5 +250,40 @@ mod tests {
                 reason: "the agent's turn failed (no route)".into()
             })
         );
+    }
+
+    /// A request's last run started is one a stop cut off; one asked again after a refusal and not
+    /// started since is not.
+    #[tokio::test]
+    async fn a_run_asked_again_after_a_refusal_is_not_started_until_it_starts_again() {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        for e in [
+            RunEvent::Started { index: 0 },
+            RunEvent::Started { index: 1 },
+            RunEvent::Refused {
+                index: 1,
+                spent: Spent::default(),
+                again: true,
+            },
+            RunEvent::Started { index: 2 },
+            RunEvent::Refused {
+                index: 2,
+                spent: Spent::default(),
+                again: true,
+            },
+            RunEvent::Started { index: 2 },
+            RunEvent::Started { index: 3 },
+            RunEvent::Refused {
+                index: 3,
+                spent: Spent::default(),
+                again: false,
+            },
+        ] {
+            tx.send(e).unwrap();
+        }
+        drop(tx);
+        let heard = watch(rx, &[], &|_| {}, &|_| {}).await;
+        assert_eq!(heard.started, BTreeSet::from([0, 2, 3]));
+        assert_eq!(heard.refused.len(), 3);
     }
 }

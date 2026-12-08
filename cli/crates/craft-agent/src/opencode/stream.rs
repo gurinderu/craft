@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::Usage;
+use crate::{Tally, Usage, price};
 
 use super::denial::denial_of;
 pub use super::denial::{Denial, each_once, said_once};
@@ -65,21 +65,22 @@ fn count(v: &Value, key: &str) -> u64 {
     v.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// A finished step's spend added to the run's.
-fn spent(s: &mut Stream, part: &Value) {
-    if let Some(t) = part.get("tokens") {
+/// A finished step's spend added to the run's: tokens only when the step said them as an object,
+/// a price only when it is a finite, non-negative number.
+fn spent(s: &mut Stream, tally: &mut Tally, part: &Value) {
+    if let Some(t) = part.get("tokens").filter(|t| t.is_object()) {
         let cache = t.get("cache").unwrap_or(&Value::Null);
-        Usage::add_to(
-            &mut s.usage,
-            &Usage {
+        match count(t, "output").checked_add(count(t, "reasoning")) {
+            Some(output) => tally.add(&Usage {
                 input: count(t, "input"),
-                output: count(t, "output").saturating_add(count(t, "reasoning")),
+                output,
                 cache_read: count(cache, "read"),
                 cache_write: count(cache, "write"),
-            },
-        );
+            }),
+            None => *tally = Tally::Past,
+        }
     }
-    if let Some(cost) = part.get("cost").and_then(Value::as_f64) {
+    if let Some(cost) = price(part.get("cost").and_then(Value::as_f64)) {
         *s.cost_usd.get_or_insert(0.0) += cost;
     }
 }
@@ -229,6 +230,7 @@ fn went_through(part: &Value) -> bool {
 pub fn read(out: &str) -> Stream {
     let mut s = Stream::default();
     let mut step = Step::default();
+    let mut tally = Tally::default();
     for event in out
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
@@ -237,7 +239,7 @@ pub fn read(out: &str) -> Stream {
         match str_at(&event, "type") {
             "step_start" => step = Step::default(),
             "text" => step.add(part),
-            "step_finish" => spent(&mut s, part),
+            "step_finish" => spent(&mut s, &mut tally, part),
             "error" => s.errors.push(error_of(&event)),
             "tool_use" => match denial_of(part) {
                 Some(d) => s.denials.push(d),
@@ -248,6 +250,8 @@ pub fn read(out: &str) -> Stream {
         }
     }
     s.text = step.text();
+    s.usage = tally.usage();
+    s.cost_usd = s.cost_usd.filter(|c| c.is_finite());
     s
 }
 
@@ -308,6 +312,41 @@ not json
         );
         assert!((s.cost_usd.unwrap() - 0.75).abs() < 1e-9);
         assert!(s.errors.is_empty());
+    }
+
+    #[test]
+    fn tokens_that_are_no_object_say_no_spend_and_a_bad_price_is_no_price() {
+        let s = read(
+            r#"{"type":"step_finish","part":{"cost":-0.5,"tokens":null}}
+{"type":"step_finish","part":{"cost":"0.5","tokens":7}}"#,
+        );
+        assert_eq!((s.usage, s.cost_usd), (None, None));
+        let s = read(
+            r#"{"type":"step_finish","part":{"cost":0.25,"tokens":{"input":1}}}
+{"type":"step_finish","part":{"cost":-1.0,"tokens":null}}"#,
+        );
+        assert_eq!(
+            s.usage,
+            Some(Usage {
+                input: 1,
+                ..Usage::default()
+            })
+        );
+        assert_eq!(s.cost_usd, Some(0.25), "a negative step price is no price");
+    }
+
+    #[test]
+    fn steps_whose_counts_sum_past_a_count_leave_the_tokens_unknown() {
+        let max = u64::MAX;
+        let past = format!(
+            r#"{{"type":"step_finish","part":{{"tokens":{{"input":{max}}}}}}}
+{{"type":"step_finish","part":{{"tokens":{{"input":1}}}}}}"#
+        );
+        assert_eq!(read(&past).usage, None);
+        let reasoning = format!(
+            r#"{{"type":"step_finish","part":{{"tokens":{{"output":{max},"reasoning":1}}}}}}"#
+        );
+        assert_eq!(read(&reasoning).usage, None);
     }
 
     #[test]

@@ -294,6 +294,12 @@ pub struct RunState {
     pub findings: Vec<Value>,
     /// The findings as verification settled them, each with its `tier`; empty until it has.
     pub settled: Vec<Value>,
+    /// Each finding a dedup folded into another, by its key, to the key of the one it was merged
+    /// onto, for the run's task ledger to count a lens's finding by the one it settled as
+    /// ([`crate::task_ledger`]). Optional, so a state written before it reads as a run that folded
+    /// none.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub folded_keys: std::collections::BTreeMap<String, String>,
     /// Why the run ended before any lens ran: the coverage exit's verdict and message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<crate::coverage::Exit>,

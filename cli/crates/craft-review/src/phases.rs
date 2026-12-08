@@ -422,6 +422,9 @@ fn dedup_answered(run: &mut RunState) {
         ));
     }
     let (merged, folded) = dedup::merge(&run.findings, answer.as_ref());
+    let key = |f: &Value| crate::rounds::key(f);
+    run.folded_keys
+        .extend(dedup::folded_keys(&run.findings, answer.as_ref(), &key));
     if folded > 0 {
         run.notes.push(format!(
             "dedup before verification: {} → {} ({folded} cross-lens duplicate(s) merged)",

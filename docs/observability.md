@@ -403,7 +403,11 @@ having no task. Unknown is `null` (or absent), never `0`.
   host said what it spent (a failed exit, an error event, a refusal of its tool uses or of its
   request rate) keeps that spend. `codex exec`, the 1.x plugin, an older plugin and a failure whose
   host said nothing (a timeout, a delegated child's failed turn) report none, so their `tokens` is
-  `null`. The Claude Code
+  `null`. A step or message whose tokens are no object, or whose price is negative or not a number,
+  says none; a failed pi message that counted nothing and named no price — pi's placeholder, not a
+  provider's reading — says none; counts summed past what a count holds leave `tokens` `null`. A
+  stopping signal writes an attempt only for a process it cut off, none for a task still waiting.
+  The Claude Code
   Workflow driver writes no attempt: its per-task spend never reaches the binary (`craft runs
   enrich-cost` folds only the run's total).
 - `settled` — one task as a submit took it out of the pending set, under every driver and for a
@@ -413,9 +417,10 @@ having no task. Unknown is `null` (or absent), never `0`.
   changed files and their added and removed lines as `git diff --numstat` counts them; `lines` null
   when git could not count), `findings {bySeverity, keys}` (what its answer raised, keyed as the
   review keys a finding: file, line and folded title), `atMs`.
-- `verified` — once a review is done, `tiers`: each settled finding's tier by its key. A task's
-  confirmed findings are its raised keys whose tier is `confirmed`; a raised finding the dedup
-  merged into another's key is not counted as confirmed under its own.
+- `verified` — once a review is done, `tiers`: each settled finding's tier by its key, by the key
+  it had before it was moved to its symbol's line, and by the key of each finding a dedup merged
+  into it. A task's confirmed findings are its raised keys whose tier is `confirmed`; one rolled up
+  with a flood of its rule is not counted.
 
 `craft runs tasks [filters] [--run <dir>]… [--by-lens] [--json]` reads the ledgers of the runs the
 filters keep (through each record's `cliRun`) or of the run directories named: one row per task —

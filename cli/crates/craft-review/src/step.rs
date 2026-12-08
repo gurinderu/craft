@@ -162,6 +162,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         rounds: Rounds::with_budget(opts.lens_agents),
         findings: Vec::new(),
         settled: Vec::new(),
+        folded_keys: std::collections::BTreeMap::new(),
         notes: notes.into_iter().chain(pr_note).collect(),
         not_run: Vec::new(),
         capped: runbooks.unread,

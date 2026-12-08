@@ -494,6 +494,34 @@ test("once a reply is read, the session's totals say what the loop spent; a fail
 
 const UNKNOWN_SPEND = { tokens: null, cost_usd: null }
 
+test('a session read the abort left unraced fails quietly, never an unhandled rejection in the host', async () => {
+  /** @type {unknown[]} */
+  const unhandled = []
+  const hear = (/** @type {unknown} */ reason) => {
+    unhandled.push(reason)
+  }
+  process.on('unhandledRejection', hear)
+  try {
+    const late = fakeCtx([answered('done')])
+    const gone = new AbortController()
+    const context = late.ctx.session.context.bind(late.ctx.session)
+    late.ctx.session.context = input => {
+      gone.abort()
+      return context(input)
+    }
+    late.ctx.session.get = () => Promise.reject(new Error('no session'))
+    /** @type {unknown[]} */
+    const spent = []
+    const reply = await v2Host(late.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', signal: gone.signal, onSpend: s => spent.push(s) })
+    assert.equal(reply, 'done')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(spent, [UNKNOWN_SPEND])
+    assert.deepEqual(unhandled, [])
+  } finally {
+    process.off('unhandledRejection', hear)
+  }
+})
+
 test("a child's own context requests reach onIdentity while it runs, and the hook is let go when it ends", async () => {
   const f = fakeCtx([answered('done')])
   const session = f.ctx.session

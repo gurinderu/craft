@@ -13,7 +13,7 @@
 //! of different models counted apart; two of one model do only if the holds they waited reach ten
 //! minutes (realm @nick/craft, node #889).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
@@ -151,24 +151,12 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     };
     let host = ctx.host;
     let refused = |o: &Result<AgentReply, AgentError>| super::rate::refusal_of(host, o);
-    let (batch, set_aside) = tokio::join!(
+    let (batch, heard) = tokio::join!(
         run_paced(gated, requests, pace, &refused, events, stopped),
         watch(heard, &named, ctx.emit, ctx.log)
     );
-    let replies: Vec<_> = match batch {
-        Batch::Complete(replies) => replies,
-        Batch::Stopped(slots) => slots
-            .into_iter()
-            .map(|s| {
-                s.unwrap_or_else(|| {
-                    Err(AgentError::Failed {
-                        subtype: "stopped".into(),
-                    })
-                })
-            })
-            .collect(),
-    };
-    let (mut attempts, gave_up) = asked_again(&set_aside, (&ran, tasks), (ctx.host, &asked));
+    let replies = stopped_replies(batch, &heard.started);
+    let (mut attempts, gave_up) = asked_again(&heard.refused, (&ran, tasks), (ctx.host, &asked));
     let mut host_errors = Vec::new();
     for ((i, reply), model) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
@@ -194,6 +182,30 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         (ctx.emit)(Event::UsageLimit { text: text.clone() });
     }
     r
+}
+
+/// Each request's outcome; when a stop cut the batch short, one whose run it cut off failed as
+/// stopped, and one whose run had not started — still waiting, or asked again after a refusal —
+/// never started, no process of its own (`started`, the requests whose last run started).
+fn stopped_replies(batch: Batch, started: &BTreeSet<usize>) -> Vec<Result<AgentReply, AgentError>> {
+    match batch {
+        Batch::Complete(replies) => replies,
+        Batch::Stopped(slots) => slots
+            .into_iter()
+            .enumerate()
+            .map(|(index, s)| {
+                s.unwrap_or_else(|| {
+                    Err(if started.contains(&index) {
+                        AgentError::Failed {
+                            subtype: "stopped".into(),
+                        }
+                    } else {
+                        AgentError::NotStarted
+                    })
+                })
+            })
+            .collect(),
+    }
 }
 
 /// What a run said of itself; the run the pace gave up on, whose outcome is the give-up, by what

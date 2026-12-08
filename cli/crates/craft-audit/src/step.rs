@@ -84,13 +84,14 @@ pub fn submit(
         take::name_host_errors(&mut s.tasks, said.host_errors);
         said.limit
     };
-    // Each task this submit settled, in the run's task ledger (realm @nick/craft, node #892).
+    if moved {
+        crate::prompts::root::rebind(&mut s)?;
+    }
+    // Each task this submit settled, in the run's task ledger (realm @nick/craft, node #892): after
+    // the rebind, which fails a task the moved installation can no longer render.
     let key = |f: &serde_json::Value| craft_review::rounds::key(f);
     if let Some(note) = craft_step::ledger::record(dir, &before, &s.tasks, &key) {
         take::note(&mut s.notes, &[note]);
-    }
-    if moved {
-        crate::prompts::root::rebind(&mut s)?;
     }
     let next = step(dir, &mut s, aside, limit, w)?;
     noted::forget(dir);

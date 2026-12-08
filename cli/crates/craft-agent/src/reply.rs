@@ -20,26 +20,63 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// Every token, cached ones included.
+    /// Every token, cached ones included; `None` past what a count holds, which is unknown and
+    /// never a clamped number (realm @nick/craft, node #892).
     #[must_use]
-    pub fn total(&self) -> u64 {
+    pub fn total(&self) -> Option<u64> {
         self.input
-            .saturating_add(self.output)
-            .saturating_add(self.cache_read)
-            .saturating_add(self.cache_write)
+            .checked_add(self.output)?
+            .checked_add(self.cache_read)?
+            .checked_add(self.cache_write)
     }
 
-    pub fn add(&mut self, other: &Self) {
-        self.input = self.input.saturating_add(other.input);
-        self.output = self.output.saturating_add(other.output);
-        self.cache_read = self.cache_read.saturating_add(other.cache_read);
-        self.cache_write = self.cache_write.saturating_add(other.cache_write);
+    /// `other` added part by part; `None` when a part's sum is past what a count holds.
+    #[must_use]
+    pub fn checked_add(&self, other: &Self) -> Option<Self> {
+        Some(Self {
+            input: self.input.checked_add(other.input)?,
+            output: self.output.checked_add(other.output)?,
+            cache_read: self.cache_read.checked_add(other.cache_read)?,
+            cache_write: self.cache_write.checked_add(other.cache_write)?,
+        })
     }
+}
 
+/// Spends summed as a host said them, one at a time: unknown while none was said, and unknown for
+/// good once a part's sum is past what a count holds — never a clamped number (realm @nick/craft,
+/// node #892).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tally {
+    #[default]
+    Unsaid,
+    Sum(Usage),
+    Past,
+}
+
+impl Tally {
     /// `other` added to what is known so far; the first known spend starts the sum.
-    pub fn add_to(sum: &mut Option<Self>, other: &Self) {
-        sum.get_or_insert_with(Self::default).add(other);
+    pub fn add(&mut self, other: &Usage) {
+        *self = match *self {
+            Self::Unsaid => Self::Sum(*other),
+            Self::Sum(sum) => sum.checked_add(other).map_or(Self::Past, Self::Sum),
+            Self::Past => Self::Past,
+        };
     }
+
+    /// The sum, when every spend said was summed.
+    #[must_use]
+    pub const fn usage(self) -> Option<Usage> {
+        match self {
+            Self::Sum(u) => Some(u),
+            Self::Unsaid | Self::Past => None,
+        }
+    }
+}
+
+/// A price a host said for one step or request, kept only when it is a finite, non-negative number.
+#[must_use]
+pub fn price(said: Option<f64>) -> Option<f64> {
+    said.filter(|c| c.is_finite() && *c >= 0.0)
 }
 
 /// What a run spent, as its host said it; each part `None` when it said none, which is unknown and
@@ -170,17 +207,18 @@ impl Denial {
 }
 
 impl Raw {
-    fn usage(&self) -> Usage {
+    /// Every model's spend summed, else the session's own; `None` when the reply says neither.
+    fn usage(&self) -> Option<Usage> {
         if self.model_usage.is_empty() {
-            let s = self.usage.as_ref();
-            return Usage {
-                input: s.map_or(0, |s| s.input_tokens),
-                output: s.map_or(0, |s| s.output_tokens),
-                cache_read: s.map_or(0, |s| s.cache_read_input_tokens),
-                cache_write: s.map_or(0, |s| s.cache_creation_input_tokens),
-            };
+            let s = self.usage.as_ref()?;
+            return Some(Usage {
+                input: s.input_tokens,
+                output: s.output_tokens,
+                cache_read: s.cache_read_input_tokens,
+                cache_write: s.cache_creation_input_tokens,
+            });
         }
-        let mut sum = Usage::default();
+        let mut sum = Tally::default();
         for m in self.model_usage.values() {
             sum.add(&Usage {
                 input: m.input_tokens,
@@ -189,7 +227,7 @@ impl Raw {
                 cache_write: m.cache_creation_input_tokens,
             });
         }
-        sum
+        sum.usage()
     }
 }
 
@@ -221,8 +259,8 @@ pub fn parse(stdout: &str, with_schema: bool) -> Result<AgentReply, AgentError> 
             models: raw.model_usage.keys().cloned().collect(),
             source: "claude.modelUsage".into(),
         }),
-        usage: Some(raw.usage()),
-        cost_usd: raw.total_cost_usd.filter(|c| c.is_finite() && *c >= 0.0),
+        usage: raw.usage(),
+        cost_usd: price(raw.total_cost_usd),
         denials: raw
             .permission_denials
             .iter()

@@ -21,7 +21,7 @@ use std::future::Future;
 use std::path::PathBuf;
 
 pub use process_group::{settle_stops, stops_pending};
-pub use reply::{AgentReply, Identity, Spent, Usage};
+pub use reply::{AgentReply, Identity, Spent, Tally, Usage, price};
 
 /// One agent to run.
 #[derive(Debug, Clone, PartialEq)]
