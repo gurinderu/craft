@@ -36,7 +36,7 @@ fn killed_after_its_copy(run: &Path) -> (PathBuf, PathBuf) {
 
 #[test]
 fn a_killed_worker_s_copy_is_named_by_the_join() {
-    let (top, run) = (repo(), tempfile::tempdir().unwrap());
+    let (top, run) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     let (dir, copy) = killed_after_its_copy(run.path());
     let (_, line) = join(&mut launched(&dir, top.path()), Duration::ZERO);
     let line = line.unwrap();
@@ -59,7 +59,7 @@ fn answered_with_its_copy(run: &Path) -> (PathBuf, PathBuf) {
 
 #[test]
 fn a_worker_that_answered_is_given_the_wait_to_remove_its_copy() {
-    let run = tempfile::tempdir().unwrap();
+    let run = crate::gate::tests::private_tmp::tempdir().unwrap();
     let (dir, copy) = answered_with_its_copy(run.path());
     let remover = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(400));
@@ -72,7 +72,7 @@ fn a_worker_that_answered_is_given_the_wait_to_remove_its_copy() {
 
 #[test]
 fn a_worker_that_never_answered_is_not_waited_for() {
-    let run = tempfile::tempdir().unwrap();
+    let run = crate::gate::tests::private_tmp::tempdir().unwrap();
     let (dir, copy) = killed_after_its_copy(run.path());
     let start = std::time::Instant::now();
     let notes = super::said(&dir, Duration::from_secs(10));
@@ -90,7 +90,7 @@ fn a_worker_that_never_answered_is_not_waited_for() {
 
 #[test]
 fn a_killed_worker_s_copy_is_named_when_the_run_is_abandoned() {
-    let (top, run) = (repo(), tempfile::tempdir().unwrap());
+    let (top, run) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     let (dir, copy) = killed_after_its_copy(run.path());
     let notes = abandon(&mut launched(&dir, top.path()));
     assert!(
@@ -105,8 +105,8 @@ fn a_killed_worker_s_copy_is_named_when_the_run_is_abandoned() {
 fn a_copy_its_worker_could_not_record_is_never_made() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
     let mutants = dir.path().join("mutants");
@@ -124,8 +124,8 @@ fn a_copy_its_worker_could_not_record_is_never_made() {
 fn a_note_of_the_copies_left_that_cannot_be_written_ends_the_run() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
     let scratch = dir.path().join("scratch");
@@ -145,8 +145,8 @@ fn a_note_of_the_copies_left_that_cannot_be_written_ends_the_run() {
 fn the_copies_a_sweep_left_are_named_by_the_join() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let scratch = dir.path().join("scratch");
     let other = scratch.join("craft-mutants-1-unknown-unknown-0");
@@ -176,8 +176,8 @@ fn locking(bin: &Path) -> String {
 fn a_copy_its_worker_could_not_remove_is_named_with_why() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let (_, _, line) = run(top.path(), dir.path(), &locking(bin.path()));
     let stuck: Vec<PathBuf> = std::fs::read_dir(dir.path().join("scratch"))
@@ -230,8 +230,8 @@ fn a_worker_with_no_home_and_no_place_of_its_own_makes_no_copy() {
 fn a_worker_whose_way_to_the_copies_others_may_write_makes_no_copy() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o757)).unwrap();
@@ -256,8 +256,8 @@ fn a_worker_whose_way_to_the_copies_others_may_write_makes_no_copy() {
 fn the_copies_under_a_way_that_is_refused_are_named_though_not_swept() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
     let left = dir.path().join("scratch/craft-mutants-1-unknown-unknown-0");

@@ -118,8 +118,8 @@ fn gone(pid: &str) -> bool {
 fn the_mutants_diff_is_the_change_from_its_merge_base_not_from_where_main_moved_to() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     work(
         top.path(),
@@ -146,8 +146,8 @@ fn the_mutants_diff_is_the_change_from_its_merge_base_not_from_where_main_moved_
 fn a_survivor_in_the_changed_function_is_pooled_and_one_in_its_neighbour_is_counted_out() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     assert_eq!(
         work(
@@ -179,8 +179,8 @@ fn a_survivor_in_the_changed_function_is_pooled_and_one_in_its_neighbour_is_coun
 fn a_worker_past_its_budget_stops_cargo_mutants_and_says_how_long_it_ran() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let start = std::time::Instant::now();
     assert!(matches!(
@@ -227,8 +227,8 @@ fn a_change_with_no_mutant_in_its_lines_is_an_answer_not_a_broken_run() {
 fn no_mutant_is_an_answer(said: &str) {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let path = bin.path().join("cargo");
     exe::write_executable(
@@ -255,8 +255,8 @@ fn no_mutant_is_an_answer(said: &str) {
 fn a_worker_asked_to_stop_at_the_join_stops_cargo_mutants_itself() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let dir = request(
         top.path(),
@@ -287,8 +287,8 @@ fn a_worker_asked_to_stop_at_the_join_stops_cargo_mutants_itself() {
 fn a_run_abandoned_before_its_join_has_its_worker_stop() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let dir = request(
         top.path(),
@@ -314,7 +314,7 @@ fn a_run_abandoned_before_its_join_has_its_worker_stop() {
 
 #[test]
 fn a_worker_that_never_answers_is_said_with_its_last_word() {
-    let (top, run) = (repo(), tempfile::tempdir().unwrap());
+    let (top, run) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     let dir = run.path().join("mutants");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -342,7 +342,7 @@ fn a_worker_that_never_answers_is_said_with_its_last_word() {
 
 #[test]
 fn a_request_it_cannot_read_is_a_result_not_silence() {
-    let run = tempfile::tempdir().unwrap();
+    let run = crate::gate::tests::private_tmp::tempdir().unwrap();
     let dir = run.path().join("mutants");
     std::fs::create_dir_all(&dir).unwrap();
     worker::work(&dir).unwrap();
@@ -355,8 +355,8 @@ fn a_request_it_cannot_read_is_a_result_not_silence() {
 fn a_cargo_without_mutants_is_named_as_not_installed() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let path = bin.path().join("cargo");
     exe::write_executable(
@@ -376,8 +376,8 @@ fn a_cargo_without_mutants_is_named_as_not_installed() {
 fn a_run_that_chose_no_mutant_on_changed_rust_points_at_the_paths_not_at_a_clean_run() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let none = r#"{"outcomes":[{"scenario":"Baseline","summary":"Success"}],"total_mutants":0,"end_time":"t"}"#;
     work(top.path(), run.path(), &cargo(bin.path(), none, 0, 0), 30);
@@ -389,8 +389,8 @@ fn a_run_that_chose_no_mutant_on_changed_rust_points_at_the_paths_not_at_a_clean
 fn a_run_cut_short_says_how_many_it_found_not_only_how_many_it_reached() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let unended = MISSED_BIG.replace("\"end_time\":\"t\"", "\"end_time\":null");
     work(
@@ -415,8 +415,8 @@ fn a_run_cut_short_says_how_many_it_found_not_only_how_many_it_reached() {
 fn a_run_cut_short_is_said_short() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let unended = MISSED_BIG.replace("\"end_time\":\"t\"", "\"end_time\":null");
     work(
@@ -448,8 +448,8 @@ fn a_run_cut_short_is_said_short() {
 fn a_baseline_that_failed_in_the_copy_is_said_with_its_cause_and_log() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let failed = r#"{"outcomes":[{"scenario":"Baseline","summary":"Failure"}],"total_mutants":3,"end_time":"t"}"#;
     work(top.path(), run.path(), &cargo(bin.path(), failed, 0, 4), 30);
@@ -469,7 +469,7 @@ fn a_baseline_that_failed_in_the_copy_is_said_with_its_cause_and_log() {
 
 #[test]
 fn the_join_waits_for_a_result_written_within_its_wait_and_no_longer() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     let start = std::time::Instant::now();
     assert_eq!(
         super::join::wait_for(dir.path(), Duration::from_millis(300)),
@@ -497,7 +497,7 @@ fn the_join_waits_for_a_result_written_within_its_wait_and_no_longer() {
 
 #[test]
 fn the_workspace_is_the_nearest_declared_one_holding_most_changed_files() {
-    let top = tempfile::tempdir().unwrap();
+    let top = crate::gate::tests::private_tmp::tempdir().unwrap();
     let d = top.path();
     for dir in ["cli/crates/a/src", "cli/crates/b/src", "tool/src"] {
         std::fs::create_dir_all(d.join(dir)).unwrap();
@@ -564,9 +564,9 @@ fn a_short_run_stays_short_across_the_states_save_and_reload() {
 
 #[test]
 fn a_no_mutant_word_is_an_answer_only_on_a_clean_exit() {
-    let (top, bin) = (repo(), tempfile::tempdir().unwrap());
+    let (top, bin) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     for (said, code) in [("INFO No mutants to filter", 1), ("INFO something else", 0)] {
-        let run = tempfile::tempdir().unwrap();
+        let run = crate::gate::tests::private_tmp::tempdir().unwrap();
         let path = bin.path().join("cargo");
         exe::write_executable(
             &path,
@@ -606,7 +606,7 @@ type Case<'a> = (
 );
 
 fn said(c: &Case<'_>) -> (Mutants, Vec<String>) {
-    let (top, run) = (repo(), tempfile::tempdir().unwrap());
+    let (top, run) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     let &(files, other, gate, setup, stopped, _) = c;
     let cancel = crate::cancel::Cancel::default();
     if stopped {
@@ -627,7 +627,7 @@ fn said(c: &Case<'_>) -> (Mutants, Vec<String>) {
 #[test]
 fn each_reason_they_do_not_run_is_said_never_silent() {
     let rust = ["src/lib.rs".to_owned()];
-    let bin = tempfile::tempdir().unwrap();
+    let bin = crate::gate::tests::private_tmp::tempdir().unwrap();
     let ok = setup(cargo(bin.path(), MISSED_BIG, 0, 2));
     let off = MutantsSetup {
         off: true,
@@ -736,8 +736,8 @@ fn unknown_for_a_silent_seed_tool() -> Gate {
 fn a_track_a_silent_seed_tool_left_unknown_still_launches_the_mutants() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     // A stand-in worker that exits at once: the launch is all this test reads.
     let worker = bin.path().join("worker");
@@ -762,7 +762,7 @@ fn a_track_a_silent_seed_tool_left_unknown_still_launches_the_mutants() {
 
 #[test]
 fn a_probe_that_finds_cargo_without_mutants_launches_nothing() {
-    let bin = tempfile::tempdir().unwrap();
+    let bin = crate::gate::tests::private_tmp::tempdir().unwrap();
     let path = bin.path().join("cargo");
     exe::write_executable(
         &path,
@@ -789,8 +789,8 @@ fn a_probe_whose_way_another_account_may_write_launches_nothing_and_asks_no_carg
     use std::os::unix::fs::PermissionsExt;
     let (top, out, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let open = out.path().join("open");
     std::fs::create_dir(&open).unwrap();
@@ -841,8 +841,8 @@ fn a_probe_whose_way_another_account_may_write_launches_nothing_and_asks_no_carg
 fn a_launch_names_the_workspaces_it_leaves_out() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     std::fs::create_dir_all(top.path().join("tool/src")).unwrap();
     std::fs::write(
@@ -879,8 +879,8 @@ fn a_launch_names_the_workspaces_it_leaves_out() {
 fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let cargo = cargo(bin.path(), MISSED_BIG, 0, 2);
     std::fs::set_permissions(
@@ -948,7 +948,7 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
 
 #[test]
 fn a_nested_workspace_is_its_own_root_and_a_dotted_table_declares_one() {
-    let top = tempfile::tempdir().unwrap();
+    let top = crate::gate::tests::private_tmp::tempdir().unwrap();
     let d = top.path();
     std::fs::create_dir_all(d.join("crates/inner/src")).unwrap();
     std::fs::create_dir_all(d.join("lib/src")).unwrap();
@@ -974,7 +974,7 @@ fn a_nested_workspace_is_its_own_root_and_a_dotted_table_declares_one() {
 
 #[test]
 fn a_workspace_below_the_top_gets_its_paths_from_its_root_whatever_the_user_git_config_says() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     let d = dir.path();
     git(d, &["init", "-q", "-b", "main"]);
     std::fs::create_dir_all(d.join("cli/src")).unwrap();

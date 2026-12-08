@@ -39,7 +39,7 @@ fn read(p: &Path) -> Option<String> {
 
 /// A temporary directory only its user may write, whatever the umask.
 fn private_dir() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     dir
 }
@@ -50,7 +50,7 @@ fn mode(p: &Path) -> u32 {
 
 #[test]
 fn a_copy_whose_maker_is_gone_from_here_is_swept_and_any_other_kept() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
     let r = root.path();
     let (pid, who) = gone_maker();
     let ns = own_ns();
@@ -103,7 +103,7 @@ fn a_copy_whose_maker_is_gone_from_here_is_swept_and_any_other_kept() {
 
 #[test]
 fn a_copy_is_named_for_this_process_its_namespace_and_each_name_is_new() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
     let (a, b) = (path(root.path()), path(root.path()));
     assert_ne!(a, b);
     let name = a.file_name().unwrap().to_str().unwrap().to_owned();
@@ -117,7 +117,7 @@ fn a_copy_is_named_for_this_process_its_namespace_and_each_name_is_new() {
 
 #[test]
 fn the_copy_is_removed_even_when_the_worker_panics() {
-    let out = tempfile::tempdir().unwrap();
+    let out = crate::gate::tests::private_tmp::tempdir().unwrap();
     let to = out.path().join("tree");
     std::fs::create_dir_all(to.join("a")).unwrap();
     let held = to.clone();
@@ -177,7 +177,7 @@ fn a_way_to_the_copies_another_could_write_or_replace_is_refused_and_left_as_it_
     assert!(err.contains(&scratch.display().to_string()), "{err}");
     std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::remove_dir(&root).unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
+    let elsewhere = crate::gate::tests::private_tmp::tempdir().unwrap();
     symlink(elsewhere.path(), &root).unwrap();
     let err = ready(&root).unwrap_err();
     assert!(err.contains("is a link"), "{err}");
@@ -206,13 +206,13 @@ fn a_directory_above_the_copies_is_checked_however_far_up_and_through_a_link() {
 
 #[test]
 fn a_name_where_anything_stands_is_never_taken_over_nor_removed() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
     let r = root.path();
     let (open, link, free) = (r.join("open"), r.join("link"), r.join("free"));
     std::fs::create_dir(&open).unwrap();
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
     std::fs::write(open.join("theirs"), "kept").unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
+    let elsewhere = crate::gate::tests::private_tmp::tempdir().unwrap();
     symlink(elsewhere.path(), &link).unwrap();
     let names = [open.clone(), link.clone(), free.clone()];
     let made = make_named(names.into_iter(), |_| Ok(())).unwrap();
@@ -246,7 +246,7 @@ fn a_name_where_anything_stands_is_never_taken_over_nor_removed() {
 
 #[test]
 fn each_name_is_told_before_it_is_made_and_one_not_told_is_not_made() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
     let r = root.path();
     let mut told = Vec::new();
     let made = make_named([r.join("a")].into_iter(), |at| {
@@ -267,7 +267,10 @@ fn each_name_is_told_before_it_is_made_and_one_not_told_is_not_made() {
 
 #[test]
 fn the_sweep_removes_a_planted_link_and_never_what_it_points_at() {
-    let (root, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (root, elsewhere) = (
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+    );
     let (r, e) = (root.path(), elsewhere.path());
     let (pid, who) = gone_maker();
     std::fs::create_dir(e.join("dir")).unwrap();
@@ -293,7 +296,7 @@ fn the_sweep_removes_a_planted_link_and_never_what_it_points_at() {
 
 #[test]
 fn a_copy_that_stays_is_named_with_who_removes_it() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
     let known = path(root.path());
     super::NO_IDENTITY.with(|n| n.set(true));
     let unknown = path(root.path());
@@ -332,7 +335,7 @@ fn the_copies_left_are_named_five_at_most() {
 
 #[test]
 fn a_copy_whose_maker_is_gone_that_cannot_be_removed_is_named_with_why() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
     let r = root.path();
     let (pid, who) = gone_maker();
     let dead = copy(r, pid, &who, &own_ns());
@@ -363,7 +366,7 @@ fn a_copy_whose_maker_is_gone_that_cannot_be_removed_is_named_with_why() {
 
 #[test]
 fn a_copy_whose_maker_cannot_be_looked_up_is_left_as_it_stands() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
     let r = root.path();
     let who = craft_store::process_identity::query(std::process::id())
         .unwrap()

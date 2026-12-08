@@ -1,7 +1,8 @@
 //! How a review's start runs the change's mutants (realm @nick/craft, nodes #645, #648): this binary
 //! is their worker, its hidden `__craft-mutants` command writing what it came to; the reviewer's
 //! profile's `[mutants]` turns them off or names their budget, and `--no-gate` runs none. The gate's
-//! cargo and cargo-mutants are a stand-in on the PATH; HOME is a temporary directory.
+//! cargo and cargo-mutants are a stand-in on the PATH; HOME is a private temporary directory, off
+//! any shared one.
 #![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
@@ -9,6 +10,8 @@
 )]
 
 mod common;
+#[path = "../../../test-support/private_tmp.rs"]
+mod private_tmp;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -110,7 +113,7 @@ fn notes(state: &Value) -> String {
 
 #[test]
 fn the_profiles_budget_reaches_the_worker_this_binary_runs() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = private_tmp::tempdir().unwrap();
     let (code, home) = package(tmp.path(), "budget_secs = 77");
     let (state, run) = started(tmp.path(), &code, &[]);
     assert_eq!(state["gate"]["mutants"]["dir"], json!(run.join("mutants")));
@@ -152,7 +155,7 @@ fn off_in_the_profile_or_no_gate_launches_no_worker_and_says_why() {
             "did not run: the run ran no gate of its own",
         ),
     ] {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = private_tmp::tempdir().unwrap();
         let (code, _home) = package(tmp.path(), mutants);
         let (state, run) = started(tmp.path(), &code, extra);
         assert!(notes(&state).contains(why), "{why}: {}", notes(&state));
@@ -163,7 +166,7 @@ fn off_in_the_profile_or_no_gate_launches_no_worker_and_says_why() {
 
 #[test]
 fn the_hidden_worker_command_writes_a_result_for_a_request_it_cannot_read() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = private_tmp::tempdir().unwrap();
     let out = craft(
         tmp.path(),
         &["__craft-mutants", tmp.path().to_str().unwrap()],
@@ -184,7 +187,7 @@ fn the_hidden_worker_command_writes_a_result_for_a_request_it_cannot_read() {
 /// (realm @nick/craft, node #653).
 #[test]
 fn the_worker_starts_cargo_mutants_beside_the_copy_with_no_repository_of_a_hook_s() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = private_tmp::tempdir().unwrap();
     let (code, _home) = package(tmp.path(), "");
     // The checkout's toolchain, which rustup reads from the directory cargo starts in.
     std::fs::write(
@@ -243,7 +246,7 @@ fn the_worker_starts_cargo_mutants_beside_the_copy_with_no_repository_of_a_hook_
 /// @nick/craft, node #653).
 #[test]
 fn the_probe_starts_outside_the_checkout_with_no_repository_of_a_hook_s() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = private_tmp::tempdir().unwrap();
     let (bin, seen) = (tmp.path().join("bin"), tmp.path().join("seen"));
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::create_dir_all(&seen).unwrap();

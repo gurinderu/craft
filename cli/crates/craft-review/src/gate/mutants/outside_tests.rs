@@ -154,8 +154,8 @@ exit 4
 fn a_crate_reading_a_file_above_its_workspace_has_its_mutants_tested_in_a_copy_of_the_checkout() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let stale = left_by_a_gone_worker(dir.path());
     let (came, found, line) = run(top.path(), dir.path(), &standin(bin.path()));
@@ -199,8 +199,8 @@ fn a_crate_reading_a_file_above_its_workspace_has_its_mutants_tested_in_a_copy_o
 fn the_checkout_s_toolchain_file_is_carried_beside_the_copy_even_where_the_copy_leaves_it_out() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     std::fs::write(
         top.path().join(".gitignore"),
@@ -237,8 +237,8 @@ pub(super) fn sleeper(bin: &Path) -> String {
 fn the_budget_counts_from_before_the_copy() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
     let began = std::time::Instant::now();
@@ -265,8 +265,8 @@ fn the_budget_counts_from_before_the_copy() {
 fn a_worker_that_panics_after_its_copy_leaves_no_copy() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let req = request(top.path(), dir.path(), &sleeper(bin.path()), 30);
     let mutants = dir.path().join("mutants");
@@ -281,8 +281,8 @@ fn a_worker_that_panics_after_its_copy_leaves_no_copy() {
 fn a_baseline_that_still_fails_is_said_with_the_cause_its_log_gives() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     std::fs::remove_file(top.path().join("data.txt")).unwrap();
     let (came, found, line) = run(top.path(), dir.path(), &standin(bin.path()));
@@ -313,7 +313,7 @@ fn cargo_mutants_itself_tests_the_mutants_of_a_crate_reading_above_its_workspace
         ));
         return;
     }
-    let (top, dir) = (repo(), tempfile::tempdir().unwrap());
+    let (top, dir) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     let status = || {
         let out = std::process::Command::new("git")
             .args(["status", "--porcelain", "--ignored"])
@@ -425,8 +425,8 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
 fn a_cargo_that_cannot_start_is_missing_or_broken_by_why() {
     let (top, dir, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let mutants = dir.path().join("mutants");
     let absent = bin.path().join("no-cargo");
