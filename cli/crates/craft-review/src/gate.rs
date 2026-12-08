@@ -1,7 +1,9 @@
 //! The mechanical gate before the lenses (the `Gate` phase of `integrations/shared/review-profile.mjs`; the tool
 //! distinction of realm @nick/craft, node #238): per language profile, the binary runs the tools
 //! itself — clippy and semgrep for Rust; `nix flake check`, statix and deadnix for Nix — each
-//! bounded by one time budget, as stage 5 runs git. The engine hands this to an agent only because
+//! bounded by one time budget, as stage 5 runs git: the changed packages of one workspace in one
+//! clippy run per pass, semgrep beside the clippy runs, and a tool the budget never let start named
+//! so (realm @nick/craft, node #898). The engine hands this to an agent only because
 //! its sandbox spawns no process; reading a project's own lint recipe, which takes judgement, is
 //! the reviewer's at `craft init`, not the gate's. CI is read only when the gate's own build is
 //! impossible (cargo ended with no compiler error), and it informs, never certifies (`gate/ci.rs`,

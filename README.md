@@ -309,7 +309,9 @@ task a child session of the calling session. Installed-host behavior has not yet
 
 The review's mechanical gate **builds and runs the reviewed branch's code on your machine**: clippy runs its build
 scripts and proc macros (inside the repository's flake dev shell when it defines one, whose `shellHook` runs too),
-and `nix flake check` runs its checks. On a Rust change whose gate's checks passed (a seed tool that did not
+and `nix flake check` runs its checks. The gate has five minutes: the changed packages of one Cargo workspace go to
+one clippy run (and one pedantic pass), semgrep runs beside them from the start, and a tool the time did not let
+start is named as not started, with the runs that took the time — its signal unknown, never a pass. On a Rust change whose gate's checks passed (a seed tool that did not
 answer leaves its track unknown and does not stop them), and where `cargo mutants` is installed,
 the review also **runs the branch's test suite**: cargo-mutants runs the tests once per mutant of the changed lines,
 beside the lens rounds, for up to 10 minutes. A suite with side effects (a database, the network) or a heavy one runs
