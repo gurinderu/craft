@@ -145,9 +145,13 @@ fn probe(
     // Outside the checkout, as the run itself starts (realm @nick/craft, node #653): its cargo
     // config (an `[alias] mutants`) answers for neither, nor does a hook's repository reach them.
     let here = at.run_dir.join(DIR);
+    // Its way checked as the copies' is: cargo reads a config planted in any directory above it.
+    craft_store::home_dir::craft_first(&here)
+        .map_err(|e| format!("the probe's directory could not be made: {e}"))?;
+    super::scratch::ready(&here)
+        .map_err(|e| format!("the probe's directory cannot be used: {e}"))?;
     // The checkout's toolchain file beside it, as beside the run's copy: rustup reads it there.
-    craft_store::home_dir::create_dir_all(&here)
-        .and_then(|()| super::tree::carry_toolchain(at.top, workspace, &here))
+    super::tree::carry_toolchain(at.top, workspace, &here)
         .map_err(|e| format!("the checkout's toolchain file could not be carried over: {e}"))?;
     let top = std::path::absolute(at.top).unwrap_or_else(|_| at.top.to_owned());
     let top = top.display().to_string();

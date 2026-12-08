@@ -779,6 +779,64 @@ fn a_probe_that_finds_cargo_without_mutants_launches_nothing() {
     );
 }
 
+/// The probe starts in the run's own directory, so its way is checked as the copies' is before
+/// cargo runs there (realm @nick/craft, node #653): a cargo config planted above it would answer
+/// for cargo. A directory above it another account may write launches nothing, and no cargo is
+/// asked.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_probe_whose_way_another_account_may_write_launches_nothing_and_asks_no_cargo() {
+    use std::os::unix::fs::PermissionsExt;
+    let (top, out, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let open = out.path().join("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let asked = bin.path().join("asked");
+    let cargo = bin.path().join("cargo");
+    exe::write_executable(
+        &cargo,
+        &format!(
+            "#!/bin/sh\ntouch '{}'\necho 'cargo-mutants 25.0.0'\n",
+            asked.display()
+        ),
+    )
+    .unwrap();
+    let worker = bin.path().join("worker");
+    exe::write_executable(&worker, "#!/bin/sh\nexit 0\n").unwrap();
+    let s = MutantsSetup {
+        exe: worker,
+        ..setup(cargo.display().to_string())
+    };
+    let rust = ["src/lib.rs".to_owned()];
+    let run = open.join("run");
+    let (m, lines) = launch(&Launch {
+        run_dir: &run,
+        top: top.path(),
+        base: "main",
+        rust_files: &rust,
+        other_profiles: false,
+        gate: &passed(false),
+        setup: Ok(&s),
+        cancel: &crate::cancel::Cancel::default(),
+    });
+    let line = lines.join(" ");
+    assert!(!m.running(), "{line}");
+    assert!(
+        line.contains("did not run")
+            && line.contains(&open.display().to_string())
+            && line.contains("chmod o-w"),
+        "{line}"
+    );
+    assert!(
+        !asked.exists(),
+        "cargo was asked where others may plant its config"
+    );
+}
+
 #[test]
 fn a_launch_names_the_workspaces_it_leaves_out() {
     let (top, run, bin) = (
