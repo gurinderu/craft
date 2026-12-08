@@ -2,7 +2,8 @@
 //! a `## Verdict` block whose first line is the verdict, marked with its glyph, then where the report
 //! is, what publishing on the PR did, how the run ran weaker than asked, its stop and how to resume
 //! it; the report's memory part verbatim; and a `## Findings` list, one line each. A parent reads
-//! the stop by `stopped: usage limit reached (<text>)` (realm @nick/craft, nodes #298, #453).
+//! the stop by `stopped: usage limit reached (<text>)` (realm @nick/craft, nodes #298, #453), and
+//! the pace's give-up on the request rate by `stopped: <its text>` (node #889).
 
 use craft_store::js::JsStr;
 use std::collections::HashMap;
@@ -108,7 +109,7 @@ fn stop_note(step: &Value) -> String {
     let said = one_line(text(s, "text"));
     match text(s, "cause") {
         _ if said.is_empty() => String::new(),
-        "limit" => format!("stopped: usage limit reached ({said})"),
+        "limit" => format!("stopped: {}", craft_step::stop::limit_cause(&said)),
         "deaths" => format!("stopped: {said}"),
         _ => String::new(),
     }

@@ -5,6 +5,30 @@
 use super::*;
 use crate::run::recovered::tests::{finished, stopped, unknown, unrecorded};
 
+/// A round the pace gave up on for the request rate names that cause beside the lost step, never
+/// the account's usage limit (realm @nick/craft, node #889).
+#[tokio::test]
+async fn a_lost_step_after_a_rate_give_up_names_the_rate_not_the_usage_limit() {
+    let mut b = Bench::new(HostKind::Codex);
+    b.concurrency = 2;
+    let mut f = audit(&b);
+    f.inner = b.fake(vec![
+        Spec("a", "RATE-ALWAYS", None),
+        Spec("b", "RATE-ALWAYS", None),
+        Spec("c", "RATE-ALWAYS", None),
+    ]);
+    f.ended = Some(unrecorded(
+        "Approve",
+        "/r.md",
+        crate::recover::stepped::HANDED_OUT,
+    ));
+    let a = b.drive(&f).await;
+    assert!(!a.finished, "{}", a.text);
+    let said = "Audit incomplete: the provider kept refusing for its request rate: ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s; lost submit response";
+    assert!(a.text.contains(said), "{said}: {}", a.text);
+    assert!(!a.text.contains("usage limit"), "{}", a.text);
+}
+
 #[tokio::test]
 async fn a_lost_submit_recovers_a_held_stop_naming_the_lost_step() {
     let b = Bench::new(HostKind::Codex);
