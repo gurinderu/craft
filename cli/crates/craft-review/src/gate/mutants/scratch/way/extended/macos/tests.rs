@@ -1,0 +1,124 @@
+//! Real directories' extended ACLs on macOS, set with `chmod +a`, read and judged on the way to
+//! the copies (realm @nick/craft, node #920).
+
+use super::super::super::{Me, ready, unsafe_dir};
+use super::super::{ALLOW, DENY, Entry, Read, Who};
+use super::read;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn chmod(args: &[&str], at: &Path) {
+    let ran = Command::new("chmod").args(args).arg(at).status().unwrap();
+    assert!(ran.success(), "chmod {args:?} {}", at.display());
+}
+
+/// A root made ready under a private temp directory, and the directory above it, mode 0755.
+fn way() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let home = crate::gate::tests::private_tmp::tempdir().unwrap();
+    let way = home.path().join("way");
+    let root = way.join("root");
+    ready(&root).unwrap();
+    std::fs::set_permissions(&way, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (home, way, root)
+}
+
+fn entries(at: &Path) -> Vec<Entry> {
+    match read(at) {
+        Read::Entries(entries) => entries,
+        other @ (Read::None | Read::Failed(_)) => panic!("{}: {other:?}", at.display()),
+    }
+}
+
+#[test]
+fn a_plain_0755_directory_carries_no_acl_and_passes() {
+    let (_home, way, root) = way();
+    assert_eq!(read(&way), Read::None);
+    ready(&root).unwrap();
+}
+
+#[test]
+fn an_allow_letting_another_account_add_files_is_refused_with_a_fix_that_works() {
+    let (_home, way, root) = way();
+    chmod(&["+a", "user:daemon allow add_file"], &way);
+    let read = entries(&way);
+    assert!(
+        matches!(read.as_slice(), [Entry { tag: ALLOW, who: Who::User(1, Some(name)), perms: 4, .. }] if name == "daemon"),
+        "{read:?}"
+    );
+    let err = ready(&root).unwrap_err();
+    let at = way.display().to_string();
+    assert!(
+        err.starts_with(&at) && err.contains("user daemon (1) write it (add_file)"),
+        "{err}"
+    );
+    let fix = err
+        .split("run `")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .unwrap();
+    assert_eq!(fix, format!("chmod -a \"user:daemon allow add_file\" {at}"));
+    let ran = Command::new("sh").arg("-c").arg(fix).status().unwrap();
+    assert!(ran.success(), "{fix}");
+    assert_eq!(
+        read_after(&way),
+        Read::Entries(vec![]),
+        "the fix drops the entry"
+    );
+    ready(&root).unwrap();
+}
+
+/// What the directory's ACL reads as once an entry is gone: none, or one with no entry left.
+fn read_after(at: &Path) -> Read {
+    match read(at) {
+        Read::None => Read::Entries(vec![]),
+        other @ (Read::Entries(_) | Read::Failed(_)) => other,
+    }
+}
+
+#[test]
+fn an_allow_letting_a_shared_group_add_subdirectories_is_refused() {
+    let (_home, way, root) = way();
+    chmod(&["+a", "group:staff allow add_subdirectory"], &way);
+    let err = ready(&root).unwrap_err();
+    assert!(
+        err.contains("group staff (20)")
+            && err.contains("chmod -a \"group:staff allow add_subdirectory\""),
+        "{err}"
+    );
+}
+
+#[test]
+fn deny_entries_and_the_home_s_everyone_deny_delete_pass() {
+    let (_home, way, root) = way();
+    chmod(&["+a", "group:everyone deny delete"], &way);
+    chmod(&["+a", "user:daemon deny add_file,delete_child"], &way);
+    let read = entries(&way);
+    assert!(
+        read.len() == 2
+            && read.iter().all(|e| e.tag == DENY)
+            && read
+                .iter()
+                .any(|e| e.who == Who::Group(12, Some("everyone".into())) && e.perms == 1 << 4),
+        "{read:?}"
+    );
+    ready(&root).unwrap();
+}
+
+/// The way through this user's home, as the copies' is under `~/.craft`, passes; what its ACL
+/// holds is written out, so the run shows what macOS put there.
+#[test]
+fn the_way_through_the_home_passes() {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    drop(std::io::Write::write_all(
+        &mut std::io::stderr(),
+        format!("{}: {:?}\n", home.display(), read(&home)).as_bytes(),
+    ));
+    let meta = std::fs::symlink_metadata(&home).unwrap();
+    assert_eq!(unsafe_dir(&home, &meta, &Me::now()), None);
+    let dir = tempfile::Builder::new()
+        .prefix(".craft-acl-")
+        .tempdir_in(&home)
+        .unwrap();
+    ready(&dir.path().join("root")).unwrap();
+}

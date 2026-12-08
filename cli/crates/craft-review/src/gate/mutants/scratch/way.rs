@@ -6,12 +6,15 @@
 //! account. And a directory its private group may write passes only when its POSIX ACL lets no
 //! one else write it ([`acl`]): with an ACL the mode's group bits are its mask, which a named user
 //! hides behind. The POSIX ACL needs no reading where the group bits show no write: its mask then
-//! lets no entry write. An `NFSv4` ACL, which no mode bit bounds, is asked of every directory, and
-//! refuses it.
+//! lets no entry write. An ACL no mode bit bounds is asked of every directory: on macOS its
+//! extended ACL, read ([`extended`], realm @nick/craft, node #920); elsewhere an `NFSv4` ACL,
+//! which refuses it.
 
 use std::path::Path;
 
 mod acl;
+#[cfg(any(target_os = "macos", test))]
+mod extended;
 
 /// Makes `root` where it is missing, each directory it makes private to the user, then checks every
 /// directory from `/` down to `root`, as written and as it resolves: none a link but on the way
@@ -62,13 +65,13 @@ fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, me: &Me) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     let private = |gid| me.group_is_private(gid);
     let acl = || acl::other_writer(&acl::read(dir), me.uid);
-    let nfs4 = || acl::nfs4_of(dir);
+    let unbounded = || unbounded(dir, me.uid);
     judge_dir(
         meta.is_dir(),
         (meta.uid(), meta.gid()),
         meta.mode(),
         me.uid,
-        (&private, &acl, &nfs4),
+        (&private, &acl, &unbounded),
     )
     .map(|why| {
         if why == SHARED {
@@ -80,6 +83,19 @@ fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, me: &Me) -> Option<String> {
         )
         .replace("{dir}", &dir.display().to_string())
     })
+}
+
+/// What an ACL no mode bit bounds says against `dir` for the user `me`: macOS's extended ACL,
+/// read ([`extended`]).
+#[cfg(target_os = "macos")]
+fn unbounded(dir: &Path, me: u32) -> Option<String> {
+    extended::judge(extended::read(dir), me)
+}
+
+/// Elsewhere an `NFSv4` ACL, only asked for ([`acl::nfs4_of`]); a host that cannot ask refuses.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn unbounded(dir: &Path, _me: u32) -> Option<String> {
+    acl::nfs4_of(dir)
 }
 
 /// The mutants run only on Unix hosts ([`super::super::launch`]).
@@ -97,14 +113,15 @@ type Said<'a> = &'a dyn Fn() -> Option<String>;
 /// What is wrong with a directory owned by `(uid, gid)` of `mode` on the copies' way, for the
 /// user `me`, a group it may write passing only when `private` says it is the user's own and its
 /// ACL, read by `acl` then alone (the mode's group bits are an ACL's mask), lets no one else write
-/// it; and none carrying an `NFSv4` ACL, which `nfs4` asks of every one, its entries bound by no
-/// mode bit. The fix it names spells the directory as `{dir}`.
+/// it; and none whose ACL no mode bit bounds — macOS's extended one, an `NFSv4` one — lets
+/// another write it, which `unbounded` asks of every one. The fix it names spells the directory
+/// as `{dir}`.
 fn judge_dir(
     is_dir: bool,
     (uid, gid): (u32, u32),
     mode: u32,
     me: u32,
-    (private, acl, nfs4): (&dyn Fn(u32) -> bool, Said<'_>, Said<'_>),
+    (private, acl, unbounded): (&dyn Fn(u32) -> bool, Said<'_>, Said<'_>),
 ) -> Option<String> {
     if !is_dir {
         return Some("is no directory".into());
@@ -114,7 +131,7 @@ fn judge_dir(
             "belongs to another user (uid {uid}): the copies' way must be the user's own or root's"
         ));
     }
-    if let Some(why) = nfs4() {
+    if let Some(why) = unbounded() {
         return Some(why);
     }
     // Sticky and open to all, as a shared temp directory is: the sticky bit stops no one making
@@ -214,9 +231,14 @@ impl Me {
 /// `getgrgid`, the accounts whose primary group it is through `getent passwd`, which walks the
 /// same databases (NSS) without a non-reentrant `getpwent` in this process. None when either
 /// cannot answer whole — a source that does not list every account (SSSD, LDAP, NIS) among
-/// them ([`lists_every_account`]).
+/// them ([`lists_every_account`]). Linux's alone: macOS names a group's members through Directory
+/// Services, which neither `nsswitch` nor `getent` reads, and its users share `staff`, so no
+/// group is told private there (realm @nick/craft, node #920).
 #[cfg(unix)]
 fn group_facts(gid: u32) -> Option<GroupFacts> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
     group_facts_under(
         &nss_text(std::fs::read_to_string("/etc/nsswitch.conf"))?,
         gid,
