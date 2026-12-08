@@ -304,6 +304,15 @@ fn a_directory_that_carries_an_nfs4_acl_is_refused_whatever_its_mode() {
     );
 }
 
+/// Off macOS the ACL no mode bit bounds is an `NFSv4` one, asked of every directory: one whose
+/// attribute cannot be asked for is not judged safe.
+#[cfg(target_os = "linux")]
+#[test]
+fn off_macos_a_directory_whose_nfs4_acl_cannot_be_asked_for_is_refused() {
+    let why = super::unbounded(std::path::Path::new("/nonexistent/craft-dir"), ME).unwrap();
+    assert!(why.contains("NFSv4 ACL"), "{why}");
+}
+
 /// The sticky bit lets no directory pass: it stops no one making a new entry there, such as a
 /// cargo config, so one open to all, as a shared temp directory is, is refused with that cause and
 /// the way out, and one a group may write is judged by its group and ACL.
