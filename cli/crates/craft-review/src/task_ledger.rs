@@ -85,8 +85,8 @@ pub(crate) fn settle(dir: &Path, run: &mut RunState, before: &[String]) {
 }
 
 /// Once the run is done, the tier each settled finding is at, by its key — and by the key it had
-/// before a move to its symbol's line, and by the key of each finding a dedup folded into it, so a
-/// lens's finding is counted by the one it settled as.
+/// before a move to its symbol's line, and by the key of each finding a dedup or a roll-up folded
+/// into it, so a lens's finding is counted by the one it settled as.
 pub(crate) fn verified(dir: &Path, run: &mut RunState) {
     if run.phase != Phase::Done {
         return;

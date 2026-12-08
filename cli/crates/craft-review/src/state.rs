@@ -294,7 +294,7 @@ pub struct RunState {
     pub findings: Vec<Value>,
     /// The findings as verification settled them, each with its `tier`; empty until it has.
     pub settled: Vec<Value>,
-    /// Each finding a dedup folded into another, by its key, to the key of the one it was merged
+    /// Each finding a dedup or a roll-up folded into another, by its key, to the key of the one it was merged
     /// onto, for the run's task ledger to count a lens's finding by the one it settled as
     /// ([`crate::task_ledger`]). Optional, so a state written before it reads as a run that folded
     /// none.

@@ -419,8 +419,8 @@ having no task. Unknown is `null` (or absent), never `0`.
   review keys a finding: file, line and folded title), `atMs`.
 - `verified` — once a review is done, `tiers`: each settled finding's tier by its key, by the key
   it had before it was moved to its symbol's line, and by the key of each finding a dedup merged
-  into it. A task's confirmed findings are its raised keys whose tier is `confirmed`; one rolled up
-  with a flood of its rule is not counted.
+  or a rule flood's roll-up folded into it. A task's confirmed findings are its raised keys whose
+  tier is `confirmed`.
 
 `craft runs tasks [filters] [--run <dir>]… [--by-lens] [--json]` reads the ledgers of the runs the
 filters keep (through each record's `cliRun`) or of the run directories named: one row per task —

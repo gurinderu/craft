@@ -393,7 +393,10 @@ fn to_dedup(
     profiles: &[Profile],
     pool: &[Value],
 ) -> Result<(), Error> {
-    run.findings = dedup::prepare(pool, profiles);
+    let key = |f: &Value| crate::rounds::key(f);
+    let (findings, rolled) = dedup::prepare(pool, profiles, &key);
+    run.findings = findings;
+    run.folded_keys.extend(rolled);
     let Some(first) = profiles.first().filter(|_| run.findings.len() >= 2) else {
         return start_verify(dir, run);
     };

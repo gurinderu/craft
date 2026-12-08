@@ -24,7 +24,7 @@ fn a_rule_flood_is_rolled_up_past_three_worst_first() {
         })
         .collect();
     pool.push(f("High", "errors", "keep", 9));
-    let out = prepare(&pool, std::slice::from_ref(&p));
+    let out = prepare(&pool, std::slice::from_ref(&p), &|_| String::new()).0;
     assert_eq!(out.len(), 5);
     assert_eq!(out[0]["title"], "keep", "the rest first, in order");
     assert_eq!(out[1]["title"], "t5", "the worst instance leads its group");
@@ -110,5 +110,28 @@ fn each_folded_finding_is_keyed_to_the_one_it_was_merged_onto() {
     assert!(
         folded_keys(&pool, None, &key).len() == 1,
         "the same-spot pair alone"
+    );
+}
+
+/// Each finding a rule flood's roll-up folds is keyed to the one folding it; one kept as it is,
+/// to none.
+#[test]
+fn each_rolled_up_finding_is_keyed_to_the_one_folding_it() {
+    let p = Profile::rust().unwrap();
+    let pool: Vec<Value> = (1..=5)
+        .map(|i| {
+            let mut x = f("Low", "api-idioms", &format!("t{i}"), i);
+            x["ruleId"] = json!("API-001");
+            x
+        })
+        .collect();
+    let key = |v: &Value| v["title"].as_str().unwrap().to_owned();
+    let (out, mut keys) = prepare(&pool, std::slice::from_ref(&p), &key);
+    assert_eq!(out.len(), 4);
+    keys.sort();
+    let onto = "t4 — and 1 more of the same (API-001)".to_owned();
+    assert_eq!(
+        keys,
+        [("t4".to_owned(), onto.clone()), ("t5".to_owned(), onto)]
     );
 }
