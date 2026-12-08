@@ -210,13 +210,13 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_spelling_from_the_home_makes_its_craft_directory_private() {
-        let home = tempfile::tempdir().unwrap();
-        under_umask_002(|| {
-            craft_first_at(Some(home.path()), home.path(), Path::new(".craft/runs"))
-        })
-        .unwrap();
-        assert_eq!(mode(&home.path().join(".craft")), 0o700);
+    fn a_relative_spelling_from_the_working_directory_makes_the_home_s_craft_directory_private() {
+        let top = tempfile::tempdir().unwrap();
+        let home = top.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        under_umask_002(|| craft_first_at(Some(&home), top.path(), Path::new("home/.craft/runs")))
+            .unwrap();
+        assert_eq!(mode(&home.join(".craft")), 0o700);
     }
 
     #[test]

@@ -123,7 +123,8 @@ const FAILED: &str = r#"{"outcomes":[{"scenario":"Baseline","summary":"Failure"}
 /// A stand-in cargo-mutants: it copies the `-d` directory alone unless `--in-place`, as 27.1.0
 /// does, and its baseline passes only where `../data.txt` is beside that directory and git, asked
 /// there, lists the checkout's untracked `extra.txt`, as the crate's own test asks it; it names the
-/// directory it was given in `<bin>/dir`.
+/// directory it was given in `<bin>/dir`, and keeps the toolchain file beside where it starts in
+/// `<bin>/toolchain`.
 pub(super) fn standin(bin: &Path) -> String {
     std::fs::write(bin.join("ok.json"), SURVIVED).unwrap();
     std::fs::write(bin.join("failed.json"), FAILED).unwrap();
@@ -133,6 +134,7 @@ pub(super) fn standin(bin: &Path) -> String {
 inplace=; out=; d=
 while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; -d) d=$2; shift;; --in-place) inplace=1;; esac; shift; done
 echo "$d" > '{bin}/dir'
+[ ! -f rust-toolchain.toml ] || cp rust-toolchain.toml '{bin}/toolchain'
 stat -c %a "$(dirname "$(dirname "$d")")" > '{bin}/mode'
 if [ -z "$inplace" ]; then c=$(mktemp -d); cp -R "$d" "$c/ws"; d="$c/ws"; fi
 mkdir -p "$out/mutants.out/log"
@@ -187,6 +189,35 @@ fn a_crate_reading_a_file_above_its_workspace_has_its_mutants_tested_in_a_copy_o
     );
     assert!(
         !line.contains("still there") && !line.ends_with("; "),
+        "{line}"
+    );
+}
+
+/// The toolchain file carried is the checkout's, as rustup reads it there — one the copy leaves
+/// out, an ignored file, among them —, beside the copy where cargo-mutants starts.
+#[test]
+fn the_checkout_s_toolchain_file_is_carried_beside_the_copy_even_where_the_copy_leaves_it_out() {
+    let (top, dir, bin) = (
+        repo(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    std::fs::write(
+        top.path().join(".gitignore"),
+        "target\nrust-toolchain.toml\n",
+    )
+    .unwrap();
+    std::fs::write(
+        top.path().join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"x\"\n",
+    )
+    .unwrap();
+    let (_, _, line) = run(top.path(), dir.path(), &standin(bin.path()));
+    assert_eq!(
+        std::fs::read_to_string(bin.path().join("toolchain"))
+            .ok()
+            .as_deref(),
+        Some("[toolchain]\nchannel = \"x\"\n"),
         "{line}"
     );
 }
@@ -382,6 +413,11 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
     assert_eq!(
         args[flake], "/checkout",
         "the checkout's flake, named whole"
+    );
+    assert!(
+        cmd.get_envs().any(|(k, v)| k == "CARGO_TARGET_DIR"
+            && v == Some(std::ffi::OsStr::new("/scratch/copy-1/target"))),
+        "in the dev shell too"
     );
 }
 
