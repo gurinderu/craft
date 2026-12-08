@@ -72,13 +72,27 @@ fn record(store: &Path) -> Value {
 }
 
 async fn stops_once_for_the_cause_seen<L: Lifecycle>(kind: Kind) {
-    for (task, cause) in [("do a", StopCause::Step), ("LIMIT", StopCause::Limit)] {
-        let bench = Bench::new(HostKind::Codex);
+    // The pace gives up on the request rate when every task in flight keeps being refused for it
+    // (`paced_drive_tests.rs`): its stop is the rate's, never the usage limit (realm @nick/craft,
+    // node #921).
+    let rated = || {
+        ["a", "b", "c"]
+            .into_iter()
+            .map(|id| Spec(id, "RATE-ALWAYS", None))
+            .collect()
+    };
+    for (specs, cause) in [
+        (vec![Spec("a", "do a", None)], StopCause::Step),
+        (vec![Spec("a", "LIMIT", None)], StopCause::Limit),
+        (rated(), StopCause::Rate),
+    ] {
+        let mut bench = Bench::new(HostKind::Codex);
+        bench.concurrency = 2;
         let (repo, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let run = bench.path("run");
         lay(kind, &run, repo.path());
         let real = Real::<L> {
-            inner: bench.fake(vec![Spec("a", task, None)]),
+            inner: bench.fake(specs),
             kind,
             store: store.path(),
             life: PhantomData,

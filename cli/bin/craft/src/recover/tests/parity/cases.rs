@@ -28,6 +28,16 @@ fn review(name: &str, f: &Fake, brief: bool) -> Value {
 }
 
 fn triage(name: &str, said: Result<Value>, refile: Result<Value>) -> Value {
+    triage_seen(name, (true, None), said, refile)
+}
+
+/// [`triage`] whose driver saw the lost step as `seen`: the harness refused it, and the limit it saw.
+fn triage_seen(
+    name: &str,
+    (harness, limit): (bool, Option<&str>),
+    said: Result<Value>,
+    refile: Result<Value>,
+) -> Value {
     let dir = tempfile::tempdir().unwrap();
     let (said, refile) = (RefCell::new(Some(said)), RefCell::new(Some(refile)));
     let status = |_: &Path| said.borrow_mut().take().expect("asked once");
@@ -41,8 +51,8 @@ fn triage(name: &str, said: Result<Value>, refile: Result<Value>) -> Value {
     };
     let a = RecoverArgs {
         run: dir.path().to_path_buf(),
-        harness: true,
-        limit: None,
+        harness,
+        limit: limit.map(str::to_owned),
         output_tokens: None,
     };
     let printed = stepped(&a, &k, &Unasked, None).unwrap();
@@ -96,9 +106,23 @@ fn brief(lost: &[&str], pending: u64) -> Value {
 
 /// A review held on the usage limit, as its brief status says it: its stop step kept, no verdict.
 fn held_brief(lost: &[&str], pending: u64) -> Value {
+    held_on("weekly", lost, pending)
+}
+
+/// [`held_brief`] on the limit `text` — the pace's give-up on the request rate names itself.
+fn held_on(text: &str, lost: &[&str], pending: u64) -> Value {
     json!({"run": "/tmp/run-r", "brief": true, "phase": "lenses", "round": 2, "done": false,
-        "stopped": true, "stop": {"cause": "limit", "text": "weekly"},
+        "stopped": true, "stop": {"cause": "limit", "text": text},
         "filing": {"record": "filed", "kept": true, "pending": pending, "lost": lost}})
+}
+
+/// The pace's give-up on the request rate, as the native drivers hand it on (realm @nick/craft,
+/// node #921).
+fn rate() -> String {
+    format!(
+        "{}: ERROR: exceeded retry limit, last status: 429 Too Many Requests",
+        craft_step::stop::RATE_GIVE_UP
+    )
 }
 
 fn briefly(name: &str, b: Value) -> Value {
@@ -140,6 +164,10 @@ pub(super) fn cases() -> Vec<Value> {
             "a review held stopped whose writes did not all land, read in brief",
             held_brief(&lost, 1),
         ),
+        briefly(
+            "a review held stopped on the request rate, read in brief",
+            held_on(&rate(), &[], 0),
+        ),
         fully(
             "a review finished with no step kept",
             status(true, "none", None),
@@ -168,6 +196,12 @@ pub(super) fn cases() -> Vec<Value> {
         triage(
             "a triage whose start a stop cut during its gate",
             Ok(json!({"run": "/tmp/run-t", "done": false, "phase": "validate", "gateCut": true})),
+            Err(anyhow!("not asked")),
+        ),
+        triage_seen(
+            "a triage the binary did not finish after the pace gave up on the request rate",
+            (false, Some(&rate())),
+            Ok(json!({"run": "/tmp/run-t", "done": false, "phase": "validate"})),
             Err(anyhow!("not asked")),
         ),
         triage(

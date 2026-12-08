@@ -22,8 +22,10 @@ impl Writer for Down {
 
 #[test]
 fn a_recovery_marks_its_stop_with_the_cause_it_filed_for_whether_or_not_the_filing_landed() {
+    let rate = format!("{}: 429", craft_step::stop::RATE_GIVE_UP);
     for (harness, limit, cause) in [
         (false, Some("weekly"), "limit"),
+        (false, Some(rate.as_str()), "rate"),
         (true, None, "harness"),
         (false, None, "step"),
     ] {
