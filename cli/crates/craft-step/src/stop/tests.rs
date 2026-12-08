@@ -27,6 +27,19 @@ fn each_stop_says_its_note_and_when_it_goes_on() {
     assert_eq!(told.note(), "stopped: every agent died");
 }
 
+/// The pace's give-up on the request rate is no usage limit: its stop names itself and goes on
+/// once the provider takes requests again (realm @nick/craft, node #889).
+#[test]
+fn a_stop_on_the_request_rate_names_itself_and_when_it_goes_on() {
+    let r = limit("the provider kept refusing for its request rate: 429 Too Many Requests");
+    assert_eq!(r.cause, Cause::Limit);
+    assert_eq!(
+        r.note(),
+        "stopped: the provider kept refusing for its request rate: 429 Too Many Requests"
+    );
+    assert_eq!(r.when(), "once the provider takes requests again");
+}
+
 #[test]
 fn the_resume_line_names_its_kind_and_quotes_the_directory() {
     let line = resume("triage", std::path::Path::new("/r/it's"));

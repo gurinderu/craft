@@ -30,7 +30,8 @@ use serde_json::Value;
 ///   a reply; `null` where the host did not say what it spent.
 /// - `{"type":"task_failed","id":…,"reason":…}` — a task's process gave no reply.
 /// - `{"type":"degraded","note":…}` — part of the run ran weaker than asked.
-/// - `{"type":"usage_limit","text":…}` — the account's usage limit: no further task starts.
+/// - `{"type":"usage_limit","text":…}` — the account's usage limit, or the pace's give-up on the
+///   request rate, its text naming itself (`craft_step::stop::RATE_GIVE_UP`): no further task starts.
 /// - `{"type":"task","key":n,"id":…,"label":…,"agent":…|null,"model":…|null,"cwd":…,"prompt":…}` —
 ///   with `--delegate`, a task for the delegating process to run in the repository `cwd` names, its
 ///   reply awaited on stdin under `key` (`delegate.rs`).
