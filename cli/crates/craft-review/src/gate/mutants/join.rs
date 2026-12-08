@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::super::lines::Lines;
 use super::worker::{self, Came};
-use super::{Mutants, findings, not_run, outcomes};
+use super::{Mutants, not_run};
 
 /// How long joining waits for a worker still running before it asks it to stop.
 const JOIN_MAX: Duration = Duration::from_mins(2);
@@ -41,16 +41,28 @@ pub(crate) fn join(m: &mut Mutants, wait: Duration) -> (Vec<Value>, Option<Strin
 fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
     let dir = PathBuf::from(&m.dir);
     let came = wait_for(&dir, wait).or_else(|| stop(&dir));
-    let read = std::fs::read_to_string(dir.join("mutants.out").join("outcomes.json"));
-    let Ok(text) = read else {
-        if matches!(came, Some(Came::NoMutants)) {
-            return (Vec::new(), Some(NONE_IN_CHANGE.into()), false);
+    let plan = super::plan::Plan::read(&dir).unwrap_or_default();
+    let read = match super::said::read(&plan, &dir) {
+        Ok(Some(read)) => read,
+        Ok(None) => {
+            if matches!(came, Some(Came::NoMutants)) {
+                return (Vec::new(), Some(NONE_IN_CHANGE.into()), false);
+            }
+            return (
+                Vec::new(),
+                Some(not_run(&why_none(came.as_ref(), &dir))),
+                true,
+            );
         }
-        return (
-            Vec::new(),
-            Some(not_run(&why_none(came.as_ref(), &dir))),
-            true,
-        );
+        Err(e) => {
+            return (
+                Vec::new(),
+                Some(format!(
+                    "mutants of the change ran, but their outcomes could not be read: {e}"
+                )),
+                true,
+            );
+        }
     };
     let lines = match crate::git::zero_context_diff(Path::new(&m.top), &m.base) {
         Ok(d) => Lines::parse(&d),
@@ -64,20 +76,7 @@ fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
             );
         }
     };
-    let stopped = !matches!(came, Some(Came::Exited { .. }));
-    match outcomes::parse(&text) {
-        Ok(mut o) => {
-            o.total = o.total.max(outcomes::found(&dir));
-            said(&o, (&m.workspace, &dir), &lines, stopped)
-        }
-        Err(e) => (
-            Vec::new(),
-            Some(format!(
-                "mutants of the change ran, but their outcomes could not be read: outcomes.json: {e}"
-            )),
-            true,
-        ),
-    }
+    super::said::said((&plan, &read), &m.workspace, &lines, came.as_ref())
 }
 
 /// The line of a change in which cargo-mutants found no mutant: an answer, not a shortfall.
@@ -138,53 +137,6 @@ fn why_none(came: Option<&Came>, dir: &Path) -> String {
             )
         }
     }
-}
-
-/// What the run came to: the survivors kept, the report's line, and whether it fell short.
-fn said(
-    o: &outcomes::Outcomes,
-    (workspace, dir): (&str, &Path),
-    lines: &Lines,
-    stopped: bool,
-) -> (Vec<Value>, Option<String>, bool) {
-    if !o.baseline_ok {
-        let log = dir.join("mutants.out").join("log").join("baseline.log");
-        let why = format!(
-            "the unmutated workspace did not build or pass its tests ({}), so no mutant's outcome means anything — they run in a copy of the checkout's tracked and unignored files (realm @nick/craft, node #653); its log: {}",
-            super::baseline::cause(&log),
-            log.display()
-        );
-        return (Vec::new(), Some(not_run(&why)), true);
-    }
-    if o.total == 0 {
-        return (Vec::new(), Some("mutants of the change: cargo-mutants chose none on a diff that touches Rust — check the diff's paths against the workspace root (node #624) before reading it as clean".into()), false);
-    }
-    let (found, neighbours) = findings::of(&o.missed, workspace, lines);
-    let whole = o.complete && !stopped;
-    let short = if whole {
-        String::new()
-    } else {
-        format!(
-            " — run short: {} of {} tested before it was stopped, the rest neither survived nor died",
-            o.tested, o.total
-        )
-    };
-    let left = if neighbours > 0 {
-        format!(
-            "; {neighbours} more survived in neighbouring functions the change did not touch, left out"
-        )
-    } else {
-        String::new()
-    };
-    let line = format!(
-        "mutants of the change: {} survived of {} tested ({} caught, {} timed out, {} unviable){left}{short}",
-        found.len(),
-        o.tested,
-        o.caught,
-        o.timeout,
-        o.unviable
-    );
-    (found, Some(line), !whole)
 }
 
 /// The worker's result, once it wrote one within `wait`.

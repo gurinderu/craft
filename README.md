@@ -292,9 +292,13 @@ The review's mechanical gate **builds and runs the reviewed branch's code on you
 scripts and proc macros (inside the repository's flake dev shell when it defines one, whose `shellHook` runs too),
 and `nix flake check` runs its checks. On a Rust change whose gate's checks passed (a seed tool that did not
 answer leaves its track unknown and does not stop them), and where `cargo mutants` is installed,
-the review also **runs the branch's test suite**: cargo-mutants runs the tests once per mutant of the changed lines,
-beside the lens rounds, for up to 10 minutes. A suite with side effects (a database, the network) or a heavy one runs
-then too. The reviewer's profile turns this off or bounds it: ask the `craft:review-init` skill to turn the mutants
+the review also **runs the branch's unit tests**: cargo-mutants runs, once per mutant of the changed lines, the unit
+tests of the mutant's own package (its library's and binaries', not its integration tests — a package whose targets
+cannot be told apart runs its whole suite, and the report says so), beside the lens rounds, for up to 10 minutes. A
+survivor is reported as a mutant no unit test of its package caught, not as a missing test. When the mutants do not
+all fit, a sample is tested — one of each changed file first, then the rest in turn as the budget allows — and the
+report says how many of how many and names a file none of whose mutants was tested. Unit tests with side effects (a
+database, the network) or heavy ones run then too. The reviewer's profile turns this off or bounds it: ask the `craft:review-init` skill to turn the mutants
 off or give them a budget, and it writes the `[mutants]` section of `~/.craft/projects/<id>/review.toml` while
 keeping the rest. Do not run `craft init --write --mutants off` alone: a write rebuilds the whole profile from the
 flags it is given, so it would drop your integration points, CI map and lenses (an allowed list of lenses, the

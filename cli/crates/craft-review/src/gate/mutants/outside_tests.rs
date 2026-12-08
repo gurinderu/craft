@@ -130,8 +130,7 @@ pub(super) fn standin(bin: &Path) -> String {
     std::fs::write(bin.join("failed.json"), FAILED).unwrap();
     let script = format!(
         r#"#!/bin/sh
-[ "$2" = --version ] && {{ echo 'cargo-mutants 27.1.0'; exit 0; }}
-inplace=; out=; d=
+{answers}inplace=; out=; d=
 while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; -d) d=$2; shift;; --in-place) inplace=1;; esac; shift; done
 echo "$d" > '{bin}/dir'
 [ ! -f rust-toolchain.toml ] || cp rust-toolchain.toml '{bin}/toolchain'
@@ -143,12 +142,18 @@ echo "error: couldn't read \`src/../../data.txt\`: No such file or directory (os
 cp '{bin}/failed.json' "$out/mutants.out/outcomes.json"
 exit 4
 "#,
+        answers = super::tests::answers(bin, LIST, META),
         bin = bin.display()
     );
     let path = bin.join("cargo");
     exe::write_executable(&path, &script).unwrap();
     path.display().to_string()
 }
+
+/// The fixture's one mutant, and its package's metadata: a library alone.
+const LIST: &str = r#"[{"name":"src/lib.rs:2:30: replace big -> bool with true","package":"fx","file":"src/lib.rs"}]"#;
+const META: &str =
+    r#"{"packages":[{"name":"fx","targets":[{"name":"fx","kind":["lib"]}]}],"version":1}"#;
 
 #[test]
 fn a_crate_reading_a_file_above_its_workspace_has_its_mutants_tested_in_a_copy_of_the_checkout() {
@@ -356,7 +361,8 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
         scratch: None,
     };
     let (dir, tree) = (Path::new("run/mutants"), Path::new("/scratch/copy-1/tree"));
-    let (program, cmd) = worker::cargo_mutants(&req, dir, tree);
+    let out = dir.join("runs/1");
+    let (program, cmd) = super::command::mutants(&req, (dir, tree, &out), &[]);
     assert_eq!(program, "cargo");
     assert_eq!(
         cmd.get_current_dir(),
@@ -370,7 +376,7 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
     let here = std::env::current_dir().unwrap();
     for (flag, at) in [
         ("--in-diff", here.join("run/mutants/change.diff")),
-        ("-o", here.join("run/mutants")),
+        ("-o", here.join("run/mutants/runs/1")),
         ("-d", PathBuf::from("/scratch/copy-1/tree/ws")),
     ] {
         let i = args.iter().position(|a| a == flag).unwrap();
@@ -399,7 +405,7 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
         "its builds beside the copy, not in a target directory the caller's environment names"
     );
     req.inside = true;
-    let (program, cmd) = worker::cargo_mutants(&req, dir, tree);
+    let (program, cmd) = super::command::mutants(&req, (dir, tree, &out), &[]);
     assert_eq!(program, "nix");
     let args: Vec<String> = cmd
         .get_args()

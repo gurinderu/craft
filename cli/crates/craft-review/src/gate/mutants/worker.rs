@@ -8,18 +8,13 @@
 //! ([`super::scratch`]). What it came to it writes last, as `result.json`, beside
 //! cargo-mutants' own `mutants.out/`; a request it cannot read is a result too.
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use super::MutantsError;
 use super::scratch::Scratch;
-
-/// How often the running cargo-mutants is checked for having exited or being asked to stop.
-const POLL: Duration = Duration::from_millis(200);
 
 /// What the worker is asked to do, as `review start` writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,9 +77,9 @@ const TREE: &str = "tree";
 pub(crate) const COPY: &str = "copy";
 /// What the report says of the copies the sweep left as they stand.
 pub(crate) const NOTES: &str = "notes";
-/// What cargo-mutants 27.1.0 says on stderr, exiting 0 with no `mutants.out/`, when the diff
-/// holds no mutant: no mutant in its lines, no Rust source in it (a manifest-only change), or no
-/// line at all.
+/// What cargo-mutants 27.1.0 says on stderr, exiting 0 with no `mutants.out/` — and listing
+/// none —, when the diff holds no mutant: no mutant in its lines, no Rust source in it (a
+/// manifest-only change), or no line at all.
 const NO_MUTANTS: [&str; 3] = [
     "No mutants to filter",
     "Diff changes no Rust source files",
@@ -244,116 +239,35 @@ thread_local! {
     pub(super) static PANIC_AFTER_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// cargo-mutants `--in-place` in `tree`, the run's own copy of the checkout: what it copies of a
-/// workspace itself leaves out every file above it.
+/// The change's mutants run in `tree`, the run's own copy of the checkout ([`super::passes`]):
+/// what cargo-mutants copies of a workspace itself leaves out every file above it.
 fn mutate(dir: &Path, req: &Request, tree: &Path, start: Instant) -> Came {
     #[cfg(test)]
     assert!(
         !PANIC_AFTER_COPY.with(std::cell::Cell::get),
         "the worker panics after its copy"
     );
-    let (program, mut cmd) = cargo_mutants(req, dir, tree);
-    let logs = (
-        File::create(dir.join("cargo-mutants.out")),
-        File::create(dir.join("cargo-mutants.err")),
-    );
-    let (Ok(o), Ok(e)) = logs else {
-        return Came::Broken {
-            message: "its log files could not be created".into(),
-        };
+    let clock = super::spawn::Clock {
+        dir,
+        start,
+        budget: Duration::from_secs(req.budget_secs),
     };
-    cmd.stdin(Stdio::null()).stdout(o).stderr(e);
-    crate::cancel::detached(&mut cmd);
-    match cmd.spawn() {
-        Ok(child) => watch(child, dir, start, Duration::from_secs(req.budget_secs)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Came::Missing,
-        Err(e) => Came::Broken {
-            message: format!("{program} could not start: {e}"),
-        },
-    }
+    super::passes::mutate(&super::passes::At {
+        dir,
+        req,
+        tree,
+        clock: &clock,
+    })
 }
 
-/// The command that runs cargo-mutants over the copy at `tree`, and the program it starts (realm
-/// @nick/craft, node #653). Started from the copy's private directory, beside the copy, with every
-/// path it needs absolute: the reviewed checkout's own cargo config (an `[alias] mutants`) cannot
-/// redirect it, as it would from the checkout. In the dev shell of the checkout's flake, named by
-/// its absolute path, when the gate's cargo ran in it. None of the variables that locate a
-/// repository, which a hook git runs sets to the checkout's own, reaches it, nor so the tests it
-/// runs in the copy.
-pub(super) fn cargo_mutants(req: &Request, dir: &Path, tree: &Path) -> (String, Command) {
-    // Absolute: it starts elsewhere than where a relative run directory was named from.
-    let whole = |p: PathBuf| std::path::absolute(&p).unwrap_or(p).display().to_string();
-    let (diff, out, ws) = (
-        whole(dir.join(DIFF)),
-        whole(dir.to_owned()),
-        whole(tree.join(&req.workspace)),
-    );
-    let top = whole(req.top.clone());
-    let args = [
-        "mutants",
-        "--in-diff",
-        &diff,
-        "-o",
-        &out,
-        "-d",
-        &ws,
-        "--in-place",
-        "--no-shuffle",
-        "--colors",
-        "never",
-    ];
-    let (program, all): (&str, Vec<&str>) = if req.inside {
-        (
-            &req.nix,
-            super::super::devshell::inside_of(&top, &req.cargo, &args),
-        )
-    } else {
-        (&req.cargo, args.to_vec())
-    };
-    let beside = tree.parent().unwrap_or(tree);
-    let mut cmd = Command::new(program);
-    // Its builds in the copy's own directory, removed with it: a target directory the caller's
-    // environment or cargo config names — the checkout's own among them — is not written over
-    // with mutated builds.
-    cmd.args(&all)
-        .current_dir(beside)
-        .env("CARGO_TERM_COLOR", "never")
-        .env("CARGO_TARGET_DIR", whole(beside.join("target")));
-    for var in crate::sources::REPO_VARS {
-        cmd.env_remove(var);
-    }
-    (program.to_owned(), cmd)
+/// Whether cargo-mutants' `err` says the change holds no mutant ([`NO_MUTANTS`]).
+pub(super) fn says_none(err: &str) -> bool {
+    NO_MUTANTS.iter().any(|said| err.contains(said))
 }
 
-/// Waits for cargo-mutants, stopping its group past `budget` from `start` or once `stop` appears
-/// in `dir`.
-fn watch(mut child: std::process::Child, dir: &Path, start: Instant, budget: Duration) -> Came {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return exited(status.code(), dir),
-            Ok(None) if dir.join(STOP).exists() => {
-                crate::cancel::kill_group(&mut child);
-                return Came::Stopped;
-            }
-            Ok(None) if start.elapsed() >= budget => {
-                crate::cancel::kill_group(&mut child);
-                return Came::TimedOut {
-                    secs: start.elapsed().as_secs(),
-                };
-            }
-            Ok(None) => std::thread::sleep(POLL),
-            Err(e) => {
-                return Came::Broken {
-                    message: e.to_string(),
-                };
-            }
-        }
-    }
-}
-
-/// cargo-mutants' exit, or cargo's own when no `mutants` subcommand is installed: it then exits
-/// with an error and writes no `mutants.out/`.
-fn exited(code: Option<i32>, dir: &Path) -> Came {
+/// The exit of a cargo-mutants run that wrote into `dir`, or cargo's own when no `mutants`
+/// subcommand is installed: it then exits with an error and writes no `mutants.out/`.
+pub(super) fn exited(code: Option<i32>, dir: &Path) -> Came {
     if dir.join("mutants.out").join("outcomes.json").is_file() {
         return Came::Exited { code };
     }
@@ -361,7 +275,7 @@ fn exited(code: Option<i32>, dir: &Path) -> Came {
     if err.contains("no such command") {
         return Came::Missing;
     }
-    if code == Some(0) && NO_MUTANTS.iter().any(|said| err.contains(said)) {
+    if code == Some(0) && says_none(&err) {
         return Came::NoMutants;
     }
     let last = super::super::check::last_line(&err);
