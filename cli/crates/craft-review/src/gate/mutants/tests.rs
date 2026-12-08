@@ -1,5 +1,6 @@
 //! The mutants' launch, worker and join over a real repository, cargo-mutants a stand-in script
 //! that writes the `outcomes.json` 27.1.0 writes (realm @nick/craft, node #624).
+#![cfg(unix)]
 
 use std::path::Path;
 use std::time::Duration;
@@ -79,6 +80,8 @@ fn launched(top: &Path, run: &Path) -> Mutants {
 
 /// Writes the request the launch would for `top` with `cargo`.
 fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> std::path::PathBuf {
+    // Private whatever the umask: the copies' way must be (realm @nick/craft, node #653).
+    std::fs::set_permissions(run, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let dir = run.join("mutants");
     std::fs::create_dir_all(&dir).unwrap();
     let req = worker::Request {
@@ -89,6 +92,7 @@ fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> std::path::
         budget_secs,
         cargo: cargo.into(),
         nix: "nix".into(),
+        scratch: Some(run.join("scratch")),
     };
     std::fs::write(
         dir.join(worker::REQUEST),
@@ -115,8 +119,8 @@ fn gone(pid: &str) -> bool {
 fn the_mutants_diff_is_the_change_from_its_merge_base_not_from_where_main_moved_to() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     work(
         top.path(),
@@ -143,8 +147,8 @@ fn the_mutants_diff_is_the_change_from_its_merge_base_not_from_where_main_moved_
 fn a_survivor_in_the_changed_function_is_pooled_and_one_in_its_neighbour_is_counted_out() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     assert_eq!(
         work(
@@ -176,8 +180,8 @@ fn a_survivor_in_the_changed_function_is_pooled_and_one_in_its_neighbour_is_coun
 fn a_worker_past_its_budget_stops_cargo_mutants_and_says_how_long_it_ran() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let start = std::time::Instant::now();
     assert!(matches!(
@@ -224,8 +228,8 @@ fn a_change_with_no_mutant_in_its_lines_is_an_answer_not_a_broken_run() {
 fn no_mutant_is_an_answer(said: &str) {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let path = bin.path().join("cargo");
     exe::write_executable(
@@ -252,8 +256,8 @@ fn no_mutant_is_an_answer(said: &str) {
 fn a_worker_asked_to_stop_at_the_join_stops_cargo_mutants_itself() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let dir = request(
         top.path(),
@@ -284,8 +288,8 @@ fn a_worker_asked_to_stop_at_the_join_stops_cargo_mutants_itself() {
 fn a_run_abandoned_before_its_join_has_its_worker_stop() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let dir = request(
         top.path(),
@@ -311,7 +315,7 @@ fn a_run_abandoned_before_its_join_has_its_worker_stop() {
 
 #[test]
 fn a_worker_that_never_answers_is_said_with_its_last_word() {
-    let (top, run) = (repo(), tempfile::tempdir().unwrap());
+    let (top, run) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     let dir = run.path().join("mutants");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -339,7 +343,7 @@ fn a_worker_that_never_answers_is_said_with_its_last_word() {
 
 #[test]
 fn a_request_it_cannot_read_is_a_result_not_silence() {
-    let run = tempfile::tempdir().unwrap();
+    let run = crate::gate::tests::private_tmp::tempdir().unwrap();
     let dir = run.path().join("mutants");
     std::fs::create_dir_all(&dir).unwrap();
     worker::work(&dir).unwrap();
@@ -352,8 +356,8 @@ fn a_request_it_cannot_read_is_a_result_not_silence() {
 fn a_cargo_without_mutants_is_named_as_not_installed() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let path = bin.path().join("cargo");
     exe::write_executable(
@@ -373,8 +377,8 @@ fn a_cargo_without_mutants_is_named_as_not_installed() {
 fn a_run_that_chose_no_mutant_on_changed_rust_points_at_the_paths_not_at_a_clean_run() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let none = r#"{"outcomes":[{"scenario":"Baseline","summary":"Success"}],"total_mutants":0,"end_time":"t"}"#;
     work(top.path(), run.path(), &cargo(bin.path(), none, 0, 0), 30);
@@ -383,11 +387,37 @@ fn a_run_that_chose_no_mutant_on_changed_rust_points_at_the_paths_not_at_a_clean
 }
 
 #[test]
+fn a_run_cut_short_says_how_many_it_found_not_only_how_many_it_reached() {
+    let (top, run, bin) = (
+        repo(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+    );
+    let unended = MISSED_BIG.replace("\"end_time\":\"t\"", "\"end_time\":null");
+    work(
+        top.path(),
+        run.path(),
+        &cargo(bin.path(), &unended, 0, 2),
+        30,
+    );
+    let list: Vec<String> = (0..56).map(|i| format!(r#"{{"name":"m{i}"}}"#)).collect();
+    std::fs::write(
+        run.path().join("mutants/mutants.out/mutants.json"),
+        format!("[{}]", list.join(",")),
+    )
+    .unwrap();
+    let mut m = launched(top.path(), run.path());
+    let (_, line) = join(&mut m, Duration::ZERO);
+    let line = line.unwrap();
+    assert!(line.contains("run short: 2 of 56 tested"), "{line}");
+}
+
+#[test]
 fn a_run_cut_short_is_said_short() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let unended = MISSED_BIG.replace("\"end_time\":\"t\"", "\"end_time\":null");
     work(
@@ -419,8 +449,8 @@ fn a_run_cut_short_is_said_short() {
 fn a_baseline_that_failed_in_the_copy_is_said_with_its_cause_and_log() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let failed = r#"{"outcomes":[{"scenario":"Baseline","summary":"Failure"}],"total_mutants":3,"end_time":"t"}"#;
     work(top.path(), run.path(), &cargo(bin.path(), failed, 0, 4), 30);
@@ -433,14 +463,14 @@ fn a_baseline_that_failed_in_the_copy_is_said_with_its_cause_and_log() {
     let line = line.unwrap();
     assert!(found.is_empty());
     assert!(
-        line.contains("outside its workspace") && line.contains("baseline.log"),
+        line.contains("its log could not be read") && line.contains("baseline.log"),
         "{line}"
     );
 }
 
 #[test]
 fn the_join_waits_for_a_result_written_within_its_wait_and_no_longer() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     let start = std::time::Instant::now();
     assert_eq!(
         super::join::wait_for(dir.path(), Duration::from_millis(300)),
@@ -468,7 +498,7 @@ fn the_join_waits_for_a_result_written_within_its_wait_and_no_longer() {
 
 #[test]
 fn the_workspace_is_the_nearest_declared_one_holding_most_changed_files() {
-    let top = tempfile::tempdir().unwrap();
+    let top = crate::gate::tests::private_tmp::tempdir().unwrap();
     let d = top.path();
     for dir in ["cli/crates/a/src", "cli/crates/b/src", "tool/src"] {
         std::fs::create_dir_all(d.join(dir)).unwrap();
@@ -535,9 +565,9 @@ fn a_short_run_stays_short_across_the_states_save_and_reload() {
 
 #[test]
 fn a_no_mutant_word_is_an_answer_only_on_a_clean_exit() {
-    let (top, bin) = (repo(), tempfile::tempdir().unwrap());
+    let (top, bin) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     for (said, code) in [("INFO No mutants to filter", 1), ("INFO something else", 0)] {
-        let run = tempfile::tempdir().unwrap();
+        let run = crate::gate::tests::private_tmp::tempdir().unwrap();
         let path = bin.path().join("cargo");
         exe::write_executable(
             &path,
@@ -563,6 +593,7 @@ fn setup(cargo: String) -> MutantsSetup {
         cargo,
         nix: "nix".into(),
         note: String::new(),
+        scratch: None,
     }
 }
 
@@ -576,7 +607,7 @@ type Case<'a> = (
 );
 
 fn said(c: &Case<'_>) -> (Mutants, Vec<String>) {
-    let (top, run) = (repo(), tempfile::tempdir().unwrap());
+    let (top, run) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
     let &(files, other, gate, setup, stopped, _) = c;
     let cancel = crate::cancel::Cancel::default();
     if stopped {
@@ -597,7 +628,7 @@ fn said(c: &Case<'_>) -> (Mutants, Vec<String>) {
 #[test]
 fn each_reason_they_do_not_run_is_said_never_silent() {
     let rust = ["src/lib.rs".to_owned()];
-    let bin = tempfile::tempdir().unwrap();
+    let bin = crate::gate::tests::private_tmp::tempdir().unwrap();
     let ok = setup(cargo(bin.path(), MISSED_BIG, 0, 2));
     let off = MutantsSetup {
         off: true,
@@ -706,8 +737,8 @@ fn unknown_for_a_silent_seed_tool() -> Gate {
 fn a_track_a_silent_seed_tool_left_unknown_still_launches_the_mutants() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     // A stand-in worker that exits at once: the launch is all this test reads.
     let worker = bin.path().join("worker");
@@ -732,7 +763,7 @@ fn a_track_a_silent_seed_tool_left_unknown_still_launches_the_mutants() {
 
 #[test]
 fn a_probe_that_finds_cargo_without_mutants_launches_nothing() {
-    let bin = tempfile::tempdir().unwrap();
+    let bin = crate::gate::tests::private_tmp::tempdir().unwrap();
     let path = bin.path().join("cargo");
     exe::write_executable(
         &path,
@@ -749,12 +780,70 @@ fn a_probe_that_finds_cargo_without_mutants_launches_nothing() {
     );
 }
 
+/// The probe starts in the run's own directory, so its way is checked as the copies' is before
+/// cargo runs there (realm @nick/craft, node #653): a cargo config planted above it would answer
+/// for cargo. A directory above it another account may write launches nothing, and no cargo is
+/// asked.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_probe_whose_way_another_account_may_write_launches_nothing_and_asks_no_cargo() {
+    use std::os::unix::fs::PermissionsExt;
+    let (top, out, bin) = (
+        repo(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+    );
+    let open = out.path().join("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o757)).unwrap();
+    let asked = bin.path().join("asked");
+    let cargo = bin.path().join("cargo");
+    exe::write_executable(
+        &cargo,
+        &format!(
+            "#!/bin/sh\ntouch '{}'\necho 'cargo-mutants 25.0.0'\n",
+            asked.display()
+        ),
+    )
+    .unwrap();
+    let worker = bin.path().join("worker");
+    exe::write_executable(&worker, "#!/bin/sh\nexit 0\n").unwrap();
+    let s = MutantsSetup {
+        exe: worker,
+        ..setup(cargo.display().to_string())
+    };
+    let rust = ["src/lib.rs".to_owned()];
+    let run = open.join("run");
+    let (m, lines) = launch(&Launch {
+        run_dir: &run,
+        top: top.path(),
+        base: "main",
+        rust_files: &rust,
+        other_profiles: false,
+        gate: &passed(false),
+        setup: Ok(&s),
+        cancel: &crate::cancel::Cancel::default(),
+    });
+    let line = lines.join(" ");
+    assert!(!m.running(), "{line}");
+    assert!(
+        line.contains("did not run")
+            && line.contains(&open.display().to_string())
+            && line.contains("chmod o-w"),
+        "{line}"
+    );
+    assert!(
+        !asked.exists(),
+        "cargo was asked where others may plant its config"
+    );
+}
+
 #[test]
 fn a_launch_names_the_workspaces_it_leaves_out() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     std::fs::create_dir_all(top.path().join("tool/src")).unwrap();
     std::fs::write(
@@ -791,10 +880,15 @@ fn a_launch_names_the_workspaces_it_leaves_out() {
 fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     let (top, run, bin) = (
         repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let cargo = cargo(bin.path(), MISSED_BIG, 0, 2);
+    std::fs::set_permissions(
+        run.path(),
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
     let (log, nix) = (bin.path().join("nix.log"), bin.path().join("nix"));
     // A stand-in nix: logs its arguments and runs what follows `-c`.
     let script = format!(
@@ -807,6 +901,8 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     let s = MutantsSetup {
         exe: worker,
         nix: nix.display().to_string(),
+        // Its own place, not the user's home (realm @nick/craft, node #653).
+        scratch: Some(run.path().join("scratch")),
         ..setup(cargo.clone())
     };
     let files = ["src/lib.rs".to_owned()];
@@ -826,21 +922,34 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     )
     .unwrap();
     assert!(req.inside && req.nix == s.nix);
+    assert_eq!(
+        req.scratch,
+        Some(run.path().join("scratch")),
+        "the worker is told the setup's place for its copy"
+    );
     worker::work(&run.path().join("mutants")).unwrap();
     let calls = std::fs::read_to_string(&log).unwrap();
-    let develop = format!("develop --no-write-lock-file . -c {cargo} mutants");
     let lines: Vec<&str> = calls.lines().collect();
     assert_eq!(lines.len(), 2, "the probe and the run: {calls}");
-    assert!(lines.iter().all(|l| l.contains(&develop)), "{calls}");
-    assert!(
-        lines[0].ends_with("mutants --version") && lines[1].contains("--in-diff"),
-        "{calls}"
+    let probe = format!(
+        "develop --no-write-lock-file {} -c {cargo} mutants --version",
+        top.path().display()
     );
+    assert!(
+        lines[0].ends_with(&probe),
+        "the probe names the checkout's flake: {calls}"
+    );
+    // The run starts outside the checkout, so its dev shell names the checkout's flake.
+    let run_in = format!(
+        "develop --no-write-lock-file {} -c {cargo} mutants --in-diff",
+        top.path().display()
+    );
+    assert!(lines[1].contains(&run_in), "{calls}");
 }
 
 #[test]
 fn a_nested_workspace_is_its_own_root_and_a_dotted_table_declares_one() {
-    let top = tempfile::tempdir().unwrap();
+    let top = crate::gate::tests::private_tmp::tempdir().unwrap();
     let d = top.path();
     std::fs::create_dir_all(d.join("crates/inner/src")).unwrap();
     std::fs::create_dir_all(d.join("lib/src")).unwrap();
@@ -866,7 +975,7 @@ fn a_nested_workspace_is_its_own_root_and_a_dotted_table_declares_one() {
 
 #[test]
 fn a_workspace_below_the_top_gets_its_paths_from_its_root_whatever_the_user_git_config_says() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     let d = dir.path();
     git(d, &["init", "-q", "-b", "main"]);
     std::fs::create_dir_all(d.join("cli/src")).unwrap();

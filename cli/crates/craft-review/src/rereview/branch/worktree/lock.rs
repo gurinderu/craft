@@ -25,7 +25,7 @@ impl Lock {
         path.push(".lock");
         let path = PathBuf::from(path);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
+            craft_store::home_dir::create_dir_all(parent)
                 .map_err(|e| format!("creating {}: {e}", parent.display()))?;
         }
         let began = SystemTime::now();

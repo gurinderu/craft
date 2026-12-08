@@ -63,8 +63,14 @@ impl Shell {
 
 /// The arguments of the nix call that runs `program args` inside the dev shell.
 pub(super) fn inside<'a>(program: &'a str, args: &[&'a str]) -> Vec<&'a str> {
+    inside_of(".", program, args)
+}
+
+/// The arguments [`inside`] gives, the dev shell of the flake at `flake` rather than the working
+/// directory's.
+pub(super) fn inside_of<'a>(flake: &'a str, program: &'a str, args: &[&'a str]) -> Vec<&'a str> {
     let mut all = FLAGS.to_vec();
-    all.extend(["develop", "--no-write-lock-file", ".", "-c", program]);
+    all.extend(["develop", "--no-write-lock-file", flake, "-c", program]);
     all.extend(args);
     all
 }

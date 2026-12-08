@@ -31,7 +31,7 @@ pub struct StartOptions {
 pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, TriageError> {
     let cwd = check_start(opts)?;
     let dir = &opts.run_dir;
-    std::fs::create_dir_all(dir).map_err(|source| TriageError::NoDir {
+    craft_store::home_dir::create_dir_all(dir).map_err(|source| TriageError::NoDir {
         path: dir.clone(),
         source,
     })?;

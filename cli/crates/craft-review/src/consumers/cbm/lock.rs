@@ -46,7 +46,7 @@ pub(super) fn take(
     cancel: &Cancel,
 ) -> Result<Lock, CbmError> {
     let failed = |e: std::io::Error| CbmError::Output(format!("the index lock of {project}: {e}"));
-    std::fs::create_dir_all(locks).map_err(failed)?;
+    craft_store::home_dir::create_dir_all(locks).map_err(failed)?;
     let dir = locks.join(format!("{project}.lock"));
     loop {
         if let Some(lock) = made(locks, &dir).map_err(failed)? {

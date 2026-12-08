@@ -87,7 +87,7 @@ pub(super) fn open_dir(dir: &Path) -> Result<(), StepError> {
             return Err(StepError::Leftovers(sub));
         }
     }
-    std::fs::create_dir_all(dir).map_err(|source| StepError::NoDir {
+    craft_store::home_dir::create_dir_all(dir).map_err(|source| StepError::NoDir {
         path: dir.to_owned(),
         source,
     })

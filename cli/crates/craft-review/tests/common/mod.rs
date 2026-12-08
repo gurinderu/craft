@@ -15,6 +15,8 @@ pub mod flag;
 pub mod markdown;
 pub mod post;
 pub mod pr_gh;
+#[path = "../../../../test-support/private_tmp.rs"]
+pub mod private_tmp;
 pub mod remembered;
 pub mod workspace;
 

@@ -96,7 +96,7 @@ fn under_legacy_lock_using<T>(
     f: impl FnOnce() -> Result<T, StoreError>,
     mut create_lock: impl FnMut(&Path, &str) -> std::io::Result<bool>,
 ) -> Result<T, StoreError> {
-    std::fs::create_dir_all(store).map_err(|e| StoreError::io(store, &e))?;
+    crate::home_dir::create_dir_all(store).map_err(|e| StoreError::io(store, &e))?;
     let lock = store.join(LOCK);
     let token = token();
     let mut why = "held by another writer".to_owned();
