@@ -14,7 +14,7 @@ mod acl;
 /// Makes `root` where it is missing, each directory it makes private to the user, then checks every
 /// directory from `/` down to `root`, as written and as it resolves: none a link but on the way
 /// to `root`, each the user's own or root's, and none writable by others than its owner but a
-/// sticky one. `Err` names the first that is not and how to close it; nothing is changed that this
+/// sticky one open to all. `Err` names the first that is not and how to close it; nothing is changed that this
 /// user did not make. A group may write a directory only when it is the user's private group
 /// ([`Me::group_is_private`]): Ubuntu's users have one each, under umask 002.
 pub(in crate::gate::mutants) fn ready(root: &Path) -> Result<(), String> {
@@ -109,7 +109,9 @@ fn judge_dir(
     if let Some(why) = nfs4() {
         return Some(why);
     }
-    if mode & 0o1000 != 0 {
+    // Sticky and open to all, as the temp directory is: the sticky bit stops no one making an
+    // entry, so one only a group may write is judged by that group, below.
+    if mode & 0o1002 == 0o1002 {
         return None;
     }
     let group_writes = mode & 0o020 != 0;

@@ -303,3 +303,32 @@ fn a_directory_that_carries_an_nfs4_acl_is_refused_whatever_its_mode() {
         None
     );
 }
+
+/// The sticky bit lets pass only a directory open to all, as the temp directory is: one a group
+/// may write is judged by its group and ACL whatever its sticky bit, since the bit stops no one
+/// making a new entry there, such as a cargo config.
+#[test]
+fn only_a_sticky_directory_open_to_all_passes_on_its_sticky_bit() {
+    let mine = |gid: u32| gid == 1000;
+    let none = |_: u32| false;
+    let clean = || None;
+    let unread =
+        || -> Option<String> { panic!("no ACL is read for a group that is not the user's") };
+    assert_eq!(
+        judge_dir(true, (0, 0), 0o41777, ME, (&none, &unread, &clean)),
+        None,
+        "sticky and open to all"
+    );
+    for mode in [0o41770, 0o41775] {
+        let why = judge_dir(true, (0, 4), mode, ME, (&none, &unread, &clean)).unwrap();
+        assert!(why.contains("writable by its group"), "{mode:o}: {why}");
+    }
+    let written = || Some("has an ACL letting user 65534 write it".to_owned());
+    let why = judge_dir(true, (ME, 1000), 0o41770, ME, (&mine, &written, &clean)).unwrap();
+    assert!(why.contains("user 65534"), "{why}");
+    assert_eq!(
+        judge_dir(true, (ME, 1000), 0o41770, ME, (&mine, &clean, &clean)),
+        None,
+        "the user's private group, sticky"
+    );
+}
