@@ -20,10 +20,14 @@ use serde::{Deserialize, Serialize};
 /// `craft <kind> unfinished --cause` gives it, or `true` as a mark set before marks named one left
 /// it (`false` is no mark). Kept as it was read, so a kind's state saved again keeps its bytes.
 ///
-/// Neither form moves a kind's `STATE_VERSION`, which refuses every state of another format: no
-/// released craft knows `recoveredStop` (the boolean was never released) and none refuses a member
-/// it does not know, so a released binary reads a marked state as it read it before, and a bump
-/// would only refuse every run in flight. `true` is read for a build that set it.
+/// Neither form moves a kind's `STATE_VERSION`, which refuses every state of another format: a
+/// release before 0.63.0 knows no `recoveredStop` (the boolean was never released) and none refuses
+/// a member it does not know, so it reads a marked state as it read it before, and a bump would
+/// only refuse every run in flight. A release that knows the mark reads any cause as a string, so a
+/// cause added later (`rate`, realm @nick/craft, node #921) neither moves the format nor is refused:
+/// such a release still refuses a plain submit on the run and goes on by `--resume`, and a stop it
+/// files again from a mark naming a cause it does not know it files as a lost step's, under the
+/// same identity, so never twice. `true` is read for a build that set it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Recovered {

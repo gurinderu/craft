@@ -63,7 +63,8 @@ pub struct UnfinishedArgs {
     /// With `--lost`: the harness refused the lost step's command.
     #[arg(long, conflicts_with_all = ["cause", "refused"])]
     pub harness: bool,
-    /// With `--lost`: the account's usage limit the driver saw, as it said it.
+    /// With `--lost`: the account's usage limit the driver saw, as it said it; the pace's give-up
+    /// on the request rate (`the provider kept refusing for its request rate…`) is its own cause.
     #[arg(long, conflicts_with_all = ["cause", "refused"])]
     pub limit: Option<String>,
     /// The output tokens the driver saw spent in its turn, for the record.

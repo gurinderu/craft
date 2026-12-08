@@ -1,7 +1,8 @@
 //! Why the Claude Code driver stopped a run (realm @nick/craft, node #638): a cause it names, or —
 //! for a step it lost — one the binary chooses from what only the driver saw of that step
-//! (#731): the harness refused its command, else the account's usage limit the driver saw, else
-//! the step's own class, the run's start or a step of the binary.
+//! (#731): the harness refused its command, else the account's usage limit the driver saw — or the
+//! pace's give-up on the request rate, which names itself (#921) —, else the step's own class, the
+//! run's start or a step of the binary.
 
 use craft_review::filing::StopCause;
 
@@ -10,6 +11,7 @@ use craft_review::filing::StopCause;
 pub enum Cause {
     Start,
     Limit,
+    Rate,
     Harness,
     Host,
     Step,
@@ -21,6 +23,7 @@ impl From<Cause> for StopCause {
         match c {
             Cause::Start => Self::Start,
             Cause::Limit => Self::Limit,
+            Cause::Rate => Self::Rate,
             Cause::Harness => Self::Harness,
             Cause::Host => Self::Host,
             Cause::Step => Self::Step,
@@ -35,6 +38,7 @@ pub(crate) const fn key(c: StopCause) -> &'static str {
     match c {
         StopCause::Start => "start",
         StopCause::Limit => "limit",
+        StopCause::Rate => "rate",
         StopCause::Harness => "harness",
         StopCause::Host => "host",
         StopCause::Step => "step",
@@ -44,7 +48,8 @@ pub(crate) const fn key(c: StopCause) -> &'static str {
 
 /// The cause a recovery's stop `mark` names: a step of the binary lost, as a recovery files a stop
 /// when its driver saw no other, for a mark that names none (one set before marks named one) or
-/// none this binary knows.
+/// none this binary knows — as a binary before `rate` reads a mark naming it (realm @nick/craft,
+/// node #921).
 pub(crate) fn of_mark(mark: &craft_step::recovered::Recovered) -> StopCause {
     mark.cause()
         .and_then(|name| <Cause as clap::ValueEnum>::from_str(name, false).ok())
@@ -70,11 +75,16 @@ impl Lost {
 }
 
 /// The cause of a stop on the step `lost`: a harness refusal of its command stands, a seen usage
-/// limit replaces any other loss (realm @nick/craft, node #731), else the step's own class.
+/// limit replaces any other loss (realm @nick/craft, node #731) — the pace's give-up on the request
+/// rate, which the native drivers hand on as their limit, by its own cause (#921) —, else the
+/// step's own class.
 pub(crate) fn cause_of(lost: Lost, harness: bool, limit: Option<&str>) -> StopCause {
+    let seen = limit.map(str::trim).filter(|l| !l.is_empty());
     if harness {
         StopCause::Harness
-    } else if limit.is_some_and(|l| !l.trim().is_empty()) {
+    } else if seen.is_some_and(craft_step::stop::rate_given_up) {
+        StopCause::Rate
+    } else if seen.is_some() {
         StopCause::Limit
     } else {
         lost.otherwise()
@@ -95,12 +105,29 @@ mod tests {
         assert_eq!(cause_of(Lost::Step, false, Some(" ")), StopCause::Step);
     }
 
+    /// The pace's give-up on the request rate, handed on as the limit the loop saw, is filed for
+    /// the rate, never the usage limit; a harness refusal still wins (realm @nick/craft, node #921).
+    #[test]
+    fn a_rate_give_up_is_filed_for_the_rate() {
+        let rate = format!(
+            " {}: ERROR: 429 Too Many Requests",
+            craft_step::stop::RATE_GIVE_UP
+        );
+        for lost in [Lost::Start, Lost::Step] {
+            assert_eq!(cause_of(lost, false, Some(&rate)), StopCause::Rate);
+            assert_eq!(cause_of(lost, true, Some(&rate)), StopCause::Harness);
+        }
+        let usage = format!("weekly; {}", craft_step::stop::RATE_GIVE_UP);
+        assert_eq!(cause_of(Lost::Step, false, Some(&usage)), StopCause::Limit);
+    }
+
     #[test]
     fn a_mark_names_the_cause_by_its_name_and_names_a_lost_step_otherwise() {
         use craft_step::recovered::Recovered;
         for c in [
             Cause::Start,
             Cause::Limit,
+            Cause::Rate,
             Cause::Harness,
             Cause::Host,
             Cause::Step,

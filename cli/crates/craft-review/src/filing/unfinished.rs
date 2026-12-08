@@ -24,6 +24,9 @@ pub enum StopCause {
     Start,
     /// The account's usage limit was reached.
     Limit,
+    /// The pace gave up on a provider that kept refusing for its request rate
+    /// (`craft_step::stop::RATE_GIVE_UP`; realm @nick/craft, node #921).
+    Rate,
     /// The harness refused a command the driver ran the binary with.
     Harness,
     /// The host could not run the tasks: not logged in, not in the run's checkout, or the process
@@ -42,6 +45,7 @@ impl StopCause {
         match self {
             Self::Start => "stopped: the run could not start or resume",
             Self::Limit => "stopped: the usage limit was reached",
+            Self::Rate => "stopped: the provider kept refusing for its request rate",
             Self::Harness => "stopped: the harness refused a service command",
             Self::Host => "stopped: the host could not run the tasks",
             Self::Step => "stopped: a step of the binary was lost",
@@ -226,6 +230,7 @@ mod tests {
         for (key, cause) in [
             ("start", StopCause::Start),
             ("limit", StopCause::Limit),
+            ("rate", StopCause::Rate),
             ("harness", StopCause::Harness),
             ("host", StopCause::Host),
             ("step", StopCause::Step),
@@ -233,5 +238,15 @@ mod tests {
         ] {
             assert_eq!(parity["causes"][key], json!(cause.note()), "{key}");
         }
+    }
+
+    /// The rate's line is the pace's give-up as the native drivers name it, never the usage
+    /// limit's (realm @nick/craft, node #921).
+    #[test]
+    fn the_rate_line_is_the_pace_give_up() {
+        assert_eq!(
+            StopCause::Rate.note(),
+            format!("stopped: {}", craft_step::stop::RATE_GIVE_UP)
+        );
     }
 }
