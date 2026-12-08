@@ -8,7 +8,10 @@ use std::time::Duration;
 use super::super::join;
 use super::super::plan::Plan;
 use super::super::worker::Came;
-use super::{LIST_BIG, MISSED_BIG, cargo, cargo_listing, cargo_with, launched, repo, work};
+use super::{
+    LIST_BIG, META_P, MISSED_BIG, answers, cargo, cargo_listing, cargo_with, exe, launched, repo,
+    work,
+};
 
 /// The cargo-mutants runs the stand-in in `bin` was asked for, by their arguments.
 fn runs(bin: &Path) -> Vec<String> {
@@ -342,4 +345,39 @@ fn the_time_left_is_shared_between_packages_each_at_its_own_cost_and_timeout() {
         runs[3]
     );
     assert!(runs[3].contains("--timeout 20"), "{}", runs[3]);
+}
+
+/// A run given mutants the list named that writes no outcomes is broken, even when it exits 0
+/// saying it found none: only the list says the change holds no mutant, so the review is not told
+/// the change had none to test when the run's selection went wrong.
+#[test]
+fn a_run_that_writes_no_outcomes_is_broken_even_when_it_says_it_found_none() {
+    let (top, run, bin) = (
+        repo(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+    );
+    let path = bin.path().join("cargo");
+    let script = format!(
+        "#!/bin/sh\n{}echo 'INFO No mutants to filter' >&2\nexit 0\n",
+        answers(bin.path(), LIST_BIG, META_P)
+    );
+    exe::write_executable(&path, &script).unwrap();
+    let came = work(top.path(), run.path(), &path.display().to_string(), 30);
+    assert!(
+        matches!(&came, Came::Broken { message } if message.contains("wrote no outcomes (exit Some(0))")),
+        "{came:?}"
+    );
+    let mut m = launched(top.path(), run.path());
+    let (found, line) = join::join(&mut m, Duration::ZERO);
+    let line = line.unwrap();
+    assert!(found.is_empty());
+    assert!(
+        line.contains("wrote no outcomes") && !line.contains("found no mutant in the change"),
+        "{line}"
+    );
+    assert!(
+        m.degraded_note().is_some(),
+        "a run with no outcome degrades the review"
+    );
 }
