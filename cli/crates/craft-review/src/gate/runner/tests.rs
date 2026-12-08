@@ -118,6 +118,65 @@ fn the_budget_kills_the_running_tool_with_its_group() {
     assert!(gone(pid), "the tool's child {pid} outlived the budget");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_run_the_budget_never_let_start_names_the_budget_and_the_runs_that_spent_it() {
+    let d = tempfile::tempdir().unwrap();
+    let r = Runner::new(Duration::from_secs(1), None, d.path().join("out"));
+    for _ in 0..3 {
+        assert!(matches!(
+            r.run(d.path(), "sh", &["-c", "true"]),
+            Ran::Exited { ok: true, .. }
+        ));
+    }
+    assert!(matches!(
+        r.run(d.path(), "sh", &["-c", "while :; do :; done"]),
+        Ran::TimedOut(_)
+    ));
+    let Ran::NotStarted(why) = r.run(d.path(), "sh", &["-c", "true"]) else {
+        panic!("started past the budget");
+    };
+    assert!(
+        why.starts_with("the gate's 1s time budget was spent by `sh -c while :; do :; done` ("),
+        "the longest first: {why}"
+    );
+    assert!(
+        why.ends_with("s), `sh -c true` (0s), `sh -c true` (0s) and 1 more"),
+        "three named, the rest counted: {why}"
+    );
+}
+
+#[test]
+fn a_run_is_named_by_what_the_dev_shell_ran_without_cargos_json_switch() {
+    let develop = [
+        "--extra-experimental-features",
+        "nix-command flakes",
+        "develop",
+        "--no-write-lock-file",
+        ".",
+        "-c",
+        "cargo",
+        "clippy",
+        "--manifest-path",
+        "cli/Cargo.toml",
+        "--message-format=json",
+    ];
+    assert_eq!(
+        shown("/nix/store/x/bin/nix", &develop),
+        "cargo clippy --manifest-path cli/Cargo.toml"
+    );
+    assert_eq!(shown("semgrep", &["scan", "--json"]), "semgrep scan --json");
+    assert_eq!(
+        shown("sh", &["-c", "nix"]),
+        "sh -c nix",
+        "only nix's own `-c` is a dev shell's"
+    );
+    let long = "x".repeat(200);
+    let cut = shown("tool", &[&long]);
+    assert_eq!(cut.chars().count(), SHOWN_MAX + 1, "{cut}");
+    assert!(cut.ends_with('…'), "{cut}");
+}
+
 #[test]
 fn a_tool_sees_the_callers_prompt_environment_unchanged() {
     // The gate runs the reviewed project's own tools and tests: craft's no-prompt environment is

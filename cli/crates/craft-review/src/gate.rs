@@ -28,6 +28,9 @@ use serde_json::Value;
 use crate::coverage::Exit;
 
 pub mod alone;
+#[cfg(test)]
+#[cfg(unix)]
+mod budget_tests;
 mod cause;
 mod check;
 mod ci;
@@ -104,6 +107,9 @@ mod whole_rust_tests;
 mod whole_rust_windows_tests;
 #[cfg(test)]
 mod whole_tests;
+mod workspaces;
+#[cfg(test)]
+mod workspaces_tests;
 
 use check::{Acc, Cx, Over};
 pub use section::section;

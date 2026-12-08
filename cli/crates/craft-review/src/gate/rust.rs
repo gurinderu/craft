@@ -1,12 +1,12 @@
-//! The Rust gate (`rustGate` in `integrations/shared/review-profiles.mjs`, its deterministic part): clippy on each
-//! changed package with the project's own lint levels — a compile error or a lint the project
+//! The Rust gate (`rustGate` in `integrations/shared/review-profiles.mjs`, its deterministic part): clippy on the
+//! changed packages with the project's own lint levels — a compile error or a lint the project
 //! denies is red, a warning on a line the change added a `clippy` seed — then a pedantic and
-//! nursery pass whose new warnings there are `clippy-pedantic` seeds, then semgrep with the
-//! repository's own rules over the changed files, each result a `semgrep` seed — not answered, it
-//! leaves the track unknown (realm @nick/craft, node #743). A run scoped to a
-//! package's directory (`path`) lints that package alone, by name: per-crate runs of one workspace
-//! then do not lint each other's packages. cargo runs inside the checkout's flake
-//! dev shell when it has one (`gate/devshell.rs`).
+//! nursery pass whose new warnings there are `clippy-pedantic` seeds, and beside them semgrep with
+//! the repository's own rules over the changed files, each result a `semgrep` seed — not answered,
+//! it leaves the track unknown (realm @nick/craft, node #743). The changed packages of one
+//! workspace go to one run (`gate/workspaces.rs`). A run scoped to a package's directory (`path`)
+//! lints that package alone, by name: per-crate runs of one workspace then do not lint each other's
+//! packages. cargo runs inside the checkout's flake dev shell when it has one (`gate/devshell.rs`).
 
 use std::path::Path;
 
@@ -17,12 +17,32 @@ use super::clippy::{Package, gate_check, pedantic};
 use super::devshell::{Shell, shell};
 use super::semgrep::semgrep;
 use super::whole_rust;
+use super::workspaces::{by_workspace, capped};
 
-/// At most this many packages are linted; the rest are named.
-const PACKAGES_MAX: usize = 6;
-
-/// The Rust gate over `cx`.
+/// The Rust gate over `cx`. semgrep shares no lock with cargo, so it runs beside the clippy runs
+/// from the gate's start: its time is its own, never what they left of the budget (realm
+/// @nick/craft, node #898).
 pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
+    let beside = std::thread::scope(|s| {
+        let semgrep = s.spawn(|| {
+            let mut own = Acc::default();
+            semgrep(cx, &mut own);
+            own
+        });
+        checks(cx, acc);
+        semgrep.join()
+    });
+    // Read before the seed tools: one that does not answer then makes the track unknown, and the
+    // mutants still run on what the checks passed (realm @nick/craft, node #743).
+    acc.checks_passed = acc.status == Some(Status::Pass);
+    match beside {
+        Ok(own) => acc.fold(own),
+        Err(_) => acc.no_answer("semgrep", "stopped unexpectedly"),
+    }
+}
+
+/// The clippy runs over `cx`, then the pedantic pass on what built and CI where nothing could.
+fn checks(cx: &Cx<'_>, acc: &mut Acc) {
     let mut manifests = match cx.over {
         Over::Change => packages(cx),
         Over::Whole { .. } => whole_rust::own(cx),
@@ -34,30 +54,21 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
         ));
         acc.check(Status::Nothing);
     }
-    // A whole scope lints every package it took: none is left out by a cap.
-    if cx.over == Over::Change && manifests.len() > PACKAGES_MAX {
-        let rest: Vec<&str> = manifests
-            .iter()
-            .skip(PACKAGES_MAX)
-            .map(|p| p.manifest.as_str())
-            .collect();
-        acc.notes.push(format!(
-            "clippy ran on the first {PACKAGES_MAX} of {} changed packages; not on: {}",
-            manifests.len(),
-            rest.join(", ")
-        ));
-    }
-    if cx.over == Over::Change {
-        manifests.truncate(PACKAGES_MAX);
-    }
     let shell = if manifests.is_empty() {
         Shell::Outside
     } else {
         shell(cx, acc)
     };
-    // A whole scope's packages go to one run per workspace, as cargo says its members are.
-    if let (Over::Whole { project }, false) = (cx.over, shell == Shell::Broken) {
-        manifests = whole_rust::grouped(cx, acc, manifests, (project, shell));
+    // One run per workspace, as cargo says its members are.
+    if shell != Shell::Broken {
+        manifests = match cx.over {
+            Over::Change => by_workspace(cx, acc, manifests, shell),
+            Over::Whole { project } => whole_rust::grouped(cx, acc, manifests, (project, shell)),
+        };
+    }
+    // A whole scope lints every package it took: none is left out by a cap.
+    if cx.over == Over::Change {
+        capped(acc, &mut manifests);
     }
     acc.dev_shell = shell == Shell::Inside;
     if shell == Shell::Broken {
@@ -76,10 +87,11 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
     // Seeds only, on what built: a pass the budget cuts short is named and skipped.
     if acc.status == Some(Status::Pass) {
         let before = acc.seeds.len();
-        let ran = manifests
+        let ran: usize = manifests
             .iter()
             .filter(|m| pedantic(cx, acc, m, shell))
-            .count();
+            .map(|m| m.selects.len())
+            .sum();
         acc.parts.push(format!(
             "the pedantic and nursery pass (`-- -W clippy::pedantic -W clippy::nursery`) on {ran} package(s): {} seed(s)",
             acc.seeds.len() - before
@@ -94,10 +106,6 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
     if acc.unbuilt && acc.status == Some(Status::Unknown) {
         ci::from_ci(cx, acc);
     }
-    // Read before the seed tools: one that does not answer then makes the track unknown, and the
-    // mutants still run on what the checks passed (realm @nick/craft, node #743).
-    acc.checks_passed = acc.status == Some(Status::Pass);
-    semgrep(cx, acc);
 }
 
 /// The packages clippy lints: the scope's own when the run is scoped to a package's directory or

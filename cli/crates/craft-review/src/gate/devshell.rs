@@ -158,7 +158,7 @@ fn probe(cx: &Cx<'_>, acc: &mut Acc) -> bool {
         Ran::Missing => acc.notes.push(
             "the checkout has a flake.nix and nix is not installed: clippy ran outside its dev shell".into(),
         ),
-        Ran::Exited { .. } | Ran::TimedOut(_) | Ran::Broken(_) => acc.notes.push(format!(
+        Ran::Exited { .. } | Ran::TimedOut(_) | Ran::NotStarted(_) | Ran::Broken(_) => acc.notes.push(format!(
             "whether the checkout's flake defines a dev shell could not be read (`nix eval .#devShells`): {} — clippy ran outside it",
             why(&ran)
         )),
@@ -176,6 +176,7 @@ pub(super) fn why(ran: &Ran) -> String {
         ),
         Ran::Missing => "nix is not installed".into(),
         Ran::TimedOut(d) => format!("timed out after {}s", d.as_secs()),
+        Ran::NotStarted(why) => format!("did not start: {why}"),
         Ran::Broken(e) => e.clone(),
     }
 }

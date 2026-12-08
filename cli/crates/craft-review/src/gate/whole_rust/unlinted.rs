@@ -7,7 +7,7 @@ use super::super::rust::manifests;
 use super::meta::{same, virtual_root};
 
 /// At most this many packages of the run's workspaces whose members cargo could not list — all of
-/// them together — are linted one by one, the cap a review's change takes ([`super::super::rust`]);
+/// them together — are linted one by one, the cap a review's change takes ([`super::super::workspaces`]);
 /// past it none is, and the first [`NAMED_MAX`] are named, the rest counted.
 pub(in crate::gate) const ONE_BY_ONE_MAX: usize = 6;
 
