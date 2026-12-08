@@ -6,7 +6,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::super::join;
-use super::{LIST_BIG, MISSED_BIG, cargo, cargo_with, launched, repo, work};
+use super::super::worker::Came;
+use super::{LIST_BIG, MISSED_BIG, cargo, cargo_listing, cargo_with, launched, repo, work};
 
 /// The cargo-mutants runs the stand-in in `bin` was asked for, by their arguments.
 fn runs(bin: &Path) -> Vec<String> {
@@ -122,7 +123,7 @@ fn caught(file: &str, n: u32, secs: u32) -> String {
 }
 
 fn outcomes(baseline: bool, rows: &[String]) -> String {
-    let base = r#"{"scenario":"Baseline","summary":"Success","phase_results":[{"phase":"Build","duration":30.0},{"phase":"Test","duration":2.0}]}"#;
+    let base = r#"{"scenario":"Baseline","summary":"Success","phase_results":[{"phase":"Build","duration":30.0},{"phase":"Test","duration":7.2}]}"#;
     let all: Vec<&str> = baseline
         .then_some(base)
         .into_iter()
@@ -177,8 +178,8 @@ fn mutants_that_do_not_fit_are_sampled_so_each_changed_file_is_represented() {
         );
     }
     assert!(
-        runs[1].contains("--baseline skip --timeout 20"),
-        "{}",
+        runs[1].contains("--baseline skip --timeout 40"),
+        "five times the first run's 7.2 s of baseline tests, rounded up: {}",
         runs[1]
     );
     let mut m = launched(top.path(), run.path());
@@ -197,4 +198,69 @@ fn mutants_that_do_not_fit_are_sampled_so_each_changed_file_is_represented() {
         None,
         "a planned sample is a whole answer"
     );
+}
+
+/// Two packages, a library and a binary: each one's mutants run against its own unit tests alone —
+/// `--lib` for the one, `--bin=<name>` for the other —, and every package has its first ones
+/// before any package has more.
+#[test]
+fn each_of_two_packages_runs_its_own_unit_tests_and_both_have_their_first_ones_first() {
+    let (top, run, bin) = (
+        repo(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+    );
+    let list = r#"[{"name":"p/src/lib.rs:1:1: a","package":"p","file":"p/src/lib.rs"},{"name":"p/src/lib.rs:2:1: b","package":"p","file":"p/src/lib.rs"},{"name":"q/src/main.rs:1:1: c","package":"q","file":"q/src/main.rs"},{"name":"q/src/main.rs:2:1: d","package":"q","file":"q/src/main.rs"}]"#;
+    let meta = r#"{"packages":[{"name":"p","targets":[{"name":"p","kind":["lib"]},{"name":"it","kind":["test"]}]},{"name":"q","targets":[{"name":"qq","kind":["bin"]},{"name":"e2e","kind":["test"]}]}],"version":1}"#;
+    let first = outcomes(true, &[caught("x", 1, 1)]);
+    for n in 1..=4 {
+        std::fs::write(bin.path().join(format!("outcomes-{n}.json")), &first).unwrap();
+    }
+    work(
+        top.path(),
+        run.path(),
+        &cargo_with(bin.path(), (list, meta), &first, 0, 0),
+        100,
+    );
+    let runs = runs(bin.path());
+    let at = |name: &str| format!("-F ^{}$", regex::escape(name));
+    let order: Vec<(&str, &str)> = vec![
+        ("-p p --cargo-arg=--lib -F", "p/src/lib.rs:1:1: a"),
+        ("-p q --cargo-arg=--bin=qq -F", "q/src/main.rs:1:1: c"),
+        ("-p p --cargo-arg=--lib -F", "p/src/lib.rs:2:1: b"),
+        ("-p q --cargo-arg=--bin=qq -F", "q/src/main.rs:2:1: d"),
+    ];
+    assert_eq!(runs.len(), order.len(), "{runs:?}");
+    for (run, (args, name)) in runs.iter().zip(order) {
+        assert!(
+            run.contains(args) && run.contains(&at(name)),
+            "{args} {name}: {run}"
+        );
+        assert!(!run.contains("--cargo-arg=--test"), "{run}");
+    }
+}
+
+/// A run that exited without writing its end may have left its mutant in the copy it mutates in
+/// place: the worker makes no further run on that copy, and says why.
+#[test]
+fn a_run_that_exits_before_its_end_ends_the_worker_on_that_copy() {
+    let (top, run, bin) = (
+        repo(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+        crate::gate::tests::private_tmp::tempdir().unwrap(),
+    );
+    let unended = MISSED_BIG.replace("\"end_time\":\"t\"", "\"end_time\":null");
+    let came = work(
+        top.path(),
+        run.path(),
+        &cargo_listing(bin.path(), LIST_BIG, &unended, 0, 2),
+        30,
+    );
+    assert!(
+        matches!(&came, Came::Broken { message } if message.contains("may still hold one of its mutants")),
+        "{came:?}"
+    );
+    assert_eq!(runs(bin.path()).len(), 1, "no run after it");
+    let (_, line) = join::join(&mut launched(top.path(), run.path()), Duration::ZERO);
+    assert!(line.unwrap().contains("no further run was made on it"));
 }

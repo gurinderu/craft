@@ -84,9 +84,9 @@ fn ran(at: &At<'_>, plan: &mut Plan, orders: &[Order<'_>]) -> Result<Vec<Option<
     let mut codes = Vec::new();
     let mut firsts = Vec::new();
     for o in orders {
-        let (code, dir) = one(at, plan, o, (o.taken.iter().take(o.first), &[]))?;
+        let (code, first) = one(at, plan, o, (o.taken.iter().take(o.first), &[]))?;
         codes.push(code);
-        firsts.push(outcomes_in(&dir));
+        firsts.push(first);
     }
     let wanted: Vec<(&Order<'_>, outcomes::Outcomes)> = orders
         .iter()
@@ -125,13 +125,14 @@ fn outcomes_in(dir: &Path) -> outcomes::Outcomes {
 }
 
 /// One cargo-mutants run over `o`'s `chosen` mutants, `then` after the rest of its arguments; its
-/// exit and its directory, or what ended the worker.
+/// exit and its outcomes, or what ended the worker. A run that exited without writing its end may
+/// have left its mutant in the copy, which it mutates in place: no further run is made on it.
 fn one<'a>(
     at: &At<'_>,
     plan: &mut Plan,
     o: &Order<'_>,
     (chosen, then): (impl Iterator<Item = &'a &'a Listed>, &[String]),
-) -> Result<(Option<i32>, PathBuf), Came> {
+) -> Result<(Option<i32>, outcomes::Outcomes), Came> {
     let mut args = vec!["-p".to_owned(), o.name.clone()];
     if let Tests::Unit { args: unit } = &o.tests {
         args.extend(unit.iter().map(|a| format!("--cargo-arg={a}")));
@@ -171,7 +172,13 @@ fn one<'a>(
             return Err(came_of(ended));
         }
     };
-    Ok((code, dir))
+    let ran = outcomes_in(&dir);
+    if !ran.complete {
+        return Err(broken(format!(
+            "cargo-mutants exited ({code:?}) before its run was through, so the copy may still hold one of its mutants: no further run was made on it"
+        )));
+    }
+    Ok((code, ran))
 }
 
 fn write(plan: &Plan, dir: &Path) -> Result<(), String> {
