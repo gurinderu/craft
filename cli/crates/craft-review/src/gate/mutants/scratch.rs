@@ -11,10 +11,10 @@
 //! up to the root, and any local user can plant `/tmp/.cargo/config.toml` (a `rustc-wrapper` runs
 //! as the reviewer); any local user can also take every name a worker would try there. So every
 //! directory from `/` down to the copies' root is checked before each use ([`ready`]): the user's
-//! own or root's, and writable by no one else — only a sticky directory open to all is let pass, so
-//! a root under the temp directory (a test's) is not refused, though there anyone could still plant
-//! a cargo config above it. A directory a group may write passes only when that group is the
-//! user's private group, theirs alone, as Ubuntu gives each user under umask 002 ([`way`]); one
+//! own or root's, and writable by no one else — a sticky directory open to all, the temp
+//! directory's kind, among the refused: a HOME, `~/.craft` or run directory under one gets no
+//! mutants, and the report says why. A directory a group may write passes only when that group is
+//! the user's private group, theirs alone, as Ubuntu gives each user under umask 002 ([`way`]); one
 //! open to any other group, `~/.craft` among them, stops the step with the `chmod` that closes it: craft changes no mode itself, but makes `~/.craft` 0700 when it is
 //! the one to make it. The copy holds what the checkout holds — an untracked file nobody ignored,
 //! a `.env` among them — so its directories are made with mode 0700 by the `mkdir` that makes

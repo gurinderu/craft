@@ -86,10 +86,10 @@ fn a_directory_judged_by_its_owner_group_and_mode() {
         None,
         "root's own"
     );
-    assert_eq!(
-        judge_dir(true, (0, 0), 0o41777, ME, (&none, &clean, &clean)),
-        None,
-        "sticky, open to all"
+    let shared = judge_dir(true, (0, 0), 0o41777, ME, (&none, &clean, &clean)).unwrap();
+    assert!(
+        shared.contains("lets every account create entries"),
+        "{shared}"
     );
     let other = judge_dir(true, (1234, 1234), 0o40700, ME, (&none, &clean, &clean)).unwrap();
     assert!(other.contains("another user (uid 1234)"), "{other}");
@@ -241,10 +241,9 @@ fn a_private_group_s_pass_holds_only_when_its_acl_lets_no_one_else_write() {
         None
     );
     assert!(judge_dir(true, (ME, 1000), 0o40770, ME, (&none, &unread, &clean)).is_some());
-    assert_eq!(
-        judge_dir(true, (0, 0), 0o41777, ME, (&mine, &unread, &clean)),
-        None,
-        "sticky"
+    assert!(
+        judge_dir(true, (0, 0), 0o41777, ME, (&mine, &unread, &clean)).is_some(),
+        "sticky, open to all"
     );
 }
 
@@ -260,7 +259,7 @@ fn a_directory_a_real_acl_lets_another_account_write_is_refused() {
         ));
         return;
     }
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::gate::tests::private_tmp::tempdir().unwrap();
     std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let root = home.path().join("way/root");
     super::ready(&root).unwrap();
@@ -304,21 +303,27 @@ fn a_directory_that_carries_an_nfs4_acl_is_refused_whatever_its_mode() {
     );
 }
 
-/// The sticky bit lets pass only a directory open to all, as the temp directory is: one a group
-/// may write is judged by its group and ACL whatever its sticky bit, since the bit stops no one
-/// making a new entry there, such as a cargo config.
+/// The sticky bit lets no directory pass: it stops no one making a new entry there, such as a
+/// cargo config, so one open to all, as a shared temp directory is, is refused with that cause and
+/// the way out, and one a group may write is judged by its group and ACL.
 #[test]
-fn only_a_sticky_directory_open_to_all_passes_on_its_sticky_bit() {
+fn a_sticky_directory_is_judged_as_any_other_and_one_open_to_all_is_refused_with_the_way_out() {
     let mine = |gid: u32| gid == 1000;
     let none = |_: u32| false;
     let clean = || None;
     let unread =
         || -> Option<String> { panic!("no ACL is read for a group that is not the user's") };
-    assert_eq!(
-        judge_dir(true, (0, 0), 0o41777, ME, (&none, &unread, &clean)),
-        None,
-        "sticky and open to all"
-    );
+    for (owner, private) in [((0, 0), &none as &dyn Fn(u32) -> bool), ((ME, 1000), &mine)] {
+        let why = judge_dir(true, owner, 0o41777, ME, (private, &unread, &clean)).unwrap();
+        assert!(
+            why.contains("lets every account create entries")
+                && why.contains("`.cargo/config.toml` planted there would be read")
+                && why.contains(
+                    "keep HOME, `~/.craft` and the run directory off a shared temp directory"
+                ),
+            "{why}"
+        );
+    }
     for mode in [0o41770, 0o41775] {
         let why = judge_dir(true, (0, 4), mode, ME, (&none, &unread, &clean)).unwrap();
         assert!(why.contains("writable by its group"), "{mode:o}: {why}");
@@ -330,5 +335,33 @@ fn only_a_sticky_directory_open_to_all_passes_on_its_sticky_bit() {
         judge_dir(true, (ME, 1000), 0o41770, ME, (&mine, &clean, &clean)),
         None,
         "the user's private group, sticky"
+    );
+}
+
+/// A way through this host's temp directory, where a sticky directory open to all stands on it, is
+/// refused at that directory, named with why and the way out.
+#[cfg(unix)]
+#[test]
+fn a_way_through_a_shared_temp_directory_is_refused_at_it() {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let shared = tmp
+        .path()
+        .ancestors()
+        .find(|a| std::fs::metadata(a).is_ok_and(|m| m.mode() & 0o1002 == 0o1002));
+    let Some(shared) = shared else {
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"skipped: this host's temp directory has no sticky directory open to all above it\n",
+        ));
+        return;
+    };
+    let err = super::ready(&tmp.path().join("root")).unwrap_err();
+    assert!(
+        err.starts_with(&format!(
+            "{} lets every account create entries",
+            shared.display()
+        )) && err.contains("off a shared temp directory"),
+        "{err}"
     );
 }

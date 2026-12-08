@@ -1,11 +1,13 @@
 //! The way to the copies (realm @nick/craft, node #653): every directory from `/` down to their
 //! root the user's own or root's, and writable by no one else — the user's private group, which
-//! holds the user alone, aside, and a sticky directory open to all. A group is the user's alone
-//! only when the system's lookup can say so whole: its account sources list every account. And a
-//! directory its private group may write passes only when its POSIX ACL lets no one else write it
-//! ([`acl`]): with an ACL the mode's group bits are its mask, which a named user hides behind. The
-//! POSIX ACL needs no reading where the group bits show no write: its mask then lets no entry
-//! write. An `NFSv4` ACL, which no mode bit bounds, is asked of every directory, and refuses it.
+//! holds the user alone, aside; a sticky directory open to all, as a shared temp directory is, is
+//! refused like any other, the sticky bit stopping no one making a `.cargo` there. A group is the
+//! user's alone only when the system's lookup can say so whole: its account sources list every
+//! account. And a directory its private group may write passes only when its POSIX ACL lets no
+//! one else write it ([`acl`]): with an ACL the mode's group bits are its mask, which a named user
+//! hides behind. The POSIX ACL needs no reading where the group bits show no write: its mask then
+//! lets no entry write. An `NFSv4` ACL, which no mode bit bounds, is asked of every directory, and
+//! refuses it.
 
 use std::path::Path;
 
@@ -13,8 +15,8 @@ mod acl;
 
 /// Makes `root` where it is missing, each directory it makes private to the user, then checks every
 /// directory from `/` down to `root`, as written and as it resolves: none a link but on the way
-/// to `root`, each the user's own or root's, and none writable by others than its owner but a
-/// sticky one open to all. `Err` names the first that is not and how to close it; nothing is changed that this
+/// to `root`, each the user's own or root's, and none writable by others than its owner, a sticky
+/// one too. `Err` names the first that is not and how to close it; nothing is changed that this
 /// user did not make. A group may write a directory only when it is the user's private group
 /// ([`Me::group_is_private`]): Ubuntu's users have one each, under umask 002.
 pub(in crate::gate::mutants) fn ready(root: &Path) -> Result<(), String> {
@@ -69,6 +71,9 @@ fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, me: &Me) -> Option<String> {
         (&private, &acl, &nfs4),
     )
     .map(|why| {
+        if why == SHARED {
+            return format!("{} {why}", dir.display());
+        }
         format!(
             "{} {why}, so another user could replace the copy or plant a cargo config above it",
             dir.display()
@@ -82,6 +87,9 @@ fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, me: &Me) -> Option<String> {
 fn unsafe_dir(dir: &Path, meta: &std::fs::Metadata, _me: &Me) -> Option<String> {
     (!meta.is_dir()).then(|| format!("{} is no directory", dir.display()))
 }
+
+/// What is said of a sticky directory open to all, whole: why, and the way out.
+const SHARED: &str = "lets every account create entries, so a `.cargo/config.toml` planted there would be read: keep HOME, `~/.craft` and the run directory off a shared temp directory";
 
 /// What one reading says against a directory, over `{dir}`; none when nothing.
 type Said<'a> = &'a dyn Fn() -> Option<String>;
@@ -109,10 +117,10 @@ fn judge_dir(
     if let Some(why) = nfs4() {
         return Some(why);
     }
-    // Sticky and open to all, as the temp directory is: the sticky bit stops no one making an
-    // entry, so one only a group may write is judged by that group, below.
+    // Sticky and open to all, as a shared temp directory is: the sticky bit stops no one making
+    // an entry, a `.cargo` among them; one only a group may write is judged by that group, below.
     if mode & 0o1002 == 0o1002 {
-        return None;
+        return Some(SHARED.into());
     }
     let group_writes = mode & 0o020 != 0;
     let group = group_writes && !private(gid);
