@@ -404,7 +404,7 @@ having no task. Unknown is `null` (or absent), never `0`.
   request rate) keeps that spend. `codex exec`, the 1.x plugin, an older plugin and a failure whose
   host said nothing (a timeout, a delegated child's failed turn) report none, so their `tokens` is
   `null`. A step or message whose tokens are no object, or whose price is negative or not a number,
-  says none; a failed pi message that counted nothing and named no price — pi's placeholder, not a
+  says none; a count that is no whole number of tokens leaves `tokens` `null`; a failed pi message that counted nothing and named no price — pi's placeholder, not a
   provider's reading — says none; counts summed past what a count holds leave `tokens` `null`. A
   stopping signal writes an attempt only for a process it cut off, none for a task still waiting.
   The Claude Code

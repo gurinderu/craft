@@ -61,22 +61,36 @@ pub(super) fn str_at<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn count(v: &Value, key: &str) -> u64 {
-    v.get(key).and_then(Value::as_u64).unwrap_or(0)
+/// A count `v` says under `key`: 0 when it says none, `None` when it says one that is no whole
+/// number of tokens (realm @nick/craft, node #892).
+pub(crate) fn count(v: &Value, key: &str) -> Option<u64> {
+    v.get(key).map_or(Some(0), Value::as_u64)
 }
 
-/// A finished step's spend added to the run's: tokens only when the step said them as an object,
-/// a price only when it is a finite, non-negative number.
+/// A step's tokens, reasoning counted as output; `None` when a count is no whole number of tokens
+/// or the sum is past what a count holds.
+fn step_usage(t: &Value) -> Option<Usage> {
+    let empty = Value::Object(serde_json::Map::new());
+    let cache = match t.get("cache") {
+        None => &empty,
+        Some(c) if c.is_object() => c,
+        Some(_) => return None,
+    };
+    Some(Usage {
+        input: count(t, "input")?,
+        output: count(t, "output")?.checked_add(count(t, "reasoning")?)?,
+        cache_read: count(cache, "read")?,
+        cache_write: count(cache, "write")?,
+    })
+}
+
+/// A finished step's spend added to the run's: tokens only when the step said them as an object —
+/// unknown for good when a count is no whole number of tokens —, a price only when it is a finite,
+/// non-negative number.
 fn spent(s: &mut Stream, tally: &mut Tally, part: &Value) {
     if let Some(t) = part.get("tokens").filter(|t| t.is_object()) {
-        let cache = t.get("cache").unwrap_or(&Value::Null);
-        match count(t, "output").checked_add(count(t, "reasoning")) {
-            Some(output) => tally.add(&Usage {
-                input: count(t, "input"),
-                output,
-                cache_read: count(cache, "read"),
-                cache_write: count(cache, "write"),
-            }),
+        match step_usage(t) {
+            Some(u) => tally.add(&u),
             None => *tally = Tally::Past,
         }
     }
@@ -333,6 +347,35 @@ not json
             })
         );
         assert_eq!(s.cost_usd, Some(0.25), "a negative step price is no price");
+    }
+
+    #[test]
+    fn a_count_that_is_no_whole_number_of_tokens_leaves_the_tokens_unknown() {
+        for bad in [
+            r#"{"input":-1}"#,
+            r#"{"output":1.5}"#,
+            r#"{"reasoning":"12"}"#,
+            r#"{"input":null}"#,
+            r#"{"cache":{"read":-3}}"#,
+            r#"{"cache":7}"#,
+        ] {
+            let out = format!(
+                r#"{{"type":"step_finish","part":{{"cost":0.5,"tokens":{bad}}}}}
+{{"type":"step_finish","part":{{"tokens":{{"input":1}}}}}}"#
+            );
+            let s = read(&out);
+            assert_eq!(s.usage, None, "{bad}");
+            assert_eq!(s.cost_usd, Some(0.5), "{bad}: the price stands");
+        }
+        let missing = read(r#"{"type":"step_finish","part":{"tokens":{"input":2}}}"#);
+        assert_eq!(
+            missing.usage,
+            Some(Usage {
+                input: 2,
+                ..Usage::default()
+            }),
+            "a count it does not say is none spent"
+        );
     }
 
     #[test]

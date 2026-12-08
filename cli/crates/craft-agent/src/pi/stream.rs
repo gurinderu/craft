@@ -5,6 +5,7 @@
 //! counted again.
 use serde_json::Value;
 
+use crate::opencode::stream::count;
 use crate::reply::Identity;
 use crate::{Tally, Usage};
 
@@ -43,7 +44,6 @@ pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
 pub(super) fn spend(stdout: &str) -> (Option<Usage>, Option<f64>) {
     let mut usage = Tally::default();
     let mut cost = None;
-    let count = |u: &Value, k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
     for event in stdout
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
@@ -55,13 +55,12 @@ pub(super) fn spend(stdout: &str) -> (Option<Usage>, Option<f64>) {
         let Some(u) = message.get("usage").filter(|u| u.is_object()) else {
             continue;
         };
-        let said = Usage {
-            input: count(u, "input"),
-            output: count(u, "output"),
-            cache_read: count(u, "cacheRead"),
-            cache_write: count(u, "cacheWrite"),
-        };
         let price = u.pointer("/cost/total").and_then(Value::as_f64);
+        let Some(said) = message_usage(u) else {
+            // A count that is no whole number of tokens: the sum is unknown for good.
+            usage = Tally::Past;
+            continue;
+        };
         if placeholder(message, &said, price) {
             continue;
         }
@@ -71,6 +70,16 @@ pub(super) fn spend(stdout: &str) -> (Option<Usage>, Option<f64>) {
         }
     }
     (usage.usage(), cost.filter(|c: &f64| c.is_finite()))
+}
+
+/// A message's tokens; `None` when a count is no whole number of tokens.
+fn message_usage(u: &Value) -> Option<Usage> {
+    Some(Usage {
+        input: count(u, "input")?,
+        output: count(u, "output")?,
+        cache_read: count(u, "cacheRead")?,
+        cache_write: count(u, "cacheWrite")?,
+    })
 }
 
 /// Whether a failed message's spend is pi's placeholder: nothing counted and no price.
@@ -216,6 +225,22 @@ mod tests {
             Some(Usage::default()),
             "a zero a message that ended well said is kept"
         );
+    }
+
+    #[test]
+    fn a_count_that_is_no_whole_number_of_tokens_leaves_the_tokens_unknown() {
+        for bad in [
+            r#""input":-1"#,
+            r#""output":1.5"#,
+            r#""cacheRead":"3""#,
+            r#""cacheWrite":null"#,
+        ] {
+            let out = format!(
+                r#"{{"type":"message_end","message":{{"role":"assistant","usage":{{{bad},"cost":{{"total":0.5}}}}}}}}
+{{"type":"message_end","message":{{"role":"assistant","usage":{{"input":1}}}}}}"#
+            );
+            assert_eq!(spend(&out).0, None, "{bad}");
+        }
     }
 
     #[test]

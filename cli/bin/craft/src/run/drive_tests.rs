@@ -724,6 +724,33 @@ async fn a_stopping_signal_stops_the_round_s_tasks_and_files_the_run_incomplete(
     }
 }
 
+/// One task at a time, a stop cuts the running one off and finds the other still waiting: the
+/// ledger keeps an attempt of the one process that ran, none of the task that never started
+/// (realm @nick/craft, node #892).
+#[tokio::test]
+async fn a_stop_writes_an_attempt_only_for_the_process_it_cut_off() {
+    let _turn = SETTLING.lock().await;
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.concurrency = 1;
+    bench.stop_after = Some((Duration::from_millis(500), 143));
+    let fake = bench.fake(vec![Spec("slow", "HANG", None), Spec("b", "HANG", None)]);
+    let answer = bench.drive(&fake).await;
+    tokio::task::spawn_blocking(craft_agent::settle_stops)
+        .await
+        .unwrap();
+    assert!(!answer.finished);
+    let ledger = craft_step::ledger::read(&bench.path("run")).unwrap();
+    let ran: Vec<String> = ledger
+        .lines
+        .iter()
+        .filter_map(|l| match l {
+            craft_step::ledger::Line::Attempt(a) => Some(a.id.clone()),
+            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+        })
+        .collect();
+    assert_eq!(ran, ["slow"], "{:?}", ledger.lines);
+}
+
 #[path = "audit/ending_tests.rs"]
 mod audit;
 
