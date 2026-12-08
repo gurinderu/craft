@@ -1,7 +1,7 @@
 //! Every command that is the first to make `~/.craft` makes it private to its user, under the
 //! umask 002 Ubuntu gives its users (realm @nick/craft, node #653): the hook log, a reviewer's
-//! profile, a review's, a triage's and an audit's run directory, and the run store. Each runs the
-//! real binary under `umask 002` with HOME a fresh directory.
+//! profile, a review's, a triage's and an audit's run directory, the gate's alone, and the run
+//! store. Each runs the real binary under `umask 002` with HOME a fresh directory.
 #![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
@@ -144,6 +144,29 @@ fn an_audit_s_run_directory_makes_craft_s_directory_private() {
         "",
         false,
     );
+}
+
+#[test]
+fn the_gate_alone_makes_craft_s_directory_private() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (home, repo) = fixture(tmp.path());
+    // A change of no Rust: the gate has no tool to run, only its run directory to make.
+    git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    std::fs::write(repo.join("README.md"), "f\n").unwrap();
+    git(&repo, &["add", "README.md"]);
+    git(&repo, &["commit", "-qm", "docs: f"]);
+    let out = craft(
+        &home,
+        &repo,
+        &["review", "gate", "--base", "origin/main"],
+        "",
+    );
+    assert!(out.status.success(), "{out:?}");
+    let bits = std::fs::metadata(home.join(".craft"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(bits & 0o777, 0o700, "{out:?}");
 }
 
 #[test]
