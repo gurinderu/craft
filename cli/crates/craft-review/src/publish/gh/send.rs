@@ -33,7 +33,7 @@ impl To<'_> {
     /// Posts one comment through a request file named `name` in the directory.
     fn send(&self, name: &str, req: &Value) -> Result<(), Failed> {
         let file = self.dir.join(format!("{name}.json"));
-        std::fs::create_dir_all(self.dir)
+        craft_store::home_dir::create_dir_all(self.dir)
             .and_then(|()| std::fs::write(&file, req.to_string()))
             .map_err(|e| Failed {
                 why: format!("writing {}: {e}", file.display()),

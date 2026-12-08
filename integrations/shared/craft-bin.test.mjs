@@ -160,6 +160,25 @@ afterEach(() => {
 
 const opts = () => ({ version: '9.9.9', repo: 'o/r', home: HOME, baseUrl: BASE, apiBase: API, ...LINUX })
 
+test('a fetch into a home with no ~/.craft makes it private to its user, whatever the umask (realm #653)', async () => {
+  publish(tarball('craft', SCRIPT))
+  const was = process.umask(0o002)
+  try {
+    await ensure(opts())
+  } finally {
+    process.umask(was)
+  }
+  assert.equal(fs.statSync(path.join(HOME, '.craft')).mode & 0o777, 0o700)
+})
+
+test('a fetch leaves a ~/.craft that stands as it is', async () => {
+  publish(tarball('craft', SCRIPT))
+  fs.mkdirSync(path.join(HOME, '.craft'), { mode: 0o755 })
+  fs.chmodSync(path.join(HOME, '.craft'), 0o755)
+  await ensure(opts())
+  assert.equal(fs.statSync(path.join(HOME, '.craft')).mode & 0o777, 0o755)
+})
+
 test('fetches, verifies and installs the binary executable, then reuses it without the network', async () => {
   publish(tarball('craft', SCRIPT))
   const bin = await ensure(opts())

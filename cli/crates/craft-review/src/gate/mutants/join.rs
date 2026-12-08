@@ -26,6 +26,11 @@ pub(crate) fn join(m: &mut Mutants, wait: Duration) -> (Vec<Value>, Option<Strin
     }
     m.joined = true;
     let (found, line, short) = joined(m, wait);
+    let left = super::left::said(Path::new(&m.dir), STOP_GRACE);
+    let line = match line {
+        Some(l) if !left.is_empty() => Some(format!("{l}; {}", left.join("; "))),
+        line => line,
+    };
     if let (true, Some(line)) = (short, &line) {
         m.short.clone_from(line);
     }
@@ -61,7 +66,10 @@ fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
     };
     let stopped = !matches!(came, Some(Came::Exited { .. }));
     match outcomes::parse(&text) {
-        Ok(o) => said(&o, (&m.workspace, &dir), &lines, stopped),
+        Ok(mut o) => {
+            o.total = o.total.max(outcomes::found(&dir));
+            said(&o, (&m.workspace, &dir), &lines, stopped)
+        }
         Err(e) => (
             Vec::new(),
             Some(format!(
@@ -82,15 +90,21 @@ pub(crate) fn join_now(m: &mut Mutants) -> (Vec<Value>, Option<String>) {
     join(m, JOIN_MAX)
 }
 
-/// Stops a worker that was launched and never joined (the run ended before its rounds did).
-pub(crate) fn abandon(m: &mut Mutants) {
-    if m.running() {
-        m.joined = true;
-        let dir = PathBuf::from(&m.dir);
-        if wait_for(&dir, Duration::ZERO).is_none() {
-            stop(&dir);
-        }
+/// Stops a worker that was launched and never joined (the run ended before its rounds did), and
+/// says what it left, as the join would.
+pub(crate) fn abandon(m: &mut Mutants) -> Vec<String> {
+    if !m.running() {
+        return Vec::new();
     }
+    m.joined = true;
+    let dir = PathBuf::from(&m.dir);
+    if wait_for(&dir, Duration::ZERO).is_none() {
+        stop(&dir);
+    }
+    super::left::said(&dir, STOP_GRACE)
+        .into_iter()
+        .map(|n| format!("mutants of the change, abandoned with the run: {n}"))
+        .collect()
 }
 
 /// Asks the worker to stop and waits [`STOP_GRACE`] for what it then wrote.
@@ -136,7 +150,8 @@ fn said(
     if !o.baseline_ok {
         let log = dir.join("mutants.out").join("log").join("baseline.log");
         let why = format!(
-            "the unmutated workspace did not build or pass its tests in cargo-mutants' copy of it, so no mutant's outcome means anything — a crate that reads files outside its workspace fails there (realm @nick/craft, node #653); its log: {}",
+            "the unmutated workspace did not build or pass its tests ({}), so no mutant's outcome means anything — they run in a copy of the checkout's tracked and unignored files (realm @nick/craft, node #653); its log: {}",
+            super::baseline::cause(&log),
             log.display()
         );
         return (Vec::new(), Some(not_run(&why)), true);

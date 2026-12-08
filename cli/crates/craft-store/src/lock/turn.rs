@@ -107,7 +107,7 @@ pub(super) fn with_turn<T>(
         .map_err(io)?
         .ok_or_else(|| StoreError::Locked("could not establish own process identity".into()))?;
     budget(deadline).map_err(io)?;
-    std::fs::create_dir_all(&root).map_err(io)?;
+    crate::home_dir::create_dir_all(&root).map_err(io)?;
     let own = ticket::name(&identity).map_err(io)?;
     let dir = root.join(&own);
     std::fs::create_dir(&dir).map_err(io)?;

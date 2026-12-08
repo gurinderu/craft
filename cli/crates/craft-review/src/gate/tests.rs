@@ -9,6 +9,8 @@ use crate::state::Track;
 
 #[path = "../../../../test-support/exe.rs"]
 pub(crate) mod exe;
+#[path = "../../../../test-support/private_tmp.rs"]
+pub(crate) mod private_tmp;
 
 pub(super) fn tool(dir: &Path, name: &str, script: &str) {
     exe::write_executable(&dir.join(name), &format!("#!/bin/sh\n{script}\n")).unwrap();

@@ -15,6 +15,7 @@ pub mod filter;
 pub mod finalize;
 pub mod gap;
 pub mod git;
+pub mod home_dir;
 pub mod identity;
 pub mod js;
 pub mod lock;

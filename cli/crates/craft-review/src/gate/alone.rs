@@ -73,7 +73,7 @@ pub fn alone(
         path: dir.to_owned(),
         source,
     };
-    std::fs::create_dir_all(dir).map_err(no_dir)?;
+    craft_store::home_dir::create_dir_all(dir).map_err(no_dir)?;
     let profiles = Profile::all()?;
     // The gate runs only the Rust and Nix profiles' tools, so the uncovered files and the runbook
     // signal's notes are the review's to say, which reads them again at its own start.

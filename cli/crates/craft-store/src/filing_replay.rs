@@ -44,7 +44,7 @@ pub(super) fn replay(store: &Path, intent: &Obj) -> Result<bool, StoreError> {
             .as_obj()
             .ok_or_else(|| StoreError::Refused("invalid filing proof".into()))?;
         let root = store.join(".finalize-proofs");
-        std::fs::create_dir_all(&root).map_err(|e| StoreError::io(&root, &e))?;
+        crate::home_dir::create_dir_all(&root).map_err(|e| StoreError::io(&root, &e))?;
         publish(
             &named(&root, proof.text("key")?)?,
             &Js::Obj(proof.clone()).compact(),

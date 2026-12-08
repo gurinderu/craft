@@ -75,7 +75,7 @@ fn older(file: &Path) -> PathBuf {
 pub fn append(entry: &Entry, file: &Path) {
     let write = || -> std::io::Result<()> {
         if let Some(dir) = file.parent() {
-            fs::create_dir_all(dir)?;
+            craft_store::home_dir::create_dir_all(dir)?;
         }
         if fs::metadata(file).is_ok_and(|m| m.len() > MAX_BYTES) {
             fs::rename(file, older(file))?;

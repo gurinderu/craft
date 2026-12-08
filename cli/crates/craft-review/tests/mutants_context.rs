@@ -35,7 +35,10 @@ fn tests_lens(off: bool, rules: bool) -> (String, Value) {
     .unwrap();
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "-qm", "chore: the package"]);
-    let (out, tools) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (out, tools) = (
+        common::private_tmp::tempdir().unwrap(),
+        common::private_tmp::tempdir().unwrap(),
+    );
     let tool = |name: &str, script: &str| {
         let path = tools.path().join(name);
         common::exe::write_executable(&path, script).unwrap();
@@ -59,6 +62,7 @@ fn tests_lens(off: bool, rules: bool) -> (String, Value) {
             cargo: cargo.display().to_string(),
             nix: "nix".into(),
             note: String::new(),
+            scratch: None,
         }),
         ..opts(repo.path(), out.path())
     })
