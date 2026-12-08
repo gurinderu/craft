@@ -3,6 +3,10 @@
 ## [0.63.0](https://github.com/gurinderu/craft/compare/v0.62.0...v0.63.0) (2026-12-06)
 
 
+### ⚠ BREAKING CHANGES
+
+* remove the craft:develop skill and its develop-cycle writer
+
 ### Features
 
 * an allowed list of lenses in the reviewer's profile is the review's whole composition ([cf5ae28](https://github.com/gurinderu/craft/commit/cf5ae28cf10802c35c48119c2fe2564d6440274d))
@@ -14,9 +18,11 @@
 * **engines:** the binary reads and judges the Claude Code engines' arguments ([e91366f](https://github.com/gurinderu/craft/commit/e91366f0c2be1f9a00bb7c4b99076d0db0aedef0))
 * **hook:** offer a retro once a release's review has finished ([a799104](https://github.com/gurinderu/craft/commit/a799104c04eaf4c5c7c3630d85ed76434926ac15))
 * **hook:** offer a retro once a release's review has finished ([8cc8a57](https://github.com/gurinderu/craft/commit/8cc8a5700491df665b95ae91b83aacf83f7e223b))
+* one craft entry skill that every hook names ([5636494](https://github.com/gurinderu/craft/commit/56364948fa6b9aa8f972b71773e6adbece3825ac))
 * **pi:** craft_triage and craft_audit tools beside craft_review ([af9fb24](https://github.com/gurinderu/craft/commit/af9fb24646a6252b9effac1cf2a9c3ffaa42be67))
 * **pi:** craft_triage and craft_audit tools beside craft_review ([cd44e65](https://github.com/gurinderu/craft/commit/cd44e65ac4e5133336771d050149fe131d094b59))
 * **pi:** name a stopped run's resume as the tool called with run alone ([158a608](https://github.com/gurinderu/craft/commit/158a6085d57a6fd417eb850d31780ca9a042953f))
+* remove the craft:develop skill and its develop-cycle writer ([4155a9e](https://github.com/gurinderu/craft/commit/4155a9ed61ecdd4641de6e032b03fc87ebc4aaef))
 * **review:** a language lens refines the general lens of its id instead of replacing it ([616f357](https://github.com/gurinderu/craft/commit/616f357ca971fa76f55d2973a50fe8a8b510f294))
 * **review:** each lens gets the memory records over its files and may set a finding aside on them ([c06316b](https://github.com/gurinderu/craft/commit/c06316b949a96fdb5b5e08b97c435d2bfbf2e20a))
 * **review:** hand each lens the memory records of its slice as claims to check ([203fb33](https://github.com/gurinderu/craft/commit/203fb338919a5932b870edc0d151f76836677808))
@@ -33,6 +39,7 @@
 * set findings memory answers aside before verification ([b6abb1f](https://github.com/gurinderu/craft/commit/b6abb1f5aebc0e64575938224d52f5c9b0a52c45))
 * **store:** file a review's pull request and release mark on its record and index line ([1884d88](https://github.com/gurinderu/craft/commit/1884d88968c8e5cb196121e673fe0dee849c60fb))
 * the binary judges a Workflow engine's arguments (--engine-args) ([73b02df](https://github.com/gurinderu/craft/commit/73b02dfe12ba135b508466c7aefc1b52a8ace3f1))
+* the binary plans each Claude Code task and derives what its driver saw ([bafbae3](https://github.com/gurinderu/craft/commit/bafbae3a7dc03106b4f8fbe170a769a29033346e))
 * **triage:** craft triage run takes --no-recall and --recall-degraded, as the audit does ([6289554](https://github.com/gurinderu/craft/commit/6289554de07dad563ee5062a8df31ec6ba1d3dda))
 * **triage:** pass the session's recall to craft triage run from OpenCode and pi ([4dd77dc](https://github.com/gurinderu/craft/commit/4dd77dcea5444ce4b49fa3c35d1712e94d9cfc90))
 * **triage:** take the launcher's recall with --no-recall and --recall-degraded ([5dff133](https://github.com/gurinderu/craft/commit/5dff133c5d47030c28598b6488b254358d778da9))
