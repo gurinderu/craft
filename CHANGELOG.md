@@ -128,6 +128,7 @@
 * **cli:** every kind's start refuses notes set aside, and its refusal says what to do ([b5789bf](https://github.com/gurinderu/craft/commit/b5789bf559645c1056f9efc8f0ccdfbfc240d839))
 * **cli:** every run command takes its exit from the loop it drives, the busy exit included ([fde6889](https://github.com/gurinderu/craft/commit/fde68897bc39e8f51fe3ce91f22edece8c13723a))
 * **cli:** only a directory that exists without a run is refused; a missing one is said as before ([773243d](https://github.com/gurinderu/craft/commit/773243d77fad36e1d799bfa83aa108b3ec1c9904))
+* **cli:** recover a native driver's lost step under the lock it failed holding ([32dae2e](https://github.com/gurinderu/craft/commit/32dae2e91f091905bfb6a516c9d556c4ac4736e6))
 * **cli:** the refusal of a plain submit says a recovery marked the run stopped, in words that fit every driver ([ed7d9ea](https://github.com/gurinderu/craft/commit/ed7d9ea2323c6808009d6f52483c2074d80b058b))
 * **codex:** a PR's review threads fetched as GraphQL reviewThreads, resolved and outdated ones dropped, each with its title and a severity the session estimates; the triage command's test refuses any --pr ([72ccd6d](https://github.com/gurinderu/craft/commit/72ccd6d76112c381fda291c0cd18cdd08365c969))
 * **codex:** each PR thread's title unique by its thread and outside code fences, a thread with no comment skipped; the tests pin the fetch and refuse --pr anywhere in codex-triage ([2af5b79](https://github.com/gurinderu/craft/commit/2af5b79ac7955858720675b32f2698899af86b89))
