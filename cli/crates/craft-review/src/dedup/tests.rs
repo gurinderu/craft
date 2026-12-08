@@ -80,3 +80,35 @@ fn same_spot_and_model_groups_merge_as_one_component() {
         "without the model only the same-spot pair merges"
     );
 }
+
+/// What folds into what, and how many: each member's key to the key of the worst member it was
+/// merged onto, the count the pool fell by.
+#[test]
+fn each_folded_finding_is_keyed_to_the_one_it_was_merged_onto() {
+    let pool = vec![
+        f("Medium", "errors", "the retry loop never stops", 3),
+        f("High", "reconciler", "Retry loop never stops!", 3),
+        f("Low", "tests", "no test pins the stop", 8),
+        f("Low", "a", "one", 20),
+        f("Low", "b", "two", 21),
+        f("Low", "c", "three", 22),
+    ];
+    let groups = json!({"groups": [[1, 2]]});
+    let (out, folded) = merge(&pool, Some(&groups));
+    assert_eq!((out.len(), folded), (4, 2));
+    let key = |v: &Value| format!("{}:{}", v["line"], v["title"].as_str().unwrap());
+    let mut keys = folded_keys(&pool, Some(&groups), &key);
+    keys.sort();
+    let onto = "3:Retry loop never stops!".to_owned();
+    assert_eq!(
+        keys,
+        [
+            ("3:the retry loop never stops".to_owned(), onto.clone()),
+            ("8:no test pins the stop".to_owned(), onto)
+        ]
+    );
+    assert!(
+        folded_keys(&pool, None, &key).len() == 1,
+        "the same-spot pair alone"
+    );
+}
