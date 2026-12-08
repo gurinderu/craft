@@ -1,5 +1,6 @@
 //! A directory on the copies' way judged by its owner, group and mode, the user's private group
 //! read through an injected lookup (realm @nick/craft, node #653).
+#![cfg(unix)]
 
 use super::{GroupFacts, Me, judge_dir, lists_every_account, primaries_of};
 

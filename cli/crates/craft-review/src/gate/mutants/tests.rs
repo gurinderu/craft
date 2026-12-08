@@ -1,5 +1,6 @@
 //! The mutants' launch, worker and join over a real repository, cargo-mutants a stand-in script
 //! that writes the `outcomes.json` 27.1.0 writes (realm @nick/craft, node #624).
+#![cfg(unix)]
 
 use std::path::Path;
 use std::time::Duration;
