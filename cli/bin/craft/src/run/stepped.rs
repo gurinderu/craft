@@ -195,11 +195,18 @@ pub(crate) fn unfiled(status: &Value) -> bool {
         .is_some_and(|f| text(f, "record") != "filed")
 }
 
-/// `error`, after the account's usage limit when a round met it.
+/// `error`, after the account's usage limit or the pace's give-up on the request rate when a round
+/// met it.
 fn reason(error: &str, r: &Running) -> String {
     r.limit.as_ref().map_or_else(
         || error.to_owned(),
-        |l| format!("usage limit reached: {l}; {error}"),
+        |l| {
+            if craft_step::stop::rate_given_up(l) {
+                format!("{l}; {error}")
+            } else {
+                format!("usage limit reached: {l}; {error}")
+            }
+        },
     )
 }
 

@@ -18,6 +18,11 @@ use crate::task::{Task, TaskState};
 pub const TEXT_MAX: usize = 200;
 /// What a dead round most likely was, as the engines say it, when no dead agent said why.
 const DEATHS_LIKELY: &str = "most likely the account's usage limit or an outage";
+/// How the pace's give-up on the request rate begins its text.
+///
+/// It is `craft_agent`'s `AgentError::RateRefused`, held to it by the binary's tests: a stop on it
+/// is the request rate's, never the account's usage limit (realm @nick/craft, node #889).
+pub const RATE_GIVE_UP: &str = "the provider kept refusing for its request rate";
 
 /// What stopped the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,7 +50,7 @@ impl Stop {
     #[must_use]
     pub fn note(&self) -> String {
         match self.cause {
-            Cause::Limit => format!("stopped: usage limit reached ({})", self.text),
+            Cause::Limit => format!("stopped: {}", limit_cause(&self.text)),
             Cause::Deaths if self.told => format!("stopped: {}", self.text),
             Cause::Deaths => format!("stopped: {}, {DEATHS_LIKELY}", self.text),
         }
@@ -53,11 +58,29 @@ impl Stop {
 
     /// When the run can go on, as its resume line says it.
     #[must_use]
-    pub const fn when(&self) -> &'static str {
+    pub fn when(&self) -> &'static str {
         match self.cause {
+            Cause::Limit if rate_given_up(&self.text) => "once the provider takes requests again",
             Cause::Limit => "once the limit resets",
             Cause::Deaths => "once agents answer again",
         }
+    }
+}
+
+/// Whether the host's limit `text` is the pace's give-up on the request rate ([`RATE_GIVE_UP`]).
+#[must_use]
+pub fn rate_given_up(text: &str) -> bool {
+    text.starts_with(RATE_GIVE_UP)
+}
+
+/// What stopped a run on the host's limit `text`: the request rate's give-up names itself; any
+/// other is the account's usage limit.
+#[must_use]
+pub fn limit_cause(text: &str) -> String {
+    if rate_given_up(text) {
+        text.to_owned()
+    } else {
+        format!("usage limit reached ({text})")
     }
 }
 

@@ -114,6 +114,35 @@ fn a_stopped_answer_is_incomplete_with_why() {
     );
 }
 
+/// A run the pace stopped on the request rate is not said stopped on the usage limit (realm
+/// @nick/craft, node #889).
+#[test]
+fn a_stop_on_the_request_rate_is_said_as_its_own() {
+    let step = json!({
+        "run": "/runs/a", "done": false, "report": "/runs/a/report.md", "verdict": "INCOMPLETE",
+        "stopped": {"cause": "limit", "text": "the provider kept refusing for its request rate: 429"},
+    });
+    let answer = finished_answer(&step, "again");
+    assert!(
+        answer.contains("stopped: the provider kept refusing for its request rate: 429."),
+        "{answer}"
+    );
+    assert!(!answer.contains("usage limit"), "{answer}");
+}
+
+/// A stop that says nothing is not said: no cause is named without its words.
+#[test]
+fn a_stop_with_no_words_is_not_said() {
+    for cause in ["limit", "deaths"] {
+        let step = json!({
+            "run": "/runs/a", "done": false, "report": "/runs/a/report.md", "verdict": "INCOMPLETE",
+            "stopped": {"cause": cause, "text": " "},
+        });
+        let answer = finished_answer(&step, "again");
+        assert!(!answer.contains("stopped:"), "{answer}");
+    }
+}
+
 #[test]
 fn a_publication_whose_changed_lines_were_not_read_says_so_beside_the_pr_comments() {
     // The note as `craft_review::publish` writes it: its NOT_JUDGED line, why, and where defects go.

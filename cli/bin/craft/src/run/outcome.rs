@@ -255,8 +255,9 @@ pub(crate) fn outcome_of(
         // No later task can answer: the run stops as on a missing login, to be resumed (round.rs).
         Err(e @ AgentError::HostGone(_)) => Outcome::Gone(e.to_string()),
         Err(AgentError::TimedOut(_)) => Outcome::Abandoned,
-        // Refused for the request rate past the pace's bound: the run stops as on the usage limit,
-        // its cause named, to be resumed (realm @nick/craft, node #889).
+        // Refused for the request rate past the pace's bound: the run stops on the limit's way, its
+        // text naming the rate (`craft_step::stop::RATE_GIVE_UP`), never the usage limit, to be
+        // resumed (realm @nick/craft, node #889).
         Err(e @ AgentError::RateRefused(_)) => Outcome::Limit(e.to_string()),
         // Refused for the account's balance or quota, in the host's own words: every later task
         // meets the same, so the run stops as on the usage limit, its cause named, to be resumed
