@@ -5,6 +5,7 @@
 // see only these types, so they are tested once, against a fake host.
 
 import { failureKind, type ProviderSide } from './child-failure.ts'
+import type { Spend } from './child-spend.ts'
 
 // A model as both runtimes name it: OpenCode's `providerID/modelID`. Absent means the session's own model.
 export interface ModelRef {
@@ -27,6 +28,9 @@ export interface ChildRequest {
   onSession?: (id: string) => void
   // Evidence from a host model request or response, separate from the requested model above.
   onIdentity?: (identity: { actual_agent?: string; actual_models?: string[]; identity_source: string }) => void
+  // What the child spent, by its session's totals (child-spend.ts), once its loop succeeded; never called where the
+  // runtime's records are not read (1.x), so its spend stays unknown.
+  onSpend?: (spend: Spend) => void
   // Aborted when the caller gives up (its deadline): the host stops the child session and gives up on its reply.
   signal?: AbortSignal
 }

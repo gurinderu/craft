@@ -24,6 +24,7 @@ fn quit(stderr: &str, stdout: &str, errors: &[String]) -> AgentError {
         stderr: stderr.into(),
         stdout: stdout.into(),
         errors: errors.to_vec(),
+        spent: Box::default(),
     }
 }
 
@@ -161,6 +162,7 @@ fn the_same_words_in_the_agent_s_text_or_a_tool_s_output_stop_nothing() {
             AgentError::NoAnswer {
                 stderr: codex_progress(""),
                 stdout: String::new(),
+                spent: craft_agent::Spent::default(),
             },
         ),
         // A repository's own `ERROR:` line in a command's output is not one of Codex's shapes.
@@ -175,6 +177,7 @@ fn the_same_words_in_the_agent_s_text_or_a_tool_s_output_stop_nothing() {
             AgentError::NoAnswer {
                 stderr: String::new(),
                 stdout: quoting.into(),
+                spent: craft_agent::Spent::default(),
             },
         ),
         (Pi, quit("", quoting, &[])),
@@ -183,6 +186,7 @@ fn the_same_words_in_the_agent_s_text_or_a_tool_s_output_stop_nothing() {
             AgentError::NoAnswer {
                 stderr: String::new(),
                 stdout: quoting.into(),
+                spent: craft_agent::Spent::default(),
             },
         ),
         (
@@ -263,6 +267,7 @@ fn what_the_host_did_not_report_is_no_provider_error() {
             AgentError::NoAnswer {
                 stderr: codex_progress("thinking"),
                 stdout: String::new(),
+                spent: craft_agent::Spent::default(),
             },
         ),
         (
@@ -270,6 +275,7 @@ fn what_the_host_did_not_report_is_no_provider_error() {
             AgentError::NoAnswer {
                 stderr: "loading plugins".into(),
                 stdout: "ERROR: upstream exploded".into(),
+                spent: craft_agent::Spent::default(),
             },
         ),
         (Pi, quit("", "the agent's final text", &[])),
@@ -353,6 +359,7 @@ fn codex_s_own_error_on_a_clean_exit_with_no_answer_is_named() {
     let e = AgentError::NoAnswer {
         stderr: codex_progress(CODEX_500),
         stdout: String::new(),
+        spent: craft_agent::Spent::default(),
     };
     assert_eq!(reported(&host(Codex), &e).as_deref(), Some(CODEX_500));
 }
@@ -392,6 +399,7 @@ fn a_command_s_error_line_on_codex_s_stderr_names_nothing() {
         AgentError::NoAnswer {
             stderr: quoted.clone(),
             stdout: String::new(),
+            spent: craft_agent::Spent::default(),
         },
     ] {
         assert_eq!(reported(&host(Codex), &e), None, "{e:?}");

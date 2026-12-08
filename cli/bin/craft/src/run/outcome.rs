@@ -271,6 +271,7 @@ pub(crate) fn outcome_of(
             stderr,
             stdout,
             errors,
+            ..
         }) => quit(host, code, (&stderr, &stdout), &errors),
         Err(AgentError::Failed { subtype }) if let Some(limit) = usage_limit_text(&subtype) => {
             Outcome::Limit(limit)
@@ -281,6 +282,7 @@ pub(crate) fn outcome_of(
             cwd,
             stderr,
             stdout,
+            ..
         }) => refused::no_answer(
             task,
             &refused::Refusal {
@@ -292,7 +294,7 @@ pub(crate) fn outcome_of(
             },
             host,
         ),
-        Err(AgentError::NoAnswer { stderr, stdout }) => Outcome::Unanswered {
+        Err(AgentError::NoAnswer { stderr, stdout, .. }) => Outcome::Unanswered {
             why: format!("{} gave no answer: {}", host.name(), tail(&stderr, &stdout)),
             said: last_words(host, &stderr, &stdout),
             // The binary is told only stderr: the reply text is not why it gave none (#666).

@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use craft_agent::{AgentReply, Usage};
+use craft_agent::AgentReply;
 use serde_json::json;
 
 use super::super::HostKind;
@@ -52,8 +52,8 @@ fn reply(structured: Option<serde_json::Value>, text: Option<String>) -> AgentRe
     AgentReply {
         structured,
         text,
-        usage: Usage::default(),
-        cost_usd: 0.0,
+        usage: None,
+        cost_usd: None,
         denials: Vec::new(),
         identity: None,
     }

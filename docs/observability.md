@@ -384,6 +384,51 @@ once they are in one diff — and the correctness change is the one that had to
 ship. All three JavaScript implementations have since been retired; their compatibility
 evidence remains in the frozen parity corpus.
 
+## What each task cost — the task ledger
+
+Every CLI run directory (`~/.craft/runs/cli/<run>/`) keeps `tasks.jsonl`, appended and never
+rewritten, one JSON object per line with a `type`; a run from before it has no file and reads as
+having no task. Unknown is `null` (or absent), never `0`.
+
+- `attempt` — one process a native driver (`craft <kind> run --backend …`) ran for a task: `id`,
+  `label`, `backend` (`opencode`, `opencode-delegated`, `codex`, `pi`), `tier`, the `model` asked
+  for, the `models` the host said answered, `tokens {input, output, cacheRead, cacheWrite, total}`
+  and `costUsd` as the host reported them, `got` (`answered`, `blocked`, `unanswered`, `abandoned`,
+  `limit`, `login`, `gone`, or `refused` — refused for its request rate and asked again, a line of
+  its own before its task's next), `atMs`. opencode's `run --format json` step spends and pi's assistant
+  messages are summed; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
+  its child session's own totals in its reply line (`tokens {input, output, cache_read,
+  cache_write}` and `cost_usd`, reasoning counted as output, every step and compaction counted; a
+  task retried after a child that broke reports none). A process that gave no answer or failed after its
+  host said what it spent (a failed exit, an error event, a refusal of its tool uses or of its
+  request rate) keeps that spend. `codex exec`, the 1.x plugin, an older plugin and a failure whose
+  host said nothing (a timeout, a delegated child's failed turn) report none, so their `tokens` is
+  `null`. A step or message whose tokens are no object, or whose price is negative or not a number,
+  says none; a count that is no whole number of tokens leaves `tokens` `null`; a failed pi message that counted nothing and named no price — pi's placeholder, not a
+  provider's reading — says none; counts summed past what a count holds leave `tokens` `null`. A
+  stopping signal writes an attempt only for a process it cut off, none for a task still waiting.
+  The Claude Code
+  Workflow driver writes no attempt: its per-task spend never reaches the binary (`craft runs
+  enrich-cost` folds only the run's total).
+- `settled` — one task as a submit took it out of the pending set, under every driver and for a
+  review, a triage and an audit: `id`, `label`, `task` (its kind and the kind's own fields — a
+  review lens's `profile`, `lens`, `round`, `slice`), `tier`, `outcome` (`answered`, `retried`,
+  `died`, `abandoned`), `retries`, `promptBytes`, `size {files, lines}` (a review lens: its own
+  changed files and their added and removed lines as `git diff --numstat` counts them; `lines` null
+  when git could not count), `findings {bySeverity, keys}` (what its answer raised, keyed as the
+  review keys a finding: file, line and folded title), `atMs`.
+- `verified` — once a review is done, `tiers`: each settled finding's tier by its key, by the key
+  it had before it was moved to its symbol's line, and by the key of each finding a dedup merged
+  or a rule flood's roll-up folded into it. A task's confirmed findings are its raised keys whose
+  tier is `confirmed`.
+
+`craft runs tasks [filters] [--run <dir>]… [--by-lens] [--json]` reads the ledgers of the runs the
+filters keep (through each record's `cliRun`) or of the run directories named: one row per task —
+its attempts' tokens summed only when every attempt reported one —, or per lens, host and model the
+task count, `n` (the tasks whose tokens are known), the median tokens and lines, the tokens per
+thousand changed lines over the tasks with both known, and the findings raised and confirmed. A
+sum past what a count holds, or a price past a finite number, is unknown, never a wrapped number.
+
 ## Does a re-review get cheaper? — the round-pair measurement
 
 `craft runs round-pairs [--store <dir>]` pairs consecutive top-level `review` rounds of one

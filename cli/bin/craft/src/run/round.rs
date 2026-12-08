@@ -13,7 +13,7 @@
 //! of different models counted apart; two of one model do only if the holds they waited reach ten
 //! minutes (realm @nick/craft, node #889).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,15 +22,16 @@ use std::time::Duration;
 
 use craft_agent::pace::Pace;
 use craft_agent::runner::{Batch, run_paced};
-use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
+use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent};
 
+use super::attempt::{Said, attempt, refused};
 use super::deadline::deadline_of;
 use super::events::Event;
 use super::host::Host;
 use super::outcome::{Outcome, outcome_of, refused_notes};
 use super::prepare::{Prepared, prepare};
 use super::task::Task;
-use super::watch::{Named, watch};
+use super::watch::{Named, Refused, watch};
 
 /// What a round runs with.
 #[derive(Clone)]
@@ -74,6 +75,8 @@ pub(crate) struct RoundResult {
     pub(crate) host_errors: Vec<String>,
     /// No task of the round answered.
     pub(crate) all_died: bool,
+    /// Each process it ran, as the run's task ledger keeps it ([`attempt`]).
+    pub(crate) attempts: Vec<craft_step::ledger::Line>,
 }
 
 /// The host's backend with each request's deadline, started only while no task has stopped the run.
@@ -137,6 +140,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         stopped: AtomicBool::new(false),
     });
     let named = Named::of(&requests, &ran, tasks);
+    let asked: Vec<Option<String>> = requests.iter().map(|r| r.model.clone()).collect();
     let (events, heard) = tokio::sync::mpsc::unbounded_channel();
     let mut stop = ctx.stop.clone();
     let stopped = async move {
@@ -147,36 +151,29 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     };
     let host = ctx.host;
     let refused = |o: &Result<AgentReply, AgentError>| super::rate::refusal_of(host, o);
-    let (batch, ()) = tokio::join!(
+    let (batch, heard) = tokio::join!(
         run_paced(gated, requests, pace, &refused, events, stopped),
         watch(heard, &named, ctx.emit, ctx.log)
     );
-    let replies: Vec<_> = match batch {
-        Batch::Complete(replies) => replies,
-        Batch::Stopped(slots) => slots
-            .into_iter()
-            .map(|s| {
-                s.unwrap_or_else(|| {
-                    Err(AgentError::Failed {
-                        subtype: "stopped".into(),
-                    })
-                })
-            })
-            .collect(),
-    };
+    let replies = stopped_replies(batch, &heard.started);
+    let (mut attempts, gave_up) = asked_again(&heard.refused, (&ran, tasks), (ctx.host, &asked));
     let mut host_errors = Vec::new();
-    for (i, reply) in ran.into_iter().zip(replies) {
+    for ((i, reply), model) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
+            let said = said_of(&reply, gave_up.get(&i));
             let reported = reply
                 .as_ref()
                 .err()
                 .and_then(|e| super::provider::reported(ctx.host, e));
-            let outcome = outcome_of(task, reply, ctx.host);
-            host_errors.extend(host_error(&task.id, &outcome, reported));
-            outcomes.insert(i, outcome);
+            let o = outcome_of(task, reply, ctx.host);
+            let host = (ctx.host, model.as_deref());
+            attempts.extend(attempt(task, host, &said, &o));
+            host_errors.extend(host_error(&task.id, &o, reported));
+            outcomes.insert(i, o);
         }
     }
     let mut r = gather(tasks, &outcomes, notes, ctx.host.name(), ctx.log);
+    r.attempts = attempts;
     r.host_errors = host_errors;
     for note in &r.degraded {
         (ctx.emit)(Event::Degraded { note: note.clone() });
@@ -185,6 +182,63 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         (ctx.emit)(Event::UsageLimit { text: text.clone() });
     }
     r
+}
+
+/// Each request's outcome; when a stop cut the batch short, one whose run it cut off failed as
+/// stopped, and one whose run had not started — still waiting, or asked again after a refusal —
+/// never started, no process of its own (`started`, the requests whose last run started).
+fn stopped_replies(batch: Batch, started: &BTreeSet<usize>) -> Vec<Result<AgentReply, AgentError>> {
+    match batch {
+        Batch::Complete(replies) => replies,
+        Batch::Stopped(slots) => slots
+            .into_iter()
+            .enumerate()
+            .map(|(index, s)| {
+                s.unwrap_or_else(|| {
+                    Err(if started.contains(&index) {
+                        AgentError::Failed {
+                            subtype: "stopped".into(),
+                        }
+                    } else {
+                        AgentError::NotStarted
+                    })
+                })
+            })
+            .collect(),
+    }
+}
+
+/// What a run said of itself; the run the pace gave up on, whose outcome is the give-up, by what
+/// its refusal said it spent (`gave_up`).
+fn said_of(reply: &Result<AgentReply, AgentError>, gave_up: Option<&Spent>) -> Said {
+    match (reply, gave_up) {
+        (Err(AgentError::RateRefused(_)), Some(spent)) => Said::from(*spent),
+        _ => Said::of(reply),
+    }
+}
+
+/// The `refused` attempts of the runs the batch asked again, in the order refused, each of the
+/// task its request `ran` for; and what the run the pace gave up on spent, by the index of the task
+/// its request ran for.
+fn asked_again(
+    set_aside: &[Refused],
+    (ran, tasks): (&[usize], &[Task]),
+    (host, asked): (&Host, &[Option<String>]),
+) -> (Vec<craft_step::ledger::Line>, BTreeMap<usize, Spent>) {
+    let mut lines = Vec::new();
+    let mut gave_up = BTreeMap::new();
+    for &(index, spent, again) in set_aside {
+        let Some(&i) = ran.get(index) else { continue };
+        if !again {
+            gave_up.insert(i, spent);
+            continue;
+        }
+        if let Some(task) = tasks.get(i) {
+            let model = asked.get(index).and_then(Option::as_deref);
+            lines.push(refused(task, (host, model), spent));
+        }
+    }
+    (lines, gave_up)
 }
 
 /// The `<task id>=<line>` the binary is told of the error `reported` for task `id`, only when it

@@ -10,7 +10,7 @@ use craft_agent::codex::Codex;
 use craft_agent::opencode::OpenCode;
 use craft_agent::opencode::stream::said_once;
 use craft_agent::pi::Pi;
-use craft_agent::{AgentBackend, AgentError, AgentRequest};
+use craft_agent::{AgentBackend, AgentError, AgentRequest, Spent, Usage};
 use serde_json::json;
 
 fn script(dir: &Path, name: &str, body: &str) -> std::io::Result<PathBuf> {
@@ -134,8 +134,29 @@ async fn pi_printing_no_object_is_no_answer_and_a_failure_keeps_its_words() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::NoAnswer { stderr, .. } if stderr == "last"),
+        matches!(&err, AgentError::NoAnswer { stderr, spent, .. } if stderr == "last" && *spent == Spent::default()),
         "{err:?}"
+    );
+    // A JSON stream with no answer still spent what its assistant messages said (pi 1.7.0's form).
+    let said = r#"echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"all done"}],"usage":{"input":5,"output":6,"cacheRead":7,"cacheWrite":8,"reasoning":0,"totalTokens":26,"cost":{"total":0.5}}}}'"#;
+    let err = pi(script(dir.path(), "pi3", said).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    let AgentError::NoAnswer { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        spent,
+        Spent {
+            usage: Some(Usage {
+                input: 5,
+                output: 6,
+                cache_read: 7,
+                cache_write: 8
+            }),
+            cost_usd: Some(0.5)
+        }
     );
     let err = pi(script(
         dir.path(),
@@ -178,8 +199,8 @@ printf '%s\n' '{"type":"step_finish","part":{"cost":0.25,"tokens":{"input":1,"ou
         .await
         .unwrap();
     assert_eq!(reply.structured, Some(json!({"a": "z"})));
-    assert_eq!(reply.usage.total(), 7);
-    assert!((reply.cost_usd - 0.75).abs() < 1e-9);
+    assert_eq!(reply.usage.and_then(|u| u.total()), Some(7));
+    assert!((reply.cost_usd.unwrap() - 0.75).abs() < 1e-9);
     let read = |f: &str| std::fs::read_to_string(dir.path().join(f)).unwrap();
     assert_eq!(read("stdin.txt"), "the prompt");
     assert_eq!(
@@ -223,8 +244,29 @@ async fn opencode_error_events_are_its_words_and_no_block_is_no_answer() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::NoAnswer { stderr, stdout } if stderr == "hm" && stdout == "all done"),
+        matches!(&err, AgentError::NoAnswer { stderr, stdout, spent } if stderr == "hm" && stdout == "all done" && *spent == Spent::default()),
         "{err:?}"
+    );
+    // A run with no answer still spent what its steps said (the `step_finish` form of opencode 2.4.3).
+    let spent = r#"cat > /dev/null; echo '{"type":"text","part":{"id":"a","text":"all done"}}'; echo '{"type":"step_finish","part":{"type":"step-finish","reason":"stop","cost":0.25,"tokens":{"input":1,"output":2,"reasoning":1,"cache":{"read":3,"write":4}}}}'"#;
+    let err = opencode(script(dir.path(), "opencode4", spent).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    let AgentError::NoAnswer { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        spent,
+        Spent {
+            usage: Some(Usage {
+                input: 1,
+                output: 3,
+                cache_read: 3,
+                cache_write: 4
+            }),
+            cost_usd: Some(0.25)
+        }
     );
 }
 
@@ -253,6 +295,19 @@ async fn opencode_refusing_the_tool_uses_of_a_run_with_no_answer_is_a_denial_not
     assert_eq!(
         err.to_string(),
         "gave no answer; the host denied external_directory for /work/outside/note.txt; external_directory for /home/user/.craft/runs/cli/1796230324-816816/tasks/dimension-1-rust-contracts.md"
+    );
+    // Denied, it still spent what its steps said: both printings' steps, as the stream reads them.
+    let twice = craft_agent::opencode::stream::read(&format!("{DENIED_RUN}{DENIED_RUN}"));
+    let AgentError::Denied { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert!(twice.usage.is_some());
+    assert_eq!(
+        *spent,
+        Spent {
+            usage: twice.usage,
+            cost_usd: twice.cost_usd
+        }
     );
 }
 
@@ -372,7 +427,7 @@ echo 'boom' >&2; exit 3"#;
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, AgentError::Quit { code: Some(3), stderr, stdout, errors }
+        matches!(&err, AgentError::Quit { code: Some(3), stderr, stdout, errors, .. }
             if stderr == "boom" && stdout == "half" && errors.is_empty()),
         "{err:?}"
     );
@@ -410,5 +465,57 @@ async fn pi_failing_exit_with_no_event_keeps_what_it_printed_as_its_error() {
             if stdout == "Error: 429 Too Many Requests"
                 && errors == &["Error: 429 Too Many Requests"]),
         "{err:?}"
+    );
+}
+
+/// A run that failed after its steps spent still says what they spent: opencode's error event on a
+/// clean exit (its rate refusal's form) and pi's failed final message, each in the host's own
+/// form (opencode 2.4.3's `step_finish`, pi 1.7.0's `message_end` usage).
+#[tokio::test]
+async fn a_run_that_failed_after_spending_keeps_its_spend() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"cat > /dev/null
+echo '{"type":"step_finish","part":{"type":"step-finish","reason":"stop","cost":0.25,"tokens":{"input":1,"output":2,"reasoning":1,"cache":{"read":3,"write":4}}}}'
+echo '{"type":"error","error":{"type":"provider.rate","message":"Rate limit exceeded"}}'"#;
+    let err = opencode(script(dir.path(), "opencode", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    let AgentError::Quit { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        *spent,
+        Spent {
+            usage: Some(Usage {
+                input: 1,
+                output: 3,
+                cache_read: 3,
+                cache_write: 4
+            }),
+            cost_usd: Some(0.25)
+        }
+    );
+    let body = r#"cat <<'JSON'
+{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"429 Too Many Requests","content":[],"usage":{"input":5,"output":6,"cacheRead":7,"cacheWrite":8,"reasoning":0,"totalTokens":26,"cost":{"total":0.5}}}}
+JSON"#;
+    let err = pi(script(dir.path(), "pi", body).unwrap())
+        .run(&request(dir.path()))
+        .await
+        .unwrap_err();
+    let AgentError::Quit { spent, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        *spent,
+        Spent {
+            usage: Some(Usage {
+                input: 5,
+                output: 6,
+                cache_read: 7,
+                cache_write: 8
+            }),
+            cost_usd: Some(0.5)
+        }
     );
 }

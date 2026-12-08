@@ -6,6 +6,7 @@ import type { V2Context, V2Event, V2Message, V2ModelRef, V2ToolDefinition } from
 import { shellIn } from './shell.mjs'
 import { progressChannel, withProgress, type ProgressChannel, type Say } from './progress-rpc.ts'
 import { observeIdentity } from './child-identity.ts'
+import { UNKNOWN, sessionSpend } from './child-spend.ts'
 
 export { ChildSessionFailed }
 
@@ -47,10 +48,15 @@ export function finishedReply(messages: readonly V2Message[]): string | null {
 
 const STOPPED = 'the child session was stopped at its deadline'
 
-// `work`, or a rejection as soon as `signal` aborts: a `wait` that never returns does not hold the loop past the abort.
-// Its listener goes once the race settles, so the polls do not pile them up on the signal.
+// `work`, or a rejection as soon as `signal` aborts, or at once when it already has: a `wait` that never returns does not
+// hold the loop past the abort. Its listener goes once the race settles, so the polls do not pile them up on the signal.
 function untilAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return work
+  if (signal.aborted) {
+    // Not raced, so its own failure is handled here: never an unhandled rejection in the host.
+    work.catch(() => undefined)
+    return Promise.reject(new Error(STOPPED))
+  }
   let onAbort = () => {}
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(new Error(STOPPED))
@@ -92,14 +98,25 @@ async function interrupted(ctx: V2Context, sessionID: string, p: Polling): Promi
 // `wait` resolves at once on 2.2.7 (realm @nick/craft, node #626), so the context is read until its `idle` entry says the
 // loop ended; between reads the loop pauses `pollMs`. An abort (the caller's deadline) ends the polling, even mid-`wait`:
 // the session itself is interrupted by `stopOnAbort`. Polling given up after `maxPolls` stops the session first, so no
-// loop outlives its reader.
-async function awaitReply(ctx: V2Context, sessionID: string, p: Polling, signal?: AbortSignal): Promise<string> {
+// loop outlives its reader. Once a reply is read, the session's totals say what the loop spent (`onSpend`): a session
+// that cannot be read, or is not read before the abort, leaves the spend unknown, and the reply stands.
+async function awaitReply(ctx: V2Context, sessionID: string, p: Polling, req: ChildRequest): Promise<string> {
+  const { signal, onSpend } = req
   for (let i = 0; i < p.maxPolls; i++) {
     if (signal?.aborted) throw new Error(STOPPED)
     await untilAbort(ctx.session.wait({ sessionID }), signal)
     if (signal?.aborted) throw new Error(STOPPED)
     const reply = finishedReply(await ctx.session.context({ sessionID }))
-    if (reply !== null) return reply
+    if (reply !== null) {
+      if (onSpend)
+        onSpend(
+          await untilAbort(
+            Promise.resolve().then(() => ctx.session.get({ sessionID })),
+            signal,
+          ).then(sessionSpend, () => UNKNOWN),
+        )
+      return reply
+    }
     await pause(p.pollMs)
   }
   await interrupted(ctx, sessionID, p)
@@ -144,7 +161,7 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
       const unobserve = await observeIdentity(ctx, session.id, req.onIdentity)
       try {
         await ctx.session.prompt({ sessionID: session.id, text: req.prompt })
-        return await awaitReply(ctx, session.id, p, req.signal)
+        return await awaitReply(ctx, session.id, p, req)
       } catch (e) {
         // A loop that ended failed needs no stop; any other break stops the child before the caller may retry it.
         if (!(e instanceof ChildSessionFailed)) await interrupted(ctx, session.id, p)

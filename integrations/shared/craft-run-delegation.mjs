@@ -1,13 +1,16 @@
 // The tasks a craft binary's run hands back with `--delegate` (realm @nick/craft, nodes #496, #626, #627): each `task`
 // event run by the host's tool and its reply written to the binary's stdin under the event's key, a `task_cancelled`
-// event aborting that task (craft-run.mjs runs the binary).
+// event aborting that task (craft-run.mjs runs the binary). The OpenCode plugin's reply lines are held, for it and the
+// binary alike, by integrations/opencode/plugin/reply-line-cases.json.
 
 /** @typedef {import('./craft-run-events.mjs').Kind} Kind */
 /** @typedef {import('./craft-run-events.mjs').ReviewEvent} ReviewEvent */
 /** @typedef {{ key: number, id: string, label: string, agent: string | null, model: string | null, cwd: string, prompt: string }} DelegatedTask  a `task` event of `--delegate`: cwd the repository the task reviews */
 /** @typedef {{actual_agent?: string, actual_models?: string[], identity_source?: string}} Identity  host evidence, never the requested configuration */
-/** @typedef {Identity & {text: string}} TaskReply */
-/** @typedef {(task: DelegatedTask, signal: AbortSignal) => Promise<string | TaskReply>} RunTask  legacy text or text with host identity; a rejection is its failure */
+/** @typedef {{input: number, output: number, cache_read: number, cache_write: number}} Tokens  reasoning counted as output */
+/** @typedef {{tokens?: Tokens, cost_usd?: number}} Spend  what the host said the task spent, each part only when it said it (realm @nick/craft, node #904) */
+/** @typedef {Identity & Spend & {text: string}} TaskReply */
+/** @typedef {(task: DelegatedTask, signal: AbortSignal) => Promise<string | TaskReply>} RunTask  legacy text or text with host identity and spend; a rejection is its failure */
 
 /** @param {unknown} e @returns {string} */
 const messageOf = e => (e instanceof Error ? e.message : String(e))
@@ -55,7 +58,8 @@ export function delegation(onTask, reply, warn = () => {}, kind = 'review') {
       .then(() => onTask(task, stop.signal))
       .then(
         result => {
-          reply(JSON.stringify(typeof result === 'string' ? { key, text: result } : { ...result, key }))
+          // The key first, where the binary finds it in a line it cannot read whole (delegate_read.rs).
+          reply(JSON.stringify(typeof result === 'string' ? { key, text: result } : { key, ...result }))
         },
         (/** @type {unknown} */ e) => {
           reply(JSON.stringify({ key, error: messageOf(e) }))

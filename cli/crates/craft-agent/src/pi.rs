@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Usage, subprocess};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
 
 /// The tools a task needs: reading the change and its files, git through bash. No write or edit
 /// tool. Bash is not contained: pi has no sandbox.
@@ -98,11 +98,15 @@ impl AgentBackend for Pi {
                 .then(|| stream::bare(&stdout))
                 .flatten()
         });
+        // What its assistant messages spent, kept whether or not they answered.
+        let (usage, cost_usd) = stream::spend(&stdout);
+        let spent = Spent { usage, cost_usd };
         let quit = |said: String| AgentError::Quit {
             code: output.status.code(),
             stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             stdout: said,
             errors: own.iter().cloned().collect(),
+            spent: Box::new(spent),
         };
         if !output.status.success() {
             return Err(quit(stream::words(&stdout)));
@@ -113,13 +117,13 @@ impl AgentBackend for Pi {
         }
         let (text, identity) = stream::read(&stdout);
         let Some(answer) = answer::answer_of(&text) else {
-            return Err(subprocess::no_answer(&output));
+            return Err(subprocess::no_answer(&output, spent));
         };
         Ok(AgentReply {
             structured: Some(Value::Object(answer)),
             text: Some(text),
-            usage: Usage::default(),
-            cost_usd: 0.0,
+            usage,
+            cost_usd,
             denials: Vec::new(),
             identity,
         })
