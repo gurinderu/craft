@@ -33,9 +33,18 @@ pub fn craft_first(path: &Path) -> std::io::Result<()> {
 
 /// [`craft_first`] for the home `home`.
 fn craft_first_in(home: Option<&Path>, path: &Path) -> std::io::Result<()> {
+    // No directory to read a relative path from: it is taken as written.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    craft_first_at(home, &cwd, path)
+}
+
+/// [`craft_first_in`] with a relative `path` read from `cwd`: `.craft/runs` named from the home
+/// is its `~/.craft` too.
+fn craft_first_at(home: Option<&Path>, cwd: &Path, path: &Path) -> std::io::Result<()> {
     let Some(home) = home else {
         return Ok(());
     };
+    let path = &cwd.join(path);
     let craft = resolved(home).join(CRAFT);
     // Under it, or through it on the way out by `..`: `create_dir_all` makes each ancestor as
     // written, so one that reads as `~/.craft` makes it.
@@ -94,7 +103,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    use super::craft_first_in;
+    use super::{craft_first_at, craft_first_in};
 
     fn mode(p: &Path) -> u32 {
         std::fs::metadata(p).unwrap().permissions().mode() & 0o777
@@ -197,6 +206,16 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let out = home.path().join(".craft/x/../../elsewhere");
         under_umask_002(|| create_in(home.path(), &out)).unwrap();
+        assert_eq!(mode(&home.path().join(".craft")), 0o700);
+    }
+
+    #[test]
+    fn a_relative_spelling_from_the_home_makes_its_craft_directory_private() {
+        let home = tempfile::tempdir().unwrap();
+        under_umask_002(|| {
+            craft_first_at(Some(home.path()), home.path(), Path::new(".craft/runs"))
+        })
+        .unwrap();
         assert_eq!(mode(&home.path().join(".craft")), 0o700);
     }
 
