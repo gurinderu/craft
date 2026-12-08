@@ -96,7 +96,7 @@ fn plan<'a>(at: &Launch<'a>) -> Result<Plan<'a>, Option<String>> {
     let workspace = roots
         .next()
         .ok_or_else(|| Some("no Cargo package holds the changed Rust files".to_owned()))?;
-    probe(at, setup, track.dev_shell).map_err(Some)?;
+    probe(at, setup, (track.dev_shell, &workspace)).map_err(Some)?;
     if at.cancel.is_cancelled() {
         return Err(Some("the run was stopped before they started".into()));
     }
@@ -132,19 +132,35 @@ fn status_word(s: Status) -> &'static str {
     }
 }
 
-/// Whether `cargo mutants --version` answers where the gate's cargo ran; `Err` why not.
-fn probe(at: &Launch<'_>, setup: &MutantsSetup, inside: bool) -> Result<(), String> {
+/// Whether `cargo mutants --version` answers where the gate's cargo ran, under the checkout's
+/// toolchain; `Err` why not.
+fn probe(
+    at: &Launch<'_>,
+    setup: &MutantsSetup,
+    (inside, workspace): (bool, &str),
+) -> Result<(), String> {
     let runner = Runner::new(PROBE_MAX, None, at.run_dir.join(DIR).join("probe"))
         .stopped_by(at.cancel.clone());
     let args = ["mutants", "--version"];
+    // Outside the checkout, as the run itself starts (realm @nick/craft, node #653): its cargo
+    // config (an `[alias] mutants`) answers for neither, nor does a hook's repository reach them.
+    let here = at.run_dir.join(DIR);
+    // Its way checked as the copies' is: cargo reads a config planted in any directory above it.
+    craft_store::home_dir::craft_first(&here)
+        .map_err(|e| format!("the probe's directory could not be made: {e}"))?;
+    super::scratch::ready(&here)
+        .map_err(|e| format!("the probe's directory cannot be used: {e}"))?;
+    // The checkout's toolchain file beside it, as beside the run's copy: rustup reads it there.
+    super::tree::carry_toolchain(at.top, workspace, &here)
+        .map_err(|e| format!("the checkout's toolchain file could not be carried over: {e}"))?;
+    let top = std::path::absolute(at.top).unwrap_or_else(|_| at.top.to_owned());
+    let top = top.display().to_string();
+    let unset = crate::sources::REPO_VARS;
     let ran = if inside {
-        runner.run(
-            at.top,
-            &setup.nix,
-            &super::super::devshell::inside(&setup.cargo, &args),
-        )
+        let all = super::super::devshell::inside_of(&top, &setup.cargo, &args);
+        runner.run_without(&here, &setup.nix, &all, &unset)
     } else {
-        runner.run(at.top, &setup.cargo, &args)
+        runner.run_without(&here, &setup.cargo, &args, &unset)
     };
     match ran {
         Ran::Exited { ok: true, .. } => Ok(()),
@@ -207,7 +223,7 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
         let what = format!("{what} in {}", dir.display());
         move |source| MutantsError::Io { what, source }
     };
-    std::fs::create_dir_all(&dir).map_err(io("creating the mutants' directory"))?;
+    craft_store::home_dir::create_dir_all(&dir).map_err(io("creating the mutants' directory"))?;
     let req = Request {
         top: at.top.to_owned(),
         workspace: p.workspace.clone(),
@@ -216,6 +232,7 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
         budget_secs: p.setup.budget.as_secs(),
         cargo: p.setup.cargo.clone(),
         nix: p.setup.nix.clone(),
+        scratch: p.setup.scratch.clone(),
     };
     let text = serde_json::to_string(&req).map_err(|source| MutantsError::Json {
         what: "the worker's request".into(),

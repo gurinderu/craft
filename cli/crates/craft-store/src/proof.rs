@@ -145,7 +145,7 @@ pub fn leave(
     warnings: &[String],
 ) -> Result<(), crate::StoreError> {
     let root = at.store.join(PROOF_DIR);
-    std::fs::create_dir_all(&root).map_err(|e| crate::StoreError::io(&root, &e))?;
+    crate::home_dir::create_dir_all(&root).map_err(|e| crate::StoreError::io(&root, &e))?;
     prune(&root);
     let warnings: Vec<Js> = warnings
         .iter()

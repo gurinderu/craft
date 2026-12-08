@@ -317,7 +317,7 @@ pub fn save(path: &Path, profile: &ProjectProfile) -> Result<(), ProjectError> {
          commit it to the project.\n{body}"
     );
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(write)?;
+        craft_store::home_dir::create_dir_all(dir).map_err(write)?;
     }
     let tmp = path.with_extension(format!("toml.tmp-{}", std::process::id()));
     std::fs::write(&tmp, text).map_err(write)?;

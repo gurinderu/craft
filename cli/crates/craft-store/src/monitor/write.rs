@@ -17,7 +17,7 @@ pub fn publish(store: &Path, snapshot: &Snapshot) -> Result<(), StoreError> {
         return Err(StoreError::Refused("invalid execution identifier".into()));
     }
     let dir = store.join("executions");
-    std::fs::create_dir_all(&dir).map_err(|e| StoreError::io(&dir, &e))?;
+    crate::home_dir::create_dir_all(&dir).map_err(|e| StoreError::io(&dir, &e))?;
     let bytes = serde_json::to_vec(snapshot).map_err(|e| StoreError::Refused(e.to_string()))?;
     crate::write::write_atomically(&dir.join(format!("{}.json", snapshot.id)), bytes)
 }
