@@ -129,6 +129,11 @@ fn a_run_the_budget_never_let_start_names_the_budget_and_the_runs_that_spent_it(
             Ran::Exited { ok: true, .. }
         ));
     }
+    // Each run's output is numbered from one, in the order the runs started.
+    for n in 1..=3 {
+        assert!(d.path().join(format!("out/{n}-sh.out")).is_file(), "{n}");
+    }
+    assert!(!d.path().join("out/0-sh.out").exists());
     assert!(matches!(
         r.run(d.path(), "sh", &["-c", "while :; do :; done"]),
         Ran::TimedOut(_)
