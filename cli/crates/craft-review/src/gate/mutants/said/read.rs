@@ -69,3 +69,6 @@ fn unit(plan: &Plan, package: &str) -> bool {
         .iter()
         .any(|p| p.name == package && matches!(p.tests, Tests::Unit { .. }))
 }
+
+#[cfg(test)]
+mod tests;
