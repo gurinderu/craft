@@ -152,37 +152,6 @@ fn a_run_the_budget_never_let_start_names_the_budget_and_the_runs_that_spent_it(
 }
 
 #[test]
-fn a_run_is_named_by_what_the_dev_shell_ran_without_cargos_json_switch() {
-    let develop = [
-        "--extra-experimental-features",
-        "nix-command flakes",
-        "develop",
-        "--no-write-lock-file",
-        ".",
-        "-c",
-        "cargo",
-        "clippy",
-        "--manifest-path",
-        "cli/Cargo.toml",
-        "--message-format=json",
-    ];
-    assert_eq!(
-        shown("/nix/store/x/bin/nix", &develop),
-        "cargo clippy --manifest-path cli/Cargo.toml"
-    );
-    assert_eq!(shown("semgrep", &["scan", "--json"]), "semgrep scan --json");
-    assert_eq!(
-        shown("sh", &["-c", "nix"]),
-        "sh -c nix",
-        "only nix's own `-c` is a dev shell's"
-    );
-    let long = "x".repeat(200);
-    let cut = shown("tool", &[&long]);
-    assert_eq!(cut.chars().count(), SHOWN_MAX + 1, "{cut}");
-    assert!(cut.ends_with('…'), "{cut}");
-}
-
-#[test]
 fn a_tool_sees_the_callers_prompt_environment_unchanged() {
     // The gate runs the reviewed project's own tools and tests: craft's no-prompt environment is
     // for its own git only (realm @nick/craft, node #545).

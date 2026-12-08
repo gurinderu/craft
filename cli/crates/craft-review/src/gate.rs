@@ -112,6 +112,8 @@ mod whole_tests;
 mod workspaces;
 #[cfg(test)]
 mod workspaces_tests;
+#[cfg(test)]
+mod workspaces_two_tests;
 
 use check::{Acc, Cx, Over};
 pub use section::section;
