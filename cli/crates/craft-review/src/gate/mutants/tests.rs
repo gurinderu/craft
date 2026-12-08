@@ -794,7 +794,7 @@ fn a_probe_whose_way_another_account_may_write_launches_nothing_and_asks_no_carg
     );
     let open = out.path().join("open");
     std::fs::create_dir(&open).unwrap();
-    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o757)).unwrap();
     let asked = bin.path().join("asked");
     let cargo = bin.path().join("cargo");
     exe::write_executable(
