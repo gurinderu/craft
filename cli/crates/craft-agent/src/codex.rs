@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Usage, subprocess};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
 
 /// Runs agents through `codex exec`.
 #[derive(Debug, Clone)]
@@ -117,7 +117,8 @@ impl Codex {
         if scratch.answer().exists() {
             Ok(())
         } else {
-            Err(subprocess::no_answer(&output))
+            // Codex says no spend (`reply_of`): unknown.
+            Err(subprocess::no_answer(&output, Spent::default()))
         }
     }
 }
@@ -133,9 +134,11 @@ fn reply_of(text: String, schema: Option<&Value>) -> AgentReply {
     AgentReply {
         structured,
         text: Some(text),
-        // Codex prints only a total, so nothing is counted.
-        usage: Usage::default(),
-        cost_usd: 0.0,
+        // `codex exec` without `--json` prints only a total, on stderr among the agent's own
+        // output, and `--json` moves its error lines off stderr, where the limit and rate readers
+        // look (codex-cli 0.172.0, observed): unknown, never zero (realm @nick/craft, node #904).
+        usage: None,
+        cost_usd: None,
         denials: Vec::new(),
         identity: None,
     }
@@ -200,6 +203,11 @@ mod tests {
         let schema = json!({"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}, "b": {"type": "string"}}});
         let got = reply_of(r#"{"a":"x","b":null}"#.into(), Some(&schema));
         assert_eq!(got.structured, Some(json!({"a": "x"})));
+        assert_eq!(
+            (got.usage, got.cost_usd),
+            (None, None),
+            "codex says no spend: unknown, not zero"
+        );
         let got = reply_of("not json".into(), Some(&schema));
         assert_eq!(got.structured, None);
         assert_eq!(got.text.as_deref(), Some("not json"));

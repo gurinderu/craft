@@ -151,11 +151,16 @@ fn components(n: usize, det: &[Vec<usize>], model: &[Vec<usize>]) -> Vec<Vec<usi
     groups
 }
 
-/// One same-defect group merged onto its worst member, as `mergedGroup`.
-fn merged_group(members: &[&Value]) -> Value {
+/// The member a group is merged onto: its worst, the first of them on a tie.
+fn base_of<'a>(members: &[&'a Value]) -> Option<&'a Value> {
     let mut by_rank: Vec<&Value> = members.to_vec();
     by_rank.sort_by_key(|m| sev_rank(m));
-    let Some(&base) = by_rank.first() else {
+    by_rank.first().copied()
+}
+
+/// One same-defect group merged onto its worst member, as `mergedGroup`.
+fn merged_group(members: &[&Value]) -> Value {
+    let Some(base) = base_of(members) else {
         return Value::Null;
     };
     let mut out: Map<String, Value> = base.as_object().cloned().unwrap_or_default();
@@ -236,6 +241,54 @@ fn merged_group(members: &[&Value]) -> Value {
 /// and how many duplicates it folded.
 #[must_use]
 pub(crate) fn merge(pool: &[Value], answer: Option<&Value>) -> (Vec<Value>, usize) {
+    let groups = groups(pool, answer);
+    if groups.is_empty() {
+        return (pool.to_vec(), 0);
+    }
+    let n = pool.len();
+    let in_group: BTreeSet<usize> = groups.iter().flatten().copied().collect();
+    let mut out: Vec<Value> = pool
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !in_group.contains(i))
+        .map(|(_, f)| f.clone())
+        .collect();
+    for g in &groups {
+        let members: Vec<&Value> = g.iter().filter_map(|&i| pool.get(i)).collect();
+        out.push(merged_group(&members));
+    }
+    let folded = n - out.len();
+    (out, folded)
+}
+
+/// Each finding [`merge`] folds into another, as `(its key, the key of the one it was merged
+/// onto)` by `key`: the run's task ledger counts a lens's finding by the one it settled as.
+#[must_use]
+pub(crate) fn folded_keys(
+    pool: &[Value],
+    answer: Option<&Value>,
+    key: &dyn Fn(&Value) -> String,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for g in groups(pool, answer) {
+        let members: Vec<&Value> = g.iter().filter_map(|&i| pool.get(i)).collect();
+        let Some(base) = base_of(&members) else {
+            continue;
+        };
+        let onto = key(base);
+        out.extend(
+            members
+                .iter()
+                .map(|m| key(m))
+                .filter(|k| *k != onto)
+                .map(|k| (k, onto.clone())),
+        );
+    }
+    out
+}
+
+/// The same-defect components of the pool: the model's groups and the same-spot ones.
+fn groups(pool: &[Value], answer: Option<&Value>) -> Vec<Vec<usize>> {
     let n = pool.len();
     let model: Vec<Vec<usize>> = answer
         .and_then(|a| a.get("groups"))
@@ -255,21 +308,5 @@ pub(crate) fn merge(pool: &[Value], answer: Option<&Value>) -> (Vec<Value>, usiz
             (g.len() > 1).then_some(g)
         })
         .collect();
-    let groups = components(n, &same_spot_groups(pool), &model);
-    if groups.is_empty() {
-        return (pool.to_vec(), 0);
-    }
-    let in_group: BTreeSet<usize> = groups.iter().flatten().copied().collect();
-    let mut out: Vec<Value> = pool
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !in_group.contains(i))
-        .map(|(_, f)| f.clone())
-        .collect();
-    for g in &groups {
-        let members: Vec<&Value> = g.iter().filter_map(|&i| pool.get(i)).collect();
-        out.push(merged_group(&members));
-    }
-    let folded = n - out.len();
-    (out, folded)
+    components(n, &same_spot_groups(pool), &model)
 }

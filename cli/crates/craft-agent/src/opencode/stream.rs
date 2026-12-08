@@ -1,7 +1,8 @@
 //! What `opencode run --format json` printed: one JSON event per line (observed on opencode 2.2.7
 //! and 1.19.5; realm @nick/craft, node #502). A step opens with `step_start`, carries its `text`
 //! parts (`part.text`, each part with an `id` of its own) and tool uses, and closes with
-//! `step_finish`, whose `part.tokens` and `part.cost` are what the step spent. A failure is an
+//! `step_finish`, whose `part.tokens` and `part.cost` are what the step spent (2.4.3, observed;
+//! node #904; none said, unknown). A failure is an
 //! `error` event on stdout, with a failed exit; its words are `error.message`, else the message
 //! under `error.data` (opencode 1.19.6), else `error.type`. A tool use the agent's permissions
 //! refuse is a `tool_use` event whose `part.state` has `status` `error`, its `error`
@@ -14,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::Usage;
+use crate::{Tally, Usage, price};
 
 use super::denial::denial_of;
 pub use super::denial::{Denial, each_once, said_once};
@@ -24,9 +25,10 @@ pub use super::denial::{Denial, each_once, said_once};
 pub struct Stream {
     /// The last step's text parts, in order, joined by newlines.
     pub text: String,
-    /// Every step's tokens, reasoning counted as output.
-    pub usage: Usage,
-    pub cost_usd: f64,
+    /// Every step's tokens, reasoning counted as output; `None` when no step said its tokens.
+    pub usage: Option<Usage>,
+    /// Every step's cost; `None` when no step said one.
+    pub cost_usd: Option<f64>,
     /// Each `error` event's message.
     pub errors: Vec<String>,
     /// Each tool use the host refused, in order.
@@ -59,22 +61,42 @@ pub(super) fn str_at<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn count(v: &Value, key: &str) -> u64 {
-    v.get(key).and_then(Value::as_u64).unwrap_or(0)
+/// A count `v` says under `key`: 0 when it says none, `None` when it says one that is no whole
+/// number of tokens (realm @nick/craft, node #892).
+pub(crate) fn count(v: &Value, key: &str) -> Option<u64> {
+    v.get(key).map_or(Some(0), Value::as_u64)
 }
 
-/// A finished step's spend added to the run's.
-fn spent(s: &mut Stream, part: &Value) {
-    if let Some(t) = part.get("tokens") {
-        let cache = t.get("cache").unwrap_or(&Value::Null);
-        s.usage.add(&Usage {
-            input: count(t, "input"),
-            output: count(t, "output").saturating_add(count(t, "reasoning")),
-            cache_read: count(cache, "read"),
-            cache_write: count(cache, "write"),
-        });
+/// A step's tokens, reasoning counted as output; `None` when a count is no whole number of tokens
+/// or the sum is past what a count holds.
+fn step_usage(t: &Value) -> Option<Usage> {
+    let empty = Value::Object(serde_json::Map::new());
+    let cache = match t.get("cache") {
+        None => &empty,
+        Some(c) if c.is_object() => c,
+        Some(_) => return None,
+    };
+    Some(Usage {
+        input: count(t, "input")?,
+        output: count(t, "output")?.checked_add(count(t, "reasoning")?)?,
+        cache_read: count(cache, "read")?,
+        cache_write: count(cache, "write")?,
+    })
+}
+
+/// A finished step's spend added to the run's: tokens only when the step said them as an object —
+/// unknown for good when a count is no whole number of tokens —, a price only when it is a finite,
+/// non-negative number.
+fn spent(s: &mut Stream, tally: &mut Tally, part: &Value) {
+    if let Some(t) = part.get("tokens").filter(|t| t.is_object()) {
+        match step_usage(t) {
+            Some(u) => tally.add(&u),
+            None => *tally = Tally::Past,
+        }
     }
-    s.cost_usd += part.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
+    if let Some(cost) = price(part.get("cost").and_then(Value::as_f64)) {
+        *s.cost_usd.get_or_insert(0.0) += cost;
+    }
 }
 
 /// How an error event's words say the provider's own status was a 429 ([`error_of`]): the mark a
@@ -222,6 +244,7 @@ fn went_through(part: &Value) -> bool {
 pub fn read(out: &str) -> Stream {
     let mut s = Stream::default();
     let mut step = Step::default();
+    let mut tally = Tally::default();
     for event in out
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
@@ -230,7 +253,7 @@ pub fn read(out: &str) -> Stream {
         match str_at(&event, "type") {
             "step_start" => step = Step::default(),
             "text" => step.add(part),
-            "step_finish" => spent(&mut s, part),
+            "step_finish" => spent(&mut s, &mut tally, part),
             "error" => s.errors.push(error_of(&event)),
             "tool_use" => match denial_of(part) {
                 Some(d) => s.denials.push(d),
@@ -241,6 +264,8 @@ pub fn read(out: &str) -> Stream {
         }
     }
     s.text = step.text();
+    s.usage = tally.usage();
+    s.cost_usd = s.cost_usd.filter(|c| c.is_finite());
     s
 }
 
@@ -251,6 +276,29 @@ mod quota_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A real `opencode run --format json` of opencode 2.4.3: two steps, a tool use between them.
+    const REAL: &str = include_str!("../../tests/fixtures/opencode-2.4.3-run-tools.jsonl");
+
+    #[test]
+    fn a_real_runs_steps_are_summed_and_a_run_that_said_no_spend_is_unknown() {
+        let s = read(REAL);
+        assert_eq!(
+            s.usage,
+            Some(Usage {
+                input: 20,
+                output: 290,
+                cache_read: 4209,
+                cache_write: 48026
+            })
+        );
+        assert!((s.cost_usd.unwrap() - 0.061_923_4).abs() < 1e-9);
+        let none = read(
+            r#"{"type":"step_start","part":{}}
+{"type":"text","part":{"id":"p","text":"hello"}}"#,
+        );
+        assert_eq!((none.usage, none.cost_usd), (None, None));
+    }
 
     #[test]
     fn the_last_steps_text_is_the_reply_and_every_steps_spend_is_counted() {
@@ -269,15 +317,79 @@ not json
         assert_eq!(s.text, "final\n```craft-answer");
         assert_eq!(
             s.usage,
-            Usage {
+            Some(Usage {
                 input: 11,
                 output: 4,
                 cache_read: 7,
                 cache_write: 1
-            }
+            })
         );
-        assert!((s.cost_usd - 0.75).abs() < 1e-9);
+        assert!((s.cost_usd.unwrap() - 0.75).abs() < 1e-9);
         assert!(s.errors.is_empty());
+    }
+
+    #[test]
+    fn tokens_that_are_no_object_say_no_spend_and_a_bad_price_is_no_price() {
+        let s = read(
+            r#"{"type":"step_finish","part":{"cost":-0.5,"tokens":null}}
+{"type":"step_finish","part":{"cost":"0.5","tokens":7}}"#,
+        );
+        assert_eq!((s.usage, s.cost_usd), (None, None));
+        let s = read(
+            r#"{"type":"step_finish","part":{"cost":0.25,"tokens":{"input":1}}}
+{"type":"step_finish","part":{"cost":-1.0,"tokens":null}}"#,
+        );
+        assert_eq!(
+            s.usage,
+            Some(Usage {
+                input: 1,
+                ..Usage::default()
+            })
+        );
+        assert_eq!(s.cost_usd, Some(0.25), "a negative step price is no price");
+    }
+
+    #[test]
+    fn a_count_that_is_no_whole_number_of_tokens_leaves_the_tokens_unknown() {
+        for bad in [
+            r#"{"input":-1}"#,
+            r#"{"output":1.5}"#,
+            r#"{"reasoning":"12"}"#,
+            r#"{"input":null}"#,
+            r#"{"cache":{"read":-3}}"#,
+            r#"{"cache":7}"#,
+        ] {
+            let out = format!(
+                r#"{{"type":"step_finish","part":{{"cost":0.5,"tokens":{bad}}}}}
+{{"type":"step_finish","part":{{"tokens":{{"input":1}}}}}}"#
+            );
+            let s = read(&out);
+            assert_eq!(s.usage, None, "{bad}");
+            assert_eq!(s.cost_usd, Some(0.5), "{bad}: the price stands");
+        }
+        let missing = read(r#"{"type":"step_finish","part":{"tokens":{"input":2}}}"#);
+        assert_eq!(
+            missing.usage,
+            Some(Usage {
+                input: 2,
+                ..Usage::default()
+            }),
+            "a count it does not say is none spent"
+        );
+    }
+
+    #[test]
+    fn steps_whose_counts_sum_past_a_count_leave_the_tokens_unknown() {
+        let max = u64::MAX;
+        let past = format!(
+            r#"{{"type":"step_finish","part":{{"tokens":{{"input":{max}}}}}}}
+{{"type":"step_finish","part":{{"tokens":{{"input":1}}}}}}"#
+        );
+        assert_eq!(read(&past).usage, None);
+        let reasoning = format!(
+            r#"{{"type":"step_finish","part":{{"tokens":{{"output":{max},"reasoning":1}}}}}}"#
+        );
+        assert_eq!(read(&reasoning).usage, None);
     }
 
     #[test]

@@ -45,6 +45,7 @@ fn quit(stderr: &str, stdout: &str, errors: &[&str]) -> AgentError {
         stderr: stderr.into(),
         stdout: stdout.into(),
         errors: errors.iter().map(|&e| e.to_owned()).collect(),
+        spent: Box::default(),
     }
 }
 
@@ -102,6 +103,7 @@ fn a_dead_agent_wrote_only_its_own_words() {
     let no_answer = |stderr: &str| AgentError::NoAnswer {
         stderr: stderr.into(),
         stdout: "Here is my review in prose.".into(),
+        spent: craft_agent::Spent::default(),
     };
     assert_eq!(wrote(no_answer("")), None);
     assert_eq!(

@@ -108,8 +108,8 @@ fn denied(task: &Task, denials: &[String], host: &Host) -> Outcome {
         let reply = AgentReply {
             structured: Some(answer),
             text: None,
-            usage: craft_agent::Usage::default(),
-            cost_usd: 0.0,
+            usage: None,
+            cost_usd: None,
             denials: denials.to_vec(),
             identity: None,
         };

@@ -7,6 +7,7 @@ mod pairs;
 mod render;
 mod retro;
 pub(crate) use retro::retro_where;
+mod tasks;
 mod visit;
 pub(crate) mod write;
 
@@ -120,6 +121,21 @@ pub enum RunsCommand {
         /// the engine of the newest run.
         #[arg(long)]
         engine: Option<String>,
+    },
+    /// One row per task of the runs the filters keep, read from each run's task ledger: its lens
+    /// and round, host and model, the changed files and lines it was given, the tokens its host
+    /// said it spent (`?` when it said none), how it ended, the findings it raised and how many
+    /// settled confirmed. A run from before the ledger gives no row.
+    Tasks {
+        #[command(flatten)]
+        filter: FilterArgs,
+        /// A run directory to read in place of the store's records; repeat for more.
+        #[arg(long = "run", value_parser = path_value())]
+        runs: Vec<PathBuf>,
+        /// The tasks summed per lens, host and model: how many, the median tokens and lines, and
+        /// the tokens per thousand changed lines — what a lens's price is fitted from.
+        #[arg(long)]
+        by_lens: bool,
     },
     /// craft's hooks' trace (`~/.craft/hooks.jsonl`): per event, its firings against its
     /// silences by reason, and how many workflow runs the filters keep came from a repository
@@ -243,10 +259,32 @@ pub fn runs(args: &RunsArgs) -> Result<ExitCode> {
 }
 
 fn dispatched(args: &RunsArgs) -> Result<ExitCode> {
-    if let RunsCommand::Tree(tree) = &args.command {
-        crate::monitor::tree(tree, &store_of(args)?, args.at.json)
-    } else {
-        printed(args)
+    match &args.command {
+        RunsCommand::Tree(tree) => crate::monitor::tree(tree, &store_of(args)?, args.at.json),
+        RunsCommand::Tasks {
+            filter,
+            runs,
+            by_lens,
+        } => {
+            let mut skipped = Skipped::default();
+            let mut out = std::io::stdout().lock();
+            let how = (*by_lens, args.at.json);
+            let at = (&filter.filter(), runs.as_slice());
+            tasks::report(&mut out, &store_of(args)?, at, how, &mut skipped)?;
+            said_skipped(&skipped);
+            Ok(ExitCode::SUCCESS)
+        }
+        RunsCommand::Ls { .. }
+        | RunsCommand::Show { .. }
+        | RunsCommand::Stats { .. }
+        | RunsCommand::Check
+        | RunsCommand::Retro { .. }
+        | RunsCommand::Hooks { .. }
+        | RunsCommand::RoundPairs
+        | RunsCommand::Recurring { .. }
+        | RunsCommand::EnrichCost { .. }
+        | RunsCommand::SortingChoice { .. }
+        | RunsCommand::RetroDone { .. } => printed(args),
     }
 }
 
@@ -255,7 +293,7 @@ fn printed(args: &RunsArgs) -> Result<ExitCode> {
     let mut out = std::io::stdout().lock();
     let mut skipped = Skipped::default();
     let code = match &args.command {
-        RunsCommand::Tree(_) => ExitCode::SUCCESS,
+        RunsCommand::Tree(_) | RunsCommand::Tasks { .. } => ExitCode::SUCCESS,
         RunsCommand::Ls { filter, limit } => {
             let rows = listed(&store, &filter.filter(), *limit, &mut skipped)?;
             render::ls(&mut out, &rows, args.at.json)?;

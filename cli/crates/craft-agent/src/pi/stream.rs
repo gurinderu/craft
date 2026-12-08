@@ -1,7 +1,13 @@
 //! pi's JSON assistant messages, selected by `--mode json` (realm @nick/craft, nodes #825, #830).
+//! Each assistant `message_end` carries what that one request spent in `message.usage` —
+//! `input`, `output`, `cacheRead`, `cacheWrite` and its price in `cost.total` (pi 1.7.0, observed;
+//! realm @nick/craft, node #904); `turn_end` and `agent_end` repeat those messages and are not
+//! counted again.
 use serde_json::Value;
 
+use crate::opencode::stream::count;
 use crate::reply::Identity;
+use crate::{Tally, Usage};
 
 pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
     let mut text = None;
@@ -29,6 +35,61 @@ pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
         source: "pi.message_end".into(),
     });
     (text.unwrap_or_else(|| stdout.to_owned()), identity)
+}
+
+/// Every assistant message's spend summed, and its price; each `None` when no message said one,
+/// and the tokens when a part's sum is past what a count holds. A failed message that says nothing
+/// was spent — every count and its price zero, the placeholder pi puts in place of a provider's
+/// reading — says no spend: unknown, never zero (realm @nick/craft, node #892).
+pub(super) fn spend(stdout: &str) -> (Option<Usage>, Option<f64>) {
+    let mut usage = Tally::default();
+    let mut cost = None;
+    for event in stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|e| e.get("type").and_then(Value::as_str) == Some("message_end"))
+    {
+        let Some(message) = event.get("message").filter(|m| m["role"] == "assistant") else {
+            continue;
+        };
+        let Some(u) = message.get("usage").filter(|u| u.is_object()) else {
+            continue;
+        };
+        let price = u.pointer("/cost/total").and_then(Value::as_f64);
+        let said = message_usage(u);
+        if said.is_some_and(|s| placeholder(message, &s, price)) {
+            continue;
+        }
+        match said {
+            Some(s) => usage.add(&s),
+            // A count that is no whole number of tokens: the sum is unknown for good, its price
+            // still a price.
+            None => usage = Tally::Past,
+        }
+        if let Some(c) = crate::price(price) {
+            *cost.get_or_insert(0.0) += c;
+        }
+    }
+    (usage.usage(), cost.filter(|c: &f64| c.is_finite()))
+}
+
+/// A message's tokens; `None` when a count is no whole number of tokens.
+fn message_usage(u: &Value) -> Option<Usage> {
+    Some(Usage {
+        input: count(u, "input")?,
+        output: count(u, "output")?,
+        cache_read: count(u, "cacheRead")?,
+        cache_write: count(u, "cacheWrite")?,
+    })
+}
+
+/// Whether a failed message's spend is pi's placeholder: nothing counted and no price.
+fn placeholder(message: &Value, said: &Usage, price: Option<f64>) -> bool {
+    let failed = matches!(
+        message.get("stopReason").and_then(Value::as_str),
+        Some("error" | "aborted")
+    );
+    failed && *said == Usage::default() && price.is_none_or(|c| c <= 0.0)
 }
 
 /// Why the final assistant message failed, when it did: in JSON mode pi exits 0 on a response
@@ -117,6 +178,83 @@ fn model_of(message: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A real `pi -p --mode json` of pi 1.7.0: three requests, two tool uses between them.
+    const REAL: &str = include_str!("../../tests/fixtures/pi-1.7.0-json-tools.jsonl");
+
+    #[test]
+    fn every_assistant_request_is_summed_once_and_no_usage_is_unknown() {
+        let (usage, cost) = spend(REAL);
+        assert_eq!(
+            usage,
+            Some(Usage {
+                input: 2429,
+                output: 60,
+                cache_read: 0,
+                cache_write: 0
+            })
+        );
+        assert!(cost.is_some_and(|c| c > 0.0));
+        assert_eq!(spend("plain answer"), (None, None));
+        // A message whose turn never ended is counted all the same; only `message_end` is read.
+        let lone = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":4,"output":1}}}"#;
+        assert_eq!(spend(lone).0.and_then(|u| u.total()), Some(5));
+        let echo =
+            r#"{"type":"turn_end","message":{"role":"assistant","usage":{"input":4,"output":1}}}"#;
+        assert_eq!(spend(echo), (None, None), "a turn's echo is not a request");
+        assert_eq!(
+            spend(
+                r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"final"}]}}"#
+            ),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn a_failed_message_that_counted_nothing_says_no_spend() {
+        let placeholder = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"boom","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"total":0}}}}"#;
+        assert_eq!(spend(placeholder), (None, None));
+        let spent = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":4,"output":1,"cost":{"total":0.5}}}}"#;
+        let (usage, cost) = spend(&format!("{spent}\n{placeholder}"));
+        assert_eq!(usage.and_then(|u| u.total()), Some(5));
+        assert_eq!(cost, Some(0.5));
+        let failed_but_counted = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"error","usage":{"input":3,"output":0}}}"#;
+        assert_eq!(spend(failed_but_counted).0.and_then(|u| u.total()), Some(3));
+        let zero_answered = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":0,"output":0}}}"#;
+        assert_eq!(
+            spend(zero_answered).0,
+            Some(Usage::default()),
+            "a zero a message that ended well said is kept"
+        );
+    }
+
+    #[test]
+    fn a_count_that_is_no_whole_number_of_tokens_leaves_the_tokens_unknown() {
+        for bad in [
+            r#""input":-1"#,
+            r#""output":1.5"#,
+            r#""cacheRead":"3""#,
+            r#""cacheWrite":null"#,
+        ] {
+            let out = format!(
+                r#"{{"type":"message_end","message":{{"role":"assistant","usage":{{{bad},"cost":{{"total":0.5}}}}}}}}
+{{"type":"message_end","message":{{"role":"assistant","usage":{{"input":1}}}}}}"#
+            );
+            assert_eq!(spend(&out), (None, Some(0.5)), "{bad}: the price stands");
+        }
+    }
+
+    #[test]
+    fn a_bad_price_is_no_price_and_counts_past_a_count_are_unknown() {
+        let negative = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":1,"cost":{"total":-2.0}}}}"#;
+        assert_eq!(spend(negative).1, None);
+        let max = u64::MAX;
+        let past = format!(
+            r#"{{"type":"message_end","message":{{"role":"assistant","usage":{{"input":{max}}}}}}}
+{{"type":"message_end","message":{{"role":"assistant","usage":{{"input":1}}}}}}"#
+        );
+        assert_eq!(spend(&past).0, None);
+    }
 
     #[test]
     fn only_assistant_output_proves_identity_and_all_reported_models_are_kept() {

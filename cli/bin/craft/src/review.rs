@@ -251,15 +251,15 @@ async fn bridge(
             RunEvent::Started { index } => ProgressEvent::Started { agent: id(index) },
             RunEvent::Finished { index, reply } => ProgressEvent::Finished {
                 agent: id(index),
-                tokens: reply.usage.total(),
-                cost_usd: reply.cost_usd,
+                tokens: reply.usage.and_then(|u| u.total()).unwrap_or(0),
+                cost_usd: reply.cost_usd.unwrap_or_default(),
             },
             RunEvent::Failed { index, error } => ProgressEvent::Failed {
                 agent: id(index),
                 reason: error,
             },
-            // This batch runs unpaced (`run_until`): its pace never moves.
-            RunEvent::Paced { .. } => continue,
+            // This batch runs unpaced (`run_until`): its pace never moves and nothing is refused.
+            RunEvent::Paced { .. } | RunEvent::Refused { .. } => continue,
         };
         if progress.send(event).is_err() {
             return;

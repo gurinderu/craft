@@ -132,7 +132,7 @@ fn vote(reachable: bool, level: &str) -> Value {
 
 /// `f` as the pool prepares it, then judged by `votes` and settled as it is reported.
 fn through_the_panel(f: &Value, votes: &[Option<Value>]) -> Value {
-    let prepared = crate::dedup::prepare(std::slice::from_ref(f), &[]);
+    let prepared = crate::dedup::prepare(std::slice::from_ref(f), &[], &|_| String::new()).0;
     finalize(&tier_from_votes(&prepared[0], votes))
 }
 
@@ -255,7 +255,10 @@ fn a_verified_harm_that_is_not_must_fix_raises_nothing() {
 
 #[test]
 fn a_low_weak_assertion_is_routed_even_on_a_light_pass_and_raised_by_its_confirmed_promise() {
-    let f = &crate::dedup::prepare(&[gap(&json!({"harmLevel": "text"}))], &[])[0];
+    let f = &crate::dedup::prepare(&[gap(&json!({"harmLevel": "text"}))], &[], &|_| {
+        String::new()
+    })
+    .0[0];
     assert_eq!(f["severity"], "Low", "the floor did not raise it: {f}");
     for light in [true, false] {
         assert_eq!(route_in(f, light), Route::Batch, "light {light}");

@@ -1,0 +1,119 @@
+[
+  {
+    "name": "a 2.x child that said who answered and what it spent",
+    "child": {
+      "text": "looked\n```craft-answer\n{\"findings\":[]}\n```",
+      "identity": {
+        "actual_agent": "review-task",
+        "actual_models": ["meridian/claude-haiku-5-5"],
+        "identity_source": "opencode context request"
+      },
+      "spend": {
+        "tokens": {
+          "input": 4,
+          "output": 216,
+          "cache_read": 62648,
+          "cache_write": 70
+        },
+        "cost_usd": 0.00074363
+      }
+    },
+    "line": "{\"key\":1,\"text\":\"looked\\n```craft-answer\\n{\\\"findings\\\":[]}\\n```\",\"actual_agent\":\"review-task\",\"actual_models\":[\"meridian/claude-haiku-5-5\"],\"identity_source\":\"opencode context request\",\"tokens\":{\"input\":4,\"output\":216,\"cache_read\":62648,\"cache_write\":70},\"cost_usd\":0.00074363}",
+    "read": {
+      "answered": true,
+      "agent": "review-task",
+      "models": ["meridian/claude-haiku-5-5"],
+      "source": "opencode context request",
+      "tokens": {
+        "input": 4,
+        "output": 216,
+        "cache_read": 62648,
+        "cache_write": 70
+      },
+      "cost_usd": 0.00074363
+    }
+  },
+  {
+    "name": "a child that said neither, as on 1.x or from an older plugin",
+    "child": {
+      "text": "looked\n```craft-answer\n{\"findings\":[]}\n```"
+    },
+    "line": "{\"key\":1,\"text\":\"looked\\n```craft-answer\\n{\\\"findings\\\":[]}\\n```\"}",
+    "read": {
+      "answered": true,
+      "agent": null,
+      "models": [],
+      "source": null,
+      "tokens": null,
+      "cost_usd": null
+    }
+  },
+  {
+    "name": "a child whose tokens did not read but whose price did",
+    "child": {
+      "text": "looked\n```craft-answer\n{\"findings\":[]}\n```",
+      "spend": {
+        "tokens": null,
+        "cost_usd": 0
+      }
+    },
+    "line": "{\"key\":1,\"text\":\"looked\\n```craft-answer\\n{\\\"findings\\\":[]}\\n```\",\"cost_usd\":0}",
+    "read": {
+      "answered": true,
+      "agent": null,
+      "models": [],
+      "source": null,
+      "tokens": null,
+      "cost_usd": 0
+    }
+  },
+  {
+    "name": "a child that said who answered and no spend",
+    "child": {
+      "text": "looked\n```craft-answer\n{\"findings\":[]}\n```",
+      "identity": {
+        "actual_agent": "review-task",
+        "actual_models": ["meridian/claude-haiku-5-5"],
+        "identity_source": "opencode context request"
+      }
+    },
+    "line": "{\"key\":1,\"text\":\"looked\\n```craft-answer\\n{\\\"findings\\\":[]}\\n```\",\"actual_agent\":\"review-task\",\"actual_models\":[\"meridian/claude-haiku-5-5\"],\"identity_source\":\"opencode context request\"}",
+    "read": {
+      "answered": true,
+      "agent": "review-task",
+      "models": ["meridian/claude-haiku-5-5"],
+      "source": "opencode context request",
+      "tokens": null,
+      "cost_usd": null
+    }
+  },
+  {
+    "name": "a child that gave no answer and still spent",
+    "child": {
+      "text": "I could not finish.",
+      "spend": {
+        "tokens": {
+          "input": 4,
+          "output": 216,
+          "cache_read": 62648,
+          "cache_write": 70
+        },
+        "cost_usd": 0.5
+      }
+    },
+    "line": "{\"key\":1,\"text\":\"I could not finish.\",\"tokens\":{\"input\":4,\"output\":216,\"cache_read\":62648,\"cache_write\":70},\"cost_usd\":0.5}",
+    "read": {
+      "answered": false,
+      "agent": null,
+      "models": [],
+      "source": null,
+      "tokens": {
+        "input": 4,
+        "output": 216,
+        "cache_read": 62648,
+        "cache_write": 70
+      },
+      "cost_usd": 0.5
+    }
+  }
+]

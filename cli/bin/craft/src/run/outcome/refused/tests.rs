@@ -43,6 +43,7 @@ pub(super) fn denied_in(targets: &[&str], looked: bool, cwd: &Path) -> AgentErro
         cwd: cwd.to_path_buf(),
         stderr: "warn: slow".into(),
         stdout: "Out of turns.".into(),
+        spent: Box::default(),
     }
 }
 
@@ -60,8 +61,8 @@ pub(super) fn reply(denials: &[&str]) -> AgentReply {
     AgentReply {
         structured: Some(serde_json::json!({"findings": []})),
         text: None,
-        usage: craft_agent::Usage::default(),
-        cost_usd: 0.0,
+        usage: None,
+        cost_usd: None,
         denials: denials.iter().map(|&d| d.to_owned()).collect(),
         identity: None,
     }

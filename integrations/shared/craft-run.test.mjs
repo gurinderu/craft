@@ -176,6 +176,21 @@ test('a settled task is no longer running: a later cancel or stop leaves it be, 
   assert.equal(signals[0]?.aborted, false)
 })
 
+test("a reply with the host's identity and spend is written whole, its key first where the binary finds it", async () => {
+  /** @type {string[]} */
+  const replies = []
+  const said = { text: 'ok', actual_models: ['p/m'], identity_source: 'context', tokens: { input: 1, output: 2, cache_read: 3, cache_write: 4 }, cost_usd: 0.5 }
+  const d = delegation(
+    () => Promise.resolve(said),
+    line => replies.push(line),
+  )
+  d.heard({ ...TASK, key: 7 })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(replies.length, 1)
+  assert.match(replies[0] ?? '', /^\{"key":7,/)
+  assert.deepEqual(JSON.parse(replies[0] ?? ''), { key: 7, ...said })
+})
+
 test('a reply that comes after the binary is gone is lost with it, not thrown', async () => {
   const wrapper = fake(`echo '${JSON.stringify(TASK)}' >&2\nexit 0`)
   const got = await runCraft({

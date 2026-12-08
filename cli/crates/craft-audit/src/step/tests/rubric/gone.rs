@@ -125,3 +125,36 @@ fn a_pending_lens_this_craft_no_longer_holds_fails_and_the_run_goes_on() {
         "{record}"
     );
 }
+
+/// A task the moved installation can no longer render fails in the submit that moved it, and that
+/// submit writes its `settled` line: it left the pending set there, and no later one sees it leave
+/// (realm @nick/craft, node #892).
+#[test]
+fn a_pending_task_failed_by_the_move_settles_in_the_task_ledger_as_died() {
+    use craft_step::ledger::{self, Line, Outcome};
+
+    let s = scratch(&["tool.py"]);
+    let w = Fake::default();
+    let id = renamed(
+        &s,
+        &w,
+        |k| matches!(k, AuditKind::Dimension { .. }),
+        |k| {
+            *k = AuditKind::Dimension {
+                name: "retired".into(),
+            }
+        },
+    );
+    resumed_without(&s, &w, &id, "this craft ships no dimension `retired`");
+    let read = ledger::read(&s.run).unwrap();
+    let mine: Vec<_> = read
+        .lines
+        .iter()
+        .filter_map(|l| match l {
+            Line::Settled(x) if x.id == id => Some(x),
+            Line::Settled(_) | Line::Attempt(_) | Line::Verified(_) => None,
+        })
+        .collect();
+    assert_eq!(mine.len(), 1, "{:?}", read.lines);
+    assert_eq!(mine[0].outcome, Outcome::Died);
+}

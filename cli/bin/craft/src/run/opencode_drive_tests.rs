@@ -60,6 +60,27 @@ async fn an_own_task_runs_on_its_agent_bare_and_every_other_on_review_task_with_
             .any(|e| matches!(e, Event::TaskFinished { id, tokens: Some(7), .. } if id == "b")),
         "{events:?}"
     );
+    // Each process the round ran is in the run's task ledger with what the host said it spent
+    // (realm @nick/craft, node #892).
+    let ledger = craft_step::ledger::read(&bench.path("run")).unwrap();
+    let mut spent: Vec<(String, Option<u64>, String)> = ledger
+        .lines
+        .iter()
+        .filter_map(|l| match l {
+            craft_step::ledger::Line::Attempt(a) => {
+                Some((a.id.clone(), a.tokens.map(|t| t.total), a.backend.clone()))
+            }
+            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+        })
+        .collect();
+    spent.sort();
+    assert_eq!(
+        spent,
+        [
+            ("a".into(), Some(7), "opencode".into()),
+            ("b".into(), Some(7), "opencode".into())
+        ]
+    );
 }
 
 #[tokio::test]
