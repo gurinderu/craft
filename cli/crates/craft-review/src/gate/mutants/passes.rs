@@ -158,13 +158,11 @@ fn one<'a>(
     let code = match spawn::run(cmd, &program, (&logs.0, &logs.1), at.clock) {
         Ended::Exited(code) => match super::worker::exited(code, &dir) {
             Came::Exited { code } => code,
-            Came::NoMutants => {
-                return Err(broken(
-                    "cargo-mutants matched none of the mutants it had listed".into(),
-                ));
-            }
-            came
-            @ (Came::Missing | Came::TimedOut { .. } | Came::Stopped | Came::Broken { .. }) => {
+            came @ (Came::NoMutants
+            | Came::Missing
+            | Came::TimedOut { .. }
+            | Came::Stopped
+            | Came::Broken { .. }) => {
                 return Err(came);
             }
         },

@@ -266,7 +266,8 @@ pub(super) fn says_none(err: &str) -> bool {
 }
 
 /// The exit of a cargo-mutants run that wrote into `dir`, or cargo's own when no `mutants`
-/// subcommand is installed: it then exits with an error and writes no `mutants.out/`.
+/// subcommand is installed: it then exits with an error and writes no `mutants.out/`. A run given
+/// mutants the list named writes outcomes; one that wrote none is broken, whatever it said.
 pub(super) fn exited(code: Option<i32>, dir: &Path) -> Came {
     if dir.join("mutants.out").join("outcomes.json").is_file() {
         return Came::Exited { code };
@@ -274,9 +275,6 @@ pub(super) fn exited(code: Option<i32>, dir: &Path) -> Came {
     let err = std::fs::read_to_string(dir.join("cargo-mutants.err")).unwrap_or_default();
     if err.contains("no such command") {
         return Came::Missing;
-    }
-    if code == Some(0) && says_none(&err) {
-        return Came::NoMutants;
     }
     let last = super::super::check::last_line(&err);
     Came::Broken {

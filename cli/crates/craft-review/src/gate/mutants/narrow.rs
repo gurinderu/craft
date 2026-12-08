@@ -148,6 +148,17 @@ mod tests {
     }
 
     #[test]
+    fn a_library_listed_after_a_binary_is_still_named() {
+        let text = meta(&[target("tool", "bin"), target("p", "lib")].join(","));
+        assert_eq!(
+            tests_of(Ok(&text)),
+            Tests::Unit {
+                args: vec!["--bin=tool".into(), "--lib".into()]
+            }
+        );
+    }
+
+    #[test]
     fn a_binary_needing_features_left_off_is_not_named() {
         let text = meta(&format!(
             r#"{},{{"name":"x","kind":["bin"],"required-features":["f"]}}"#,

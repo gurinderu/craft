@@ -115,6 +115,34 @@ fn a_package_whose_unit_tests_ran_no_test_says_so_and_a_whole_suite_says_why() {
 }
 
 #[test]
+fn what_cut_a_run_short_is_said_beside_it() {
+    let plan = plan(vec![package("craft", unit(), &["src/a.rs"])], 4);
+    let read = Read {
+        tested: 1,
+        caught: 1,
+        complete: false,
+        files: BTreeSet::from(["src/a.rs".to_owned()]),
+        ..Read::default()
+    };
+    for (came, said) in [
+        (
+            Came::Broken {
+                message: "the copy may still hold one of its mutants".into(),
+            },
+            " (the copy may still hold one of its mutants)",
+        ),
+        (Came::Missing, " (cargo-mutants was no longer there)"),
+    ] {
+        let (line, short) = line(&plan, &read, &came);
+        assert!(
+            line.ends_with(&format!("the rest neither survived nor died{said}")),
+            "{line}"
+        );
+        assert!(short);
+    }
+}
+
+#[test]
 fn a_package_whose_baseline_failed_is_said_beside_the_ones_that_ran() {
     let plan = plan(vec![package("craft", unit(), &["src/a.rs"])], 4);
     let read = Read {
