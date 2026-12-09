@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use super::{Scratch, home_root, make, make_named, others_note, path, ready, remains_note, sweep};
 
 /// The identity of a process that ran and is gone, and its id.
-fn gone_maker() -> (u32, String) {
+pub(super) fn gone_maker() -> (u32, String) {
     let mut child = std::process::Command::new("sleep")
         .arg("30")
         .spawn()
@@ -22,29 +22,29 @@ fn gone_maker() -> (u32, String) {
 }
 
 /// This process's PID namespace, as a copy's name records it.
-fn own_ns() -> String {
+pub(super) fn own_ns() -> String {
     let link = std::fs::read_link("/proc/self/ns/pid").unwrap();
     let link = link.to_str().unwrap();
     let ino = link.strip_prefix("pid:[").and_then(|l| l.strip_suffix(']'));
     ino.unwrap().to_owned()
 }
 
-fn copy(root: &Path, pid: u32, who: &str, ns: &str) -> PathBuf {
+pub(super) fn copy(root: &Path, pid: u32, who: &str, ns: &str) -> PathBuf {
     root.join(format!("craft-mutants-{pid}-{who}-{ns}-0"))
 }
 
-fn read(p: &Path) -> Option<String> {
+pub(super) fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
 /// A temporary directory only its user may write, whatever the umask.
-fn private_dir() -> tempfile::TempDir {
+pub(super) fn private_dir() -> tempfile::TempDir {
     let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     dir
 }
 
-fn mode(p: &Path) -> u32 {
+pub(super) fn mode(p: &Path) -> u32 {
     std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777
 }
 
@@ -129,18 +129,48 @@ fn the_copy_is_removed_even_when_the_worker_panics() {
     assert!(!to.exists());
 }
 
+/// Set in the child [`the_copy_s_directory_is_private_to_its_user_whatever_the_umask`] runs itself
+/// in.
+const UMASK_CHILD: &str = "CRAFT_TEST_UMASK_CHILD";
+
+/// Under umask 0 in a child process of its own: the umask is the process's, and a directory any
+/// other test makes meanwhile — a temporary directory takes `0777` less the umask — would be left
+/// open to every account, which the way's check then refuses (the shared-temp-directory test of
+/// [`super::way`] among them).
 #[test]
 fn the_copy_s_directory_is_private_to_its_user_whatever_the_umask() {
+    if std::env::var_os(UMASK_CHILD).is_some() {
+        private_under_umask_zero();
+        return;
+    }
+    let name = format!(
+        "{}::the_copy_s_directory_is_private_to_its_user_whatever_the_umask",
+        module_path!().split_once("::").map_or("", |(_, rest)| rest)
+    );
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name, "--test-threads=1"])
+        .env(UMASK_CHILD, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(said.contains("1 passed"), "the child ran it: {said}");
+}
+
+fn private_under_umask_zero() {
     use nix::sys::stat::{Mode, umask};
     let home = private_dir();
     let root = home_root(home.path());
     assert_eq!(root, home.path().join(".craft/scratch/mutants"));
-    let was = umask(Mode::empty());
+    umask(Mode::empty());
     let made = ready(&root)
         .map_err(std::io::Error::other)
-        .and_then(|()| make(&root, |_| Ok(())));
-    umask(was);
-    let made = made.unwrap();
+        .and_then(|()| make(&root, |_| Ok(())))
+        .unwrap();
     assert_eq!(
         mode(&made.0),
         0o700,
@@ -330,37 +360,6 @@ fn the_copies_left_are_named_five_at_most() {
     assert!(
         note.ends_with("/r/c4"),
         "five are all named, none more: {note}"
-    );
-}
-
-#[test]
-fn a_copy_whose_maker_is_gone_that_cannot_be_removed_is_named_with_why() {
-    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
-    let r = root.path();
-    let (pid, who) = gone_maker();
-    let dead = copy(r, pid, &who, &own_ns());
-    let locked = dead.join("locked");
-    std::fs::create_dir_all(&locked).unwrap();
-    std::fs::write(locked.join("f"), "x").unwrap();
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let swept = sweep(r);
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
-    if !dead.exists() {
-        #[expect(
-            clippy::print_stdout,
-            reason = "a skipped case says so in the test's output"
-        )]
-        {
-            println!("skipped: this user removes what no one may write");
-        }
-        return;
-    }
-    assert_eq!(swept.failed.len(), 1, "{swept:?}");
-    assert_eq!(swept.failed[0].0, dead);
-    let notes = swept.notes(r).join("\n");
-    assert!(
-        notes.contains(&dead.display().to_string()) && notes.contains("could not be removed"),
-        "{notes}"
     );
 }
 

@@ -25,11 +25,16 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 /// mutant of `big`, the function the change touched, survived.
 fn run_at_rounds_end(top: &std::path::Path, run: &std::path::Path) -> RunState {
     let dir = run.join("mutants");
-    std::fs::create_dir_all(dir.join("mutants.out")).unwrap();
+    std::fs::create_dir_all(dir.join("runs/1/mutants.out")).unwrap();
     std::fs::write(dir.join("result.json"), r#"{"ran":"exited","code":2}"#).unwrap();
     std::fs::write(
-        dir.join("mutants.out/outcomes.json"),
-        r#"{"outcomes":[{"scenario":"Baseline","summary":"Success"},{"scenario":{"Mutant":{"name":"src/lib.rs:1:30: replace >= with < in big","file":"src/lib.rs","function":{"function_name":"big","span":{"start":{"line":1,"column":1},"end":{"line":1,"column":40}}},"span":{"start":{"line":1,"column":30},"end":{"line":1,"column":32}},"genre":"BinaryOperator"}},"summary":"MissedMutant"}],"total_mutants":1,"end_time":"t"}"#,
+        dir.join("plan.json"),
+        r#"{"found":1,"packages":[{"name":"p","tests":{"tests":"unit","args":["--lib"]},"files":["src/lib.rs"],"found":1}],"runs":[{"package":"p","dir":"1","chosen":1}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("runs/1/mutants.out/outcomes.json"),
+        r#"{"outcomes":[{"scenario":"Baseline","summary":"Success"},{"scenario":{"Mutant":{"name":"src/lib.rs:1:30: replace >= with < in big","package":"p","file":"src/lib.rs","function":{"function_name":"big","span":{"start":{"line":1,"column":1},"end":{"line":1,"column":40}}},"span":{"start":{"line":1,"column":30},"end":{"line":1,"column":32}},"genre":"BinaryOperator"}},"summary":"MissedMutant"}],"total_mutants":1,"end_time":"t"}"#,
     )
     .unwrap();
     serde_json::from_value(json!({

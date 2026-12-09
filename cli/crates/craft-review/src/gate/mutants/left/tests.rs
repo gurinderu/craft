@@ -160,8 +160,8 @@ fn the_copies_a_sweep_left_are_named_by_the_join() {
     assert!(other.exists(), "left as it stands");
 }
 
-/// A cargo-mutants that leaves a directory in its copy no one may write, so the copy cannot be
-/// removed, and finds no survivor.
+/// A stand-in cargo-mutants that leaves a directory no one may write in the copy, as a test of
+/// the reviewed code may.
 fn locking(bin: &Path) -> String {
     let path = bin.join("cargo");
     exe::write_executable(
@@ -172,39 +172,37 @@ fn locking(bin: &Path) -> String {
     path.display().to_string()
 }
 
+/// A worker whose copy holds what it may not remove — here the walk that would open it is off, as
+/// for a directory not its user's — leaves it, and the join names it with the removal's error.
 #[test]
 fn a_copy_its_worker_could_not_remove_is_named_with_why() {
+    if nix::unistd::geteuid().is_root() {
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"skipped: root removes what no one may write\n",
+        ));
+        return;
+    }
     let (top, dir, bin) = (
         repo(),
         crate::gate::tests::private_tmp::tempdir().unwrap(),
         crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
+    super::super::scratch::remove::WALK_OFF.with(|f| f.set(true));
     let (_, _, line) = run(top.path(), dir.path(), &locking(bin.path()));
+    super::super::scratch::remove::WALK_OFF.with(|f| f.set(false));
     let stuck: Vec<PathBuf> = std::fs::read_dir(dir.path().join("scratch"))
         .unwrap()
         .flatten()
         .map(|e| e.path())
         .collect();
     for s in &stuck {
-        let locked = s.join("tree/ws/locked");
-        drop(std::fs::set_permissions(
-            &locked,
-            std::fs::Permissions::from_mode(0o700),
-        ));
+        super::super::scratch::remove::open(s);
     }
-    if stuck.is_empty() {
-        #[expect(
-            clippy::print_stdout,
-            reason = "a skipped case says so in the test's output"
-        )]
-        {
-            println!("skipped: this user removes what no one may write");
-        }
-        return;
-    }
+    assert_eq!(stuck.len(), 1, "{stuck:?}");
     assert!(
         line.contains("still there")
-            && line.contains("could not be removed")
+            && line.contains("could not be removed (Permission denied")
             && line.contains(&stuck[0].display().to_string()),
         "{line}"
     );

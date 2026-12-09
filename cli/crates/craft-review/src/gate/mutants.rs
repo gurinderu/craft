@@ -14,12 +14,20 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 mod baseline;
+mod command;
 mod findings;
 mod join;
 mod launch;
 mod left;
+mod listed;
+mod narrow;
 mod outcomes;
+mod passes;
+mod plan;
+mod said;
+mod sample;
 mod scratch;
+mod spawn;
 mod tree;
 mod worker;
 
