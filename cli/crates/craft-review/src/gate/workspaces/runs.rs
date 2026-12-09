@@ -91,11 +91,10 @@ fn over_all(runs: &mut Vec<Package>, root: &str, of: &[Member]) {
     }
 }
 
-/// Puts `member` in the run over the workspace at `root`, opening it; one over the whole
-/// workspace already lints it.
+/// Puts `member` in the run naming the members of the workspace at `root`, opening it. A
+/// workspace linted whole takes no named run: [`runs`] asks `whole` of its root alone.
 fn named(runs: &mut Vec<Package>, root: &str, member: &Member) {
     match run_of(runs, root) {
-        Some(r) if r.workspace => {}
         Some(r) => {
             r.names.push(member.name.clone());
             r.selects.push(member.manifest.clone());
