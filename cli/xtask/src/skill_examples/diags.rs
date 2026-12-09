@@ -19,6 +19,9 @@ pub struct Diag {
 /// What the compiler said: each target's errors, the targets it checked clean, and what kept it from the targets.
 #[derive(Debug, Default)]
 pub struct Checked {
+    /// The crates the example crate links — its dependencies, `std`, `core`, `alloc`: a name missing inside one of
+    /// them is no fragment's gap but the example's error.
+    pub roots: BTreeSet<String>,
     pub errors: BTreeMap<String, Vec<Diag>>,
     pub clean: BTreeSet<String>,
     pub broken: Vec<String>,

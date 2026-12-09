@@ -33,9 +33,13 @@ let w = v?;
 let r: Result<u8, String> = Ok(1);
 let x = r?;
 ```
+
+```rust
+use std::collections::NoSuchMap;
+```
 ";
 
-const SUSPECT: &str = r#"{"suspects": [{"file": "skills/a.md", "code": "E0308", "line": "let n: u8 = \"s\";", "reason": "a test's"}]}"#;
+const SUSPECT: &str = r#"{"suspects": [{"file": "skills/a.md", "code": "E0308", "line": "let n: u8 = \"s\";", "reason": "a test's"}, {"file": "skills/a.md", "code": "E0432", "line": "use std::collections::NoSuchMap;", "reason": "a name std does not have"}]}"#;
 
 #[test]
 fn statements_type_check_in_the_wrapper_and_its_own_question_marks_are_the_extractions() {
@@ -60,8 +64,13 @@ fn statements_type_check_in_the_wrapper_and_its_own_question_marks_are_the_extra
     assert_eq!(got.code, PASSED, "{}{}", got.out, got.err);
     assert!(got.out.contains("passed    1\n"), "{}", got.out);
     assert!(
+        got.out.contains("skills/a.md:22: E0432 unresolved import"),
+        "{}",
         got.out
-            .contains("      2  extraction artifact\n      1  SUSPECT\n"),
+    );
+    assert!(
+        got.out
+            .contains("      2  extraction artifact\n      2  SUSPECT\n"),
         "{}",
         got.out
     );

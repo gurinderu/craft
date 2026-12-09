@@ -63,6 +63,24 @@ pub fn lay(root: &Path, dir: &Path, targets: &[Target]) -> io::Result<()> {
         .try_for_each(|t| put(&tests.join(format!("{}.rs", t.name)), &t.text))
 }
 
+/// The crates a manifest's `[dependencies]` names, as code spells them (`tokio-util` is `tokio_util`), with the
+/// standard library's.
+pub fn roots(manifest: &str) -> BTreeSet<String> {
+    let mut out: BTreeSet<String> = ["std", "core", "alloc"].map(str::to_owned).into();
+    let mut in_deps = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_deps = line == "[dependencies]";
+        } else if let Some((key, _)) = line
+            .split_once('=')
+            .filter(|_| in_deps && !line.starts_with('#'))
+        {
+            out.insert(key.trim().replace('-', "_"));
+        }
+    }
+    out
+}
+
 /// The scratch directory, in the checkout's own cli/target whatever target directory cargo was given: the checkout
 /// it checks is the one it writes beside.
 pub fn scratch(root: &Path) -> PathBuf {
@@ -95,5 +113,7 @@ pub fn check(root: &Path, dir: &Path, targets: &[Target]) -> io::Result<(Checked
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .output()?;
     let failed = (!ran.status.success()).then(|| String::from_utf8_lossy(&ran.stderr).into_owned());
-    Ok((read(&String::from_utf8_lossy(&ran.stdout)), failed))
+    let mut checked = read(&String::from_utf8_lossy(&ran.stdout));
+    checked.roots = roots(&fs::read_to_string(dir.join("Cargo.toml"))?);
+    Ok((checked, failed))
 }

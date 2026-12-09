@@ -3,7 +3,7 @@
 //! line of the target keeps the block line it came from, so a diagnostic is told at its Markdown line.
 
 use super::elide::elide;
-use super::roles::{Role, parse, roles};
+use super::roles::{Role, nested, parse, roles};
 
 /// The wrapper the statements go in; its lines map to no block line.
 pub const WRAP_OPEN: &str = "async fn craft_skill_example() -> ::anyhow::Result<()> {";
@@ -22,6 +22,8 @@ pub struct Shaped {
     /// The wrapper holds statements only, the items hoisted above it; not so when the block could not be read into
     /// items and statements and went in whole.
     pub hoisted: bool,
+    /// The block lines (0-based) inside a closure, an async block or a nested function.
+    pub nested: Vec<usize>,
 }
 
 fn push(text: &mut String, map: &mut Vec<Option<usize>>, line: &str, from: Option<usize>) {
@@ -34,7 +36,9 @@ fn push(text: &mut String, map: &mut Vec<Option<usize>>, line: &str, from: Optio
 pub fn shape(at: &str, lines: &[String]) -> Shaped {
     let (lines, elided_impls) = elide(lines);
     let src = lines.join("\n");
-    let roles = parse(&src).and_then(|t| roles(&t, &src, lines.len()));
+    let tree = parse(&src);
+    let roles = tree.as_ref().and_then(|t| roles(t, &src, lines.len()));
+    let nested = tree.as_ref().map(nested).unwrap_or_default();
     let (mut text, mut map) = (String::new(), Vec::new());
     push(&mut text, &mut map, &format!("// {at}"), None);
     let pass = |text: &mut String, map: &mut Vec<Option<usize>>, keep: &dyn Fn(usize) -> bool| {
@@ -75,5 +79,6 @@ pub fn shape(at: &str, lines: &[String]) -> Shaped {
         elided_impls,
         wrap,
         hoisted,
+        nested,
     }
 }

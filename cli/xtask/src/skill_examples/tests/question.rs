@@ -1,5 +1,7 @@
 //! When a `?` error is the wrapper's, and when it stays the example's.
 
+use std::collections::BTreeSet;
+
 use super::super::classify::{Kind, kind};
 use super::classify::{d, k};
 
@@ -45,10 +47,16 @@ fn question_mark_in_a_block_wrapped_whole_is_the_examples() {
     let shaped = shape("x", &body);
     assert!(!shaped.hoisted && shaped.wrap == Some(1));
     let q = "the `?` operator can only be used on `Result`s, not `Option`s, in an async function that returns `Result`";
-    assert_eq!(kind(&d(Some("E0277"), q, 2), &shaped), Kind::Suspect);
+    assert_eq!(
+        kind(&d(Some("E0277"), q, 2), &shaped, &BTreeSet::new()),
+        Kind::Suspect
+    );
     let hoisted = shape("x", &super::lines("let v: Option<u8> = None;\nlet w = v?;"));
     assert!(hoisted.hoisted);
-    assert_eq!(kind(&d(Some("E0277"), q, 5), &hoisted), Kind::Artifact);
+    assert_eq!(
+        kind(&d(Some("E0277"), q, 5), &hoisted, &BTreeSet::new()),
+        Kind::Artifact
+    );
 }
 
 /// rustc 1.99's words for a closure's or an async block's own conversion, read off its output.
@@ -69,5 +77,37 @@ fn a_conversion_to_a_closures_own_error_type_is_the_examples() {
             3
         ),
         Kind::Suspect
+    );
+}
+
+/// A closure of the block's own, returning `anyhow::Result` itself, says what the wrapper would: it stays the
+/// example's because its lines are the closure's.
+#[test]
+fn a_conversion_inside_the_blocks_own_closure_is_the_examples() {
+    use super::super::shape::shape;
+    let body = super::lines(
+        "let c = || -> anyhow::Result<u8> {\n    let r: Result<u8, String> = Ok(1);\n    Ok(r?)\n};\nlet s: Result<u8, String> = Ok(2);\nlet t = s?;",
+    );
+    let shaped = shape("x", &body);
+    assert!(
+        shaped.hoisted && shaped.nested == [0, 1, 2, 3],
+        "{:?}",
+        shaped.nested
+    );
+    let q = "`?` couldn't convert the error: `String: std::error::Error` is not satisfied";
+    let at = |block_line: usize| {
+        shaped
+            .map
+            .iter()
+            .rposition(|m| *m == Some(block_line))
+            .unwrap()
+    };
+    assert_eq!(
+        kind(&d(Some("E0277"), q, at(2)), &shaped, &BTreeSet::new()),
+        Kind::Suspect
+    );
+    assert_eq!(
+        kind(&d(Some("E0277"), q, at(5)), &shaped, &BTreeSet::new()),
+        Kind::Artifact
     );
 }

@@ -14,6 +14,7 @@ mod extract;
 mod judge;
 mod lay;
 mod question;
+mod roots;
 mod run;
 mod shape;
 mod skip;

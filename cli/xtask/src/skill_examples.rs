@@ -16,6 +16,7 @@ mod elide;
 mod extract;
 mod judge;
 mod left_out;
+mod missing;
 mod report;
 mod roles;
 mod shape;

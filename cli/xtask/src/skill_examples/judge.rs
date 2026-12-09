@@ -76,7 +76,10 @@ fn judge_one(sent: &Sent, checked: &Checked, out: &mut Judged) {
         .get(&sent.name)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let errors: Vec<(Kind, &Diag)> = diags.iter().map(|d| (kind(d, &sent.shaped), d)).collect();
+    let errors: Vec<(Kind, &Diag)> = diags
+        .iter()
+        .map(|d| (kind(d, &sent.shaped, &checked.roots), d))
+        .collect();
     let kinds: Vec<Kind> = errors.iter().map(|(k, _)| *k).collect();
     let reached = !diags.is_empty() || checked.clean.contains(&sent.name);
     if !reached {

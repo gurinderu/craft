@@ -6,7 +6,10 @@
 //! - *type-annotation only*: only "type annotations needed", which a fragment's missing context leaves open;
 //! - *SUSPECT*: anything else — the example as written does not compile.
 
+use std::collections::BTreeSet;
+
 use super::diags::Diag;
+use super::missing::missing_from_a_root;
 use super::shape::Shaped;
 
 /// One error's kind.
@@ -86,15 +89,31 @@ fn name_cascade(code: &str, d: &Diag) -> bool {
     code == "E0599" && (d.trait_scope || d.message.ends_with("for type `!` in the current scope"))
 }
 
-/// The kind of the error `d` in the target `shaped`.
-pub fn kind(d: &Diag, shaped: &Shaped) -> Kind {
+/// The kind of the error `d` in the target `shaped`, `roots` the crates the example crate links.
+pub fn kind(d: &Diag, shaped: &Shaped, roots: &BTreeSet<String>) -> Kind {
+    let line = d
+        .line
+        .and_then(|l| shaped.text.lines().nth(l))
+        .unwrap_or_default();
+    let k = kind_of(d, shaped);
+    if k == Kind::Name && missing_from_a_root(d, line, roots) {
+        Kind::Suspect
+    } else {
+        k
+    }
+}
+
+fn kind_of(d: &Diag, shaped: &Shaped) -> Kind {
     let block_line = d.line.and_then(|l| shaped.map.get(l).copied().flatten());
     let synthetic = block_line.is_none();
     let Some(code) = d.code.as_deref() else {
         return uncoded(d);
     };
-    // In the wrapper, and holding statements only: a block that went in whole may hold its own nested function.
-    let wrapped = shaped.hoisted && shaped.wrap.is_some_and(|w| d.line.is_some_and(|l| l > w));
+    // In the wrapper, holding statements only (a block that went in whole may hold its own nested function), and not
+    // in a closure, an async block or a function of the block's own.
+    let wrapped = shaped.hoisted
+        && shaped.wrap.is_some_and(|w| d.line.is_some_and(|l| l > w))
+        && block_line.is_some_and(|l| !shaped.nested.contains(&l));
     // A lint at error level (deny by default, as `overflowing_literals`, or denied by the example) fails the build as
     // an error code does: it is judged like one, and no lint is a name, an annotation or the extraction's.
     if !super::skip::is_code(code) {
