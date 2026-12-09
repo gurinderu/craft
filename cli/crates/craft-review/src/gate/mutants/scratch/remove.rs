@@ -18,6 +18,8 @@ thread_local! {
     /// Told each directory's path once it is judged one and before its mode is changed: a test's
     /// stand-in for a process still running in the copy.
     pub(in super::super) static BETWEEN: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// Told each directory's path once its mode is changed and before it is opened.
+    pub(in super::super) static OPENING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Removes the copy at `copy`; `Err` why it could not be.
@@ -68,7 +70,12 @@ fn opened<Fd: std::os::fd::AsFd + Copy>(at: Fd, name: &Path, path: &Path) -> Opt
     // One it may not change — not its user's, or a link by now — is neither entered nor changed
     // further: the removal names what stays.
     fchmodat(at, name, mode, FchmodatFlags::NoFollowSymlink).ok()?;
-    let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    #[cfg(test)]
+    if let Some(f) = OPENING.with(std::cell::Cell::get) {
+        f(path);
+    }
+    // Read-only, its flag 0.
+    let flags = OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
     nix::dir::Dir::openat(at, name, flags, Mode::empty()).ok()
 }
 

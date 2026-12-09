@@ -564,3 +564,26 @@ fn opening_a_link_changes_nothing_it_points_at() {
     std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(kept, 0o500);
 }
+
+/// As [`swap_sub`], `away` holding a directory `inner` no one may write.
+#[test]
+fn a_directory_swapped_for_a_link_once_its_mode_is_changed_is_not_entered() {
+    if as_root() {
+        return;
+    }
+    let root = private_dir();
+    let away = root.path().join("away");
+    std::fs::create_dir_all(away.join("inner")).unwrap();
+    std::fs::set_permissions(away.join("inner"), std::fs::Permissions::from_mode(0o500)).unwrap();
+    let at = root.path().join("copy");
+    std::fs::create_dir_all(at.join("sub")).unwrap();
+    super::remove::OPENING.with(|b| b.set(Some(swap_sub)));
+    super::remove::open(&at);
+    super::remove::OPENING.with(|b| b.set(None));
+    let kept = mode(&away.join("inner"));
+    std::fs::set_permissions(away.join("inner"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        kept, 0o500,
+        "a directory below the link's target was made writable"
+    );
+}
