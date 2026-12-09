@@ -315,3 +315,40 @@ fn a_package_whose_baseline_failed_is_said_beside_the_ones_that_ran() {
     );
     assert!(short, "a package left untested is a shortfall");
 }
+
+/// The one package's baseline failed and nothing was tested: the run did not run, said so first.
+#[test]
+fn nothing_tested_as_the_one_package_failed_its_baseline_says_the_mutants_did_not_run() {
+    let plan = plan(vec![package("craft", unit(), &["src/a.rs"])], 1);
+    let read = Read {
+        complete: true,
+        failed: vec![("craft".into(), "error[E0425]: x".into(), "/r/log".into())],
+        ..Read::default()
+    };
+    let (line, short) = line(&plan, &read, &Came::Exited { code: Some(4) });
+    assert_eq!(
+        line,
+        "mutants of the change did not run: the unmutated tree did not build or pass the tests each package's mutants run — `craft` (error[E0425]: x; its log: /r/log) —, so no mutant's outcome means anything — they run in a copy of the checkout's tracked and unignored files (realm @nick/craft, node #653)"
+    );
+    assert!(short);
+}
+
+/// One run per package that chose fewer than it found and went through: the worker sampled, and
+/// with no cost measured, none more fit the budget.
+#[test]
+fn a_run_through_that_chose_fewer_than_it_found_is_a_sample_none_more_fit() {
+    let plan = plan(vec![package("craft", unit(), &["src/a.rs", "src/b.rs"])], 2);
+    let read = Read {
+        tested: 2,
+        caught: 2,
+        complete: true,
+        files: BTreeSet::from(["src/a.rs".to_owned(), "src/b.rs".to_owned()]),
+        ..Read::default()
+    };
+    let (line, short) = line(&plan, &read, &Came::Exited { code: Some(0) });
+    assert!(
+        line.ends_with("; 2 of 4 tested — a sample, as they do not all fit the budget, chosen so each changed file is represented: one mutant of each file first, then the rest in turn across its package's files, none more fit"),
+        "{line}"
+    );
+    assert!(!short);
+}

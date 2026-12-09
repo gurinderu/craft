@@ -76,8 +76,9 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
             Over::Whole { project } => whole_rust::grouped(cx, acc, manifests, (project, shell)),
         };
     }
-    // A whole scope lints every package it took: none is left out by a cap.
-    let cut = if cx.over == Over::Change {
+    // A whole scope lints every package it took: none is left out by a cap. Nor is any where no
+    // run can start: a dev shell that does not enter leaves every package unbuilt, said below.
+    let cut = if cx.over == Over::Change && shell != Shell::Broken {
         capped(acc, &mut manifests)
     } else {
         Vec::new()

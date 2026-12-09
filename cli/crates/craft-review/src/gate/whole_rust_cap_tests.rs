@@ -59,8 +59,9 @@ fn a_reviews_change_cargo_lists_no_members_of_lints_at_most_six_packages_and_nam
     assert!(!gate.whole);
 }
 
-/// Seven runs, the first over two members of the workspace and six lone crates it excludes: the
-/// cap counts packages, not runs, so the one cut run leaves one package unlinted of eight.
+/// Seven runs, the first over two members of the workspace and six lone crates it excludes: the cap
+/// keeps six runs, and its note counts the packages they hold, not the runs, so the one cut run
+/// leaves one package unlinted of eight.
 #[test]
 fn a_reviews_change_past_six_runs_counts_the_packages_of_a_run_over_several() {
     let (repo, tools, run_dir) = (
@@ -153,6 +154,42 @@ fn a_reviews_change_of_exactly_six_packages_lints_them_all_and_names_none_left_o
         !t.notes
             .iter()
             .any(|n| n.contains("clippy ran on the first")),
+        "{t:?}"
+    );
+}
+
+/// A dev shell that does not enter runs no clippy at all: past the cap or not, no package is named
+/// as cut by it — every one is unbuilt, said as such.
+#[test]
+fn a_dev_shell_that_does_not_enter_names_no_package_past_the_cap() {
+    let (repo, tools, run_dir) = (
+        workspace(&[]),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    std::fs::write(repo.path().join("flake.nix"), "{ }\n").unwrap();
+    cargo(tools.path());
+    super::tests::tool(
+        tools.path(),
+        "nix",
+        r#"case "$*" in *" eval "*) echo true ;; *) echo 'error: builder failed' >&2; exit 1 ;; esac"#,
+    );
+    let tracks = [Track::new("rust", files().split_off(1))];
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let (gate, _) = run(repo.path(), "HEAD~1", &tracks, &at, run_dir.path());
+    let t = &gate.tracks[0];
+    assert_eq!(t.status, Status::Unknown, "{t:?}");
+    assert!(
+        t.notes.iter().any(|n| n.contains("clippy did not run")),
+        "the shell is what kept clippy off: {t:?}"
+    );
+    assert!(
+        !t.unanswered.iter().any(|u| u.contains("past the 6 runs"))
+            && !t.provenance.contains("not linted")
+            && !t
+                .notes
+                .iter()
+                .any(|n| n.contains("clippy ran on the first")),
         "{t:?}"
     );
 }

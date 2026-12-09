@@ -492,4 +492,12 @@ fn the_private_groups_pass_is_linux_only() {
     if cfg!(target_os = "linux") && answers && lists_every_account(&nss) {
         assert!(super::group_facts_on(true, gid).is_some());
     }
+    // The lookup the way's check is handed asks as this host is: Linux's answers, none elsewhere.
+    assert_eq!(
+        super::group_facts(gid).is_some(),
+        super::group_facts_on(cfg!(target_os = "linux"), gid).is_some()
+    );
+    if !cfg!(target_os = "linux") {
+        assert!(super::group_facts(gid).is_none());
+    }
 }
