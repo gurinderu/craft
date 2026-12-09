@@ -583,7 +583,9 @@ workspace member the release never builds: it builds `-p craft`); `cargo xtask g
 when a check `package.json`, `integrations/shared/check-*.mjs`, CI's `test` job, AGENTS.md "Commands" or the justfile
 names is neither a step nor excluded with its reason. Each step is `npm run --silent <package.json script>` or
 `cd cli && cargo xtask <check>`, nothing else. The repository's own checks of the JavaScript boundary and scope, workflow size,
-eval corpus, mutation floor, skills, delivery parity and workflow scripts are xtask's (`cli/xtask/src/checks.rs`); the
+eval corpus, mutation floor, skills, the skills' rust examples, delivery parity and workflow scripts are xtask's
+(`cli/xtask/src/checks.rs`; the examples compile in a crate of fixed, locked dependencies, `cli/xtask/skill-examples/`,
+beside its reviewed baseline of SUSPECT failures); the
 checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jscpd (`check-dup`), tsc and ESLint
 (`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`; gate-steps
 refuses any other (`cli/xtask/src/wrappers.rs`). xtask also carries the project's own release and maintenance tools,

@@ -29,6 +29,7 @@ mod mutation_floor;
 mod repo_justfile;
 #[cfg(test)]
 mod scratch;
+mod skill_examples;
 mod skills;
 mod sources;
 mod tools;

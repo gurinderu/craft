@@ -70,6 +70,12 @@ check-workflow-size:
 check-skills:
     cd cli && cargo xtask check-skills
 
+# The skills' rust blocks compile (cli/xtask/src/skill_examples.rs); its first run builds the example crate's
+# dependencies, about half a minute.
+[group('gate')]
+check-skill-examples:
+    cd cli && cargo xtask check-skill-examples
+
 [group('gate')]
 check-js-boundary:
     cd cli && cargo xtask check-js-boundary
