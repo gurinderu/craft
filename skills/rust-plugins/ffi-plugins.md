@@ -17,8 +17,9 @@ and OSes, so you constrain the plugin interface to it.
 2. **FFI-safe types only**: primitives, `*const T`/`*mut T`, `Option<NonNull<T>>`, `repr(C)`
    enums/structs of those. **No** `String`, `Vec`, `HashMap`, trait objects across the boundary —
    pass `*const u8 + len`, C strings, or your own `repr(C)` structs.
-3. **No panics across the boundary.** Unwinding through `extern "C"` is UB. Wrap each entrypoint
-   in `catch_unwind` and return an error enum, or build the plugin with `panic = "abort"`.
+3. **No panics across the boundary.** A panic reaching an `extern "C"` entrypoint aborts the
+   whole host process (Rust 1.81 and later; UB with an older toolchain). Wrap each entrypoint in
+   `catch_unwind` and return an error enum so one plugin's bug does not take the host down.
 4. **Allocator discipline.** Memory allocated on one side is freed on the same side. Prefer
    host-owned buffers; never build a `Vec`/`CString` from a foreign pointer and drop it (double
    free). Document ownership: `*const` = read-only/host-owned, `*mut` = transferable.

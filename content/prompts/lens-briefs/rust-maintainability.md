@@ -1,1 +1,1 @@
-Rust's forms of needless optionality and untyped values: an `Option` that always holds; an `as` cast where `From`/`TryFrom` belongs; `Box<dyn Any>`/downcasting where a typed model fits.
+Rust's forms of needless optionality and untyped values: an `Option` that always holds; a lossless `as` (a widening) where `From` belongs — a narrowing `as` that can truncate, wrap or flip the sign of a value the code reaches is a correctness finding, reported with the harm the cut value does where it is used, not a maintainability remark; `Box<dyn Any>`/downcasting where a typed model fits.

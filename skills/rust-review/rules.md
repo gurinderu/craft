@@ -21,20 +21,20 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **SAF-004** | CRITICAL | User-controlled path used without canonicalize + prefix check (traversal) | `rust-security` |
 | **SAF-005** | CRITICAL | Hardcoded secret / key / token / password in source | `rust-security` |
 | **SAF-006** | CRITICAL | Deserializing untrusted input without size/depth limits | `rust-security` |
-| **SAF-007** | HIGH | Untrusted-input arithmetic whose outcome **diverges between build profiles** — a dev/test `overflow-checks` panic that wraps silently in release. Grade against the shipping profile and report what release does *instead* | `rust-errors`, `rust-security` |
+| **SAF-007** | HIGH⁷ | Integer arithmetic whose outcome **diverges between build profiles** — a dev/test `overflow-checks` panic that wraps silently in release — on any input: untrusted input, or the program's own values (sizes and counts of its files, lengths, durations, counters, offsets). Grade against the shipping profile, report what release does *instead*, and rate it by the harm the wrapped value does where it is used | `rust-errors`, `rust-security` |
 | **SAF-008** | CRITICAL | `debug_assert!` as the only guard on an `unsafe` precondition or other load-bearing invariant — it compiles out in release, so the shipped binary runs unguarded | `rust-unsafe`, `rust-performance` |
 | **SAF-009** | HIGH | Algorithmic-complexity blow-up reachable from untrusted input — superlinear work, unbounded recursion, or a rebuild whose cost is decoupled from output size. Severity must be **measured**, not inherited from a similar bug (see `SKILL.md` → Severity magnitude) | `rust-performance`, `rust-security` |
 | **ERR-001** | CRITICAL | Recoverable failure handled with `panic!`/`unwrap` instead of `Result` | `rust-errors` |
 | **ERR-002** | CRITICAL | `let _ = result;` silently dropping a `#[must_use]` / error value | `rust-errors` |
 | **ERR-003** | MEDIUM | Library returns `Box<dyn Error>` / `anyhow::Error` instead of a typed error | `rust-errors` |
-| **OWN-001** | HIGH | `.clone()` added to silence the borrow checker without understanding why | `rust-ownership` |
-| **OWN-002** | HIGH | Takes `String` where `&str`/`impl AsRef<str>` suffices; `Vec<T>` where `&[T]` suffices | `rust-ownership` |
-| **OWN-003** | HIGH | Explicit lifetimes where elision applies | `rust-ownership` |
+| **OWN-001** | LOW⁶ | `.clone()` added to silence the borrow checker without understanding why | `rust-ownership` |
+| **OWN-002** | LOW⁶ | Takes `String` where `&str`/`impl AsRef<str>` suffices; `Vec<T>` where `&[T]` suffices | `rust-ownership` |
+| **OWN-003** | LOW⁶ | Explicit lifetimes where elision applies | `rust-ownership` |
 | **CON-001** | HIGH | Blocking call (`thread::sleep`, blocking I/O, `std::fs`) inside an `async` fn | `rust-concurrency` |
-| **CON-002** | HIGH | Unbounded channel without justification (prefer bounded back-pressure) | `rust-concurrency` |
+| **CON-002** | LOW⁶ | Unbounded channel without justification (prefer bounded back-pressure) | `rust-concurrency` |
 | **CON-003** | HIGH | Lock held across an `.await` | `rust-concurrency` |
 | **CON-004** | HIGH | Inconsistent lock acquisition order (deadlock risk) | `rust-concurrency` |
-| **CON-005** | HIGH | Missing `Send`/`Sync` where the type crosses threads | `rust-concurrency` |
+| **CON-005** | HIGH | Thread-safety claimed, not proven: a manual `unsafe impl Send`/`Sync` with no `// SAFETY:` showing the shared state is synchronized, or one a field contradicts (a raw pointer, `Rc`, `Cell`/`RefCell`, a non-thread-safe FFI handle); or a public future or type that silently stopped being `Send`/`Sync` (a non-`Send` value held across an `.await`, a new `Rc` field), so callers that spawn or share it no longer compile. A type that crosses threads without `Send` is a compile error the gate catches, not this rule | `rust-concurrency`, `rust-unsafe` |
 | **PER-001** | LOW⁴ | Allocation inside a hot loop; `to_string()`/`to_owned()`/`format!`/`clone()` inside a loop where the value could be borrowed or built once (a clone only to satisfy the borrow checker is OWN-001) | `rust-performance` |
 | **PER-002** | LOW⁴ | `Vec::new()` + push loop where the size is known (`with_capacity`) | `rust-performance` |
 | **PER-003** | LOW⁵ | N+1 queries / repeated work in a loop | `rust-performance` |
@@ -51,7 +51,7 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **MNT-001** | LOW¹ | Missed code judo — a reframing would make the change dramatically simpler or delete a category of complexity | `refactoring` |
 | **MNT-002** | LOW¹ | File-size growth past ~700 lines — decomposition smell; split by responsibility | `refactoring` |
 | **MNT-003** | LOW¹ | Spaghetti branching — ad-hoc conditional spliced into a shared flow instead of behind a dedicated abstraction | `refactoring` |
-| **MNT-004** | LOW¹ | Needless optionality / casts — superfluous `Option`, `as`-casts where `From`/`TryFrom` belongs, `Box<dyn Any>` downcasting | `rust-idioms` |
+| **MNT-004** | LOW¹ | Needless optionality / casts — superfluous `Option`, a lossless `as` (a widening, `u8 as u32`) where `From` belongs, `Box<dyn Any>` downcasting. A narrowing `as` that can truncate, wrap or change the sign of a value the code reaches is **not** this rule: report it as a correctness finding, rated by the harm the cut value does where it is used (FP-007's consumers) | `rust-idioms` |
 | **INV-001** | HIGH | Operation accepts an entity in a transient/invalid lifecycle state (soft-delete / in-progress-mutation window) that the type's documented invariant forbids | `rust-architecture` |
 | **INV-002** | HIGH | Scope-boundary crossing (tenant/project/network/address-range) leaves a scoped reference dangling — carried over without re-validating or re-deriving it against the new scope | `rust-architecture` |
 | **INV-003** | MEDIUM | Raw value used where a documented derived/`effective_*` quantity is required | `rust-architecture` |
@@ -96,6 +96,23 @@ the sibling sweep (`review-rules` `sweeps.md` §1) for defects.
 against a database or the network that, at the load the code meets, stall a request path or a
 controller until an operator steps in fill `operator-recovery` and are MEDIUM, the finding naming
 that load and who recovers; one that names no such harm stays LOW.
+
+⁶ `OWN-001`–`OWN-003` and `CON-002` are LOW by default, held to the harm caps (`review-rules`
+`severity.md`): an idiom, a needless copy or a missing bound names no harm above `none`. One that
+names a harm takes that harm's row: a clone whose copy is then mutated, or read after the original
+changed, so a caller sees a lost or stale update (OWN-001), is wrong behaviour rated by what it
+breaks; an unbounded channel whose producer is driven from outside and can outrun its consumer at
+the load the code meets grows memory until the process is killed (CON-002) — `operator-recovery`
+when someone must restart it, `outage` when it does not come back by itself — the finding naming
+that load and who recovers.
+
+⁷ `SAF-007` defaults to HIGH where untrusted input drives the arithmetic (the attacker picks the
+wrap). On the program's own values it takes the harm the wrapped value does where it is used: an
+index, an offset, an allocation size or a security decision (FP-007's first consumers) keeps HIGH; a
+value stored, sent or shown wrong takes the row it fills — `data-loss` when it is persisted with no
+durable source to recover it from, `irreversible` when it leaves the system (a message sent, a
+quota or a charge applied), `text` when only a log line or a report shows it; a wrap no value the
+program can hold reaches is no finding — say why.
 
 ## Adding a rule
 
