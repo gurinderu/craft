@@ -89,6 +89,11 @@ fn a_question_mark_after_a_closure_on_its_line_is_the_wrappers() {
         kind(&at(Some(32)), &shaped, &BTreeSet::new()),
         Kind::Artifact
     );
+    // The closure's end is past it: column 31, the `)` after it, is already outside.
+    assert_eq!(
+        kind(&at(Some(31)), &shaped, &BTreeSet::new()),
+        Kind::Artifact
+    );
     assert_eq!(
         kind(&at(Some(29)), &shaped, &BTreeSet::new()),
         Kind::Suspect
