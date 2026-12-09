@@ -30,6 +30,13 @@ pub fn put(path: &Path, text: &str) -> io::Result<()> {
 /// The scratch crate at `dir`: the committed manifest and lock, an empty lib, `targets` as `tests/<name>.rs`, and no
 /// test file a block no longer gives.
 pub fn lay(root: &Path, dir: &Path, targets: &[Target]) -> io::Result<()> {
+    // A relative directory would land the crate, and its removals, wherever the process happens to run.
+    if !dir.is_absolute() {
+        return Err(io::Error::other(format!(
+            "the example crate's directory {} is not absolute",
+            dir.display()
+        )));
+    }
     let tests = dir.join("tests");
     fs::create_dir_all(&tests)?;
     for file in ["Cargo.toml", "Cargo.lock"] {

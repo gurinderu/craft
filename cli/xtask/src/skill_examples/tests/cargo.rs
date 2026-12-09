@@ -100,3 +100,26 @@ fn lays_the_crate_keeps_an_unchanged_file_and_drops_a_block_gone() {
     lay(root.path(), out.path(), &[target("a", "fn a2() {}")]).unwrap();
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "fn a2() {}");
 }
+
+#[test]
+fn refuses_to_lay_the_crate_at_a_relative_directory() {
+    use super::super::cargo::lay;
+    let root = crate::scratch::dir();
+    let refused = lay(
+        root.path(),
+        std::path::Path::new("no-such-relative-crate-dir"),
+        &[],
+    )
+    .unwrap_err();
+    assert!(refused.to_string().contains("not absolute"), "{refused}");
+    assert!(!std::path::Path::new("no-such-relative-crate-dir").exists());
+}
+
+#[test]
+fn the_scratch_directory_is_the_checkouts_own() {
+    let root = std::path::Path::new("/r");
+    assert_eq!(
+        super::super::cargo::scratch(root),
+        root.join("cli/target/skill-examples")
+    );
+}
