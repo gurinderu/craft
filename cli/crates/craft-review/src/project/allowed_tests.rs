@@ -116,6 +116,44 @@ fn what_a_list_was_written_from_is_kept_beside_it_and_goes_with_it() {
     assert_eq!(read(&text).unwrap(), Some(vec!["rust:tests".to_owned()]));
     save(Allowing::Remove);
     assert_eq!(from(&path).unwrap(), None, "removed with the list");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        !text.contains("[allowed_from]") && !text.contains("[allowed]"),
+        "the record goes with its list: {text}"
+    );
+}
+
+/// A record beside a list of another shape is not read past it: the list's error is said.
+#[test]
+fn a_record_beside_a_list_that_does_not_read_is_refused_with_the_lists_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("review.toml");
+    std::fs::write(
+        &path,
+        "version = 1\n[allowed]\nlenses = \"rust:tests\"\n[allowed_from]\ncraft = \"0.64.0\"\nroster = [\"rust:tests\"]\nlist = [\"rust:tests\"]\n",
+    )
+    .unwrap();
+    let e = from(&path).unwrap_err().to_string();
+    assert!(
+        e.contains("[allowed]") && !e.contains("[allowed_from]"),
+        "{e}"
+    );
+}
+
+/// Written with an empty set of reviewers, the record reads back with that empty set: no
+/// reviewer then, not a record from before reviewers were kept.
+#[test]
+fn a_record_written_with_no_reviewers_reads_back_with_an_empty_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("review.toml");
+    let mut empty = stamp();
+    empty.reviewers = Some(Vec::new());
+    crate::project::save(
+        &path,
+        &profile(Allowing::Set(vec!["rust:tests".into()], empty)),
+    )
+    .unwrap();
+    assert_eq!(from(&path).unwrap().unwrap().reviewers, Some(Vec::new()));
 }
 
 #[test]
