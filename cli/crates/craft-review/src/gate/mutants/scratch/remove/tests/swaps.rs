@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::super::super::tests::{mode, private_dir};
 use super::super::{BETWEEN, OPENING, open};
-use super::{as_root, set_mode};
+use super::{as_root, set_mode, unlock};
 
 /// `dir`, when it is the copy's `sub`, swapped for a link to `away` beside the copy, as a process
 /// still running in the copy could swap it while the walk runs; `sub` itself kept in the copy.
@@ -36,13 +36,9 @@ fn swappable(root: &Path, sub_mode: u32) -> (PathBuf, PathBuf) {
 /// removal; and whether the swap was made.
 fn after_swap(at: &Path, away: &Path) -> ((u32, u32), bool) {
     let kept = (mode(away), mode(&away.join("inner")));
-    set_mode(away, 0o700);
-    set_mode(&away.join("inner"), 0o700);
-    let moved = at.join("moved");
-    if moved.exists() {
-        set_mode(&moved, 0o700);
-    }
-    (kept, moved.exists())
+    unlock(at);
+    unlock(away);
+    (kept, at.join("moved").exists())
 }
 
 #[test]
@@ -106,7 +102,8 @@ fn a_parent_swapped_for_a_link_while_its_entries_are_opened_is_not_followed() {
     open(&at);
     BETWEEN.with(|b| b.set(None));
     let (theirs, ours) = (mode(&away.join("below")), mode(&at.join("moved/below")));
-    set_mode(&away.join("below"), 0o700);
+    unlock(&at);
+    unlock(&away);
     assert_eq!(theirs, 0o000, "the walk went through the swapped parent");
     assert_eq!(ours, 0o700, "the copy's own directory was opened");
 }
