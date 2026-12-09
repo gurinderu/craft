@@ -431,8 +431,26 @@ fn locked_copy(root: &Path, at: &Path) -> PathBuf {
     std::fs::create_dir_all(&locked).unwrap();
     std::fs::write(locked.join("f"), "x").unwrap();
     symlink(&away, locked.join("out")).unwrap();
+    // One its owner may not even list, below one it may not write.
+    let sealed = locked.join("sealed");
+    std::fs::create_dir(&sealed).unwrap();
+    std::fs::write(sealed.join("g"), "x").unwrap();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
     away
+}
+
+/// Whether this test runs as root, who removes what no one may write: a removal test then tests
+/// nothing, and says it was skipped.
+fn as_root() -> bool {
+    let root = nix::unistd::geteuid().is_root();
+    if root {
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"skipped: root removes what no one may write, so no read-only directory was tested\n",
+        ));
+    }
+    root
 }
 
 /// `away` as [`locked_copy`] made it, then opened again for the temporary directory's own removal.
@@ -444,6 +462,9 @@ fn left_alone(away: &Path) {
 
 #[test]
 fn a_copy_holding_a_read_only_directory_is_removed_and_what_a_link_in_it_points_at_left_alone() {
+    if as_root() {
+        return;
+    }
     let (root, outside) = (private_dir(), private_dir());
     let at = root.path().join("copy");
     let away = locked_copy(outside.path(), &at);
@@ -480,6 +501,9 @@ fn a_copy_that_is_a_link_is_removed_as_a_link_and_its_target_left_alone() {
 
 #[test]
 fn the_sweep_removes_a_gone_worker_s_copy_holding_a_read_only_directory() {
+    if as_root() {
+        return;
+    }
     let (root, outside) = (private_dir(), private_dir());
     let (pid, who) = gone_maker();
     let dead = copy(root.path(), pid, &who, &own_ns());
@@ -489,4 +513,54 @@ fn the_sweep_removes_a_gone_worker_s_copy_holding_a_read_only_directory() {
     left_alone(&away);
     assert!(swept.failed.is_empty(), "{swept:?}");
     assert!(gone, "the copy is swept");
+}
+
+/// `dir`'s entry `sub` swapped for a link to `away` beside the copy, as a process still running in
+/// the copy could swap it between the walk's look and its change; `sub` itself kept in the copy.
+fn swap_sub(dir: &Path) {
+    if dir.file_name().is_some_and(|n| n == "sub") {
+        let copy = dir.parent().unwrap();
+        std::fs::rename(dir, copy.join("moved")).unwrap();
+        symlink(copy.parent().unwrap().join("away"), dir).unwrap();
+    }
+}
+
+#[test]
+fn a_directory_swapped_for_a_link_while_the_copy_is_opened_is_not_followed() {
+    if as_root() {
+        return;
+    }
+    let root = private_dir();
+    let away = root.path().join("away");
+    std::fs::create_dir(&away).unwrap();
+    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let at = root.path().join("copy");
+    std::fs::create_dir_all(at.join("sub")).unwrap();
+    std::fs::set_permissions(at.join("sub"), std::fs::Permissions::from_mode(0o500)).unwrap();
+    super::remove::BETWEEN.with(|b| b.set(Some(swap_sub)));
+    super::remove::open(&at);
+    super::remove::BETWEEN.with(|b| b.set(None));
+    let kept = mode(&away);
+    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(kept, 0o500, "the link's target was made writable");
+    assert!(
+        std::fs::symlink_metadata(at.join("sub"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
+#[test]
+fn opening_a_link_changes_nothing_it_points_at() {
+    let (root, outside) = (private_dir(), private_dir());
+    let away = outside.path().join("away");
+    std::fs::create_dir(&away).unwrap();
+    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let at = root.path().join("copy");
+    symlink(&away, &at).unwrap();
+    super::remove::open(&at);
+    let kept = mode(&away);
+    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(kept, 0o500);
 }
