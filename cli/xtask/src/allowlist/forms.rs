@@ -19,7 +19,7 @@ pub enum Form<'a> {
 pub const ENTRY: &str = "gate";
 
 /// xtask's own checks a gate step may run.
-pub const XTASK_CHECKS: [&str; 9] = [
+pub const XTASK_CHECKS: [&str; 10] = [
     "gate-steps",
     "check-js-boundary",
     "check-js-scope",
@@ -27,6 +27,7 @@ pub const XTASK_CHECKS: [&str; 9] = [
     "check-evals",
     "check-mutation-floor",
     "check-skills",
+    "check-skill-examples",
     "check-delivery-parity",
     "check-workflows",
 ];

@@ -2763,6 +2763,7 @@ dependencies = [
  "tempfile",
  "tree-sitter",
  "tree-sitter-javascript",
+ "tree-sitter-rust",
  "tree-sitter-typescript",
 ]
 

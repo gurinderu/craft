@@ -1,0 +1,62 @@
+# The crate `cargo xtask check-skill-examples` checks the skills' rust blocks in (cli/xtask/src/skill_examples.rs).
+# The check copies this manifest and Cargo.lock beside it into a scratch directory under the target directory, writes
+# one test target per block there and runs `cargo check --tests --locked`; this directory itself is never built.
+# The dependencies are fixed, each at the version the skills' own [dependencies] snippets recommend, and pinned by
+# Cargo.lock: a block naming a crate outside this set is skipped as needing it, by the check's list of the crates it
+# leaves out with their reasons (cli/xtask/src/skill_examples/left_out.rs). After an edit here, `cargo generate-lockfile
+# --manifest-path cli/xtask/skill-examples/Cargo.toml` and commit the lock.
+[package]
+name = "craft-skill-examples"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Not a member of the cli/ workspace: the scratch copy lives under cli/target.
+[workspace]
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+anyhow = "1"
+arbitrary = { version = "1", features = ["derive"] }
+argon2 = "0.5"
+axum = "0.8"
+axum-extra = { version = "0.12", features = ["typed-header"] }
+backon = "1.6"
+bitflags = "2"
+clap = { version = "4", features = ["derive", "env"] }
+criterion = { version = "0.8", default-features = false }
+critical-section = "1"
+crossterm = "0.29"
+dlopen2 = "0.8"
+enum_dispatch = "0.3"
+figment = { version = "0.10", features = ["toml", "env"] }
+heapless = "0.9"
+http = "1"
+insta = { version = "1.47", features = ["json"] }
+jsonwebtoken = { version = "10", features = ["rust_crypto"] }
+mockall = "0.14"
+parking_lot = "0.12"
+proptest = "1.11"
+ratatui = "0.30"
+rayon = "1"
+rstest = "0.26"
+rust_decimal = { version = "1", features = ["macros", "serde"] }
+rustc-hash = "2"
+scopeguard = "1"
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1.52", features = ["full", "test-util"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+toml = "0.9"
+tower = { version = "0.5", features = ["util"] }
+# compression-gzip rather than the skill's compression-full: the full set builds zstd's C sources.
+tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "compression-gzip"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+trybuild = "1"
+utoipa = { version = "5", features = ["axum_extras"] }
+utoipa-axum = "0.2"

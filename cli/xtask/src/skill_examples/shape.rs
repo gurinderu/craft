@@ -1,0 +1,72 @@
+//! A block's lines shaped into a test target that compiles as the block means: its items at the top level, its
+//! statements in an async function returning `anyhow::Result`, so `?` and `.await` type-check in a fragment. Every
+//! line of the target keeps the block line it came from, so a diagnostic is told at its Markdown line.
+
+use super::elide::elide;
+use super::roles::{Role, parse, roles};
+
+/// The wrapper the statements go in; its lines map to no block line.
+pub const WRAP_OPEN: &str = "async fn craft_skill_example() -> ::anyhow::Result<()> {";
+const WRAP_CLOSE: [&str; 3] = [";", "Ok(())", "}"];
+
+/// A test target's text, and for each of its lines the block line (0-based) it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shaped {
+    pub text: String,
+    pub map: Vec<Option<usize>>,
+    /// An impl or trait body elided as `{ /* ... */ }`: its missing items are the extraction's.
+    pub elided_impl: bool,
+    /// The target line (0-based) the wrapper opens on, when the statements were wrapped.
+    pub wrap: Option<usize>,
+}
+
+fn push(text: &mut String, map: &mut Vec<Option<usize>>, line: &str, from: Option<usize>) {
+    text.push_str(line);
+    text.push('\n');
+    map.push(from);
+}
+
+/// The block's lines as a test target.
+pub fn shape(at: &str, lines: &[String]) -> Shaped {
+    let (lines, elided_impl) = elide(lines);
+    let src = lines.join("\n");
+    let roles = parse(&src).and_then(|t| roles(&t, &src, lines.len()));
+    let (mut text, mut map) = (String::new(), Vec::new());
+    push(&mut text, &mut map, &format!("// {at}"), None);
+    let pass = |text: &mut String, map: &mut Vec<Option<usize>>, keep: &dyn Fn(usize) -> bool| {
+        for (i, line) in lines.iter().enumerate() {
+            push(text, map, if keep(i) { line } else { "" }, Some(i));
+        }
+    };
+    let wrap = match roles {
+        Some(roles) if !roles.contains(&Some(Role::Stmt)) => {
+            pass(&mut text, &mut map, &|_| true);
+            None
+        }
+        Some(roles) => {
+            let is = |i: usize, r: Role| roles.get(i).copied().flatten() == Some(r);
+            pass(&mut text, &mut map, &|i| is(i, Role::Item));
+            let at = map.len();
+            push(&mut text, &mut map, WRAP_OPEN, None);
+            pass(&mut text, &mut map, &|i| is(i, Role::Stmt));
+            Some(at)
+        }
+        None => {
+            let at = map.len();
+            push(&mut text, &mut map, WRAP_OPEN, None);
+            pass(&mut text, &mut map, &|_| true);
+            Some(at)
+        }
+    };
+    if wrap.is_some() {
+        for line in WRAP_CLOSE {
+            push(&mut text, &mut map, line, None);
+        }
+    }
+    Shaped {
+        text,
+        map,
+        elided_impl,
+        wrap,
+    }
+}

@@ -1,0 +1,87 @@
+//! The example crate written out and checked: the manifest and lock copied into a scratch directory, one test target
+//! per block, `cargo check --tests --locked` over them on the cli/ toolchain, and its JSON messages read back.
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use super::diags::{Checked, read};
+
+/// The committed crate: its manifest and lock.
+pub const CRATE: &str = "cli/xtask/skill-examples";
+
+/// One block's test target.
+pub struct Target {
+    pub name: String,
+    pub text: String,
+}
+
+/// Writes `text` at `path` unless it already holds it: an untouched file keeps cargo's cached result.
+pub fn put(path: &Path, text: &str) -> io::Result<()> {
+    if fs::read_to_string(path).is_ok_and(|had| had == text) {
+        return Ok(());
+    }
+    fs::write(path, text)
+}
+
+/// The scratch crate at `dir`: the committed manifest and lock, an empty lib, `targets` as `tests/<name>.rs`, and no
+/// test file a block no longer gives.
+pub fn lay(root: &Path, dir: &Path, targets: &[Target]) -> io::Result<()> {
+    let tests = dir.join("tests");
+    fs::create_dir_all(&tests)?;
+    for file in ["Cargo.toml", "Cargo.lock"] {
+        put(
+            &dir.join(file),
+            &fs::read_to_string(root.join(CRATE).join(file))?,
+        )?;
+    }
+    put(&dir.join("lib.rs"), "")?;
+    let names: BTreeSet<String> = targets.iter().map(|t| format!("{}.rs", t.name)).collect();
+    for entry in fs::read_dir(&tests)? {
+        let entry = entry?;
+        if !names.contains(&entry.file_name().to_string_lossy().into_owned()) {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    targets
+        .iter()
+        .try_for_each(|t| put(&tests.join(format!("{}.rs", t.name)), &t.text))
+}
+
+/// The scratch directory: under the target directory cargo was given, else cli/target.
+pub fn scratch(root: &Path) -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("cli/target"), PathBuf::from)
+        .join("skill-examples")
+}
+
+/// Lays the crate at `dir` and checks it; what the compiler said, and cargo's stderr when it failed.
+pub fn check(root: &Path, dir: &Path, targets: &[Target]) -> io::Result<(Checked, Option<String>)> {
+    lay(root, dir, targets)?;
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+    let ran = Command::new(cargo)
+        // --keep-going: one failing block must not keep cargo from the others.
+        .args([
+            "check",
+            "--tests",
+            "--keep-going",
+            "--locked",
+            "--message-format=json",
+            "--manifest-path",
+        ])
+        .arg(dir.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(dir.join("target"))
+        // The cli/ toolchain: rustup reads cli/rust-toolchain.toml from here.
+        .current_dir(root.join("cli"))
+        // Lints are not what this checks; an example's warnings would only bury its errors.
+        .env("RUSTFLAGS", "-A warnings")
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .output()?;
+    let failed = (!ran.status.success()).then(|| String::from_utf8_lossy(&ran.stderr).into_owned());
+    Ok((read(&String::from_utf8_lossy(&ran.stdout)), failed))
+}
