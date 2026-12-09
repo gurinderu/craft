@@ -1,6 +1,7 @@
 # The crate `cargo xtask check-skill-examples` checks the skills' rust blocks in (cli/xtask/src/skill_examples.rs).
 # The check copies this manifest and Cargo.lock beside it into a scratch directory under the target directory, writes
-# one test target per block there and runs `cargo check --tests --locked`; this directory itself is never built.
+# one test target per block there and runs `cargo check --tests --locked`. The empty lib.rs only makes this directory a
+# crate cargo can read in place, for `cargo generate-lockfile`.
 # The dependencies are fixed, each at the version the skills' own [dependencies] snippets recommend, and pinned by
 # Cargo.lock: a block naming a crate outside this set is skipped as needing it, by the check's list of the crates it
 # leaves out with their reasons (cli/xtask/src/skill_examples/left_out.rs). After an edit here, `cargo generate-lockfile
