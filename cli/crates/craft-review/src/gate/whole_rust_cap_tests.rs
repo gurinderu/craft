@@ -1,5 +1,6 @@
 //! How many packages a gate lints: a whole scope's every one, however many, one run per package
-//! of no workspace; a review's change still at most six, one run each, the rest named.
+//! of no workspace; a review's change at most six runs, the rest named — one run each where cargo
+//! lists no members of their workspace (the members it lists go to one run: `workspaces_tests.rs`).
 
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use super::{Status, run, run_whole};
 use crate::state::Track;
 
 #[test]
-fn a_reviews_change_still_lints_at_most_six_packages_one_run_each_and_names_the_rest() {
+fn a_reviews_change_cargo_lists_no_members_of_lints_at_most_six_packages_and_names_the_rest() {
     let (repo, tools, run_dir) = (
         workspace(&[]),
         tempfile::tempdir().unwrap(),
@@ -23,7 +24,7 @@ fn a_reviews_change_still_lints_at_most_six_packages_one_run_each_and_names_the_
     let calls = std::fs::read_to_string(log).unwrap();
     let gated: Vec<&str> = calls
         .lines()
-        .filter(|l| !l.contains("clippy::pedantic"))
+        .filter(|l| l.starts_with("clippy") && !l.contains("clippy::pedantic"))
         .collect();
     assert_eq!(gated.len(), 6, "{calls}");
     assert!(
@@ -82,7 +83,10 @@ fn a_reviews_change_of_exactly_six_packages_lints_them_all_and_names_none_left_o
     );
     let calls = std::fs::read_to_string(log).unwrap();
     assert_eq!(
-        calls.lines().filter(|l| !l.contains("pedantic")).count(),
+        calls
+            .lines()
+            .filter(|l| l.starts_with("clippy") && !l.contains("pedantic"))
+            .count(),
         6,
         "{calls}"
     );

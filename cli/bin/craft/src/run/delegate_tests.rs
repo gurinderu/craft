@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use craft_agent::{AgentBackend, AgentError, AgentRequest, Usage};
+use craft_agent::{AgentBackend, AgentError, AgentRequest};
 use serde_json::json;
 
 use super::super::events::stream;
@@ -147,8 +147,8 @@ async fn a_task_goes_out_as_an_event_and_its_reply_is_read_as_an_answer() {
     assert_eq!(reply.text.as_deref(), Some(text));
     // The reply line carries no usage, cost or denial, and none is made up: the task reads as
     // one whose cost the run cannot say.
-    assert_eq!(reply.usage, Usage::default());
-    assert_eq!(reply.cost_usd, 0.0);
+    assert_eq!(reply.usage, None);
+    assert_eq!(reply.cost_usd, None);
     assert!(reply.denials.is_empty());
     assert_eq!(reply.identity, None);
     assert_eq!(
@@ -203,6 +203,98 @@ async fn optional_host_identity_is_read_without_making_bad_metadata_an_invalid_a
         assert_eq!(reply.identity, expected);
         assert_eq!(reply.structured, Some(json!({"findings":[]})));
     }
+}
+
+#[tokio::test]
+async fn the_spend_a_reply_says_is_read_and_a_malformed_or_absent_one_is_unknown() {
+    let tokens = json!({"input": 1, "output": 2, "cache_read": 3, "cache_write": 4});
+    let usage = craft_agent::Usage {
+        input: 1,
+        output: 2,
+        cache_read: 3,
+        cache_write: 4,
+    };
+    let payloads = [
+        (
+            json!({"tokens": tokens, "cost_usd": 0.5}),
+            (Some(usage), Some(0.5)),
+        ),
+        (json!({"tokens": tokens}), (Some(usage), None)),
+        (json!({"cost_usd": 0}), (None, Some(0.0))),
+        (
+            json!({"tokens": {"input": -1, "output": 2, "cache_read": 3, "cache_write": 4}, "cost_usd": "1"}),
+            (None, None),
+        ),
+        (json!({"tokens": "many", "cost_usd": -1}), (None, None)),
+    ];
+    for (mut payload, expected) in payloads {
+        let (d, events) = kept();
+        let running = tokio::spawn({
+            let d = d.clone();
+            async move { d.run(&request("spend")).await }
+        });
+        payload["key"] = json!(key_of(&events, 1).await);
+        payload["text"] = json!("```craft-answer\n{\"findings\":[]}\n```");
+        d.deliver(&payload.to_string()).unwrap();
+        let reply = bounded(running).await.unwrap().unwrap();
+        assert_eq!((reply.usage, reply.cost_usd), expected, "{payload}");
+        assert_eq!(reply.structured, Some(json!({"findings":[]})));
+    }
+    // A number past what a float holds cannot be read as one: that part is unknown, the other part
+    // and the reply stand.
+    let tokens = r#""tokens":{"input":1,"output":2,"cache_read":3,"cache_write":4}"#;
+    for (spend, expected) in [
+        (format!(r#""cost_usd":1e400,{tokens}"#), (Some(usage), None)),
+        (
+            r#""cost_usd":0.5,"tokens":{"input":1e400,"output":2,"cache_read":3,"cache_write":4}"#
+                .to_owned(),
+            (None, Some(0.5)),
+        ),
+    ] {
+        let (d, events) = kept();
+        let running = tokio::spawn({
+            let d = d.clone();
+            async move { d.run(&request("spend")).await }
+        });
+        let key = key_of(&events, 1).await;
+        let text = json!("```craft-answer\n{\"findings\":[]}\n```");
+        d.deliver(&format!(r#"{{"key":{key},"text":{text},{spend}}}"#))
+            .unwrap();
+        let reply = bounded(running).await.unwrap().unwrap();
+        assert_eq!((reply.usage, reply.cost_usd), expected, "{spend}");
+        assert_eq!(reply.structured, Some(json!({"findings":[]})));
+    }
+}
+
+#[tokio::test]
+async fn a_text_with_no_answer_keeps_the_spend_its_line_said() {
+    let (d, events) = kept();
+    let running = tokio::spawn({
+        let d = d.clone();
+        async move { d.run(&request("spend")).await }
+    });
+    let key = key_of(&events, 1).await;
+    d.deliver(
+        &json!({"key": key, "text": "no answer here",
+            "tokens": {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}, "cost_usd": 0.5})
+        .to_string(),
+    )
+    .unwrap();
+    let Err(AgentError::NoAnswer { spent, .. }) = bounded(running).await.unwrap() else {
+        panic!("a text with no answer is no answer");
+    };
+    assert_eq!(
+        spent,
+        craft_agent::Spent {
+            usage: Some(craft_agent::Usage {
+                input: 1,
+                output: 2,
+                cache_read: 3,
+                cache_write: 4
+            }),
+            cost_usd: Some(0.5)
+        }
+    );
 }
 
 #[tokio::test]
@@ -913,4 +1005,69 @@ fn a_host_that_stopped_answering_stops_the_run_and_is_logged_as_a_stop() {
             "stopped — the process that runs the tasks stopped answering: its input to craft ended"
         )
     );
+}
+
+/// The plugin's reply lines (`integrations/opencode/plugin/reply-line-cases.json`, held to what the
+/// plugin writes by its own tests), each read as its case says: the names the plugin writes are
+/// the names read here.
+#[tokio::test]
+async fn the_plugin_s_reply_lines_read_as_their_cases_say() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../integrations/opencode/plugin/reply-line-cases.json");
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let (name, read) = (&case["name"], &case["read"]);
+        let (d, events) = kept();
+        let running = tokio::spawn({
+            let d = d.clone();
+            async move { d.run(&request("t1")).await }
+        });
+        assert_eq!(key_of(&events, 1).await, 1, "{name}");
+        d.deliver(case["line"].as_str().unwrap()).unwrap();
+        let usage = read["tokens"].as_object().map(|t| craft_agent::Usage {
+            input: t["input"].as_u64().unwrap(),
+            output: t["output"].as_u64().unwrap(),
+            cache_read: t["cache_read"].as_u64().unwrap(),
+            cache_write: t["cache_write"].as_u64().unwrap(),
+        });
+        let spent = craft_agent::Spent {
+            usage,
+            cost_usd: read["cost_usd"].as_f64(),
+        };
+        match bounded(running).await.unwrap() {
+            Ok(reply) => {
+                assert_eq!(read["answered"], true, "{name}");
+                assert_eq!(
+                    craft_agent::Spent {
+                        usage: reply.usage,
+                        cost_usd: reply.cost_usd
+                    },
+                    spent,
+                    "{name}"
+                );
+                let identity = reply.identity.as_ref();
+                assert_eq!(
+                    identity.and_then(|i| i.agent.as_deref()),
+                    read["agent"].as_str(),
+                    "{name}"
+                );
+                let models: Vec<&str> = identity
+                    .map(|i| i.models.iter().map(String::as_str).collect())
+                    .unwrap_or_default();
+                assert_eq!(json!(models), read["models"], "{name}");
+                assert_eq!(
+                    identity.map(|i| i.source.as_str()),
+                    read["source"].as_str(),
+                    "{name}"
+                );
+            }
+            Err(AgentError::NoAnswer { spent: got, .. }) => {
+                assert_eq!(read["answered"], false, "{name}");
+                assert_eq!(got, spent, "{name}");
+            }
+            Err(e) => panic!("{name}: {e:?}"),
+        }
+    }
 }

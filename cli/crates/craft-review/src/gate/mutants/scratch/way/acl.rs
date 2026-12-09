@@ -25,6 +25,13 @@ pub(super) enum Acl {
 
 /// What reading an extended attribute came to.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(target_os = "linux", test)),
+    expect(
+        dead_code,
+        reason = "only Linux reads an attribute; elsewhere every read fails"
+    )
+)]
 pub(super) enum Xattr {
     /// The file has no such attribute.
     Absent,
@@ -127,6 +134,7 @@ pub(super) fn posix(read: Xattr) -> Acl {
 
 /// What `read` of `system.nfs4_acl` says against a directory, over `{dir}`: one that carries an
 /// `NFSv4` ACL, or whose attribute cannot be read, is not judged safe; none says nothing.
+#[cfg(any(not(target_os = "macos"), test))]
 pub(super) fn nfs4(read: Xattr) -> Option<String> {
     match read {
         Xattr::Absent | Xattr::Unsupported => None,
@@ -145,7 +153,9 @@ pub(super) fn read(dir: &Path) -> Acl {
     posix(xattr(dir, c"system.posix_acl_access"))
 }
 
-/// What `dir`'s `NFSv4` ACL says against it ([`nfs4`]).
+/// What `dir`'s `NFSv4` ACL says against it ([`nfs4`]); macOS's ACLs are read apart
+/// ([`super::extended`]).
+#[cfg(not(target_os = "macos"))]
 pub(super) fn nfs4_of(dir: &Path) -> Option<String> {
     nfs4(xattr(dir, c"system.nfs4_acl"))
 }
@@ -190,8 +200,8 @@ fn failed(e: &std::io::Error) -> Xattr {
     }
 }
 
-/// Elsewhere no attribute is read (macOS keeps ACLs of its own, which may let others write a
-/// directory whatever its mode): no directory is judged safe there.
+/// Elsewhere no attribute is read: a directory its private group may write is not judged safe
+/// there, nor, but on macOS, whose own ACLs are read apart ([`super::extended`]), any directory.
 #[cfg(not(target_os = "linux"))]
 fn xattr(_dir: &Path, _name: &std::ffi::CStr) -> Xattr {
     Xattr::Failed("craft reads directory ACLs on Linux only".into())
@@ -346,7 +356,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     #[test]
     fn elsewhere_no_directory_is_judged_safe() {
         let here = tempfile::tempdir().unwrap();

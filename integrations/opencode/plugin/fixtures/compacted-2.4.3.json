@@ -1,0 +1,110 @@
+{
+  "version": "2.4.3",
+  "session": {
+    "id": "ses_db37029d8ffeS575MasrkDiUQ2",
+    "projectID": "1751ba12936fd079fff18cea3db58f28811c2004",
+    "model": {
+      "id": "claude-haiku-5-5",
+      "providerID": "meridian",
+      "variant": "default"
+    },
+    "cost": 0.00445805,
+    "tokens": {
+      "input": 8,
+      "output": 167,
+      "reasoning": 0,
+      "cache": {
+        "read": 64000,
+        "write": 29870
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1796580824619,
+      "updated": 1796581392553,
+      "busy": 1796581388016,
+      "idle": 1796581392584
+    },
+    "title": "craft probe 904 compaction",
+    "location": {
+      "directory": "/home/ubuntu"
+    }
+  },
+  "entries": [
+    {
+      "type": "compaction",
+      "id": "msg_24c986ee3001LkenXPCub7FPSq",
+      "time": {
+        "created": 1796581388022
+      },
+      "status": "completed",
+      "reason": "manual",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "providerID": "meridian",
+        "variant": "default"
+      },
+      "summary": "## Objective\n- (none stated; the conversation consisted of a single exchange where the user asked for the reply \"one\" and the assistant replied \"one\".)\n\n## Requirements\n- User asked for the reply to be exactly: one\n\n## Decisions\n- (none)\n\n## Work State\n### Completed\n- Replied \"one\" to the user's request.\n\n### Active\n- (none)\n\n### Blocked\n- (none)\n\n## Next Move\n1. (none)\n\n## Relevant Files\n(none)\n\n## Important Context\n- (none)",
+      "cost": 0.000530335,
+      "tokens": {
+        "input": 4,
+        "output": 161,
+        "reasoning": 0,
+        "cache": {
+          "read": 30631,
+          "write": 1145
+        }
+      }
+    },
+    {
+      "id": "msg_24c986fbd0015qA4WYhieDFpRG",
+      "time": {
+        "created": 1796581390572
+      },
+      "text": "Reply with exactly: two",
+      "type": "user"
+    },
+    {
+      "id": "msg_24c9878f4001HTBecMguyvg445",
+      "time": {
+        "created": 1796581390596,
+        "firstToken": 1796581392359,
+        "streamed": 1796581392550,
+        "completed": 1796581392553
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "providerID": "meridian",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "two"
+        }
+      ],
+      "finish": "stop",
+      "rawFinish": "end_turn",
+      "cost": 0.000409,
+      "tokens": {
+        "input": 2,
+        "output": 3,
+        "reasoning": 0,
+        "cache": {
+          "read": 30330,
+          "write": 832
+        }
+      }
+    },
+    {
+      "id": "msg_24c9880c8001QIET6mnj34agLg",
+      "time": {
+        "created": 1796581392584
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

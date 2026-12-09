@@ -122,6 +122,32 @@ fn a_marked_run_whose_recovery_filed_its_record_is_filed_no_second_time() {
     }
 }
 
+/// A mark naming a cause this binary does not know — as a release before `rate` reads one a later
+/// release set — files the stop again as a lost step's, under the stop's own identity: the record
+/// the recovery filed for its cause stands, never a second (realm @nick/craft, node #921).
+#[test]
+fn a_mark_naming_an_unknown_cause_files_no_second_record_of_its_stop() {
+    for kind in KINDS {
+        let (dir, repo, store) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let w = store_of(store.path());
+        marked(kind, (dir.path(), repo.path()), &w, StopCause::Rate);
+        let first = recovered(kind, dir.path(), &w, StopCause::Rate);
+        assert_eq!(first["filed"], json!(true), "{kind:?}: {first}");
+        craft_step::recovered::mark(dir.path(), "later").unwrap();
+        let again = refile(kind, dir.path(), &w);
+        assert!(again.lost.is_empty(), "{kind:?}: {again:?}");
+        assert_eq!(
+            not_run(store.path()),
+            [json!([UNFINISHED, StopCause::Rate.note()])],
+            "{kind:?}: the recovery's record stands alone"
+        );
+    }
+}
+
 #[test]
 fn a_filing_that_could_not_run_is_said_lost() {
     let dir = tempfile::tempdir().unwrap();

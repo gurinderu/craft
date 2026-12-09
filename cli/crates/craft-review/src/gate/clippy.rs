@@ -12,6 +12,7 @@ use super::cause::cargo_why;
 use super::check::{Acc, Cx, Over, Seed};
 use super::devshell::Shell;
 use super::lock::Lockfiles;
+use super::whole_rust::meta::relative;
 
 /// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
 /// it names (`-p`, each), or its whole workspace (`--workspace`); naming none, the manifest's own
@@ -217,8 +218,10 @@ pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: S
     if !red.is_empty() {
         acc.parts.push(format!("{label}: red"));
         for d in red.iter().take(ERRORS_MAX) {
+            // A run over several packages names each error by the package cargo reported it in.
+            let of = relative(cx.top, &d.manifest).unwrap_or_else(|| manifest.clone());
             acc.failed.push(format!(
-                "clippy ({manifest}): {} at {}:{}",
+                "clippy ({of}): {} at {}:{}",
                 d.message, d.file, d.line
             ));
         }

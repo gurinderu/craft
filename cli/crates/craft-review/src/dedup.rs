@@ -12,7 +12,7 @@ use crate::harm::{raise_path_floor, raise_weak_floor};
 use crate::profile::Profile;
 
 pub(crate) use found::{GATE, LENS, stamped, with_rounds};
-pub(crate) use merge::merge;
+pub(crate) use merge::{folded_keys, merge};
 
 /// At most this many findings of one roll-up rule from one lens are kept as they are, as
 /// `ROLLUP_MAX`.
@@ -43,8 +43,14 @@ fn rolls_up(f: &Value, profiles: &[Profile]) -> bool {
 /// The pool through the path floor, the weak-assertion floor and the roll-up, as
 /// `rollupPool(applyPathFloor(pool))` does per profile: a finding is rolled up under its own profile's rules, with its lens's findings of
 /// that rule.
+/// Beside the pool, each finding the roll-up folds, as `(its key, the key of the finding folding
+/// it)` by `key`: the run's task ledger counts a lens's finding by the one it settled as.
 #[must_use]
-pub fn prepare(pool: &[Value], profiles: &[Profile]) -> Vec<Value> {
+pub(crate) fn prepare(
+    pool: &[Value],
+    profiles: &[Profile],
+    key: &dyn Fn(&Value) -> String,
+) -> (Vec<Value>, Vec<(String, String)>) {
     let floored: Vec<Value> = pool
         .iter()
         .map(|f| raise_weak_floor(&raise_path_floor(f)))
@@ -67,22 +73,28 @@ pub fn prepare(pool: &[Value], profiles: &[Profile]) -> Vec<Value> {
             None => groups.push((k, vec![f])),
         }
     }
+    let mut folded = Vec::new();
     for (_, g) in groups {
-        out.extend(rolled_up(g));
+        let (kept, into) = rolled_up(g, key);
+        out.extend(kept);
+        folded.extend(into);
     }
-    out
+    (out, folded)
 }
 
 /// One roll-up group: as is up to [`ROLLUP_MAX`], else the worst [`ROLLUP_MAX`] and one finding
-/// folding the rest.
-fn rolled_up(mut g: Vec<Value>) -> Vec<Value> {
+/// folding the rest; and each folded finding's key to the key of the one folding it.
+fn rolled_up(
+    mut g: Vec<Value>,
+    key: &dyn Fn(&Value) -> String,
+) -> (Vec<Value>, Vec<(String, String)>) {
     g.sort_by_key(sev_rank);
     if g.len() <= ROLLUP_MAX {
-        return g;
+        return (g, Vec::new());
     }
     let folded = g.split_off(ROLLUP_MAX);
     let Some(rep) = folded.first() else {
-        return g;
+        return (g, Vec::new());
     };
     let where_ = folded
         .iter()
@@ -111,8 +123,11 @@ fn rolled_up(mut g: Vec<Value>) -> Vec<Value> {
         if folded.len() > 6 { ", …" } else { "" }
     )));
     let members: Vec<&Value> = folded.iter().collect();
-    g.push(with_rounds(Value::Object(one), &members));
-    g
+    let one = with_rounds(Value::Object(one), &members);
+    let onto = key(&one);
+    let into = folded.iter().map(|f| (key(f), onto.clone())).collect();
+    g.push(one);
+    (g, into)
 }
 
 #[cfg(test)]

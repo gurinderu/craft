@@ -84,6 +84,7 @@ fn event(line: &str) -> AgentError {
         stderr: String::new(),
         stdout: errors.join("\n"),
         errors,
+        spent: Box::default(),
     }
 }
 

@@ -1,0 +1,165 @@
+{
+  "version": "2.4.3",
+  "session": {
+    "id": "ses_db366b310ffeQ9JkL8XhAkthy4",
+    "parentID": "ses_db366dfa0ffebSnUEwIt8QJ49i",
+    "projectID": "121fad8058eafb8eb0ca1dd6e0988afbdd6ee51b",
+    "model": {
+      "id": "claude-haiku-5-5",
+      "providerID": "meridian",
+      "variant": "default"
+    },
+    "cost": 0.00074363,
+    "tokens": {
+      "input": 4,
+      "output": 216,
+      "reasoning": 0,
+      "cache": {
+        "read": 62648,
+        "write": 70
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1796581444851,
+      "updated": 1796581451055,
+      "busy": 1796581444906,
+      "idle": 1796581451063
+    },
+    "title": "probe child",
+    "location": {
+      "directory": "/tmp/craft-probe-904/proj"
+    }
+  },
+  "entries": [
+    {
+      "id": "msg_24c994cf70015SUPBFn26crIYD",
+      "time": {
+        "created": 1796581444919
+      },
+      "text": "Run the shell command `echo probe-904` once, then reply with exactly: done",
+      "type": "user"
+    },
+    {
+      "id": "msg_24c994d40001zIghGV2gF7FAVI",
+      "time": {
+        "created": 1796581444936,
+        "firstToken": 1796581446961,
+        "streamed": 1796581448922,
+        "completed": 1796581448937
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "providerID": "meridian",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "",
+          "native": {
+            "signature": "CAQStQYKEAgUGAI4AUIIdGhpbmtpbmcSDFnxcQpOacCfty2kihoMqEfiQ5l4svOtBtWfIjC9Rh02NEuBz+vJpzAyd+fKzSXqZsELXZSHUsyIQ5QujCizwM48SQ6OojIXZSEWHykq0gVt92R1OMZu3kfR9yvFtRsUcoLK5MQwZpjTJ7adOX82xlSGnJ2/5cBgmb3xZL+3A3ooh78axrGDv39bYAKyTulHcKYJ7fswYP2hv/k/9Dev2Pl6hDH3lYN8CS54b4yq+ZbDpifUsddm65Tzeoh5Fla+CWWW+D9Ei/r7T4eE+fIznI6fDNoMu+2QcHot7WilmUiotSh7gHdLw0nN4MaYbJHHGEcC5pfH/V8C9nvjjd3/rGGZ0QpgE0vGyAGCD4/NNMIRPfKdmDhaeoX7H7WWHB6lzQwT3gjSEIsz+KOlNxRH153nxFsqyBwLxfqa8NLb4IYU5ziVuyRrdkHvkNT1SsGGdMPLUAnNL1X43Ns1YC67ntHfyDUY9Pe/myLJljKG4v3TpZpl7n08rRr1B53zPOMK9p9PiTX6+WlGREid3iW62nTdqsp+Ph+5fnR/xMNwh0kByYpFAZ8U3NhgnF3CMKOU1iQo0L8bQdSOzKKAEAhu6mxbr3m/vDPbzjY756HO6l6D7Of6nnKH0Bm0NkQLgm7lmOcCBcuDrUyCIoQWSND/le7skSrcLaDAUPPQtINlJcWPRnNgDWBEO8BzjYsaH0aIQo/3bHTWW59sHTd0U8WOPZp4ghOFqo9Xk0mtYwnbPEjsLzsqgYP2spN3eup0e1Gww3oryRTp06Sw0KKDoQqzWAizHq5KB9fRWgayau2D6Zi2WcTWStYEX3QCPOoXraUrx/OisnrazVmZrSb0+BdBooTz+A5msNuoaHPYJ45vyacNc7yVAk40SYl7wuSCiTAtA0rXJPAHd22251y2sp68cyw5gXGEu3JLJ6LlU5/zDUINqCKzwNkMR7AQpl4P19Qa7H3V2ZzPE3XQCWG5wttLEvJ67w8mPmALoMFUC550pv1oh0BuRNodWQaVEY+Vxp8kWe1EKQQO/eNcdrsG5PvL2UFde+0nadP7B9gbZR7mY6EuPRgB"
+          },
+          "time": {
+            "created": 1796581446964,
+            "completed": 1796581447384
+          }
+        },
+        {
+          "type": "tool",
+          "id": "toolu_016sVjrxYt1WVmKUTSgicdY4",
+          "name": "shell",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "command": "echo probe-904"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "probe-904\n"
+              }
+            ],
+            "metadata": {
+              "status": "completed",
+              "truncated": false,
+              "exit": 0
+            }
+          },
+          "time": {
+            "created": 1796581448564,
+            "ran": 1796581448673,
+            "completed": 1796581448762
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "bda51457e566a33ed48926ef000f7b51ce2848fe",
+        "end": "bda51457e566a33ed48926ef000f7b51ce2848fe",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_use",
+      "cost": 0.00041655,
+      "tokens": {
+        "input": 2,
+        "output": 213,
+        "reasoning": 0,
+        "cache": {
+          "read": 30985,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_24c995d03001P65v287nLUB2jY",
+      "time": {
+        "created": 1796581448969,
+        "firstToken": 1796581450810,
+        "streamed": 1796581451041,
+        "completed": 1796581451055
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "providerID": "meridian",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "done"
+        }
+      ],
+      "snapshot": {
+        "start": "bda51457e566a33ed48926ef000f7b51ce2848fe",
+        "end": "bda51457e566a33ed48926ef000f7b51ce2848fe",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "end_turn",
+      "cost": 0.00032708,
+      "tokens": {
+        "input": 2,
+        "output": 3,
+        "reasoning": 0,
+        "cache": {
+          "read": 31663,
+          "write": 70
+        }
+      }
+    },
+    {
+      "id": "msg_24c996537001sjytL5lTjmzw0m",
+      "time": {
+        "created": 1796581451063
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

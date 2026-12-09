@@ -150,6 +150,32 @@
     },
     {
       "kind": "review",
+      "name": "a review held stopped on the request rate, read in brief",
+      "printed": {
+        "brief": {
+          "brief": true,
+          "done": false,
+          "filing": {
+            "kept": true,
+            "lost": [],
+            "pending": 0,
+            "record": "filed"
+          },
+          "phase": "lenses",
+          "round": 2,
+          "run": "/tmp/run-r",
+          "stop": {
+            "cause": "limit",
+            "text": "the provider kept refusing for its request rate: ERROR: exceeded retry limit, last status: 429 Too Many Requests"
+          },
+          "stopped": true
+        },
+        "ending": "unread",
+        "run": "/tmp/run-r"
+      }
+    },
+    {
+      "kind": "review",
       "name": "a review finished with no step kept",
       "printed": {
         "ending": "unrecorded",
@@ -227,6 +253,24 @@
           ]
         },
         "gateCut": true,
+        "phase": "validate",
+        "run": "/tmp/run-t",
+        "standing": ""
+      }
+    },
+    {
+      "kind": "triage",
+      "name": "a triage the binary did not finish after the pace gave up on the request rate",
+      "printed": {
+        "cause": "rate",
+        "ending": "stopped",
+        "filed": {
+          "filed": false,
+          "lost": [
+            "the run record — /tmp/run-t holds no run (no state.json): <the OS's error>"
+          ]
+        },
+        "gateCut": false,
         "phase": "validate",
         "run": "/tmp/run-t",
         "standing": ""

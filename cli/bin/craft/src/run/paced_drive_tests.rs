@@ -54,6 +54,21 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
     // The stream says each refused attempt as a failure, then its task's next start.
     let events = bench.events.borrow();
     assert!(events.iter().any(|e| matches!(e, Event::TaskFailed { reason, .. } if reason.starts_with("refused for its request rate, asked again"))));
+    // Each process the host ran is in the run's task ledger: one per try, the refused ones as
+    // `refused` before their task's answer (realm @nick/craft, node #892).
+    let ledger = craft_step::ledger::read(&bench.path("run")).unwrap();
+    let got: Vec<String> = ledger
+        .lines
+        .iter()
+        .filter_map(|l| match l {
+            craft_step::ledger::Line::Attempt(a) => Some(a.got.clone()),
+            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+        })
+        .collect();
+    let tries = numbers(&bench, "log/tries").len();
+    assert_eq!(got.len(), tries, "{got:?}");
+    assert_eq!(got.iter().filter(|g| *g == "answered").count(), 8);
+    assert_eq!(got.iter().filter(|g| *g == "refused").count(), tries - 8);
 }
 
 #[tokio::test]

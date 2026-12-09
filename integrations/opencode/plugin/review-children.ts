@@ -15,6 +15,7 @@
 import type { DelegatedTask, Identity, TaskReply } from '../../shared/craft-run-delegation.mjs'
 import type { Kind } from '../../shared/craft-run-events.mjs'
 import { runChildSession } from './child-run.ts'
+import { UNKNOWN, sumSpends, type Spend } from './child-spend.ts'
 import { ChildSessionFailed, type Host, type ModelRef } from './host.ts'
 
 /** The read-only agent every review task runs on unless the binary names another. */
@@ -165,9 +166,14 @@ async function retriedAlone(run: () => Promise<string>, turn: Turns, signal: Abo
   }
 }
 
+/** The spend a reply line carries: only its known parts, numbers only (realm @nick/craft, node #904). */
+const spentOf = ({ tokens, cost_usd }: Spend) => ({ ...(tokens ? { tokens } : {}), ...(cost_usd !== null ? { cost_usd } : {}) })
+
 /**
  * The runner of the binary's delegated tasks: each one child session under `parent`, on the task's model or, when it
- * names none, `fallback` — the calling session's own, its variant kept; titled by the run's `kind`.
+ * names none, `fallback` — the calling session's own, its variant kept; titled by the run's `kind`. Its reply carries
+ * what its children spent, known only when every child it ran said so (child-spend.ts): a child given up or broken
+ * before its loop ended said nothing, so a task retried after one is unknown.
  */
 export function childTasks(host: Host, parent: string | undefined, fallback?: ModelRef, cap = childCap(), kind: Kind = 'review') {
   const turn = turns(cap)
@@ -175,12 +181,18 @@ export function childTasks(host: Host, parent: string | undefined, fallback?: Mo
     const model = modelRef(task.model) ?? fallback
     const identity: Identity = {}
     const models = new Set<string>()
-    const run = () =>
-      runChildSession(host, {
+    const spends: Spend[] = []
+    let runs = 0
+    const run = () => {
+      runs++
+      return runChildSession(host, {
         title: `craft ${kind}: ${task.label}`,
         agent: task.agent || TASK_AGENT,
         prompt: inRepository(task.cwd, task.prompt),
         signal,
+        onSpend: spend => {
+          spends.push(spend)
+        },
         onIdentity: observed => {
           for (const name of observed.actual_models ?? []) models.add(name)
           Object.assign(identity, observed, { actual_models: [...models] })
@@ -188,7 +200,9 @@ export function childTasks(host: Host, parent: string | undefined, fallback?: Mo
         ...(model ? { model } : {}),
         ...(parent ? { parentID: parent } : {}),
       })
+    }
     const text = await retriedAlone(run, turn, signal)
-    return identity.identity_source ? { text, ...identity } : text
+    const spent = spentOf(spends.length === runs ? sumSpends(spends) : UNKNOWN)
+    return identity.identity_source || Object.keys(spent).length ? { text, ...identity, ...spent } : text
   }
 }

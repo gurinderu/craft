@@ -82,11 +82,13 @@ fn first_line(cx: &Cx<'_>, program: &str, args: &[&str]) -> Result<String, Fault
         .run_within(cx.top, "nix", &inside(program, args), ENTRY_MAX);
     match ran {
         Ran::Exited { ok: true, out, .. } => Ok(out.lines().next().unwrap_or("").trim().to_owned()),
-        ran @ (Ran::Exited { .. } | Ran::Missing | Ran::TimedOut(_) | Ran::Broken(_)) => {
-            Err(Fault::Ran {
-                cmd: named(program, args),
-                ran,
-            })
-        }
+        ran @ (Ran::Exited { .. }
+        | Ran::Missing
+        | Ran::TimedOut(_)
+        | Ran::NotStarted(_)
+        | Ran::Broken(_)) => Err(Fault::Ran {
+            cmd: named(program, args),
+            ran,
+        }),
     }
 }

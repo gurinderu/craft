@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::*;
-use crate::Usage;
 use crate::pace::BACKOFF_BASE;
 
 /// A provider that refuses a request of a model while more than its cap of that model are in
@@ -79,6 +78,7 @@ impl AgentBackend for Provider {
                 stderr: "boom".into(),
                 stdout: String::new(),
                 errors: Vec::new(),
+                spent: Box::default(),
             });
         }
         let refuse = scripted.map_or(now > cap, |s| s == "refuse")
@@ -93,6 +93,7 @@ impl AgentBackend for Provider {
                 stderr: format!("429 Too Many Requests{hint}"),
                 stdout: String::new(),
                 errors: Vec::new(),
+                spent: Box::default(),
             });
         }
         self.peak.fetch_max(now, Ordering::SeqCst);
@@ -104,8 +105,8 @@ impl AgentBackend for Provider {
         Ok(AgentReply {
             structured: None,
             text: Some(request.label.clone()),
-            usage: Usage::default(),
-            cost_usd: 0.0,
+            usage: None,
+            cost_usd: None,
             denials: Vec::new(),
             identity: None,
         })
@@ -186,7 +187,10 @@ fn moves(events: &[RunEvent]) -> Vec<(Option<String>, usize, usize)> {
             RunEvent::Paced {
                 model, from, to, ..
             } => Some((model.clone(), *from, *to)),
-            RunEvent::Started { .. } | RunEvent::Finished { .. } | RunEvent::Failed { .. } => None,
+            RunEvent::Started { .. }
+            | RunEvent::Finished { .. }
+            | RunEvent::Failed { .. }
+            | RunEvent::Refused { .. } => None,
         })
         .collect()
 }
@@ -265,7 +269,10 @@ async fn the_providers_hint_holds_the_next_start() {
     );
     let wait = events.iter().find_map(|e| match e {
         RunEvent::Paced { wait, said, .. } => Some((*wait, said.clone())),
-        RunEvent::Started { .. } | RunEvent::Finished { .. } | RunEvent::Failed { .. } => None,
+        RunEvent::Started { .. }
+        | RunEvent::Finished { .. }
+        | RunEvent::Failed { .. }
+        | RunEvent::Refused { .. } => None,
     });
     assert_eq!(
         wait,
@@ -402,7 +409,10 @@ async fn a_hold_that_ends_between_the_starts_and_the_wake_still_wakes_the_batch(
     assert!(complete(batch).iter().all(Result::is_ok));
     let wait = events.iter().find_map(|e| match e {
         RunEvent::Paced { wait, .. } => *wait,
-        RunEvent::Started { .. } | RunEvent::Finished { .. } | RunEvent::Failed { .. } => None,
+        RunEvent::Started { .. }
+        | RunEvent::Finished { .. }
+        | RunEvent::Failed { .. }
+        | RunEvent::Refused { .. } => None,
     });
     assert_eq!(wait, Some(Duration::from_micros(1500)));
 }
