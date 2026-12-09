@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use super::{Scratch, home_root, make, make_named, others_note, path, ready, remains_note, sweep};
 
 /// The identity of a process that ran and is gone, and its id.
-fn gone_maker() -> (u32, String) {
+pub(super) fn gone_maker() -> (u32, String) {
     let mut child = std::process::Command::new("sleep")
         .arg("30")
         .spawn()
@@ -22,29 +22,29 @@ fn gone_maker() -> (u32, String) {
 }
 
 /// This process's PID namespace, as a copy's name records it.
-fn own_ns() -> String {
+pub(super) fn own_ns() -> String {
     let link = std::fs::read_link("/proc/self/ns/pid").unwrap();
     let link = link.to_str().unwrap();
     let ino = link.strip_prefix("pid:[").and_then(|l| l.strip_suffix(']'));
     ino.unwrap().to_owned()
 }
 
-fn copy(root: &Path, pid: u32, who: &str, ns: &str) -> PathBuf {
+pub(super) fn copy(root: &Path, pid: u32, who: &str, ns: &str) -> PathBuf {
     root.join(format!("craft-mutants-{pid}-{who}-{ns}-0"))
 }
 
-fn read(p: &Path) -> Option<String> {
+pub(super) fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
 /// A temporary directory only its user may write, whatever the umask.
-fn private_dir() -> tempfile::TempDir {
+pub(super) fn private_dir() -> tempfile::TempDir {
     let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     dir
 }
 
-fn mode(p: &Path) -> u32 {
+pub(super) fn mode(p: &Path) -> u32 {
     std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777
 }
 
@@ -364,28 +364,6 @@ fn the_copies_left_are_named_five_at_most() {
 }
 
 #[test]
-fn a_copy_whose_maker_is_gone_that_cannot_be_removed_is_named_with_why() {
-    let root = crate::gate::tests::private_tmp::tempdir().unwrap();
-    let r = root.path();
-    let (pid, who) = gone_maker();
-    let dead = copy(r, pid, &who, &own_ns());
-    std::fs::create_dir_all(dead.join("tree")).unwrap();
-    super::remove::FAILS.with(|f| f.set(true));
-    let swept = sweep(r);
-    super::remove::FAILS.with(|f| f.set(false));
-    assert!(dead.exists());
-    assert_eq!(swept.failed.len(), 1, "{swept:?}");
-    assert_eq!(swept.failed[0].0, dead);
-    let notes = swept.notes(r).join("\n");
-    assert!(
-        notes.contains(&dead.display().to_string())
-            && notes.contains("could not be removed")
-            && notes.contains("its removal is refused under test"),
-        "{notes}"
-    );
-}
-
-#[test]
 fn a_copy_whose_maker_cannot_be_looked_up_is_left_as_it_stands() {
     let root = crate::gate::tests::private_tmp::tempdir().unwrap();
     let r = root.path();
@@ -418,172 +396,4 @@ fn a_directory_its_group_may_write_passes_only_when_the_host_says_the_group_is_t
     if !private {
         assert!(judged.unwrap_err().contains("chmod g-w"));
     }
-}
-
-/// A copy whose directory no one may write — a test of the reviewed code left it so — holding a
-/// link to a directory outside the copy, and that outside directory, read-only too.
-fn locked_copy(root: &Path, at: &Path) -> PathBuf {
-    let away = root.join("away");
-    std::fs::create_dir(&away).unwrap();
-    std::fs::write(away.join("kept"), "x").unwrap();
-    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let locked = at.join("tree/target/private-tmp/locked");
-    std::fs::create_dir_all(&locked).unwrap();
-    std::fs::write(locked.join("f"), "x").unwrap();
-    symlink(&away, locked.join("out")).unwrap();
-    // One its owner may not even list, below one it may not write.
-    let sealed = locked.join("sealed");
-    std::fs::create_dir(&sealed).unwrap();
-    std::fs::write(sealed.join("g"), "x").unwrap();
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
-    away
-}
-
-/// Whether this test runs as root, who removes what no one may write: a removal test then tests
-/// nothing, and says it was skipped.
-fn as_root() -> bool {
-    let root = nix::unistd::geteuid().is_root();
-    if root {
-        drop(std::io::Write::write_all(
-            &mut std::io::stderr(),
-            b"skipped: root removes what no one may write, so no read-only directory was tested\n",
-        ));
-    }
-    root
-}
-
-/// `away` as [`locked_copy`] made it, then opened again for the temporary directory's own removal.
-fn left_alone(away: &Path) {
-    assert_eq!(mode(away), 0o500, "a link's target is never made writable");
-    assert_eq!(read(&away.join("kept")).as_deref(), Some("x"));
-    std::fs::set_permissions(away, std::fs::Permissions::from_mode(0o700)).unwrap();
-}
-
-#[test]
-fn a_copy_holding_a_read_only_directory_is_removed_and_what_a_link_in_it_points_at_left_alone() {
-    if as_root() {
-        return;
-    }
-    let (root, outside) = (private_dir(), private_dir());
-    let at = root.path().join("copy");
-    let away = locked_copy(outside.path(), &at);
-    let removed = Scratch(at.clone()).remove();
-    let gone = std::fs::symlink_metadata(&at).is_err();
-    left_alone(&away);
-    removed.unwrap();
-    assert!(gone, "the copy is removed");
-    // As a worker unwinding drops it.
-    let at = root.path().join("dropped");
-    let other = private_dir();
-    let away = locked_copy(other.path(), &at);
-    drop(Scratch(at.clone()));
-    let gone = std::fs::symlink_metadata(&at).is_err();
-    left_alone(&away);
-    assert!(gone, "the copy is removed as it is dropped");
-}
-
-#[test]
-fn a_copy_that_is_a_link_is_removed_as_a_link_and_its_target_left_alone() {
-    let (root, outside) = (private_dir(), private_dir());
-    let away = outside.path().join("away");
-    std::fs::create_dir(&away).unwrap();
-    std::fs::write(away.join("kept"), "x").unwrap();
-    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let at = root.path().join("copy");
-    symlink(&away, &at).unwrap();
-    let removed = Scratch(at.clone()).remove();
-    let gone = std::fs::symlink_metadata(&at).is_err();
-    left_alone(&away);
-    removed.unwrap();
-    assert!(gone);
-}
-
-#[test]
-fn the_sweep_removes_a_gone_worker_s_copy_holding_a_read_only_directory() {
-    if as_root() {
-        return;
-    }
-    let (root, outside) = (private_dir(), private_dir());
-    let (pid, who) = gone_maker();
-    let dead = copy(root.path(), pid, &who, &own_ns());
-    let away = locked_copy(outside.path(), &dead);
-    let swept = sweep(root.path());
-    let gone = std::fs::symlink_metadata(&dead).is_err();
-    left_alone(&away);
-    assert!(swept.failed.is_empty(), "{swept:?}");
-    assert!(gone, "the copy is swept");
-}
-
-/// `dir`'s entry `sub` swapped for a link to `away` beside the copy, as a process still running in
-/// the copy could swap it between the walk's look and its change; `sub` itself kept in the copy.
-fn swap_sub(dir: &Path) {
-    if dir.file_name().is_some_and(|n| n == "sub") {
-        let copy = dir.parent().unwrap();
-        std::fs::rename(dir, copy.join("moved")).unwrap();
-        symlink(copy.parent().unwrap().join("away"), dir).unwrap();
-    }
-}
-
-#[test]
-fn a_directory_swapped_for_a_link_while_the_copy_is_opened_is_not_followed() {
-    if as_root() {
-        return;
-    }
-    let root = private_dir();
-    let away = root.path().join("away");
-    std::fs::create_dir(&away).unwrap();
-    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let at = root.path().join("copy");
-    std::fs::create_dir_all(at.join("sub")).unwrap();
-    std::fs::set_permissions(at.join("sub"), std::fs::Permissions::from_mode(0o500)).unwrap();
-    super::remove::BETWEEN.with(|b| b.set(Some(swap_sub)));
-    super::remove::open(&at);
-    super::remove::BETWEEN.with(|b| b.set(None));
-    let kept = mode(&away);
-    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(kept, 0o500, "the link's target was made writable");
-    assert!(
-        std::fs::symlink_metadata(at.join("sub"))
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
-}
-
-#[test]
-fn opening_a_link_changes_nothing_it_points_at() {
-    let (root, outside) = (private_dir(), private_dir());
-    let away = outside.path().join("away");
-    std::fs::create_dir(&away).unwrap();
-    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let at = root.path().join("copy");
-    symlink(&away, &at).unwrap();
-    super::remove::open(&at);
-    let kept = mode(&away);
-    std::fs::set_permissions(&away, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(kept, 0o500);
-}
-
-/// As [`swap_sub`], `away` holding a directory `inner` no one may write.
-#[test]
-fn a_directory_swapped_for_a_link_once_its_mode_is_changed_is_not_entered() {
-    if as_root() {
-        return;
-    }
-    let root = private_dir();
-    let away = root.path().join("away");
-    std::fs::create_dir_all(away.join("inner")).unwrap();
-    std::fs::set_permissions(away.join("inner"), std::fs::Permissions::from_mode(0o500)).unwrap();
-    let at = root.path().join("copy");
-    std::fs::create_dir_all(at.join("sub")).unwrap();
-    super::remove::OPENING.with(|b| b.set(Some(swap_sub)));
-    super::remove::open(&at);
-    super::remove::OPENING.with(|b| b.set(None));
-    let kept = mode(&away.join("inner"));
-    std::fs::set_permissions(away.join("inner"), std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(
-        kept, 0o500,
-        "a directory below the link's target was made writable"
-    );
 }
