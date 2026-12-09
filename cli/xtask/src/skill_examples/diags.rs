@@ -29,8 +29,12 @@ fn at<'a>(v: &'a Value, path: &str) -> &'a Value {
     v.pointer(path).unwrap_or(&Value::Null)
 }
 
-/// The line in `file` a span stands at, following its macro expansion back to a call site there.
+/// The line in `file` a span stands at, following its macro expansion back to a call site there; `None` when the
+/// expansions run out first.
 fn line_in(span: &Value, file: &str) -> Option<usize> {
+    if span.is_null() {
+        return None;
+    }
     if at(span, "/file_name").as_str() == Some(file) {
         let line = at(span, "/line_start").as_u64()?;
         return usize::try_from(line).ok()?.checked_sub(1);

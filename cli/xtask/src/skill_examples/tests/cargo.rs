@@ -123,3 +123,15 @@ fn the_scratch_directory_is_the_checkouts_own() {
         root.join("cli/target/skill-examples")
     );
 }
+
+/// A primary span in a dependency's file with no expansion back to the target: no line, not an endless walk.
+#[test]
+fn a_span_elsewhere_with_no_expansion_has_no_line() {
+    let message = json!({ "level": "error", "code": { "code": "E0277" }, "message": "bound",
+        "spans": [{ "file_name": "/registry/serde/de.rs", "line_start": 3, "is_primary": true, "expansion": null }],
+        "children": [] });
+    let stdout =
+        json!({ "reason": "compiler-message", "target": test_target("b"), "message": message })
+            .to_string();
+    assert_eq!(read(&stdout).errors["b"][0].line, None);
+}
