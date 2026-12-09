@@ -352,3 +352,21 @@ fn a_run_through_that_chose_fewer_than_it_found_is_a_sample_none_more_fit() {
     );
     assert!(!short);
 }
+
+/// Every run wrote its end, but the worker was stopped before it came to sample: what was left is
+/// the cut's, said as a short run, never a sample of the budget.
+#[test]
+fn a_worker_stopped_after_its_first_runs_took_no_sample() {
+    let plan = plan(vec![package("craft", unit(), &["src/a.rs", "src/b.rs"])], 2);
+    let read = Read {
+        tested: 2,
+        caught: 2,
+        complete: true,
+        files: BTreeSet::from(["src/a.rs".to_owned(), "src/b.rs".to_owned()]),
+        ..Read::default()
+    };
+    let (line, short) = line(&plan, &read, &Came::TimedOut { secs: 600 });
+    assert!(!line.contains("a sample"), "{line}");
+    assert!(line.contains(" — run short: 2 of 4 tested"), "{line}");
+    assert!(short);
+}
