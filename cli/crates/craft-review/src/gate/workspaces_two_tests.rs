@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::tests::{git, setup};
-use super::whole_rust_tests::{cargo, members};
+use super::whole_rust_tests::{cargo, crates, members, workspace};
 use super::workspaces_tests::{JSON, calls, clippy_runs_of};
 use super::{Status, run};
 use crate::state::Track;
@@ -72,6 +72,36 @@ fn the_members_of_each_workspace_go_to_that_workspaces_own_run() {
         [
             format!("clippy --manifest-path a/Cargo.toml -p a0 -p a1{JSON}"),
             format!("clippy --manifest-path b/Cargo.toml -p b0 -p b1{JSON}"),
+        ]
+    );
+}
+
+#[test]
+fn a_changed_crate_its_workspace_excludes_keeps_its_own_run_beside_the_members_run() {
+    let (repo, tools, run_dir) = (
+        workspace(&[7]),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let log = cargo(tools.path());
+    members(tools.path(), repo.path(), "Cargo.toml", &crates(&[7]));
+    let changed = [0, 6, 7]
+        .map(|i| format!("crates/c{i}/src/lib.rs"))
+        .to_vec();
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let (gate, _) = run(
+        repo.path(),
+        "HEAD~1",
+        &[Track::new("rust", changed)],
+        &at,
+        run_dir.path(),
+    );
+    assert_eq!(gate.tracks[0].status, Status::Pass, "{gate:?}");
+    assert_eq!(
+        clippy_runs_of(&calls(&log)),
+        [
+            format!("clippy --manifest-path Cargo.toml -p c0 -p c6{JSON}"),
+            format!("clippy --manifest-path crates/c7/Cargo.toml{JSON}"),
         ]
     );
 }

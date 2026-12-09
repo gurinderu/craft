@@ -28,6 +28,11 @@ mod tty_tests;
 /// How often a running tool is checked for having exited.
 const POLL: Duration = Duration::from_millis(50);
 
+/// Less than this left of the budget once a run has spent some, a tool is not started: it would be
+/// cut before it could answer, and read as a run cut after no time (realm @nick/craft, node #898).
+/// Half the budget when that is less, so the first run of a short budget still starts.
+const START_MIN: Duration = Duration::from_secs(1);
+
 /// What running a tool came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Ran {
@@ -126,8 +131,9 @@ impl Runner {
         if self.cancel.is_cancelled() {
             return Ran::Broken(STOPPED.into());
         }
-        let limit = self.left().min(cap);
-        if limit.is_zero() {
+        let left = self.left();
+        let limit = left.min(cap);
+        if limit.is_zero() || left < START_MIN.min(self.budget / 2) {
             return Ran::NotStarted(self.spent.said(self.budget));
         }
         let n = self.count.fetch_add(1, Ordering::Relaxed) + 1;

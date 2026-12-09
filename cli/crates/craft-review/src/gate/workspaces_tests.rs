@@ -83,6 +83,18 @@ fn a_change_to_the_virtual_root_beside_its_members_lints_the_whole_workspace_onc
 }
 
 #[test]
+fn a_change_to_the_virtual_root_alone_lints_the_whole_workspace() {
+    let (gate, calls) = change(vec!["Cargo.toml".into()], true);
+    assert_eq!(gate.tracks[0].status, Status::Pass, "{gate:?}");
+    assert_eq!(
+        clippy_runs_of(&calls),
+        [format!(
+            "clippy --manifest-path Cargo.toml --workspace{JSON}"
+        )]
+    );
+}
+
+#[test]
 fn a_lone_changed_package_keeps_its_own_run_and_asks_cargo_for_no_member_list() {
     let (gate, calls) = change(vec!["crates/c3/src/lib.rs".into()], true);
     assert_eq!(gate.tracks[0].status, Status::Pass, "{gate:?}");

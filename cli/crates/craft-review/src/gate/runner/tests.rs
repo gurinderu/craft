@@ -151,6 +151,21 @@ fn a_run_the_budget_never_let_start_names_the_budget_and_the_runs_that_spent_it(
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_run_left_less_than_a_second_is_not_started_rather_than_cut_after_none() {
+    let d = tempfile::tempdir().unwrap();
+    let r = Runner::new(Duration::from_secs(3), None, d.path().join("out"));
+    assert!(matches!(
+        r.run(d.path(), "sh", &["-c", "sleep 2.3"]),
+        Ran::Exited { ok: true, .. }
+    ));
+    let Ran::NotStarted(why) = r.run(d.path(), "sh", &["-c", "true"]) else {
+        panic!("started with under a second left");
+    };
+    assert!(why.contains("`sh -c sleep 2.3` (2s)"), "{why}");
+}
+
 #[test]
 fn a_tool_sees_the_callers_prompt_environment_unchanged() {
     // The gate runs the reviewed project's own tools and tests: craft's no-prompt environment is

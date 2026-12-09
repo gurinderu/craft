@@ -2,10 +2,10 @@
 //! one time budget, and a run per changed crate — twice, with the pedantic pass — spent it on a
 //! busy machine before the last ones could start. The changed members of one workspace go to one
 //! clippy run naming each (`-p`), or linting the whole workspace (`--workspace`) when the change
-//! touches its virtual root too, whose own run lints them all; which packages a workspace holds is
-//! cargo's to say (`cargo metadata --no-deps`). A workspace holding one changed package keeps that
-//! package's own run and costs no metadata call; one whose members cargo could not list keeps a run
-//! per package, named. At most [`RUNS_MAX`] runs lint a change, the packages of the rest named.
+//! touches its virtual root, alone or beside them, whose own run lints them all; which packages a
+//! workspace holds is cargo's to say (`cargo metadata --no-deps`). A workspace holding one changed
+//! package that is not its virtual root keeps that package's own run and costs no metadata call;
+//! one whose members cargo could not list keeps a run per package, named. At most [`RUNS_MAX`] runs lint a change, the packages of the rest named.
 
 use super::check::{Acc, Cx};
 use super::clippy::Package;
@@ -28,9 +28,13 @@ pub(super) fn by_workspace(
         return own;
     }
     let roots: Vec<Option<String>> = own.iter().map(|p| root_of(cx.top, &p.manifest)).collect();
+    // A changed virtual root is linted as its whole workspace, which takes cargo's member list.
+    let changed_root =
+        |root: &str| virtual_root(cx.top, root) && own.iter().any(|p| same(&p.manifest, root));
     let mut read: Vec<(String, Result<Vec<Member>, &'static str>)> = Vec::new();
     for root in roots.iter().flatten() {
-        if held_by(&roots, root) < 2 || read.iter().any(|(r, _)| r == root) {
+        let wanted = held_by(&roots, root) >= 2 || changed_root(root);
+        if !wanted || read.iter().any(|(r, _)| r == root) {
             continue;
         }
         let got = members(cx, root, shell);
