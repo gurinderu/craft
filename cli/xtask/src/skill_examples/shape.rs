@@ -14,8 +14,9 @@ const WRAP_CLOSE: [&str; 3] = [";", "Ok(())", "}"];
 pub struct Shaped {
     pub text: String,
     pub map: Vec<Option<usize>>,
-    /// An impl or trait body elided as `{ /* ... */ }`: its missing items are the extraction's.
-    pub elided_impl: bool,
+    /// The block lines (0-based) of each impl whose body is elided as `{ /* ... */ }`: its missing items are the
+    /// extraction's.
+    pub elided_impls: Vec<usize>,
     /// The target line (0-based) the wrapper opens on, when the statements were wrapped.
     pub wrap: Option<usize>,
     /// The wrapper holds statements only, the items hoisted above it; not so when the block could not be read into
@@ -31,7 +32,7 @@ fn push(text: &mut String, map: &mut Vec<Option<usize>>, line: &str, from: Optio
 
 /// The block's lines as a test target.
 pub fn shape(at: &str, lines: &[String]) -> Shaped {
-    let (lines, elided_impl) = elide(lines);
+    let (lines, elided_impls) = elide(lines);
     let src = lines.join("\n");
     let roles = parse(&src).and_then(|t| roles(&t, &src, lines.len()));
     let (mut text, mut map) = (String::new(), Vec::new());
@@ -71,7 +72,7 @@ pub fn shape(at: &str, lines: &[String]) -> Shaped {
     Shaped {
         text,
         map,
-        elided_impl,
+        elided_impls,
         wrap,
         hoisted,
     }

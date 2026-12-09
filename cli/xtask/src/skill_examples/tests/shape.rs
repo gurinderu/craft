@@ -87,7 +87,7 @@ fn an_item_and_a_statement_on_one_line_or_a_parse_error_wrap_the_whole_block() {
 
 #[test]
 fn an_elided_function_body_becomes_todo_on_its_line() {
-    let (got, elided_impl) = elide(&lines(
+    let (got, elided_impls) = elide(&lines(
         "fn a() -> u8 { /* ... */ }\nfn b() -> u8 { /* the work */ }\nfn c() { x(); /* ... */ }",
     ));
     assert_eq!(
@@ -98,7 +98,7 @@ fn an_elided_function_body_becomes_todo_on_its_line() {
             "fn c() { x(); /* ... */ }"
         ]
     );
-    assert!(!elided_impl);
+    assert!(elided_impls.is_empty());
 }
 
 #[test]
@@ -108,11 +108,21 @@ fn two_comments_in_one_body_leave_one_todo() {
 }
 
 #[test]
-fn an_elided_impl_body_is_reported_not_rewritten() {
-    let body = lines("impl Display for W { /* ... */ }");
-    let (got, elided_impl) = elide(&body);
+fn an_elided_impl_body_is_reported_at_its_line_not_rewritten() {
+    let body = lines("struct W;\nimpl Display for W { /* ... */ }");
+    let (got, elided_impls) = elide(&body);
     assert_eq!(got, body);
-    assert!(elided_impl);
-    assert!(shape("x", &body).elided_impl);
-    assert!(!elide(&lines("impl M for W {}")).1);
+    assert_eq!(elided_impls, [1]);
+    assert_eq!(shape("x", &body).elided_impls, [1]);
+    assert!(elide(&lines("impl M for W {}")).1.is_empty());
+}
+
+/// A trait or module body left to comments is not an impl's: the items an impl of it misses stay the example's.
+#[test]
+fn an_elided_trait_or_module_body_is_not_an_elided_impl() {
+    assert!(
+        elide(&lines("trait T { /* ... */ }\nmod m { /* ... */ }"))
+            .1
+            .is_empty()
+    );
 }

@@ -48,10 +48,12 @@ const ANNOTATION: &[&str] = &["E0282", "E0283", "E0284", "E0790"];
 /// A name defined twice (alternatives side by side), a module file the block does not carry.
 const ARTIFACT: &[&str] = &["E0428", "E0583"];
 /// What `?` says of what the wrapper's own return type, `anyhow::Result`, cannot take — an `Option`, an error that is
-/// not a `std::error::Error`. A closure's or an async block's `?` names its own kind and stays the example's.
+/// not a `std::error::Error + Send + Sync` (rustc 1.99 words it "`?` couldn't convert the error: `String:
+/// std::error::Error` is not satisfied"). A closure's or an async block's `?` on an `Option` names its own kind and
+/// stays the example's; a conversion inside one reads the same as the wrapper's and is excused with it.
 const QUESTION: &[&str] = &[
     "the `?` operator can only be used on `Result`s, not `Option`s, in an async function that returns `Result`",
-    "`?` couldn't convert the error to `anyhow::Error`",
+    "`?` couldn't convert the error",
 ];
 /// Name errors rustc gives no code.
 const UNCODED_NAME: &[&str] = &[
@@ -84,9 +86,8 @@ fn name_cascade(code: &str, d: &Diag) -> bool {
 
 /// The kind of the error `d` in the target `shaped`.
 pub fn kind(d: &Diag, shaped: &Shaped) -> Kind {
-    let synthetic = d
-        .line
-        .is_none_or(|l| shaped.map.get(l).copied().flatten().is_none());
+    let block_line = d.line.and_then(|l| shaped.map.get(l).copied().flatten());
+    let synthetic = block_line.is_none();
     let Some(code) = d.code.as_deref() else {
         return uncoded(d, synthetic);
     };
@@ -101,7 +102,7 @@ pub fn kind(d: &Diag, shaped: &Shaped) -> Kind {
         Kind::Annotation
     } else if synthetic
         || ARTIFACT.contains(&code)
-        || (code == "E0046" && shaped.elided_impl)
+        || (code == "E0046" && block_line.is_some_and(|l| shaped.elided_impls.contains(&l)))
         || (code == "E0277" && wrapped && QUESTION.iter().any(|q| d.message.starts_with(q)))
     {
         Kind::Artifact

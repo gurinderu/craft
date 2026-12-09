@@ -1,7 +1,7 @@
 //! Elided bodies. A skill writes `fn parse(..) -> Config { /* ... */ }` for "a body not shown"; read literally it
 //! returns `()` and fails to type-check. A body that holds only comments is such an elision, and becomes `todo!()`,
-//! on the same line. An impl or trait
-//! body elided the same way cannot be stood in for, and is reported, so its missing items count as the extraction's.
+//! on the same line. An impl body elided the same way cannot be stood in for, and its line is reported, so the items
+//! it misses count as the extraction's.
 
 use tree_sitter::Node;
 
@@ -45,16 +45,20 @@ fn walk<'t>(root: Node<'t>, each: &mut dyn FnMut(Node<'t>)) {
     }
 }
 
-/// The lines with each elided function body made `todo!()`, and whether an impl or trait body was elided.
-pub fn elide(lines: &[String]) -> (Vec<String>, bool) {
+/// The lines with each elided function body made `todo!()`, and the line of each impl whose body was elided.
+pub fn elide(lines: &[String]) -> (Vec<String>, Vec<usize>) {
     let src = lines.join("\n");
     let Some(tree) = parse(&src) else {
-        return (lines.to_vec(), false);
+        return (lines.to_vec(), Vec::new());
     };
-    let (mut edits, mut elided_impl) = (Vec::new(), false);
+    let (mut edits, mut elided_impls) = (Vec::new(), Vec::new());
     walk(tree.root_node(), &mut |n| match (n.kind(), elision(n)) {
         ("block", Some(comments)) => edits.extend(comments.into_iter().enumerate()),
-        ("declaration_list", Some(_)) => elided_impl = true,
+        ("declaration_list", Some(_)) => elided_impls.extend(
+            n.parent()
+                .filter(|p| p.kind() == "impl_item")
+                .map(|p| p.start_position().row),
+        ),
         _ => {}
     });
     let mut out = lines.to_vec();
@@ -68,5 +72,5 @@ pub fn elide(lines: &[String]) -> (Vec<String>, bool) {
             line.replace_range(from..to, if nth == 0 { "todo!()" } else { "" });
         }
     }
-    (out, elided_impl)
+    (out, elided_impls)
 }
