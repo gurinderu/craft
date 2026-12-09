@@ -51,11 +51,10 @@ pub fn lay(root: &Path, dir: &Path, targets: &[Target]) -> io::Result<()> {
         .try_for_each(|t| put(&tests.join(format!("{}.rs", t.name)), &t.text))
 }
 
-/// The scratch directory: under the target directory cargo was given, else cli/target.
+/// The scratch directory, in the checkout's own cli/target whatever target directory cargo was given: the checkout
+/// it checks is the one it writes beside.
 pub fn scratch(root: &Path) -> PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("cli/target"), PathBuf::from)
-        .join("skill-examples")
+    root.join("cli/target/skill-examples")
 }
 
 /// Lays the crate at `dir` and checks it; what the compiler said, and cargo's stderr when it failed.
