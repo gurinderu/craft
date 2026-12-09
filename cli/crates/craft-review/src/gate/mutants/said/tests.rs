@@ -114,6 +114,33 @@ fn a_package_whose_unit_tests_ran_no_test_says_so_and_a_whole_suite_says_why() {
     assert!(!short);
 }
 
+/// Either is enough to say a run short: a run that did not write its end, though the worker exited
+/// as it should, or a worker its budget stopped, though every run it started wrote its end.
+#[test]
+fn a_run_is_short_when_it_did_not_end_or_when_its_worker_was_stopped() {
+    let plan = plan(vec![package("craft", unit(), &["src/a.rs"])], 4);
+    let read = |complete| Read {
+        tested: 1,
+        caught: 1,
+        complete,
+        files: BTreeSet::from(["src/a.rs".to_owned()]),
+        ..Read::default()
+    };
+    for (complete, came) in [
+        (false, Came::Exited { code: Some(0) }),
+        (true, Came::TimedOut { secs: 600 }),
+    ] {
+        let (line, short) = line(&plan, &read(complete), &came);
+        assert!(
+            line.contains(" — run short: 1 of 4 tested"),
+            "{came:?}: {line}"
+        );
+        assert!(short, "{came:?}");
+    }
+    let (line, short) = line(&plan, &read(true), &Came::Exited { code: Some(0) });
+    assert!(!line.contains("run short") && !short, "{line}");
+}
+
 #[test]
 fn what_cut_a_run_short_is_said_beside_it() {
     let plan = plan(vec![package("craft", unit(), &["src/a.rs"])], 4);

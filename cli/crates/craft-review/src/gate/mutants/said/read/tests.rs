@@ -120,3 +120,44 @@ fn every_run_is_summed_each_failed_baseline_said_once_and_only_a_unit_package_re
     );
     assert!(r.complete);
 }
+
+#[test]
+fn one_run_that_did_not_write_its_end_leaves_the_whole_incomplete() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let plan = Plan {
+        found: 2,
+        packages: vec![package(
+            "p",
+            Tests::Unit {
+                args: vec!["--lib".into()],
+            },
+        )],
+        runs: ["1", "2"]
+            .iter()
+            .map(|n| Run {
+                package: "p".into(),
+                dir: (*n).into(),
+                chosen: 1,
+            })
+            .collect(),
+    };
+    wrote(
+        d,
+        "1",
+        Some("Success"),
+        &[mutant("src/a.rs", "CaughtMutant")],
+        "",
+    );
+    wrote(d, "2", None, &[mutant("src/a.rs", "CaughtMutant")], "");
+    let second = d.join("runs/2/mutants.out/outcomes.json");
+    let text = std::fs::read_to_string(&second).unwrap();
+    std::fs::write(
+        &second,
+        text.replace(r#""end_time":"t""#, r#""end_time":null"#),
+    )
+    .unwrap();
+    let r = read(&plan, d).unwrap().unwrap();
+    assert_eq!(r.tested, 2);
+    assert!(!r.complete, "the later run did not end");
+}
