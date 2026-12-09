@@ -2,7 +2,9 @@
 //! terminal), its output in files of the run's `gate/` directory (a lint run prints megabytes,
 //! past a pipe's buffer), every command bounded by what is left of the gate's one budget — a
 //! command the budget cuts is killed with its group and reads as an unestablished signal, never a
-//! failure (`GATE_TIME_BUDGET`). The group is killed by craft, not with it: a craft killed from
+//! failure (`GATE_TIME_BUDGET`); one the budget never let start is named so, with the runs that
+//! spent it, never as a run cut after no time (realm @nick/craft, node #898). Tools may run side by
+//! side from several threads. The group is killed by craft, not with it: a craft killed from
 //! outside leaves a running tool behind, unless the stop reached craft first as a [`Cancel`]
 //! (`craft review run`'s stopping signal), which kills the tool's group and starts no other.
 
@@ -10,10 +12,14 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::cancel::{Cancel, STOPPED, detached, kill_group};
 
+mod spent;
+#[cfg(test)]
+mod spent_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -21,6 +27,11 @@ mod tty_tests;
 
 /// How often a running tool is checked for having exited.
 const POLL: Duration = Duration::from_millis(50);
+
+/// Less than this left of the budget once a run has spent some, a tool is not started: it would be
+/// cut before it could answer, and read as a run cut after no time (realm @nick/craft, node #898).
+/// Half the budget when that is less, so the first run of a short budget still starts.
+const START_MIN: Duration = Duration::from_secs(1);
 
 /// What running a tool came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +47,8 @@ pub(crate) enum Ran {
     Missing,
     /// The budget ran out before it exited: after how long it ran.
     TimedOut(Duration),
+    /// The budget was spent before it could start: by what, in one line.
+    NotStarted(String),
     /// It could not be started or its output read.
     Broken(String),
 }
@@ -44,10 +57,13 @@ pub(crate) enum Ran {
 #[derive(Debug)]
 pub(crate) struct Runner {
     deadline: Instant,
+    budget: Duration,
     /// The PATH the tools are looked up on, when not craft's own.
     path: Option<OsString>,
     dir: PathBuf,
-    count: std::cell::Cell<usize>,
+    count: AtomicUsize,
+    /// What spent the budget.
+    spent: spent::Spent,
     /// A stop asked of the run: the tool running is killed with its group, no other starts.
     cancel: Cancel,
 }
@@ -56,9 +72,11 @@ impl Runner {
     pub(crate) fn new(budget: Duration, path: Option<OsString>, dir: PathBuf) -> Self {
         Self {
             deadline: Instant::now() + budget,
+            budget,
             path,
             dir,
-            count: std::cell::Cell::new(0),
+            count: AtomicUsize::new(0),
+            spent: spent::Spent::default(),
             cancel: Cancel::default(),
         }
     }
@@ -113,12 +131,12 @@ impl Runner {
         if self.cancel.is_cancelled() {
             return Ran::Broken(STOPPED.into());
         }
-        let limit = self.left().min(cap);
-        if limit.is_zero() {
-            return Ran::TimedOut(Duration::ZERO);
+        let left = self.left();
+        let limit = left.min(cap);
+        if limit.is_zero() || left < START_MIN.min(self.budget / 2) {
+            return Ran::NotStarted(self.spent.said(self.budget));
         }
-        let n = self.count.get() + 1;
-        self.count.set(n);
+        let n = self.count.fetch_add(1, Ordering::Relaxed) + 1;
         // A program named by its path is logged by its file name.
         let name = Path::new(program)
             .file_name()
@@ -136,7 +154,10 @@ impl Runner {
             Err(Spawn::Missing) => return Ran::Missing,
             Err(Spawn::Other(e)) => return Ran::Broken(e),
         };
-        wait(child, limit, &self.cancel, (&out, &err))
+        let began = Instant::now();
+        let ran = wait(child, limit, &self.cancel, (&out, &err));
+        self.spent.ran(program, args, began.elapsed());
+        ran
     }
 
     fn spawn(

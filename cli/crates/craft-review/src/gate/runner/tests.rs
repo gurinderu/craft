@@ -118,6 +118,54 @@ fn the_budget_kills_the_running_tool_with_its_group() {
     assert!(gone(pid), "the tool's child {pid} outlived the budget");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_run_the_budget_never_let_start_names_the_budget_and_the_runs_that_spent_it() {
+    let d = tempfile::tempdir().unwrap();
+    let r = Runner::new(Duration::from_secs(1), None, d.path().join("out"));
+    for _ in 0..3 {
+        assert!(matches!(
+            r.run(d.path(), "sh", &["-c", "true"]),
+            Ran::Exited { ok: true, .. }
+        ));
+    }
+    // Each run's output is numbered from one, in the order the runs started.
+    for n in 1..=3 {
+        assert!(d.path().join(format!("out/{n}-sh.out")).is_file(), "{n}");
+    }
+    assert!(!d.path().join("out/0-sh.out").exists());
+    assert!(matches!(
+        r.run(d.path(), "sh", &["-c", "while :; do :; done"]),
+        Ran::TimedOut(_)
+    ));
+    let Ran::NotStarted(why) = r.run(d.path(), "sh", &["-c", "true"]) else {
+        panic!("started past the budget");
+    };
+    assert!(
+        why.starts_with("the gate's 1s time budget was spent by `sh -c while :; do :; done` ("),
+        "the longest first: {why}"
+    );
+    assert!(
+        why.ends_with("s), `sh -c true` (0s), `sh -c true` (0s) and 1 more"),
+        "three named, the rest counted: {why}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_left_less_than_a_second_is_not_started_rather_than_cut_after_none() {
+    let d = tempfile::tempdir().unwrap();
+    let r = Runner::new(Duration::from_secs(3), None, d.path().join("out"));
+    assert!(matches!(
+        r.run(d.path(), "sh", &["-c", "sleep 2.3"]),
+        Ran::Exited { ok: true, .. }
+    ));
+    let Ran::NotStarted(why) = r.run(d.path(), "sh", &["-c", "true"]) else {
+        panic!("started with under a second left");
+    };
+    assert!(why.contains("`sh -c sleep 2.3` (2s)"), "{why}");
+}
+
 #[test]
 fn a_tool_sees_the_callers_prompt_environment_unchanged() {
     // The gate runs the reviewed project's own tools and tests: craft's no-prompt environment is

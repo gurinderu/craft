@@ -145,6 +145,12 @@ impl Acc {
                 self.parts.push(format!("{label}: timed out"));
                 self.notes.push(format!("{label} hit the gate's time budget after {}s — its signal is unknown, not a failure", d.as_secs()));
             }
+            Ran::NotStarted(why) => {
+                self.parts.push(format!("{label}: not started"));
+                self.notes.push(format!(
+                    "{label} did not start: {why} — its signal is unknown, not a failure"
+                ));
+            }
             Ran::Broken(e) => {
                 self.parts.push(format!("{label}: could not run"));
                 self.notes.push(format!("{label} could not run: {e}"));
@@ -182,6 +188,7 @@ impl Acc {
             Ran::Exited { .. } => None,
             Ran::Missing => Some("is not installed".to_owned()),
             Ran::TimedOut(d) => Some(format!("hit the gate's time budget after {}s", d.as_secs())),
+            Ran::NotStarted(why) => Some(format!("did not start: {why}")),
             Ran::Broken(e) => Some(format!("could not run: {e}")),
         }
     }
@@ -229,6 +236,23 @@ impl Acc {
             o.insert("toolRule".into(), json!(s.rule));
         }
         self.seeds.push(f);
+    }
+
+    /// Folds in what a seed tool run beside the checks gathered in an `Acc` of its own: its
+    /// outcome, provenance, notes, what was not installed or did not answer, and its seeds.
+    pub(super) fn fold(&mut self, beside: Self) {
+        if let Some(s) = beside.status {
+            self.check(s);
+        }
+        self.parts.extend(beside.parts);
+        for m in beside.missing {
+            if !self.missing.contains(&m) {
+                self.missing.push(m);
+            }
+        }
+        self.notes.extend(beside.notes);
+        self.unanswered.extend(beside.unanswered);
+        self.seeds.extend(beside.seeds);
     }
 
     /// The track it came to and its seeds.

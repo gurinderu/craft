@@ -15,7 +15,7 @@ use super::runner::Ran;
 pub(super) fn exit_code(ran: &Ran) -> Option<i32> {
     match ran {
         Ran::Exited { code, .. } => *code,
-        Ran::Missing | Ran::TimedOut(_) | Ran::Broken(_) => None,
+        Ran::Missing | Ran::TimedOut(_) | Ran::NotStarted(_) | Ran::Broken(_) => None,
     }
 }
 

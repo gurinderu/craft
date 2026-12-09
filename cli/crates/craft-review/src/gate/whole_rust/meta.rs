@@ -91,6 +91,7 @@ pub(in crate::gate) fn members(
         Ran::Exited { .. } => Err("failed"),
         Ran::Missing => Err("cargo is not installed"),
         Ran::TimedOut(_) => Err("hit the gate's time budget"),
+        Ran::NotStarted(_) => Err("did not start: the gate's time budget was spent"),
         Ran::Broken(_) => Err("could not run"),
     }
 }

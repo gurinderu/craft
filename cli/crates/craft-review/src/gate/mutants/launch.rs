@@ -179,6 +179,7 @@ fn probe(
             "`cargo mutants --version` did not answer in {}s",
             d.as_secs()
         )),
+        Ran::NotStarted(why) => Err(format!("`cargo mutants --version` did not start: {why}")),
         Ran::Broken(e) => Err(format!("`cargo mutants --version` could not run: {e}")),
     }
 }

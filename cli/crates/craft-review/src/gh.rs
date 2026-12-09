@@ -47,6 +47,7 @@ pub(crate) fn gh_said(runner: &Runner, repo: &Path, args: &[&str]) -> Result<Str
         Ran::TimedOut(_) => Err(plain(format!(
             "gh {what} did not finish within its time budget"
         ))),
+        Ran::NotStarted(why) => Err(plain(format!("gh {what} did not start: {why}"))),
         Ran::Broken(e) => Err(plain(format!("gh {what} could not run: {e}"))),
     }
 }
