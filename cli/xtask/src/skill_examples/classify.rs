@@ -90,7 +90,8 @@ pub fn kind(d: &Diag, shaped: &Shaped) -> Kind {
     let Some(code) = d.code.as_deref() else {
         return uncoded(d, synthetic);
     };
-    let wrapped = shaped.wrap.is_some_and(|w| d.line.is_some_and(|l| l > w));
+    // In the wrapper, and holding statements only: a block that went in whole may hold its own nested function.
+    let wrapped = shaped.hoisted && shaped.wrap.is_some_and(|w| d.line.is_some_and(|l| l > w));
     if !super::skip::is_code(code) {
         Kind::Ignored
     } else if NAME.contains(&code) || d.message.starts_with("cannot find") || name_cascade(code, d)

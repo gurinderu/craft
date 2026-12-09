@@ -9,6 +9,7 @@ fn shaped(elided_impl: bool) -> Shaped {
         map: vec![None, Some(0), None, Some(1), None],
         elided_impl,
         wrap: Some(2),
+        hoisted: true,
     }
 }
 
@@ -145,4 +146,21 @@ fn question_mark_in_a_closure_or_async_block_inside_the_wrapper_is_the_examples(
     let block =
         "the `?` operator can only be used in an async block that returns `Result` or `Option`";
     assert_eq!(k(Some("E0277"), block, 3), Kind::Suspect);
+}
+
+/// A block that went into the wrapper whole (a line holds an item and a statement) may hold its own async function,
+/// whose `?` on an `Option` reads as the wrapper's: there it stays the example's.
+#[test]
+fn question_mark_in_a_block_wrapped_whole_is_the_examples() {
+    use super::super::shape::shape;
+    let body = super::lines(
+        "async fn f() -> anyhow::Result<u8> { let v: Option<u8> = None; Ok(v?) } let x = 1;",
+    );
+    let shaped = shape("x", &body);
+    assert!(!shaped.hoisted && shaped.wrap == Some(1));
+    let q = "the `?` operator can only be used on `Result`s, not `Option`s, in an async function that returns `Result`";
+    assert_eq!(kind(&d(Some("E0277"), q, 2), &shaped), Kind::Suspect);
+    let hoisted = shape("x", &super::lines("let v: Option<u8> = None;\nlet w = v?;"));
+    assert!(hoisted.hoisted);
+    assert_eq!(kind(&d(Some("E0277"), q, 5), &hoisted), Kind::Artifact);
 }

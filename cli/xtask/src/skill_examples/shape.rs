@@ -18,6 +18,9 @@ pub struct Shaped {
     pub elided_impl: bool,
     /// The target line (0-based) the wrapper opens on, when the statements were wrapped.
     pub wrap: Option<usize>,
+    /// The wrapper holds statements only, the items hoisted above it; not so when the block could not be read into
+    /// items and statements and went in whole.
+    pub hoisted: bool,
 }
 
 fn push(text: &mut String, map: &mut Vec<Option<usize>>, line: &str, from: Option<usize>) {
@@ -38,6 +41,7 @@ pub fn shape(at: &str, lines: &[String]) -> Shaped {
             push(text, map, if keep(i) { line } else { "" }, Some(i));
         }
     };
+    let roles_read = roles.is_some();
     let wrap = match roles {
         Some(roles) if !roles.contains(&Some(Role::Stmt)) => {
             pass(&mut text, &mut map, &|_| true);
@@ -58,6 +62,7 @@ pub fn shape(at: &str, lines: &[String]) -> Shaped {
             Some(at)
         }
     };
+    let hoisted = wrap.is_some() && roles_read;
     if wrap.is_some() {
         for line in WRAP_CLOSE {
             push(&mut text, &mut map, line, None);
@@ -68,5 +73,6 @@ pub fn shape(at: &str, lines: &[String]) -> Shaped {
         map,
         elided_impl,
         wrap,
+        hoisted,
     }
 }
