@@ -22,7 +22,8 @@ pub struct Shaped {
     /// The wrapper holds statements only, the items hoisted above it; not so when the block could not be read into
     /// items and statements and went in whole.
     pub hoisted: bool,
-    /// The closures, async blocks and nested functions of the block, in block lines and columns.
+    /// The closures, async blocks and nested functions of the block, those among a macro's arguments included, in
+    /// block lines and columns.
     pub nested: Vec<Body>,
 }
 
@@ -49,7 +50,7 @@ pub fn shape(at: &str, lines: &[String]) -> Shaped {
     let src = lines.join("\n");
     let tree = parse(&src);
     let roles = tree.as_ref().and_then(|t| roles(t, &src, lines.len()));
-    let nested = tree.as_ref().map(nested).unwrap_or_default();
+    let nested = tree.as_ref().map(|t| nested(t, &src)).unwrap_or_default();
     let (mut text, mut map) = (String::new(), Vec::new());
     push(&mut text, &mut map, &format!("// {at}"), None);
     let pass = |text: &mut String, map: &mut Vec<Option<usize>>, keep: &dyn Fn(usize) -> bool| {

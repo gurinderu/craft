@@ -88,9 +88,48 @@ pub fn roles(tree: &Tree, src: &str, rows: usize) -> Option<Vec<Option<Role>>> {
 /// Where a body of the block's own runs, from its first (row, column) to past its last.
 pub type Body = ((usize, usize), (usize, usize));
 
-/// Each closure, async block and function nested in another node: a `?` there answers to that body's own return
-/// type, not the wrapper's.
-pub fn nested(tree: &Tree) -> Vec<Body> {
+fn span(n: Node<'_>) -> Body {
+    let (s, e) = (n.start_position(), n.end_position());
+    ((s.row, s.column), (e.row, e.column))
+}
+
+/// How a macro's arguments are read again as Rust: as a call's arguments, an array's (`vec![x; n]`), statements.
+const READINGS: [(&str, &str); 3] = [
+    ("fn _f(){_g(", ");}"),
+    ("fn _f(){let _=[", "];}"),
+    ("fn _f(){", "}"),
+];
+
+/// The bodies among a macro's arguments, tokens to tree-sitter, read again as Rust; unread, they count whole.
+fn in_macro(n: Node<'_>, src: &str) -> Vec<Body> {
+    let mut cursor = n.walk();
+    let Some(args) = n.children(&mut cursor).find(|c| c.kind() == "token_tree") else {
+        return Vec::new();
+    };
+    let inner = src
+        .get(args.start_byte() + 1..args.end_byte().saturating_sub(1))
+        .unwrap_or_default();
+    let (row, column) = (args.start_position().row, args.start_position().column + 1);
+    for (open, close) in READINGS {
+        let again = format!("{open}{inner}{close}");
+        let Some(tree) = parse(&again).filter(|t| !t.root_node().has_error()) else {
+            continue;
+        };
+        let back = |(r, c): (usize, usize)| match r {
+            0 => (row, (c + column).saturating_sub(open.len())),
+            _ => (row + r, c),
+        };
+        return nested(&tree, &again)
+            .into_iter()
+            .map(|(s, e)| (back(s), back(e)))
+            .collect();
+    }
+    vec![span(args)]
+}
+
+/// Each closure, async block and function nested in another node, those among a macro's arguments included: a `?`
+/// there answers to that body's own return type, not the wrapper's.
+pub fn nested(tree: &Tree, src: &str) -> Vec<Body> {
     let root = tree.root_node();
     let mut out = Vec::new();
     let mut stack = vec![root];
@@ -98,8 +137,10 @@ pub fn nested(tree: &Tree) -> Vec<Body> {
         let own_body = matches!(n.kind(), "closure_expression" | "async_block")
             || (n.kind() == "function_item" && n.parent().is_some_and(|p| p != root));
         if own_body {
-            let (s, e) = (n.start_position(), n.end_position());
-            out.push(((s.row, s.column), (e.row, e.column)));
+            out.push(span(n));
+        }
+        if n.kind() == "macro_invocation" {
+            out.extend(in_macro(n, src));
         }
         let mut cursor = n.walk();
         stack.extend(n.children(&mut cursor));

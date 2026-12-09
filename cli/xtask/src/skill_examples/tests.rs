@@ -11,6 +11,7 @@ mod class;
 mod classify;
 mod compile_fail;
 mod extract;
+mod in_macro;
 mod judge;
 mod lay;
 mod own_body;
