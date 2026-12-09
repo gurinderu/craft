@@ -98,9 +98,12 @@ impl AgentBackend for OpenCode {
             env: &self.env,
             stdin: request.prompt.as_bytes(),
         };
-        let output = tokio::time::timeout(self.timeout, subprocess::output(spawn))
-            .await
-            .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
+        let output = match tokio::time::timeout(self.timeout, subprocess::output(spawn)).await {
+            Ok(output) => output?,
+            // A run stopped on its timeout printed no event for craft to read, so the session it
+            // made cannot be named: it stays, with the child sessions under it, until a sweep.
+            Err(_elapsed) => return Err(AgentError::TimedOut(self.timeout)),
+        };
         let read = stream::read(&String::from_utf8_lossy(&output.stdout));
         // The session is a by-product of the run: its answer, its spend and its refusals are read
         // already, and craft's record of the task keeps those, so the session goes with its child

@@ -243,6 +243,27 @@ async fn opencode_deletes_the_session_its_run_made_once_it_read_the_answer() {
 }
 
 #[tokio::test]
+async fn opencode_deletes_the_session_of_a_run_that_gave_no_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    // A clean exit with an error event and no answer: `AgentError::Quit`, whose spend is kept.
+    let failing = r#"if [ "$1" = "session" ] && [ "$2" = "delete" ]; then
+  echo "$3" >> deleted.txt; exit 0
+fi
+cat > /dev/null
+printf '%s\n' '{"type":"error","sessionID":"ses_of_the_failing_run","error":{"type":"provider.no-route","message":"no route"}}'"#;
+    let backend = OpenCode {
+        command: script(dir.path(), "opencode", failing).unwrap(),
+        timeout: Duration::from_secs(10),
+        env: Vec::new(),
+        delete_session: true,
+    };
+    let err = backend.run(&request(dir.path())).await.unwrap_err();
+    assert!(matches!(err, AgentError::Quit { .. }), "{err:?}");
+    let deleted = std::fs::read_to_string(dir.path().join("deleted.txt")).unwrap();
+    assert_eq!(deleted.trim(), "ses_of_the_failing_run");
+}
+
+#[tokio::test]
 async fn opencode_keeps_the_session_when_asked_not_to_delete_it() {
     let dir = tempfile::tempdir().unwrap();
     let backend = OpenCode {
