@@ -24,9 +24,15 @@ pub(super) fn said(
     lines: &Lines,
     came: Option<&Came>,
 ) -> (Vec<Value>, Option<String>, bool) {
-    if let Some((_, cause, log)) = r.failed.first().filter(|_| r.tested == 0) {
+    if r.tested == 0 && !r.failed.is_empty() && every_failed(plan, r) {
+        let each: Vec<String> = r
+            .failed
+            .iter()
+            .map(|(package, cause, log)| format!("`{package}` ({cause}; its log: {log})"))
+            .collect();
         let why = format!(
-            "the unmutated workspace did not build or pass its tests ({cause}), so no mutant's outcome means anything — they run in a copy of the checkout's tracked and unignored files (realm @nick/craft, node #653); its log: {log}"
+            "the unmutated tree did not build or pass the tests each package's mutants run — {} —, so no mutant's outcome means anything — they run in a copy of the checkout's tracked and unignored files (realm @nick/craft, node #653)",
+            each.join(", ")
         );
         return (Vec::new(), Some(not_run(&why)), true);
     }
@@ -53,7 +59,7 @@ pub(super) fn said(
         ));
     }
     line.push_str(&tests_said(plan));
-    line.push_str(&sample_said(plan, r));
+    line.push_str(&sample_said(plan, r, stopped));
     line.push_str(&untested(plan, r, workspace));
     for (package, cause, log) in &r.failed {
         line.push_str(&format!(
@@ -98,10 +104,30 @@ fn tests_said(plan: &Plan) -> String {
     said
 }
 
-/// How many of how many were tested, and how they were chosen, when not all were given.
-fn sample_said(plan: &Plan, r: &Read) -> String {
-    let chosen = plan.chosen();
-    if chosen >= plan.found {
+/// Whether every package of `plan` failed its baseline: then nothing ran for any other reason.
+fn every_failed(plan: &Plan, r: &Read) -> bool {
+    plan.packages
+        .iter()
+        .all(|p| r.failed.iter().any(|(f, _, _)| *f == p.name))
+}
+
+/// How many of how many were tested, and how they were chosen, when the budget left some out: only
+/// once the worker came to sample — a run past every package's first, or every run through —, and
+/// only for a package whose baseline passed. A failed baseline or a cut run is said where it is.
+fn sample_said(plan: &Plan, r: &Read, stopped: bool) -> String {
+    let chosen = |of: Option<&str>| -> u32 {
+        plan.runs
+            .iter()
+            .filter(|run| of.is_none_or(|of| run.package == of))
+            .map(|run| run.chosen)
+            .sum()
+    };
+    let sampled = plan.runs.len() > plan.packages.len() || (r.complete && !stopped);
+    let left_out = plan
+        .packages
+        .iter()
+        .any(|p| chosen(Some(&p.name)) < p.found && !r.failed.iter().any(|(f, _, _)| *f == p.name));
+    if !sampled || !left_out || chosen(None) >= plan.found {
         return String::new();
     }
     let each: Vec<String> = plan
