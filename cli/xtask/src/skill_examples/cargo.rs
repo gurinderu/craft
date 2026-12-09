@@ -40,17 +40,22 @@ pub fn lay(root: &Path, dir: &Path, targets: &[Target]) -> io::Result<()> {
     let tests = dir.join("tests");
     fs::create_dir_all(&tests)?;
     for file in ["Cargo.toml", "Cargo.lock"] {
-        put(
-            &dir.join(file),
-            &fs::read_to_string(root.join(CRATE).join(file))?,
-        )?;
+        let from = root.join(CRATE).join(file);
+        let text = fs::read_to_string(&from)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", from.display())))?;
+        put(&dir.join(file), &text)?;
     }
     put(&dir.join("lib.rs"), "")?;
     let names: BTreeSet<String> = targets.iter().map(|t| format!("{}.rs", t.name)).collect();
     for entry in fs::read_dir(&tests)? {
         let entry = entry?;
         if !names.contains(&entry.file_name().to_string_lossy().into_owned()) {
-            fs::remove_file(entry.path())?;
+            let path = entry.path();
+            if path.is_dir() {
+                fs::remove_dir_all(path)?;
+            } else {
+                fs::remove_file(path)?;
+            }
         }
     }
     targets

@@ -135,3 +135,16 @@ fn a_span_elsewhere_with_no_expansion_has_no_line() {
             .to_string();
     assert_eq!(read(&stdout).errors["b"][0].line, None);
 }
+
+/// A directory left among the scratch crate's test files is cleared like a stale file, not a run's failure.
+#[test]
+fn a_stale_directory_among_the_test_files_is_removed() {
+    use super::super::cargo::{CRATE, lay};
+    use crate::scratch::{dir, put};
+    let (root, out) = (dir(), dir());
+    put(root.path(), &format!("{CRATE}/Cargo.toml"), "[package]");
+    put(root.path(), &format!("{CRATE}/Cargo.lock"), "# lock");
+    put(out.path(), "tests/leftover/x.rs", "");
+    lay(root.path(), out.path(), &[]).unwrap();
+    assert!(!out.path().join("tests/leftover").exists());
+}

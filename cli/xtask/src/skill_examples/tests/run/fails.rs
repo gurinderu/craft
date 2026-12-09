@@ -49,3 +49,31 @@ fn a_checkout_with_no_skills_directory_fails_saying_so() {
         got.err
     );
 }
+
+#[test]
+fn a_crate_that_cannot_be_laid_fails_saying_so() {
+    let root = checkout(SUSPECT);
+    std::fs::remove_file(root.path().join(format!("{CRATE}/Cargo.lock"))).unwrap();
+    let got = check(root.path());
+    assert_eq!(got.code, FAILED);
+    assert!(
+        got.err
+            .starts_with("FAIL  cargo check could not run over the examples"),
+        "{}",
+        got.err
+    );
+    assert!(
+        got.err.contains("Cargo.lock"),
+        "the path is named: {}",
+        got.err
+    );
+}
+
+#[test]
+fn an_unreadable_markdown_file_is_named() {
+    let root = checkout(SUSPECT);
+    std::fs::write(root.path().join("skills/a/bad.md"), [0xff, 0xfe]).unwrap();
+    let got = check(root.path());
+    assert_eq!(got.code, FAILED);
+    assert!(got.err.contains("skills/a/bad.md"), "{}", got.err);
+}

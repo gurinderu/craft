@@ -123,7 +123,9 @@ pub fn skills(root: &Path, dir: &str) -> io::Result<Vec<Block>> {
     files.sort();
     let mut out = Vec::new();
     for file in files {
-        out.extend(blocks(&file, &fs::read_to_string(root.join(&file))?));
+        let text = fs::read_to_string(root.join(&file))
+            .map_err(|e| io::Error::new(e.kind(), format!("{file}: {e}")))?;
+        out.extend(blocks(&file, &text));
     }
     Ok(out)
 }

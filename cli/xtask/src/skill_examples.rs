@@ -3,9 +3,10 @@
 //! ([`cargo::CRATE`]) and checked with `cargo check --tests` on the cli/ toolchain. A block is skipped, with its
 //! reason, when it is marked an anti-pattern, fenced `ignore`, needs a crate the example crate leaves out, a nightly
 //! feature, a bare-metal target or a proc-macro crate ([`skip`]). A failure is classed by its error codes
-//! ([`classify`]); only a SUSPECT not in the reviewed baseline ([`baseline`]) fails the check, as does a baseline
-//! entry that no longer occurs and a `rust,compile_fail` block that does not fail for real. It attests that the
-//! examples compile against the crate's pinned versions, not that they behave as the prose says.
+//! ([`classify`]); of the failures only a SUSPECT not in the reviewed baseline ([`baseline`]) fails the check, beside
+//! a baseline entry that no longer occurs, a `rust,compile_fail` block that does not fail for real, and cargo kept
+//! from any block. It attests that the examples compile against the crate's pinned versions, not that they behave as
+//! the prose says.
 
 mod baseline;
 mod cargo;
@@ -27,10 +28,9 @@ use std::path::Path;
 
 use crate::checks::no_arguments;
 use crate::cli::{FAILED, PASSED};
+use crate::skills::SKILLS;
 
 pub const NAME: &str = "check-skill-examples";
-
-const SKILLS: &str = "skills";
 
 /// The blocks split into those sent to the compiler and the skips' reasons.
 fn sort(blocks: Vec<extract::Block>) -> (Vec<judge::Sent>, Vec<String>) {
@@ -63,7 +63,7 @@ fn problems(
     baseline: &BTreeSet<baseline::Signature>,
 ) -> Vec<String> {
     let mut out = judged.problems.clone();
-    let cut_short = failed.is_some() && (checked.errors.is_empty() || judged.unreached);
+    let cut_short = judged.unreached || (failed.is_some() && checked.errors.is_empty());
     if !checked.broken.is_empty() || cut_short {
         out.push(format!(
             "cargo check could not check the examples:\n{}{}",
