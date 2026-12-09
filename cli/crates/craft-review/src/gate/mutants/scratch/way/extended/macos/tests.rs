@@ -88,6 +88,44 @@ fn an_allow_letting_a_shared_group_add_subdirectories_is_refused() {
     );
 }
 
+/// Each right macOS itself names, set on a real directory: those that let another change what it
+/// holds or who may refuse it, named in the fix; those that only read pass.
+#[test]
+fn each_right_the_system_sets_is_judged_by_what_it_lets_another_do() {
+    let (_home, way, root) = way();
+    for right in [
+        "add_file",
+        "add_subdirectory",
+        "delete_child",
+        "writeattr",
+        "writeextattr",
+        "writesecurity",
+        "chown",
+    ] {
+        chmod(&["+a", &format!("user:daemon allow {right}")], &way);
+        let err = ready(&root).unwrap_err();
+        assert!(
+            err.contains(&format!("chmod -a \"user:daemon allow {right}\"")),
+            "{right}: {err}"
+        );
+        chmod(&["-N"], &way);
+    }
+    for right in [
+        "list",
+        "search",
+        "delete",
+        "readattr",
+        "readextattr",
+        "readsecurity",
+        "synchronize",
+    ] {
+        chmod(&["+a", &format!("user:daemon allow {right}")], &way);
+        assert_eq!(entries(&way).len(), 1, "{right}");
+        ready(&root).unwrap_or_else(|e| panic!("{right}: {e}"));
+        chmod(&["-N"], &way);
+    }
+}
+
 #[test]
 fn deny_entries_and_the_home_s_everyone_deny_delete_pass() {
     let (_home, way, root) = way();
