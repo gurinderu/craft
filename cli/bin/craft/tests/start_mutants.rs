@@ -181,6 +181,37 @@ fn the_hidden_worker_command_writes_a_result_for_a_request_it_cannot_read() {
     );
 }
 
+/// Each repository variable git sets or honours that a hook may hand on, with a value pointing at
+/// the checkout: listed here apart from the code's own list, so a variable it drops is caught.
+fn hook_vars(code: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
+    let git = code.join(".git");
+    let at = |p: &Path| p.as_os_str().to_owned();
+    vec![
+        ("GIT_DIR", at(&git)),
+        ("GIT_WORK_TREE", at(code)),
+        ("GIT_IMPLICIT_WORK_TREE", "1".into()),
+        ("GIT_INDEX_FILE", at(&git.join("index"))),
+        ("GIT_OBJECT_DIRECTORY", at(&git.join("objects"))),
+        ("GIT_ALTERNATE_OBJECT_DIRECTORIES", at(&git.join("objects"))),
+        ("GIT_COMMON_DIR", at(&git)),
+        ("GIT_GRAFT_FILE", at(&git.join("info/grafts"))),
+        ("GIT_NO_REPLACE_OBJECTS", "1".into()),
+        ("GIT_REPLACE_REF_BASE", "refs/replace/".into()),
+        ("GIT_PREFIX", "src/".into()),
+        ("GIT_SHALLOW_FILE", at(&git.join("shallow"))),
+        ("GIT_NAMESPACE", "hook".into()),
+        ("GIT_INTERNAL_SUPER_PREFIX", "super/".into()),
+    ]
+}
+
+/// None of [`hook_vars`] in `env`, as `env` printed it.
+fn none_of_the_hooks(env: &str) {
+    for (var, _) in hook_vars(Path::new("/")) {
+        let set = format!("{var}=");
+        assert!(!env.lines().any(|l| l.starts_with(&set)), "{var}: {env}");
+    }
+}
+
 /// A worker started by a git hook (a linked worktree's sets an absolute `GIT_DIR`) hands none of
 /// the hook's repository variables to cargo-mutants, which would hand them to the tests it runs in
 /// the copy; and starts it beside the copy, not in the checkout, whose cargo config would apply
@@ -214,17 +245,13 @@ fn the_worker_starts_cargo_mutants_beside_the_copy_with_no_repository_of_a_hook_
     let out = Command::new(env!("CARGO_BIN_EXE_craft"))
         .args(["__craft-mutants", dir.to_str().unwrap()])
         .env("HOME", tmp.path().join("home"))
-        .env("GIT_DIR", code.join(".git"))
-        .env("GIT_INDEX_FILE", code.join(".git/index"))
-        .env("GIT_WORK_TREE", &code)
+        .envs(hook_vars(&code))
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let env = std::fs::read_to_string(seen.join("env"))
         .unwrap_or_else(|e| panic!("cargo-mutants was not started ({e}): {out:?}"));
-    for var in ["GIT_DIR=", "GIT_INDEX_FILE=", "GIT_WORK_TREE="] {
-        assert!(!env.lines().any(|l| l.starts_with(var)), "{var}: {env}");
-    }
+    none_of_the_hooks(&env);
     let pwd = PathBuf::from(std::fs::read_to_string(seen.join("pwd")).unwrap().trim());
     assert!(
         pwd.starts_with(std::fs::canonicalize(&scratch).unwrap()) && !pwd.starts_with(&code),
@@ -277,16 +304,13 @@ fn the_probe_starts_outside_the_checkout_with_no_repository_of_a_hook_s() {
         .env("PATH", path)
         .env("CRAFT_CODE_GRAPH", "")
         .env_remove("CRAFT_ROOT")
-        .env("GIT_DIR", code.join(".git"))
-        .env("GIT_WORK_TREE", &code)
+        .envs(hook_vars(&code))
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let env = std::fs::read_to_string(seen.join("env"))
         .unwrap_or_else(|e| panic!("the probe did not run ({e}): {out:?}"));
-    for var in ["GIT_DIR=", "GIT_WORK_TREE="] {
-        assert!(!env.lines().any(|l| l.starts_with(var)), "{var}: {env}");
-    }
+    none_of_the_hooks(&env);
     let pwd = PathBuf::from(std::fs::read_to_string(seen.join("pwd")).unwrap().trim());
     let code = std::fs::canonicalize(&code).unwrap();
     assert!(!pwd.starts_with(&code), "{}", pwd.display());

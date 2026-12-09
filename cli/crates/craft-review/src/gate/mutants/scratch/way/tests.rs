@@ -375,3 +375,121 @@ fn a_way_through_a_shared_temp_directory_is_refused_at_it() {
         "{err}"
     );
 }
+
+/// The POSIX access ACL of `dir` set to `entries`, each `(tag, perm, id)`, in the attribute's
+/// binary form, with no `setfacl`; `false` where its file system keeps no POSIX ACL.
+#[cfg(target_os = "linux")]
+fn set_acl(dir: &std::path::Path, entries: &[(u16, u16, u32)]) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let mut value = 2_u32.to_le_bytes().to_vec();
+    for (tag, perm, id) in entries {
+        value.extend(tag.to_le_bytes());
+        value.extend(perm.to_le_bytes());
+        value.extend(id.to_le_bytes());
+    }
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap();
+    #[expect(
+        unsafe_code,
+        reason = "lsetxattr has no safe wrapper in the standard library or nix"
+    )]
+    // SAFETY: `path` and the name are NUL-terminated C strings that outlive the call, and `value`
+    // is readable for the length the call is given.
+    let n = unsafe {
+        nix::libc::lsetxattr(
+            path.as_ptr(),
+            c"system.posix_acl_access".as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+        )
+    };
+    if n == 0 {
+        return true;
+    }
+    let e = std::io::Error::last_os_error();
+    assert_eq!(e.raw_os_error(), Some(nix::libc::EOPNOTSUPP), "{e}");
+    false
+}
+
+/// Over a real POSIX ACL, written without `setfacl`, and the directory's group told the user's
+/// private one whatever this host says: the private group's pass refuses an ACL that lets another
+/// user or group write, and takes one whose mask lets no named entry in.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_real_acl_behind_the_private_groups_pass_is_read_and_judged() {
+    use std::os::unix::fs::MetadataExt;
+    const UNDEFINED: u32 = u32::MAX;
+    let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
+    let meta = || std::fs::symlink_metadata(dir.path()).unwrap();
+    let (uid, gid) = (meta().uid(), meta().gid());
+    let me = Me::new(
+        uid,
+        Some(("me".into(), gid)),
+        Box::new(|_| Some(facts(&[], &["me"]))),
+    );
+    // In the order the kernel takes them: by tag.
+    let with = |named: (u16, u16, u32)| {
+        let mut all = vec![
+            (0x01, 7, UNDEFINED),
+            named,
+            (0x04, 7, UNDEFINED),
+            (0x10, 7, UNDEFINED),
+            (0x20, 0, UNDEFINED),
+        ];
+        all.sort_by_key(|e| e.0);
+        all
+    };
+    if !set_acl(dir.path(), &with((0x02, 7, 65534))) {
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"skipped: this file system keeps no POSIX ACL\n",
+        ));
+        return;
+    }
+    assert_eq!(meta().mode() & 0o070, 0o070, "the mask is the group bits");
+    let why = super::unsafe_dir(dir.path(), &meta(), &me).unwrap();
+    assert!(why.contains("setfacl -x u:65534"), "{why}");
+    assert!(set_acl(dir.path(), &with((0x08, 6, 65534))));
+    let why = super::unsafe_dir(dir.path(), &meta(), &me).unwrap();
+    assert!(why.contains("setfacl -x g:65534"), "{why}");
+    assert!(set_acl(dir.path(), &with((0x02, 5, 65534))));
+    assert_eq!(
+        super::unsafe_dir(dir.path(), &meta(), &me),
+        None,
+        "a named user who may only read"
+    );
+}
+
+/// The ACL no mode bit bounds is asked of every directory on the way, through the same judgement
+/// as its mode: a directory whose `NFSv4` ACL cannot be asked for is refused, though its mode is
+/// the user's alone.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_way_asks_each_directory_for_its_nfs4_acl() {
+    let mine = crate::gate::tests::private_tmp::tempdir().unwrap();
+    let meta = std::fs::symlink_metadata(mine.path()).unwrap();
+    let me = Me::now();
+    assert_eq!(super::unsafe_dir(mine.path(), &meta, &me), None);
+    let gone = mine.path().join("gone");
+    let why = super::unsafe_dir(&gone, &meta, &me).unwrap();
+    assert!(
+        why.starts_with(&gone.display().to_string()) && why.contains("NFSv4 ACL"),
+        "{why}"
+    );
+}
+
+/// Only Linux's lookup is read: on macOS, where Directory Services names a group's members and
+/// users share `staff`, no group is told the user's own, whatever the local files say.
+#[test]
+fn the_private_groups_pass_is_linux_only() {
+    let gid = nix::unistd::getegid().as_raw();
+    assert!(super::group_facts_on(false, gid).is_none());
+    let answers = std::process::Command::new("getent")
+        .arg("passwd")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    let nss = std::fs::read_to_string("/etc/nsswitch.conf").unwrap_or_default();
+    if cfg!(target_os = "linux") && answers && lists_every_account(&nss) {
+        assert!(super::group_facts_on(true, gid).is_some());
+    }
+}
