@@ -72,7 +72,10 @@ fn type_annotations_needed_is_its_own_kind() {
 #[test]
 fn what_the_extraction_made_is_its_artifact() {
     assert_eq!(k(Some("E0308"), "mismatched types", 4), Kind::Artifact);
-    assert_eq!(k(None, "expected item", 0), Kind::Artifact);
+    assert_eq!(
+        k(None, "this file contains an unclosed delimiter", 4),
+        Kind::Suspect
+    );
     let unplaced = Diag {
         line: None,
         ..d(Some("E0308"), "mismatched types", 0)
@@ -107,11 +110,9 @@ fn missing_trait_items_are_the_extractions_only_under_an_elided_impl() {
 }
 
 #[test]
-fn lints_and_the_closing_summary_are_not_compile_errors() {
-    assert_eq!(
-        k(Some("unused_variables"), "unused variable", 1),
-        Kind::Ignored
-    );
+fn a_lint_at_error_level_fails_and_the_closing_summary_does_not() {
+    let overflow = "literal out of range for `u8`";
+    assert_eq!(k(Some("overflowing_literals"), overflow, 1), Kind::Suspect);
     assert_eq!(
         k(None, "aborting due to 2 previous errors", 0),
         Kind::Ignored

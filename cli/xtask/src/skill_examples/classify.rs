@@ -12,7 +12,7 @@ use super::shape::Shaped;
 /// One error's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
-    /// A lint the example's own attributes raised to an error, or rustc's closing summary: not a compile error.
+    /// rustc's closing summary: not an error of its own.
     Ignored,
     /// Ranked under a name error: one a missing name leaves open does not make the block more than a fragment.
     Annotation,
@@ -67,12 +67,14 @@ const UNCODED_ARTIFACT: &[&str] = &[
     "free function without a body",
 ];
 
-fn uncoded(d: &Diag, synthetic: bool) -> Kind {
+/// An error with no code: a name, an excerpt, rustc's closing summary, or else the example's own — a parse error
+/// included, even where it lands on the wrapper's lines: an unbalanced block runs on into them.
+fn uncoded(d: &Diag) -> Kind {
     if d.message.starts_with("aborting due to") {
         Kind::Ignored
     } else if UNCODED_NAME.iter().any(|p| d.message.starts_with(p)) {
         Kind::Name
-    } else if synthetic || UNCODED_ARTIFACT.iter().any(|p| d.message.starts_with(p)) {
+    } else if UNCODED_ARTIFACT.iter().any(|p| d.message.starts_with(p)) {
         Kind::Artifact
     } else {
         Kind::Suspect
@@ -89,12 +91,14 @@ pub fn kind(d: &Diag, shaped: &Shaped) -> Kind {
     let block_line = d.line.and_then(|l| shaped.map.get(l).copied().flatten());
     let synthetic = block_line.is_none();
     let Some(code) = d.code.as_deref() else {
-        return uncoded(d, synthetic);
+        return uncoded(d);
     };
     // In the wrapper, and holding statements only: a block that went in whole may hold its own nested function.
     let wrapped = shaped.hoisted && shaped.wrap.is_some_and(|w| d.line.is_some_and(|l| l > w));
+    // A lint at error level (deny by default, as `overflowing_literals`, or denied by the example) fails the build as
+    // an error code does: it is judged like one, and no lint is a name, an annotation or the extraction's.
     if !super::skip::is_code(code) {
-        Kind::Ignored
+        Kind::Suspect
     } else if NAME.contains(&code) || d.message.starts_with("cannot find") || name_cascade(code, d)
     {
         Kind::Name

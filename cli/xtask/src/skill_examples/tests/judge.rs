@@ -8,7 +8,7 @@ use super::super::skip::Expect;
 use super::lines;
 
 /// A block of items on Markdown lines 11–13, sent as `name`.
-fn sent(name: &str, expect: Expect) -> Sent {
+pub fn sent(name: &str, expect: Expect) -> Sent {
     let body = lines("fn f() -> u8 {\n    \"x\"   \n}");
     Sent {
         name: name.to_owned(),
@@ -24,7 +24,7 @@ fn sent(name: &str, expect: Expect) -> Sent {
 }
 
 /// An error at the target's line 2, the block's second line.
-fn err(code: &str, message: &str) -> Diag {
+pub fn err(code: &str, message: &str) -> Diag {
     Diag {
         code: Some(code.to_owned()),
         message: message.to_owned(),
@@ -33,7 +33,7 @@ fn err(code: &str, message: &str) -> Diag {
     }
 }
 
-fn checked(errors: &[(&str, Diag)], clean: &[&str]) -> Checked {
+pub fn checked(errors: &[(&str, Diag)], clean: &[&str]) -> Checked {
     let mut out = Checked::default();
     for (name, d) in errors {
         out.errors
@@ -117,27 +117,18 @@ fn a_block_the_compiler_never_reached_is_a_problem() {
 }
 
 #[test]
-fn only_lint_errors_pass() {
-    let said = checked(&[("a", err("unused_variables", "unused"))], &[]);
-    assert_eq!(judge(&[sent("a", Expect::Compiles)], &said).passed, 1);
-}
-
-#[test]
-fn compile_fail_passes_only_on_a_real_error_of_a_named_code() {
-    let fails = |codes: &[&str]| Expect::Fails(codes.iter().map(|c| (*c).to_owned()).collect());
-    let real = checked(&[("a", err("E0382", "use of moved value"))], &[]);
-    assert_eq!(judge(&[sent("a", fails(&["E0382"]))], &real).passed, 1);
-    assert_eq!(judge(&[sent("a", fails(&[]))], &real).passed, 1);
-    let wrong = judge(&[sent("a", fails(&["E0499"]))], &real);
-    assert!(
-        wrong.problems[0].contains("did not fail for real with E0499"),
-        "{:?}",
-        wrong.problems
+fn a_block_whose_only_error_is_the_closing_summary_passes() {
+    let summary = Diag {
+        code: None,
+        line: None,
+        ..err("", "aborting due to 1 previous error")
+    };
+    assert_eq!(
+        judge(
+            &[sent("a", Expect::Compiles)],
+            &checked(&[("a", summary)], &[])
+        )
+        .passed,
+        1
     );
-    let names = checked(&[("a", err("E0425", "cannot find value `x`"))], &[]);
-    assert_eq!(judge(&[sent("a", fails(&[]))], &names).problems.len(), 1);
-    let compiled = judge(&[sent("a", fails(&[]))], &checked(&[], &["a"]));
-    assert!(compiled.problems[0].starts_with("skills/a.md:10: rust,compile_fail"));
-    assert_eq!(compiled.passed, 0);
-    assert!(compiled.failed.is_empty());
 }
