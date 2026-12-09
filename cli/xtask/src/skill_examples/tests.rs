@@ -86,3 +86,23 @@ fn a_suspect_in_the_baseline_is_no_problem() {
     };
     assert!(problems(&judged, &Checked::default(), None, &[sig("E0308")].into()).is_empty());
 }
+
+/// A run cargo cut short, a block unreached: its stderr is told, and the baseline is not called stale on it.
+#[test]
+fn a_run_that_left_a_block_unreached_tells_cargo_and_spares_the_baseline() {
+    let judged = Judged {
+        unreached: true,
+        problems: vec!["b: no result".to_owned()],
+        ..Judged::default()
+    };
+    let mut checked = Checked::default();
+    checked.errors.insert("a".to_owned(), Vec::new());
+    let said = problems(
+        &judged,
+        &checked,
+        Some("internal compiler error"),
+        &[sig("E0599")].into(),
+    );
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[1].contains("internal compiler error"));
+}

@@ -25,6 +25,8 @@ pub struct Judged {
     /// Each failed block's errors, told at their Markdown lines, by class.
     pub failed: BTreeMap<Class, Vec<Vec<String>>>,
     pub suspects: BTreeSet<Signature>,
+    /// Some block the compiler gave no result for: cargo stopped short of it.
+    pub unreached: bool,
     /// What fails the check apart from the baseline: a `compile_fail` block that did not fail for real, a block the
     /// compiler never reached.
     pub problems: Vec<String>,
@@ -78,6 +80,7 @@ fn judge_one(sent: &Sent, checked: &Checked, out: &mut Judged) {
     let kinds: Vec<Kind> = errors.iter().map(|(k, _)| *k).collect();
     let reached = !diags.is_empty() || checked.clean.contains(&sent.name);
     if !reached {
+        out.unreached = true;
         out.problems.push(format!(
             "{}: the compiler gave no result for it",
             sent.block.at()

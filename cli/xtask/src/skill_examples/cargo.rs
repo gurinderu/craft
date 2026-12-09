@@ -81,7 +81,8 @@ pub fn check(root: &Path, dir: &Path, targets: &[Target]) -> io::Result<(Checked
         .arg(dir.join("Cargo.toml"))
         .arg("--target-dir")
         .arg(dir.join("target"))
-        // The cli/ toolchain: rustup reads cli/rust-toolchain.toml from here.
+        // The cli/ toolchain: $CARGO is the cargo `cargo xtask` runs under, which rustup or the dev shell chose by
+        // cli/rust-toolchain.toml; a plain `cargo` from here makes rustup read the same file.
         .current_dir(root.join("cli"))
         // Lints are not what this checks; an example's warnings would only bury its errors.
         .env("RUSTFLAGS", "-A warnings")

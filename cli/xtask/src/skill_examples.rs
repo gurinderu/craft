@@ -22,7 +22,6 @@ mod skip;
 mod text;
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -32,35 +31,6 @@ use crate::cli::{FAILED, PASSED};
 pub const NAME: &str = "check-skill-examples";
 
 const SKILLS: &str = "skills";
-
-/// Every Markdown file under `dir`, from `root`, sorted.
-fn markdown(root: &Path, dir: &Path, out: &mut Vec<String>) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            markdown(root, &path, out)?;
-        } else if path.extension().is_some_and(|e| e == "md") {
-            let rel = path.strip_prefix(root).unwrap_or(&path);
-            out.push(rel.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    Ok(())
-}
-
-/// Every rust block of the skills.
-fn blocks(root: &Path) -> io::Result<Vec<extract::Block>> {
-    let mut files = Vec::new();
-    markdown(root, &root.join(SKILLS), &mut files)?;
-    files.sort();
-    let mut out = Vec::new();
-    for file in files {
-        out.extend(extract::blocks(
-            &file,
-            &fs::read_to_string(root.join(&file))?,
-        ));
-    }
-    Ok(out)
-}
 
 /// The blocks split into those sent to the compiler and the skips' reasons.
 fn sort(blocks: Vec<extract::Block>) -> (Vec<judge::Sent>, Vec<String>) {
@@ -83,8 +53,9 @@ fn sort(blocks: Vec<extract::Block>) -> (Vec<judge::Sent>, Vec<String>) {
     (sent, skipped)
 }
 
-/// What fails the check: the verdict's own problems, cargo kept from the examples (a dependency's error, or a failed
-/// run that named no block), and the SUSPECTs against the baseline.
+/// What fails the check: the verdict's own problems, cargo kept from the examples (a dependency's error, a failed run
+/// that named no block, or one that left a block unreached), and the SUSPECTs against the baseline — compared only
+/// when cargo reached every block, so a run it cut short does not call the baseline's entries gone.
 fn problems(
     judged: &judge::Judged,
     checked: &diags::Checked,
@@ -92,12 +63,14 @@ fn problems(
     baseline: &BTreeSet<baseline::Signature>,
 ) -> Vec<String> {
     let mut out = judged.problems.clone();
-    if !checked.broken.is_empty() || (failed.is_some() && checked.errors.is_empty()) {
+    let cut_short = failed.is_some() && (checked.errors.is_empty() || judged.unreached);
+    if !checked.broken.is_empty() || cut_short {
         out.push(format!(
             "cargo check could not check the examples:\n{}{}",
             checked.broken.join("\n"),
             failed.unwrap_or_default()
         ));
+        return out;
     }
     out.extend(baseline::compare(&judged.suspects, baseline));
     out
@@ -119,7 +92,13 @@ pub fn run(
             return Ok(FAILED);
         }
     };
-    let blocks = blocks(root)?;
+    let blocks = match extract::skills(root, SKILLS) {
+        Ok(b) => b,
+        Err(e) => {
+            writeln!(err, "FAIL  {SKILLS}/ cannot be read: {e}")?;
+            return Ok(FAILED);
+        }
+    };
     let total = blocks.len();
     let (sent, skipped) = sort(blocks);
     let targets: Vec<cargo::Target> = sent
@@ -129,7 +108,16 @@ pub fn run(
             text: s.shaped.text.clone(),
         })
         .collect();
-    let (checked, failed) = cargo::check(root, &cargo::scratch(root), &targets)?;
+    let (checked, failed) = match cargo::check(root, &cargo::scratch(root), &targets) {
+        Ok(ran) => ran,
+        Err(e) => {
+            writeln!(
+                err,
+                "FAIL  cargo check could not run over the examples: {e}"
+            )?;
+            return Ok(FAILED);
+        }
+    };
     let judged = judge::judge(&sent, &checked);
     report::counts(out, total, &skipped, &judged)?;
     let problems = problems(&judged, &checked, failed.as_deref(), &baseline);

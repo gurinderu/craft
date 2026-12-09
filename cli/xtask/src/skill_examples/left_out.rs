@@ -40,7 +40,7 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("embassy_time", "a bare-metal target's runtime"),
 ];
 
-/// The left-out crate the code names as a path's first segment, as `name::`, `use name` or `name!`.
+/// The left-out crate the code names as a path's first segment, as `name::` (in a path or a `use`) or `name!`.
 pub fn left_out(code: &str) -> Option<(&'static str, &'static str)> {
     LEFT_OUT.iter().copied().find(|(name, _)| {
         code.match_indices(name).any(|(at, _)| {

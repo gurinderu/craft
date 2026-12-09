@@ -1,6 +1,10 @@
 //! The rust blocks of a Markdown file: each fenced block whose info string's first word is `rust`, its body with
 //! the fence's indentation taken off, and where it stands.
 
+use std::fs;
+use std::io;
+use std::path::Path;
+
 /// One ```` ```rust ```` block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
@@ -96,4 +100,30 @@ pub fn blocks(file: &str, text: &str) -> Vec<Block> {
         i = end + 1;
     }
     out
+}
+
+/// Every Markdown file under `dir`, from `root`, sorted.
+fn markdown(root: &Path, dir: &Path, out: &mut Vec<String>) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            markdown(root, &path, out)?;
+        } else if path.extension().is_some_and(|e| e == "md") {
+            let rel = path.strip_prefix(root).unwrap_or(&path);
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    Ok(())
+}
+
+/// Every rust block of the Markdown files under `dir`, by file.
+pub fn skills(root: &Path, dir: &str) -> io::Result<Vec<Block>> {
+    let mut files = Vec::new();
+    markdown(root, &root.join(dir), &mut files)?;
+    files.sort();
+    let mut out = Vec::new();
+    for file in files {
+        out.extend(blocks(&file, &fs::read_to_string(root.join(&file))?));
+    }
+    Ok(out)
 }

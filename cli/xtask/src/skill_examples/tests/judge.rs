@@ -7,7 +7,7 @@ use super::super::shape::shape;
 use super::super::skip::Expect;
 use super::lines;
 
-/// A block of items on Markdown lines 11–12, sent as `name`.
+/// A block of items on Markdown lines 11–13, sent as `name`.
 fn sent(name: &str, expect: Expect) -> Sent {
     let body = lines("fn f() -> u8 {\n    \"x\"   \n}");
     Sent {
@@ -111,6 +111,9 @@ fn a_block_the_compiler_never_reached_is_a_problem() {
         ["skills/a.md:10: the compiler gave no result for it"]
     );
     assert_eq!(got.passed, 0);
+    assert!(got.unreached);
+    let reached = judge(&[sent("a", Expect::Compiles)], &checked(&[], &["a"]));
+    assert!(!reached.unreached);
 }
 
 #[test]

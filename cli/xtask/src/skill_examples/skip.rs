@@ -119,7 +119,9 @@ pub fn prepare(block: &Block) -> Prepared {
         );
     }
     if code.iter().all(|c| c.trim().is_empty()) {
-        return Prepared::Skip("an anti-pattern: all of it under a `// Bad` comment".to_owned());
+        return Prepared::Skip(
+            "nothing left to check: all of it comments or under a `// Bad` comment".to_owned(),
+        );
     }
     let marked = lines
         .iter()
