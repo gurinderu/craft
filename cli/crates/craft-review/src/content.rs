@@ -268,6 +268,14 @@ pub fn raw(path: &str) -> Result<&'static str, ContentError> {
         .ok_or_else(|| ContentError::UnknownFile(path.to_owned()))
 }
 
+/// The raw text of every prompt template this crate carries, `content/prompts/…`.
+pub fn prompt_texts() -> impl Iterator<Item = &'static str> {
+    FILES
+        .iter()
+        .filter(|(p, _)| p.starts_with("prompts/"))
+        .map(|(_, text)| *text)
+}
+
 /// Renders the prompt template `content/prompts/<name>.md`.
 ///
 /// # Errors

@@ -1,6 +1,12 @@
 //! The Rust rubric's corrected catalogue rows, as a lens reads them, each id kept as it was
 //! (realm @nick/craft, node #931).
 
+#![expect(
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "the helpers are steps of the tests, failing loudly like them"
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
