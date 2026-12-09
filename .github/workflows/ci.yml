@@ -152,6 +152,9 @@ jobs:
         run: cargo test -p craft-store --locked --test process_identity
       - name: Paged step file
         run: cargo test -p craft --locked --test paged
+      - name: Extended ACLs on the way to the review's mutants
+        if: runner.os == 'macOS'
+        run: cargo test -p craft-review --locked --lib gate::mutants::scratch::way
 
   # Static analysis with semgrep's public registry rule sets, plus craft's own shell-command rule, over
   # integrations/shared/, integrations/opencode/plugin/ and integrations/claude-code/workflows/ (not integrations/opencode/install.sh or
