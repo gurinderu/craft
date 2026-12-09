@@ -35,8 +35,8 @@ async fn an_own_task_runs_on_its_agent_bare_and_every_other_on_review_task_with_
     assert_eq!(
         argvs(&bench),
         [
-            "run --format json --agent review-task --model big --archived",
-            "run --format json --agent rust-reviewer --model big --archived"
+            "run --format json --agent review-task --model big",
+            "run --format json --agent rust-reviewer --model big"
         ]
     );
     assert!(fake.submits.borrow()[0].degraded.is_empty());
@@ -92,7 +92,7 @@ async fn a_rust_reviewer_task_without_its_agent_runs_on_review_task_said_degrade
     assert!(answer.finished, "{}", answer.text);
     assert_eq!(
         argvs(&bench),
-        ["run --format json --agent review-task --model big --archived"]
+        ["run --format json --agent review-task --model big"]
     );
     let messages: Vec<String> = std::fs::read_dir(bench.path(""))
         .unwrap()

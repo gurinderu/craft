@@ -35,6 +35,9 @@ pub struct Stream {
     pub denials: Vec<Denial>,
     /// How many tool uses went through (`part.state.status` `completed`).
     pub looked: usize,
+    /// The session the run made (`sessionID` on its events, 2.x): its own, which its child
+    /// sessions hang under. `None` when no event named one.
+    pub session_id: Option<String>,
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
@@ -249,6 +252,13 @@ pub fn read(out: &str) -> Stream {
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
     {
+        // Every event of 2.x names the session it belongs to, its first one soonest: the run's
+        // own, which later events of its children never replace.
+        if s.session_id.is_none()
+            && let Some(id) = Some(str_at(&event, "sessionID")).filter(|id| !id.is_empty())
+        {
+            s.session_id = Some(id.to_owned());
+        }
         let part = event.get("part").unwrap_or(&Value::Null);
         match str_at(&event, "type") {
             "step_start" => step = Step::default(),
@@ -284,6 +294,11 @@ mod tests {
     fn a_real_runs_steps_are_summed_and_a_run_that_said_no_spend_is_unknown() {
         let s = read(REAL);
         assert_eq!(
+            s.session_id.as_deref(),
+            Some("ses_db4830808ffevWP78BwVKdDrmy"),
+            "the run's own session is the one its first event names"
+        );
+        assert_eq!(
             s.usage,
             Some(Usage {
                 input: 20,
@@ -298,6 +313,17 @@ mod tests {
 {"type":"text","part":{"id":"p","text":"hello"}}"#,
         );
         assert_eq!((none.usage, none.cost_usd), (None, None));
+        assert_eq!(none.session_id, None, "no event named a session");
+        let first_named = read(
+            r#"{"type":"text","sessionID":"","part":{"id":"p","text":"hi"}}
+{"type":"step_start","sessionID":"ses_first","part":{}}
+{"type":"step_finish","sessionID":"ses_child","part":{}}"#,
+        );
+        assert_eq!(
+            first_named.session_id.as_deref(),
+            Some("ses_first"),
+            "the first event that names a session names the run's own"
+        );
     }
 
     #[test]

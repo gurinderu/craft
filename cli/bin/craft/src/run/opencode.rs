@@ -105,11 +105,10 @@ fn agents_listed(said: &str) -> Option<Vec<String>> {
 }
 
 /// What a review runs on in this opencode: the agents it lists (`None` when the list cannot be
-/// read), and whether its `run` archives a session (2.x; 1.19.5's takes no `--archived`).
+/// read).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Ready {
     pub(crate) agents: Option<Vec<String>>,
-    pub(crate) archived: bool,
 }
 
 /// Why a review cannot run on an opencode without `review-task`.
@@ -168,10 +167,7 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
     // A 1.x list that could not be read is taken as `review-task` alone: a subagent named to its
     // `run` would run as the writable default agent, so none is ever named there.
     let agents = agents.or_else(|| (major < 2).then(|| vec![TASK_AGENT.to_owned()]));
-    Ok(Ready {
-        agents,
-        archived: major >= 2,
-    })
+    Ok(Ready { agents })
 }
 
 #[cfg(test)]

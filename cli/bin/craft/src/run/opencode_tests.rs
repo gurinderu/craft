@@ -101,13 +101,12 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
                 "review-task".into(),
                 "rust-reviewer".into()
             ]),
-            archived: true,
         }
     );
 }
 
 #[test]
-fn a_1x_opencode_runs_unarchived_its_runnable_agents_read_from_agent_list() {
+fn a_1x_opencode_lists_its_runnable_agents_from_agent_list() {
     let dir = tempfile::tempdir().unwrap();
     let oc = fake(dir.path(), "1.19.5", "build,review-task,rust-reviewer");
     let got = preflight(&oc, dir.path(), &|_| {}).unwrap();
@@ -115,7 +114,6 @@ fn a_1x_opencode_runs_unarchived_its_runnable_agents_read_from_agent_list() {
         got,
         Ready {
             agents: Some(vec!["build".into(), "review-task".into()]),
-            archived: false,
         }
     );
 }
@@ -174,7 +172,6 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
         got,
         Ready {
             agents: Some(vec![TASK_AGENT.to_owned()]),
-            archived: false,
         }
     );
     let list = got.agents.unwrap_or_default();

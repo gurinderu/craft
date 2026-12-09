@@ -334,7 +334,6 @@ async fn a_reply_with_no_answer_is_no_answer_and_an_error_is_a_failed_exit() {
         thinking: super::super::models::ThinkingTable::default(),
         command: "opencode".into(),
         agents: None,
-        archived: true,
         delegate: None,
     };
     assert!(stops(&host, &error), "no further task starts");
@@ -993,7 +992,6 @@ fn a_host_that_stopped_answering_stops_the_run_and_is_logged_as_a_stop() {
         thinking: super::super::models::ThinkingTable::default(),
         command: "opencode".into(),
         agents: None,
-        archived: true,
         delegate: None,
     };
     let gone = AgentError::HostGone("its input to craft ended".into());
