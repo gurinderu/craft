@@ -13,7 +13,8 @@ pub struct RecoverArgs {
     #[arg(long)]
     pub harness: bool,
     /// The account's usage limit the driver saw, as it said it: the stop's cause, unless the
-    /// harness refused the lost step.
+    /// harness refused the lost step; the pace's give-up on the request rate (`the provider kept
+    /// refusing for its request rate…`) is its own cause, `rate`.
     #[arg(long)]
     pub limit: Option<String>,
     /// The output tokens the driver saw spent in its turn, for the records filed here.

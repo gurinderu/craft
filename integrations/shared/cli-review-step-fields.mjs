@@ -34,13 +34,19 @@ export const heldOf = v =>
     : null
 
 /**
- * The binary's stop as the answer says it,
- * '' when the run did not stop.
+ * How the pace's give-up on the request rate begins the text of a `limit` stop: the binary's `RATE_GIVE_UP`
+ * (cli/crates/craft-step/src/stop.rs), never the account's usage limit (realm @nick/craft, nodes #889, #921).
+ */
+export const RATE_GIVE_UP = 'the provider kept refusing for its request rate'
+
+/**
+ * The binary's stop as the answer says it, as its own `Stop::note` says it — the request rate's give-up in its own
+ * words —, '' when the run did not stop.
  * @param {unknown} s @returns {string}
  */
 export function stopNoteOf(s) {
   if (!isObject(s) || typeof s['text'] !== 'string' || !s['text']) return ''
-  if (s['cause'] === 'limit') return `stopped: usage limit reached (${s['text']})`
+  if (s['cause'] === 'limit') return s['text'].startsWith(RATE_GIVE_UP) ? `stopped: ${s['text']}` : `stopped: usage limit reached (${s['text']})`
   return s['cause'] === 'deaths' ? `stopped: ${s['text']}` : ''
 }
 

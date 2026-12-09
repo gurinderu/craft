@@ -25,6 +25,8 @@ fn a_lost_start_files_the_cause_the_binary_chooses_from_what_the_driver_saw() {
         limit: limit.map(str::to_owned),
         ..args(None)
     };
+    // The pace's give-up on the request rate is filed for the rate (realm @nick/craft, node #921).
+    let rate = format!("{}: 429", craft_step::stop::RATE_GIVE_UP);
     for (harness, limit, line) in [
         (
             true,
@@ -37,6 +39,11 @@ fn a_lost_start_files_the_cause_the_binary_chooses_from_what_the_driver_saw() {
             "stopped: the usage limit was reached",
         ),
         (false, None, "stopped: the run could not start or resume"),
+        (
+            false,
+            Some(&rate),
+            "stopped: the provider kept refusing for its request rate",
+        ),
     ] {
         assert_eq!(
             not_run(&lost(harness, limit)),

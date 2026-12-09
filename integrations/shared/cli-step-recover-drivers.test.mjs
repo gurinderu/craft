@@ -85,7 +85,7 @@ const PENDING = /** @param {Record<string, any>} f */ f => `the records of ${Str
 
 /**
  * What each case's answer says, read from the printed ending, and whether it carries a telemetry section.
- * @type {Record<string, (p: Record<string, any>) => { says: string[], lost: boolean }>}
+ * @type {Record<string, (p: Record<string, any>) => { says: string[], lost: boolean, never?: string[] }>}
  */
 const EXPECTED = {
   'a review the binary finished': p => ({ says: [`⛔ ${text(p['step']?.['line'], 'step.line')}`], lost: false }),
@@ -100,6 +100,11 @@ const EXPECTED = {
     says: [STOP_TEXT(p['brief'] ?? {}), text(p['brief']?.['filing']?.['lost']?.[0], 'brief.filing.lost'), PENDING(p['brief']?.['filing'] ?? {})],
     lost: true,
   }),
+  'a review held stopped on the request rate, read in brief': p => ({
+    says: [`stopped: ${text(p['brief']?.['stop']?.['text'], 'brief.stop.text')}`, 'craft:review run=/tmp/run-r'],
+    lost: false,
+    never: ['usage limit'],
+  }),
   'a review finished with no step kept': p => ({ says: [`(${text(p['verdict'], 'verdict')}; its report is ${text(p['report'], 'report')})`], lost: true }),
   'a review the binary did not finish': p => ({
     says: [`(the binary reports ${text(p['standing'], 'standing')})`, text(p['filed']?.['lost']?.[0], 'filed.lost')],
@@ -110,6 +115,10 @@ const EXPECTED = {
   'a triage whose refile handed out work': p => ({ says: [text(p['why'], 'why')], lost: false }),
   'a triage whose start a stop cut during its gate': p => ({
     says: [p['gateCut'] === true ? 'its start was cut short while the mechanical gate ran' : 'gateCut', text(p['filed']?.['lost']?.[0], 'filed.lost')],
+    lost: true,
+  }),
+  'a triage the binary did not finish after the pace gave up on the request rate': p => ({
+    says: [text(p['phase'], 'phase'), text(p['filed']?.['lost']?.[0], 'filed.lost')],
     lost: true,
   }),
   'a triage whose status cannot be read': p => ({ says: [text(p['failure'], 'failure')], lost: false }),
@@ -129,12 +138,13 @@ for (const c of PARITY.cases) {
   test(`${c.kind}: ${c.name} — the driver acts on the ending as the binary printed it`, async () => {
     const expected = EXPECTED[c.name]
     assert.ok(expected, c.name)
-    const { says, lost } = expected(c.printed)
+    const { says, lost, never = [] } = expected(c.printed)
     const run = await (c.kind === 'review' ? review(c.printed, c.exit) : triage(c.printed, c.exit))
     const labels = run.calls.map(x => x.label)
     assert.ok(labels.includes('step:recover'), labels.join(', '))
     assert.ok(!labels.includes('step:unfinished'), `the binary's recovery filed what is filed; the driver files nothing: ${labels.join(', ')}`)
     for (const line of says) assert.ok(run.report.includes(line), `${c.name}: says ${JSON.stringify(line)}\n${run.report}`)
+    for (const words of never) assert.ok(!run.report.includes(words), `${c.name}: never says ${JSON.stringify(words)}\n${run.report}`)
     assert.equal(run.report.includes(TELEMETRY_LOST), lost, `${c.name}: a telemetry section only for a write that did not land\n${run.report}`)
   })
 }

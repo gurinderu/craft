@@ -7,7 +7,7 @@ import { limitStop, recoveryFailure, seenOf, stopRead } from './cli-review-stop.
 const parity = JSON.parse(fs.readFileSync(new URL('../../content/parity/stop-causes.json', import.meta.url), 'utf8'))
 
 test('every cause the driver stops for is one the binary files a line for (content/parity/stop-causes.json)', () => {
-  for (const cause of ['start', 'limit', 'harness', 'step', 'rounds']) assert.ok(cause in parity.causes, cause)
+  for (const cause of ['start', 'limit', 'rate', 'harness', 'step', 'rounds']) assert.ok(cause in parity.causes, cause)
 })
 
 test('what the driver saw of a lost step is said, never its cause, which the binary chooses (cli/bin/craft/src/unfinished/cause.rs)', () => {
