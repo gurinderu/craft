@@ -111,3 +111,33 @@ fn a_conversion_inside_the_blocks_own_closure_is_the_examples() {
         Kind::Artifact
     );
 }
+
+/// An async block's and a nested function's lines are the block's own bodies too, so their `?` stays the example's.
+#[test]
+fn an_async_blocks_and_a_nested_functions_lines_are_the_blocks_own() {
+    use super::super::shape::shape;
+    let body = super::lines(
+        "let a = async {\n    f()?\n};\nlet g = {\n    fn inner() -> u8 {\n        h()?\n    }\n};\nlet t = s?;",
+    );
+    let shaped = shape("x", &body);
+    assert_eq!(shaped.nested, [0, 1, 2, 4, 5, 6], "{:?}", shaped.nested);
+    let q = "`?` couldn't convert the error: `String: std::error::Error` is not satisfied";
+    let at = |block_line: usize| {
+        shaped
+            .map
+            .iter()
+            .rposition(|m| *m == Some(block_line))
+            .unwrap()
+    };
+    for own in [1, 5] {
+        assert_eq!(
+            kind(&d(Some("E0277"), q, at(own)), &shaped, &BTreeSet::new()),
+            Kind::Suspect,
+            "{own}"
+        );
+    }
+    assert_eq!(
+        kind(&d(Some("E0277"), q, at(8)), &shaped, &BTreeSet::new()),
+        Kind::Artifact
+    );
+}
