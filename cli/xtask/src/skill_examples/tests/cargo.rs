@@ -46,14 +46,14 @@ fn a_span_in_a_macro_is_followed_back_to_the_target_and_a_trait_hint_is_kept() {
     let message = json!({
         "level": "error", "code": { "code": "E0599" }, "message": "no method named `x`",
         "spans": [{ "file_name": "/registry/tokio/macros.rs", "line_start": 70, "is_primary": true,
-            "expansion": { "span": span("tests/b.rs", 12, false) } }],
+            "expansion": { "span": { "file_name": "tests/b.rs", "line_start": 12, "column_start": 5, "is_primary": false } } }],
         "children": [{ "message": "items from traits can only be used if the trait is in scope" }],
     });
     let stdout =
         json!({ "reason": "compiler-message", "target": test_target("b"), "message": message })
             .to_string();
     let d = &read(&stdout).errors["b"][0];
-    assert_eq!(d.line, Some(11));
+    assert_eq!((d.line, d.column), (Some(11), Some(4)));
     assert!(d.trait_scope);
 }
 
