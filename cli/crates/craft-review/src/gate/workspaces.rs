@@ -10,8 +10,10 @@
 use super::check::{Acc, Cx};
 use super::clippy::Package;
 use super::devshell::Shell;
-use super::whole_rust::meta::{Member, members, root_of, same, virtual_root};
+use super::whole_rust::meta::{same, virtual_root};
 use super::whole_rust::unlinted::held_by;
+
+pub(super) mod runs;
 
 /// At most this many clippy runs lint a review's change; the packages of the rest are named.
 const RUNS_MAX: usize = 6;
@@ -27,82 +29,30 @@ pub(super) fn by_workspace(
     if own.iter().any(|p| !p.names.is_empty()) {
         return own;
     }
-    let roots: Vec<Option<String>> = own.iter().map(|p| root_of(cx.top, &p.manifest)).collect();
     // A changed virtual root is linted as its whole workspace, which takes cargo's member list.
     let changed_root =
         |root: &str| virtual_root(cx.top, root) && own.iter().any(|p| same(&p.manifest, root));
-    let mut read: Vec<(String, Result<Vec<Member>, &'static str>)> = Vec::new();
-    for root in roots.iter().flatten() {
-        let wanted = held_by(&roots, root) >= 2 || changed_root(root);
-        if !wanted || read.iter().any(|(r, _)| r == root) {
-            continue;
-        }
-        let got = members(cx, root, shell);
-        if let Err(why) = &got {
+    let (roots, read) = runs::lists(cx, &own, shell, |root, roots| {
+        held_by(roots, root) >= 2 || changed_root(root)
+    });
+    for (root, got) in &read {
+        if let Err(why) = got {
             acc.notes.push(format!(
                 "`cargo metadata --manifest-path {root}` {why}: which packages its workspace holds is unknown, so each changed package of it is linted by its own manifest"
             ));
         }
-        read.push((root.clone(), got));
     }
-    let mut runs: Vec<Package> = Vec::new();
-    for (p, root) in own.into_iter().zip(roots) {
-        let listed = root.and_then(|r| read.iter().find(|(x, _)| *x == r));
-        let Some((root, Ok(of))) = listed else {
-            runs.push(p);
-            continue;
-        };
-        if same(&p.manifest, root) && virtual_root(cx.top, root) {
-            whole(&mut runs, root, of);
-        } else if let Some(m) = of.iter().find(|m| same(&m.manifest, &p.manifest)) {
-            named(&mut runs, root, m);
-        } else {
-            runs.push(p);
-        }
-    }
-    runs
-}
-
-/// The run over the workspace at `root` already among `runs`.
-fn run_of<'a>(runs: &'a mut [Package], root: &str) -> Option<&'a mut Package> {
-    runs.iter_mut()
-        .find(|r| same(&r.manifest, root) && (r.workspace || !r.names.is_empty()))
-}
-
-/// Makes the run over the workspace at `root` lint all its members `of`.
-fn whole(runs: &mut Vec<Package>, root: &str, of: &[Member]) {
-    let all: Vec<String> = of.iter().map(|m| m.manifest.clone()).collect();
-    match run_of(runs, root) {
-        Some(r) => {
-            r.names.clear();
-            r.workspace = true;
-            r.selects = all;
-        }
-        None => runs.push(Package {
-            manifest: root.to_owned(),
-            names: Vec::new(),
-            workspace: true,
-            selects: all,
-        }),
-    }
-}
-
-/// Puts `member` in the run over the workspace at `root`, opening it; one over the whole
-/// workspace already lints it.
-fn named(runs: &mut Vec<Package>, root: &str, member: &Member) {
-    match run_of(runs, root) {
-        Some(r) if r.workspace => {}
-        Some(r) => {
-            r.names.push(member.name.clone());
-            r.selects.push(member.manifest.clone());
-        }
-        None => runs.push(Package {
-            manifest: root.to_owned(),
-            names: vec![member.name.clone()],
-            workspace: false,
-            selects: vec![member.manifest.clone()],
-        }),
-    }
+    let whole: Vec<String> = read
+        .iter()
+        .map(|(root, _)| root.clone())
+        .filter(|root| changed_root(root))
+        .collect();
+    runs::runs(
+        cx,
+        (own, roots, &read),
+        |root| whole.iter().any(|w| w == root),
+        true,
+    )
 }
 
 /// Keeps the first [`RUNS_MAX`] of a change's `runs`, naming the packages of the rest.

@@ -13,11 +13,12 @@ use super::check::{Acc, Cx};
 use super::clippy::Package;
 use super::devshell::Shell;
 use super::rust::{manifests, scoped};
+use super::workspaces::runs;
 
 pub(super) mod meta;
 pub(super) mod unlinted;
 
-use meta::{Member, members, root_of, same, virtual_root};
+use meta::virtual_root;
 pub(super) use unlinted::unlinted;
 use unlinted::{ONE_BY_ONE_MAX, held_by};
 
@@ -46,13 +47,7 @@ pub(super) fn grouped(
     if own.iter().any(|p| !p.names.is_empty()) {
         return own;
     }
-    let roots: Vec<Option<String>> = own.iter().map(|p| root_of(cx.top, &p.manifest)).collect();
-    let mut read: Vec<(String, Result<Vec<Member>, &'static str>)> = Vec::new();
-    for root in roots.iter().flatten() {
-        if !read.iter().any(|(r, _)| r == root) {
-            read.push((root.clone(), members(cx, root, shell)));
-        }
-    }
+    let (roots, read) = runs::lists(cx, &own, shell, |_, _| true);
     let listed = |root: &str| read.iter().find(|(r, _)| r == root).map(|(_, got)| got);
     let unread = roots
         .iter()
@@ -64,63 +59,8 @@ pub(super) fn grouped(
             unlinted::unlisted(acc, (root, why), held_by(&roots, root), unread);
         }
     }
-    let mut runs: Vec<Package> = Vec::new();
-    for (p, root) in own.into_iter().zip(&roots) {
-        let Some(root) = root else {
-            runs.push(p);
-            continue;
-        };
-        // Past the bound no package of a workspace with no member list is linted: the first five
-        // are named, the rest counted.
-        let Some(Ok(of)) = listed(root) else {
-            if unread <= ONE_BY_ONE_MAX {
-                runs.push(p);
-            }
-            continue;
-        };
-        match of.iter().find(|m| same(&m.manifest, &p.manifest)) {
-            Some(member) => {
-                let all = of.iter().map(|m| m.manifest.clone()).collect();
-                join(&mut runs, (root.clone(), project), member, all);
-            }
-            None => runs.push(p),
-        }
-    }
-    runs
-}
-
-/// Puts `member` of the workspace at `root` in its run, opening it: over the whole workspace, all
-/// of whose members (`all`) it lints, when `project` and the root is the top level's; else naming
-/// each member it takes.
-fn join(
-    runs: &mut Vec<Package>,
-    (root, project): (String, bool),
-    member: &Member,
-    all: Vec<String>,
-) {
-    let whole = project && root == "Cargo.toml";
-    let run = runs
-        .iter_mut()
-        .find(|r| r.manifest == root && (r.workspace || !r.names.is_empty()));
-    match run {
-        Some(r) if !whole => {
-            r.names.push(member.name.clone());
-            r.selects.push(member.manifest.clone());
-        }
-        Some(_) => {}
-        None => runs.push(Package {
-            manifest: root,
-            names: if whole {
-                Vec::new()
-            } else {
-                vec![member.name.clone()]
-            },
-            workspace: whole,
-            selects: if whole {
-                all
-            } else {
-                vec![member.manifest.clone()]
-            },
-        }),
-    }
+    // Past the bound no package of a workspace with no member list is linted: the first five are
+    // named, the rest counted.
+    let whole = |root: &str| project && root == "Cargo.toml";
+    runs::runs(cx, (own, roots, &read), whole, unread <= ONE_BY_ONE_MAX)
 }
