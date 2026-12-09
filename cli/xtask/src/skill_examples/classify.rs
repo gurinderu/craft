@@ -47,10 +47,11 @@ const NAME: &[&str] = &[
 const ANNOTATION: &[&str] = &["E0282", "E0283", "E0284", "E0790"];
 /// A name defined twice (alternatives side by side), a module file the block does not carry.
 const ARTIFACT: &[&str] = &["E0428", "E0583"];
-/// What `?` says of what the wrapper's return type cannot take.
+/// What `?` says of what the wrapper's own return type, `anyhow::Result`, cannot take — an `Option`, an error that is
+/// not a `std::error::Error`. A closure's or an async block's `?` names its own kind and stays the example's.
 const QUESTION: &[&str] = &[
-    "the `?` operator can only be used",
-    "`?` couldn't convert the error",
+    "the `?` operator can only be used on `Result`s, not `Option`s, in an async function that returns `Result`",
+    "`?` couldn't convert the error to `anyhow::Error`",
 ];
 /// Name errors rustc gives no code.
 const UNCODED_NAME: &[&str] = &[

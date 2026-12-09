@@ -98,7 +98,7 @@ fn what_the_extraction_made_is_its_artifact() {
 
 #[test]
 fn question_mark_is_the_wrappers_only_inside_it() {
-    let q = "the `?` operator can only be used on `Result`s, not `Option`s, in an async function";
+    let q = "the `?` operator can only be used on `Result`s, not `Option`s, in an async function that returns `Result`";
     assert_eq!(k(Some("E0277"), q, 3), Kind::Artifact);
     assert_eq!(
         k(
@@ -133,4 +133,16 @@ fn lints_and_the_closing_summary_are_not_compile_errors() {
         Kind::Ignored
     );
     assert_eq!(k(None, "expected one of `;`", 1), Kind::Suspect);
+}
+
+/// The wrapper's own `?` says it stands in an async function returning `Result`, or that `anyhow::Error` cannot take
+/// the error; a closure's or an async block's `?` inside the statements is the example's.
+#[test]
+fn question_mark_in_a_closure_or_async_block_inside_the_wrapper_is_the_examples() {
+    let closure =
+        "the `?` operator can only be used in a closure that returns `Result` or `Option`";
+    assert_eq!(k(Some("E0277"), closure, 3), Kind::Suspect);
+    let block =
+        "the `?` operator can only be used in an async block that returns `Result` or `Option`";
+    assert_eq!(k(Some("E0277"), block, 3), Kind::Suspect);
 }
