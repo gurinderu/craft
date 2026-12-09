@@ -34,7 +34,7 @@ fn a_reviews_change_cargo_lists_no_members_of_lints_at_most_six_packages_and_nam
         "{calls}"
     );
     let t = &gate.tracks[0];
-    // A package no lint run covered is not judged clean (realm @nick/craft, nodes #910, #930).
+    // A package no lint run covered is not judged clean (realm @nick/craft, node #910).
     assert_eq!(t.status, Status::Unknown, "{t:?}");
     assert_eq!(
         t.unanswered,

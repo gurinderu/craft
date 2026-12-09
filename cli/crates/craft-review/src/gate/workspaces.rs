@@ -75,8 +75,8 @@ pub(super) fn capped(acc: &mut Acc, runs: &mut Vec<Package>) -> Vec<String> {
     rest
 }
 
-/// Leaves the track unknown for the packages [`capped`] cut, named (realm @nick/craft, nodes #910,
-/// #930): a package no lint run covered is never judged clean.
+/// Leaves the track unknown for the packages [`capped`] cut, named (realm @nick/craft, node
+/// #910): a package no lint run covered is never judged clean.
 pub(super) fn uncovered(acc: &mut Acc, cut: &[String]) {
     if cut.is_empty() {
         return;
