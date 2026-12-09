@@ -47,13 +47,13 @@ const NAME: &[&str] = &[
 const ANNOTATION: &[&str] = &["E0282", "E0283", "E0284", "E0790"];
 /// A name defined twice (alternatives side by side), a module file the block does not carry.
 const ARTIFACT: &[&str] = &["E0428", "E0583"];
-/// What `?` says of what the wrapper's own return type, `anyhow::Result`, cannot take — an `Option`, an error that is
-/// not a `std::error::Error + Send + Sync` (rustc 1.99 words it "`?` couldn't convert the error: `String:
-/// std::error::Error` is not satisfied"). A closure's or an async block's `?` on an `Option` names its own kind and
-/// stays the example's; a conversion inside one reads the same as the wrapper's and is excused with it.
+/// What `?` says of what the wrapper's own return type, `anyhow::Result`, cannot take: an `Option`, or an error
+/// `anyhow::Error`'s blanket `From` refuses, which rustc 1.99 words "`?` couldn't convert the error: `String:
+/// std::error::Error` is not satisfied". A closure's or an async block's `?` names its own kind on an `Option`, and
+/// its conversion to its own error type is worded "couldn't convert the error to `MyErr`": both stay the example's.
 const QUESTION: &[&str] = &[
     "the `?` operator can only be used on `Result`s, not `Option`s, in an async function that returns `Result`",
-    "`?` couldn't convert the error",
+    "`?` couldn't convert the error: `",
 ];
 /// Name errors rustc gives no code.
 const UNCODED_NAME: &[&str] = &[

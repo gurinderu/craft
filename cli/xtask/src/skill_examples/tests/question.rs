@@ -50,3 +50,24 @@ fn question_mark_in_a_block_wrapped_whole_is_the_examples() {
     assert!(hoisted.hoisted);
     assert_eq!(kind(&d(Some("E0277"), q, 5), &hoisted), Kind::Artifact);
 }
+
+/// rustc 1.99's words for a closure's or an async block's own conversion, read off its output.
+#[test]
+fn a_conversion_to_a_closures_own_error_type_is_the_examples() {
+    assert_eq!(
+        k(
+            Some("E0277"),
+            "`?` couldn't convert the error to `MyErr`",
+            3
+        ),
+        Kind::Suspect
+    );
+    assert_eq!(
+        k(
+            Some("E0277"),
+            "`?` couldn't convert the error to `std::io::Error`",
+            3
+        ),
+        Kind::Suspect
+    );
+}
