@@ -60,7 +60,7 @@ fn a_word_that_only_starts_like_bad_opens_no_section() {
 
 #[test]
 fn a_block_all_bad_is_skipped() {
-    assert!(skipped(&[], "// Bad — moved\nlet s = x;").contains("all of it under"));
+    assert!(skipped(&[], "// Bad — moved\nlet s = x;").contains("under a `// Bad` comment"));
 }
 
 #[test]
@@ -120,4 +120,13 @@ fn an_error_code_is_e_and_four_digits() {
     assert!(!is_code("E03822"));
     assert!(!is_code("X0382"));
     assert!(!is_code("unused_variables"));
+}
+
+/// A `compile_fail` block is checked whole: its `// Bad` comment is what it shows failing, not a section to drop.
+#[test]
+fn a_compile_fail_block_keeps_its_bad_section() {
+    let body = "// Bad — `s` moved\nlet s = x;\ndrop(s);\ndrop(s);";
+    let (got, expect) = checked(&["compile_fail", "E0382"], body);
+    assert_eq!(got, lines(body));
+    assert_eq!(expect, Expect::Fails(vec!["E0382".to_owned()]));
 }
