@@ -129,18 +129,48 @@ fn the_copy_is_removed_even_when_the_worker_panics() {
     assert!(!to.exists());
 }
 
+/// Set in the child [`the_copy_s_directory_is_private_to_its_user_whatever_the_umask`] runs itself
+/// in.
+const UMASK_CHILD: &str = "CRAFT_TEST_UMASK_CHILD";
+
+/// Under umask 0 in a child process of its own: the umask is the process's, and a directory any
+/// other test makes meanwhile — a temporary directory takes `0777` less the umask — would be left
+/// open to every account, which the way's check then refuses (the shared-temp-directory test of
+/// [`super::way`] among them).
 #[test]
 fn the_copy_s_directory_is_private_to_its_user_whatever_the_umask() {
+    if std::env::var_os(UMASK_CHILD).is_some() {
+        private_under_umask_zero();
+        return;
+    }
+    let name = format!(
+        "{}::the_copy_s_directory_is_private_to_its_user_whatever_the_umask",
+        module_path!().split_once("::").map_or("", |(_, rest)| rest)
+    );
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name, "--test-threads=1"])
+        .env(UMASK_CHILD, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(said.contains("1 passed"), "the child ran it: {said}");
+}
+
+fn private_under_umask_zero() {
     use nix::sys::stat::{Mode, umask};
     let home = private_dir();
     let root = home_root(home.path());
     assert_eq!(root, home.path().join(".craft/scratch/mutants"));
-    let was = umask(Mode::empty());
+    umask(Mode::empty());
     let made = ready(&root)
         .map_err(std::io::Error::other)
-        .and_then(|()| make(&root, |_| Ok(())));
-    umask(was);
-    let made = made.unwrap();
+        .and_then(|()| make(&root, |_| Ok(())))
+        .unwrap();
     assert_eq!(
         mode(&made.0),
         0o700,
