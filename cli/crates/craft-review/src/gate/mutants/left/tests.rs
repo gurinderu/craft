@@ -7,7 +7,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::super::super::tests::exe;
 use super::super::outside_tests::{left, repo, request, run, sleeper, standin};
 use super::super::worker::{self, COPY, Came};
 use super::super::{Mutants, abandon, join};
@@ -160,18 +159,7 @@ fn the_copies_a_sweep_left_are_named_by_the_join() {
     assert!(other.exists(), "left as it stands");
 }
 
-/// A cargo-mutants that leaves a directory in its copy no one may write, so the copy cannot be
-/// removed, and finds no survivor.
-fn locking(bin: &Path) -> String {
-    let path = bin.join("cargo");
-    exe::write_executable(
-        &path,
-        "#!/bin/sh\n[ \"$2\" = --version ] && { echo 'cargo-mutants 27.1.0'; exit 0; }\nwhile [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift;; -d) d=$2; shift;; esac; shift; done\nmkdir -p \"$d/locked\" && touch \"$d/locked/f\" && chmod 500 \"$d/locked\"\nmkdir -p \"$out/mutants.out\"\necho '{\"outcomes\":[{\"scenario\":\"Baseline\",\"summary\":\"Success\"}],\"total_mutants\":0,\"end_time\":\"t\"}' > \"$out/mutants.out/outcomes.json\"\nexit 0\n",
-    )
-    .unwrap();
-    path.display().to_string()
-}
-
+/// A worker whose removal of its copy fails leaves it, and the join names it with why.
 #[test]
 fn a_copy_its_worker_could_not_remove_is_named_with_why() {
     let (top, dir, bin) = (
@@ -179,32 +167,18 @@ fn a_copy_its_worker_could_not_remove_is_named_with_why() {
         crate::gate::tests::private_tmp::tempdir().unwrap(),
         crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
-    let (_, _, line) = run(top.path(), dir.path(), &locking(bin.path()));
+    super::super::scratch::remove::FAILS.with(|f| f.set(true));
+    let (_, _, line) = run(top.path(), dir.path(), &standin(bin.path()));
+    super::super::scratch::remove::FAILS.with(|f| f.set(false));
     let stuck: Vec<PathBuf> = std::fs::read_dir(dir.path().join("scratch"))
         .unwrap()
         .flatten()
         .map(|e| e.path())
         .collect();
-    for s in &stuck {
-        let locked = s.join("tree/ws/locked");
-        drop(std::fs::set_permissions(
-            &locked,
-            std::fs::Permissions::from_mode(0o700),
-        ));
-    }
-    if stuck.is_empty() {
-        #[expect(
-            clippy::print_stdout,
-            reason = "a skipped case says so in the test's output"
-        )]
-        {
-            println!("skipped: this user removes what no one may write");
-        }
-        return;
-    }
+    assert_eq!(stuck.len(), 1, "{stuck:?}");
     assert!(
         line.contains("still there")
-            && line.contains("could not be removed")
+            && line.contains("could not be removed (its removal is refused under test)")
             && line.contains(&stuck[0].display().to_string()),
         "{line}"
     );

@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod name;
+pub(super) mod remove;
 pub(super) mod way;
 
 pub(super) use name::unjudgeable;
@@ -37,20 +38,21 @@ const TRIES: usize = 16;
 /// How many of the copies it leaves a note names by path.
 const NAMED: usize = 5;
 
-/// The copy's directory, removed when it is dropped — a worker that panics still removes it.
-/// `remove_dir_all` removes a link, never what it points at.
+/// The copy's directory, removed when it is dropped — a worker that panics still removes it —,
+/// a directory no one may write in it included ([`remove`]); a link is removed, never what it
+/// points at.
 pub(super) struct Scratch(pub PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.0));
+        drop(remove::remove(&self.0));
     }
 }
 
 impl Scratch {
     /// Removes the copy now, saying why it could not be.
     pub(super) fn remove(&mut self) -> std::io::Result<()> {
-        std::fs::remove_dir_all(&self.0)
+        remove::remove(&self.0)
     }
 }
 
@@ -224,7 +226,7 @@ pub(super) fn sweep(root: &Path) -> Swept {
     for entry in entries.flatten() {
         match entry.file_name().to_str().map(|n| name::judge(n, &here)) {
             Some(Judged::Gone) => {
-                if let Err(e) = std::fs::remove_dir_all(entry.path()) {
+                if let Err(e) = remove::remove(&entry.path()) {
                     swept.failed.push((entry.path(), e.to_string()));
                 }
             }
