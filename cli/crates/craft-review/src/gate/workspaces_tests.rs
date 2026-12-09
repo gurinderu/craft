@@ -147,3 +147,81 @@ fn two_changed_members_share_one_run_and_cargo_is_asked_for_the_list_once() {
     let asked = calls.iter().filter(|c| c.starts_with("metadata")).count();
     assert_eq!(asked, 1, "one member list per workspace: {calls:?}");
 }
+
+/// A member's file listed before its virtual root's: the member's run is opened first, then turned
+/// into the one run over the whole workspace, not a second run beside it.
+#[test]
+fn a_changed_member_listed_before_its_changed_virtual_root_still_makes_one_whole_run() {
+    let (gate, calls) = change(
+        vec!["crates/c0/src/lib.rs".into(), "Cargo.toml".into()],
+        true,
+    );
+    let t = &gate.tracks[0];
+    assert_eq!(t.status, Status::Pass, "{t:?}");
+    assert_eq!(
+        clippy_runs_of(&calls),
+        [format!(
+            "clippy --manifest-path Cargo.toml --workspace{JSON}"
+        )]
+    );
+    assert!(
+        t.provenance
+            .contains(&format!("on {PACKAGES} package(s): 0 seed(s)")),
+        "the whole workspace counted as linted: {t:?}"
+    );
+}
+
+/// A workspace whose root is a package too: its changed root and members share the one run that
+/// names each, the root by its own package name.
+#[test]
+fn a_changed_root_package_and_its_members_share_one_run_naming_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    super::tests::git(d, &["init", "-q", "-b", "main"]);
+    std::fs::create_dir_all(d.join("src")).unwrap();
+    std::fs::write(
+        d.join("Cargo.toml"),
+        "[package]\nname = \"root\"\n\n[workspace]\nmembers = [\"crates/*\"]\n",
+    )
+    .unwrap();
+    std::fs::write(d.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+    super::tests::git(d, &["add", "."]);
+    super::tests::git(d, &["commit", "-qm", "init"]);
+    std::fs::write(d.join("src/lib.rs"), "pub fn g() {}\n").unwrap();
+    for i in 0..2 {
+        let c = d.join(format!("crates/c{i}"));
+        std::fs::create_dir_all(c.join("src")).unwrap();
+        std::fs::write(
+            c.join("Cargo.toml"),
+            format!("[package]\nname = \"c{i}\"\n"),
+        )
+        .unwrap();
+        std::fs::write(c.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+    }
+    super::tests::git(d, &["add", "."]);
+    super::tests::git(d, &["commit", "-qm", "feat: crates"]);
+    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let log = cargo(tools.path());
+    let mut of = vec![("Cargo.toml".to_owned(), "root".to_owned())];
+    of.extend((0..2).map(|i| (format!("crates/c{i}/Cargo.toml"), format!("c{i}"))));
+    members(tools.path(), d, "Cargo.toml", &of);
+    let changed = ["src/lib.rs", "crates/c0/src/lib.rs", "crates/c1/src/lib.rs"]
+        .map(String::from)
+        .to_vec();
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let (gate, _) = run(
+        d,
+        "HEAD~1",
+        &[Track::new("rust", changed)],
+        &at,
+        run_dir.path(),
+    );
+    let t = &gate.tracks[0];
+    assert_eq!(t.status, Status::Pass, "{t:?}");
+    assert_eq!(
+        clippy_runs_of(&calls(&log)),
+        [format!(
+            "clippy --manifest-path Cargo.toml -p root -p c0 -p c1{JSON}"
+        )]
+    );
+}

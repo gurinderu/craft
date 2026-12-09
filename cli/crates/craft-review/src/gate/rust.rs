@@ -39,6 +39,11 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
     if acc.status != Some(Status::Fail) {
         uncovered(acc, &cut);
     }
+    folded(acc, beside);
+}
+
+/// Folds in what the semgrep thread gathered; a thread that panicked leaves semgrep unanswered.
+fn folded(acc: &mut Acc, beside: std::thread::Result<Acc>) {
     match beside {
         Ok(own) => acc.fold(own),
         Err(_) => acc.no_answer("semgrep", "stopped unexpectedly"),
@@ -165,3 +170,6 @@ pub(super) fn manifests(cx: &Cx<'_>) -> Vec<String> {
     }
     out
 }
+
+#[cfg(test)]
+mod beside_tests;
