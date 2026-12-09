@@ -2,7 +2,7 @@
 //! the copies (realm @nick/craft, node #920).
 
 use super::super::super::{Me, ready, unsafe_dir};
-use super::super::{ALLOW, DENY, Entry, Read, Who};
+use super::super::{ALLOW, DENY, Entry, RIGHTS, Read, Who};
 use super::read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -88,8 +88,9 @@ fn an_allow_letting_a_shared_group_add_subdirectories_is_refused() {
     );
 }
 
-/// Each right macOS itself names, set on a real directory: those that let another change what it
-/// holds or who may refuse it, named in the fix; those that only read pass.
+/// Each right `chmod +a` sets, on a real directory: those that let another change what it holds or
+/// who may refuse it, named in the fix; those that only read pass, each read back under its own
+/// name. `synchronize`, which `chmod` does not spell, is left out.
 #[test]
 fn each_right_the_system_sets_is_judged_by_what_it_lets_another_do() {
     let (_home, way, root) = way();
@@ -117,10 +118,15 @@ fn each_right_the_system_sets_is_judged_by_what_it_lets_another_do() {
         "readattr",
         "readextattr",
         "readsecurity",
-        "synchronize",
     ] {
         chmod(&["+a", &format!("user:daemon allow {right}")], &way);
-        assert_eq!(entries(&way).len(), 1, "{right}");
+        let read = entries(&way);
+        let spelled: Vec<&str> = RIGHTS
+            .iter()
+            .filter(|r| read.iter().any(|e| e.perms & r.0 != 0))
+            .map(|r| r.1)
+            .collect();
+        assert_eq!(spelled, [right], "{read:?}");
         ready(&root).unwrap_or_else(|e| panic!("{right}: {e}"));
         chmod(&["-N"], &way);
     }
