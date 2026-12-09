@@ -27,6 +27,16 @@ fn a_crate_cargo_cannot_build_fails_the_check() {
         "{}",
         got.err
     );
+    assert!(
+        got.err.contains("--locked"),
+        "cargo's own words are told: {}",
+        got.err
+    );
+    assert!(
+        !got.err.contains("no longer occurs"),
+        "the baseline is spared: {}",
+        got.err
+    );
 }
 
 #[test]
