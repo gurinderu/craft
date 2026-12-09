@@ -208,7 +208,8 @@ async function fetchVerified(fetch, asset) {
  */
 function install(archive, asset, name, bin) {
   const dir = path.dirname(bin)
-  fs.mkdirSync(dir, { recursive: true })
+  // Private to the user, ~/.craft among what it makes, whatever the umask (realm @nick/craft, node #653).
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const tmp = fs.mkdtempSync(path.join(dir, '.fetch-'))
   try {
     const file = path.join(tmp, asset)

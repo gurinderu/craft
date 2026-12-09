@@ -226,9 +226,33 @@ than the release that brought the list ignores it and chooses the lenses as with
   listed reviewers run alone: if every one of them dies, the review stops, resumable, saying what
   they wrote; if they all die again on that resume, it ends INCOMPLETE, naming them.
 
-Ask the reviewer in words whether they want a list. If they do, show the roster of the profiles
-this repository's changes take and let them name every lens to keep, in full — nothing is added for
-them, the security lens included; for a held list, whether to keep it as it is. Nothing is written
+- `current` — the composition a review runs on this repository today, without a list: every lens
+  of the profiles its tracked files take (a Markdown file counts for the runbook profile, as a
+  change touching a step would make it), `rust:contract` where unit mode may run, and the reviewers
+  discovery picks under `.claude/agents` as `extra:<agent>`. `[lenses]` states are not taken out:
+  a listed lens they turn off stays off (`currentOff` names those), and runs as it ran without a
+  list when the run asks for it itself. `currentUnread` says why the files could not be listed.
+  Written whole, a review plans every change exactly as without a list, with one difference: a
+  listed reviewer runs on every review, where without a list one is discovered on a light pass
+  only. A file of a language the repository did not hold when the list was written gets no lens:
+  its part is named unread, at Warning — run this again.
+- `writtenFrom`, `newSince` (with a list held) — the craft that wrote the list, and the lenses of
+  `current` craft added since, which neither the list nor the roster it was written from names,
+  then the repository's own reviewers (`extra:<agent>`) discovery picks today that neither the list
+  nor the reviewers recorded with it name — each it does not name, when the list was written by a
+  craft that recorded no reviewers: the list cuts them, and a review under it names them in its
+  notes. `newSinceUnread` names the agent files under `.claude/agents` that could not be read: a
+  reviewer among them is neither offered nor named. `null` when the profile does not
+  say what the list was written from (written by hand, or by a craft before this one), or what it
+  says was written with another list — an older craft writes or removes the list and keeps the
+  record as it was, so it then describes a list no longer held: a review
+  then says it cannot name them; `writtenFromUnread` says why it could not be read.
+
+Ask the reviewer in words whether they want a list. If they do, show `current` — the lenses that run
+today, one per line — and let them keep it whole (`--allow-current`) or delete the lines of the
+lenses to turn off and confirm the rest (`--allow`, one per lens kept, in full — nothing is added
+for them, the security lens included). For a held list: whether to keep it as it is, and each lens
+of `newSince` — to take it (the list with it, through `--allow`) or leave it cut. Nothing is written
 without their word. `[lenses]` still applies to a listed lens: `first-round` holds it, `off`
 turns it off. A review started with `--all-lenses` runs every lens — the reviewers the list names
 beside those the run asks for or discovers, each the run names handed out as asked, unchecked, as
@@ -288,7 +312,11 @@ composition. A lens entry a review would refuse (the security or a safety lens, 
 lens off, a lens no profile has) or a lens named twice is named on stderr and nothing is written.
 The allowed list is the one exception to replacing: a write with no `--allow` keeps the list held,
 so a write about something else never widens a review; `--allow` replaces it whole (one per lens,
-every lens to keep), `--no-allow` removes it. A name of no lens, or one named twice, is refused
+every lens to keep), `--allow-current` replaces it with `current` as the binary reads it at the
+write (refused when no tracked file is taken by a profile: that list would allow nothing),
+`--no-allow` removes it. Every list is written with `[allowed_from]`, this craft, the roster it
+was written from, the reviewers discovery picks then and the list itself (`allowedFrom` in the
+answer). A name of no lens, or one named twice, is refused
 and nothing is written. A fresh confirmation is a resolved
 candidate's `ci` as printed, or the same JSON with the command line you quoted from the recipe
 and the recipe files in `sources`; its files are hashed at the write. An entry already held is

@@ -1,6 +1,6 @@
 {
   "name": "craft-opencode",
-  "version": "0.63.0",
+  "version": "0.64.0",
   "description": "craft: AI code review and code-quality skills for OpenCode 2.x.",
   "license": "MIT",
   "type": "module",

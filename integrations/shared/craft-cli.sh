@@ -5,7 +5,7 @@
 # without sh uses craft-bin.mjs.
 set -u
 
-version=0.63.0 # x-release-please-version
+version=0.64.0 # x-release-please-version
 
 die() {
   printf 'craft: %s\n' "$1" >&2
