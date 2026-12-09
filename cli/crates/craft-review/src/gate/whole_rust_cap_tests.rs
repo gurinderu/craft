@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::tests::setup;
-use super::whole_rust_tests::{PACKAGES, cargo, files, workspace};
+use super::whole_rust_tests::{PACKAGES, cargo, clippy_runs, crates, files, members, workspace};
 use super::{Status, run, run_whole};
 use crate::state::Track;
 
@@ -34,12 +34,70 @@ fn a_reviews_change_cargo_lists_no_members_of_lints_at_most_six_packages_and_nam
         "{calls}"
     );
     let t = &gate.tracks[0];
-    assert_eq!(t.status, Status::Pass, "{t:?}");
+    // A package no lint run covered is not judged clean (realm @nick/craft, nodes #910, #930).
+    assert_eq!(t.status, Status::Unknown, "{t:?}");
+    assert_eq!(
+        t.unanswered,
+        [
+            "clippy did not lint crates/c6/Cargo.toml, crates/c7/Cargo.toml: past the 6 runs a change's gate makes"
+        ],
+        "{t:?}"
+    );
     assert!(
         t.notes.contains(&"clippy ran on the first 6 of 8 changed packages; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
         "{t:?}"
     );
+    assert!(
+        t.provenance.contains("clippy: 2 package(s) not linted"),
+        "{t:?}"
+    );
+    assert!(
+        t.provenance.contains("the pedantic and nursery pass"),
+        "the runs that did go still get their pedantic pass: {t:?}"
+    );
+    assert!(t.checks_passed, "the runs that went passed: {t:?}");
     assert!(!gate.whole);
+}
+
+/// Seven runs, the first over two members of the workspace and six lone crates it excludes: the
+/// cap counts packages, not runs, so the one cut run leaves one package unlinted of eight.
+#[test]
+fn a_reviews_change_past_six_runs_counts_the_packages_of_a_run_over_several() {
+    let (repo, tools, run_dir) = (
+        workspace(&[2, 3, 4, 5, 6, 7]),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let log = cargo(tools.path());
+    members(
+        tools.path(),
+        repo.path(),
+        "Cargo.toml",
+        &crates(&[2, 3, 4, 5, 6, 7]),
+    );
+    let changed: Vec<String> = (0..PACKAGES)
+        .map(|i| format!("crates/c{i}/src/lib.rs"))
+        .collect();
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let (gate, _) = run(
+        repo.path(),
+        "HEAD~1",
+        &[Track::new("rust", changed)],
+        &at,
+        run_dir.path(),
+    );
+    let runs = clippy_runs(&log);
+    assert_eq!(runs.len(), 6, "{runs:?}");
+    assert!(runs[0].contains(" -p c0 -p c1"), "{runs:?}");
+    let t = &gate.tracks[0];
+    assert!(
+        t.notes.contains(
+            &"clippy ran on the first 7 of 8 changed packages; not on: crates/c7/Cargo.toml"
+                .to_owned()
+        ),
+        "{t:?}"
+    );
+    assert_eq!(t.status, Status::Unknown, "{t:?}");
 }
 
 #[test]
