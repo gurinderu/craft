@@ -171,3 +171,54 @@ async fn a_run_that_kept_no_width_starts_at_its_concurrency_and_keeps_none() {
     assert_eq!(numbers(&bench, "log/alive").iter().max(), Some(&3));
     assert!(!paced::file(&bench.path("run")).exists());
 }
+
+/// The attempts of the run's task ledger, `(got, tokens)` each.
+fn attempts(bench: &Bench) -> Vec<(String, Option<craft_step::ledger::Tokens>)> {
+    craft_step::ledger::read(&bench.path("run"))
+        .unwrap()
+        .lines
+        .into_iter()
+        .filter_map(|l| match l {
+            craft_step::ledger::Line::Attempt(a) => Some((a.got, a.tokens)),
+            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+        })
+        .collect()
+}
+
+/// A process refused for the request rate after its host said what it spent keeps that spend in
+/// the ledger, as `refused`; so does each of a run the pace gave up on (realm @nick/craft, node
+/// #892): a refusal is never a free try in the ledger's sums.
+#[tokio::test]
+async fn a_rate_refused_process_and_a_run_the_pace_gave_up_on_keep_their_spend() {
+    let mut bench = Bench::new(HostKind::OpenCode);
+    bench.concurrency = 2;
+    let fake = bench.fake(vec![
+        Spec("a", "PER-MINUTE-SPENT", None),
+        Spec("b", "PER-MINUTE-SPENT", None),
+        Spec("c", "PER-MINUTE-SPENT", None),
+    ]);
+    bench.drive(&fake).await;
+    let limit = fake.submits.borrow()[0].limit.clone().unwrap_or_default();
+    assert!(
+        limit.starts_with("the provider kept refusing for its request rate"),
+        "the pace gave up: {limit}"
+    );
+    let got = attempts(&bench);
+    // Refused while the pace asked again; past a task's free asks, unanswered; the one the pace
+    // gave up at, the limit.
+    assert!(
+        got.iter().filter(|(how, _)| how == "refused").count() >= 3,
+        "{got:?}"
+    );
+    assert_eq!(
+        got.last().map(|(how, _)| how.as_str()),
+        Some("limit"),
+        "{got:?}"
+    );
+    for (_, tokens) in &got {
+        let t = tokens
+            .as_ref()
+            .unwrap_or_else(|| panic!("spend lost: {got:?}"));
+        assert_eq!((t.input, t.output, t.total), (5, 2, 7), "{got:?}");
+    }
+}
