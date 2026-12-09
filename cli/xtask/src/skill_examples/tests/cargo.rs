@@ -66,64 +66,6 @@ fn an_error_with_no_span_in_the_target_has_no_line() {
     assert_eq!(read(&stdout).errors["b"][0].line, None);
 }
 
-#[test]
-fn lays_the_crate_keeps_an_unchanged_file_and_drops_a_block_gone() {
-    use super::super::cargo::{CRATE, Target, lay};
-    use crate::scratch::{dir, put};
-    let (root, out) = (dir(), dir());
-    put(root.path(), &format!("{CRATE}/Cargo.toml"), "[package]");
-    put(root.path(), &format!("{CRATE}/Cargo.lock"), "# lock");
-    let target = |name: &str, text: &str| Target {
-        name: name.to_owned(),
-        text: text.to_owned(),
-    };
-    lay(
-        root.path(),
-        out.path(),
-        &[target("a", "fn a() {}"), target("b", "fn b() {}")],
-    )
-    .unwrap();
-    let a = out.path().join("tests/a.rs");
-    let stamp = std::fs::metadata(&a).unwrap().modified().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    lay(root.path(), out.path(), &[target("a", "fn a() {}")]).unwrap();
-    assert_eq!(std::fs::metadata(&a).unwrap().modified().unwrap(), stamp);
-    assert!(!out.path().join("tests/b.rs").exists());
-    assert_eq!(
-        std::fs::read_to_string(out.path().join("Cargo.lock")).unwrap(),
-        "# lock"
-    );
-    assert_eq!(
-        std::fs::read_to_string(out.path().join("lib.rs")).unwrap(),
-        ""
-    );
-    lay(root.path(), out.path(), &[target("a", "fn a2() {}")]).unwrap();
-    assert_eq!(std::fs::read_to_string(&a).unwrap(), "fn a2() {}");
-}
-
-#[test]
-fn refuses_to_lay_the_crate_at_a_relative_directory() {
-    use super::super::cargo::lay;
-    let root = crate::scratch::dir();
-    let refused = lay(
-        root.path(),
-        std::path::Path::new("no-such-relative-crate-dir"),
-        &[],
-    )
-    .unwrap_err();
-    assert!(refused.to_string().contains("not absolute"), "{refused}");
-    assert!(!std::path::Path::new("no-such-relative-crate-dir").exists());
-}
-
-#[test]
-fn the_scratch_directory_is_the_checkouts_own() {
-    let root = std::path::Path::new("/r");
-    assert_eq!(
-        super::super::cargo::scratch(root),
-        root.join("cli/target/skill-examples")
-    );
-}
-
 /// A primary span in a dependency's file with no expansion back to the target: no line, not an endless walk.
 #[test]
 fn a_span_elsewhere_with_no_expansion_has_no_line() {
@@ -134,17 +76,4 @@ fn a_span_elsewhere_with_no_expansion_has_no_line() {
         json!({ "reason": "compiler-message", "target": test_target("b"), "message": message })
             .to_string();
     assert_eq!(read(&stdout).errors["b"][0].line, None);
-}
-
-/// A directory left among the scratch crate's test files is cleared like a stale file, not a run's failure.
-#[test]
-fn a_stale_directory_among_the_test_files_is_removed() {
-    use super::super::cargo::{CRATE, lay};
-    use crate::scratch::{dir, put};
-    let (root, out) = (dir(), dir());
-    put(root.path(), &format!("{CRATE}/Cargo.toml"), "[package]");
-    put(root.path(), &format!("{CRATE}/Cargo.lock"), "# lock");
-    put(out.path(), "tests/leftover/x.rs", "");
-    lay(root.path(), out.path(), &[]).unwrap();
-    assert!(!out.path().join("tests/leftover").exists());
 }

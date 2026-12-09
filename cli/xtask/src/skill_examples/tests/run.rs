@@ -9,6 +9,7 @@ use crate::cli::{FAILED, PASSED};
 use crate::scratch::{dir, put, run as ran};
 
 mod fails;
+mod wrapper;
 
 const MANIFEST: &str = "[package]\nname = \"examples\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n\n[lib]\npath = \"lib.rs\"\n";
 const LOCK: &str = "version = 4\n\n[[package]]\nname = \"examples\"\nversion = \"0.0.0\"\n";
