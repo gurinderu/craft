@@ -204,6 +204,14 @@ pub(super) fn cases() -> Vec<Value> {
             Ok(json!({"run": "/tmp/run-t", "done": false, "phase": "validate"})),
             Err(anyhow!("not asked")),
         ),
+        triage_seen(
+            "a triage held stopped on the request rate",
+            (false, Some(&rate())),
+            Ok(
+                json!({"run": "/tmp/run-t", "done": false, "phase": "validate", "stopped": {"cause": "limit", "text": rate()}}),
+            ),
+            Err(anyhow!("not asked")),
+        ),
         triage(
             "a triage whose status cannot be read",
             Err(anyhow!("reading the run state: gone")),

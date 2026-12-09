@@ -121,6 +121,11 @@ const EXPECTED = {
     says: [text(p['phase'], 'phase'), text(p['filed']?.['lost']?.[0], 'filed.lost')],
     lost: true,
   }),
+  'a triage held stopped on the request rate': p => ({
+    says: [`stopped: ${text(p['step']?.['stopped']?.['text'], 'step.stopped.text')}`],
+    lost: false,
+    never: ['usage limit'],
+  }),
   'a triage whose status cannot be read': p => ({ says: [text(p['failure'], 'failure')], lost: false }),
   'a triage whose run another process holds past the wait': p => ({
     says: [
