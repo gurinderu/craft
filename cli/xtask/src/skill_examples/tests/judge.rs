@@ -29,6 +29,7 @@ pub fn err(code: &str, message: &str) -> Diag {
         code: Some(code.to_owned()),
         message: message.to_owned(),
         line: Some(2),
+        column: None,
         trait_scope: false,
     }
 }

@@ -21,6 +21,7 @@ pub fn d(code: Option<&str>, message: &str, line: usize) -> Diag {
         code: code.map(str::to_owned),
         message: message.to_owned(),
         line: Some(line),
+        column: None,
         trait_scope: false,
     }
 }

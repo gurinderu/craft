@@ -85,9 +85,12 @@ pub fn roles(tree: &Tree, src: &str, rows: usize) -> Option<Vec<Option<Role>>> {
     Some(out)
 }
 
-/// The rows inside a closure, an async block or a function nested in another node: a `?` there answers to that
-/// body's own return type, not the wrapper's.
-pub fn nested(tree: &Tree) -> Vec<usize> {
+/// Where a body of the block's own runs, from its first (row, column) to past its last.
+pub type Body = ((usize, usize), (usize, usize));
+
+/// Each closure, async block and function nested in another node: a `?` there answers to that body's own return
+/// type, not the wrapper's.
+pub fn nested(tree: &Tree) -> Vec<Body> {
     let root = tree.root_node();
     let mut out = Vec::new();
     let mut stack = vec![root];
@@ -95,12 +98,12 @@ pub fn nested(tree: &Tree) -> Vec<usize> {
         let own_body = matches!(n.kind(), "closure_expression" | "async_block")
             || (n.kind() == "function_item" && n.parent().is_some_and(|p| p != root));
         if own_body {
-            out.extend(n.start_position().row..=n.end_position().row);
+            let (s, e) = (n.start_position(), n.end_position());
+            out.push(((s.row, s.column), (e.row, e.column)));
         }
         let mut cursor = n.walk();
         stack.extend(n.children(&mut cursor));
     }
     out.sort_unstable();
-    out.dedup();
     out
 }

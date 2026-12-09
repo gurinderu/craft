@@ -33,6 +33,7 @@ fn reads_errors_clean_targets_and_what_kept_cargo_from_them() {
             code: Some("E0425".to_owned()),
             message: "cannot find value `x`".to_owned(),
             line: Some(3),
+            column: None,
             trait_scope: false,
         }]
     );
@@ -76,4 +77,20 @@ fn a_span_elsewhere_with_no_expansion_has_no_line() {
         json!({ "reason": "compiler-message", "target": test_target("b"), "message": message })
             .to_string();
     assert_eq!(read(&stdout).errors["b"][0].line, None);
+}
+
+/// A crashed compiler's message is not one more error of its target: the target's list is not whole.
+#[test]
+fn an_internal_compiler_error_keeps_cargo_from_the_targets() {
+    let message = json!({ "level": "error: internal compiler error", "code": null, "message": "unexpected panic",
+        "rendered": "error: internal compiler error: unexpected panic", "spans": [], "children": [] });
+    let stdout =
+        json!({ "reason": "compiler-message", "target": test_target("b"), "message": message })
+            .to_string();
+    let got = read(&stdout);
+    assert_eq!(
+        got.broken,
+        ["error: internal compiler error: unexpected panic"]
+    );
+    assert!(got.errors.is_empty());
 }

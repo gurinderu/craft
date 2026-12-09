@@ -13,6 +13,7 @@ mod compile_fail;
 mod extract;
 mod judge;
 mod lay;
+mod own_body;
 mod question;
 mod roots;
 mod run;
@@ -109,4 +110,20 @@ fn a_run_that_left_a_block_unreached_tells_cargo_and_spares_the_baseline() {
     );
     assert_eq!(said.len(), 2, "{said:?}");
     assert!(said[1].contains("internal compiler error"));
+}
+
+/// A compiler killed by a signal leaves its target's errors partial: the run is cut short, the baseline spared.
+#[test]
+fn a_compiler_killed_by_a_signal_cuts_the_run_short() {
+    let mut checked = Checked::default();
+    checked.errors.insert("a".to_owned(), Vec::new());
+    let stderr = "process didn't exit successfully: `rustc ...` (signal: 9, SIGKILL: kill)";
+    let said = problems(
+        &Judged::default(),
+        &checked,
+        Some(stderr),
+        &[sig("E0599")].into(),
+    );
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("SIGKILL"));
 }

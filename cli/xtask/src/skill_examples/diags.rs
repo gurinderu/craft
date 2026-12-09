@@ -12,6 +12,8 @@ pub struct Diag {
     pub message: String,
     /// The target line (0-based) it stands at, its macro expansions followed back to the target.
     pub line: Option<usize>,
+    /// The column (0-based) it starts at on that line, when the compiler gave one.
+    pub column: Option<usize>,
     /// Its help says a trait that has the method is not in scope: a missing `use`.
     pub trait_scope: bool,
 }
@@ -32,17 +34,23 @@ fn at<'a>(v: &'a Value, path: &str) -> &'a Value {
     v.pointer(path).unwrap_or(&Value::Null)
 }
 
-/// The line in `file` a span stands at, following its macro expansion back to a call site there; `None` when the
+/// The span in `file` a span stands at, following its macro expansion back to a call site there; `None` when the
 /// expansions run out first.
-fn line_in(span: &Value, file: &str) -> Option<usize> {
+fn span_in<'a>(span: &'a Value, file: &str) -> Option<&'a Value> {
     if span.is_null() {
         return None;
     }
     if at(span, "/file_name").as_str() == Some(file) {
-        let line = at(span, "/line_start").as_u64()?;
-        return usize::try_from(line).ok()?.checked_sub(1);
+        return Some(span);
     }
-    line_in(at(span, "/expansion/span"), file)
+    span_in(at(span, "/expansion/span"), file)
+}
+
+/// A span's 1-based number at `key`, 0-based.
+fn from_one(span: &Value, key: &str) -> Option<usize> {
+    usize::try_from(at(span, key).as_u64()?)
+        .ok()?
+        .checked_sub(1)
 }
 
 fn diag(message: &Value, file: &str) -> Diag {
@@ -53,6 +61,7 @@ fn diag(message: &Value, file: &str) -> Diag {
     let primary = spans
         .iter()
         .find(|s| at(s, "/is_primary").as_bool() == Some(true));
+    let here = primary.and_then(|s| span_in(s, file));
     let children = at(message, "/children")
         .as_array()
         .map(Vec::as_slice)
@@ -63,7 +72,8 @@ fn diag(message: &Value, file: &str) -> Diag {
             .as_str()
             .unwrap_or_default()
             .to_owned(),
-        line: primary.and_then(|s| line_in(s, file)),
+        line: here.and_then(|s| from_one(s, "/line_start")),
+        column: here.and_then(|s| from_one(s, "/column_start")),
         trait_scope: children.iter().any(|c| {
             at(c, "/message")
                 .as_str()
@@ -90,6 +100,19 @@ pub fn read(stdout: &str) -> Checked {
         match at(&msg, "/reason").as_str() {
             Some("compiler-artifact") if ours => {
                 out.clean.insert(name);
+            }
+            // A compiler that crashed said what it had before it stopped: what it says is not the whole of a target.
+            Some("compiler-message")
+                if at(&msg, "/message/level")
+                    .as_str()
+                    .is_some_and(|l| l.starts_with("error: internal")) =>
+            {
+                out.broken.push(
+                    at(&msg, "/message/rendered")
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
             }
             Some("compiler-message") if at(&msg, "/message/level") == "error" => {
                 let message = at(&msg, "/message");

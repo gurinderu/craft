@@ -64,7 +64,9 @@ fn problems(
     baseline: &BTreeSet<baseline::Signature>,
 ) -> Vec<String> {
     let mut out = judged.problems.clone();
-    let cut_short = judged.unreached || (failed.is_some() && checked.errors.is_empty());
+    // A compiler killed by a signal printed no JSON of its stop: only cargo's stderr tells it.
+    let killed = failed.is_some_and(|f| f.contains("(signal:"));
+    let cut_short = judged.unreached || killed || (failed.is_some() && checked.errors.is_empty());
     if !checked.broken.is_empty() || cut_short {
         out.push(format!(
             "cargo check could not check the examples:\n{}{}",

@@ -3,7 +3,7 @@
 //! line of the target keeps the block line it came from, so a diagnostic is told at its Markdown line.
 
 use super::elide::elide;
-use super::roles::{Role, nested, parse, roles};
+use super::roles::{Body, Role, nested, parse, roles};
 
 /// The wrapper the statements go in; its lines map to no block line.
 pub const WRAP_OPEN: &str = "async fn craft_skill_example() -> ::anyhow::Result<()> {";
@@ -22,8 +22,19 @@ pub struct Shaped {
     /// The wrapper holds statements only, the items hoisted above it; not so when the block could not be read into
     /// items and statements and went in whole.
     pub hoisted: bool,
-    /// The block lines (0-based) inside a closure, an async block or a nested function.
-    pub nested: Vec<usize>,
+    /// The closures, async blocks and nested functions of the block, in block lines and columns.
+    pub nested: Vec<Body>,
+}
+
+impl Shaped {
+    /// Whether block line `line`, at `column` when known, is inside one of the block's own closures, async blocks or
+    /// nested functions: `f(|| ..)?` puts the `?` after the closure, the wrapper's still.
+    pub fn in_own_body(&self, line: usize, column: Option<usize>) -> bool {
+        self.nested.iter().any(|&(start, end)| match column {
+            Some(c) => start <= (line, c) && (line, c) < end,
+            None => start.0 <= line && line <= end.0,
+        })
+    }
 }
 
 fn push(text: &mut String, map: &mut Vec<Option<usize>>, line: &str, from: Option<usize>) {

@@ -18,6 +18,7 @@ fn at_line(code: &str, message: &str, body: &str) -> Kind {
         code: Some(code.to_owned()),
         message: message.to_owned(),
         line: Some(shaped.map.iter().rposition(|m| *m == Some(0)).unwrap()),
+        column: None,
         trait_scope: false,
     };
     kind(&d, &shaped, &linked())
@@ -77,4 +78,22 @@ fn the_linked_crates_are_the_manifests_dependencies_and_the_standard_library() {
     let manifest = "[package]\nname = \"x\"\n\n[dependencies]\nanyhow = \"1\"\n# note = \"no\"\ntokio-util = { version = \"0.7\" }\n\n[dev-dependencies]\nother = \"1\"\n";
     let got: Vec<String> = roots(manifest).into_iter().collect();
     assert_eq!(got, ["alloc", "anyhow", "core", "std", "tokio_util"]);
+}
+
+#[test]
+fn every_path_an_unresolved_imports_message_lists_is_read() {
+    let message = "unresolved imports `domain::Order`, `std::collections::NoSuchMap`";
+    assert_eq!(
+        at_line(
+            "E0432",
+            message,
+            "use {domain::Order, std::collections::NoSuchMap};"
+        ),
+        Kind::Suspect
+    );
+    let local = "unresolved imports `domain::Order`, `domain::Item`";
+    assert_eq!(
+        at_line("E0432", local, "use domain::{Order, Item};"),
+        Kind::Name
+    );
 }

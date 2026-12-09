@@ -113,7 +113,7 @@ fn kind_of(d: &Diag, shaped: &Shaped) -> Kind {
     // in a closure, an async block or a function of the block's own.
     let wrapped = shaped.hoisted
         && shaped.wrap.is_some_and(|w| d.line.is_some_and(|l| l > w))
-        && block_line.is_some_and(|l| !shaped.nested.contains(&l));
+        && block_line.is_some_and(|l| !shaped.in_own_body(l, d.column));
     // A lint at error level (deny by default, as `overflowing_literals`, or denied by the example) fails the build as
     // an error code does: it is judged like one, and no lint is a name, an annotation or the extraction's.
     if !super::skip::is_code(code) {
