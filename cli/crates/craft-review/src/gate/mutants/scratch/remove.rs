@@ -26,14 +26,10 @@ pub(super) fn remove(copy: &Path) -> std::io::Result<()> {
             "its removal is refused under test",
         ));
     }
-    match std::fs::remove_dir_all(copy) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(e),
-        Err(_) => {
-            open(copy);
-            std::fs::remove_dir_all(copy)
-        }
-    }
+    std::fs::remove_dir_all(copy).or_else(|_| {
+        open(copy);
+        std::fs::remove_dir_all(copy)
+    })
 }
 
 /// Makes `dir`, when it is a real directory, and every real directory below it, writable and
@@ -47,13 +43,11 @@ fn open(dir: &Path) {
     if !meta.file_type().is_dir() {
         return;
     }
-    let mode = meta.permissions().mode();
-    if mode & 0o700 != 0o700 {
-        drop(std::fs::set_permissions(
-            dir,
-            std::fs::Permissions::from_mode(mode | 0o700),
-        ));
-    }
+    let mode = meta.permissions().mode() | 0o700;
+    drop(std::fs::set_permissions(
+        dir,
+        std::fs::Permissions::from_mode(mode),
+    ));
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
