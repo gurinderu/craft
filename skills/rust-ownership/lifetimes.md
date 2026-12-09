@@ -21,7 +21,7 @@ output could borrow from either.
 
 ## E0106 — missing lifetime specifier
 
-```rust
+```rust,compile_fail,E0106
 // Bad — which input does the output borrow from?
 fn longest(a: &str, b: &str) -> &str { if a.len() > b.len() { a } else { b } }
 ```
@@ -37,9 +37,9 @@ fn longest<'a>(a: &'a str, b: &'a str) -> &'a str {
 
 ## E0515 — returning a reference to a local
 
-```rust
-fn make() -> &str {            // ✗ E0515
-    let s = String::from("hi");
+```rust,compile_fail,E0515
+fn make(name: &str) -> &str {  // ✗ E0515
+    let s = format!("hi, {name}");
     &s                         // s is dropped at return; the ref would dangle
 }
 ```
@@ -48,12 +48,12 @@ You can't return a reference to something created inside the function — it's d
 return. Return the **owned** value instead:
 
 ```rust
-fn make() -> String { String::from("hi") }
+fn make(name: &str) -> String { format!("hi, {name}") }
 ```
 
 ## E0597 — borrowed value does not live long enough
 
-```rust
+```rust,compile_fail,E0597
 let r;
 {
     let x = 5;
