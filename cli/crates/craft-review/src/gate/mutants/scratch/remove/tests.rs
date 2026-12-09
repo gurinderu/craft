@@ -111,6 +111,7 @@ fn a_copy_is_removed_where_a_mode_cannot_be_changed_by_name() {
     let removed = Scratch(at.clone()).remove();
     NO_BY_NAME.with(|n| n.set(false));
     let gone = std::fs::symlink_metadata(&at).is_err();
+    unlock(&at);
     left_alone(&away);
     removed.unwrap();
     assert!(gone);

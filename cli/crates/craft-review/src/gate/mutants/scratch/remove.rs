@@ -85,7 +85,8 @@ fn opened<Fd: std::os::fd::AsFd + Copy>(at: Fd, name: &Path, path: &Path) -> Opt
     let _ = path;
     // Read-only, its flag 0.
     let flags = OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
-    let mine = |m: u32| Mode::from_bits_truncate(m) | Mode::S_IRWXU;
+    // `mode_t` is the platform's: a `u16` on Apple's targets.
+    let mine = |m| Mode::from_bits_truncate(m) | Mode::S_IRWXU;
     let fd = if let Ok(fd) = openat(at, name, flags, Mode::empty()) {
         fchmod(&fd, mine(fstat(&fd).ok()?.st_mode)).ok()?;
         fd

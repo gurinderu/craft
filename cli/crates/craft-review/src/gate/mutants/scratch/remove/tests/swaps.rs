@@ -91,19 +91,28 @@ fn a_parent_swapped_for_a_link_while_its_entries_are_opened_is_not_followed() {
     if as_root() {
         return;
     }
-    let root = private_dir();
-    let away = root.path().join("away");
-    std::fs::create_dir_all(away.join("below")).unwrap();
-    set_mode(&away.join("below"), 0o000);
-    let at = root.path().join("copy");
-    std::fs::create_dir_all(at.join("sub/below")).unwrap();
-    set_mode(&at.join("sub/below"), 0o000);
-    BETWEEN.with(|b| b.set(Some(swap_parent)));
-    open(&at);
-    BETWEEN.with(|b| b.set(None));
-    let (theirs, ours) = (mode(&away.join("below")), mode(&at.join("moved/below")));
-    unlock(&at);
-    unlock(&away);
-    assert_eq!(theirs, 0o000, "the walk went through the swapped parent");
-    assert_eq!(ours, 0o700, "the copy's own directory was opened");
+    // Listable and not: opened by its own descriptor, or changed by name first.
+    for below in [0o500, 0o000] {
+        let root = private_dir();
+        let away = root.path().join("away");
+        std::fs::create_dir_all(away.join("below")).unwrap();
+        set_mode(&away.join("below"), below);
+        let at = root.path().join("copy");
+        std::fs::create_dir_all(at.join("sub/below")).unwrap();
+        set_mode(&at.join("sub/below"), below);
+        BETWEEN.with(|b| b.set(Some(swap_parent)));
+        open(&at);
+        BETWEEN.with(|b| b.set(None));
+        let (theirs, ours) = (mode(&away.join("below")), mode(&at.join("moved/below")));
+        unlock(&at);
+        unlock(&away);
+        assert_eq!(
+            theirs, below,
+            "{below:o}: the walk went through the swapped parent"
+        );
+        assert_eq!(
+            ours, 0o700,
+            "{below:o}: the copy's own directory was opened"
+        );
+    }
 }
