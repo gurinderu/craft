@@ -1,0 +1,52 @@
+//! When a `?` error is the wrapper's, and when it stays the example's.
+
+use super::super::classify::{Kind, kind};
+use super::classify::{d, k};
+
+#[test]
+fn question_mark_is_the_wrappers_only_inside_it() {
+    let q = "the `?` operator can only be used on `Result`s, not `Option`s, in an async function that returns `Result`";
+    assert_eq!(k(Some("E0277"), q, 3), Kind::Artifact);
+    assert_eq!(
+        k(
+            Some("E0277"),
+            "`?` couldn't convert the error: `String: std::error::Error` is not satisfied",
+            3
+        ),
+        Kind::Artifact
+    );
+    assert_eq!(k(Some("E0277"), q, 1), Kind::Suspect);
+    assert_eq!(
+        k(Some("E0277"), "`User` doesn't implement `Debug`", 3),
+        Kind::Suspect
+    );
+}
+
+/// The wrapper's own `?` says it stands in an async function returning `Result`, or that `anyhow::Error` cannot take
+/// the error; a closure's or an async block's `?` inside the statements is the example's.
+#[test]
+fn question_mark_in_a_closure_or_async_block_inside_the_wrapper_is_the_examples() {
+    let closure =
+        "the `?` operator can only be used in a closure that returns `Result` or `Option`";
+    assert_eq!(k(Some("E0277"), closure, 3), Kind::Suspect);
+    let block =
+        "the `?` operator can only be used in an async block that returns `Result` or `Option`";
+    assert_eq!(k(Some("E0277"), block, 3), Kind::Suspect);
+}
+
+/// A block that went into the wrapper whole (a line holds an item and a statement) may hold its own async function,
+/// whose `?` on an `Option` reads as the wrapper's: there it stays the example's.
+#[test]
+fn question_mark_in_a_block_wrapped_whole_is_the_examples() {
+    use super::super::shape::shape;
+    let body = super::lines(
+        "async fn f() -> anyhow::Result<u8> { let v: Option<u8> = None; Ok(v?) } let x = 1;",
+    );
+    let shaped = shape("x", &body);
+    assert!(!shaped.hoisted && shaped.wrap == Some(1));
+    let q = "the `?` operator can only be used on `Result`s, not `Option`s, in an async function that returns `Result`";
+    assert_eq!(kind(&d(Some("E0277"), q, 2), &shaped), Kind::Suspect);
+    let hoisted = shape("x", &super::lines("let v: Option<u8> = None;\nlet w = v?;"));
+    assert!(hoisted.hoisted);
+    assert_eq!(kind(&d(Some("E0277"), q, 5), &hoisted), Kind::Artifact);
+}

@@ -11,6 +11,7 @@ mod class;
 mod classify;
 mod extract;
 mod judge;
+mod question;
 mod run;
 mod shape;
 mod skip;
