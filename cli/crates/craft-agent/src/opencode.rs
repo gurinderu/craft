@@ -5,12 +5,14 @@
 //! text of the last step ([`stream::read`]); its answer is the last ```` ```craft-answer ```` block
 //! in it, read as pi's is ([`crate::pi::answer::answer_of`]). A run with no answer whose tool uses
 //! the agent's permissions refused is [`AgentError::Denied`], with whether any other went through,
-//! for its caller to judge. The login and the default model are opencode's own.
+//! for its caller to judge. The login and the default model are opencode's own. Each run's session,
+//! with the child sessions its agents made under it, is deleted once the answer is read: the run's
+//! record keeps the prompt, the answer and the spend, which is what a later reading needs.
 
 mod denial;
 pub mod stream;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -27,8 +29,10 @@ pub struct OpenCode {
     pub timeout: Duration,
     /// Variables set for every run on top of craft's own environment.
     pub env: Vec<(String, String)>,
-    /// Whether each run's session is archived (`--archived`, 2.x); a 1.x `run` takes no such flag.
-    pub archived: bool,
+    /// Whether each run's session is deleted once its answer is read (`session delete`, 2.x): a
+    /// task's session is a by-product of the run, and craft's own record keeps what it needs —
+    /// the prompt, the answer, the spend — so nothing is lost with it (realm @nick/craft).
+    pub delete_session: bool,
 }
 
 impl Default for OpenCode {
@@ -37,16 +41,15 @@ impl Default for OpenCode {
             command: PathBuf::from("opencode"),
             timeout: Duration::from_hours(2),
             env: Vec::new(),
-            archived: true,
+            delete_session: true,
         }
     }
 }
 
 impl OpenCode {
-    /// The argv for one run, its session archived — out of the session lists — when `archived`
-    /// (2.x); the prompt goes on stdin.
+    /// The argv for one run; the prompt goes on stdin.
     #[must_use]
-    pub fn argv(request: &AgentRequest, archived: bool) -> Vec<String> {
+    pub fn argv(request: &AgentRequest) -> Vec<String> {
         let mut argv: Vec<String> = ["run", "--format", "json"].map(String::from).into();
         if let Some(agent) = &request.agent {
             argv.push("--agent".into());
@@ -56,10 +59,23 @@ impl OpenCode {
             argv.push("--model".into());
             argv.push(model.clone());
         }
-        if archived {
-            argv.push("--archived".into());
-        }
         argv
+    }
+
+    /// Deletes the run's session, and its child sessions with it: opencode's `session delete`
+    /// takes a session's children along. Best effort — a session already gone or a host without
+    /// the command leaves nothing to report, and the answer is read already either way. It runs in
+    /// the run's own directory, where the host CLI was found.
+    async fn delete(command: &Path, id: &str, cwd: &Path) {
+        let spawn = subprocess::Spawn {
+            program: command,
+            args: &["session".to_owned(), "delete".to_owned(), id.to_owned()],
+            cwd,
+            env: &[],
+            stdin: b"",
+        };
+        let _deleted =
+            tokio::time::timeout(Duration::from_secs(30), subprocess::output(spawn)).await;
     }
 }
 
@@ -74,7 +90,7 @@ fn said(errors: &[String], stdout: &[u8]) -> String {
 
 impl AgentBackend for OpenCode {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
-        let argv = Self::argv(request, self.archived);
+        let argv = Self::argv(request);
         let spawn = subprocess::Spawn {
             program: &self.command,
             args: &argv,
@@ -86,6 +102,14 @@ impl AgentBackend for OpenCode {
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
         let read = stream::read(&String::from_utf8_lossy(&output.stdout));
+        // The session is a by-product of the run: its answer, its spend and its refusals are read
+        // already, and craft's record of the task keeps those, so the session goes with its child
+        // sessions — whatever the run came back with.
+        if self.delete_session
+            && let Some(id) = &read.session_id
+        {
+            Self::delete(&self.command, id, &request.cwd).await;
+        }
         let answer = answer_of(&read.text);
         // What its steps spent, kept whether or not they answered.
         let spent = Spent {
@@ -151,7 +175,7 @@ mod tests {
             cwd: PathBuf::from("/repo"),
         };
         assert_eq!(
-            OpenCode::argv(&request, true),
+            OpenCode::argv(&request),
             [
                 "run",
                 "--format",
@@ -159,8 +183,7 @@ mod tests {
                 "--agent",
                 "review-task",
                 "--model",
-                "anthropic/claude-x#high",
-                "--archived"
+                "anthropic/claude-x#high"
             ]
         );
         let bare = AgentRequest {
@@ -168,14 +191,6 @@ mod tests {
             model: None,
             ..request
         };
-        assert_eq!(
-            OpenCode::argv(&bare, true),
-            ["run", "--format", "json", "--archived"]
-        );
-        assert_eq!(
-            OpenCode::argv(&bare, false),
-            ["run", "--format", "json"],
-            "a 1.x run is not archived"
-        );
+        assert_eq!(OpenCode::argv(&bare), ["run", "--format", "json"]);
     }
 }
