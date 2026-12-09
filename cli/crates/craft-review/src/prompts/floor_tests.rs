@@ -84,7 +84,9 @@ fn the_rust_tests_lens_is_told_the_mutants_run_only_when_the_binary_runs_them() 
     assert!(told.contains(said));
     // A survivor of a package's unit tests alone is no missing test (realm @nick/craft, node #902).
     for word in [
-        "each mutant against its own package's unit tests alone — not its integration tests",
+        "each mutant against its own package's unit tests alone where they can be told apart — not its integration tests",
+        // Some packages fall back to their whole suite, as the report says (`gate/mutants/said.rs`).
+        "A package whose unit tests cannot be told apart runs its whole test suite instead, which the report names with why",
         "Such a survivor is not proof of a missing test",
         "do not raise a missing test on its strength",
         "only a sample is tested",
