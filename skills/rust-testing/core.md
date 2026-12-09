@@ -8,6 +8,7 @@ Live in the same file as the code, in a `#[cfg(test)]` module so they're compile
 
 ```rust
 // src/user.rs
+#[derive(Debug)]   // unwrap_err() below prints the Ok value it did not expect
 pub struct User {
     pub name: String,
     pub email: String,

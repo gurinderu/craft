@@ -16,7 +16,7 @@
 # it always exits 0. Windows is not covered (no sh), as for integrations/shared/pr-opened-hook.sh.
 set -u
 
-version=0.63.0 # x-release-please-version
+version=0.64.0 # x-release-please-version
 
 hook=${1:-}
 case $hook in
@@ -66,8 +66,9 @@ if [ "$code" -ne 0 ]; then
     printf 'craft: the %s hook did not run: %s.\n' "$hook" "$why" >&2
   else
     # A marker a day old is pruned as the next is written (realm @nick/craft, node #550).
-    # The marker is written whatever the prune does: without it the notice would repeat on every call.
-    [ -z "$session" ] || { mkdir -p "${mark%/*}" && { find "${mark%/*}" -type f -mtime +0 -exec rm -f {} + || :; } && : >"$mark"; } 2>/dev/null
+    # The marker is written whatever the prune does: without it the notice would repeat on every call. Its directory,
+    # and ~/.craft when this is the first to make it, private to the user whatever the umask (realm @nick/craft, #653).
+    [ -z "$session" ] || { (umask 077 && mkdir -p "${mark%/*}") && { find "${mark%/*}" -type f -mtime +0 -exec rm -f {} + || :; } && : >"$mark"; } 2>/dev/null
     printf '{"systemMessage":"craft: the %s hook did not run: %s."}\n' "$hook" "$why"
   fi
   exit 0

@@ -22,7 +22,7 @@ export function recoveryFailure(got, command) {
   return read.error.startsWith('the command exited ') ? { error: `\`${command}\`: ${read.error}` } : null
 }
 
-/** @typedef {'start' | 'limit' | 'harness' | 'step' | 'rounds'} StopCause  why the driver stopped a run, as `craft <kind> unfinished --cause` names it */
+/** @typedef {'start' | 'limit' | 'rate' | 'harness' | 'step' | 'rounds'} StopCause  why the driver stopped a run, as `craft <kind> unfinished --cause` names it; `rate`, the pace's give-up on the request rate, only the binary chooses (#921) */
 /** @typedef {{ harness: boolean, limit: string }} Seen  what only the driver saw of a step it lost: the harness refused its command; the usage limit's text, '' when none was seen */
 /**
  * How the record of a run the driver stopped is filed: for a cause the driver names, for a step it lost (`lost`, the

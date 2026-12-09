@@ -270,6 +270,12 @@ test('--ensure --background is the one hourly try for every caller: it logs, kee
   assert.equal(fs.existsSync(state('told')), false, 'the streak is over')
 })
 
+test('a background try into a home with no ~/.craft makes it private to its user, whatever the umask (realm #653)', async () => {
+  const env = { PATH: `${SHIM}:${process.env['PATH'] ?? ''}`, HOME, CRAFT_RELEASE_BASE: `file://${RELEASE}` }
+  await run('/bin/sh', ['-c', 'umask 002 && exec /bin/sh "$0" --ensure --background', WRAPPER], { env })
+  assert.equal(fs.statSync(path.join(HOME, '.craft')).mode & 0o777, 0o700)
+})
+
 test('the log is cut back past 64 KiB before a background try writes to it', async () => {
   fs.mkdirSync(path.dirname(state('log')), { recursive: true })
   fs.writeFileSync(state('log'), 'x'.repeat(70 * 1024))

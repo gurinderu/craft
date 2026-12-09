@@ -3,12 +3,22 @@
 
 /** @typedef {'review' | 'triage' | 'audit'} Kind  the binary's command whose `run` the host drives */
 /** @typedef {{ type: string } & Record<string, unknown>} ReviewEvent */
-/** @typedef {{ phase: string, round: number, running: number, done: number, failed: number, line: string }} Progress */
+/** @typedef {{ phase: string, round: number, running: number, done: number, failed: number, retried: number, line: string }} Progress */
 
 /** The last event of each kind's run. @type {Record<Kind, string>} */
 export const RESULT = { review: 'result', triage: 'triage_result', audit: 'audit_result' }
 
-export const START = Object.freeze(/** @type {Progress} */ ({ phase: '', round: 0, running: 0, done: 0, failed: 0, line: '' }))
+export const START = Object.freeze(/** @type {Progress} */ ({ phase: '', round: 0, running: 0, done: 0, failed: 0, retried: 0, line: '' }))
+
+// How the binary's pace says a run the provider refused for its request rate is asked again, as a `task_failed` reason
+// (cli/crates/craft-agent/src/runner.rs): the task starts again, so it is retried, not failed.
+export const ASKED_AGAIN = 'refused for its request rate, asked again'
+
+/** A task's process that gave no reply: retried when the pace asks it again, else failed. @param {Progress} p @param {ReviewEvent} e @returns {Progress} */
+function taskFailed(p, e) {
+  const running = Math.max(0, p.running - 1)
+  return String(e['reason']).startsWith(ASKED_AGAIN) ? { ...p, running, retried: p.retried + 1 } : { ...p, running, failed: p.failed + 1 }
+}
 
 /** What each event changes in the progress. @type {Record<string, (p: Progress, e: ReviewEvent) => Progress>} */
 const STEPS = {
@@ -16,7 +26,7 @@ const STEPS = {
   round: (p, e) => ({ ...p, phase: String(e['phase']), round: Number(e['round']) }),
   task_started: p => ({ ...p, running: p.running + 1 }),
   task_finished: p => ({ ...p, running: Math.max(0, p.running - 1), done: p.done + 1 }),
-  task_failed: p => ({ ...p, running: Math.max(0, p.running - 1), failed: p.failed + 1 }),
+  task_failed: taskFailed,
   log: (p, e) => ({ ...p, line: String(e['line']) }),
   usage_limit: (p, e) => ({ ...p, line: `usage limit: ${String(e['text'])}` }),
 }
@@ -27,7 +37,7 @@ export const advance = (p, event) => STEPS[event.type]?.(p, event) ?? p
 /** The progress as one line. @param {Progress} p @param {Kind} [kind] */
 export function progressLine(p, kind = 'review') {
   const where = `${p.phase || 'starting'}${p.round ? `, round ${p.round}` : ''}`
-  const tasks = `${p.running} running, ${p.done} done${p.failed ? `, ${p.failed} failed` : ''}`
+  const tasks = `${p.running} running, ${p.done} done${p.failed ? `, ${p.failed} failed` : ''}${p.retried ? `, ${p.retried} retried` : ''}`
   return `craft ${kind}: ${where} — ${tasks}`
 }
 
