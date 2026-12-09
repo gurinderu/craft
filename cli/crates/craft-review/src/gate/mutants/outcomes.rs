@@ -7,6 +7,8 @@ use serde::Deserialize;
 /// One mutant the suite let live: where it is and what it changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Survivor {
+    /// Its package, whose tests it ran against.
+    pub package: String,
     /// Its file, relative to the workspace cargo-mutants ran in.
     pub file: String,
     pub line: u32,
@@ -32,8 +34,16 @@ pub(crate) struct Outcomes {
     pub missed: Vec<Survivor>,
     /// Whether the unmutated tree's tests passed first: without that no outcome means anything.
     pub baseline_ok: bool,
+    /// Whether it ran a baseline at all: a run told to skip it, or cut before it ended, did not.
+    pub baseline_seen: bool,
     /// Whether it ran to its end rather than being stopped.
     pub complete: bool,
+    /// How long the unmutated tree's tests took, in milliseconds; 0 when it did not run.
+    pub baseline_test_ms: u64,
+    /// How long each mutant it ran to an outcome took, build and test, in milliseconds.
+    pub mutant_ms: Vec<u64>,
+    /// The files of the mutants it ran to an outcome, relative to the workspace.
+    pub files: std::collections::BTreeSet<String>,
 }
 
 #[derive(Deserialize)]
@@ -51,12 +61,35 @@ struct RawOutcome {
     scenario: serde_json::Value,
     #[serde(default)]
     summary: String,
+    #[serde(default)]
+    phase_results: Vec<RawPhase>,
+}
+
+#[derive(Deserialize)]
+struct RawPhase {
+    #[serde(default)]
+    phase: String,
+    #[serde(default)]
+    duration: f64,
+}
+
+/// The milliseconds `phases` took, those named `only` alone when given.
+fn ms(phases: &[RawPhase], only: Option<&str>) -> u64 {
+    let secs: f64 = phases
+        .iter()
+        .filter(|p| only.is_none_or(|o| p.phase == o))
+        .map(|p| p.duration.max(0.0))
+        .sum();
+    std::time::Duration::try_from_secs_f64(secs)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 #[derive(Deserialize)]
 struct RawMutant {
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    package: String,
     #[serde(default)]
     file: String,
     #[serde(default)]
@@ -87,16 +120,6 @@ struct RawPos {
     line: u32,
 }
 
-/// How many mutants cargo-mutants found on the diff, as `mutants.out/mutants.json` under `dir`
-/// lists them before any is tested: `outcomes.json`'s `total_mutants` counts only those it got to
-/// when the run is stopped short. 0 when it wrote none, or none that reads.
-pub(crate) fn found(dir: &std::path::Path) -> u32 {
-    let text = std::fs::read_to_string(dir.join("mutants.out").join("mutants.json"));
-    text.ok()
-        .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok())
-        .map_or(0, |all| u32::try_from(all.len()).unwrap_or(u32::MAX))
-}
-
 /// `outcomes.json`'s text read; `Err` names what was wrong with it.
 pub(crate) fn parse(text: &str) -> Result<Outcomes, String> {
     let raw: Raw = serde_json::from_str(text).map_err(|e| format!("outcomes.json: {e}"))?;
@@ -108,12 +131,18 @@ pub(crate) fn parse(text: &str) -> Result<Outcomes, String> {
     for o in raw.outcomes {
         if o.scenario.as_str() == Some("Baseline") {
             out.baseline_ok = o.summary == "Success";
+            out.baseline_seen = true;
+            out.baseline_test_ms = ms(&o.phase_results, Some("Test"));
             continue;
         }
         let Some(m) = o.scenario.get("Mutant") else {
             continue;
         };
         out.tested += 1;
+        out.mutant_ms.push(ms(&o.phase_results, None));
+        if let Some(file) = m.get("file").and_then(serde_json::Value::as_str) {
+            out.files.insert(file.to_owned());
+        }
         match o.summary.as_str() {
             "CaughtMutant" => out.caught += 1,
             "Timeout" => out.timeout += 1,
@@ -123,6 +152,7 @@ pub(crate) fn parse(text: &str) -> Result<Outcomes, String> {
                     .map_err(|e| format!("outcomes.json: a missed mutant: {e}"))?;
                 let line = m.span.start.line;
                 out.missed.push(Survivor {
+                    package: m.package,
                     file: m.file,
                     line,
                     function: m
@@ -192,6 +222,7 @@ mod tests {
         assert_eq!(
             o.missed,
             vec![Survivor {
+                package: "probe".into(),
                 file: "src/lib.rs".into(),
                 line: 2,
                 function: (2, 2),
@@ -226,19 +257,18 @@ mod tests {
     }
 
     #[test]
-    fn the_mutants_found_are_counted_from_their_list() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(found(dir.path()), 0);
-        let out = dir.path().join("mutants.out");
-        std::fs::create_dir_all(&out).unwrap();
-        std::fs::write(
-            out.join("mutants.json"),
-            r#"[{"name":"a"},{"name":"b"},{"name":"c"}]"#,
-        )
-        .unwrap();
-        assert_eq!(found(dir.path()), 3);
-        std::fs::write(out.join("mutants.json"), "{not a list").unwrap();
-        assert_eq!(found(dir.path()), 0);
+    fn what_the_baseline_s_tests_and_each_mutant_took_and_their_files_are_read() {
+        let text = r#"{"outcomes":[{"scenario":"Baseline","summary":"Success","phase_results":[{"phase":"Build","duration":30.5},{"phase":"Test","duration":2.25}]},{"scenario":{"Mutant":{"name":"a","package":"p","file":"src/a.rs","span":{"start":{"line":1,"column":1}}}},"summary":"CaughtMutant","phase_results":[{"phase":"Build","duration":4.0},{"phase":"Test","duration":1.5}]}],"total_mutants":1,"end_time":"t"}"#;
+        let o = parse(text).unwrap();
+        assert!(o.baseline_seen && o.baseline_ok);
+        assert_eq!(o.baseline_test_ms, 2250);
+        assert_eq!(o.mutant_ms, [5500]);
+        assert_eq!(o.files.iter().collect::<Vec<_>>(), ["src/a.rs"]);
+        let skipped = parse(r#"{"outcomes":[],"total_mutants":0,"end_time":"t"}"#).unwrap();
+        assert!(
+            !skipped.baseline_seen,
+            "a run that skipped its baseline ran none"
+        );
     }
 
     #[test]

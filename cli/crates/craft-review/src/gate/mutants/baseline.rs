@@ -18,6 +18,22 @@ pub(super) fn cause(log: &Path) -> String {
     }
 }
 
+/// How many tests the baseline's test phase in `log` ran, by the `running N tests` line each test
+/// binary prints; none when the log does not read or names no test binary at all.
+pub(super) fn tests_run(log: &Path) -> Option<u32> {
+    let text = String::from_utf8_lossy(&std::fs::read(log).ok()?).into_owned();
+    let counts: Vec<u32> = crate::plain::lines(&text)
+        .filter_map(|l| {
+            let n = l.strip_prefix("running ")?;
+            let n = n
+                .strip_suffix(" tests")
+                .or_else(|| n.strip_suffix(" test"))?;
+            n.parse().ok()
+        })
+        .collect();
+    (!counts.is_empty()).then(|| counts.iter().sum())
+}
+
 /// The first lines of `text` that name the failure, or its last line when none does.
 fn of(text: &str) -> String {
     let mut said: Vec<String> = Vec::new();
@@ -50,7 +66,28 @@ fn names_failure(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{cause, of};
+    use super::{cause, of, tests_run};
+
+    #[test]
+    fn the_tests_a_baseline_ran_are_counted_from_its_test_binaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("baseline.log");
+        assert_eq!(tests_run(&log), None);
+        std::fs::write(
+            &log,
+            "*** cargo test\nrunning 0 tests\n\ntest result: ok. 0 passed\n",
+        )
+        .unwrap();
+        assert_eq!(tests_run(&log), Some(0));
+        std::fs::write(
+            &log,
+            "running 1 test\ntest t ... ok\n   Doc-tests p\nrunning 3 tests\n",
+        )
+        .unwrap();
+        assert_eq!(tests_run(&log), Some(4));
+        std::fs::write(&log, "*** cargo test --no-run\n   Compiling p\n").unwrap();
+        assert_eq!(tests_run(&log), None);
+    }
 
     #[test]
     fn a_build_that_could_not_read_a_file_is_quoted_by_its_first_errors() {

@@ -51,21 +51,63 @@ fn passed(dev_shell: bool) -> Gate {
     }
 }
 
-/// A stand-in cargo: `mutants --version` answers; `mutants … -o <out> …` names itself in
-/// `<bin>/cargo.pid`, waits `sleep` seconds, writes `outcomes` under `<out>/mutants.out/` and
-/// exits `code`.
-fn cargo(bin: &Path, outcomes: &str, sleep: u32, code: i32) -> String {
+/// The metadata of the fixture's package `p`: a library alone.
+pub(super) const META_P: &str = r#"{"packages":[{"name":"p","targets":[{"name":"p","kind":["lib"],"required-features":[]}]}],"version":1}"#;
+
+/// The list of the two mutants [`MISSED_BIG`] tests, both in `src/lib.rs` of package `p`.
+const LIST_BIG: &str = r#"[{"name":"src/lib.rs:2:32: replace >= with < in big","package":"p","file":"src/lib.rs"},{"name":"src/lib.rs:1:30: replace + with * in add","package":"p","file":"src/lib.rs"}]"#;
+
+/// The lines of a stand-in cargo that answer `mutants --version`, `metadata` with
+/// `<bin>/metadata.json` and `mutants --list` with `<bin>/list.json`, each logging its arguments
+/// to `<bin>/calls`.
+pub(super) fn answers(bin: &Path, list: &str, metadata: &str) -> String {
+    std::fs::write(bin.join("list.json"), list).unwrap();
+    std::fs::write(bin.join("metadata.json"), metadata).unwrap();
+    format!(
+        "[ \"$2\" = --version ] && {{ echo 'cargo-mutants 27.1.0'; exit 0; }}\necho \"$*\" >> '{bin}/calls'\n[ \"$1\" = metadata ] && {{ cat '{bin}/metadata.json'; exit 0; }}\ncase \" $* \" in *' --list '*) cat '{bin}/list.json'; exit 0;; esac\n",
+        bin = bin.display()
+    )
+}
+
+/// A stand-in cargo: `mutants --version`, `metadata` and `mutants --list` answer ([`answers`],
+/// `list` its list); each run `mutants … -o <out> …` names itself in `<bin>/cargo.pid`, waits
+/// `sleep` seconds, writes under `<out>/mutants.out/` the outcomes `<bin>/outcomes-<n>.json` holds
+/// for the `n`th run — `outcomes` for the first, an ended run of no mutant for any other none was
+/// written for —, and exits `code`.
+fn cargo_listing(bin: &Path, list: &str, outcomes: &str, sleep: u32, code: i32) -> String {
+    cargo_with(bin, (list, META_P), outcomes, sleep, code)
+}
+
+/// [`cargo_listing`] with the metadata `cargo metadata` prints.
+fn cargo_with(
+    bin: &Path,
+    (list, metadata): (&str, &str),
+    outcomes: &str,
+    sleep: u32,
+    code: i32,
+) -> String {
     let path = bin.join("cargo");
-    std::fs::write(bin.join("outcomes.json"), outcomes).unwrap();
+    std::fs::write(bin.join("outcomes-1.json"), outcomes).unwrap();
+    std::fs::write(
+        bin.join("later.json"),
+        r#"{"outcomes":[],"total_mutants":0,"end_time":"t"}"#,
+    )
+    .unwrap();
     let script = format!(
-        "#!/bin/sh\n[ \"$2\" = --version ] && {{ echo 'cargo-mutants 27.1.0'; exit 0; }}\necho $$ > '{bin}/cargo.pid'\nwhile [ \"$1\" != -o ]; do shift; done\nmkdir -p \"$2/mutants.out\"\nsleep {sleep}\ncp '{bin}/outcomes.json' \"$2/mutants.out/outcomes.json\"\nexit {code}\n",
+        "#!/bin/sh\n{answers}echo $$ > '{bin}/cargo.pid'\nn=$(($(cat '{bin}/n' 2>/dev/null || echo 0) + 1)); echo $n > '{bin}/n'\nwhile [ \"$1\" != -o ]; do shift; done\nmkdir -p \"$2/mutants.out\"\nsleep {sleep}\nif [ -f '{bin}/outcomes-'$n'.json' ]; then cp '{bin}/outcomes-'$n'.json' \"$2/mutants.out/outcomes.json\"; else cp '{bin}/later.json' \"$2/mutants.out/outcomes.json\"; fi\nexit {code}\n",
+        answers = answers(bin, list, metadata),
         bin = bin.display()
     );
     exe::write_executable(&path, &script).unwrap();
     path.display().to_string()
 }
 
-const MISSED_BIG: &str = r#"{"outcomes":[{"scenario":"Baseline","summary":"Success"},{"scenario":{"Mutant":{"name":"src/lib.rs:2:32: replace >= with < in big","file":"src/lib.rs","function":{"function_name":"big","return_type":"-> bool","span":{"start":{"line":2,"column":1},"end":{"line":2,"column":40}}},"span":{"start":{"line":2,"column":32},"end":{"line":2,"column":34}},"replacement":"<","genre":"BinaryOperator"}},"summary":"MissedMutant"},{"scenario":{"Mutant":{"name":"src/lib.rs:1:30: replace + with * in add","file":"src/lib.rs","function":{"function_name":"add","return_type":"-> i32","span":{"start":{"line":1,"column":1},"end":{"line":1,"column":36}}},"span":{"start":{"line":1,"column":30},"end":{"line":1,"column":31}},"replacement":"*","genre":"BinaryOperator"}},"summary":"MissedMutant"}],"total_mutants":2,"end_time":"t"}"#;
+/// [`cargo_listing`] over the list of [`MISSED_BIG`]'s two mutants.
+fn cargo(bin: &Path, outcomes: &str, sleep: u32, code: i32) -> String {
+    cargo_listing(bin, LIST_BIG, outcomes, sleep, code)
+}
+
+const MISSED_BIG: &str = r#"{"outcomes":[{"scenario":"Baseline","summary":"Success"},{"scenario":{"Mutant":{"name":"src/lib.rs:2:32: replace >= with < in big","package":"p","file":"src/lib.rs","function":{"function_name":"big","return_type":"-> bool","span":{"start":{"line":2,"column":1},"end":{"line":2,"column":40}}},"span":{"start":{"line":2,"column":32},"end":{"line":2,"column":34}},"replacement":"<","genre":"BinaryOperator"}},"summary":"MissedMutant"},{"scenario":{"Mutant":{"name":"src/lib.rs:1:30: replace + with * in add","package":"p","file":"src/lib.rs","function":{"function_name":"add","return_type":"-> i32","span":{"start":{"line":1,"column":1},"end":{"line":1,"column":36}}},"span":{"start":{"line":1,"column":30},"end":{"line":1,"column":31}},"replacement":"*","genre":"BinaryOperator"}},"summary":"MissedMutant"}],"total_mutants":2,"end_time":"t"}"#;
 
 fn launched(top: &Path, run: &Path) -> Mutants {
     Mutants {
@@ -381,7 +423,12 @@ fn a_run_that_chose_no_mutant_on_changed_rust_points_at_the_paths_not_at_a_clean
         crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let none = r#"{"outcomes":[{"scenario":"Baseline","summary":"Success"}],"total_mutants":0,"end_time":"t"}"#;
-    work(top.path(), run.path(), &cargo(bin.path(), none, 0, 0), 30);
+    work(
+        top.path(),
+        run.path(),
+        &cargo_listing(bin.path(), "[]", none, 0, 0),
+        30,
+    );
     let (_, line) = join(&mut launched(top.path(), run.path()), Duration::ZERO);
     assert!(line.unwrap().contains("check the diff's paths"));
 }
@@ -394,18 +441,17 @@ fn a_run_cut_short_says_how_many_it_found_not_only_how_many_it_reached() {
         crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let unended = MISSED_BIG.replace("\"end_time\":\"t\"", "\"end_time\":null");
+    // 56 mutants in as many files: all of them the first ones, in one run.
+    let list: Vec<String> = (0..56)
+        .map(|i| format!(r#"{{"name":"m{i}","package":"p","file":"src/m{i}.rs"}}"#))
+        .collect();
+    let list = format!("[{}]", list.join(","));
     work(
         top.path(),
         run.path(),
-        &cargo(bin.path(), &unended, 0, 2),
+        &cargo_listing(bin.path(), &list, &unended, 0, 2),
         30,
     );
-    let list: Vec<String> = (0..56).map(|i| format!(r#"{{"name":"m{i}"}}"#)).collect();
-    std::fs::write(
-        run.path().join("mutants/mutants.out/mutants.json"),
-        format!("[{}]", list.join(",")),
-    )
-    .unwrap();
     let mut m = launched(top.path(), run.path());
     let (_, line) = join(&mut m, Duration::ZERO);
     let line = line.unwrap();
@@ -930,7 +976,10 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     worker::work(&run.path().join("mutants")).unwrap();
     let calls = std::fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = calls.lines().collect();
-    assert_eq!(lines.len(), 2, "the probe and the run: {calls}");
+    assert!(
+        lines.len() >= 4,
+        "the probe, the list, the metadata and a run: {calls}"
+    );
     let probe = format!(
         "develop --no-write-lock-file {} -c {cargo} mutants --version",
         top.path().display()
@@ -944,7 +993,22 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
         "develop --no-write-lock-file {} -c {cargo} mutants --in-diff",
         top.path().display()
     );
-    assert!(lines[1].contains(&run_in), "{calls}");
+    assert!(lines.iter().any(|l| l.contains(&run_in)), "{calls}");
+    for (what, says) in [
+        (
+            "the list",
+            format!("-c {cargo} mutants --list --json --in-diff"),
+        ),
+        ("the metadata", format!("-c {cargo} metadata --no-deps")),
+    ] {
+        assert!(
+            lines.iter().any(|l| l.contains(&format!(
+                "develop --no-write-lock-file {}",
+                top.path().display()
+            )) && l.contains(&says)),
+            "{what}: {calls}"
+        );
+    }
 }
 
 #[test]
@@ -992,3 +1056,6 @@ fn a_workspace_below_the_top_gets_its_paths_from_its_root_whatever_the_user_git_
     );
     assert!(!diff.contains("cli/"), "{diff}");
 }
+
+mod real;
+mod units;
