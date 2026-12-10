@@ -1,7 +1,9 @@
 // The 2.x work hook's record of what a session was told, on disk (work-said-disk.ts).
 import { afterEach, test } from 'vitest'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { MAX_BYTES, saidStore, trusted } from './work-said-disk.ts'
@@ -218,4 +220,39 @@ test('touch says whether there was a file to mark', () => {
   store.write('ses_1', ['craft: a'])
   assert.equal(store.touch('ses_1'), true)
   assert.equal(store.touch('../ses_1'), false)
+})
+
+test("a FIFO at a session's path is refused at once, never opened to wait on", () => {
+  if (process.platform === 'win32') return
+  const dir = path.join(tmp(), 'said')
+  fs.mkdirSync(dir, { mode: 0o700 })
+  execFileSync('mkfifo', ['-m', '600', path.join(dir, 'ses_1')])
+  assert.equal(saidStore(dir).read('ses_1'), null)
+})
+
+test("a link at a session's path is refused before it is opened, whatever the platform can say on open", () => {
+  const root = tmp()
+  const dir = path.join(root, 'said')
+  fs.mkdirSync(dir, { mode: 0o700 })
+  fs.writeFileSync(path.join(root, 'secret'), 'craft: secret\n', { mode: 0o600 })
+  fs.symlinkSync(path.join(root, 'secret'), path.join(dir, 'ses_1'))
+  fs.writeFileSync(path.join(dir, 'ses_2'), 'craft: a\n', { mode: 0o600 })
+  const open = fs.openSync
+  /** @type {string[]} */
+  const opened = []
+  const spy = (/** @type {any[]} */ ...args) => {
+    opened.push(String(args[0]))
+    return /** @type {any} */ (open)(...args)
+  }
+  fs.openSync = /** @type {any} */ (spy)
+  syncBuiltinESMExports()
+  try {
+    assert.equal(saidStore(dir).read('ses_1'), null)
+    saidStore(dir).read('ses_none')
+    assert.deepEqual(saidStore(dir).read('ses_2'), ['craft: a'])
+  } finally {
+    fs.openSync = open
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual(opened, [path.join(dir, 'ses_2')], 'only the plain file is opened: the spy sees the store')
 })

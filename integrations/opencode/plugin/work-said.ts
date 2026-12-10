@@ -84,8 +84,12 @@ export function workSaid(store: SaidStore = NO_STORE, sessions = SESSIONS, lines
     if (file === null) return
     told.stored = true
     const had = new Set(file)
-    keep(told.lines, file)
-    if ([...told.lines].some(line => !had.has(line))) store.write(session, [...told.lines])
+    // The file's lines were said first: they lead, and memory's follow.
+    const joined = new Set<string>()
+    keep(joined, file)
+    keep(joined, [...told.lines])
+    told.lines = joined
+    if ([...joined].some(line => !had.has(line))) store.write(session, [...joined])
   }
   /** Keeps the session's lines at the newest end of memory, so the oldest is evicted. */
   const hold = (session: string, told: Told): void => {

@@ -5,13 +5,15 @@
 // at; files untouched for a day are pruned when a new session's file is first written, as ~/.craft/hook-failed/ is
 // (integrations/shared/craft-hook.sh), and a session in use touches its file (work-said.ts), so only an idle one goes.
 // The directory, and ~/.craft when this makes it, is private to the user; a file another user owns or may write, or a
-// symlink, is not read, for its lines would go into the system text of a request — the file is opened without following
-// a link and judged by the descriptor it is then read through. Every failure is silence: the record then lives in
+// symlink, is not read, for its lines would go into the system text of a request — the path is judged a plain file
+// before it is opened (never a link, a FIFO or a device), opened without following a link or waiting, and judged again
+// by the descriptor it is then read through. Every failure is silence: the record then lives in
 // memory only (#276).
 import {
   closeSync,
   constants,
   fstatSync,
+  lstatSync,
   lutimesSync,
   mkdirSync,
   openSync,
@@ -61,17 +63,32 @@ export function trusted(stat: Pick<Stats, 'isFile' | 'size' | 'mode' | 'uid'>, u
   return stat.isFile() && stat.size <= MAX_BYTES && own
 }
 
-/** Not following a link where the platform can say so (O_NOFOLLOW is absent on Windows). */
-const NO_FOLLOW = constants.O_RDONLY | ((constants as Partial<typeof constants>).O_NOFOLLOW ?? 0)
+/**
+ * Opening neither follows a link nor waits on a FIFO where the platform can say so (both flags are absent on Windows):
+ * the path was judged a plain file before it is opened, and these close the window between the two.
+ */
+const flags = constants as Partial<typeof constants>
+const OPEN = constants.O_RDONLY | (flags.O_NOFOLLOW ?? 0) | (flags.O_NONBLOCK ?? 0)
 
-/** The file's lines; none when there is no file, null when there is one that cannot be read or trusted. */
-function readLines(file: string): string[] | null {
-  let fd: number
+/** None when there is no file at `file`, null when what is there is not a plain file, else undefined: open it. */
+function before(file: string): [] | null | undefined {
   try {
-    fd = openSync(file, NO_FOLLOW)
+    return lstatSync(file).isFile() ? undefined : null
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code
     return code === 'ENOENT' || code === 'ENOTDIR' ? [] : null
+  }
+}
+
+/** The file's lines; none when there is no file, null when there is one that cannot be read or trusted. */
+function readLines(file: string): string[] | null {
+  const judged = before(file)
+  if (judged !== undefined) return judged
+  let fd: number
+  try {
+    fd = openSync(file, OPEN)
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : null
   }
   try {
     if (!trusted(fstatSync(fd))) return null
