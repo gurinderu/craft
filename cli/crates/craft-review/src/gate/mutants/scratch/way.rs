@@ -236,7 +236,13 @@ impl Me {
 /// group is told private there (realm @nick/craft, node #920).
 #[cfg(unix)]
 fn group_facts(gid: u32) -> Option<GroupFacts> {
-    if !cfg!(target_os = "linux") {
+    group_facts_on(cfg!(target_os = "linux"), gid)
+}
+
+/// [`group_facts`] on a host that is Linux or not: elsewhere none.
+#[cfg(unix)]
+fn group_facts_on(linux: bool, gid: u32) -> Option<GroupFacts> {
+    if !linux {
         return None;
     }
     group_facts_under(

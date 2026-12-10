@@ -5,13 +5,13 @@
 //! touches its virtual root, alone or beside them, whose own run lints them all; which packages a
 //! workspace holds is cargo's to say (`cargo metadata --no-deps`). A workspace holding one changed
 //! package that is not its virtual root keeps that package's own run and costs no metadata call;
-//! one whose members cargo could not list keeps a run per package, named. At most [`RUNS_MAX`] runs lint a change, the packages of the rest named.
+//! one whose members cargo could not list keeps a run per package, named. At most [`RUNS_MAX`] runs lint a change; the packages of the rest are named and leave the track unknown.
 
 use super::check::{Acc, Cx};
 use super::clippy::Package;
 use super::devshell::Shell;
 use super::whole_rust::meta::{same, virtual_root};
-use super::whole_rust::unlinted::held_by;
+use super::whole_rust::unlinted::{held_by, named};
 
 pub(super) mod runs;
 
@@ -55,23 +55,41 @@ pub(super) fn by_workspace(
     )
 }
 
-/// Keeps the first [`RUNS_MAX`] of a change's `runs`, naming the packages of the rest.
-pub(super) fn capped(acc: &mut Acc, runs: &mut Vec<Package>) {
+/// Keeps the first [`RUNS_MAX`] of a change's `runs`, naming the packages of the rest, which it
+/// returns: no lint run covers them.
+pub(super) fn capped(acc: &mut Acc, runs: &mut Vec<Package>) -> Vec<String> {
     let Some(cut) = runs.get(RUNS_MAX..) else {
-        return;
+        return Vec::new();
     };
     if cut.is_empty() {
-        return;
+        return Vec::new();
     }
-    let rest: Vec<&str> = cut
-        .iter()
-        .flat_map(|r| r.selects.iter().map(String::as_str))
-        .collect();
+    let rest: Vec<String> = cut.iter().flat_map(|r| r.selects.iter().cloned()).collect();
     let total: usize = runs.iter().map(|r| r.selects.len()).sum();
     acc.notes.push(format!(
-        "clippy ran on the first {} of {total} changed packages; not on: {}",
+        "clippy's runs were given {} of the {total} packages to lint, the {RUNS_MAX} runs a change's gate makes; not on: {}",
         total - rest.len(),
         rest.join(", ")
     ));
     runs.truncate(RUNS_MAX);
+    rest
+}
+
+/// Leaves the track unknown for the packages [`capped`] cut, named (realm @nick/craft, node
+/// #910): a package no lint run covered is never judged clean.
+pub(super) fn uncovered(acc: &mut Acc, cut: &[String]) {
+    if cut.is_empty() {
+        return;
+    }
+    acc.parts.push(format!(
+        "clippy: {} package(s) past the {RUNS_MAX} runs, not linted",
+        cut.len()
+    ));
+    acc.no_answer(
+        "clippy",
+        &format!(
+            "did not lint {}: past the {RUNS_MAX} runs a change's gate makes",
+            named(cut)
+        ),
+    );
 }

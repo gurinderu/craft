@@ -7,6 +7,12 @@ use serde_json::json;
 use super::super::super::reviewed::ended;
 use super::{Fake, Unasked, args, finished, status};
 
+/// The limit a lost step was seen to stop on once the pace gave up on the request rate: filed for
+/// the rate, not the usage limit (realm @nick/craft, node #889).
+fn rate() -> String {
+    format!("{}: 429 Too Many Requests", craft_step::stop::RATE_GIVE_UP)
+}
+
 #[test]
 fn a_run_gone_on_past_a_kept_stop_stands_where_it_is_and_is_filed_for_its_cause() {
     // A resume that saved the run going on, then died before its filing opened a new segment: the
@@ -35,9 +41,11 @@ fn a_run_gone_on_past_a_kept_stop_stands_where_it_is_and_is_filed_for_its_cause(
 
 #[test]
 fn a_status_that_cannot_be_read_leaves_completion_unknown_and_files_nothing() {
+    let rate = rate();
     for (harness, limit, cause) in [
         (false, None, "step"),
         (false, Some("weekly"), "limit"),
+        (false, Some(rate.as_str()), "rate"),
         (true, Some("weekly"), "harness"),
     ] {
         for brief in [false, true] {
@@ -62,9 +70,11 @@ fn a_status_that_cannot_be_read_leaves_completion_unknown_and_files_nothing() {
 
 #[test]
 fn a_run_the_binary_did_not_finish_stops_where_it_stands_and_is_filed_for_its_cause() {
+    let rate = rate();
     for (harness, limit, cause) in [
         (false, None, "step"),
         (false, Some("weekly"), "limit"),
+        (false, Some(rate.as_str()), "rate"),
         (true, Some("weekly"), "harness"),
     ] {
         for record in [None, Some(json!({"phase": "verify", "round": 2}))] {

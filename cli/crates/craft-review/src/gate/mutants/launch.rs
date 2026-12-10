@@ -162,14 +162,18 @@ fn probe(
     } else {
         runner.run_without(&here, &setup.cargo, &args, &unset)
     };
+    probed(ran, if inside { &setup.nix } else { &setup.cargo })
+}
+
+/// What the probe's run came to, `program` the one it ran; `Err` why it does not answer.
+pub(super) fn probed(ran: Ran, program: &str) -> Result<(), String> {
     match ran {
         Ran::Exited { ok: true, .. } => Ok(()),
         Ran::Exited { err, .. } if err.contains("no such command") => {
             Err("cargo-mutants is not installed where the gate's cargo runs".into())
         }
         Ran::Missing => Err(format!(
-            "{} is not on the PATH the gate's cargo ran on",
-            if inside { &setup.nix } else { &setup.cargo }
+            "{program} is not on the PATH the gate's cargo ran on"
         )),
         Ran::Exited { err, .. } => Err(format!(
             "`cargo mutants --version` failed: {}",
