@@ -65,6 +65,19 @@ fn the_catalogue_keeps_every_id_and_carries_each_correction() {
             rules[id]
         );
     }
+    assert_eq!(
+        rules["CON-005"][0], "HIGH⁸",
+        "the future that stopped being Send is held to the cap by its footnote"
+    );
+    let catalogue = skill_file("rust-review/rules.md");
+    let footnote = catalogue
+        .split("\n⁸ ")
+        .nth(1)
+        .unwrap_or_else(|| panic!("rules.md has no footnote ⁸"));
+    assert!(
+        footnote.contains("MEDIUM (`operator-recovery`"),
+        "{footnote}"
+    );
     let text = |id: &str| rules[id][1].clone();
     assert!(
         text("SAF-007").contains("on any input"),

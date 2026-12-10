@@ -155,7 +155,7 @@ Review the diff against these tiers. This skill owns only the review *process*; 
 - Blocking call (`std::thread::sleep`, `std::fs`, blocking I/O) inside an `async` fn
 - Lock held across an `.await`
 - Inconsistent lock acquisition order (deadlock risk)
-- Thread-safety claimed, not proven: a manual `unsafe impl Send`/`Sync` with no `// SAFETY:` showing the shared state is synchronized, or one a field contradicts (a raw pointer, `Rc`, `Cell`/`RefCell`, a non-thread-safe FFI handle); or a public future or type that silently stopped being `Send`/`Sync`, so callers that spawn or share it no longer compile. A type crossing threads without `Send` is a compile error the gate already catches (→ `rust-concurrency`, `rust-unsafe`)
+- Thread-safety claimed, not proven: a manual `unsafe impl Send`/`Sync` with no `// SAFETY:` showing the shared state is synchronized, or one a field contradicts (a raw pointer, `Rc`, `Cell`/`RefCell`, a non-thread-safe FFI handle); or a public future or type that silently stopped being `Send`/`Sync`, so callers that spawn or share it no longer compile — that one rated by the harm to those callers, MEDIUM at most unless a repository rule promises the bound (rules.md, footnote ⁸). A type crossing threads without `Send` is a compile error the gate already catches (→ `rust-concurrency`, `rust-unsafe`)
 
 ### MEDIUM — warn, may merge
 

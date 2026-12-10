@@ -34,7 +34,7 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **CON-002** | LOW⁶ | Unbounded channel without justification (prefer bounded back-pressure) | `rust-concurrency` |
 | **CON-003** | HIGH | Lock held across an `.await` | `rust-concurrency` |
 | **CON-004** | HIGH | Inconsistent lock acquisition order (deadlock risk) | `rust-concurrency` |
-| **CON-005** | HIGH | Thread-safety claimed, not proven: a manual `unsafe impl Send`/`Sync` with no `// SAFETY:` showing the shared state is synchronized, or one a field contradicts (a raw pointer, `Rc`, `Cell`/`RefCell`, a non-thread-safe FFI handle); or a public future or type that silently stopped being `Send`/`Sync` (a non-`Send` value held across an `.await`, a new `Rc` field), so callers that spawn or share it no longer compile. A type that crosses threads without `Send` is a compile error the gate catches, not this rule | `rust-concurrency`, `rust-unsafe` |
+| **CON-005** | HIGH⁸ | Thread-safety claimed, not proven: a manual `unsafe impl Send`/`Sync` with no `// SAFETY:` showing the shared state is synchronized, or one a field contradicts (a raw pointer, `Rc`, `Cell`/`RefCell`, a non-thread-safe FFI handle); or a public future or type that silently stopped being `Send`/`Sync` (a non-`Send` value held across an `.await`, a new `Rc` field), so callers that spawn or share it no longer compile. A type that crosses threads without `Send` is a compile error the gate catches, not this rule | `rust-concurrency`, `rust-unsafe` |
 | **PER-001** | LOW⁴ | Allocation inside a hot loop; `to_string()`/`to_owned()`/`format!`/`clone()` inside a loop where the value could be borrowed or built once (a clone only to satisfy the borrow checker is OWN-001) | `rust-performance` |
 | **PER-002** | LOW⁴ | `Vec::new()` + push loop where the size is known (`with_capacity`) | `rust-performance` |
 | **PER-003** | LOW⁵ | N+1 queries / repeated work in a loop | `rust-performance` |
@@ -108,11 +108,20 @@ that load and who recovers.
 
 ⁷ `SAF-007` defaults to HIGH where untrusted input drives the arithmetic (the attacker picks the
 wrap). On the program's own values it takes the harm the wrapped value does where it is used: an
-index, an offset, an allocation size or a security decision (FP-007's first consumers) keeps HIGH; a
+index, an offset, an allocation size or a security decision (FP-007's first consumers) keeps HIGH
+when what it does there fills a must-fix row (memory read or written out of bounds under `unsafe`,
+a crash the service does not come back from, a check that lets the wrong caller through); a
 value stored, sent or shown wrong takes the row it fills — `data-loss` when it is persisted with no
 durable source to recover it from, `irreversible` when it leaves the system (a message sent, a
 quota or a charge applied), `text` when only a log line or a report shows it; a wrap no value the
 program can hold reaches is no finding — say why.
+
+⁸ `CON-005` is HIGH for the unproven manual `unsafe impl Send`/`Sync`: a data race on the state
+it shares is memory corruption, `data-loss` or `security`. A public future or type that stopped
+being `Send`/`Sync` corrupts nothing; its harm is the callers whose build breaks when they take the
+change, rated by that harm — at most MEDIUM (`operator-recovery`: someone must change their code)
+unless a rule of the repository promises the bound (`repo-rule`, cited). Inside one workspace the
+gate already fails on it; a library's item that no release has shipped yet has no such caller.
 
 ## Adding a rule
 
