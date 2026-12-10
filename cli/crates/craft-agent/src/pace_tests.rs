@@ -128,6 +128,17 @@ fn the_providers_hint_is_waited_for_up_to_its_cap() {
     ));
 }
 
+/// The longest a provider's hint holds a lane: its cap and a quarter of the cap, the jitter taken
+/// from the cut hint, not the one asked.
+#[test]
+fn a_hint_past_its_cap_is_jittered_from_the_cap() {
+    let mut p = Pace::new(NonZeroUsize::MIN).jittered(all);
+    assert!(matches!(
+        p.refused(M, 0, 1, &rate(Some(3600)), Instant::now()),
+        Paced::Slowed { wait, .. } if wait == HINT_CAP + HINT_CAP / 4
+    ));
+}
+
 #[test]
 fn a_run_of_accepted_requests_widens_by_one_up_to_the_ceiling() {
     let mut p = pace(4);

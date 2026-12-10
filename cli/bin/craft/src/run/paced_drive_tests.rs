@@ -53,7 +53,7 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
     }
     assert!(
         waited.is_empty(),
-        "a task the stand-in took held {RATE_HOLD:?} for a refusal that never came: {waited}"
+        "a task the stand-in took held up to {RATE_HOLD:?} for a refusal that never came: {waited}"
     );
     // Of the first four, the provider took two and refused two: the first refusal, with all four
     // in flight, halves the lane to exactly the provider's width.
