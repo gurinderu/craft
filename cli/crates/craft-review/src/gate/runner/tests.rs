@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use super::*;
+#[cfg(unix)]
+use crate::gone::{gone, pid_written, zombie};
 
 fn runner(dir: &Path) -> Runner {
     Runner::new(Duration::from_secs(30), None, dir.join("out"))
@@ -14,30 +16,6 @@ fn pid_in(file: &Path) -> i32 {
         .trim()
         .parse()
         .unwrap()
-}
-
-/// Whether `pid` is a zombie: dead, waiting for its parent — a new one, once its own was killed —
-/// to reap it. Read in `/proc`, so on Linux only.
-#[cfg(unix)]
-fn zombie(pid: i32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
-        s.rsplit(')')
-            .next()
-            .is_some_and(|r| r.trim_start().starts_with('Z'))
-    })
-}
-
-/// Whether `pid` is gone: killed, and reaped or a zombie, looked for a little while.
-#[cfg(unix)]
-fn gone(pid: i32) -> bool {
-    (0..100).any(|_| {
-        let gone =
-            zombie(pid) || nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_err();
-        if !gone {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        gone
-    })
 }
 
 #[test]
@@ -127,14 +105,26 @@ fn a_tool_that_exits_leaving_a_child_leaves_the_child_running() {
 #[cfg(unix)]
 #[test]
 fn the_budget_kills_the_running_tool_with_its_group() {
-    let d = tempfile::tempdir().unwrap();
-    let pid = d.path().join("child.pid");
-    let r = Runner::new(Duration::from_secs(1), None, d.path().join("out"));
-    let script = format!("sleep 30 & echo $! > '{}'; wait", pid.display());
-    let ran = r.run(d.path(), "sh", &["-c", &script]);
-    assert!(matches!(ran, Ran::TimedOut(_)), "{ran:?}");
-    let pid = pid_in(&pid);
-    assert!(gone(pid), "the tool's child {pid} outlived the budget");
+    // The budget counts from the runner's making, so on a loaded host it can run out before the
+    // tool has started its child: such a try kills nothing the test can name, and is made again
+    // with a longer budget, each far short of the child's minute.
+    for budget in [1, 4, 16].map(Duration::from_secs) {
+        let d = tempfile::tempdir().unwrap();
+        let pid = d.path().join("child.pid");
+        let r = Runner::new(budget, None, d.path().join("out"));
+        let script = format!(
+            "sleep 60 & echo $! > '{0}.tmp'; mv '{0}.tmp' '{0}'; wait",
+            pid.display()
+        );
+        let ran = r.run(d.path(), "sh", &["-c", &script]);
+        assert!(matches!(ran, Ran::TimedOut(_)), "{ran:?}");
+        let Some(pid) = pid_written(&pid, Duration::ZERO) else {
+            continue;
+        };
+        assert!(gone(pid), "the tool's child {pid} outlived the budget");
+        return;
+    }
+    panic!("the tool never started its child within the longest budget");
 }
 
 #[cfg(unix)]
