@@ -4,19 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{CopyGit, as_repo, ceiling};
+use super::super::tests::git_out;
+use super::{CEILING, CopyGit, as_repo, ceiling};
 use crate::gate::tests::git;
-
-fn git_out(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8(out.stdout).unwrap()
-}
 
 /// Every file under `dir`, with its bytes.
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -65,7 +55,7 @@ fn held(o: &Path) -> (String, Vec<(PathBuf, Vec<u8>)>) {
 }
 
 /// The copy's repository made, then spoiled by `spoil` before its files are committed.
-fn spoiled_between_steps(spoil: impl Fn(&Path, &Path)) {
+fn spoiled_between_steps(cause: &str, spoil: impl Fn(&Path, &Path)) {
     let (outer, to) = outer();
     let before = held(outer.path());
     let git = CopyGit::at(&to).unwrap();
@@ -73,7 +63,7 @@ fn spoiled_between_steps(spoil: impl Fn(&Path, &Path)) {
     spoil(&to, outer.path());
     let err = git.commit_all().unwrap_err();
     assert!(
-        err.contains(".git is gone or is no directory of its own"),
+        err.contains(&format!(".git {cause}, so nothing was committed")),
         "{err}"
     );
     assert_eq!(
@@ -85,12 +75,14 @@ fn spoiled_between_steps(spoil: impl Fn(&Path, &Path)) {
 
 #[test]
 fn a_copy_whose_git_went_between_steps_writes_nothing_in_the_repository_around_it() {
-    spoiled_between_steps(|to, _| std::fs::remove_dir_all(to.join(".git")).unwrap());
+    spoiled_between_steps("is gone", |to, _| {
+        std::fs::remove_dir_all(to.join(".git")).unwrap();
+    });
 }
 
 #[test]
 fn a_copy_whose_git_became_a_file_naming_another_repository_is_refused() {
-    spoiled_between_steps(|to, o| {
+    spoiled_between_steps("is no directory", |to, o| {
         std::fs::remove_dir_all(to.join(".git")).unwrap();
         let gitfile = format!("gitdir: {}\n", o.join(".git").display());
         std::fs::write(to.join(".git"), gitfile).unwrap();
@@ -99,7 +91,7 @@ fn a_copy_whose_git_became_a_file_naming_another_repository_is_refused() {
 
 #[test]
 fn a_copy_whose_git_became_a_link_to_another_repository_is_refused() {
-    spoiled_between_steps(|to, o| {
+    spoiled_between_steps("is a link", |to, o| {
         std::fs::remove_dir_all(to.join(".git")).unwrap();
         std::os::unix::fs::symlink(o.join(".git"), to.join(".git")).unwrap();
     });
@@ -126,55 +118,20 @@ fn a_copy_inside_another_repository_is_committed_in_its_own_alone() {
 }
 
 #[test]
-fn git_in_the_copy_looks_for_no_repository_above_it() {
+fn git_in_the_copy_or_beside_it_looks_for_no_repository_around_them() {
     let (_outer, to) = outer();
     let git = CopyGit::at(&to).unwrap();
     let out = git
         .command(&[], &["rev-parse", "--git-dir"])
         .output()
         .unwrap();
-    assert!(
-        !out.status.success(),
-        "found {}",
-        String::from_utf8_lossy(&out.stdout)
-    );
-}
-
-#[test]
-fn the_ceiling_is_the_copy_s_parent() {
-    let first = ceiling(Path::new("/scratch/copy-1/tree")).unwrap();
-    assert_eq!(first, "/scratch/copy-1");
-    let err = ceiling(Path::new("/scr:atch/tree")).unwrap_err();
-    assert!(err.contains("GIT_CEILING_DIRECTORIES"), "{err}");
-}
-
-#[test]
-fn the_copy_s_git_drops_the_repository_a_hook_s_variables_name() {
-    let git = CopyGit::at(Path::new("/copy")).unwrap();
-    let cmd = git.command(&[], &["init", "-q"]);
-    let removed: Vec<&std::ffi::OsStr> = cmd
-        .get_envs()
-        .filter(|(_, v)| v.is_none())
-        .map(|(k, _)| k)
-        .collect();
-    for var in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_COMMON_DIR",
-    ] {
-        assert!(
-            removed.contains(&std::ffi::OsStr::new(var)),
-            "{var}: {removed:?}"
-        );
-    }
-    for var in crate::sources::REPO_VARS {
-        assert!(removed.contains(&std::ffi::OsStr::new(var)), "{var}");
-    }
-    let args: Vec<&std::ffi::OsStr> = cmd.get_args().collect();
-    assert!(
-        args.contains(&std::ffi::OsStr::new("core.hooksPath=/dev/null")),
-        "{args:?}"
-    );
+    assert!(!out.status.success(), "{out:?}");
+    // Where cargo-mutants starts: git never stops at the directory it starts in.
+    let beside = std::process::Command::new("git")
+        .args(["rev-parse", "--git-dir"])
+        .current_dir(to.parent().unwrap())
+        .env(CEILING, ceiling(&to).unwrap())
+        .output()
+        .unwrap();
+    assert!(!beside.status.success(), "{beside:?}");
 }

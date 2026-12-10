@@ -388,7 +388,7 @@ fn a_checkout_git_cannot_list_is_an_error_not_an_empty_copy() {
     assert!(err.contains("could not list"), "{err}");
 }
 
-fn git_out(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git_out(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)

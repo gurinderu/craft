@@ -64,9 +64,16 @@ impl<'a> CopyGit<'a> {
         let top =
             std::fs::canonicalize(self.to).map_err(|e| format!("{}: {e}", self.to.display()))?;
         let dot = top.join(".git");
-        if !std::fs::symlink_metadata(&dot).is_ok_and(|m| m.is_dir()) {
+        let wrong = match std::fs::symlink_metadata(&dot) {
+            Ok(m) if m.is_dir() => None,
+            Ok(m) if m.is_symlink() => Some("is a link".to_owned()),
+            Ok(_) => Some("is no directory".to_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some("is gone".to_owned()),
+            Err(e) => Some(format!("cannot be read ({e})")),
+        };
+        if let Some(wrong) = wrong {
             return Err(format!(
-                "the copy's own repository {} is gone or is no directory of its own, so nothing was committed: git there would write into a repository around the copy",
+                "the copy's own repository {} {wrong}, so nothing was committed: git there would write into a repository around the copy",
                 dot.display()
             ));
         }
@@ -117,17 +124,20 @@ impl<'a> CopyGit<'a> {
     }
 }
 
-const CEILING: &str = "GIT_CEILING_DIRECTORIES";
+pub(in crate::gate::mutants) const CEILING: &str = "GIT_CEILING_DIRECTORIES";
 
-/// `GIT_CEILING_DIRECTORIES` for git run in the copy at `to` (realm @nick/craft, node #936): the
-/// copy's parent, so git never looks for a repository above the copy.
+/// `GIT_CEILING_DIRECTORIES` for git run in the copy at `to` or beside it, in its parent (realm
+/// @nick/craft, node #936): that parent and the directory above it, so git looks for a repository
+/// neither above the copy nor above the parent where cargo-mutants starts — git never stops at
+/// the directory it starts in, even when the list names it.
 ///
 /// # Errors
-/// When the copy's parent cannot be named in the list (a path holding its separator).
+/// When a directory cannot be named in the list (a path holding its separator).
 pub(in crate::gate::mutants) fn ceiling(to: &Path) -> Result<OsString, String> {
     let whole = std::path::absolute(to).map_err(|e| format!("{}: {e}", to.display()))?;
     let parent = whole.parent().unwrap_or(&whole);
-    std::env::join_paths([parent]).map_err(|e| {
+    let above = parent.parent().unwrap_or(parent);
+    std::env::join_paths([parent, above]).map_err(|e| {
         format!(
             "{} cannot bound git's search for a repository ({CEILING}): {e}",
             parent.display()
@@ -135,5 +145,7 @@ pub(in crate::gate::mutants) fn ceiling(to: &Path) -> Result<OsString, String> {
     })
 }
 
+#[cfg(test)]
+mod command_tests;
 #[cfg(test)]
 mod tests;

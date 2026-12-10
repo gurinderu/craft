@@ -259,7 +259,7 @@ fn symlink(_target: &Path, _at: &Path) -> std::io::Result<()> {
 
 mod repo;
 
-pub(super) use repo::{as_repo, ceiling};
+pub(super) use repo::{CEILING, as_repo, ceiling};
 
 #[cfg(test)]
 mod tests;
