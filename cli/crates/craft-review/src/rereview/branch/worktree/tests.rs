@@ -2,7 +2,6 @@
 //! craft's own remote git runs (realm @nick/craft, node #545), not refused and not unguarded.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -71,8 +70,7 @@ fn the_lazy_fetch_of_the_pr_worktree_runs_detached_and_never_prompts() {
         "#!/bin/sh\n{{ echo \"prompt=$GIT_TERMINAL_PROMPT\"; echo \"sid=$(ps -o sid= -p $$ | tr -d ' ')\"; }} > '{}'\nexit 255\n",
         seen.display()
     );
-    std::fs::write(&ssh, script).unwrap();
-    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::gate::tests::exe::write_executable(&ssh, &script).unwrap();
     git(
         &clone,
         &[

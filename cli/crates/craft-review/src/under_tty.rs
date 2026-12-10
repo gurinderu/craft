@@ -3,7 +3,6 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::JoinHandle;
@@ -44,8 +43,7 @@ pub(crate) fn is_under() -> bool {
 /// The asking program, written into `dir` and executable.
 pub(crate) fn asking(dir: &Path) -> PathBuf {
     let at = dir.join("asking");
-    std::fs::write(&at, ASKING).unwrap();
-    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::gate::tests::exe::write_executable(&at, ASKING).unwrap();
     at
 }
 

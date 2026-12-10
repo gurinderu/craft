@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use super::*;
+#[cfg(unix)]
+use crate::gone::{gone, pid_written, zombie};
 
 fn runner(dir: &Path) -> Runner {
     Runner::new(Duration::from_secs(30), None, dir.join("out"))
@@ -14,18 +16,6 @@ fn pid_in(file: &Path) -> i32 {
         .trim()
         .parse()
         .unwrap()
-}
-
-/// Whether `pid` is gone: reparented and reaped by init once killed, looked for a little while.
-#[cfg(unix)]
-fn gone(pid: i32) -> bool {
-    (0..100).any(|_| {
-        let gone = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_err();
-        if !gone {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        gone
-    })
 }
 
 #[test]
@@ -54,19 +44,26 @@ fn a_stop_kills_the_running_tool_with_its_group_and_starts_no_other() {
     let cancel = crate::cancel::Cancel::default();
     let r = runner(d.path()).stopped_by(cancel.clone());
     let pid = d.path().join("child.pid");
-    let script = format!("sleep 30 & echo $! > '{}'; wait", pid.display());
-    let stopper = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
-        cancel.cancel();
-    });
-    let began = std::time::Instant::now();
-    let ran = r.run(d.path(), "sh", &["-c", &script]);
-    stopper.join().unwrap();
-    assert!(
-        began.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        began.elapsed()
+    let script = format!(
+        "sleep 30 & echo $! > '{0}.tmp'; mv '{0}.tmp' '{0}'; wait",
+        pid.display()
     );
+    // The stop comes once the tool runs with its child, however long the machine takes to start
+    // them; from then on only the kill ends the tool before its child's 30 s.
+    let written = pid.clone();
+    let stopper = std::thread::spawn(move || {
+        let bound = std::time::Instant::now() + Duration::from_secs(20);
+        while !written.exists() && std::time::Instant::now() < bound {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let at = std::time::Instant::now();
+        cancel.cancel();
+        at
+    });
+    let ran = r.run(d.path(), "sh", &["-c", &script]);
+    let ended = std::time::Instant::now();
+    let took = ended.saturating_duration_since(stopper.join().unwrap());
+    assert!(took < Duration::from_secs(15), "{took:?}");
     assert_eq!(ran, Ran::Broken(crate::cancel::STOPPED.into()));
     // The group's other member, the sleep, was killed with its leader.
     let pid = pid_in(&pid);
@@ -92,7 +89,7 @@ fn a_tool_that_exits_leaving_a_child_leaves_the_child_running() {
     let pid = nix::unistd::Pid::from_raw(pid_in(&pid));
     // A kill is not seen at once: alive still after a while is alive.
     std::thread::sleep(Duration::from_millis(300));
-    let alive = nix::sys::signal::kill(pid, None).is_ok();
+    let alive = nix::sys::signal::kill(pid, None).is_ok() && !zombie(pid.as_raw());
     // Not left behind by the test, whatever the verdict.
     nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL).unwrap_or(());
     let Ran::Exited { ok: true, out, .. } = ran else {
@@ -108,14 +105,26 @@ fn a_tool_that_exits_leaving_a_child_leaves_the_child_running() {
 #[cfg(unix)]
 #[test]
 fn the_budget_kills_the_running_tool_with_its_group() {
-    let d = tempfile::tempdir().unwrap();
-    let pid = d.path().join("child.pid");
-    let r = Runner::new(Duration::from_secs(1), None, d.path().join("out"));
-    let script = format!("sleep 30 & echo $! > '{}'; wait", pid.display());
-    let ran = r.run(d.path(), "sh", &["-c", &script]);
-    assert!(matches!(ran, Ran::TimedOut(_)), "{ran:?}");
-    let pid = pid_in(&pid);
-    assert!(gone(pid), "the tool's child {pid} outlived the budget");
+    // The budget counts from the runner's making, so on a loaded host it can run out before the
+    // tool has started its child: such a try kills nothing the test can name, and is made again
+    // with a longer budget, each far short of the child's minute.
+    for budget in [1, 4, 16].map(Duration::from_secs) {
+        let d = tempfile::tempdir().unwrap();
+        let pid = d.path().join("child.pid");
+        let r = Runner::new(budget, None, d.path().join("out"));
+        let script = format!(
+            "sleep 60 & echo $! > '{0}.tmp'; mv '{0}.tmp' '{0}'; wait",
+            pid.display()
+        );
+        let ran = r.run(d.path(), "sh", &["-c", &script]);
+        assert!(matches!(ran, Ran::TimedOut(_)), "{ran:?}");
+        let Some(pid) = pid_written(&pid, Duration::ZERO) else {
+            continue;
+        };
+        assert!(gone(pid), "the tool's child {pid} outlived the budget");
+        return;
+    }
+    panic!("the tool never started its child within the longest budget");
 }
 
 #[cfg(unix)]

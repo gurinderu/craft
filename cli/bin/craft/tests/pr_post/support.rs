@@ -3,7 +3,6 @@
 //! with one run record.
 
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -61,8 +60,7 @@ pub fn gh(bin: &Path, body: &str) {
         "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}/calls'\n{body}\n",
         bin.display()
     );
-    std::fs::write(&gh, script).unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::common::write_executable(&gh, &script).unwrap();
 }
 
 /// A repository on `feat/x` with one review record carrying doubtful finding 1, its run started

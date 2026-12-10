@@ -226,17 +226,20 @@ fn a_worker_past_its_budget_stops_cargo_mutants_and_says_how_long_it_ran() {
         crate::gate::tests::private_tmp::tempdir().unwrap(),
     );
     let start = std::time::Instant::now();
+    // The budget covers the listing too: long enough that cargo-mutants itself is running when it
+    // ends, which a loaded host has kept from starting inside one second; it hangs for a minute,
+    // so a run left to finish is past the bound by half a minute.
     assert!(matches!(
         work(
             top.path(),
             run.path(),
-            &cargo(bin.path(), MISSED_BIG, 30, 2),
-            1
+            &cargo(bin.path(), MISSED_BIG, 60, 2),
+            5
         ),
         Came::TimedOut { .. }
     ));
     assert!(
-        start.elapsed() < Duration::from_secs(20),
+        start.elapsed() < Duration::from_secs(30),
         "cargo-mutants was left to run"
     );
     assert!(gone(

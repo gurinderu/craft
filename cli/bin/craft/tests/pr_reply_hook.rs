@@ -9,8 +9,9 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+mod common;
+
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -86,8 +87,7 @@ impl Repo {
             self.path("args").display()
         );
         let gh = self.path("bin/gh");
-        std::fs::write(&gh, script).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::write_executable(&gh, &script).unwrap();
     }
 
     /// Files a finished light delta re-review of `head`.
@@ -204,8 +204,8 @@ fn no_fixes_a_waiver_and_a_failing_gh_pass_the_last_said() {
         repo.hook("CRAFT_REREVIEW_WAIVED=1 gh pr comment 7 -b ok"),
         Value::Null
     );
-    std::fs::write(
-        repo.path("bin/gh"),
+    common::write_executable(
+        &repo.path("bin/gh"),
         "#!/bin/sh\necho 'HTTP 502' >&2\nexit 1\n",
     )
     .unwrap();

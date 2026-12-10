@@ -6,7 +6,6 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -167,8 +166,7 @@ fn askpass(dir: &Path) -> PathBuf {
          case \"$1\" in Username*) echo craft ;; *) echo token ;; esac\n",
         dir.join("calls").display()
     );
-    std::fs::write(&at, script).unwrap();
-    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::gate::tests::exe::write_executable(&at, &script).unwrap();
     at
 }
 

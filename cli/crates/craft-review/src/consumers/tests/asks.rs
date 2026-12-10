@@ -77,14 +77,16 @@ fn a_symbol_whose_non_test_callers_fill_the_rows_asks_no_more() {
 
 /// Answers `a` at once and makes every later symbol wait past the bound, so the bound falls
 /// between `a` and `b` however slow the machine is.
-const SLOW_AFTER_A: &str = r#"case "$4" in *"f.name = 'a'"*) echo '{"rows":[["a","src/a.rs","src/x.rs","1","2"]]}';; *) sleep 3; echo '{"rows":[]}';; esac"#;
+const SLOW_AFTER_A: &str = r#"case "$4" in *"f.name = 'a'"*) echo '{"rows":[["a","src/a.rs","src/x.rs","1","2"]]}';; *) sleep 30; echo '{"rows":[]}';; esac"#;
 
 #[test]
 fn the_time_bound_keeps_what_was_answered_and_names_what_was_not_asked() {
     let t = tempfile::tempdir().unwrap();
     let g = stand_in(t.path(), SLOW_AFTER_A);
+    // `a` has five seconds to answer in, which a loaded host has needed more than one for; `b`
+    // hangs for thirty, so an end well before that is the bound's.
     let cbm = Cbm {
-        budget: Duration::from_millis(1000),
+        budget: Duration::from_secs(5),
         ..Cbm::new(&g.tool)
     };
     let start = Instant::now();
@@ -93,7 +95,7 @@ fn the_time_bound_keeps_what_was_answered_and_names_what_was_not_asked() {
         .callers("p", &symbols, std::time::Instant::now() + cbm.budget)
         .unwrap();
     assert!(
-        start.elapsed() < Duration::from_millis(2500),
+        start.elapsed() < Duration::from_secs(15),
         "{:?}",
         start.elapsed()
     );

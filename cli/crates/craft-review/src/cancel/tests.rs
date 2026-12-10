@@ -54,7 +54,6 @@ fn git_in(dir: &std::path::Path, args: &[&str]) {
 #[cfg(unix)]
 #[test]
 fn a_fetch_stopped_holding_a_ref_lock_leaves_no_lock_behind() {
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
     let t = tempfile::tempdir().unwrap();
     let up = t.path().join("up");
@@ -66,12 +65,11 @@ fn a_fetch_stopped_holding_a_ref_lock_leaves_no_lock_behind() {
     let hooks = t.path().join("hooks");
     std::fs::create_dir(&hooks).unwrap();
     let hook = hooks.join("reference-transaction");
-    std::fs::write(
+    crate::gate::tests::exe::write_executable(
         &hook,
         "#!/bin/sh\n[ \"$1\" = prepared ] && exec sleep 30\nexit 0\n",
     )
     .unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     let repo = t.path().join("r");
     let mut cmd = Command::new("git");
     cmd.arg("-C")

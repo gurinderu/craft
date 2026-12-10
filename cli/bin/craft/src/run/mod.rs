@@ -58,7 +58,11 @@ mod watch;
 // The workspace's one way to write an executable a test then runs.
 #[cfg(test)]
 #[path = "../../../../test-support/exe.rs"]
-mod exe;
+pub(crate) mod exe;
+// The workspace's one CPU clock for a test that bounds a timing of its work.
+#[cfg(test)]
+#[path = "../../../../test-support/cpu.rs"]
+pub(crate) mod cpu;
 
 use std::io::Write;
 use std::num::NonZeroUsize;

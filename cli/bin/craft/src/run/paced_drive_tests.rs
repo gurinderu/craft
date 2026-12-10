@@ -1,7 +1,11 @@
 //! The loop's pace against a provider that refuses for its request rate (realm @nick/craft, node
 //! #889): the stand-in host refuses a RATE task while as many RATE tasks as `cap` are answering
-//! (counted under a lock), and a RATE-ALWAYS task always, each in Codex's own error line. No test
-//! sleeps on a wait: the bench's first backoff is a millisecond (`Bench::backoff`).
+//! (counted under a lock), and a RATE-ALWAYS task always, each in Codex's own error line. Whether
+//! a third is in flight beside the two it took is not left to how fast the host starts processes:
+//! while the lane's width the drive last said (`width`) is over `cap` and a RATE task of the
+//! `total` is neither answered nor taken — one the drive will start —, a RATE task it took answers
+//! only once another was refused after it was taken (or, said in `waited-out`, after 3000 polls).
+//! No test sleeps on a wait: the bench's first backoff is a millisecond (`Bench::backoff`).
 
 use super::*;
 use crate::run::paced;
@@ -27,9 +31,15 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
     let mut bench = Bench::new(HostKind::Codex);
     bench.concurrency = 4;
     std::fs::write(bench.path("log/cap"), "2").unwrap();
+    std::fs::write(bench.path("log/total"), "8").unwrap();
+    std::fs::write(bench.path("log/width"), "4").unwrap();
     let fake = bench.fake(rated(8));
     let answer = bench.drive(&fake).await;
     assert!(answer.finished, "{}", answer.text);
+    assert!(
+        !bench.path("log/waited-out").exists(),
+        "a task the stand-in took waited out its bound for a refusal that never came"
+    );
     // Every task answered in the round it was handed out in: no refusal reached the binary.
     let submits = fake.submits.borrow();
     assert_eq!(submits.len(), 1, "{submits:?}");
