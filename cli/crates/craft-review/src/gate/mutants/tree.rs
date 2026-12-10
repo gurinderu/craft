@@ -183,33 +183,6 @@ pub(super) fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
-/// Makes the copy at `to` a git repository of its own whose one commit holds every file in it.
-///
-/// # Errors
-/// When git cannot make it, with git's last word.
-pub(super) fn as_repo(to: &Path) -> Result<(), String> {
-    let run = |args: &[&str]| match git_in(to, args).output() {
-        Ok(o) if o.status.success() => Ok(()),
-        Ok(o) => Err(format!(
-            "git {}: {}",
-            args.first().unwrap_or(&""),
-            crate::plain::line(&String::from_utf8_lossy(&o.stderr))
-        )),
-        Err(e) => Err(format!("git could not run: {e}")),
-    };
-    run(&["init", "-q"])?;
-    // Forced: a file the checkout tracks though it matches an ignore rule is in the copy too.
-    run(&["add", "-A", "--force"])?;
-    run(&[
-        "commit",
-        "-q",
-        "--no-verify",
-        "--allow-empty",
-        "-m",
-        "craft: the checkout as the review read it",
-    ])
-}
-
 /// The toolchain file rustup reads for the workspace `workspace` of the checkout at `top` — the
 /// nearest `rust-toolchain` or `rust-toolchain.toml` from it up to `/`, above the checkout too, as
 /// rustup reads it from there — copied beside the copy, where cargo-mutants starts, or wherever
@@ -226,30 +199,6 @@ pub(super) fn carry_toolchain(top: &Path, workspace: &str, to: &Path) -> std::io
         }
     }
     Ok(())
-}
-
-/// git `args` in the copy at `to`: no hook, no signature, a fixed identity, and none of the
-/// variables that locate a repository, which a hook git runs sets to the caller's own.
-fn git_in(to: &Path, args: &[&str]) -> std::process::Command {
-    let mut cmd = std::process::Command::new("git");
-    cmd.arg("-C").arg(to);
-    for c in [
-        "core.hooksPath=/dev/null",
-        "commit.gpgsign=false",
-        "user.name=craft",
-        "user.email=craft@localhost",
-        "init.defaultBranch=main",
-        "core.autocrlf=false",
-        "gc.auto=0",
-    ] {
-        cmd.args(["-c", c]);
-    }
-    cmd.args(args);
-    for var in crate::sources::REPO_VARS {
-        cmd.env_remove(var);
-    }
-    crate::cancel::no_prompt_env(&mut cmd);
-    cmd
 }
 
 /// Refuses a `dest` whose directory resolves outside `root`, or that resolves to `src`.
@@ -307,6 +256,10 @@ fn symlink(target: &Path, at: &Path) -> std::io::Result<()> {
 fn symlink(_target: &Path, _at: &Path) -> std::io::Result<()> {
     Err(Error::other("symbolic links are copied on Unix only"))
 }
+
+mod repo;
+
+pub(super) use repo::{CEILING, as_repo, ceiling};
 
 #[cfg(test)]
 mod tests;
