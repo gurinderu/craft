@@ -33,10 +33,12 @@ fn a_first_symbol_whose_test_question_fails_keeps_its_non_test_callers() {
 #[test]
 fn a_later_symbol_whose_test_question_runs_past_the_bound_keeps_its_non_test_callers() {
     let t = tempfile::tempdir().unwrap();
-    let tests = r#"case "$4" in *"f.name = 'a'"*) echo '{"rows":[]}';; *) sleep 3;; esac"#;
+    // The questions before `b`'s test question have five seconds, which a loaded host has needed
+    // more than one for; that question hangs for thirty, so only the bound ends it.
+    let tests = r#"case "$4" in *"f.name = 'a'"*) echo '{"rows":[]}';; *) sleep 30;; esac"#;
     let g = stand_in(t.path(), &tests_answer(tests));
     let cbm = Cbm {
-        budget: Duration::from_millis(1000),
+        budget: Duration::from_secs(5),
         ..Cbm::new(&g.tool)
     };
     let symbols = [("a", "src/a.rs"), ("b", "src/b.rs"), ("c", "src/c.rs")];

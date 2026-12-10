@@ -511,7 +511,9 @@ async fn a_task_that_fails_once_is_handed_out_again_and_its_retry_answers() {
 async fn a_late_task_is_abandoned_and_an_agent_with_no_body_said_degraded() {
     let _turn = SETTLING.lock().await;
     let mut bench = Bench::new(HostKind::Codex);
-    bench.deadline = Some(Duration::from_secs(2));
+    // Between the two tasks' times with room either side: `n` answers in a third of a second
+    // idle, and past two seconds was seen on a loaded host; `slow` hangs for thirty.
+    bench.deadline = Some(Duration::from_secs(10));
     let fake = bench.fake(vec![
         Spec("slow", "HANG", None),
         Spec("n", "do n", Some("nix-reviewer")),

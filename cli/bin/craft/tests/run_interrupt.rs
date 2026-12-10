@@ -80,8 +80,10 @@ fn sigint_while_the_start_is_in_the_gate_ends_it_promptly_and_kills_the_gate_s_t
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr),
     );
+    // Prompt next to what it stops: the gate's cargo hangs for 300 s, its budget as long. A whole
+    // test run beside a loaded host has stretched the stop's own work past 18 s.
     assert!(
-        took < Duration::from_secs(10),
+        took < Duration::from_secs(60),
         "{took:?}\n{stdout}\n{stderr}"
     );
     assert_eq!(out.status.code(), Some(130), "{stdout}\n{stderr}");
