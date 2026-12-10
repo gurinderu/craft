@@ -21,10 +21,11 @@ command that last ran it with its `--models`, `--thinking`, `--host-bin` and `--
 `--concurrency` (4 by default) is a ceiling, not a promise:
 
 - **Request rate** (a 429, "too many requests", a rate limit): the run holds that model's next task back — a backoff
-  from one second to a minute, or longer when the provider asks, up to two minutes — and halves the tasks it keeps in
-  flight for that model, never below one; after a run of accepted tasks it adds one back. Each task gets three free
-  asks per round; past them a refused task fails as any other does. At one task at a time, eight refusals in a row or
-  ten minutes of holds stop the run INCOMPLETE, to continue later. Each change is a progress line (`⏬`, `⏳`, `⏫`).
+  from one second to a minute, or longer when the provider asks: its wait, cut to two minutes, plus up to a quarter
+  more, so at most about two and a half minutes — and halves the tasks it keeps in flight for that model, never below
+  one; after a run of accepted tasks it adds one back. Each task gets three free asks per round; past them a refused
+  task fails as any other does. At one task at a time, eight refusals in a row or ten minutes of holds stop the run
+  INCOMPLETE, to continue later. Each change is a progress line (`⏬`, `⏳`, `⏫`).
 - **Usage limit, balance or quota** (a 402, `insufficient_quota`, "Insufficient Balance", Codex's `ERROR: Quota
   exceeded.`, OpenCode's account caps and spend limits): the run stops at once, INCOMPLETE with the cause named, to
   continue once the limit resets or the account is paid. A quota message on a 429 that asks for a wait is paced as a
