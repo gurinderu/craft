@@ -46,7 +46,11 @@ deploy, which CI check runs what, and the lenses held or turned off.
   alone — a write rebuilds the whole profile from its flags and drops the rest.
 - **Allowed lenses.** `craft init --write --allow-current` writes every lens the review runs on the repository today as
   the `[allowed]` list; delete a line to turn that lens off. A later release's new lenses and the repository's new
-  reviewers are named in the report and cut until `craft init` writes the list again.
+  reviewers are named in the report and cut until `craft init` writes the list again. Like any `--write`, it rebuilds
+  the whole profile: the integration points, the CI map, the held lenses, `[mutants]` and `[project]` become only what
+  its flags name. To keep them, run `craft init --propose` first and pass each back beside `--allow-current` — every
+  integration point as `--point`, each entry of `ci` as `--ci`, each of `lenses.held` as `--lens`, and the flags
+  `mutants.flags` and `project.flags` print — or ask `craft:review-init`, which does that for you.
 
 The review's gate has five minutes: one clippy run per Cargo workspace, semgrep beside it, and a tool the time did not
 let start is named as not started — its signal unknown, never a pass. `--no-gate` (`gate=false`) turns off the gate and
@@ -83,8 +87,9 @@ craft audit run --backend pi --cwd /path/to/repo --path src
   code**; `--no-gate` skips it, `--gate-budget <seconds>` bounds it (900 by default). A red gate is Block with no lens
   run; one that could not be established holds a clean verdict at Warning.
 - **Dimensions:** beside the lenses, one agent each over the whole scope — architecture, dead code, duplication, test
-  health, and for Rust its security toolchain, Miri, semver, build matrix, dependencies, unused crates and crate
-  decomposition. One that did not run is NOT RUN and holds a clean verdict at Warning; `--no-dimensions` runs none.
+  health, and for Rust its security toolchain, Miri, semver, build matrix, dependencies, unused crates, crate
+  decomposition, test coverage (coverage, rustdoc, doctests) and the contracts between the workspace's crates. One
+  that did not run is NOT RUN and holds a clean verdict at Warning; `--no-dimensions` runs none.
 - **Result:** stdout gives the verdict, the path of `report.md` and what was left unread or unjudged; it posts nothing.
   It exits 0 only when every file was read and every Medium-or-above finding judged (or a red gate ended it), 2 on a
   refused argument, 75 when another process holds the run. `--run <dir>` continues a stopped audit or reads what a
