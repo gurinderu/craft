@@ -44,6 +44,11 @@ pub(super) fn cargo(req: &Request, tree: &Path, args: &[String]) -> (String, Com
     for var in crate::sources::REPO_VARS {
         cmd.env_remove(var);
     }
+    // Nor does a test's git look for a repository above the copy (realm @nick/craft, node #936):
+    // a ceiling that cannot be named was already refused when the copy was made a repository.
+    if let Ok(ceiling) = super::tree::ceiling(tree) {
+        cmd.env("GIT_CEILING_DIRECTORIES", ceiling);
+    }
     (program.to_owned(), cmd)
 }
 

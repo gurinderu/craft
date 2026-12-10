@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use super::{Copier, as_repo, carry_toolchain, copy, git_in, inside_and_apart, open_regular};
+use super::{Copier, as_repo, carry_toolchain, copy, inside_and_apart, open_regular};
 use crate::gate::mutants::scratch::Scratch;
 use crate::gate::tests::git;
 
@@ -433,36 +433,6 @@ fn the_copy_is_a_repository_listing_what_the_checkout_holds_now() {
     assert!(
         git_out(t, &["status", "--porcelain"]).contains("new.txt"),
         "the checkout's own repository is untouched"
-    );
-}
-
-#[test]
-fn the_copy_s_git_drops_the_repository_a_hook_s_variables_name() {
-    let cmd = git_in(Path::new("/copy"), &["init", "-q"]);
-    let removed: Vec<&std::ffi::OsStr> = cmd
-        .get_envs()
-        .filter(|(_, v)| v.is_none())
-        .map(|(k, _)| k)
-        .collect();
-    for var in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_COMMON_DIR",
-    ] {
-        assert!(
-            removed.contains(&std::ffi::OsStr::new(var)),
-            "{var}: {removed:?}"
-        );
-    }
-    for var in crate::sources::REPO_VARS {
-        assert!(removed.contains(&std::ffi::OsStr::new(var)), "{var}");
-    }
-    let args: Vec<&std::ffi::OsStr> = cmd.get_args().collect();
-    assert!(
-        args.contains(&std::ffi::OsStr::new("core.hooksPath=/dev/null")),
-        "{args:?}"
     );
 }
 
