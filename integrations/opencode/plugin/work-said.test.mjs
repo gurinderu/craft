@@ -55,17 +55,24 @@ test("a session's lines stop growing at their bound", () => {
 
 /** A store in memory that counts its writes, as work-said-disk.ts's would keep them. */
 function fakeStore() {
-  /** @type {Map<string, string[]>} */
+  /** @type {Map<string, string[] | null>} */
   const files = new Map()
+  /** @type {string[]} */
+  const touched = []
   let writes = 0
   let reads = 0
   return {
     files,
+    touched,
     writes: () => writes,
     reads: () => reads,
     read: (/** @type {string} */ s) => {
       reads++
-      return files.get(s) ?? []
+      const lines = files.get(s)
+      return lines === undefined ? [] : lines
+    },
+    touch: (/** @type {string} */ s) => {
+      touched.push(s)
     },
     write: (/** @type {string} */ s, /** @type {readonly string[]} */ lines) => {
       writes++
@@ -128,4 +135,41 @@ test('the lines read from the store keep their bound', () => {
   const store = fakeStore()
   store.files.set('s', ['craft: 1', 'craft: 2', 'craft: 2', '', 'craft: 3'])
   assert.equal(workSaid(store, 256, 2).block('s'), 'craft: 1\ncraft: 2')
+})
+
+test('a session whose record could not be read is told from memory, and its file is never overwritten', () => {
+  const store = fakeStore()
+  store.files.set('s', null)
+  const said = workSaid(store)
+  assert.equal(said.block('s'), undefined)
+  said.add('s', 'craft: a')
+  assert.equal(said.block('s'), 'craft: a')
+  assert.equal(store.writes(), 0)
+  said.drop('s')
+  said.add('s', 'craft: b')
+  assert.equal(store.writes(), 1, 'dropped, the file is gone and the session may be written again')
+})
+
+test("a session's lines keep within the size the store can read back", () => {
+  const said = workSaid(undefined, 256, 64, 10)
+  said.add('s', 'craft: 1\ncraft: 22\ncraft: 3')
+  assert.equal(said.block('s'), 'craft: 1', 'each line counts with its newline')
+  said.add('s', 'x')
+  assert.equal(said.block('s'), 'craft: 1', 'the lines kept count with their newlines too')
+})
+
+test("a told session's file is touched when its block is read, at most once an hour", () => {
+  const store = fakeStore()
+  let now = 0
+  const said = workSaid(store, 256, 64, undefined, () => now)
+  said.add('s', 'craft: a')
+  said.block('s')
+  said.block('s')
+  now = 60 * 60 * 1000 - 1
+  said.block('s')
+  assert.deepEqual(store.touched, ['s'])
+  now = 60 * 60 * 1000 + 1
+  said.block('s')
+  said.block('t')
+  assert.deepEqual(store.touched, ['s', 's'], 'an untold session is not touched')
 })

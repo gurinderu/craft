@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { saidStore } from './work-said-disk.ts'
+import { MAX_BYTES, saidStore, trusted } from './work-said-disk.ts'
 
 /** @type {string[]} */
 const made = []
@@ -29,6 +29,7 @@ test("a session's lines are written as one file, a line each, and read back", ()
   assert.deepEqual(saidStore(dir).read('ses_1'), ['craft: a', 'craft: b'], 'another instance reads the same file')
   assert.deepEqual(files(dir), ['ses_1'], 'no temporary file is left')
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'the directory is private')
+  assert.equal(fs.statSync(path.join(home, '.craft')).mode & 0o777, 0o700, 'and ~/.craft, when the store makes it')
   assert.equal(fs.statSync(path.join(dir, 'ses_1')).mode & 0o777, 0o600, 'the file is private')
 })
 
@@ -36,6 +37,8 @@ test('a session never told reads as nothing, and a removed session has no file',
   const dir = path.join(tmp(), 'said')
   const store = saidStore(dir)
   assert.deepEqual(store.read('ses_none'), [])
+  fs.mkdirSync(dir)
+  assert.deepEqual(store.read('ses_none'), [], 'with the directory there too')
   store.write('ses_1', ['craft: a'])
   store.remove('ses_1')
   assert.deepEqual(files(dir), [])
@@ -50,19 +53,56 @@ test.each(['../evil', '..', 'a/b', '.hidden', 'ses.1', '', 'x'.repeat(129), 'ses
   assert.deepEqual(files(root), [], 'nothing is written anywhere under the root')
   fs.mkdirSync(dir)
   fs.writeFileSync(path.join(root, 'evil'), 'craft: planted\n')
-  assert.deepEqual(store.read(id), [], 'nothing is read either')
+  assert.equal(store.read(id), null, 'nothing is read either')
   store.remove(id)
   assert.equal(fs.existsSync(path.join(root, 'evil')), true, 'nothing outside is removed')
 })
 
-test('a file over its size bound, or one that is not a file, reads as nothing', () => {
+test('a file over its size bound, one that is not a file, or one others may write cannot be read: null, not nothing', () => {
   const dir = path.join(tmp(), 'said')
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'ses_big'), 'x'.repeat(64 * 1024 + 1))
+  fs.writeFileSync(path.join(dir, 'ses_big'), 'x'.repeat(MAX_BYTES + 1))
   fs.mkdirSync(path.join(dir, 'ses_dir'))
+  fs.writeFileSync(path.join(dir, 'ses_open'), 'craft: planted\n', { mode: 0o666 })
+  fs.chmodSync(path.join(dir, 'ses_open'), 0o620)
+  fs.writeFileSync(path.join(dir, 'ses_locked'), 'craft: a\n', { mode: 0o000 })
   const store = saidStore(dir)
-  assert.deepEqual(store.read('ses_big'), [])
-  assert.deepEqual(store.read('ses_dir'), [])
+  assert.equal(store.read('ses_big'), null)
+  assert.equal(store.read('ses_dir'), null)
+  assert.equal(store.read('ses_open'), null, 'a group-writable file is not trusted')
+  if (process.getuid?.() !== 0) assert.equal(store.read('ses_locked'), null, 'an unreadable file')
+})
+
+test('a record past the size bound is never written, so what is on disk can always be read back', () => {
+  const dir = path.join(tmp(), 'said')
+  const store = saidStore(dir)
+  store.write('ses_1', ['craft: a'])
+  store.write('ses_1', ['craft: a', 'x'.repeat(MAX_BYTES)])
+  assert.deepEqual(store.read('ses_1'), ['craft: a'], 'the last record that fits stands')
+})
+
+test("a session's file is touched to now, so a session still in use is not pruned", () => {
+  const dir = path.join(tmp(), 'said')
+  const store = saidStore(dir)
+  store.write('ses_1', ['craft: a'])
+  const old = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000
+  fs.utimesSync(path.join(dir, 'ses_1'), old, old)
+  store.touch('ses_1')
+  assert.ok(Date.now() - fs.statSync(path.join(dir, 'ses_1')).mtimeMs < 60_000)
+  store.write('ses_2', ['craft: b'])
+  assert.deepEqual(files(dir), ['ses_1', 'ses_2'])
+  store.touch('../ses_1')
+  store.touch('ses_none')
+  assert.deepEqual(files(dir), ['ses_1', 'ses_2'], 'touching makes no file')
+})
+
+test('a prune that cannot read the directory still lets the write through', () => {
+  const dir = path.join(tmp(), 'said')
+  const store = saidStore(dir, () => {
+    throw new Error('no clock')
+  })
+  store.write('ses_1', ['craft: a'])
+  assert.deepEqual(store.read('ses_1'), ['craft: a'])
 })
 
 test("a new session's first write prunes the files a day old, its own and fresh ones kept", () => {
@@ -98,4 +138,44 @@ test('an unwritable home is silence: nothing is thrown and nothing is read', () 
   store.write('ses_1', ['craft: a'])
   assert.deepEqual(store.read('ses_1'), [])
   store.remove('ses_1')
+  store.touch('ses_1')
+})
+
+test('only a plain file of this user, no one else may write, within the size bound is trusted', () => {
+  const file = { isFile: () => true, size: 10, mode: 0o100600, uid: 1000 }
+  assert.equal(trusted(file, 1000), true)
+  assert.equal(trusted({ ...file, uid: 1001 }, 1000), false, 'another owner')
+  assert.equal(trusted({ ...file, isFile: () => false }, 1000), false, 'not a file')
+  assert.equal(trusted({ ...file, mode: 0o100602 }, 1000), false, 'others may write it')
+  assert.equal(trusted({ ...file, size: MAX_BYTES + 1 }, 1000), false, 'past the bound')
+  const mine = process.getuid?.()
+  if (mine !== undefined) {
+    assert.equal(trusted({ ...file, uid: mine }), true, 'by default, the owner is this user')
+    assert.equal(trusted({ ...file, uid: mine + 1 }), false, 'and another is refused')
+  }
+  assert.equal(trusted({ ...file, uid: 1001 }, null), true, 'where there are no uids, the owner is not asked')
+})
+
+test('a record whose directory cannot be searched is unreadable, not missing', () => {
+  if (process.getuid?.() === 0) return
+  const dir = path.join(tmp(), 'said')
+  const store = saidStore(dir)
+  store.write('ses_1', ['craft: a'])
+  fs.chmodSync(dir, 0o000)
+  try {
+    assert.equal(store.read('ses_1'), null)
+  } finally {
+    fs.chmodSync(dir, 0o700)
+  }
+})
+
+test('touching a crafted id changes nothing outside the directory', () => {
+  const root = tmp()
+  const dir = path.join(root, 'said')
+  fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(root, 'evil'), '')
+  const old = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000
+  fs.utimesSync(path.join(root, 'evil'), old, old)
+  saidStore(dir).touch('../evil')
+  assert.equal(Math.round(fs.statSync(path.join(root, 'evil')).mtimeMs / 1000), Math.round(old))
 })

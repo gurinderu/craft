@@ -206,7 +206,7 @@ export function v2Tool(host: Host, spec: ToolSpec, say?: Say): V2ToolDefinition 
 
 /**
  * Everything the 2.x runtime gets from `setup()`: the tools and the work hook; resolves to their disposer. The progress
- * channel is `shared`'s when the caller passes one, which then disposes it; else its own. `said` is where the work hook
+ * channel is `shared`'s when the caller passes one, which then disposes it; else its own. `saidDir` is where the work hook
  * keeps what each session was told (host-v2-work.ts).
  */
 export async function v2Setup(
@@ -214,13 +214,13 @@ export async function v2Setup(
   tools: readonly ToolSpec[],
   work: WorkHook,
   shared?: ProgressChannel,
-  said: string = path.join(homedir(), '.craft', 'said'),
+  saidDir: string = path.join(homedir(), '.craft', 'said'),
 ): Promise<() => Promise<void>> {
   const host = v2Host(ctx)
   const channel = shared ?? (await progressChannel(ctx))
   const toolReg = await ctx.tool.transform(editor => {
     for (const spec of tools) editor.add(v2Tool(host, spec, channel.say))
   })
-  const unhook = await hookWork(ctx, work, said).catch(() => async () => {})
+  const unhook = await hookWork(ctx, work, saidDir).catch(() => async () => {})
   return () => releaseAll([() => toolReg.dispose(), unhook, ...(shared ? [] : [() => channel.dispose()])])
 }

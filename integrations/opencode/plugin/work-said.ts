@@ -4,16 +4,20 @@
 // when a line is said for the first time, and the prompt cache misses only then. Nothing goes into the human's message:
 // the lines are in no transcript and no history, and a compaction does not erase them. The record is kept on disk too
 // (work-said-disk.ts), so a restarted OpenCode keeps telling a session what the binary will not say again; the memory
-// map is a cache in front of it, read from the store the first time a session is asked of. A line said once — the
+// map is a cache in front of it, read from the store the first time a session is asked of; a session whose file could
+// not be read is told from memory and its file is never overwritten. A told session touches its file at most once an
+// hour, so pruning takes only the files of idle sessions. A line said once — the
 // plugin's own word that the binary could not be fetched — goes to the session's next request only, in memory, never
 // into the block or the store. A session's lines go when it is deleted; the oldest session goes from memory past
 // `SESSIONS`, and a session keeps at most `LINES` distinct lines.
-import type { SaidStore } from './work-said-disk.ts'
+import { MAX_BYTES, type SaidStore } from './work-said-disk.ts'
 
 /** Sessions kept at once; the one least recently said to or asked of goes first. */
 const SESSIONS = 256
 /** Distinct lines kept for one session: the binary's texts are a handful, so this only bounds the unexpected. */
 const LINES = 64
+/** How often a told session's file is touched while the session is in use. */
+const TOUCH_MS = 60 * 60 * 1000
 
 export interface WorkSaid {
   /** Records `text`'s lines as said to `session`; a line said before is not kept twice. */
@@ -28,7 +32,7 @@ export interface WorkSaid {
   drop(session: string): void
 }
 
-const NO_STORE: SaidStore = { read: () => [], write: () => undefined, remove: () => undefined }
+const NO_STORE: SaidStore = { read: () => [], write: () => undefined, remove: () => undefined, touch: () => undefined }
 
 const linesOf = (text: string): string[] => text.split('\n').filter(line => line.trim() !== '')
 
@@ -42,15 +46,31 @@ function newest<V>(map: Map<string, V>, key: string, value: V, bound: number): v
   }
 }
 
-export function workSaid(store: SaidStore = NO_STORE, sessions = SESSIONS, lines = LINES): WorkSaid {
+/** The bytes `kept` takes in its file, a newline after each line. */
+const sizeOf = (kept: Iterable<string>): number => {
+  let bytes = 0
+  for (const line of kept) bytes += Buffer.byteLength(line) + 1
+  return bytes
+}
+
+export function workSaid(store: SaidStore = NO_STORE, sessions = SESSIONS, lines = LINES, bytes = MAX_BYTES, now = Date.now): WorkSaid {
   const said = new Map<string, Set<string>>()
   // Sessions the store was asked of and had nothing for: not asked again, and never evicting a told session.
   const untold = new Map<string, true>()
+  // Sessions whose file could not be read: kept in memory, their file never overwritten.
+  const unstored = new Map<string, true>()
+  const touched = new Map<string, number>()
   const pending = new Map<string, string>()
-  /** Adds `fresh` to `kept` up to the bound; answers whether any was new. */
+  /** Adds `fresh` to `kept` within the bounds; answers whether any was new. */
   const keep = (kept: Set<string>, fresh: readonly string[]): boolean => {
     const before = kept.size
-    for (const line of fresh) if (kept.size < lines) kept.add(line)
+    let size = sizeOf(kept)
+    for (const line of fresh) {
+      const more = kept.has(line) ? 0 : Buffer.byteLength(line) + 1
+      if (kept.size >= lines || size + more > bytes) continue
+      kept.add(line)
+      size += more
+    }
     return kept.size !== before
   }
   /** The session's lines from memory, else from the store; undefined when it was told nothing. */
@@ -58,10 +78,19 @@ export function workSaid(store: SaidStore = NO_STORE, sessions = SESSIONS, lines
     const kept = said.get(session)
     if (kept || untold.has(session)) return kept
     const read = new Set<string>()
-    keep(read, store.read(session))
+    const stored = store.read(session)
+    if (stored === null) newest(unstored, session, true, sessions)
+    else keep(read, stored)
     if (read.size > 0) return read
     newest(untold, session, true, sessions)
     return undefined
+  }
+  /** Marks the session's file in use, at most once per `TOUCH_MS`. */
+  const touch = (session: string): void => {
+    const at = now()
+    if (at - (touched.get(session) ?? -Infinity) < TOUCH_MS) return
+    newest(touched, session, at, sessions)
+    store.touch(session)
   }
   /** Keeps the session's lines at the newest end of memory, so the oldest is evicted. */
   const hold = (session: string, kept: Set<string>): Set<string> => {
@@ -74,11 +103,13 @@ export function workSaid(store: SaidStore = NO_STORE, sessions = SESSIONS, lines
       const fresh = linesOf(text)
       if (fresh.length === 0) return
       const kept = hold(session, told(session) ?? new Set())
-      if (keep(kept, fresh)) store.write(session, [...kept])
+      if (keep(kept, fresh) && !unstored.has(session)) store.write(session, [...kept])
     },
     block(session) {
       const kept = told(session)
-      return kept ? [...hold(session, kept)].join('\n') : undefined
+      if (!kept) return undefined
+      touch(session)
+      return [...hold(session, kept)].join('\n')
     },
     once(session, text) {
       const fresh = linesOf(text)
@@ -92,6 +123,8 @@ export function workSaid(store: SaidStore = NO_STORE, sessions = SESSIONS, lines
     drop(session) {
       said.delete(session)
       untold.delete(session)
+      unstored.delete(session)
+      touched.delete(session)
       pending.delete(session)
       store.remove(session)
     },
