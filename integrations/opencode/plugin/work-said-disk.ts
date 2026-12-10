@@ -4,9 +4,10 @@
 // said. A file is written whole under a temporary name and renamed into place, and never past the size it is read back
 // at; when a new session's file is first written, the records the binary's log no longer backs are pruned
 // (work-said-prune.ts), and a session in use touches its file (work-said.ts). The directory, and ~/.craft when this
-// makes it, is private to the user, and the directory and its parent are judged before every read and write: a link, or
-// one another user owns or may write, is left alone, so no one else can swap the directory between the judgement and
-// its use. A file another user owns or may write, or a symlink, is not read either, for
+// makes it, is private to the user, and the directory, ~/.craft and the home are judged before every read and write,
+// as OpenSSH's StrictModes judges the way to a key up to the home: the two of craft's own must be real directories of
+// this user's, the home this user's or root's, and none writable by anyone else, so no one else can swap the directory
+// between the judgement and its use. A directory left alone is said once on stderr, which OpenCode's log takes. A file another user owns or may write, or a symlink, is not read either, for
 // its lines would go into the system text of a request — the path is judged a plain file before it is opened (never a
 // link, a FIFO or a device), opened without following a link or waiting, and judged again by the descriptor it is then
 // read through. Every failure is silence: the record then lives in memory only (#276).
@@ -79,10 +80,24 @@ function judged(dir: string): boolean {
   }
 }
 
+/** The home above ~/.craft: a directory this user's or root's, writable by no one else; followed, as a home may be a link. */
+export function trustedHome(stat: Pick<Stats, 'isDirectory' | 'mode' | 'uid'>, uid: number | null = ownUid()): boolean {
+  const owner = uid === null || stat.uid === uid || stat.uid === 0
+  return stat.isDirectory() && owner && (uid === null || (stat.mode & 0o022) === 0)
+}
+
+function homeJudged(home: string): boolean {
+  try {
+    return trustedHome(statSync(home))
+  } catch {
+    return false
+  }
+}
+
 /**
- * What `dir` is: not there yet, a directory the records may be kept in, or one to leave alone. Its parent is judged as
- * well: only one who may write the parent can swap `dir` between this judgement and its use, so both must be this
- * user's alone for the judgement to hold.
+ * What `dir` is: not there yet, a directory the records may be kept in, or one to leave alone. Its parent and the home
+ * above are judged as well: only one who may write a directory can swap what is in it between this judgement and its
+ * use, so every one of them must be this user's alone for the judgement to hold.
  */
 function dirState(dir: string): 'absent' | 'trusted' | 'untrusted' {
   try {
@@ -91,7 +106,8 @@ function dirState(dir: string): 'absent' | 'trusted' | 'untrusted' {
     const code = (e as NodeJS.ErrnoException).code
     return code === 'ENOENT' || code === 'ENOTDIR' ? 'absent' : 'untrusted'
   }
-  return judged(dir) && judged(path.dirname(dir)) ? 'trusted' : 'untrusted'
+  const craft = path.dirname(dir)
+  return judged(dir) && judged(craft) && homeJudged(path.dirname(craft)) ? 'trusted' : 'untrusted'
 }
 
 /**
@@ -158,26 +174,45 @@ function replace(file: string, lines: readonly string[]): void {
 
 /**
  * The records of each session under `dir`. `bound` is the time before which the binary's log holds no line
- * (work-said-prune.ts): by default, read from ~/.craft/hooks.jsonl beside `dir`.
+ * (work-said-prune.ts): by default, read from ~/.craft/hooks.jsonl beside `dir`. `say` hears, once, that the directory
+ * is left alone.
  */
 export function saidStore(
   dir: string,
   now: () => number = Date.now,
   bound: () => number = () => logBound(path.join(path.dirname(dir), 'hooks.jsonl'), now()),
+  say: (line: string) => void = line => {
+    console.error(line)
+  },
 ): SaidStore {
   const fileOf = (session: string): string | undefined => (ID.test(session) ? path.join(dir, session) : undefined)
+  let told = false
+  /** The directory's state, said once when it is left alone. */
+  const state = (): ReturnType<typeof dirState> => {
+    const judged = dirState(dir)
+    if (judged === 'untrusted' && !told) {
+      told = true
+      quietly(() => {
+        say(
+          `craft: ${dir} is not kept on disk: it, ~/.craft or the home is a link, not this user's, or writable by others; ` +
+            "what craft's work hook told each session lives in memory only, so a restart of OpenCode forgets it (chmod go-w makes it private).",
+        )
+      })
+    }
+    return judged
+  }
   /** The session's file, where its id may be a path and the directory may be trusted with it. */
   const inTrusted = (session: string): string | undefined => {
     const file = fileOf(session)
-    return file && dirState(dir) === 'trusted' ? file : undefined
+    return file && state() === 'trusted' ? file : undefined
   }
   return {
     read(session) {
       const file = fileOf(session)
       if (!file) return null
-      const state = dirState(dir)
-      if (state === 'absent') return []
-      return state === 'trusted' ? readLines(file) : null
+      const judged = state()
+      if (judged === 'absent') return []
+      return judged === 'trusted' ? readLines(file) : null
     },
     write(session, lines) {
       if (!fileOf(session)) return
