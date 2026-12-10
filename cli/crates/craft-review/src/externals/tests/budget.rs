@@ -1,7 +1,8 @@
 //! The engine's budgets: a record's `versionMatch` gets a fixed one and is refused for its record;
 //! discovery's own patterns get one scaled to the manifest, and a manifest past it is unread alone.
 
-use super::{cpu, discover, put};
+use super::{discover, put};
+use crate::cpu;
 use serde_json::json;
 use std::path::Path;
 use std::time::Duration;

@@ -1,7 +1,7 @@
-//! How long a piece of work keeps the thread that runs it on a CPU, for a test that compares two
-//! timings of one kind of work. On Linux it is the thread's own CPU clock, which the host's other
-//! work does not advance: a test runner's other tests, or any load beside them, can stretch the
-//! wall clock of one timing and not the other, and a ratio of wall-clock timings then says
+//! How long a piece of work keeps the thread that runs it on a CPU, for a test that bounds the
+//! work's time, alone or as a ratio of two timings. On Linux it is the thread's own CPU clock,
+//! which the host's other work does not advance: a test runner's other tests, or any load beside
+//! them, stretch a wall-clock timing — one side of a ratio and not the other — and it then says
 //! nothing of the work. Elsewhere it is the wall clock.
 
 use std::time::Duration;

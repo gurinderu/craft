@@ -2,7 +2,7 @@
 //! caller's file and span read only inside the repository.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{diff_of, fixture, repo_root, sites};
 use crate::consumers::{GRAPH, build, lens_block, names, section};
@@ -158,13 +158,10 @@ fn a_span_past_the_file_s_end_is_read_to_its_end_only() {
         &repo_root(t.path()),
         &row("src/uses.rs", 3, 4_000_000_000),
     );
-    let start = Instant::now();
-    let c = build(&repo, &diff_of(&repo), Ok(g));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
+    // Reading to the span's end would keep this thread on a CPU for its four billion lines; the
+    // CPU clock, unlike the wall clock, is not stretched by the host's other work.
+    let (c, took) = crate::cpu::timed(|| build(&repo, &diff_of(&repo), Ok(g)));
+    assert!(took < Duration::from_secs(5), "{took:?}");
     let line4 = sites(&c, "k8s_rule_to_api");
     assert!(
         line4

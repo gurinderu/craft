@@ -24,6 +24,10 @@ mod error;
 pub mod externals;
 pub mod extra;
 pub mod filing;
+// The workspace's one CPU clock for a test that bounds a timing of its work.
+#[cfg(test)]
+#[path = "../../../test-support/cpu.rs"]
+mod cpu;
 mod finished;
 pub mod gaps;
 pub mod gate;

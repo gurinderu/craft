@@ -28,7 +28,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "
 nix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-# The thread's CPU clock of the tests that compare two timings (test-support/cpu.rs).
+# The thread's CPU clock of the tests that bound a timing (test-support/cpu.rs).
 nix = { workspace = true, features = ["time"] }
 
 [target.'cfg(windows)'.dependencies]
