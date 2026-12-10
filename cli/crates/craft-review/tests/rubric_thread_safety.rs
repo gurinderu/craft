@@ -27,6 +27,7 @@ fn holds_send_and_sync_apart(text: &str) {
         assert!(send.contains(thread_bound), "{thread_bound}: {send}");
     }
     assert!(send.contains("uniquely owns"), "{send}");
+    names_the_bound_the_pointee_needs(&send, &sync);
     assert!(
         !send.contains("Cell"),
         "a Cell is Send when its value is: {send}"
@@ -34,6 +35,24 @@ fn holds_send_and_sync_apart(text: &str) {
     for shared in ["`Cell`", "`RefCell`", "through `&self`"] {
         assert!(sync.contains(shared), "{shared}: {sync}");
     }
+}
+
+/// A uniquely owned pointer makes `Send` sound only for a `Send` pointee, and a `Sync` wrapper
+/// needs its own bound on `T`: an impl over every `T` is the unsound case, not a sound one.
+fn names_the_bound_the_pointee_needs(send: &str, sync: &str) {
+    for want in ["`T: Send`", "`unsafe impl<T> Send`"] {
+        assert!(send.contains(want), "{want}: {send}");
+    }
+    for want in ["`T: Sync`", "`T: Send`", "`unsafe impl<T> Sync`"] {
+        assert!(sync.contains(want), "{want}: {sync}");
+    }
+}
+
+/// The concurrency lens's brief as the plugin ships it, its lines joined.
+fn concurrency_brief() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/prompts/lens-briefs/rust-concurrency.md");
+    flat(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
 }
 
 #[test]
@@ -47,6 +66,7 @@ fn con_005_holds_send_and_sync_each_to_its_own_condition() {
         rules["CON-005"][1]
     );
     holds_send_and_sync_apart(&checklist("- Thread-safety claimed, not proven"));
+    holds_send_and_sync_apart(&concurrency_brief());
 }
 
 #[test]
@@ -80,7 +100,13 @@ fn the_footnotes_hold_a_lost_send_and_a_growing_channel_to_the_rows_they_fill() 
         channel.contains("the first row it fills in `severity.md`'s order"),
         "{channel}"
     );
+    let lost = channel.find("`data-loss`").unwrap_or(usize::MAX);
+    assert!(
+        channel.contains("queued"),
+        "the killed process loses its queue: {channel}"
+    );
     let outage = channel.find("`outage`").unwrap_or(usize::MAX);
+    assert!(lost < outage, "data-loss is read before outage: {channel}");
     let recovery = channel.find("`operator-recovery`").unwrap_or(0);
     assert!(outage < recovery, "outage is read first: {channel}");
 }

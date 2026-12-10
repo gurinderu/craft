@@ -34,7 +34,7 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **CON-002** | LOW⁶ | Unbounded channel without justification (prefer bounded back-pressure) | `rust-concurrency` |
 | **CON-003** | HIGH | Lock held across an `.await` | `rust-concurrency` |
 | **CON-004** | HIGH | Inconsistent lock acquisition order (deadlock risk) | `rust-concurrency` |
-| **CON-005** | HIGH⁸ | Thread-safety claimed, not proven: a manual `unsafe impl` whose `// SAFETY:` does not show its own trait's condition, or that a field contradicts. A manual `unsafe impl Send` moves the value to another thread: unsound when a field is tied to the thread that made it (`Rc`, a `MutexGuard`, a thread-affine FFI handle) or a raw pointer reaches state another owner aliases without synchronization — a raw pointer to memory the type uniquely owns, as `Box` and `Vec` hold one, is sound. A manual `unsafe impl Sync` shares `&T` across threads: unsound when the type mutates through `&self` with no synchronization (`Cell`, `RefCell`, a raw pointer written through `&self`). Or a public future or type that silently stopped being `Send`/`Sync` (a non-`Send` value held across an `.await`, a new `Rc` field), so callers that spawn or share it no longer compile. A type that crosses threads without `Send` is a compile error the gate catches, not this rule | `rust-concurrency`, `rust-unsafe` |
+| **CON-005** | HIGH⁸ | Thread-safety claimed, not proven: a manual `unsafe impl` whose `// SAFETY:` does not show its own trait's condition, or that a field contradicts. A manual `unsafe impl Send` moves the value to another thread: unsound when a field is tied to the thread that made it (`Rc`, a `MutexGuard`, a thread-affine FFI handle) or a raw pointer reaches state another owner aliases without synchronization. A raw pointer to memory the type uniquely owns, as `Box` and `Vec` hold one, is sound only when what it points to may be sent too — the impl bounded `T: Send`, as std's own are; a generic `unsafe impl<T> Send` without that bound sends an `Rc` with its wrapper and is unsound. A manual `unsafe impl Sync` shares `&T` across threads: unsound when the type mutates through `&self` with no synchronization (`Cell`, `RefCell`, a raw pointer written through `&self`), or when it lacks the bound its sharing needs — a wrapper that hands out `&T` needs `T: Sync`, one that moves a `T` between threads through `&self` (as `Mutex` does) needs `T: Send`; a generic `unsafe impl<T> Sync` without it is unsound. Or a public future or type that silently stopped being `Send`/`Sync` (a non-`Send` value held across an `.await`, a new `Rc` field), so callers that spawn or share it no longer compile. A type that crosses threads without `Send` is a compile error the gate catches, not this rule | `rust-concurrency`, `rust-unsafe` |
 | **PER-001** | LOW⁴ | Allocation inside a hot loop; `to_string()`/`to_owned()`/`format!`/`clone()` inside a loop where the value could be borrowed or built once (a clone only to satisfy the borrow checker is OWN-001) | `rust-performance` |
 | **PER-002** | LOW⁴ | `Vec::new()` + push loop where the size is known (`with_capacity`) | `rust-performance` |
 | **PER-003** | LOW⁵ | N+1 queries / repeated work in a loop | `rust-performance` |
@@ -103,10 +103,12 @@ names a harm takes that harm's row: a clone whose copy is then mutated, or read 
 changed, so a caller sees a lost or stale update (OWN-001), is wrong behaviour rated by what it
 breaks; an unbounded channel whose producer is driven from outside and can outrun its consumer at
 the load the code meets grows memory until the process is killed (CON-002) takes the first row it
-fills in `severity.md`'s order: `outage` when the service goes down and does not come back by
-itself; `operator-recovery` only where it fills no earlier row — the service still serves,
-degraded, until someone restarts it by hand; `self-healing` when a supervisor's restart brings it
-back with nothing lost — the finding naming that load and who recovers.
+fills in `severity.md`'s order: `data-loss` first when the killed process takes its queued
+messages with it and they have no durable source to be sent again from; `outage` when the service
+goes down and does not come back by itself; `operator-recovery` only where it fills no earlier
+row — the service still serves, degraded, until someone restarts it by hand; `self-healing` when a
+supervisor's restart brings it back with nothing lost — the finding naming that load and who
+recovers.
 
 ⁷ `SAF-007` defaults to HIGH where untrusted input drives the arithmetic (the attacker picks the
 wrap). On the program's own values it takes the harm the wrapped value does where it is used: an
