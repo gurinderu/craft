@@ -40,6 +40,10 @@ use provider::{
 /// test's own checks on what the file stands for fail instead of the test hanging.
 const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 
+/// The longest a RATE task the stand-in took holds for a refusal, by the clock, in whole seconds;
+/// past it the task answers and says the state it gave up in, in `waited-out`.
+const RATE_HOLD: Duration = Duration::from_secs(5);
+
 /// The tests that settle the stop list take turns: a settle joins every listed grace, another
 /// test's too, and a test that checks its own group is gone after its settle must not find it
 /// joined, and still running, by a settle elsewhere.
@@ -205,9 +209,10 @@ case "$input" in
   *RATE*) echo $$ >> '{log}/tries'; until mkdir '{log}/lock' 2>/dev/null; do sleep 0.01; done
     mkdir -p '{log}/held'; n=$(ls '{log}/held' | wc -l)
     if [ "$n" -ge "$(cat '{log}/cap')" ]; then echo $$ >> '{log}/refused'; rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
-    touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'
-    w=0; while [ "$(cat '{log}/width')" -gt "$(cat '{log}/cap')" ] && [ $(($(ls '{log}/answered' 2>/dev/null | wc -l) + $(ls '{log}/held' | wc -l))) -lt "$(cat '{log}/total')" ] && [ "$(cat '{log}/refused' 2>/dev/null | wc -l)" -le "$seen" ] && [ $w -lt 3000 ]; do sleep 0.01; w=$((w+1)); done
-    if [ $w -ge 3000 ]; then touch '{log}/waited-out'; fi;;
+    touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'; ends=$(($(date +%s) + {hold}))
+    while [ "$(cat '{log}/width')" -gt "$(cat '{log}/cap')" ] && [ $(($(ls '{log}/answered' 2>/dev/null | wc -l) + $(ls '{log}/held' | wc -l))) -lt "$(cat '{log}/total')" ] && [ "$(cat '{log}/refused' 2>/dev/null | wc -l)" -le "$seen" ]; do
+      if [ "$(date +%s)" -ge "$ends" ]; then echo "width $(cat '{log}/width'), held $(ls '{log}/held' | wc -l), answered $(ls '{log}/answered' 2>/dev/null | wc -l), refused $(cat '{log}/refused' 2>/dev/null | wc -l) ($seen when taken)" >> '{log}/waited-out'; break; fi
+      sleep 0.01; done;;
 esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
@@ -236,7 +241,8 @@ case "$input" in
   *INCIDENTAL*) incidental=1;;
 esac
 {answer}
-"#
+"#,
+        hold = RATE_HOLD.as_secs()
     )
 }
 
