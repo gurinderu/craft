@@ -45,6 +45,9 @@ fn repo() -> tempfile::TempDir {
     git(root, &["config", "user.name", "t"]);
     git(root, &["config", "user.email", "t@t"]);
     git(root, &["config", "commit.gpgsign", "false"]);
+    // No background housekeeping: a commit's auto maintenance runs detached and writes under
+    // `.git` on its own timing, which a byte-for-byte snapshot of the checkout would catch.
+    git(root, &["config", "maintenance.auto", "false"]);
     git(root, &["add", "-A"]);
     git(root, &["commit", "-q", "-m", "init"]);
     d
