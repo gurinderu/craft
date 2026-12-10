@@ -2,13 +2,13 @@
 // from its own log on disk (~/.craft/hooks.jsonl), so the record of what reached the session must survive an OpenCode
 // restart too. One file per session under ~/.craft/said/, named by its id, its lines one per line in the order first
 // said. A file is written whole under a temporary name and renamed into place, and never past the size it is read back
-// at; files untouched for a day are pruned when a new session's file is first written, as ~/.craft/hook-failed/ is
-// (integrations/shared/craft-hook.sh), and a session in use touches its file (work-said.ts), so only an idle one goes.
-// The directory, and ~/.craft when this makes it, is private to the user; a file another user owns or may write, or a
-// symlink, is not read, for its lines would go into the system text of a request — the path is judged a plain file
-// before it is opened (never a link, a FIFO or a device), opened without following a link or waiting, and judged again
-// by the descriptor it is then read through. Every failure is silence: the record then lives in
-// memory only (#276).
+// at; when a new session's file is first written, the records the binary's log no longer backs are pruned
+// (work-said-prune.ts), and a session in use touches its file (work-said.ts). The directory, and ~/.craft when this
+// makes it, is private to the user, and the directory is judged before every read and write: a link, or one another
+// user owns or may write, is left alone. A file another user owns or may write, or a symlink, is not read either, for
+// its lines would go into the system text of a request — the path is judged a plain file before it is opened (never a
+// link, a FIFO or a device), opened without following a link or waiting, and judged again by the descriptor it is then
+// read through. Every failure is silence: the record then lives in memory only (#276).
 import {
   closeSync,
   constants,
@@ -18,7 +18,6 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  readdirSync,
   renameSync,
   rmSync,
   statSync,
@@ -27,8 +26,8 @@ import {
 } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
+import { logBound, prune } from './work-said-prune.ts'
 
-const DAY_MS = 24 * 60 * 60 * 1000
 /** A file past this is neither written nor read; work-said.ts keeps a session's lines within it. */
 export const MAX_BYTES = 64 * 1024
 /** OpenCode's session ids (`ses_…`): letters, digits, `_` and `-`. Anything else never becomes a path. */
@@ -54,18 +53,36 @@ function quietly(act: () => void): void {
   }
 }
 
+/** This user's uid; null where the platform has none (Windows), where neither the owner nor the mode bits say anything. */
+const ownUid = (): number | null => process.getuid?.() ?? null
+
+/** Owned by this user and writable by no one else, or on a platform with no uids, anything. */
+const own = (stat: Pick<Stats, 'mode' | 'uid'>, uid: number | null): boolean => uid === null || ((stat.mode & 0o022) === 0 && stat.uid === uid)
+
 /** A file this user owns and no one else may write: what it says may enter a request's system text. */
-// `uid` is this user's, null where the platform has none (Windows): the owner is then not asked.
-// Where the platform has no uids (Windows), neither the owner nor the mode bits say anything, and only the kind and
-// size of the file are asked.
-export function trusted(stat: Pick<Stats, 'isFile' | 'size' | 'mode' | 'uid'>, uid: number | null = process.getuid?.() ?? null): boolean {
-  const own = uid === null || ((stat.mode & 0o022) === 0 && stat.uid === uid)
-  return stat.isFile() && stat.size <= MAX_BYTES && own
+export function trusted(stat: Pick<Stats, 'isFile' | 'size' | 'mode' | 'uid'>, uid: number | null = ownUid()): boolean {
+  return stat.isFile() && stat.size <= MAX_BYTES && own(stat, uid)
+}
+
+/** A real directory, not a link, this user owns and no one else may write: it may hold the records. */
+export function trustedDir(stat: Pick<Stats, 'isDirectory' | 'isSymbolicLink' | 'mode' | 'uid'>, uid: number | null = ownUid()): boolean {
+  return stat.isDirectory() && !stat.isSymbolicLink() && own(stat, uid)
+}
+
+/** What `dir` is: not there yet, a directory the records may be kept in, or one to leave alone. */
+function dirState(dir: string): 'absent' | 'trusted' | 'untrusted' {
+  try {
+    return trustedDir(lstatSync(dir)) ? 'trusted' : 'untrusted'
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'absent' : 'untrusted'
+  }
 }
 
 /**
- * Opening neither follows a link nor waits on a FIFO where the platform can say so (both flags are absent on Windows):
- * the path was judged a plain file before it is opened, and these close the window between the two.
+ * Opening neither follows a link nor waits on a FIFO where the platform can say so: the path was judged a plain file
+ * before it is opened, and these close the window between the two. Windows has neither flag, so there that window stays
+ * open: a link swapped in between the judgement and the open is followed.
  */
 const flags = constants as Partial<typeof constants>
 const OPEN = constants.O_RDONLY | (flags.O_NOFOLLOW ?? 0) | (flags.O_NONBLOCK ?? 0)
@@ -110,16 +127,6 @@ function isFile(file: string): boolean {
   }
 }
 
-/** The files a day old in `dir`, each removed on its own; one that cannot be is left. */
-function prune(dir: string, now: number): void {
-  for (const name of readdirSync(dir)) {
-    const file = path.join(dir, name)
-    quietly(() => {
-      if (now - statSync(file).mtimeMs > DAY_MS) rmSync(file, { force: true })
-    })
-  }
-}
-
 /** `lines` as `file`'s whole text, written under a temporary name and renamed into place; never past `MAX_BYTES`. */
 function replace(file: string, lines: readonly string[]): void {
   const text = lines.map(line => `${line}\n`).join('')
@@ -134,28 +141,45 @@ function replace(file: string, lines: readonly string[]): void {
   }
 }
 
-export function saidStore(dir: string, now: () => number = Date.now): SaidStore {
+/**
+ * The records of each session under `dir`. `bound` is the time before which the binary's log holds no line
+ * (work-said-prune.ts): by default, read from ~/.craft/hooks.jsonl beside `dir`.
+ */
+export function saidStore(
+  dir: string,
+  now: () => number = Date.now,
+  bound: () => number = () => logBound(path.join(path.dirname(dir), 'hooks.jsonl'), now()),
+): SaidStore {
   const fileOf = (session: string): string | undefined => (ID.test(session) ? path.join(dir, session) : undefined)
+  /** The session's file, where its id may be a path and the directory may be trusted with it. */
+  const inTrusted = (session: string): string | undefined => {
+    const file = fileOf(session)
+    return file && dirState(dir) === 'trusted' ? file : undefined
+  }
   return {
     read(session) {
       const file = fileOf(session)
-      return file ? readLines(file) : null
+      if (!file) return null
+      const state = dirState(dir)
+      if (state === 'absent') return []
+      return state === 'trusted' ? readLines(file) : null
     },
     write(session, lines) {
-      const file = fileOf(session)
-      if (!file) return
+      if (!fileOf(session)) return
       quietly(() => {
         mkdirSync(dir, { recursive: true, mode: 0o700 })
-        if (!isFile(file)) quietly(() => prune(dir, now()))
+        const file = inTrusted(session)
+        if (!file) return
+        if (!isFile(file)) quietly(() => prune(dir, now(), bound()))
         replace(file, lines)
       })
     },
     remove(session) {
-      const file = fileOf(session)
+      const file = inTrusted(session)
       if (file) quietly(() => rmSync(file, { force: true }))
     },
     touch(session) {
-      const file = fileOf(session)
+      const file = inTrusted(session)
       if (!file) return false
       try {
         const at = new Date()

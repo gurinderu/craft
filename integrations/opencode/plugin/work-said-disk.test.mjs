@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { MAX_BYTES, saidStore, trusted } from './work-said-disk.ts'
+import { MAX_BYTES, saidStore, trusted, trustedDir } from './work-said-disk.ts'
 
 /** @type {string[]} */
 const made = []
@@ -255,4 +255,76 @@ test("a link at a session's path is refused before it is opened, whatever the pl
     syncBuiltinESMExports()
   }
   assert.deepEqual(opened, [path.join(dir, 'ses_2')], 'only the plain file is opened: the spy sees the store')
+})
+
+test('only a real directory of this user, no one else may write, is trusted to hold the records', () => {
+  const dir = { isDirectory: () => true, isSymbolicLink: () => false, mode: 0o40700, uid: 1000 }
+  assert.equal(trustedDir(dir, 1000), true)
+  assert.equal(trustedDir({ ...dir, uid: 1001 }, 1000), false, 'another owner')
+  assert.equal(trustedDir({ ...dir, mode: 0o40770 }, 1000), false, 'its group may write')
+  assert.equal(trustedDir({ ...dir, mode: 0o40702 }, 1000), false, 'anyone may write')
+  assert.equal(trustedDir({ ...dir, isDirectory: () => false }, 1000), false, 'not a directory')
+  assert.equal(trustedDir({ ...dir, isSymbolicLink: () => true }, 1000), false, 'a link')
+  assert.equal(trustedDir({ ...dir, uid: 1001, mode: 0o40777 }, null), true, 'where there are no uids, neither the owner nor the mode is asked')
+  assert.equal(trustedDir({ ...dir, isSymbolicLink: () => true }, null), false, 'but a link never is')
+  const mine = process.getuid?.()
+  if (mine !== undefined) assert.equal(trustedDir({ ...dir, uid: mine + 1 }), false, 'by default, the owner is this user')
+})
+
+/** A store whose directory is `dir`, told `ses_1` before the directory was spoiled by `spoil`. @param {(dir: string, root: string) => void} spoil */
+function spoiled(spoil) {
+  const root = tmp()
+  const dir = path.join(root, 'said')
+  saidStore(dir).write('ses_1', ['craft: a'])
+  spoil(dir, root)
+  return { dir, root, store: saidStore(dir) }
+}
+
+test('a records directory that others may write is left alone: nothing is read, written, touched or removed', () => {
+  const { dir, store } = spoiled(d => fs.chmodSync(d, 0o770))
+  assert.equal(store.read('ses_1'), null)
+  store.write('ses_1', ['craft: planted'])
+  store.write('ses_2', ['craft: b'])
+  assert.equal(store.touch('ses_1'), false)
+  store.remove('ses_1')
+  assert.deepEqual(files(dir), ['ses_1'])
+  assert.equal(fs.readFileSync(path.join(dir, 'ses_1'), 'utf8'), 'craft: a\n')
+})
+
+test('a records directory that is a link is left alone, and nothing is written where it points', () => {
+  const { dir, root, store } = spoiled((d, r) => {
+    fs.renameSync(d, path.join(r, 'elsewhere'))
+    fs.symlinkSync(path.join(r, 'elsewhere'), d)
+  })
+  assert.equal(store.read('ses_1'), null)
+  store.write('ses_2', ['craft: b'])
+  assert.equal(store.touch('ses_1'), false)
+  store.remove('ses_1')
+  assert.deepEqual(files(path.join(root, 'elsewhere')), ['ses_1'])
+  assert.equal(fs.lstatSync(dir).isSymbolicLink(), true)
+})
+
+test('a records path that is a file is left alone', () => {
+  const root = tmp()
+  const dir = path.join(root, 'said')
+  fs.writeFileSync(dir, 'not a directory', { mode: 0o600 })
+  const store = saidStore(dir)
+  assert.equal(store.read('ses_1'), null)
+  store.write('ses_1', ['craft: a'])
+  assert.equal(store.touch('ses_1'), false)
+  assert.equal(fs.readFileSync(dir, 'utf8'), 'not a directory')
+})
+
+test('a records directory that cannot be looked at is left alone, not taken for one not made yet', () => {
+  if (process.getuid?.() === 0) return
+  const root = tmp()
+  const parent = path.join(root, 'craft')
+  const dir = path.join(parent, 'said')
+  saidStore(dir).write('ses_1', ['craft: a'])
+  fs.chmodSync(parent, 0o000)
+  try {
+    assert.equal(saidStore(dir).read('ses_1'), null)
+  } finally {
+    fs.chmodSync(parent, 0o700)
+  }
 })

@@ -18,7 +18,9 @@
 //     (light-agent-v1.ts)
 //   • talks only to the local opencode server; opens no ports, no outbound network of its own, no telemetry (the
 //     pr-reply check's binary asks GitHub through the user's `gh`); the hooks write one line per firing to
-//     ~/.craft/hooks.jsonl
+//     ~/.craft/hooks.jsonl, and on 2.x the work hook keeps what each session was told in one small file per session
+//     under ~/.craft/said/ (private to the user, removed when the session is deleted, pruned once the hook log no
+//     longer holds the session's line: work-said-disk.ts, work-said-prune.ts)
 //   • the 5 review subagents stay hidden (their own frontmatter: hidden: true)
 //   • on 2.x, installed as the package (`opencode plugin add`), also registers craft's agents, commands and skills,
 //     which 2.x reads from no folder inside a package (plugin-content.ts)

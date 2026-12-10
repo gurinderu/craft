@@ -251,7 +251,8 @@ a model). Tune by task — strongest model + high effort where reasoning is heav
 The plugin registers the workflow tools and narrow hooks: craft's hook at the moment of work, and
 the hooks that edit a light agent's model requests in place — `review-task`'s, and on 2.x the four
 Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-agent.ts`), on 1.x
-`experimental.chat.system.transform` (`light-agent-v1.ts`); no other agent's request is touched.
+`experimental.chat.system.transform` (`light-agent-v1.ts`). These light-agent hooks touch no other agent's
+request; the work hook, on 2.x, adds its block to the system text of the sessions it has told (below).
 When you invoke a lens directly without a rubric path, it tries the project's copy first, then the `--global` skill
 directory.
 The work hook only remembers which sessions are subagents' and notes compactions, and adds two short lines
@@ -266,8 +267,8 @@ message is left as you wrote it: the session `prompt` hook only notes what was s
 the `context` hook adds it as one block at the end of the system text of each of that session's model
 requests — each line once, in the order first said, until the session is deleted — so nothing appears in
 the transcript or the history, and a compaction does not erase it. What a session was told is also kept in
-one small file per session under `~/.craft/said/` (pruned once unused for a day), so a restarted
-OpenCode keeps telling it. The plugin's own line about a failed download of the binary goes into the next request only. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
+one small file per session under `~/.craft/said/`, so a restarted OpenCode keeps telling it; a file goes
+when its session is deleted, or once craft's hook log no longer holds the session's line. The plugin's own line about a failed download of the binary goes into the next request only. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
 `AGENTS.md` / `CLAUDE.md`. Each firing appends one line to `~/.craft/hooks.jsonl`. No permission
 interception, and one tool-call interception, on 2.x only: in the same repos and with the same switch, a shell
 call that replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) is refused
