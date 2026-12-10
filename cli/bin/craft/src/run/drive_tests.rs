@@ -203,13 +203,16 @@ case "$input" in
   *RATE-ALWAYS*) echo $$ >> '{log}/tries'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1;;
   *RATE*) echo $$ >> '{log}/tries'; until mkdir '{log}/lock' 2>/dev/null; do sleep 0.01; done
     mkdir -p '{log}/held'; n=$(ls '{log}/held' | wc -l)
-    if [ "$n" -ge "$(cat '{log}/cap')" ]; then rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
-    touch '{log}/held/'$$; rmdir '{log}/lock';;
+    if [ "$n" -ge "$(cat '{log}/cap')" ]; then echo $$ >> '{log}/refused'; rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
+    touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'
+    w=0; while [ "$(cat '{log}/width')" -gt "$(cat '{log}/cap')" ] && [ $(($(ls '{log}/answered' 2>/dev/null | wc -l) + $(ls '{log}/held' | wc -l))) -lt "$(cat '{log}/total')" ] && [ "$(cat '{log}/refused' 2>/dev/null | wc -l)" -le "$seen" ] && [ $w -lt 3000 ]; do sleep 0.01; w=$((w+1)); done
+    if [ $w -ge 3000 ]; then touch '{log}/waited-out'; fi;;
 esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
 case "$input" in *HANG*) sleep 30;; esac
 sleep 0.3; rm -f '{log}/live/'$$ '{log}/held/'$$
+case "$input" in *RATE*) mkdir -p '{log}/answered'; touch '{log}/answered/'$$;; esac
 case "$input" in
   *FAIL-ONCE*) if [ ! -f '{log}/failed-once' ]; then touch '{log}/failed-once'; echo boom >&2; exit 1; fi;;
   *FAIL*) echo boom >&2; exit 1;;
@@ -359,7 +362,16 @@ impl Bench {
             concurrency: NonZeroUsize::new(self.concurrency).unwrap(),
             deadline: self.deadline,
             backoff: Some(self.backoff),
-            log: &|l| self.lines.borrow_mut().push(l.to_owned()),
+            log: &|l| {
+                // The lane's width the drive said, which the stand-in's RATE tasks read.
+                if let Some(width) = l
+                    .split_once(" task(s) at once now")
+                    .and_then(|(said, _)| said.rsplit(' ').next())
+                {
+                    std::fs::write(self.path("log/width"), width).unwrap();
+                }
+                self.lines.borrow_mut().push(l.to_owned());
+            },
             emit: &|e| self.events.borrow_mut().push(e),
             stop: {
                 let (send, stop) = tokio::sync::watch::channel(None);
