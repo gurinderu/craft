@@ -493,3 +493,18 @@ fn a_row_says_its_task_s_outcome_round_and_what_it_was_given() {
         (&json!("died"), &json!(2), &json!(42), &json!(7))
     );
 }
+
+/// A lens's confirmed count stays unknown while no run of its tasks has its findings' tiers, and
+/// counts from zero once one has: the runs without tiers add nothing, never a zero for them.
+#[test]
+fn a_lens_fit_s_confirmed_is_unknown_until_a_run_has_its_tiers() {
+    let with = |confirmed: Option<u64>| Row {
+        raised: Some(2),
+        confirmed,
+        ..row("l", Some(1), Some(1))
+    };
+    let none = by_lens(&[with(None), with(None)]).remove(0);
+    assert_eq!((none.raised, none.confirmed), (4, None));
+    let some = by_lens(&[with(None), with(Some(0)), with(Some(1))]).remove(0);
+    assert_eq!((some.raised, some.confirmed), (6, Some(1)));
+}

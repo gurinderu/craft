@@ -278,6 +278,23 @@
     },
     {
       "kind": "triage",
+      "name": "a triage held stopped on the request rate",
+      "printed": {
+        "ending": "finished",
+        "run": "/tmp/run-t",
+        "step": {
+          "done": false,
+          "phase": "validate",
+          "run": "/tmp/run-t",
+          "stopped": {
+            "cause": "limit",
+            "text": "the provider kept refusing for its request rate: ERROR: exceeded retry limit, last status: 429 Too Many Requests"
+          }
+        }
+      }
+    },
+    {
+      "kind": "triage",
       "name": "a triage whose status cannot be read",
       "printed": {
         "cause": "harness",

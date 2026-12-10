@@ -51,11 +51,6 @@ pub(crate) struct Run {
 }
 
 impl Plan {
-    /// How many mutants its runs were given.
-    pub fn chosen(&self) -> u32 {
-        self.runs.iter().map(|r| r.chosen).sum()
-    }
-
     /// The plan the worker in `dir` wrote; none when it wrote none, or none that reads.
     pub fn read(dir: &Path) -> Option<Plan> {
         let text = std::fs::read_to_string(dir.join(PLAN)).ok()?;

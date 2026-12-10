@@ -35,7 +35,7 @@ impl Spent {
             .collect();
         let more = spent.len().saturating_sub(SPENT_NAMED);
         let by = match (named.is_empty(), more) {
-            (true, _) => "no run started before it".to_owned(),
+            (true, _) => "spent before it, with no run ended".to_owned(),
             (false, 0) => format!("spent by {}", named.join(", ")),
             (false, _) => format!("spent by {} and {more} more", named.join(", ")),
         };

@@ -17,32 +17,43 @@ use super::clippy::{Package, gate_check, pedantic};
 use super::devshell::{Shell, shell};
 use super::semgrep::semgrep;
 use super::whole_rust;
-use super::workspaces::{by_workspace, capped};
+use super::workspaces::{by_workspace, capped, uncovered};
 
 /// The Rust gate over `cx`. semgrep shares no lock with cargo, so it runs beside the clippy runs
 /// from the gate's start: its time is its own, never what they left of the budget (realm
 /// @nick/craft, node #898).
 pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
-    let beside = std::thread::scope(|s| {
+    let (cut, beside) = std::thread::scope(|s| {
         let semgrep = s.spawn(|| {
             let mut own = Acc::default();
             semgrep(cx, &mut own);
             own
         });
-        checks(cx, acc);
-        semgrep.join()
+        let cut = checks(cx, acc);
+        (cut, semgrep.join())
     });
     // Read before the seed tools: one that does not answer then makes the track unknown, and the
-    // mutants still run on what the checks passed (realm @nick/craft, node #743).
+    // mutants still run on what the checks passed (realm @nick/craft, node #743) — so too past the
+    // cap: a package there holding the change's mutants has its unit tests built by its mutants
+    // run's own baseline first; one holding none is built by nothing.
     acc.checks_passed = acc.status == Some(Status::Pass);
+    if acc.status != Some(Status::Fail) {
+        uncovered(acc, &cut);
+    }
+    folded(acc, beside);
+}
+
+/// Folds in what the semgrep thread gathered; a thread that panicked leaves semgrep unanswered.
+fn folded(acc: &mut Acc, beside: std::thread::Result<Acc>) {
     match beside {
         Ok(own) => acc.fold(own),
         Err(_) => acc.no_answer("semgrep", "stopped unexpectedly"),
     }
 }
 
-/// The clippy runs over `cx`, then the pedantic pass on what built and CI where nothing could.
-fn checks(cx: &Cx<'_>, acc: &mut Acc) {
+/// The clippy runs over `cx`, then the pedantic pass on what built and CI where nothing could; the
+/// packages of a change the cap left to no run.
+fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
     let mut manifests = match cx.over {
         Over::Change => packages(cx),
         Over::Whole { .. } => whole_rust::own(cx),
@@ -66,10 +77,15 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) {
             Over::Whole { project } => whole_rust::grouped(cx, acc, manifests, (project, shell)),
         };
     }
-    // A whole scope lints every package it took: none is left out by a cap.
-    if cx.over == Over::Change {
-        capped(acc, &mut manifests);
-    }
+    // A whole scope lints every package it took: none is left out by a cap. Nor is any where the
+    // dev shell does not enter: every package is then unbuilt, said below. Where cargo is missing
+    // or the budget lets no run start, each kept run says so beside the cap's lines, which count
+    // only the packages the cap left.
+    let cut = if cx.over == Over::Change && shell != Shell::Broken {
+        capped(acc, &mut manifests)
+    } else {
+        Vec::new()
+    };
     acc.dev_shell = shell == Shell::Inside;
     if shell == Shell::Broken {
         // No build ran: CI may stand for it, as for any build this machine could not make.
@@ -106,6 +122,7 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) {
     if acc.unbuilt && acc.status == Some(Status::Unknown) {
         ci::from_ci(cx, acc);
     }
+    cut
 }
 
 /// The packages clippy lints: the scope's own when the run is scoped to a package's directory or
@@ -157,3 +174,6 @@ pub(super) fn manifests(cx: &Cx<'_>) -> Vec<String> {
     }
     out
 }
+
+#[cfg(test)]
+mod beside_tests;
