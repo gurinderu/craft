@@ -218,7 +218,7 @@ test("the 2.x entry registers the light agent's three hooks beside the work hook
     },
   })
   const dispose = await craft.setup(ctx)
-  assert.deepEqual(hooks, ['prompt', 'context', 'compaction', 'generate'])
+  assert.deepEqual(hooks, ['context', 'prompt', 'context', 'compaction', 'generate'])
   await dispose()
-  assert.equal(disposed, 5, 'the tools, the work hook and the three of the light agent')
+  assert.equal(disposed, 6, "the tools, the work hook's two and the three of the light agent")
 })

@@ -1,12 +1,15 @@
 // The 2.x side of the host (host.ts), on the surface opencode-v2.d.ts pins: `ctx.session` runs child sessions,
 // `ctx.tool` registers the tools with a JSON Schema input (no Effect, no zod: 2.2.7 accepts plain JSON Schema),
-// and the session `prompt` hook plus `ctx.event` feed the work hook.
+// and the work hook's `prompt` and `context` hooks plus `ctx.event` are host-v2-work.ts's.
+import { homedir } from 'node:os'
+import path from 'node:path'
 import { ChildSessionFailed, stringArgs, type ChildRequest, type Host, type ModelRef, type ToolSpec, type WorkHook } from './host.ts'
-import type { V2Context, V2Event, V2Message, V2ModelRef, V2ToolDefinition } from './opencode-v2.js'
+import type { V2Context, V2Message, V2ModelRef, V2ToolDefinition } from './opencode-v2.js'
 import { shellIn } from './shell.mjs'
 import { progressChannel, withProgress, type ProgressChannel, type Say } from './progress-rpc.ts'
 import { observeIdentity } from './child-identity.ts'
 import { UNKNOWN, sessionSpend } from './child-spend.ts'
+import { hookWork, releaseAll } from './host-v2-work.ts'
 
 export { ChildSessionFailed }
 
@@ -201,48 +204,23 @@ export function v2Tool(host: Host, spec: ToolSpec, say?: Say): V2ToolDefinition 
   }
 }
 
-async function pump(events: AsyncIterator<V2Event>, work: WorkHook): Promise<void> {
-  for (let next = await events.next(); !next.done; next = await events.next()) {
-    const { type, data } = next.value
-    if (type === 'session.created' && data.parentID) work.childCreated(data.sessionID, data.parentID, data.agent)
-    else if (type === 'session.compaction.ended') await work.compacted(data.sessionID)
-  }
-}
-
-// The work hook on 2.x. There is no `chat.message`: the closest mechanism is the session `prompt` hook, which
-// sees the prompt's text before it is admitted and may rewrite it, so the lines are appended to the prompt
-// itself (they become part of the user's message, not a separate synthetic part).
-async function hookWork(ctx: V2Context, work: WorkHook): Promise<() => Promise<void>> {
-  const reg = await ctx.session.hook('prompt', input =>
-    work.message(input.sessionID, input.prompt.text, undefined, text => {
-      input.prompt.text = `${input.prompt.text}\n\n${text}`
-      return true
-    }),
-  )
-  const events = ctx.event.subscribe({ types: ['session.created', 'session.compaction.ended'] })[Symbol.asyncIterator]()
-  pump(events, work).catch(() => {
-    /* silence: the hook never costs the tools (realm @nick/craft, #276) */
-  })
-  return async () => {
-    await reg.dispose()
-    await events.return?.()
-  }
-}
-
 /**
  * Everything the 2.x runtime gets from `setup()`: the tools and the work hook; resolves to their disposer. The progress
- * channel is `shared`'s when the caller passes one, which then disposes it; else its own.
+ * channel is `shared`'s when the caller passes one, which then disposes it; else its own. `saidDir` is where the work hook
+ * keeps what each session was told (host-v2-work.ts).
  */
-export async function v2Setup(ctx: V2Context, tools: readonly ToolSpec[], work: WorkHook, shared?: ProgressChannel): Promise<() => Promise<void>> {
+export async function v2Setup(
+  ctx: V2Context,
+  tools: readonly ToolSpec[],
+  work: WorkHook,
+  shared?: ProgressChannel,
+  saidDir: string = path.join(homedir(), '.craft', 'said'),
+): Promise<() => Promise<void>> {
   const host = v2Host(ctx)
   const channel = shared ?? (await progressChannel(ctx))
   const toolReg = await ctx.tool.transform(editor => {
     for (const spec of tools) editor.add(v2Tool(host, spec, channel.say))
   })
-  const unhook = await hookWork(ctx, work).catch(() => async () => {})
-  return async () => {
-    await toolReg.dispose()
-    await unhook()
-    if (!shared) await channel.dispose()
-  }
+  const unhook = await hookWork(ctx, work, saidDir).catch(() => async () => {})
+  return () => releaseAll([() => toolReg.dispose(), unhook, ...(shared ? [] : [() => channel.dispose()])])
 }
