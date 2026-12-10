@@ -503,6 +503,9 @@ test("records that cannot be kept on disk are told to the model once, as the plu
   fs.symlinkSync(path.join(root, 'elsewhere'), saidIn(root))
   const f = fakeCtx()
   await setup(f.ctx, [], saying('craft: one'), saidIn(root))
+  // A session deleted first spends nothing: the line still reaches the session that lives on.
+  f.emit({ type: 'session.deleted', data: { sessionID: 'ses_gone' } })
+  await new Promise(resolve => setTimeout(resolve, 0))
   const said = await prompt(f, 'ses_1', 'review it')
   assert.equal(said.prompt.text, 'review it')
   const first = request('ses_1')

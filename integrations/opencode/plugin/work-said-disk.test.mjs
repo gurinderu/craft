@@ -372,11 +372,16 @@ test('a home others may write is no fence either: the records under it are left 
   const dir = path.join(root, '.craft', 'said')
   saidStore(dir).write('ses_1', ['craft: a'])
   fs.chmodSync(root, 0o770)
+  fs.chmodSync(path.join(root, '.craft'), 0o775)
+  fs.chmodSync(dir, 0o775)
   try {
     const store = saidStore(dir)
     assert.equal(store.read('ses_1'), null)
     store.write('ses_2', ['craft: b'])
     assert.deepEqual(files(dir), ['ses_1'])
+    assert.equal(fs.statSync(path.join(root, '.craft')).mode & 0o777, 0o775, 'nothing under an untrusted home is healed')
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o775)
+    assert.equal(fs.statSync(root).mode & 0o777, 0o770, 'nor the home')
   } finally {
     fs.chmodSync(root, 0o700)
   }
@@ -456,9 +461,11 @@ test('a records directory that is a link, or under a ~/.craft that is one, is no
   const real = path.join(other, 'real')
   fs.mkdirSync(path.join(real, 'said'), { recursive: true, mode: 0o700 })
   fs.chmodSync(real, 0o775)
+  fs.chmodSync(path.join(real, 'said'), 0o775)
   fs.symlinkSync(real, path.join(other, '.craft'))
   assert.equal(saidStore(path.join(other, '.craft', 'said')).read('ses_1'), null)
   assert.equal(fs.statSync(real).mode & 0o777, 0o775)
+  assert.equal(fs.statSync(path.join(real, 'said')).mode & 0o777, 0o775, 'nor the records directory reached through it')
 })
 
 test("only this user's real directory whose sole fault is its write bits for others is healed", () => {
@@ -513,4 +520,19 @@ test('a chmod that returns but changes nothing is judged again, and the records 
   assert.equal(store.read('ses_1'), null)
   store.write('ses_1', ['craft: a'])
   assert.deepEqual(files(dir), [])
+})
+
+test('removing a session judges the directory quietly: the line is kept for a session that lives on', () => {
+  const root = tmp()
+  const dir = path.join(root, '.craft', 'said')
+  fs.mkdirSync(path.join(root, '.craft'), { mode: 0o700 })
+  fs.mkdirSync(path.join(root, 'elsewhere'), { mode: 0o700 })
+  fs.symlinkSync(path.join(root, 'elsewhere'), dir)
+  /** @type {string[]} */
+  const sessions = []
+  const store = saidStore(dir, undefined, undefined, (_line, session) => sessions.push(session))
+  store.remove('ses_gone')
+  assert.deepEqual(sessions, [])
+  store.read('ses_live')
+  assert.deepEqual(sessions, ['ses_live'])
 })

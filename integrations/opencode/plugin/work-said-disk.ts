@@ -12,8 +12,8 @@
 // following a link or waiting, and judged again by the descriptor it is then read through. Every other failure is
 // silence: the record then lives in memory only (#276).
 import {
-  chmodSync,
   closeSync,
+  fchmodSync,
   constants,
   fstatSync,
   lstatSync,
@@ -136,14 +136,17 @@ export function saidStore(
   say: (line: string, session: string) => void = line => {
     console.error(line)
   },
-  chmod: Chmod = chmodSync,
+  chmod: Chmod = fchmodSync,
 ): SaidStore {
   const fileOf = (session: string): string | undefined => (ID.test(session) ? path.join(dir, session) : undefined)
   let told = false
-  /** The directory's state for `session`'s use, said once — to that session — when it is left alone. */
-  const state = (session: string): ReturnType<typeof dirState> => {
+  /**
+   * The directory's state for `session`'s use, said once — to that session — when it is left alone; not by a `quiet`
+   * use, such as removing a session that is going away, which would spend the line on a session no one reads.
+   */
+  const state = (session: string, quiet = false): ReturnType<typeof dirState> => {
     const judged = dirState(dir, chmod)
-    if (judged === 'untrusted' && !told) {
+    if (judged === 'untrusted' && !told && !quiet) {
       told = true
       quietly(() => {
         say(
@@ -157,9 +160,9 @@ export function saidStore(
     return judged
   }
   /** The session's file, where its id may be a path and the directory may be trusted with it. */
-  const inTrusted = (session: string): string | undefined => {
+  const inTrusted = (session: string, quiet = false): string | undefined => {
     const file = fileOf(session)
-    return file && state(session) === 'trusted' ? file : undefined
+    return file && state(session, quiet) === 'trusted' ? file : undefined
   }
   return {
     read(session) {
@@ -180,7 +183,7 @@ export function saidStore(
       })
     },
     remove(session) {
-      const file = inTrusted(session)
+      const file = inTrusted(session, true)
       if (file) quietly(() => rmSync(file, { force: true }))
     },
     touch(session) {

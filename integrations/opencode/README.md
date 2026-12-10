@@ -269,7 +269,7 @@ requests — each line once, in the order first said, until the session is delet
 the transcript or the history, and a compaction does not erase it. What a session was told is also kept in
 one small file per session under `~/.craft/said/`, so a restarted OpenCode keeps telling it; a file goes
 when its session is deleted, or once craft's hook log no longer holds the session's line. A `~/.craft`
-an older craft left group-writable is made private; where the directory cannot be trusted (a link, another
+an older craft left group-writable has its write bits for others dropped (0775 becomes 0755); where the directory cannot be trusted (a link, another
 user's, or a home others may write), the session is told from memory only and the model is told once, so it
 can tell you. The plugin's own line about a failed download of the binary goes into the next request only. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
 `AGENTS.md` / `CLAUDE.md`. Each firing appends one line to `~/.craft/hooks.jsonl`. No permission
