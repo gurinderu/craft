@@ -75,7 +75,7 @@ pub(super) fn said(
         line.push_str(&format!(
             " — run short: {} of {} tested before it was stopped, the rest neither survived nor died{}",
             r.tested,
-            plan.found,
+            not_failed(plan, r),
             cut(came)
         ));
     }
@@ -106,9 +106,7 @@ fn tests_said(plan: &Plan) -> String {
 
 /// Whether every package of `plan` failed its baseline: then nothing ran for any other reason.
 fn every_failed(plan: &Plan, r: &Read) -> bool {
-    plan.packages
-        .iter()
-        .all(|p| r.failed.iter().any(|(f, _, _)| *f == p.name))
+    plan.packages.iter().all(|p| failed(r, &p.name))
 }
 
 /// How many of how many were tested, and how they were chosen, when the budget left some out: only
@@ -123,17 +121,14 @@ fn sample_said(plan: &Plan, r: &Read, stopped: bool) -> String {
             .sum()
     };
     let sampled = plan.runs.len() > plan.packages.len() || (r.complete && !stopped);
-    let passed: Vec<_> = plan
+    let left_out = plan
         .packages
         .iter()
-        .filter(|p| !r.failed.iter().any(|(f, _, _)| *f == p.name))
-        .collect();
-    let left_out = passed.iter().any(|p| chosen(Some(&p.name)) < p.found);
+        .any(|p| chosen(Some(&p.name)) < p.found && !failed(r, &p.name));
     if !sampled || !left_out || chosen(None) >= plan.found {
         return String::new();
     }
-    // A failed baseline's mutants are said beside it, never as left out by the budget.
-    let found: u32 = passed.iter().map(|p| p.found).sum();
+    let found = not_failed(plan, r);
     let each: Vec<String> = plan
         .packages
         .iter()
@@ -154,6 +149,23 @@ fn sample_said(plan: &Plan, r: &Read, stopped: bool) -> String {
         "; {} of {} tested — a sample, as they do not all fit the budget, chosen so each changed file is represented: one mutant of each file first, then the rest in turn across its package's files, {at}",
         r.tested, found
     )
+}
+
+/// Whether `package`'s baseline failed.
+fn failed(r: &Read, package: &str) -> bool {
+    r.failed.iter().any(|(f, _, _)| f == package)
+}
+
+/// The plan's mutants less those of a package whose baseline failed: theirs are said beside that
+/// baseline, never as left out by the budget or a stop.
+fn not_failed(plan: &Plan, r: &Read) -> u32 {
+    let lost: u32 = plan
+        .packages
+        .iter()
+        .filter(|p| failed(r, &p.name))
+        .map(|p| p.found)
+        .sum();
+    plan.found.saturating_sub(lost)
 }
 
 /// The changed files holding mutants none of which was run to an outcome, at their repository paths.

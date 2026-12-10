@@ -175,17 +175,59 @@ fn a_sample_beside_a_failed_baseline_counts_only_the_sampled_packages_mutants() 
     assert!(short);
 }
 
+/// A sampled run cut short beside a failed baseline: neither the sample nor the cut counts the
+/// failed package's mutants, so the line holds one total.
+#[test]
+fn a_cut_sample_beside_a_failed_baseline_counts_one_total_without_its_mutants() {
+    let mut craft = package("craft", unit(), &["src/a.rs", "src/b.rs"]);
+    let mut other = package("other", unit(), &["src/o.rs"]);
+    (craft.found, other.found) = (10, 5);
+    craft.each_ms = Some(20_000);
+    let run = |package: &str, dir: &str, chosen| Run {
+        package: package.into(),
+        dir: dir.into(),
+        chosen,
+    };
+    let plan = Plan {
+        found: 15,
+        runs: vec![
+            run("craft", "1", 2),
+            run("other", "2", 1),
+            run("craft", "3", 4),
+        ],
+        packages: vec![craft, other],
+    };
+    let read = Read {
+        tested: 4,
+        caught: 4,
+        complete: false,
+        files: BTreeSet::from(["src/a.rs".to_owned(), "src/b.rs".to_owned()]),
+        failed: vec![("other".into(), "error[E0425]: x".into(), "/r/log".into())],
+        ..Read::default()
+    };
+    let (line, short) = line(&plan, &read, &Came::TimedOut { secs: 600 });
+    assert!(line.contains("; 4 of 10 tested — a sample"), "{line}");
+    assert!(
+        line.contains(" — run short: 4 of 10 tested before it was stopped"),
+        "{line}"
+    );
+    assert!(!line.contains("of 15"), "{line}");
+    assert!(short);
+}
+
 /// Nothing tested, one package's baseline failed and another's run cut: each is named for what
 /// happened to it, not the whole workspace for the first failure.
 #[test]
 fn nothing_tested_names_each_failed_baseline_and_the_cut_beside_it() {
-    let plan = plan(
+    let mut plan = plan(
         vec![
             package("a", unit(), &["src/a.rs"]),
             package("b", unit(), &["src/b.rs"]),
         ],
         1,
     );
+    // Both packages' mutants; the cut counts only `b`'s, `a`'s said beside its baseline.
+    plan.found = 8;
     let read = Read {
         complete: false,
         failed: vec![("a".into(), "error[E0425]: x".into(), "/r/a.log".into())],
