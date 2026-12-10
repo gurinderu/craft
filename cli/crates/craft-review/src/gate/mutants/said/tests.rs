@@ -132,6 +132,49 @@ fn mutants_a_failed_baseline_left_unplanned_are_not_called_a_sample_of_the_budge
     );
 }
 
+/// One package sampled beside another whose baseline failed: the sample counts the first's mutants
+/// alone, the failed one's said where its baseline is, never as left out by the budget.
+#[test]
+fn a_sample_beside_a_failed_baseline_counts_only_the_sampled_packages_mutants() {
+    let mut craft = package("craft", unit(), &["src/a.rs", "src/b.rs"]);
+    let mut other = package("other", unit(), &["src/o.rs"]);
+    (craft.found, other.found) = (10, 5);
+    craft.each_ms = Some(20_000);
+    let run = |package: &str, dir: &str, chosen| Run {
+        package: package.into(),
+        dir: dir.into(),
+        chosen,
+    };
+    let plan = Plan {
+        found: 15,
+        runs: vec![
+            run("craft", "1", 2),
+            run("other", "2", 1),
+            run("craft", "3", 2),
+        ],
+        packages: vec![craft, other],
+    };
+    let read = Read {
+        tested: 4,
+        caught: 4,
+        complete: true,
+        files: BTreeSet::from(["src/a.rs".to_owned(), "src/b.rs".to_owned()]),
+        failed: vec![("other".into(), "error[E0425]: x".into(), "/r/log".into())],
+        ..Read::default()
+    };
+    let (line, short) = line(&plan, &read, &Came::Exited { code: Some(0) });
+    assert!(
+        line.contains("; 4 of 10 tested — a sample, as they do not all fit the budget"),
+        "{line}"
+    );
+    assert!(!line.contains("of 15 tested — a sample"), "{line}");
+    assert!(
+        line.contains("`other`'s mutants run (error[E0425]: x)"),
+        "{line}"
+    );
+    assert!(short);
+}
+
 /// Nothing tested, one package's baseline failed and another's run cut: each is named for what
 /// happened to it, not the whole workspace for the first failure.
 #[test]

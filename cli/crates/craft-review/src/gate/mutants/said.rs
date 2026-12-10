@@ -123,13 +123,17 @@ fn sample_said(plan: &Plan, r: &Read, stopped: bool) -> String {
             .sum()
     };
     let sampled = plan.runs.len() > plan.packages.len() || (r.complete && !stopped);
-    let left_out = plan
+    let passed: Vec<_> = plan
         .packages
         .iter()
-        .any(|p| chosen(Some(&p.name)) < p.found && !r.failed.iter().any(|(f, _, _)| *f == p.name));
+        .filter(|p| !r.failed.iter().any(|(f, _, _)| *f == p.name))
+        .collect();
+    let left_out = passed.iter().any(|p| chosen(Some(&p.name)) < p.found);
     if !sampled || !left_out || chosen(None) >= plan.found {
         return String::new();
     }
+    // A failed baseline's mutants are said beside it, never as left out by the budget.
+    let found: u32 = passed.iter().map(|p| p.found).sum();
     let each: Vec<String> = plan
         .packages
         .iter()
@@ -148,7 +152,7 @@ fn sample_said(plan: &Plan, r: &Read, stopped: bool) -> String {
     };
     format!(
         "; {} of {} tested — a sample, as they do not all fit the budget, chosen so each changed file is represented: one mutant of each file first, then the rest in turn across its package's files, {at}",
-        r.tested, plan.found
+        r.tested, found
     )
 }
 
