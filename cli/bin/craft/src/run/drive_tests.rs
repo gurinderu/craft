@@ -8,7 +8,8 @@
 //! rate while as many RATE tasks as the `cap` file in the log says are answering (counted under a
 //! lock, so exactly) and RATE-ALWAYS always, each try of either a line in `tries` (realm @nick/craft,
 //! node #889); BALANCE and its kin refuse for the account's balance or fail at the provider, as
-//! `provider_drive_tests.rs` says (realm @nick/craft, node #639) — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from
+//! `provider_drive_tests.rs` says (realm @nick/craft, node #639), PER-MINUTE-SPENT (opencode) after
+//! a step that spent — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from
 //! its first line and says so with `deaf-ready`, once its `call-` file is written.
 
 use std::cell::RefCell;
@@ -225,6 +226,7 @@ case "$input" in
   *BALANCE-PI*) printf '%s\n' '{PI_402}'; exit 0;;
   *BALANCE*) echo 'ERROR: Reconnecting... 1/5' >&2; echo '{CODEX_402}' >&2; exit 1;;
   *PROVIDER-EVENT*) printf '%s\n' '{OPENCODE_500}'; exit 1;;
+  *PER-MINUTE-SPENT*) printf '%s\n' '{{"type":"step_finish","part":{{"cost":0.01,"tokens":{{"input":5,"output":2}}}}}}' '{OPENCODE_PER_MINUTE}'; exit 1;;
   *PER-MINUTE-EVENT*) printf '%s\n' '{OPENCODE_PER_MINUTE}'; exit 1;;
   *PER-MINUTE-PI*) printf '%s\n' '{PI_PER_MINUTE}'; exit 0;;
   *PROVIDER*) echo '{CODEX_500}' >&2; exit 1;;
@@ -962,4 +964,28 @@ async fn a_delegate_that_stopped_answering_stops_the_run_resumable_before_the_su
         ["the craft binary did not finish the run | stopped: the host could not run the tasks"],
         "the record names the cause (realm @nick/craft, node #638)"
     );
+}
+
+/// A task ledger the drive cannot write is said as it happens and in the run's answer, and the run
+/// goes on to its end (realm @nick/craft, node #892): its spend is lost, never the run.
+#[tokio::test]
+async fn a_task_ledger_that_cannot_be_written_is_said_and_the_run_goes_on() {
+    let bench = Bench::new(HostKind::Codex);
+    std::fs::create_dir_all(bench.path("run").join(craft_step::ledger::FILE)).unwrap();
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    assert_eq!(bench.answer("a"), json!({"answer": "ok"}));
+    let said = format!(
+        "the task ledger {} could not be written:",
+        bench.path("run").join(craft_step::ledger::FILE).display()
+    );
+    let lines = bench.lines.borrow();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with(&format!("⚠️ telemetry lost: {said}"))),
+        "{lines:#?}"
+    );
+    assert!(answer.text.contains(&said), "{}", answer.text);
 }

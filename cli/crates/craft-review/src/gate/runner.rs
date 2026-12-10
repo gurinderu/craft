@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 use crate::cancel::{Cancel, STOPPED, detached, kill_group};
 
+#[cfg(test)]
+mod not_started_tests;
 mod spent;
 #[cfg(test)]
 mod spent_tests;

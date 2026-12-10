@@ -390,10 +390,66 @@ fn a_directory_its_group_may_write_passes_only_when_the_host_says_the_group_is_t
     let craft = home.path().join(".craft");
     std::fs::set_permissions(&craft, std::fs::Permissions::from_mode(0o775)).unwrap();
     let gid = std::fs::metadata(&craft).unwrap().gid();
-    let private = super::way::Me::now().group_is_private(gid);
+    let Some(private) = private_by_getent(gid) else {
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"skipped: this host's account sources cannot say whole who holds the group\n",
+        ));
+        return;
+    };
     let judged = ready(&root);
     assert_eq!(judged.is_ok(), private, "{judged:?}");
     if !private {
         assert!(judged.unwrap_err().contains("chmod g-w"));
     }
+}
+
+/// Whether group `gid` is the user's alone, told apart from the code's own lookup: the account
+/// sources `nsswitch.conf` names each list every account, `getent group` lists no member but the
+/// user, and `getent passwd` names the user alone of the accounts whose primary group it is. None
+/// where this host cannot say so whole.
+fn private_by_getent(gid: u32) -> Option<bool> {
+    if !cfg!(target_os = "linux") {
+        return Some(false);
+    }
+    let nss = std::fs::read_to_string("/etc/nsswitch.conf").unwrap_or_default();
+    let whole = nss.lines().all(|l| {
+        let l = l.split('#').next().unwrap_or("");
+        match l.split_once(':') {
+            Some((db, src)) if ["passwd", "group", "initgroups"].contains(&db.trim()) => src
+                .split_whitespace()
+                .filter(|s| !s.starts_with('['))
+                .all(|s| s == "files" || s == "systemd"),
+            _ => true,
+        }
+    });
+    if !whole {
+        return None;
+    }
+    let getent = |args: &[&str]| {
+        let out = std::process::Command::new("getent")
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).ok())?
+    };
+    let me = nix::unistd::User::from_uid(nix::unistd::geteuid()).ok()??;
+    if me.gid.as_raw() != gid {
+        return Some(false);
+    }
+    let group = getent(&["group", &gid.to_string()])?;
+    let members = group.trim_end().rsplit(':').next()?;
+    let alone = members
+        .split(',')
+        .filter(|m| !m.is_empty())
+        .all(|m| m == me.name);
+    let passwd = getent(&["passwd"])?;
+    let primaries: Vec<&str> = passwd
+        .lines()
+        .filter(|l| l.split(':').nth(3) == Some(&gid.to_string()))
+        .filter_map(|l| l.split(':').next())
+        .collect();
+    Some(alone && primaries == [me.name.as_str()])
 }

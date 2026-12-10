@@ -194,11 +194,32 @@ mod tests {
                 cache_write: 0
             })
         );
-        assert!(cost.is_some_and(|c| c > 0.0));
+        // The fixture's three prices, 8.86e-5, 9.67e-5 and 8.76e-5, each summed once.
+        let cost = cost.unwrap();
+        assert!((cost - 0.000_272_9).abs() < 1e-12, "{cost}");
         assert_eq!(spend("plain answer"), (None, None));
         // A message whose turn never ended is counted all the same; only `message_end` is read.
         let lone = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":4,"output":1}}}"#;
         assert_eq!(spend(lone).0.and_then(|u| u.total()), Some(5));
+        assert_eq!(
+            spend(lone).1,
+            None,
+            "tokens with no price say no price, never 0"
+        );
+        let priced = r#"{"type":"message_end","message":{"role":"assistant","usage":{"input":2,"output":1,"cost":{"total":0.25}}}}"#;
+        assert_eq!(
+            spend(&format!("{lone}\n{priced}")),
+            (
+                Some(Usage {
+                    input: 6,
+                    output: 2,
+                    cache_read: 0,
+                    cache_write: 0
+                }),
+                Some(0.25)
+            ),
+            "a message with no price adds nothing to the price the others said"
+        );
         let echo =
             r#"{"type":"turn_end","message":{"role":"assistant","usage":{"input":4,"output":1}}}"#;
         assert_eq!(spend(echo), (None, None), "a turn's echo is not a request");

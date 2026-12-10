@@ -143,11 +143,25 @@ fn the_plugin_s_messages_take_the_stops_their_cases_name() {
         .join("../../../integrations/opencode/plugin/child-failure-cases.json");
     let cases: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
-    assert_eq!(cases.len(), 4);
+    assert_eq!(cases.len(), 5);
     for case in cases {
         let message = case["message"].as_str().unwrap().to_owned();
-        let got = took(|| delegated(&message));
         let stop = case["stop"].as_str().unwrap();
+        if stop == "none" {
+            // An ordinary provider error: no stop, no pace, its words named in the task's failure.
+            let opencode = host(HostKind::OpenCode);
+            let e = delegated(&message);
+            assert!(!stops(&opencode, &e), "{message}");
+            assert!(
+                crate::run::rate::refusal_of(&opencode, &Err(delegated(&message))).is_none(),
+                "{message}"
+            );
+            let words = message.strip_prefix("the child session failed (").unwrap();
+            let words = words.replacen("): ", ": ", 1);
+            assert_eq!(crate::run::provider::reported(&opencode, &e), Some(words));
+            continue;
+        }
+        let got = took(|| delegated(&message));
         let matched = match stop {
             "paced" => got == Took::Paced,
             "balance" => matches!(got, Took::Balance(_)),

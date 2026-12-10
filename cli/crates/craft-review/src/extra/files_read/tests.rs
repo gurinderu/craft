@@ -40,6 +40,17 @@ fn a_name_is_held_to_an_agent_types_characters() {
     assert_eq!(read_agent_files(dir.path()).unread, ["ig?nore?all.md"]);
 }
 
+/// A name keeps only ASCII letters and digits and an agent type's marks, every other character —
+/// a letter of another script too — one `?`, and at most 80 of them.
+#[test]
+fn a_cleaned_name_is_ascii_and_at_most_80_characters() {
+    assert_eq!(super::cleaned("кр-é_1.md"), "??-?_1.md");
+    let long = format!("{}.md", "a".repeat(100));
+    assert_eq!(super::cleaned(&long), "a".repeat(80));
+    let at = format!("{}é.md", "a".repeat(79));
+    assert_eq!(super::cleaned(&at), format!("{}?", "a".repeat(79)));
+}
+
 #[test]
 fn an_absent_directory_holds_nothing_and_one_that_cannot_be_read_is_named() {
     let dir = tempfile::tempdir().unwrap();

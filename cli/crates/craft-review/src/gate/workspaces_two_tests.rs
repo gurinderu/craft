@@ -76,8 +76,10 @@ fn the_members_of_each_workspace_go_to_that_workspaces_own_run() {
     );
 }
 
-#[test]
-fn a_red_member_of_a_shared_run_is_named_by_its_own_package_not_the_runs_root() {
+/// The gate's track over [`workspace`]'s changed `c0` and `c1`, linted in one run that prints
+/// `red`, each diagnostic `(manifest, file, message)`: a manifest named relative to the top is
+/// made absolute, as cargo prints it, and an empty one is left out.
+fn red_run(red: &[(&str, &str, &str)]) -> crate::gate::Track {
     let (repo, tools, run_dir) = (
         workspace(&[]),
         tempfile::tempdir().unwrap(),
@@ -85,15 +87,29 @@ fn a_red_member_of_a_shared_run_is_named_by_its_own_package_not_the_runs_root() 
     );
     cargo(tools.path());
     members(tools.path(), repo.path(), "Cargo.toml", &crates(&[]));
-    let manifest = repo
-        .path()
-        .canonicalize()
-        .unwrap()
-        .join("crates/c1/Cargo.toml");
-    let red = serde_json::json!({"reason": "compiler-message", "manifest_path": manifest,
-        "message": {"level": "error", "code": {"code": "E0425"}, "message": "cannot find value `y`",
-            "spans": [{"is_primary": true, "file_name": "crates/c1/src/lib.rs", "line_start": 1}]}});
-    std::fs::write(tools.path().join("red.json"), format!("{red}\n")).unwrap();
+    let top = repo.path().canonicalize().unwrap();
+    let lines: Vec<String> = red
+        .iter()
+        .map(|(manifest, file, message)| {
+            let mut d = serde_json::json!({"reason": "compiler-message",
+                "message": {"level": "error", "code": {"code": "E0425"}, "message": message,
+                    "spans": [{"is_primary": true, "file_name": file, "line_start": 1}]}});
+            if !manifest.is_empty() {
+                let at = if manifest.starts_with('/') {
+                    std::path::PathBuf::from(manifest)
+                } else {
+                    top.join(manifest)
+                };
+                d["manifest_path"] = serde_json::json!(at);
+            }
+            d.to_string()
+        })
+        .collect();
+    std::fs::write(
+        tools.path().join("red.json"),
+        format!("{}\n", lines.join("\n")),
+    )
+    .unwrap();
     std::fs::write(tools.path().join("red"), "Cargo.toml\n").unwrap();
     let changed = [0, 1].map(|i| format!("crates/c{i}/src/lib.rs")).to_vec();
     let at = setup(tools.path(), Duration::from_secs(30));
@@ -104,11 +120,69 @@ fn a_red_member_of_a_shared_run_is_named_by_its_own_package_not_the_runs_root() 
         &at,
         run_dir.path(),
     );
-    let t = &gate.tracks[0];
+    gate.tracks[0].clone()
+}
+
+#[test]
+fn a_red_member_of_a_shared_run_is_named_by_its_own_package_not_the_runs_root() {
+    let t = red_run(&[(
+        "crates/c1/Cargo.toml",
+        "crates/c1/src/lib.rs",
+        "cannot find value `y`",
+    )]);
     assert_eq!(t.status, Status::Fail, "{t:?}");
     assert_eq!(
         t.failed_checks,
         ["clippy (crates/c1/Cargo.toml): cannot find value `y` at crates/c1/src/lib.rs:1"],
+        "{t:?}"
+    );
+}
+
+/// Each red diagnostic of a shared run is named by the package cargo reported it in, not all of
+/// them by the first one's.
+#[test]
+fn each_red_diagnostic_of_a_shared_run_is_named_by_its_own_package() {
+    let t = red_run(&[
+        (
+            "crates/c1/Cargo.toml",
+            "crates/c1/src/lib.rs",
+            "cannot find value `y`",
+        ),
+        (
+            "crates/c0/Cargo.toml",
+            "crates/c0/src/lib.rs",
+            "cannot find value `z`",
+        ),
+    ]);
+    assert_eq!(
+        t.failed_checks,
+        [
+            "clippy (crates/c1/Cargo.toml): cannot find value `y` at crates/c1/src/lib.rs:1",
+            "clippy (crates/c0/Cargo.toml): cannot find value `z` at crates/c0/src/lib.rs:1",
+        ],
+        "{t:?}"
+    );
+}
+
+/// A red diagnostic cargo gave no package of, or one outside the checkout, is named by the run's
+/// own manifest.
+#[test]
+fn a_red_diagnostic_of_no_package_in_the_checkout_is_named_by_the_runs_manifest() {
+    let t = red_run(&[
+        ("", "crates/c1/src/lib.rs", "cannot find value `y`"),
+        (
+            "/elsewhere/dep/Cargo.toml",
+            "src/lib.rs",
+            "cannot find value `z`",
+        ),
+    ]);
+    assert_eq!(t.status, Status::Fail, "{t:?}");
+    assert_eq!(
+        t.failed_checks,
+        [
+            "clippy (Cargo.toml): cannot find value `y` at crates/c1/src/lib.rs:1",
+            "clippy (Cargo.toml): cannot find value `z` at src/lib.rs:1",
+        ],
         "{t:?}"
     );
 }

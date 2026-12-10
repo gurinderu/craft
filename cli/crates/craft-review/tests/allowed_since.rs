@@ -190,6 +190,16 @@ fn a_record_that_does_not_say_which_reviewers_it_had_names_each_off_the_list_apa
         "{s}"
     );
     assert!(!s.contains("new since"), "{s}");
+    let widened = said_in(
+        &["rust:tests", "extra:critic"],
+        Some(written_with(None)),
+        ("", true),
+        two_reviewers,
+    );
+    assert!(
+        widened.contains("extra:auditor — not on it, perhaps added since — the list would cut them; `craft init --propose` offers them"),
+        "under `--all-lenses`: {widened}"
+    );
 }
 
 #[test]
@@ -203,6 +213,20 @@ fn an_agent_file_that_cannot_be_read_is_named_never_passed_over() {
     assert!(
         s.contains("the repository's agent files under .claude/agents ghost.md could not be read: a reviewer among them added since the reviewer's allowed list was written is not named, and the list cuts it"),
         "{s}"
+    );
+    let widened = said_in(
+        &["rust:tests"],
+        Some(written_with(Some(&[]))),
+        ("", true),
+        |r| {
+            let agents = r.join(".claude").join("agents");
+            std::fs::create_dir_all(&agents).unwrap();
+            std::fs::write(agents.join("ghost.md"), [0xff, 0xfe]).unwrap();
+        },
+    );
+    assert!(
+        widened.contains("ghost.md could not be read: a reviewer among them added since the reviewer's allowed list was written is not named, and the list would cut it"),
+        "under `--all-lenses`: {widened}"
     );
 }
 

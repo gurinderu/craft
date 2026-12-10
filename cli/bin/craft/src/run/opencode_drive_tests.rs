@@ -267,3 +267,33 @@ async fn a_step_naming_the_checkout_by_a_symlink_runs_there_as_it_is() {
 
 #[path = "said_drive_tests.rs"]
 mod said;
+
+/// Each attempt in the run's task ledger names the model the drive asked its host for and the tier
+/// the binary asked for, a task asked again as much as one answered first (realm @nick/craft, node
+/// #892).
+#[tokio::test]
+async fn each_attempt_names_the_model_asked_for_and_its_tier() {
+    let bench = Bench::new(HostKind::OpenCode);
+    let fake = bench.fake(vec![Spec("a", "FAIL-ONCE", None), Spec("b", "do b", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let ledger = craft_step::ledger::read(&bench.path("run")).unwrap();
+    let mut asked: Vec<(String, Option<String>, String, String)> = ledger
+        .lines
+        .into_iter()
+        .filter_map(|l| match l {
+            craft_step::ledger::Line::Attempt(a) => Some((a.id, a.model, a.tier, a.got)),
+            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+        })
+        .collect();
+    asked.sort();
+    let big = || Some("big".to_owned());
+    assert_eq!(
+        asked,
+        [
+            ("a".into(), big(), "opus".into(), "answered".into()),
+            ("a".into(), big(), "opus".into(), "unanswered".into()),
+            ("b".into(), big(), "opus".into(), "answered".into()),
+        ]
+    );
+}
