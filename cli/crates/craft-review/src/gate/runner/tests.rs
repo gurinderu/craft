@@ -72,18 +72,14 @@ fn a_stop_kills_the_running_tool_with_its_group_and_starts_no_other() {
         while !written.exists() && std::time::Instant::now() < bound {
             std::thread::sleep(Duration::from_millis(10));
         }
-        let stopped = std::time::Instant::now();
+        let at = std::time::Instant::now();
         cancel.cancel();
-        stopped
+        at
     });
     let ran = r.run(d.path(), "sh", &["-c", &script]);
     let ended = std::time::Instant::now();
-    let stopped = stopper.join().unwrap();
-    assert!(
-        ended.saturating_duration_since(stopped) < Duration::from_secs(15),
-        "{:?}",
-        ended.saturating_duration_since(stopped)
-    );
+    let took = ended.saturating_duration_since(stopper.join().unwrap());
+    assert!(took < Duration::from_secs(15), "{took:?}");
     assert_eq!(ran, Ran::Broken(crate::cancel::STOPPED.into()));
     // The group's other member, the sleep, was killed with its leader.
     let pid = pid_in(&pid);
