@@ -9,6 +9,7 @@
     reason = "the fixture fails the test loudly, like the tests it serves"
 )]
 
+mod common;
 #[path = "pr_post/from_record.rs"]
 mod from_record;
 #[path = "pr_post/posting.rs"]

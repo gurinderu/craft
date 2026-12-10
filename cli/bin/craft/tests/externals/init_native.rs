@@ -4,19 +4,13 @@ use std::{os::unix::fs::symlink, path::Path, process::Command};
 
 #[test]
 fn origin_discards_output_when_a_successful_parent_leaves_stdout_open() {
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
     let t = tempfile::tempdir().unwrap();
     let root = t.path();
     std::fs::create_dir(root.join("bin")).unwrap();
     let git = root.join("bin/git");
-    std::fs::write(
-        &git,
-        "#!/bin/sh\ncase \"$3\" in\nrev-parse) printf '%s\\n' \"$2\" ;;\nremote) /bin/sleep 12 &\n  printf '%s' \"$!\" > \"$2/descendant\"\n  printf 'https://github.com/acme/db\\n' ;;\nesac\nexit 0\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::common::write_executable(&git, "#!/bin/sh\ncase \"$3\" in\nrev-parse) printf '%s\\n' \"$2\" ;;\nremote) /bin/sleep 12 &\n  printf '%s' \"$!\" > \"$2/descendant\"\n  printf 'https://github.com/acme/db\\n' ;;\nesac\nexit 0\n").unwrap();
     std::fs::write(root.join("values.yaml"), "image: ghcr.io/acme/db:v1\n").unwrap();
     let began = Instant::now();
     let out = run(

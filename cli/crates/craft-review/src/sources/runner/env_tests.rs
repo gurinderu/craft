@@ -3,7 +3,6 @@
 //! test's own does not count.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::Git;
@@ -15,12 +14,11 @@ const VARS: [&str; 3] = ["SSH_ASKPASS_REQUIRE", "GIT_ASKPASS", "GIT_TERMINAL_PRO
 fn seen_by_ssh(dir: &Path, set: &[(&str, &str)]) -> Vec<Option<String>> {
     let ssh = dir.join("ssh");
     let seen = dir.join("env");
-    std::fs::write(
+    crate::gate::tests::exe::write_executable(
         &ssh,
-        format!("#!/bin/sh\nenv > '{}'\nexit 255\n", seen.display()),
+        &format!("#!/bin/sh\nenv > '{}'\nexit 255\n", seen.display()),
     )
     .unwrap();
-    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut git = Git::prompt_free();
     git.env
         .push(("GIT_SSH_COMMAND".into(), ssh.into_os_string()));

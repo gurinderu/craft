@@ -24,13 +24,22 @@ mod error;
 pub mod externals;
 pub mod extra;
 pub mod filing;
+// The workspace's one CPU clock for a test that bounds a timing of its work.
+#[cfg(test)]
+#[path = "../../../test-support/cpu.rs"]
+mod cpu;
 mod finished;
+// The workspace's one reading of whether a process a test killed is gone.
 pub mod gaps;
 pub mod gate;
 mod gh;
 pub mod git;
 #[cfg(test)]
 mod golden;
+#[cfg(test)]
+#[cfg(unix)]
+#[path = "../../../test-support/gone.rs"]
+mod gone;
 pub mod handoff;
 mod harm;
 mod js;

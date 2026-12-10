@@ -7,8 +7,9 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+mod common;
+
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -76,8 +77,7 @@ impl Repo {
     /// `gh` on PATH as a script with `body`.
     fn gh(&self, body: &str) {
         let gh = self.bin.join("gh");
-        std::fs::write(&gh, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::write_executable(&gh, &format!("#!/bin/sh\n{body}\n")).unwrap();
     }
 
     /// `gh pr view` answering with `head` as the PR's head on `main`, and its arguments kept.

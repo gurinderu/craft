@@ -9,10 +9,13 @@ use crate::consumers::cbm::{Cbm, CbmError};
 #[test]
 fn a_running_index_keeps_its_lock_fresh_so_only_silence_ages_it() {
     let t = tempfile::tempdir().unwrap();
+    // The heartbeat comes eight times in a stale age, so a loaded host that holds one touch back
+    // by more than a second still keeps the lock fresh; a silent lock turns stale halfway through
+    // the second's wait, and the index outlasts that wait by two seconds.
     let first = Cbm {
-        lock_stale: Duration::from_millis(800),
-        heartbeat: Duration::from_millis(200),
-        ..slow(t.path(), 3)
+        lock_stale: Duration::from_millis(2000),
+        heartbeat: Duration::from_millis(250),
+        ..slow(t.path(), 6)
     };
     let second = first.clone();
     // The first index runs past its own time and goes on in the background, holding the lock.
@@ -22,7 +25,7 @@ fn a_running_index_keeps_its_lock_fresh_so_only_silence_ages_it() {
     assert!(matches!(why, CbmError::StillIndexing(_)), "{why}");
     // Older than the stale age by now, yet touched: the second waits and does not take it over.
     let why = second
-        .reindex("/r", "proj", Instant::now() + Duration::from_millis(1800))
+        .reindex("/r", "proj", Instant::now() + Duration::from_millis(4000))
         .unwrap_err();
     assert!(matches!(why, CbmError::Locked { .. }), "taken over: {why}");
     assert!(

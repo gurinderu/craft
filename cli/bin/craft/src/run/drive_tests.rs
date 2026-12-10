@@ -204,13 +204,16 @@ case "$input" in
   *RATE-ALWAYS*) echo $$ >> '{log}/tries'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1;;
   *RATE*) echo $$ >> '{log}/tries'; until mkdir '{log}/lock' 2>/dev/null; do sleep 0.01; done
     mkdir -p '{log}/held'; n=$(ls '{log}/held' | wc -l)
-    if [ "$n" -ge "$(cat '{log}/cap')" ]; then rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
-    touch '{log}/held/'$$; rmdir '{log}/lock';;
+    if [ "$n" -ge "$(cat '{log}/cap')" ]; then echo $$ >> '{log}/refused'; rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
+    touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'
+    w=0; while [ "$(cat '{log}/width')" -gt "$(cat '{log}/cap')" ] && [ $(($(ls '{log}/answered' 2>/dev/null | wc -l) + $(ls '{log}/held' | wc -l))) -lt "$(cat '{log}/total')" ] && [ "$(cat '{log}/refused' 2>/dev/null | wc -l)" -le "$seen" ] && [ $w -lt 3000 ]; do sleep 0.01; w=$((w+1)); done
+    if [ $w -ge 3000 ]; then touch '{log}/waited-out'; fi;;
 esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
 case "$input" in *HANG*) sleep 30;; esac
 sleep 0.3; rm -f '{log}/live/'$$ '{log}/held/'$$
+case "$input" in *RATE*) mkdir -p '{log}/answered'; touch '{log}/answered/'$$;; esac
 case "$input" in
   *FAIL-ONCE*) if [ ! -f '{log}/failed-once' ]; then touch '{log}/failed-once'; echo boom >&2; exit 1; fi;;
   *FAIL*) echo boom >&2; exit 1;;
@@ -267,10 +270,14 @@ struct Bench {
     events: RefCell<Vec<Event>>,
     /// The progress lines the drive said.
     lines: RefCell<Vec<String>>,
-    /// A stopping signal's exit status, sent this long after the drive starts.
+    /// A stopping signal's exit status, sent this long after the drive starts — after
+    /// [`Self::stop_once`] and [`Self::stop_calls`] are met, when they are set.
     stop_after: Option<(Duration, u8)>,
     /// A file the stopping signal also waits for, sent once it exists or after [`STOP_ONCE_BOUND`].
     stop_once: Option<PathBuf>,
+    /// How many tasks' processes the stopping signal also waits for, each known by its `call-`
+    /// file in the log, within the same bound.
+    stop_calls: usize,
 }
 
 impl Bench {
@@ -306,6 +313,7 @@ impl Bench {
             lines: RefCell::default(),
             stop_after: None,
             stop_once: None,
+            stop_calls: 0,
         }
     }
 
@@ -356,15 +364,28 @@ impl Bench {
             concurrency: NonZeroUsize::new(self.concurrency).unwrap(),
             deadline: self.deadline,
             backoff: Some(self.backoff),
-            log: &|l| self.lines.borrow_mut().push(l.to_owned()),
+            log: &|l| {
+                // The lane's width the drive said, which the stand-in's RATE tasks read.
+                if let Some(width) = l
+                    .split_once(" task(s) at once now")
+                    .and_then(|(said, _)| said.rsplit(' ').next())
+                {
+                    // Whole or not at all to the stand-in reading it: renamed into place.
+                    let new = self.path("log/width.new");
+                    std::fs::write(&new, width).unwrap();
+                    std::fs::rename(&new, self.path("log/width")).unwrap();
+                }
+                self.lines.borrow_mut().push(l.to_owned());
+            },
             emit: &|e| self.events.borrow_mut().push(e),
             stop: {
                 let (send, stop) = tokio::sync::watch::channel(None);
                 if let Some((after, code)) = self.stop_after {
                     let once = self.stop_once.clone();
+                    let (log, calls) = (self.path("log"), self.stop_calls);
                     tokio::spawn(async move {
                         let bound = tokio::time::Instant::now() + STOP_ONCE_BOUND;
-                        while once.as_ref().is_some_and(|f| !f.exists())
+                        while (once.as_ref().is_some_and(|f| !f.exists()) || called(&log) < calls)
                             && tokio::time::Instant::now() < bound
                         {
                             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -410,6 +431,18 @@ impl Bench {
         )
         .unwrap()
     }
+}
+
+/// How many tasks' processes wrote their `call-` file in `log`.
+fn called(log: &Path) -> usize {
+    std::fs::read_dir(log).map_or(0, |entries| {
+        entries
+            .filter(|e| {
+                e.as_ref()
+                    .is_ok_and(|e| e.file_name().to_string_lossy().starts_with("call-"))
+            })
+            .count()
+    })
 }
 
 #[tokio::test]
@@ -495,7 +528,9 @@ async fn a_task_that_fails_once_is_handed_out_again_and_its_retry_answers() {
 async fn a_late_task_is_abandoned_and_an_agent_with_no_body_said_degraded() {
     let _turn = SETTLING.lock().await;
     let mut bench = Bench::new(HostKind::Codex);
-    bench.deadline = Some(Duration::from_secs(2));
+    // Between the two tasks' times with room either side: `n` answers in a third of a second
+    // idle, and past two seconds was seen on a loaded host; `slow` hangs for thirty.
+    bench.deadline = Some(Duration::from_secs(10));
     let fake = bench.fake(vec![
         Spec("slow", "HANG", None),
         Spec("n", "do n", Some("nix-reviewer")),
@@ -686,7 +721,9 @@ async fn a_submit_that_fails_is_recovered_and_the_run_said_where_it_stands() {
 async fn a_stopping_signal_stops_the_round_s_tasks_and_files_the_run_incomplete() {
     let _turn = SETTLING.lock().await;
     let mut bench = Bench::new(HostKind::Codex);
-    bench.stop_after = Some((Duration::from_millis(500), 143));
+    // Once both tasks run, however long the machine takes to start them.
+    bench.stop_after = Some((Duration::from_millis(100), 143));
+    bench.stop_calls = 2;
     let fake = bench.fake(vec![Spec("slow", "HANG", None), Spec("b", "HANG", None)]);
     let answer = bench.drive(&fake).await;
     tokio::task::spawn_blocking(craft_agent::settle_stops)
@@ -733,7 +770,9 @@ async fn a_stop_writes_an_attempt_only_for_the_process_it_cut_off() {
     let _turn = SETTLING.lock().await;
     let mut bench = Bench::new(HostKind::Codex);
     bench.concurrency = 1;
-    bench.stop_after = Some((Duration::from_millis(500), 143));
+    // Once the first task runs, however long the machine takes to start it.
+    bench.stop_after = Some((Duration::from_millis(100), 143));
+    bench.stop_calls = 1;
     let fake = bench.fake(vec![Spec("slow", "HANG", None), Spec("b", "HANG", None)]);
     let answer = bench.drive(&fake).await;
     tokio::task::spawn_blocking(craft_agent::settle_stops)
