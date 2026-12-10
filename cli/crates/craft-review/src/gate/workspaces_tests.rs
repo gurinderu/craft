@@ -60,7 +60,7 @@ fn the_changed_members_of_one_workspace_are_linted_in_one_run_per_pass() {
     assert!(
         !t.notes
             .iter()
-            .any(|n| n.contains("clippy's runs were given only the first")),
+            .any(|n| n.contains("clippy's runs were given")),
         "none left out: {t:?}"
     );
     assert!(

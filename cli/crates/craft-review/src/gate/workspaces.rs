@@ -67,7 +67,7 @@ pub(super) fn capped(acc: &mut Acc, runs: &mut Vec<Package>) -> Vec<String> {
     let rest: Vec<String> = cut.iter().flat_map(|r| r.selects.iter().cloned()).collect();
     let total: usize = runs.iter().map(|r| r.selects.len()).sum();
     acc.notes.push(format!(
-        "clippy's runs were given only the first {} of {total} changed packages, the {RUNS_MAX} runs a change's gate makes; not on: {}",
+        "clippy's runs were given {} of the {total} packages to lint, the {RUNS_MAX} runs a change's gate makes; not on: {}",
         total - rest.len(),
         rest.join(", ")
     ));
@@ -81,8 +81,10 @@ pub(super) fn uncovered(acc: &mut Acc, cut: &[String]) {
     if cut.is_empty() {
         return;
     }
-    acc.parts
-        .push(format!("clippy: {} package(s) not linted", cut.len()));
+    acc.parts.push(format!(
+        "clippy: {} package(s) past the {RUNS_MAX} runs, not linted",
+        cut.len()
+    ));
     acc.no_answer(
         "clippy",
         &format!(

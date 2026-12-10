@@ -34,7 +34,8 @@ pub(super) fn gate(cx: &Cx<'_>, acc: &mut Acc) {
     });
     // Read before the seed tools: one that does not answer then makes the track unknown, and the
     // mutants still run on what the checks passed (realm @nick/craft, node #743) — so too past the
-    // cap, whose packages each mutants run's own baseline still builds first.
+    // cap: a package there holding the change's mutants has its unit tests built by its mutants
+    // run's own baseline first; one holding none is built by nothing.
     acc.checks_passed = acc.status == Some(Status::Pass);
     if acc.status != Some(Status::Fail) {
         uncovered(acc, &cut);
@@ -76,8 +77,10 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
             Over::Whole { project } => whole_rust::grouped(cx, acc, manifests, (project, shell)),
         };
     }
-    // A whole scope lints every package it took: none is left out by a cap. Nor is any where no
-    // run can start: a dev shell that does not enter leaves every package unbuilt, said below.
+    // A whole scope lints every package it took: none is left out by a cap. Nor is any where the
+    // dev shell does not enter: every package is then unbuilt, said below. Where cargo is missing
+    // or the budget lets no run start, each kept run says so beside the cap's lines, which count
+    // only the packages the cap left.
     let cut = if cx.over == Over::Change && shell != Shell::Broken {
         capped(acc, &mut manifests)
     } else {

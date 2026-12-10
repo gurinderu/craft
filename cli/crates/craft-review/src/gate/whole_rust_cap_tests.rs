@@ -44,11 +44,12 @@ fn a_reviews_change_cargo_lists_no_members_of_lints_at_most_six_packages_and_nam
         "{t:?}"
     );
     assert!(
-        t.notes.contains(&"clippy's runs were given only the first 6 of 8 changed packages, the 6 runs a change's gate makes; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
+        t.notes.contains(&"clippy's runs were given 6 of the 8 packages to lint, the 6 runs a change's gate makes; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
         "{t:?}"
     );
     assert!(
-        t.provenance.contains("clippy: 2 package(s) not linted"),
+        t.provenance
+            .contains("clippy: 2 package(s) past the 6 runs, not linted"),
         "{t:?}"
     );
     assert!(
@@ -93,7 +94,7 @@ fn a_reviews_change_past_six_runs_counts_the_packages_of_a_run_over_several() {
     let t = &gate.tracks[0];
     assert!(
         t.notes.contains(
-            &"clippy's runs were given only the first 7 of 8 changed packages, the 6 runs a change's gate makes; not on: crates/c7/Cargo.toml"
+            &"clippy's runs were given 7 of the 8 packages to lint, the 6 runs a change's gate makes; not on: crates/c7/Cargo.toml"
                 .to_owned()
         ),
         "{t:?}"
@@ -153,7 +154,7 @@ fn a_reviews_change_of_exactly_six_packages_lints_them_all_and_names_none_left_o
     assert!(
         !t.notes
             .iter()
-            .any(|n| n.contains("clippy's runs were given only the first")),
+            .any(|n| n.contains("clippy's runs were given")),
         "{t:?}"
     );
 }
@@ -189,7 +190,7 @@ fn a_dev_shell_that_does_not_enter_names_no_package_past_the_cap() {
             && !t
                 .notes
                 .iter()
-                .any(|n| n.contains("clippy's runs were given only the first")),
+                .any(|n| n.contains("clippy's runs were given")),
         "{t:?}"
     );
 }
@@ -210,7 +211,18 @@ fn the_caps_note_does_not_say_clippy_ran_when_cargo_is_missing() {
     assert_eq!(t.status, Status::Unknown, "{t:?}");
     assert!(!t.notes.iter().any(|n| n.contains("clippy ran")), "{t:?}");
     assert!(
-        t.notes.contains(&"clippy's runs were given only the first 6 of 8 changed packages, the 6 runs a change's gate makes; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
+        t.notes.contains(&"clippy's runs were given 6 of the 8 packages to lint, the 6 runs a change's gate makes; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
         "{t:?}"
+    );
+    // The cap's count names only the packages the cap left out, never as the only ones unlinted.
+    assert!(
+        t.provenance
+            .contains("clippy: 2 package(s) past the 6 runs, not linted")
+            && !t.provenance.contains("clippy: 2 package(s) not linted"),
+        "{t:?}"
+    );
+    assert!(
+        t.missing.contains(&"cargo".to_owned()) && t.provenance.contains("`: not installed"),
+        "what kept the six runs from linting is named beside the cap: {t:?}"
     );
 }
