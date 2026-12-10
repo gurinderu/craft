@@ -19,7 +19,8 @@ pub fn default_sigint(cmd: &mut Command) -> &mut Command {
             .map(drop)
             .map_err(std::io::Error::from)
     };
-    // SAFETY: the hook runs in the forked child before exec and only calls sigaction(2), which is
-    // async-signal-safe, allocates nothing and touches no lock.
+    // SAFETY: the hook runs in the forked child before exec and only calls signal(2) — sigaction(2)
+    // underneath on Linux —, which POSIX lists as async-signal-safe: it allocates nothing and
+    // touches no lock.
     unsafe { cmd.pre_exec(hook) }
 }

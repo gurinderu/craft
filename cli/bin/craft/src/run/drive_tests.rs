@@ -268,7 +268,8 @@ struct Bench {
     events: RefCell<Vec<Event>>,
     /// The progress lines the drive said.
     lines: RefCell<Vec<String>>,
-    /// A stopping signal's exit status, sent this long after the drive starts.
+    /// A stopping signal's exit status, sent this long after the drive starts — after
+    /// [`Self::stop_once`] and [`Self::stop_calls`] are met, when they are set.
     stop_after: Option<(Duration, u8)>,
     /// A file the stopping signal also waits for, sent once it exists or after [`STOP_ONCE_BOUND`].
     stop_once: Option<PathBuf>,
@@ -368,7 +369,10 @@ impl Bench {
                     .split_once(" task(s) at once now")
                     .and_then(|(said, _)| said.rsplit(' ').next())
                 {
-                    std::fs::write(self.path("log/width"), width).unwrap();
+                    // Whole or not at all to the stand-in reading it: renamed into place.
+                    let new = self.path("log/width.new");
+                    std::fs::write(&new, width).unwrap();
+                    std::fs::rename(&new, self.path("log/width")).unwrap();
                 }
                 self.lines.borrow_mut().push(l.to_owned());
             },

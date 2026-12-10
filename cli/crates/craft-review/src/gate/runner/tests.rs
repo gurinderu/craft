@@ -16,17 +16,23 @@ fn pid_in(file: &Path) -> i32 {
         .unwrap()
 }
 
-/// Whether `pid` is gone: killed, and reaped or a zombie waiting for its new parent to reap it,
-/// looked for a little while.
+/// Whether `pid` is a zombie: dead, waiting for its parent — a new one, once its own was killed —
+/// to reap it. Read in `/proc`, so on Linux only.
+#[cfg(unix)]
+fn zombie(pid: i32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+        s.rsplit(')')
+            .next()
+            .is_some_and(|r| r.trim_start().starts_with('Z'))
+    })
+}
+
+/// Whether `pid` is gone: killed, and reaped or a zombie, looked for a little while.
 #[cfg(unix)]
 fn gone(pid: i32) -> bool {
     (0..100).any(|_| {
-        let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
-            s.rsplit(')')
-                .next()
-                .is_some_and(|r| r.trim_start().starts_with('Z'))
-        });
-        let gone = zombie || nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_err();
+        let gone =
+            zombie(pid) || nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_err();
         if !gone {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -105,7 +111,7 @@ fn a_tool_that_exits_leaving_a_child_leaves_the_child_running() {
     let pid = nix::unistd::Pid::from_raw(pid_in(&pid));
     // A kill is not seen at once: alive still after a while is alive.
     std::thread::sleep(Duration::from_millis(300));
-    let alive = nix::sys::signal::kill(pid, None).is_ok();
+    let alive = nix::sys::signal::kill(pid, None).is_ok() && !zombie(pid.as_raw());
     // Not left behind by the test, whatever the verdict.
     nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL).unwrap_or(());
     let Ran::Exited { ok: true, out, .. } = ran else {
