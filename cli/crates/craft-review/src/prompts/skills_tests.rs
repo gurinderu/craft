@@ -133,3 +133,20 @@ fn named_keeps_the_plugins_skills_and_drops_a_word_naming_none() {
     let without = super::named(&ctx(None), text);
     assert_eq!(without, ["owning", "rust-review", "sql-review"]);
 }
+
+#[test]
+fn a_skill_craft_names_and_the_root_lacks_is_missing_in_the_block_but_not_named_for_the_audit() {
+    let d = tempfile::tempdir().expect("tempdir");
+    let rubric = d.path().join("skills/rust-review");
+    std::fs::create_dir_all(&rubric).expect("skill dir");
+    std::fs::write(rubric.join("SKILL.md"), "rubric").expect("skill file");
+    let ctx = ctx(Some(d.path()));
+    let text = "Load the rust-review skill (load the rust-unsafe skill); the owning skill decides.";
+    let block = block(&ctx, text);
+    assert!(
+        block.contains("- `rust-unsafe`: no absolute path is known"),
+        "{block}"
+    );
+    assert!(!block.contains("`owning`"), "{block}");
+    assert_eq!(super::named(&ctx, text), ["rust-review"]);
+}
