@@ -1,7 +1,8 @@
 // What the work hook has said to each session on 2.x, kept in memory for that session's model requests (realm
 // @nick/craft, node #290): the `prompt` hook records the binary's lines here, and the `context` hook puts them in the
 // system text of every request of that session as one trailing block — each distinct line once, in the order first
-// said, so the block only grows and the prompt cache holds. Nothing goes into the human's message: the lines are in no
+// said, so the block changes only when a line is said for the first time, and the prompt cache misses only then. Nothing
+// goes into the human's message: the lines are in no
 // transcript and no history, and a compaction does not erase them. A session's lines go when it is deleted; the oldest
 // session goes past `SESSIONS`, and a session keeps at most `LINES` distinct lines.
 

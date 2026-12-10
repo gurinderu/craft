@@ -2,7 +2,7 @@
 // `ctx.tool` registers the tools with a JSON Schema input (no Effect, no zod: 2.2.7 accepts plain JSON Schema),
 // and the session `prompt` hook plus `ctx.event` feed the work hook.
 import { ChildSessionFailed, stringArgs, type ChildRequest, type Host, type ModelRef, type ToolSpec, type WorkHook } from './host.ts'
-import type { V2Context, V2Event, V2Message, V2ModelRef, V2ToolDefinition } from './opencode-v2.js'
+import type { V2Context, V2Event, V2Message, V2ModelRef, V2Registration, V2ToolDefinition } from './opencode-v2.js'
 import { shellIn } from './shell.mjs'
 import { progressChannel, withProgress, type ProgressChannel, type Say } from './progress-rpc.ts'
 import { observeIdentity } from './child-identity.ts'
@@ -211,43 +211,61 @@ async function pump(events: AsyncIterator<V2Event>, work: WorkHook, said: WorkSa
   }
 }
 
-// The work hook on 2.x (realm @nick/craft, node #290). There is no `chat.message`: the session `prompt` hook asks the
-// binary and only records what it said for that session (work-said.ts); the `context` hook puts what the session has
-// been told at the end of the system text of each of its model requests. The human's message is never touched, so the
-// lines are in no transcript and no history, and a compaction does not erase them. Every failure is silence (#276).
-async function hookWork(ctx: V2Context, work: WorkHook, said: WorkSaid = workSaid()): Promise<() => Promise<void>> {
-  const told = await ctx.session.hook('context', input => {
-    try {
-      const block = said.block(input.sessionID)
-      if (block !== undefined && Array.isArray(input.system)) input.system.push({ type: 'text', text: block })
-    } catch {
-      /* silence */
-    }
-  })
-  const reg = await ctx.session
-    .hook('prompt', async input => {
+/** Runs every release, a failed one skipping none of the rest; rejects with the first failure. */
+async function releaseAll(steps: readonly (() => Promise<unknown>)[]): Promise<void> {
+  const failed = (await Promise.allSettled(steps.map(async step => step()))).find(r => r.status === 'rejected')
+  if (failed) throw failed.reason
+}
+
+/** The `context` hook ending each request of a told session with its block; null on a 2.x that refuses it. */
+function hookTold(ctx: V2Context, said: WorkSaid): Promise<V2Registration | null> {
+  return ctx.session
+    .hook('context', input => {
       try {
-        const session = input.sessionID
-        await work.message(session, input.prompt.text, undefined, text => {
-          said.add(session, text)
-          return true
-        })
+        const block = said.block(input.sessionID)
+        if (block !== undefined && Array.isArray(input.system)) input.system.push({ type: 'text', text: block })
       } catch {
         /* silence */
       }
     })
-    .catch(async (e: unknown) => {
-      await told.dispose().catch(() => undefined)
-      throw e
+    .catch(() => null)
+}
+
+// The work hook on 2.x (realm @nick/craft, node #290). There is no `chat.message`: the session `prompt` hook asks the
+// binary and only records what it said for that session (work-said.ts); the `context` hook puts what the session has
+// been told at the end of the system text of each of its model requests. The human's message is never touched, so the
+// lines are in no transcript and no history, and a compaction does not erase them. A 2.x that refuses the `context`
+// hook has nowhere to put them: the binary is asked as for a message with no part to put them on, and logs it so.
+// Every failure is silence (#276).
+async function hookWork(ctx: V2Context, work: WorkHook): Promise<() => Promise<void>> {
+  const said = workSaid()
+  const told = await hookTold(ctx, said)
+  const placeable = told !== null
+  const regs: V2Registration[] = told ? [told] : []
+  const release = () => releaseAll(regs.map(reg => () => reg.dispose()))
+  try {
+    regs.push(
+      await ctx.session.hook('prompt', async input => {
+        try {
+          const session = input.sessionID
+          const deliver = (text: string) => {
+            said.add(session, text)
+            return true
+          }
+          await work.message(session, input.prompt.text, undefined, deliver, placeable)
+        } catch {
+          /* silence */
+        }
+      }),
+    )
+    const events = ctx.event.subscribe({ types: ['session.created', 'session.compaction.ended', 'session.deleted'] })[Symbol.asyncIterator]()
+    pump(events, work, said).catch(() => {
+      /* silence: the hook never costs the tools (realm @nick/craft, #276) */
     })
-  const events = ctx.event.subscribe({ types: ['session.created', 'session.compaction.ended', 'session.deleted'] })[Symbol.asyncIterator]()
-  pump(events, work, said).catch(() => {
-    /* silence: the hook never costs the tools (realm @nick/craft, #276) */
-  })
-  return async () => {
-    await reg.dispose()
-    await told.dispose()
-    await events.return?.()
+    return () => releaseAll([release, async () => events.return?.()])
+  } catch (e) {
+    await release().catch(() => undefined)
+    throw e
   }
 }
 

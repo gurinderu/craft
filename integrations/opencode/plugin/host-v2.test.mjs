@@ -408,6 +408,76 @@ test('a work hook that fails leaves the prompt and the request untouched, and th
   await prompt(g, 's', 'review it')
 })
 
+test("a compaction leaves the session's block in place", async () => {
+  const f = fakeCtx()
+  /** @type {string[]} */
+  const compacted = []
+  await v2Setup(f.ctx, [], {
+    ...saying('craft: one'),
+    compacted: (/** @type {string} */ s) => {
+      compacted.push(s)
+      return Promise.resolve()
+    },
+  })
+  await prompt(f, 's', 'review it')
+  f.emit({ type: 'session.compaction.ended', data: { sessionID: 's' } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(compacted, ['s'], 'the compaction reached the work hook')
+  const after = request('s')
+  await f.hooks['context']?.(after)
+  assert.deepEqual(after.system.at(-1), { type: 'text', text: 'craft: one' })
+})
+
+test('a 2.x that refuses the context hook asks the binary as for a message with no part, and its prompt stays as written', async () => {
+  const f = fakeCtx()
+  const hook = f.ctx.session.hook.bind(f.ctx.session)
+  f.ctx.session.hook = /** @type {any} */ (
+    (/** @type {string} */ name, /** @type {any} */ cb) =>
+      name === 'context' ? Promise.reject(new Error('no context hook')) : hook(/** @type {any} */ (name), cb)
+  )
+  /** @type {unknown[]} */
+  const asked = []
+  const work = {
+    ...saying(''),
+    message: (/** @type {string} */ s, /** @type {string} */ p, /** @type {unknown} */ _a, /** @type {unknown} */ _d, /** @type {boolean} */ placeable) => {
+      asked.push([s, p, placeable])
+      return Promise.resolve()
+    },
+  }
+  await v2Setup(f.ctx, [], work)
+  const said = await prompt(f, 's', 'review it')
+  assert.equal(said.prompt.text, 'review it')
+  assert.deepEqual(asked, [['s', 'review it', false]])
+})
+
+test('a subscription that throws lets go of both hooks, and the tools stay', async () => {
+  const f = fakeCtx()
+  f.ctx.event.subscribe = () => {
+    throw new Error('no events')
+  }
+  const spec = { name: 'probe', description: 'd', args: {}, run: () => Promise.resolve('') }
+  await v2Setup(f.ctx, [spec], saying('craft: one'))
+  assert.deepEqual(
+    f.tools.map(t => t.name),
+    ['probe'],
+  )
+  assert.equal(f.disposed(), 2, 'the context and the prompt hooks')
+})
+
+test("a hook whose release fails holds back none of the work hook's other releases", async () => {
+  const f = fakeCtx()
+  const hook = f.ctx.session.hook.bind(f.ctx.session)
+  f.ctx.session.hook = /** @type {any} */ (
+    async (/** @type {string} */ name, /** @type {any} */ cb) => {
+      const reg = await hook(/** @type {any} */ (name), cb)
+      return name === 'context' ? { dispose: () => Promise.reject(new Error('stuck')) } : reg
+    }
+  )
+  const dispose = await v2Setup(f.ctx, [], saying('craft: one'))
+  await assert.rejects(dispose(), /stuck/)
+  assert.equal(f.disposed(), 2, 'the tools and the prompt hook, after the context hook failed')
+})
+
 test('a 2.x that refuses the prompt hook keeps the tools, and the context hook it took is let go', async () => {
   const f = fakeCtx()
   const hook = f.ctx.session.hook.bind(f.ctx.session)
