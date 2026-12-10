@@ -11,6 +11,7 @@ use super::HANGING_CODEX;
 use super::blocked::reading_stdin;
 use super::common;
 use super::fixture::{Bench, all_gone, signal, wait_until};
+use super::sigint::default_sigint;
 
 #[test]
 fn sigterm_interrupts_prior_decisions_held_open_on_stdin() {
@@ -25,8 +26,8 @@ fn sigint_interrupts_prior_decisions_held_open_on_stdin() {
 fn interrupted(sig: &str, number: i32) {
     let bench = Bench::new();
     common::write_executable(&bench.bin.join("codex"), HANGING_CODEX).unwrap();
-    let mut craft = bench
-        .command("codex", false)
+    // The read before any handler meets the signal at its action as craft inherits it.
+    let mut craft = default_sigint(&mut bench.command("codex", false))
         .args(["--prior-decisions", "-"])
         .stdin(Stdio::piped())
         .spawn()

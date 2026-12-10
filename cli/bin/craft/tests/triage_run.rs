@@ -43,6 +43,9 @@ mod pipes;
 #[cfg(unix)]
 #[path = "triage_run/rerun.rs"]
 mod rerun;
+#[cfg(target_os = "linux")]
+#[path = "../../../test-support/sigint.rs"]
+mod sigint;
 #[path = "../../../test-support/stream.rs"]
 mod stream;
 #[cfg(target_os = "linux")]

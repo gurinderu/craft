@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::fixture::{Bench, read};
+use super::sigint::default_sigint;
 
 #[test]
 fn sigterm_interrupts_ledger_stdin_before_start() {
@@ -28,8 +29,8 @@ fn sigint_interrupts_decisions_stdin_before_start() {
 #[expect(clippy::unwrap_used, reason = "fixture failures must fail the test")]
 fn interrupt_stdin(flag: &str, signal: &str, number: i32) {
     let b = Bench::new();
-    let mut child = b
-        .command("codex", "ok")
+    // The read before any handler meets the signal at its action as craft inherits it.
+    let mut child = default_sigint(&mut b.command("codex", "ok"))
         .arg("--repo")
         .arg(b.path("repo"))
         .arg("--report")

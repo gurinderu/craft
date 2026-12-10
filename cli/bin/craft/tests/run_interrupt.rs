@@ -16,6 +16,8 @@ mod blocked;
 mod common;
 #[path = "run_interrupt/fixture.rs"]
 mod fixture;
+#[path = "../../../test-support/sigint.rs"]
+mod sigint;
 #[path = "run_interrupt/stdin.rs"]
 mod stdin;
 
