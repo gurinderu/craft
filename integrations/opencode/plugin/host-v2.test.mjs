@@ -496,6 +496,27 @@ test("the plugin's own one-shot line goes into the session's next request only, 
   assert.equal(fs.existsSync(path.join(dir, 'ses_2')), false)
 })
 
+test("records that cannot be kept on disk are told to the model once, as the plugin's own one-shot line", async () => {
+  const root = home()
+  fs.mkdirSync(path.join(root, '.craft'), { mode: 0o700 })
+  fs.mkdirSync(path.join(root, 'elsewhere'), { mode: 0o700 })
+  fs.symlinkSync(path.join(root, 'elsewhere'), saidIn(root))
+  const f = fakeCtx()
+  await setup(f.ctx, [], saying('craft: one'), saidIn(root))
+  const said = await prompt(f, 'ses_1', 'review it')
+  assert.equal(said.prompt.text, 'review it')
+  const first = request('ses_1')
+  await f.hooks['context']?.(first)
+  assert.deepEqual(first.system[1], { type: 'text', text: 'craft: one' }, 'told from memory')
+  assert.equal(first.system.length, 3)
+  assert.ok(first.system[2]?.text.startsWith('craft: tell the user: '), first.system[2]?.text)
+  assert.ok(first.system[2]?.text.includes(saidIn(root)))
+  const next = request('ses_1')
+  await f.hooks['context']?.(next)
+  assert.deepEqual(next.system.slice(1), [{ type: 'text', text: 'craft: one' }], 'once')
+  assert.deepEqual(fs.readdirSync(path.join(root, 'elsewhere')), [], 'nothing written where the link points')
+})
+
 test("another session's requests carry nothing, and a deleted session's lines are gone", async () => {
   const f = fakeCtx()
   await setup(f.ctx, [], saying('craft: one'))

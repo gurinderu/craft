@@ -6,7 +6,8 @@ import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { MAX_BYTES, saidStore, trusted, trustedDir, trustedHome } from './work-said-disk.ts'
+import { MAX_BYTES, saidStore, trusted } from './work-said-disk.ts'
+import { healable, trustedDir, trustedHome } from './work-said-dir.ts'
 
 /** @type {string[]} */
 const made = []
@@ -39,7 +40,7 @@ test('a session never told reads as nothing, and a removed session has no file',
   const dir = path.join(tmp(), '.craft', 'said')
   const store = saidStore(dir)
   assert.deepEqual(store.read('ses_none'), [])
-  fs.mkdirSync(dir, { recursive: true })
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   assert.deepEqual(store.read('ses_none'), [], 'with the directory there too')
   store.write('ses_1', ['craft: a'])
   store.remove('ses_1')
@@ -53,7 +54,7 @@ test.each(['../evil', '..', 'a/b', '.hidden', 'ses.1', '', 'x'.repeat(129), 'ses
   const store = saidStore(dir)
   store.write(id, ['craft: a'])
   assert.deepEqual(files(root), [], 'nothing is written anywhere under the root')
-  fs.mkdirSync(dir, { recursive: true })
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const evil = path.join(dir, '..', 'evil')
   fs.writeFileSync(evil, 'craft: planted\n')
   assert.equal(store.read(id), null, 'nothing is read either')
@@ -63,8 +64,8 @@ test.each(['../evil', '..', 'a/b', '.hidden', 'ses.1', '', 'x'.repeat(129), 'ses
 
 test('a file over its size bound, one that is not a file, or one others may write cannot be read: null, not nothing', () => {
   const dir = path.join(tmp(), '.craft', 'said')
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'ses_big'), 'x'.repeat(MAX_BYTES + 1))
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.writeFileSync(path.join(dir, 'ses_big'), 'x'.repeat(MAX_BYTES + 1), { mode: 0o600 })
   fs.mkdirSync(path.join(dir, 'ses_dir'))
   fs.writeFileSync(path.join(dir, 'ses_open'), 'craft: planted\n', { mode: 0o666 })
   fs.chmodSync(path.join(dir, 'ses_open'), 0o620)
@@ -129,7 +130,7 @@ test("a new session's first write prunes the files a day old, its own and fresh 
 
 test('a write that cannot be put in place leaves no temporary file behind', () => {
   const dir = path.join(tmp(), '.craft', 'said')
-  fs.mkdirSync(path.join(dir, 'ses_1', 'inside'), { recursive: true })
+  fs.mkdirSync(path.join(dir, 'ses_1', 'inside'), { recursive: true, mode: 0o700 })
   saidStore(dir).write('ses_1', ['craft: a'])
   assert.deepEqual(files(dir), ['ses_1', 'ses_1/inside'])
 })
@@ -175,7 +176,7 @@ test('a record whose directory cannot be searched is unreadable, not missing', (
 test('touching a crafted id changes nothing outside the directory', () => {
   const root = tmp()
   const dir = path.join(root, '.craft', 'said')
-  fs.mkdirSync(dir, { recursive: true })
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const evil = path.join(dir, '..', 'evil')
   fs.writeFileSync(evil, '')
   const old = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000
@@ -273,16 +274,25 @@ test('only a real directory of this user, no one else may write, is trusted to h
   if (mine !== undefined) assert.equal(trustedDir({ ...dir, uid: mine + 1 }), false, 'by default, the owner is this user')
 })
 
-/** A store whose directory is `dir`, told `ses_1` before the directory was spoiled by `spoil`. @param {(dir: string, root: string) => void} spoil */
+/** A chmod the platform refuses, as it would for a directory not this user's. */
+const refused = () => {
+  throw new Error('EPERM')
+}
+
+/**
+ * A store whose directory is `dir`, told `ses_1` before the directory was spoiled by `spoil`; one that cannot heal
+ * what `spoil` did.
+ * @param {(dir: string, root: string) => void} spoil
+ */
 function spoiled(spoil) {
   const root = tmp()
   const dir = path.join(root, '.craft', 'said')
   saidStore(dir).write('ses_1', ['craft: a'])
   spoil(dir, root)
-  return { dir, root, store: saidStore(dir) }
+  return { dir, root, store: saidStore(dir, undefined, undefined, () => undefined, refused) }
 }
 
-test('a records directory that others may write is left alone: nothing is read, written, touched or removed', () => {
+test('a records directory that others may write and that cannot be made private is left alone: nothing is read, written, touched or removed', () => {
   const { dir, store } = spoiled(d => fs.chmodSync(d, 0o770))
   assert.equal(store.read('ses_1'), null)
   store.write('ses_1', ['craft: planted'])
@@ -332,13 +342,13 @@ test('a records directory that cannot be looked at is left alone, not taken for 
   }
 })
 
-test('a records directory whose parent others may write is left alone, for they could swap it between a check and its use', () => {
+test('a records directory whose parent others may write, and that cannot be made private, is left alone, for they could swap it between a check and its use', () => {
   const root = tmp()
   const parent = path.join(root, 'craft')
   const dir = path.join(parent, 'said')
   saidStore(dir).write('ses_1', ['craft: a'])
   fs.chmodSync(parent, 0o770)
-  const store = saidStore(dir)
+  const store = saidStore(dir, undefined, undefined, () => undefined, refused)
   assert.equal(store.read('ses_1'), null)
   store.write('ses_2', ['craft: b'])
   assert.equal(store.touch('ses_1'), false)
@@ -397,11 +407,110 @@ test('a records directory left alone is said once, naming it, and a trusted one 
   const said = []
   saidStore(dir, undefined, undefined, line => said.push(line)).write('ses_1', ['craft: a'])
   assert.equal(said.length, 0, 'a trusted directory is never said')
-  fs.chmodSync(path.join(root, '.craft'), 0o775)
-  const store = saidStore(dir, undefined, undefined, line => said.push(line))
+  fs.renameSync(dir, path.join(root, 'elsewhere'))
+  fs.symlinkSync(path.join(root, 'elsewhere'), dir)
+  /** @type {string[]} */
+  const sessions = []
+  const store = saidStore(dir, undefined, undefined, (line, session) => {
+    said.push(line)
+    sessions.push(session)
+  })
   store.read('ses_1')
   store.write('ses_2', ['craft: b'])
   store.touch('ses_1')
   assert.equal(said.length, 1)
-  assert.ok(said[0]?.startsWith(`craft: ${dir} is not kept on disk`), said[0])
+  assert.deepEqual(sessions, ['ses_1'], 'naming the session it was said in')
+  assert.ok(said[0]?.startsWith('craft: tell the user: '), said[0])
+  assert.ok(said[0]?.includes(dir), said[0])
+})
+
+test('a ~/.craft and a records directory an older craft made 0775 are made private, and the record persists across a restart', () => {
+  const root = tmp()
+  const craft = path.join(root, '.craft')
+  const dir = path.join(craft, 'said')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.chmodSync(craft, 0o775)
+  fs.chmodSync(dir, 0o775)
+  /** @type {string[]} */
+  const said = []
+  saidStore(dir, undefined, undefined, line => said.push(line)).write('ses_1', ['craft: a'])
+  assert.equal(fs.statSync(craft).mode & 0o777, 0o755)
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o755)
+  assert.deepEqual(saidStore(dir).read('ses_1'), ['craft: a'], 'a restarted plugin reads it')
+  assert.equal(said.length, 0, 'healed, nothing is said')
+  fs.chmodSync(dir, 0o777)
+  assert.deepEqual(saidStore(dir).read('ses_1'), ['craft: a'], 'a read heals it too')
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o755)
+})
+
+test('a records directory that is a link, or under a ~/.craft that is one, is not healed', () => {
+  const root = tmp()
+  const elsewhere = path.join(root, 'elsewhere')
+  fs.mkdirSync(elsewhere, { mode: 0o700 })
+  fs.chmodSync(elsewhere, 0o775)
+  fs.mkdirSync(path.join(root, '.craft'), { mode: 0o700 })
+  fs.symlinkSync(elsewhere, path.join(root, '.craft', 'said'))
+  assert.equal(saidStore(path.join(root, '.craft', 'said')).read('ses_1'), null)
+  assert.equal(fs.statSync(elsewhere).mode & 0o777, 0o775)
+  const other = tmp()
+  const real = path.join(other, 'real')
+  fs.mkdirSync(path.join(real, 'said'), { recursive: true, mode: 0o700 })
+  fs.chmodSync(real, 0o775)
+  fs.symlinkSync(real, path.join(other, '.craft'))
+  assert.equal(saidStore(path.join(other, '.craft', 'said')).read('ses_1'), null)
+  assert.equal(fs.statSync(real).mode & 0o777, 0o775)
+})
+
+test("only this user's real directory whose sole fault is its write bits for others is healed", () => {
+  const dir = { isDirectory: () => true, isSymbolicLink: () => false, mode: 0o40775, uid: 1000 }
+  assert.equal(healable(dir, 1000), true)
+  assert.equal(healable({ ...dir, mode: 0o40757 }, 1000), true, 'others may write')
+  assert.equal(healable({ ...dir, mode: 0o40755 }, 1000), false, 'nothing to heal')
+  assert.equal(healable({ ...dir, uid: 1001 }, 1000), false, "another user's")
+  assert.equal(healable({ ...dir, isSymbolicLink: () => true }, 1000), false, 'a link')
+  assert.equal(healable({ ...dir, isDirectory: () => false }, 1000), false, 'not a directory')
+  assert.equal(healable(dir, null), false, 'no uids, nothing to heal')
+  const mine = process.getuid?.()
+  if (mine !== undefined) assert.equal(healable({ ...dir, uid: mine + 1 }), false, 'by default, the owner is this user')
+})
+
+test('a chmod that fails leaves the records in memory, and says so once', () => {
+  const root = tmp()
+  const dir = path.join(root, '.craft', 'said')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.chmodSync(path.join(root, '.craft'), 0o775)
+  /** @type {string[]} */
+  const said = []
+  const store = saidStore(
+    dir,
+    undefined,
+    undefined,
+    line => said.push(line),
+    () => {
+      throw new Error('EPERM')
+    },
+  )
+  assert.equal(store.read('ses_1'), null)
+  store.write('ses_1', ['craft: a'])
+  store.read('ses_1')
+  assert.deepEqual(files(dir), [])
+  assert.equal(said.length, 1)
+  assert.equal(fs.statSync(path.join(root, '.craft')).mode & 0o777, 0o775)
+})
+
+test('a chmod that returns but changes nothing is judged again, and the records stay in memory', () => {
+  const root = tmp()
+  const dir = path.join(root, '.craft', 'said')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.chmodSync(dir, 0o775)
+  const store = saidStore(
+    dir,
+    undefined,
+    undefined,
+    () => undefined,
+    () => undefined,
+  )
+  assert.equal(store.read('ses_1'), null)
+  store.write('ses_1', ['craft: a'])
+  assert.deepEqual(files(dir), [])
 })

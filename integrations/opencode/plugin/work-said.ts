@@ -25,7 +25,7 @@ export interface WorkSaid {
   add(session: string, text: string): void
   /** The session's lines as one block, in the order first said; undefined when it has been told nothing. */
   block(session: string): string | undefined
-  /** Keeps `text` for the session's next request only. */
+  /** Keeps `text` for the session's next request only, beside any one-shot line already waiting. */
   once(session: string, text: string): void
   /** The session's one-shot text, once: taken, it is gone. */
   takeOnce(session: string): string | undefined
@@ -152,7 +152,10 @@ export function workSaid(store: SaidStore = NO_STORE, sessions = SESSIONS, lines
     },
     once(session, text) {
       const fresh = linesOf(text)
-      if (fresh.length > 0) newest(pending, session, fresh.join('\n'), sessions)
+      if (fresh.length === 0) return
+      // A second one-shot line before the next request joins the first, each line once.
+      const joined = new Set([...linesOf(pending.get(session) ?? ''), ...fresh])
+      newest(pending, session, [...joined].join('\n'), sessions)
     },
     takeOnce(session) {
       const text = pending.get(session)

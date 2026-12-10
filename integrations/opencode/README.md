@@ -268,7 +268,10 @@ the `context` hook adds it as one block at the end of the system text of each of
 requests — each line once, in the order first said, until the session is deleted — so nothing appears in
 the transcript or the history, and a compaction does not erase it. What a session was told is also kept in
 one small file per session under `~/.craft/said/`, so a restarted OpenCode keeps telling it; a file goes
-when its session is deleted, or once craft's hook log no longer holds the session's line. The plugin's own line about a failed download of the binary goes into the next request only. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
+when its session is deleted, or once craft's hook log no longer holds the session's line. A `~/.craft`
+an older craft left group-writable is made private; where the directory cannot be trusted (a link, another
+user's, or a home others may write), the session is told from memory only and the model is told once, so it
+can tell you. The plugin's own line about a failed download of the binary goes into the next request only. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
 `AGENTS.md` / `CLAUDE.md`. Each firing appends one line to `~/.craft/hooks.jsonl`. No permission
 interception, and one tool-call interception, on 2.x only: in the same repos and with the same switch, a shell
 call that replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) is refused

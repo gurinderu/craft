@@ -51,7 +51,14 @@ async function hookTold(ctx: V2Context, said: WorkSaid): Promise<V2Registration 
 
 /** The work hook's hooks on 2.x, what each session was told kept under `dir`; resolves to their disposer. */
 export async function hookWork(ctx: V2Context, work: WorkHook, dir: string): Promise<() => Promise<void>> {
-  const said = workSaid(saidStore(dir))
+  // A records directory that cannot be kept is said once: on stderr, and to the session it was met in as the plugin's
+  // own one-shot line, which the model reads and can tell the user.
+  const said: WorkSaid = workSaid(
+    saidStore(dir, undefined, undefined, (line, session) => {
+      console.error(line)
+      said.once(session, line)
+    }),
+  )
   const told = await hookTold(ctx, said)
   const placeable = told !== null
   const regs: V2Registration[] = told ? [told] : []

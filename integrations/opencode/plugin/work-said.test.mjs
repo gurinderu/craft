@@ -267,3 +267,11 @@ test("a file that fills the bounds when it is joined never pushes out memory's l
   bytes.files.set('s', ['craft: aaaaa', 'craft: b'])
   assert.equal(small.block('s'), 'craft: b\ncraft: mine', 'a file line too big for the room left is passed over, not memory')
 })
+
+test('a second one-shot line before the next read joins the first instead of replacing it', () => {
+  const said = workSaid()
+  said.once('s', 'craft: tell the user: x.')
+  said.once('s', 'craft: tell the user: y.')
+  said.once('s', 'craft: tell the user: x.')
+  assert.equal(said.takeOnce('s'), 'craft: tell the user: x.\ncraft: tell the user: y.')
+})

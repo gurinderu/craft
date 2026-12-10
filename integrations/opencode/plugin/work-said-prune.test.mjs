@@ -39,7 +39,7 @@ test('the bound reads the real files beside the record', () => {
   const home = tmp()
   const log = path.join(home, '.craft/hooks.jsonl')
   assert.equal(logBound(log, NOW), NOW)
-  fs.mkdirSync(path.dirname(log), { recursive: true })
+  fs.mkdirSync(path.dirname(log), { recursive: true, mode: 0o700 })
   fs.writeFileSync(log, '{}\n')
   const born = fs.statSync(log).birthtimeMs
   if (born > 0) assert.equal(logBound(log, NOW), born)
@@ -81,7 +81,7 @@ test('an idle session a day old whose said line is still in the log keeps its fi
 test('by default the store bounds its prune by the hook log beside the records directory', () => {
   const home = tmp()
   const dir = path.join(home, '.craft/said')
-  fs.mkdirSync(path.join(home, '.craft'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.craft'), { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(home, '.craft/hooks.jsonl'), '{}\n')
   if (!(fs.statSync(path.join(home, '.craft/hooks.jsonl')).birthtimeMs > 0)) return
   saidStore(dir).write('ses_told', ['craft: a'])
