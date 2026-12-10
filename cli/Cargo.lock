@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "craft"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "craft-agent"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "nix 0.31.3",
  "serde",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "craft-audit"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "craft-review",
  "craft-step",
@@ -387,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "craft-engine-map"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "regex",
  "serde",
@@ -398,7 +398,7 @@ dependencies = [
 
 [[package]]
 name = "craft-review"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "craft-step",
  "craft-store",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "craft-step"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "craft-store",
  "jsonschema",
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "craft-store"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "getrandom 0.3.4",
  "nix 0.31.3",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "craft-triage"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "craft-review",
  "craft-step",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "craft-tui"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "crossterm",
  "ratatui",
@@ -2752,7 +2752,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "craft-store",
  "icu_collator",
@@ -2763,6 +2763,7 @@ dependencies = [
  "tempfile",
  "tree-sitter",
  "tree-sitter-javascript",
+ "tree-sitter-rust",
  "tree-sitter-typescript",
 ]
 

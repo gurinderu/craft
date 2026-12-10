@@ -6,7 +6,8 @@ use std::path::Path;
 
 use crate::cli::USAGE;
 use crate::{
-    delivery_parity, evals, js_boundary, js_scope, mutation_floor, skills, workflow_size, workflows,
+    delivery_parity, evals, js_boundary, js_scope, mutation_floor, skill_examples, skills,
+    workflow_size, workflows,
 };
 
 /// One check: the root, the arguments after its name, where its lines go; its exit code.
@@ -19,6 +20,7 @@ pub const CHECKS: &[(&str, Run)] = &[
     (evals::NAME, evals::run),
     (mutation_floor::NAME, mutation_floor::run),
     (skills::NAME, skills::run),
+    (skill_examples::NAME, skill_examples::run),
     (delivery_parity::NAME, delivery_parity::run),
     (workflows::NAME, workflows::run),
 ];

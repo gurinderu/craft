@@ -6,7 +6,7 @@ not at the end of the block. Many "conflicts" disappear once you see that.
 
 ## E0382 — use of moved value
 
-```rust
+```rust,compile_fail,E0382
 // Bad — `s` is moved into `print`, then used again
 fn print(s: String) { println!("{s}"); }
 let s = String::from("hi");
@@ -37,7 +37,7 @@ println!("{s2}");
 
 ## E0502 — `&` and `&mut` at the same time
 
-```rust
+```rust,compile_fail,E0502
 let mut v = vec![1, 2, 3];
 let first = &v[0];      // shared borrow
 v.push(4);              // ✗ E0502: needs &mut while `first` is alive
@@ -83,7 +83,7 @@ left[0] += right[0];
 
 ## E0505 — move while borrowed
 
-```rust
+```rust,compile_fail,E0505
 let s = String::from("hi");
 let r = &s;
 drop(s);          // ✗ E0505: move out of s while borrowed by r
@@ -97,7 +97,7 @@ done.
 
 You have `&T` (or `&mut T`) and try to move a non-`Copy` field out:
 
-```rust
+```rust,compile_fail,E0507
 fn take(opt: &mut Option<String>) -> String {
     opt.unwrap()             // ✗ E0507: moves String out of &mut
 }

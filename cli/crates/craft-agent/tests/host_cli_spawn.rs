@@ -174,11 +174,13 @@ async fn pi_printing_no_object_is_no_answer_and_a_failure_keeps_its_words() {
 }
 
 fn opencode(command: PathBuf) -> OpenCode {
+    // The session the stand-in makes is left alone: its `session delete` is another script's own,
+    // and a test that watches the deletion builds its own.
     OpenCode {
         command,
         timeout: Duration::from_secs(10),
         env: Vec::new(),
-        archived: true,
+        delete_session: false,
     }
 }
 
@@ -205,11 +207,75 @@ printf '%s\n' '{"type":"step_finish","part":{"cost":0.25,"tokens":{"input":1,"ou
     assert_eq!(read("stdin.txt"), "the prompt");
     assert_eq!(
         read("argv.txt").trim(),
-        "run --format json --agent review-task --archived"
+        "run --format json --agent review-task"
     );
     assert_eq!(
         Path::new(read("cwd.txt").trim()).canonicalize().unwrap(),
         dir.path().canonicalize().unwrap()
+    );
+}
+
+/// A stand-in opencode whose `run` names a session and whose `session delete` records what it was
+/// asked to delete, so a test can see the deletion.
+const OPENCODE_DELETES: &str = r#"if [ "$1" = "session" ] && [ "$2" = "delete" ]; then
+  echo "$3" >> deleted.txt; exit 0
+fi
+# `run` takes flags before its message, so read those, never $1, for what this process was asked.
+run=no
+for arg in "$@"; do [ "$arg" = "run" ] && run=yes; done
+[ "$run" = yes ] || exit 0
+cat > /dev/null
+printf '%s\n' '{"type":"step_start","sessionID":"ses_made_by_the_run","part":{}}'
+printf '%s\n' '{"type":"text","sessionID":"ses_made_by_the_run","part":{"id":"a","text":"```craft-answer\n{\"a\": \"z\"}\n```"}}'"#;
+
+#[tokio::test]
+async fn opencode_deletes_the_session_its_run_made_once_it_read_the_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = OpenCode {
+        command: script(dir.path(), "opencode", OPENCODE_DELETES).unwrap(),
+        timeout: Duration::from_secs(10),
+        env: Vec::new(),
+        delete_session: true,
+    };
+    backend.run(&request(dir.path())).await.unwrap();
+    let deleted = std::fs::read_to_string(dir.path().join("deleted.txt")).unwrap();
+    assert_eq!(deleted.trim(), "ses_made_by_the_run");
+}
+
+#[tokio::test]
+async fn opencode_deletes_the_session_of_a_run_that_gave_no_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    // A clean exit with an error event and no answer: `AgentError::Quit`, whose spend is kept.
+    let failing = r#"if [ "$1" = "session" ] && [ "$2" = "delete" ]; then
+  echo "$3" >> deleted.txt; exit 0
+fi
+cat > /dev/null
+printf '%s\n' '{"type":"error","sessionID":"ses_of_the_failing_run","error":{"type":"provider.no-route","message":"no route"}}'"#;
+    let backend = OpenCode {
+        command: script(dir.path(), "opencode", failing).unwrap(),
+        timeout: Duration::from_secs(10),
+        env: Vec::new(),
+        delete_session: true,
+    };
+    let err = backend.run(&request(dir.path())).await.unwrap_err();
+    assert!(matches!(err, AgentError::Quit { .. }), "{err:?}");
+    let deleted = std::fs::read_to_string(dir.path().join("deleted.txt")).unwrap();
+    assert_eq!(deleted.trim(), "ses_of_the_failing_run");
+}
+
+#[tokio::test]
+async fn opencode_keeps_the_session_when_asked_not_to_delete_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = OpenCode {
+        command: script(dir.path(), "opencode", OPENCODE_DELETES).unwrap(),
+        timeout: Duration::from_secs(10),
+        env: Vec::new(),
+        delete_session: false,
+    };
+    backend.run(&request(dir.path())).await.unwrap();
+    assert!(
+        !dir.path().join("deleted.txt").exists(),
+        "no session delete was asked"
     );
 }
 

@@ -234,6 +234,7 @@ What craft says into a session on its own, and when. The Claude Code hooks file 
 ## Documentation
 
 - `docs/LESSONS.md` — operational lessons not derivable from the code: stable-numbered evidence entries folded into principles. Add one when something was learned at a cost.
+- `docs/cli.md` — the `craft` binary's commands for a human, linked from `README.md`: running it by hand, concurrency and provider limits, the repository profile, triage and audit runs, live runs (`craft tui`, `craft runs tree`) and task cost (`craft runs tasks`).
 - `docs/observability.md` — run-record store (`~/.craft/runs/`) emitted by the `review` / `audit` / `triage-findings` workflows (the review's through the craft binary); the records an earlier `rust-audit` filed are still read.
 
 ## Cross-cutting skills (language-agnostic)
@@ -583,7 +584,9 @@ workspace member the release never builds: it builds `-p craft`); `cargo xtask g
 when a check `package.json`, `integrations/shared/check-*.mjs`, CI's `test` job, AGENTS.md "Commands" or the justfile
 names is neither a step nor excluded with its reason. Each step is `npm run --silent <package.json script>` or
 `cd cli && cargo xtask <check>`, nothing else. The repository's own checks of the JavaScript boundary and scope, workflow size,
-eval corpus, mutation floor, skills, delivery parity and workflow scripts are xtask's (`cli/xtask/src/checks.rs`); the
+eval corpus, mutation floor, skills, the skills' rust examples, delivery parity and workflow scripts are xtask's
+(`cli/xtask/src/checks.rs`; the examples compile in a crate of fixed, locked dependencies, `cli/xtask/skill-examples/`,
+beside its reviewed baseline of SUSPECT failures); the
 checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jscpd (`check-dup`), tsc and ESLint
 (`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`; gate-steps
 refuses any other (`cli/xtask/src/wrappers.rs`). xtask also carries the project's own release and maintenance tools,
@@ -672,6 +675,6 @@ The pi package installs at the release tag:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.63.0
+pi install git:github.com/gurinderu/craft@v0.64.0
 ```
 <!-- x-release-please-end -->

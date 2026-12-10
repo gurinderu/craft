@@ -70,7 +70,7 @@ use dlopen2::wrapper::{Container, WrapperApi};
 #[derive(WrapperApi)]
 struct PluginApi {
     plugin_metadata: unsafe extern "C" fn() -> PluginMetadata,
-    plugin_call: unsafe extern "C" fn(*const u8, usize, *mut Buffer) -> i32,
+    plugin_call: unsafe extern "C" fn(input: *const u8, len: usize, out: *mut Buffer) -> i32,
 }
 
 let api: Container<PluginApi> = unsafe { Container::load("./plugin.so")? };

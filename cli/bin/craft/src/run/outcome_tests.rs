@@ -11,7 +11,6 @@ pub(super) fn host(kind: HostKind) -> Host {
         thinking: thinking_table("", "--thinking").unwrap(),
         command: PathBuf::from("x"),
         agents: None,
-        archived: true,
         delegate: None,
     }
 }
