@@ -123,7 +123,7 @@ fn flake_check(stderr: &str, code: u8) -> (Gate, String) {
     tool(tools.path(), "deadnix", "exit 0");
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(tools.path(), Duration::from_secs(30)),
         run_dir.path(),

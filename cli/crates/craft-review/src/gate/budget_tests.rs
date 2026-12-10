@@ -29,7 +29,7 @@ fn semgrep_answers_while_a_clippy_run_takes_the_whole_budget() {
     );
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", vec!["src/lib.rs".into()])],
         &setup(tools.path(), Duration::from_secs(2)),
         run_dir.path(),
@@ -61,7 +61,7 @@ fn a_tool_the_budget_never_let_start_is_named_so_with_what_spent_it_and_stays_un
     tool(tools.path(), "nix", "while :; do :; done");
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(tools.path(), Duration::from_secs(1)),
         run_dir.path(),

@@ -1,0 +1,1 @@
+ SEAM FILES, changed both by the branch and by the merged `{{parent}}`: {{files}}. In them judge only the branch's own hunks, as `git diff {{synthetic}} -- <file>` shows them; the merged side's change, which the command beside each file shows, is context: read it to judge the branch's hunks against it, never judge or report it.

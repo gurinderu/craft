@@ -83,8 +83,8 @@ fn parse(z: &str) -> BTreeMap<String, u64> {
     out
 }
 
-/// Each changed file's added and removed lines, by its new path, in the repository at `top` against
-/// `base`'s merge base: a renamed file counts its edit, not its whole text, and a path is git's own,
+/// Each changed file's added and removed lines, by its new path, in the repository at `top` since
+/// `since`: a renamed file counts its edit, not its whole text, and a path is git's own,
 /// unquoted. The one reader of the change's lines, for its size and its slicing (realm
 /// @nick/craft, nodes #655, #633).
 ///
@@ -92,20 +92,18 @@ fn parse(z: &str) -> BTreeMap<String, u64> {
 /// When git cannot print the numstat.
 pub(crate) fn lines_by_file(
     top: &Path,
-    base: &str,
+    since: crate::git::Since<'_>,
 ) -> Result<BTreeMap<String, u64>, crate::git::GitError> {
-    crate::git::git(
-        top,
-        &["diff", "--numstat", "-z", "-M", "--merge-base", base],
-    )
-    .map(|z| parse(&z))
+    let mut args = vec!["diff", "--numstat", "-z", "-M"];
+    args.extend(since.revs());
+    crate::git::git(top, &args).map(|z| parse(&z))
 }
 
 /// Marks each of `tracks` with the lines its files changed, as the checkout `cwd` shows the change
 /// against its merge base. A change git cannot count leaves every track's count unknown — its plan
 /// then takes the scout's size — and the note it returns says so for the report.
 pub(crate) fn mark(cwd: &Path, diff: &Diff, tracks: &mut [Track]) -> Option<String> {
-    let counted = crate::git::toplevel(cwd).and_then(|top| lines_by_file(&top, &diff.merge_base));
+    let counted = crate::git::toplevel(cwd).and_then(|top| lines_by_file(&top, diff.since()));
     let lines = match counted {
         Ok(lines) => lines,
         Err(e) => {

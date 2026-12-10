@@ -60,9 +60,8 @@ fn declared_at(top: &Path, rev: &str, asked: &Cell<(usize, Option<Instant>)>, na
 /// delta. The change is read from the checkout `cwd` is in; one that cannot be read marks none,
 /// and the note it returns says so for the report.
 pub(crate) fn mark(cwd: &Path, diff: &Diff, tracks: &mut [Track]) -> (Seed, Option<String>) {
-    let read = crate::git::toplevel(cwd).and_then(|top| {
-        crate::git::zero_context_diff(cwd, &diff.merge_base).map(|text| (top, text))
-    });
+    let read = crate::git::toplevel(cwd)
+        .and_then(|top| crate::git::zero_context_diff(cwd, diff.since()).map(|text| (top, text)));
     let (top, text) = match read {
         Ok(got) => got,
         Err(e) => {
@@ -75,12 +74,13 @@ pub(crate) fn mark(cwd: &Path, diff: &Diff, tracks: &mut [Track]) -> (Seed, Opti
     };
     let (added, lines) = (signal::added_files(&text), Lines::parse(&text));
     let dirs: BTreeSet<&str> = added.iter().map(|f| signal::dir_of(f)).collect();
-    let fresh = new_dirs(&top, &diff.merge_base, &dirs);
+    let base = diff.since().rev();
+    let fresh = new_dirs(&top, base, &dirs);
     let asked = Cell::new((0, None));
     let ask = signal::Lookups {
         added_lines: &|f| lines.added_text(&top, f),
         new_dir: &|d| fresh.contains(d),
-        declared: &|t| declared_at(&top, &diff.merge_base, &asked, t),
+        declared: &|t| declared_at(&top, base, &asked, t),
     };
     let mut seed = Seed::default();
     for t in tracks.iter_mut() {
@@ -101,7 +101,7 @@ pub(crate) fn mark(cwd: &Path, diff: &Diff, tracks: &mut [Track]) -> (Seed, Opti
         .iter()
         .any(|f| f == "Cargo.toml" || f.ends_with("/Cargo.toml"));
     if rust && manifests {
-        match delta::read(&top, &diff.merge_base) {
+        match delta::read(&top, base) {
             Ok(crates) => seed.crates = crates,
             Err(e) => seed.note = format!("the crate graph could not be read ({e})"),
         }

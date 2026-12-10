@@ -1,0 +1,271 @@
+//! A delta's base when the branch merged in commits the reviewed one lacked (realm @nick/craft,
+//! node #923): `git diff --merge-base <reviewed>` would take in every commit that merge brought,
+//! so the delta is read from a synthetic commit instead — the reviewed version with the last
+//! merged parent merged in by `git merge-tree --write-tree`, a conflict kept with its markers so
+//! the branch's resolution is part of the delta. A file both the delta and that parent's own
+//! change touch is a seam: the lenses are given the parent's change of it as context only.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::{Diff, GitError, Since};
+
+/// The namespace of the refs that keep synthetic bases reachable.
+const KEEP: &str = "refs/craft/delta/";
+
+/// How long a keep ref stands before a later write lets it go.
+const KEEP_FOR_SECS: u64 = 7 * 24 * 60 * 60;
+
+/// How a delta was read across a merge in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Across {
+    /// The last merge that brought commits the reviewed one lacked.
+    pub merge: String,
+    /// Its parent that brought them, merged into the synthetic base.
+    pub parent: String,
+    /// The synthetic commit the delta starts at; empty when none could be made (`fallback`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub synthetic: String,
+    /// The ref that keeps it reachable ([`keep`]); empty when none could be written.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub keep: String,
+    /// The paths whose merge conflicted, kept with their markers at the synthetic base.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicted: Vec<String>,
+    /// The delta's files the parent's own change touches too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seams: Vec<String>,
+    /// Why no synthetic commit was made: the delta then holds the commits the merge brought.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fallback: String,
+}
+
+impl Across {
+    /// The command that shows the merged parent's own change of `file`, from where it and the
+    /// reviewed commit `base` meet.
+    #[must_use]
+    pub fn main_change(&self, base: &str, file: &str) -> String {
+        format!(
+            "git diff {base}...{} -- '{}'",
+            self.parent,
+            file.replace('\'', r"'\''")
+        )
+    }
+}
+
+/// What `git merge-tree --write-tree` of two commits gave: the tree and its conflicted paths, or
+/// why it gave nothing.
+pub(crate) type MergeTree<'a> =
+    &'a dyn Fn(&Path, &str, &str) -> Result<(String, Vec<String>), String>;
+
+/// `diff`, a delta's change, read from a synthetic base when the commits from its merge-base to
+/// `HEAD` hold a merge bringing commits the merge-base lacks; `diff` as it is otherwise. `scope`
+/// confines the files as the run's.
+///
+/// # Errors
+/// When git cannot list the merges or reread the change.
+pub fn read(cwd: &Path, diff: Diff, scope: Option<&str>) -> Result<Diff, GitError> {
+    read_with(cwd, diff, scope, &merge_tree)
+}
+
+/// [`read`], `merge_tree` making the merge's tree.
+pub(crate) fn read_with(
+    cwd: &Path,
+    mut diff: Diff,
+    scope: Option<&str>,
+    merge_tree: MergeTree<'_>,
+) -> Result<Diff, GitError> {
+    let base = diff.merge_base.clone();
+    let Some((merge, parent)) = last_brought(cwd, &base, &diff.head)? else {
+        return Ok(diff);
+    };
+    let mut across = Across {
+        merge,
+        parent,
+        ..Across::default()
+    };
+    let made = merge_tree(cwd, &base, &across.parent).and_then(|(tree, conflicted)| {
+        Ok((commit_tree(cwd, &tree, &base, &across.parent)?, conflicted))
+    });
+    match made {
+        Ok((synthetic, conflicted)) => {
+            (diff.files, diff.stat) = super::changed(cwd, Since::Commit(&synthetic), scope)?;
+            let log = super::git(cwd, &["log", "--format=%B", &format!("{synthetic}..HEAD")])?;
+            diff.log = log.trim().to_owned();
+            across.seams = seams(cwd, &base, &across.parent, &diff.files)?;
+            across.keep = keep(cwd, &synthetic).unwrap_or_default();
+            across.conflicted = conflicted;
+            across.synthetic = synthetic;
+        }
+        Err(why) => across.fallback = why,
+    }
+    diff.across = Some(across);
+    Ok(diff)
+}
+
+/// The last merge from `base` to `head` with a parent beyond the first that brings commits `base`
+/// lacks, and that parent: one `base` is no ancestor of — the trunk merged in after the review —,
+/// or one on origin's default branch, which may hold the reviewed commit itself once it merged
+/// there. A parent forked from the branch after `base` and on no trunk is the branch's own work,
+/// and stays in the delta. Only the last is taken: the trunk moves forward, so its last merge
+/// holds every earlier one; an earlier parent it does not hold stays in the delta, read in full.
+fn last_brought(cwd: &Path, base: &str, head: &str) -> Result<Option<(String, String)>, GitError> {
+    let range = format!("{base}..{head}");
+    let args = ["rev-list", "--merges", "--topo-order", "--parents", &range];
+    let listed = super::git(cwd, &args)?;
+    let trunk = super::trunk(cwd);
+    for line in listed.lines() {
+        let mut ids = line.split_whitespace();
+        let (Some(merge), Some(_first)) = (ids.next(), ids.next()) else {
+            continue;
+        };
+        for parent in ids {
+            let lacked = !super::holds(cwd, base, parent);
+            let after = super::holds(cwd, parent, base);
+            let on_trunk = trunk
+                .as_deref()
+                .is_some_and(|t| super::holds(cwd, t, parent));
+            if lacked && (!after || on_trunk) {
+                return Ok(Some((merge.to_owned(), parent.to_owned())));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Of `files`, those the parent's own change touches: from where it and `base` meet to it.
+fn seams(cwd: &Path, base: &str, parent: &str, files: &[String]) -> Result<Vec<String>, GitError> {
+    let range = format!("{base}...{parent}");
+    let theirs = super::git(cwd, &["diff", "--name-only", "-z", "-M", &range])?;
+    let theirs: Vec<&str> = theirs.split('\0').filter(|f| !f.is_empty()).collect();
+    Ok(files
+        .iter()
+        .filter(|f| theirs.contains(&f.as_str()))
+        .cloned()
+        .collect())
+}
+
+/// Keeps `synthetic` reachable under `refs/craft/delta/<sha>`, its reflog dating the write, and
+/// lets go of every other such ref written over a week ago; the ref, `None` when git refused it.
+pub fn keep(cwd: &Path, synthetic: &str) -> Option<String> {
+    let name = format!("{KEEP}{synthetic}");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    for (old, at) in kept(cwd) {
+        if old != name && at.is_none_or(|t| now.saturating_sub(t) > KEEP_FOR_SECS) {
+            let _gone = super::git(cwd, &["update-ref", "-d", &old]);
+        }
+    }
+    let args = [
+        "update-ref",
+        "--create-reflog",
+        "-m",
+        "craft: delta base",
+        &name,
+        synthetic,
+    ];
+    super::git(cwd, &args).ok().map(|_| name)
+}
+
+/// Each keep ref and when it was last written, `None` when its reflog does not say.
+fn kept(cwd: &Path) -> Vec<(String, Option<u64>)> {
+    let listed =
+        super::git(cwd, &["for-each-ref", "--format=%(refname)", KEEP]).unwrap_or_default();
+    listed
+        .lines()
+        .map(|r| {
+            let args = ["reflog", "show", "-1", "--date=unix", "--format=%gd", r];
+            let at = super::git(cwd, &args).ok().and_then(|s| {
+                let t = s.trim().rsplit_once("@{")?.1.strip_suffix('}')?.to_owned();
+                t.parse().ok()
+            });
+            (r.to_owned(), at)
+        })
+        .collect()
+}
+
+/// `git merge-tree --write-tree` of `ours` and `theirs`: the tree, conflicts kept with their
+/// markers, and the paths that conflicted; why not when this git cannot run it (2.38 or later can).
+pub(crate) fn merge_tree(
+    cwd: &Path,
+    ours: &str,
+    theirs: &str,
+) -> Result<(String, Vec<String>), String> {
+    let args = [
+        "merge-tree",
+        "--write-tree",
+        "-z",
+        "--name-only",
+        "--no-messages",
+        ours,
+        theirs,
+    ];
+    let out = super::local(cwd, &args)
+        .output()
+        .map_err(|e| format!("git could not be run: {e}"))?;
+    let failed = || {
+        let said = String::from_utf8_lossy(&out.stderr);
+        let said = said.lines().next().unwrap_or("").trim().to_owned();
+        let code = out
+            .status
+            .code()
+            .map_or_else(|| "none".into(), |c| c.to_string());
+        format!(
+            "`git merge-tree --write-tree` failed (it needs git 2.38 or later; exit {code}): {said}"
+        )
+    };
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return Err(failed());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut parts = text.split('\0');
+    let tree = parts.next().unwrap_or("").trim();
+    if tree.len() < 40 || !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(failed());
+    }
+    let conflicted = parts.filter(|p| !p.is_empty()).map(str::to_owned).collect();
+    Ok((tree.to_owned(), conflicted))
+}
+
+/// The commit of `tree` whose parents are `ours` and `theirs`: its author, committer and dates
+/// fixed, so the same merge makes the same commit, and never signed — it is no one's commit, only
+/// an object the diff starts at.
+fn commit_tree(cwd: &Path, tree: &str, ours: &str, theirs: &str) -> Result<String, String> {
+    let message = format!("craft: synthetic delta base, {ours} with {theirs} merged in");
+    let args = [
+        "-c",
+        "commit.gpgSign=false",
+        "commit-tree",
+        tree,
+        "-p",
+        ours,
+        "-p",
+        theirs,
+        "-m",
+        &message,
+    ];
+    let mut cmd = super::local(cwd, &args);
+    for who in ["AUTHOR", "COMMITTER"] {
+        cmd.env(format!("GIT_{who}_NAME"), "craft")
+            .env(format!("GIT_{who}_EMAIL"), "craft@localhost")
+            .env(format!("GIT_{who}_DATE"), "@0 +0000");
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("git could not be run: {e}"))?;
+    let made = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if out.status.success() && !made.is_empty() {
+        return Ok(made);
+    }
+    let said = String::from_utf8_lossy(&out.stderr);
+    Err(format!(
+        "`git commit-tree` of the merged tree failed: {}",
+        said.trim()
+    ))
+}
+
+#[cfg(test)]
+mod tests;

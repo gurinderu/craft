@@ -122,7 +122,7 @@ fn bounded(text: String, max: usize) -> Result<String, String> {
 /// function-context diff of the checkout `cwd` is in. A change that cannot be read leaves every
 /// track's signals unknown, and the note it returns says so for the report.
 pub(crate) fn mark(cwd: &Path, diff: &Diff, tracks: &mut [Track]) -> Option<String> {
-    let text = crate::git::function_context_diff(cwd, &diff.merge_base)
+    let text = crate::git::function_context_diff(cwd, diff.since())
         .map_err(|e| e.to_string())
         .and_then(|t| bounded(t, DIFF_MAX));
     let text = match text {

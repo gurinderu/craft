@@ -59,8 +59,7 @@ fn candidates(run: &RunState) -> Vec<Value> {
 /// The lines the branch's whole diff changed, from its base to the working tree; `Err` with
 /// git's reason when they could not be read.
 fn changed_lines(run: &RunState) -> Result<Lines, String> {
-    let base = crate::finished::base(run);
-    crate::git::zero_context_diff(Path::new(&run.context.repo), base)
+    crate::git::zero_context_diff(Path::new(&run.context.repo), crate::finished::since(run))
         .map(|d| Lines::parse(&d))
         .map_err(|e| e.to_string())
 }

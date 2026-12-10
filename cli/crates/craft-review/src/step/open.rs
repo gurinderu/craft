@@ -73,6 +73,23 @@ pub(super) fn refuse_delta_over_branch(
     }
 }
 
+/// The run's change, read from a synthetic base when it is a delta — a `--delta` round's first
+/// read, or a re-review's fix commits — and a merge in it brought commits its base lacked
+/// ([`git::across`]); a re-scan and a first review read the branch whole, as before.
+pub(super) fn across(
+    cwd: &Path,
+    (delta, re_review): (bool, ReScope),
+    diff: git::Diff,
+    scope: Option<&str>,
+) -> Result<git::Diff, git::GitError> {
+    let is_delta = re_review == ReScope::Fixes || (delta && re_review == ReScope::First);
+    if is_delta {
+        git::across::read(cwd, diff, scope)
+    } else {
+        Ok(diff)
+    }
+}
+
 /// Makes `dir` the new run's: refused when it holds a run, or a task or answer file or degraded
 /// notes a host kept that would be read as this run's.
 pub(super) fn open_dir(dir: &Path) -> Result<(), StepError> {

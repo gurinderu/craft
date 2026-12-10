@@ -340,13 +340,13 @@ fn gated(tracks: &[crate::state::Track]) -> Vec<&crate::state::Track> {
         .collect()
 }
 
-/// The gate of each track of `tracks` whose profile has one, over the change in `cwd` against
-/// `base`; the tools' output kept under `dir`. Returns it and its seed findings, each pooled as a
+/// The gate of each track of `tracks` whose profile has one, over the change in `cwd` since
+/// `since`; the tools' output kept under `dir`. Returns it and its seed findings, each pooled as a
 /// round-0 finding of its profile.
 #[must_use]
 pub fn run(
     cwd: &Path,
-    base: &str,
+    since: crate::git::Since<'_>,
     tracks: &[crate::state::Track],
     setup: &GateSetup,
     dir: &Path,
@@ -355,7 +355,7 @@ pub fn run(
     if gated.is_empty() {
         return (Gate::default(), Vec::new());
     }
-    let (lines, unread_lines) = match crate::git::zero_context_diff(cwd, base) {
+    let (lines, unread_lines) = match crate::git::zero_context_diff(cwd, since) {
         Ok(d) => (lines::Lines::parse(&d), String::new()),
         Err(e) => (lines::Lines::default(), e.to_string()),
     };

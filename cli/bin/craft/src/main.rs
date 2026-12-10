@@ -2,6 +2,7 @@
 
 mod audit;
 mod comment;
+mod delta_base;
 mod engine_args;
 mod engine_map;
 mod filing_worker;
@@ -137,6 +138,11 @@ enum ReviewCommand {
     /// Run only the mechanical gate over the change and print how it came out: no run, no lens,
     /// no record (a launcher's one gate for a workspace whose parts it reviews with `--no-gate`).
     Gate(steps::GateArgs),
+    /// Print where a delta from the commit `--base` starts, as the lenses read it: the synthetic
+    /// base when the branch merged its trunk since (kept under `refs/craft/delta/`, a ref a later
+    /// call lets go once a week old), else that commit; and the seam files, with the command that
+    /// shows the merged side's change of each. One JSON object.
+    DeltaBase(delta_base::DeltaBaseArgs),
     /// Run one probe agent end to end through a backend, with the progress view.
     Probe(ReviewArgs),
     /// Run the whole review in one command: the binary drives its steps itself, each task run as
@@ -227,6 +233,7 @@ async fn dispatch() -> anyhow::Result<ExitCode> {
             )
         }
         Command::Review(ReviewCommand::Post(args)) => post::post(&args),
+        Command::Review(ReviewCommand::DeltaBase(args)) => delta_base::delta_base(&args),
         Command::Review(ReviewCommand::Gate(mut args)) => {
             let given = args.engine_args.is_some();
             engine_args::judged(

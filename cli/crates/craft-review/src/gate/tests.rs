@@ -86,7 +86,7 @@ printf '%s\n' '{"file":"a.nix","results":[{"column":9,"line":1,"message":"Unused
     );
     let (gate, seeds) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(tools.path(), Duration::from_secs(30)),
         run_dir.path(),
@@ -139,7 +139,7 @@ fn a_red_flake_fails_the_gate_but_one_this_machine_stopped_is_unknown() {
     );
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(tools.path(), budget),
         run_dir.path(),
@@ -162,7 +162,7 @@ fn a_red_flake_fails_the_gate_but_one_this_machine_stopped_is_unknown() {
     );
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(tools.path(), budget),
         run_dir.path(),
@@ -182,7 +182,7 @@ fn a_red_flake_fails_the_gate_but_one_this_machine_stopped_is_unknown() {
     );
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(tools.path(), budget),
         run_dir.path(),
@@ -200,7 +200,7 @@ fn a_red_flake_fails_the_gate_but_one_this_machine_stopped_is_unknown() {
         );
         let (gate, _) = run(
             repo.path(),
-            "HEAD~1",
+            crate::git::Since::MergeBase("HEAD~1"),
             &nix_track(),
             &setup(tools.path(), budget),
             run_dir.path(),
@@ -220,7 +220,7 @@ fn a_tool_past_the_budget_is_cut_and_its_signal_unknown() {
     let started = std::time::Instant::now();
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(tools.path(), Duration::from_millis(500)),
         run_dir.path(),
@@ -279,7 +279,7 @@ fn a_diagnostic_is_placed_from_the_package_it_was_reported_in() {
     let run_dir = tempfile::tempdir().unwrap();
     let (gate, seeds) = run(
         d,
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", files)],
         &setup(tools.path(), Duration::from_secs(30)),
         run_dir.path(),
@@ -319,7 +319,7 @@ fn clippy_with(repo: &Path, script: &str, budget: Duration) -> super::Gate {
     let files = vec!["src/lib.rs".to_owned()];
     let (gate, _) = run(
         repo,
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", files)],
         &setup(tools.path(), budget),
         run_dir.path(),

@@ -20,7 +20,13 @@ fn a_reviews_change_cargo_lists_no_members_of_lints_at_most_six_packages_and_nam
     // The change: the crates the second commit added, the workspace's root unchanged.
     let tracks = [Track::new("rust", files().split_off(1))];
     let at = setup(tools.path(), Duration::from_secs(30));
-    let (gate, _) = run(repo.path(), "HEAD~1", &tracks, &at, run_dir.path());
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &tracks,
+        &at,
+        run_dir.path(),
+    );
     let calls = std::fs::read_to_string(log).unwrap();
     let gated: Vec<&str> = calls
         .lines()
@@ -83,7 +89,7 @@ fn a_reviews_change_past_six_runs_counts_the_packages_of_a_run_over_several() {
     let at = setup(tools.path(), Duration::from_secs(30));
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", changed)],
         &at,
         run_dir.path(),
@@ -136,7 +142,7 @@ fn a_reviews_change_of_exactly_six_packages_lints_them_all_and_names_none_left_o
     let at = setup(tools.path(), Duration::from_secs(30));
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", six)],
         &at,
         run_dir.path(),
@@ -177,7 +183,13 @@ fn a_dev_shell_that_does_not_enter_names_no_package_past_the_cap() {
     );
     let tracks = [Track::new("rust", files().split_off(1))];
     let at = setup(tools.path(), Duration::from_secs(30));
-    let (gate, _) = run(repo.path(), "HEAD~1", &tracks, &at, run_dir.path());
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &tracks,
+        &at,
+        run_dir.path(),
+    );
     let t = &gate.tracks[0];
     assert_eq!(t.status, Status::Unknown, "{t:?}");
     assert!(
@@ -206,7 +218,13 @@ fn the_caps_note_does_not_say_clippy_ran_when_cargo_is_missing() {
     );
     let tracks = [Track::new("rust", files().split_off(1))];
     let at = setup(tools.path(), Duration::from_secs(30));
-    let (gate, _) = run(repo.path(), "HEAD~1", &tracks, &at, run_dir.path());
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &tracks,
+        &at,
+        run_dir.path(),
+    );
     let t = &gate.tracks[0];
     assert_eq!(t.status, Status::Unknown, "{t:?}");
     assert!(!t.notes.iter().any(|n| n.contains("clippy ran")), "{t:?}");

@@ -16,6 +16,8 @@ mod adjudicate;
 mod consumers_tests;
 mod critic;
 #[cfg(test)]
+mod delta_tests;
+#[cfg(test)]
 mod design_tests;
 #[cfg(test)]
 mod fixture;
@@ -119,6 +121,10 @@ pub struct PromptContext {
     /// Rust change's crate delta. Optional, so a state written before it reads as a run with none.
     #[serde(default, skip_serializing_if = "crate::design::Seed::is_empty")]
     pub design: crate::design::Seed,
+    /// How a delta was read across a merge ([`crate::git::across`]): its synthetic base, which the
+    /// lenses diff from, and its seam files. None on every other run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub across: Option<crate::git::across::Across>,
     /// The code graph's project of the repository, craft's own, which the consumers list indexes
     /// and the metrics lenses and their verifier name (realm @nick/craft, node #529); empty when it
     /// could not be named, and then the metrics lenses do not run, the report saying why. Optional, so a state written before it reads

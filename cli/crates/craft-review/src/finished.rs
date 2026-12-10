@@ -68,6 +68,11 @@ pub(crate) fn name_chain(step: &mut Value, run: &RunState) {
         if run.chain.release {
             obj.insert("release".into(), json!(true));
         }
+        // A delta read across a merge names its base, which the record keeps (realm @nick/craft,
+        // node #923).
+        if let Some(across) = &run.diff.across {
+            obj.insert("deltaBase".into(), json!(across));
+        }
     }
 }
 
@@ -85,6 +90,16 @@ pub(crate) fn base(run: &RunState) -> &str {
         &run.diff.base
     } else {
         &run.chain.base
+    }
+}
+
+/// Where the lines the branch changed start: the chain's base, or, a run with none, its own diff's
+/// start, a delta's synthetic base included ([`crate::git::Diff::since`]).
+pub(crate) fn since(run: &RunState) -> crate::git::Since<'_> {
+    if run.chain.base.is_empty() {
+        run.diff.since()
+    } else {
+        crate::git::Since::MergeBase(&run.chain.base)
     }
 }
 

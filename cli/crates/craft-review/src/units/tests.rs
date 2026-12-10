@@ -15,7 +15,14 @@ fn a_profile_without_units_or_a_failed_discovery_keeps_the_normal_mode_with_its_
         Track::new("rust", Vec::new()),
     ];
     let none = Path::new("/nonexistent/craft-units");
-    let units = open(true, none, "origin/main", &[], &tracks, &profiles);
+    let units = open(
+        true,
+        none,
+        crate::git::Since::MergeBase("origin/main"),
+        &[],
+        &tracks,
+        &profiles,
+    );
     assert!(units.tracks.is_empty());
     assert_eq!(
         units.notices[0],
@@ -28,7 +35,14 @@ fn a_profile_without_units_or_a_failed_discovery_keeps_the_normal_mode_with_its_
         units.notices[1]
     );
     assert_eq!(
-        open(false, none, "origin/main", &[], &tracks, &profiles),
+        open(
+            false,
+            none,
+            crate::git::Since::MergeBase("origin/main"),
+            &[],
+            &tracks,
+            &profiles
+        ),
         Units::default()
     );
 }
@@ -55,7 +69,7 @@ fn the_general_profile_s_slices_carry_no_project_configuration_and_the_rust_ones
     let units = open(
         false,
         Path::new("/nonexistent"),
-        "origin/main",
+        crate::git::Since::MergeBase("origin/main"),
         &files,
         &tracks,
         &profiles,
@@ -99,7 +113,15 @@ fn the_general_profile_slices_over_source_only() {
     let slices = |files: Vec<String>| {
         let tracks = [Track::new("general", files.clone())];
         let none = Path::new("/nonexistent");
-        open(false, none, "origin/main", &files, &tracks, &profiles).directory
+        open(
+            false,
+            none,
+            crate::git::Since::MergeBase("origin/main"),
+            &files,
+            &tracks,
+            &profiles,
+        )
+        .directory
     };
     let units = slices([py, data.clone()].concat());
     let general = &units["general"];

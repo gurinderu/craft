@@ -77,6 +77,10 @@ pub struct Mutants {
     pub workspace: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub base: String,
+    /// Whether `base` is a delta's synthetic base, read as a commit itself
+    /// ([`crate::git::Since`]); a state written before it reads as not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
     /// Whether it was joined.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub joined: bool,

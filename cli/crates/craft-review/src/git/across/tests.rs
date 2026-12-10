@@ -1,0 +1,310 @@
+use std::path::Path;
+
+use super::super::tests::git;
+use super::super::{Since, read_diff, zero_context_diff};
+use super::{read, read_with};
+
+fn write(d: &Path, file: &str, text: &str) {
+    std::fs::write(d.join(file), text).unwrap();
+}
+
+fn commit(d: &Path, message: &str) -> String {
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-qm", message]);
+    git(d, &["rev-parse", "HEAD"])
+}
+
+/// A branch `feat` over `main`, its first commit reviewed (returned): `main` then moves on in
+/// `main.rs` and `shared.rs` (`main_shared`), and the branch merges it after its review.
+fn reviewed_then_main(d: &Path, main_shared: &str) -> String {
+    git(d, &["init", "-q", "-b", "main"]);
+    write(d, "lib.rs", "one\n");
+    write(d, "shared.rs", "base\n");
+    commit(d, "init");
+    git(d, &["checkout", "-qb", "feat"]);
+    write(d, "lib.rs", "two\n");
+    let reviewed = commit(d, "feat: reviewed");
+    git(d, &["checkout", "-q", "main"]);
+    write(d, "main.rs", "from main\n");
+    write(d, "shared.rs", main_shared);
+    commit(d, "chore: main moves on");
+    git(d, &["update-ref", "refs/remotes/origin/main", "main"]);
+    git(d, &["checkout", "-q", "feat"]);
+    reviewed
+}
+
+fn merge_main(d: &Path) {
+    git(d, &["merge", "-q", "--no-edit", "main"]);
+}
+
+fn files(diff: &super::Diff) -> Vec<String> {
+    let mut f = diff.files.clone();
+    f.sort();
+    f
+}
+
+#[test]
+fn a_delta_across_a_main_merge_holds_only_the_branchs_own_change() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    write(d, "lib.rs", "three\n");
+    commit(d, "fix: after the merge");
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    assert_eq!(
+        files(&plain),
+        ["lib.rs", "main.rs"],
+        "the old delta holds main's file"
+    );
+    let diff = read(d, plain, None).unwrap();
+    assert_eq!(files(&diff), ["lib.rs"]);
+    let across = diff.across.clone().unwrap();
+    let main = git(d, &["rev-parse", "main"]);
+    assert_eq!(across.parent, main);
+    assert_eq!(across.merge, git(d, &["rev-parse", "HEAD~1"]));
+    assert!(across.conflicted.is_empty() && across.fallback.is_empty());
+    assert!(across.seams.is_empty());
+    assert_eq!(diff.since(), Since::Commit(&across.synthetic));
+    assert_eq!(
+        across.keep,
+        format!("refs/craft/delta/{}", across.synthetic)
+    );
+    assert_eq!(git(d, &["rev-parse", &across.keep]), across.synthetic);
+    let parents = git(d, &["rev-list", "--parents", "-n", "1", &across.synthetic]);
+    assert_eq!(parents, format!("{} {reviewed} {main}", across.synthetic));
+    let text = zero_context_diff(d, diff.since()).unwrap();
+    assert!(
+        text.contains("b/lib.rs") && !text.contains("main.rs"),
+        "{text}"
+    );
+    assert!(diff.log.contains("fix: after the merge"), "{}", diff.log);
+    assert!(!diff.log.contains("main moves on"), "{}", diff.log);
+    assert!(diff.stat.contains("lib.rs") && !diff.stat.contains("main.rs"));
+}
+
+#[test]
+fn a_conflicted_merge_keeps_its_markers_so_the_resolution_is_the_delta() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    reviewed_then_main(d, "main\n");
+    write(d, "shared.rs", "branch\n");
+    let reviewed = commit(d, "feat: shared");
+    // The merge stops on the conflict: the branch resolves it its own way.
+    let stopped = std::process::Command::new("git")
+        .arg("-C")
+        .arg(d)
+        .args(["merge", "-q", "--no-edit", "main"])
+        .output()
+        .unwrap();
+    assert!(!stopped.status.success());
+    write(d, "shared.rs", "resolved\n");
+    commit(d, "merge main");
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let diff = read(d, plain, None).unwrap();
+    let across = diff.across.clone().unwrap();
+    assert_eq!(across.conflicted, ["shared.rs"]);
+    assert_eq!(across.seams, ["shared.rs"]);
+    assert_eq!(files(&diff), ["shared.rs"]);
+    let at_base = git(d, &["show", &format!("{}:shared.rs", across.synthetic)]);
+    assert!(
+        at_base.contains("<<<<<<<") && at_base.contains(">>>>>>>"),
+        "{at_base}"
+    );
+    let text = zero_context_diff(d, diff.since()).unwrap();
+    assert!(
+        text.contains("+resolved") && text.contains("-<<<<<<<"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_delta_with_no_merge_is_read_as_before() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    write(d, "lib.rs", "three\n");
+    commit(d, "fix");
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let diff = read(d, plain.clone(), None).unwrap();
+    assert_eq!(diff, plain);
+    assert_eq!(diff.since(), Since::MergeBase(&plain.merge_base));
+    assert_eq!(git(d, &["for-each-ref", "refs/craft/"]), "");
+    let json = serde_json::to_value(&diff).unwrap();
+    assert!(json.get("across").is_none(), "{json}");
+}
+
+#[test]
+fn a_git_that_cannot_merge_trees_falls_back_to_the_whole_delta_saying_why() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    write(d, "lib.rs", "three\n");
+    commit(d, "fix");
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let old = |_: &Path, _: &str, _: &str| Err::<(String, Vec<String>), _>("too old".to_owned());
+    let diff = read_with(d, plain.clone(), None, &old).unwrap();
+    let across = diff.across.clone().unwrap();
+    assert_eq!(across.fallback, "too old");
+    assert!(across.synthetic.is_empty() && across.keep.is_empty());
+    assert_eq!(across.parent, git(d, &["rev-parse", "main"]));
+    assert_eq!(files(&diff), ["lib.rs", "main.rs"]);
+    assert_eq!(diff.since(), Since::MergeBase(&plain.merge_base));
+    assert_eq!(git(d, &["for-each-ref", "refs/craft/"]), "");
+}
+
+#[test]
+fn an_unsupported_merge_tree_is_named_as_needing_a_newer_git() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    write(d, "a", "a\n");
+    let one = commit(d, "one");
+    let why = super::merge_tree(d, "--bogus", &one).unwrap_err();
+    assert!(why.contains("needs git 2.38 or later"), "{why}");
+}
+
+#[test]
+fn a_branch_of_the_branchs_own_merged_back_stays_in_the_delta() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    git(d, &["checkout", "-qb", "sub"]);
+    write(d, "sub.rs", "own work\n");
+    commit(d, "feat: sub");
+    git(d, &["checkout", "-q", "feat"]);
+    git(d, &["merge", "-q", "--no-ff", "--no-edit", "sub"]);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let diff = read(d, plain.clone(), None).unwrap();
+    assert_eq!(diff, plain);
+    assert_eq!(files(&diff), ["sub.rs"]);
+}
+
+#[test]
+fn main_merged_twice_is_taken_out_by_its_last_merge() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    write(d, "lib.rs", "three\n");
+    commit(d, "fix one");
+    git(d, &["checkout", "-q", "main"]);
+    write(d, "later.rs", "main again\n");
+    commit(d, "chore: main again");
+    git(d, &["checkout", "-q", "feat"]);
+    merge_main(d);
+    write(d, "lib.rs", "four\n");
+    commit(d, "fix two");
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let diff = read(d, plain, None).unwrap();
+    let across = diff.across.as_ref().unwrap();
+    assert_eq!(across.parent, git(d, &["rev-parse", "main"]));
+    assert_eq!(across.merge, git(d, &["rev-parse", "HEAD~1"]));
+    assert_eq!(files(&diff), ["lib.rs"]);
+}
+
+#[test]
+fn the_same_merge_makes_the_same_synthetic_commit() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let a = read(d, plain.clone(), None).unwrap().across.unwrap();
+    let b = read(d, plain, None).unwrap().across.unwrap();
+    assert_eq!(a.synthetic, b.synthetic);
+}
+
+#[test]
+fn a_seam_names_the_file_both_changed_and_the_delta_holds_only_the_branchs_hunk() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    let helper = "fn helper(x: u8) -> u8 {\n    x\n}\n\n// middle\n// of\n// the\n// file\n\n";
+    write(d, "util.rs", &format!("{helper}fn tail() {{}}\n"));
+    commit(d, "init");
+    git(d, &["checkout", "-qb", "feat"]);
+    write(d, "lib.rs", "one\n");
+    let reviewed = commit(d, "feat: reviewed");
+    git(d, &["checkout", "-q", "main"]);
+    let changed = helper.replace("    x\n", "    x + 1\n");
+    write(d, "util.rs", &format!("{changed}fn tail() {{}}\n"));
+    commit(d, "main: helper adds one");
+    git(d, &["checkout", "-q", "feat"]);
+    merge_main(d);
+    write(
+        d,
+        "util.rs",
+        &format!("{changed}fn tail() {{}}\n\nfn calls() -> u8 {{\n    helper(1)\n}}\n"),
+    );
+    commit(d, "feat: call the helper");
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let diff = read(d, plain, None).unwrap();
+    let across = diff.across.clone().unwrap();
+    assert_eq!(across.seams, ["util.rs"]);
+    let text = zero_context_diff(d, diff.since()).unwrap();
+    assert!(text.contains("+    helper(1)"), "{text}");
+    assert!(
+        !text.contains("x + 1"),
+        "main's hunk is not the delta's: {text}"
+    );
+    let shown = across.main_change(&reviewed, "util.rs");
+    assert_eq!(
+        shown,
+        format!("git diff {reviewed}...{} -- 'util.rs'", across.parent)
+    );
+    let main = git(
+        d,
+        &[
+            "diff",
+            &format!("{reviewed}...{}", across.parent),
+            "--",
+            "util.rs",
+        ],
+    );
+    assert!(
+        main.contains("+    x + 1") && !main.contains("helper(1)"),
+        "{main}"
+    );
+}
+
+#[test]
+fn a_keep_ref_is_let_go_by_a_later_write_once_a_week_old() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    let tree = git(d, &["rev-parse", "HEAD^{tree}"]);
+    let old = git(d, &["commit-tree", &tree, "-m", "old"]);
+    let recent = git(d, &["commit-tree", &tree, "-m", "recent"]);
+    let dated = |c: &str, date: Option<&str>| {
+        let mut cmd = std::process::Command::new("git");
+        cmd.arg("-C")
+            .arg(d)
+            .args(["update-ref", "--create-reflog", "-m", "t"])
+            .arg(format!("refs/craft/delta/{c}"))
+            .arg(c)
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t");
+        if let Some(date) = date {
+            cmd.env("GIT_COMMITTER_DATE", date);
+        }
+        assert!(cmd.output().unwrap().status.success());
+    };
+    dated(&old, Some("@1000000000 +0000"));
+    dated(&recent, None);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let synthetic = read(d, plain, None).unwrap().across.unwrap().synthetic;
+    let mut left: Vec<String> = git(d, &["for-each-ref", "--format=%(refname)", "refs/craft/"])
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    left.sort();
+    let mut want = vec![
+        format!("refs/craft/delta/{recent}"),
+        format!("refs/craft/delta/{synthetic}"),
+    ];
+    want.sort();
+    assert_eq!(left, want);
+}

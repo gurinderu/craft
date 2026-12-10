@@ -89,7 +89,7 @@ pub(super) fn gated(w: &World) -> (super::Gate, GateTrack) {
     let run_dir = tempfile::tempdir().unwrap();
     let (gate, _) = run(
         w.repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", vec!["src/lib.rs".into()])],
         &setup,
         run_dir.path(),

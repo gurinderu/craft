@@ -31,6 +31,7 @@ pub(crate) fn staged(d: &Path, rev: &str) -> Diff {
     git(d, &["add", "."]);
     let files = git(d, &["diff", "--name-only", rev]);
     Diff {
+        across: None,
         base: rev.into(),
         merge_base: rev.into(),
         head: rev.into(),

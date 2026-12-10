@@ -20,7 +20,7 @@ const PROBE_MAX: Duration = Duration::from_mins(1);
 pub(crate) struct Launch<'a> {
     pub run_dir: &'a Path,
     pub top: &'a Path,
-    pub base: &'a str,
+    pub since: crate::git::Since<'a>,
     /// The Rust track's changed files, repository-relative.
     pub rust_files: &'a [String],
     /// Whether any other profile takes part of the change.
@@ -232,7 +232,8 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
     let req = Request {
         top: at.top.to_owned(),
         workspace: p.workspace.clone(),
-        base: at.base.to_owned(),
+        base: at.since.rev().to_owned(),
+        exact: at.since.exact(),
         inside: p.inside,
         budget_secs: p.setup.budget.as_secs(),
         cargo: p.setup.cargo.clone(),
@@ -259,7 +260,8 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
         dir: dir.display().to_string(),
         top: at.top.display().to_string(),
         workspace: p.workspace.clone(),
-        base: at.base.to_owned(),
+        base: at.since.rev().to_owned(),
+        exact: at.since.exact(),
         joined: false,
         short: String::new(),
     })

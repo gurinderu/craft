@@ -22,7 +22,7 @@ fn gate_of(lock: Option<&str>, locked: bool, script: &str) -> (super::Gate, Stri
     setup.locked = locked;
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", vec!["src/lib.rs".into()])],
         &setup,
         run_dir.path(),

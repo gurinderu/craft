@@ -21,7 +21,7 @@ pub(super) fn bare(tools: &[(&str, &str)]) -> Gate {
     }
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(dir.path(), Duration::from_secs(30)),
         run_dir.path(),
@@ -82,7 +82,7 @@ fn no_flake_and_a_linter_timed_out_is_unknown() {
     tool(dir.path(), "deadnix", "while :; do :; done");
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(dir.path(), Duration::from_millis(500)),
         run_dir.path(),

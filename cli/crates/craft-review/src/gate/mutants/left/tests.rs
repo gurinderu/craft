@@ -14,6 +14,7 @@ use super::super::{Mutants, abandon, join};
 
 fn launched(dir: &Path, top: &Path) -> Mutants {
     Mutants {
+        exact: false,
         dir: dir.display().to_string(),
         top: top.display().to_string(),
         workspace: "ws".into(),

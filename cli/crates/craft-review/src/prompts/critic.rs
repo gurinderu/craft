@@ -3,10 +3,8 @@
 //! lens, as `extraLensPrompt` in `integrations/shared/review-lens-prompts.mjs` renders it (realm @nick/craft, node
 //! #295): the whole change, no profile pathspec.
 
-use serde_json::Value;
-
-use super::lens::{base_label, range, re_review, repo_rules_line, rules};
-use super::{PromptContext, flatten, repo_directive, shq};
+use super::lens::{base_label, range, re_review, repo_rules_line, rules, shown_base};
+use super::{PromptContext, repo_directive, shq};
 use crate::content::{self, ContentError, vars};
 
 /// What the critic of one profile is asked about.
@@ -26,7 +24,7 @@ pub struct CriticIn<'a> {
 /// # Errors
 /// When the template is missing or a placeholder has no value.
 pub fn critic_prompt(ctx: &PromptContext, at: &CriticIn<'_>) -> Result<String, ContentError> {
-    let base = flatten(Some(&Value::String(ctx.base.clone())));
+    let base = shown_base(ctx);
     let candidates = serde_json::to_string(at.candidates).unwrap_or_else(|_| "[]".into());
     let body = content::prompt(
         "critic",
@@ -67,7 +65,7 @@ pub fn extra_lens_prompt(
         "lens-extra",
         &vars([
             ("agent", agent.to_owned()),
-            ("base", base_label(ctx)),
+            ("base", base_label(ctx)?),
             ("range", range(ctx)),
             (
                 "pathspec",

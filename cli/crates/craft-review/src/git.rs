@@ -54,6 +54,65 @@ pub struct Diff {
     pub stat: String,
     /// The commit messages from the merge-base to `HEAD`, newest first.
     pub log: String,
+    /// A delta read across a merge of commits its base lacked ([`across::Across`]); none on every
+    /// other run, whose state then reads and writes as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub across: Option<across::Across>,
+}
+
+impl Diff {
+    /// Where every reader of the change starts it: the delta's synthetic base when it was read
+    /// across a merge, else the merge-base (realm @nick/craft, node #923).
+    #[must_use]
+    pub fn since(&self) -> Since<'_> {
+        match self.across.as_ref().filter(|a| !a.synthetic.is_empty()) {
+            Some(a) => Since::Commit(&a.synthetic),
+            None => Since::MergeBase(&self.merge_base),
+        }
+    }
+}
+
+/// Where a diff starts, as git is asked for it: from where a revision and `HEAD` meet
+/// (`--merge-base <rev>`), or from a commit itself — a delta's synthetic base, which is no
+/// ancestor of `HEAD` ([`across`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Since<'a> {
+    MergeBase(&'a str),
+    Commit(&'a str),
+}
+
+impl<'a> Since<'a> {
+    /// `rev` read as a commit itself when `exact`, else from its merge-base with `HEAD`.
+    #[must_use]
+    pub fn of(rev: &'a str, exact: bool) -> Self {
+        if exact {
+            Self::Commit(rev)
+        } else {
+            Self::MergeBase(rev)
+        }
+    }
+
+    /// The revision named, whose tree is the old side of the change.
+    #[must_use]
+    pub fn rev(self) -> &'a str {
+        match self {
+            Self::MergeBase(r) | Self::Commit(r) => r,
+        }
+    }
+
+    /// Whether the revision is read as a commit itself.
+    #[must_use]
+    pub fn exact(self) -> bool {
+        matches!(self, Self::Commit(_))
+    }
+
+    /// Its words on a `git diff` command line.
+    pub(crate) fn revs(self) -> Vec<&'a str> {
+        match self {
+            Self::MergeBase(r) => vec!["--merge-base", r],
+            Self::Commit(r) => vec![r],
+        }
+    }
 }
 
 /// Runs `git` in `cwd` and returns its stdout.
@@ -70,13 +129,7 @@ pub(crate) fn git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
 /// top, for an older git that fetches anyway. A review fetches what its diff needs first, through
 /// the guarded path ([`warm`]) (realm @nick/craft, node #548).
 pub(crate) fn git_bytes(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
-    let mut cmd = Command::new("git");
-    cmd.arg("-C")
-        .arg(cwd)
-        .args(args)
-        .env("GIT_NO_LAZY_FETCH", "1");
-    crate::cancel::no_prompt_env(&mut cmd);
-    let out = cmd.output().map_err(GitError::Spawn)?;
+    let out = local(cwd, args).output().map_err(GitError::Spawn)?;
     if !out.status.success() {
         let command = args.join(" ");
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
@@ -87,6 +140,17 @@ pub(crate) fn git_bytes(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> 
         });
     }
     Ok(out.stdout)
+}
+
+/// `git -C <cwd> <args>` as [`git_bytes`] runs it: local only, with no prompt.
+pub(crate) fn local(cwd: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
+        .arg(cwd)
+        .args(args)
+        .env("GIT_NO_LAZY_FETCH", "1");
+    crate::cancel::no_prompt_env(&mut cmd);
+    cmd
 }
 
 /// Whether git failed for an object a partial clone lacks and would have to fetch.
@@ -290,29 +354,29 @@ pub fn unchanged_before_merge(cwd: &Path, from: &str, merge: &str, scope: &str) 
     !from.starts_with('-') && git(&top, &["diff", "--quiet", &range, "--", scope]).is_ok()
 }
 
-/// The change against `base` with no context lines, from the merge-base to the working tree, as
-/// `git diff -U0 --merge-base <base>` prints it from the top level with its paths unquoted and
-/// prefixed `a/` and `b/` whatever `diff.noprefix` or `diff.mnemonicPrefix` says, renames found
-/// whatever `diff.renames` says (`-M`), as the changed files are listed.
+/// The change since `since` with no context lines, to the working tree, as `git diff -U0
+/// --merge-base <base>` (or `git diff -U0 <commit>`) prints it from the top level with its paths
+/// unquoted and prefixed `a/` and `b/` whatever `diff.noprefix` or `diff.mnemonicPrefix` says,
+/// renames found whatever `diff.renames` says (`-M`), as the changed files are listed.
 ///
 /// # Errors
 /// When `cwd` is not in a working tree or `git` fails.
-pub fn zero_context_diff(cwd: &Path, base: &str) -> Result<String, GitError> {
-    not_an_option(cwd, &[base])?;
-    diff_u0(cwd, &["--merge-base", base])
+pub fn zero_context_diff(cwd: &Path, since: Since<'_>) -> Result<String, GitError> {
+    not_an_option(cwd, &[since.rev()])?;
+    diff_u0(cwd, &since.revs())
 }
 
-/// The change against `base` as [`zero_context_diff`] prints it, with git's default context and
+/// The change since `since` as [`zero_context_diff`] prints it, with git's default context and
 /// its paths from `relative`, a repository-relative directory ('' for the top level): what
 /// cargo-mutants reads its mutants of the change from, its paths from the workspace's root
 /// (realm @nick/craft, node #624).
 ///
 /// # Errors
 /// When `cwd` is not in a working tree or `git` fails.
-pub fn relative_diff(cwd: &Path, base: &str, relative: &str) -> Result<String, GitError> {
-    not_an_option(cwd, &[base])?;
+pub fn relative_diff(cwd: &Path, since: Since<'_>, relative: &str) -> Result<String, GitError> {
+    not_an_option(cwd, &[since.rev()])?;
     let rel = format!("--relative={}/", relative.trim_end_matches('/'));
-    let mut revs = vec!["--merge-base", base];
+    let mut revs = since.revs();
     if !relative.is_empty() {
         revs.insert(0, &rel);
     }
@@ -355,16 +419,15 @@ fn diff_u0(cwd: &Path, revs: &[&str]) -> Result<String, GitError> {
     diff_with(cwd, "-U0", revs)
 }
 
-/// The change since the merge-base of HEAD and `base`, working tree included, each hunk widened to
-/// the whole function around it (`-W`), headers as [`zero_context_diff`] prints them: what the lens
-/// signals read, so an edit inside an existing lock region or money path shows it (realm
-/// @nick/craft, node #625).
+/// The change since `since`, working tree included, each hunk widened to the whole function
+/// around it (`-W`), headers as [`zero_context_diff`] prints them: what the lens signals read, so
+/// an edit inside an existing lock region or money path shows it (realm @nick/craft, node #625).
 ///
 /// # Errors
 /// When `cwd` is not in a working tree or `git` fails.
-pub fn function_context_diff(cwd: &Path, base: &str) -> Result<String, GitError> {
-    not_an_option(cwd, &[base])?;
-    diff_with(cwd, "-W", &["--merge-base", base])
+pub fn function_context_diff(cwd: &Path, since: Since<'_>) -> Result<String, GitError> {
+    not_an_option(cwd, &[since.rev()])?;
+    diff_with(cwd, "-W", &since.revs())
 }
 
 fn diff_with(cwd: &Path, context: &str, revs: &[&str]) -> Result<String, GitError> {
@@ -480,11 +543,33 @@ pub fn read_diff(cwd: &Path, base: Option<&str>, scope: Option<&str>) -> Result<
     let head = git(cwd, &["rev-parse", "HEAD"])?.trim().to_owned();
     let dirty = dirty(cwd)?;
     let worktree = worktree(cwd)?;
+    let (files, stat) = changed(cwd, Since::MergeBase(&base), scope)?;
+    let log = git(cwd, &["log", "--format=%B", &format!("{merge_base}..HEAD")])?;
+    Ok(Diff {
+        base,
+        merge_base,
+        head,
+        dirty,
+        worktree,
+        files,
+        stat,
+        log: log.trim().to_owned(),
+        across: None,
+    })
+}
+
+/// The files changed since `since` (under `scope`) and `git diff --stat`'s summary of them.
+pub(crate) fn changed(
+    cwd: &Path,
+    since: Since<'_>,
+    scope: Option<&str>,
+) -> Result<(Vec<String>, String), GitError> {
     // `top`: read from the top level, so the scope names the same path from any subdirectory;
     // `literal`: a directory name is no glob.
     let pathspec = scope.map(|s| format!(":(top,literal){s}"));
     let limited = |args: &[&str]| {
         let mut all = args.to_vec();
+        all.extend(since.revs());
         if let Some(p) = &pathspec {
             all.extend(["--", p.as_str()]);
         }
@@ -494,34 +579,23 @@ pub fn read_diff(cwd: &Path, base: Option<&str>, scope: Option<&str>) -> Result<
     // read it. A path that is not UTF-8 lists the change as git quotes it, as before `-z`; full
     // support is issue #414. `-M`: a renamed file is listed once, at its new path, whatever
     // `diff.renames` says, as the zero-context diff names it.
-    let files = match limited(&["diff", "--name-only", "-z", "-M", "--merge-base", &base]) {
+    let files = match limited(&["diff", "--name-only", "-z", "-M"]) {
         Ok(z) => z
             .split('\0')
             .filter(|f| !f.is_empty())
             .map(str::to_owned)
             .collect(),
-        Err(GitError::NotUtf8(_)) => {
-            limited(&["diff", "--name-only", "-M", "--merge-base", &base])?
-                .lines()
-                .map(str::to_owned)
-                .collect()
-        }
+        Err(GitError::NotUtf8(_)) => limited(&["diff", "--name-only", "-M"])?
+            .lines()
+            .map(str::to_owned)
+            .collect(),
         Err(e) => return Err(e),
     };
-    let stat = limited(&["diff", "--stat", "--merge-base", &base])?;
-    let log = git(cwd, &["log", "--format=%B", &format!("{merge_base}..HEAD")])?;
-    Ok(Diff {
-        base,
-        merge_base,
-        head,
-        dirty,
-        worktree,
-        files,
-        stat: stat.trim_end().to_owned(),
-        log: log.trim().to_owned(),
-    })
+    let stat = limited(&["diff", "--stat"])?;
+    Ok((files, stat.trim_end().to_owned()))
 }
 
+pub mod across;
 pub mod warm;
 
 #[cfg(test)]

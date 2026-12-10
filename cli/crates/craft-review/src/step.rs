@@ -125,6 +125,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let (recall_paths, recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
     let (diff, re_review) = rereview::scope(&cwd, &mut chain, branch_diff)?;
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
+    let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
     let repo = cwd.display().to_string();
     // A top git cannot name leaves `top` empty: the run then reads its paths from `repo`, as it
     // did before it kept the top, and says nothing more of it.
@@ -142,9 +143,11 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         strict: opts.strict,
         graph_project: crate::complexity::project(&cwd.display().to_string()).unwrap_or_default(),
         scope,
+        across: diff.across.clone(),
         ..PromptContext::default()
     };
     let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
+    let fell_back = across_note(&diff);
     let (optional, unknown) = crate::optional::request(opts.optional.as_deref(), &profiles);
     let notes =
         crate::optional::unknown_note(opts.optional.as_deref().unwrap_or(""), &unknown, &profiles);
@@ -166,7 +169,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         notes: notes.into_iter().chain(pr_note).collect(),
         not_run: Vec::new(),
         capped: runbooks.unread,
-        degraded: runbooks.notes,
+        degraded: runbooks.notes.into_iter().chain(fell_back).collect(),
         skills_unresolved: Vec::new(),
         verdict: None,
         exit: None,
@@ -205,6 +208,16 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     }
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
+}
+
+/// The degraded note of a delta that could not be read from a synthetic base: it holds the commits
+/// the merge brought.
+fn across_note(diff: &crate::git::Diff) -> Option<String> {
+    let a = diff.across.as_ref().filter(|a| !a.fallback.is_empty())?;
+    Some(format!(
+        "the delta could not be read from a synthetic base ({}): it includes every commit the merge {} of {} brought, not only the branch's own change",
+        a.fallback, a.merge, a.parent
+    ))
 }
 
 /// What a run going on to its lenses prepares, or what a run ending at its coverage exit did not
@@ -254,7 +267,7 @@ pub(crate) fn tracks_of(
         .filter(|f| profiles.iter().any(|p| p.detect.steps && p.covers(f)))
         .cloned()
         .collect();
-    let runbooks = crate::runbook::taken(cwd, &diff.merge_base, &candidates);
+    let runbooks = crate::runbook::taken(cwd, diff.since(), &candidates);
     let tracks: Vec<Track> = coverage::assign(files, profiles, &|f| runbooks.files.contains(f))
         .into_iter()
         .filter_map(|(i, files)| Some(Track::new(&profiles.get(i)?.id, files)))

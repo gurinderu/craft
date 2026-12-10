@@ -48,6 +48,7 @@ pub(super) fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> 
     std::fs::set_permissions(run, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     std::fs::create_dir_all(run.join("mutants")).unwrap();
     worker::Request {
+        exact: false,
         top: top.to_owned(),
         workspace: "ws".into(),
         base: "main".into(),
@@ -106,6 +107,7 @@ pub(super) fn run(top: &Path, run: &Path, cargo: &str) -> (Came, Vec<serde_json:
     let came =
         serde_json::from_str(&std::fs::read_to_string(dir.join(worker::RESULT)).unwrap()).unwrap();
     let mut m = Mutants {
+        exact: false,
         dir: dir.display().to_string(),
         top: top.display().to_string(),
         workspace: "ws".into(),
@@ -351,6 +353,7 @@ fn cargo_mutants_itself_tests_the_mutants_of_a_crate_reading_above_its_workspace
 #[test]
 fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_of_the_caller_s() {
     let mut req = worker::Request {
+        exact: false,
         top: PathBuf::from("/checkout"),
         workspace: "ws".into(),
         base: "main".into(),

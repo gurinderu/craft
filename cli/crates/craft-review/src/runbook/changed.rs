@@ -41,8 +41,8 @@ struct Changed {
     renamed: BTreeMap<String, String>,
 }
 
-fn changed(cwd: &Path, merge_base: &str) -> Result<Changed, GitError> {
-    let diff = git::zero_context_diff(cwd, merge_base)?;
+fn changed(cwd: &Path, since: git::Since<'_>) -> Result<Changed, GitError> {
+    let diff = git::zero_context_diff(cwd, since)?;
     Ok(Changed {
         new: Lines::parse(&diff),
         old: Lines::parse_old(&diff),
@@ -94,8 +94,8 @@ fn touches(
 }
 
 /// Of `candidates`, the Markdown files the runbook profile may take by name, those whose change in
-/// the checkout `cwd` is in, against `merge_base`, touches a step.
-pub(crate) fn taken(cwd: &Path, merge_base: &str, candidates: &[String]) -> Taken {
+/// the checkout `cwd` is in, since `since`, touches a step.
+pub(crate) fn taken(cwd: &Path, since: git::Since<'_>, candidates: &[String]) -> Taken {
     let mut out = Taken::default();
     if candidates.is_empty() {
         return out;
@@ -107,7 +107,7 @@ pub(crate) fn taken(cwd: &Path, merge_base: &str, candidates: &[String]) -> Take
         ));
         cwd.to_path_buf()
     });
-    let change = changed(cwd, merge_base)
+    let change = changed(cwd, since)
         .map_err(|e| {
             out.notes.push(format!(
                 "the runbook signal could not read the changed lines ({e}): a changed Markdown file \
@@ -123,7 +123,7 @@ pub(crate) fn taken(cwd: &Path, merge_base: &str, candidates: &[String]) -> Take
             .and_then(|c| c.renamed.get(f))
             .map_or(f.as_str(), String::as_str);
         let old = match change {
-            Some(_) => at_base(&top, merge_base, was),
+            Some(_) => at_base(&top, since.rev(), was),
             None => Ok(None),
         };
         match (new, old) {
