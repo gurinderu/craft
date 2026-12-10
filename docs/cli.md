@@ -49,8 +49,10 @@ deploy, which CI check runs what, and the lenses held or turned off.
   reviewers are named in the report and cut until `craft init` writes the list again. Like any `--write`, it rebuilds
   the whole profile: the integration points, the CI map, the held lenses, `[mutants]` and `[project]` become only what
   its flags name. To keep them, run `craft init --propose` first and pass each back beside `--allow-current` — every
-  integration point as `--point`, each entry of `ci` as `--ci`, each of `lenses.held` as `--lens`, and the flags
-  `mutants.flags` and `project.flags` print — or ask `craft:review-init`, which does that for you.
+  integration point `{name, repo, ref}` as `--point <name>=<repo>@<ref>`, each `ci` entry without `unusable` as
+  `--ci '<entry JSON>'` (one marked `unusable` is never passed back — the write may refuse it: drop or replace it),
+  each of `lenses.held` as `--lens`, and the flags `mutants.flags` and `project.flags` print — or ask
+  `craft:review-init`, which does that for you.
 
 The review's gate has five minutes: one clippy run per Cargo workspace, semgrep beside it, and a tool the time did not
 let start is named as not started — its signal unknown, never a pass. `--no-gate` (`gate=false`) turns off the gate and
