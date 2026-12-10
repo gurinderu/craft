@@ -2,6 +2,7 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { workSaid } from './work-said.ts'
+import { MAX_BYTES } from './work-said-disk.ts'
 
 test("a session's lines come back as one block, each distinct line once, in the order first said", () => {
   const said = workSaid()
@@ -73,6 +74,7 @@ function fakeStore() {
     },
     touch: (/** @type {string} */ s) => {
       touched.push(s)
+      return files.has(s)
     },
     write: (/** @type {string} */ s, /** @type {readonly string[]} */ lines) => {
       writes++
@@ -172,4 +174,70 @@ test("a told session's file is touched when its block is read, at most once an h
   said.block('s')
   said.block('t')
   assert.deepEqual(store.touched, ['s', 's'], 'an untold session is not touched')
+})
+
+test('an unreadable session stays unwritten after memory evicts it, for the guard goes with its lines', () => {
+  const store = fakeStore()
+  store.files.set('s', null)
+  const said = workSaid(store, 1)
+  said.add('s', 'craft: a')
+  said.add('t', 'craft: t')
+  said.add('s', 'craft: b')
+  assert.equal(store.files.get('s'), null, 'never overwritten')
+  assert.deepEqual(store.files.get('t'), ['craft: t'])
+})
+
+test('a file that could not be read is read again on the next use, and once it reads the two are joined and written', () => {
+  const store = fakeStore()
+  store.files.set('s', null)
+  const said = workSaid(store)
+  said.add('s', 'craft: mine')
+  assert.equal(said.block('s'), 'craft: mine')
+  store.files.set('s', ['craft: theirs'])
+  assert.equal(said.block('s'), 'craft: mine\ncraft: theirs')
+  assert.deepEqual(store.files.get('s'), ['craft: mine', 'craft: theirs'])
+  const healed = fakeStore()
+  healed.files.set('s', null)
+  const again = workSaid(healed)
+  again.add('s', 'craft: mine')
+  healed.files.delete('s')
+  again.block('s')
+  assert.deepEqual(healed.files.get('s'), ['craft: mine'], 'a file pruned meanwhile is written from memory')
+})
+
+test('a file pruned while its session is in use is written again when the session touches it', () => {
+  const store = fakeStore()
+  let now = 0
+  const said = workSaid(store, 256, 64, undefined, () => now)
+  said.add('s', 'craft: a')
+  said.block('s')
+  store.files.delete('s')
+  now = 2 * 60 * 60 * 1000
+  said.block('s')
+  assert.deepEqual(store.files.get('s'), ['craft: a'])
+})
+
+test('a session whose file cannot be read is not touched', () => {
+  const store = fakeStore()
+  store.files.set('s', null)
+  const said = workSaid(store)
+  said.add('s', 'craft: a')
+  said.block('s')
+  assert.deepEqual(store.touched, [])
+})
+
+test('lines are bounded by their bytes, not their characters', () => {
+  const said = workSaid(undefined, 256, 64, 10)
+  said.add('s', 'é'.repeat(5))
+  assert.equal(said.block('s'), undefined, 'five characters, eleven bytes with the newline')
+  said.add('s', 'é'.repeat(4))
+  assert.equal(said.block('s'), 'é'.repeat(4))
+})
+
+test("by default a session's lines are bounded by the store's own size", () => {
+  const said = workSaid()
+  said.add('s', 'x'.repeat(MAX_BYTES))
+  assert.equal(said.block('s'), undefined, 'with its newline it would not be read back')
+  said.add('s', 'x'.repeat(MAX_BYTES - 1))
+  assert.equal(said.block('s')?.length, MAX_BYTES - 1)
 })

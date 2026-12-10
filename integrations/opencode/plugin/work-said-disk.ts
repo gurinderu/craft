@@ -4,10 +4,25 @@
 // said. A file is written whole under a temporary name and renamed into place, and never past the size it is read back
 // at; files untouched for a day are pruned when a new session's file is first written, as ~/.craft/hook-failed/ is
 // (integrations/shared/craft-hook.sh), and a session in use touches its file (work-said.ts), so only an idle one goes.
-// The directory, and ~/.craft when this makes it, is private to the user; a file another user owns or may write is not
-// read, for its lines would go into the system text of a request. Every failure is silence: the record then lives in
+// The directory, and ~/.craft when this makes it, is private to the user; a file another user owns or may write, or a
+// symlink, is not read, for its lines would go into the system text of a request — the file is opened without following
+// a link and judged by the descriptor it is then read through. Every failure is silence: the record then lives in
 // memory only (#276).
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, type Stats } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lutimesSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  type Stats,
+} from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 
@@ -24,8 +39,8 @@ export interface SaidStore {
   write(session: string, lines: readonly string[]): void
   /** Removes the session's file. */
   remove(session: string): void
-  /** Marks the session's file as in use now, so it is not pruned. */
-  touch(session: string): void
+  /** Marks the session's file as in use now, so it is not pruned; false when there is no file to mark. */
+  touch(session: string): boolean
 }
 
 /** Runs `act`; a throw is silence (#276). */
@@ -39,26 +54,34 @@ function quietly(act: () => void): void {
 
 /** A file this user owns and no one else may write: what it says may enter a request's system text. */
 // `uid` is this user's, null where the platform has none (Windows): the owner is then not asked.
+// Where the platform has no uids (Windows), neither the owner nor the mode bits say anything, and only the kind and
+// size of the file are asked.
 export function trusted(stat: Pick<Stats, 'isFile' | 'size' | 'mode' | 'uid'>, uid: number | null = process.getuid?.() ?? null): boolean {
-  return stat.isFile() && stat.size <= MAX_BYTES && (stat.mode & 0o022) === 0 && (uid === null || stat.uid === uid)
+  const own = uid === null || ((stat.mode & 0o022) === 0 && stat.uid === uid)
+  return stat.isFile() && stat.size <= MAX_BYTES && own
 }
+
+/** Not following a link where the platform can say so (O_NOFOLLOW is absent on Windows). */
+const NO_FOLLOW = constants.O_RDONLY | ((constants as Partial<typeof constants>).O_NOFOLLOW ?? 0)
 
 /** The file's lines; none when there is no file, null when there is one that cannot be read or trusted. */
 function readLines(file: string): string[] | null {
-  let stat: Stats
+  let fd: number
   try {
-    stat = statSync(file)
+    fd = openSync(file, NO_FOLLOW)
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code
     return code === 'ENOENT' || code === 'ENOTDIR' ? [] : null
   }
-  if (!trusted(stat)) return null
   try {
-    return readFileSync(file, 'utf8')
+    if (!trusted(fstatSync(fd))) return null
+    return readFileSync(fd, 'utf8')
       .split('\n')
       .filter(line => line.trim() !== '')
   } catch {
     return null
+  } finally {
+    quietly(() => closeSync(fd))
   }
 }
 
@@ -116,8 +139,14 @@ export function saidStore(dir: string, now: () => number = Date.now): SaidStore 
     },
     touch(session) {
       const file = fileOf(session)
-      const at = new Date()
-      if (file) quietly(() => utimesSync(file, at, at))
+      if (!file) return false
+      try {
+        const at = new Date()
+        lutimesSync(file, at, at)
+        return true
+      } catch {
+        return false
+      }
     },
   }
 }

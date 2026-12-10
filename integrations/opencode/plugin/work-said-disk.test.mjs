@@ -96,7 +96,7 @@ test("a session's file is touched to now, so a session still in use is not prune
   assert.deepEqual(files(dir), ['ses_1', 'ses_2'], 'touching makes no file')
 })
 
-test('a prune that cannot read the directory still lets the write through', () => {
+test('a prune that fails still lets the write through', () => {
   const dir = path.join(tmp(), 'said')
   const store = saidStore(dir, () => {
     throw new Error('no clock')
@@ -153,7 +153,7 @@ test('only a plain file of this user, no one else may write, within the size bou
     assert.equal(trusted({ ...file, uid: mine }), true, 'by default, the owner is this user')
     assert.equal(trusted({ ...file, uid: mine + 1 }), false, 'and another is refused')
   }
-  assert.equal(trusted({ ...file, uid: 1001 }, null), true, 'where there are no uids, the owner is not asked')
+  assert.equal(trusted({ ...file, uid: 1001, mode: 0o100666 }, null), true, 'where there are no uids, neither the owner nor the mode is asked')
 })
 
 test('a record whose directory cannot be searched is unreadable, not missing', () => {
@@ -178,4 +178,44 @@ test('touching a crafted id changes nothing outside the directory', () => {
   fs.utimesSync(path.join(root, 'evil'), old, old)
   saidStore(dir).touch('../evil')
   assert.equal(Math.round(fs.statSync(path.join(root, 'evil')).mtimeMs / 1000), Math.round(old))
+})
+
+test("a symlink at a session's path is neither read nor touched through", () => {
+  const root = tmp()
+  const dir = path.join(root, 'said')
+  fs.mkdirSync(dir, { mode: 0o700 })
+  const secret = path.join(root, 'secret')
+  fs.writeFileSync(secret, 'craft: secret\n', { mode: 0o600 })
+  const old = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000
+  fs.utimesSync(secret, old, old)
+  fs.symlinkSync(secret, path.join(dir, 'ses_1'))
+  const store = saidStore(dir)
+  assert.equal(store.read('ses_1'), null)
+  store.touch('ses_1')
+  assert.equal(Math.round(fs.statSync(secret).mtimeMs / 1000), Math.round(old), 'the target keeps its time')
+})
+
+test('a record of exactly the size bound is written and read back', () => {
+  const dir = path.join(tmp(), 'said')
+  const store = saidStore(dir)
+  const line = 'x'.repeat(MAX_BYTES - 1)
+  store.write('ses_1', [line])
+  assert.equal(fs.statSync(path.join(dir, 'ses_1')).size, MAX_BYTES)
+  assert.deepEqual(store.read('ses_1'), [line])
+})
+
+test('a record is bounded by its bytes, not its characters', () => {
+  const dir = path.join(tmp(), 'said')
+  const store = saidStore(dir)
+  store.write('ses_1', ['é'.repeat(MAX_BYTES / 2)])
+  assert.equal(fs.existsSync(path.join(dir, 'ses_1')), false, 'twice the bytes of its characters, past the bound')
+})
+
+test('touch says whether there was a file to mark', () => {
+  const dir = path.join(tmp(), 'said')
+  const store = saidStore(dir)
+  assert.equal(store.touch('ses_1'), false)
+  store.write('ses_1', ['craft: a'])
+  assert.equal(store.touch('ses_1'), true)
+  assert.equal(store.touch('../ses_1'), false)
 })
