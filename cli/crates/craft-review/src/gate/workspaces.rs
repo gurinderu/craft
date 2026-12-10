@@ -67,7 +67,7 @@ pub(super) fn capped(acc: &mut Acc, runs: &mut Vec<Package>) -> Vec<String> {
     let rest: Vec<String> = cut.iter().flat_map(|r| r.selects.iter().cloned()).collect();
     let total: usize = runs.iter().map(|r| r.selects.len()).sum();
     acc.notes.push(format!(
-        "clippy ran on the first {} of {total} changed packages; not on: {}",
+        "clippy's runs were given only the first {} of {total} changed packages, the {RUNS_MAX} runs a change's gate makes; not on: {}",
         total - rest.len(),
         rest.join(", ")
     ));

@@ -237,8 +237,10 @@ pub struct Gate {
 
 impl Track {
     /// Whether the change's tests are known to build, so the mutants may run on them: a track that
-    /// passed, or one a seed tool left unknown after its primary checks passed (realm @nick/craft,
-    /// node #743). Red, not run, nothing to check, or a build that did not happen: no.
+    /// passed, or one left unknown after its primary checks passed — by a seed tool that did not
+    /// answer (realm @nick/craft, node #743), or by packages past the cap of a change's clippy runs,
+    /// whose mutants' own baseline builds them first (#930). Red, not run, nothing to check, or a
+    /// build that did not happen: no.
     #[must_use]
     pub fn tests_build(&self) -> bool {
         match self.status {

@@ -44,7 +44,7 @@ fn a_reviews_change_cargo_lists_no_members_of_lints_at_most_six_packages_and_nam
         "{t:?}"
     );
     assert!(
-        t.notes.contains(&"clippy ran on the first 6 of 8 changed packages; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
+        t.notes.contains(&"clippy's runs were given only the first 6 of 8 changed packages, the 6 runs a change's gate makes; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
         "{t:?}"
     );
     assert!(
@@ -93,7 +93,7 @@ fn a_reviews_change_past_six_runs_counts_the_packages_of_a_run_over_several() {
     let t = &gate.tracks[0];
     assert!(
         t.notes.contains(
-            &"clippy ran on the first 7 of 8 changed packages; not on: crates/c7/Cargo.toml"
+            &"clippy's runs were given only the first 7 of 8 changed packages, the 6 runs a change's gate makes; not on: crates/c7/Cargo.toml"
                 .to_owned()
         ),
         "{t:?}"
@@ -153,7 +153,7 @@ fn a_reviews_change_of_exactly_six_packages_lints_them_all_and_names_none_left_o
     assert!(
         !t.notes
             .iter()
-            .any(|n| n.contains("clippy ran on the first")),
+            .any(|n| n.contains("clippy's runs were given only the first")),
         "{t:?}"
     );
 }
@@ -189,7 +189,28 @@ fn a_dev_shell_that_does_not_enter_names_no_package_past_the_cap() {
             && !t
                 .notes
                 .iter()
-                .any(|n| n.contains("clippy ran on the first")),
+                .any(|n| n.contains("clippy's runs were given only the first")),
+        "{t:?}"
+    );
+}
+
+/// With no cargo on the gate's PATH no clippy run starts: the cap's note says which packages its
+/// runs were given, never that clippy ran on them.
+#[test]
+fn the_caps_note_does_not_say_clippy_ran_when_cargo_is_missing() {
+    let (repo, tools, run_dir) = (
+        workspace(&[]),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let tracks = [Track::new("rust", files().split_off(1))];
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let (gate, _) = run(repo.path(), "HEAD~1", &tracks, &at, run_dir.path());
+    let t = &gate.tracks[0];
+    assert_eq!(t.status, Status::Unknown, "{t:?}");
+    assert!(!t.notes.iter().any(|n| n.contains("clippy ran")), "{t:?}");
+    assert!(
+        t.notes.contains(&"clippy's runs were given only the first 6 of 8 changed packages, the 6 runs a change's gate makes; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
         "{t:?}"
     );
 }
