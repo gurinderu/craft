@@ -54,6 +54,27 @@ const sizeOf = (kept: Iterable<string>): number => {
   return bytes
 }
 
+/**
+ * A file's lines joined with memory's: memory's keep their room, the file's fill only what the bounds leave, and the
+ * file's, said first, lead.
+ */
+function joinLines(file: readonly string[], mine: ReadonlySet<string>, lines: number, bytes: number): Set<string> {
+  const out = new Set<string>()
+  let room = lines - mine.size
+  let size = bytes - sizeOf(mine)
+  for (const line of file) {
+    const more = Buffer.byteLength(line) + 1
+    if (mine.has(line)) out.add(line)
+    else if (!out.has(line) && room > 0 && more <= size) {
+      out.add(line)
+      room--
+      size -= more
+    }
+  }
+  for (const line of mine) out.add(line)
+  return out
+}
+
 /** A session's lines, and whether they are known to be what its file may hold: false while the file cannot be read. */
 type Told = { lines: Set<string>; stored: boolean }
 
@@ -84,12 +105,8 @@ export function workSaid(store: SaidStore = NO_STORE, sessions = SESSIONS, lines
     if (file === null) return
     told.stored = true
     const had = new Set(file)
-    // The file's lines were said first: they lead, and memory's follow.
-    const joined = new Set<string>()
-    keep(joined, file)
-    keep(joined, [...told.lines])
-    told.lines = joined
-    if ([...joined].some(line => !had.has(line))) store.write(session, [...joined])
+    told.lines = joinLines(file, told.lines, lines, bytes)
+    if ([...told.lines].some(line => !had.has(line))) store.write(session, [...told.lines])
   }
   /** Keeps the session's lines at the newest end of memory, so the oldest is evicted. */
   const hold = (session: string, told: Told): void => {
