@@ -58,7 +58,7 @@ mod watch;
 // The workspace's one way to write an executable a test then runs.
 #[cfg(test)]
 #[path = "../../../../test-support/exe.rs"]
-mod exe;
+pub(crate) mod exe;
 
 use std::io::Write;
 use std::num::NonZeroUsize;

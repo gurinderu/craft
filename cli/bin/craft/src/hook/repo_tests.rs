@@ -12,9 +12,9 @@ fn the_base_fetch_runs_in_a_session_of_its_own_with_no_terminal_prompt() {
     let seen = d.path().join("seen");
     let args = d.path().join("args");
     // A git that says its pid, its session and its terminal prompt.
-    std::fs::write(
-        bin.join("git"),
-        format!(
+    crate::run::exe::write_executable(
+        &bin.join("git"),
+        &format!(
             "#!/bin/sh\necho \"$$ $(ps -o sid= -p $$ | tr -d ' ') $GIT_TERMINAL_PROMPT\" > '{}'\n\
              echo \"$*\" > '{}'\n",
             seen.display(),
@@ -22,7 +22,6 @@ fn the_base_fetch_runs_in_a_session_of_its_own_with_no_terminal_prompt() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut cmd = fetch_command(d.path(), "main");
     let path = std::env::var("PATH").unwrap_or_default();
     cmd.env("PATH", format!("{}:{path}", bin.display()));

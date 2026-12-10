@@ -9,8 +9,9 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+mod common;
+
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -86,8 +87,7 @@ impl Repo {
             self.path("args").display()
         );
         let gh = self.path("bin/gh");
-        std::fs::write(&gh, script).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::write_executable(&gh, &script).unwrap();
     }
 
     /// Files a finished light delta re-review of `head`.

@@ -3,6 +3,8 @@
     clippy::unwrap_used,
     reason = "fixture setup and JSON assertions fail loudly"
 )]
+mod common;
+
 use serde_json::Value;
 use std::io::Write;
 use std::path::Path;

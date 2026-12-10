@@ -2,7 +2,6 @@
 //! adds no batch-mode command of its own, which git would take over theirs.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -21,12 +20,11 @@ fn a_callers_git_ssh_or_git_ssh_command_is_kept() {
 fn configured(dir: &Path) -> std::path::PathBuf {
     let ssh = dir.join("ssh");
     let ran = dir.join("ran");
-    std::fs::write(
+    crate::gate::tests::exe::write_executable(
         &ssh,
-        format!("#!/bin/sh\ntouch '{}'\nexit 255\n", ran.display()),
+        &format!("#!/bin/sh\ntouch '{}'\nexit 255\n", ran.display()),
     )
     .unwrap();
-    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let git = |args: &[&str]| {
         let ok = Command::new("git")
             .arg("-C")
