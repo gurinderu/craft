@@ -261,9 +261,11 @@ for the session's later requests too: load the `craft` skill and follow it, and 
 another script hears a one-line reminder only beside a sign of PR or review work. A subagent's first message gets
 the review-only line when its brief is a review (the pasted "Review only:" line, or a review request that names no
 findings), the fix-only line when it carries the pasted "Fix only:" line, and both, each conditional, otherwise. On 1.x the lines
-arrive as a synthetic part after the message (`chat.message`). 2.x has no such hook, so they are
-appended to the prompt's own text through the session `prompt` hook: **on 2.x the lines appear
-inside the user's message text**, as if the user had written them, and stay in the history. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
+arrive as a synthetic part after the message (`chat.message`), which the TUI does not show. On 2.x your
+message is left as you wrote it: the session `prompt` hook only notes what was said to that session, and
+the `context` hook adds it as one block at the end of the system text of each of that session's model
+requests — each line once, in the order first said, until the session is deleted — so nothing appears in
+the transcript or the history, and a compaction does not erase it. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
 `AGENTS.md` / `CLAUDE.md`. Each firing appends one line to `~/.craft/hooks.jsonl`. No permission
 interception, and one tool-call interception, on 2.x only: in the same repos and with the same switch, a shell
 call that replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) is refused

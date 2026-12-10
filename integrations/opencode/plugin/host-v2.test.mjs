@@ -29,6 +29,20 @@ function fakeCtx(contexts = []) {
   const hooks = {}
   /** @type {any[]} */
   const queue = []
+  // A read of the event stream that found it empty, answered by the next `emit`.
+  /** @type {((next: IteratorResult<any>) => void) | undefined} */
+  let waiting
+  // The types the stream was subscribed to: as the host does, an event of another type never reaches it.
+  /** @type {string[]} */
+  let subscribed = []
+  const emit = (/** @type {any} */ event) => {
+    if (!subscribed.includes(event.type)) return
+    if (waiting) {
+      const answer = waiting
+      waiting = undefined
+      answer({ done: false, value: event })
+    } else queue.push(event)
+  }
   let disposed = 0
   const reg = {
     dispose: () => {
@@ -73,16 +87,30 @@ function fakeCtx(contexts = []) {
         },
       },
       event: {
-        subscribe: () => ({
-          [Symbol.asyncIterator]: () => ({
-            next: () => Promise.resolve(queue.length ? { done: false, value: queue.shift() } : { done: true, value: undefined }),
-            return: () => Promise.resolve({ done: true, value: undefined }),
-          }),
-        }),
+        subscribe: (/** @type {{ types: string[] }} */ { types }) => {
+          subscribed = types
+          // Events queued before the subscription are filtered the same way.
+          queue.splice(0, queue.length, ...queue.filter(event => types.includes(event.type)))
+          return {
+            [Symbol.asyncIterator]: () => ({
+              next: () =>
+                queue.length
+                  ? Promise.resolve({ done: false, value: queue.shift() })
+                  : new Promise(resolve => {
+                      waiting = resolve
+                    }),
+              return: () => {
+                waiting?.({ done: true, value: undefined })
+                waiting = undefined
+                return Promise.resolve({ done: true, value: undefined })
+              },
+            }),
+          }
+        },
       },
     })
   )
-  return { ctx, sent, tools, hooks, queue, disposed: () => disposed }
+  return { ctx, sent, tools, hooks, queue, emit, disposed: () => disposed }
 }
 
 test('a child session is created with its agent and model, prompted, and read once it has finished', async () => {
@@ -287,7 +315,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
   )
   const input = { sessionID: 'p', messageID: 'm', prompt: { text: 'review it' }, delivery: 'steer' }
   await f.hooks['prompt']?.(input)
-  assert.equal(input.prompt.text, 'review it\n\ncraft lines', 'the lines are appended to the prompt itself')
+  assert.equal(input.prompt.text, 'review it', "the human's message is left as written")
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.deepEqual(seen, [
     ['child', 'c', 'p', 'general'],
@@ -295,7 +323,119 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
     ['message', 'p', 'review it', undefined, true],
   ])
   await dispose()
-  assert.equal(f.disposed(), 2)
+  assert.equal(f.disposed(), 3, 'the tools, the prompt hook and the context hook')
+})
+
+/** A work hook that says `lines` on every message whose prompt is "review it". @param {string} lines */
+const saying = lines => ({
+  childCreated: () => undefined,
+  compacted: () => Promise.resolve(),
+  message: (/** @type {string} */ _s, /** @type {string} */ p, /** @type {unknown} */ _a, /** @type {(t: string) => boolean} */ deliver) => {
+    if (p === 'review it') deliver(lines)
+    return Promise.resolve()
+  },
+})
+
+/** A model request of `sessionID` as 2.x hands it to the `context` hook: the agent's prompt in its system text. @param {string} sessionID */
+const request = sessionID => ({
+  sessionID,
+  agent: 'build',
+  model: { providerID: 'p', id: 'm' },
+  options: {},
+  system: [{ type: 'text', text: 'agent prompt' }],
+  messages: [],
+})
+
+/** @param {ReturnType<typeof fakeCtx>} f @param {string} sessionID @param {string} text */
+async function prompt(f, sessionID, text) {
+  const input = { sessionID, messageID: 'm', prompt: { text }, delivery: 'steer' }
+  await f.hooks['prompt']?.(input)
+  return input
+}
+
+test("the lines said on a prompt reach the session's model requests as one trailing system part, never its message", async () => {
+  const f = fakeCtx()
+  await v2Setup(f.ctx, [], saying('craft: one\ncraft: two'))
+  const said = await prompt(f, 's', 'review it')
+  assert.equal(said.prompt.text, 'review it', 'the prompt is admitted as written')
+  const first = request('s')
+  await f.hooks['context']?.(first)
+  assert.deepEqual(first.system, [
+    { type: 'text', text: 'agent prompt' },
+    { type: 'text', text: 'craft: one\ncraft: two' },
+  ])
+  await prompt(f, 's', 'thanks')
+  const later = request('s')
+  await f.hooks['context']?.(later)
+  assert.deepEqual(later.system, first.system, 'a later request of the session carries the same block')
+  await prompt(f, 's', 'review it')
+  const again = request('s')
+  await f.hooks['context']?.(again)
+  assert.deepEqual(again.system, first.system, 'said again, it is still there once')
+})
+
+test("another session's requests carry nothing, and a deleted session's lines are gone", async () => {
+  const f = fakeCtx()
+  await v2Setup(f.ctx, [], saying('craft: one'))
+  await prompt(f, 's', 'review it')
+  const other = request('t')
+  await f.hooks['context']?.(other)
+  assert.deepEqual(other, request('t'), 'the other session is left as it came')
+  f.emit({ type: 'session.deleted', data: { sessionID: 's' } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const after = request('s')
+  await f.hooks['context']?.(after)
+  assert.deepEqual(after, request('s'), 'nothing is kept for a deleted session')
+})
+
+test('a work hook that fails leaves the prompt and the request untouched, and the host never hears the failure', async () => {
+  const f = fakeCtx()
+  const failing = { ...saying(''), message: () => Promise.reject(new Error('boom')) }
+  await v2Setup(f.ctx, [], failing)
+  const said = await prompt(f, 's', 'review it')
+  assert.equal(said.prompt.text, 'review it')
+  const req = request('s')
+  await f.hooks['context']?.(req)
+  assert.deepEqual(req, request('s'))
+  const thrown = {
+    ...saying(''),
+    message: () => {
+      throw new Error('sync boom')
+    },
+  }
+  const g = fakeCtx()
+  await v2Setup(g.ctx, [], thrown)
+  await prompt(g, 's', 'review it')
+})
+
+test('a 2.x that refuses the prompt hook keeps the tools, and the context hook it took is let go', async () => {
+  const f = fakeCtx()
+  const hook = f.ctx.session.hook.bind(f.ctx.session)
+  f.ctx.session.hook = /** @type {any} */ (
+    (/** @type {string} */ name, /** @type {any} */ cb) =>
+      name === 'prompt' ? Promise.reject(new Error('no prompt hook')) : hook(/** @type {any} */ (name), cb)
+  )
+  const spec = { name: 'probe', description: 'd', args: {}, run: () => Promise.resolve('') }
+  const dispose = await v2Setup(f.ctx, [spec], saying('craft: one'))
+  assert.deepEqual(
+    f.tools.map(t => t.name),
+    ['probe'],
+  )
+  assert.equal(f.disposed(), 1, 'the context hook is disposed at once')
+  await dispose()
+  assert.equal(f.disposed(), 2, 'then only the tools')
+})
+
+test('a request whose system text is not a list, or cannot be added to, is left as it came and the host hears nothing', async () => {
+  const f = fakeCtx()
+  await v2Setup(f.ctx, [], saying('craft: one'))
+  await prompt(f, 's', 'review it')
+  const bare = { sessionID: 's', agent: 'build', model: { providerID: 'p', id: 'm' }, options: {} }
+  await f.hooks['context']?.(bare)
+  assert.deepEqual(bare, { sessionID: 's', agent: 'build', model: { providerID: 'p', id: 'm' }, options: {} })
+  const frozen = { ...request('s'), system: Object.freeze([{ type: 'text', text: 'agent prompt' }]) }
+  await f.hooks['context']?.(frozen)
+  assert.deepEqual(frozen.system, [{ type: 'text', text: 'agent prompt' }])
 })
 
 test('a deadline interrupts the session and stops the polling', async () => {

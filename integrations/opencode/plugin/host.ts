@@ -92,8 +92,9 @@ export interface ToolSpec {
 }
 
 // craft's hook at the moment of work, as the runtimes feed it (work-hook.ts). `deliver` places the lines the
-// hook wants said into the message and answers whether it could; `placeable` says beforehand whether it can, so the
-// decision's log line is written once, by the craft binary (realm @nick/craft, node #550).
+// hook wants said — on 1.x a synthetic part of the message, on 2.x the session's record its model requests' system text
+// is given (work-said.ts) — and answers whether it could; `placeable` says beforehand whether it can, so the decision's
+// log line is written once, by the craft binary (realm @nick/craft, nodes #550, #290).
 export interface WorkHook {
   childCreated(id: string, parent: string, agent?: string): void
   compacted(session: string): Promise<void>

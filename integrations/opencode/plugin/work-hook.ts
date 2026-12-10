@@ -2,7 +2,8 @@
 // hook log are the craft binary's (`craft hook opencode-message | opencode-compacted`, cli/bin/craft/src/hook/role/
 // opencode.rs), the one writer of ~/.craft/hooks.jsonl; this file is the runtime-free core between it and the two
 // hosts. host-v1.ts feeds it from `chat.message` and `event`, host-v2.ts from the session `prompt` hook and
-// `ctx.event`; each says how the lines reach the message (`deliver`) and whether they can (`placeable`). It runs the
+// `ctx.event`; each says how the lines reach the model (`deliver`: 1.x a synthetic part of the message, 2.x the system
+// text of the session's model requests, work-said.ts) and whether they can (`placeable`). It runs the
 // cached binary of this plugin version (integrations/shared/craft-bin.mjs) and never waits for a download: while it is absent the
 // hook is silent and, where the repo has role signs and the switch is on (integrations/shared/craft-hook-repo.sh), starts
 // `bin/craft --ensure --background` at most once an hour and says a failed try once (integrations/shared/craft-run.mjs's wrapper). Any failure
