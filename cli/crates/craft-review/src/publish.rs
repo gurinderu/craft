@@ -19,6 +19,9 @@ use crate::report::Tier;
 use crate::state::{Phase, RunState};
 use gh::Moved;
 
+#[cfg(test)]
+#[cfg(test)]
+mod across_tests;
 mod after;
 pub(crate) mod body;
 mod doubtful;
@@ -30,7 +33,6 @@ mod section;
 mod sort;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
 #[cfg(unix)]
 mod unread_tests;
 
