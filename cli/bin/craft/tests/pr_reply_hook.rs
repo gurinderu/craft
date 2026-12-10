@@ -204,8 +204,8 @@ fn no_fixes_a_waiver_and_a_failing_gh_pass_the_last_said() {
         repo.hook("CRAFT_REREVIEW_WAIVED=1 gh pr comment 7 -b ok"),
         Value::Null
     );
-    std::fs::write(
-        repo.path("bin/gh"),
+    common::write_executable(
+        &repo.path("bin/gh"),
         "#!/bin/sh\necho 'HTTP 502' >&2\nexit 1\n",
     )
     .unwrap();

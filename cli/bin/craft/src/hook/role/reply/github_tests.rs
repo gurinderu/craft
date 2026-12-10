@@ -1,4 +1,3 @@
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -7,13 +6,14 @@ use serde_json::json;
 use super::Gh;
 use crate::hook::role::reply::command::Target;
 use crate::hook::role::reply::deadline::Deadline;
+use crate::run::exe::write_executable;
 
 const HEAD: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const OLD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-/// A stand-in `gh` in `dir` that waits `secs` per call, keeps its arguments in `args`, and answers
-/// `gh pr view` with the PR of author `me` reviewed by `you` on `OLD`, and the review comments with
-/// `comments`.
+/// A stand-in `gh` in `dir` that keeps its arguments in `args`, answers `gh pr view` at once with
+/// the PR of author `me` reviewed by `you` on `OLD`, and the review comments with `comments` after
+/// waiting `secs`.
 fn stub(dir: &Path, secs: &str, comments: &str) -> std::path::PathBuf {
     let view = json!({"url": "https://github.com/o/r/pull/7", "headRefOid": HEAD,
         "baseRefName": "main", "author": {"login": "me"},
@@ -22,14 +22,13 @@ fn stub(dir: &Path, secs: &str, comments: &str) -> std::path::PathBuf {
     std::fs::write(dir.join("comments"), comments).unwrap();
     let gh = dir.join("gh");
     let here = dir.display();
-    std::fs::write(
+    write_executable(
         &gh,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{here}/args'\nsleep {secs}\ncase $1 in pr) cat '{here}/view.json' ;; api) cat '{here}/comments' ;; esac\n"
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{here}/args'\ncase $1 in pr) cat '{here}/view.json' ;; api) sleep {secs}; cat '{here}/comments' ;; esac\n"
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
     gh
 }
 
@@ -87,11 +86,15 @@ fn the_selector_goes_after_the_end_of_gh_s_flags() {
     );
 }
 
+/// The comments' call would wait past its own bound: the first call answers at once and the
+/// second is cut off when the deadline the two share runs out, half its own bound in, with room
+/// either side for a loaded machine — the first call has the whole deadline to answer in, the
+/// cut the other half of the bound to land.
 #[test]
 fn the_calls_share_one_deadline() {
     let d = tempfile::tempdir().unwrap();
-    let gh = stub(d.path(), "1", "");
-    let deadline = Deadline::after(Duration::from_millis(1500));
+    let gh = stub(d.path(), "30", "");
+    let deadline = Deadline::after(super::LIMIT / 2);
     let gh = Gh {
         program: gh.as_os_str(),
         deadline: &deadline,
@@ -99,9 +102,7 @@ fn the_calls_share_one_deadline() {
     let started = Instant::now();
     let why = gh.pr(d.path(), &target("7")).unwrap_err();
     assert!(why.contains("did not answer within"), "{why}");
-    assert!(
-        started.elapsed() < Duration::from_millis(1900),
-        "{:?}",
-        started.elapsed()
-    );
+    let args = std::fs::read_to_string(d.path().join("args")).unwrap();
+    assert_eq!(args.lines().count(), 2, "both calls ran: {args}");
+    assert!(started.elapsed() < super::LIMIT, "{:?}", started.elapsed());
 }
