@@ -6,6 +6,9 @@
     reason = "the helpers are steps of the tests, failing loudly like them"
 )]
 
+mod common;
+
+use common::catalogue::send_and_sync;
 use craft_review::plan::Plan;
 use craft_review::profile::Profile;
 use craft_review::prompts::{LensIn, PromptContext, lens_prompt};
@@ -49,19 +52,35 @@ fn the_concurrency_brief_names_the_unsound_impl_not_the_compile_error() {
     let p = render("concurrency");
     for want in [
         "the rust-concurrency skill",
-        "a manual `unsafe impl Send`/`Sync`",
         "silently stopped being `Send`/`Sync`",
     ] {
         assert!(p.contains(want), "{want}: {p}");
     }
     assert!(!p.contains("a missing `Send`/`Sync` bound"), "{p}");
+    assert!(!p.contains("`unsafe impl Send`/`Sync`"), "{p}");
+    let (send, sync) = send_and_sync(&p);
+    assert!(
+        send.contains("`Rc`") && send.contains("uniquely owns"),
+        "{send}"
+    );
+    assert!(
+        !send.contains("Cell"),
+        "a Cell is Send when its value is: {send}"
+    );
+    assert!(
+        sync.contains("`Cell`") && sync.contains("through `&self`"),
+        "{sync}"
+    );
 }
 
 #[test]
 fn the_maintainability_brief_sends_a_truncating_cast_to_correctness() {
     let p = render("maintainability");
     assert!(
-        p.contains("a narrowing `as` that can truncate") && p.contains("is a correctness finding"),
+        p.contains("an `as` where no `From` impl exists")
+            && p.contains("sign-changing")
+            && p.contains("same-width")
+            && p.contains("is a correctness finding"),
         "{p}"
     );
 }

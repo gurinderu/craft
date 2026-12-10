@@ -6,6 +6,7 @@
 )]
 
 pub mod allowed;
+pub mod catalogue;
 pub mod cbm;
 pub mod commits;
 pub mod consumers;

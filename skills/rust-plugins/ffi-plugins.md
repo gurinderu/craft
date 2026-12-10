@@ -32,7 +32,7 @@ and OSes, so you constrain the plugin interface to it.
 [lib]
 crate-type = ["cdylib"]
 [profile.release]
-panic = "abort"          # or use catch_unwind per entrypoint
+panic = "unwind"         # the default; under "abort" catch_unwind catches nothing and a panic takes the host down
 ```
 
 ```rust

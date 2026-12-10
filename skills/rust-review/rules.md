@@ -34,7 +34,7 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **CON-002** | LOW⁶ | Unbounded channel without justification (prefer bounded back-pressure) | `rust-concurrency` |
 | **CON-003** | HIGH | Lock held across an `.await` | `rust-concurrency` |
 | **CON-004** | HIGH | Inconsistent lock acquisition order (deadlock risk) | `rust-concurrency` |
-| **CON-005** | HIGH⁸ | Thread-safety claimed, not proven: a manual `unsafe impl Send`/`Sync` with no `// SAFETY:` showing the shared state is synchronized, or one a field contradicts (a raw pointer, `Rc`, `Cell`/`RefCell`, a non-thread-safe FFI handle); or a public future or type that silently stopped being `Send`/`Sync` (a non-`Send` value held across an `.await`, a new `Rc` field), so callers that spawn or share it no longer compile. A type that crosses threads without `Send` is a compile error the gate catches, not this rule | `rust-concurrency`, `rust-unsafe` |
+| **CON-005** | HIGH⁸ | Thread-safety claimed, not proven: a manual `unsafe impl` whose `// SAFETY:` does not show its own trait's condition, or that a field contradicts. A manual `unsafe impl Send` moves the value to another thread: unsound when a field is tied to the thread that made it (`Rc`, a `MutexGuard`, a thread-affine FFI handle) or a raw pointer reaches state another owner aliases without synchronization — a raw pointer to memory the type uniquely owns, as `Box` and `Vec` hold one, is sound. A manual `unsafe impl Sync` shares `&T` across threads: unsound when the type mutates through `&self` with no synchronization (`Cell`, `RefCell`, a raw pointer written through `&self`). Or a public future or type that silently stopped being `Send`/`Sync` (a non-`Send` value held across an `.await`, a new `Rc` field), so callers that spawn or share it no longer compile. A type that crosses threads without `Send` is a compile error the gate catches, not this rule | `rust-concurrency`, `rust-unsafe` |
 | **PER-001** | LOW⁴ | Allocation inside a hot loop; `to_string()`/`to_owned()`/`format!`/`clone()` inside a loop where the value could be borrowed or built once (a clone only to satisfy the borrow checker is OWN-001) | `rust-performance` |
 | **PER-002** | LOW⁴ | `Vec::new()` + push loop where the size is known (`with_capacity`) | `rust-performance` |
 | **PER-003** | LOW⁵ | N+1 queries / repeated work in a loop | `rust-performance` |
@@ -51,7 +51,7 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **MNT-001** | LOW¹ | Missed code judo — a reframing would make the change dramatically simpler or delete a category of complexity | `refactoring` |
 | **MNT-002** | LOW¹ | File-size growth past ~700 lines — decomposition smell; split by responsibility | `refactoring` |
 | **MNT-003** | LOW¹ | Spaghetti branching — ad-hoc conditional spliced into a shared flow instead of behind a dedicated abstraction | `refactoring` |
-| **MNT-004** | LOW¹ | Needless optionality / casts — superfluous `Option`, a lossless `as` (a widening, `u8 as u32`) where `From` belongs, `Box<dyn Any>` downcasting. A narrowing `as` that can truncate, wrap or change the sign of a value the code reaches is **not** this rule: report it as a correctness finding, rated by the harm the cut value does where it is used (FP-007's consumers) | `rust-idioms` |
+| **MNT-004** | LOW¹ | Needless optionality / casts — superfluous `Option`, a lossless `as` that `From` covers (`u8 as u32`) where `From` belongs, `Box<dyn Any>` downcasting. An `as` where no `From` impl exists — narrowing (`u64 as u32`), sign-changing (`i32 as u64`) or a same-width reinterpretation (`u32 as i32`) — is **not** this rule when the code reaches a value it changes: report it as a correctness finding, rated by the harm the changed value does where it is used (FP-007's consumers) | `rust-idioms` |
 | **INV-001** | HIGH | Operation accepts an entity in a transient/invalid lifecycle state (soft-delete / in-progress-mutation window) that the type's documented invariant forbids | `rust-architecture` |
 | **INV-002** | HIGH | Scope-boundary crossing (tenant/project/network/address-range) leaves a scoped reference dangling — carried over without re-validating or re-deriving it against the new scope | `rust-architecture` |
 | **INV-003** | MEDIUM | Raw value used where a documented derived/`effective_*` quantity is required | `rust-architecture` |
@@ -102,9 +102,11 @@ that load and who recovers; one that names no such harm stays LOW.
 names a harm takes that harm's row: a clone whose copy is then mutated, or read after the original
 changed, so a caller sees a lost or stale update (OWN-001), is wrong behaviour rated by what it
 breaks; an unbounded channel whose producer is driven from outside and can outrun its consumer at
-the load the code meets grows memory until the process is killed (CON-002) — `operator-recovery`
-when someone must restart it, `outage` when it does not come back by itself — the finding naming
-that load and who recovers.
+the load the code meets grows memory until the process is killed (CON-002) takes the first row it
+fills in `severity.md`'s order: `outage` when the service goes down and does not come back by
+itself; `operator-recovery` only where it fills no earlier row — the service still serves,
+degraded, until someone restarts it by hand; `self-healing` when a supervisor's restart brings it
+back with nothing lost — the finding naming that load and who recovers.
 
 ⁷ `SAF-007` defaults to HIGH where untrusted input drives the arithmetic (the attacker picks the
 wrap). On the program's own values it takes the harm the wrapped value does where it is used: an
@@ -116,12 +118,14 @@ durable source to recover it from, `irreversible` when it leaves the system (a m
 quota or a charge applied), `text` when only a log line or a report shows it; a wrap no value the
 program can hold reaches is no finding — say why.
 
-⁸ `CON-005` is HIGH for the unproven manual `unsafe impl Send`/`Sync`: a data race on the state
+⁸ `CON-005` is HIGH for an unproven manual `unsafe impl Send` or `unsafe impl Sync`: a data race on the state
 it shares is memory corruption, `data-loss` or `security`. A public future or type that stopped
 being `Send`/`Sync` corrupts nothing; its harm is the callers whose build breaks when they take the
 change, rated by that harm — at most MEDIUM (`operator-recovery`: someone must change their code)
 unless a rule of the repository promises the bound (`repo-rule`, cited). Inside one workspace the
-gate already fails on it; a library's item that no release has shipped yet has no such caller.
+gate fails on it only where something in the workspace requires the bound (spawns the future,
+sends or shares the type across threads); elsewhere the break first reaches callers outside it. A
+library's item that no release has shipped yet has no such caller.
 
 ## Adding a rule
 

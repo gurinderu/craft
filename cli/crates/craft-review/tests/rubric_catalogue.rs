@@ -1,38 +1,11 @@
 //! The Rust rubric's corrected catalogue rows, as a lens reads them, each id kept as it was
 //! (realm @nick/craft, node #931).
 
-#![expect(
-    clippy::panic,
-    clippy::indexing_slicing,
-    reason = "the helpers are steps of the tests, failing loudly like them"
-)]
+mod common;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::BTreeSet;
 
-fn skill_file(rel: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../skills")
-        .join(rel);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
-/// Each catalogue row of `rel` as its id and the cells after it.
-fn rows(rel: &str) -> BTreeMap<String, Vec<String>> {
-    let mut out = BTreeMap::new();
-    for line in skill_file(rel).lines() {
-        let cells: Vec<String> = line.split(" | ").map(|c| c.trim().to_owned()).collect();
-        let Some(id) = cells.first().and_then(|c| c.strip_prefix("| **")) else {
-            continue;
-        };
-        let id = id.trim_end_matches("**").to_owned();
-        assert!(
-            out.insert(id.clone(), cells[1..].to_vec()).is_none(),
-            "{rel}: {id} twice"
-        );
-    }
-    out
-}
+use common::catalogue::{rows, skill_file};
 
 #[test]
 fn the_catalogue_keeps_every_id_and_carries_each_correction() {
@@ -93,26 +66,6 @@ fn the_catalogue_keeps_every_id_and_carries_each_correction() {
         "{}",
         text("SAF-007")
     );
-    assert!(
-        text("CON-005").contains("`unsafe impl Send`/`Sync`"),
-        "{}",
-        text("CON-005")
-    );
-    assert!(
-        text("CON-005").contains("compile error the gate catches"),
-        "{}",
-        text("CON-005")
-    );
-    assert!(
-        text("MNT-004").contains("A narrowing `as`"),
-        "{}",
-        text("MNT-004")
-    );
-    assert!(
-        text("MNT-004").contains("correctness finding"),
-        "{}",
-        text("MNT-004")
-    );
     let fp = rows("rust-review/fp-rules.md");
     assert!(
         fp["FP-007"][1].contains("stored, sent to another process"),
@@ -140,4 +93,15 @@ fn rust_unsafe_says_a_panic_across_extern_c_aborts_and_what_c_unwind_changes() {
         );
         assert!(!text.contains("boundary** — it's UB"), "{rel}");
     }
+}
+
+#[test]
+fn the_plugin_manifest_keeps_the_unwinding_its_catch_unwind_needs() {
+    let text = skill_file("rust-plugins/ffi-plugins.md");
+    assert!(
+        text.contains("Wrap each entrypoint in\n   `catch_unwind`"),
+        "{text}"
+    );
+    assert!(!text.contains("panic = \"abort\""), "{text}");
+    assert!(text.contains("panic = \"unwind\""), "{text}");
 }
