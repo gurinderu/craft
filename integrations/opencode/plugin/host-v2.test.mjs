@@ -1,8 +1,34 @@
 // The 2.x side of the host against a fake `ctx` shaped as opencode-v2.d.ts pins it (observed on 2.2.7).
-import { test } from 'vitest'
+import { afterEach, test } from 'vitest'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { ChildSessionFailed, finishedReply, v2Host, v2Setup, v2Tool } from './host-v2.ts'
 import { TOOLS } from './tools.ts'
+
+/** @type {string[]} */
+const made = []
+afterEach(() => {
+  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+})
+/** A scratch home for the work hook's record on disk. */
+const home = () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'craft-v2-home-')))
+  made.push(dir)
+  return dir
+}
+/** Where the work hook keeps what a session was told, under `dir`. @param {string} dir */
+const saidIn = dir => path.join(dir, '.craft/said')
+
+/**
+ * v2Setup with the work hook's record in a home of its own, never the user's.
+ * @param {import('./opencode-v2.js').V2Context} ctx
+ * @param {readonly import('./host.ts').ToolSpec[]} tools
+ * @param {import('./host.ts').WorkHook} work
+ * @param {string} [dir]
+ */
+const setup = (ctx, tools, work, dir = saidIn(home())) => v2Setup(ctx, tools, work, undefined, dir)
 
 const assistant = (/** @type {string} */ text) => ({
   type: 'assistant',
@@ -316,7 +342,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
     { type: 'session.compaction.ended', data: { sessionID: 'p' } },
   )
   const spec = { name: 'probe', description: 'd', args: {}, run: () => Promise.resolve('') }
-  const dispose = await v2Setup(f.ctx, [spec], work)
+  const dispose = await setup(f.ctx, [spec], work)
   assert.deepEqual(
     f.tools.map(t => t.name),
     ['probe'],
@@ -363,7 +389,7 @@ async function prompt(f, sessionID, text) {
 
 test("the lines said on a prompt reach the session's model requests as one trailing system part, never its message", async () => {
   const f = fakeCtx()
-  await v2Setup(f.ctx, [], saying('craft: one\ncraft: two'))
+  await setup(f.ctx, [], saying('craft: one\ncraft: two'))
   const said = await prompt(f, 's', 'review it')
   assert.equal(said.prompt.text, 'review it', 'the prompt is admitted as written')
   const first = request('s')
@@ -382,9 +408,97 @@ test("the lines said on a prompt reach the session's model requests as one trail
   assert.deepEqual(again.system, first.system, 'said again, it is still there once')
 })
 
+test('a restarted plugin over the same home still ends a told session’s requests with its block, and the message stays clean', async () => {
+  const dir = saidIn(home())
+  const before = fakeCtx()
+  await setup(before.ctx, [], saying('craft: one\ncraft: two'), dir)
+  await prompt(before, 'ses_1', 'review it')
+  const after = fakeCtx()
+  await setup(after.ctx, [], saying(''), dir)
+  const said = await prompt(after, 'ses_1', 'thanks')
+  assert.equal(said.prompt.text, 'thanks')
+  const req = request('ses_1')
+  await after.hooks['context']?.(req)
+  assert.deepEqual(req.system.at(-1), { type: 'text', text: 'craft: one\ncraft: two' })
+  const other = request('ses_2')
+  await after.hooks['context']?.(other)
+  assert.deepEqual(other, request('ses_2'), 'a session never told stays untold')
+})
+
+test("a deleted session's file is gone, and a restart does not bring its lines back", async () => {
+  const dir = saidIn(home())
+  const f = fakeCtx()
+  await setup(f.ctx, [], saying('craft: one'), dir)
+  await prompt(f, 'ses_1', 'review it')
+  assert.equal(fs.existsSync(path.join(dir, 'ses_1')), true)
+  f.emit({ type: 'session.deleted', data: { sessionID: 'ses_1' } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(fs.existsSync(path.join(dir, 'ses_1')), false)
+  const g = fakeCtx()
+  await setup(g.ctx, [], saying(''), dir)
+  const req = request('ses_1')
+  await g.hooks['context']?.(req)
+  assert.deepEqual(req, request('ses_1'))
+})
+
+test('a crafted session id writes nothing outside the directory, and the session is still told from memory', async () => {
+  const root = home()
+  const dir = saidIn(root)
+  const f = fakeCtx()
+  await setup(f.ctx, [], saying('craft: one'), dir)
+  await prompt(f, '../../evil', 'review it')
+  assert.deepEqual(fs.readdirSync(root), [], 'nothing on disk at all')
+  const req = request('../../evil')
+  await f.hooks['context']?.(req)
+  assert.deepEqual(req.system.at(-1), { type: 'text', text: 'craft: one' })
+})
+
+test('an unwritable home is silent, and the session is told from memory as before', async () => {
+  const root = home()
+  fs.writeFileSync(path.join(root, '.craft'), 'a file where the directory should be')
+  const f = fakeCtx()
+  await setup(f.ctx, [], saying('craft: one'), saidIn(root))
+  const said = await prompt(f, 'ses_1', 'review it')
+  assert.equal(said.prompt.text, 'review it')
+  const req = request('ses_1')
+  await f.hooks['context']?.(req)
+  assert.deepEqual(req.system.at(-1), { type: 'text', text: 'craft: one' })
+})
+
+test("the plugin's own one-shot line goes into the session's next request only, never the standing block or the file", async () => {
+  const dir = saidIn(home())
+  const f = fakeCtx()
+  const work = {
+    ...saying(''),
+    message: (/** @type {string} */ _s, /** @type {string} */ p, /** @type {unknown} */ _a, /** @type {(t: string, once?: boolean) => boolean} */ deliver) => {
+      if (p === 'review it') deliver('craft: sticky')
+      if (p === 'broken') deliver('craft: tell the user: x.', true)
+      return Promise.resolve()
+    },
+  }
+  await setup(f.ctx, [], work, dir)
+  await prompt(f, 'ses_1', 'review it')
+  await prompt(f, 'ses_1', 'broken')
+  const next = request('ses_1')
+  await f.hooks['context']?.(next)
+  assert.deepEqual(next.system.slice(1), [
+    { type: 'text', text: 'craft: sticky' },
+    { type: 'text', text: 'craft: tell the user: x.' },
+  ])
+  const later = request('ses_1')
+  await f.hooks['context']?.(later)
+  assert.deepEqual(later.system.slice(1), [{ type: 'text', text: 'craft: sticky' }], 'the one-shot line is gone')
+  assert.equal(fs.readFileSync(path.join(dir, 'ses_1'), 'utf8'), 'craft: sticky\n')
+  await prompt(f, 'ses_2', 'broken')
+  const alone = request('ses_2')
+  await f.hooks['context']?.(alone)
+  assert.deepEqual(alone.system.slice(1), [{ type: 'text', text: 'craft: tell the user: x.' }], 'with no standing block it goes alone')
+  assert.equal(fs.existsSync(path.join(dir, 'ses_2')), false)
+})
+
 test("another session's requests carry nothing, and a deleted session's lines are gone", async () => {
   const f = fakeCtx()
-  await v2Setup(f.ctx, [], saying('craft: one'))
+  await setup(f.ctx, [], saying('craft: one'))
   await prompt(f, 's', 'review it')
   const other = request('t')
   await f.hooks['context']?.(other)
@@ -399,7 +513,7 @@ test("another session's requests carry nothing, and a deleted session's lines ar
 test('a work hook that fails leaves the prompt and the request untouched, and the host never hears the failure', async () => {
   const f = fakeCtx()
   const failing = { ...saying(''), message: () => Promise.reject(new Error('boom')) }
-  await v2Setup(f.ctx, [], failing)
+  await setup(f.ctx, [], failing)
   const said = await prompt(f, 's', 'review it')
   assert.equal(said.prompt.text, 'review it')
   const req = request('s')
@@ -412,7 +526,7 @@ test('a work hook that fails leaves the prompt and the request untouched, and th
     },
   }
   const g = fakeCtx()
-  await v2Setup(g.ctx, [], thrown)
+  await setup(g.ctx, [], thrown)
   await prompt(g, 's', 'review it')
 })
 
@@ -420,7 +534,7 @@ test("a compaction leaves the session's block in place", async () => {
   const f = fakeCtx()
   /** @type {string[]} */
   const compacted = []
-  await v2Setup(f.ctx, [], {
+  await setup(f.ctx, [], {
     ...saying('craft: one'),
     compacted: (/** @type {string} */ s) => {
       compacted.push(s)
@@ -452,7 +566,7 @@ test('a 2.x that refuses the context hook asks the binary as for a message with 
       return Promise.resolve()
     },
   }
-  await v2Setup(f.ctx, [], work)
+  await setup(f.ctx, [], work)
   const said = await prompt(f, 's', 'review it')
   assert.equal(said.prompt.text, 'review it')
   assert.deepEqual(asked, [['s', 'review it', false]])
@@ -464,7 +578,7 @@ test('a subscription that throws lets go of both hooks, and the tools stay', asy
     throw new Error('no events')
   }
   const spec = { name: 'probe', description: 'd', args: {}, run: () => Promise.resolve('') }
-  await v2Setup(f.ctx, [spec], saying('craft: one'))
+  await setup(f.ctx, [spec], saying('craft: one'))
   assert.deepEqual(
     f.tools.map(t => t.name),
     ['probe'],
@@ -481,7 +595,7 @@ test("a hook whose release fails holds back none of the work hook's other releas
       return name === 'context' ? { dispose: () => Promise.reject(new Error('stuck')) } : reg
     }
   )
-  const dispose = await v2Setup(f.ctx, [], saying('craft: one'))
+  const dispose = await setup(f.ctx, [], saying('craft: one'))
   await assert.rejects(dispose(), /stuck/)
   assert.equal(f.disposed(), 2, 'the tools and the prompt hook, after the context hook failed')
   assert.equal(f.closed(), 1, 'and the event stream is closed')
@@ -496,7 +610,7 @@ test("a tool registration whose release fails holds back none of the work hook's
       return { dispose: () => Promise.reject(new Error('stuck')) }
     }
   )
-  const dispose = await v2Setup(f.ctx, [], saying('craft: one'))
+  const dispose = await setup(f.ctx, [], saying('craft: one'))
   await assert.rejects(dispose(), /stuck/)
   assert.equal(f.disposed(), 2, 'the context and the prompt hooks')
   assert.equal(f.closed(), 1, 'and the event stream is closed')
@@ -513,7 +627,7 @@ test('a 2.x whose context hook throws as it is asked still runs the prompt hook,
   )
   /** @type {unknown[]} */
   const asked = []
-  const dispose = await v2Setup(f.ctx, [], {
+  const dispose = await setup(f.ctx, [], {
     ...saying(''),
     message: (/** @type {string} */ s, /** @type {string} */ _p, /** @type {unknown} */ _a, /** @type {unknown} */ _d, /** @type {boolean} */ placeable) => {
       asked.push([s, placeable])
@@ -535,7 +649,7 @@ test('a 2.x that refuses the prompt hook keeps the tools, and the context hook i
       name === 'prompt' ? Promise.reject(new Error('no prompt hook')) : hook(/** @type {any} */ (name), cb)
   )
   const spec = { name: 'probe', description: 'd', args: {}, run: () => Promise.resolve('') }
-  const dispose = await v2Setup(f.ctx, [spec], saying('craft: one'))
+  const dispose = await setup(f.ctx, [spec], saying('craft: one'))
   assert.deepEqual(
     f.tools.map(t => t.name),
     ['probe'],
@@ -547,7 +661,7 @@ test('a 2.x that refuses the prompt hook keeps the tools, and the context hook i
 
 test('a request whose system text is not a list, or cannot be added to, is left as it came and the host hears nothing', async () => {
   const f = fakeCtx()
-  await v2Setup(f.ctx, [], saying('craft: one'))
+  await setup(f.ctx, [], saying('craft: one'))
   await prompt(f, 's', 'review it')
   const bare = { sessionID: 's', agent: 'build', model: { providerID: 'p', id: 'm' }, options: {} }
   await f.hooks['context']?.(bare)
@@ -573,7 +687,7 @@ test('a deadline interrupts the session and stops the polling', async () => {
 
 test('the review, the triage and the audit register on the 2.x entry and run on the binary', async () => {
   const f = fakeCtx()
-  await v2Setup(f.ctx, TOOLS, { childCreated: () => {}, compacted: async () => {}, message: async () => {} })
+  await setup(f.ctx, TOOLS, { childCreated: () => {}, compacted: async () => {}, message: async () => {} })
   assert.deepEqual(
     f.tools.map(t => t.name),
     ['triage-findings', 'audit', 'review'],
@@ -643,7 +757,7 @@ test("setup carries a tool's progress to the craft.review channel and disposes i
     },
   }
   const work = { childCreated: () => {}, compacted: async () => {}, message: async () => {} }
-  const dispose = await v2Setup(f.ctx, [spec], work)
+  const dispose = await setup(f.ctx, [spec], work)
   const signal = new AbortController().signal
   await f.tools[0].execute({}, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal })
   await new Promise(resolve => setTimeout(resolve, 0))

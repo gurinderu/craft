@@ -32,7 +32,7 @@ test('a dropped session is forgotten', () => {
 })
 
 test('past its bound the session least recently said to or asked of goes first', () => {
-  const said = workSaid(2)
+  const said = workSaid(undefined, 2)
   said.add('a', 'craft: a')
   said.add('b', 'craft: b')
   said.block('a')
@@ -47,8 +47,85 @@ test('past its bound the session least recently said to or asked of goes first',
 })
 
 test("a session's lines stop growing at their bound", () => {
-  const said = workSaid(256, 2)
+  const said = workSaid(undefined, 256, 2)
   said.add('s', 'craft: 1\ncraft: 2\ncraft: 3')
   said.add('s', 'craft: 4')
   assert.equal(said.block('s'), 'craft: 1\ncraft: 2')
+})
+
+/** A store in memory that counts its writes, as work-said-disk.ts's would keep them. */
+function fakeStore() {
+  /** @type {Map<string, string[]>} */
+  const files = new Map()
+  let writes = 0
+  let reads = 0
+  return {
+    files,
+    writes: () => writes,
+    reads: () => reads,
+    read: (/** @type {string} */ s) => {
+      reads++
+      return files.get(s) ?? []
+    },
+    write: (/** @type {string} */ s, /** @type {readonly string[]} */ lines) => {
+      writes++
+      files.set(s, [...lines])
+    },
+    remove: (/** @type {string} */ s) => {
+      files.delete(s)
+    },
+  }
+}
+
+test('a fresh record over the same store hears what a session was told before', () => {
+  const store = fakeStore()
+  workSaid(store).add('s', 'craft: a\ncraft: b')
+  const restarted = workSaid(store)
+  assert.equal(restarted.block('s'), 'craft: a\ncraft: b')
+  restarted.add('s', 'craft: b\ncraft: c')
+  assert.deepEqual(store.files.get('s'), ['craft: a', 'craft: b', 'craft: c'], 'what it adds joins what was there')
+})
+
+test('the store is written only when a line is new, and read once per session', () => {
+  const store = fakeStore()
+  const said = workSaid(store)
+  said.add('s', 'craft: a')
+  said.add('s', 'craft: a')
+  assert.equal(store.writes(), 1)
+  said.block('s')
+  said.block('t')
+  said.block('t')
+  assert.equal(store.reads(), 2, 'one read for s, one for t, then the memory answers')
+  assert.equal(said.block('t'), undefined)
+})
+
+test("a dropped session's file goes too", () => {
+  const store = fakeStore()
+  const said = workSaid(store)
+  said.add('s', 'craft: a')
+  said.drop('s')
+  assert.equal(store.files.has('s'), false)
+  assert.equal(workSaid(store).block('s'), undefined)
+})
+
+test('a line said once goes to the next read only, and never into the block or the store', () => {
+  const store = fakeStore()
+  const said = workSaid(store)
+  said.add('s', 'craft: sticky')
+  said.once('s', 'craft: tell the user: x.')
+  assert.equal(said.block('s'), 'craft: sticky')
+  assert.equal(said.takeOnce('s'), 'craft: tell the user: x.')
+  assert.equal(said.takeOnce('s'), undefined, 'taken, it is gone')
+  assert.deepEqual(store.files.get('s'), ['craft: sticky'])
+  said.once('t', 'craft: tell the user: y.')
+  said.drop('t')
+  assert.equal(said.takeOnce('t'), undefined, 'a dropped session loses it too')
+  said.once('u', '  \n')
+  assert.equal(said.takeOnce('u'), undefined, 'an empty one is nothing')
+})
+
+test('the lines read from the store keep their bound', () => {
+  const store = fakeStore()
+  store.files.set('s', ['craft: 1', 'craft: 2', 'craft: 2', '', 'craft: 3'])
+  assert.equal(workSaid(store, 256, 2).block('s'), 'craft: 1\ncraft: 2')
 })

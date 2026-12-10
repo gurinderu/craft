@@ -1,13 +1,15 @@
 // The 2.x side of the host (host.ts), on the surface opencode-v2.d.ts pins: `ctx.session` runs child sessions,
 // `ctx.tool` registers the tools with a JSON Schema input (no Effect, no zod: 2.2.7 accepts plain JSON Schema),
-// and the session `prompt` hook plus `ctx.event` feed the work hook.
+// and the work hook's `prompt` and `context` hooks plus `ctx.event` are host-v2-work.ts's.
+import { homedir } from 'node:os'
+import path from 'node:path'
 import { ChildSessionFailed, stringArgs, type ChildRequest, type Host, type ModelRef, type ToolSpec, type WorkHook } from './host.ts'
-import type { V2Context, V2Event, V2Message, V2ModelRef, V2Registration, V2ToolDefinition } from './opencode-v2.js'
+import type { V2Context, V2Message, V2ModelRef, V2ToolDefinition } from './opencode-v2.js'
 import { shellIn } from './shell.mjs'
 import { progressChannel, withProgress, type ProgressChannel, type Say } from './progress-rpc.ts'
 import { observeIdentity } from './child-identity.ts'
 import { UNKNOWN, sessionSpend } from './child-spend.ts'
-import { workSaid, type WorkSaid } from './work-said.ts'
+import { hookWork, releaseAll } from './host-v2-work.ts'
 
 export { ChildSessionFailed }
 
@@ -202,85 +204,23 @@ export function v2Tool(host: Host, spec: ToolSpec, say?: Say): V2ToolDefinition 
   }
 }
 
-async function pump(events: AsyncIterator<V2Event>, work: WorkHook, said: WorkSaid): Promise<void> {
-  for (let next = await events.next(); !next.done; next = await events.next()) {
-    const { type, data } = next.value
-    if (type === 'session.created' && data.parentID) work.childCreated(data.sessionID, data.parentID, data.agent)
-    else if (type === 'session.compaction.ended') await work.compacted(data.sessionID)
-    else if (type === 'session.deleted') said.drop(data.sessionID)
-  }
-}
-
-/** Runs every release, a failed one skipping none of the rest; rejects with the first failure. */
-async function releaseAll(steps: readonly (() => Promise<unknown>)[]): Promise<void> {
-  const failed = (await Promise.allSettled(steps.map(async step => step()))).find(r => r.status === 'rejected')
-  if (failed) throw failed.reason
-}
-
-/** The `context` hook ending each request of a told session with its block; null on a 2.x that refuses it. */
-async function hookTold(ctx: V2Context, said: WorkSaid): Promise<V2Registration | null> {
-  try {
-    return await ctx.session.hook('context', input => {
-      try {
-        const block = said.block(input.sessionID)
-        if (block !== undefined && Array.isArray(input.system)) input.system.push({ type: 'text', text: block })
-      } catch {
-        /* silence */
-      }
-    })
-  } catch {
-    return null
-  }
-}
-
-// The work hook on 2.x (realm @nick/craft, node #290). There is no `chat.message`: the session `prompt` hook asks the
-// binary and only records what it said for that session (work-said.ts); the `context` hook puts what the session has
-// been told at the end of the system text of each of its model requests. The human's message is never touched, so the
-// lines are in no transcript and no history, and a compaction does not erase them. A 2.x that refuses the `context`
-// hook has nowhere to put them: the binary is asked as for a message with no part to put them on, and logs it so.
-// Every failure is silence (#276).
-async function hookWork(ctx: V2Context, work: WorkHook): Promise<() => Promise<void>> {
-  const said = workSaid()
-  const told = await hookTold(ctx, said)
-  const placeable = told !== null
-  const regs: V2Registration[] = told ? [told] : []
-  const release = () => releaseAll(regs.map(reg => () => reg.dispose()))
-  try {
-    regs.push(
-      await ctx.session.hook('prompt', async input => {
-        try {
-          const session = input.sessionID
-          const deliver = (text: string) => {
-            said.add(session, text)
-            return true
-          }
-          await work.message(session, input.prompt.text, undefined, deliver, placeable)
-        } catch {
-          /* silence */
-        }
-      }),
-    )
-    const events = ctx.event.subscribe({ types: ['session.created', 'session.compaction.ended', 'session.deleted'] })[Symbol.asyncIterator]()
-    pump(events, work, said).catch(() => {
-      /* silence: the hook never costs the tools (realm @nick/craft, #276) */
-    })
-    return () => releaseAll([release, async () => events.return?.()])
-  } catch (e) {
-    await release().catch(() => undefined)
-    throw e
-  }
-}
-
 /**
  * Everything the 2.x runtime gets from `setup()`: the tools and the work hook; resolves to their disposer. The progress
- * channel is `shared`'s when the caller passes one, which then disposes it; else its own.
+ * channel is `shared`'s when the caller passes one, which then disposes it; else its own. `said` is where the work hook
+ * keeps what each session was told (host-v2-work.ts).
  */
-export async function v2Setup(ctx: V2Context, tools: readonly ToolSpec[], work: WorkHook, shared?: ProgressChannel): Promise<() => Promise<void>> {
+export async function v2Setup(
+  ctx: V2Context,
+  tools: readonly ToolSpec[],
+  work: WorkHook,
+  shared?: ProgressChannel,
+  said: string = path.join(homedir(), '.craft', 'said'),
+): Promise<() => Promise<void>> {
   const host = v2Host(ctx)
   const channel = shared ?? (await progressChannel(ctx))
   const toolReg = await ctx.tool.transform(editor => {
     for (const spec of tools) editor.add(v2Tool(host, spec, channel.say))
   })
-  const unhook = await hookWork(ctx, work).catch(() => async () => {})
+  const unhook = await hookWork(ctx, work, said).catch(() => async () => {})
   return () => releaseAll([() => toolReg.dispose(), unhook, ...(shared ? [] : [() => channel.dispose()])])
 }

@@ -93,12 +93,13 @@ export interface ToolSpec {
 
 // craft's hook at the moment of work, as the runtimes feed it (work-hook.ts). `deliver` places the lines the
 // hook wants said — on 1.x a synthetic part of the message, on 2.x the session's record its model requests' system text
-// is given (work-said.ts) — and answers whether it could; `placeable` says beforehand whether it can, so the decision's
-// log line is written once, by the craft binary (realm @nick/craft, nodes #550, #290).
+// is given (work-said.ts) — and answers whether it could; `once` marks the plugin's own one-shot word, which 2.x gives
+// the session's next request only. `placeable` says beforehand whether it can, so the decision's log line is written
+// once, by the craft binary (realm @nick/craft, nodes #550, #290).
 export interface WorkHook {
   childCreated(id: string, parent: string, agent?: string): void
   compacted(session: string): Promise<void>
-  message(session: string, prompt: string, agent: string | undefined, deliver: (text: string) => boolean, placeable?: boolean): Promise<void>
+  message(session: string, prompt: string, agent: string | undefined, deliver: (text: string, once?: boolean) => boolean, placeable?: boolean): Promise<void>
 }
 
 // The tool's arguments as the runtime hands them over: only the declared string fields survive.

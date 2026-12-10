@@ -138,7 +138,8 @@ export function workHook(directory: string, engineSessions: ReadonlySet<string>,
         if (subagent === null) return
         const { bin, said } = await binary(where, fetching, placeable)
         const text = bin ? await runHook(bin, 'opencode-message', { prompt, session, cwd: directory, placeable, ...subagent }, where) : said
-        if (text && placeable) deliver(text)
+        // The plugin's own word of a failed download is one-shot; the binary's lines stand (realm @nick/craft, #290).
+        if (text && placeable) deliver(text, bin === null)
       } catch {
         /* silence */
       }

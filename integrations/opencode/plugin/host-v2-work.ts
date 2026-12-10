@@ -1,0 +1,84 @@
+// The work hook on 2.x (realm @nick/craft, node #290). There is no `chat.message`: the session `prompt` hook asks the
+// binary and only records what it said for that session (work-said.ts, kept on disk by work-said-disk.ts); the `context`
+// hook puts what the session has been told at the end of the system text of each of its model requests, and after it
+// the plugin's own one-shot word, once. The human's message is never touched, so the lines are in no transcript and no
+// history, and neither a compaction nor a restart of OpenCode erases them. A 2.x that refuses the `context` hook has
+// nowhere to put them: the binary is asked as for a message with no part to put them on, and logs it so. Every failure
+// is silence (#276).
+import type { WorkHook } from './host.ts'
+import type { V2Context, V2ContextHookInput, V2Event, V2Registration } from './opencode-v2.js'
+import { workSaid, type WorkSaid } from './work-said.ts'
+import { saidStore } from './work-said-disk.ts'
+
+/** Runs every release, a failed one skipping none of the rest; rejects with the first failure. */
+export async function releaseAll(steps: readonly (() => Promise<unknown>)[]): Promise<void> {
+  const failed = (await Promise.allSettled(steps.map(async step => step()))).find(r => r.status === 'rejected')
+  if (failed) throw failed.reason
+}
+
+async function pump(events: AsyncIterator<V2Event>, work: WorkHook, said: WorkSaid): Promise<void> {
+  for (let next = await events.next(); !next.done; next = await events.next()) {
+    const { type, data } = next.value
+    if (type === 'session.created' && data.parentID) work.childCreated(data.sessionID, data.parentID, data.agent)
+    else if (type === 'session.compaction.ended') await work.compacted(data.sessionID)
+    else if (type === 'session.deleted') said.drop(data.sessionID)
+  }
+}
+
+/** Ends a request's system text with what its session was told: the standing block, then a one-shot word once. */
+function tell(said: WorkSaid, input: V2ContextHookInput): void {
+  if (!Array.isArray(input.system)) return
+  const block = said.block(input.sessionID)
+  if (block !== undefined) input.system.push({ type: 'text', text: block })
+  const once = said.takeOnce(input.sessionID)
+  if (once !== undefined) input.system.push({ type: 'text', text: once })
+}
+
+/** The `context` hook ending each request of a told session; null on a 2.x that refuses it. */
+async function hookTold(ctx: V2Context, said: WorkSaid): Promise<V2Registration | null> {
+  try {
+    return await ctx.session.hook('context', input => {
+      try {
+        tell(said, input)
+      } catch {
+        /* silence */
+      }
+    })
+  } catch {
+    return null
+  }
+}
+
+/** The work hook's hooks on 2.x, what each session was told kept under `dir`; resolves to their disposer. */
+export async function hookWork(ctx: V2Context, work: WorkHook, dir: string): Promise<() => Promise<void>> {
+  const said = workSaid(saidStore(dir))
+  const told = await hookTold(ctx, said)
+  const placeable = told !== null
+  const regs: V2Registration[] = told ? [told] : []
+  const release = () => releaseAll(regs.map(reg => () => reg.dispose()))
+  try {
+    regs.push(
+      await ctx.session.hook('prompt', async input => {
+        try {
+          const session = input.sessionID
+          const deliver = (text: string, once?: boolean) => {
+            if (once) said.once(session, text)
+            else said.add(session, text)
+            return true
+          }
+          await work.message(session, input.prompt.text, undefined, deliver, placeable)
+        } catch {
+          /* silence */
+        }
+      }),
+    )
+    const events = ctx.event.subscribe({ types: ['session.created', 'session.compaction.ended', 'session.deleted'] })[Symbol.asyncIterator]()
+    pump(events, work, said).catch(() => {
+      /* silence: the hook never costs the tools (realm @nick/craft, #276) */
+    })
+    return () => releaseAll([release, async () => events.return?.()])
+  } catch (e) {
+    await release().catch(() => undefined)
+    throw e
+  }
+}

@@ -265,7 +265,9 @@ arrive as a synthetic part after the message (`chat.message`), which the TUI doe
 message is left as you wrote it: the session `prompt` hook only notes what was said to that session, and
 the `context` hook adds it as one block at the end of the system text of each of that session's model
 requests — each line once, in the order first said, until the session is deleted — so nothing appears in
-the transcript or the history, and a compaction does not erase it. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
+the transcript or the history, and a compaction does not erase it. What a session was told is also kept in
+one small file per session under `~/.craft/said/` (pruned after a day), so a restarted OpenCode keeps
+telling it. The plugin's own line about a failed download of the binary goes into the next request only. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
 `AGENTS.md` / `CLAUDE.md`. Each firing appends one line to `~/.craft/hooks.jsonl`. No permission
 interception, and one tool-call interception, on 2.x only: in the same repos and with the same switch, a shell
 call that replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) is refused
