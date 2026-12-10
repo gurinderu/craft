@@ -78,6 +78,15 @@ fn the_catalogue_keeps_every_id_and_carries_each_correction() {
         footnote.contains("MEDIUM (`operator-recovery`"),
         "{footnote}"
     );
+    assert_eq!(rules["SAF-007"][0], "HIGH⁷", "{:?}", rules["SAF-007"]);
+    let saf = catalogue
+        .split("\n⁷ ")
+        .nth(1)
+        .unwrap_or_else(|| panic!("rules.md has no footnote ⁷"));
+    assert!(
+        saf.contains("keeps HIGH\nwhen what it does there fills a must-fix row"),
+        "{saf}"
+    );
     let text = |id: &str| rules[id][1].clone();
     assert!(
         text("SAF-007").contains("on any input"),

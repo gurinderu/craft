@@ -150,3 +150,22 @@ fn a_skill_craft_names_and_the_root_lacks_is_missing_in_the_block_but_not_named_
     assert!(!block.contains("`owning`"), "{block}");
     assert_eq!(super::named(&ctx, text), ["rust-review"]);
 }
+
+#[test]
+fn a_profiles_rubric_or_navigation_skill_the_root_lacks_is_missing_not_prose() {
+    // Neither is named in a template's prose: each reaches the prompt through `{{rubricSkill}}` or
+    // `{{navLoad}}`, so only the profiles say they are craft's skills.
+    let d = tempfile::tempdir().expect("tempdir");
+    let rubric = d.path().join("skills/review-rules");
+    std::fs::create_dir_all(&rubric).expect("skill dir");
+    std::fs::write(rubric.join("SKILL.md"), "rubric").expect("skill file");
+    let ctx = ctx(Some(d.path()));
+    for skill in ["rust-navigation", "nix-review"] {
+        let text = format!("Load the review-rules skill and the {skill} skill.");
+        let block = block(&ctx, &text);
+        assert!(
+            block.contains(&format!("- `{skill}`: no absolute path is known")),
+            "{skill}: {block}"
+        );
+    }
+}
