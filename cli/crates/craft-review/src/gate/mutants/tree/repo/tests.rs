@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::super::tests::git_out;
-use super::{CEILING, CopyGit, as_repo, ceiling};
+use super::{CopyGit, as_repo};
 use crate::gate::tests::git;
 
 /// Every file under `dir`, with its bytes.
@@ -27,7 +27,7 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 /// A repository with one commit, and the copy's place inside it.
-fn outer() -> (tempfile::TempDir, PathBuf) {
+pub(super) fn outer() -> (tempfile::TempDir, PathBuf) {
     let outer = tempfile::tempdir().unwrap();
     let o = outer.path();
     git(o, &["init", "-q", "-b", "main"]);
@@ -98,6 +98,30 @@ fn a_copy_whose_git_became_a_link_to_another_repository_is_refused() {
 }
 
 #[test]
+fn a_copy_whose_git_cannot_be_looked_at_says_so_not_that_it_is_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_outer, to) = outer();
+    let git = CopyGit::at(&to).unwrap();
+    git.init().unwrap();
+    std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let seen = std::fs::symlink_metadata(to.join(".git")).is_ok();
+    let refused = git.commit_all();
+    std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if seen {
+        #[expect(
+            clippy::print_stdout,
+            reason = "a skipped case says so in the test's output"
+        )]
+        {
+            println!("skipped: this user reads a directory with no permissions");
+        }
+        return;
+    }
+    let err = refused.unwrap_err();
+    assert!(err.contains(".git cannot be read ("), "{err}");
+}
+
+#[test]
 fn a_copy_inside_another_repository_is_committed_in_its_own_alone() {
     let (outer, to) = outer();
     let before = held(outer.path());
@@ -115,23 +139,4 @@ fn a_copy_inside_another_repository_is_committed_in_its_own_alone() {
         before,
         "the repository around it untouched"
     );
-}
-
-#[test]
-fn git_in_the_copy_or_beside_it_looks_for_no_repository_around_them() {
-    let (_outer, to) = outer();
-    let git = CopyGit::at(&to).unwrap();
-    let out = git
-        .command(&[], &["rev-parse", "--git-dir"])
-        .output()
-        .unwrap();
-    assert!(!out.status.success(), "{out:?}");
-    // Where cargo-mutants starts: git never stops at the directory it starts in.
-    let beside = std::process::Command::new("git")
-        .args(["rev-parse", "--git-dir"])
-        .current_dir(to.parent().unwrap())
-        .env(CEILING, ceiling(&to).unwrap())
-        .output()
-        .unwrap();
-    assert!(!beside.status.success(), "{beside:?}");
 }

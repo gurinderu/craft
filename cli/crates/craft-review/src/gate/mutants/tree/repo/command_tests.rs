@@ -4,7 +4,8 @@
 
 use std::path::Path;
 
-use super::{CopyGit, ceiling};
+use super::tests::outer;
+use super::{CEILING, CopyGit, ceiling};
 
 #[test]
 fn the_ceiling_is_the_copy_s_parent_and_the_directory_above_it() {
@@ -43,4 +44,23 @@ fn the_copy_s_git_drops_the_repository_a_hook_s_variables_name() {
         args.contains(&std::ffi::OsStr::new("core.hooksPath=/dev/null")),
         "{args:?}"
     );
+}
+
+#[test]
+fn git_in_the_copy_or_beside_it_looks_for_no_repository_around_them() {
+    let (_outer, to) = outer();
+    let git = CopyGit::at(&to).unwrap();
+    let out = git
+        .command(&[], &["rev-parse", "--git-dir"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    // Where cargo-mutants starts: git never stops at the directory it starts in.
+    let beside = std::process::Command::new("git")
+        .args(["rev-parse", "--git-dir"])
+        .current_dir(to.parent().unwrap())
+        .env(CEILING, ceiling(&to).unwrap())
+        .output()
+        .unwrap();
+    assert!(!beside.status.success(), "{beside:?}");
 }
