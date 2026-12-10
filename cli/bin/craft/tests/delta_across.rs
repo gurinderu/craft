@@ -182,6 +182,33 @@ fn a_delta_after_a_main_merge_is_reviewed_from_a_synthetic_base_with_its_seam() 
         "{report}"
     );
     assert!(report.contains("Seam files"), "{report}");
+    let record = filed(&tmp.path().join("home"));
+    assert_eq!(record["deltaBase"]["synthetic"], synthetic, "{record}");
+    assert_eq!(
+        record["deltaBase"]["seams"],
+        serde_json::json!(["src/util.rs"])
+    );
+}
+
+/// The run record the store under `home` holds: the one file naming a `cliRun`.
+fn filed(home: &Path) -> Value {
+    let mut found = Vec::new();
+    let mut dirs = vec![home.to_owned()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if let Ok(text) = std::fs::read_to_string(&p)
+                && let Ok(v) = serde_json::from_str::<Value>(&text)
+                && v.get("cliRun").is_some()
+            {
+                found.push(v);
+            }
+        }
+    }
+    assert_eq!(found.len(), 1, "{found:?}");
+    found.remove(0)
 }
 
 #[test]

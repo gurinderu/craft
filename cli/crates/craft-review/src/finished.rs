@@ -93,13 +93,13 @@ pub(crate) fn base(run: &RunState) -> &str {
     }
 }
 
-/// Where the lines the branch changed start: the chain's base, or, a run with none, its own diff's
-/// start, a delta's synthetic base included ([`crate::git::Diff::since`]).
+/// Where the lines the branch changed start: a delta's synthetic base when it was read across a
+/// merge ([`crate::git::across`]), else from where [`base`] and `HEAD` meet — the base as given,
+/// not the merge-base the run recorded, as before it, for a comment may come long after the run.
 pub(crate) fn since(run: &RunState) -> crate::git::Since<'_> {
-    if run.chain.base.is_empty() {
-        run.diff.since()
-    } else {
-        crate::git::Since::MergeBase(&run.chain.base)
+    match run.diff.since() {
+        crate::git::Since::Commit(s) if run.chain.base.is_empty() => crate::git::Since::Commit(s),
+        _ => crate::git::Since::MergeBase(base(run)),
     }
 }
 
