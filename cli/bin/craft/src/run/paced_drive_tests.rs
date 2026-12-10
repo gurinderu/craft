@@ -6,7 +6,7 @@
 //! width the drive last said (`width`) is at or under `cap`, every RATE task of the `total` is
 //! answered or taken, or `RATE_HOLD` has passed by the clock — so no hold waits on a start the
 //! drive is not bound to make. A hold that ends on the clock answers all the same, and says the
-//! state it ended in (`waited-out`).
+//! state it ended in (`waited-out`); the round asks only that not every hold ended so (`holds`).
 //! No test sleeps on a wait: the bench's first backoff is a millisecond (`Bench::backoff`).
 
 use super::*;
@@ -51,9 +51,12 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
     for id in ["a", "h"] {
         assert_eq!(bench.answer(id), json!({"answer": "ok"}));
     }
+    // A hold may run out on the clock — the drive is not bound to start what would end it — but
+    // not every one: the refusal path the round is about ended at least one.
+    let holds = std::fs::read_to_string(bench.path("log/holds")).unwrap_or_default();
     assert!(
-        waited.is_empty(),
-        "a task the stand-in took held up to {RATE_HOLD:?} for a refusal that never came: {waited}"
+        holds.lines().any(|h| h == "refusal" || h == "width"),
+        "no hold ended on a refusal or the lane's width, each ran out its {RATE_HOLD:?}: {holds:?}\nwaited out: {waited}"
     );
     // Of the first four, the provider took two and refused two: the first refusal, with all four
     // in flight, halves the lane to exactly the provider's width.

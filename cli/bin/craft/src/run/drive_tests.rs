@@ -41,7 +41,8 @@ use provider::{
 const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 
 /// The longest a RATE task the stand-in took holds for a refusal, by the clock, in whole seconds;
-/// past it the task answers and says the state it gave up in, in `waited-out`.
+/// past it the task answers and says the state it gave up in, in `waited-out`. Each hold's end is a
+/// line in `holds`: `refusal`, `width`, `all` (every task answered or taken) or `clock`.
 const RATE_HOLD: Duration = Duration::from_secs(5);
 
 /// The tests that settle the stop list take turns: a settle joins every listed grace, another
@@ -209,10 +210,15 @@ case "$input" in
   *RATE*) echo $$ >> '{log}/tries'; until mkdir '{log}/lock' 2>/dev/null; do sleep 0.01; done
     mkdir -p '{log}/held'; n=$(ls '{log}/held' | wc -l)
     if [ "$n" -ge "$(cat '{log}/cap')" ]; then echo $$ >> '{log}/refused'; rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
-    touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'; ends=$(($(date +%s) + {hold}))
-    while [ "$(cat '{log}/width')" -gt "$(cat '{log}/cap')" ] && [ $(($(ls '{log}/answered' 2>/dev/null | wc -l) + $(ls '{log}/held' | wc -l))) -lt "$(cat '{log}/total')" ] && [ "$(cat '{log}/refused' 2>/dev/null | wc -l)" -le "$seen" ]; do
-      if [ "$(date +%s)" -ge "$ends" ]; then echo "width $(cat '{log}/width'), held $(ls '{log}/held' | wc -l), answered $(ls '{log}/answered' 2>/dev/null | wc -l), refused $(cat '{log}/refused' 2>/dev/null | wc -l) ($seen when taken)" >> '{log}/waited-out'; break; fi
-      sleep 0.01; done;;
+    touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'; ends=$(($(date +%s) + {hold})); w=0
+    while :; do
+      if [ "$(cat '{log}/refused' 2>/dev/null | wc -l)" -gt "$seen" ]; then why=refusal
+      elif [ "$(cat '{log}/width')" -le "$(cat '{log}/cap')" ]; then why=width
+      elif [ $(($(ls '{log}/answered' 2>/dev/null | wc -l) + $(ls '{log}/held' | wc -l))) -ge "$(cat '{log}/total')" ]; then why=all
+      elif [ "$(date +%s)" -ge "$ends" ]; then why=clock; echo "width $(cat '{log}/width'), held $(ls '{log}/held' | wc -l), answered $(ls '{log}/answered' 2>/dev/null | wc -l), refused $(cat '{log}/refused' 2>/dev/null | wc -l) ($seen when taken)" >> '{log}/waited-out'
+      else w=$((w+1)); sleep 0.01; continue; fi
+      break; done
+    if [ $w -gt 0 ]; then echo "$why" >> '{log}/holds'; fi;;
 esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
