@@ -6,6 +6,7 @@
 )]
 
 pub mod allowed;
+pub mod catalogue;
 pub mod cbm;
 pub mod commits;
 pub mod consumers;
@@ -18,6 +19,7 @@ pub mod pr_gh;
 #[path = "../../../../test-support/private_tmp.rs"]
 pub mod private_tmp;
 pub mod remembered;
+pub mod topic;
 pub mod workspace;
 
 use std::path::Path;

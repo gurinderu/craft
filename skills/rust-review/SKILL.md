@@ -147,21 +147,15 @@ Review the diff against these tiers. This skill owns only the review *process*; 
 ### HIGH — block unless justified
 
 **Safety — build-profile divergence**
-- Arithmetic on an untrusted-input path whose **outcome differs between the dev/test and the shipping profile**. `overflow-checks` is on in `dev`/`test` and off in `release` by default, so the same expression panics under review and wraps silently in production.
+- Integer arithmetic whose **outcome differs between the dev/test and the shipping profile**, on any input — untrusted input or the program's own sizes, counts, lengths, durations and offsets. `overflow-checks` is on in `dev`/`test` and off in `release` by default, so the same expression panics under review and wraps silently in production. HIGH where untrusted input drives it; on the program's own values it is rated by the harm the wrapped value does where it is used (rules.md, footnote ⁷).
 
   Grade against the profile the project actually ships — read `[profile.release]` in the crate and workspace root before assuming, it may be re-enabled there. The profile-gated panic is the **floor of the impact, not the ceiling**: a panic that vanishes in release is not thereby harmless. Ask what the release build does *instead* — a silent wrap that truncates a length, misresolves an index, or corrupts state is worse than the panic precisely because nothing reports it. "Doesn't reproduce in release, moving on" is the reflex that misses it. Report both facets.
 
-**Ownership & lifetimes**
-- `.clone()` added to silence the borrow checker without understanding why
-- Takes `String` where `&str`/`impl AsRef<str>` suffices; `Vec<T>` where `&[T]` suffices
-- Explicit lifetimes where elision applies
-
 **Concurrency**
 - Blocking call (`std::thread::sleep`, `std::fs`, blocking I/O) inside an `async` fn
-- Unbounded channel without justification (prefer bounded back-pressure)
 - Lock held across an `.await`
 - Inconsistent lock acquisition order (deadlock risk)
-- Missing `Send`/`Sync` where the type crosses threads
+- Thread-safety claimed, not proven: a manual `unsafe impl` whose `// SAFETY:` does not show its own trait's condition, or that a field contradicts — a manual `unsafe impl Send` with a field tied to the thread that made it (`Rc`, a `MutexGuard`, a thread-affine FFI handle) or a raw pointer to state another owner aliases without synchronization (a raw pointer to memory the type uniquely owns, as in `Box` and `Vec`, is sound only with the impl bounded `T: Send` — a generic `unsafe impl<T> Send` without it is unsound); a manual `unsafe impl Sync` over mutation through `&self` with no synchronization (`Cell`, `RefCell`, a raw pointer written through `&self`), or without the bound its sharing needs — `T: Sync` for a wrapper that hands out `&T`, `T: Send` for one that moves a `T` between threads through `&self`; a generic `unsafe impl<T> Sync` without it is unsound; or a public future or type that silently stopped being `Send`/`Sync`, so callers that spawn or share it no longer compile — that one rated by the harm to those callers, MEDIUM at most unless a repository rule promises the bound (rules.md, footnote ⁸). A type crossing threads without `Send` is a compile error the gate already catches (→ `rust-concurrency`, `rust-unsafe`)
 
 ### MEDIUM — warn, may merge
 
@@ -186,6 +180,14 @@ footnote ⁴)
 - A `&[String]`-style parameter where `&[&str]` or `impl IntoIterator<Item = impl AsRef<str>>` serves callers — not on a library's `pub` item that already exists on the base; `&String`/`&Vec<T>` is clippy `ptr_arg`
 - A lookup key built into a `String` only for a `get`
 
+**Ownership & lifetimes** — LOW: an idiom or a needless copy names no harm above `none`; one that names a harm takes its row (rules.md, footnote ⁶)
+- `.clone()` added to silence the borrow checker without understanding why — a correctness finding instead when the copy is then mutated, or read after the original changed, so an update is lost or stale
+- Takes `String` where `&str`/`impl AsRef<str>` suffices; `Vec<T>` where `&[T]` suffices
+- Explicit lifetimes where elision applies
+
+**Concurrency** — LOW unless a harm is named (rules.md, footnote ⁶)
+- Unbounded channel without justification (prefer bounded back-pressure) — rated by its harm when its producer is driven from outside and can outrun the consumer at the load the code meets, growing memory until the process is killed
+
 **Test coverage** (cross-check with the `rust-testing` skill)
 - New error path or branch with no test
 - Bug fix landed without a regression test reproducing it
@@ -205,7 +207,7 @@ regression — is a different finding: it takes that regression's harm, capped a
 - **Missed code judo** — a reframing that uses the existing architecture more effectively would make this change *dramatically* simpler or delete a whole category of complexity (a layer, a branch family). Don't flag hypothetical rewrites; flag a concrete, behavior-preserving restructuring the author could have taken.
 - **File-size growth** — the diff pushes a file across ~700 lines (Rust files are dense; this is the decomposition smell, the per-function ~50-line rule above is separate) → split by responsibility.
 - **Spaghetti branching** — a new ad-hoc conditional / one-off branch / scattered special-case spliced into an unrelated or shared flow, instead of behind a dedicated abstraction (→ `refactoring` "replace conditional with dispatch").
-- **Needless optionality / casts** — superfluous `Option` wrapping where the value always exists, `as`-casts where `From`/`TryFrom` belongs, `Box<dyn Any>` / downcasting where a typed model fits.
+- **Needless optionality / casts** — superfluous `Option` wrapping where the value always exists, a lossless `as` that `From` covers (`u8 as u32`) where `From` belongs, `Box<dyn Any>` / downcasting where a typed model fits. An `as` where no `From` impl exists — narrowing, sign-changing (`i32 as u64`) or a same-width reinterpretation (`u32 as i32`) — is not maintainability when the code reaches a value it changes: it is a correctness finding, rated by the harm the changed value does where it is used (`TryFrom` is its fix).
 
 ### Maintainability bar — presumption of block (strict mode)
 
@@ -241,7 +243,7 @@ others (higher recall than one broad pass):
 | complexity | the code-graph metrics of the functions the diff touches (cognitive and cyclomatic complexity, loop depth, a scan or allocation in a loop, unguarded recursion), each finding carrying the numbers it stands on; runs only when the binary's code-graph index is ready (a general lens) | `refactoring` |
 | safety | panics on reachable paths / `unsafe` and soundness / FFI / build-profile-divergent arithmetic and guards | `rust-unsafe`, `rust-security` |
 | errors | Result-vs-panic, dropped errors, typed-vs-anyhow | `rust-errors` |
-| concurrency | blocking-in-async, lock-across-await, deadlock, Send/Sync | `rust-concurrency` |
+| concurrency | blocking-in-async, lock-across-await, deadlock, an unproven manual Send/Sync, a future that stopped being Send | `rust-concurrency` |
 | performance | hot-loop allocation, N+1; needless allocation at LOW (`collect` only to iterate, owned returns and `&[String]` params where an iterator or borrow fits, `format!`/clones in a loop, `String` lookup keys) | `rust-performance` |
 | invariants | domain lifecycle/scope rules, derived/effective quantities, eligibility checks that **diverge from an existing sibling gate** (a new capacity/permission predicate dropping a fail-closed dimension), and the **mirror walk** on two-sided contracts (below) | `rust-architecture`, `rust-fintech` |
 | compat | backward compatibility of every contract another version reads, calls or deploys against — serde/JSONB/wire data (rename with no `alias`, `alias` that only covers new-reads-old, unbackfilled migration), CLI/config/env/Helm surface and defaults, CRD/API versions, IDL, rollout order, renamed exports, regression vs last release; reads the language-agnostic `compatibility` catalogue | `compatibility`, `rust-ecosystem` |

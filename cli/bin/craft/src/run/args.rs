@@ -87,7 +87,6 @@ fn host_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<Ho
         thinking: thinking_of(args, env)?,
         command,
         agents: None,
-        archived: true,
         delegate: None,
     })
 }

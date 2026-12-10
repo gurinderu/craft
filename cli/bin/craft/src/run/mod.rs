@@ -219,7 +219,7 @@ fn ready(
         ));
     } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
-        (host.agents, host.archived) = (ready.agents, ready.archived);
+        host.agents = ready.agents;
     }
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));

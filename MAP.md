@@ -234,6 +234,7 @@ What craft says into a session on its own, and when. The Claude Code hooks file 
 ## Documentation
 
 - `docs/LESSONS.md` — operational lessons not derivable from the code: stable-numbered evidence entries folded into principles. Add one when something was learned at a cost.
+- `docs/cli.md` — the `craft` binary's commands for a human, linked from `README.md`: running it by hand, concurrency and provider limits, the repository profile, triage and audit runs, live runs (`craft tui`, `craft runs tree`) and task cost (`craft runs tasks`).
 - `docs/observability.md` — run-record store (`~/.craft/runs/`) emitted by the `review` / `audit` / `triage-findings` workflows (the review's through the craft binary); the records an earlier `rust-audit` filed are still read.
 
 ## Cross-cutting skills (language-agnostic)
@@ -674,6 +675,6 @@ The pi package installs at the release tag:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.63.0
+pi install git:github.com/gurinderu/craft@v0.64.0
 ```
 <!-- x-release-please-end -->
