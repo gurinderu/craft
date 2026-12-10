@@ -90,6 +90,16 @@ pub(super) fn across(
     }
 }
 
+/// The degraded note of a delta that could not be read from a synthetic base: it holds the commits
+/// the merge brought.
+pub(super) fn across_note(diff: &git::Diff) -> Option<String> {
+    let a = diff.across.as_ref().filter(|a| !a.fallback.is_empty())?;
+    Some(format!(
+        "the delta could not be read from a synthetic base ({}): it includes every commit the merge {} of {} brought, not only the branch's own change",
+        a.fallback, a.merge, a.parent
+    ))
+}
+
 /// Makes `dir` the new run's: refused when it holds a run, or a task or answer file or degraded
 /// notes a host kept that would be read as this run's.
 pub(super) fn open_dir(dir: &Path) -> Result<(), StepError> {
@@ -109,3 +119,6 @@ pub(super) fn open_dir(dir: &Path) -> Result<(), StepError> {
         source,
     })
 }
+
+#[cfg(test)]
+mod tests;

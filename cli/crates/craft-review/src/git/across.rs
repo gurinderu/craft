@@ -220,14 +220,19 @@ pub(crate) fn merge_tree(
     if !matches!(out.status.code(), Some(0 | 1)) {
         return Err(failed());
     }
-    let text = String::from_utf8_lossy(&out.stdout);
+    written(&String::from_utf8_lossy(&out.stdout)).ok_or_else(failed)
+}
+
+/// The tree and the conflicted paths `git merge-tree --write-tree -z --name-only` printed: `None`
+/// when its first field is no object name, as a git that read the words otherwise would print.
+fn written(text: &str) -> Option<(String, Vec<String>)> {
     let mut parts = text.split('\0');
     let tree = parts.next().unwrap_or("").trim();
     if tree.len() < 40 || !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(failed());
+        return None;
     }
     let conflicted = parts.filter(|p| !p.is_empty()).map(str::to_owned).collect();
-    Ok((tree.to_owned(), conflicted))
+    Some((tree.to_owned(), conflicted))
 }
 
 /// The commit of `tree` whose parents are `ours` and `theirs`: its author, committer and dates
@@ -256,9 +261,8 @@ fn commit_tree(cwd: &Path, tree: &str, ours: &str, theirs: &str) -> Result<Strin
     let out = cmd
         .output()
         .map_err(|e| format!("git could not be run: {e}"))?;
-    let made = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    if out.status.success() && !made.is_empty() {
-        return Ok(made);
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned());
     }
     let said = String::from_utf8_lossy(&out.stderr);
     Err(format!(

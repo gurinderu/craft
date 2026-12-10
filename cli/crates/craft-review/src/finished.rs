@@ -103,6 +103,9 @@ pub(crate) fn since(run: &RunState) -> crate::git::Since<'_> {
     }
 }
 
+#[cfg(test)]
+mod since_tests;
+
 /// What the record keeps of the round: whether it built on a prior round, which, what its lenses
 /// reviewed, and how the prior findings fared.
 fn re_review(run: &RunState) -> Value {

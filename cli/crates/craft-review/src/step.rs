@@ -147,7 +147,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         ..PromptContext::default()
     };
     let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
-    let fell_back = across_note(&diff);
+    let fell_back = open::across_note(&diff);
     let (optional, unknown) = crate::optional::request(opts.optional.as_deref(), &profiles);
     let notes =
         crate::optional::unknown_note(opts.optional.as_deref().unwrap_or(""), &unknown, &profiles);
@@ -208,16 +208,6 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     }
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
-}
-
-/// The degraded note of a delta that could not be read from a synthetic base: it holds the commits
-/// the merge brought.
-fn across_note(diff: &crate::git::Diff) -> Option<String> {
-    let a = diff.across.as_ref().filter(|a| !a.fallback.is_empty())?;
-    Some(format!(
-        "the delta could not be read from a synthetic base ({}): it includes every commit the merge {} of {} brought, not only the branch's own change",
-        a.fallback, a.merge, a.parent
-    ))
 }
 
 /// What a run going on to its lenses prepares, or what a run ending at its coverage exit did not

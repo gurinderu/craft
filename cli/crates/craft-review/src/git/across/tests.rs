@@ -270,7 +270,7 @@ fn a_seam_names_the_file_both_changed_and_the_delta_holds_only_the_branchs_hunk(
 }
 
 #[test]
-fn a_keep_ref_is_let_go_by_a_later_write_once_a_week_old() {
+fn a_keep_ref_is_let_go_by_a_later_write_once_over_a_week_old() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
     let reviewed = reviewed_then_main(d, "base\n");
@@ -292,8 +292,13 @@ fn a_keep_ref_is_let_go_by_a_later_write_once_a_week_old() {
         }
         assert!(cmd.output().unwrap().status.success());
     };
-    dated(&old, Some("@1000000000 +0000"));
-    dated(&recent, None);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let days_ago = |n: u64| format!("@{} +0000", now - n * 24 * 60 * 60);
+    dated(&old, Some(&days_ago(8)));
+    dated(&recent, Some(&days_ago(3)));
     let plain = read_diff(d, Some(&reviewed), None).unwrap();
     let synthetic = read(d, plain, None).unwrap().across.unwrap().synthetic;
     let mut left: Vec<String> = git(d, &["for-each-ref", "--format=%(refname)", "refs/craft/"])
@@ -307,4 +312,30 @@ fn a_keep_ref_is_let_go_by_a_later_write_once_a_week_old() {
     ];
     want.sort();
     assert_eq!(left, want);
+}
+
+#[test]
+fn only_an_object_name_first_is_read_as_the_merged_tree() {
+    let tree = "0123456789abcdef0123456789abcdef01234567";
+    assert_eq!(
+        super::written(&format!("{tree}\0")),
+        Some((tree.to_owned(), vec![]))
+    );
+    let both = super::written(&format!("{tree}\0a.rs\0b c.rs\0"));
+    assert_eq!(
+        both,
+        Some((
+            tree.to_owned(),
+            vec!["a.rs".to_owned(), "b c.rs".to_owned()]
+        ))
+    );
+    let short = &tree[..39];
+    for text in [
+        "",
+        "usage: git merge-tree",
+        short,
+        &format!("{}g", &tree[..39]),
+    ] {
+        assert_eq!(super::written(text), None, "{text}");
+    }
 }

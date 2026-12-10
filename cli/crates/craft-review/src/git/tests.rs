@@ -140,3 +140,21 @@ fn a_partial_clone_whose_remote_is_gone_is_named_as_missing_objects_not_as_the_r
         "{e}"
     );
 }
+
+#[test]
+fn a_since_is_spelled_to_git_as_its_kind_says() {
+    use super::Since;
+    let (exact, met) = (Since::of("s", true), Since::of("b", false));
+    assert_eq!(
+        (exact, exact.exact(), exact.rev()),
+        (Since::Commit("s"), true, "s")
+    );
+    assert_eq!(
+        (met, met.exact(), met.rev()),
+        (Since::MergeBase("b"), false, "b")
+    );
+    assert_eq!(
+        (exact.revs(), met.revs()),
+        (vec!["s"], vec!["--merge-base", "b"])
+    );
+}
