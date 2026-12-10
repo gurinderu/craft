@@ -16,6 +16,21 @@ use crate::state::Task;
 static NAMED: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)\bthe ([a-z][a-z0-9-]*) skill\b").ok());
 
+/// The skills craft's own content names: in a prompt template's prose, or as a profile's rubric or
+/// navigation skill. One a task names that the plugin root lacks is a rubric the task cannot read,
+/// said as missing; any other word ("the owning skill") is prose.
+static KNOWN: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let mut out: Vec<String> = crate::content::prompt_texts().flat_map(mentioned).collect();
+    for p in crate::profile::Profile::all().unwrap_or_default() {
+        out.extend(p.roster().iter().map(|l| p.rubric_of(l).to_owned()));
+        out.push(p.nav_skill.clone());
+    }
+    out.retain(|n| !n.is_empty());
+    out.sort();
+    out.dedup();
+    out
+});
+
 /// The skill names `prompt` mentions, each once, in the order they first appear.
 #[must_use]
 pub fn mentioned(prompt: &str) -> Vec<String> {
@@ -53,9 +68,19 @@ fn file(root: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// What `prompt` names as skills: each found with its file, and the names left without one. With
-/// a root, a word that names no skill of the plugin ("the owning skill") is no skill; without one,
-/// every name is left without a file.
+/// a root, a word that names neither a skill of the plugin nor one craft's own content names
+/// ("the owning skill") is no skill; without one, every name is left without a file.
 fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<String>) {
+    resolve_known(ctx, prompt, &KNOWN)
+}
+
+/// [`resolve`], a name the root lacks kept as missing only when the plugin has its directory or
+/// `known` holds it.
+fn resolve_known(
+    ctx: &PromptContext,
+    prompt: &str,
+    known: &[String],
+) -> (Vec<(String, PathBuf)>, Vec<String>) {
     let names = mentioned(prompt);
     // A root that holds no skills at all is as good as none: every name is left without a file.
     let Some(root) = root(ctx).filter(|r| holds_skills(r)) else {
@@ -67,7 +92,7 @@ fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<St
     for name in names {
         match file(root, &name) {
             Some(f) => found.push((name, f)),
-            None if skills.join(&name).exists() => missing.push(name),
+            None if skills.join(&name).exists() || known.contains(&name) => missing.push(name),
             None => {}
         }
     }
@@ -75,10 +100,12 @@ fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<St
 }
 
 /// The skills `prompt` names that the plugin holds, with their file or without one: a word that
-/// names no skill of the plugin ("the owning skill") is left out, as [`block`] leaves it out.
+/// names no skill of the plugin ("the owning skill") is left out. Unlike [`block`], a skill craft's
+/// content names but the plugin lacks is left out too: the audit asks this of text agents and tools
+/// wrote, and requires the skills its own template names apart.
 #[must_use]
 pub fn named(ctx: &PromptContext, prompt: &str) -> Vec<String> {
-    let (found, missing) = resolve(ctx, prompt);
+    let (found, missing) = resolve_known(ctx, prompt, &[]);
     found.into_iter().map(|(n, _)| n).chain(missing).collect()
 }
 
