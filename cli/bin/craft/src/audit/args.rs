@@ -67,7 +67,8 @@ pub struct StartArgs {
     pub gate_budget: NonZeroU64,
     /// Run no dimension — none of the agents that judge the whole scope at once (architecture,
     /// dead code, duplication, test health and, with Rust, its security, Miri, semver, build matrix,
-    /// dependency, unused-crate and crate-decomposition checks); the report names them as skipped.
+    /// dependency, unused-crate, crate-decomposition, test-coverage and inter-crate contract
+    /// checks); the report names them as skipped.
     #[arg(long)]
     pub no_dimensions: bool,
     /// Decision, question and rule records as a JSON file (or - for stdin), added to recall.

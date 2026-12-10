@@ -471,7 +471,6 @@ async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) 
             let opencode = OpenCode {
                 command,
                 env,
-                archived: ctx.host.archived,
                 ..OpenCode::default()
             };
             run_round(opencode, round, ctx, pace).await

@@ -1,0 +1,124 @@
+# The `craft` command line
+
+The reference for running the `craft` binary yourself. Installing craft and running the first review are in the
+[README](https://github.com/gurinderu/craft/blob/main/README.md); each host's own route is in its
+`integrations/<host>/README.md`; the run records and task ledger the commands read are described in
+[observability.md](https://github.com/gurinderu/craft/blob/main/docs/observability.md).
+
+## The binary
+
+A host's plugin downloads the binary of its own version on first use into `~/.craft/bin/<version>/` (with `curl` or
+`wget`); `~/.craft/current` links to the newest one run here (not on Windows). `CRAFT_BIN=<path>` runs a local build.
+
+Run by hand, `craft review|triage|audit run` takes craft's agents and skills from Claude Code's installed copy of its
+own version when there is one; otherwise name the plugin with `--craft-root <dir>` (an installed plugin's directory or
+a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses the root its run saved unless named another, and every
+run says on stderr which root it uses. The line a run prints to continue it — in its answer and its report — names the
+command that last ran it with its `--models`, `--thinking`, `--host-bin` and `--concurrency`, so it works copied as is.
+
+## Concurrency and provider limits
+
+`--concurrency` (4 by default) is a ceiling, not a promise:
+
+- **Request rate** (a 429, "too many requests", a rate limit): the run holds that model's next task back — a backoff
+  from one second to a minute, or longer when the provider asks, up to two minutes — and halves the tasks it keeps in
+  flight for that model, never below one; after a run of accepted tasks it adds one back. Each task gets three free
+  asks per round; past them a refused task fails as any other does. At one task at a time, eight refusals in a row or
+  ten minutes of holds stop the run INCOMPLETE, to continue later. Each change is a progress line (`⏬`, `⏳`, `⏫`).
+- **Usage limit, balance or quota** (a 402, `insufficient_quota`, "Insufficient Balance", Codex's `ERROR: Quota
+  exceeded.`, OpenCode's account caps and spend limits): the run stops at once, INCOMPLETE with the cause named, to
+  continue once the limit resets or the account is paid. A quota message on a 429 that asks for a wait is paced as a
+  request-rate refusal instead.
+- **Any other host error** for a task that gave no answer is named in that task's failure and the report (`no answer
+  came back; its host reported: <line>`), and the task is retried. The sign is read only from what the host itself
+  reported, never from the agent's text or a tool's output.
+
+## The repository profile: `craft init`
+
+`craft init` (the `craft:review-init` skill) writes your own profile of a repository to
+`~/.craft/projects/<id>/review.toml`, never committed: the external systems your code talks to with the version you
+deploy, which CI check runs what, and the lenses held or turned off.
+
+- **Mutants.** On a Rust change whose gate passed, with `cargo mutants` installed, the review runs each changed line's
+  mutants against the unit tests of its package (not integration tests), beside the lens rounds, for up to 10
+  minutes; when they do not all fit, a sample is tested and the report says how many. Ask `craft:review-init` to turn
+  them off or give them a budget: it writes only the `[mutants]` section. Do not run `craft init --write --mutants off`
+  alone — a write rebuilds the whole profile from its flags and drops the rest.
+- **Allowed lenses.** `craft init --write --allow-current` writes every lens the review runs on the repository today as
+  the `[allowed]` list; delete a line to turn that lens off. A later release's new lenses and the repository's new
+  reviewers are named in the report and cut until `craft init` writes the list again. Like any `--write`, it rebuilds
+  the whole profile: the integration points, the CI map, the held lenses, `[mutants]` and `[project]` become only what
+  its flags name. To keep them, run `craft init --propose` first and pass each back beside `--allow-current` — every
+  integration point `{name, repo, ref}` as `--point <name>=<repo>@<ref>`, each `ci` entry without `unusable` as
+  `--ci '<entry JSON>'` (one marked `unusable` is never passed back — the write may refuse it: drop or replace it),
+  each of `lenses.held` as `--lens`, and the flags `mutants.flags` and `project.flags` print — or ask
+  `craft:review-init`, which does that for you.
+
+The review's gate has five minutes: one clippy run per Cargo workspace, semgrep beside it, and a tool the time did not
+let start is named as not started — its signal unknown, never a pass. `--no-gate` (`gate=false`) turns off the gate and
+the mutants.
+
+## Triage with the binary
+
+`craft triage run` turns a review report, PR review threads, or both into a fix plan using Codex, pi or OpenCode's
+agents:
+
+```sh
+craft triage run --backend codex --report review.md
+craft triage run --backend pi --pr 123 --cwd /path/to/repo
+```
+
+stdout names the plan file (`plan.json`) and summarizes it; the calling session handles the fixes and issues. On Codex
+`--pr` gathers nothing (each task is a `codex exec -s read-only`, with no network), so fetch the PR's review threads
+into the `--report` file yourself. When the host's agents cannot reach the project's memory store, recall in the
+calling session and pass `--no-recall --prior-decisions <file>`, plus `--recall-degraded=<why>` if that recall failed.
+Continue a stopped run with `--run <dir>`; it keeps the recorded repository and sources. An unfinished or stopped run
+exits nonzero.
+
+## Audit with the binary
+
+`craft audit run` audits a whole project as it stands — every tracked file, not a diff:
+
+```sh
+craft audit run --backend codex
+craft audit run --backend pi --cwd /path/to/repo --path src
+```
+
+- **Scope:** `--path` (repeatable), `--batch-bytes`, `--lens-agents`; `--models` and `--concurrency` as for the review.
+- **Gate:** run once over the audited files before any agent, and like the review's it **builds and runs the project's
+  code**; `--no-gate` skips it, `--gate-budget <seconds>` bounds it (900 by default). A red gate is Block with no lens
+  run; one that could not be established holds a clean verdict at Warning.
+- **Dimensions:** beside the lenses, one agent each over the whole scope — architecture, dead code, duplication, test
+  health, and for Rust its security toolchain, Miri, semver, build matrix, dependencies, unused crates, crate
+  decomposition, test coverage (coverage, rustdoc, doctests) and the contracts between the workspace's crates. One
+  that did not run is NOT RUN and holds a clean verdict at Warning; `--no-dimensions` runs none.
+- **Result:** stdout gives the verdict, the path of `report.md` and what was left unread or unjudged; it posts nothing.
+  It exits 0 only when every file was read and every Medium-or-above finding judged (or a red gate ended it), 2 on a
+  refused argument, 75 when another process holds the run. `--run <dir>` continues a stopped audit or reads what a
+  finished one left; it never runs the gate again.
+
+## Live runs and history
+
+```sh
+craft tui
+craft runs tree [--watch] [--history] [--json]
+```
+
+`craft tui` is a live browser — project → run → execution → phase → agent attempt: ↑/↓ or `j`/`k` select, ←/→ fold,
+**Enter** shows details, **Tab** switches Active / History / All, `/` searches, `[`/`]` page history, `r` reads a
+run's report, `q` closes the viewer while the runs keep working. All views take `--store` (default `~/.craft/runs`),
+`--project`, `--active` or `--history`, and `--limit`/`--offset` (100 runs a page). Codex, pi and OpenCode runs show
+live; Claude Code's appear once finished.
+
+## What each task cost
+
+```sh
+craft runs tasks --project my-repo
+craft runs tasks --by-lens --since 2026-12-01
+craft runs tasks --run ~/.craft/runs/cli/<run> --json
+```
+
+One row per task: its lens and round, host and model, the changed files and lines it was given, the tokens the host
+reported, how it ended and the findings it raised and confirmed; `--by-lens` sums them per lens, host and model. A spend
+the host did not report shows as `?` (`null` in `--json`), never 0 — Codex, the OpenCode 1.x plugin and Claude Code do
+not report it yet.

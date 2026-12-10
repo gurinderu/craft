@@ -28,7 +28,6 @@ pub(crate) fn host_in(host: &Host, repo: &Path, log: &dyn Fn(&str)) -> Result<Ho
     })?;
     Ok(Host {
         agents: ready.agents,
-        archived: ready.archived,
         ..host.clone()
     })
 }
@@ -57,7 +56,6 @@ esac
             thinking: ThinkingTable::default(),
             command,
             agents: Some(vec!["build".into(), "review-task".into()]),
-            archived: true,
             delegate: None,
         }
     }
@@ -107,7 +105,6 @@ esac
             thinking: ThinkingTable::default(),
             command: "/no/pi".into(),
             agents: None,
-            archived: false,
             delegate: None,
         };
         let there = host_in(&host, Path::new("/nowhere"), &|_| {}).unwrap();

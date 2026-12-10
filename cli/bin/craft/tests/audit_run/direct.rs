@@ -2,10 +2,10 @@
     clippy::unwrap_used,
     reason = "test failures must fail the owning test"
 )]
-//! The binary run by hand from craft's cache, as README offers it (`~/.craft/current`): no plugin
-//! above it. It names the plugin root it needs, takes Claude Code's installed copy of its version,
-//! and the resume line it prints, copied as it is, goes on with the run (realm @nick/craft, node
-//! #855).
+//! The binary run by hand from craft's cache, as docs/cli.md offers it (`~/.craft/current`): no
+//! plugin above it. It names the plugin root it needs, takes Claude Code's installed copy of its
+//! version, and the resume line it prints, copied as it is, goes on with the run (realm
+//! @nick/craft, node #855).
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 

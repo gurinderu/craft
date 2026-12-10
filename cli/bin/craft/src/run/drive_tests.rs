@@ -341,7 +341,6 @@ impl Bench {
             thinking: super::models::ThinkingTable::new(),
             command: self.path("host"),
             agents: self.agents.clone(),
-            archived: true,
             delegate: self.delegate.clone(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));
