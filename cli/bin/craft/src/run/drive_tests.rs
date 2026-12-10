@@ -42,7 +42,9 @@ const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 
 /// The longest a RATE task the stand-in took holds for a refusal, by the clock, in whole seconds;
 /// past it the task answers and says the state it gave up in, in `waited-out`. Each hold's end is a
-/// line in `holds`: `refusal`, `width`, `all` (every task answered or taken) or `clock`.
+/// line in `holds`: `refusal`, `width`, `all` (every task answered or taken) or `clock` — a refusal
+/// its first look already finds among them; a task whose first look finds the width at or under
+/// `cap`, or every task answered or taken, never held.
 const RATE_HOLD: Duration = Duration::from_secs(5);
 
 /// The tests that settle the stop list take turns: a settle joins every listed grace, another
@@ -218,7 +220,7 @@ case "$input" in
       elif [ "$(date +%s)" -ge "$ends" ]; then why=clock; echo "width $(cat '{log}/width'), held $(ls '{log}/held' | wc -l), answered $(ls '{log}/answered' 2>/dev/null | wc -l), refused $(cat '{log}/refused' 2>/dev/null | wc -l) ($seen when taken)" >> '{log}/waited-out'
       else w=$((w+1)); sleep 0.01; continue; fi
       break; done
-    if [ $w -gt 0 ]; then echo "$why" >> '{log}/holds'; fi;;
+    if [ $w -gt 0 ] || [ "$why" = refusal ]; then echo "$why" >> '{log}/holds'; fi;;
 esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
