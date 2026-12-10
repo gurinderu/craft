@@ -218,9 +218,9 @@ async function releaseAll(steps: readonly (() => Promise<unknown>)[]): Promise<v
 }
 
 /** The `context` hook ending each request of a told session with its block; null on a 2.x that refuses it. */
-function hookTold(ctx: V2Context, said: WorkSaid): Promise<V2Registration | null> {
-  return ctx.session
-    .hook('context', input => {
+async function hookTold(ctx: V2Context, said: WorkSaid): Promise<V2Registration | null> {
+  try {
+    return await ctx.session.hook('context', input => {
       try {
         const block = said.block(input.sessionID)
         if (block !== undefined && Array.isArray(input.system)) input.system.push({ type: 'text', text: block })
@@ -228,7 +228,9 @@ function hookTold(ctx: V2Context, said: WorkSaid): Promise<V2Registration | null
         /* silence */
       }
     })
-    .catch(() => null)
+  } catch {
+    return null
+  }
 }
 
 // The work hook on 2.x (realm @nick/craft, node #290). There is no `chat.message`: the session `prompt` hook asks the
@@ -280,9 +282,5 @@ export async function v2Setup(ctx: V2Context, tools: readonly ToolSpec[], work: 
     for (const spec of tools) editor.add(v2Tool(host, spec, channel.say))
   })
   const unhook = await hookWork(ctx, work).catch(() => async () => {})
-  return async () => {
-    await toolReg.dispose()
-    await unhook()
-    if (!shared) await channel.dispose()
-  }
+  return () => releaseAll([() => toolReg.dispose(), unhook, ...(shared ? [] : [() => channel.dispose()])])
 }

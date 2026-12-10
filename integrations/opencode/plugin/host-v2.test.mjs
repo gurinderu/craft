@@ -44,6 +44,7 @@ function fakeCtx(contexts = []) {
     } else queue.push(event)
   }
   let disposed = 0
+  let closed = 0
   const reg = {
     dispose: () => {
       disposed++
@@ -100,6 +101,7 @@ function fakeCtx(contexts = []) {
                       waiting = resolve
                     }),
               return: () => {
+                closed++
                 waiting?.({ done: true, value: undefined })
                 waiting = undefined
                 return Promise.resolve({ done: true, value: undefined })
@@ -110,7 +112,7 @@ function fakeCtx(contexts = []) {
       },
     })
   )
-  return { ctx, sent, tools, hooks, queue, emit, disposed: () => disposed }
+  return { ctx, sent, tools, hooks, queue, emit, disposed: () => disposed, closed: () => closed }
 }
 
 test('a child session is created with its agent and model, prompted, and read once it has finished', async () => {
@@ -297,8 +299,14 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
       seen.push(['compacted', s])
       return Promise.resolve()
     },
-    message: (/** @type {string} */ s, /** @type {string} */ p, /** @type {unknown} */ a, /** @type {(t: string) => boolean} */ deliver) => {
-      seen.push(['message', s, p, a, deliver('craft lines')])
+    message: (
+      /** @type {string} */ s,
+      /** @type {string} */ p,
+      /** @type {unknown} */ a,
+      /** @type {(t: string) => boolean} */ deliver,
+      /** @type {boolean} */ placeable,
+    ) => {
+      seen.push(['message', s, p, a, deliver('craft lines'), placeable])
       return Promise.resolve()
     },
   }
@@ -320,7 +328,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
   assert.deepEqual(seen, [
     ['child', 'c', 'p', 'general'],
     ['compacted', 'p'],
-    ['message', 'p', 'review it', undefined, true],
+    ['message', 'p', 'review it', undefined, true, true],
   ])
   await dispose()
   assert.equal(f.disposed(), 3, 'the tools, the prompt hook and the context hook')
@@ -476,6 +484,47 @@ test("a hook whose release fails holds back none of the work hook's other releas
   const dispose = await v2Setup(f.ctx, [], saying('craft: one'))
   await assert.rejects(dispose(), /stuck/)
   assert.equal(f.disposed(), 2, 'the tools and the prompt hook, after the context hook failed')
+  assert.equal(f.closed(), 1, 'and the event stream is closed')
+})
+
+test("a tool registration whose release fails holds back none of the work hook's releases", async () => {
+  const f = fakeCtx()
+  const transform = f.ctx.tool.transform.bind(f.ctx.tool)
+  f.ctx.tool.transform = /** @type {any} */ (
+    async (/** @type {any} */ edit) => {
+      await transform(edit)
+      return { dispose: () => Promise.reject(new Error('stuck')) }
+    }
+  )
+  const dispose = await v2Setup(f.ctx, [], saying('craft: one'))
+  await assert.rejects(dispose(), /stuck/)
+  assert.equal(f.disposed(), 2, 'the context and the prompt hooks')
+  assert.equal(f.closed(), 1, 'and the event stream is closed')
+})
+
+test('a 2.x whose context hook throws as it is asked still runs the prompt hook, with nowhere to put the lines', async () => {
+  const f = fakeCtx()
+  const hook = f.ctx.session.hook.bind(f.ctx.session)
+  f.ctx.session.hook = /** @type {any} */ (
+    (/** @type {string} */ name, /** @type {any} */ cb) => {
+      if (name === 'context') throw new Error('no context hook')
+      return hook(/** @type {any} */ (name), cb)
+    }
+  )
+  /** @type {unknown[]} */
+  const asked = []
+  const dispose = await v2Setup(f.ctx, [], {
+    ...saying(''),
+    message: (/** @type {string} */ s, /** @type {string} */ _p, /** @type {unknown} */ _a, /** @type {unknown} */ _d, /** @type {boolean} */ placeable) => {
+      asked.push([s, placeable])
+      return Promise.resolve()
+    },
+  })
+  await prompt(f, 's', 'review it')
+  assert.deepEqual(asked, [['s', false]])
+  await dispose()
+  assert.equal(f.disposed(), 2, 'the tools and the prompt hook: there is no context hook to release')
+  assert.equal(f.closed(), 1)
 })
 
 test('a 2.x that refuses the prompt hook keeps the tools, and the context hook it took is let go', async () => {
