@@ -4,8 +4,9 @@
 // said. A file is written whole under a temporary name and renamed into place, and never past the size it is read back
 // at; when a new session's file is first written, the records the binary's log no longer backs are pruned
 // (work-said-prune.ts), and a session in use touches its file (work-said.ts). The directory, and ~/.craft when this
-// makes it, is private to the user, and the directory is judged before every read and write: a link, or one another
-// user owns or may write, is left alone. A file another user owns or may write, or a symlink, is not read either, for
+// makes it, is private to the user, and the directory and its parent are judged before every read and write: a link, or
+// one another user owns or may write, is left alone, so no one else can swap the directory between the judgement and
+// its use. A file another user owns or may write, or a symlink, is not read either, for
 // its lines would go into the system text of a request — the path is judged a plain file before it is opened (never a
 // link, a FIFO or a device), opened without following a link or waiting, and judged again by the descriptor it is then
 // read through. Every failure is silence: the record then lives in memory only (#276).
@@ -69,14 +70,28 @@ export function trustedDir(stat: Pick<Stats, 'isDirectory' | 'isSymbolicLink' | 
   return stat.isDirectory() && !stat.isSymbolicLink() && own(stat, uid)
 }
 
-/** What `dir` is: not there yet, a directory the records may be kept in, or one to leave alone. */
+/** Whether the directory at `dir`, judged without following it, may be trusted. */
+function judged(dir: string): boolean {
+  try {
+    return trustedDir(lstatSync(dir))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * What `dir` is: not there yet, a directory the records may be kept in, or one to leave alone. Its parent is judged as
+ * well: only one who may write the parent can swap `dir` between this judgement and its use, so both must be this
+ * user's alone for the judgement to hold.
+ */
 function dirState(dir: string): 'absent' | 'trusted' | 'untrusted' {
   try {
-    return trustedDir(lstatSync(dir)) ? 'trusted' : 'untrusted'
+    lstatSync(dir)
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code
     return code === 'ENOENT' || code === 'ENOTDIR' ? 'absent' : 'untrusted'
   }
+  return judged(dir) && judged(path.dirname(dir)) ? 'trusted' : 'untrusted'
 }
 
 /**

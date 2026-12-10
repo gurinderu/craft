@@ -328,3 +328,28 @@ test('a records directory that cannot be looked at is left alone, not taken for 
     fs.chmodSync(parent, 0o700)
   }
 })
+
+test('a records directory whose parent others may write is left alone, for they could swap it between a check and its use', () => {
+  const root = tmp()
+  const parent = path.join(root, 'craft')
+  const dir = path.join(parent, 'said')
+  saidStore(dir).write('ses_1', ['craft: a'])
+  fs.chmodSync(parent, 0o770)
+  const store = saidStore(dir)
+  assert.equal(store.read('ses_1'), null)
+  store.write('ses_2', ['craft: b'])
+  assert.equal(store.touch('ses_1'), false)
+  store.remove('ses_1')
+  assert.deepEqual(files(dir), ['ses_1'])
+})
+
+test('a records directory reached through a parent that is a link is left alone', () => {
+  const root = tmp()
+  const real = path.join(root, 'real')
+  saidStore(path.join(real, 'said')).write('ses_1', ['craft: a'])
+  fs.symlinkSync(real, path.join(root, 'craft'))
+  const store = saidStore(path.join(root, 'craft', 'said'))
+  assert.equal(store.read('ses_1'), null)
+  store.write('ses_2', ['craft: b'])
+  assert.deepEqual(files(path.join(real, 'said')), ['ses_1'])
+})
