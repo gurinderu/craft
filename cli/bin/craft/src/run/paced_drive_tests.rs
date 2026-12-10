@@ -211,8 +211,8 @@ async fn a_rate_refused_process_and_a_run_the_pace_gave_up_on_keep_their_spend()
         "{got:?}"
     );
     assert_eq!(
-        got.last().map(|(how, _)| how.as_str()),
-        Some("limit"),
+        got.iter().filter(|(how, _)| how == "limit").count(),
+        1,
         "{got:?}"
     );
     for (_, tokens) in &got {
