@@ -59,6 +59,10 @@ mod watch;
 #[cfg(test)]
 #[path = "../../../../test-support/exe.rs"]
 pub(crate) mod exe;
+// The workspace's one CPU clock for a test that compares two timings of one kind of work.
+#[cfg(test)]
+#[path = "../../../../test-support/cpu.rs"]
+pub(crate) mod cpu;
 
 use std::io::Write;
 use std::num::NonZeroUsize;

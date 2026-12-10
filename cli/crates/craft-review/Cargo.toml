@@ -24,6 +24,10 @@ tree-sitter-rust.workspace = true
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The thread's CPU clock of the tests that compare two timings (test-support/cpu.rs).
+nix = { workspace = true, features = ["time"] }
+
 [lints]
 workspace = true
 

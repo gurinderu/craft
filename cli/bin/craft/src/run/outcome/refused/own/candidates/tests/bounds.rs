@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::super::{MAX_CANDIDATES, MAX_INNER, candidates};
 use super::names;
@@ -51,22 +51,37 @@ fn the_commands_inside_add_candidates_up_to_the_bound() {
     assert!(names(&long, &spaced(0)));
 }
 
-/// A target that substitutes thousands of commands, each inside the last, is read in bounded work.
+/// The least CPU time of five readings of `target`.
+fn fastest(target: &str) -> Duration {
+    (0..5)
+        .map(|_| crate::run::cpu::timed(|| std::hint::black_box(candidates(target))).1)
+        .min()
+        .unwrap()
+}
+
+/// A target that substitutes thousands of commands, each inside the last, is read in bounded work:
+/// timed against the same target a tenth as deep, each the least CPU time of five, which the
+/// host's other work does not stretch. Work linear in the target keeps the ratio near ten (9.9 to
+/// 13 measured); a reading that goes over the target again at each depth makes it near a hundred,
+/// past the bound of forty.
 #[test]
 fn thousands_of_nested_substitutions_are_read_fast() {
-    for target in [
-        format!("echo \"{}\"", "$(".repeat(5000)),
-        format!("echo \"{}\"", "$(cat x ".repeat(5000)),
-        format!("echo \"{}\"", "`".repeat(5000)),
-        "bash -c \"".repeat(2000),
-    ] {
-        let started = Instant::now();
-        let found = candidates(&target);
+    let shapes: [fn(usize) -> String; 4] = [
+        |n| format!("echo \"{}\"", "$(".repeat(n)),
+        |n| format!("echo \"{}\"", "$(cat x ".repeat(n)),
+        |n| format!("echo \"{}\"", "`".repeat(n)),
+        |n| "bash -c \"".repeat(n * 2 / 5),
+    ];
+    for shape in shapes {
+        let (deep, shallow) = (shape(5000), shape(500));
+        let (long, short) = (fastest(&deep), fastest(&shallow));
         assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
+            long < short * 40,
+            "{} bytes took {long:?}, {} bytes {short:?}",
+            deep.len(),
+            shallow.len()
         );
+        let found = candidates(&deep);
         assert!(found.len() < 2 * MAX_CANDIDATES, "{}", found.len());
     }
 }

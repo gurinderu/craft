@@ -1,5 +1,7 @@
 mod budget;
 mod cost;
+#[path = "../../../../test-support/cpu.rs"]
+mod cpu;
 mod files;
 mod manifests;
 mod memory;

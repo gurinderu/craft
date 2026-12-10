@@ -27,6 +27,10 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["fs"] }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The thread's CPU clock of the tests that compare two timings (test-support/cpu.rs).
+nix = { workspace = true, features = ["time"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
