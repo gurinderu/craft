@@ -16,11 +16,17 @@ fn pid_in(file: &Path) -> i32 {
         .unwrap()
 }
 
-/// Whether `pid` is gone: reparented and reaped by init once killed, looked for a little while.
+/// Whether `pid` is gone: killed, and reaped or a zombie waiting for its new parent to reap it,
+/// looked for a little while.
 #[cfg(unix)]
 fn gone(pid: i32) -> bool {
     (0..100).any(|_| {
-        let gone = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_err();
+        let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+            s.rsplit(')')
+                .next()
+                .is_some_and(|r| r.trim_start().starts_with('Z'))
+        });
+        let gone = zombie || nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_err();
         if !gone {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -54,18 +60,29 @@ fn a_stop_kills_the_running_tool_with_its_group_and_starts_no_other() {
     let cancel = crate::cancel::Cancel::default();
     let r = runner(d.path()).stopped_by(cancel.clone());
     let pid = d.path().join("child.pid");
-    let script = format!("sleep 30 & echo $! > '{}'; wait", pid.display());
+    let script = format!(
+        "sleep 30 & echo $! > '{0}.tmp'; mv '{0}.tmp' '{0}'; wait",
+        pid.display()
+    );
+    // The stop comes once the tool runs with its child, however long the machine takes to start
+    // them; from then on only the kill ends the tool before its child's 30 s.
+    let written = pid.clone();
     let stopper = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
+        let bound = std::time::Instant::now() + Duration::from_secs(20);
+        while !written.exists() && std::time::Instant::now() < bound {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let stopped = std::time::Instant::now();
         cancel.cancel();
+        stopped
     });
-    let began = std::time::Instant::now();
     let ran = r.run(d.path(), "sh", &["-c", &script]);
-    stopper.join().unwrap();
+    let ended = std::time::Instant::now();
+    let stopped = stopper.join().unwrap();
     assert!(
-        began.elapsed() < Duration::from_secs(5),
+        ended.saturating_duration_since(stopped) < Duration::from_secs(15),
         "{:?}",
-        began.elapsed()
+        ended.saturating_duration_since(stopped)
     );
     assert_eq!(ran, Ran::Broken(crate::cancel::STOPPED.into()));
     // The group's other member, the sleep, was killed with its leader.
