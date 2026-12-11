@@ -356,6 +356,28 @@ fn an_unused_crate_candidate_at_low_goes_to_a_verifier_told_to_refute_it() {
 }
 
 #[test]
+fn every_rust_dimension_turned_off_is_named_skipped_the_completeness_ones_too() {
+    let s = rust(
+        "pub fn f() {}\n",
+        "[package]\nname = \"p\"\npublish = false\n",
+    );
+    let w = Fake::default();
+    let step = super::open(&s, args(None), &w);
+    assert!(dimension_ids(&step).is_empty(), "{step}");
+    clean_but(&s.run, &step, &[]);
+    next(&s.run, &w, &Said::default());
+    let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
+    for name in ["rust-tests-cov", "rust-contracts"] {
+        assert!(
+            report.contains(&format!(
+                "- {name}: NOT RUN (skipped on request (`--no-dimensions`))"
+            )),
+            "{name}: {report}"
+        );
+    }
+}
+
+#[test]
 fn dimensions_turned_off_are_each_named_skipped_and_cap_nothing() {
     let s = scratch(&["tool.py"]);
     let w = Fake::default();

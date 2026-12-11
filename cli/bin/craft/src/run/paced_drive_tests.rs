@@ -277,7 +277,7 @@ fn the_stand_ins_hold_runs_out_on_the_clock_and_says_its_state() {
         waited,
         "width 4, held 1, answered 0, refused 0 (0 when taken)\n"
     );
-    assert!(bench.path("log/answered").read_dir().unwrap().count() == 1);
+    assert_eq!(bench.path("log/answered").read_dir().unwrap().count(), 1);
 }
 
 /// A refusal between a task's take and its first look ends its hold at once, said as such — not
