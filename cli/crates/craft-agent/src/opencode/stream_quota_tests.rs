@@ -173,4 +173,18 @@ fn a_page_the_provider_s_body_holds_is_marked() {
     );
     let pages: Vec<bool> = read(out).marks.iter().map(|m| m.page).collect();
     assert_eq!(pages, [true, true, false, false]);
+    // Any markup first is a page — an XML prolog, a comment, a bare `<head>`, a byte-order mark
+    // before it —; a JSON body never opens with `<`.
+    for body in [
+        "<?xml version=\"1.0\"?><html></html>",
+        "<!-- cf --><html></html>",
+        " <head><title>403</title></head>",
+        "\u{feff}<html></html>",
+        "\u{feff} \n<p>x</p>",
+    ] {
+        assert!(is_page(body), "{body:?}");
+    }
+    for body in ["", "  ", "\u{feff}{\"a\":1}", "text <html>"] {
+        assert!(!is_page(body), "{body:?}");
+    }
 }

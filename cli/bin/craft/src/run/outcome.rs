@@ -132,7 +132,7 @@ fn quit_words(errors: &[String], stderr: &str) -> Option<String> {
 /// How the opencode plugin opens a failed child session's error (`integrations/opencode/plugin/
 /// host.ts`, `ChildSessionFailed`): `the child session failed (<kind>)`, then `: <message>` when
 /// the runtime gave one — the kind its type, then `; status <n>`, `; page` when the provider's body
-/// was an HTML page (node #923), and `; <code>` for each code the provider's body names, when the
+/// was a page, markup first (node #923), and `; <code>` for each code the provider's body names, when the
 /// runtime kept them (`child-failure.ts`; realm @nick/craft, node #639).
 const CHILD_FAILED: &str = "the child session failed (";
 /// How the plugin names the failure of a child tried once more alone (`review-children.ts`).

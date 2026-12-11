@@ -35,7 +35,7 @@ test('each case of child-failure-cases.json is the message a child failed so thr
   const { ChildSessionFailed } = await import('./host.ts')
   /** @type {{ type: string, detail: string, side: { status: number, body: string }, message: string }[]} */
   const cases = JSON.parse(await readFile(new URL('./child-failure-cases.json', import.meta.url), 'utf8'))
-  assert.equal(cases.length, 6)
+  assert.equal(cases.length, 10)
   for (const c of cases) assert.equal(new ChildSessionFailed(c.type, c.detail, c.side).message, c.message)
 })
 
@@ -46,5 +46,15 @@ test('a body that is an HTML page is marked page in the kind', () => {
   assert.equal(failureKind('provider.invalid-request', { status: 404, body: '<HTML><BODY>nginx</BODY></HTML>' }), 'provider.invalid-request; status 404; page')
   assert.equal(failureKind('provider.auth', { status: 401, body: '{"error":"<html> quoted"}' }), 'provider.auth; status 401')
   assert.equal(isPage('not found: <html>'), false)
+  // Any markup first is a page — an XML prolog, a comment, a bare <head>, a byte-order mark before it —; JSON never opens with <.
+  for (const body of [
+    '<?xml version="1.0"?><html></html>',
+    '<!-- cf --><html></html>',
+    ' <head><title>403</title></head>',
+    '\uFEFF<html></html>',
+    '\uFEFF \n<p>x</p>',
+  ])
+    assert.equal(isPage(body), true, JSON.stringify(body))
+  for (const body of ['', '  ', '\uFEFF{"a":1}', 'text <html>']) assert.equal(isPage(body), false, JSON.stringify(body))
   assert.equal(isPage(undefined), false)
 })

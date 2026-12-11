@@ -66,7 +66,7 @@ progress line says what came of each:
 - **Refused** — only a clear refusal: a missing login; a 4xx the provider answered, typed or not (but 408, 409, 425,
   429 and 499); with no status, OpenCode's `provider.no-route` (a model it has no route to) or
   `provider.invalid-request` (a price cap among them); the host's own line saying the model is not found or not
-  supported. Never on a proxy's page: a body that is HTML (Cloudflare's challenge, a gateway's 404) — OpenCode 2.4.3
+  supported. Never on a proxy's page: a body that opens with markup, `<` (Cloudflare's challenge, a gateway's 404) — OpenCode 2.4.3
   keeps it only under the error's body, and the OpenCode plugin marks it `page` on a delegated child — is no word of
   the provider on the model, whatever status or type it carries. The run stops there, INCOMPLETE, with nothing
   dispatched; its answer — and a review's record — names the model and the provider's reason

@@ -37,9 +37,13 @@ function codesOf(body: string | undefined, type: string): string[] {
   return [...new Set(codes)]
 }
 
-/** Whether `body` is an HTML page — a proxy's (Cloudflare's challenge, a gateway's 404) answering in the provider's place. */
+/**
+ * Whether `body` is a page — a proxy's (Cloudflare's challenge, a gateway's 404) answering in the provider's place: after
+ * whitespace and a byte-order mark its first character is `<`; JSON never opens so. The binary's `stream::is_page`
+ * reads it the same way.
+ */
 export function isPage(body: string | undefined): boolean {
-  return /^\s*<(?:html|!doctype)/i.test(body ?? '')
+  return /^[\s\uFEFF]*</.test(body ?? '')
 }
 
 /**

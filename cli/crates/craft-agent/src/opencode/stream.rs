@@ -50,18 +50,18 @@ pub struct Stream {
 pub struct Marks {
     pub status: Option<u64>,
     pub kind: String,
-    /// The body is an HTML page — a proxy's (Cloudflare's challenge, a gateway's 404) answering in
+    /// The body is a page ([`is_page`]) — a proxy's (Cloudflare's challenge, a gateway's 404) answering in
     /// the provider's place; 2.4.3 drops such a body from its message and keeps it here alone.
     pub page: bool,
 }
 
-/// Whether `body`, a provider's answer, is an HTML page: it opens, after whitespace, with `<html`
-/// or `<!doctype`, whatever their case.
+/// Whether `body`, a provider's answer, is a page: after whitespace and a byte-order mark, its
+/// first character is `<` — any markup, an XML prolog or a comment first among them; a JSON body
+/// never opens so. The opencode plugin's `isPage` reads it the same way.
 #[must_use]
 pub fn is_page(body: &str) -> bool {
-    let head: String = body.trim_start().chars().take(9).collect();
-    let head = head.to_ascii_lowercase();
-    head.starts_with("<html") || head.starts_with("<!doctype")
+    body.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .starts_with('<')
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
