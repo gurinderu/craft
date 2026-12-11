@@ -1,6 +1,6 @@
 {
   "name": "craft",
-  "version": "0.65.0",
+  "version": "0.65.1",
   "description": "AI code review and code-quality skills for Codex — craft's review, triage of findings and whole-project audit through the craft binary with its Codex backend (the codex-review, codex-triage and codex-audit skills, each agent its own codex exec; new, not yet observed running in a real Codex session), a broad Rust skill set, a Nix skill set and language-agnostic engineering skills, with craft's start and work-moment hooks. Its hooks run only after you trust them in /hooks.",
   "author": {
     "name": "gurinderu",
