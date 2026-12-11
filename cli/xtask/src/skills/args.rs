@@ -4,15 +4,16 @@
 //!
 //! An engine is named for a launch as `` `craft:<id>` workflow ``, or as one code span with its arguments,
 //! `` `craft:review run=<dir>` ``; one of another id than `review`, `triage-findings` or `audit` names none. Each form
-//! below is read in a paragraph (lines up to a blank one) and held to the nearest such name before it there:
+//! below is read in a paragraph (lines up to a blank one) and held to the nearest `craft:<id>` span before it there —
+//! one that names no launch (`` the `craft:audit` skill ``) holds it to none:
 //! - a code span holding an object, `` `{ base: <ref>, fresh: true }` ``, its top-level keys (a shorthand `{ pr }`
 //!   too) — a span with no `key:` is no object (`{0}`, `{:?}`);
 //! - a code span opening with `key=`, `` `path=` `` — never `key: ` alone, which names a record's field as often;
 //! - bare names listed after "add" or "pass", `` Add `repo` and `run` `` (spans joined by commas, "and" or "or", or both), each
 //!   span a bare name — elsewhere a bare span names a value or a word as often as an argument;
 //! - the `key=` words of the name's own span;
-//! - a table whose header is `| Argument | What it does |`, each code span of its first column, held to the last name
-//!   in the paragraph before the table.
+//! - a table whose header is `| Argument | What it does |`, each code span of its first column, held to the last
+//!   engine named for a launch in the paragraph before the table.
 
 use regex::Regex;
 
@@ -99,7 +100,7 @@ impl Args {
                     });
                 }
             }
-            before = mentions.last().and_then(|(_, e)| e.clone());
+            before = mentions.iter().rev().find_map(|(_, e)| e.clone());
         }
         out
     }

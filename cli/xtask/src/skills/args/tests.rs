@@ -73,6 +73,19 @@ fn only_a_named_launch_attributes_and_only_within_its_paragraph() {
     assert!(problems(other).is_empty());
     // A blank line ends the paragraph.
     assert!(problems("The `craft:review` workflow.\n\n`{ intent: x }`").is_empty());
+    // Any other `craft:<id>` later in the paragraph ends the attribution too.
+    assert!(
+        problems("The `craft:review` workflow; the `craft:memory` skill passes `{ intent: x }`.")
+            .is_empty()
+    );
+    assert!(
+        problems("The `craft:review` workflow, then a `craft:audit` of trunk: `intent=x`.")
+            .is_empty()
+    );
+    assert_eq!(
+        flagged("A `craft:audit` of trunk, then the `craft:review` workflow: `intent=x`."),
+        one(1, "intent")
+    );
     // An argument named before the engine is not its argument.
     assert!(problems("`{ intent: x }` and the `craft:review` workflow").is_empty());
 }

@@ -4,8 +4,8 @@ use super::text::top_level;
 use super::{Args, Named};
 
 impl Args {
-    /// Each name of a launch, with its engine (`None` for an id that is none), and the `key=` words of its own span
-    /// pushed to `out`.
+    /// Each `craft:<id>` span, with its engine — `None` for an id that is none or a span that names no launch —, and
+    /// the `key=` words of a launch's own span pushed to `out`.
     pub(super) fn mentions(
         &self,
         para: &str,
@@ -18,10 +18,12 @@ impl Args {
                 continue;
             };
             let tail = m.get(2).filter(|t| !t.as_str().trim().is_empty());
+            let at = start + whole.start();
+            // Any other `craft:<id>` names no launch, and ends the attribution of the one before it.
             if tail.is_none() && m.get(3).is_none() {
+                mentions.push((at, None));
                 continue;
             }
-            let at = start + whole.start();
             let engine =
                 craft_step::claude::args::taken(id.as_str()).map(|_| id.as_str().to_owned());
             if let (Some(engine), Some(tail)) = (&engine, tail) {
