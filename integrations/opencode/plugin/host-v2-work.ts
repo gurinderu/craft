@@ -7,6 +7,7 @@
 // is silence (#276).
 import type { WorkHook } from './host.ts'
 import type { V2Context, V2ContextHookInput, V2Event, V2Registration } from './opencode-v2.js'
+import { craftAgent } from './work-hook.ts'
 import { workSaid, type WorkSaid } from './work-said.ts'
 import { saidStore } from './work-said-disk.ts'
 
@@ -19,19 +20,37 @@ export async function releaseAll(steps: readonly (() => Promise<unknown>)[]): Pr
 async function pump(events: AsyncIterator<V2Event>, work: WorkHook, said: WorkSaid): Promise<void> {
   for (let next = await events.next(); !next.done; next = await events.next()) {
     const { type, data } = next.value
-    if (type === 'session.created' && data.parentID) work.childCreated(data.sessionID, data.parentID, data.agent)
+    if (type === 'session.created') work.sessionCreated(data.sessionID, data.parentID, data.agent)
     else if (type === 'session.compaction.ended') await work.compacted(data.sessionID)
-    else if (type === 'session.deleted') said.drop(data.sessionID)
+    else if (type === 'session.deleted') {
+      said.drop(data.sessionID)
+      work.sessionDeleted(data.sessionID)
+    }
   }
 }
 
-/** Ends a request's system text with what its session was told: the standing block, then a one-shot word once. */
+/**
+ * Ends a request's system text with what its session was told: the standing block, then a one-shot word once. craft's
+ * own agents are told nothing, a session whose creation the plugin missed among them (realm @nick/craft, node #940).
+ */
 function tell(said: WorkSaid, input: V2ContextHookInput): void {
-  if (!Array.isArray(input.system)) return
+  if (!Array.isArray(input.system) || craftAgent(input.agent)) return
   const block = said.block(input.sessionID)
   if (block !== undefined) input.system.push({ type: 'text', text: block })
   const once = said.takeOnce(input.sessionID)
   if (once !== undefined) input.system.push({ type: 'text', text: once })
+}
+
+/**
+ * The session's agent as 2.x records it, undefined when it cannot be read: the prompt hook names none, and the
+ * `session.created` that does may not have been pumped yet (realm @nick/craft, node #940).
+ */
+async function agentOf(ctx: V2Context, sessionID: string): Promise<string | undefined> {
+  try {
+    return (await ctx.session.get({ sessionID })).agent
+  } catch {
+    return undefined
+  }
 }
 
 /** The `context` hook ending each request of a told session; null on a 2.x that refuses it. */
@@ -73,7 +92,7 @@ export async function hookWork(ctx: V2Context, work: WorkHook, dir: string): Pro
             else said.add(session, text)
             return true
           }
-          await work.message(session, input.prompt.text, undefined, deliver, placeable)
+          await work.message(session, input.prompt.text, await agentOf(ctx, session), deliver, placeable)
         } catch {
           /* silence */
         }
