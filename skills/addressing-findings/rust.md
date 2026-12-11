@@ -43,7 +43,7 @@ Rust mechanics for three of them:
 ## Re-review (step 7)
 
 The re-review is the review workflow the main session runs (SKILL.md, step 7); on a Rust diff that
-is `craft:review` over the fix commits only: `{ base: <the commit the review was made on>,
+is the `craft:review` workflow over the fix commits only: `{ base: <the commit the review was made on>,
 fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }` once step 7's ancestor and merge checks pass, or chained to the last `craft:review` round on the branch when the findings are that round's (SKILL.md, step 7). To widen it on a Rust change, re-dispatch the craft review agents on those fix commits
 as well (a **fresh** agent each time — they carry no memory of the prior round):
 
