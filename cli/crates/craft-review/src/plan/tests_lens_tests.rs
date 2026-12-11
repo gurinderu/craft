@@ -159,3 +159,13 @@ fn a_docs_only_general_part_plans_no_tests_lens() {
         assert!(got.lenses.iter().any(|l| l == "intent"), "{got:?}");
     }
 }
+
+/// A light pass over prose beside tests keeps `intent`, the one lens of the pass that reads the
+/// prose (realm @nick/craft, node #934).
+#[test]
+fn a_light_pass_over_prose_and_tests_keeps_intent() {
+    let p = Profile::load("general").unwrap();
+    let got = planned(&p, &owned(&["README.md", "web/app.test.ts"]), true);
+    assert!(got.lenses.iter().any(|l| l == "intent"), "{got:?}");
+    assert!(tests(&got), "{got:?}");
+}

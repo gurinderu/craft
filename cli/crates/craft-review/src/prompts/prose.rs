@@ -61,7 +61,8 @@ mod tests {
             got.contains("PROSE FILES: `README.md` in your part")
                 && got.contains("check every one against the code and files at HEAD")
                 && got.contains("the lines the change adds or edits in them")
-                && got.contains("a claim on a line the change did not touch is not yours"),
+                && got
+                    .contains("A claim on a line the change did not touch is not yours to check."),
             "{got}"
         );
         assert!(!got.contains("docs/cli.md"), "only its pathspec's: {got}");

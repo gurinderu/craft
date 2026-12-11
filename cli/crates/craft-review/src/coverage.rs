@@ -100,10 +100,11 @@ fn same_commit(a: &str, b: &str) -> bool {
     hex(&a) && hex(&b) && (a.starts_with(&b) || b.starts_with(&a))
 }
 
-/// The verdict a change whose files all carry nothing to review would take: no lens ran because
-/// none had anything to look at. Its files, which no lens read, are a coverage gap ([`held`]), so a
-/// run of this craft ends on [`NOTHING_TO_REVIEW_HELD`] instead (realm @nick/craft, node #934);
-/// this one stands in the records of an older craft, which the pre-PR check (`bin/craft`'s `hook`)
+/// The verdict a change of nothing to review would take, no lens having anything to look at.
+///
+/// Its files, which no lens read, are a coverage gap ([`held`]), so a run of this craft ends on
+/// [`NOTHING_TO_REVIEW_HELD`] instead (realm @nick/craft, node #934); this one stands in the
+/// records of an older craft, which the pre-PR check (`bin/craft`'s `hook`)
 /// still reads as a full review.
 pub const NOTHING_TO_REVIEW: &str = "Approve (nothing to review)";
 
