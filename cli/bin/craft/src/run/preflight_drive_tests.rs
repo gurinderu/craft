@@ -352,3 +352,47 @@ async fn pi_s_probe_is_sent_the_thinking_level_its_tasks_are() {
             .any(|l| l == "preflight: big (thinking high) answers")
     );
 }
+
+#[tokio::test]
+async fn one_model_sent_at_two_thinking_levels_is_asked_at_each() {
+    let mut bench = preflighted(HostKind::Pi, "");
+    bench.thinking = [("opus", "high"), ("sonnet", "low")]
+        .into_iter()
+        .map(|(t, l)| (t.to_owned(), l.to_owned()))
+        .collect();
+    bench.models = [("opus", "big"), ("sonnet", "big")]
+        .into_iter()
+        .map(|(t, m)| (t.to_owned(), m.to_owned()))
+        .collect();
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b SONNET", None),
+        Spec("c", "do c", None),
+    ]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    // pi's task message spans lines: each call is counted by its first word.
+    let invoked: Vec<String> = bench
+        .invoked()
+        .into_iter()
+        .filter(|l| l.starts_with("-p "))
+        .collect();
+    assert_eq!(
+        invoked.len(),
+        5,
+        "two probes, then three tasks: {invoked:?}"
+    );
+    let probes: Vec<&String> = invoked
+        .iter()
+        .filter(|l| l.contains("craft checks"))
+        .collect();
+    assert_eq!(probes.len(), 2, "{probes:?}");
+    assert!(
+        probes[0].contains("--model big --thinking high"),
+        "{probes:?}"
+    );
+    assert!(
+        probes[1].contains("--model big --thinking low"),
+        "{probes:?}"
+    );
+}

@@ -296,6 +296,8 @@ struct Bench {
     preflight: bool,
     /// pi's thinking level for each tier: none but where a test gives one.
     thinking: super::models::ThinkingTable,
+    /// The host's model for each tier: opus `big`, sonnet `small`, but where a test gives others.
+    models: ModelTable,
     events: RefCell<Vec<Event>>,
     /// The progress lines the drive said.
     lines: RefCell<Vec<String>>,
@@ -340,6 +342,10 @@ impl Bench {
             delegate: None,
             preflight: false,
             thinking: super::models::ThinkingTable::new(),
+            models: [("opus", "big"), ("sonnet", "small")]
+                .into_iter()
+                .map(|(t, m)| (t.to_owned(), m.to_owned()))
+                .collect(),
             events: RefCell::default(),
             lines: RefCell::default(),
             stop_after: None,
@@ -371,13 +377,9 @@ impl Bench {
         resume: Option<&Path>,
         comment: bool,
     ) -> (Answer, u8) {
-        let models: ModelTable = [("opus", "big"), ("sonnet", "small")]
-            .into_iter()
-            .map(|(t, m)| (t.to_owned(), m.to_owned()))
-            .collect();
         let host = Host {
             kind: self.kind,
-            models,
+            models: self.models.clone(),
             thinking: self.thinking.clone(),
             command: self.path("host"),
             agents: self.agents.clone(),

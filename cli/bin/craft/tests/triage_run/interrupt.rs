@@ -150,13 +150,11 @@ fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
 /// The state names the command the hint does, which every stop line of the run is told by.
 fn driven_kept(b: &Bench) {
     let state = read(&b.path("run/state.json"));
-    let flags = serde_json::json!([
-        ["--host-bin", b.path("host")],
-        ["--concurrency", "1"],
-        ["--no-preflight", ""]
-    ]);
+    let flags = serde_json::json!([["--host-bin", b.path("host")], ["--concurrency", "1"]]);
     assert_eq!(
         state.pointer("/args/driven"),
-        Some(&serde_json::json!({"backend": "codex", "flags": flags}))
+        Some(
+            &serde_json::json!({"backend": "codex", "flags": flags, "switches": ["--no-preflight"]})
+        )
     );
 }

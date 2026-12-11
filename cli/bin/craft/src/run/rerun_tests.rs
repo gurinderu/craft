@@ -72,19 +72,23 @@ fn a_resume_is_given_the_flags_that_shape_how_tasks_run() {
     assert!(delegated.flags.is_empty(), "{delegated:?}");
 }
 
-/// A run started with `--no-preflight` is resumed with it, given bare; a flag given empty names
-/// nothing its absence does not, and is left out (realm @nick/craft, node #923).
+/// A run started with `--no-preflight` is resumed with it, given bare; a flag given empty is
+/// given empty again, which is not its absence — the host's variable would fill an absent one
+/// (realm @nick/craft, node #923).
 #[test]
-fn a_resume_keeps_the_preflight_off_and_drops_an_empty_value() {
+fn a_resume_keeps_the_preflight_off_and_an_empty_value() {
     let off = driven(
         &host(&["--backend", "codex", "--no-preflight", "--models", ""]),
         Path::new(REPO),
     );
-    assert_eq!(off.flags, [("--no-preflight".to_owned(), String::new())]);
+    assert_eq!(off.flags, [("--models".to_owned(), String::new())]);
+    assert_eq!(off.switches, ["--no-preflight"]);
     assert_eq!(
         off.command("review", Path::new("/r/run")),
-        "craft review run --backend codex --run '/r/run' --no-preflight"
+        "craft review run --backend codex --run '/r/run' --models '' --no-preflight"
     );
+    let on = driven(&host(&["--backend", "codex"]), Path::new(REPO));
+    assert!(on.switches.is_empty(), "{on:?}");
 }
 
 /// A host binary named by a path is resumed by that path made absolute where the run's tasks

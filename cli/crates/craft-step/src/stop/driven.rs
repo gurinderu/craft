@@ -7,15 +7,18 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// A run the binary drives itself: its host, and each flag its resume is given again, with its
-/// value — empty for a switch — none for a run a host's own tool drives (`--delegate`), which
-/// gives its own.
+/// A run the binary drives itself: its host, each flag its resume is given again with its value,
+/// and each switch given bare — none for a run a host's own tool drives (`--delegate`), which
+/// gives its own. The switches are a field of their own, so a binary that knows none reads a
+/// state naming one and prints a line it can run, without them (realm @nick/craft, node #923).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Driven {
     pub backend: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub switches: Vec<String>,
 }
 
 /// The flag the host binary a run's tasks run is given by.
@@ -74,12 +77,10 @@ impl Driven {
             quoted(&dir.display().to_string())
         );
         for (flag, value) in &self.flags {
-            // A switch (`--no-preflight`) is kept with no value, and given bare.
-            if value.is_empty() {
-                line.push_str(&format!(" {}", word(flag)));
-            } else {
-                line.push_str(&format!(" {} {}", word(flag), quoted(value)));
-            }
+            line.push_str(&format!(" {} {}", word(flag), quoted(value)));
+        }
+        for switch in &self.switches {
+            line.push_str(&format!(" {}", word(switch)));
         }
         line
     }

@@ -73,7 +73,7 @@ fn stopped_naming(b: &Bench, out: &Output, concurrency: &str) {
     assert_eq!(
         state.pointer("/args/driven"),
         Some(
-            &json!({"backend": "codex", "flags": [["--host-bin", b.path("host")], ["--concurrency", concurrency], ["--no-preflight", ""]]})
+            &json!({"backend": "codex", "flags": [["--host-bin", b.path("host")], ["--concurrency", concurrency]], "switches": ["--no-preflight"]})
         )
     );
 }
