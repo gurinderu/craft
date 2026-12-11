@@ -70,6 +70,7 @@ fn a_resume_is_given_the_flags_that_shape_how_tasks_run() {
         Path::new(REPO),
     );
     assert!(delegated.flags.is_empty(), "{delegated:?}");
+    assert_eq!(delegated.backend, "opencode", "{delegated:?}");
 }
 
 /// A run started with `--no-preflight` is resumed with it, given bare; a flag given empty is
