@@ -64,3 +64,45 @@ fn git_in_the_copy_or_beside_it_looks_for_no_repository_around_them() {
         .unwrap();
     assert!(!beside.status.success(), "{beside:?}");
 }
+
+/// Once the copy's repository is made, `add` and `commit` name it and the copy outright: the
+/// flags are the copy's own `.git` and the copy, both resolved.
+#[test]
+fn the_copy_s_repository_and_work_tree_are_named_outright() {
+    let (_outer, to) = outer();
+    let git = CopyGit::at(&to).unwrap();
+    git.init().unwrap();
+    let top = std::fs::canonicalize(&to).unwrap();
+    let (dir, tree) = git.own().unwrap();
+    assert_eq!(
+        dir,
+        std::ffi::OsString::from(format!("--git-dir={}", top.join(".git").display()))
+    );
+    assert_eq!(
+        tree,
+        std::ffi::OsString::from(format!("--work-tree={}", top.display()))
+    );
+}
+
+/// A work tree the copy's own config names elsewhere is not what is committed: the copy is, as
+/// `--work-tree` names it.
+#[test]
+fn a_work_tree_the_copy_s_config_names_elsewhere_is_not_committed() {
+    let (outer, to) = outer();
+    let elsewhere = outer.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("stray.txt"), "not the copy's\n").unwrap();
+    let git = CopyGit::at(&to).unwrap();
+    git.init().unwrap();
+    let set = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&to)
+        .args(["config", "core.worktree"])
+        .arg(&elsewhere)
+        .output()
+        .unwrap();
+    assert!(set.status.success(), "{set:?}");
+    git.commit_all().unwrap();
+    let listed = super::super::tests::git_out(&to, &["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert_eq!(listed.trim(), "src/lib.rs", "{listed}");
+}
