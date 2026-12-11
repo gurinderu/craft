@@ -14,7 +14,7 @@ export const resumeHint = (engine, run) => `To resume it once agents can answer 
 export const withNotes = (answer, notes) => [answer, ...notes.filter(Boolean)].join('\n\n')
 
 /** @param {string} title @param {string} why @returns {string} */
-export const incompleteAnswer = (title, why) => `## ${title}\n\n⚠️ INCOMPLETE — ${why}`
+export const incompleteAnswer = (title, why) => `## ${title}\n\n⚠️ INCOMPLETE — ${indented(why)}`
 
 /** The notes of a finished step: each write that did not land, then what the run noted. @param {KindFinished} step @returns {string[]} */
 export const finishedNotes = step => [telemetryLostSection(step.filing?.lost ?? []).trim(), ...step.notes.map(indented)]

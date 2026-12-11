@@ -18,8 +18,9 @@ export const visible = text => text.replace(HIDDEN, spell)
 export const visibleLines = text => text.split('\n').map(visible).join('\n')
 
 /**
- * `text` with every line after its first indented by two spaces, as the binary's `escaped_lines` indents them: a line
- * of what a host or a note said passes for none of the answer's own — a `## Verdict`, a finding's `- ` row.
+ * `text` with every line after its first indented by four spaces: a line of what a host or a note said passes for none
+ * of the answer's own — a `## Verdict`, a finding's `- ` row —, whether read as text or as Markdown, where four
+ * spaces after a paragraph's line continue it rather than start a heading or a list item.
  * @param {string} text @returns {string}
  */
-export const indented = text => text.split('\n').join('\n  ')
+export const indented = text => text.split('\n').join('\n    ')

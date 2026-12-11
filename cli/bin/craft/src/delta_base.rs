@@ -31,8 +31,14 @@ pub fn delta_base(args: &DeltaBaseArgs) -> Result<ExitCode> {
     let diff = git::read_diff(&args.cwd, Some(&args.base), None)?;
     let diff = git::across::read(&args.cwd, diff, None)?;
     let mut out = std::io::stdout().lock();
-    writeln!(out, "{}", crate::printed::json(&said(&args.base, &diff))?)?;
+    writeln!(out, "{}", line(&args.base, &diff)?)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// [`said`] as the one line printed: what JSON leaves raw of the refs and paths the repository
+/// chose spelled, reading back the same (realm @nick/craft, node #884).
+fn line(base: &str, diff: &Diff) -> serde_json::Result<String> {
+    crate::printed::json(&said(base, diff))
 }
 
 /// What the command prints of `diff`, a delta from `base`: its `base` is where the lenses start
@@ -57,4 +63,42 @@ fn said(base: &str, diff: &Diff) -> Value {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use craft_review::git::Diff;
+    use craft_review::git::across::Across;
+
+    /// A seam path holding a C1 control and a bidirectional override, which JSON leaves raw, is
+    /// spelled in the printed line, which reads back as the path itself.
+    #[test]
+    fn a_seam_path_json_leaves_raw_is_spelled_and_reads_back() {
+        let file = "a\u{9b}2J\u{202e}.rs";
+        let diff = Diff {
+            base: "b".into(),
+            merge_base: "b".into(),
+            head: "h".into(),
+            dirty: false,
+            worktree: String::new(),
+            files: vec![file.into()],
+            stat: String::new(),
+            log: String::new(),
+            across: Some(Across {
+                merge: "m".into(),
+                parent: "p".into(),
+                synthetic: "s".into(),
+                seams: vec![file.into()],
+                ..Across::default()
+            }),
+        };
+        let printed = super::line("b", &diff).unwrap();
+        assert!(
+            printed.contains(r#""file":"a\u009b2J\u202e.rs""#),
+            "{printed}"
+        );
+        assert!(!printed.chars().any(char::is_control), "{printed:?}");
+        let back: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(back["seams"][0]["file"], file);
+    }
 }

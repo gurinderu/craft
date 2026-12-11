@@ -1,9 +1,10 @@
 //! What the reviewed repository wrote — a changed file's path, a ref, a consumer's path or line,
 //! a manifest's URL or version — as a terminal or a report shows it: every control character and
 //! every character [`super::invisible`] names spelled as JSON's `\uXXXX` of its UTF-16 units, so
-//! no escape, line break or carriage return reaches the terminal and two paths that differ only by
-//! one stay apart. The stored data keeps the raw bytes; only what is rendered is spelled so (realm
-//! @nick/craft, node #884).
+//! no escape, line break or carriage return reaches the terminal and a reader sees each one rather
+//! than nothing. A backslash stands as written, as JSON's own escapes need it to (a serialized line
+//! is spelled whole): a name that spells `\u001b` itself reads like one holding ESC, and the
+//! stored data, which keeps the raw bytes, tells them apart (realm @nick/craft, node #884).
 
 /// Pushes `c` onto `out` as JSON's `\uXXXX` of its UTF-16 units.
 pub(super) fn spell(c: char, out: &mut String) {
