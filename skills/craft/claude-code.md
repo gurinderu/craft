@@ -51,7 +51,7 @@ plugin root, for working on craft itself.
 | `_recalled`, `_recallDegraded` | `true`: the launcher recalled memory itself and passes it as `priorDecisions`, and the run recalls none; the second names in one line why that recall may be partial. |
 | `comment` | `true`: post the defects on the branch's PR when the run finishes; the doubtful ones stay in the report for the human (`craft:addressing-findings`). Never post findings by hand. Beside `run` (a finished run): publish that run's findings after the fact. |
 | `pr` | The PR under review. A checkout that does not hold its head reviews it in a worktree of its own under `~/.craft/worktrees`; the gate runs the PR's code there. Beside `run`, only with `comment`. |
-| `run` | A run directory, alone: go on with a run the usage limit stopped or that was interrupted. |
+| `run` | The absolute path of a run directory, alone: go on with a run the usage limit stopped or that was interrupted. |
 | `_via` | Set by a parent engine: the run is filed under it and builds on no earlier round. |
 
 The answer is a `## Verdict` block with the verdict line and the report's path — read the report —,
