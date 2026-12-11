@@ -192,6 +192,7 @@ fn main_merged_twice_is_taken_out_by_its_last_merge() {
     git(d, &["checkout", "-q", "main"]);
     write(d, "later.rs", "main again\n");
     commit(d, "chore: main again");
+    git(d, &["update-ref", "refs/remotes/origin/main", "main"]);
     git(d, &["checkout", "-q", "feat"]);
     merge_main(d);
     write(d, "lib.rs", "four\n");
@@ -334,4 +335,82 @@ fn only_an_object_name_first_is_read_as_the_merged_tree() {
     for text in ["", "usage: git merge-tree", short, &not_hex] {
         assert_eq!(super::written(text), None, "{text}");
     }
+}
+
+/// A branch with a commit `b0`, a sub-branch forked there adding `sub.txt`, then the reviewed
+/// commit, then the sub-branch merged back with `--no-ff`; `main` its own init only. The reviewed
+/// commit.
+fn sub_forked_before_review(d: &Path, trunk: bool) -> String {
+    git(d, &["init", "-q", "-b", "main"]);
+    write(d, "lib.rs", "one\n");
+    commit(d, "init");
+    if trunk {
+        git(d, &["update-ref", "refs/remotes/origin/main", "main"]);
+    }
+    git(d, &["checkout", "-qb", "feat"]);
+    write(d, "lib.rs", "b0\n");
+    commit(d, "b0");
+    git(d, &["checkout", "-qb", "sub"]);
+    write(d, "sub.txt", "own work\n");
+    commit(d, "sub");
+    git(d, &["checkout", "-q", "feat"]);
+    write(d, "lib.rs", "reviewed\n");
+    let reviewed = commit(d, "reviewed");
+    git(d, &["merge", "-q", "--no-ff", "--no-edit", "sub"]);
+    reviewed
+}
+
+#[test]
+fn a_sub_branch_forked_before_the_review_stays_in_the_delta_when_the_trunk_is_known() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = sub_forked_before_review(d, true);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let diff = read(d, plain.clone(), None).unwrap();
+    assert_eq!(diff, plain, "no merge of the trunk's taken out");
+    assert_eq!(files(&diff), ["sub.txt"]);
+}
+
+#[test]
+fn with_no_trunk_known_the_heuristic_takes_it_out_and_says_the_trunk_was_unknown() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = sub_forked_before_review(d, false);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let across = read(d, plain, None).unwrap().across.unwrap();
+    assert!(!across.synthetic.is_empty());
+    assert_eq!(across.trunk, "", "no trunk named");
+}
+
+#[test]
+fn a_main_merge_names_the_trunk_it_was_found_on() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let across = read(d, plain, None).unwrap().across.unwrap();
+    assert_eq!(across.trunk, "origin/main");
+}
+
+#[test]
+fn a_main_that_merged_the_reviewed_commit_is_still_taken_out() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    // The reviewed commit lands on main, which moves on, and the branch merges it back.
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--no-ff", "--no-edit", &reviewed]);
+    write(d, "later.rs", "main again\n");
+    commit(d, "chore: later");
+    git(d, &["update-ref", "refs/remotes/origin/main", "main"]);
+    git(d, &["checkout", "-q", "feat"]);
+    // Not fast-forwarded: a branch's own merge is what is taken out.
+    git(d, &["merge", "-q", "--no-ff", "--no-edit", "main"]);
+    write(d, "lib.rs", "three\n");
+    commit(d, "fix");
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    assert!(files(&plain).contains(&"later.rs".to_owned()));
+    let diff = read(d, plain, None).unwrap();
+    assert_eq!(files(&diff), ["lib.rs"]);
 }

@@ -271,6 +271,7 @@ fn delta_base_prints_the_synthetic_base_and_the_seams_a_reviewer_diffs() {
     assert_ne!(base, reviewed);
     assert_eq!(said["reviewed"], reviewed.as_str());
     assert_eq!(said["parent"], main.as_str());
+    assert_eq!(said["trunk"], "origin/main");
     assert_eq!(said["keep"], format!("refs/craft/delta/{base}").as_str());
     assert_eq!(said["seams"][0]["file"], "src/util.rs");
     let context = format!("git diff {reviewed}...{main} -- 'src/util.rs'");

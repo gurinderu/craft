@@ -25,6 +25,10 @@ pub struct Across {
     pub merge: String,
     /// Its parent that brought them, merged into the synthetic base.
     pub parent: String,
+    /// Origin's default branch that parent was found on; empty when none resolved, the parent
+    /// then taken as the trunk's because the reviewed commit is not its ancestor.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub trunk: String,
     /// The synthetic commit the delta starts at; empty when none could be made (`fallback`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub synthetic: String,
@@ -78,12 +82,13 @@ pub(crate) fn read_with(
     merge_tree: MergeTree<'_>,
 ) -> Result<Diff, GitError> {
     let base = diff.merge_base.clone();
-    let Some((merge, parent)) = last_brought(cwd, &base, &diff.head)? else {
+    let Some((merge, parent, trunk)) = last_brought(cwd, &base, &diff.head)? else {
         return Ok(diff);
     };
     let mut across = Across {
         merge,
         parent,
+        trunk,
         ..Across::default()
     };
     let made = merge_tree(cwd, &base, &across.parent).and_then(|(tree, conflicted)| {
@@ -106,12 +111,17 @@ pub(crate) fn read_with(
 }
 
 /// The last merge from `base` to `head` with a parent beyond the first that brings commits `base`
-/// lacks, and that parent: one `base` is no ancestor of — the trunk merged in after the review —,
-/// or one on origin's default branch, which may hold the reviewed commit itself once it merged
-/// there. A parent forked from the branch after `base` and on no trunk is the branch's own work,
-/// and stays in the delta. Only the last is taken: the trunk moves forward, so its last merge
-/// holds every earlier one; an earlier parent it does not hold stays in the delta, read in full.
-fn last_brought(cwd: &Path, base: &str, head: &str) -> Result<Option<(String, String)>, GitError> {
+/// lacks and is the trunk's, that parent, and the trunk: with origin's default branch known, a
+/// parent on it — which may hold the reviewed commit itself once it merged there —; a parent on
+/// no trunk is a branch of the branch's own, forked before the review or after it, and stays in
+/// the delta. With no trunk known, a parent `base` is no ancestor of is taken as the trunk's, the
+/// trunk named empty. Only the last is taken: the trunk moves forward, so its last merge holds
+/// every earlier one; an earlier parent it does not hold stays in the delta, read in full.
+fn last_brought(
+    cwd: &Path,
+    base: &str,
+    head: &str,
+) -> Result<Option<(String, String, String)>, GitError> {
     let range = format!("{base}..{head}");
     let args = ["rev-list", "--merges", "--topo-order", "--parents", &range];
     let listed = super::git(cwd, &args)?;
@@ -123,12 +133,13 @@ fn last_brought(cwd: &Path, base: &str, head: &str) -> Result<Option<(String, St
         };
         for parent in ids {
             let lacked = !super::holds(cwd, base, parent);
-            let after = super::holds(cwd, parent, base);
-            let on_trunk = trunk
-                .as_deref()
-                .is_some_and(|t| super::holds(cwd, t, parent));
-            if lacked && (!after || on_trunk) {
-                return Ok(Some((merge.to_owned(), parent.to_owned())));
+            let trunks = match trunk.as_deref() {
+                Some(t) => super::holds(cwd, t, parent),
+                None => !super::holds(cwd, parent, base),
+            };
+            if lacked && trunks {
+                let named = trunk.clone().unwrap_or_default();
+                return Ok(Some((merge.to_owned(), parent.to_owned(), named)));
             }
         }
     }

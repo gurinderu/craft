@@ -64,3 +64,23 @@ fn an_old_git_says_the_delta_holds_the_merged_commits() {
         "{said}"
     );
 }
+
+#[test]
+fn a_synthetic_base_found_with_no_trunk_says_the_trunk_was_unknown() {
+    let unknown = Across {
+        synthetic: "s".repeat(40),
+        ..across()
+    };
+    let said = super::paragraph(&diff(Some(unknown.clone())));
+    assert!(said.contains("Origin's default branch could not be found, so the merged parent was taken as the trunk's because the reviewed commit is not its ancestor: a branch of the branch's own forked before the review would be taken out the same way."), "{said}");
+    let known = Across {
+        trunk: "origin/main".into(),
+        ..unknown
+    };
+    let said = super::paragraph(&diff(Some(known)));
+    assert!(!said.contains("could not be found"), "{said}");
+    assert!(
+        said.contains(&format!("`{}` (found on `origin/main`)", "p".repeat(40))),
+        "{said}"
+    );
+}

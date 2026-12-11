@@ -41,7 +41,7 @@ fn said(base: &str, diff: &Diff) -> Value {
     };
     let mut out = json!({
         "base": if a.synthetic.is_empty() { base } else { &a.synthetic },
-        "reviewed": base, "merge": a.merge, "parent": a.parent,
+        "reviewed": base, "merge": a.merge, "parent": a.parent, "trunk": a.trunk,
         "seams": a.seams.iter().map(|f| json!({ "file": f, "context": a.main_change(base, f) })).collect::<Vec<_>>(),
     });
     if let Some(o) = out.as_object_mut() {

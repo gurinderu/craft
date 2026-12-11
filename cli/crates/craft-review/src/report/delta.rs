@@ -17,14 +17,22 @@ pub(super) fn paragraph(d: &crate::git::Diff) -> String {
             a.fallback
         );
     }
+    let found = if a.trunk.is_empty() {
+        String::new()
+    } else {
+        format!(" (found on `{}`)", a.trunk)
+    };
     let mut out = format!(
-        "Delta base: the synthetic commit `{}`, the reviewed `{}` with `{}` merged in (merged by `{}`), so the delta holds only the branch's own change since `{}`.",
+        "Delta base: the synthetic commit `{}`, the reviewed `{}` with `{}`{found} merged in (merged by `{}`), so the delta holds only the branch's own change since `{}`.",
         a.synthetic,
         d.base,
         a.parent,
         short(&a.merge),
         d.base
     );
+    if a.trunk.is_empty() {
+        out.push_str(" Origin's default branch could not be found, so the merged parent was taken as the trunk's because the reviewed commit is not its ancestor: a branch of the branch's own forked before the review would be taken out the same way.");
+    }
     let ticked = |f: &String| format!("`{f}`");
     if !a.conflicted.is_empty() {
         let files: Vec<String> = a.conflicted.iter().map(ticked).collect();
