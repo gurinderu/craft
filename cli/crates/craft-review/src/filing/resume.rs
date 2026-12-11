@@ -48,7 +48,7 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         filing.segment = craft_store::identity::new_run_id(run);
     }
     let mut lost = Vec::new();
-    if !done && kept_no_copy(&filing) {
+    if kept_no_copy(&filing) {
         lost.push(EARLIER.to_owned());
     }
     file_pending(run, &mut filing, &mut lost, w);

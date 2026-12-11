@@ -157,11 +157,17 @@ fn a_stop_set_aside_by_a_plain_submit_is_sent_with_its_own_figures() {
 }
 
 /// A stop an earlier craft attempted kept no copy of its record: its note promises no resume, and
-/// the resume says it goes on without it.
+/// the resume says it goes on without it, whether or not the run's state reached its end.
 #[test]
 fn a_stop_an_earlier_craft_kept_no_copy_of_is_said_not_promised() {
+    for phase in ["verify", "done"] {
+        no_copy_said(phase);
+    }
+}
+
+fn no_copy_said(phase: &str) {
     let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
-    stopped_in(run.path(), "verify", &w);
+    stopped_in(run.path(), phase, &w);
     let mut kept = super::kept::load(run.path()).unwrap();
     kept.stop = None;
     assert_eq!(kept.record, Record::Failed);
@@ -177,4 +183,22 @@ fn a_stop_an_earlier_craft_kept_no_copy_of_is_said_not_promised() {
     assert!(!note.contains("--resume"), "{note}");
     assert!(note.ends_with("so no resume files it again"), "{note}");
     assert_eq!(stop_sent(&w).len(), 1, "nothing to send");
+}
+
+/// The binary's own stopped step whose record failed, left as the current segment by a resume
+/// whose save was lost, is not carried by the submit that opens the new segment: filed under no
+/// identity, a later resume past the store's proofs would file it a second time.
+#[test]
+fn the_binary_s_own_stop_is_not_carried_past_a_lost_save() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    let mut kept = super::kept::load(run.path()).unwrap();
+    kept.stop = None;
+    kept.identity.clear();
+    kept.finished =
+        Some(json!({"run": run.path(), "done": true, "verdict": "INCOMPLETE", "findings": []}));
+    let mut said = Vec::new();
+    super::kept::save(run.path(), &kept, &mut said);
+    submitted(run.path(), &going(run.path()), &resumed(), Vec::new(), &w).unwrap();
+    assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
 }

@@ -79,9 +79,12 @@ pub fn submitted(
     let mut filing = load(run)?;
     if host.resume {
         let mut pending = std::mem::take(&mut filing.pending);
-        // A stopped segment [`resuming`] set aside but could not keep, its save lost, is set
-        // aside here rather than dropped with the segment it ended.
-        if resume::unlanded(&filing).is_some() {
+        // A driver's stop [`resuming`] set aside but could not keep, its save lost, is set aside
+        // here rather than dropped with the segment it ended: its identity finds an attempt that
+        // landed at any age. The binary's own end, filed under none, the store matches only while
+        // its proofs live, so it is not carried past them to be filed twice (realm @nick/craft,
+        // node #883).
+        if filing.finished.is_none() && resume::unlanded(&filing).is_some() {
             pending.push(filing.clone());
         }
         filing = Filing {
