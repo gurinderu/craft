@@ -16,7 +16,7 @@ craft's other skills from the package root where a route needs one:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.64.0
+pi install git:github.com/gurinderu/craft@v0.65.0
 ```
 <!-- x-release-please-end -->
 
