@@ -431,3 +431,22 @@ async fn a_note_of_a_model_unchecked_reaches_the_stop_a_later_model_of_its_round
         submits[0].degraded
     );
 }
+
+#[tokio::test]
+async fn each_host_s_probe_is_told_the_plugin_root_its_tasks_are() {
+    for kind in [HostKind::Codex, HostKind::Pi, HostKind::OpenCode] {
+        let bench = preflighted(
+            kind,
+            r#"echo "$CLAUDE_PLUGIN_ROOT" > "$(dirname "$0")/log/probe-root";"#,
+        );
+        let fake = bench.fake(vec![Spec("a", "do a", None)]);
+        let answer = bench.drive(&fake).await;
+        assert!(answer.finished, "{kind:?}: {}", answer.text);
+        let told = std::fs::read_to_string(bench.path("log/probe-root")).unwrap_or_default();
+        assert_eq!(
+            told.trim(),
+            bench.path("root").display().to_string(),
+            "{kind:?}"
+        );
+    }
+}
