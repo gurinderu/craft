@@ -261,7 +261,8 @@ holds some the store may not — rejections just read from PR threads, say — a
 passing to stand in for the engine's recall. Where the recall agent runs, by host — the review, the triage and the
 audit alike:
 - **Claude Code:** on the session's default agent type, with its MCP servers and this skill.
-- **OpenCode:** on craft's `memory-recall` agent, read-only but with the session's MCP and plugin tools, so it reads
+- **OpenCode:** on craft's `memory-recall` agent, read-only, offered only tools whose names read (read, glob, grep, skill, a store's search, look, list, get, read and
+  recall tools) and none of the repository's instructions, so it reads
   an MCP store itself; pass records only to add them, as above. An OpenCode that does not list that agent (an older
   package or install) runs the recall on `review-task`, which cannot reach an MCP store, and the run says so.
 - **pi and Codex, with an MCP store:** each task is a `pi -p` with no MCP server or a `codex exec` not known to reach

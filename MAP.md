@@ -330,7 +330,7 @@ live-data/news tooling (crate/docs/changelog fetchers). LSP navigation is now co
 ## opencode adapter
 
 `integrations/opencode/` is a thin, contained adapter layer that makes the collection usable from opencode
-(skills shared verbatim by symlink; 4 translated agent files, `review-task`, the read-only agent of the review's tasks, and `memory-recall`, the read-only agent of a run's memory recall with the session's MCP and plugin tools (the binary refuses a new run that pins an MCP store no host task can reach, given no memory, `cli/bin/craft/src/run/pinned.rs`); one TS plugin for OpenCode 1.x and 2.x —
+(skills shared verbatim by symlink; 4 translated agent files, `review-task`, the read-only agent of the review's tasks, and `memory-recall`, the read-only agent of a run's memory recall, offered only tools whose names read and none of the repository's instructions (the binary refuses a new run that pins an MCP store no host task can reach, given no memory, `cli/bin/craft/src/run/pinned.rs`); one TS plugin for OpenCode 1.x and 2.x —
 its default export carries both entries, and a host layer (`host.ts`, with `host-v1.ts` and `host-v2.ts`)
 (`host-v1-child.ts` owns 1.x child creation, prompting, cancellation and bounded stopping, with lifecycle and review-queue tests beside it)
 gives the `review`, `triage-findings` and `audit` tools

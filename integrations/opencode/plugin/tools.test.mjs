@@ -198,7 +198,7 @@ test("the review's description says the run recalls on memory-recall, when flags
   const d = review.description
   assert.match(
     d,
-    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which has this session's MCP and plugin tools, so pass no memory flags\./,
+    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\), so pass no memory flags\./,
   )
   assert.match(d, /Pass `--prior-decisions <file>` \(a JSON list of records in the `priorDecisions` shape\) only to add records the store may not hold yet/)
   assert.match(d, /`--recall-degraded=<why>`, quoted as one word, e\.g\. `'--recall-degraded=iskron_search refused'`, when that recall failed or was cut short/)
@@ -216,7 +216,7 @@ test("the audit's description says the run recalls on memory-recall, in its argu
   const d = audit.description
   assert.match(
     d,
-    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which has this session's MCP and plugin tools, so pass no memory arguments\./,
+    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\), so pass no memory arguments\./,
   )
   assert.match(d, /Pass `prior-decisions` \(a JSON file, never `-`: a list of records in the `priorDecisions` shape\) only to add records/)
   assert.match(d, /`recall` "false" beside it only when you already recalled in this session, and `recall-degraded` \(why, in a few words\)/)

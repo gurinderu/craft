@@ -104,7 +104,7 @@ test("the triage's description carries the memory rule the memory skill states f
   const d = triage().description
   assert.match(
     d,
-    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which has this session's MCP and plugin tools, so pass no memory arguments\./,
+    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\), so pass no memory arguments\./,
   )
   assert.match(d, /`recall` "false" beside it only when you already recalled in this session, and `recall-degraded` \(why, in a few words\)/)
   assert.match(d, /the run refuses to start unless given `prior-decisions` or `recall` "false"\./)

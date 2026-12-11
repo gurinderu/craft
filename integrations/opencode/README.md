@@ -226,7 +226,8 @@ path, the triage's plan file — and a run that did not finish is titled `stoppe
 headed INCOMPLETE; the binary's line for going on (`craft … run --backend opencode --run '<dir>'`) is
 rewritten into the call that does it, the tool again with `run` alone (the review's: `args` = `--run '<dir>'`).
 The memory recall of a review, a triage or an audit runs on craft's `memory-recall` agent, not on `review-task`:
-read-only too, but with the session's MCP and plugin tools, so it reaches the project's memory store itself and
+read-only too, offered only the tools whose names read — read, glob, grep, skill and a memory store's search, look,
+list, get, read and recall tools — and none of the repository's instructions; it reaches the project's memory store itself and
 the session passes no memory arguments. A session that already recalled may pass its records as
 `prior-decisions` (a JSON list in the `priorDecisions` shape) with `recall` "false" (the review's
 `--prior-decisions <file> --no-recall`), and `recall-degraded` when that recall failed or was cut short;
