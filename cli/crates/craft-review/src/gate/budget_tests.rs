@@ -82,3 +82,57 @@ fn a_tool_the_budget_never_let_start_is_named_so_with_what_spent_it_and_stays_un
         "never a run cut after no time: {t:?}"
     );
 }
+
+/// A change past the clippy cap under a budget that lets no run start: each kept run is named not
+/// started, the packages past the cap stay named apart, and the track is unknown, never clean.
+#[test]
+fn the_cap_and_a_budget_that_lets_no_run_start_are_each_said() {
+    use super::whole_rust_tests::{cargo, files, workspace};
+    let (repo, tools, run_dir) = (
+        workspace(&[]),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    cargo(tools.path());
+    let tracks = [Track::new("rust", files().split_off(1))];
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &tracks,
+        &setup(tools.path(), Duration::ZERO),
+        run_dir.path(),
+    );
+    let t = &gate.tracks[0];
+    assert_eq!(t.status, Status::Unknown, "{t:?}");
+    assert!(!t.checks_passed, "{t:?}");
+    for c in 0..6 {
+        let run = format!("`cargo clippy --manifest-path crates/c{c}/Cargo.toml --all-targets`");
+        assert!(
+            t.provenance.contains(&format!("{run}: not started")),
+            "{t:?}"
+        );
+        assert!(
+            t.notes.iter().any(|n| n.starts_with(&format!(
+                "{run} did not start: the gate's 0s time budget was spent before it"
+            ))),
+            "{t:?}"
+        );
+    }
+    assert_eq!(t.provenance.matches(": not started").count(), 6, "{t:?}");
+    assert!(
+        t.provenance
+            .ends_with("clippy: 2 package(s) past the 6 runs, not linted"),
+        "{t:?}"
+    );
+    assert_eq!(
+        t.unanswered,
+        [
+            "clippy did not lint crates/c6/Cargo.toml, crates/c7/Cargo.toml: past the 6 runs a change's gate makes"
+        ],
+        "{t:?}"
+    );
+    assert!(
+        t.notes.contains(&"clippy's runs were given 6 of the 8 packages to lint, the 6 runs a change's gate makes; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
+        "{t:?}"
+    );
+}

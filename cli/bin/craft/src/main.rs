@@ -140,8 +140,9 @@ enum ReviewCommand {
     Gate(steps::GateArgs),
     /// Print where a delta from the commit `--base` starts, as the lenses read it: the synthetic
     /// base when the branch merged its trunk since (kept under `refs/craft/delta/`, a ref a later
-    /// call lets go once a week old), else that commit; and the seam files, with the command that
-    /// shows the merged side's change of each. One JSON object.
+    /// call lets go once a week old), else where that commit and `HEAD` meet; and the seam files,
+    /// with the command that shows the merged side's change of each. One JSON object. It reads the
+    /// checkout `--cwd` names: run it in the checkout being judged.
     DeltaBase(delta_base::DeltaBaseArgs),
     /// Run one probe agent end to end through a backend, with the progress view.
     Probe(ReviewArgs),
