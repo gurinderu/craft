@@ -63,14 +63,15 @@ function setup(files, more = {}) {
   }
   writeExecutable(path.join(shim, 'curl'), '#!/bin/sh\necho unexpected >> "$HOME/http"\nexit 22\n')
   const env = { PATH: `${shim}:/usr/bin:/bin`, CRAFT_RELEASE_BASE: 'file:///nonexistent', ...more }
-  const hooks = v1WorkHooks(workHook(root, new Set(), home, env))
+  const work = workHook(root, new Set(), home, env)
+  const hooks = v1WorkHooks(work)
   const message = /** @type {(input: any, output: any) => Promise<void>} */ (hooks['chat.message'])
   const send = async () => {
     const out = { message: {}, parts: [{ id: 'p', sessionID: 's', messageID: 'm', type: 'text', text: 'review' }] }
     await message({ sessionID: 's' }, out)
     return out.parts
   }
-  return { home, shim, env, send }
+  return { home, shim, env, send, work }
 }
 
 const launches = () => vi.mocked(spawn).mock.calls.filter(([, args]) => args.includes('--background'))
@@ -124,6 +125,20 @@ test('a failed download is said once through the real --failure wrapper', async 
     Array.from({ length: 2 }, () => ['sh', [WRAPPER, '--ensure', '--failure']]),
   )
   assert.equal(fs.existsSync(path.join(home, 'http')), false)
+})
+
+test("a failed download's line is delivered as a one-shot line, not a standing one", async () => {
+  const { home, work } = setup(roles)
+  const state = path.join(home, '.craft/bin')
+  fs.mkdirSync(state, { recursive: true })
+  fs.writeFileSync(path.join(state, `${VERSION}.status`), '127\n')
+  /** @type {unknown[]} */
+  const got = []
+  await work.message('s', 'review', undefined, (text, once) => {
+    got.push([text.startsWith('craft: tell the user: '), once])
+    return true
+  })
+  assert.deepEqual(got, [[true, true]])
 })
 
 test('one real background wrapper installs the archive and checksum, then the next message runs the binary', async () => {

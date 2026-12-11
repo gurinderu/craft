@@ -407,6 +407,18 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
         Some(std::ffi::OsStr::new("/scratch/copy-1/target")),
         "its builds beside the copy, not in a target directory the caller's environment names"
     );
+    let ceiling = |cmd: &std::process::Command| {
+        cmd.get_envs()
+            .find(|(k, _)| *k == "GIT_CEILING_DIRECTORIES")
+            .and_then(|(_, v)| v)
+            .map(std::ffi::OsStr::to_owned)
+    };
+    let bound = Some(std::ffi::OsString::from("/scratch/copy-1:/scratch"));
+    assert_eq!(
+        ceiling(&cmd),
+        bound,
+        "git started there or in the copy looks for no repository above them"
+    );
     req.inside = true;
     let (program, cmd) = super::command::mutants(&req, (dir, tree, &out), &[]);
     assert_eq!(program, "nix");
@@ -428,6 +440,7 @@ fn cargo_mutants_starts_beside_the_copy_with_its_paths_whole_and_no_repository_o
             && v == Some(std::ffi::OsStr::new("/scratch/copy-1/target"))),
         "in the dev shell too"
     );
+    assert_eq!(ceiling(&cmd), bound, "the dev shell's hook too");
 }
 
 #[test]

@@ -99,6 +99,20 @@ test('a message with nothing to build the part on is asked as not placeable, and
   await event({ event: null })
 })
 
+test("the binary's lines are delivered as standing lines", async () => {
+  const home = tmp()
+  const bin = path.join(home, 'craft')
+  writeExecutable(bin, FAKE)
+  const work = workHook(tmp(), new Set(), home, { CRAFT_BIN: bin, CALLS: path.join(home, 'calls'), PATH: process.env['PATH'] })
+  /** @type {unknown[]} */
+  const got = []
+  await work.message('s1', 'review the branch', undefined, (text, once) => {
+    got.push([text, once])
+    return true
+  })
+  assert.deepEqual(got, [['craft: lines', false]])
+})
+
 test('a binary that fails says nothing', async () => {
   const home = tmp()
   const bin = path.join(home, 'craft')

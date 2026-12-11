@@ -6,8 +6,9 @@
 // CONTAINED:
 //   • registers craft's workflow tools (tools.ts)
 //   • and craft's hook at the moment of work (work-hook.ts): it only remembers subagent sessions, logs
-//     compactions, and adds lines to a review request in a repo that declares its roles or work rules —
-//     silent elsewhere, off with CRAFT_ROLE_HOOK=0 (realm @nick/craft, node #288)
+//     compactions, and adds lines to a review request in a repo that declares its roles or work rules — on 1.x a
+//     synthetic part of the message, on 2.x the system text of the session's model requests, never its message —
+//     silent elsewhere, off with CRAFT_ROLE_HOOK=0 (realm @nick/craft, nodes #288, #290)
 //   • on 2.x, refuses a shell call that publishes to a pull request while its head carries fix commits no craft review
 //     has read (pr-reply-hook.ts, the binary's `craft hook pr-reply`; realm @nick/craft, node #838), saying a check it
 //     could not make as a toast on the review footer's channel — the one tool call it intercepts; it intercepts no permission; it edits the light agents' model requests in place, leaving the
@@ -17,7 +18,9 @@
 //     (light-agent-v1.ts)
 //   • talks only to the local opencode server; opens no ports, no outbound network of its own, no telemetry (the
 //     pr-reply check's binary asks GitHub through the user's `gh`); the hooks write one line per firing to
-//     ~/.craft/hooks.jsonl
+//     ~/.craft/hooks.jsonl, and on 2.x the work hook keeps what each session was told in one small file per session
+//     under ~/.craft/said/ (private to the user, removed when the session is deleted, pruned once the hook log no
+//     longer holds the session's line: work-said-disk.ts, work-said-prune.ts)
 //   • the 5 review subagents stay hidden (their own frontmatter: hidden: true)
 //   • on 2.x, installed as the package (`opencode plugin add`), also registers craft's agents, commands and skills,
 //     which 2.x reads from no folder inside a package (plugin-content.ts)
