@@ -47,3 +47,17 @@ fn a_plan_file_is_read_as_the_driver_read_an_absolute_path() {
         assert_eq!(super::absolute(path), quoted, "{path:?}");
     }
 }
+
+/// A stop with no text is said as a stop with no line, whatever its cause, as `stopNoteOf` said
+/// it.
+#[test]
+fn a_held_stop_with_no_text_is_the_run_stopped() {
+    for cause in ["limit", "deaths"] {
+        let status = serde_json::json!({"run": "/r", "done": false, "stopped": {"cause": cause, "text": ""}});
+        let answer = with_answer(status)["answer"].as_str().unwrap().to_owned();
+        assert!(
+            answer.starts_with("## Triage\n\n⚠️ INCOMPLETE — the run stopped. The run is in /r."),
+            "{cause}: {answer}"
+        );
+    }
+}

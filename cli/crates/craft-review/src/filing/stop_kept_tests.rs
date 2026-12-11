@@ -307,3 +307,34 @@ fn a_landed_stop_is_not_sent_again() {
     assert_eq!(sent_for(&at.w).len(), 1);
     assert_eq!(stops(at.store.path()).len(), 1);
 }
+
+/// The stop set aside by a plain submit is kept as it stood, apart from the parts already pending:
+/// none of them is nested in it, so each is filed again on its own.
+#[test]
+fn a_stop_set_aside_by_a_plain_submit_nests_no_earlier_part() {
+    let at = stopped_with(Mode::Down);
+    let mut kept = super::kept::load(at.run()).unwrap();
+    let earlier = super::Filing {
+        stop: kept.stop.clone(),
+        identity: "earlier#unfinished-0".into(),
+        record: Record::Failed,
+        attempts: 1,
+        ..super::Filing::default()
+    };
+    kept.pending.push(earlier);
+    let mut said = Vec::new();
+    super::kept::save(at.run(), &kept, &mut said);
+    assert!(said.is_empty(), "{said:?}");
+    at.w.mode.set(Mode::Down);
+    submitted(
+        at.run(),
+        &going(at.run()),
+        &Host::default(),
+        Vec::new(),
+        &at.w,
+    )
+    .unwrap();
+    let pending = super::kept::load(at.run()).unwrap().pending;
+    assert_eq!(pending.len(), 2, "{pending:?}");
+    assert!(pending.iter().all(|p| p.pending.is_empty()), "{pending:?}");
+}
