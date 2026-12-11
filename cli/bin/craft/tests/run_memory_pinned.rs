@@ -138,3 +138,55 @@ fn an_opencode_with_memory_recall_or_memory_given_starts() {
         assert!(tmp.path().join("run/state.json").exists(), "{said}");
     }
 }
+
+/// A run started where its recall could reach the store, its recall still pending, resumed on pi:
+/// refused before any task, told to resume where the recall reaches the store.
+#[test]
+fn a_resume_on_a_host_without_the_store_while_the_recall_is_pending_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmp.path();
+    let (repo, host) = (pinned_repo(tmp), host(tmp, "[]"));
+    let run = tmp.join("run");
+    let start = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args([
+            "review",
+            "start",
+            "--base",
+            "origin/main",
+            "--no-gate",
+            "--run-dir",
+        ])
+        .arg(&run)
+        .arg("--cwd")
+        .arg(&repo)
+        .env("HOME", tmp)
+        .env("CRAFT_CODE_GRAPH", "")
+        .env_remove("CRAFT_MEMORY")
+        .output()
+        .unwrap();
+    assert!(start.status.success(), "{start:?}");
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let out = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(["review", "run", "--backend", "pi", "--run"])
+        .arg(&run)
+        .arg("--host-bin")
+        .arg(&host)
+        .arg("--craft-root")
+        .arg(checkout)
+        .env("HOME", tmp)
+        .env("CRAFT_CODE_GRAPH", "")
+        .env_remove("CRAFT_MEMORY")
+        .env_remove("CLAUDE_PLUGIN_ROOT")
+        .env_remove("CRAFT_ROOT")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains(
+            "recall has not run yet but cannot reach it here: pi runs each task with no MCP server"
+        ) && said.contains("Resume it on a host whose recall reaches the store"),
+        "{said}"
+    );
+    assert!(!tmp.join("ran").exists(), "no task ran");
+}

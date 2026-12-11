@@ -129,3 +129,61 @@ fn memory_given_a_reachable_store_or_no_mcp_pin_is_not_refused() {
     let bare: &Path = bare.path();
     assert_eq!(refusal(&pi, bare, None, false), None, "nothing pinned");
 }
+
+/// A run directory whose state holds `state`.
+fn run_with(state: &serde_json::Value) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("state.json"), state.to_string()).unwrap();
+    dir
+}
+
+#[test]
+fn a_saved_run_says_whether_its_recall_is_pending_and_its_launcher_gave_records() {
+    let recall = |state: &str| serde_json::json!({"kind": "recall", "state": state});
+    let pending = run_with(&serde_json::json!({"tasks": [recall("pending")]}));
+    assert_eq!(saved(pending.path()), (true, false));
+    let answered = run_with(&serde_json::json!({"tasks": [recall("answered")]}));
+    assert_eq!(saved(answered.path()), (false, false));
+    let lens = run_with(&serde_json::json!({"tasks": [{"kind": "lens", "state": "pending"}]}));
+    assert_eq!(saved(lens.path()), (false, false));
+    let review = serde_json::json!({"tasks": [recall("pending")], "memory": {"passed": []}});
+    assert_eq!(saved(run_with(&review).path()), (true, true));
+    let triage =
+        serde_json::json!({"tasks": [recall("pending")], "args": {"priorDecisions": {"Ok": []}}});
+    assert_eq!(saved(run_with(&triage).path()), (true, true));
+    assert_eq!(saved(tempfile::tempdir().unwrap().path()), (false, false));
+}
+
+#[test]
+fn a_resume_whose_recall_is_pending_on_a_host_that_cannot_reach_the_store_is_refused() {
+    let repo = repo_with("AGENTS.md", PINNED);
+    let pending = run_with(&serde_json::json!({"tasks": [{"kind": "recall", "state": "pending"}]}));
+    let said =
+        resume_refusal(&host(HostKind::Pi), repo.path(), None, pending.path()).expect("refused");
+    assert!(
+        said.contains("recall has not run yet") && said.contains("Resume it on a host"),
+        "{said}"
+    );
+    let reach = opencode(Some(&["review-task", "memory-recall"]));
+    assert_eq!(
+        resume_refusal(&reach, repo.path(), None, pending.path()),
+        None
+    );
+    let done = run_with(&serde_json::json!({"tasks": [{"kind": "recall", "state": "answered"}]}));
+    assert_eq!(
+        resume_refusal(&host(HostKind::Pi), repo.path(), None, done.path()),
+        None
+    );
+    let gave = run_with(&serde_json::json!({
+        "tasks": [{"kind": "recall", "state": "pending"}], "memory": {"passed": []}
+    }));
+    assert_eq!(
+        resume_refusal(&host(HostKind::Pi), repo.path(), None, gave.path()),
+        None
+    );
+    let bare = tempfile::tempdir().unwrap();
+    assert_eq!(
+        resume_refusal(&host(HostKind::Pi), bare.path(), None, pending.path()),
+        None
+    );
+}

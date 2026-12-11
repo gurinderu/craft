@@ -61,9 +61,11 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         super::super::ready(&a.host, (given, saved.as_deref()), &repo, sink)
             .map_err(anyhow::Error::msg)?;
     let gave = a.start.no_recall || a.start.prior_decisions.is_some();
-    if start.is_some()
-        && let Some(why) = crate::run::pinned::refusal_in(&host, &repo, gave)
-    {
+    let unreachable = match &resume {
+        None => crate::run::pinned::refusal_in(&host, &repo, gave),
+        Some(dir) => crate::run::pinned::resume_refusal_in(&host, &repo, dir),
+    };
+    if let Some(why) = unreachable {
         bail!("{why}");
     }
     let here = Some(root.display().to_string());

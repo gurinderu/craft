@@ -280,15 +280,17 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         Ok(s) => s,
         Err(why) => return refused(&sink, &why),
     };
-    let gave = args.start.no_recall || args.start.prior_decisions.is_some();
-    if args.run.is_none()
-        && let Some(why) = pinned::refusal_in(&host, &repo, gave)
-    {
-        return refused(&sink, &why);
-    }
     // The tasks start in the repository the run reviews: on a resume, the one it recorded
     // (drive.rs), wherever the resume is started from; a start roots its host binary itself.
     let here = rerun::review_repo(args.run.as_deref()).unwrap_or_else(|| repo.clone());
+    let gave = args.start.no_recall || args.start.prior_decisions.is_some();
+    let unreachable = match args.run.as_deref() {
+        None => pinned::refusal_in(&host, &repo, gave),
+        Some(dir) => pinned::resume_refusal_in(&host, &here, dir),
+    };
+    if let Some(why) = unreachable {
+        return refused(&sink, &why);
+    }
     let told = rerun::given(&args.host);
     let rerun = told.clone().rooted(&here);
     let comment = args.start.comment;

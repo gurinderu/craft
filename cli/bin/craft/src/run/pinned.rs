@@ -3,7 +3,7 @@
 //! launcher that gave no memory of its own — refused before any task runs, the fix named, never
 //! judged silently without the project's decisions, rules and deferred questions.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::HostKind;
 use super::host::Host;
@@ -65,15 +65,26 @@ fn unreachable(host: &Host) -> Option<&'static str> {
     }
 }
 
-/// The refusal of a start in `root` whose recall cannot reach the MCP store it pins (`env` read
-/// before the files) and whose launcher gave no memory (`gave`: `--no-recall` or
-/// `--prior-decisions`): one line naming the fix; `None` when the start may go on.
-pub(crate) fn refusal(host: &Host, root: &Path, env: Option<&str>, gave: bool) -> Option<String> {
+/// The store `root` pins (`env` read before the files) and why `host`'s recall cannot reach it,
+/// when its launcher gave no memory (`gave`); `None` when the run may go on.
+pub(super) fn blocked(
+    host: &Host,
+    root: &Path,
+    env: Option<&str>,
+    gave: bool,
+) -> Option<(Pinned, &'static str)> {
     if gave {
         return None;
     }
     let pin = pinned(env, root).filter(Pinned::mcp)?;
-    let why = unreachable(host)?;
+    Some((pin, unreachable(host)?))
+}
+
+/// The refusal of a start in `root` whose recall cannot reach the MCP store it pins (`env` read
+/// before the files) and whose launcher gave no memory (`gave`: `--no-recall` or
+/// `--prior-decisions`): one line naming the fix; `None` when the start may go on.
+pub(crate) fn refusal(host: &Host, root: &Path, env: Option<&str>, gave: bool) -> Option<String> {
+    let (pin, why) = blocked(host, root, env, gave)?;
     let install = if host.kind == HostKind::OpenCode {
         ", or install craft's `memory-recall` agent (the craft OpenCode package of this release, or integrations/opencode/install.sh)"
     } else {
@@ -85,11 +96,20 @@ pub(crate) fn refusal(host: &Host, root: &Path, env: Option<&str>, gave: bool) -
     ))
 }
 
+/// The top level of the working tree `repo` is in, where the pin is read.
+pub(super) fn top(repo: &Path) -> PathBuf {
+    craft_review::git::toplevel(repo).unwrap_or_else(|_| repo.to_path_buf())
+}
+
 /// [`refusal`] for a start reviewing `repo`: the pin read at its top level, `CRAFT_MEMORY` first.
 pub(crate) fn refusal_in(host: &Host, repo: &Path, gave: bool) -> Option<String> {
-    let root = craft_review::git::toplevel(repo).unwrap_or_else(|_| repo.to_path_buf());
-    refusal(host, &root, std::env::var(ENV).ok().as_deref(), gave)
+    refusal(host, &top(repo), std::env::var(ENV).ok().as_deref(), gave)
 }
+
+mod resumed;
+pub(crate) use resumed::resume_refusal_in;
+#[cfg(test)]
+pub(crate) use resumed::{resume_refusal, saved};
 
 #[cfg(test)]
 #[path = "pinned_tests.rs"]
