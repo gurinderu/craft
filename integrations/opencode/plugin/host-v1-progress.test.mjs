@@ -190,7 +190,7 @@ test('a host without notifications still gives its report and says what was unav
 test('the registered 1.x review tool connects the SDK TUI to live progress', async () => {
   const f = fixture()
   const hooks = v1Hooks({ client: { tui: { showToast: f.showToast } }, directory: '/repo', worktree: '/repo' }, [f.spec], {
-    childCreated() {},
+    sessionCreated() {},
     message: async () => {},
     compacted: async () => {},
   })

@@ -69,22 +69,58 @@ test('a message goes to `craft hook opencode-message`, and the lines it prints b
   await message({ sessionID: 's1' }, quiet)
   assert.equal(quiet.parts.length, 1, 'nothing printed, nothing added')
   assert.deepEqual(seen(), [
-    { args: 'hook opencode-message', input: { prompt: 'review the branch', session: 's1', cwd: root, placeable: true } },
+    { args: 'hook opencode-message', input: { prompt: 'review the branch', session: 's1', cwd: root, placeable: true, agent: 'build' } },
     { args: 'hook opencode-message', input: { prompt: 'write the parser', session: 's1', cwd: root, placeable: true } },
   ])
+})
+
+test("a top-level session's agent reaches the binary on every message: 1.x's own, else the one it was created with (realm @nick/craft, node #940)", async () => {
+  const { root, message, seen } = setup()
+  await message({ sessionID: 'task', agent: 'review-task' }, output('task', 'review this diff'))
+  await message({ sessionID: 'task', agent: 'review-task' }, output('task', 'review it again'))
+  const home = tmp()
+  const bin = path.join(home, 'craft')
+  writeExecutable(bin, FAKE)
+  const calls = path.join(home, 'calls')
+  const work = workHook(root, new Set(), home, { CRAFT_BIN: bin, CALLS: calls, PATH: process.env['PATH'] })
+  work.sessionCreated('top', undefined, 'rust-reviewer')
+  work.sessionCreated('plain', undefined, undefined)
+  await work.message('top', 'review it', undefined, () => true)
+  await work.message('top', 'review it', 'build', () => true)
+  await work.message('plain', 'review it', undefined, () => true)
+  const v2 = fs
+    .readFileSync(calls, 'utf8')
+    .trim()
+    .split('\n')
+    .map(l => /** @type {{ input: Record<string, unknown> }} */ (JSON.parse(l)).input)
+  assert.deepEqual(
+    seen().map(c => c.input['agent']),
+    ['review-task', 'review-task'],
+  )
+  assert.deepEqual(
+    v2.map(i => [i['session'], i['agent'], i['parent']]),
+    [
+      ['top', 'rust-reviewer', undefined],
+      ['top', 'build', undefined],
+      ['plain', undefined, undefined],
+    ],
+  )
 })
 
 test("a subagent session's first message carries its parent and agent, later ones and engine sessions are not asked", async () => {
   const { root, message, event, seen } = setup(undefined, new Set(['engine']))
   await event({ event: { type: 'session.created', properties: { info: { id: 'c', parentID: 'p' } } } })
+  await event({ event: { type: 'session.created', properties: { info: { id: 'top' } } } })
   const first = output('c', 'review the parser')
   await message({ sessionID: 'c', agent: 'general' }, first)
   assert.equal(first.parts.length, 2)
   await message({ sessionID: 'c', agent: 'general' }, output('c', 'review it'))
   await message({ sessionID: 'engine', agent: 'rust-reviewer' }, output('engine', 'review this diff'))
+  await message({ sessionID: 'top' }, output('top', 'review it'))
   await event({ event: { type: 'session.compacted', properties: { sessionID: 'p' } } })
   assert.deepEqual(seen(), [
     { args: 'hook opencode-message', input: { prompt: 'review the parser', session: 'c', cwd: root, placeable: true, parent: 'p', agent: 'general' } },
+    { args: 'hook opencode-message', input: { prompt: 'review it', session: 'top', cwd: root, placeable: true } },
     { args: 'hook opencode-compacted', input: { session: 'p', cwd: root } },
   ])
 })

@@ -318,8 +318,8 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
   /** @type {unknown[]} */
   const seen = []
   const work = {
-    childCreated: (/** @type {unknown[]} */ ...a) => {
-      seen.push(['child', ...a])
+    sessionCreated: (/** @type {unknown[]} */ ...a) => {
+      seen.push(['created', ...a])
     },
     compacted: (/** @type {string} */ s) => {
       seen.push(['compacted', s])
@@ -337,7 +337,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
     },
   }
   f.queue.push(
-    { type: 'session.created', data: { sessionID: 'top' } },
+    { type: 'session.created', data: { sessionID: 'top', agent: 'review-task' } },
     { type: 'session.created', data: { sessionID: 'c', parentID: 'p', agent: 'general' } },
     { type: 'session.compaction.ended', data: { sessionID: 'p' } },
   )
@@ -352,7 +352,8 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
   assert.equal(input.prompt.text, 'review it', "the human's message is left as written")
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.deepEqual(seen, [
-    ['child', 'c', 'p', 'general'],
+    ['created', 'top', undefined, 'review-task'],
+    ['created', 'c', 'p', 'general'],
     ['compacted', 'p'],
     ['message', 'p', 'review it', undefined, true, true],
   ])
@@ -362,7 +363,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
 
 /** A work hook that says `lines` on every message whose prompt is "review it". @param {string} lines */
 const saying = lines => ({
-  childCreated: () => undefined,
+  sessionCreated: () => undefined,
   compacted: () => Promise.resolve(),
   message: (/** @type {string} */ _s, /** @type {string} */ p, /** @type {unknown} */ _a, /** @type {(t: string) => boolean} */ deliver) => {
     if (p === 'review it') deliver(lines)
@@ -406,6 +407,20 @@ test("the lines said on a prompt reach the session's model requests as one trail
   const again = request('s')
   await f.hooks['context']?.(again)
   assert.deepEqual(again.system, first.system, 'said again, it is still there once')
+})
+
+test("craft's own agents' requests carry no line, whatever their session was told: a task the binary runs as its own session (realm @nick/craft, node #940)", async () => {
+  const f = fakeCtx()
+  await setup(f.ctx, [], saying('craft: one'))
+  await prompt(f, 'task', 'review it')
+  for (const agent of ['review-task', 'rust-reviewer', 'rust-miri']) {
+    const req = { ...request('task'), agent }
+    await f.hooks['context']?.(req)
+    assert.deepEqual(req, { ...request('task'), agent }, agent)
+  }
+  const person = request('task')
+  await f.hooks['context']?.(person)
+  assert.deepEqual(person.system.at(-1), { type: 'text', text: 'craft: one' }, "a person's agent is told as before")
 })
 
 test('a restarted plugin over the same home still ends a told session’s requests with its block, and the message stays clean', async () => {
@@ -711,7 +726,7 @@ test('a deadline interrupts the session and stops the polling', async () => {
 
 test('the review, the triage and the audit register on the 2.x entry and run on the binary', async () => {
   const f = fakeCtx()
-  await setup(f.ctx, TOOLS, { childCreated: () => {}, compacted: async () => {}, message: async () => {} })
+  await setup(f.ctx, TOOLS, { sessionCreated: () => {}, compacted: async () => {}, message: async () => {} })
   assert.deepEqual(
     f.tools.map(t => t.name),
     ['triage-findings', 'audit', 'review'],
@@ -780,7 +795,7 @@ test("setup carries a tool's progress to the craft.review channel and disposes i
       return { title: 'craft review: Approve', output: 'out' }
     },
   }
-  const work = { childCreated: () => {}, compacted: async () => {}, message: async () => {} }
+  const work = { sessionCreated: () => {}, compacted: async () => {}, message: async () => {} }
   const dispose = await setup(f.ctx, [spec], work)
   const signal = new AbortController().signal
   await f.tools[0].execute({}, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal })

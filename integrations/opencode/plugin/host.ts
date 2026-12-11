@@ -95,9 +95,10 @@ export interface ToolSpec {
 // hook wants said — on 1.x a synthetic part of the message, on 2.x the session's record its model requests' system text
 // is given (work-said.ts) — and answers whether it could; `once` marks the plugin's own one-shot word, which 2.x gives
 // the session's next request only. `placeable` says beforehand whether it can, so the decision's log line is written
-// once, by the craft binary (realm @nick/craft, nodes #550, #290).
+// once, by the craft binary (realm @nick/craft, nodes #550, #290). `sessionCreated` names a session as it is created: a
+// subagent's parent, and its agent where the runtime names it, a top-level session's too (#940).
 export interface WorkHook {
-  childCreated(id: string, parent: string, agent?: string): void
+  sessionCreated(id: string, parent: string | undefined, agent?: string): void
   compacted(session: string): Promise<void>
   message(session: string, prompt: string, agent: string | undefined, deliver: (text: string, once?: boolean) => boolean, placeable?: boolean): Promise<void>
 }

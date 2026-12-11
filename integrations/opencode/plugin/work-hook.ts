@@ -12,10 +12,22 @@ import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import type { WorkHook } from './host.ts'
+import { RUST_LENSES } from './lens-permissions.ts'
+import { TASK_AGENT } from './review-children.ts'
 
 type Env = Record<string, string | undefined>
 type Where = { directory: string; home: string; env: Env }
 type Subagent = { parent: string; agent: string }
+// A session as it was created: a subagent's parent, and the agent the runtime named, '' when none.
+type Created = { parent?: string; agent: string }
+
+/**
+ * craft's own OpenCode agents, whose brief craft writes: the binary hears them unlogged, whether a parent's subagent or
+ * a session of their own, as a task the binary runs in `opencode run` is (realm @nick/craft, nodes #288, #940).
+ */
+export function craftAgent(agent: string | undefined): boolean {
+  return agent === TASK_AGENT || (agent !== undefined && RUST_LENSES.includes(agent))
+}
 
 // Within OpenCode's own message handling: past it the hook gives up and says nothing.
 const LIMIT_MS = 10_000
@@ -109,20 +121,22 @@ export function outcome(cmd: string, args: string[], input: object | null, env: 
 export function workHook(directory: string, engineSessions: ReadonlySet<string>, home: string = homedir(), env: Env = process.env): WorkHook {
   const where = { directory, home, env }
   const fetching = { since: -Infinity }
-  // A subagent's session → its parent (and agent, when the runtime names it at creation) until its first
-  // message, then null: later messages stay silent.
-  const children = new Map<string, Subagent | null>()
-  // What a message of `session` tells the binary of its subagent; null when it is not asked at all.
+  // A session as it was created. A subagent's is kept until its first message, then null: later messages stay silent;
+  // a top-level session's, for the agent of each of its messages.
+  const sessions = new Map<string, Created | null>()
+  // What a message of `session` tells the binary of its agent and, on a subagent's first, its parent; null when it is
+  // not asked at all.
   const firstOf = (session: string, agent: string | undefined): Partial<Subagent> | null => {
-    const child = children.get(session)
-    if (engineSessions.has(session) || child === null) return null
-    if (child === undefined) return {}
-    children.set(session, null)
-    return { parent: child.parent, agent: agent ?? child.agent }
+    const created = sessions.get(session)
+    if (engineSessions.has(session) || created === null) return null
+    const named = agent ?? created?.agent
+    if (created?.parent === undefined) return named ? { agent: named } : {}
+    sessions.set(session, null)
+    return { parent: created.parent, agent: named ?? '' }
   }
   return {
-    childCreated(id, parent, agent) {
-      children.set(id, { parent, agent: agent ?? '' })
+    sessionCreated(id, parent, agent) {
+      sessions.set(id, parent ? { parent, agent: agent ?? '' } : { agent: agent ?? '' })
     },
     async compacted(session) {
       try {
