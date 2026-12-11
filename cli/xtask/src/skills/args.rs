@@ -8,7 +8,7 @@
 //! - a code span holding an object, `` `{ base: <ref>, fresh: true }` ``, its top-level keys (a shorthand `{ pr }`
 //!   too) — a span with no `key:` is no object (`{0}`, `{:?}`);
 //! - a code span opening with `key=`, `` `path=` `` — never `key: ` alone, which names a record's field as often;
-//! - bare names listed after "add" or "pass", `` Add `repo` and `run` `` (spans joined by commas, "and" or "or"), each
+//! - bare names listed after "add" or "pass", `` Add `repo` and `run` `` (spans joined by commas, "and" or "or", or both), each
 //!   span a bare name — elsewhere a bare span names a value or a word as often as an argument;
 //! - the `key=` words of the name's own span;
 //! - a table whose header is `| Argument | What it does |`, each code span of its first column, held to the last name
@@ -50,7 +50,7 @@ impl Args {
             object: Regex::new(r"`\{([^`]*)\}`")?,
             assign: Regex::new(r"`(_?[A-Za-z][A-Za-z0-9]*)=[^`]*`")?,
             listed: Regex::new(
-                r"(?i:(?-u:\b)(?:add|pass)[ \t\n]+)((?:`[^`\n]+`(?:[ \t\n]*,[ \t\n]*|[ \t\n]+(?:and|or)[ \t\n]+)?)+)",
+                r"(?i:(?-u:\b)(?:add|pass)[ \t\n]+)((?:`[^`\n]+`(?:[ \t\n]*,[ \t\n]*(?:(?:and|or)[ \t\n]+)?|[ \t\n]+(?:and|or)[ \t\n]+)?)+)",
             )?,
             word: Regex::new(r"(?:^|[ \t])(_?[A-Za-z][A-Za-z0-9]*)=")?,
             key: Regex::new(r"\A(_?[A-Za-z][A-Za-z0-9_]*)[ \t\n]*(:)?")?,

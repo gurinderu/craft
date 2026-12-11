@@ -98,6 +98,15 @@ fn bare_names_listed_after_add_or_pass_are_read() {
         flagged("The `craft:audit` workflow: pass `path`, `batchBytes` or `depth`."),
         one(1, "depth")
     );
+    // A serial comma, and a list wrapped across lines in a later paragraph.
+    assert_eq!(
+        flagged("The `craft:review` workflow: add `repo`, `base`, and `intent`."),
+        one(1, "intent")
+    );
+    assert_eq!(
+        flagged("x\n\nThe `craft:review` workflow; pass `repo`, `base`,\nor `intent` too."),
+        one(4, "intent")
+    );
     // Not a bare name, or not listed after the verb: not read.
     assert!(
         problems("The `craft:review` workflow: add `git diff`, `--intent` and `a.b`.").is_empty()
