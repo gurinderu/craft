@@ -38,6 +38,18 @@ function tell(said: WorkSaid, input: V2ContextHookInput): void {
   if (once !== undefined) input.system.push({ type: 'text', text: once })
 }
 
+/**
+ * The session's agent as 2.x records it, undefined when it cannot be read: the prompt hook names none, and the
+ * `session.created` that does may not have been pumped yet (realm @nick/craft, node #940).
+ */
+async function agentOf(ctx: V2Context, sessionID: string): Promise<string | undefined> {
+  try {
+    return (await ctx.session.get({ sessionID })).agent
+  } catch {
+    return undefined
+  }
+}
+
 /** The `context` hook ending each request of a told session; null on a 2.x that refuses it. */
 async function hookTold(ctx: V2Context, said: WorkSaid): Promise<V2Registration | null> {
   try {
@@ -77,7 +89,7 @@ export async function hookWork(ctx: V2Context, work: WorkHook, dir: string): Pro
             else said.add(session, text)
             return true
           }
-          await work.message(session, input.prompt.text, undefined, deliver, placeable)
+          await work.message(session, input.prompt.text, await agentOf(ctx, session), deliver, placeable)
         } catch {
           /* silence */
         }

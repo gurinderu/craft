@@ -66,9 +66,9 @@ function setup(files, more = {}) {
   const work = workHook(root, new Set(), home, env)
   const hooks = v1WorkHooks(work)
   const message = /** @type {(input: any, output: any) => Promise<void>} */ (hooks['chat.message'])
-  const send = async () => {
+  const send = async (/** @type {string} */ agent = '') => {
     const out = { message: {}, parts: [{ id: 'p', sessionID: 's', messageID: 'm', type: 'text', text: 'review' }] }
-    await message({ sessionID: 's' }, out)
+    await message({ sessionID: 's', agent }, out)
     return out.parts
   }
   return { home, shim, env, send, work }
@@ -125,6 +125,16 @@ test('a failed download is said once through the real --failure wrapper', async 
     Array.from({ length: 2 }, () => ['sh', [WRAPPER, '--ensure', '--failure']]),
   )
   assert.equal(fs.existsSync(path.join(home, 'http')), false)
+})
+
+test("craft's own agent hears no failed download and starts none (realm @nick/craft, node #940)", async () => {
+  const { home, send } = setup(roles)
+  const state = path.join(home, '.craft/bin')
+  fs.mkdirSync(state, { recursive: true })
+  fs.writeFileSync(path.join(state, `${VERSION}.status`), '127\n')
+  assert.equal((await send('review-task')).length, 1)
+  assert.equal(vi.mocked(spawn).mock.calls.length, 0, 'no repo probe, no download, no failure line asked')
+  assert.equal((await send('build')).length, 2, "a person's agent still hears it")
 })
 
 test("a failed download's line is delivered as a one-shot line, not a standing one", async () => {

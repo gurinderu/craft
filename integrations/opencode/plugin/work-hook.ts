@@ -22,8 +22,8 @@ type Subagent = { parent: string; agent: string }
 type Created = { parent?: string; agent: string }
 
 /**
- * craft's own OpenCode agents, whose brief craft writes: the binary hears them unlogged, whether a parent's subagent or
- * a session of their own, as a task the binary runs in `opencode run` is (realm @nick/craft, nodes #288, #940).
+ * craft's own OpenCode agents, whose brief craft writes: the hook says nothing to them, whether a parent's subagent or a
+ * session of their own, as a task the binary runs in `opencode run` is (realm @nick/craft, nodes #288, #940).
  */
 export function craftAgent(agent: string | undefined): boolean {
   return agent === TASK_AGENT || (agent !== undefined && RUST_LENSES.includes(agent))
@@ -149,7 +149,8 @@ export function workHook(directory: string, engineSessions: ReadonlySet<string>,
     async message(session, prompt, agent, deliver, placeable = true) {
       try {
         const subagent = firstOf(session, agent)
-        if (subagent === null) return
+        // craft's own agents are not asked at all: neither the binary's lines nor the plugin's download word (#940).
+        if (subagent === null || craftAgent(subagent.agent)) return
         const { bin, said } = await binary(where, fetching, placeable)
         const text = bin ? await runHook(bin, 'opencode-message', { prompt, session, cwd: directory, placeable, ...subagent }, where) : said
         // The plugin's own word of a failed download is one-shot; the binary's lines stand (realm @nick/craft, #290).

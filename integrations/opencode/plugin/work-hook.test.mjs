@@ -74,19 +74,25 @@ test('a message goes to `craft hook opencode-message`, and the lines it prints b
   ])
 })
 
-test("a top-level session's agent reaches the binary on every message: 1.x's own, else the one it was created with (realm @nick/craft, node #940)", async () => {
+test("craft's own agents are never asked, a top-level session's as a subagent's; a person's agent reaches the binary on every message (realm @nick/craft, node #940)", async () => {
   const { root, message, seen } = setup()
-  await message({ sessionID: 'task', agent: 'review-task' }, output('task', 'review this diff'))
-  await message({ sessionID: 'task', agent: 'review-task' }, output('task', 'review it again'))
+  const task = output('task', 'review this diff')
+  await message({ sessionID: 'task', agent: 'review-task' }, task)
+  assert.equal(task.parts.length, 1, 'nothing added')
+  await message({ sessionID: 'person', agent: 'build' }, output('person', 'review it'))
   const home = tmp()
   const bin = path.join(home, 'craft')
   writeExecutable(bin, FAKE)
   const calls = path.join(home, 'calls')
   const work = workHook(root, new Set(), home, { CRAFT_BIN: bin, CALLS: calls, PATH: process.env['PATH'] })
-  work.sessionCreated('top', undefined, 'rust-reviewer')
+  work.sessionCreated('lens', undefined, 'rust-reviewer')
+  work.sessionCreated('child', 'p', 'rust-miri')
+  work.sessionCreated('top', undefined, 'build')
   work.sessionCreated('plain', undefined, undefined)
+  await work.message('lens', 'review it', undefined, () => true)
+  await work.message('child', 'review it', undefined, () => true)
   await work.message('top', 'review it', undefined, () => true)
-  await work.message('top', 'review it', 'build', () => true)
+  await work.message('top', 'review it', 'plan', () => true)
   await work.message('plain', 'review it', undefined, () => true)
   const v2 = fs
     .readFileSync(calls, 'utf8')
@@ -94,14 +100,14 @@ test("a top-level session's agent reaches the binary on every message: 1.x's own
     .split('\n')
     .map(l => /** @type {{ input: Record<string, unknown> }} */ (JSON.parse(l)).input)
   assert.deepEqual(
-    seen().map(c => c.input['agent']),
-    ['review-task', 'review-task'],
+    seen().map(c => [c.input['session'], c.input['agent']]),
+    [['person', 'build']],
   )
   assert.deepEqual(
     v2.map(i => [i['session'], i['agent'], i['parent']]),
     [
-      ['top', 'rust-reviewer', undefined],
       ['top', 'build', undefined],
+      ['top', 'plan', undefined],
       ['plain', undefined, undefined],
     ],
   )

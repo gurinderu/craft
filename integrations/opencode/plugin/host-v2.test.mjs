@@ -93,8 +93,11 @@ function fakeCtx(contexts = []) {
           sent.push(['create', input])
           return Promise.resolve({ id: 'ses_1' })
         },
-        get: (/** @type {{ sessionID: string }} */ { sessionID }) =>
-          Promise.resolve(sessionID === 'ses_set' ? { id: sessionID, model: { providerID: 'p', id: 'm', variant: 'default' } } : { id: sessionID }),
+        get: (/** @type {{ sessionID: string }} */ { sessionID }) => {
+          if (sessionID === 'ses_broken') return Promise.reject(new Error('no such session'))
+          if (sessionID === 'ses_task') return Promise.resolve({ id: sessionID, agent: 'review-task' })
+          return Promise.resolve(sessionID === 'ses_set' ? { id: sessionID, model: { providerID: 'p', id: 'm', variant: 'default' } } : { id: sessionID })
+        },
         prompt: (/** @type {unknown} */ input) => {
           sent.push(['prompt', input])
           return Promise.resolve()
@@ -421,6 +424,28 @@ test("craft's own agents' requests carry no line, whatever their session was tol
   const person = request('task')
   await f.hooks['context']?.(person)
   assert.deepEqual(person.system.at(-1), { type: 'text', text: 'craft: one' }, "a person's agent is told as before")
+})
+
+test("the prompt hook names the session's agent as 2.x records it, whether or not its creation was heard; an unreadable session names none (realm @nick/craft, node #940)", async () => {
+  const f = fakeCtx()
+  /** @type {unknown[]} */
+  const asked = []
+  const work = {
+    ...saying(''),
+    message: (/** @type {string} */ s, /** @type {string} */ _p, /** @type {unknown} */ a) => {
+      asked.push([s, a])
+      return Promise.resolve()
+    },
+  }
+  await setup(f.ctx, [], work)
+  await prompt(f, 'ses_task', 'review it')
+  await prompt(f, 'ses_broken', 'review it')
+  await prompt(f, 'ses_person', 'review it')
+  assert.deepEqual(asked, [
+    ['ses_task', 'review-task'],
+    ['ses_broken', undefined],
+    ['ses_person', undefined],
+  ])
 })
 
 test('a restarted plugin over the same home still ends a told session’s requests with its block, and the message stays clean', async () => {
