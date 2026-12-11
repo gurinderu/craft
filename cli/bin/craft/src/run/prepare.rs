@@ -67,7 +67,7 @@ impl Prepared {
         let missing = self.missing.iter().map(|(agent, n)| format!("round {round}: {n} task(s) named `{agent}`, whose prompt body the {host} driver did not find, and ran on the bare task prompt — this run is weaker than a normal one, not broken."));
         let moved = self.moved.iter().map(|(agent, n)| {
             if agent == RECALL_AGENT {
-                format!("round {round}: the memory recall ran on `{TASK_AGENT}`, which has none of the memory store's tools: this {host} does not list craft's `{RECALL_AGENT}` agent (add the craft package of this release, or rerun integrations/opencode/install.sh), so an MCP store was not read.")
+                format!("round {round}: the memory recall ran on `{TASK_AGENT}`, which has none of the memory store's tools: this {host} does not list craft's `{RECALL_AGENT}` agent (add the craft package of this release, or rerun integrations/opencode/install.sh), so it cannot read an MCP memory store.")
             } else {
                 format!("round {round}: {n} task(s) named `{agent}`, an agent this {host} does not have, and ran on `{TASK_AGENT}` with its prompt body.")
             }
