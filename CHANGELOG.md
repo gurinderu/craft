@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.65.0](https://github.com/gurinderu/craft/compare/v0.64.0...v0.65.0) (2026-12-11)
+
+
+### Features
+
+* **review:** read a delta after a trunk merge from a synthetic base ([f00bf10](https://github.com/gurinderu/craft/commit/f00bf10a616f63dfc9274402a1d8a4b7d9dc15fb))
+* **review:** read a delta after a trunk merge from a synthetic base ([09b4cc0](https://github.com/gurinderu/craft/commit/09b4cc030c7ccd48ecbc52c423b7a92df12f00c1))
+
+
+### Bug Fixes
+
+* **cli:** bound git's search where cargo-mutants starts beside the copy ([44197fa](https://github.com/gurinderu/craft/commit/44197fa382b5e77cf7b90b3e35b5b7fb45db7027))
+* **cli:** count a mutants sample over the packages whose baseline passed ([726043b](https://github.com/gurinderu/craft/commit/726043b5f2ba65c1e122d1068b9332d9882afa8c))
+* **cli:** count only the packages the clippy cap left out, and say what builds them ([3c3bef2](https://github.com/gurinderu/craft/commit/3c3bef2e23beb31c0f20ab25e017f8ed2c43f9b3))
+* **cli:** keep every git call in the mutants copy to the copy ([bb38c61](https://github.com/gurinderu/craft/commit/bb38c616771d1750eb01c430e50e7813d9c9a4d4))
+* **cli:** keep the mutants copy's git calls inside the copy ([0793e98](https://github.com/gurinderu/craft/commit/0793e98f291402f8a174626b79dd16dfcdab116a))
+* **cli:** leave a failed baseline's mutants out of a mutants run's short count too ([3a547b7](https://github.com/gurinderu/craft/commit/3a547b767d29ca7ece6f667693a16c6d3efc11be))
+* **cli:** say which packages the capped clippy runs were given, never that clippy ran on them ([a4c0943](https://github.com/gurinderu/craft/commit/a4c0943f3bc26bc452892166867ca1298b2a9511))
+* **opencode:** heal the records directories from the top down, through a descriptor ([31d4924](https://github.com/gurinderu/craft/commit/31d492442974d550c5b864ae28eeadf90f1f7d9e))
+* **opencode:** judge a 2.x session's record before opening it ([dd6f32d](https://github.com/gurinderu/craft/commit/dd6f32dd4185ca17d1fb08a73f95b12801c01a4c))
+* **opencode:** judge the records directory's parent too ([506d93e](https://github.com/gurinderu/craft/commit/506d93e431d225a7d407e00eff6bae6dec0050af))
+* **opencode:** judge the way to the records up to the home, and say when they stay in memory ([c00ea0f](https://github.com/gurinderu/craft/commit/c00ea0fdeadf4039592ece43b0e012bd1f650598))
+* **opencode:** keep a 2.x session's record while the hook log holds its line ([f0944e9](https://github.com/gurinderu/craft/commit/f0944e989d8674e325448d4042a5b1a1ad9fb094))
+* **opencode:** keep memory's lines when a healed record fills the bounds ([76177eb](https://github.com/gurinderu/craft/commit/76177eb62e95f918082d022e81d11e5dd9b78dbe))
+* **opencode:** keep the 2.x work hook out of the human's message ([2a928df](https://github.com/gurinderu/craft/commit/2a928df64200ebdf3967c8629fcff8cb15ef95d4))
+* **opencode:** keep the 2.x work hook whole when one of its hooks fails ([a9a1eeb](https://github.com/gurinderu/craft/commit/a9a1eeba64bcb213dc924991d273094c9191cdf9))
+* **opencode:** keep the work hook's lines out of the human's message on 2.x ([baa1f27](https://github.com/gurinderu/craft/commit/baa1f2749d1b283ba02db2135d5dfd0d7549d69c))
+* **opencode:** keep what a 2.x session was told across a restart ([5dd6de0](https://github.com/gurinderu/craft/commit/5dd6de03e2bac7fc31d7e48974dc9dfc046007ac))
+* **opencode:** make an older craft's group-writable ~/.craft private, and tell the model when records stay in memory ([d667e22](https://github.com/gurinderu/craft/commit/d667e22405f54f01ab92de7b6dec7b665606333e))
+* **opencode:** never lose a 2.x session's record on disk ([4f7af51](https://github.com/gurinderu/craft/commit/4f7af51b3412332b5ccb910ffd7b668cf5b5f2d9))
+* **opencode:** read a 2.x session's record safely and heal it ([c2caf1e](https://github.com/gurinderu/craft/commit/c2caf1eddbf35031d07d99593ffe31871b324ed2))
+* **opencode:** release every 2.x hook when one release fails ([34908e1](https://github.com/gurinderu/craft/commit/34908e1bb49dc011df5d1032e367d737e1f6a7a8))
+* **review:** close a synthetic delta base's lens label with the template's one period ([9f6550e](https://github.com/gurinderu/craft/commit/9f6550e1d086e6fc8c4d57ae1ec4560dd00ada3e))
+* **review:** date a re-kept delta base anew, and let a keep ref go only as read ([782dbed](https://github.com/gurinderu/craft/commit/782dbedf55e51dfb0100a24c2b7c79670de3fcdd))
+* **review:** end a delta holding only a clean trunk merge as nothing to review ([47c9e6e](https://github.com/gurinderu/craft/commit/47c9e6ea34ad54073db732812f37227e37d4a16e))
+* **review:** fall back to the whole delta when the change cannot be read from its synthetic base ([38067d4](https://github.com/gurinderu/craft/commit/38067d43c3a5194c981c4f8dbcddf69b5b140e25))
+* **review:** keep a comment's lines on the base given, and document delta-base ([ef76ad2](https://github.com/gurinderu/craft/commit/ef76ad2a586614f97a381d92f5b48908e84b6283))
+* **review:** keep a run's synthetic base dated by every step, and read a keep ref's age as it is let go ([89a645d](https://github.com/gurinderu/craft/commit/89a645d3f25dc265a63502ce147971e60758ec04))
+* **review:** keep publish's unread tests out of the library build, and clippy's lints ([5edb459](https://github.com/gurinderu/craft/commit/5edb459bca362083bf64078b633ce339e36e2358))
+* **review:** make a resumed run's synthetic base again before the step reads it ([9a8bc52](https://github.com/gurinderu/craft/commit/9a8bc52ad0093198a3bfd4dee3a10ba98a1da61d))
+* **review:** make a stopped run's synthetic base again on its resume, and say a base it cannot keep ([ac716eb](https://github.com/gurinderu/craft/commit/ac716eb41e97066cba3f74f526ec892436debea1))
+* **review:** publish a --delta round's findings on its synthetic base's lines ([4ce890e](https://github.com/gurinderu/craft/commit/4ce890ef6e16d48785981dab963d6df75ef4c282))
+* **review:** quote the command showing a seam's merged change for a shell ([a2cd0c2](https://github.com/gurinderu/craft/commit/a2cd0c222ea8819a573f95bbebd0ac417a51df6b))
+* **review:** take a merged parent out of a delta only when it is the trunk's ([d831c0d](https://github.com/gurinderu/craft/commit/d831c0debb7b47bbb1bebbb9abe907133f3ff92a))
+* **review:** the audit's prose rubric names only what the installation holds ([5cd6c97](https://github.com/gurinderu/craft/commit/5cd6c97424ec049c010a83237575d1e25ef9d46c))
+* **review:** the safety and concurrency lenses load their topic skill, and six Rust rubric rules are corrected ([bba7362](https://github.com/gurinderu/craft/commit/bba736239f5395f5494130958eb794566065b7bf))
+* **skills:** hold CON-005's lost-Send clause to the harm cap ([1dda4c0](https://github.com/gurinderu/craft/commit/1dda4c0a7e833f4d18581e03072698e1e72ed3d9))
+* **skills:** hold Send and Sync each to its own condition in CON-005 ([4786971](https://github.com/gurinderu/craft/commit/4786971e80b0f577aca46ef815944fa0b3bb5527))
+* **skills:** name the bound on T that makes a CON-005 impl sound ([40cb506](https://github.com/gurinderu/craft/commit/40cb5063f7e317c8432874d55468df4f03b0543e))
+
 ## [0.64.0](https://github.com/gurinderu/craft/compare/v0.63.0...v0.64.0) (2026-12-09)
 
 
