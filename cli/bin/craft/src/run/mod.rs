@@ -53,6 +53,7 @@ mod telemetry;
 mod tests;
 mod there;
 pub(crate) mod triage;
+mod waits;
 mod watch;
 
 // The workspace's one way to write an executable a test then runs.

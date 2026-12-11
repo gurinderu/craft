@@ -122,6 +122,11 @@ test('one full loop: start, the lens, its findings verified, done, the report by
     "the task agents dispatched and the tokens spent, for the binary's telemetry",
   )
   assert.doesNotMatch(submit1.prompt, /findings|--answers/, 'no answer passes through the service agent')
+  assert.match(
+    submit1.prompt,
+    /^Run exactly this one command, in one Bash call with a timeout of 600000 ms \(it may wait on the change's mutants, file the run's telemetry and post review comments on the PR\):/,
+    'the submit that joins the mutants waits inside the longest Bash call there is (cli/crates/craft-review/src/gate/mutants/wait.rs, STEP)',
+  )
   assert.equal(
     run.report,
     `## Verdict\n\n⛔ Block\n\nThe report is ${RUN}/report.md — read that file for the findings (run ${RUN}).\n\n## Findings\n\nNone reported.`,

@@ -1,6 +1,7 @@
-//! The worker joined when the lens rounds end: its result read, or — past the wait — a stop asked
-//! of it by a file it watches, so it stops cargo-mutants' group itself and no process id read from
-//! disk is ever signalled on a guess; then the outcomes read as far as cargo-mutants got.
+//! The worker joined when the lens rounds end: its result read, or — once the wait ends
+//! ([`super::wait`]: its own budget spent, or the most one submit waits) — a stop asked of it by a
+//! file it watches, so it stops cargo-mutants' group itself and no process id read from disk is
+//! ever signalled on a guess; then the outcomes read as far as cargo-mutants got.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -8,19 +9,18 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::super::lines::Lines;
+use super::wait::{WAITING, Wait};
 use super::worker::{self, Came};
 use super::{Mutants, not_run};
 
-/// How long joining waits for a worker still running before it asks it to stop.
-const JOIN_MAX: Duration = Duration::from_mins(2);
 /// How long a worker asked to stop has to stop cargo-mutants and write its result.
 const STOP_GRACE: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(200);
 
-/// Joins a launched worker: waits at most `wait`, asks it to stop past that, and returns the
+/// Joins a launched worker: waits as `wait` says, asks it to stop past that, and returns the
 /// survivors' findings and the line the report says of the run. Nothing when none was launched.
 /// A run that fell short of a whole answer is kept in [`Mutants::short`] as well.
-pub(crate) fn join(m: &mut Mutants, wait: Duration) -> (Vec<Value>, Option<String>) {
+pub(crate) fn join_within(m: &mut Mutants, wait: Wait) -> (Vec<Value>, Option<String>) {
     if !m.running() {
         return (Vec::new(), None);
     }
@@ -37,10 +37,25 @@ pub(crate) fn join(m: &mut Mutants, wait: Duration) -> (Vec<Value>, Option<Strin
     (found, line)
 }
 
+/// [`join_within`] waiting at most `wait`, as a run whose launch was not kept is waited for.
+#[cfg(test)]
+pub(crate) fn join(m: &mut Mutants, wait: Duration) -> (Vec<Value>, Option<String>) {
+    join_within(
+        m,
+        Wait {
+            at_most: wait,
+            by: super::wait::By::Legacy,
+            budget_secs: 0,
+        },
+    )
+}
+
 /// What a launched run came to, and whether it fell short of a whole answer.
-fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
+fn joined(m: &Mutants, wait: Wait) -> (Vec<Value>, Option<String>, bool) {
     let dir = PathBuf::from(&m.dir);
-    let came = wait_for(&dir, wait).or_else(|| stop(&dir));
+    let came = waited(&dir, wait).or_else(|| stop(&dir));
+    // Why it was stopped, said beside what it got that far.
+    let stopped = matches!(came, Some(Came::Stopped)).then(|| stopped_why(&dir, wait));
     let plan = super::plan::Plan::read(&dir).unwrap_or_default();
     let read = match super::said::read(&plan, &dir) {
         Ok(Some(read)) => read,
@@ -48,11 +63,11 @@ fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
             if matches!(came, Some(Came::NoMutants)) {
                 return (Vec::new(), Some(NONE_IN_CHANGE.into()), false);
             }
-            return (
-                Vec::new(),
-                Some(not_run(&why_none(came.as_ref(), &dir))),
-                true,
-            );
+            let why = match &stopped {
+                Some(why) => format!("{why}, before cargo-mutants wrote anything"),
+                None => why_none(came.as_ref(), &dir),
+            };
+            return (Vec::new(), Some(not_run(&why)), true);
         }
         Err(e) => {
             return (
@@ -79,7 +94,37 @@ fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
             );
         }
     };
-    super::said::said((&plan, &read), &m.workspace, &lines, came.as_ref())
+    let (found, line, short) =
+        super::said::said((&plan, &read), &m.workspace, &lines, came.as_ref());
+    let line = match (line, stopped) {
+        (Some(l), Some(why)) => Some(format!("{l} ({why})")),
+        (line, _) => line,
+    };
+    (found, line, short)
+}
+
+/// The worker's result: at once when it has one, else within `wait`, the join saying meanwhile
+/// that it waits ([`WAITING`]).
+fn waited(dir: &Path, wait: Wait) -> Option<Came> {
+    if let Some(came) = wait_for(dir, Duration::ZERO) {
+        return Some(came);
+    }
+    let said = dir.join(WAITING);
+    // Unsaid, the wait is the same: only the native driver's progress line is lost.
+    drop(std::fs::write(&said, wait.said()));
+    let came = wait_for(dir, wait.at_most);
+    drop(std::fs::remove_file(&said));
+    came
+}
+
+/// Why a worker that answered `Stopped` was: the line a stop asked by the driver wrote
+/// ([`super::stop_waiting`]), else the join's own.
+fn stopped_why(dir: &Path, wait: Wait) -> String {
+    std::fs::read_to_string(dir.join(worker::STOP))
+        .ok()
+        .map(|l| l.trim().to_owned())
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| wait.stopped())
 }
 
 /// The line of a change in which cargo-mutants found no mutant: an answer, not a shortfall.
@@ -87,9 +132,11 @@ fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
 /// line names that check for a change that rewrote function bodies.
 const NONE_IN_CHANGE: &str = "mutants of the change: cargo-mutants found no mutant in the change — if it rewrote function bodies, check the diff's paths against the workspace root (node #624)";
 
-/// The join the rounds' end makes: [`JOIN_MAX`].
-pub(crate) fn join_now(m: &mut Mutants) -> (Vec<Value>, Option<String>) {
-    join(m, JOIN_MAX)
+/// The join the rounds' end makes: until the worker ends or its budget is spent, and at most
+/// `step` when the driver bounds its submits ([`super::wait`]).
+pub(crate) fn join_now(m: &mut Mutants, step: Option<Duration>) -> (Vec<Value>, Option<String>) {
+    let wait = Wait::of(m, super::wait::now_ms(), step);
+    join_within(m, wait)
 }
 
 /// Stops a worker that was launched and never joined (the run ended before its rounds did), and
@@ -109,9 +156,11 @@ pub(crate) fn abandon(m: &mut Mutants) -> Vec<String> {
         .collect()
 }
 
-/// Asks the worker to stop and waits [`STOP_GRACE`] for what it then wrote.
+/// Asks the worker to stop, unless a stop was asked already, and waits [`STOP_GRACE`] for what it
+/// then wrote.
 fn stop(dir: &Path) -> Option<Came> {
-    if std::fs::write(dir.join(worker::STOP), "").is_err() {
+    let stop = dir.join(worker::STOP);
+    if !stop.exists() && std::fs::write(&stop, "").is_err() {
         return None;
     }
     wait_for(dir, STOP_GRACE)
@@ -120,10 +169,10 @@ fn stop(dir: &Path) -> Option<Came> {
 fn why_none(came: Option<&Came>, dir: &Path) -> String {
     match came {
         Some(Came::Missing) => "cargo-mutants is not installed where the gate's cargo runs".into(),
-        Some(Came::TimedOut { secs }) => {
-            format!("their budget ran out after {secs}s before any outcome")
-        }
-        Some(Came::Stopped) => "stopped at the join before cargo-mutants wrote anything".into(),
+        Some(Came::TimedOut { secs }) => format!(
+            "their budget ran out after {secs}s before any outcome: the listing and the unmutated baseline did not finish within it, so no mutant was tested"
+        ),
+        Some(Came::Stopped) => "stopped before cargo-mutants wrote anything".into(),
         Some(Came::NoMutants) => "cargo-mutants found no mutant in the change's lines".into(),
         Some(Came::Broken { message }) => message.clone(),
         Some(Came::Exited { code }) => format!("cargo-mutants exited ({code:?}) without outcomes"),

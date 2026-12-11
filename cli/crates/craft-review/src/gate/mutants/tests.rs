@@ -118,6 +118,7 @@ fn launched(top: &Path, run: &Path) -> Mutants {
         base: "main".into(),
         joined: false,
         short: String::new(),
+        ..Mutants::default()
     }
 }
 
@@ -1071,3 +1072,4 @@ mod exact;
 mod probed;
 mod real;
 mod units;
+mod waits;

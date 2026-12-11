@@ -16,6 +16,7 @@ pub(crate) use super::lock::Stepped;
 use super::lock::{locked, submitting};
 pub(crate) use super::recovered::Seen;
 use super::report::resume_hint;
+use super::waits::Watch;
 use crate::comment::{CommentArgs, comment_step};
 use crate::recover::ReviewRecoverArgs;
 use crate::steps::{StartArgs, SubmitArgs, start_step, submit_step};
@@ -48,6 +49,12 @@ pub(crate) trait Protocol {
     /// Hands in the step's answers: the next step; a step that failed under the run's lock fails
     /// still holding it ([`super::lock::Failed`]), for its recovery to take over.
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value>;
+    /// [`Protocol::submit`] while `watch` hears what the step waits on and hands a stopping
+    /// signal meanwhile on to it: only the review's waits, on the change's mutants
+    /// ([`super::waits`]).
+    fn submit_watched(&self, run: &Path, said: &Said, _watch: &Watch<'_>) -> Stepped<Value> {
+        self.submit(run, said)
+    }
     /// How the run in `run` ended after a step whose response was lost, decided as `craft <kind>
     /// recover` decides it, in this process ([`crate::recover`]; realm @nick/craft, nodes #731,
     /// #893), told what the loop `seen`: the ending it prints. Under `held`, the run's lock the
@@ -172,6 +179,10 @@ impl Protocol for InProcess {
                 paging: crate::paged::Paging::default(),
             })
         })
+    }
+
+    fn submit_watched(&self, run: &Path, said: &Said, watch: &Watch<'_>) -> Stepped<Value> {
+        super::waits::watched(run, watch, || self.submit(run, said))
     }
 
     fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
