@@ -99,6 +99,7 @@ pub(super) fn file_stop(
     if let Ok(state) = crate::state::load(run) {
         crate::finished::name_chain(&mut step, &state);
     }
+    filing.stop = Some(step.clone());
     let mut lost = Vec::new();
     let found = file_record(run, filing, (&step, &identity), &mut lost, w);
     keep(run, filing, &mut lost);

@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
+use serde_json::Value;
+
 use super::kept::{load, save};
-use super::{Record, Writer, unfiled, write};
+use super::{Filing, Record, Writer, unfiled, write};
 
 /// What the host says on a submit beside its answers.
 #[derive(Debug, Clone, Default)]
@@ -19,9 +21,10 @@ pub struct Host {
     pub session: String,
 }
 
-/// Before a resume does anything else: a stopped segment whose record did not land joins the
-/// pending ones, and each pending record is filed again, as a retry, kept until it lands. Says what
-/// did not land, and how to file what is still pending.
+/// Before a resume does anything else: a stopped segment whose record did not land — the
+/// binary's own end or its driver's stop — joins the pending ones, and each pending record is
+/// filed again, as a retry, kept until it lands. Says what did not land, and how to file what is
+/// still pending.
 pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
     // A run a newer craft wrote is that craft's to file.
     if crate::state::newer(run) {
@@ -32,7 +35,7 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
     };
     // Read whatever the state's format: an earlier binary's run is filed before it is refused.
     let done = crate::state::phase_of(run) == Some(crate::state::Phase::Done);
-    if !done && unfiled(&filing).is_some() {
+    if !done && unlanded(&filing).is_some() {
         let mut ended = std::mem::take(&mut filing);
         filing.ctx = ended.ctx.clone();
         filing.session.clone_from(&ended.session);
@@ -43,13 +46,57 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         filing.segment = craft_store::identity::new_run_id(run);
     }
     let mut lost = Vec::new();
+    file_pending(run, &mut filing, &mut lost, w);
+    // Nothing left pending: the run's note that a record is not filed is retold from the segment
+    // it goes on in, so a resume refused from here leaves no stale one.
+    if filing.pending.is_empty() {
+        let note = unfiled::note(run, &filing, &lost);
+        unfiled::keep(run, note.as_deref(), &mut lost);
+    }
+    save(run, &filing, &mut lost);
+    lost
+}
+
+/// A segment moving on past its driver's stop whose record did not land — a plain submit that
+/// goes on after it — sets that stop aside among the pending ones, as it stood, and files them
+/// again (realm @nick/craft, node #875); nothing when there is none. What did not land goes to
+/// `lost`.
+pub(super) fn passing(run: &Path, filing: &mut Filing, lost: &mut Vec<String>, w: &dyn Writer) {
+    if filing.stop.is_none() || unlanded(filing).is_none() {
+        return;
+    }
+    let part = Filing {
+        pending: Vec::new(),
+        ..filing.clone()
+    };
+    filing.pending.push(part);
+    file_pending(run, filing, lost, w);
+}
+
+/// The record the segment `filing` keeps that is not in the store, with the identity it files
+/// under: the binary's finished step, under none, or its driver's stop, under the stop's; `None`
+/// when it is filed or none was kept.
+fn unlanded(filing: &Filing) -> Option<(Value, String)> {
+    if filing.record == Record::Filed {
+        return None;
+    }
+    match (&filing.finished, &filing.stop) {
+        (Some(step), _) => Some((step.clone(), String::new())),
+        (None, Some(step)) => Some((step.clone(), filing.identity.clone())),
+        (None, None) => None,
+    }
+}
+
+/// Each pending record filed again, as a retry, kept pending until it lands; how to file what is
+/// still pending said in `lost` with what did not land.
+fn file_pending(run: &Path, filing: &mut Filing, lost: &mut Vec<String>, w: &dyn Writer) {
     for mut part in std::mem::take(&mut filing.pending) {
-        let Some(step) = part.finished.clone() else {
+        let Some((step, identity)) = unlanded(&part) else {
             continue;
         };
         part.attempts += 1;
         let mut said = Vec::new();
-        write::record(run, &mut part, (&step, ""), true, &mut said, w);
+        write::record(run, &mut part, (&step, &identity), true, &mut said, w);
         lost.extend(said.into_iter().map(|l| {
             l.replacen(
                 "the run record",
@@ -68,6 +115,4 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
             crate::stop::resume_in(run)
         ));
     }
-    save(run, &filing, &mut lost);
-    lost
 }

@@ -133,10 +133,10 @@ fn a_run_with_no_state_still_says_its_record_did_not_land_in_its_step() {
     );
 }
 
-/// A stopped part whose record did not land is not told to resume to file it: a resume drops it
-/// (realm @nick/craft, node #875); a finished run's failed record still is.
+/// A stopped part whose record did not land is told the command that files it: a resume files
+/// it again (realm @nick/craft, node #875), as it files a finished run's failed record.
 #[test]
-fn a_stopped_part_s_unfiled_note_names_no_resume_that_would_drop_it() {
+fn a_stopped_part_s_unfiled_note_names_the_resume_that_files_it() {
     let run = tempfile::tempdir().unwrap();
     kept_run(run.path(), "verify");
     let step = json!({"run": run.path(), "done": false, "tasks": [], "phase": "verify"});
@@ -144,13 +144,16 @@ fn a_stopped_part_s_unfiled_note_names_no_resume_that_would_drop_it() {
     unfinished(run.path(), &["stopped"], &fails());
     let note = degraded(run.path()).pop().unwrap();
     assert!(note.starts_with("the run record is not filed — "), "{note}");
-    assert!(!note.contains("--resume"), "{note}");
     assert!(
-        note.ends_with("a resume does not file a stopped part's record again"),
+        note.contains(": file it again with `craft review submit --run '"),
         "{note}"
     );
-    let done = tempfile::tempdir().unwrap();
-    kept_run(done.path(), "done");
-    open(done.path(), ctx(None), "", &finished(done.path()), &fails());
-    assert!(degraded(done.path())[1].contains("--resume"));
+    assert!(note.ends_with("' --resume`"), "{note}");
+    assert!(resuming(run.path(), &lands()).is_empty());
+    assert!(
+        !degraded(run.path())
+            .iter()
+            .any(|n| n.starts_with("the run record is not filed")),
+        "the note is taken back once a resume filed it"
+    );
 }

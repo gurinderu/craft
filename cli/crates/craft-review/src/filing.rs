@@ -4,10 +4,11 @@
 //! for byte as the retired JavaScript writer did (`content/parity/store-cases.json`). What it needs between steps is kept in `filing.json` ([`Filing`]). A write that
 //! does not land never fails a step: it is said in the step's `filing`, and a finished run whose
 //! record failed files it again on `--resume` ([`refile`]), marked a retry so the store answers
-//! `already filed` for an attempt that did land. A stopped segment whose record did not land is
-//! kept whole among the run's pending ones; every `--resume`, before anything else it does — even
-//! one refused for a moved checkout — files each pending record again the same way ([`resuming`]),
-//! and the step names any still pending.
+//! `already filed` for an attempt that did land. A stopped segment whose record did not land —
+//! the binary's own end or its driver's stop — is kept whole among the run's pending ones; every
+//! `--resume`, before anything else it does — even one refused for a moved checkout —, and a plain
+//! submit that goes on past a driver's stop, files each pending record again the same way
+//! ([`resuming`]), and the step names any still pending.
 
 mod again;
 #[cfg(test)]
@@ -24,6 +25,8 @@ mod root;
 #[cfg(test)]
 mod root_tests;
 mod said;
+#[cfg(test)]
+mod stop_kept_tests;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -174,6 +177,7 @@ fn record_step(
     mut lost: Vec<String>,
     w: &dyn Writer,
 ) -> Value {
+    resume::passing(run, &mut filing, &mut lost, w);
     filing.steps.push(Told::of(step, agents));
     moved_on(run, &mut filing);
     let start = filing.steps.len() == 1;
@@ -187,11 +191,12 @@ fn record_step(
     outcome(run, &filing, &lost, done)
 }
 
-/// The segment moved on past any stop it filed: that stop's record, landed or failed, is not this
-/// segment's from here, so its next stop or finished record is filed anew, as a first attempt
-/// (a failed one is dropped, as a resume drops it: realm @nick/craft, node #875); a segment opened
-/// before segments were named names one now, so that next stop is named by it.
+/// The segment moved on past any stop it filed: that stop's record is not this segment's from
+/// here — one that did not land was set aside among the pending ones first
+/// ([`resume::passing`]) —, so its next stop or finished record is filed anew, as a first attempt;
+/// a segment opened before segments were named names one now, so that next stop is named by it.
 fn moved_on(run: &Path, filing: &mut Filing) {
+    filing.stop = None;
     filing.identity.clear();
     filing.record = Record::None;
     filing.record_file.clear();

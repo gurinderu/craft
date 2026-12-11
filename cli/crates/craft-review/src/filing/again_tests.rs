@@ -289,9 +289,13 @@ fn a_stop_after_a_failed_one_the_segment_moved_past_is_named_anew() {
         .iter()
         .map(|r| r["identity"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(ids.len(), 2, "{records:?}");
+    // The plain submit filed the failed stop again, as a retry under its own identity (realm
+    // @nick/craft, node #875), before the next stop.
+    assert_eq!(ids.len(), 3, "{records:?}");
     assert!(ids.iter().all(|i| i.contains("#unfinished-")), "{ids:?}");
-    assert_ne!(ids[0], ids[1], "{ids:?}");
+    assert_eq!(ids[0], ids[1], "{ids:?}");
+    assert_eq!(records[1]["retry"], json!(true));
+    assert_ne!(ids[0], ids[2], "{ids:?}");
 }
 
 /// A real store, as a test reads it.
