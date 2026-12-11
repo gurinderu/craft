@@ -68,6 +68,29 @@ mod tests {
     }
 
     #[test]
+    fn a_lens_prompt_of_its_own_carries_the_block() {
+        let plan: crate::plan::Plan = serde_json::from_value(serde_json::json!({
+            "sizeBucket": "small", "lenses": ["intent"], "maxRounds": 1, "verifyVotes": 1,
+            "isLibrary": false, "securitySensitive": false, "intent": "", "spec": "", "churn": [],
+            "repoRules": [], "surfaceDropped": [], "lightSkipped": []
+        }))
+        .unwrap();
+        let general = Profile::load("general").unwrap();
+        let spec = literal_pathspec(&["README.md".into()]);
+        let at = crate::prompts::LensIn {
+            profile: &general,
+            lens: "intent",
+            plan: &plan,
+            pathspec: &spec,
+            prior: "none yet",
+        };
+        let got = crate::prompts::lens_prompt(&ctx(), &at).unwrap();
+        assert!(got.contains("PROSE FILES: `README.md`"), "{got}");
+        let none = crate::prompts::lens_prompt(&PromptContext::default(), &at).unwrap();
+        assert!(!none.contains("PROSE FILES"), "{none}");
+    }
+
+    #[test]
     fn a_per_file_lens_or_another_profiles_carries_no_block() {
         let spec = literal_pathspec(&["README.md".into(), "x.py".into()]);
         let general = Profile::load("general").unwrap();
