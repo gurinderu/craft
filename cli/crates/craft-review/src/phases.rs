@@ -243,6 +243,7 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
             crate::composition::plan_of(track, p, &run.context, (&run.optional, units));
         run.notes.extend(gave_way);
         run.capped.extend(gap);
+        run.capped.extend(unplanned(track, p));
     }
     // A lens the plan would run that could not look is a coverage gap, named once, under Not run;
     // one no plan picked leaves none.
@@ -260,6 +261,19 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
     if metrics {
         complexity::note_unmeasured(run, profiles, |_| false);
     }
+}
+
+/// The coverage gap of `track`'s files no lens its plan kept reads (realm @nick/craft, node #934);
+/// none for a part the reviewer's allowed list left with no lens, whose own gap names it.
+fn unplanned(track: &state::Track, p: &Profile) -> Option<String> {
+    let plan = track.plan.as_ref().filter(|pl| !pl.left_with_no_lens())?;
+    let files: Vec<String> = track
+        .files
+        .iter()
+        .filter(|f| !plan.reads(p, f))
+        .cloned()
+        .collect();
+    (!files.is_empty()).then(|| crate::gaps::unplanned(&p.id, &files))
 }
 
 /// Hands out the next lens round, of every track still live; after the last, ends the rounds.

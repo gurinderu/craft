@@ -38,6 +38,7 @@ fn a_runbook_goes_to_the_runbook_lens_and_prose_beside_it_does_not() {
         &[
             ("docs/ovn-recovery.md", STEPS),
             ("README.md", "# Project\n\nWe run kubectl in production.\n"),
+            ("tool.py", "def f():\n    return 1\n"),
         ],
     );
     let out = tempfile::tempdir().unwrap();
@@ -50,7 +51,7 @@ fn a_runbook_goes_to_the_runbook_lens_and_prose_beside_it_does_not() {
     assert_eq!(
         state["context"]["prose"],
         json!(["README.md"]),
-        "the general profile's prose, not the runbook: {state}"
+        "the general profile's prose, not its code nor the runbook: {state}"
     );
     let p = prompt_of(&s["tasks"][0]);
     assert!(

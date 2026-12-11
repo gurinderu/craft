@@ -74,6 +74,16 @@ pub fn unread(files: &[String]) -> String {
     )
 }
 
+/// `profile`'s files no lens its plan kept reads (realm @nick/craft, node #934): prose or data
+/// whose whole-diff lenses and security the plan cut, say.
+#[must_use]
+pub fn unplanned(profile: &str, files: &[String]) -> String {
+    entry(
+        &format!("{profile} part's files no lens of its plan reads"),
+        &format!("NOT reviewed by any lens: {}", named(files)),
+    )
+}
+
 /// The first [`FILES_NAMED`] of `files`, the rest counted.
 fn named(files: &[String]) -> String {
     let mut named = files

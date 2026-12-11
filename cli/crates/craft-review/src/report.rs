@@ -461,15 +461,15 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
 const NOT_COVERED: &str = "Not reviewed (no lens read them)";
 
 /// The changed files no lens read, in diff order (realm @nick/craft, node #934): those no profile
-/// took, and those of a part the reviewer's allowed list left with no lens.
+/// took, and those of a part no lens of whose plan reads them — a part the reviewer's allowed list
+/// left with no lens among them.
 fn unread(state: &RunState) -> Vec<String> {
     let read = |f: &str| {
         state.tracks.iter().any(|t| {
-            let emptied = t
-                .plan
-                .as_ref()
-                .is_some_and(crate::plan::Plan::left_with_no_lens);
-            !emptied && t.files.iter().any(|x| x == f)
+            let reads = |plan: &crate::plan::Plan| {
+                crate::profile::Profile::load(&t.profile).is_ok_and(|p| plan.reads(&p, f))
+            };
+            t.files.iter().any(|x| x == f) && t.plan.as_ref().is_none_or(reads)
         })
     };
     coverage::unread(&state.diff.files, read)

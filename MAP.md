@@ -417,7 +417,8 @@ by `coverage::assign_change`, which an audit does not take), its per-file lenses
 the whole-diff lenses and security, each told by `content/prompts/lens-prose.md` (`src/prompts/prose.rs`) to check
 the commands, flags, paths and install lines it states against the code at head; every changed file no profile took
 is listed under "Not reviewed (no lens read them)" and is a coverage gap that holds an Approve at Warning
-(`capped_of` in `src/step.rs`, `unread` in `src/gaps.rs`); a part that adds a module, crate, public type or format gets the `design`
+(`capped_of` in `src/step.rs`, `unread` in `src/gaps.rs`), and so is a file of a part no lens its plan kept reads
+(`unplanned` in `src/phases.rs`, `Plan::reads`); a part that adds a module, crate, public type or format gets the `design`
 lens, seeded with what it adds and, for Rust, the crate graph's new edges and the dev-dependency cycles they close; first round only, `src/design.rs`), the mechanical gate the binary runs itself before any lens (clippy and semgrep
 for Rust, nix flake check, statix and deadnix for Nix: a red check blocks, a diagnostic on a changed line is a seed the
 lenses and verifiers see, a tool that did not answer is named, and its track stays unknown; the changed packages of one

@@ -69,6 +69,16 @@ impl Plan {
         self.allowed.as_ref().is_some_and(|a| a.emptied)
     }
 
+    /// Whether a lens of this plan reads `file`, of its part: a judging lens `profile` lets read it
+    /// ([`Profile::reads`]); a metrics-only lens reads the graph's numbers, not the file (realm
+    /// @nick/craft, node #934).
+    #[must_use]
+    pub fn reads(&self, profile: &Profile, file: &str) -> bool {
+        self.lenses
+            .iter()
+            .any(|l| !profile.metrics_only(l) && profile.reads_file(l, file))
+    }
+
     /// The model its lenses run on, as the engine's `plan.lensModel`: its first lens's in
     /// `profile`, Opus when it plans none.
     #[must_use]

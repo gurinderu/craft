@@ -339,7 +339,7 @@ impl Profile {
 
     /// Whether its lens `lens` reads `file`: any file, but for a per-file lens of a profile taking
     /// the rest, which reads no data file and no prose.
-    fn reads_file(&self, lens: &str, file: &str) -> bool {
+    pub(crate) fn reads_file(&self, lens: &str, file: &str) -> bool {
         !self.detect.rest
             || lens == SECURITY
             || self

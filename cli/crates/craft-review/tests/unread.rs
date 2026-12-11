@@ -135,3 +135,34 @@ fn changed_markdown_reaches_the_general_intent_lens_told_to_check_its_claims() {
         "{report}"
     );
 }
+
+#[test]
+fn prose_in_a_part_whose_plan_kept_only_per_file_lenses_is_named_and_holds_an_approve_at_warning() {
+    let repo = with(&[
+        ("x.py", "def f():\n    return 1\n"),
+        ("README.md", "Run `f`.\n"),
+    ]);
+    let out = tempfile::tempdir().unwrap();
+    let listed = [
+        "rust:errors",
+        "rust:correctness",
+        "rust:intent",
+        "rust:tests",
+        "general:correctness",
+    ];
+    let (run, s) = start(repo.path(), out.path(), Some(&listed), |o| o);
+    let done = finish(&run, s);
+    let report = report(&done);
+    assert_eq!(done["verdict"], json!("Warning"), "{report}");
+    assert!(
+        done["capped"].to_string().contains(
+            "general part's files no lens of its plan reads — NOT reviewed by any lens: README.md"
+        ),
+        "{}",
+        done["capped"]
+    );
+    assert!(
+        report.contains("## Not reviewed (no lens read them)\n\n- README.md\n"),
+        "{report}"
+    );
+}
