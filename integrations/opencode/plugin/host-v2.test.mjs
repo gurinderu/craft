@@ -862,7 +862,7 @@ test("setup's own progress channel is released though another release fails, and
     )
     return { f, rpcDisposed: () => rpcDisposed }
   }
-  const work = { childCreated: () => {}, compacted: async () => {}, message: async () => {} }
+  const work = { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} }
   const own = withRpc()
   await assert.rejects((await setup(own.f.ctx, [], work))(), /stuck/)
   assert.equal(own.rpcDisposed(), 1, 'its own channel, after the tools failed to release')
