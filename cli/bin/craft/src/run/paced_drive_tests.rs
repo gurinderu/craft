@@ -2,9 +2,11 @@
 //! #889): the stand-in host refuses a RATE task while as many RATE tasks as `cap` are answering
 //! (counted under a lock), and a RATE-ALWAYS task always, each in Codex's own error line. Whether
 //! a third is in flight beside the two it took is not left to how fast the host starts processes:
-//! while the lane's width the drive last said (`width`) is over `cap` and a RATE task of the
-//! `total` is neither answered nor taken — one the drive will start —, a RATE task it took answers
-//! only once another was refused after it was taken (or, said in `waited-out`, after 3000 polls).
+//! a RATE task it took holds its answer until another is refused after it was taken, the lane's
+//! width the drive last said (`width`) is at or under `cap`, every RATE task of the `total` is
+//! answered or taken, or `RATE_HOLD` has passed by the clock — so no hold waits on a start the
+//! drive is not bound to make. A hold that ends on the clock answers all the same, and says the
+//! state it ended in (`waited-out`); the round asks only that not every hold ended so (`holds`).
 //! No test sleeps on a wait: the bench's first backoff is a millisecond (`Bench::backoff`).
 
 use super::*;
@@ -35,18 +37,27 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
     std::fs::write(bench.path("log/width"), "4").unwrap();
     let fake = bench.fake(rated(8));
     let answer = bench.drive(&fake).await;
-    assert!(answer.finished, "{}", answer.text);
-    assert!(
-        !bench.path("log/waited-out").exists(),
-        "a task the stand-in took waited out its bound for a refusal that never came"
-    );
+    // Each hold the stand-in gave up on, with the state it gave up in.
+    let waited = std::fs::read_to_string(bench.path("log/waited-out")).unwrap_or_default();
+    assert!(answer.finished, "{}\nwaited out: {waited}", answer.text);
     // Every task answered in the round it was handed out in: no refusal reached the binary.
     let submits = fake.submits.borrow();
-    assert_eq!(submits.len(), 1, "{submits:?}");
-    assert_eq!((submits[0].agents, submits[0].limit.as_deref()), (8, None));
+    assert_eq!(submits.len(), 1, "{submits:?}\nwaited out: {waited}");
+    assert_eq!(
+        (submits[0].agents, submits[0].limit.as_deref()),
+        (8, None),
+        "waited out: {waited}"
+    );
     for id in ["a", "h"] {
         assert_eq!(bench.answer(id), json!({"answer": "ok"}));
     }
+    // A hold may run out on the clock — the drive is not bound to start what would end it — but
+    // not every one: the refusal path the round is about ended at least one.
+    let holds = std::fs::read_to_string(bench.path("log/holds")).unwrap_or_default();
+    assert!(
+        holds.lines().any(|h| h == "refusal" || h == "width"),
+        "no hold ended on a refusal or the lane's width, each ran out its {RATE_HOLD:?}: {holds:?}\nwaited out: {waited}"
+    );
     // Of the first four, the provider took two and refused two: the first refusal, with all four
     // in flight, halves the lane to exactly the provider's width.
     let lines = bench.lines.borrow();
