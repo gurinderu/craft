@@ -41,7 +41,7 @@ fn each_profile_is_counted_and_planned_under_its_own_name() {
         "Plan (rust): small diff, full review, at most 1 round(s). Lenses planned: errors; ran: none.",
         "Plan (nix): small diff",
         "Plan (general): small diff",
-        "## Not reviewed (no language profile)\n\n- Makefile\n",
+        "## Not reviewed (no lens read them)\n\n- Makefile\n",
     ] {
         assert!(report.contains(want), "{want}: {report}");
     }

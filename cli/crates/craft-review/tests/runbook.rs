@@ -1,8 +1,9 @@
 //! A changed Markdown runbook whose change touches a step — a shell block's or a numbered step's
 //! command against an external system — goes to the runbook profile and its lens, under `.github/`,
 //! with an upper-case name and with a `.markdown` suffix too; prose, a change beside the steps and
-//! a file that cannot be read safely do not; the last is a coverage gap that holds the verdict at
-//! Warning, never Approve.
+//! a file that cannot be read safely do not — they go to the general profile as prose (realm
+//! @nick/craft, node #934) —; the last is a coverage gap that holds the verdict at Warning, never
+//! Approve.
 
 mod common;
 
@@ -42,7 +43,7 @@ fn a_runbook_goes_to_the_runbook_lens_and_prose_beside_it_does_not() {
     let out = tempfile::tempdir().unwrap();
     // Started from a subdirectory: the files are still read from the repository's top.
     let s = start(&repo.path().join("docs"), out.path());
-    assert_eq!(ids(&s), ["scout-runbook"], "{s}");
+    assert_eq!(ids(&s), ["scout-runbook", "scout-general"], "{s}");
     let p = prompt_of(&s["tasks"][0]);
     assert!(
         p.contains("You are scouting a Markdown runbook diff"),
@@ -66,11 +67,11 @@ fn a_runbook_goes_to_the_runbook_lens_and_prose_beside_it_does_not() {
 
     let s = submit(
         &out.path().join("run"),
-        json!({"scout-runbook": scout("small", &[])}),
+        json!({"scout-runbook": scout("small", &[]), "scout-general": scout("small", &[])}),
     );
     assert_eq!(
-        ids(&s),
-        ["lens-runbook-runbook-r1"],
+        ids(&s).first().map(String::as_str),
+        Some("lens-runbook-runbook-r1"),
         "the lens runs with no pick: {s}"
     );
     let p = prompt_of(&s["tasks"][0]);
@@ -109,7 +110,7 @@ fn a_change_that_touches_no_step_buys_no_lens() {
     let prose = repo(&[("docs/ovn.md", STEPS)], &[("docs/ovn.md", &typo)]);
     let out = tempfile::tempdir().unwrap();
     let s = start(prose.path(), out.path());
-    assert_eq!(s["verdict"], json!("Approve (nothing to review)"), "{s}");
+    assert_eq!(ids(&s), ["scout-general"], "prose, no runbook: {s}");
     let fixed = STEPS.replace("delete pod ovn-central-0", "delete pod ovn-central-1");
     let step = repo(&[("docs/ovn.md", STEPS)], &[("docs/ovn.md", &fixed)]);
     let out = tempfile::tempdir().unwrap();
@@ -125,15 +126,15 @@ fn a_markdown_file_that_cannot_be_read_safely_is_named_not_dropped() {
     git(d, &["add", "."]);
     git(d, &["commit", "-qm", "docs: link"]);
     let out = tempfile::tempdir().unwrap();
-    let s = start(d, out.path());
+    let s = common::finish(&out.path().join("run"), start(d, out.path()));
     let r = report(&s);
     assert!(
         r.contains("ops.md could not be read (reached through a link)"),
         "{r}"
     );
     assert!(r.contains("NOT reviewed by the runbook lens"), "{r}");
-    // A runbook-only change the signal could not read is no approval: no lens ran.
-    assert_eq!(s["verdict"], json!("Warning (nothing to review)"), "{s}");
+    // A change whose runbook the signal could not read is no approval.
+    assert_eq!(s["verdict"], json!("Warning"), "{s}");
     assert!(
         s["capped"].to_string().contains("ops.md could not be read"),
         "a coverage gap, not a degraded note: {s}"

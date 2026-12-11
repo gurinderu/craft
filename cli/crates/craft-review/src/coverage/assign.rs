@@ -14,12 +14,35 @@ pub fn assign(
     profiles: &[Profile],
     steps: &dyn Fn(&str) -> bool,
 ) -> Vec<(usize, Vec<String>)> {
+    parts(files, profiles, steps, false)
+}
+
+/// [`assign`] over a change under review: prose no profile names ([`super::is_prose`]) goes to the
+/// profile taking the rest, whose lenses check its claims against the code (realm @nick/craft,
+/// node #934). An audit of the code as it stands takes [`assign`].
+#[must_use]
+pub fn assign_change(
+    files: &[String],
+    profiles: &[Profile],
+    steps: &dyn Fn(&str) -> bool,
+) -> Vec<(usize, Vec<String>)> {
+    parts(files, profiles, steps, true)
+}
+
+fn parts(
+    files: &[String],
+    profiles: &[Profile],
+    steps: &dyn Fn(&str) -> bool,
+    prose: bool,
+) -> Vec<(usize, Vec<String>)> {
     let mut parts: Vec<(usize, Vec<String>)> = Vec::new();
     let named_by =
         |p: &Profile, f: &str| !p.detect.rest && p.covers(f) && (!p.detect.steps || steps(f));
+    let rest =
+        |p: &Profile, f: &str| p.detect.rest && (p.covers(f) || (prose && super::is_prose(f)));
     for f in files {
         let named = profiles.iter().position(|p| named_by(p, f));
-        let taker = named.or_else(|| profiles.iter().position(|p| p.detect.rest && p.covers(f)));
+        let taker = named.or_else(|| profiles.iter().position(|p| rest(p, f)));
         let Some(at) = taker else {
             continue;
         };
@@ -97,6 +120,40 @@ mod tests {
                     owned(&["RUNBOOK.md", ".github/RELEASE.md"])
                 ),
                 ("general".into(), owned(&["web/app.ts", "x.py"])),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_change_sends_prose_no_runbook_takes_to_the_general_profile_and_an_audit_does_not() {
+        let all = Profile::all().unwrap();
+        let files = owned(&[
+            "src/lib.rs",
+            "README.md",
+            "RUNBOOK.md",
+            "vendor/x/README.md",
+            "docs/a.rst",
+        ]);
+        let steps = |f: &str| f == "RUNBOOK.md";
+        let ids = |parts: Vec<(usize, Vec<String>)>| -> Vec<(String, Vec<String>)> {
+            parts
+                .into_iter()
+                .map(|(i, f)| (all[i].id.clone(), f))
+                .collect()
+        };
+        assert_eq!(
+            ids(super::assign_change(&files, &all, &steps)),
+            [
+                ("rust".into(), owned(&["src/lib.rs"])),
+                ("runbook".into(), owned(&["RUNBOOK.md"])),
+                ("general".into(), owned(&["README.md"])),
+            ]
+        );
+        assert_eq!(
+            ids(assign(&files, &all, &steps)),
+            [
+                ("rust".into(), owned(&["src/lib.rs"])),
+                ("runbook".into(), owned(&["RUNBOOK.md"])),
             ]
         );
     }

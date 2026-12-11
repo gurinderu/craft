@@ -2,7 +2,8 @@
 //! `integrations/shared/review-coverage-phase.mjs` decide them from the changed files alone: an empty diff and a
 //! diff whose reviewable files no profile takes (project configuration alone, once the general
 //! profile takes every other file carrying code) are INCOMPLETE, never an Approve; a diff of
-//! nothing but prose, assets, lockfiles and generated output is an honest green.
+//! nothing but assets, lockfiles, generated output and prose no lens takes has nothing to review,
+//! and its files, which no lens read, hold it at Warning (realm @nick/craft, node #934).
 
 use craft_store::js::JsStr;
 use serde::{Deserialize, Serialize};
@@ -13,10 +14,12 @@ mod assign;
 mod data;
 mod gap;
 mod merged;
+mod prose;
 
-pub use assign::{assign, supported};
+pub use assign::{assign, assign_change, supported};
 pub use data::is_data;
-pub use gap::{gap, is_ancillary, is_project_config, note, uncovered};
+pub use gap::{gap, is_ancillary, is_project_config, note, uncovered, unread};
+pub use prose::{is_prose, whole_only};
 
 /// A run that ended before any lens ran: its verdict, the line under it, and the files it lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,13 +68,20 @@ pub fn is_inert(f: &str) -> bool {
     let lower = f.to_lowercase();
     let base = lower.rsplit('/').next().unwrap_or("");
     let ext = base.rsplit_once('.').map_or("", |(_, e)| e);
+    INERT_EXT.contains(&ext) || INERT_NAMES.contains(&base) || is_generated(f)
+}
+
+/// Whether a changed file is generated or vendored output by its path: under a generated or
+/// vendored directory, or named as a generator names its output.
+#[must_use]
+pub(crate) fn is_generated(f: &str) -> bool {
+    let lower = f.to_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or("");
     let dirs: Vec<&str> = lower.split('/').collect();
     let in_generated = dirs
         .split_last()
         .is_some_and(|(_, d)| d.iter().any(|s| GENERATED_DIRS.contains(s)));
-    let generated_file =
-        GENERATED_SUFFIXES.iter().any(|s| base.ends_with(s)) || generated_infix(base);
-    INERT_EXT.contains(&ext) || INERT_NAMES.contains(&base) || in_generated || generated_file
+    in_generated || GENERATED_SUFFIXES.iter().any(|s| base.ends_with(s)) || generated_infix(base)
 }
 
 /// `*.generated.<ext>`: a generator's own stamp.
@@ -91,7 +101,8 @@ fn same_commit(a: &str, b: &str) -> bool {
 }
 
 /// The verdict of a run whose changed files all carry nothing to review: no lens ran because none
-/// had anything to look at. The pre-PR check reads it as a full review (`bin/craft`'s `hook`).
+/// had anything to look at. The pre-PR check reads it as a full review (`bin/craft`'s `hook`). Its
+/// files, which no lens read, are a coverage gap that holds it at Warning ([`held`]).
 pub const NOTHING_TO_REVIEW: &str = "Approve (nothing to review)";
 
 /// [`NOTHING_TO_REVIEW`] held at Warning by a coverage gap ([`held`]): still a run with nothing a
@@ -102,8 +113,9 @@ const NO_CHANGED_FILES: &str = "NOTHING WAS REVIEWED — the diff came back EMPT
 const ON_TRUNK: &str = "NOTHING WAS REVIEWED — HEAD IS the resolved base: this checkout has no commit of its own beyond the trunk (the review ran on the trunk itself, or on a branch not yet ahead of it), so the diff against the trunk is empty by construction. Re-run it from the branch's own checkout or worktree, or pass `base` naming what to compare against. No lens ran, so this is not an approval.";
 
 /// `exit` held at Warning when it would approve a change with nothing to review while `gaps` —
-/// changed files the review could not read, such as a runbook the runbook signal could not — is
-/// not empty: no lens ran, and what went unread is no approval. Any other exit stands.
+/// changed files the review did not read: those no profile took, or a runbook the runbook signal
+/// could not read — is not empty: no lens ran, and what went unread is no approval. Any other exit
+/// stands.
 #[must_use]
 pub fn held(exit: Option<Exit>, gaps: &[String]) -> Option<Exit> {
     match exit {
@@ -115,8 +127,7 @@ pub fn held(exit: Option<Exit>, gaps: &[String]) -> Option<Exit> {
             ),
             not_run: None,
             listed: Some(
-                "Not reviewed (no code in them; the files named under Not run could not be read)"
-                    .into(),
+                "Not reviewed (no lens read them; Not run names each coverage gap)".into(),
             ),
         }),
         e => e,
@@ -195,7 +206,7 @@ mod tests {
         );
         let listed = got.listed.unwrap_or_default();
         assert!(!listed.contains("nothing reviewable"), "{listed}");
-        assert!(listed.contains("could not be read"), "{listed}");
+        assert!(listed.contains("no lens read them"), "{listed}");
         assert_eq!(
             held(Some(exit(NOTHING_TO_REVIEW)), &[]).unwrap().verdict,
             NOTHING_TO_REVIEW

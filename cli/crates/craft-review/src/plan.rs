@@ -45,10 +45,11 @@ pub struct Plan {
     /// plan that held none back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub signal_skipped: Vec<String>,
-    /// The per-file lenses held back from a part of nothing but data.
+    /// The per-file lenses held back from a part of nothing but data and prose.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_skipped: Vec<String>,
-    /// The data files of a part with source beside them, which its per-file lenses do not read.
+    /// The data and prose files of a part with source beside them, which its per-file lenses do not
+    /// read ([`crate::coverage::whole_only`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_files: Vec<String>,
     /// The lenses the reviewer's profile turned off ([`crate::composition`]).

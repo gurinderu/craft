@@ -302,24 +302,31 @@ fn plan_lines(state: &RunState, t: &Track, out: &mut String) {
             plan.surface_dropped.join(", ")
         ));
     }
-    held_back(plan, &whose, out);
+    let prose = t.files.iter().any(|f| coverage::is_prose(f));
+    held_back(plan, (&whose, prose), out);
 }
 
-/// What the plan held back and why (realm @nick/craft, node #625): the signal-gated lenses whose
-/// signal the diff did not show, the per-file lenses of a part of nothing but data, and the data
-/// files a part with source kept from its per-file lenses.
-fn held_back(plan: &crate::plan::Plan, whose: &str, out: &mut String) {
+/// What the plan held back and why (realm @nick/craft, nodes #625, #934): the signal-gated lenses
+/// whose signal the diff did not show, the per-file lenses of a part of nothing but data (and
+/// prose, when the part holds some), and the data files (and prose) a part with source kept from
+/// its per-file lenses.
+fn held_back(plan: &crate::plan::Plan, (whose, prose): (&str, bool), out: &mut String) {
+    let (only, kept) = if prose {
+        (
+            "Held back, the part is prose and data only (read by the whole-diff lenses and security)",
+            "Kept from the per-file lenses (prose and data, read by the whole-diff lenses and security)",
+        )
+    } else {
+        (
+            "Held back, the part is data only (read by the whole-diff lenses and security)",
+            "Kept from the per-file lenses (data, read by the whole-diff lenses and security)",
+        )
+    };
     let lines = [
         (&plan.signal_skipped, "Held back, no diff signal for them"),
         (&plan.profile_off, "Turned off by the reviewer's profile"),
-        (
-            &plan.data_skipped,
-            "Held back, the part is data only (read by the whole-diff lenses and security)",
-        ),
-        (
-            &plan.data_files,
-            "Kept from the per-file lenses (data, read by the whole-diff lenses and security)",
-        ),
+        (&plan.data_skipped, only),
+        (&plan.data_files, kept),
     ];
     for (names, why) in lines.into_iter().filter(|(n, _)| !n.is_empty()) {
         out.push_str(&format!("{why}{whose}: {}.\n", names.join(", ")));
@@ -411,7 +418,7 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
     out.push_str(&rereview::section(state));
     match state.exit.as_ref() {
         Some(exit) => listed(exit.listed.as_deref(), &state.diff.files, &mut out),
-        None => listed(Some(NOT_COVERED), &state.uncovered, &mut out),
+        None => listed(Some(NOT_COVERED), &unread(state), &mut out),
     }
     degraded(state, &mut out);
     out.push_str(&crate::gate::section(&state.gate));
@@ -450,8 +457,23 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
     out
 }
 
-/// The heading of the changed files a run that reviewed code left out, as review.js names it.
-const NOT_COVERED: &str = "Not reviewed (no language profile)";
+/// The heading of the changed files a run that reviewed code left out.
+const NOT_COVERED: &str = "Not reviewed (no lens read them)";
+
+/// The changed files no lens read, in diff order (realm @nick/craft, node #934): those no profile
+/// took, and those of a part the reviewer's allowed list left with no lens.
+fn unread(state: &RunState) -> Vec<String> {
+    let read = |f: &str| {
+        state.tracks.iter().any(|t| {
+            let emptied = t
+                .plan
+                .as_ref()
+                .is_some_and(crate::plan::Plan::left_with_no_lens);
+            !emptied && t.files.iter().any(|x| x == f)
+        })
+    };
+    coverage::unread(&state.diff.files, read)
+}
 
 /// The changed files under `heading`, when there is one and a file to list.
 fn listed(heading: Option<&str>, files: &[String], out: &mut String) {

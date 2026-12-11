@@ -228,13 +228,13 @@ fn dispatches<'a>(
 pub(crate) const DATA_SLICE: &str = "/data files";
 
 /// The slices a lens reading `own` runs over: `slices`, and, as no slice of a profile taking the
-/// rest carries its data, one more over the data `own` holds — the security lens's, read once, not
-/// beside every slice (realm @nick/craft, node #625).
+/// rest carries its data or prose, one more over what of them `own` holds — the security lens's, read
+/// once, not beside every slice (realm @nick/craft, nodes #625, #934).
 fn with_data(profile: &Profile, own: &[String], slices: &[Slice]) -> Vec<(usize, Slice)> {
     let mut out: Vec<(usize, Slice)> = slices.iter().cloned().enumerate().collect();
     let data: Vec<String> = own
         .iter()
-        .filter(|f| profile.detect.rest && crate::coverage::is_data(f))
+        .filter(|f| profile.detect.rest && crate::coverage::whole_only(f))
         .cloned()
         .collect();
     if !data.is_empty() {

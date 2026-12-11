@@ -412,7 +412,12 @@ any other language, `content/profiles/`; a Rust or general file whose changed li
 `sql-queries` lens, `src/embedded_sql.rs`; a Markdown file whose change touches a step — a shell block's or a
 numbered step's command against an external system, added, changed or removed — goes to the runbook profile, read from the working tree,
 `src/runbook.rs` and `src/runbook/` (both sides of the diff, the Markdown read by `pulldown-cmark`, pinned in
-`cli/Cargo.lock`); a part that adds a module, crate, public type or format gets the `design`
+`cli/Cargo.lock`); any other changed Markdown goes to the general profile as prose (`src/coverage/prose.rs`, routed
+by `coverage::assign_change`, which an audit does not take), its per-file lenses leaving it, as they leave data, to
+the whole-diff lenses and security, each told by `content/prompts/lens-prose.md` (`src/prompts/prose.rs`) to check
+the commands, flags, paths and install lines it states against the code at head; every changed file no profile took
+is listed under "Not reviewed (no lens read them)" and is a coverage gap that holds an Approve at Warning
+(`capped_of` in `src/step.rs`, `unread` in `src/gaps.rs`); a part that adds a module, crate, public type or format gets the `design`
 lens, seeded with what it adds and, for Rust, the crate graph's new edges and the dev-dependency cycles they close; first round only, `src/design.rs`), the mechanical gate the binary runs itself before any lens (clippy and semgrep
 for Rust, nix flake check, statix and deadnix for Nix: a red check blocks, a diagnostic on a changed line is a seed the
 lenses and verifiers see, a tool that did not answer is named, and its track stays unknown; the changed packages of one

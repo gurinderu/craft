@@ -117,12 +117,12 @@ fn a_stopped_record_that_landed_though_kept_as_failed_is_not_filed_twice() {
     }
 }
 
-/// A run finished at its start (a change of documentation alone) whose record never reached the
+/// A run finished at its start (a change of inert files alone) whose record never reached the
 /// store: run, home, PATH.
 fn finished_lost(tmp: &Path) -> (PathBuf, PathBuf, String) {
     let home = tmp.join("home");
     store_blocked(&home, true);
-    let (run, _, path, out) = started_with(tmp, ("notes.md", "n\n"));
+    let (run, _, path, out) = started_with(tmp, ("notes.txt", "n\n"));
     store_blocked(&home, false);
     let step: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(step.get("done"), Some(&json!(true)), "{step}");
@@ -155,12 +155,12 @@ fn a_finished_runs_record_that_never_landed_is_filed_once_whatever_the_submit() 
     }
 }
 
-/// A run whose record landed, `finished` at its start (a change of documentation alone) or
+/// A run whose record landed, `finished` at its start (a change of inert files alone) or
 /// stopped on the usage limit, though its telemetry keeps the record as failed (its worker timed
 /// out): a submit that wrongly files it again rewrites that telemetry. Run, home, PATH.
 fn landed_kept_failed(tmp: &Path, finished: bool) -> (PathBuf, PathBuf, String) {
     let (run, home, path, out) = if finished {
-        started_with(tmp, ("notes.md", "n\n"))
+        started_with(tmp, ("notes.txt", "n\n"))
     } else {
         started(tmp)
     };
