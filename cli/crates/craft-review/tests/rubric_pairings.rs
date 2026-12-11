@@ -17,7 +17,9 @@ mod common;
 use common::catalogue::{flat, footnote, rows, send_and_sync, skill_file};
 
 /// The words that turn a claim around.
-const NEGATORS: [&str; 7] = ["not", "no", "never", "nor", "none", "neither", "except"];
+const NEGATORS: [&str; 10] = [
+    "not", "no", "never", "nor", "none", "neither", "except", "cannot", "unless", "nothing",
+];
 
 /// Where `phrase` stands in `text` as whole words: no letter or digit just before or after it.
 fn word_at(text: &str, phrase: &str) -> Option<usize> {
@@ -164,19 +166,34 @@ fn the_old_wording_of_con_005_is_gone_everywhere_it_is_stated() {
         ] {
             assert!(!text.contains(old), "{name} still says {old}: {text}");
         }
-        // The thread-bound fields make a Send impl unsound, the unsynchronised cells a Sync one.
+        // The thread-bound fields make a Send impl unsound, the unsynchronised cells a Sync one:
+        // each list follows its impl straight on, as the catalogue's verdict (`unsound when`) or as
+        // a case of the checklist's and the brief's list of unproven impls, nothing between.
         let (send, sync) = send_and_sync(&text);
         let tied =
             "tied to the thread that made it (`Rc`, a `MutexGuard`, a thread-affine FFI handle)";
         let field = through(name, &send, tied);
-        affirms(name, field, &[tied]);
-        assert!(!says(field, "sound"), "{name}: {field}");
+        let verdict = &field[..field.len() - tied.len()];
+        assert!(
+            [
+                " moves the value to another thread: unsound when a field is ",
+                " with a field ",
+            ]
+            .contains(&verdict),
+            "{name}: {verdict}"
+        );
         let cells =
             "with no synchronization (`Cell`, `RefCell`, a raw pointer written through `&self`)";
         let before = through(name, &sync, cells);
         let mutation = &before[..before.len() - cells.len()];
-        affirms(name, mutation, &["through `&self`"]);
-        assert!(!says(mutation, "sound"), "{name}: {mutation}");
+        assert!(
+            [
+                " shares `&T` across threads: unsound when the type mutates through `&self` ",
+                " over mutation through `&self` ",
+            ]
+            .contains(&mutation),
+            "{name}: {mutation}"
+        );
     }
 }
 

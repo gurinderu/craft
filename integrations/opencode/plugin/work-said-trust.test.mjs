@@ -258,29 +258,58 @@ test('a record is read through the descriptor it was judged by, not its path aga
   assert.equal(fs.readFileSync(file, 'utf8'), 'craft: planted\n', 'the path names the planted file by then')
 })
 
-test('the heal judges the directory it opened, not what the path names by then', () => {
+/**
+ * The said directory under a private ~/.craft, made 0775; a store over it whose chmod records each mode it was asked
+ * for and the directory (by inode) the descriptor names, and whose open of that directory first runs `swap` — `'before'`
+ * the real open or `'after'` it. What the swap moved aside, what the path names then, the calls, and any swap error.
+ * @param {'before' | 'after'} when
+ */
+function healedAcrossASwap(when) {
   const root = tmp()
   const dir = path.join(root, '.craft', 'said')
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   fs.chmodSync(dir, 0o775)
-  const { calls, chmod } = counting()
+  /** @type {{ mode: number, ino: number }[]} */
+  const calls = []
+  const chmod = (/** @type {number} */ fd, /** @type {number} */ mode) => void calls.push({ mode, ino: fs.fstatSync(fd).ino })
+  /** @type {unknown} */
+  let failed
   let swapped = false
+  const swap = () => {
+    swapped = true
+    try {
+      fs.renameSync(dir, `${dir}.aside`)
+      fs.mkdirSync(dir, { mode: 0o700 })
+    } catch (e) {
+      failed = e
+    }
+  }
   spying(
     'openSync',
     real =>
       (/** @type {any[]} */ ...args) => {
+        const ours = !swapped && args[0] === dir
+        if (ours && when === 'before') swap()
         const fd = real(...args)
-        if (!swapped && args[0] === dir) {
-          swapped = true
-          fs.renameSync(dir, `${dir}.opened`)
-          fs.mkdirSync(dir, { mode: 0o700 })
-        }
+        if (ours && when === 'after') swap()
         return fd
       },
     () => {
       saidStore(dir, undefined, undefined, () => undefined, chmod).read('ses_1')
     },
   )
+  assert.equal(failed, undefined, 'the swap itself went through')
   assert.equal(swapped, true, 'the heal opened the directory')
-  assert.deepEqual(calls, [0o755], 'the opened directory, others able to write it, is the one healed')
+  return { aside: fs.statSync(`${dir}.aside`).ino, now: fs.statSync(dir).ino, calls }
+}
+
+test('the heal judges and changes the directory it opened, not what the path names after the open', () => {
+  const { aside, now, calls } = healedAcrossASwap('after')
+  assert.notEqual(aside, now)
+  assert.deepEqual(calls, [{ mode: 0o755, ino: aside }], 'the opened directory, others able to write it, is the one healed')
+})
+
+test('the heal judges the directory it opened, not what the path named before the open', () => {
+  const { calls } = healedAcrossASwap('before')
+  assert.deepEqual(calls, [], 'the directory opened is already private: nothing to heal, whatever the path held before')
 })
