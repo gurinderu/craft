@@ -6,6 +6,7 @@
 use super::tests::{host, opencode_said, quit};
 use super::*;
 use crate::run::HostKind::{self, Codex, OpenCode, Pi};
+use craft_agent::opencode::stream::Marks;
 
 /// What a row must come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,8 @@ fn kind_of(j: &Judged) -> Option<Want> {
 enum Form {
     /// An opencode 2.4.3 error event with its message, and its status when given.
     Event(Option<u16>),
+    /// An opencode event as printed, whole.
+    Raw,
     /// One of the events opencode printed for the probe's refusals (`fixtures/refused-2.4.3.jsonl`).
     Printed(usize),
     /// A delegated child's failure as the opencode plugin words it, after `the child session failed `.
@@ -41,7 +44,7 @@ enum Form {
     Stderr,
 }
 
-use Form::{Child, Event, PiSaid, Printed, Stderr};
+use Form::{Child, Event, PiSaid, Printed, Raw, Stderr};
 use Want::{Limit, Noted, Rate, Refused};
 
 /// A refusal whose words run past the 300 characters a reported line is cut to.
@@ -316,6 +319,41 @@ const ROWS: &[(&str, HostKind, Form, &str, Want)] = &[
         r#"{"error":"model x is not served by Cloudflare Workers AI"}"#,
         Refused,
     ),
+    (
+        "oc words end in a status",
+        OpenCode,
+        Event(None),
+        "Upstream error (status 404)",
+        Noted,
+    ),
+    (
+        "oc words end in a type",
+        OpenCode,
+        Event(None),
+        "Upstream error (provider.no-route)",
+        Noted,
+    ),
+    (
+        "oc type alone",
+        OpenCode,
+        Raw,
+        r#"{"type":"error","error":{"type":"provider.no-route"}}"#,
+        Refused,
+    ),
+    (
+        "child bare quotes 404",
+        OpenCode,
+        Child,
+        "(unknown): upstream returned status 404",
+        Noted,
+    ),
+    (
+        "child bare ends in a status",
+        OpenCode,
+        Child,
+        "(unknown): Upstream error (status 404)",
+        Noted,
+    ),
     // The account: the stop a limit makes.
     (
         "codex balance",
@@ -333,8 +371,8 @@ const ROWS: &[(&str, HostKind, Form, &str, Want)] = &[
     ),
 ];
 
-/// The failure `form` says with `words`.
-fn failure(form: Form, words: &str) -> Result<AgentReply, AgentError> {
+/// The failure `form` says with `words`, and what the host marked apart from them.
+fn failure(form: Form, words: &str) -> (Result<AgentReply, AgentError>, Vec<Marks>) {
     match form {
         Event(status) => {
             let mut error = serde_json::json!({"type": "unknown", "message": words});
@@ -343,12 +381,16 @@ fn failure(form: Form, words: &str) -> Result<AgentReply, AgentError> {
             }
             opencode_said(&serde_json::json!({"type": "error", "error": error}).to_string())
         }
+        Raw => opencode_said(words),
         Printed(i) => opencode_said(super::tests::REFUSED.lines().nth(i).unwrap_or_default()),
-        Child => Err(AgentError::Failed {
-            subtype: format!("the child session failed {words}"),
-        }),
-        PiSaid => quit("", &[words.to_owned()]),
-        Stderr => quit(words, &[]),
+        Child => (
+            Err(AgentError::Failed {
+                subtype: format!("the child session failed {words}"),
+            }),
+            Vec::new(),
+        ),
+        PiSaid => (quit("", &[words.to_owned()]), Vec::new()),
+        Stderr => (quit(words, &[]), Vec::new()),
     }
 }
 
@@ -357,7 +399,8 @@ fn a_probe_stops_the_run_only_on_a_clear_refusal() {
     let wrong: Vec<String> = ROWS
         .iter()
         .filter_map(|&(name, kind, form, words, want)| {
-            let got = judged(&host(kind), &failure(form, words));
+            let (outcome, marks) = failure(form, words);
+            let got = judged(&host(kind), &outcome, &marks);
             (kind_of(&got) != Some(want)).then(|| format!("{name}: want {want:?}, got {got:?}"))
         })
         .collect();

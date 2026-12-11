@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use craft_agent::codex::Codex;
 use craft_agent::opencode::OpenCode;
+use craft_agent::opencode::stream::Marks;
 use craft_agent::pi::Pi;
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
 use tokio::task::JoinSet;
@@ -23,8 +24,8 @@ use super::super::round::RoundCtx;
 /// A model as a task is sent it, `None` the host's own, and the thinking level it is sent at.
 pub(super) type Sent = (Option<String>, Option<String>);
 
-/// What one probe came to.
-type Outcome = Result<AgentReply, AgentError>;
+/// What one probe came to, and what an opencode probe's error events marked apart from their words.
+pub(super) type Outcome = (Result<AgentReply, AgentError>, Vec<Marks>);
 
 /// How long one model's probe may take before it is said unchecked.
 const DEADLINE: Duration = Duration::from_secs(120);
@@ -95,9 +96,12 @@ pub(super) async fn asked(
                 Ok((id, outcome)) => (id, outcome),
                 Err(e) => (
                     e.id(),
-                    Err(AgentError::Failed {
-                        subtype: format!("the probe's task failed: {e}"),
-                    }),
+                    (
+                        Err(AgentError::Failed {
+                            subtype: format!("the probe's task failed: {e}"),
+                        }),
+                        Vec::new(),
+                    ),
                 ),
             };
             if let Some(slot) = at.get(&id).and_then(|&i| got.get_mut(i)) {
@@ -107,9 +111,12 @@ pub(super) async fn asked(
         got.into_iter()
             .map(|o| {
                 o.unwrap_or_else(|| {
-                    Err(AgentError::Failed {
-                        subtype: "the probe gave nothing back".into(),
-                    })
+                    (
+                        Err(AgentError::Failed {
+                            subtype: "the probe gave nothing back".into(),
+                        }),
+                        Vec::new(),
+                    )
                 })
             })
             .collect()
@@ -136,7 +143,7 @@ async fn ran(through: &Through, request: &AgentRequest) -> Outcome {
                     timeout,
                     env,
                 };
-                codex.run(request).await
+                (codex.run(request).await, Vec::new())
             }
             HostKind::Pi => {
                 let pi = Pi {
@@ -144,10 +151,10 @@ async fn ran(through: &Through, request: &AgentRequest) -> Outcome {
                     timeout,
                     env,
                 };
-                pi.run(request).await
+                (pi.run(request).await, Vec::new())
             }
             HostKind::OpenCode if let Some(delegate) = &through.delegate => {
-                delegate.run(request).await
+                (delegate.run(request).await, Vec::new())
             }
             HostKind::OpenCode => {
                 let opencode = OpenCode {
@@ -156,11 +163,11 @@ async fn ran(through: &Through, request: &AgentRequest) -> Outcome {
                     env,
                     ..OpenCode::default()
                 };
-                opencode.run(request).await
+                opencode.run_read(request).await
             }
         }
     };
     tokio::time::timeout(timeout, ran)
         .await
-        .unwrap_or(Err(AgentError::TimedOut(timeout)))
+        .unwrap_or_else(|_elapsed| (Err(AgentError::TimedOut(timeout)), Vec::new()))
 }

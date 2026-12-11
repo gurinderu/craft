@@ -146,14 +146,7 @@ const RETRIED: &str = "(tried once more alone: ";
 /// way (`outcome …`), one stopped at its deadline, a type-less error with no message — and the
 /// binary's own are craft's, so `None`.
 pub(crate) fn runtime_words(subtype: &str) -> Option<String> {
-    let at = subtype.rfind(CHILD_FAILED)?;
-    let rest = subtype.get(at + CHILD_FAILED.len()..)?;
-    let rest = match subtype.get(..at) {
-        Some(before) if before.ends_with(RETRIED) => rest.strip_suffix(')').unwrap_or(rest),
-        _ => rest,
-    };
-    let (kind, message) = rest.split_once(')')?;
-    let message = message.strip_prefix(": ").unwrap_or(message).trim();
+    let (kind, message) = child_failure(subtype)?;
     let words = match kind {
         k if k.starts_with("outcome ") => return None,
         "unknown" => message.to_owned(),
@@ -161,6 +154,21 @@ pub(crate) fn runtime_words(subtype: &str) -> Option<String> {
         k => format!("{k}: {message}"),
     };
     one_line(&words)
+}
+
+/// A delegated task's last failure as the opencode plugin words it ([`CHILD_FAILED`]): its kind —
+/// the runtime's type, then `status <n>` and the body's codes, as the plugin put them, never the
+/// message's — and its message; a child tried once more alone by its last failure. `None` for any
+/// other words.
+pub(crate) fn child_failure(subtype: &str) -> Option<(&str, &str)> {
+    let at = subtype.rfind(CHILD_FAILED)?;
+    let rest = subtype.get(at + CHILD_FAILED.len()..)?;
+    let rest = match subtype.get(..at) {
+        Some(before) if before.ends_with(RETRIED) => rest.strip_suffix(')').unwrap_or(rest),
+        _ => rest,
+    };
+    let (kind, message) = rest.split_once(')')?;
+    Some((kind, message.strip_prefix(": ").unwrap_or(message).trim()))
 }
 
 /// The last line the agent's process wrote in a failure `e` that is neither a quit nor a clean exit

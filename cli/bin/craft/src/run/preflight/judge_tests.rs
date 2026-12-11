@@ -33,17 +33,16 @@ pub(super) fn quit(stderr: &str, errors: &[String]) -> Result<AgentReply, AgentE
     })
 }
 
-/// opencode's failed run on the one event `printed`, as its backend reads it.
-pub(super) fn opencode_said(printed: &str) -> Result<AgentReply, AgentError> {
-    quit("", &stream::read(printed).errors)
+/// opencode's failed run on the one event `printed`, as its backend reads it, with its marks.
+pub(super) fn opencode_said(printed: &str) -> (Result<AgentReply, AgentError>, Vec<stream::Marks>) {
+    let read = stream::read(printed);
+    (quit("", &read.errors), read.marks)
 }
 
-/// opencode's failed run on each event of `printed`, as its backend reads it.
-fn opencode(printed: &str) -> Vec<Result<AgentReply, AgentError>> {
-    printed
-        .lines()
-        .map(|l| quit("", &stream::read(l).errors))
-        .collect()
+/// What the probe of one opencode event `printed` came to on `h`.
+fn opencode_judged(h: &Host, printed: &str) -> Judged {
+    let (outcome, marks) = opencode_said(printed);
+    judged(h, &outcome, &marks)
 }
 
 fn refused(j: &Judged) -> &str {
@@ -64,7 +63,7 @@ fn a_reply_with_or_without_an_answer_is_a_model_that_answers() {
         identity: None,
     };
     for kind in [Codex, Pi, OpenCode] {
-        assert_eq!(judged(&host(kind), &Ok(reply.clone())), Judged::Fine);
+        assert_eq!(judged(&host(kind), &Ok(reply.clone()), &[]), Judged::Fine);
         assert_eq!(
             judged(
                 &host(kind),
@@ -72,7 +71,8 @@ fn a_reply_with_or_without_an_answer_is_a_model_that_answers() {
                     stderr: String::new(),
                     stdout: "OK".into(),
                     spent: Spent::default()
-                })
+                }),
+                &[]
             ),
             Judged::Fine
         );
@@ -81,17 +81,17 @@ fn a_reply_with_or_without_an_answer_is_a_model_that_answers() {
 
 #[test]
 fn a_price_cap_and_an_unknown_model_are_refused_in_the_provider_s_words() {
-    let [cap, route] = &opencode(REFUSED)[..] else {
+    let [cap, route] = REFUSED.lines().collect::<Vec<_>>()[..] else {
         panic!("two events")
     };
     let h = host(OpenCode);
-    let cap = judged(&h, cap);
+    let cap = opencode_judged(&h, cap);
     assert!(
         refused(&cap).contains("No route fits your profile's price cap"),
         "{cap:?}"
     );
     assert_eq!(
-        refused(&judged(&h, route)),
+        refused(&opencode_judged(&h, route)),
         "Model unavailable: fluence/default (provider.no-route)"
     );
 }
@@ -103,17 +103,22 @@ fn codex_and_pi_s_own_error_line_names_an_unknown_model() {
         &[],
     );
     assert_eq!(
-        refused(&judged(&host(Codex), &codex)),
+        refused(&judged(&host(Codex), &codex, &[])),
         "ERROR: The 'nosuch' model is not supported when using Codex with a ChatGPT account."
     );
     let pi = quit(
         "Error: Model \"nosuch/x\" not found. Use --list-models to see available models.",
         &[],
     );
-    assert!(refused(&judged(&host(Pi), &pi)).starts_with("Error: Model \"nosuch/x\" not found."));
+    assert!(
+        refused(&judged(&host(Pi), &pi, &[])).starts_with("Error: Model \"nosuch/x\" not found.")
+    );
     // Another line on stderr names nothing: the model is left unchecked, never refused.
     let other = quit("boom", &[]);
-    assert!(matches!(judged(&host(Codex), &other), Judged::Noted(_)));
+    assert!(matches!(
+        judged(&host(Codex), &other, &[]),
+        Judged::Noted(_)
+    ));
 }
 
 #[test]
@@ -124,16 +129,22 @@ fn an_own_error_line_that_names_no_model_or_a_lost_way_leaves_it_unchecked() {
         "ERROR: the sandbox could not start",
     ] {
         assert!(
-            matches!(judged(&host(Codex), &quit(stderr, &[])), Judged::Noted(_)),
+            matches!(
+                judged(&host(Codex), &quit(stderr, &[]), &[]),
+                Judged::Noted(_)
+            ),
             "{stderr}"
         );
     }
     let child = Err(AgentError::Failed {
         subtype: "the child session failed (unknown): fetch failed: socket hang up".into(),
     });
-    assert!(matches!(judged(&host(OpenCode), &child), Judged::Noted(_)));
+    assert!(matches!(
+        judged(&host(OpenCode), &child, &[]),
+        Judged::Noted(_)
+    ));
     let pi = quit("", &["Connection error: network is unreachable".to_owned()]);
-    assert!(matches!(judged(&host(Pi), &pi), Judged::Noted(_)));
+    assert!(matches!(judged(&host(Pi), &pi, &[]), Judged::Noted(_)));
 }
 
 #[test]
@@ -142,7 +153,7 @@ fn a_balance_a_usage_limit_and_a_cap_of_opencode_s_service_stop_as_a_limit_does(
         "ERROR: unexpected status 402 Payment Required: Insufficient Balance, url: http://x/v1/responses",
         &[],
     );
-    let Judged::Limit(text) = judged(&host(Codex), &balance) else {
+    let Judged::Limit(text) = judged(&host(Codex), &balance, &[]) else {
         panic!("not a limit")
     };
     assert!(text.starts_with(crate::run::provider::BALANCE), "{text}");
@@ -150,10 +161,15 @@ fn a_balance_a_usage_limit_and_a_cap_of_opencode_s_service_stop_as_a_limit_does(
         "ERROR: You've hit your usage limit. Try again in 3 hours.",
         &[],
     );
-    assert!(matches!(judged(&host(Codex), &limit), Judged::Limit(_)));
+    assert!(matches!(
+        judged(&host(Codex), &limit, &[]),
+        Judged::Limit(_)
+    ));
     let cap = r#"{"type":"error","error":{"type":"provider.budget-limit","message":"Workspace usage limit reached.","status":429}}"#;
-    let cap = &opencode(cap)[0];
-    assert!(matches!(judged(&host(OpenCode), cap), Judged::Limit(_)));
+    assert!(matches!(
+        opencode_judged(&host(OpenCode), cap),
+        Judged::Limit(_)
+    ));
 }
 
 #[test]
@@ -162,10 +178,10 @@ fn a_missing_login_is_refused_and_a_delegating_process_gone_is_said_gone() {
         "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: x",
         &[],
     );
-    assert!(refused(&judged(&host(Codex), &login)).starts_with("Codex is not logged in"));
+    assert!(refused(&judged(&host(Codex), &login, &[])).starts_with("Codex is not logged in"));
     let gone = Err(AgentError::HostGone("its input to craft ended".into()));
     assert_eq!(
-        judged(&host(OpenCode), &gone),
+        judged(&host(OpenCode), &gone, &[]),
         Judged::Gone(
             "the process that runs the tasks stopped answering: its input to craft ended".into()
         ),
@@ -178,12 +194,12 @@ fn a_delegated_child_s_refusal_is_read_from_its_runtime_words() {
     let failed = Err(AgentError::Failed {
         subtype: "the child session failed (provider.invalid-request; status 400): No route fits your profile's price cap".into(),
     });
-    assert!(refused(&judged(&host(OpenCode), &failed)).contains("price cap"));
+    assert!(refused(&judged(&host(OpenCode), &failed, &[])).contains("price cap"));
     let internal = Err(AgentError::Failed {
         subtype: "the child session failed (provider.internal): upstream exploded".into(),
     });
     assert!(matches!(
-        judged(&host(OpenCode), &internal),
+        judged(&host(OpenCode), &internal, &[]),
         Judged::Noted(_)
     ));
 }
@@ -194,13 +210,13 @@ fn a_rate_refusal_is_the_pace_s_and_never_fails_the_preflight() {
         "ERROR: exceeded retry limit, last status: 429 Too Many Requests",
         &[],
     );
-    let Judged::Said(why) = judged(&host(Codex), &rate) else {
+    let Judged::Said(why) = judged(&host(Codex), &rate, &[]) else {
         panic!("not said")
     };
     assert!(why.contains("request rate"), "{why}");
     let event = r#"{"type":"error","error":{"message":"slow down","status":429}}"#;
     assert!(matches!(
-        judged(&host(OpenCode), &opencode(event)[0]),
+        opencode_judged(&host(OpenCode), event),
         Judged::Said(_)
     ));
 }
@@ -209,18 +225,21 @@ fn a_rate_refusal_is_the_pace_s_and_never_fails_the_preflight() {
 fn an_error_that_may_pass_or_no_reply_leaves_the_model_unchecked() {
     let server = r#"{"type":"error","error":{"type":"provider.internal","message":"upstream exploded","status":500}}"#;
     assert!(matches!(
-        judged(&host(OpenCode), &opencode(server)[0]),
+        opencode_judged(&host(OpenCode), server),
         Judged::Noted(_)
     ));
     let demand = quit(
         "ERROR: We\u{2019}re currently experiencing high demand, which may cause temporary errors.",
         &[],
     );
-    assert!(matches!(judged(&host(Codex), &demand), Judged::Noted(_)));
+    assert!(matches!(
+        judged(&host(Codex), &demand, &[]),
+        Judged::Noted(_)
+    ));
     let pi = quit("", &[r#"500: {"message":"upstream exploded"}"#.to_owned()]);
-    assert!(matches!(judged(&host(Pi), &pi), Judged::Noted(_)));
+    assert!(matches!(judged(&host(Pi), &pi, &[]), Judged::Noted(_)));
     let late = Err(AgentError::TimedOut(Duration::from_secs(120)));
-    let Judged::Noted(why) = judged(&host(Pi), &late) else {
+    let Judged::Noted(why) = judged(&host(Pi), &late, &[]) else {
         panic!("not noted")
     };
     assert!(why.contains("timed out"), "{why}");

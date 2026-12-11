@@ -58,8 +58,8 @@ impl Preflight {
         let Some(outcomes) = asked(ctx, &fresh, &names).await else {
             return Checked::Go(notes);
         };
-        for (name, outcome) in names.into_iter().zip(outcomes) {
-            match judged(ctx.host, &outcome) {
+        for (name, (outcome, marks)) in names.into_iter().zip(outcomes) {
+            match judged(ctx.host, &outcome, &marks) {
                 Judged::Fine => (ctx.log)(&format!("preflight: {name} answers")),
                 Judged::Said(why) => (ctx.log)(&format!("preflight: {name} — {why}")),
                 Judged::Noted(why) => {

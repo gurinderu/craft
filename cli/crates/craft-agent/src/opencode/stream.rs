@@ -31,6 +31,8 @@ pub struct Stream {
     pub cost_usd: Option<f64>,
     /// Each `error` event's message.
     pub errors: Vec<String>,
+    /// What each `error` event marked apart from its words, beside [`Stream::errors`].
+    pub marks: Vec<Marks>,
     /// Each tool use the host refused, in order.
     pub denials: Vec<Denial>,
     /// How many tool uses went through (`part.state.status` `completed`).
@@ -38,6 +40,15 @@ pub struct Stream {
     /// The session the run made (`sessionID` on its events, 2.x): its own, which its child
     /// sessions hang under. `None` when no event named one.
     pub session_id: Option<String>,
+}
+
+/// What an `error` event carries apart from its words: the provider's status (`error.status`, or
+/// 1.x's `data.statusCode`) and opencode's type (`error.type`), read from the event itself, so no
+/// number or type its words quote is taken for them (realm @nick/craft, node #923).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Marks {
+    pub status: Option<u64>,
+    pub kind: String,
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
@@ -174,10 +185,7 @@ fn error_of(event: &Value) -> String {
     .into_iter()
     .find(|s| !s.is_empty())
     .map_or_else(|| event.to_string(), str::to_owned);
-    let status = error
-        .get("status")
-        .and_then(Value::as_u64)
-        .or_else(|| data.get("statusCode").and_then(Value::as_u64));
+    let status = status_of(error, data);
     let mut more = Vec::new();
     // `status 429` and `status 402` are [`STATUS_429`] and [`STATUS_402`].
     if let Some(s @ 400..=599) = status {
@@ -196,6 +204,25 @@ fn error_of(event: &Value) -> String {
     } else {
         format!("{words} ({})", more.join("; "))
     }
+}
+
+/// What `event`, an `error` event, carries apart from its words ([`Marks`]).
+fn marks_of(event: &Value) -> Marks {
+    let error = event.get("error").unwrap_or(&Value::Null);
+    let data = error.get("data").unwrap_or(&Value::Null);
+    Marks {
+        status: status_of(error, data),
+        kind: str_at(error, "type").to_owned(),
+    }
+}
+
+/// The provider's status an error event carries: `error.status` (2.4.3), else `data.statusCode`
+/// (1.x).
+fn status_of(error: &Value, data: &Value) -> Option<u64> {
+    error
+        .get("status")
+        .and_then(Value::as_u64)
+        .or_else(|| data.get("statusCode").and_then(Value::as_u64))
 }
 
 /// The balance code ([`BALANCE_CODES`]) the provider's error body names as its error's `code` or
@@ -273,7 +300,10 @@ pub fn read(out: &str) -> Stream {
             "step_start" => step = Step::default(),
             "text" => step.add(part),
             "step_finish" => spent(&mut s, &mut tally, part),
-            "error" => s.errors.push(error_of(&event)),
+            "error" => {
+                s.errors.push(error_of(&event));
+                s.marks.push(marks_of(&event));
+            }
             "tool_use" => match denial_of(part) {
                 Some(d) => s.denials.push(d),
                 None if went_through(part) => s.looked += 1,
