@@ -66,13 +66,19 @@ fn git_in_the_copy_or_beside_it_looks_for_no_repository_around_them() {
 }
 
 /// Once the copy's repository is made, `add` and `commit` name it and the copy outright: the
-/// flags are the copy's own `.git` and the copy, both resolved.
+/// flags are the copy's own `.git` and the copy, both resolved — the copy here reached through a
+/// linked directory, so a flag left unresolved names another path.
 #[test]
 fn the_copy_s_repository_and_work_tree_are_named_outright() {
-    let (_outer, to) = outer();
+    let (outer, real) = outer();
+    let linked = outer.path().join("linked");
+    std::os::unix::fs::symlink(real.parent().unwrap(), &linked).unwrap();
+    let to = linked.join(real.file_name().unwrap());
     let git = CopyGit::at(&to).unwrap();
     git.init().unwrap();
     let top = std::fs::canonicalize(&to).unwrap();
+    assert_ne!(top, to, "the copy's path goes through a link");
+    assert_eq!(top, std::fs::canonicalize(&real).unwrap());
     let (dir, tree) = git.own().unwrap();
     assert_eq!(
         dir,
