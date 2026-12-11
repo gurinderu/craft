@@ -92,10 +92,15 @@ fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
     let (given, saved) = (plugin("given"), plugin("saved"));
     assert_eq!(root_of(Some(&given), Some(&saved)), Ok(given));
     assert_eq!(root_of(None, Some(&saved)), Ok(saved.clone()));
-    // A saved root that is gone is passed over, for the one found above the executable.
+    // A saved root that is gone is passed over, as if none were saved: for the one found above the
+    // executable where there is one. A test binary built outside the checkout (a target directory
+    // elsewhere, as the review's mutants copy builds) has none above it (realm @nick/craft, #939).
     let gone = d.path().join("gone");
-    let above = find_craft_root().expect("the test binary is built inside the checkout");
-    assert_eq!(root_of(None, Some(&gone)), Ok(above));
+    let unsaved = root_of(None, None);
+    assert_eq!(root_of(None, Some(&gone)), unsaved);
+    if let Some(above) = find_craft_root() {
+        assert_eq!(unsaved, Ok(above));
+    }
     root_of(Some(&d.path().join("none")), None).unwrap_err();
 }
 
