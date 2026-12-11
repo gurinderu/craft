@@ -65,7 +65,7 @@ fn a_lens_diffs_from_the_synthetic_base_and_is_told_its_seams() {
     assert!(!got.contains("--merge-base"), "{got}");
     assert!(got.contains(&format!("Diff base: `{SYNTHETIC}` — a synthetic commit craft made: the reviewed `{REVIEWED}` with `{PARENT}` merged in")), "{got}");
     assert!(got.contains("conflict markers at this base, so the branch's resolution of them is part of the change: `src/c.rs`."), "{got}");
-    assert!(got.contains(&format!("SEAM FILES, changed both by the branch and by the merged `{PARENT}`: `src/util.rs` (`git diff {REVIEWED}...{PARENT} -- 'src/util.rs'`).")), "{got}");
+    assert!(got.contains(&format!("SEAM FILES, changed both by the branch and by the merged `{PARENT}`: `src/util.rs` (`git diff '{REVIEWED}...{PARENT}' -- 'src/util.rs'`).")), "{got}");
     assert!(got.contains("never judge or report it"), "{got}");
 }
 

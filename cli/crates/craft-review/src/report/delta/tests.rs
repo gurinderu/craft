@@ -40,7 +40,7 @@ fn a_synthetic_base_is_named_with_its_conflicts_and_seams() {
     let (s, p) = ("s".repeat(40), "p".repeat(40));
     assert!(said.starts_with(&format!("Delta base: the synthetic commit `{s}`, the reviewed `abc` with `{p}` merged in (merged by `mmmmmmmmmmmm`)")), "{said}");
     assert!(said.contains("Conflicted in that merge, kept with their markers, so the branch's resolution was reviewed: `c.rs`."), "{said}");
-    assert!(said.contains(&format!("Seam files, changed by both the branch and the merged side, whose change the lenses read as context only: `util.rs` (`git diff abc...{p} -- 'util.rs'`).")), "{said}");
+    assert!(said.contains(&format!("Seam files, changed by both the branch and the merged side, whose change the lenses read as context only: `util.rs` (`git diff 'abc...{p}' -- 'util.rs'`).")), "{said}");
     assert!(said.ends_with(".\n\n"), "{said}");
 }
 

@@ -173,7 +173,7 @@ fn a_delta_after_a_main_merge_is_reviewed_from_a_synthetic_base_with_its_seam() 
         "{lens}"
     );
     assert!(lens.contains("SEAM FILES"), "{lens}");
-    let shown = format!("`src/util.rs` (`git diff {reviewed}...{main} -- 'src/util.rs'`)");
+    let shown = format!("`src/util.rs` (`git diff '{reviewed}...{main}' -- 'src/util.rs'`)");
     assert!(lens.contains(&shown), "{lens}");
     let report = std::fs::read_to_string(tmp.path().join("run/report.md")).unwrap();
     assert!(
@@ -294,7 +294,7 @@ fn delta_base_prints_the_synthetic_base_and_the_seams_a_reviewer_diffs() {
     assert_eq!(said["trunk"], "origin/main");
     assert_eq!(said["keep"], format!("refs/craft/delta/{base}").as_str());
     assert_eq!(said["seams"][0]["file"], "src/util.rs");
-    let context = format!("git diff {reviewed}...{main} -- 'src/util.rs'");
+    let context = format!("git diff '{reviewed}...{main}' -- 'src/util.rs'");
     assert_eq!(said["seams"][0]["context"], context.as_str());
     let files = git(&code, &["diff", "--name-only", base, "HEAD"]);
     assert_eq!(files, "src/util.rs", "the brief's diff is the branch's own");

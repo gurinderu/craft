@@ -253,7 +253,7 @@ fn a_seam_names_the_file_both_changed_and_the_delta_holds_only_the_branchs_hunk(
     let shown = across.main_change(&reviewed, "util.rs");
     assert_eq!(
         shown,
-        format!("git diff {reviewed}...{} -- 'util.rs'", across.parent)
+        format!("git diff '{reviewed}...{}' -- 'util.rs'", across.parent)
     );
     let main = git(
         d,
@@ -496,4 +496,16 @@ fn a_keep_ref_is_let_go_only_while_it_still_names_what_was_read() {
     assert_eq!(git(d, &["rev-parse", name]), two);
     assert!(super::let_go(d, name, &two));
     assert!(super::super::git(d, &["rev-parse", "--verify", "--quiet", name]).is_err());
+}
+
+#[test]
+fn the_merged_sides_change_is_spelled_quoted_for_a_shell() {
+    let a = super::Across {
+        parent: "p".into(),
+        ..super::Across::default()
+    };
+    assert_eq!(
+        a.main_change("it's", "a b's.rs"),
+        r"git diff 'it'\''s...p' -- 'a b'\''s.rs'"
+    );
 }

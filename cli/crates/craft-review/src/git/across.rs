@@ -48,15 +48,17 @@ pub struct Across {
 
 impl Across {
     /// The command that shows the merged parent's own change of `file`, from where it and the
-    /// reviewed commit `base` meet.
+    /// reviewed commit `base` meet, each word quoted for a shell.
     #[must_use]
     pub fn main_change(&self, base: &str, file: &str) -> String {
-        format!(
-            "git diff {base}...{} -- '{}'",
-            self.parent,
-            file.replace('\'', r"'\''")
-        )
+        let range = format!("{base}...{}", self.parent);
+        format!("git diff {} -- {}", quoted(&range), quoted(file))
     }
+}
+
+/// `s` single-quoted for a shell, as the prompts quote a revision.
+fn quoted(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 /// What `git merge-tree --write-tree` of two commits gave: the tree and its conflicted paths, or
