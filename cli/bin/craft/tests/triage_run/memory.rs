@@ -165,10 +165,14 @@ fn a_pinned_mcp_store_no_host_task_can_reach_refuses_a_start_given_no_memory() {
     );
     assert!(b.calls().is_empty(), "no task ran");
     let prior = prior(&b);
-    let given = b
-        .new_run("pi", "nonempty")
-        .args(["--no-recall", "--prior-decisions", &prior])
-        .output()
+    for given in [&["--prior-decisions", &prior][..], &["--no-recall"][..]] {
+        let b = Bench::new();
+        std::fs::write(
+            b.path("repo/AGENTS.md"),
+            "craft-memory: mcp iskron @nick/craft\n",
+        )
         .unwrap();
-    b.expect(&given, 0);
+        let out = b.new_run("pi", "nonempty").args(given).output().unwrap();
+        b.expect(&out, 0);
+    }
 }
