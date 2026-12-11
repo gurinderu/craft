@@ -182,42 +182,8 @@ fn a_delta_after_a_main_merge_is_reviewed_from_a_synthetic_base_with_its_seam() 
     );
     assert!(report.contains("Seam files"), "{report}");
     // Aged past the week, the stopped run's base is dated anew when the run goes on.
-    let keep = format!("refs/craft/delta/{synthetic}");
-    git(&code, &["update-ref", "-d", &keep]);
-    let aged = Command::new("git")
-        .arg("-C")
-        .arg(&code)
-        .args(["update-ref", "--create-reflog", "-m", "t", &keep, synthetic])
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@t")
-        .env("GIT_COMMITTER_DATE", "@1000000000 +0000")
-        .output()
-        .unwrap();
-    assert!(aged.status.success());
-    let run = tmp.path().join("run");
-    let resumed = Command::new(env!("CARGO_BIN_EXE_craft"))
-        .args(["review", "run", "--backend", "codex", "--run"])
-        .arg(&run)
-        .arg("--host-bin")
-        .arg(tmp.path().join("codex"))
-        .env("HOME", tmp.path().join("home"))
-        .env("CRAFT_CODE_GRAPH", "")
-        .env_remove("CLAUDE_PLUGIN_ROOT")
-        .env_remove("CRAFT_ROOT")
-        .output()
-        .unwrap();
-    let at = git(
-        &code,
-        &["reflog", "show", "-1", "--date=unix", "--format=%gd", &keep],
-    );
-    let at: u64 = at
-        .rsplit_once("@{")
-        .unwrap()
-        .1
-        .trim_end_matches('}')
-        .parse()
-        .unwrap();
-    assert!(at > 1_000_000_000, "dated anew on the resume: {resumed:?}");
+    let at = aged_then_resumed(tmp.path(), &code, synthetic);
+    assert!(at > 1_000_000_000, "dated anew on the resume");
     // A record a segment: the stop, then the resume's, each naming the base.
     let records = filed(&tmp.path().join("home"));
     assert_eq!(records.len(), 2);
@@ -228,6 +194,48 @@ fn a_delta_after_a_main_merge_is_reviewed_from_a_synthetic_base_with_its_seam() 
             serde_json::json!(["src/util.rs"])
         );
     }
+}
+
+/// The keep ref of `synthetic` in `code` dated long ago, then the stopped run under `tmp` resumed:
+/// when the ref was last written.
+fn aged_then_resumed(tmp: &Path, code: &Path, synthetic: &str) -> u64 {
+    let keep = format!("refs/craft/delta/{synthetic}");
+    git(code, &["update-ref", "-d", &keep]);
+    let aged = Command::new("git")
+        .arg("-C")
+        .arg(code)
+        .args(["update-ref", "--create-reflog", "-m", "t", &keep, synthetic])
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .env("GIT_COMMITTER_DATE", "@1000000000 +0000")
+        .output()
+        .unwrap();
+    assert!(aged.status.success());
+    let run = tmp.join("run");
+    let resumed = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(["review", "run", "--backend", "codex", "--run"])
+        .arg(&run)
+        .arg("--host-bin")
+        .arg(tmp.join("codex"))
+        .env("HOME", tmp.join("home"))
+        .env("CRAFT_CODE_GRAPH", "")
+        .env_remove("CLAUDE_PLUGIN_ROOT")
+        .env_remove("CRAFT_ROOT")
+        .output()
+        .unwrap();
+    let at = git(
+        code,
+        &["reflog", "show", "-1", "--date=unix", "--format=%gd", &keep],
+    );
+    let at: u64 = at
+        .rsplit_once("@{")
+        .unwrap()
+        .1
+        .trim_end_matches('}')
+        .parse()
+        .unwrap();
+    assert!(resumed.status.code().is_some(), "{resumed:?}");
+    at
 }
 
 /// The run records the store under `home` holds: each file naming a `cliRun`.
