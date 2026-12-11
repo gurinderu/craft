@@ -285,8 +285,17 @@ async fn each_model_of_a_round_is_asked_once_before_any_of_its_tasks() {
         5,
         "two probes, then three tasks: {invoked:?}"
     );
-    assert!(invoked[0].contains("-m big"), "{invoked:?}");
-    assert!(invoked[1].contains("-m small"), "{invoked:?}");
+    // The probes run at once, so either may start first; both come before any task.
+    let probes = invoked.get(..2).unwrap_or_default();
+    assert!(
+        probes.iter().any(|c| c.contains("-m big"))
+            && probes.iter().any(|c| c.contains("-m small")),
+        "{invoked:?}"
+    );
+    assert!(
+        probes.iter().all(|c| !c.contains("--output-schema")),
+        "no task before both probes: {invoked:?}"
+    );
     let lines = bench.lines.borrow();
     let said: Vec<&String> = lines
         .iter()
@@ -387,12 +396,14 @@ async fn one_model_sent_at_two_thinking_levels_is_asked_at_each() {
         .filter(|l| l.contains("craft checks"))
         .collect();
     assert_eq!(probes.len(), 2, "{probes:?}");
+    // The probes run at once, so either may start first.
     assert!(
-        probes[0].contains("--model big --thinking high"),
-        "{probes:?}"
-    );
-    assert!(
-        probes[1].contains("--model big --thinking low"),
+        probes
+            .iter()
+            .any(|c| c.contains("--model big --thinking high"))
+            && probes
+                .iter()
+                .any(|c| c.contains("--model big --thinking low")),
         "{probes:?}"
     );
 }
