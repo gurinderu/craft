@@ -275,6 +275,10 @@ function healedAcrossASwap(when) {
   /** @type {unknown} */
   let failed
   let swapped = false
+  /** @type {string[]} */
+  const said = []
+  /** @type {string[] | null | undefined} */
+  let read
   const swap = () => {
     swapped = true
     try {
@@ -295,12 +299,20 @@ function healedAcrossASwap(when) {
         return fd
       },
     () => {
-      saidStore(dir, undefined, undefined, () => undefined, chmod).read('ses_1')
+      read = saidStore(dir, undefined, undefined, line => said.push(line), chmod).read('ses_1')
     },
   )
   assert.equal(failed, undefined, 'the swap itself went through')
   assert.equal(swapped, true, 'the heal opened the directory')
-  return { aside: fs.statSync(`${dir}.aside`).ino, now: fs.statSync(dir).ino, calls }
+  const mode = (/** @type {string} */ d) => fs.statSync(d).mode & 0o777
+  return {
+    aside: fs.statSync(`${dir}.aside`).ino,
+    now: fs.statSync(dir).ino,
+    calls,
+    read,
+    said,
+    modes: { aside: mode(`${dir}.aside`), now: mode(dir) },
+  }
 }
 
 test('the heal judges and changes the directory it opened, not what the path names after the open', () => {
@@ -310,6 +322,10 @@ test('the heal judges and changes the directory it opened, not what the path nam
 })
 
 test('the heal judges the directory it opened, not what the path named before the open', () => {
-  const { calls } = healedAcrossASwap('before')
+  const { calls, read, said, modes } = healedAcrossASwap('before')
   assert.deepEqual(calls, [], 'the directory opened is already private: nothing to heal, whatever the path held before')
+  // Nothing to heal, not a heal that threw: the directory is trusted, read as holding no record, and nothing is said.
+  assert.deepEqual(read, [], 'the private directory it opened is trusted')
+  assert.deepEqual(said, [], 'no word that the records are kept in memory only')
+  assert.deepEqual(modes, { aside: 0o775, now: 0o700 }, 'neither directory changed')
 })

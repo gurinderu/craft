@@ -36,8 +36,11 @@ fn says(text: &str, phrase: &str) -> bool {
 
 /// The first word of `span` that turns a claim around, if any.
 fn negated(span: &str) -> Option<&'static str> {
-    if span.contains("n't") {
-        return Some("n't");
+    // The ASCII apostrophe and the typographic one (U+2019).
+    for fused in ["n't", "n\u{2019}t"] {
+        if span.contains(fused) {
+            return Some(fused);
+        }
     }
     NEGATORS.into_iter().find(|n| says(span, n))
 }
@@ -234,6 +237,11 @@ fn an_as_no_from_covers_is_a_correctness_finding_where_it_is_stated() {
         let kinds = through(name, sentence, "same-width");
         affirms(name, kinds, &["narrowing"]);
         assert!(says(kinds, "sign-changing"), "{name}: {kinds}");
+        // Only where the code reaches a value the cast changes.
+        assert!(
+            says(sentence, "when the code reaches a value it changes"),
+            "{name}: the condition is not said as `when`: {sentence}"
+        );
         // Not the maintainability rule...
         assert!(
             [
@@ -252,7 +260,18 @@ fn an_as_no_from_covers_is_a_correctness_finding_where_it_is_stated() {
             .char_indices()
             .rfind(|&(_, c)| matches!(c, ':' | '—' | ','))
             .map_or(0, |(s, c)| s + c.len_utf8());
-        let finding = &sentence[from..at + "correctness finding".len()];
+        let end = at + "correctness finding".len();
+        let to = sentence[end..]
+            .find([':', '—', ','])
+            .map_or(sentence.len(), |e| end + e);
+        let finding = &sentence[from..end];
+        // Neither before the phrase nor after it within its clause is it taken back.
+        assert_eq!(
+            negated(&sentence[end..to]),
+            None,
+            "{name}: taken back after the finding: {}",
+            &sentence[from..to]
+        );
         affirms(
             name,
             finding,
