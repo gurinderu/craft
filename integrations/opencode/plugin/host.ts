@@ -96,9 +96,10 @@ export interface ToolSpec {
 // is given (work-said.ts) — and answers whether it could; `once` marks the plugin's own one-shot word, which 2.x gives
 // the session's next request only. `placeable` says beforehand whether it can, so the decision's log line is written
 // once, by the craft binary (realm @nick/craft, nodes #550, #290). `sessionCreated` names a session as it is created: a
-// subagent's parent, and its agent where the runtime names it, a top-level session's too (#940).
+// subagent's parent, and its agent where the runtime names it, a top-level session's too (#940); `sessionDeleted` forgets it.
 export interface WorkHook {
   sessionCreated(id: string, parent: string | undefined, agent?: string): void
+  sessionDeleted(id: string): void
   compacted(session: string): Promise<void>
   message(session: string, prompt: string, agent: string | undefined, deliver: (text: string, once?: boolean) => boolean, placeable?: boolean): Promise<void>
 }

@@ -324,6 +324,9 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
     sessionCreated: (/** @type {unknown[]} */ ...a) => {
       seen.push(['created', ...a])
     },
+    sessionDeleted: (/** @type {string} */ s) => {
+      seen.push(['deleted', s])
+    },
     compacted: (/** @type {string} */ s) => {
       seen.push(['compacted', s])
       return Promise.resolve()
@@ -343,6 +346,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
     { type: 'session.created', data: { sessionID: 'top', agent: 'review-task' } },
     { type: 'session.created', data: { sessionID: 'c', parentID: 'p', agent: 'general' } },
     { type: 'session.compaction.ended', data: { sessionID: 'p' } },
+    { type: 'session.deleted', data: { sessionID: 'top' } },
   )
   const spec = { name: 'probe', description: 'd', args: {}, run: () => Promise.resolve('') }
   const dispose = await setup(f.ctx, [spec], work)
@@ -358,6 +362,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
     ['created', 'top', undefined, 'review-task'],
     ['created', 'c', 'p', 'general'],
     ['compacted', 'p'],
+    ['deleted', 'top'],
     ['message', 'p', 'review it', undefined, true, true],
   ])
   await dispose()
@@ -367,6 +372,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
 /** A work hook that says `lines` on every message whose prompt is "review it". @param {string} lines */
 const saying = lines => ({
   sessionCreated: () => undefined,
+  sessionDeleted: () => undefined,
   compacted: () => Promise.resolve(),
   message: (/** @type {string} */ _s, /** @type {string} */ p, /** @type {unknown} */ _a, /** @type {(t: string) => boolean} */ deliver) => {
     if (p === 'review it') deliver(lines)
@@ -751,7 +757,7 @@ test('a deadline interrupts the session and stops the polling', async () => {
 
 test('the review, the triage and the audit register on the 2.x entry and run on the binary', async () => {
   const f = fakeCtx()
-  await setup(f.ctx, TOOLS, { sessionCreated: () => {}, compacted: async () => {}, message: async () => {} })
+  await setup(f.ctx, TOOLS, { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} })
   assert.deepEqual(
     f.tools.map(t => t.name),
     ['triage-findings', 'audit', 'review'],
@@ -820,7 +826,7 @@ test("setup carries a tool's progress to the craft.review channel and disposes i
       return { title: 'craft review: Approve', output: 'out' }
     },
   }
-  const work = { sessionCreated: () => {}, compacted: async () => {}, message: async () => {} }
+  const work = { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} }
   const dispose = await setup(f.ctx, [spec], work)
   const signal = new AbortController().signal
   await f.tools[0].execute({}, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal })

@@ -94,6 +94,10 @@ test("craft's own agents are never asked, a top-level session's as a subagent's;
   await work.message('top', 'review it', undefined, () => true)
   await work.message('top', 'review it', 'plan', () => true)
   await work.message('plain', 'review it', undefined, () => true)
+  // A deleted session is forgotten: the map holds no entry past it, so its id is a stranger's again.
+  work.sessionCreated('gone', undefined, 'review-task')
+  work.sessionDeleted('gone')
+  await work.message('gone', 'review it', undefined, () => true)
   const v2 = fs
     .readFileSync(calls, 'utf8')
     .trim()
@@ -109,6 +113,7 @@ test("craft's own agents are never asked, a top-level session's as a subagent's;
       ['top', 'build', undefined],
       ['top', 'plan', undefined],
       ['plain', undefined, undefined],
+      ['gone', undefined, undefined],
     ],
   )
 })

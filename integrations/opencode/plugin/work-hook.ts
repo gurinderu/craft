@@ -138,6 +138,9 @@ export function workHook(directory: string, engineSessions: ReadonlySet<string>,
     sessionCreated(id, parent, agent) {
       sessions.set(id, parent ? { parent, agent: agent ?? '' } : { agent: agent ?? '' })
     },
+    sessionDeleted(id) {
+      sessions.delete(id)
+    },
     async compacted(session) {
       try {
         const { bin } = await binary(where, fetching, false)

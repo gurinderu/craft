@@ -22,7 +22,10 @@ async function pump(events: AsyncIterator<V2Event>, work: WorkHook, said: WorkSa
     const { type, data } = next.value
     if (type === 'session.created') work.sessionCreated(data.sessionID, data.parentID, data.agent)
     else if (type === 'session.compaction.ended') await work.compacted(data.sessionID)
-    else if (type === 'session.deleted') said.drop(data.sessionID)
+    else if (type === 'session.deleted') {
+      said.drop(data.sessionID)
+      work.sessionDeleted(data.sessionID)
+    }
   }
 }
 

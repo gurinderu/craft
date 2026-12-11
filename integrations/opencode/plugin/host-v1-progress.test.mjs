@@ -191,6 +191,7 @@ test('the registered 1.x review tool connects the SDK TUI to live progress', asy
   const f = fixture()
   const hooks = v1Hooks({ client: { tui: { showToast: f.showToast } }, directory: '/repo', worktree: '/repo' }, [f.spec], {
     sessionCreated() {},
+    sessionDeleted() {},
     message: async () => {},
     compacted: async () => {},
   })
