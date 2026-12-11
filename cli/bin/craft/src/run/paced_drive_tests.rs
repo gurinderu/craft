@@ -6,7 +6,8 @@
 //! width the drive last said (`width`) is at or under `cap`, every RATE task of the `total` is
 //! answered or taken, or `RATE_HOLD` has passed by the clock — so no hold waits on a start the
 //! drive is not bound to make. A hold that ends on the clock answers all the same, and says the
-//! state it ended in (`waited-out`); the round asks only that not every hold ended so (`holds`).
+//! state it ended in (`waited-out`); the round asks that at least one hold waited and then ended on
+//! a refusal or the lane's width (`holds`), a refusal its first look already found not counted.
 //! No test sleeps on a wait: the bench's first backoff is a millisecond (`Bench::backoff`).
 
 use super::*;
@@ -242,4 +243,60 @@ async fn a_rate_refused_process_and_a_run_the_pace_gave_up_on_keep_their_spend()
             .unwrap_or_else(|| panic!("spend lost: {got:?}"));
         assert_eq!((t.input, t.output, t.total), (5, 2, 7), "{got:?}");
     }
+}
+
+/// One RATE task given to the stand-in host as the drive gives it, the log's `cap`, `width` and
+/// `total` as named; the host's process, still running.
+fn rate_task(bench: &Bench, (cap, width, total): (u32, u32, u32)) -> std::process::Child {
+    for (file, n) in [("cap", cap), ("width", width), ("total", total)] {
+        std::fs::write(bench.path(&format!("log/{file}")), n.to_string()).unwrap();
+    }
+    let mut child = std::process::Command::new(bench.path("host"))
+        .args(["-o", bench.path("log/out").to_str().unwrap()])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"RATE").unwrap();
+    child
+}
+
+/// A hold nothing ends but the clock: the stand-in answers after `RATE_HOLD` all the same, says
+/// it ran out (`clock`) and the state it gave up in.
+#[test]
+fn the_stand_ins_hold_runs_out_on_the_clock_and_says_its_state() {
+    let bench = Bench::new(HostKind::Codex);
+    // Taken (none held, cap 1), the width over the cap, a second task never coming.
+    let status = rate_task(&bench, (1, 4, 2)).wait().unwrap();
+    assert!(status.success(), "{status:?}");
+    let holds = std::fs::read_to_string(bench.path("log/holds")).unwrap();
+    assert_eq!(holds, "clock\n");
+    let waited = std::fs::read_to_string(bench.path("log/waited-out")).unwrap();
+    assert_eq!(
+        waited,
+        "width 4, held 1, answered 0, refused 0 (0 when taken)\n"
+    );
+    assert_eq!(bench.path("log/answered").read_dir().unwrap().count(), 1);
+}
+
+/// A refusal between a task's take and its first look ends its hold at once, said as such — not
+/// as a hold that waited for it.
+#[test]
+fn a_refusal_between_the_take_and_the_first_look_ends_the_hold_at_once() {
+    let bench = Bench::new(HostKind::Codex);
+    std::fs::write(bench.path("log/pause"), "").unwrap();
+    let mut child = rate_task(&bench, (1, 4, 2));
+    let paused = bench.path("log/paused");
+    let bound = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !paused.exists() {
+        assert!(std::time::Instant::now() < bound, "the task never paused");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    std::fs::write(bench.path("log/refused"), "1\n").unwrap();
+    std::fs::write(bench.path("log/go"), "").unwrap();
+    assert!(child.wait().unwrap().success());
+    let holds = std::fs::read_to_string(bench.path("log/holds")).unwrap();
+    assert_eq!(holds, "refusal-at-once\n");
+    assert!(!bench.path("log/waited-out").exists());
 }

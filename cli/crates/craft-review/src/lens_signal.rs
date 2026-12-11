@@ -2,7 +2,7 @@
 //! profile entry names a `signal` runs only when its profile's part of the change shows it. Read
 //! from the function-context diff of the part's source files — the lines the change added, those
 //! it removed and the function around them ([`hunks`]), so an edit inside an existing money path,
-//! or a deleted guard, shows it; a data file ([`crate::coverage::is_data`]) shows none:
+//! or a deleted guard, shows it; a data file or prose ([`crate::coverage::whole_only`]) shows none:
 //! - `money`: an identifier naming money (amount, price, balance, ledger, charge, total, cents,
 //!   checkout, cart, purchase, orders, subscription, donation…);
 //! - `loop-io`: an allocation or an I/O call in the body of a loop or an iterator chain — a hot
@@ -90,7 +90,7 @@ pub(crate) fn of_part(
     changes: &dyn Fn(&str) -> Option<FileChange>,
 ) -> Option<Vec<String>> {
     let mut seen: Vec<&str> = Vec::new();
-    for f in files.iter().filter(|f| !crate::coverage::is_data(f)) {
+    for f in files.iter().filter(|f| !crate::coverage::whole_only(f)) {
         let change = changes(f)?;
         let lines = change.lines?;
         let test = is_test_path(f);

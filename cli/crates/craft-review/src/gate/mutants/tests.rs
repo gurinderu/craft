@@ -1004,7 +1004,12 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
             "the list",
             format!("-c {cargo} mutants --list --json --in-diff"),
         ),
-        ("the metadata", format!("-c {cargo} metadata --no-deps")),
+        // cargo itself in the copy's workspace, the dev shell beside the copy.
+        (
+            "the metadata",
+            format!("-c sh -c {} sh ", super::command::WITHIN),
+        ),
+        ("the metadata", format!(" {cargo} metadata --no-deps")),
     ] {
         assert!(
             lines.iter().any(|l| l.contains(&format!(
@@ -1062,6 +1067,7 @@ fn a_workspace_below_the_top_gets_its_paths_from_its_root_whatever_the_user_git_
     assert!(!diff.contains("cli/"), "{diff}");
 }
 
+mod exact;
 mod probed;
 mod real;
 mod units;

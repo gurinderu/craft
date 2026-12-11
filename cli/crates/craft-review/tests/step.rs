@@ -531,7 +531,7 @@ fn an_answer_for_no_pending_task_is_refused_and_changes_nothing() {
 }
 
 #[test]
-fn lenses_with_no_findings_and_a_diff_of_inert_files_both_approve() {
+fn lenses_with_no_findings_approve_and_a_diff_of_inert_files_no_lens_read_holds_at_warning() {
     let repo = fixture(true);
     let out = tempfile::tempdir().unwrap();
     let (run, _) = small_run(repo.path(), out.path());
@@ -543,7 +543,13 @@ fn lenses_with_no_findings_and_a_diff_of_inert_files_both_approve() {
     let s = step::start(&opts(repo.path(), out.path())).unwrap();
     assert_eq!(
         (s["done"].clone(), s["verdict"].clone()),
-        (json!(true), json!("Approve (nothing to review)"))
+        (json!(true), json!("Warning (nothing to review)"))
+    );
+    assert!(
+        s["capped"]
+            .to_string()
+            .contains("changed files no profile took — NOT reviewed by any lens: src/notes.txt"),
+        "{s}"
     );
 }
 

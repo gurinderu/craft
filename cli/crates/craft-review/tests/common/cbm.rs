@@ -84,6 +84,9 @@ pub fn scouted_over(
 ) -> (PathBuf, Value, [tempfile::TempDir; 3]) {
     let repo = fixture(false);
     let d = repo.path();
+    // The fixture's own change is no part of this one: every changed file is the general
+    // profile's, and none goes unread.
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     for (file, text) in files {
         let path = d.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

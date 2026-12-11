@@ -30,17 +30,18 @@ pub(super) fn signals(p: &Profile, (fired, strict): (Option<&[String]>, bool), p
         .collect();
 }
 
-/// The data of a profile taking the rest ([`crate::coverage::is_data`]), judged over the paths its
-/// lenses read, `read` (its files and the old paths of those renamed): a part with source among them
-/// keeps its data from its per-file lenses, its current data files (of `own`) named in
-/// `data_files`; an empty part is no data-only one; a part of nothing but data keeps only the
-/// lenses that read it ([`Profile::reads`]), its always ones that do among them even where a light
-/// pass skipped them, the others named in `data_skipped`.
+/// The data and prose of a profile taking the rest ([`crate::coverage::whole_only`]), judged over
+/// the paths its lenses read, `read` (its files and the old paths of those renamed): a part with
+/// source among them keeps its data and prose from its per-file lenses, its current ones (of `own`)
+/// named in `data_files`; an empty part is no data-only one; a part of nothing but data and prose
+/// keeps only the lenses that read it ([`Profile::reads`]), its always ones that do among them even
+/// where a light pass skipped them, the others named in `data_skipped` (realm @nick/craft, nodes
+/// #625, #934).
 pub(super) fn data(p: &Profile, (own, read): (&[String], &[String]), plan: &mut Plan) {
     if !p.detect.rest {
         return;
     }
-    let is_data = |f: &&String| crate::coverage::is_data(f);
+    let is_data = |f: &&String| crate::coverage::whole_only(f);
     if read.is_empty() || !read.iter().all(|f| is_data(&f)) {
         plan.data_files = own.iter().filter(is_data).cloned().collect();
         return;

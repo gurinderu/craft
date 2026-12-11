@@ -58,6 +58,34 @@ const FILES_NAMED: usize = 10;
 /// @nick/craft, node #844): no lens read it.
 #[must_use]
 pub fn none_allowed(profile: &str, files: &[String]) -> String {
+    entry(
+        &format!("{profile} part the reviewer's allowed list left with no lens"),
+        &format!("NOT reviewed by any lens: {}", named(files)),
+    )
+}
+
+/// The changed `files` no profile took, whatever they hold (realm @nick/craft, node #934): no lens
+/// read them.
+#[must_use]
+pub fn unread(files: &[String]) -> String {
+    entry(
+        "changed files no profile took",
+        &format!("NOT reviewed by any lens: {}", named(files)),
+    )
+}
+
+/// `profile`'s files no lens its plan kept reads (realm @nick/craft, node #934): prose or data
+/// whose whole-diff lenses and security the plan cut, say.
+#[must_use]
+pub fn unplanned(profile: &str, files: &[String]) -> String {
+    entry(
+        &format!("{profile} part's files no lens of its plan reads"),
+        &format!("NOT reviewed by any lens: {}", named(files)),
+    )
+}
+
+/// The first [`FILES_NAMED`] of `files`, the rest counted.
+fn named(files: &[String]) -> String {
     let mut named = files
         .iter()
         .take(FILES_NAMED)
@@ -67,10 +95,7 @@ pub fn none_allowed(profile: &str, files: &[String]) -> String {
     if files.len() > FILES_NAMED {
         named.push_str(&format!(" and {} more", files.len() - FILES_NAMED));
     }
-    entry(
-        &format!("{profile} part the reviewer's allowed list left with no lens"),
-        &format!("NOT reviewed by any lens: {named}"),
-    )
+    named
 }
 
 /// `profile`'s contract lens, which the reviewer's allowed list names, on a part it left with no

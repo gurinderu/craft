@@ -336,7 +336,7 @@ its default export carries both entries, and a host layer (`host.ts`, with `host
 gives the `review`, `triage-findings` and `audit` tools
 (`bin/craft review|triage|audit run --backend opencode --events json` through `integrations/shared/craft-run.mjs` (with `craft-run-events.mjs`, `craft-run-delegation.mjs` and `craft-run-answer.mjs`), one runner for each kind, by `binary-run.ts`, the binary's resume line put in the tool's form by `integrations/shared/craft-run-resume.mjs`, which pi's tools share; `triage-findings.ts` and `audit.ts` declare their
 arguments, which `integrations/shared/craft-run-flags.mjs` maps to the binary's flags by name, as for pi's tools; on the calling session's model, on both lines with `--delegate`, each task handed back to the plugin and run as a child
-session of the calling session (`review-children.ts`, `child-run.ts`, the binary's `run/delegate.rs` and `run/delegate_read.rs`); the binary files their run records) and craft's work hook one surface on either runtime — on 1.x a synthetic part of the message, on 2.x never the message: the `prompt` hook notes what was said to the session and the `context` hook adds it as one trailing block to the system text of that session's model requests (`host-v2-work.ts`), kept per session by `work-said.ts` in memory and in a file under `~/.craft/said/` (`work-said-disk.ts`; written atomically, pruned once the hook log no longer holds the session's line, `work-said-prune.ts`; the way to it judged up to the home and a group-writable `~/.craft` from an older craft stripped of its write bits for others, `work-said-dir.ts`) until the session is deleted, so it survives a restart; the plugin's own failed-download line goes to the next request only; `review-task` is kept light on both lines — on 2.x `light-agent.ts`, its
+session of the calling session (`review-children.ts`, `child-run.ts`, the binary's `run/delegate.rs` and `run/delegate_read.rs`); the binary files their run records) and craft's work hook one surface on either runtime — on 1.x a synthetic part of the message, on 2.x never the message: the `prompt` hook notes what was said to the session and the `context` hook adds it as one trailing block to the system text of that session's model requests (`host-v2-work.ts`), kept per session by `work-said.ts` in memory and in a file under `~/.craft/said/` (`work-said-disk.ts`; written atomically, pruned once the hook log no longer holds the session's line, `work-said-prune.ts`; the way to it judged up to the home and a group-writable `~/.craft` from an older craft stripped of its write bits for others, `work-said-dir.ts`) until the session is deleted, so it survives a restart; the plugin's own failed-download line goes to the next request only; craft's own agents, `review-task` and the four Rust lenses, hear nothing — a parent's subagent or a session of their own, as a task the binary runs in `opencode run` is: the plugin knows every session's agent and never asks for theirs, the binary answers such a message silent and unlogged all the same, and on 2.x the `context` hook adds nothing to their requests; `review-task` is kept light on both lines — on 2.x `light-agent.ts`, its
 `context`, `compaction` and `generate` hooks cutting the repository's instructions and every tool but four out of that agent's
 model requests; on 1.x `light-agent-v1.ts`, its `experimental.chat.system.transform` hook cutting the repository's instructions out of that agent's
 system text (`light-agent-shared.ts` is what the two share); on 1.x `host-v1-progress.ts` shows the review's, the triage's and the audit's progress in a renewed, finite native TUI notification;
@@ -412,7 +412,13 @@ any other language, `content/profiles/`; a Rust or general file whose changed li
 `sql-queries` lens, `src/embedded_sql.rs`; a Markdown file whose change touches a step — a shell block's or a
 numbered step's command against an external system, added, changed or removed — goes to the runbook profile, read from the working tree,
 `src/runbook.rs` and `src/runbook/` (both sides of the diff, the Markdown read by `pulldown-cmark`, pinned in
-`cli/Cargo.lock`); a part that adds a module, crate, public type or format gets the `design`
+`cli/Cargo.lock`); any other changed Markdown goes to the general profile as prose (`src/coverage/prose.rs`, routed
+by `coverage::assign_change`, which an audit does not take), its per-file lenses leaving it, as they leave data, to
+the whole-diff lenses and security, each told by `content/prompts/lens-prose.md` (`src/prompts/prose.rs`) to check
+the commands, flags, paths and install lines it states against the code at head; every changed file no profile took
+is listed under "Not reviewed (no lens read them)" and is a coverage gap that holds an Approve at Warning
+(`capped_of` in `src/step.rs`, `unread` in `src/gaps.rs`), and so is a file of a part no lens its plan kept reads
+(`unplanned` in `src/phases.rs`, `Plan::reads`); a part that adds a module, crate, public type or format gets the `design`
 lens, seeded with what it adds and, for Rust, the crate graph's new edges and the dev-dependency cycles they close; first round only, `src/design.rs`), the mechanical gate the binary runs itself before any lens (clippy and semgrep
 for Rust, nix flake check, statix and deadnix for Nix: a red check blocks, a diagnostic on a changed line is a seed the
 lenses and verifiers see, a tool that did not answer is named, and its track stays unknown; the changed packages of one
@@ -675,6 +681,6 @@ The pi package installs at the release tag:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.65.0
+pi install git:github.com/gurinderu/craft@v0.65.1
 ```
 <!-- x-release-please-end -->

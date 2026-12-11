@@ -275,6 +275,50 @@ fn the_security_lens_of_a_sliced_general_part_reads_its_data_once() {
     );
 }
 
+/// The security lens of a sliced general part reads its changed prose in the dispatch over its
+/// data, told to check its claims; a per-file lens reads it in no slice (realm @nick/craft, node
+/// #934).
+#[test]
+fn the_security_lens_of_a_sliced_general_part_reads_its_prose_with_its_data() {
+    let ctx = PromptContext {
+        prose: vec!["docs/guide.md".into()],
+        ..PromptContext::fixture("/work/repo", "main")
+    };
+    let general = Profile::load("general").unwrap();
+    let plan = plan_of(&["errors", "security"]);
+    let r = Rounds {
+        round: 1,
+        ..Rounds::default()
+    };
+    let slices = [
+        Slice::loose("a".into(), vec!["a/x.ts".into()]),
+        Slice::loose("b".into(), vec!["b/y.ts".into()]),
+    ];
+    let files: Vec<String> = ["a/x.ts", "b/y.ts", "docs/guide.md"]
+        .iter()
+        .map(|f| (*f).to_owned())
+        .collect();
+    let got = tasks(&ctx, (&general, &plan), &files, &slices, &r).unwrap();
+    assert_eq!(
+        sent(&got),
+        [
+            "errors a",
+            "errors b",
+            "security a",
+            "security b",
+            "security /data files"
+        ]
+    );
+    for t in &got[..4] {
+        assert!(!t.prompt.contains("docs/guide.md"), "{}", t.prompt);
+    }
+    assert!(
+        got[4].prompt.contains("PROSE FILES: `docs/guide.md`"),
+        "{}",
+        got[4].prompt
+    );
+}
+
 /// The data-files dispatch has a key no directory slice can have, and later rounds rerun or
 /// withhold it by that key like any other (realm @nick/craft, node #625).
 #[test]

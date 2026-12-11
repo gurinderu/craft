@@ -174,11 +174,15 @@ fn a_diff_no_profile_takes_takes_the_engines_coverage_exit() {
         "the finished step says why nothing was reviewed, not a bare INCOMPLETE: {line}"
     );
 
-    let (v, report) = exit_of("NOTES.md", None);
-    assert_eq!(v, json!("Approve (nothing to review)"));
+    // A file no lens reads is no approval, nothing to review though it has (realm @nick/craft,
+    // node #934).
+    let (v, report) = exit_of("logo.png", None);
+    assert_eq!(v, json!("Warning (nothing to review)"));
     assert!(
         report.contains(
-            "✅ Approve (NOTHING TO REVIEW) — NOTHING NEEDED REVIEWING — all 1 changed file(s)"
+            "⚠️ Warning (NOTHING TO REVIEW) — no lens ran, and a coverage gap holds it at Warning, never Approve: changed files no profile took — NOT reviewed by any lens: logo.png"
+        ) && report.contains(
+            "## Not reviewed (no lens read them; Not run names each coverage gap)\n\n- logo.png\n"
         ),
         "{report}"
     );
@@ -188,6 +192,29 @@ fn a_diff_no_profile_takes_takes_the_engines_coverage_exit() {
     assert!(report.contains("HEAD IS the resolved base"), "{report}");
     let (_, report) = exit_of("", Some("origin/main"));
     assert!(report.contains("the diff came back EMPTY"), "{report}");
+}
+
+#[test]
+fn a_held_nothing_to_review_exit_says_its_gap_once() {
+    let (v, report) = exit_of("LICENSE", None);
+    assert_eq!(v, json!("Warning (nothing to review)"));
+    let verdict = report
+        .split_once("## Verdict\n\n")
+        .and_then(|(_, r)| r.lines().next())
+        .unwrap_or_default();
+    assert_eq!(
+        verdict,
+        "⚠️ Warning (NOTHING TO REVIEW) — no lens ran, and a coverage gap holds it at Warning, never Approve: changed files no profile took — NOT reviewed by any lens: LICENSE",
+        "{report}"
+    );
+    let s = start_over("LICENSE");
+    assert_eq!(
+        s["line"]
+            .as_str()
+            .map(|l| l.matches("never Approve").count()),
+        Some(1),
+        "{s}"
+    );
 }
 
 /// A small run over `src/lib.rs` changed beside `extra`, ended by a round with no finding: its
@@ -220,27 +247,34 @@ fn a_package_manifest_beside_code_goes_to_no_lens_and_voids_green() {
     assert_eq!(
         (&s["verdict"], &s["uncovered"]),
         (
-            &json!("Approve (PARTIAL COVERAGE)"),
+            &json!("Warning (PARTIAL COVERAGE)"),
             &json!(["package.json"])
         ),
-        "a manifest (a postinstall script, say) no lens read is no green Approve: {report}"
+        "a manifest (a postinstall script, say) no lens read is no Approve: {report}"
     );
     assert!(
-        report.contains("## Not reviewed (no language profile)\n\n- package.json\n"),
+        report.contains("## Not reviewed (no lens read them)\n\n- package.json\n"),
         "{report}"
     );
 }
 
 #[test]
-fn project_configuration_is_listed_as_not_reviewed_but_is_no_hole() {
-    let (s, report) = mixed_run(&["Makefile", "NOTES.md"]);
+fn project_configuration_and_inert_files_no_lens_read_are_listed_and_hold_an_approve_at_warning() {
+    let (s, report) = mixed_run(&["Makefile", "LICENSE"]);
     assert_eq!(
-        (&s["verdict"], &s["line"], &s["uncovered"]),
-        (&json!("Approve"), &json!("Approve"), &json!(["Makefile"])),
-        "project configuration is listed, the inert left out, and no hole in the review of the code"
+        (&s["verdict"], &s["uncovered"]),
+        (&json!("Warning"), &json!(["Makefile"])),
+        "no hole in the review of the code, yet what no lens read is no Approve (realm @nick/craft, node #934): {report}"
     );
     assert!(
-        report.contains("## Not reviewed (no language profile)\n\n- Makefile\n"),
+        s["line"].as_str().unwrap().ends_with(
+            "changed files no profile took — NOT reviewed by any lens: LICENSE, Makefile"
+        ),
+        "{}",
+        s["line"]
+    );
+    assert!(
+        report.contains("## Not reviewed (no lens read them)\n\n- LICENSE\n- Makefile\n"),
         "{report}"
     );
 }

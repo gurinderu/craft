@@ -110,6 +110,7 @@ impl Scan<'_> {
             };
             report.fail(&place, self.foreign(&body));
             report.fail(&place, self.bare_launches(&body));
+            report.fail(&place, self.patterns.args.problems(&body));
             let parent = self.root.join(&file);
             let parent = parent.parent().unwrap_or(self.root);
             let dead = self.patterns.refs.md_links(&body).into_iter();
@@ -140,6 +141,7 @@ impl Scan<'_> {
         report.fail(&place, self.dangling(&src));
         report.fail(&place, self.foreign(&src));
         report.fail(&place, self.bare_launches(&src));
+        report.fail(&place, self.patterns.args.problems(&src));
     }
 
     /// The engines as authored: their comments are read too, which the shipped workflows no longer carry.

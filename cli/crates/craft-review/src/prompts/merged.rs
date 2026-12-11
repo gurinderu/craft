@@ -88,6 +88,15 @@ pub fn merged_lens_prompt(
         // node #874): each member's, said for its language, would repeat the records shared.
         let memory = crate::memory::lens_block(&ctx.memory, &pathspec, first.lens)?;
         v.insert("memory".into(), memory);
+        // One prose block over the check's pathspec, of the member that reads prose: each member's,
+        // over its whole part, would name prose outside a slice.
+        let prose = members
+            .iter()
+            .map(|m| super::prose::block(ctx, m.profile, m.lens, &pathspec))
+            .find(|b| !matches!(b, Ok(s) if s.is_empty()))
+            .transpose()?
+            .unwrap_or_default();
+        v.insert("prose".into(), prose);
         v.insert("pathspec".into(), pathspec);
         v.insert("plan".into(), plan_lines(&plans, &langs)?);
         if let Some(s) = &slice {

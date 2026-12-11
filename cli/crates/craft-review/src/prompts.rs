@@ -29,6 +29,7 @@ mod memory_tests;
 mod merged;
 #[cfg(test)]
 mod parity;
+mod prose;
 mod red_team;
 #[cfg(test)]
 mod refine_tests;
@@ -140,6 +141,11 @@ pub struct PromptContext {
     /// @nick/craft, node #874). Optional, so a state written before it reads as a run with none.
     #[serde(default, skip_serializing_if = "crate::memory::Slot::is_empty")]
     pub memory: crate::memory::Slot,
+    /// The changed prose the general profile took ([`crate::coverage::is_prose`]), which a lens
+    /// reading it is told to check as claims about the code (realm @nick/craft, node #934).
+    /// Optional, so a state written before it reads as a run with none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prose: Vec<String>,
 }
 
 impl PromptContext {

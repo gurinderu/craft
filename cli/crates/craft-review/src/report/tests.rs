@@ -41,7 +41,7 @@ fn each_profile_is_counted_and_planned_under_its_own_name() {
         "Plan (rust): small diff, full review, at most 1 round(s). Lenses planned: errors; ran: none.",
         "Plan (nix): small diff",
         "Plan (general): small diff",
-        "## Not reviewed (no language profile)\n\n- Makefile\n",
+        "## Not reviewed (no lens read them)\n\n- Makefile\n",
     ] {
         assert!(report.contains(want), "{want}: {report}");
     }
@@ -138,4 +138,29 @@ fn the_notes_the_not_run_and_the_coverage_gaps_are_plain() {
         !report.contains('\u{1b}') && !report.contains('\u{7}'),
         "{report}"
     );
+}
+
+/// A change of nothing to review whose runbook the signal could not read: the held exit's line
+/// names the gap, and the verdict line says it once (realm @nick/craft, node #934).
+#[test]
+fn a_held_exit_over_an_unreadable_runbook_says_its_gap_once() {
+    let mut s = state(&json!([]), &[]);
+    let gap = crate::gaps::runbook_unread("ops.md", "reached through a link");
+    let exit = crate::coverage::Exit {
+        verdict: crate::coverage::NOTHING_TO_REVIEW.into(),
+        line: "✅ Approve (NOTHING TO REVIEW) — x".into(),
+        not_run: None,
+        listed: Some("l".into()),
+    };
+    s.exit = crate::coverage::held(Some(exit), std::slice::from_ref(&gap));
+    s.capped = vec![gap];
+    let v = verdict(&s);
+    assert_eq!(v, crate::coverage::NOTHING_TO_REVIEW_HELD);
+    let line = verdict_line(&s, &v);
+    assert_eq!(
+        line.matches("ops.md could not be read").count(),
+        1,
+        "{line}"
+    );
+    assert_eq!(line.matches("never Approve").count(), 1, "{line}");
 }

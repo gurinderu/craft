@@ -84,6 +84,9 @@ mod semgrep;
 #[cfg(unix)]
 mod semgrep_env_tests;
 #[cfg(test)]
+#[cfg(unix)]
+mod since_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
 pub(crate) mod unanswered_tests;

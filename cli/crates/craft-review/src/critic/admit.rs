@@ -73,7 +73,7 @@ fn open_named(
         if open.contains(&l) && !out.contains(&l) {
             out.push(l);
         } else if !open.contains(&l) && unread.contains(&l) && !refused.contains(&l) {
-            notes.push(format!("[{}] the completeness critic named the lens {l}, which reads nothing of this part (data only, read by the whole-diff lenses and security) — NOT dispatched", p.id));
+            notes.push(format!("[{}] the completeness critic named the lens {l}, which reads nothing of this part (data and prose only, read by the whole-diff lenses and security) — NOT dispatched", p.id));
             refused.push(l);
         }
     }

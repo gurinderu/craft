@@ -8,7 +8,7 @@ mod common;
 use common::markdown::repo;
 use common::{ids, opts};
 use craft_review::step;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const DRAIN: &str =
     "# Drain\n\n1. Cordon the node:\n\n    ```sh\n    kubectl cordon $N\n    ```\n\n2. Wait.\n";
@@ -28,8 +28,9 @@ fn first_step_over(before: &[(&str, &str)], after: &[(&str, &str)]) -> Value {
 }
 
 fn taken(before: &str, after: &str) -> bool {
+    // A change that touches no step is prose, the general profile's (realm @nick/craft, node #934).
     let s = first_step(before, after);
-    if s.get("verdict") == Some(&json!("Approve (nothing to review)")) {
+    if ids(&s) == ["scout-general"] {
         return false;
     }
     assert_eq!(ids(&s), ["scout-runbook"], "{s}");

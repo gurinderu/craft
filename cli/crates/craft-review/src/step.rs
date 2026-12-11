@@ -127,13 +127,10 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
     let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
     let repo = cwd.display().to_string();
-    // A top git cannot name leaves `top` empty: the run then reads its paths from `repo`, as it
-    // did before it kept the top, and says nothing more of it.
-    let top = crate::git::toplevel(&cwd)
-        .map(|t| t.display().to_string())
-        .unwrap_or_default();
+    let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
     let context = PromptContext {
-        top: if top == repo { String::new() } else { top },
+        prose: prose_of(&tracks, &profiles),
+        top: top_below(&cwd, &repo),
         repo,
         base: diff.base.clone(),
         spec,
@@ -146,7 +143,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         across: diff.across.clone(),
         ..PromptContext::default()
     };
-    let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
+    let capped = capped_of(&diff, &tracks, runbooks.unread);
     let fell_back = open::across_note(&diff);
     let (optional, unknown) = crate::optional::request(opts.optional.as_deref(), &profiles);
     let notes =
@@ -168,7 +165,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         folded_keys: std::collections::BTreeMap::new(),
         notes: notes.into_iter().chain(pr_note).collect(),
         not_run: Vec::new(),
-        capped: runbooks.unread,
+        capped,
         degraded: runbooks.notes.into_iter().chain(fell_back).collect(),
         skills_unresolved: Vec::new(),
         verdict: None,
@@ -258,23 +255,55 @@ pub(crate) fn tracks_of(
         .cloned()
         .collect();
     let runbooks = crate::runbook::taken(cwd, diff.since(), &candidates);
-    let tracks: Vec<Track> = coverage::assign(files, profiles, &|f| runbooks.files.contains(f))
-        .into_iter()
-        .filter_map(|(i, files)| Some(Track::new(&profiles.get(i)?.id, files)))
-        .map(|mut t| {
-            // A renamed runbook is read at both its paths, so its lens sees the rename and the
-            // steps it removed, not a file wholly added.
-            let old = t
-                .files
-                .iter()
-                .filter_map(|f| runbooks.renamed.get(f).cloned());
-            t.renamed_from = old.collect();
-            t
-        })
-        .collect();
+    let tracks: Vec<Track> =
+        coverage::assign_change(files, profiles, &|f| runbooks.files.contains(f))
+            .into_iter()
+            .filter_map(|(i, files)| Some(Track::new(&profiles.get(i)?.id, files)))
+            .map(|mut t| {
+                // A renamed runbook is read at both its paths, so its lens sees the rename and the
+                // steps it removed, not a file wholly added.
+                let old = t
+                    .files
+                    .iter()
+                    .filter_map(|f| runbooks.renamed.get(f).cloned());
+                t.renamed_from = old.collect();
+                t
+            })
+            .collect();
     let taken = |f: &str| tracks.iter().any(|t| t.files.iter().any(|x| x == f));
     let uncovered = coverage::uncovered(files, taken);
     (tracks, uncovered, runbooks)
+}
+
+/// The repository's top when `cwd`, the checkout `repo` names, is below it; else empty. A top git
+/// cannot name leaves it empty too: the run then reads its paths from `repo`, as it did before it
+/// kept the top, and says nothing more of it.
+fn top_below(cwd: &Path, repo: &str) -> String {
+    let top = crate::git::toplevel(cwd)
+        .map(|t| t.display().to_string())
+        .unwrap_or_default();
+    if top == repo { String::new() } else { top }
+}
+
+/// The coverage gaps a run opens with: the runbook signal's, `runbooks`, which say why a Markdown
+/// file went unread, then every changed file of `diff` no track took, whatever it holds (realm
+/// @nick/craft, node #934).
+fn capped_of(diff: &crate::git::Diff, tracks: &[Track], runbooks: Vec<String>) -> Vec<String> {
+    let taken = |f: &str| tracks.iter().any(|t| t.files.iter().any(|x| x == f));
+    let unread = coverage::unread(&diff.files, taken);
+    let gap = (!unread.is_empty()).then(|| crate::gaps::unread(&unread));
+    runbooks.into_iter().chain(gap).collect()
+}
+
+/// The prose the profile taking the rest took ([`coverage::is_prose`]): its lenses are told to read
+/// it as claims about the code (realm @nick/craft, node #934).
+fn prose_of(tracks: &[Track], profiles: &[Profile]) -> Vec<String> {
+    let rest = |id: &str| profiles.iter().any(|p| p.id == id && p.detect.rest);
+    tracks
+        .iter()
+        .filter(|t| rest(&t.profile))
+        .flat_map(|t| t.files.iter().filter(|f| coverage::is_prose(f)).cloned())
+        .collect()
 }
 
 /// The repository `opts` names, made canonical.

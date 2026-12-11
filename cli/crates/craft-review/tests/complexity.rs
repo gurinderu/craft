@@ -257,7 +257,8 @@ fn a_metrics_lens_that_could_not_look_caps_the_verdict_at_warning_not_incomplete
     assert_contains_all(
         &report,
         &[
-            "a coverage gap holds it at Warning, never Approve: general metrics-only lenses that never returned — complexity:",
+            "a coverage gap holds it at Warning, never Approve: ",
+            " · general metrics-only lenses that never returned — complexity:",
             "no graph tools",
         ],
     );

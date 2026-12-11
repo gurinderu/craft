@@ -254,6 +254,29 @@ fn ids_of(step: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Drives the run in `run` from step `s` to its end, each scout answering a small plan picking
+/// nothing, each critic that coverage is complete and each lens that it found nothing: the
+/// finished step.
+pub fn finish(run: &Path, mut s: Value) -> Value {
+    while s.get("done") == Some(&json!(false)) {
+        let answers: Map<String, Value> = ids_of(&s)
+            .into_iter()
+            .map(|id| {
+                let a = if id.starts_with("scout-") {
+                    scout("small", &[])
+                } else if id.starts_with("critic-") {
+                    json!({"missingLenses": [], "notes": "coverage complete"})
+                } else {
+                    lens(&id, &[])
+                };
+                (id, a)
+            })
+            .collect();
+        s = step::submit(run, Some(&answers)).unwrap();
+    }
+    s
+}
+
 /// Submits `pairs` (answers by task id) to the run in `run`.
 pub fn submit(run: &Path, pairs: Value) -> Value {
     step::submit(run, Some(&answers(pairs))).unwrap()

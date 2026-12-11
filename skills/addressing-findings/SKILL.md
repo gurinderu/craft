@@ -94,9 +94,9 @@ not one of them: it is the main session's (→ "Who triages").
                they did, chain to that run with
                `{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: [] }` (no `fresh`: it
                scans the fix commits only and checks again every finding that round left open), which
-               is a delta round already. Add `repo` and `intent` as usual; one run per PR. The whole
-               diff only on the human's word, or as the final pass the repo's rules ask for. Never
-               handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
+               is a delta round already; `{ …, repo: <its absolute path> }` for another checkout. One
+               run per PR. The whole diff only on the human's word, or as the final pass the repo's
+               rules ask for. Never handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
                `--fresh --delta --full-every 0 --depth light --extra-lenses off` (chained:
                `--base <trunk>`, without `--fresh --delta`): in OpenCode the `review` tool, the flags
                in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review` tool
@@ -150,14 +150,14 @@ shown not to be this PR's. On trunk or with no branch (a `craft:audit` of trunk)
 the workflow counts it only beside a `base` it differs from, so one with no `base`, one equal to
 `base`, or `HEAD` is absent — and every such finding goes to you as `needs-decision`. `base` keeps
 its meaning — the ref the findings were generated against, the reviewed head, which validation pins to. When the
-findings are in another repository than the session's, add `repo` = its absolute path, as for the review; a `repo` that is not an absolute path (or is
+findings are in another repository than the session's, add `repo` = its absolute path, as for the review. When the same findings are triaged again, `priorLedger` = the earlier run's ledger rows (a list of `{stable_id, verdict, reason}`) makes the re-run idempotent: a finding that ledger settled as `reject`, `defer` or `needs-decision` — judged, not sifted — keeps that verdict, not validated again; the rest are validated anew. A `repo` that is not an absolute path (or is
 blank, or holds a control character), or an argument the workflow does not take, is refused — it files an
 INCOMPLETE run record with only the logger run, no work agent. The workflow sifts by memory itself — it recalls the
 project's records for the findings' paths and merges in what `priorDecisions` (an object argument,
 the step-0 records) adds; its ledger rows with `sifted: true` (their reason opens with `SIFTED
 BEFORE VALIDATION`) were settled by the sift — a repeat or a record's answer — not judged on the
 code. It names the plan file it wrote — read that `plan.json`: `plan_markdown` (the plan), `ledger` and `issues` (title, body)
-for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone). A failed recall in this session (step 0) does not mean the
+for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone, which also files again the record of a finished run whose record did not land). A failed recall in this session (step 0) does not mean the
 workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode, pi or Codex, below).
 
 **Right after it returns, the main session** — not a subagent — writes every disposition to memory
