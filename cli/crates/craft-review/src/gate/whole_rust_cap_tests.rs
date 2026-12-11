@@ -240,7 +240,69 @@ fn the_caps_note_does_not_say_clippy_ran_when_cargo_is_missing() {
         "{t:?}"
     );
     assert!(
-        t.missing.contains(&"cargo".to_owned()) && t.provenance.contains("`: not installed"),
+        t.missing.contains(&"cargo".to_owned()),
         "what kept the six runs from linting is named beside the cap: {t:?}"
     );
+    // One line for each run the cap kept, none for the ones it cut.
+    assert_eq!(t.provenance.matches("`: not installed").count(), 6, "{t:?}");
+    for c in 0..6 {
+        let kept = format!(
+            "`cargo clippy --manifest-path crates/c{c}/Cargo.toml --all-targets`: not installed"
+        );
+        assert!(t.provenance.contains(&kept), "{t:?}");
+    }
+    assert!(
+        !t.provenance.contains("crates/c6/Cargo.toml --all-targets"),
+        "{t:?}"
+    );
+}
+
+/// A red run among the six a change's gate keeps: the track stays red, its packages past the cap
+/// still named in the cap's note, never leaving the red to read as unknown.
+#[test]
+fn a_red_run_within_the_cap_keeps_the_track_red_past_it() {
+    let (repo, tools, run_dir) = (
+        workspace(&[]),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    cargo(tools.path());
+    let manifest = repo
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("crates/c1/Cargo.toml");
+    let red = serde_json::json!({"reason": "compiler-message", "manifest_path": manifest,
+        "message": {"level": "error", "code": {"code": "E0425"}, "message": "cannot find value `y`",
+            "spans": [{"is_primary": true, "file_name": "src/lib.rs", "line_start": 1}]}});
+    std::fs::write(tools.path().join("red.json"), format!("{red}\n")).unwrap();
+    std::fs::write(tools.path().join("red"), "crates_c1_Cargo.toml\n").unwrap();
+    let tracks = [Track::new("rust", files().split_off(1))];
+    let at = setup(tools.path(), Duration::from_secs(30));
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &tracks,
+        &at,
+        run_dir.path(),
+    );
+    let t = &gate.tracks[0];
+    assert_eq!(t.status, Status::Fail, "{t:?}");
+    assert!(
+        t.failed_checks
+            .iter()
+            .any(|c| c.starts_with("clippy (crates/c1/Cargo.toml): cannot find value")),
+        "{t:?}"
+    );
+    assert!(
+        t.unanswered.is_empty(),
+        "a red track's verdict is its red: {t:?}"
+    );
+    assert!(!t.provenance.contains("not linted"), "{t:?}");
+    assert!(
+        t.notes.contains(&"clippy's runs were given 6 of the 8 packages to lint, the 6 runs a change's gate makes; not on: crates/c6/Cargo.toml, crates/c7/Cargo.toml".to_owned()),
+        "{t:?}"
+    );
+    assert!(!t.checks_passed, "{t:?}");
+    assert_eq!(gate.exit().map(|e| e.verdict), Some("Block".to_owned()));
 }

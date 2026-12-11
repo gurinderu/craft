@@ -839,6 +839,47 @@ test("setup carries a tool's progress to the craft.review channel and disposes i
   assert.equal(rpcDisposed, 1)
 })
 
+test("setup's own progress channel is released though another release fails, and a shared one is left to its owner", async () => {
+  const withRpc = () => {
+    const f = fakeCtx()
+    let rpcDisposed = 0
+    Object.assign(f.ctx, {
+      rpc: {
+        register: async () => ({
+          dispose: async () => {
+            rpcDisposed++
+          },
+          events: { emit: async () => undefined },
+        }),
+      },
+    })
+    const transform = f.ctx.tool.transform.bind(f.ctx.tool)
+    f.ctx.tool.transform = /** @type {any} */ (
+      async (/** @type {any} */ edit) => {
+        await transform(edit)
+        return { dispose: () => Promise.reject(new Error('stuck')) }
+      }
+    )
+    return { f, rpcDisposed: () => rpcDisposed }
+  }
+  const work = { childCreated: () => {}, compacted: async () => {}, message: async () => {} }
+  const own = withRpc()
+  await assert.rejects((await setup(own.f.ctx, [], work))(), /stuck/)
+  assert.equal(own.rpcDisposed(), 1, 'its own channel, after the tools failed to release')
+  const shared = withRpc()
+  let sharedDisposed = 0
+  const channel = {
+    say: () => undefined,
+    dispose: async () => {
+      sharedDisposed++
+    },
+  }
+  const dir = home()
+  const dispose = await v2Setup(shared.f.ctx, [], work, /** @type {any} */ (channel), saidIn(dir))
+  await assert.rejects(dispose(), /stuck/)
+  assert.equal(sharedDisposed, 0, "a shared channel is its owner's to release")
+})
+
 test('a child that broke after its session was made is interrupted before the error reaches the caller', async () => {
   const f = fakeCtx()
   f.ctx.session.context = () => Promise.reject(new Error('context unreadable'))

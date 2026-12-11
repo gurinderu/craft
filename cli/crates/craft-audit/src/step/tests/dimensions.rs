@@ -356,6 +356,40 @@ fn an_unused_crate_candidate_at_low_goes_to_a_verifier_told_to_refute_it() {
 }
 
 #[test]
+fn every_rust_dimension_turned_off_is_named_skipped_the_completeness_ones_too() {
+    let s = rust(
+        "pub fn f() {}\n",
+        "[package]\nname = \"p\"\npublish = false\n",
+    );
+    let w = Fake::default();
+    let step = super::open(&s, args(None), &w);
+    assert!(dimension_ids(&step).is_empty(), "{step}");
+    clean_but(&s.run, &step, &[]);
+    next(&s.run, &w, &Said::default());
+    let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
+    let skipped = |name: &str| {
+        report.contains(&format!(
+            "- {name}: NOT RUN (skipped on request (`--no-dimensions`))"
+        ))
+    };
+    for name in ["rust-tests-cov", "rust-contracts"] {
+        assert!(skipped(name), "{name}: {report}");
+    }
+    // Each other Rust dimension is named too: Miri and semver not needed (no `unsafe`,
+    // unpublished), every other one skipped.
+    for name in crate::dimensions::RUST {
+        if matches!(name, "rust-miri" | "rust-semver") {
+            assert!(
+                report.contains(&format!("- {name}: not needed")),
+                "{name}: {report}"
+            );
+        } else {
+            assert!(skipped(name), "{name}: {report}");
+        }
+    }
+}
+
+#[test]
 fn dimensions_turned_off_are_each_named_skipped_and_cap_nothing() {
     let s = scratch(&["tool.py"]);
     let w = Fake::default();
