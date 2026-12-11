@@ -11,6 +11,8 @@
 )]
 
 mod common;
+#[path = "delta_across/rebased.rs"]
+mod rebased;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -261,13 +263,10 @@ fn filed(home: &Path) -> Vec<Value> {
     found
 }
 
-#[test]
-fn a_git_without_merge_tree_falls_back_and_the_report_says_the_delta_holds_main() {
-    let tmp = tempfile::tempdir().unwrap();
-    let code = tmp.path().join("repo");
-    let (reviewed, _) = merged_after_review(&code);
-    // A git of before 2.38, which knows no `merge-tree --write-tree`, ahead of the real one.
-    let old = tmp.path().join("old-git");
+/// A `PATH` whose git is one of before 2.38, which knows no `merge-tree --write-tree`, ahead of
+/// the real one.
+fn old_git(tmp: &Path) -> String {
+    let old = tmp.join("old-git");
     std::fs::create_dir_all(&old).unwrap();
     let real = Command::new("sh")
         .args(["-c", "command -v git"])
@@ -278,7 +277,15 @@ fn a_git_without_merge_tree_falls_back_and_the_report_says_the_delta_holds_main(
         "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = merge-tree ]; then echo 'usage: git merge-tree <base-tree> <branch1> <branch2>' >&2; exit 129; fi\ndone\nexec '{real}' \"$@\"\n"
     );
     common::write_executable(&old.join("git"), &wrapper).unwrap();
-    let path = format!("{}:{}", old.display(), std::env::var("PATH").unwrap());
+    format!("{}:{}", old.display(), std::env::var("PATH").unwrap())
+}
+
+#[test]
+fn a_git_without_merge_tree_falls_back_and_the_report_says_the_delta_holds_main() {
+    let tmp = tempfile::tempdir().unwrap();
+    let code = tmp.path().join("repo");
+    let (reviewed, _) = merged_after_review(&code);
+    let path = old_git(tmp.path());
     review(tmp.path(), &code, &reviewed, Some(&path));
     let st = state(tmp.path());
     let fallback = st["diff"]["across"]["fallback"].as_str().unwrap();
@@ -323,11 +330,18 @@ fn a_delta_whose_only_change_is_a_clean_main_merge_has_nothing_to_review() {
 }
 
 fn delta_base(code: &Path, base: &str) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_craft"))
-        .args(["review", "delta-base", "--base", base, "--cwd"])
-        .arg(code)
-        .output()
-        .unwrap();
+    delta_base_on(code, base, None)
+}
+
+/// `craft review delta-base --base <base>` in `code`, with `path` as its `PATH` when given.
+fn delta_base_on(code: &Path, base: &str, path: Option<&str>) -> Value {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_craft"));
+    cmd.args(["review", "delta-base", "--base", base, "--cwd"])
+        .arg(code);
+    if let Some(p) = path {
+        cmd.env("PATH", p);
+    }
+    let out = cmd.output().unwrap();
     assert!(out.status.success(), "{out:?}");
     serde_json::from_slice(&out.stdout).unwrap()
 }
