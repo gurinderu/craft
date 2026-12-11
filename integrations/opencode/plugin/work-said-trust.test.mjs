@@ -257,3 +257,30 @@ test('a record is read through the descriptor it was judged by, not its path aga
   assert.deepEqual(got, ['craft: a'])
   assert.equal(fs.readFileSync(file, 'utf8'), 'craft: planted\n', 'the path names the planted file by then')
 })
+
+test('the heal judges the directory it opened, not what the path names by then', () => {
+  const root = tmp()
+  const dir = path.join(root, '.craft', 'said')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.chmodSync(dir, 0o775)
+  const { calls, chmod } = counting()
+  let swapped = false
+  spying(
+    'openSync',
+    real =>
+      (/** @type {any[]} */ ...args) => {
+        const fd = real(...args)
+        if (!swapped && args[0] === dir) {
+          swapped = true
+          fs.renameSync(dir, `${dir}.opened`)
+          fs.mkdirSync(dir, { mode: 0o700 })
+        }
+        return fd
+      },
+    () => {
+      saidStore(dir, undefined, undefined, () => undefined, chmod).read('ses_1')
+    },
+  )
+  assert.equal(swapped, true, 'the heal opened the directory')
+  assert.deepEqual(calls, [0o755], 'the opened directory, others able to write it, is the one healed')
+})
