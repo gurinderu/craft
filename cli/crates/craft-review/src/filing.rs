@@ -26,6 +26,8 @@ mod root;
 mod root_tests;
 mod said;
 #[cfg(test)]
+mod state_fixture;
+#[cfg(test)]
 mod stop_edge_tests;
 #[cfg(test)]
 mod stop_kept_tests;
@@ -79,12 +81,13 @@ pub fn submitted(
     let mut filing = load(run)?;
     if host.resume {
         let mut pending = std::mem::take(&mut filing.pending);
-        // A driver's stop [`resuming`] set aside but could not keep, its save lost, is set aside
-        // here rather than dropped with the segment it ended: its identity finds an attempt that
-        // landed at any age. The binary's own end, filed under none, the store matches only while
-        // its proofs live, so it is not carried past them to be filed twice (realm @nick/craft,
+        // A stopped segment [`resuming`] set aside but could not keep, its save lost, is set aside
+        // here rather than dropped with the segment it ended, and filed again at once: an attempt
+        // of that resume's that landed is found by the store's proof of a retry seconds old, so
+        // the binary's own end, filed under no identity, is not filed twice (realm @nick/craft,
         // node #883).
-        if filing.finished.is_none() && resume::unlanded(&filing).is_some() {
+        let unsaved = resume::unlanded(&filing).is_some();
+        if unsaved {
             pending.push(filing.clone());
         }
         filing = Filing {
@@ -94,6 +97,9 @@ pub fn submitted(
             segment: craft_store::identity::new_run_id(run),
             ..Filing::default()
         };
+        if unsaved {
+            resume::file_pending(run, &mut filing, &mut earlier, w);
+        }
     } else if filing.finished.is_some() {
         return Some(outcome(run, &filing, &earlier, true));
     } else {

@@ -76,6 +76,12 @@ fn incomplete(home: &Path) -> usize {
 /// A run started, stopped by its driver while the store was down (its record failed), then its
 /// checkout moved and its resume refused: its directory, HOME and PATH.
 fn refused_after_a_lost_stop(tmp: &Path) -> (std::path::PathBuf, std::path::PathBuf, String) {
+    refused_after(tmp, false)
+}
+
+/// [`refused_after_a_lost_stop`], the store still down while the resume sets the stop aside when
+/// `down`, so the resume cannot file it either.
+fn refused_after(tmp: &Path, down: bool) -> (std::path::PathBuf, std::path::PathBuf, String) {
     let (run, home, path, out) = started(tmp);
     assert!(out.status.success(), "{out:?}");
     store_blocked(&home, true);
@@ -98,7 +104,13 @@ fn refused_after_a_lost_stop(tmp: &Path) -> (std::path::PathBuf, std::path::Path
         .status()
         .unwrap();
     assert!(moved.success());
+    if down {
+        store_blocked(&home, true);
+    }
     let resumed = submit(&run, &home, &path, &["--resume"]);
+    if down {
+        store_blocked(&home, false);
+    }
     let err = String::from_utf8_lossy(&resumed.stderr);
     assert!(!resumed.status.success(), "the resume is refused: {err}");
     assert!(err.contains("HEAD moved since this run stopped"), "{err}");
@@ -139,4 +151,29 @@ fn a_refused_resume_after_a_lost_stop_files_one_record_when_the_driver_recovers_
     assert_eq!(recovered["ending"], "stopped", "{recovered}");
     assert_eq!(recovered["filed"]["filed"], false, "{recovered}");
     assert_eq!(incomplete(&home), 1, "one record for one stop");
+}
+
+/// The resume could not file the stop it set aside either: the driver's filing of the refusal
+/// files that stop now, its one record, and nothing of the refusal's own.
+#[test]
+fn a_refused_resume_that_could_not_file_the_stop_leaves_it_to_the_driver_s_filing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (run, home, path) = refused_after(tmp.path(), true);
+    assert_eq!(incomplete(&home), 0);
+    let refused = json(&review(
+        &run,
+        &home,
+        &path,
+        &["unfinished", "--cause", "start"],
+    ));
+    assert_eq!(refused["filed"], true, "{refused}");
+    assert_eq!(incomplete(&home), 1, "one record for one stop");
+    let again = json(&review(
+        &run,
+        &home,
+        &path,
+        &["unfinished", "--cause", "start"],
+    ));
+    assert_eq!(again["filed"], false, "{again}");
+    assert_eq!(incomplete(&home), 1, "never twice");
 }

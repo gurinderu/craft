@@ -43,9 +43,10 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         filing.session.clone_from(&ended.session);
         filing.pending = std::mem::take(&mut ended.pending);
         filing.pending.push(ended);
-        // The resume opens a segment of its own, kept below before anything of it is filed: a
-        // resume refused from here files its stop under it, apart from every other stop.
+        // The resume opens a segment of its own, kept below before anything of it is filed, and
+        // marks it as standing for the stop it set aside while the run does not move.
         filing.segment = craft_store::identity::new_run_id(run);
+        filing.aside = super::unfinished::state_digest(run).unwrap_or_default();
     }
     let mut lost = Vec::new();
     if kept_no_copy(&filing) {
@@ -101,7 +102,12 @@ pub(super) fn unlanded(filing: &Filing) -> Option<(Value, String)> {
 
 /// Each pending record filed again, as a retry, kept pending until it lands; how to file what is
 /// still pending said in `lost` with what did not land.
-fn file_pending(run: &Path, filing: &mut Filing, lost: &mut Vec<String>, w: &dyn Writer) {
+pub(super) fn file_pending(
+    run: &Path,
+    filing: &mut Filing,
+    lost: &mut Vec<String>,
+    w: &dyn Writer,
+) {
     for mut part in std::mem::take(&mut filing.pending) {
         let Some((step, identity)) = unlanded(&part) else {
             continue;

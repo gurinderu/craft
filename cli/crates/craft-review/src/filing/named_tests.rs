@@ -124,6 +124,7 @@ fn refused_resumes_at_different_points_file_no_stop_of_their_own() {
         tempfile::tempdir().unwrap(),
     );
     let w = Flaky::new(store.path());
+    super::state_fixture::kept_state(run.path(), "verify");
     opened(run.path(), repo.path(), &w);
     refused_resume(run.path(), &w, 1);
     refused_resume(run.path(), &w, 2);

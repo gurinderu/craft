@@ -87,6 +87,7 @@ fn stopped_with(mode: Mode) -> At {
         tempfile::tempdir().unwrap(),
     );
     let w = Flaky::new(store.path());
+    super::state_fixture::kept_state(run.path(), "verify");
     let ctx = Ctx {
         repo: repo.path().display().to_string(),
         root: Some(String::new()),
@@ -171,7 +172,7 @@ fn a_resume_files_a_failed_stop_record_once() {
 /// A resume refused after it set the stop aside — `resuming` ran, no step followed — files the stop
 /// all the same and nothing of its own: the run stands stopped as it was, so the stop it set aside
 /// is its one INCOMPLETE record (realm @nick/craft, node #883), whether that resume's refile landed
-/// or the next resume's did.
+/// or the stop's own filing sent it.
 #[test]
 fn a_refused_resume_files_a_failed_stop_record_once() {
     for up in [true, false] {
@@ -185,7 +186,8 @@ fn a_refused_resume_files_a_failed_stop_record_once() {
                 &["stopped: the run could not start or resume"],
                 &at.w
             ),
-            None,
+            // The part the resume could not file is filed now; one it filed leaves nothing to send.
+            if up { None } else { Some(Vec::new()) },
             "up: {up}"
         );
         assert!(super::stands_aside(at.run()), "up: {up}");

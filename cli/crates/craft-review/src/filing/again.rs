@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use super::kept::load;
-use super::unfinished::{file_stop, set_aside};
+use super::unfinished::{file_aside, file_stop, set_aside};
 use super::{Record, Writer};
 
 /// What filing a stopped segment's record again did.
@@ -27,9 +27,9 @@ pub enum Again {
     /// The binary ended the segment itself, so its own record is the segment's, not an
     /// INCOMPLETE one: nothing was sent.
     Ended,
-    /// The run stands in a segment a resume set its stopped part aside for and that took no step:
-    /// that part's record is the stop's, filed again by a resume until it lands; nothing was sent
-    /// (realm @nick/craft, node #883).
+    /// The run stands in a segment a resume set its stopped part aside for and has not moved: that
+    /// part's record is the stop's, and it landed already; nothing was sent (realm @nick/craft,
+    /// node #883). One still waiting is filed now, said as any other attempt.
     Aside,
     /// The run files no telemetry.
     NoRecord,
@@ -47,8 +47,12 @@ pub fn unfinished_again(run: &Path, not_run: &[&str], w: &dyn Writer) -> Again {
     if filing.record == Record::Filed {
         return Again::FiledAlready;
     }
-    if set_aside(&filing) {
-        return Again::Aside;
+    if set_aside(run, &filing) {
+        return match file_aside(run, &mut filing, w) {
+            None => Again::Aside,
+            Some(lost) if filing.pending.is_empty() => Again::Landed(lost),
+            Some(lost) => Again::Failed(lost),
+        };
     }
     let stopped = file_stop(run, &mut filing, not_run, w);
     if filing.record != Record::Filed {

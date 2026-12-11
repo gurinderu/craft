@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{Call, Ctx, Host, Record, WriteError, Writer, open, resuming, submitted, unfinished};
-use crate::state::{self, RunState, STATE_VERSION};
+use crate::state;
 
 /// Keeps each record request; answers it landed, or failed while `down` is set.
 #[derive(Default)]
@@ -31,20 +31,7 @@ impl Writer for Store {
 
 /// A run in `phase` kept in `dir`, opened, then stopped by its driver while the store is down.
 fn stopped_in(dir: &Path, phase: &str, w: &Store) {
-    let run: RunState = serde_json::from_value(json!({
-        "version": STATE_VERSION,
-        "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
-        "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false,
-                 "files": [], "stat": "", "log": ""},
-        "tracks": [], "uncovered": [], "light": false, "phase": phase, "tasks": [],
-        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
-        "findings": [], "settled": [], "notes": [], "notRun": [], "degraded": [], "verdict": "Approve"
-    }))
-    .unwrap();
-    state::save(dir, &run).unwrap();
-    if phase == "done" {
-        std::fs::write(state::report_path(dir), "# craft review\n").unwrap();
-    }
+    super::state_fixture::kept_state(dir, phase);
     let ctx = Ctx {
         repo: "/r".into(),
         root: Some("/plugin".into()),
@@ -102,17 +89,34 @@ fn a_stop_on_a_run_that_reached_its_end_is_filed_by_a_resume() {
 }
 
 /// A resume whose own save was lost leaves the stop as the segment it ended: the submit that
-/// opens the new segment sets it aside rather than dropping it, and the next resume files it.
+/// opens the new segment sets it aside rather than dropping it, and files it again at once.
 #[test]
-fn a_stop_a_resume_could_not_keep_aside_is_set_aside_by_its_submit() {
+fn a_stop_a_resume_could_not_keep_aside_is_filed_by_its_submit() {
     let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
     stopped_in(run.path(), "verify", &w);
     submitted(run.path(), &going(run.path()), &resumed(), Vec::new(), &w).unwrap();
-    let pending = super::kept::load(run.path()).unwrap().pending;
-    assert_eq!(pending.len(), 1, "{pending:?}");
-    assert!(pending[0].stop.is_some());
+    assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
+    let sent = stop_sent(&w);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[1]["retry"], json!(true));
     resuming(run.path(), &w);
-    assert_eq!(stop_sent(&w).len(), 2);
+    assert_eq!(stop_sent(&w).len(), 2, "nothing more to send");
+}
+
+/// The same, its refile failing again: it stays pending for the next resume, which files it.
+#[test]
+fn a_stop_a_resume_could_not_keep_aside_and_could_not_file_waits_for_the_next() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    w.down.set(true);
+    let said = submitted(run.path(), &going(run.path()), &resumed(), Vec::new(), &w).unwrap();
+    w.down.set(false);
+    assert!(
+        said["lost"].to_string().contains("stopped part(s)"),
+        "{said}"
+    );
+    assert_eq!(super::kept::load(run.path()).unwrap().pending.len(), 1);
+    resuming(run.path(), &w);
     assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
 }
 
@@ -185,20 +189,78 @@ fn no_copy_said(phase: &str) {
     assert_eq!(stop_sent(&w).len(), 1, "nothing to send");
 }
 
-/// The binary's own stopped step whose record failed, left as the current segment by a resume
-/// whose save was lost, is not carried by the submit that opens the new segment: filed under no
-/// identity, a later resume past the store's proofs would file it a second time.
+/// The binary's own stopped end whose record failed, left as the current segment by a resume
+/// whose save was lost, is carried by the submit that opens the new segment and filed again at
+/// once: an attempt of that resume's that landed is found by the store, never filed twice.
 #[test]
-fn the_binary_s_own_stop_is_not_carried_past_a_lost_save() {
-    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
-    stopped_in(run.path(), "verify", &w);
-    let mut kept = super::kept::load(run.path()).unwrap();
-    kept.stop = None;
-    kept.identity.clear();
-    kept.finished =
-        Some(json!({"run": run.path(), "done": true, "verdict": "INCOMPLETE", "findings": []}));
-    let mut said = Vec::new();
-    super::kept::save(run.path(), &kept, &mut said);
+fn the_binary_s_own_stop_carried_past_a_lost_save_is_filed_once() {
+    for landed in [true, false] {
+        own_stop_past_a_lost_save(landed);
+    }
+}
+
+fn own_stop_past_a_lost_save(landed: bool) {
+    let (run, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let w = super::StoreWriter {
+        store: Some(store.path().to_path_buf()),
+    };
+    super::state_fixture::kept_state(run.path(), "verify");
+    let ctx = Ctx {
+        repo: repo.path().display().to_string(),
+        root: Some(String::new()),
+        craft_version: "0.65.1".into(),
+        ..Ctx::default()
+    };
+    open(run.path(), ctx, "", &going(run.path()), &w);
+    let stop = json!({"run": run.path(), "done": true, "report": run.path().join("report.md"),
+                      "verdict": "INCOMPLETE", "findings": []});
+    let down = Store::default();
+    down.down.set(true);
+    submitted(run.path(), &stop, &Host::default(), Vec::new(), &down).unwrap();
+    let before = std::fs::read(super::kept::state_path(run.path())).unwrap();
+    // The resume's refile lands, or fails too; its save is lost either way.
+    let first: &dyn Writer = if landed { &w } else { &down };
+    resuming(run.path(), first);
+    std::fs::write(super::kept::state_path(run.path()), before).unwrap();
     submitted(run.path(), &going(run.path()), &resumed(), Vec::new(), &w).unwrap();
     assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
+    let rows = std::fs::read_to_string(store.path().join("index.jsonl")).unwrap();
+    assert_eq!(rows.lines().count(), 1, "landed: {landed}: {rows}");
+}
+
+/// An accepted resume whose own save was lost — the run's state moved, its telemetry still the
+/// resume's empty segment — is not read as a refused one: a stop of it files its own record.
+#[test]
+fn a_stop_after_an_accepted_resume_whose_save_was_lost_files_its_record() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    resuming(run.path(), &w);
+    assert!(super::stands_aside(run.path()));
+    super::state_fixture::moved(run.path());
+    assert!(!super::stands_aside(run.path()));
+    let before = w.records.borrow().len();
+    assert_eq!(unfinished(run.path(), &["stopped"], &w), Some(Vec::new()));
+    assert_eq!(w.records.borrow().len(), before + 1);
+}
+
+/// A stop of a segment a resume set aside, whose part that resume could not file, files that part
+/// now: the stop has its one record on this pass.
+#[test]
+fn a_stop_of_a_set_aside_segment_files_the_part_still_waiting() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    w.down.set(true);
+    resuming(run.path(), &w);
+    w.down.set(false);
+    assert_eq!(super::kept::load(run.path()).unwrap().pending.len(), 1);
+    assert_eq!(unfinished(run.path(), &["stopped"], &w), Some(Vec::new()));
+    assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
+    let sent = stop_sent(&w);
+    assert_eq!(sent.len(), 3, "first, the resume's, now: {sent:?}");
+    assert_eq!(unfinished(run.path(), &["stopped"], &w), None);
+    assert_eq!(stop_sent(&w).len(), 3, "never again");
 }
