@@ -88,3 +88,19 @@ fn an_argument_table_is_held_to_the_engine_named_before_it() {
     assert_eq!(flagged(&audit), one(6, "intent"));
     assert!(problems(&format!("No launch named here.\n\n{table}")).is_empty());
 }
+
+#[test]
+fn bare_names_listed_after_add_or_pass_are_read() {
+    // The wording #945 was written in.
+    let text = "In Claude Code run the\n`craft:review` workflow, ... which is a delta round already. Add `repo` and `intent` as usual.";
+    assert_eq!(flagged(text), one(2, "intent"));
+    assert_eq!(
+        flagged("The `craft:audit` workflow: pass `path`, `batchBytes` or `depth`."),
+        one(1, "depth")
+    );
+    // Not a bare name, or not listed after the verb: not read.
+    assert!(
+        problems("The `craft:review` workflow: add `git diff`, `--intent` and `a.b`.").is_empty()
+    );
+    assert!(problems("The `craft:review` workflow reads `intent` and `true`.").is_empty());
+}

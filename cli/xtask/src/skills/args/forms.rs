@@ -39,7 +39,7 @@ impl Args {
         mentions
     }
 
-    /// Every object key and `key=` span in `para`, at its place in the body.
+    /// Every object key, `key=` span and name listed after "add" or "pass" in `para`, at its place in the body.
     pub(super) fn sites(&self, para: &str, start: usize) -> Vec<(usize, String)> {
         let mut sites = Vec::new();
         for m in self.object.captures_iter(para) {
@@ -53,6 +53,14 @@ impl Args {
             if let (Some(whole), Some(key)) = (m.get(0), m.get(1)) {
                 sites.push((start + whole.start(), key.as_str().to_owned()));
             }
+        }
+        for list in self.listed.captures_iter(para).filter_map(|m| m.get(1)) {
+            let names = self
+                .span
+                .captures_iter(list.as_str())
+                .filter_map(|s| s.get(1));
+            let names = names.filter(|n| bare(n.as_str()));
+            sites.extend(names.map(|n| (start + list.start() + n.start(), n.as_str().to_owned())));
         }
         sites
     }
@@ -105,4 +113,13 @@ impl Args {
         }
         out
     }
+}
+
+/// Whether `s` is a bare name: a letter or `_`, then letters and digits.
+fn bare(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric())
 }
