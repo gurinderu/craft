@@ -55,6 +55,8 @@ mod passes;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
+#[path = "audit_run/preflight.rs"]
+mod preflight;
 #[path = "audit_run/rerun.rs"]
 mod rerun;
 #[path = "audit_run/stdin.rs"]

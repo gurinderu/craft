@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// A run the binary drives itself: its host, and each flag its resume is given again, with its
-/// value — none for a run a host's own tool drives (`--delegate`), which gives its own.
+/// value — empty for a switch — none for a run a host's own tool drives (`--delegate`), which
+/// gives its own.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Driven {
@@ -73,7 +74,12 @@ impl Driven {
             quoted(&dir.display().to_string())
         );
         for (flag, value) in &self.flags {
-            line.push_str(&format!(" {} {}", word(flag), quoted(value)));
+            // A switch (`--no-preflight`) is kept with no value, and given bare.
+            if value.is_empty() {
+                line.push_str(&format!(" {}", word(flag)));
+            } else {
+                line.push_str(&format!(" {} {}", word(flag), quoted(value)));
+            }
         }
         line
     }

@@ -76,6 +76,8 @@ struct Fake {
     ended: Option<Value>,
     /// What each recovery was told of the usage limit the loop saw.
     recovered: RefCell<Vec<Option<String>>>,
+    /// Tasks first handed out by the second step.
+    later: Vec<Spec>,
 }
 
 impl Fake {
@@ -92,6 +94,7 @@ impl Fake {
             start_fails: None,
             ended: None,
             recovered: RefCell::default(),
+            later: Vec::new(),
         }
     }
 
@@ -103,7 +106,13 @@ impl Fake {
                 .display()
                 .to_string()
         };
-        let mut t = json!({"id": s.0, "label": s.0, "model": "opus", "kind": "lens", "promptFile": file("tasks", ".md"), "schemaFile": file("tasks", ".schema.json"), "answerFile": file("answers", ".json")});
+        // A task whose prompt says SONNET asks for that tier, every other for opus.
+        let tier = if s.1.contains("SONNET") {
+            "sonnet"
+        } else {
+            "opus"
+        };
+        let mut t = json!({"id": s.0, "label": s.0, "model": tier, "kind": "lens", "promptFile": file("tasks", ".md"), "schemaFile": file("tasks", ".schema.json"), "answerFile": file("answers", ".json")});
         if let (Some(a), Some(o)) = (s.2, t.as_object_mut()) {
             o.insert("agentType".into(), json!(a));
         }
@@ -139,7 +148,7 @@ impl Protocol for Fake {
             bail!("{why}");
         }
         std::fs::create_dir_all(self.run.join("tasks"))?;
-        for s in &self.tasks {
+        for s in self.tasks.iter().chain(&self.later) {
             std::fs::write(self.run.join("tasks").join(format!("{}.md", s.0)), s.1)?;
             let schema = json!({"type": "object", "additionalProperties": false, "required": ["answer"], "properties": {"answer": {"type": "string"}, "note": {"type": "string"}, "blocked": {"type": "object"}}});
             std::fs::write(
@@ -160,6 +169,7 @@ impl Protocol for Fake {
         let missing: Vec<&Spec> = self
             .tasks
             .iter()
+            .chain(&self.later)
             .filter(|s| {
                 !run.join("answers").join(format!("{}.json", s.0)).exists()
                     && !abandoned.iter().any(|a| *a == s.0)
@@ -284,6 +294,8 @@ struct Bench {
     /// Whether each model is tried before its first task (`preflight.rs`): off but where a test
     /// asks for it, so the stand-in host sees only the tasks.
     preflight: bool,
+    /// pi's thinking level for each tier: none but where a test gives one.
+    thinking: super::models::ThinkingTable,
     events: RefCell<Vec<Event>>,
     /// The progress lines the drive said.
     lines: RefCell<Vec<String>>,
@@ -327,6 +339,7 @@ impl Bench {
             agents: None,
             delegate: None,
             preflight: false,
+            thinking: super::models::ThinkingTable::new(),
             events: RefCell::default(),
             lines: RefCell::default(),
             stop_after: None,
@@ -358,13 +371,14 @@ impl Bench {
         resume: Option<&Path>,
         comment: bool,
     ) -> (Answer, u8) {
-        let models: ModelTable = [("opus".to_owned(), "big".to_owned())]
+        let models: ModelTable = [("opus", "big"), ("sonnet", "small")]
             .into_iter()
+            .map(|(t, m)| (t.to_owned(), m.to_owned()))
             .collect();
         let host = Host {
             kind: self.kind,
             models,
-            thinking: super::models::ThinkingTable::new(),
+            thinking: self.thinking.clone(),
             command: self.path("host"),
             agents: self.agents.clone(),
             delegate: self.delegate.clone(),

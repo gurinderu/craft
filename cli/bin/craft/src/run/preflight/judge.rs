@@ -32,21 +32,23 @@ pub(crate) enum Judged {
     Refused(String),
 }
 
-/// The host's own error line on a failed exit's stderr, where no reader put one: Codex's `ERROR:
-/// <its error>` (`ERROR: The '<model>' model is not supported when using Codex with a ChatGPT
-/// account.`, codex-cli 0.172.0) and pi's `Error: <its error>` (`Error: Model "<model>" not found.
-/// …`, pi 1.7.0), both observed. A task's stderr may quote the repository in such a line; the
-/// probe's agent is told to run nothing, so its stderr is the host's own.
+/// The host's own refusal of a model on a failed exit's stderr, where no reader put a line: Codex's
+/// `ERROR: The '<model>' model is not supported when using Codex with a ChatGPT account.`
+/// (codex-cli 0.172.0) and pi's `Error: Model "<model>" not found. …` (pi 1.7.0), both observed —
+/// an `ERROR:`/`Error:` line that names a model. Any other such line — `ERROR: stream disconnected
+/// before completion`, `ERROR: Reconnecting… 1/5` — names no refusal of the model, and leaves it
+/// unchecked.
 static OWN_ERROR: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^(?:\[[^\]]*\]\s*)?(?:ERROR|Error): \S").ok());
+    LazyLock::new(|| Regex::new(r"^(?:\[[^\]]*\]\s*)?(?:ERROR|Error): .*(?i:\bmodel\b)").ok());
 
-/// Words of a provider's error that may pass: an overload or a server's fault, not a refusal of
-/// the model — Codex's own line for a 500 after its reconnects, opencode's mark of a 5xx
-/// (`status <n>`) and its type for one in a delegated child's error (`provider.internal`), pi's
-/// `<5xx>: <body>` among them.
+/// Words of an error that may pass: an overload, a server's fault or the way to the provider, not
+/// a refusal of the model — Codex's own line for a 500 after its reconnects and its lost stream,
+/// opencode's mark of a 5xx (`status <n>`) and its type for one in a delegated child's error
+/// (`provider.internal`), pi's `<5xx>: <body>` among them.
 static PASSING: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     compiled(&[
-        r"(?i)\b(?:high demand|overloaded|service unavailable|temporarily unavailable|internal server error|bad gateway|gateway time-?out|connection (?:refused|reset))\b",
+        r"(?i)\b(?:high demand|overloaded|service unavailable|temporarily unavailable|internal server error|bad gateway|gateway time-?out)\b",
+        r"(?i)\b(?:stream (?:disconnected|closed|error)|disconnected|reconnecting|connection (?:refused|reset|closed|error|lost)|network|socket|timed out|timeout|fetch failed|econn\w+|enotfound|etimedout|unexpected eof)\b",
         r"(?i)\bstatus:? 5\d\d\b",
         r"^5\d\d: ",
         r"\bprovider\.internal\b",

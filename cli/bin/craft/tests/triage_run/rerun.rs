@@ -52,7 +52,7 @@ fn started(b: &Bench) -> Vec<String> {
 /// The resume of the bench's run with `concurrency`.
 fn resume_with(b: &Bench, concurrency: &str) -> String {
     format!(
-        "craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '{concurrency}'",
+        "craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '{concurrency}' --no-preflight",
         b.path("run").display(),
         b.path("host").display()
     )
@@ -73,7 +73,7 @@ fn stopped_naming(b: &Bench, out: &Output, concurrency: &str) {
     assert_eq!(
         state.pointer("/args/driven"),
         Some(
-            &json!({"backend": "codex", "flags": [["--host-bin", b.path("host")], ["--concurrency", concurrency]]})
+            &json!({"backend": "codex", "flags": [["--host-bin", b.path("host")], ["--concurrency", concurrency], ["--no-preflight", ""]]})
         )
     );
 }

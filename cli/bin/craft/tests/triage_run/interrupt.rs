@@ -131,7 +131,7 @@ fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
         }
         b.expect(&out, code);
         let hint = format!(
-            "To resume it: `craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '1'`.",
+            "To resume it: `craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '1' --no-preflight`.",
             b.path("run").display(),
             b.path("host").display()
         );
@@ -150,7 +150,11 @@ fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
 /// The state names the command the hint does, which every stop line of the run is told by.
 fn driven_kept(b: &Bench) {
     let state = read(&b.path("run/state.json"));
-    let flags = serde_json::json!([["--host-bin", b.path("host")], ["--concurrency", "1"]]);
+    let flags = serde_json::json!([
+        ["--host-bin", b.path("host")],
+        ["--concurrency", "1"],
+        ["--no-preflight", ""]
+    ]);
     assert_eq!(
         state.pointer("/args/driven"),
         Some(&serde_json::json!({"backend": "codex", "flags": flags}))

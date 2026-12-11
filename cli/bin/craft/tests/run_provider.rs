@@ -64,6 +64,9 @@ fn craft(home: &Path, args: &[&str]) -> Output {
 struct Review {
     tmp: tempfile::TempDir,
     backend: &'static str,
+    /// Whether each model is tried before its first task, as a run is by default: off but where
+    /// a test asks for it, so the stand-in sees only the tasks.
+    preflight: bool,
 }
 
 impl Review {
@@ -74,7 +77,11 @@ impl Review {
     fn on(backend: &'static str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         branch(&tmp.path().join("repo"));
-        Self { tmp, backend }
+        Self {
+            tmp,
+            backend,
+            preflight: false,
+        }
     }
 
     /// The stand-in host: `script`, each call counted in `calls` first.
@@ -92,14 +99,10 @@ impl Review {
     fn run(&self, run: Option<&str>) -> (Option<i32>, String, Vec<Value>) {
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let (host, code) = (self.path(self.backend), self.path("repo"));
-        let mut args = vec![
-            "review",
-            "run",
-            "--backend",
-            self.backend,
-            "--no-preflight",
-            "--no-recall",
-        ];
+        let mut args = vec!["review", "run", "--backend", self.backend, "--no-recall"];
+        if !self.preflight {
+            args.push("--no-preflight");
+        }
         args.extend(["--no-gate", "--depth", "light", "--base", "origin/main"]);
         args.extend(["--host-bin", host.to_str().unwrap(), "--cwd"]);
         args.extend([code.to_str().unwrap(), "--craft-root"]);
@@ -298,4 +301,37 @@ fn review_submit_host_error_names_the_host_s_error_in_the_task_s_failure() {
         "{prompt}"
     );
     assert!(!prompt.contains("upstream exploded"), "{prompt}");
+}
+
+/// A review asks its model before its first task by default (realm @nick/craft, node #923): a
+/// model the host refuses stops it there, its answer and record naming the model and why.
+#[test]
+fn a_review_whose_model_the_host_refuses_stops_at_start_naming_it_in_its_record() {
+    let mut review = Review::new();
+    review.preflight = true;
+    review.host(concat!(
+        "#!/bin/sh\ncat > /dev/null\n",
+        "echo \"ERROR: The 'gpt-x' model is not supported when using Codex with a ChatGPT account.\" >&2\n",
+        "exit 1\n"
+    ));
+    let (code, said, events) = review.run(None);
+    assert_eq!(code, Some(1), "{said}");
+    let line = "preflight: Codex's own model was refused before any task ran: ERROR: The 'gpt-x' model is not supported when using Codex with a ChatGPT account.";
+    assert!(said.contains(line), "{said}");
+    assert_eq!(review.calls(), 1, "the probe alone ran");
+    assert_eq!(events.last().unwrap()["verdict"], "INCOMPLETE");
+    let records: Vec<Value> = std::fs::read_dir(review.path("home/.craft/runs"))
+        .unwrap()
+        .filter_map(|e| {
+            let p = e.unwrap().path();
+            (p.extension().is_some_and(|x| x == "json"))
+                .then(|| serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap())
+        })
+        .collect();
+    assert!(
+        records.iter().any(|r| r["notRun"]
+            .as_array()
+            .is_some_and(|n| n.iter().any(|l| l == line))),
+        "{records:?}"
+    );
 }

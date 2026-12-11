@@ -39,6 +39,13 @@ impl Bench {
     }
 
     pub fn command(&self, backend: &str, mode: &str) -> Command {
+        let mut c = self.preflighted(backend, mode);
+        c.arg("--no-preflight");
+        c
+    }
+
+    /// [`Self::command`] with each model tried before its first task, as a run is by default.
+    pub fn preflighted(&self, backend: &str, mode: &str) -> Command {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../..")
             .canonicalize()
@@ -49,7 +56,6 @@ impl Bench {
             "run",
             "--backend",
             backend,
-            "--no-preflight",
             "--events",
             "json",
             "--concurrency",

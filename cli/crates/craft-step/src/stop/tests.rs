@@ -75,6 +75,18 @@ fn a_driven_run_is_resumed_by_its_own_command() {
         serde_json::to_value(&bare).unwrap(),
         serde_json::json!({"backend": "codex"})
     );
+    // A switch is kept with no value and given bare (realm @nick/craft, node #923).
+    let switch = Driven {
+        backend: "pi".into(),
+        flags: vec![
+            ("--no-preflight".into(), String::new()),
+            ("--concurrency".into(), "2".into()),
+        ],
+    };
+    assert_eq!(
+        resume_of("triage", dir, Some(&switch)),
+        r"craft triage run --backend pi --run '/r/it'\''s' --no-preflight --concurrency '2'"
+    );
 }
 
 /// A backend or flag name read back from a state edited by hand is printed as one quoted word, so

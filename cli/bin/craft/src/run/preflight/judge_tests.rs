@@ -112,6 +112,26 @@ fn codex_and_pi_s_own_error_line_names_an_unknown_model() {
 }
 
 #[test]
+fn an_own_error_line_that_names_no_model_or_a_lost_way_leaves_it_unchecked() {
+    for stderr in [
+        "ERROR: stream disconnected before completion: error sending request",
+        "ERROR: Reconnecting... 1/5",
+        "ERROR: the sandbox could not start",
+    ] {
+        assert!(
+            matches!(judged(&host(Codex), &quit(stderr, &[])), Judged::Noted(_)),
+            "{stderr}"
+        );
+    }
+    let child = Err(AgentError::Failed {
+        subtype: "the child session failed (unknown): fetch failed: socket hang up".into(),
+    });
+    assert!(matches!(judged(&host(OpenCode), &child), Judged::Noted(_)));
+    let pi = quit("", &["Connection error: network is unreachable".to_owned()]);
+    assert!(matches!(judged(&host(Pi), &pi), Judged::Noted(_)));
+}
+
+#[test]
 fn a_balance_a_usage_limit_and_a_cap_of_opencode_s_service_stop_as_a_limit_does() {
     let balance = quit(
         "ERROR: unexpected status 402 Payment Required: Insufficient Balance, url: http://x/v1/responses",

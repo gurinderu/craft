@@ -41,6 +41,8 @@ mod nonempty;
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
 #[cfg(unix)]
+#[path = "triage_run/preflight.rs"]
+mod preflight;
 #[path = "triage_run/rerun.rs"]
 mod rerun;
 #[cfg(target_os = "linux")]

@@ -114,6 +114,8 @@ pub(super) fn given(args: &HostArgs) -> Driven {
             flags: Vec::new(),
         };
     }
+    // An empty value names nothing a flag's absence does not; a switch is kept with none
+    // (`Driven::command` gives it bare).
     let flags = [
         ("--models", args.models.clone()),
         ("--thinking", args.thinking.clone()),
@@ -124,7 +126,11 @@ pub(super) fn given(args: &HostArgs) -> Driven {
         ("--concurrency", args.concurrency.map(|n| n.to_string())),
     ]
     .into_iter()
-    .filter_map(|(flag, value)| Some((flag.to_owned(), value?)))
+    .filter_map(|(flag, value)| Some((flag.to_owned(), value.filter(|v| !v.is_empty())?)))
+    .chain(
+        args.no_preflight
+            .then(|| ("--no-preflight".to_owned(), String::new())),
+    )
     .collect();
     Driven { backend, flags }
 }

@@ -72,6 +72,21 @@ fn a_resume_is_given_the_flags_that_shape_how_tasks_run() {
     assert!(delegated.flags.is_empty(), "{delegated:?}");
 }
 
+/// A run started with `--no-preflight` is resumed with it, given bare; a flag given empty names
+/// nothing its absence does not, and is left out (realm @nick/craft, node #923).
+#[test]
+fn a_resume_keeps_the_preflight_off_and_drops_an_empty_value() {
+    let off = driven(
+        &host(&["--backend", "codex", "--no-preflight", "--models", ""]),
+        Path::new(REPO),
+    );
+    assert_eq!(off.flags, [("--no-preflight".to_owned(), String::new())]);
+    assert_eq!(
+        off.command("review", Path::new("/r/run")),
+        "craft review run --backend codex --run '/r/run' --no-preflight"
+    );
+}
+
 /// A host binary named by a path is resumed by that path made absolute where the run's tasks
 /// start it — inside the repository on Unix, never the directory craft was started in — so the
 /// line runs from any directory; one named bare is found on the PATH again, as at the start.

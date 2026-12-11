@@ -14,7 +14,8 @@ Run by hand, `craft review|triage|audit run` takes craft's agents and skills fro
 own version when there is one; otherwise name the plugin with `--craft-root <dir>` (an installed plugin's directory or
 a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses the root its run saved unless named another, and every
 run says on stderr which root it uses. The line a run prints to continue it — in its answer and its report — names the
-command that last ran it with its `--models`, `--thinking`, `--host-bin` and `--concurrency`, so it works copied as is.
+command that last ran it with its `--models`, `--thinking`, `--host-bin`, `--concurrency` and `--no-preflight`, so it
+works copied as is.
 
 ## A delta after merging the trunk
 
@@ -57,19 +58,22 @@ lets go of such a ref once it is a week old.
 
 Before the first task of each model a `review|triage|audit run` uses — each model `--models` maps a task's tier to,
 or the host's own when it maps none — the run asks that model for one word, once, through the same host the tasks run
-in: `codex exec` and `pi -p` as the tasks run, `opencode run` on craft's light `review-task` agent, and with
-`--delegate` a child session of the delegating OpenCode. A progress line says what came of it:
+in, with the model and thinking level its tasks are sent: `codex exec` and `pi -p` as the tasks run, `opencode run`
+on craft's light `review-task` agent, and with `--delegate` a child session of the delegating OpenCode. A progress
+line says what came of it:
 
 - **Refused** — a price cap, an unknown model, a missing login, or any other refusal the host reported in its own
-  words: the run stops there, INCOMPLETE, with nothing dispatched; its answer and record name the model and the
-  provider's reason (`preflight: <model> was refused before any task ran: <reason>`). Choose another model with
-  `--models` and continue the run, or start again.
+  words: the run stops there, INCOMPLETE, with nothing dispatched; its answer — and a review's record — names the
+  model and the provider's reason (`preflight: <model> was refused before any task ran: <reason>`). Choose another
+  model with `--models` and continue the run, or start again.
 - **Balance, quota or usage limit**: the run stops as on that limit (above), with no task dispatched.
 - **Request rate**: not a refusal of the model; the run goes on and its pace handles the rate.
-- **Cannot tell** — an error that may pass (a 5xx, an overload), no reply within two minutes, or no words from the
-  host: the run goes on, and the report carries a degraded note that the model went unchecked.
+- **Cannot tell** — an error that may pass (a 5xx, an overload, a lost connection), no reply within two minutes, or
+  no words from the host naming a refusal: the run goes on, and the report carries a degraded note that the model
+  went unchecked.
 
-`--no-preflight` dispatches the tasks without it. A continuation (`--run`) checks its models again.
+`--no-preflight` dispatches the tasks without it, and the line to continue such a run carries it. A continuation
+(`--run`) without it checks its models again.
 
 ## The repository profile: `craft init`
 

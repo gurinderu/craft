@@ -23,6 +23,19 @@ impl Bench {
         write_executable(&host, &script).unwrap();
     }
 
+    /// The stand-in host behind a wrapper that refuses `model` as Codex refuses an unknown one,
+    /// and hands every other call on.
+    fn refusing(&self, model: &str) {
+        let (host, real, log) = (self.path("host"), self.path("host.real"), self.path("log"));
+        std::fs::rename(&host, &real).unwrap();
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> '{log}/invoked'\ncase \" $* \" in *\" -m {model} \"*) echo \"ERROR: The '{model}' model is not supported when using Codex with a ChatGPT account.\" >&2; exit 1;; esac\nexec '{real}' \"$@\"\n",
+            log = log.display(),
+            real = real.display()
+        );
+        write_executable(&host, &script).unwrap();
+    }
+
     /// The arguments of each call the host was made, in order.
     fn invoked(&self) -> Vec<String> {
         std::fs::read_to_string(self.path("log/invoked"))
@@ -253,5 +266,89 @@ async fn a_delegated_run_asks_the_delegating_process_and_its_child_s_refusal_sto
             .iter()
             .any(|e| matches!(e, Event::Round { .. })),
         "no task followed it"
+    );
+}
+
+#[tokio::test]
+async fn each_model_of_a_round_is_asked_once_before_any_of_its_tasks() {
+    let bench = preflighted(HostKind::Codex, "");
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b SONNET", None),
+        Spec("c", "do c", None),
+    ]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let invoked = bench.invoked();
+    assert_eq!(
+        invoked.len(),
+        5,
+        "two probes, then three tasks: {invoked:?}"
+    );
+    assert!(invoked[0].contains("-m big"), "{invoked:?}");
+    assert!(invoked[1].contains("-m small"), "{invoked:?}");
+    let lines = bench.lines.borrow();
+    let said: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.starts_with("preflight:"))
+        .collect();
+    assert_eq!(said, ["preflight: big answers", "preflight: small answers"]);
+}
+
+#[tokio::test]
+async fn a_model_first_named_in_a_later_round_is_asked_there_and_one_asked_before_is_not() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.preflight = true;
+    bench.refusing("small");
+    let mut fake = bench.fake(vec![Spec("a", "do a", None)]);
+    fake.later = vec![Spec("b", "do b SONNET", None), Spec("c", "do c", None)];
+    let answer = bench.drive(&fake).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert!(
+        answer
+            .text
+            .contains("preflight: small was refused before any task ran"),
+        "{}",
+        answer.text
+    );
+    let invoked = bench.invoked();
+    // Round 1: big's probe and task a; round 2: small's probe alone, big not asked again.
+    assert_eq!(invoked.len(), 3, "{invoked:?}");
+    assert!(
+        invoked[0].contains("-m big") && invoked[2].contains("-m small"),
+        "{invoked:?}"
+    );
+    assert_eq!(
+        bench.calls().len(),
+        2,
+        "big's probe and task a: no task of round 2 ran"
+    );
+    assert_eq!(fake.submits.borrow().len(), 1);
+}
+
+#[tokio::test]
+async fn pi_s_probe_is_sent_the_thinking_level_its_tasks_are() {
+    let mut bench = preflighted(HostKind::Pi, "");
+    bench.thinking = [("opus".to_owned(), "high".to_owned())]
+        .into_iter()
+        .collect();
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let invoked = bench.invoked();
+    assert!(
+        invoked[0].contains("--model big --thinking high"),
+        "{invoked:?}"
+    );
+    assert!(
+        invoked[1].contains("--model big --thinking high"),
+        "{invoked:?}"
+    );
+    assert!(
+        bench
+            .lines
+            .borrow()
+            .iter()
+            .any(|l| l == "preflight: big (thinking high) answers")
     );
 }
