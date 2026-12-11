@@ -168,13 +168,13 @@ fn security_floor(p: &Profile, optional: &[String]) -> Vec<String> {
 }
 
 /// Whether `own`, the files `p` was assigned, change its production code: by its globs, or, a
-/// profile taking the rest with none, any of them that is neither test nor data — what it was
-/// assigned already leaves out prose, project configuration, vendored or generated output and other
-/// profiles' files.
+/// profile taking the rest with none, any of them that is neither test, data nor prose
+/// ([`crate::coverage::whole_only`]; realm @nick/craft, node #934) — what it was assigned already
+/// leaves out project configuration, vendored or generated output and other profiles' files.
 fn production(p: &Profile, own: &[String]) -> bool {
     if p.diff_globs.is_empty() {
         own.iter()
-            .any(|f| !is_test_path(f) && !crate::coverage::is_data(f))
+            .any(|f| !is_test_path(f) && !crate::coverage::whole_only(f))
     } else {
         changes_production_code(own, &p.diff_globs)
     }

@@ -145,3 +145,17 @@ fn tests_beside_production_code_plan_the_tests_lens_as_before() {
         ("general", &["web/app.test.ts", "web/app.ts"]),
     ]);
 }
+
+/// A part of nothing but prose is no production code (realm @nick/craft, node #934): no `tests`
+/// is planned for it, so none is held back by name, and `intent` still reads it.
+#[test]
+fn a_docs_only_general_part_plans_no_tests_lens() {
+    let p = Profile::load("general").unwrap();
+    let files = owned(&["README.md", "docs/cli.md"]);
+    for light in [false, true] {
+        let got = planned(&p, &files, light);
+        assert!(!tests(&got), "light={light}: {got:?}");
+        assert!(!got.data_skipped.iter().any(|l| l == "tests"), "{got:?}");
+        assert!(got.lenses.iter().any(|l| l == "intent"), "{got:?}");
+    }
+}

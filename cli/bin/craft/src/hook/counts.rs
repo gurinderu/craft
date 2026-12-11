@@ -31,8 +31,8 @@ pub fn counts(line: &Line, detail: Option<&Detail>, here: &Here, git: &dyn Git) 
 }
 
 /// Whether the run's lenses ran: a lens round filed, or none needed — the coverage exit for a
-/// change of documentation, assets, lockfiles or generated output alone
-/// ([`coverage::NOTHING_TO_REVIEW`], verbatim), which runs no lens, also when a coverage gap holds it
+/// change of nothing a lens takes (assets, lockfiles, generated output, prose other than Markdown;
+/// [`coverage::NOTHING_TO_REVIEW`], verbatim), which runs no lens, also when a coverage gap holds it
 /// at Warning ([`coverage::NOTHING_TO_REVIEW_HELD`]). A red gate's bare Block files no round and
 /// stays out.
 pub(super) fn lenses_ran(verdict: Option<&str>, rounds: Option<&[Value]>) -> bool {

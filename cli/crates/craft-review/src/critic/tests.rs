@@ -236,7 +236,7 @@ fn the_critic_never_admits_a_lens_with_nothing_to_read() {
     let refused = |n: &&String| n.contains("which reads nothing of this part");
     assert_eq!(
         run.notes.iter().filter(refused).collect::<Vec<_>>(),
-        [&"[general] the completeness critic named the lens money, which reads nothing of this part (data only, read by the whole-diff lenses and security) — NOT dispatched".to_owned()],
+        [&"[general] the completeness critic named the lens money, which reads nothing of this part (data and prose only, read by the whole-diff lenses and security) — NOT dispatched".to_owned()],
         "once, and nothing for a name that is no lens"
     );
 }

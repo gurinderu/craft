@@ -94,8 +94,14 @@ pub fn verdict_line(state: &RunState, verdict: &str) -> String {
         Some(why) => format!("{line} · {why}"),
         None => line,
     };
-    // A metrics-only lens that never returned says why it holds an otherwise clean verdict.
-    let line = match gap_cap::reason(state, gate_cap::cap(state, findings_verdict(state))) {
+    // A coverage gap says why it holds an otherwise clean verdict, once: a held exit's own line
+    // names its gaps already (`coverage::held`).
+    let held = state
+        .exit
+        .as_ref()
+        .is_some_and(|e| e.verdict == verdict && e.verdict == coverage::NOTHING_TO_REVIEW_HELD);
+    let gap_why = gap_cap::reason(state, gate_cap::cap(state, findings_verdict(state)));
+    let line = match gap_why.filter(|_| !held) {
         Some(why) if line == verdict => format!("{line} — {why}"),
         Some(why) => format!("{line} · {why}"),
         None => line,

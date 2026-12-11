@@ -194,6 +194,29 @@ fn a_diff_no_profile_takes_takes_the_engines_coverage_exit() {
     assert!(report.contains("the diff came back EMPTY"), "{report}");
 }
 
+#[test]
+fn a_held_nothing_to_review_exit_says_its_gap_once() {
+    let (v, report) = exit_of("LICENSE", None);
+    assert_eq!(v, json!("Warning (nothing to review)"));
+    let verdict = report
+        .split_once("## Verdict\n\n")
+        .and_then(|(_, r)| r.lines().next())
+        .unwrap_or_default();
+    assert_eq!(
+        verdict,
+        "⚠️ Warning (NOTHING TO REVIEW) — no lens ran, and a coverage gap holds it at Warning, never Approve: changed files no profile took — NOT reviewed by any lens: LICENSE",
+        "{report}"
+    );
+    let s = start_over("LICENSE");
+    assert_eq!(
+        s["line"]
+            .as_str()
+            .map(|l| l.matches("never Approve").count()),
+        Some(1),
+        "{s}"
+    );
+}
+
 /// A small run over `src/lib.rs` changed beside `extra`, ended by a round with no finding: its
 /// finished step and report.
 #[expect(
