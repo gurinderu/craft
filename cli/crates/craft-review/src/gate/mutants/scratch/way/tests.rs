@@ -458,6 +458,28 @@ fn a_real_acl_behind_the_private_groups_pass_is_read_and_judged() {
         None,
         "a named user who may only read"
     );
+    // A named user and group who may write, behind a mask that takes the write away.
+    let masked = |mask: u16| {
+        let mut all = with((0x02, 7, 65534));
+        all.push((0x08, 7, 65533));
+        for e in &mut all {
+            if e.0 == 0x10 {
+                e.1 = mask;
+            }
+        }
+        all.sort_by_key(|e| e.0);
+        all
+    };
+    assert!(set_acl(dir.path(), &masked(5)));
+    assert_eq!(meta().mode() & 0o070, 0o050, "the mask is the group bits");
+    assert_eq!(
+        super::unsafe_dir(dir.path(), &meta(), &me),
+        None,
+        "a mask that lets no named entry write"
+    );
+    assert!(set_acl(dir.path(), &masked(6)));
+    let why = super::unsafe_dir(dir.path(), &meta(), &me).unwrap();
+    assert!(why.contains("setfacl -x u:65534"), "{why}");
 }
 
 /// The ACL no mode bit bounds is asked of every directory on the way, through the same judgement
@@ -476,6 +498,21 @@ fn the_way_asks_each_directory_for_its_nfs4_acl() {
         why.starts_with(&gone.display().to_string()) && why.contains("NFSv4 ACL"),
         "{why}"
     );
+}
+
+/// The user's own lookup is the host's: on Linux it reads the system's databases, as
+/// [`super::group_facts_on`] does there; elsewhere it says nothing.
+#[cfg(unix)]
+#[test]
+fn this_users_lookup_reads_the_databases_on_linux_alone() {
+    let gid = nix::unistd::getegid().as_raw();
+    let now = (Me::now().lookup)(gid);
+    let linux = super::group_facts_on(true, gid);
+    if cfg!(target_os = "linux") {
+        assert_eq!(format!("{now:?}"), format!("{linux:?}"));
+    } else {
+        assert!(now.is_none(), "{now:?}");
+    }
 }
 
 /// Only Linux's lookup is read: on macOS, where Directory Services names a group's members and
