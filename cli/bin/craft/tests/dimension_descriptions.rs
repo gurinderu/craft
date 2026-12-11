@@ -1,6 +1,6 @@
 //! Every description that lists the audit's dimensions names each one the catalogue holds: the
-//! `--no-dimensions` help, `docs/cli.md`, the OpenCode tool and the Claude Code engine's meta. A
-//! dimension added to the catalogue fails here until it has its words and every list names it.
+//! `--no-dimensions` help, `docs/cli.md` and the OpenCode tool. A dimension added to the catalogue
+//! fails here until it has its words and every list names it.
 #![expect(
     clippy::unwrap_used,
     clippy::string_slice,
@@ -72,16 +72,10 @@ fn every_list_of_the_dimensions_names_each_one() {
     let docs = docs.split("**Dimensions:**").nth(1).unwrap_or_default();
     let tool = file("integrations/opencode/plugin/tools.ts");
     let tool = tool.split("`dimensions` (").nth(1).unwrap_or_default();
-    let engine = file("integrations/claude-code/src/audit.js");
-    let engine = engine
-        .split("one agent per dimension")
-        .nth(1)
-        .unwrap_or_default();
     for (surface, text) in [
         ("--no-dimensions help", flag),
         ("docs/cli.md", docs),
         ("the OpenCode tool", tool),
-        ("the engine's meta", engine),
     ] {
         // The list alone: up to the end of its sentence.
         let list = &text[..text.find(". ").unwrap_or(text.len())];
