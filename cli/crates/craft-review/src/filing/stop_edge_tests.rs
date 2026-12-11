@@ -310,3 +310,30 @@ fn a_refused_submit_files_the_set_aside_part_still_waiting() {
         "first, the resume's, failed, landed"
     );
 }
+
+/// A resume that cannot keep the mark of the stop it would set aside sets nothing aside: the stop
+/// stays where it stood, a refused resume's stop files nothing apart, and the submit that goes on
+/// files it once.
+#[test]
+fn a_resume_that_cannot_mark_the_stop_sets_nothing_aside() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    let before = super::kept::load(run.path()).unwrap();
+    std::fs::create_dir_all(run.path().join("state.json.tmp")).unwrap();
+    let said = resuming(run.path(), &w);
+    assert!(said.iter().any(|l| l.contains("not set aside")), "{said:?}");
+    let after = super::kept::load(run.path()).unwrap();
+    assert_eq!(after.segment, before.segment, "no segment opened");
+    assert!(after.pending.is_empty());
+    assert_eq!(
+        unfinished(run.path(), &["stopped"], &w),
+        None,
+        "nothing filed apart"
+    );
+    assert_eq!(stop_sent(&w).len(), 1);
+    std::fs::remove_dir(run.path().join("state.json.tmp")).unwrap();
+    submitted(run.path(), &going(run.path()), &resumed(), Vec::new(), &w).unwrap();
+    let sent = stop_sent(&w);
+    assert_eq!(sent.len(), 2, "filed by the submit that goes on: {sent:?}");
+    assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
+}

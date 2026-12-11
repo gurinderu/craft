@@ -79,20 +79,28 @@ pub fn unfinished(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<St
 pub(super) fn set_aside(run: &Path, filing: &Filing) -> bool {
     filing.steps.is_empty()
         && !filing.segment.is_empty()
-        && crate::state::load(run).is_ok_and(|s| s.aside == filing.segment)
+        && match crate::state::load(run) {
+            Ok(s) => s.aside == filing.segment,
+            // A state this binary cannot read — an earlier format's among them — it never writes
+            // nor moves on: a resume refuses that run, so the segment it opened stands for the
+            // stop it set aside. A newer format's run is that craft's.
+            Err(crate::state::StateError::Version { found, .. }) => {
+                found < crate::state::STATE_VERSION
+            }
+            Err(_) => true,
+        }
 }
 
-/// Marks the run's state in `run` as standing in `segment`, the one a resume set its stopped part
-/// aside for ([`set_aside`]); a state it cannot write is said in `lost`, the segment then read as
-/// any other.
-pub(super) fn mark_aside(run: &Path, segment: &str, lost: &mut Vec<String>) {
+/// Marks the run's state in `run` as standing in `segment`, the one a resume is to open by setting
+/// its stopped part aside ([`set_aside`]): `Ok` when it is marked, or its state is one this binary
+/// cannot read, which [`set_aside`] reads as standing still; why when the mark cannot be written,
+/// so the resume sets nothing aside rather than opening a segment its stop would file apart.
+pub(super) fn mark_aside(run: &Path, segment: &str) -> Result<(), String> {
     let Ok(mut state) = crate::state::load(run) else {
-        return;
+        return Ok(());
     };
     segment.clone_into(&mut state.aside);
-    if let Err(e) = crate::state::save(run, &state) {
-        lost.push(format!("the mark of the stop a resume set aside — {e}"));
-    }
+    crate::state::save(run, &state).map_err(|e| e.to_string())
 }
 
 /// The stop a resume set aside, filed again now when it still waits — the stop's one record, so
