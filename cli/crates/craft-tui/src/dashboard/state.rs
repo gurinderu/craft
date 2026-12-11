@@ -137,18 +137,13 @@ fn contains(node: &Node, query: &str) -> bool {
         || node.children.iter().any(|n| contains(n, query))
 }
 
-/// Stored output is data, never terminal control sequences.
+/// Stored output is data, never terminal control sequences: line by line, every control character
+/// and invisible format character spelled as `\uXXXX` by craft's one cleaner
+/// ([`craft_store::plain::visible_lines`]), so a path or a branch a reviewed repository chose is
+/// read, not obeyed (realm @nick/craft, node #884).
 #[must_use]
 pub fn safe_text(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_control() && c != '\n' && c != '\t' {
-                '�'
-            } else {
-                c
-            }
-        })
-        .collect()
+    craft_store::plain::visible_lines(text)
 }
 
 #[cfg(test)]

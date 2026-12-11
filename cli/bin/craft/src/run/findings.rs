@@ -60,7 +60,9 @@ fn row(f: &Value) -> String {
         t if t.is_empty() => String::new(),
         t => format!(" ({t})"),
     };
-    let (file, title) = (one_line(text(f, "file")), one_line(text(f, "title")));
+    // The file as the repository spells it, every control shown (realm @nick/craft, node #884).
+    let file = craft_review::plain::visible(text(f, "file"));
+    let title = one_line(text(f, "title"));
     format!("- [{severity}] {file}{at} — {title}{tier}")
 }
 
@@ -116,9 +118,9 @@ mod tests {
         assert_eq!(list(&json!({})), "## Findings\n\nNone reported.");
     }
 
-    /// What a lens wrote of a finding — its file and title — and the file the held ones are in
-    /// reach the answer as one plain line each: no escape reaches the terminal (realm @nick/craft,
-    /// node #858).
+    /// What a lens wrote of a finding's title, and the file the held ones are in, reach the answer
+    /// as one plain line each (realm @nick/craft, node #858); the finding's file, the repository's
+    /// own path, with every control spelled (node #884): no escape reaches the terminal.
     #[test]
     fn a_finding_is_listed_plain() {
         let esc = |t: &str| format!("\u{1b}]52;c;cHduZWQ=\u{7}{t}\u{1b}[2J");
@@ -127,7 +129,7 @@ mod tests {
         ], "unverifiedLow": {"count": 1, "file": esc("/r/u.md")}});
         assert_eq!(
             list(&s),
-            "## Findings\n\n- [High] a.rs:1 — a bug (confirmed)\n1 Low or Info finding(s) no verifier checked are not listed: they are in /r/u.md."
+            "## Findings\n\n- [High] \\u001b]52;c;cHduZWQ=\\u0007a.rs\\u001b[2J:1 — a bug (confirmed)\n1 Low or Info finding(s) no verifier checked are not listed: they are in /r/u.md."
         );
     }
 }

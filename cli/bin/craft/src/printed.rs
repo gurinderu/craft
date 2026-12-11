@@ -10,8 +10,21 @@ use serde_json::Value;
 /// `value` written to `out` as one JSON line, as the host is handed it ([`for_host`]): what every
 /// step command prints.
 pub(crate) fn write_line(out: &mut impl Write, value: &Value) -> anyhow::Result<()> {
-    writeln!(out, "{}", serde_json::to_string(&for_host(value.clone()))?)?;
+    writeln!(out, "{}", json(&for_host(value.clone()))?)?;
     Ok(())
+}
+
+/// `value` as one JSON line that steers no terminal it is printed on: JSON escapes only the C0
+/// controls, so DEL, the C1 controls (a CSI among them) and the invisible format characters a
+/// reviewed repository can put in a path are spelled as `\uXXXX` too ([`craft_review::plain::visible`]),
+/// which reads back as the same string (realm @nick/craft, node #884).
+pub(crate) fn json(value: &impl serde::Serialize) -> serde_json::Result<String> {
+    serde_json::to_string(value).map(|text| craft_review::plain::visible(&text))
+}
+
+/// [`json`], pretty: its line breaks kept, each line spelled.
+pub(crate) fn json_pretty(value: &impl serde::Serialize) -> serde_json::Result<String> {
+    serde_json::to_string_pretty(value).map(|text| craft_review::plain::visible_lines(&text))
 }
 
 /// `value` as the host is handed it: without the ledger of a finished step, its own or the one
@@ -49,6 +62,25 @@ mod tests {
         let printed: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(printed, for_host(done));
         assert!(!text.contains("ledger"), "{text}");
+    }
+
+    /// JSON escapes the C0 controls itself; a C1 CSI, DEL and a bidirectional override a reviewed
+    /// repository put in a path are spelled too, and the line reads back as the same step (realm
+    /// @nick/craft, node #884).
+    #[test]
+    fn a_printed_step_spells_what_json_leaves_and_reads_back_the_same() {
+        let step =
+            json!({"run": "/r", "findings": [{"file": "a\u{9b}31m\u{202e}b\u{7f}\u{1b}c\nd"}]});
+        let mut out = Vec::new();
+        write_line(&mut out, &step).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains(r#""a\u009b31m\u202eb\u007f\u001bc\nd""#),
+            "{text}"
+        );
+        assert!(!text.trim_end().chars().any(char::is_control), "{text:?}");
+        let back: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, step);
     }
 
     #[test]

@@ -1,4 +1,6 @@
-use super::{block, escaped_line, escaped_lines, line, lines, plain, shown};
+use super::{
+    block, escaped_line, escaped_lines, line, lines, plain, shown, visible, visible_lines,
+};
 
 /// A control sequence — colour, cursor, a clear screen, the C1 form — leaves nothing behind.
 #[test]
@@ -202,4 +204,26 @@ fn an_escaped_line_shows_every_control_but_a_break_or_a_tab_and_leaves_the_backs
         "a backslash stands as written: what it quotes, JSON-quoted already, is shown once"
     );
     assert_eq!(escaped_lines("a\u{85}b\nc"), "a\\u0085b\n  c");
+}
+
+/// A path the reviewed repository chose shows every byte that could steer a terminal — a
+/// clipboard write, a screen clear, a carriage return, a line break that would forge a line of
+/// its own — spelled, and drops none of them, so two such paths stay apart (realm @nick/craft,
+/// node #884).
+#[test]
+fn a_repository_path_is_shown_with_every_control_spelled_and_nothing_dropped() {
+    assert_eq!(
+        visible("a\u{1b}]52;c;cHduZWQ=\u{7}b"),
+        r"a\u001b]52;c;cHduZWQ=\u0007b"
+    );
+    assert_eq!(visible("x\u{1b}[2J.rs"), r"x\u001b[2J.rs");
+    assert_eq!(visible("ok\rApprove"), r"ok\u000dApprove");
+    assert_eq!(visible("b\n## Verdict\tx"), r"b\u000a## Verdict\u0009x");
+    assert_eq!(visible("\u{202e}gnp.rs\u{9b}"), r"\u202egnp.rs\u009b");
+    assert_eq!(visible("src/é 😀\u{200d}.rs"), "src/é 😀\u{200d}.rs");
+    assert_ne!(visible("a\u{1b}b"), visible("a\u{7}b"));
+    assert_eq!(
+        visible_lines("one\u{1b}[2J\ntwo\r"),
+        "one\\u001b[2J\ntwo\\u000d"
+    );
 }

@@ -75,7 +75,8 @@ const endedParts = (step, line, driver) => [
  * @param {Finished} step @param {string} [driver]  how a stopped run is resumed with the driver (resumeHint) @returns {string}
  */
 export function finishedAnswer(step, driver) {
-  const line = step.line || step.verdict
+  // One line, whatever the gate's tools or a coverage gap's paths put in it: no line of it forges one of the answer's.
+  const line = oneLine(step.line || step.verdict)
   const verdict = block(line, [`The report is ${step.report} — read that file for the findings (run ${step.run}).`, ...endedParts(step, line, driver)])
   // The report's memory part, verbatim and before the findings list, so a parent lifts what memory set aside and the
   // nested memory line as it lifts a review's (realm @nick/craft, node #196).
@@ -114,10 +115,10 @@ export const UNREAD_FINDINGS = 'Not read back'
  * @param {import('./cli-review-ended.mjs').Brief} b @returns {string}
  */
 export function unreadAnswer(b) {
-  const verdict = block(b.line, [
+  const verdict = block(oneLine(b.line), [
     `The report is ${b.report} — read that file for the findings (run ${b.run}).`,
     "⚠️ The run's finished step could not be read back whole (too large for the service agent to copy), so this answer lists no findings and no memory part: the report has them.",
-    ...endedParts({ ...b, degraded: b.degradedNotes.length > 0 }, b.line),
+    ...endedParts({ ...b, degraded: b.degradedNotes.length > 0 }, oneLine(b.line)),
   ])
   return `${verdict}\n\n## Findings\n\n${UNREAD_FINDINGS} — the report ${b.report} lists them.`
 }

@@ -4,6 +4,7 @@
 // on; or the stop and how to resume (integrations/shared/cli-step-answer.mjs). A pass that left a file unread or a
 // finding unjudged never reads as a clean one, whatever its verdict says. No model copies the report.
 import { finishedNotes, resumeHint, stoppedAnswer, withNotes } from './cli-step-answer.mjs'
+import { oneLine } from './cli-review-findings.mjs'
 
 /** @typedef {import('./cli-audit-step.mjs').AuditFinished} AuditFinished */
 
@@ -34,13 +35,14 @@ export function finishedAuditAnswer(step) {
   if (step.stopped) return stoppedAnswer('Audit', 'audit', step)
   const counts = `Counts: unread=${step.unread.count} file(s), unjudged=${step.unjudged} finding(s), unverifiedLow=${step.unverifiedLow.count} finding(s).`
   const read = `The report is ${step.report} — read that file for the findings (run ${step.run}).`
-  // The mechanical gate's line, when it ended the audit red or holds its verdict unknown.
-  const gate = step.line ? `\n\n${step.line}` : ''
+  // The mechanical gate's line, when it ended the audit red or holds its verdict unknown: one line, whatever its tools
+  // or the repository's paths put in it, as each note is (realm @nick/craft, node #884).
+  const gate = step.line ? `\n\n${oneLine(step.line)}` : ''
   return withNotes(`## Audit\n\n${verdictLine(step)}${gate}\n\n${read}\n\n${counts}`, [
     ...listFiles(step),
-    step.dimensionsNotRun.length ? `Dimensions NOT RUN: ${step.dimensionsNotRun.join('; ')}.` : '',
+    step.dimensionsNotRun.length ? `Dimensions NOT RUN: ${step.dimensionsNotRun.map(oneLine).join('; ')}.` : '',
     goOn(step),
-    step.degraded.length ? `Ran weaker than asked: ${step.degraded.join('; ')}` : '',
+    step.degraded.length ? `Ran weaker than asked: ${step.degraded.map(oneLine).join('; ')}` : '',
     'Nothing was posted to a PR or an issue: to work the findings, hand the report to `craft:addressing-findings`, where every accepted audit finding is not this PR’s.',
     ...finishedNotes(step),
   ])

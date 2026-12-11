@@ -462,6 +462,7 @@ dependencies = [
 name = "craft-tui"
 version = "0.65.1"
 dependencies = [
+ "craft-store",
  "crossterm",
  "ratatui",
  "tempfile",

@@ -144,12 +144,14 @@ pub(super) fn for_report(c: &Consumers) -> String {
 /// How many entries of a list a text names before it counts the rest.
 const SHOWN_MAX: usize = 20;
 
-/// `v` joined, past [`SHOWN_MAX`] entries counted instead of named.
+/// `v` joined, past [`SHOWN_MAX`] entries counted instead of named; each — a path, a symbol, a
+/// line's site, as the repository spells it — with every control shown ([`crate::plain::visible`],
+/// realm @nick/craft, node #884).
 pub(super) fn shown(v: &[String]) -> String {
     let head = v
         .iter()
         .take(SHOWN_MAX)
-        .cloned()
+        .map(|s| crate::plain::visible(s))
         .collect::<Vec<_>>()
         .join(", ");
     match v.len().saturating_sub(SHOWN_MAX) {

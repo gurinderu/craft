@@ -2,6 +2,7 @@
 // @nick/craft, node #453): how a stopped run is resumed, the INCOMPLETE heading, and the answer of a run the binary
 // held on the usage limit. What a finished run's answer says is the kind's own.
 import { telemetryLostSection } from './review-coverage.mjs'
+import { oneLine } from './cli-review-findings.mjs'
 
 /** @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
 
@@ -23,7 +24,7 @@ export const finishedNotes = step => [telemetryLostSection(step.filing?.lost ?? 
  * @param {string} title @param {string} engine @param {KindFinished} step @returns {string}
  */
 export const stoppedAnswer = (title, engine, step) =>
-  withNotes(incompleteAnswer(title, `${step.line || 'the run stopped'}. The run is in ${step.run}. ${resumeHint(engine, step.run)}`), [
+  withNotes(incompleteAnswer(title, `${oneLine(step.line) || 'the run stopped'}. The run is in ${step.run}. ${resumeHint(engine, step.run)}`), [
     'No run record is filed until the resumed run finishes.',
     ...finishedNotes(step),
   ])

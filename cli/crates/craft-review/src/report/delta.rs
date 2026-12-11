@@ -5,35 +5,37 @@
 /// stayed in it. Empty for every other run.
 pub(super) fn paragraph(d: &crate::git::Diff) -> String {
     let short = |sha: &str| sha.get(..12).unwrap_or(sha).to_owned();
+    // The refs and paths the repository chose, every control spelled (realm @nick/craft, node #884).
+    let v = super::shown;
     let Some(a) = &d.across else {
         return String::new();
     };
     if a.synthetic.is_empty() {
         return format!(
             "Delta base: `{}`, the merge `{}` of `{}` not taken out ({}): the delta includes every commit that merge brought, not only the branch's own change.\n\n",
-            d.base,
+            v(&d.base),
             short(&a.merge),
-            a.parent,
+            v(&a.parent),
             a.fallback
         );
     }
     let found = if a.trunk.is_empty() {
         String::new()
     } else {
-        format!(" (found on `{}`)", a.trunk)
+        format!(" (found on `{}`)", v(&a.trunk))
     };
     let mut out = format!(
         "Delta base: the synthetic commit `{}`, the reviewed `{}` with `{}`{found} merged in (merged by `{}`), so the delta holds only the branch's own change since `{}`.",
         a.synthetic,
-        d.base,
-        a.parent,
+        v(&d.base),
+        v(&a.parent),
         short(&a.merge),
-        d.base
+        v(&d.base)
     );
     if a.trunk.is_empty() {
         out.push_str(" Origin's default branch could not be found, so the merged parent was taken as the trunk's because the reviewed commit is not its ancestor: a branch of the branch's own forked before the review would be taken out the same way.");
     }
-    let ticked = |f: &String| format!("`{f}`");
+    let ticked = |f: &String| format!("`{}`", v(f));
     if !a.conflicted.is_empty() {
         let files: Vec<String> = a.conflicted.iter().map(ticked).collect();
         out.push_str(&format!(
@@ -45,7 +47,7 @@ pub(super) fn paragraph(d: &crate::git::Diff) -> String {
         let files: Vec<String> = a
             .seams
             .iter()
-            .map(|f| format!("`{f}` (`{}`)", a.main_change(&d.base, f)))
+            .map(|f| format!("`{}` (`{}`)", v(f), v(&a.main_change(&d.base, f))))
             .collect();
         out.push_str(&format!(
             " Seam files, changed by both the branch and the merged side, whose change the lenses read as context only: {}.",

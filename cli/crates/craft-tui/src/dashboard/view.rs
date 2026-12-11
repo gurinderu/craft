@@ -20,7 +20,7 @@ fn label(row: &Row) -> String {
         "{}{} {}",
         "  ".repeat(row.depth),
         branch,
-        safe_text(&row.node.label).replace('\n', " ")
+        craft_store::plain::visible(&row.node.label)
     )
 }
 

@@ -36,7 +36,8 @@ pub struct RejectionsArgs {
 fn unreadable(why: &str) -> ExitCode {
     drop(writeln!(
         std::io::stderr().lock(),
-        "craft pr rejections: {why}"
+        "craft pr rejections: {}",
+        craft_review::plain::escaped_lines(why)
     ));
     ExitCode::from(2)
 }
@@ -87,7 +88,7 @@ pub fn pr(cmd: &PrCommand) -> Result<ExitCode> {
             writeln!(
                 std::io::stdout().lock(),
                 "{}",
-                serde_json::to_string_pretty(&r)?
+                crate::printed::json_pretty(&r)?
             )?;
             Ok(ExitCode::SUCCESS)
         }

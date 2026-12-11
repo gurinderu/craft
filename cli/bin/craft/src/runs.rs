@@ -238,10 +238,23 @@ fn said_skipped(skipped: &Skipped) {
         ));
     }
     for (name, why) in &skipped.records {
+        // A record's name and why, every control spelled (realm @nick/craft, node #884).
         drop(writeln!(
             err,
-            "craft runs: passed over the record {name}: {why}"
+            "craft runs: passed over the record {}: {}",
+            craft_review::plain::visible(name),
+            craft_review::plain::escaped_line(why)
         ));
+    }
+}
+
+/// A record as `runs show` prints it: as stored, DEL, the C1 controls and the invisible format
+/// characters JSON leaves raw spelled, reading back the same (realm @nick/craft, node #884).
+fn shown_text(record: &Js, json: bool) -> String {
+    if json {
+        craft_review::plain::visible(&record.compact())
+    } else {
+        craft_review::plain::visible_lines(&record.pretty())
     }
 }
 
@@ -301,11 +314,7 @@ fn printed(args: &RunsArgs) -> Result<ExitCode> {
         }
         RunsCommand::Show { id } => {
             let record = shown(&store, id)?;
-            let text = if args.at.json {
-                record.compact()
-            } else {
-                record.pretty()
-            };
+            let text = shown_text(&record, args.at.json);
             writeln!(out, "{text}")?;
             ExitCode::SUCCESS
         }
@@ -361,7 +370,11 @@ fn printed(args: &RunsArgs) -> Result<ExitCode> {
                 .filter(|p| !p.as_os_str().is_empty())
                 .map_or_else(std::env::current_dir, Ok)?;
             let result = craft_review::recurring::recurring(&store, &project, paths, *unverified)?;
-            writeln!(out, "{}", result.pretty())?;
+            writeln!(
+                out,
+                "{}",
+                craft_review::plain::visible_lines(&result.pretty())
+            )?;
             ExitCode::SUCCESS
         }
         RunsCommand::EnrichCost {

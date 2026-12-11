@@ -20,9 +20,14 @@ fn spend(n: u64, usd: f64) -> String {
     format!("{} tok ${usd:.4}", tokens(n))
 }
 
-/// One event as a line of text, for a pipe or CI log.
+/// One event as a line of text, for a pipe or CI log: one line whatever a host said, every control
+/// in it spelled ([`craft_store::plain::escaped_line`], realm @nick/craft, node #884).
 #[must_use]
 pub fn plain_line(event: &ProgressEvent) -> String {
+    craft_store::plain::escaped_line(&said(event))
+}
+
+fn said(event: &ProgressEvent) -> String {
     match event {
         ProgressEvent::Phase { name } => format!("phase {name}"),
         ProgressEvent::Agent { phase, agent } => format!("queued {phase}/{agent}"),
@@ -52,7 +57,7 @@ pub fn render(frame: &mut Frame<'_>, progress: &Progress) {
     let mut lines = Vec::new();
     for phase in &progress.phases {
         lines.push(Line::from(Span::styled(
-            phase.name.clone(),
+            craft_store::plain::visible(&phase.name),
             Style::new().add_modifier(Modifier::BOLD),
         )));
         for row in &phase.agents {
@@ -61,13 +66,13 @@ pub fn render(frame: &mut Frame<'_>, progress: &Progress) {
                 status(&row.status),
                 Span::raw(format!(
                     " {:<24} {}",
-                    row.id,
+                    craft_store::plain::visible(&row.id),
                     spend(row.tokens, row.cost_usd)
                 )),
             ];
             if let Status::Failed(reason) = &row.status {
                 spans.push(Span::styled(
-                    format!("  {reason}"),
+                    format!("  {}", craft_store::plain::escaped_line(reason)),
                     Style::new().fg(Color::Red),
                 ));
             }

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use craft_review::filing::Writer;
+use craft_review::plain::visible;
 use craft_review::profile::Profile;
 use serde_json::{Value, json};
 
@@ -49,6 +50,16 @@ fn write(path: PathBuf, text: &str) -> Result<(), AuditError> {
     std::fs::write(&path, text).map_err(|source| AuditError::Unwritable { path, source })
 }
 
+/// `unread.txt`'s text, none when nothing was left unread: one path a line, each spelled as the
+/// repository wrote it, every control shown — no name forges a line or reaches the reader's
+/// terminal as an escape, and two names stay apart (realm @nick/craft, node #884).
+fn unread_text(paths: &[String]) -> Option<String> {
+    (!paths.is_empty()).then(|| {
+        let shown: Vec<String> = paths.iter().map(|p| visible(p)).collect();
+        format!("{}\n", shown.join("\n"))
+    })
+}
+
 /// Markdown the session reads, plain line by line ([`craft_review::plain::block`]): the backstop of
 /// every section, so what an agent, a host or a tool wrote never reaches the file as an escape.
 fn markdown(path: PathBuf, text: &str) -> Result<(), AuditError> {
@@ -85,8 +96,7 @@ pub(super) fn end(
     let text = report::markdown(dir, s, &sum, &lost, refile);
     markdown(report_path(dir), &text)?;
     write(record_path(dir), &format!("{record:#}\n"))?;
-    let unread = (!sum.unread.is_empty()).then(|| format!("{}\n", sum.unread.join("\n")));
-    list(unread_path(dir), unread)?;
+    list(unread_path(dir), unread_text(&sum.unread))?;
     if let Some(held) = report::unverified::list(&sum) {
         markdown(unverified_path(dir), &held)?;
     } else {
@@ -164,3 +174,7 @@ fn step(dir: &Path, s: &AuditState, sum: &Summary, filed: Option<&filing::Filed>
     halt::said(&mut out, s);
     out
 }
+
+#[cfg(test)]
+#[path = "finish_unread_tests.rs"]
+mod unread_tests;

@@ -11,7 +11,7 @@ use crate::runs::render::{num, table};
 
 fn ndjson<T: Serialize>(out: &mut dyn Write, items: &[T]) -> io::Result<()> {
     for item in items {
-        writeln!(out, "{}", serde_json::to_string(item)?)?;
+        writeln!(out, "{}", crate::printed::json(item)?)?;
     }
     Ok(())
 }

@@ -145,19 +145,32 @@ pub(super) fn report(
     let found = pairs::pairs(&rounds);
     if json {
         for p in &found {
-            writeln!(out, "{}", Js::Obj(pair_json(p)).compact())?;
+            writeln!(
+                out,
+                "{}",
+                craft_review::plain::visible(&Js::Obj(pair_json(p)).compact())
+            )?;
         }
         for (why, n) in &excluded {
             let o = Obj::new()
                 .with("section", Js::str("roundsExcluded"))
                 .with("reason", Js::str(*why))
                 .with("records", count(*n));
-            writeln!(out, "{}", Js::Obj(o).compact())?;
+            writeln!(
+                out,
+                "{}",
+                craft_review::plain::visible(&Js::Obj(o).compact())
+            )?;
         }
         let o = Obj::new()
             .with("section", Js::str("roundPairsFolded"))
             .with("records", count(counts.folded));
-        return writeln!(out, "{}", Js::Obj(o).compact()).map_err(Into::into);
+        return writeln!(
+            out,
+            "{}",
+            craft_review::plain::visible(&Js::Obj(o).compact())
+        )
+        .map_err(Into::into);
     }
     if found.is_empty() {
         writeln!(

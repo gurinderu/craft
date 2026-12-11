@@ -46,7 +46,11 @@ pub fn engine_map(args: &EngineMapArgs) -> Result<ExitCode> {
             Ok(ExitCode::from(2))
         }
         Err(craft_engine_map::ReadError::Lookup(why)) => {
-            writeln!(err, "{why}")?;
+            writeln!(
+                err,
+                "{}",
+                craft_review::plain::escaped_lines(&why.to_string())
+            )?;
             Ok(ExitCode::FAILURE)
         }
     }

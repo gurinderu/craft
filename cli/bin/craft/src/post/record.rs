@@ -110,11 +110,39 @@ pub(super) fn choose(store: &Path, file: &Path, (n, choice): (u64, &str), now: i
         Err(why) => {
             drop(writeln!(
                 std::io::stderr().lock(),
-                "craft review post WARNING: the choice was not recorded: {why} — record it with `craft runs sorting-choice --n {n} --choice {choice} --record '{}' --store '{}'`",
-                file.display(),
-                store.display()
+                "{}",
+                unrecorded(&why, (store, file), (n, choice))
             ));
             Value::Null
         }
+    }
+}
+
+/// The warning on a choice not recorded, with the command that records it by hand: every control
+/// spelled, the paths' included (realm @nick/craft, node #884).
+fn unrecorded(why: &str, (store, file): (&Path, &Path), (n, choice): (u64, &str)) -> String {
+    craft_review::plain::escaped_line(&format!(
+        "craft review post WARNING: the choice was not recorded: {why} — record it with `craft runs sorting-choice --n {n} --choice {choice} --record '{}' --store '{}'`",
+        file.display(),
+        store.display()
+    ))
+}
+
+#[cfg(test)]
+mod spelled_tests {
+    use std::path::Path;
+
+    /// The record's path and why are spelled: no escape, no forged line (realm @nick/craft, node
+    /// #884).
+    #[test]
+    fn the_unrecorded_warning_spells_every_control() {
+        let said = super::unrecorded(
+            "locked\n✅ Approve",
+            (Path::new("/s"), Path::new("/r/\u{1b}[2J.json")),
+            (3, "post"),
+        );
+        assert!(said.contains(r"--record '/r/\u001b[2J.json'"), "{said}");
+        assert!(said.contains("locked ✅ Approve"), "{said}");
+        assert!(!said.chars().any(char::is_control), "{said:?}");
     }
 }

@@ -124,7 +124,7 @@ pub(super) fn report(
         drop(writeln!(
             err,
             "craft runs: passed over {bad} line(s) of {} that are not a hook's line",
-            log.display()
+            craft_review::plain::visible(&log.display().to_string())
         ));
     }
     let first = first_spoke(&lines);

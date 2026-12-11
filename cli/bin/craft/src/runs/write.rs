@@ -14,7 +14,11 @@ use craft_store::js::{Js, Obj};
 fn warn(verb: &str, warnings: &[String]) {
     let mut err = std::io::stderr().lock();
     for w in warnings {
-        drop(writeln!(err, "craft runs {verb} WARNING: {w}"));
+        drop(writeln!(
+            err,
+            "craft runs {verb} WARNING: {}",
+            craft_review::plain::escaped_line(w)
+        ));
     }
 }
 
