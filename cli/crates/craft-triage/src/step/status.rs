@@ -29,5 +29,5 @@ pub fn status(dir: &Path) -> Result<Value, TriageError> {
         }
         files(&mut out, dir);
     }
-    Ok(out)
+    Ok(super::answer::with_answer(out))
 }

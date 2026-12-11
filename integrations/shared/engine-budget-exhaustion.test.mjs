@@ -38,7 +38,14 @@ const TF_SCRIPT = {
   gatherReport: 'done',
   'step:submit:1': ran({ run: '/r', done: false, tasks: [tfTask('plan')] }),
   plan: 'done',
-  'step:submit:2': ran({ run: '/r', done: true, planFile: '/r/plan.json', recordFile: '/r/record.json', summary: 'PLAN-SUMMARY' }),
+  'step:submit:2': ran({
+    run: '/r',
+    done: true,
+    planFile: '/r/plan.json',
+    recordFile: '/r/record.json',
+    summary: 'PLAN-SUMMARY',
+    answer: '## Triage\n\nThe plan is /r/plan.json — read that file for the plan (run /r).\n\nPLAN-SUMMARY',
+  }),
   'log-run': { ok: true },
   '*': null,
 }
