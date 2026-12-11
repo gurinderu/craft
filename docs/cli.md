@@ -53,6 +53,24 @@ lets go of such a ref once it is a week old.
   came back; its host reported: <line>`), and the task is retried. The sign is read only from what the host itself
   reported, never from the agent's text or a tool's output.
 
+## The model preflight
+
+Before the first task of each model a `review|triage|audit run` uses — each model `--models` maps a task's tier to,
+or the host's own when it maps none — the run asks that model for one word, once, through the same host the tasks run
+in: `codex exec` and `pi -p` as the tasks run, `opencode run` on craft's light `review-task` agent, and with
+`--delegate` a child session of the delegating OpenCode. A progress line says what came of it:
+
+- **Refused** — a price cap, an unknown model, a missing login, or any other refusal the host reported in its own
+  words: the run stops there, INCOMPLETE, with nothing dispatched; its answer and record name the model and the
+  provider's reason (`preflight: <model> was refused before any task ran: <reason>`). Choose another model with
+  `--models` and continue the run, or start again.
+- **Balance, quota or usage limit**: the run stops as on that limit (above), with no task dispatched.
+- **Request rate**: not a refusal of the model; the run goes on and its pace handles the rate.
+- **Cannot tell** — an error that may pass (a 5xx, an overload), no reply within two minutes, or no words from the
+  host: the run goes on, and the report carries a degraded note that the model went unchecked.
+
+`--no-preflight` dispatches the tasks without it. A continuation (`--run`) checks its models again.
+
 ## The repository profile: `craft init`
 
 `craft init` (the `craft:review-init` skill) writes your own profile of a repository to

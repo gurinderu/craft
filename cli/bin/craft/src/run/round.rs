@@ -45,6 +45,8 @@ pub(crate) struct RoundCtx<'a> {
     /// The pace's first backoff wait, in place of its own (tests; a debug build's integration
     /// tests set it by `CRAFT_PACE_BACKOFF_MS`, `paced::backoff_set`).
     pub(crate) backoff: Option<Duration>,
+    /// Whether each model the tasks name is tried before its first task (`preflight.rs`).
+    pub(crate) preflight: bool,
     pub(crate) log: &'a dyn Fn(&str),
     /// Where each event of the round goes (`--events json`).
     pub(crate) emit: &'a dyn Fn(Event),

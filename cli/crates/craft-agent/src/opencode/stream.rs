@@ -152,7 +152,9 @@ pub const BALANCE_CODES: [&str; 5] = [
 /// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
 /// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
 /// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
-/// and never the words' own number; [`STATUS_402`] for a 402, [`QUOTA`] or a [`LIMIT_TYPES`] for
+/// and never the words' own number; [`STATUS_402`] for a 402; `status <n>` for a server's fault, a
+/// 5xx, by which a model's preflight tells an error that may pass from a refusal (node #923);
+/// [`QUOTA`] or a [`LIMIT_TYPES`] for
 /// opencode's own quota or usage-limit type and the balance code its body names ([`balance_code_of`]), which a refusal of the account's
 /// balance or quota is read by (node #639); and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
@@ -174,6 +176,7 @@ fn error_of(event: &Value) -> String {
     match status {
         Some(429) => more.push(STATUS_429.to_owned()),
         Some(402) => more.push(STATUS_402.to_owned()),
+        Some(s @ 500..=599) => more.push(format!("status {s}")),
         _ => {}
     }
     let kind = str_at(error, "type");
@@ -430,7 +433,7 @@ not json
             "unknown",
             // opencode 1.19.6's event for a provider's refusal, its keys as the session store
             // keeps them (realm @nick/craft, nodes #502, #732): the words under `data`.
-            "Claude Max rate limit reached. Wait a moment and try again.",
+            "Claude Max rate limit reached. Wait a moment and try again. (status 500)",
             // Both said: `error.message` is the one read.
             "Model unavailable: nope/none",
             // Nothing said: the event as printed.
@@ -544,7 +547,7 @@ not json
                 "Provider returned error (status 429)",
                 // The host's own 429 is marked whatever the words say of it.
                 "429 Too Many Requests (status 429)",
-                "Bad gateway",
+                "Bad gateway (status 502)",
                 "overloaded",
                 // A null status leaves the data's to say it.
                 "refused (request 14290) (status 429)",

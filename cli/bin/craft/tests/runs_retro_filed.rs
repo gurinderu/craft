@@ -110,6 +110,7 @@ fn filed(tmp: &Path) -> (std::path::PathBuf, Value) {
             "run",
             "--backend",
             "codex",
+            "--no-preflight",
             "--base",
             "origin/main",
         ])

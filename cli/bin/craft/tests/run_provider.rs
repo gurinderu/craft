@@ -92,7 +92,14 @@ impl Review {
     fn run(&self, run: Option<&str>) -> (Option<i32>, String, Vec<Value>) {
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let (host, code) = (self.path(self.backend), self.path("repo"));
-        let mut args = vec!["review", "run", "--backend", self.backend, "--no-recall"];
+        let mut args = vec![
+            "review",
+            "run",
+            "--backend",
+            self.backend,
+            "--no-preflight",
+            "--no-recall",
+        ];
         args.extend(["--no-gate", "--depth", "light", "--base", "origin/main"]);
         args.extend(["--host-bin", host.to_str().unwrap(), "--cwd"]);
         args.extend([code.to_str().unwrap(), "--craft-root"]);

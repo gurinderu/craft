@@ -82,6 +82,7 @@ impl Bench {
             "run",
             "--backend",
             backend,
+            "--no-preflight",
             "--events",
             "json",
             "--concurrency",

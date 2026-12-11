@@ -1,0 +1,257 @@
+//! The loop's preflight of each model against a stand-in host (realm @nick/craft, node #923): the
+//! host script is wrapped by one that keeps each call's arguments in `invoked` and says `first` —
+//! the probe's answer, when the preflight is on — on its first call alone, before it hands every
+//! call on to the stand-in, which answers the tasks.
+
+use super::*;
+
+/// codex-cli 0.172.0's own line for a model a `ChatGPT` account cannot use (observed).
+const UNKNOWN: &str =
+    "ERROR: The 'big' model is not supported when using Codex with a ChatGPT account.";
+
+impl Bench {
+    /// The stand-in host behind a wrapper that says `first` on its first call, if it says
+    /// anything there, else hands the call on.
+    fn wrapped(&self, first: &str) {
+        let (host, real, log) = (self.path("host"), self.path("host.real"), self.path("log"));
+        std::fs::rename(&host, &real).unwrap();
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> '{log}/invoked'\nif [ ! -f '{log}/probed' ]; then touch '{log}/probed'; {first}\nfi\nexec '{real}' \"$@\"\n",
+            log = log.display(),
+            real = real.display()
+        );
+        write_executable(&host, &script).unwrap();
+    }
+
+    /// The arguments of each call the host was made, in order.
+    fn invoked(&self) -> Vec<String> {
+        std::fs::read_to_string(self.path("log/invoked"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+fn preflighted(kind: HostKind, first: &str) -> Bench {
+    let mut bench = Bench::new(kind);
+    bench.preflight = true;
+    bench.wrapped(first);
+    bench
+}
+
+#[tokio::test]
+async fn a_model_the_host_refuses_ends_the_run_at_start_naming_it_with_no_task_dispatched() {
+    let bench = preflighted(HostKind::Codex, &format!("echo \"{UNKNOWN}\" >&2; exit 1;"));
+    let fake = bench.fake(vec![Spec("a", "do a", None), Spec("b", "do b", None)]);
+    let (answer, code) = bench.drive_exit_from(&fake, None, false).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert_eq!(code, 1);
+    assert!(
+        answer.text.contains(&format!(
+            "preflight: big was refused before any task ran: {UNKNOWN}"
+        )),
+        "{}",
+        answer.text
+    );
+    assert!(
+        answer.text.contains("choose another model with --models"),
+        "{}",
+        answer.text
+    );
+    assert_eq!(
+        bench.invoked().len(),
+        1,
+        "the probe alone: {:?}",
+        bench.invoked()
+    );
+    assert!(bench.calls().is_empty(), "no task dispatched");
+    assert!(fake.submits.borrow().is_empty(), "nothing submitted");
+    let filed = fake.filed.borrow();
+    assert_eq!(filed.len(), 1, "{filed:?}");
+    assert!(
+        filed[0].contains("stopped: the host could not run the tasks")
+            && filed[0].contains("preflight: big was refused before any task ran"),
+        "the record names the model and why: {filed:?}"
+    );
+    assert!(
+        !bench
+            .events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, Event::Round { .. })),
+        "no round is announced"
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_for_the_balance_at_preflight_stops_the_run_as_a_limit_with_no_task() {
+    let bench = preflighted(HostKind::Codex, &format!("echo '{CODEX_402}' >&2; exit 1;"));
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(bench.calls().is_empty(), "no task dispatched");
+    let submits = fake.submits.borrow();
+    assert_eq!(submits.len(), 1, "{}", answer.text);
+    assert_eq!(
+        submits[0].limit.as_deref(),
+        Some(
+            format!("the provider refused for its account's balance or quota: {CODEX_402}")
+                .as_str()
+        )
+    );
+    assert_eq!(submits[0].agents, 0);
+}
+
+#[tokio::test]
+async fn a_rate_refusal_at_preflight_does_not_end_the_run() {
+    let bench = preflighted(
+        HostKind::Codex,
+        "echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests' >&2; exit 1;",
+    );
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    assert_eq!(bench.calls().len(), 1, "the task ran");
+    let lines = bench.lines.borrow();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("preflight: big — refused for the request rate")),
+        "{lines:?}"
+    );
+    assert!(fake.submits.borrow()[0].degraded.is_empty());
+}
+
+#[tokio::test]
+async fn a_probe_that_cannot_tell_leaves_a_degraded_note_and_the_run_goes_on() {
+    let bench = preflighted(HostKind::Codex, "echo boom >&2; exit 1;");
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let submits = fake.submits.borrow();
+    let note = submits[0].degraded.first().cloned().unwrap_or_default();
+    assert!(
+        note.starts_with("preflight: big could not be checked before its first task"),
+        "{note}"
+    );
+    assert!(
+        bench
+            .events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, Event::Degraded { note: n } if *n == note))
+    );
+}
+
+#[tokio::test]
+async fn the_normal_path_asks_each_model_once_then_runs_its_tasks_as_before() {
+    let bench = preflighted(HostKind::Codex, "");
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b", None),
+        Spec("c", "FAIL-ONCE", None),
+    ]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let invoked = bench.invoked();
+    // The probe, the three tasks, and the one handed out again: the second round asks no model.
+    assert_eq!(invoked.len(), 5, "{invoked:?}");
+    assert!(invoked[0].contains("-m big"), "{invoked:?}");
+    let probe = bench
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("craft checks that this model answers"))
+        .count();
+    assert_eq!(probe, 1);
+    assert!(fake.submits.borrow().iter().all(|s| s.degraded.is_empty()));
+    let lines = bench.lines.borrow();
+    assert!(
+        lines.iter().any(|l| l == "preflight: big answers"),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test]
+async fn no_preflight_dispatches_the_tasks_without_asking_the_model() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.wrapped(&format!("echo \"{UNKNOWN}\" >&2; exit 1;"));
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    bench.concurrency = 1;
+    let answer = bench.drive(&fake).await;
+    assert!(
+        !bench.lines.borrow().iter().any(|l| l.contains("preflight")),
+        "{:?}",
+        bench.lines.borrow()
+    );
+    // The wrapper's refusal met the task itself, handed out again until it answered.
+    assert!(answer.finished, "{}", answer.text);
+    assert_eq!(fake.submits.borrow().len(), 2);
+}
+
+#[tokio::test]
+async fn opencode_s_probe_runs_on_its_light_task_agent_with_the_model() {
+    let bench = preflighted(HostKind::OpenCode, "");
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let first = bench.invoked().first().cloned().unwrap_or_default();
+    assert_eq!(first, "run --format json --agent review-task --model big");
+}
+
+#[tokio::test]
+async fn a_delegated_run_asks_the_delegating_process_and_its_child_s_refusal_stops_the_run() {
+    let mut bench = Bench::new(HostKind::OpenCode);
+    bench.preflight = true;
+    bench.agents = Some(vec!["review-task".into()]);
+    let (send, mut heard) = tokio::sync::mpsc::unbounded_channel::<Event>();
+    let delegate = super::super::delegate::Delegate::new(move |e| send.send(e).is_ok(), |_| {});
+    bench.delegate = Some(delegate.clone());
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    // The delegating OpenCode: its child session on the model refused by the provider's cap.
+    let responder = tokio::spawn(async move {
+        let mut handed = Vec::new();
+        while let Some(event) = heard.recv().await {
+            if let Event::Task {
+                key,
+                id,
+                agent,
+                model,
+                ..
+            } = event
+            {
+                let error = "the child session failed (provider.invalid-request; status 400): No route fits your profile's price cap";
+                delegate
+                    .deliver(&json!({"key": key, "error": error}).to_string())
+                    .unwrap();
+                handed.push((id, agent, model));
+                return handed;
+            }
+        }
+        handed
+    });
+    let answer = bench.drive(&fake).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert!(answer.text.contains("price cap"), "{}", answer.text);
+    assert!(fake.submits.borrow().is_empty());
+    let handed = tokio::time::timeout(Duration::from_secs(5), responder)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        handed,
+        [(
+            "preflight big".to_owned(),
+            Some("review-task".to_owned()),
+            Some("big".to_owned())
+        )],
+        "the probe was handed out first"
+    );
+    assert!(
+        !bench
+            .events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, Event::Round { .. })),
+        "no task followed it"
+    );
+}

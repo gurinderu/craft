@@ -1,0 +1,196 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use craft_agent::opencode::stream;
+use craft_agent::{AgentReply, Spent};
+
+use super::*;
+use crate::run::HostKind::{self, Codex, OpenCode, Pi};
+
+/// `opencode run --format json --agent review-task` 2.4.3's error events, as it printed them: the
+/// host's default model, `fluence/deepseek/deepseek-v4-pro`, refused by the routing profile's price
+/// cap, then `fluence/default`, a model the provider has no route for (both observed).
+const REFUSED: &str = include_str!("fixtures/refused-2.4.3.jsonl");
+
+fn host(kind: HostKind) -> Host {
+    Host {
+        kind,
+        models: std::iter::empty().collect(),
+        thinking: std::iter::empty().collect(),
+        command: PathBuf::from("x"),
+        agents: None,
+        delegate: None,
+    }
+}
+
+fn quit(stderr: &str, errors: &[String]) -> Result<AgentReply, AgentError> {
+    Err(AgentError::Quit {
+        code: Some(1),
+        stderr: stderr.into(),
+        stdout: errors.join("\n"),
+        errors: errors.to_vec(),
+        spent: Box::default(),
+    })
+}
+
+/// opencode's failed run on each event of `printed`, as its backend reads it.
+fn opencode(printed: &str) -> Vec<Result<AgentReply, AgentError>> {
+    printed
+        .lines()
+        .map(|l| quit("", &stream::read(l).errors))
+        .collect()
+}
+
+fn refused(j: &Judged) -> &str {
+    let Judged::Refused(w) = j else {
+        panic!("not refused: {j:?}")
+    };
+    w
+}
+
+#[test]
+fn a_reply_with_or_without_an_answer_is_a_model_that_answers() {
+    let reply = AgentReply {
+        structured: None,
+        text: Some("OK".into()),
+        usage: None,
+        cost_usd: None,
+        denials: Vec::new(),
+        identity: None,
+    };
+    for kind in [Codex, Pi, OpenCode] {
+        assert_eq!(judged(&host(kind), &Ok(reply.clone())), Judged::Fine);
+        assert_eq!(
+            judged(
+                &host(kind),
+                &Err(AgentError::NoAnswer {
+                    stderr: String::new(),
+                    stdout: "OK".into(),
+                    spent: Spent::default()
+                })
+            ),
+            Judged::Fine
+        );
+    }
+}
+
+#[test]
+fn a_price_cap_and_an_unknown_model_are_refused_in_the_provider_s_words() {
+    let [cap, route] = &opencode(REFUSED)[..] else {
+        panic!("two events")
+    };
+    let h = host(OpenCode);
+    let cap = judged(&h, cap);
+    assert!(
+        refused(&cap).contains("No route fits your profile's price cap"),
+        "{cap:?}"
+    );
+    assert_eq!(
+        refused(&judged(&h, route)),
+        "Model unavailable: fluence/default"
+    );
+}
+
+#[test]
+fn codex_and_pi_s_own_error_line_names_an_unknown_model() {
+    let codex = quit(
+        "hook: SessionStart Failed\nERROR: The 'nosuch' model is not supported when using Codex with a ChatGPT account.",
+        &[],
+    );
+    assert_eq!(
+        refused(&judged(&host(Codex), &codex)),
+        "ERROR: The 'nosuch' model is not supported when using Codex with a ChatGPT account."
+    );
+    let pi = quit(
+        "Error: Model \"nosuch/x\" not found. Use --list-models to see available models.",
+        &[],
+    );
+    assert!(refused(&judged(&host(Pi), &pi)).starts_with("Error: Model \"nosuch/x\" not found."));
+    // Another line on stderr names nothing: the model is left unchecked, never refused.
+    let other = quit("boom", &[]);
+    assert!(matches!(judged(&host(Codex), &other), Judged::Noted(_)));
+}
+
+#[test]
+fn a_balance_a_usage_limit_and_a_cap_of_opencode_s_service_stop_as_a_limit_does() {
+    let balance = quit(
+        "ERROR: unexpected status 402 Payment Required: Insufficient Balance, url: http://x/v1/responses",
+        &[],
+    );
+    let Judged::Limit(text) = judged(&host(Codex), &balance) else {
+        panic!("not a limit")
+    };
+    assert!(text.starts_with(crate::run::provider::BALANCE), "{text}");
+    let limit = quit(
+        "ERROR: You've hit your usage limit. Try again in 3 hours.",
+        &[],
+    );
+    assert!(matches!(judged(&host(Codex), &limit), Judged::Limit(_)));
+    let cap = r#"{"type":"error","error":{"type":"provider.budget-limit","message":"Workspace usage limit reached.","status":429}}"#;
+    let cap = &opencode(cap)[0];
+    assert!(matches!(judged(&host(OpenCode), cap), Judged::Limit(_)));
+}
+
+#[test]
+fn a_missing_login_and_a_delegating_process_gone_are_refused() {
+    let login = quit(
+        "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: x",
+        &[],
+    );
+    assert!(refused(&judged(&host(Codex), &login)).starts_with("Codex is not logged in"));
+    let gone = Err(AgentError::HostGone("its input to craft ended".into()));
+    assert!(refused(&judged(&host(OpenCode), &gone)).contains("stopped answering"));
+}
+
+#[test]
+fn a_delegated_child_s_refusal_is_read_from_its_runtime_words() {
+    let failed = Err(AgentError::Failed {
+        subtype: "the child session failed (provider.invalid-request; status 400): No route fits your profile's price cap".into(),
+    });
+    assert!(refused(&judged(&host(OpenCode), &failed)).contains("price cap"));
+    let internal = Err(AgentError::Failed {
+        subtype: "the child session failed (provider.internal): upstream exploded".into(),
+    });
+    assert!(matches!(
+        judged(&host(OpenCode), &internal),
+        Judged::Noted(_)
+    ));
+}
+
+#[test]
+fn a_rate_refusal_is_the_pace_s_and_never_fails_the_preflight() {
+    let rate = quit(
+        "ERROR: exceeded retry limit, last status: 429 Too Many Requests",
+        &[],
+    );
+    let Judged::Said(why) = judged(&host(Codex), &rate) else {
+        panic!("not said")
+    };
+    assert!(why.contains("request rate"), "{why}");
+    let event = r#"{"type":"error","error":{"message":"slow down","status":429}}"#;
+    assert!(matches!(
+        judged(&host(OpenCode), &opencode(event)[0]),
+        Judged::Said(_)
+    ));
+}
+
+#[test]
+fn an_error_that_may_pass_or_no_reply_leaves_the_model_unchecked() {
+    let server = r#"{"type":"error","error":{"type":"provider.internal","message":"upstream exploded","status":500}}"#;
+    assert!(matches!(
+        judged(&host(OpenCode), &opencode(server)[0]),
+        Judged::Noted(_)
+    ));
+    let demand = quit(
+        "ERROR: We\u{2019}re currently experiencing high demand, which may cause temporary errors.",
+        &[],
+    );
+    assert!(matches!(judged(&host(Codex), &demand), Judged::Noted(_)));
+    let pi = quit("", &[r#"500: {"message":"upstream exploded"}"#.to_owned()]);
+    assert!(matches!(judged(&host(Pi), &pi), Judged::Noted(_)));
+    let late = Err(AgentError::TimedOut(Duration::from_secs(120)));
+    let Judged::Noted(why) = judged(&host(Pi), &late) else {
+        panic!("not noted")
+    };
+    assert!(why.contains("timed out"), "{why}");
+}

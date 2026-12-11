@@ -281,6 +281,9 @@ struct Bench {
     agents: Option<Vec<String>>,
     /// opencode's tasks handed to this delegate rather than run as `opencode run`.
     delegate: Option<super::delegate::Delegate>,
+    /// Whether each model is tried before its first task (`preflight.rs`): off but where a test
+    /// asks for it, so the stand-in host sees only the tasks.
+    preflight: bool,
     events: RefCell<Vec<Event>>,
     /// The progress lines the drive said.
     lines: RefCell<Vec<String>>,
@@ -323,6 +326,7 @@ impl Bench {
             backoff: Duration::from_millis(1),
             agents: None,
             delegate: None,
+            preflight: false,
             events: RefCell::default(),
             lines: RefCell::default(),
             stop_after: None,
@@ -378,6 +382,7 @@ impl Bench {
             concurrency: NonZeroUsize::new(self.concurrency).unwrap(),
             deadline: self.deadline,
             backoff: Some(self.backoff),
+            preflight: self.preflight,
             log: &|l| {
                 // The lane's width the drive said, which the stand-in's RATE tasks read.
                 if let Some(width) = l
@@ -1003,3 +1008,6 @@ async fn a_task_ledger_that_cannot_be_written_is_said_and_the_run_goes_on() {
     );
     assert!(answer.text.contains(&said), "{}", answer.text);
 }
+
+#[path = "preflight_drive_tests.rs"]
+mod preflight;

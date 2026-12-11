@@ -22,7 +22,8 @@ fn plugin() -> PathBuf {
 /// `craft triage run` by `exe` on codex with `flags`, under the bench's HOME and no `CRAFT_ROOT`.
 fn triage(b: &Bench, exe: &Path, mode: &str, flags: &[String]) -> Output {
     Command::new(exe)
-        .args(["triage", "run", "--backend", "codex", "--events", "json"])
+        .args(["triage", "run", "--backend", "codex", "--no-preflight"])
+        .args(["--events", "json"])
         .arg("--host-bin")
         .arg(b.path("host"))
         .args(flags)

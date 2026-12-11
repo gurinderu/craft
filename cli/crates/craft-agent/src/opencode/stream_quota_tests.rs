@@ -27,7 +27,7 @@ fn a_402_a_quota_type_and_a_balance_code_are_said_after_the_words() {
             format!(
                 "You exceeded your current quota, please check your plan and billing details. ({STATUS_429}; {QUOTA}; insufficient_quota)"
             ),
-            "upstream exploded".to_owned(),
+            "upstream exploded (status 500)".to_owned(),
         ]
     );
     assert_eq!(

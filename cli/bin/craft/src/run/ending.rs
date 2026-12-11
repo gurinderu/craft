@@ -186,10 +186,12 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
         Ending::Refused(why, record) => held(d, &why, record, r, run),
         Ending::Busy(why) => held(d, &why, String::new(), r, run),
         Ending::Stopped(why, cause) => {
+            let mut not_run = vec![UNFINISHED, cause.note()];
+            not_run.extend(r.stop_line.as_deref());
             let filed = r
                 .run
                 .as_deref()
-                .and_then(|run| d.proto.unfinished(run, &[UNFINISHED, cause.note()]));
+                .and_then(|run| d.proto.unfinished(run, &not_run));
             for line in filed.into_iter().flatten() {
                 r.lost.note_line(line, &log);
             }
