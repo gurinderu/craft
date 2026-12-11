@@ -11,6 +11,11 @@ use super::task::Task;
 
 /// The read-only agent every task without one of its own runs on.
 pub(crate) const TASK_AGENT: &str = "review-task";
+/// The memory recall's agent: read-only as `review-task` is, but with the memory store's tools —
+/// the session's MCP servers' and plugins' — which `review-task` cuts (realm @nick/craft, node #923).
+pub(crate) const RECALL_AGENT: &str = "memory-recall";
+/// The task kind the memory recall is.
+const RECALL_KIND: &str = "recall";
 /// The binary's agent kinds that run on an opencode agent of the same name.
 const OWN_AGENTS: [&str; 1] = ["rust-reviewer"];
 
@@ -23,8 +28,22 @@ pub(crate) struct Placement {
     pub(crate) degraded: Option<String>,
 }
 
-/// Where `task` runs, given the agents opencode lists (`None`: unknown, so each is taken as there).
+/// Whether opencode lists craft's recall agent (`None`: unknown, so it is taken as there).
+pub(crate) fn recall_agent_listed(agents: Option<&[String]>) -> bool {
+    agents.is_none_or(|list| list.iter().any(|a| a == RECALL_AGENT))
+}
+
+/// Where `task` runs, given the agents opencode lists (`None`: unknown, so each is taken as there):
+/// the memory recall on [`RECALL_AGENT`], else on `review-task` said degraded.
 pub(crate) fn placement(task: &Task, agents: Option<&[String]>) -> Placement {
+    if task.consumer_agent.is_none() && task.kind.as_deref() == Some(RECALL_KIND) {
+        let listed = recall_agent_listed(agents);
+        return Placement {
+            agent: if listed { RECALL_AGENT } else { TASK_AGENT }.to_owned(),
+            own: false,
+            degraded: (!listed).then(|| RECALL_AGENT.to_owned()),
+        };
+    }
     let own = task
         .consumer_agent
         .is_none()
@@ -170,6 +189,9 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
     Ok(Ready { agents })
 }
 
+#[cfg(test)]
+#[path = "opencode_recall_tests.rs"]
+mod recall_tests;
 #[cfg(test)]
 #[path = "opencode_tests.rs"]
 mod tests;

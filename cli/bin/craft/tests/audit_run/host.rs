@@ -10,7 +10,7 @@ const mode = process.env.MODE;
 const codex = args.includes('exec');
 const opencode = args[0] === 'run';
 if (args[0] === '--version') { console.log('opencode v2.2.7'); process.exit(0); }
-if (args[0] === 'debug') { console.log('[{"id":"review-task"}]'); process.exit(0); }
+if (args[0] === 'debug') { console.log('[{"id":"review-task"},{"id":"memory-recall"}]'); process.exit(0); }
 if (args[0] === 'agent' && args[1] === 'list') { console.log('review-task (primary)'); process.exit(0); }
 if (args[0] === 'run' && args[1] === '--help') { console.log('--agent --format --title --model --variant'); process.exit(0); }
 const message = codex || opencode ? fs.readFileSync(0, 'utf8') : args.at(-1);

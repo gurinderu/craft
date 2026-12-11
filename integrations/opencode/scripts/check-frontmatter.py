@@ -34,7 +34,7 @@ def fail(p, msg): raise SystemExit(f"{p}: {msg}")
 
 # Agents the review binary starts with `opencode run --agent`: opencode 1.19.5 puts a subagent named there on its
 # default agent, so these are `all`, kept out of the agent picker by `hidden` (observed on 1.19.5 and 2.2.7).
-RUN_AGENTS = {"review-task"}
+RUN_AGENTS = {"review-task", "memory-recall"}
 
 def check_agent(p, fm):
     if "description" not in fm: fail(p, "missing description")

@@ -64,6 +64,7 @@ impl Bench {
         .env("MODE", mode)
         .env_remove("CRAFT_RUNS_DIR")
         .env_remove("CRAFT_ROOT")
+        .env_remove("CRAFT_MEMORY")
         .current_dir(self.path("caller"));
         c
     }
@@ -148,7 +149,7 @@ const at = process.env.FIXTURE;
 const mode = process.env.MODE;
 fs.appendFileSync(at + '/calls', JSON.stringify({cwd: process.cwd(), args}) + '\n');
 if (args[0] === '--version') { console.log('opencode v2.2.7'); process.exit(0); }
-if (args[0] === 'debug') { console.log('[{"id":"review-task"}]'); process.exit(0); }
+if (args[0] === 'debug') { console.log('[{"id":"review-task"},{"id":"memory-recall"}]'); process.exit(0); }
 if (args[0] === 'agent' && args[1] === 'list') { console.log('review-task (primary)'); process.exit(0); }
 if (args[0] === 'run' && args[1] === '--help') { console.log('--agent --format --title --model --variant'); process.exit(0); }
 const RUN = at + '/run';

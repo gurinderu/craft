@@ -13,7 +13,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import type { WorkHook } from './host.ts'
 import { RUST_LENSES } from './lens-permissions.ts'
-import { TASK_AGENT } from './review-children.ts'
+import { RECALL_AGENT, TASK_AGENT } from './review-children.ts'
 
 type Env = Record<string, string | undefined>
 type Where = { directory: string; home: string; env: Env }
@@ -26,7 +26,7 @@ type Created = { parent?: string; agent: string }
  * session of their own, as a task the binary runs in `opencode run` is (realm @nick/craft, nodes #288, #940).
  */
 export function craftAgent(agent: string | undefined): boolean {
-  return agent === TASK_AGENT || (agent !== undefined && RUST_LENSES.includes(agent))
+  return agent === TASK_AGENT || agent === RECALL_AGENT || (agent !== undefined && RUST_LENSES.includes(agent))
 }
 
 // Within OpenCode's own message handling: past it the hook gives up and says nothing.

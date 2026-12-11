@@ -18,8 +18,9 @@ use super::{Ctx, Harness, Run, context, cwd_of, declared, fields, text, text_cod
 // The Workflow tool's own agents start as this type: they are the loop.
 const ENGINE_AGENT: &str = "workflow-subagent";
 // craft's shipped agents by the names a delivery without a plugin namespace gives them.
-const CRAFT_AGENTS: [&str; 7] = [
+const CRAFT_AGENTS: [&str; 8] = [
     "engine-service",
+    "memory-recall",
     "nix-reviewer",
     "review-task",
     "rust-architecture-reviewer",

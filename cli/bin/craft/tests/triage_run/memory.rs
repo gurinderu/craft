@@ -144,3 +144,31 @@ fn the_step_protocols_start_takes_the_launchers_recall_too() {
     assert_eq!(args["noRecall"], true);
     assert_eq!(args["recallDegraded"], "store down");
 }
+
+/// A repository pinning an MCP store, on a host whose recall cannot reach it, with no memory given:
+/// refused before any task, the fix named; given memory, it runs (realm @nick/craft, node #923).
+#[test]
+fn a_pinned_mcp_store_no_host_task_can_reach_refuses_a_start_given_no_memory() {
+    let b = Bench::new();
+    std::fs::write(
+        b.path("repo/AGENTS.md"),
+        "craft-memory: mcp iskron @nick/craft\n",
+    )
+    .unwrap();
+    let out = b.new_run("pi", "nonempty").output().unwrap();
+    b.expect(&out, 2);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.contains("pinned to `mcp iskron @nick/craft`")
+            && said.contains("--prior-decisions <file> --no-recall"),
+        "{said}"
+    );
+    assert!(b.calls().is_empty(), "no task ran");
+    let prior = prior(&b);
+    let given = b
+        .new_run("pi", "nonempty")
+        .args(["--no-recall", "--prior-decisions", &prior])
+        .output()
+        .unwrap();
+    b.expect(&given, 0);
+}

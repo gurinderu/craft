@@ -225,12 +225,15 @@ tools' arguments are the binary's flags by name: the audit's `path` (space-separ
 path, the triage's plan file — and a run that did not finish is titled `stopped` or `INCOMPLETE` and
 headed INCOMPLETE; the binary's line for going on (`craft … run --backend opencode --run '<dir>'`) is
 rewritten into the call that does it, the tool again with `run` alone (the review's: `args` = `--run '<dir>'`).
-The delegated agents cannot read an MCP store, so a triage's or a review's own memory recall reads nothing
-there and says `memory: not read`, degraded: the session recalls itself and passes the records as
-`prior-decisions`, a JSON list in the `priorDecisions` shape. For the review: Recall with the `memory` skill as usual. If its memory backend is an MCP store — pinned by `CRAFT_MEMORY` or the `craft-memory:` line, or found by capability — the run's own agents cannot reach it, so always pass `--no-recall`, write what you recalled (possibly an empty list, in the `priorDecisions` shape) to a file and pass `--prior-decisions <file>`; if that recall failed or was cut short, also pass `--recall-degraded=<why>`, quoted as one word, e.g. `'--recall-degraded=iskron_search refused'`. If the backend is not MCP (harness, repo files or none), pass no memory flags: the run recalls for itself. On a resume (`--run <dir>`) pass no memory flags.
-The triage and the audit take it with no condition on the store, in their arguments' names: the session always
-recalls itself and passes `recall` "false" beside `prior-decisions`, and `recall-degraded` when that recall
-failed or was cut short; on a resume, `run` alone.
+The memory recall of a review, a triage or an audit runs on craft's `memory-recall` agent, not on `review-task`:
+read-only too, but with the session's MCP and plugin tools, so it reaches the project's memory store itself and
+the session passes no memory arguments. A session that already recalled may pass its records as
+`prior-decisions` (a JSON list in the `priorDecisions` shape) with `recall` "false" (the review's
+`--prior-decisions <file> --no-recall`), and `recall-degraded` when that recall failed or was cut short;
+on a resume, `run` alone. Where the OpenCode does not list `memory-recall` (an older package or install), the
+recall runs on `review-task`, which cannot reach an MCP store, and the run says so as degraded; when the project
+pins an MCP store (`CRAFT_MEMORY` or the `craft-memory:` line), the binary refuses such a start unless given
+`prior-decisions` or `recall` "false".
 Neither the triage's nor the audit's run has been seen in a real OpenCode session yet.
 
 ## Model strategy

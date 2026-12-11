@@ -353,6 +353,14 @@ test("a request of any other agent passes as it came: a name that only begins or
   assert.equal(changedByLighten(none), false)
 })
 
+test("the memory recall's agent is never lightened: its rules and the store's tools reach it as they came", () => {
+  const input = request('memory-recall')
+  input.tools = { ...input.tools, iskron_search: TOOL }
+  const before = structuredClone(input)
+  lighten(input)
+  assert.deepEqual(input, before)
+})
+
 test('four tools are offered by the same record; a list of tools is not read as one', () => {
   const input = request()
   const { tools } = input
