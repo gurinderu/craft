@@ -95,9 +95,19 @@ fn a_conflicted_merge_keeps_its_markers_so_the_resolution_is_the_delta() {
         .arg("-C")
         .arg(d)
         .args(["merge", "-q", "--no-edit", "main"])
+        // An identity of its own: a runner with none would refuse the merge before it starts.
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
         .output()
         .unwrap();
     assert!(!stopped.status.success());
+    let merging = d.join(".git/MERGE_HEAD");
+    assert!(
+        merging.exists(),
+        "stopped on the conflict, not before: {stopped:?}"
+    );
     write(d, "shared.rs", "resolved\n");
     commit(d, "merge main");
     let plain = read_diff(d, Some(&reviewed), None).unwrap();
