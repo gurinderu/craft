@@ -42,9 +42,11 @@ const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 
 /// The longest a RATE task the stand-in took holds for a refusal, by the clock, in whole seconds;
 /// past it the task answers and says the state it gave up in, in `waited-out`. Each hold's end is a
-/// line in `holds`: `refusal`, `width`, `all` (every task answered or taken) or `clock` — a refusal
-/// its first look already finds among them; a task whose first look finds the width at or under
-/// `cap`, or every task answered or taken, never held.
+/// line in `holds`: `refusal`, `width`, `all` (every task answered or taken) or `clock`, and
+/// `refusal-at-once` for a refusal its first look already finds — no wait it held; a task whose
+/// first look finds the width at or under `cap`, or every task answered or taken, never held. With
+/// a `pause` file in the log a task it took writes `paused` and waits for `go` before its first
+/// look, so a test can put a refusal between the two.
 const RATE_HOLD: Duration = Duration::from_secs(5);
 
 /// The tests that settle the stop list take turns: a settle joins every listed grace, another
@@ -212,7 +214,9 @@ case "$input" in
   *RATE*) echo $$ >> '{log}/tries'; until mkdir '{log}/lock' 2>/dev/null; do sleep 0.01; done
     mkdir -p '{log}/held'; n=$(ls '{log}/held' | wc -l)
     if [ "$n" -ge "$(cat '{log}/cap')" ]; then echo $$ >> '{log}/refused'; rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
-    touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'; ends=$(($(date +%s) + {hold})); w=0
+    touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'
+    if [ -f '{log}/pause' ]; then touch '{log}/paused'; until [ -f '{log}/go' ]; do sleep 0.01; done; fi
+    ends=$(($(date +%s) + {hold})); w=0
     while :; do
       if [ "$(cat '{log}/refused' 2>/dev/null | wc -l)" -gt "$seen" ]; then why=refusal
       elif [ "$(cat '{log}/width')" -le "$(cat '{log}/cap')" ]; then why=width
@@ -220,7 +224,7 @@ case "$input" in
       elif [ "$(date +%s)" -ge "$ends" ]; then why=clock; echo "width $(cat '{log}/width'), held $(ls '{log}/held' | wc -l), answered $(ls '{log}/answered' 2>/dev/null | wc -l), refused $(cat '{log}/refused' 2>/dev/null | wc -l) ($seen when taken)" >> '{log}/waited-out'
       else w=$((w+1)); sleep 0.01; continue; fi
       break; done
-    if [ $w -gt 0 ] || [ "$why" = refusal ]; then echo "$why" >> '{log}/holds'; fi;;
+    if [ $w -gt 0 ]; then echo "$why" >> '{log}/holds'; elif [ "$why" = refusal ]; then echo refusal-at-once >> '{log}/holds'; fi;;
 esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
