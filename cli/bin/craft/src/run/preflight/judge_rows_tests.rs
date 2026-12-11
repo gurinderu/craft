@@ -44,6 +44,9 @@ enum Form {
 use Form::{Child, Event, PiSaid, Printed, Stderr};
 use Want::{Limit, Noted, Rate, Refused};
 
+/// A refusal whose words run past the 300 characters a reported line is cut to.
+const LONG_CAP: &str = "Routing profile “Default” (fluence/default). No route fits your profile's price cap ($0.90 input / $2.00 output per 1M tokens). The cheapest costs $0.977084828 input / $1.659152722 output per 1M tokens. Raise the cap or choose another model, or ask the workspace owner to raise the routing profile's cap for every member.";
+
 /// Each row: its name, the host, how its failure came, the words, and what it must come to.
 const ROWS: &[(&str, HostKind, Form, &str, Want)] = &[
     // What the cold reviewer saw refused a working model: none of it names a refusal.
@@ -273,6 +276,44 @@ const ROWS: &[(&str, HostKind, Form, &str, Want)] = &[
         Pi,
         Stderr,
         "No API key found for openai.",
+        Refused,
+    ),
+    // The status is the provider's, as the host marks it, never a number the words quote; a mark
+    // past a long message still counts; only a proxy's page is no word on the model.
+    ("oc long cap", OpenCode, Event(Some(400)), LONG_CAP, Refused),
+    (
+        "oc quotes 404",
+        OpenCode,
+        Event(Some(502)),
+        "upstream returned status 404 for the route",
+        Noted,
+    ),
+    (
+        "child quotes 404",
+        OpenCode,
+        Child,
+        "(unknown; status 502): upstream said status 404",
+        Noted,
+    ),
+    (
+        "codex quotes 404",
+        Codex,
+        Stderr,
+        "ERROR: unexpected status 503 Service Unavailable: upstream status 404, url: https://x",
+        Noted,
+    ),
+    (
+        "pi quotes 404",
+        Pi,
+        PiSaid,
+        "503 upstream answered status 404",
+        Noted,
+    ),
+    (
+        "oc names cloudflare",
+        OpenCode,
+        Event(Some(404)),
+        r#"{"error":"model x is not served by Cloudflare Workers AI"}"#,
         Refused,
     ),
     // The account: the stop a limit makes.

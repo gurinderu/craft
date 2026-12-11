@@ -16,7 +16,7 @@ use regex::Regex;
 use super::super::HostKind;
 use super::super::host::Host;
 use super::super::limit::usage_limit_text;
-use super::super::outcome::one_line;
+use super::super::outcome::{one_line, runtime_words};
 use super::super::provider::{balance_of, reported, usage_cap_of};
 use super::super::rate::{codex_own, refusal_of, whole};
 
@@ -50,23 +50,33 @@ static OWN_REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-/// A provider's status in the host's words: opencode's mark and a delegated child's (`status
-/// <n>`), Codex's `unexpected status <n>` and `last status: <n>`.
-static STATUS: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)\bstatus:? (\d{3})\b").ok());
+/// opencode's marks after an error's words (`craft_agent::opencode::stream`'s `error_of`): the
+/// last bracketed group of the line, never a number or type the words quote.
+static TRAILING: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\(([^()]*)\)\s*$").ok());
+
+/// Codex's own line for a provider's answer: `unexpected status <n>` or `last status: <n>`.
+static CODEX_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:unexpected status|exceeded retry limit, last status:) (\d{3})\b",
+    )
+    .ok()
+});
+
+/// The status in a host's marks: opencode's and a delegated child's `status <n>`.
+static MARKED_STATUS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\bstatus (\d{3})\b").ok());
 
 /// pi's failed message, which leads with the provider's status (`402: {…}`, `500 The server…`).
 static LEADING_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(\d{3})\b").ok());
 
-/// opencode's refusal types (`craft_agent::opencode::stream::REFUSAL_TYPES`), as its events and a
-/// delegated child's error say them.
+/// opencode's refusal types (`craft_agent::opencode::stream::REFUSAL_TYPES`), as its marks and a
+/// delegated child's kind say them.
 static REFUSAL_TYPE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bprovider\.(?:invalid-request|no-route)\b").ok());
 
-/// A page a proxy answered in the provider's place — Cloudflare's among them —, never the
+/// A page a proxy answered in the provider's place — Cloudflare's challenge among them —, never the
 /// provider's word on the model.
-static PAGE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype|\bcloudflare\b").ok());
+static PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype").ok());
 
 /// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate.
 const PASSING_4XX: [u16; 4] = [408, 409, 425, 429];
@@ -102,8 +112,9 @@ pub(crate) fn judged(host: &Host, outcome: &Result<AgentReply, AgentError>) -> J
     if let Some(line) = own_refusal(e) {
         return Judged::Refused(line);
     }
+    let refuses = marked(host, e).is_some_and(|m| m.refuses());
     match reported(host, e) {
-        Some(w) if refusal(host.kind, &w) => Judged::Refused(w),
+        Some(w) if refuses => Judged::Refused(w),
         Some(w) => Judged::Noted(format!(
             "its provider's error names no refusal of the model: {w}"
         )),
@@ -111,20 +122,71 @@ pub(crate) fn judged(host: &Host, outcome: &Result<AgentReply, AgentError>) -> J
     }
 }
 
-/// Whether `words`, what `kind`'s host reported, refuse the request clearly: a 4xx status other
-/// than [`PASSING_4XX`], not on a proxy's page; or an opencode refusal type.
-fn refusal(kind: HostKind, words: &str) -> bool {
-    if REFUSAL_TYPE.as_ref().is_some_and(|re| re.is_match(words)) {
-        return true;
+/// What a host marked of the provider's answer, apart from its words.
+struct Marked {
+    status: Option<u16>,
+    /// opencode typed it a refusal of the request ([`REFUSAL_TYPE`]).
+    typed: bool,
+    /// The words are a proxy's page ([`PAGE`]).
+    page: bool,
+}
+
+impl Marked {
+    /// A clear refusal: an opencode refusal type, or a 4xx other than [`PASSING_4XX`] not on a
+    /// proxy's page.
+    fn refuses(&self) -> bool {
+        self.typed
+            || self
+                .status
+                .is_some_and(|s| (400..500).contains(&s) && !PASSING_4XX.contains(&s))
+                && !self.page
     }
-    let leading = (kind == HostKind::Pi)
-        .then(|| LEADING_STATUS.as_ref()?.captures(words))
-        .flatten();
-    let status = leading
-        .or_else(|| STATUS.as_ref()?.captures(words))
-        .and_then(|c| c.get(1)?.as_str().parse::<u16>().ok());
-    status.is_some_and(|s| (400..500).contains(&s) && !PASSING_4XX.contains(&s))
-        && !PAGE.as_ref().is_some_and(|re| re.is_match(words))
+}
+
+/// What `host` marked of the provider's answer in the failure `e`, read whole — never from a line
+/// cut for the log — and only where the host marks it: opencode's last error's trailing group, a
+/// delegated child's kind, Codex's own status line, pi's leading status.
+fn marked(host: &Host, e: &AgentError) -> Option<Marked> {
+    let first = |re: &LazyLock<Option<Regex>>, text: &str| {
+        re.as_ref()?
+            .captures(text)?
+            .get(1)
+            .map(|m| m.as_str().to_owned())
+    };
+    let (marks, status, words) = match (host.kind, e) {
+        (_, AgentError::Failed { subtype }) => {
+            let said = runtime_words(subtype)?;
+            let (kind, words) = said.split_once(": ").unwrap_or((said.as_str(), ""));
+            (
+                kind.to_owned(),
+                first(&MARKED_STATUS, kind),
+                words.to_owned(),
+            )
+        }
+        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => {
+            let last = errors.last()?;
+            let marks = first(&TRAILING, last).unwrap_or_default();
+            let status = first(&MARKED_STATUS, &marks);
+            (marks, status, last.clone())
+        }
+        (
+            HostKind::Codex,
+            AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
+        ) => {
+            let line = plain::lines(stderr).rfind(|l| codex_own(l))?;
+            (String::new(), first(&CODEX_STATUS, &line), line)
+        }
+        (HostKind::Pi, AgentError::Quit { errors, .. }) => {
+            let last = errors.last()?;
+            (String::new(), first(&LEADING_STATUS, last), last.clone())
+        }
+        _ => return None,
+    };
+    Some(Marked {
+        status: status.and_then(|s| s.parse().ok()),
+        typed: REFUSAL_TYPE.as_ref().is_some_and(|re| re.is_match(&marks)),
+        page: PAGE.as_ref().is_some_and(|re| re.is_match(&words)),
+    })
 }
 
 /// The host's own line refusing the model on a failed exit's stderr ([`OWN_REFUSAL`]), never one of

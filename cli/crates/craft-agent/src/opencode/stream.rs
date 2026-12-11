@@ -179,11 +179,9 @@ fn error_of(event: &Value) -> String {
         .and_then(Value::as_u64)
         .or_else(|| data.get("statusCode").and_then(Value::as_u64));
     let mut more = Vec::new();
-    match status {
-        Some(429) => more.push(STATUS_429.to_owned()),
-        Some(402) => more.push(STATUS_402.to_owned()),
-        Some(s @ 400..=599) => more.push(format!("status {s}")),
-        _ => {}
+    // `status 429` and `status 402` are [`STATUS_429`] and [`STATUS_402`].
+    if let Some(s @ 400..=599) = status {
+        more.push(format!("status {s}"));
     }
     let kind = str_at(error, "type");
     if (kind == QUOTA || LIMIT_TYPES.contains(&kind) || REFUSAL_TYPES.contains(&kind))
