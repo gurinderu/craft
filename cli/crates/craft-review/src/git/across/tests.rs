@@ -535,3 +535,32 @@ fn a_change_that_cannot_be_read_from_the_synthetic_base_falls_back_saying_why() 
     assert_eq!(diff.files, plain.files);
     assert_eq!(diff.since(), Since::MergeBase(&plain.merge_base));
 }
+
+#[test]
+fn a_ref_kept_again_after_the_cleanup_listed_it_is_not_let_go() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let synthetic = read(d, plain, None).unwrap().across.unwrap().synthetic;
+    let name = format!("refs/craft/delta/{synthetic}");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    // Listed by a cleanup a week and a day ahead, then kept again by a run before it lets go.
+    let listed = super::kept(d);
+    assert_eq!(listed, [(name.clone(), synthetic.clone())]);
+    assert!(super::keep(d, &synthetic).is_some());
+    let later = now + 8 * 24 * 60 * 60;
+    assert!(
+        !super::let_go_stale(d, &name, &synthetic, now),
+        "kept just now"
+    );
+    assert!(
+        super::let_go_stale(d, &name, &synthetic, later),
+        "a week and a day later"
+    );
+    assert_eq!(super::kept(d), []);
+}

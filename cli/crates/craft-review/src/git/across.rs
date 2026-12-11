@@ -188,9 +188,9 @@ pub fn keep(cwd: &Path, synthetic: &str) -> Option<String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    for (old, oid, at) in kept(cwd) {
-        if old != name && at.is_none_or(|t| now.saturating_sub(t) > KEEP_FOR_SECS) {
-            let_go(cwd, &old, &oid);
+    for (old, oid) in kept(cwd) {
+        if old != name {
+            let_go_stale(cwd, &old, &oid, now);
         }
     }
     // Writing the same commit again leaves its reflog, and so its age, as it was: let it go first,
@@ -213,23 +213,45 @@ pub(crate) fn let_go(cwd: &Path, name: &str, old: &str) -> bool {
     super::git(cwd, &["update-ref", "-d", name, old]).is_ok()
 }
 
-/// Each keep ref, the commit it names, and when it was last written, `None` when its reflog does
-/// not say.
-fn kept(cwd: &Path) -> Vec<(String, String, Option<u64>)> {
+/// Lets the keep ref `name` go when, read now, it was last written over a week before `now`, or
+/// its reflog does not say when: its age is read at the moment it is let go, not when the refs
+/// were listed, so a ref another run kept again since stays. The name holds the commit, so the
+/// commit fence of [`let_go`] cannot tell a ref kept again from the one listed; this read can,
+/// short of a write between it and the deletion. Whether it was let go.
+pub(crate) fn let_go_stale(cwd: &Path, name: &str, oid: &str, now: u64) -> bool {
+    let stale = last_written(cwd, name).is_none_or(|t| now.saturating_sub(t) > KEEP_FOR_SECS);
+    stale && let_go(cwd, name, oid)
+}
+
+/// Each keep ref and the commit it names.
+pub(crate) fn kept(cwd: &Path) -> Vec<(String, String)> {
     let format = "--format=%(refname) %(objectname)";
     let listed = super::git(cwd, &["for-each-ref", format, KEEP]).unwrap_or_default();
     listed
         .lines()
         .filter_map(|l| l.split_once(' '))
-        .map(|(r, oid)| {
-            let args = ["reflog", "show", "-1", "--date=unix", "--format=%gd", r];
-            let at = super::git(cwd, &args).ok().and_then(|s| {
-                let t = s.trim().rsplit_once("@{")?.1.strip_suffix('}')?.to_owned();
-                t.parse().ok()
-            });
-            (r.to_owned(), oid.to_owned(), at)
-        })
+        .map(|(r, oid)| (r.to_owned(), oid.to_owned()))
         .collect()
+}
+
+/// When the ref `name` was last written, by its reflog; `None` when the reflog does not say.
+fn last_written(cwd: &Path, name: &str) -> Option<u64> {
+    let args = ["reflog", "show", "-1", "--date=unix", "--format=%gd", name];
+    let said = super::git(cwd, &args).ok()?;
+    said.trim()
+        .rsplit_once("@{")?
+        .1
+        .strip_suffix('}')?
+        .parse()
+        .ok()
+}
+
+/// Keeps the run's synthetic base dated now, so no week's cleanup takes a base a run still reads:
+/// each step of a run that reads one keeps it again; nothing for any other run.
+pub fn touch(cwd: &Path, diff: &Diff) {
+    if let Some(a) = diff.across.as_ref().filter(|a| !a.synthetic.is_empty()) {
+        let _kept = keep(cwd, &a.synthetic);
+    }
 }
 
 /// `git merge-tree --write-tree` of `ours` and `theirs`: the tree, conflicts kept with their

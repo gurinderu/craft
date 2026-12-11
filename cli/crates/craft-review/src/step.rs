@@ -486,6 +486,7 @@ fn pending<'a>(run: &'a RunState, id: &str) -> Option<&'a state::Task> {
 /// its run record carries (`finished`). Each names the head the run read, for the host's start
 /// checkpoint.
 fn next(dir: &Path, run: &RunState) -> Result<Value, Error> {
+    crate::git::across::touch(Path::new(&run.context.repo), &run.diff);
     match &run.verdict {
         Some(v) if run.phase == Phase::Done => Ok(finished::step(dir, run, v)),
         Some(_) | None => {

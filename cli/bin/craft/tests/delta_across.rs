@@ -181,16 +181,57 @@ fn a_delta_after_a_main_merge_is_reviewed_from_a_synthetic_base_with_its_seam() 
         "{report}"
     );
     assert!(report.contains("Seam files"), "{report}");
-    let record = filed(&tmp.path().join("home"));
-    assert_eq!(record["deltaBase"]["synthetic"], synthetic, "{record}");
-    assert_eq!(
-        record["deltaBase"]["seams"],
-        serde_json::json!(["src/util.rs"])
+    // Aged past the week, the stopped run's base is dated anew when the run goes on.
+    let keep = format!("refs/craft/delta/{synthetic}");
+    git(&code, &["update-ref", "-d", &keep]);
+    let aged = Command::new("git")
+        .arg("-C")
+        .arg(&code)
+        .args(["update-ref", "--create-reflog", "-m", "t", &keep, synthetic])
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .env("GIT_COMMITTER_DATE", "@1000000000 +0000")
+        .output()
+        .unwrap();
+    assert!(aged.status.success());
+    let run = tmp.path().join("run");
+    let resumed = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(["review", "run", "--backend", "codex", "--run"])
+        .arg(&run)
+        .arg("--host-bin")
+        .arg(tmp.path().join("codex"))
+        .env("HOME", tmp.path().join("home"))
+        .env("CRAFT_CODE_GRAPH", "")
+        .env_remove("CLAUDE_PLUGIN_ROOT")
+        .env_remove("CRAFT_ROOT")
+        .output()
+        .unwrap();
+    let at = git(
+        &code,
+        &["reflog", "show", "-1", "--date=unix", "--format=%gd", &keep],
     );
+    let at: u64 = at
+        .rsplit_once("@{")
+        .unwrap()
+        .1
+        .trim_end_matches('}')
+        .parse()
+        .unwrap();
+    assert!(at > 1_000_000_000, "dated anew on the resume: {resumed:?}");
+    // A record a segment: the stop, then the resume's, each naming the base.
+    let records = filed(&tmp.path().join("home"));
+    assert_eq!(records.len(), 2);
+    for record in records {
+        assert_eq!(record["deltaBase"]["synthetic"], synthetic, "{record}");
+        assert_eq!(
+            record["deltaBase"]["seams"],
+            serde_json::json!(["src/util.rs"])
+        );
+    }
 }
 
-/// The run record the store under `home` holds: the one file naming a `cliRun`.
-fn filed(home: &Path) -> Value {
+/// The run records the store under `home` holds: each file naming a `cliRun`.
+fn filed(home: &Path) -> Vec<Value> {
     let mut found = Vec::new();
     let mut dirs = vec![home.to_owned()];
     while let Some(d) = dirs.pop() {
@@ -206,8 +247,7 @@ fn filed(home: &Path) -> Value {
             }
         }
     }
-    assert_eq!(found.len(), 1, "{found:?}");
-    found.remove(0)
+    found
 }
 
 #[test]
