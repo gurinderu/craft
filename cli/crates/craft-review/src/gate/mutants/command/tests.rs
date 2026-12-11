@@ -79,3 +79,43 @@ fn the_metadata_starts_in_the_copy_s_workspace_still_bounded_and_cargo_mutants_b
          stand in for it"
     );
 }
+
+/// A dev shell whose hook, as git-hooks.nix's does, installs itself in the repository it starts in
+/// and says so on stdout, then runs its command.
+fn hooked_shell(at: &Path) -> String {
+    let nix = at.join("nix");
+    crate::gate::tests::exe::write_executable(
+        &nix,
+        "#!/bin/sh\nwhile [ \"$#\" -gt 0 ] && [ \"$1\" != -c ]; do shift; done\nshift\nif top=$(git rev-parse --show-toplevel 2>/dev/null); then\n  echo \"pre-commit installed at $top/.git/hooks/pre-commit\"\n  : > \"$top/hooked\"\nfi\nexec \"$@\"\n",
+    )
+    .unwrap();
+    nix.display().to_string()
+}
+
+#[test]
+fn in_the_dev_shell_the_hook_starts_beside_the_copy_and_cargo_in_its_workspace() {
+    let tmp = tempfile::tempdir().unwrap();
+    // A path the script would break on, were it spelled into it.
+    let tree = copy(&tmp.path().join("it's a \"dir\" $HOME `x`"));
+    crate::gate::tests::git(&tree, &["init", "-q"]);
+    let mut req = request(tmp.path());
+    req.inside = true;
+    req.nix = hooked_shell(tmp.path());
+    let (program, mut cmd) = super::metadata(&req, &tree);
+    assert_eq!(program, req.nix);
+    let out = cmd.output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).is_ok(),
+        "the hook said nothing before the metadata: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(
+        !tree.join("hooked").exists(),
+        "the hook wrote nothing in the copy"
+    );
+}
