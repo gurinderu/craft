@@ -40,11 +40,17 @@ pub(crate) enum Judged {
     Gone(String),
 }
 
-/// The host's own line refusing a model, on a failed exit's stderr: Codex's `ERROR: The '<model>'
-/// model is not supported when using Codex with a ChatGPT account.` (codex-cli 0.172.0) and pi's
-/// `Error: Model "<model>" not found. …` (pi 1.7.0), both observed — an `ERROR:`/`Error:` line
-/// that says a model is not found, not supported, not available, does not exist, or is unknown,
-/// invalid or unsupported. Codex's own provider lines are read by their status instead.
+/// Codex's own line refusing a model on its stderr, `ERROR: The '<model>' model is not supported
+/// when using Codex with a ChatGPT account.` (codex-cli 0.172.0, observed) — its shape alone: Codex
+/// prints the agent's commands' output on the same stderr, so any other `ERROR:` line may be a
+/// tool's (realm @nick/craft, node #914).
+static CODEX_REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"^(?:\[[^\]]*\]\s*)?ERROR: The '[^']*' model is not supported\b").ok()
+});
+
+/// pi's own line refusing a model, on a failed exit's stderr: `Error: Model "<model>" not found.
+/// …` (pi 1.7.0, observed) — an `ERROR:`/`Error:` line that says a model is not found, not
+/// supported, not available, does not exist, or is unknown, invalid or unsupported.
 static OWN_REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?i)^(?:\[[^\]]*\]\s*)?error: .*(?:\bmodel\b.*\b(?:not (?:found|supported|available)|does not exist)\b|\b(?:unknown|invalid|unsupported) model\b)",
@@ -67,6 +73,10 @@ static MARKED_STATUS: LazyLock<Option<Regex>> =
 /// pi's failed message, which leads with the provider's status (`402: {…}`, `500 The server…`).
 static LEADING_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(\d{3})\b").ok());
 
+/// The mark the opencode plugin writes into a failed child's kind when the provider's body was a
+/// page (`integrations/opencode/plugin/child-failure.ts`).
+const PAGE_MARK: &str = "page";
+
 /// opencode's refusal types ([`REFUSAL_TYPES`]), as a delegated child's kind says them.
 static REFUSAL_TYPE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bprovider\.(?:invalid-request|no-route)\b").ok());
@@ -75,8 +85,9 @@ static REFUSAL_TYPE: LazyLock<Option<Regex>> =
 /// provider's word on the model.
 static PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype").ok());
 
-/// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate.
-const PASSING_4XX: [u16; 4] = [408, 409, 425, 429];
+/// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate, a
+/// client's closed request.
+const PASSING_4XX: [u16; 5] = [408, 409, 425, 429, 499];
 
 /// What the probe's `outcome` came to on `host`, `marks` what an opencode probe's error events
 /// carried apart from their words (`craft_agent::opencode::stream::Marks`).
@@ -111,7 +122,7 @@ pub(crate) fn judged(
             refusal.said
         ));
     }
-    if let Some(line) = own_refusal(e) {
+    if let Some(line) = own_refusal(host.kind, e) {
         return Judged::Refused(line);
     }
     let refuses = marked(host, e, marks).is_some_and(|m| m.refuses());
@@ -129,19 +140,22 @@ struct Marked {
     status: Option<u16>,
     /// opencode typed it a refusal of the request ([`REFUSAL_TYPE`]).
     typed: bool,
-    /// The words are a proxy's page ([`PAGE`]).
+    /// The provider's answer is a proxy's page: its body (`stream::is_page` of `craft_agent`'s
+    /// opencode reader, the plugin's `page` mark) or its words ([`PAGE`]).
     page: bool,
 }
 
 impl Marked {
-    /// A clear refusal: an opencode refusal type, or a 4xx other than [`PASSING_4XX`] not on a
-    /// proxy's page.
+    /// A clear refusal, never on a proxy's page: a 4xx other than [`PASSING_4XX`], typed or not;
+    /// with no status, an opencode refusal type (`provider.no-route`, a model with no route).
     fn refuses(&self) -> bool {
-        self.typed
-            || self
-                .status
-                .is_some_and(|s| (400..500).contains(&s) && !PASSING_4XX.contains(&s))
-                && !self.page
+        if self.page {
+            return false;
+        }
+        match self.status {
+            Some(s) => (400..500).contains(&s) && !PASSING_4XX.contains(&s),
+            None => self.typed,
+        }
     }
 }
 
@@ -163,7 +177,7 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
             Marked {
                 status: first(&MARKED_STATUS, kind),
                 typed: typed(kind),
-                page: page(words),
+                page: kind.split("; ").any(|m| m == PAGE_MARK) || page(words),
             }
         }
         (HostKind::OpenCode, AgentError::Quit { errors, .. }) => {
@@ -171,7 +185,7 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
             Marked {
                 status: mark.status.and_then(|s| u16::try_from(s).ok()),
                 typed: REFUSAL_TYPES.contains(&mark.kind.as_str()),
-                page: page(errors.last().map_or("", String::as_str)),
+                page: mark.page || page(errors.last().map_or("", String::as_str)),
             }
         }
         (
@@ -197,13 +211,17 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
     })
 }
 
-/// The host's own line refusing the model on a failed exit's stderr ([`OWN_REFUSAL`]), never one of
-/// Codex's own provider lines, which are read by their status.
-fn own_refusal(e: &AgentError) -> Option<String> {
+/// The host's own line refusing the model on a failed exit's stderr: Codex's by its shape alone
+/// ([`CODEX_REFUSAL`]), another host's ([`OWN_REFUSAL`]) never one of Codex's provider lines,
+/// which are read by their status.
+fn own_refusal(kind: HostKind, e: &AgentError) -> Option<String> {
     let (AgentError::Quit { stderr, .. } | AgentError::Exit { stderr, .. }) = e else {
         return None;
     };
-    let re = OWN_REFUSAL.as_ref()?;
+    let re = match kind {
+        HostKind::Codex => CODEX_REFUSAL.as_ref()?,
+        HostKind::Pi | HostKind::OpenCode => OWN_REFUSAL.as_ref()?,
+    };
     plain::lines(stderr)
         .rfind(|l| re.is_match(l) && !codex_own(l))
         .and_then(|l| one_line(&l))

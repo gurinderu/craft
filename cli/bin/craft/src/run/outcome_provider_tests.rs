@@ -145,7 +145,7 @@ fn the_plugin_s_messages_take_the_stops_their_cases_name() {
         .join("../../../integrations/opencode/plugin/child-failure-cases.json");
     let cases: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
-    assert_eq!(cases.len(), 5);
+    assert_eq!(cases.len(), 6);
     for case in cases {
         let message = case["message"].as_str().unwrap().to_owned();
         let stop = case["stop"].as_str().unwrap();

@@ -50,6 +50,25 @@ use Want::{Limit, Noted, Rate, Refused};
 /// A refusal whose words run past the 300 characters a reported line is cut to.
 const LONG_CAP: &str = "Routing profile “Default” (fluence/default). No route fits your profile's price cap ($0.90 input / $2.00 output per 1M tokens). The cheapest costs $0.977084828 input / $1.659152722 output per 1M tokens. Raise the cap or choose another model, or ask the workspace owner to raise the routing profile's cap for every member.";
 
+/// opencode 2.4.3's event for a Cloudflare page answering 403 in the provider's place: its message
+/// without the page, typed `provider.auth`, the page under `error.response.body`.
+const OC_403_PAGE: &str = r#"{"type":"error","error":{"type":"provider.auth","message":"Provider request failed with HTTP 403 (POST https://api.example/v1/messages)","status":403,"response":{"body":"\n<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>cloudflare</body></html>"}}}"#;
+/// The same for a gateway's 404 page, typed `provider.invalid-request`.
+const OC_404_GATEWAY_PAGE: &str = r#"{"type":"error","error":{"type":"provider.invalid-request","message":"Provider request failed with HTTP 404 (POST https://gw.example/v1/chat/completions)","status":404,"response":{"body":"<html><body><h1>404 Not Found</h1>nginx</body></html>"}}}"#;
+/// opencode 1.x's event for a page: the page under `data.responseBody`.
+const OC_1X_PAGE: &str = r#"{"type":"error","error":{"name":"APIError","data":{"message":"Forbidden","statusCode":403,"responseBody":"  <HTML><BODY>Access denied</BODY></HTML>"}}}"#;
+/// A client's closed request, typed `provider.invalid-request`.
+const OC_499: &str = r#"{"type":"error","error":{"type":"provider.invalid-request","message":"Provider request failed with HTTP 499 (POST https://x/v1/messages)","status":499}}"#;
+/// A no-route type on a server's fault.
+const OC_NO_ROUTE_502: &str =
+    r#"{"type":"error","error":{"type":"provider.no-route","message":"Bad gateway","status":502}}"#;
+/// A bad key: `provider.auth`, 401, a JSON body.
+const OC_401: &str = r#"{"type":"error","error":{"type":"provider.auth","message":"invalid x-api-key","status":401,"response":{"body":"{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}"}}}"#;
+/// `OpenRouter` with no endpoint for the model: 404, a JSON body.
+const OC_NO_ENDPOINTS: &str = r#"{"type":"error","error":{"type":"provider.invalid-request","message":"No endpoints found for x/y.","status":404,"response":{"body":"{\"error\":{\"message\":\"No endpoints found for x/y.\",\"code\":404}}"}}}"#;
+/// The body-less form of a lasting 4xx: judged by its status and no page alone.
+const OC_BODYLESS_404: &str = r#"{"type":"error","error":{"type":"provider.invalid-request","message":"Provider request failed with HTTP 404 (POST https://x/v1/messages)","status":404}}"#;
+
 /// Each row: its name, the host, how its failure came, the words, and what it must come to.
 const ROWS: &[(&str, HostKind, Form, &str, Want)] = &[
     // What the cold reviewer saw refused a working model: none of it names a refusal.
@@ -354,6 +373,59 @@ const ROWS: &[(&str, HostKind, Form, &str, Want)] = &[
         "(unknown): Upstream error (status 404)",
         Noted,
     ),
+    // A proxy's page in the provider's place, as opencode 2.4.3 prints it: the page only under
+    // `error.response.body` (1.x: `data.responseBody`), whatever the event is typed and whatever
+    // 4xx it carries; a client's closed request (499); a line of a tool's output on Codex's stderr.
+    ("oc 403 page", OpenCode, Raw, OC_403_PAGE, Noted),
+    (
+        "oc 404 gateway page",
+        OpenCode,
+        Raw,
+        OC_404_GATEWAY_PAGE,
+        Noted,
+    ),
+    ("oc 1.x page", OpenCode, Raw, OC_1X_PAGE, Noted),
+    ("oc 499 typed", OpenCode, Raw, OC_499, Noted),
+    ("oc no route 5xx", OpenCode, Raw, OC_NO_ROUTE_502, Noted),
+    (
+        "child 403 page",
+        OpenCode,
+        Child,
+        "(provider.auth; status 403; page): Provider request failed with HTTP 403 (POST https://x/v1/messages)",
+        Noted,
+    ),
+    (
+        "codex tool line",
+        Codex,
+        Stderr,
+        "exec\nERROR: model not found in fixture.json",
+        Noted,
+    ),
+    // Still refusals: a bad key, a typo'd model, a provider with no endpoint for the model, the
+    // body-less form of a lasting 4xx.
+    ("oc 401 bad key", OpenCode, Raw, OC_401, Refused),
+    (
+        "oc typo",
+        OpenCode,
+        Raw,
+        r#"{"type":"error","error":{"type":"provider.no-route","message":"Model unavailable: meridian/claude-opsu-5-5"}}"#,
+        Refused,
+    ),
+    (
+        "oc openrouter no endpoints",
+        OpenCode,
+        Raw,
+        OC_NO_ENDPOINTS,
+        Refused,
+    ),
+    ("oc body-less 404", OpenCode, Raw, OC_BODYLESS_404, Refused),
+    (
+        "child 401",
+        OpenCode,
+        Child,
+        "(provider.auth; status 401): invalid x-api-key",
+        Refused,
+    ),
     // The account: the stop a limit makes.
     (
         "codex balance",
@@ -405,4 +477,42 @@ fn a_probe_stops_the_run_only_on_a_clear_refusal() {
         })
         .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The opencode plugin's own messages for a failed child (`integrations/opencode/plugin/
+/// child-failure-cases.json`, held to the plugin's output by its tests): each naming what a
+/// preflight makes of it comes to that — a proxy's page, marked `page` by the plugin, leaves the
+/// model unchecked (realm @nick/craft, node #923).
+#[test]
+fn the_plugin_s_messages_come_to_what_their_cases_name_at_preflight() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../integrations/opencode/plugin/child-failure-cases.json");
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap_or_default())
+            .unwrap_or_default();
+    let named: Vec<(String, Want)> = cases
+        .iter()
+        .filter_map(|c| {
+            let want = match c["preflight"].as_str()? {
+                "noted" => Noted,
+                "refused" => Refused,
+                _ => return None,
+            };
+            Some((c["message"].as_str()?.to_owned(), want))
+        })
+        .collect();
+    assert!(
+        !named.is_empty(),
+        "the cases name what a preflight makes of them"
+    );
+    for (message, want) in named {
+        let got = judged(
+            &host(OpenCode),
+            &Err(AgentError::Failed {
+                subtype: message.clone(),
+            }),
+            &[],
+        );
+        assert_eq!(kind_of(&got), Some(want), "{message}: {got:?}");
+    }
 }

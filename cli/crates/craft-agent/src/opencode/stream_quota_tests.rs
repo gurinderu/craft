@@ -145,13 +145,32 @@ fn an_error_s_status_and_type_are_kept_from_the_event_not_its_words() {
         [
             Marks {
                 status: Some(502),
-                kind: "provider.no-route".into()
+                kind: "provider.no-route".into(),
+                page: false,
             },
             Marks {
                 status: Some(403),
-                kind: String::new()
+                kind: String::new(),
+                page: false,
             },
             Marks::default(),
         ]
     );
+}
+
+/// A page under the body — 2.4.3's `error.response.body` or 1.x's `data.responseBody` — is marked
+/// whatever its case and the whitespace before it; a JSON or text body is not.
+#[test]
+fn a_page_the_provider_s_body_holds_is_marked() {
+    let out = concat!(
+        r#"{"type":"error","error":{"type":"provider.auth","message":"Provider request failed with HTTP 403 (POST u)","status":403,"response":{"body":"\n  <!DOCTYPE html><html></html>"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"name":"APIError","data":{"message":"Forbidden","statusCode":403,"responseBody":"<HTML><BODY>x</BODY></HTML>"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"type":"provider.auth","message":"m","status":401,"response":{"body":"{\"error\":\"<html> in a JSON string\"}"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"message":"m","status":404,"response":{"body":"not found: <html>"}}}"#,
+    );
+    let pages: Vec<bool> = read(out).marks.iter().map(|m| m.page).collect();
+    assert_eq!(pages, [true, true, false, false]);
 }

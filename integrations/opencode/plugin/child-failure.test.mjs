@@ -2,7 +2,7 @@
 // #639): the provider's status and the codes its body names.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { failureKind } from './child-failure.ts'
+import { failureKind, isPage } from './child-failure.ts'
 
 test('the kind is the type, then the status, then each code the body names once', () => {
   const deepseek = '{"error":{"message":"Insufficient Balance","type":"insufficient_balance_error","param":null,"code":"invalid_request_error"}}'
@@ -35,6 +35,16 @@ test('each case of child-failure-cases.json is the message a child failed so thr
   const { ChildSessionFailed } = await import('./host.ts')
   /** @type {{ type: string, detail: string, side: { status: number, body: string }, message: string }[]} */
   const cases = JSON.parse(await readFile(new URL('./child-failure-cases.json', import.meta.url), 'utf8'))
-  assert.equal(cases.length, 5)
+  assert.equal(cases.length, 6)
   for (const c of cases) assert.equal(new ChildSessionFailed(c.type, c.detail, c.side).message, c.message)
+})
+
+// A proxy's page in the provider's place is said `page`, whatever its case and the whitespace before it; JSON or text
+// that quotes `<html` is not (realm @nick/craft, node #923).
+test('a body that is an HTML page is marked page in the kind', () => {
+  assert.equal(failureKind('provider.auth', { status: 403, body: '\n  <!DOCTYPE html><html></html>' }), 'provider.auth; status 403; page')
+  assert.equal(failureKind('provider.invalid-request', { status: 404, body: '<HTML><BODY>nginx</BODY></HTML>' }), 'provider.invalid-request; status 404; page')
+  assert.equal(failureKind('provider.auth', { status: 401, body: '{"error":"<html> quoted"}' }), 'provider.auth; status 401')
+  assert.equal(isPage('not found: <html>'), false)
+  assert.equal(isPage(undefined), false)
 })

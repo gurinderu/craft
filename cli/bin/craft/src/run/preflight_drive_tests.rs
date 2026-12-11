@@ -545,3 +545,26 @@ async fn a_delegating_process_gone_at_preflight_is_said_so_never_a_refused_model
         "{filed:?}"
     );
 }
+
+/// opencode 2.4.3's event for a Cloudflare page answering 403 in the provider's place: its message
+/// without the page, typed `provider.auth`, the page under `error.response.body`.
+const OPENCODE_403_PAGE: &str = r#"{"type":"error","error":{"type":"provider.auth","message":"Provider request failed with HTTP 403 (POST https://api.example/v1/messages)","status":403,"response":{"body":"<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>cloudflare</body></html>"}}}"#;
+
+#[tokio::test]
+async fn a_proxy_s_page_at_preflight_leaves_a_note_and_the_round_is_dispatched() {
+    let bench = preflighted(
+        HostKind::OpenCode,
+        &format!("cat > /dev/null; printf '%s\\n' '{OPENCODE_403_PAGE}'; exit 1;"),
+    );
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    assert_eq!(bench.calls().len(), 1, "the task ran");
+    let notes = &fake.submits.borrow()[0].degraded;
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.starts_with("preflight: big could not be checked before its first task")),
+        "{notes:?}"
+    );
+}

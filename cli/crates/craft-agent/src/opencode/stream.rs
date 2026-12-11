@@ -43,12 +43,25 @@ pub struct Stream {
 }
 
 /// What an `error` event carries apart from its words: the provider's status (`error.status`, or
-/// 1.x's `data.statusCode`) and opencode's type (`error.type`), read from the event itself, so no
-/// number or type its words quote is taken for them (realm @nick/craft, node #923).
+/// 1.x's `data.statusCode`), opencode's type (`error.type`) and whether the body it answered is a
+/// page ([`is_page`]), read from the event itself, so no number or type its words quote is taken
+/// for them (realm @nick/craft, node #923).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Marks {
     pub status: Option<u64>,
     pub kind: String,
+    /// The body is an HTML page — a proxy's (Cloudflare's challenge, a gateway's 404) answering in
+    /// the provider's place; 2.4.3 drops such a body from its message and keeps it here alone.
+    pub page: bool,
+}
+
+/// Whether `body`, a provider's answer, is an HTML page: it opens, after whitespace, with `<html`
+/// or `<!doctype`, whatever their case.
+#[must_use]
+pub fn is_page(body: &str) -> bool {
+    let head: String = body.trim_start().chars().take(9).collect();
+    let head = head.to_ascii_lowercase();
+    head.starts_with("<html") || head.starts_with("<!doctype")
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
@@ -213,6 +226,18 @@ fn marks_of(event: &Value) -> Marks {
     Marks {
         status: status_of(error, data),
         kind: str_at(error, "type").to_owned(),
+        page: is_page(body_of(error, data)),
+    }
+}
+
+/// The body the provider answered: opencode 2.4.3's `error.response.body`, else a 1.x provider's
+/// `data.responseBody`.
+fn body_of<'a>(error: &'a Value, data: &'a Value) -> &'a str {
+    let printed = error.get("response").map_or("", |r| str_at(r, "body"));
+    if printed.is_empty() {
+        str_at(data, "responseBody")
+    } else {
+        printed
     }
 }
 
@@ -229,13 +254,7 @@ fn status_of(error: &Value, data: &Value) -> Option<u64> {
 /// `type`: opencode 2.4.3's `error.response.body`, else a 1.x provider's `data.responseBody`, a
 /// JSON object or a list whose first item is one, its error under `error` or at its top.
 fn balance_code_of(error: &Value, data: &Value) -> Option<&'static str> {
-    let printed = error.get("response").map_or("", |r| str_at(r, "body"));
-    let body = if printed.is_empty() {
-        str_at(data, "responseBody")
-    } else {
-        printed
-    };
-    let parsed: Value = serde_json::from_str(body).ok()?;
+    let parsed: Value = serde_json::from_str(body_of(error, data)).ok()?;
     let top = parsed.as_array().and_then(|a| a.first()).unwrap_or(&parsed);
     let inner = top.get("error").filter(|e| e.is_object()).unwrap_or(top);
     ["code", "type"]

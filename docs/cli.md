@@ -63,12 +63,16 @@ on craft's light `review-task` agent, and with `--delegate` a child session of t
 models are asked at once, each within two minutes, so a provider that hangs costs one wait, not one per model. A
 progress line says what came of each:
 
-- **Refused** — only a clear refusal: a missing login; a 4xx the provider answered (but 408, 409, 425 and 429, and
-  a proxy's HTML page such as Cloudflare's); OpenCode's `provider.invalid-request` (a price cap among them) or
-  `provider.no-route`; the host's own line saying the model is not found or not supported. The run stops there,
-  INCOMPLETE, with nothing dispatched; its answer — and a review's record — names the model and the provider's reason
+- **Refused** — only a clear refusal: a missing login; a 4xx the provider answered, typed or not (but 408, 409, 425,
+  429 and 499); with no status, OpenCode's `provider.no-route` (a model it has no route to) or
+  `provider.invalid-request` (a price cap among them); the host's own line saying the model is not found or not
+  supported. Never on a proxy's page: a body that is HTML (Cloudflare's challenge, a gateway's 404) — OpenCode 2.4.3
+  keeps it only under the error's body, and the OpenCode plugin marks it `page` on a delegated child — is no word of
+  the provider on the model, whatever status or type it carries. The run stops there, INCOMPLETE, with nothing
+  dispatched; its answer — and a review's record — names the model and the provider's reason
   (`preflight: <model> was refused before any task ran: <reason>`). Choose another model with `--models` and
-  continue the run, or start again.
+  continue the run, or start again. OpenCode also says `provider.no-route` when it could not install the provider's
+  package, which a rerun may cure; the preflight cannot tell that apart from a model with no route.
 - **Balance, quota or usage limit**: the run stops as on that limit (above), with no task dispatched.
 - **Request rate**: not a refusal of the model; the run goes on and its pace handles the rate.
 - **The delegating OpenCode stopped answering** (`--delegate`): the run stops at start, saying so; no model is named
