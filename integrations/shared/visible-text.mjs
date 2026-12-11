@@ -16,3 +16,10 @@ export const visible = text => text.replace(HIDDEN, spell)
 
 /** `text` line by line as {@link visible} shows each, its line breaks kept. @param {string} text @returns {string} */
 export const visibleLines = text => text.split('\n').map(visible).join('\n')
+
+/**
+ * `text` with every line after its first indented by two spaces, as the binary's `escaped_lines` indents them: a line
+ * of what a host or a note said passes for none of the answer's own — a `## Verdict`, a finding's `- ` row.
+ * @param {string} text @returns {string}
+ */
+export const indented = text => text.split('\n').join('\n  ')

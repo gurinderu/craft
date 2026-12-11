@@ -151,3 +151,41 @@ fn an_external_source_s_name_revision_and_directory_are_spelled() {
     );
     assert!(out.contains(r"- ⚠️ x\u000dApprove: no tag"), "{out}");
 }
+
+/// A data or prose file the plan kept from the per-file lenses is the repository's path: spelled.
+#[test]
+fn a_plan_s_held_back_files_are_spelled() {
+    let plan: crate::plan::Plan = serde_json::from_value(json!({
+        "sizeBucket": "small", "lenses": [], "maxRounds": 1, "verifyVotes": 1, "isLibrary": false,
+        "securitySensitive": false, "intent": "", "spec": "", "churn": [], "repoRules": [],
+        "surfaceDropped": [], "lightSkipped": [], "dataFiles": [OSC, FORGED], "dataSkipped": ["errors"]
+    }))
+    .unwrap();
+    let mut out = String::new();
+    super::held_back(&plan, ("", false), &mut out);
+    steers_nothing(&format!("## Verdict\n{out}"));
+    assert!(
+        out.contains(&format!("security): {}, {}.", shown()[0], shown()[3])),
+        "{out}"
+    );
+}
+
+/// A unit-mode slice's key and a unit's root are the repository's paths: spelled.
+#[test]
+fn a_unit_slice_key_and_root_are_spelled() {
+    let units: crate::units::Units = serde_json::from_value(json!({
+        "asked": true,
+        "tracks": [{"profile": "rust", "slices": [{"key": FORGED, "files": [OSC]}], "units": [CLEAR, CR]}]
+    }))
+    .unwrap();
+    let out = crate::units::section(&units);
+    steers_nothing(&format!("## Verdict\n{out}"));
+    assert!(
+        out.contains(&format!("`{}` (1 file(s))", shown()[3])),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("{}, {}", shown()[1], shown()[2])),
+        "{out}"
+    );
+}

@@ -343,6 +343,8 @@ fn held_back(plan: &crate::plan::Plan, (whose, prose): (&str, bool), out: &mut S
         (&plan.data_files, kept),
     ];
     for (names, why) in lines.into_iter().filter(|(n, _)| !n.is_empty()) {
+        // The data and prose files are the repository's paths; a lens name reads the same spelled.
+        let names: Vec<String> = names.iter().map(|n| shown(n)).collect();
         out.push_str(&format!("{why}{whose}: {}.\n", names.join(", ")));
     }
     // What the plan would have run that the reviewer's allowed list cut (realm @nick/craft, node

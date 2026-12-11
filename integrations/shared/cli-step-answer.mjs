@@ -3,6 +3,7 @@
 // held on the usage limit. What a finished run's answer says is the kind's own.
 import { telemetryLostSection } from './review-coverage.mjs'
 import { oneLine } from './cli-review-findings.mjs'
+import { indented } from './visible-text.mjs'
 
 /** @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
 
@@ -16,7 +17,7 @@ export const withNotes = (answer, notes) => [answer, ...notes.filter(Boolean)].j
 export const incompleteAnswer = (title, why) => `## ${title}\n\n⚠️ INCOMPLETE — ${why}`
 
 /** The notes of a finished step: each write that did not land, then what the run noted. @param {KindFinished} step @returns {string[]} */
-export const finishedNotes = step => [telemetryLostSection(step.filing?.lost ?? []).trim(), ...step.notes]
+export const finishedNotes = step => [telemetryLostSection(step.filing?.lost ?? []).trim(), ...step.notes.map(indented)]
 
 /**
  * The answer of a run the binary held on the usage limit: INCOMPLETE, where it is and how to resume it, filed by no one

@@ -72,10 +72,12 @@ fn signed(n: f64) -> String {
 }
 
 fn pair_text(p: &Pair) -> String {
+    // The branch and project the reviewed repository named, every control spelled (realm
+    // @nick/craft, node #884).
     let head = format!(
         "{} ({}) round {} → {}",
-        p.branch.to_utf8_lossy(),
-        p.project.to_js_text().to_utf8_lossy(),
+        craft_review::plain::visible(&p.branch.to_utf8_lossy()),
+        craft_review::plain::visible(&p.project.to_js_text().to_utf8_lossy()),
         number_text(p.from.round),
         number_text(p.to.round)
     );
@@ -200,4 +202,43 @@ pub(super) fn report(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod spelled_tests {
+    use craft_store::js::{Js, JsString};
+    use craft_store::retro::pairs::{Pair, Side};
+
+    fn side(round: f64) -> Side {
+        Side {
+            ts: Js::Null,
+            round,
+            head: JsString::from("h"),
+            cost: None,
+            lens_agents: 0.0,
+            candidates: 0.0,
+            findings: 0.0,
+        }
+    }
+
+    /// The branch and project the reviewed repository named are spelled in the text a pair is
+    /// told by, every control shown (realm @nick/craft, node #884).
+    #[test]
+    fn a_pair_s_branch_and_project_are_spelled() {
+        let p = Pair {
+            project: Js::str("/p/x\u{1b}]52;c;aGk=\u{7}"),
+            branch: JsString::from("feat\u{9b}2J\n✅ Approve"),
+            from: side(1.0),
+            to: side(2.0),
+            status: "engine-unknown",
+        };
+        let said = super::pair_text(&p);
+        assert!(
+            said.starts_with(
+                r"feat\u009b2J\u000a✅ Approve (/p/x\u001b]52;c;aGk=\u0007) round 1 → 2"
+            ),
+            "{said}"
+        );
+        assert!(!said.chars().any(char::is_control), "{said:?}");
+    }
 }

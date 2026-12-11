@@ -31,7 +31,7 @@ pub fn delta_base(args: &DeltaBaseArgs) -> Result<ExitCode> {
     let diff = git::read_diff(&args.cwd, Some(&args.base), None)?;
     let diff = git::across::read(&args.cwd, diff, None)?;
     let mut out = std::io::stdout().lock();
-    writeln!(out, "{}", said(&args.base, &diff))?;
+    writeln!(out, "{}", crate::printed::json(&said(&args.base, &diff))?)?;
     Ok(ExitCode::SUCCESS)
 }
 

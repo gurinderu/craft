@@ -121,11 +121,15 @@ pub(super) fn choose(store: &Path, file: &Path, (n, choice): (u64, &str), now: i
 /// The warning on a choice not recorded, with the command that records it by hand: every control
 /// spelled, the paths' included (realm @nick/craft, node #884).
 fn unrecorded(why: &str, (store, file): (&Path, &Path), (n, choice): (u64, &str)) -> String {
-    craft_review::plain::escaped_line(&format!(
-        "craft review post WARNING: the choice was not recorded: {why} — record it with `craft runs sorting-choice --n {n} --choice {choice} --record '{}' --store '{}'`",
-        file.display(),
-        store.display()
-    ))
+    // The paths spelled, never folded: the command stays the one that records it.
+    let path = |p: &Path| craft_review::plain::visible(&p.display().to_string());
+    format!(
+        "craft review post WARNING: the choice was not recorded: {} — record it with `craft runs sorting-choice --n {n} --choice {} --record '{}' --store '{}'`",
+        craft_review::plain::escaped_line(why),
+        craft_review::plain::visible(choice),
+        path(file),
+        path(store)
+    )
 }
 
 #[cfg(test)]
@@ -138,10 +142,14 @@ mod spelled_tests {
     fn the_unrecorded_warning_spells_every_control() {
         let said = super::unrecorded(
             "locked\n✅ Approve",
-            (Path::new("/s"), Path::new("/r/\u{1b}[2J.json")),
+            (Path::new("/s  two"), Path::new("/r/\u{1b}[2J.json")),
             (3, "post"),
         );
         assert!(said.contains(r"--record '/r/\u001b[2J.json'"), "{said}");
+        assert!(
+            said.contains("--store '/s  two'"),
+            "a path is never folded: {said}"
+        );
         assert!(said.contains("locked ✅ Approve"), "{said}");
         assert!(!said.chars().any(char::is_control), "{said:?}");
     }
