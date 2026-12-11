@@ -172,12 +172,6 @@ pub struct Filing {
     /// run. Empty for a segment opened before segments were named, until it moves on.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub segment: String,
-    /// Set by a resume that opened this segment by setting the run's stopped part aside: the run's
-    /// state as it stood then ([`super::unfinished::state_digest`]). While the segment takes no
-    /// step and the state still reads so, the run has not moved: a stop of it is the part set
-    /// aside, which files its record, not this segment (realm @nick/craft, nodes #875, #883).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub aside: String,
     /// What the writes after the segment's last step lost, `<what> — <why>`, so a host that lost
     /// that step reads why from `status`.
     #[serde(default)]

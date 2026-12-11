@@ -71,28 +71,28 @@ pub fn unfinished(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<St
 
 /// Whether the segment `filing` keeps in `run` is one a resume opened by setting the run's
 /// stopped part aside, and the run has not moved since: the segment took no step and the run's
-/// state reads as it did then ([`state_digest`]) — an accepted resume whose own save was lost
-/// moved the state. A resume refused from it changes nothing in the run, which stands stopped as
-/// it was: the part it set aside, filed again until it lands, is that stop's one INCOMPLETE
-/// record, and this segment files none of its own, so retro counts the run once (realm
-/// @nick/craft, nodes #883, #875).
+/// state still names it (`RunState::aside`), which the save committing any step that moves the run
+/// clears — an accepted resume whose own telemetry save was lost among them. A resume refused from
+/// it changes nothing in the run, which stands stopped as it was: the part it set aside, filed
+/// again until it lands, is that stop's one INCOMPLETE record, and this segment files none of its
+/// own, so retro counts the run once (realm @nick/craft, nodes #883, #875).
 pub(super) fn set_aside(run: &Path, filing: &Filing) -> bool {
     filing.steps.is_empty()
-        && !filing.aside.is_empty()
-        && state_digest(run).is_some_and(|d| d == filing.aside)
+        && !filing.segment.is_empty()
+        && crate::state::load(run).is_ok_and(|s| s.aside == filing.segment)
 }
 
-/// The run's state in `run` as it stands for [`set_aside`], `None` when it cannot be read: its
-/// saved form hashed without what changes while the run stands still — the notes on how it ran
-/// weaker than asked, which the run's telemetry retells, and a recovery's stop mark.
-pub(super) fn state_digest(run: &Path) -> Option<String> {
-    let text = std::fs::read(crate::state::state_path(run)).ok()?;
-    let mut state: serde_json::Value = serde_json::from_slice(&text).ok()?;
-    let o = state.as_object_mut()?;
-    o.remove("degraded");
-    o.remove("recoveredStop");
-    let bytes = serde_json::to_vec(&state).ok()?;
-    Some(craft_store::identity::stop_identity("state", &bytes))
+/// Marks the run's state in `run` as standing in `segment`, the one a resume set its stopped part
+/// aside for ([`set_aside`]); a state it cannot write is said in `lost`, the segment then read as
+/// any other.
+pub(super) fn mark_aside(run: &Path, segment: &str, lost: &mut Vec<String>) {
+    let Ok(mut state) = crate::state::load(run) else {
+        return;
+    };
+    segment.clone_into(&mut state.aside);
+    if let Err(e) = crate::state::save(run, &state) {
+        lost.push(format!("the mark of the stop a resume set aside — {e}"));
+    }
 }
 
 /// The stop a resume set aside, filed again now when it still waits — the stop's one record, so

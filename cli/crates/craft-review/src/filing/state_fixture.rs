@@ -24,10 +24,10 @@ pub(super) fn kept_state(dir: &Path, phase: &str) {
     }
 }
 
-/// The run in `dir` moved on: its state saved again with another phase, as a step that took
-/// something of the run saves it.
-pub(super) fn moved(dir: &Path) {
+/// The run in `dir` moved on by a step: its state committed as `step`'s save commits it, the mark
+/// of a segment a resume set aside cleared (`step::save_and_next_with`).
+pub(super) fn committed(dir: &Path) {
     let mut run = state::load(dir).unwrap();
-    run.rounds.round += 1;
+    run.aside.clear();
     state::save(dir, &run).unwrap();
 }

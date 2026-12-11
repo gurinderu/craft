@@ -35,6 +35,7 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
     };
     // Read whatever the state's format: an earlier binary's run is filed before it is refused.
     let done = crate::state::phase_of(run) == Some(crate::state::Phase::Done);
+    let mut lost = Vec::new();
     // A finished run's own record is `refile`'s; a driver's stop on a run whose state reached its
     // end before its finished step was kept is set aside as any other stop is.
     if unlanded(&filing).is_some() && (!done || filing.finished.is_none()) {
@@ -44,11 +45,10 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         filing.pending = std::mem::take(&mut ended.pending);
         filing.pending.push(ended);
         // The resume opens a segment of its own, kept below before anything of it is filed, and
-        // marks it as standing for the stop it set aside while the run does not move.
+        // marks the run's state as standing in it while the run does not move.
         filing.segment = craft_store::identity::new_run_id(run);
-        filing.aside = super::unfinished::state_digest(run).unwrap_or_default();
+        super::unfinished::mark_aside(run, &filing.segment, &mut lost);
     }
-    let mut lost = Vec::new();
     if kept_no_copy(&filing) {
         lost.push(EARLIER.to_owned());
     }

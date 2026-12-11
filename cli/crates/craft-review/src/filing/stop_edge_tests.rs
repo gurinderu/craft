@@ -240,7 +240,7 @@ fn a_stop_after_an_accepted_resume_whose_save_was_lost_files_its_record() {
     stopped_in(run.path(), "verify", &w);
     resuming(run.path(), &w);
     assert!(super::stands_aside(run.path()));
-    super::state_fixture::moved(run.path());
+    super::state_fixture::committed(run.path());
     assert!(!super::stands_aside(run.path()));
     let before = w.records.borrow().len();
     assert_eq!(unfinished(run.path(), &["stopped"], &w), Some(Vec::new()));
@@ -263,4 +263,50 @@ fn a_stop_of_a_set_aside_segment_files_the_part_still_waiting() {
     assert_eq!(sent.len(), 3, "first, the resume's, now: {sent:?}");
     assert_eq!(unfinished(run.path(), &["stopped"], &w), None);
     assert_eq!(stop_sent(&w).len(), 3, "never again");
+}
+
+/// A run its driver re-drives before a refused resume saves its state without moving it: the
+/// segment still stands for the stop set aside, and its stop files nothing of its own.
+#[test]
+fn a_state_saved_without_a_step_keeps_the_segment_set_aside() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    resuming(run.path(), &w);
+    let mut state = state::load(run.path()).unwrap();
+    state.notes.push("the plugin root changed".into());
+    state.context.craft_root = Some("/elsewhere".into());
+    state::save(run.path(), &state).unwrap();
+    assert!(super::stands_aside(run.path()));
+    let before = w.records.borrow().len();
+    assert_eq!(unfinished(run.path(), &["stopped"], &w), None);
+    assert_eq!(w.records.borrow().len(), before);
+}
+
+/// A refused plain submit's filing again of a set-aside segment's stop sends the part still
+/// waiting: failed while the store is down, landed once it is up, then nothing more.
+#[test]
+fn a_refused_submit_files_the_set_aside_part_still_waiting() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    w.down.set(true);
+    resuming(run.path(), &w);
+    let failed = super::unfinished_again(run.path(), &["stopped"], &w);
+    assert!(
+        matches!(&failed, super::Again::Failed(l) if !l.is_empty()),
+        "{failed:?}"
+    );
+    w.down.set(false);
+    assert_eq!(
+        super::unfinished_again(run.path(), &["stopped"], &w),
+        super::Again::Landed(Vec::new())
+    );
+    assert_eq!(
+        super::unfinished_again(run.path(), &["stopped"], &w),
+        super::Again::Aside
+    );
+    assert_eq!(
+        stop_sent(&w).len(),
+        4,
+        "first, the resume's, failed, landed"
+    );
 }

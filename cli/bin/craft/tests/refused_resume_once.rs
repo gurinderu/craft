@@ -117,10 +117,21 @@ fn refused_after(tmp: &Path, down: bool) -> (std::path::PathBuf, std::path::Path
     (run, home, path)
 }
 
+/// The member of `run`'s state and of its telemetry named `key`.
+fn kept(run: &Path, file: &str, key: &str) -> Value {
+    let v: Value = serde_json::from_slice(&std::fs::read(run.join(file)).unwrap()).unwrap();
+    v.get(key).cloned().unwrap_or(Value::Null)
+}
+
 #[test]
 fn a_refused_resume_after_a_lost_stop_files_one_record_when_the_driver_files_the_refusal() {
     let tmp = tempfile::tempdir().unwrap();
     let (run, home, path) = refused_after_a_lost_stop(tmp.path());
+    // The refused resume left the run's state naming the segment it set aside.
+    assert_eq!(
+        kept(&run, "state.json", "aside"),
+        kept(&run, "filing.json", "segment")
+    );
     assert_eq!(
         incomplete(&home),
         1,
@@ -176,4 +187,50 @@ fn a_refused_resume_that_could_not_file_the_stop_leaves_it_to_the_driver_s_filin
     ));
     assert_eq!(again["filed"], false, "{again}");
     assert_eq!(incomplete(&home), 1, "never twice");
+}
+
+/// An accepted resume moves the run: the save committing its step clears the mark of the segment
+/// set aside, so were its own telemetry save lost — its segment as the resume left it, no step
+/// kept — the driver's next stop files a record of its own, beside the stop set aside.
+#[test]
+fn an_accepted_resume_whose_telemetry_save_was_lost_files_its_next_stop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (run, home, path, out) = started(tmp.path());
+    assert!(out.status.success(), "{out:?}");
+    store_blocked(&home, true);
+    json(&review(
+        &run,
+        &home,
+        &path,
+        &["unfinished", "--cause", "host"],
+    ));
+    store_blocked(&home, false);
+    let resumed = submit(&run, &home, &path, &["--resume"]);
+    assert!(resumed.status.success(), "{resumed:?}");
+    assert_eq!(
+        incomplete(&home),
+        1,
+        "the stop set aside, filed by the resume"
+    );
+    assert_eq!(
+        kept(&run, "state.json", "aside"),
+        Value::Null,
+        "the step cleared the mark"
+    );
+    let file = run.join("filing.json");
+    let mut f: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    f["steps"] = serde_json::json!([]);
+    std::fs::write(&file, f.to_string()).unwrap();
+    let stopped = json(&review(
+        &run,
+        &home,
+        &path,
+        &["unfinished", "--cause", "host"],
+    ));
+    assert_eq!(stopped["filed"], true, "{stopped}");
+    assert_eq!(
+        incomplete(&home),
+        2,
+        "the run moved: its next stop is a stop of its own"
+    );
 }

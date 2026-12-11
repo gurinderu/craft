@@ -376,6 +376,13 @@ pub struct RunState {
     /// forms need no new format version ([`craft_step::recovered::Recovered`]).
     #[serde(default, skip_serializing_if = "craft_step::recovered::unset")]
     pub recovered_stop: Option<craft_step::recovered::Recovered>,
+    /// The segment of the run's telemetry a resume opened by setting its stopped part aside
+    /// (`filing::resuming`): while it stands, the run has not moved since, and a stop of it is that
+    /// part's, not a stop of its own; the next step that moves the run clears it, as it clears
+    /// `recovered_stop` (realm @nick/craft, nodes #875, #883). Optional, so a state written before
+    /// it reads as one no resume set aside.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub aside: String,
 }
 
 impl RunState {

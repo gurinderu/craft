@@ -99,6 +99,8 @@ pub fn submitted(
         };
         if unsaved {
             resume::file_pending(run, &mut filing, &mut earlier, w);
+            // Kept at once, as a refile keeps what it filed, before anything else of the step.
+            save(run, &filing, &mut earlier);
         }
     } else if filing.finished.is_some() {
         return Some(outcome(run, &filing, &earlier, true));
