@@ -375,15 +375,18 @@ fn every_rust_dimension_turned_off_is_named_skipped_the_completeness_ones_too() 
     for name in ["rust-tests-cov", "rust-contracts"] {
         assert!(skipped(name), "{name}: {report}");
     }
-    // Each other Rust dimension is named too: skipped, or not needed (no `unsafe`, unpublished).
+    // Each other Rust dimension is named too: Miri and semver not needed (no `unsafe`,
+    // unpublished), every other one skipped.
     for name in crate::dimensions::RUST {
-        let unneeded = report.contains(&format!("- {name}: not needed"));
-        assert!(skipped(name) || unneeded, "{name}: {report}");
+        if matches!(name, "rust-miri" | "rust-semver") {
+            assert!(
+                report.contains(&format!("- {name}: not needed")),
+                "{name}: {report}"
+            );
+        } else {
+            assert!(skipped(name), "{name}: {report}");
+        }
     }
-    assert!(
-        skipped("rust-security") && skipped("rust-crate-decomposition"),
-        "{report}"
-    );
 }
 
 #[test]

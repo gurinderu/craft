@@ -501,7 +501,7 @@ fn the_way_asks_each_directory_for_its_nfs4_acl() {
 }
 
 /// The user's own lookup is the host's: on Linux, where the account sources can say it whole, it
-/// answers, naming the user among their primary group's accounts; elsewhere it says nothing.
+/// answers as the databases do; elsewhere it says nothing.
 #[cfg(unix)]
 #[test]
 fn this_users_lookup_reads_the_databases_on_linux_alone() {
@@ -511,27 +511,17 @@ fn this_users_lookup_reads_the_databases_on_linux_alone() {
         assert!(now.is_none(), "{now:?}");
         return;
     }
-    let answers = std::process::Command::new("getent")
-        .arg("passwd")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    let nss = std::fs::read_to_string("/etc/nsswitch.conf").unwrap_or_default();
-    if !(answers && lists_every_account(&nss)) {
+    let Some(host) = super::group_facts_on(true, gid) else {
         drop(std::io::Write::write_all(
             &mut std::io::stderr(),
             b"skipped: this host's account sources cannot name a group's holders whole\n",
         ));
         return;
-    }
-    let Some(facts) = now else {
-        panic!("this host answers, and the user's own lookup said nothing");
     };
-    let me = nix::unistd::User::from_uid(nix::unistd::geteuid())
-        .unwrap()
-        .unwrap();
-    if me.gid.as_raw() == gid {
-        assert!(facts.primaries.contains(&me.name), "{facts:?}");
-    }
+    let Some(facts) = now else {
+        panic!("this host answers ({host:?}), and the user's own lookup said nothing");
+    };
+    assert_eq!(format!("{facts:?}"), format!("{host:?}"));
 }
 
 /// Only Linux's lookup is read: on macOS, where Directory Services names a group's members and

@@ -45,8 +45,8 @@ const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 /// line in `holds`: `refusal`, `width`, `all` (every task answered or taken) or `clock`, and
 /// `refusal-at-once` for a refusal its first look already finds — no wait it held; a task whose
 /// first look finds the width at or under `cap`, or every task answered or taken, never held. With
-/// a `pause` file in the log a task it took writes `paused` and waits for `go` before its first
-/// look, so a test can put a refusal between the two.
+/// a `pause` file in the log a task it took writes `paused` and waits for `go`, a minute at most,
+/// before its first look, so a test can put a refusal between the two.
 const RATE_HOLD: Duration = Duration::from_secs(5);
 
 /// The tests that settle the stop list take turns: a settle joins every listed grace, another
