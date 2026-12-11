@@ -88,6 +88,7 @@ test('a first write with no records directory under a ~/.craft that is a link wr
   const store = saidStore(path.join(root, '.craft', 'said'), undefined, undefined, line => said.push(line))
   store.write('ses_1', ['craft: a'])
   store.write('ses_1', ['craft: a', 'craft: b'])
+  // The records directory itself is made before the way is judged (an accepted Low of #290's change); no record is.
   assert.deepEqual(
     files(elsewhere).filter(f => f !== 'said'),
     [],

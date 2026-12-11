@@ -367,14 +367,23 @@ fn every_rust_dimension_turned_off_is_named_skipped_the_completeness_ones_too() 
     clean_but(&s.run, &step, &[]);
     next(&s.run, &w, &Said::default());
     let report = std::fs::read_to_string(report_path(&s.run)).unwrap();
+    let skipped = |name: &str| {
+        report.contains(&format!(
+            "- {name}: NOT RUN (skipped on request (`--no-dimensions`))"
+        ))
+    };
     for name in ["rust-tests-cov", "rust-contracts"] {
-        assert!(
-            report.contains(&format!(
-                "- {name}: NOT RUN (skipped on request (`--no-dimensions`))"
-            )),
-            "{name}: {report}"
-        );
+        assert!(skipped(name), "{name}: {report}");
     }
+    // Each other Rust dimension is named too: skipped, or not needed (no `unsafe`, unpublished).
+    for name in crate::dimensions::RUST {
+        let unneeded = report.contains(&format!("- {name}: not needed"));
+        assert!(skipped(name) || unneeded, "{name}: {report}");
+    }
+    assert!(
+        skipped("rust-security") && skipped("rust-crate-decomposition"),
+        "{report}"
+    );
 }
 
 #[test]

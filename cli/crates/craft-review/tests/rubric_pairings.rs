@@ -57,7 +57,9 @@ fn an_unbounded_send_impl_is_named_unsound_and_the_bounded_one_sound() {
             unbounded.contains("without") && unbounded.contains("unsound"),
             "{name}: {unbounded}"
         );
-        let owned = &send[send.find("uniquely owns").unwrap_or(0)..];
+        let owned = &send[send
+            .find("uniquely owns")
+            .unwrap_or_else(|| panic!("{name}: no uniquely owned pointer: {send}"))..];
         let owned = &owned[..owned.find("`unsafe impl<T> Send`").unwrap_or(owned.len())];
         assert!(
             owned.contains("sound only") && owned.contains("`T: Send`"),

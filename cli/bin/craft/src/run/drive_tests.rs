@@ -215,7 +215,7 @@ case "$input" in
     mkdir -p '{log}/held'; n=$(ls '{log}/held' | wc -l)
     if [ "$n" -ge "$(cat '{log}/cap')" ]; then echo $$ >> '{log}/refused'; rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
     touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'
-    if [ -f '{log}/pause' ]; then touch '{log}/paused'; until [ -f '{log}/go' ]; do sleep 0.01; done; fi
+    if [ -f '{log}/pause' ]; then touch '{log}/paused'; p=0; until [ -f '{log}/go' ] || [ $p -ge 6000 ]; do sleep 0.01; p=$((p+1)); done; fi
     ends=$(($(date +%s) + {hold})); w=0
     while :; do
       if [ "$(cat '{log}/refused' 2>/dev/null | wc -l)" -gt "$seen" ]; then why=refusal

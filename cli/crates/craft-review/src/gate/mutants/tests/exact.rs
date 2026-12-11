@@ -12,6 +12,8 @@ use crate::gate::tests::{exe, git};
 /// changes `add` on line 1 alone, where the change from its merge-base changes `big` on line 2.
 fn synthetic(top: &std::path::Path) -> String {
     let lib = "pub fn add(a: i32) -> i32 { a * 1 }\npub fn big(x: i32) -> bool { x >= 10 }\n";
+    // Off the branch point, so where it meets `HEAD` is that point, from which the change is `big`.
+    git(top, &["checkout", "-q", "--detach", "HEAD~1"]);
     std::fs::write(top.join("src/lib.rs"), lib).unwrap();
     git(top, &["commit", "-qam", "the synthetic side"]);
     let s = std::process::Command::new("git")
@@ -20,7 +22,7 @@ fn synthetic(top: &std::path::Path) -> String {
         .args(["rev-parse", "HEAD"])
         .output()
         .unwrap();
-    git(top, &["reset", "-q", "--hard", "HEAD~1"]);
+    git(top, &["checkout", "-q", "change"]);
     String::from_utf8(s.stdout).unwrap().trim().to_owned()
 }
 
