@@ -157,7 +157,7 @@ project's records for the findings' paths and merges in what `priorDecisions` (a
 the step-0 records) adds; its ledger rows with `sifted: true` (their reason opens with `SIFTED
 BEFORE VALIDATION`) were settled by the sift — a repeat or a record's answer — not judged on the
 code. It names the plan file it wrote — read that `plan.json`: `plan_markdown` (the plan), `ledger` and `issues` (title, body)
-for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone). A failed recall in this session (step 0) does not mean the
+for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone, which also files again the record of a finished run whose record did not land). A failed recall in this session (step 0) does not mean the
 workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode, pi or Codex, below).
 
 **Right after it returns, the main session** — not a subagent — writes every disposition to memory

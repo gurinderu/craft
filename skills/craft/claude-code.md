@@ -41,7 +41,7 @@ plugin root, for working on craft itself.
 | `path` | Only the change under this directory or file. |
 | `gate` | `false` runs no mechanical gate. The gate builds and runs the branch's code here — clippy with its build scripts, `nix flake check`, cargo-mutants on the tests —, so turn it off for code you do not trust. |
 | `gateOnly` | `true`: the gate alone, no lens and no run; beside it only `repo`, `base`, `craftBin`, `craftRoot` and `_via`. |
-| `gateFrom` | The directory a `gateOnly` run named: its gate is taken instead of running one. |
+| `gateFrom` | The absolute directory a `gateOnly` run named: its gate is taken instead of running one; refused beside `gate: false`. |
 | `strict` | `true`: a confirmed maintainability finding at Medium or above blocks. |
 | `allLenses` | `true`: every lens runs, whatever the reviewer's profile turns off (`craft:review-init`). |
 | `optional` | `true`, `all` or a list of lens ids: the optional lenses (the Rust api-idioms and api-boundary, every profile's design). |
@@ -51,7 +51,7 @@ plugin root, for working on craft itself.
 | `_recalled`, `_recallDegraded` | `true`: the launcher recalled memory itself and passes it as `priorDecisions`, and the run recalls none; the second names in one line why that recall may be partial. |
 | `comment` | `true`: post the defects on the branch's PR when the run finishes; the doubtful ones stay in the report for the human (`craft:addressing-findings`). Never post findings by hand. Beside `run` (a finished run): publish that run's findings after the fact. |
 | `pr` | The PR under review. A checkout that does not hold its head reviews it in a worktree of its own under `~/.craft/worktrees`; the gate runs the PR's code there. Beside `run`, only with `comment`. |
-| `run` | The absolute path of a run directory, alone: go on with a run the usage limit stopped or that was interrupted. |
+| `run` | The absolute path of a run directory, alone: go on with a run the usage limit stopped or that was interrupted, or file again the record of a finished run whose record did not land. |
 | `_via` | Set by a parent engine: the run is filed under it and builds on no earlier round. |
 
 The answer is a `## Verdict` block with the verdict line and the report's path — read the report —,
