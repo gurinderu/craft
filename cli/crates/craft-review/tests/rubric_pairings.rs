@@ -1,15 +1,34 @@
-//! CON-005, MNT-004 and the footnotes that cap them, read by what each clause says, not by the
-//! words it holds: each claim is held by its affirmative phrase, matched as whole words, in a
-//! clause that carries no word turning it around — an unbounded impl is the unsound case, each
-//! `Sync` bound goes with its own sharing, an `as` no `From` covers is a correctness finding, and
-//! the old wording is gone (realm @nick/craft, node #931).
+//! CON-005, MNT-004 and the footnotes that cap them, in the three places each is stated (the
+//! catalogue `rules.md`, the checklist `SKILL.md`, the lens's brief), held to what they say
+//! (realm @nick/craft, node #931). What is checked, and nothing more:
+//!
+//! - each claim by its affirmative phrase, one of the forms listed beside it, matched as whole
+//!   words (no letter or digit just before or after it);
+//! - its pairing: the phrase names the case with the verdict that case takes (an unbounded impl
+//!   is unsound, `T: Sync` goes with handing out `&T` and `T: Send` with moving a `T`, a list of
+//!   thread-bound fields or unsynchronised cells follows its impl after one of the listed
+//!   openings), and the other pairing's bound is absent from the clause;
+//! - no negator from [`NEGATORS`], nor a fused `n't`/`n’t`, within the span each test reads for
+//!   the claim — its clause, cut where that test says (at a `.`, `;`, `)`, `:`, `—` or `,`, or
+//!   at the next phrase it pins); after MNT-004's correctness finding the span runs on to the
+//!   next `.`, `;`, `:` or `—`, commas included, the paired denial `not a maintainability remark`
+//!   the one `not` allowed there;
+//! - each named condition in the same sentence as its claim and governing it: MNT-004's "when the
+//!   code reaches a value it changes" right after the correctness finding, or closing the clause
+//!   that leads into it; CON-002's data loss and CON-005's cap held by their whole phrase;
+//! - the retired wording, absent.
+//!
+//! A rewording outside those forms is not caught: a negation by a word not in [`NEGATORS`], a
+//! claim moved into another clause in words these forms still match, or a meaning carried by
+//! words no check reads. The checks hold today's texts to their forms; they do not read prose.
 
 #![expect(
     clippy::panic,
     clippy::indexing_slicing,
     clippy::string_slice,
-    reason = "the helpers are steps of the tests, failing loudly like them; each slice starts and \
-              ends at a match of ASCII text"
+    reason = "the helpers are steps of the tests, failing loudly like them; every slice index is a \
+              char boundary — the start or end of a `str` match, a `char` pattern's match, or a \
+              `char_indices` position"
 )]
 
 mod common;
@@ -237,11 +256,6 @@ fn an_as_no_from_covers_is_a_correctness_finding_where_it_is_stated() {
         let kinds = through(name, sentence, "same-width");
         affirms(name, kinds, &["narrowing"]);
         assert!(says(kinds, "sign-changing"), "{name}: {kinds}");
-        // Only where the code reaches a value the cast changes.
-        assert!(
-            says(sentence, "when the code reaches a value it changes"),
-            "{name}: the condition is not said as `when`: {sentence}"
-        );
         // Not the maintainability rule...
         assert!(
             [
@@ -261,16 +275,27 @@ fn an_as_no_from_covers_is_a_correctness_finding_where_it_is_stated() {
             .rfind(|&(_, c)| matches!(c, ':' | '—' | ','))
             .map_or(0, |(s, c)| s + c.len_utf8());
         let end = at + "correctness finding".len();
+        // After the phrase, to the end of its clause (the sentence is already cut at `.` and `;`),
+        // commas included: only the paired denial of maintainability may say `not` there.
         let to = sentence[end..]
-            .find([':', '—', ','])
+            .find([':', '—'])
             .map_or(sentence.len(), |e| end + e);
-        let finding = &sentence[from..end];
-        // Neither before the phrase nor after it within its clause is it taken back.
+        let after = sentence[end..to].replace("not a maintainability remark", "");
         assert_eq!(
-            negated(&sentence[end..to]),
+            negated(&after),
             None,
             "{name}: taken back after the finding: {}",
             &sentence[from..to]
+        );
+        let finding = &sentence[from..end];
+        // Only where the code reaches a value the cast changes: the condition right after the
+        // finding, or closing the clause that leads into it — not elsewhere in the sentence.
+        let condition = "when the code reaches a value it changes";
+        let cond = word_at(sentence, condition)
+            .unwrap_or_else(|| panic!("{name}: the condition is not said as `when`: {sentence}"));
+        assert!(
+            cond == end + 1 || (from > 0 && cond + condition.len() == from - 1),
+            "{name}: the condition does not govern the correctness finding: {sentence}"
         );
         affirms(
             name,
@@ -315,4 +340,16 @@ fn a_growing_channel_loses_data_only_when_its_messages_have_no_durable_source() 
         note.contains(lost),
         "data-loss is held to messages nothing can send again: {note}"
     );
+}
+
+#[test]
+fn a_fused_negator_is_caught_with_either_apostrophe_and_a_word_holding_one_is_not() {
+    assert_eq!(
+        negated("what it points to can\u{2019}t be sent"),
+        Some("n\u{2019}t")
+    );
+    assert_eq!(negated("what it points to can't be sent"), Some("n't"));
+    assert_eq!(negated("a notable cast, a nonce"), None, "whole words only");
+    assert_eq!(negated("it changes nothing"), Some("nothing"));
+    assert_eq!(negated("is a correctness finding"), None);
 }

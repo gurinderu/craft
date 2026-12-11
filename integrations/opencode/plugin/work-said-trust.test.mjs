@@ -261,7 +261,8 @@ test('a record is read through the descriptor it was judged by, not its path aga
 /**
  * The said directory under a private ~/.craft, made 0775; a store over it whose chmod records each mode it was asked
  * for and the directory (by inode) the descriptor names, and whose open of that directory first runs `swap` — `'before'`
- * the real open or `'after'` it. What the swap moved aside, what the path names then, the calls, and any swap error.
+ * the real open or `'after'` it; the swap moves the directory aside and makes a private one holding a record of `ses_1`.
+ * What the swap moved aside, what the path names then, the calls, what the read of `ses_1` gave and what was said.
  * @param {'before' | 'after'} when
  */
 function healedAcrossASwap(when) {
@@ -284,6 +285,7 @@ function healedAcrossASwap(when) {
     try {
       fs.renameSync(dir, `${dir}.aside`)
       fs.mkdirSync(dir, { mode: 0o700 })
+      fs.writeFileSync(path.join(dir, 'ses_1'), 'craft: swapped in\n', { mode: 0o600 })
     } catch (e) {
       failed = e
     }
@@ -324,8 +326,9 @@ test('the heal judges and changes the directory it opened, not what the path nam
 test('the heal judges the directory it opened, not what the path named before the open', () => {
   const { calls, read, said, modes } = healedAcrossASwap('before')
   assert.deepEqual(calls, [], 'the directory opened is already private: nothing to heal, whatever the path held before')
-  // Nothing to heal, not a heal that threw: the directory is trusted, read as holding no record, and nothing is said.
-  assert.deepEqual(read, [], 'the private directory it opened is trusted')
+  // Nothing to heal, not a heal that threw: the directory is trusted and its record read — not left alone (`null`) nor
+  // taken for one not made yet (`[]`) — and nothing is said.
+  assert.deepEqual(read, ['craft: swapped in'], 'the private directory it opened is trusted, its record read')
   assert.deepEqual(said, [], 'no word that the records are kept in memory only')
   assert.deepEqual(modes, { aside: 0o775, now: 0o700 }, 'neither directory changed')
 })
