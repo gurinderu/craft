@@ -44,6 +44,14 @@ fn a_runbook_goes_to_the_runbook_lens_and_prose_beside_it_does_not() {
     // Started from a subdirectory: the files are still read from the repository's top.
     let s = start(&repo.path().join("docs"), out.path());
     assert_eq!(ids(&s), ["scout-runbook", "scout-general"], "{s}");
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(out.path().join("run/state.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        state["context"]["prose"],
+        json!(["README.md"]),
+        "the general profile's prose, not the runbook: {state}"
+    );
     let p = prompt_of(&s["tasks"][0]);
     assert!(
         p.contains("You are scouting a Markdown runbook diff"),
