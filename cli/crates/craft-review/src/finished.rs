@@ -94,11 +94,14 @@ pub(crate) fn base(run: &RunState) -> &str {
 }
 
 /// Where the lines the branch changed start: a delta's synthetic base when it was read across a
-/// merge ([`crate::git::across`]), else from where [`base`] and `HEAD` meet — the base as given,
-/// not the merge-base the run recorded, as before it, for a comment may come long after the run.
+/// merge ([`crate::git::across`]) and the chain's base is the delta's own — a `--delta` round,
+/// whose chain is measured from the base it was given —; else from where [`base`] and `HEAD`
+/// meet — the base as given, not the merge-base the run recorded, as before it, for a comment may
+/// come long after the run. A re-review of fix commits publishes on its chain's whole branch.
 pub(crate) fn since(run: &RunState) -> crate::git::Since<'_> {
+    let own = run.chain.base.is_empty() || run.chain.base == run.diff.base;
     match run.diff.since() {
-        crate::git::Since::Commit(s) if run.chain.base.is_empty() => crate::git::Since::Commit(s),
+        crate::git::Since::Commit(s) if own => crate::git::Since::Commit(s),
         crate::git::Since::Commit(_) | crate::git::Since::MergeBase(_) => {
             crate::git::Since::MergeBase(base(run))
         }

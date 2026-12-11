@@ -29,7 +29,8 @@ fn run(across: &Value, chain: &Value) -> RunState {
 fn a_delta_read_across_a_merge_publishes_from_its_synthetic_base() {
     let r = run(
         &json!({"merge": "m", "parent": "p", "synthetic": S}),
-        &json!({}),
+        // As a run starts it: its chain's base is the base given, the delta's own.
+        &json!({"base": "given"}),
     );
     assert_eq!(since(&r), Since::Commit(S));
 }
@@ -39,11 +40,11 @@ fn a_chained_round_and_a_run_read_whole_publish_from_the_base_as_given() {
     let across = json!({"merge": "m", "parent": "p", "synthetic": S});
     let chained = run(&across, &json!({"base": "origin/main"}));
     assert_eq!(since(&chained), Since::MergeBase("origin/main"));
-    let whole = run(&Value::Null, &json!({}));
+    let whole = run(&Value::Null, &json!({"base": "given"}));
     assert_eq!(since(&whole), Since::MergeBase("given"));
     let fell = run(
         &json!({"merge": "m", "parent": "p", "fallback": "old"}),
-        &json!({}),
+        &json!({"base": "given"}),
     );
     assert_eq!(since(&fell), Since::MergeBase("given"));
 }

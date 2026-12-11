@@ -17,7 +17,7 @@ fn finished(d: &Path, diff: &crate::git::Diff) -> RunState {
     serde_json::from_value(json!({
         "version": STATE_VERSION,
         "context": {"repo": d.display().to_string(), "base": diff.base, "spec": "", "craftRoot": null, "craftVersion": null},
-        "diff": diff,
+        "diff": diff, "chain": {"base": diff.base},
         "tracks": [], "light": false, "phase": "done", "tasks": [], "verdict": "Warning",
         "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
         "findings": [], "settled": [], "notes": [], "notRun": []
