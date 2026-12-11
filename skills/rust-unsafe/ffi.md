@@ -92,6 +92,14 @@ let r = unsafe { &*ptr };    // SAFETY: non-null checked; caller guarantees it's
 - Raw pointers are **not** `Send`/`Sync`. A wrapper that crosses threads needs an
   `unsafe impl Send`/`Sync` with a `// SAFETY:` justifying real thread-safety — don't assert it
   blindly.
-- **A panic must not unwind across an `extern "C"` boundary** — it's UB. Wrap fallible Rust
-  exposed to C in `std::panic::catch_unwind` and convert to an error code, or use the
-  `extern "C-unwind"` ABI only when the other side is built to handle unwinding.
+- **A panic must not reach the edge of an `extern "C"` function you export.** Since Rust 1.81
+  the process aborts there (on an older toolchain it is UB), so whatever called in — a C
+  program, a host that loaded your library — dies with it: an outage, not unsoundness. Wrap
+  fallible Rust exposed to C in `std::panic::catch_unwind` and convert to an error code.
+- **`extern "C-unwind"` lets the unwind cross on purpose**: a Rust panic unwinds into the foreign
+  frames, and a foreign exception into Rust, as defined behaviour. Use it only when the other side
+  is built to be unwound through (C++ with exceptions, another Rust crate), never for plain C; with
+  `panic = "abort"` the panic still aborts before crossing.
+- **The other direction is still UB**: a foreign exception (a C++ `throw`) unwinding into Rust
+  through an import declared plain `extern "C"`. Declare an import that can throw
+  `extern "C-unwind"`, or catch the exception on the C++ side.

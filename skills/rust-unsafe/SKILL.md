@@ -62,9 +62,19 @@ program, often far from the unsafe site. Never cause any of:
 - producing an **invalid value**: a `bool` that isn't 0/1, an out-of-range enum discriminant, an
   uninitialized integer read, an invalid `char`
 - breaking **pointer provenance** / using a pointer outside its allocation
-- calling across FFI with the wrong signature/ABI, or letting a panic cross `extern "C"`
+- calling across FFI with the wrong signature/ABI, or letting a foreign exception (a C++ `throw`)
+  unwind into Rust through a function declared plain `extern "C"`
 
 If you can't prove none of these happen, the code is unsound even if it "works today".
+
+A Rust panic that reaches the edge of an `extern "C"` function Rust defines is **not** on this list
+any more: since Rust 1.81 the process aborts at that edge (it is UB only on an older toolchain —
+check the MSRV and `rust-toolchain`). It is still a defect, but its harm is an outage — the C
+program or the host that called in dies — not unsoundness, and a review rates it so. `extern
+"C-unwind"` is the ABI that lets the unwind cross instead: a Rust panic unwinds out into the
+foreign frames and a foreign exception unwinds into Rust, both defined, so choose it only when the
+other side is built to be unwound through (C++ with exceptions, not plain C). Under
+`panic = "abort"` a panic still aborts before crossing. Details in [ffi.md](ffi.md).
 
 ## The golden rule: encapsulate
 
