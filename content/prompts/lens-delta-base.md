@@ -1,1 +1,1 @@
-`{{synthetic}}` — a synthetic commit craft made: the reviewed `{{reviewed}}` with `{{parent}}` merged in (the branch merged it in `{{merge}}`), so this diff holds only the branch's own change since its last review, not the commits that merge brought.{{conflicted}}{{seams}}
+`{{synthetic}}` — a synthetic commit craft made: the reviewed `{{reviewed}}` with `{{parent}}` merged in (the branch merged it in `{{merge}}`), so this diff holds only the branch's own change since its last review, not the commits that merge brought{{conflicted}}{{seams}}
