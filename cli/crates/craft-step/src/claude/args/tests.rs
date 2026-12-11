@@ -9,7 +9,9 @@ mod triage;
 
 use craft_store::js::Obj;
 
-use super::{Mode, UNREAD_CLASS, other_run, parse, refused_value, wrong_mode};
+use super::{
+    Mode, Refusal, UNKNOWN_CLASS, UNREAD_CLASS, other_run, parse, refused_value, taken, wrong_mode,
+};
 
 /// The object `text` holds.
 pub(super) fn obj(text: &str) -> Obj {
@@ -122,4 +124,35 @@ fn a_value_only_the_run_judges_is_refused_in_the_kinds_words_with_the_class_of_t
         super::review::VALUE_CLASS,
         "the review's own value refusals file the same class"
     );
+}
+
+/// Whether reading `a` as `engine`'s arguments (`audit` for any but the other two) refuses a key it
+/// does not take.
+fn refuses_a_key(engine: &str, a: &Obj) -> bool {
+    let unknown = |r: &Refusal| r.class == UNKNOWN_CLASS;
+    match engine {
+        "review" => super::review::read(a).err().is_some_and(|r| unknown(&r)),
+        "triage-findings" => super::triage::read(a)
+            .err()
+            .is_some_and(|v| v.iter().any(unknown)),
+        _ => super::audit::read(a)
+            .err()
+            .is_some_and(|v| v.iter().any(unknown)),
+    }
+}
+
+#[test]
+fn taken_lists_the_keys_each_reading_takes() {
+    for engine in ["review", "triage-findings", "audit"] {
+        let keys = taken(engine).unwrap();
+        assert!(keys.contains(&"repo"), "{engine}");
+        for k in keys {
+            assert!(
+                !refuses_a_key(engine, &obj(&format!(r#"{{"{k}":null}}"#))),
+                "{engine} refused `{k}`, which taken() lists"
+            );
+        }
+        assert!(refuses_a_key(engine, &obj(r#"{"intent":"x"}"#)), "{engine}");
+    }
+    assert_eq!(taken("rust-audit"), None);
 }

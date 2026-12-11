@@ -56,6 +56,19 @@ pub fn refused_value(kind: &str, why: &str) -> Refusal {
     )
 }
 
+/// Every argument the engine named by its workflow id takes — `review`, `triage-findings` or
+/// `audit` —, `None` for any other: the lists each kind's reading refuses any other key by, which
+/// `cargo xtask check-skills` holds the skills' launch arguments to (realm @nick/craft, #945).
+#[must_use]
+pub fn taken(engine: &str) -> Option<Vec<&'static str>> {
+    match engine {
+        "review" => Some(review::taken()),
+        "triage-findings" => Some(triage::taken()),
+        "audit" => Some(audit::taken()),
+        _ => None,
+    }
+}
+
 /// The class an argument the engine does not take files.
 pub const UNKNOWN_CLASS: &str = "an argument the engine does not take was refused, nothing ran";
 /// The class a `repo` no agent can `cd` to files.
