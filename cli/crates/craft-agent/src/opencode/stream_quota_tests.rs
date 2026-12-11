@@ -127,3 +127,31 @@ fn a_balance_code_is_read_from_a_listed_body_and_from_one_at_its_top() {
         ]
     );
 }
+
+/// Each error event's status and type are kept beside its words, read from the event itself, never
+/// from a number or type its words quote (realm @nick/craft, node #923).
+#[test]
+fn an_error_s_status_and_type_are_kept_from_the_event_not_its_words() {
+    let out = concat!(
+        r#"{"type":"error","error":{"type":"provider.no-route","message":"upstream said status 404 (provider.invalid-request)","status":502}}"#,
+        "\n",
+        r#"{"type":"error","error":{"name":"APIError","data":{"message":"m","statusCode":403}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"message":"Upstream error (status 404)"}}"#,
+    );
+    let marks = read(out).marks;
+    assert_eq!(
+        marks,
+        [
+            Marks {
+                status: Some(502),
+                kind: "provider.no-route".into()
+            },
+            Marks {
+                status: Some(403),
+                kind: String::new()
+            },
+            Marks::default(),
+        ]
+    );
+}
