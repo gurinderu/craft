@@ -38,12 +38,11 @@ const ran = (value, exitCode = 0, stderr = '') => ({ exitCode, stdout: typeof va
 const RESOLVED = ran('root=/p/craft\nbin=/b/craft\n')
 const pending = (/** @type {object[]} */ tasks) => ran({ run: RUN, done: false, phase: 'gather', tasks })
 const PLAN_FILE = () => `${RUN}/plan.json`
-/** The answer the binary words for a plan, as content/parity/triage-answer-cases.json holds it. */
-const PLAN_ANSWER = () =>
-  `## Triage\n\nThe plan is ${PLAN_FILE()} — read that file for the plan (\`plan_markdown\`), the triage ledger (\`ledger\`) and the issues to file (\`issues\`) (run ${RUN}).\n\nTwo accepted, one deferred.`
+/** The answer the binary words for a plan: not the driver's old wording of the same step, so a driver that words its own fails. */
+const PLAN_ANSWER = () => `## Triage\n\nThe plan is ${PLAN_FILE()} [as the binary words it].`
 /** The answer the binary words for a run it holds stopped on the usage limit. @param {string} run */
 const STOP_ANSWER = run =>
-  `## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). The run is in ${run}. To resume it once agents can answer again: the Workflow \`craft:triage-findings run=${run}\` alone.\n\nNo run record is filed until the resumed run finishes.`
+  `## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). The run is in ${run}. Resume with \`craft:triage-findings run=${run}\` [as the binary words it].`
 const done = (/** @type {Record<string, unknown>} */ more = {}) =>
   ran({
     run: RUN,
@@ -134,7 +133,7 @@ test('run= resumes the run with the binary’s submit --resume, never a start', 
   assert.equal(issued(run, 'step:resume'), "/b/craft triage submit --run '/r/run-1' --resume")
   assert.deepEqual(engineArgsOf(run, 'step:resume'), { run: '/r/run-1', repo: '/work/repo' })
   assert.ok(!run.calls.some(c => c.label === 'step:start'))
-  assert.match(run.report, /^## Triage\n\nThe plan is /)
+  assert.equal(run.report, PLAN_ANSWER())
 })
 
 test('a run the binary stopped on the usage limit says how to resume it and is filed by no one here', async () => {
@@ -148,8 +147,7 @@ test('a run the binary stopped on the usage limit says how to resume it and is f
     answer: STOP_ANSWER(RUN),
   })
   const run = await runEngine('triage-findings', { args: { report: '/r.md' }, script: { 'step:resolve': RESOLVED, 'step:start': stopped } })
-  assert.match(run.report, /^## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached \(weekly limit\)\. The run is in /)
-  assert.ok(run.report.includes(`craft:triage-findings run=${RUN}`), run.report)
+  assert.equal(run.report, STOP_ANSWER(RUN))
   assert.deepEqual(logged(run), [])
 })
 
@@ -161,11 +159,11 @@ test('a plan that failed is said in the binary’s words', async () => {
       'step:start': done({
         summary: undefined,
         failed: 'Triage failed: the Plan-phase agent returned no result.',
-        answer: `## Triage\n\nTriage failed: the Plan-phase agent returned no result.\n\nThe plan file ${PLAN_FILE()} holds the same (run ${RUN}).`,
+        answer: '## Triage\n\nTriage failed: the Plan-phase agent returned no result. [as the binary words it]',
       }),
     },
   })
-  assert.match(run.report, /^## Triage\n\nTriage failed: the Plan-phase agent returned no result\.\n\nThe plan file .+plan\.json holds the same/)
+  assert.equal(run.report, '## Triage\n\nTriage failed: the Plan-phase agent returned no result. [as the binary words it]')
 })
 
 test('a lost submit is recovered by the binary: a run it ended ends as it says', async () => {
@@ -174,7 +172,7 @@ test('a lost submit is recovered by the binary: a run it ended ends as it says',
     script: { 'step:resolve': RESOLVED, 'step:start': pending([PLAN()]), plan: writes({}), 'step:submit:1': null, 'step:recover': ended() },
   })
   assert.match(command(run, 'step:recover'), new RegExp(`^/b/craft triage recover --run '${RUN}' --output-tokens \\d+$`))
-  assert.match(run.report, /^## Triage\n\nThe plan is /)
+  assert.equal(run.report, PLAN_ANSWER())
   assert.deepEqual(logged(run), [])
 })
 
@@ -317,7 +315,7 @@ test('a lost submit of a run the binary stopped on the limit ends stopped, filed
       'step:unfinished': FILED,
     },
   })
-  assert.match(run.report, /^## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached \(weekly limit\)\. The run is in /)
+  assert.equal(run.report, STOP_ANSWER(RUN))
   assert.deepEqual(logged(run), [], 'the binary files it when the resumed run finishes')
 })
 
@@ -365,7 +363,7 @@ for (const [name, reply] of Object.entries({
       script: { 'step:resolve': RESOLVED, 'step:resume': reply, 'step:recover': ended(), 'step:unfinished': FILED },
     })
     assert.match(command(run, 'step:recover'), /triage recover --run/)
-    assert.match(run.report, /^## Triage\n\nThe plan is /)
+    assert.equal(run.report, PLAN_ANSWER())
     assert.deepEqual(logged(run), [])
   })
 }
@@ -383,7 +381,7 @@ test('a failed resume ends on a stop the binary holds, without driver filing', a
       'step:unfinished': FILED,
     },
   })
-  assert.match(run.report, /stopped: usage limit reached \(weekly limit\)/)
+  assert.equal(run.report, STOP_ANSWER(RUN))
   assert.deepEqual(logged(run), [])
 })
 
@@ -423,12 +421,12 @@ test('a recovered triage plan takes precedence over the limit the driver saw, wh
     },
   })
   assert.equal(askedRecover(run)?.['limit'], "You've hit your limit")
-  assert.match(run.report, /^## Triage\n\nThe plan is /)
+  assert.equal(run.report, PLAN_ANSWER())
   assert.deepEqual(logged(run), [], 'no driver record over the binary’s plan')
 })
 
 test('a plan whose record the binary could not file again ends on the binary’s answer, which says so', async () => {
-  const answer = `${PLAN_ANSWER()}\n\n## ⚠️ Telemetry lost\n- transient failure`
+  const answer = `${PLAN_ANSWER()}\n\n[the binary says the refile failed: transient failure]`
   const run = await runEngine('triage-findings', {
     args: { run: RUN, repo: '/work/repo' },
     script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:recover': ended({ filing: { record: 'failed', lost: ['transient failure'] }, answer }) },

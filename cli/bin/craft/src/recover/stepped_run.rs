@@ -58,7 +58,9 @@ pub(super) fn ended(
     let (said, report) = (verdict(&status, "verdict"), report_of(&status));
     Ok(
         match by_status(status, k.refiles, crate::run::terminal, || (k.refile)(&run)) {
-            Ended::Finished(step) => ending(&run, "finished", json!({ "step": step })),
+            Ended::Finished(step) => {
+                ending(&run, "finished", json!({ "step": worded(k.kind, step) }))
+            }
             Ended::Unrecorded(why) => ending(
                 &run,
                 "unrecorded",
@@ -77,6 +79,16 @@ pub(super) fn ended(
             }
         },
     )
+}
+
+/// A triage's step with the Workflow's answer worded again from it as it ends the run, so a
+/// refile's failure added to its telemetry is in the answer too; an audit's as it is.
+fn worded(kind: Kind, step: Value) -> Value {
+    if kind == Kind::Triage {
+        craft_triage::step::with_answer(step)
+    } else {
+        step
+    }
 }
 
 /// The finished run's report: the triage's plan, or the audit's report.

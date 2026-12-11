@@ -26,6 +26,8 @@ mod root;
 mod root_tests;
 mod said;
 #[cfg(test)]
+mod stop_edge_tests;
+#[cfg(test)]
 mod stop_kept_tests;
 mod store;
 #[cfg(test)]
@@ -71,20 +73,29 @@ pub fn submitted(
     run: &Path,
     step: &Value,
     host: &Host,
-    earlier: Vec<String>,
+    mut earlier: Vec<String>,
     w: &dyn Writer,
 ) -> Option<Value> {
     let mut filing = load(run)?;
     if host.resume {
+        let mut pending = std::mem::take(&mut filing.pending);
+        // A stopped segment [`resuming`] set aside but could not keep, its save lost, is set
+        // aside here rather than dropped with the segment it ended.
+        if resume::unlanded(&filing).is_some() {
+            pending.push(filing.clone());
+        }
         filing = Filing {
             ctx: filing.ctx,
             session: host.session.clone(),
-            pending: filing.pending,
+            pending,
             segment: craft_store::identity::new_run_id(run),
             ..Filing::default()
         };
     } else if filing.finished.is_some() {
         return Some(outcome(run, &filing, &earlier, true));
+    } else {
+        // Before this submit's figures are kept: the stop it goes on past is sent as it was.
+        resume::passing(run, &mut filing, &mut earlier, w);
     }
     // A nested run's figure would be its parent's and siblings' shared pool: the parent's record covers it.
     if host.output_tokens.is_some() && filing.ctx.via.is_empty() {
@@ -177,7 +188,6 @@ fn record_step(
     mut lost: Vec<String>,
     w: &dyn Writer,
 ) -> Value {
-    resume::passing(run, &mut filing, &mut lost, w);
     filing.steps.push(Told::of(step, agents));
     moved_on(run, &mut filing);
     let start = filing.steps.len() == 1;
@@ -192,7 +202,7 @@ fn record_step(
 }
 
 /// The segment moved on past any stop it filed: that stop's record is not this segment's from
-/// here — one that did not land was set aside among the pending ones first
+/// here — one that did not land was set aside among the pending ones before
 /// ([`resume::passing`]) —, so its next stop or finished record is filed anew, as a first attempt;
 /// a segment opened before segments were named names one now, so that next stop is named by it.
 fn moved_on(run: &Path, filing: &mut Filing) {

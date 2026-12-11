@@ -1,0 +1,180 @@
+//! A driver's stop whose record did not land, at the edges of what moves the run on (realm
+//! @nick/craft, node #875): a run whose state reached its end, a resume whose own save was lost, a
+//! submit whose retry fails again, a submit's figures, and a stop an earlier craft kept no copy of.
+
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::{Call, Ctx, Host, Record, WriteError, Writer, open, resuming, submitted, unfinished};
+use crate::state::{self, RunState, STATE_VERSION};
+
+/// Keeps each record request; answers it landed, or failed while `down` is set.
+#[derive(Default)]
+struct Store {
+    down: Cell<bool>,
+    records: RefCell<Vec<Value>>,
+}
+
+impl Writer for Store {
+    fn write(&self, call: &Call<'_>) -> Result<Value, WriteError> {
+        if call.command == "finalize" {
+            self.records.borrow_mut().push(call.request.clone());
+        }
+        if self.down.get() && call.command == "finalize" {
+            return Err(WriteError::Broken("the store is down".into()));
+        }
+        Ok(json!({"ok": true, "reason": "", "file": "/store/r.json", "runDir": "/store/d"}))
+    }
+}
+
+/// A run in `phase` kept in `dir`, opened, then stopped by its driver while the store is down.
+fn stopped_in(dir: &Path, phase: &str, w: &Store) {
+    let run: RunState = serde_json::from_value(json!({
+        "version": STATE_VERSION,
+        "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false,
+                 "files": [], "stat": "", "log": ""},
+        "tracks": [], "uncovered": [], "light": false, "phase": phase, "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": [], "degraded": [], "verdict": "Approve"
+    }))
+    .unwrap();
+    state::save(dir, &run).unwrap();
+    if phase == "done" {
+        std::fs::write(state::report_path(dir), "# craft review\n").unwrap();
+    }
+    let ctx = Ctx {
+        repo: "/r".into(),
+        root: Some("/plugin".into()),
+        craft_version: "0.65.1".into(),
+        ..Ctx::default()
+    };
+    open(dir, ctx, "", &going(dir), w);
+    w.down.set(true);
+    unfinished(dir, &["stopped"], w).unwrap();
+    w.down.set(false);
+}
+
+fn going(run: &Path) -> Value {
+    json!({"run": run, "done": false, "tasks": [], "phase": "verify"})
+}
+
+/// The record requests for the first stop's identity.
+fn stop_sent(w: &Store) -> Vec<Value> {
+    let records = w.records.borrow();
+    let first = records[0]["identity"].clone();
+    records
+        .iter()
+        .filter(|r| r["identity"] == first)
+        .cloned()
+        .collect()
+}
+
+fn note_of(run: &Path) -> Option<String> {
+    state::load(run)
+        .unwrap()
+        .degraded
+        .into_iter()
+        .find(|n| n.starts_with("the run record is not filed"))
+}
+
+fn resumed() -> Host {
+    Host {
+        resume: true,
+        ..Host::default()
+    }
+}
+
+/// A stop the driver filed on a run whose state reached its end before its finished step was
+/// kept is filed again by a resume, though `refile` has no finished step to send.
+#[test]
+fn a_stop_on_a_run_that_reached_its_end_is_filed_by_a_resume() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "done", &w);
+    assert!(resuming(run.path(), &w).is_empty());
+    let sent = stop_sent(&w);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[1]["retry"], json!(true));
+    assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
+    assert_eq!(note_of(run.path()), None);
+}
+
+/// A resume whose own save was lost leaves the stop as the segment it ended: the submit that
+/// opens the new segment sets it aside rather than dropping it, and the next resume files it.
+#[test]
+fn a_stop_a_resume_could_not_keep_aside_is_set_aside_by_its_submit() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    submitted(run.path(), &going(run.path()), &resumed(), Vec::new(), &w).unwrap();
+    let pending = super::kept::load(run.path()).unwrap().pending;
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert!(pending[0].stop.is_some());
+    resuming(run.path(), &w);
+    assert_eq!(stop_sent(&w).len(), 2);
+    assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
+}
+
+/// A plain submit whose retry of the stop fails again keeps the run's note, naming the resume that
+/// files it; the resume that files it takes the note back.
+#[test]
+fn a_stop_still_pending_after_a_plain_submit_keeps_its_note() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    w.down.set(true);
+    submitted(
+        run.path(),
+        &going(run.path()),
+        &Host::default(),
+        Vec::new(),
+        &w,
+    )
+    .unwrap();
+    let note = note_of(run.path()).unwrap();
+    assert!(note.contains("1 stopped part(s) of this run"), "{note}");
+    assert!(note.ends_with("' --resume`"), "{note}");
+    w.down.set(false);
+    resuming(run.path(), &w);
+    assert_eq!(note_of(run.path()), None);
+}
+
+/// The stop a plain submit goes on past is sent as its first attempt sent it, not with that
+/// submit's figures.
+#[test]
+fn a_stop_set_aside_by_a_plain_submit_is_sent_with_its_own_figures() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    let host = Host {
+        output_tokens: Some(99),
+        output_tokens_scope: Some("turn-delta".into()),
+        ..Host::default()
+    };
+    submitted(run.path(), &going(run.path()), &host, Vec::new(), &w).unwrap();
+    let sent = stop_sent(&w);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[1]["outputTokens"], sent[0]["outputTokens"], "{sent:?}");
+}
+
+/// A stop an earlier craft attempted kept no copy of its record: its note promises no resume, and
+/// the resume says it goes on without it.
+#[test]
+fn a_stop_an_earlier_craft_kept_no_copy_of_is_said_not_promised() {
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    let mut kept = super::kept::load(run.path()).unwrap();
+    kept.stop = None;
+    assert_eq!(kept.record, Record::Failed);
+    let mut said = Vec::new();
+    super::kept::save(run.path(), &kept, &mut said);
+    let said = resuming(run.path(), &w);
+    assert!(
+        said.iter()
+            .any(|l| l.contains("kept no copy of it, so it is not filed again")),
+        "{said:?}"
+    );
+    let note = note_of(run.path()).unwrap();
+    assert!(!note.contains("--resume"), "{note}");
+    assert!(note.ends_with("so no resume files it again"), "{note}");
+    assert_eq!(stop_sent(&w).len(), 1, "nothing to send");
+}

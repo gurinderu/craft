@@ -35,7 +35,9 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
     };
     // Read whatever the state's format: an earlier binary's run is filed before it is refused.
     let done = crate::state::phase_of(run) == Some(crate::state::Phase::Done);
-    if !done && unlanded(&filing).is_some() {
+    // A finished run's own record is `refile`'s; a driver's stop on a run whose state reached its
+    // end before its finished step was kept is set aside as any other stop is.
+    if unlanded(&filing).is_some() && (!done || filing.finished.is_none()) {
         let mut ended = std::mem::take(&mut filing);
         filing.ctx = ended.ctx.clone();
         filing.session.clone_from(&ended.session);
@@ -46,15 +48,25 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
         filing.segment = craft_store::identity::new_run_id(run);
     }
     let mut lost = Vec::new();
-    file_pending(run, &mut filing, &mut lost, w);
-    // Nothing left pending: the run's note that a record is not filed is retold from the segment
-    // it goes on in, so a resume refused from here leaves no stale one.
-    if filing.pending.is_empty() {
-        let note = unfiled::note(run, &filing, &lost);
-        unfiled::keep(run, note.as_deref(), &mut lost);
+    if !done && kept_no_copy(&filing) {
+        lost.push(EARLIER.to_owned());
     }
+    file_pending(run, &mut filing, &mut lost, w);
+    // The run's note that a record is not filed is retold from the segment it goes on in and the
+    // parts still pending, so a resume refused from here leaves no stale one.
+    let note = unfiled::note(run, &filing, &lost);
+    unfiled::keep(run, note.as_deref(), &mut lost);
     save(run, &filing, &mut lost);
     lost
+}
+
+/// What a resume says of a stop an earlier craft attempted and kept no copy of: it goes on without it.
+const EARLIER: &str = "the record of a stopped part of this run — an earlier craft attempted it and kept no copy of it, so it is not filed again";
+
+/// Whether `filing`'s segment holds a stop record an earlier craft attempted, failed, and kept no
+/// copy of to send again.
+fn kept_no_copy(filing: &Filing) -> bool {
+    filing.record == Record::Failed && filing.finished.is_none() && filing.stop.is_none()
 }
 
 /// A segment moving on past its driver's stop whose record did not land — a plain submit that
@@ -76,7 +88,7 @@ pub(super) fn passing(run: &Path, filing: &mut Filing, lost: &mut Vec<String>, w
 /// The record the segment `filing` keeps that is not in the store, with the identity it files
 /// under: the binary's finished step, under none, or its driver's stop, under the stop's; `None`
 /// when it is filed or none was kept.
-fn unlanded(filing: &Filing) -> Option<(Value, String)> {
+pub(super) fn unlanded(filing: &Filing) -> Option<(Value, String)> {
     if filing.record == Record::Filed {
         return None;
     }
