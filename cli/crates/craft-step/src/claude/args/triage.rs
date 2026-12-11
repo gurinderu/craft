@@ -47,12 +47,18 @@ impl Options {
     }
 }
 
+/// Every argument the triage takes, as its reading of them refuses any other.
+#[must_use]
+pub fn taken() -> Vec<&'static str> {
+    START_ONLY.iter().chain(&COMMON_KEYS).copied().collect()
+}
+
 /// The triage's arguments in `a`, or every refusal of them.
 ///
 /// # Errors
 /// Every argument refused, each with its class.
 pub fn read(a: &Obj) -> Result<Options, Vec<Refusal>> {
-    let keys: Vec<&str> = START_ONLY.iter().chain(&COMMON_KEYS).copied().collect();
+    let keys = taken();
     let table = Table {
         engine: "triage-findings",
         keys: &keys,

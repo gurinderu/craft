@@ -59,6 +59,12 @@ impl Options {
     }
 }
 
+/// Every argument the review takes, as its reading of them refuses any other.
+#[must_use]
+pub fn taken() -> Vec<&'static str> {
+    keys::TAKEN.to_vec()
+}
+
 /// The review's arguments in `a`, or the first refusal of them.
 ///
 /// # Errors

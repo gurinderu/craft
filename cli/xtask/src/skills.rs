@@ -4,7 +4,7 @@
 //! every relative `.md` link in a skill resolves; each host's body of the entry skill opens with its switch's
 //! frontmatter (#854); a body names this plugin's workflows and agents to launch under the
 //! plugin prefix (realm @nick/craft, node #83); an agent without the Skill tool reaches each skill it names by its
-//! file (#599). Catches what the unit tests cannot: a renamed skill leaving a dangling pointer, or a new skill shipped
+//! file (#599); the arguments a body names for an engine launch, in the forms `args` reads, are ones the binary takes (#945). Catches what the unit tests cannot: a renamed skill leaving a dangling pointer, or a new skill shipped
 //! with a malformed or empty description.
 
 use std::collections::BTreeSet;
@@ -18,6 +18,7 @@ use crate::cli::{FAILED, PASSED};
 use crate::js;
 
 mod access;
+mod args;
 mod docs;
 mod entry;
 mod frontmatter;
@@ -39,6 +40,7 @@ pub struct Patterns {
     pub refs: refs::Refs,
     pub routes: entry::routes::Routes,
     pub access: access::Access,
+    pub args: args::Args,
     pub prose: Regex,
     pub strip: Regex,
     pub meta_name: Regex,
@@ -51,6 +53,7 @@ impl Patterns {
             refs: refs::Refs::new()?,
             routes: entry::routes::Routes::new()?,
             access: access::Access::new()?,
+            args: args::Args::new()?,
             prose: launch::prose_pattern()?,
             strip: Regex::new(r"\A---\r?\n(?s:.)*?\r?\n---(?:\r?\n)?")?,
             meta_name: Regex::new(&format!(r"name:{}*'([a-z][a-z0-9-]*)'", js::SPACE))?,

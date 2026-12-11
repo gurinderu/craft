@@ -159,7 +159,7 @@ could have run. The answer names the dimensions NOT RUN. An INCOMPLETE audit is 
 
 ## Going on with a run
 
-Launch `craft:audit` with `run=<the run directory>` and nothing else (in OpenCode, the `audit` tool with
+Launch the `craft:audit` workflow with `run=<the run directory>` and nothing else (in OpenCode, the `audit` tool with
 `run` alone; in pi, the `craft_audit` tool with `run` and the arguments its answer names beside it). It does what the run needs:
 
 - a run stopped on the account's usage limit, or interrupted, goes on where it stood;
