@@ -1,9 +1,11 @@
 //! What a model's probe came to (realm @nick/craft, node #923), read by the readers a task's
-//! failure is: the account's usage limit, a refusal for its balance or quota and a usage limit of
-//! opencode's own service stop the run as a limit does (`provider.rs`, node #639); a missing login
-//! and any other refusal the host reported in its own words — a price cap, an unknown model —
-//! stop it before any task; a refusal for the request rate is the pace's to handle (`rate.rs`,
-//! node #889); an error that may pass, or none the host put in words, leaves the model unchecked.
+//! failure is. The account's usage limit, a refusal for its balance or quota and a usage limit of
+//! opencode's own service stop the run as a limit does (`provider.rs`, node #639); a refusal for
+//! the request rate is the pace's (`rate.rs`, node #889). The run stops before any task only on a
+//! clear refusal ([`refusal`]): a missing login, a 4xx the provider answered of the request, a
+//! refusal type opencode gives it, or the host's own line refusing the model. Anything else — a
+//! lost way to the provider, a server's fault, an abort, words that name no refusal — leaves the
+//! model unchecked: a degraded note, and the run goes on.
 
 use std::sync::LazyLock;
 
@@ -11,11 +13,12 @@ use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
 use regex::Regex;
 
+use super::super::HostKind;
 use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::one_line;
 use super::super::provider::{balance_of, reported, usage_cap_of};
-use super::super::rate::{compiled, refusal_of, whole};
+use super::super::rate::{codex_own, refusal_of, whole};
 
 /// What a probe came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -30,30 +33,43 @@ pub(crate) enum Judged {
     Limit(String),
     /// Refused, in the host's own words: the run stops before any task.
     Refused(String),
+    /// The process a delegated run hands its tasks to stopped answering, why: the run stops
+    /// before any task, no refusal of the model.
+    Gone(String),
 }
 
-/// The host's own refusal of a model on a failed exit's stderr, where no reader put a line: Codex's
-/// `ERROR: The '<model>' model is not supported when using Codex with a ChatGPT account.`
-/// (codex-cli 0.172.0) and pi's `Error: Model "<model>" not found. …` (pi 1.7.0), both observed —
-/// an `ERROR:`/`Error:` line that names a model. Any other such line — `ERROR: stream disconnected
-/// before completion`, `ERROR: Reconnecting… 1/5` — names no refusal of the model, and leaves it
-/// unchecked.
-static OWN_ERROR: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^(?:\[[^\]]*\]\s*)?(?:ERROR|Error): .*(?i:\bmodel\b)").ok());
-
-/// Words of an error that may pass: an overload, a server's fault or the way to the provider, not
-/// a refusal of the model — Codex's own line for a 500 after its reconnects and its lost stream,
-/// opencode's mark of a 5xx (`status <n>`) and its type for one in a delegated child's error
-/// (`provider.internal`), pi's `<5xx>: <body>` among them.
-static PASSING: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    compiled(&[
-        r"(?i)\b(?:high demand|overloaded|service unavailable|temporarily unavailable|internal server error|bad gateway|gateway time-?out)\b",
-        r"(?i)\b(?:stream (?:disconnected|closed|error)|disconnected|reconnecting|connection (?:refused|reset|closed|error|lost)|network|socket|timed out|timeout|fetch failed|econn\w+|enotfound|etimedout|unexpected eof)\b",
-        r"(?i)\bstatus:? 5\d\d\b",
-        r"^5\d\d: ",
-        r"\bprovider\.internal\b",
-    ])
+/// The host's own line refusing a model, on a failed exit's stderr: Codex's `ERROR: The '<model>'
+/// model is not supported when using Codex with a ChatGPT account.` (codex-cli 0.172.0) and pi's
+/// `Error: Model "<model>" not found. …` (pi 1.7.0), both observed — an `ERROR:`/`Error:` line
+/// that says a model is not found, not supported, not available, does not exist, or is unknown,
+/// invalid or unsupported. Codex's own provider lines are read by their status instead.
+static OWN_REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:\[[^\]]*\]\s*)?error: .*(?:\bmodel\b.*\b(?:not (?:found|supported|available)|does not exist)\b|\b(?:unknown|invalid|unsupported) model\b)",
+    )
+    .ok()
 });
+
+/// A provider's status in the host's words: opencode's mark and a delegated child's (`status
+/// <n>`), Codex's `unexpected status <n>` and `last status: <n>`.
+static STATUS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)\bstatus:? (\d{3})\b").ok());
+
+/// pi's failed message, which leads with the provider's status (`402: {…}`, `500 The server…`).
+static LEADING_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(\d{3})\b").ok());
+
+/// opencode's refusal types (`craft_agent::opencode::stream::REFUSAL_TYPES`), as its events and a
+/// delegated child's error say them.
+static REFUSAL_TYPE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\bprovider\.(?:invalid-request|no-route)\b").ok());
+
+/// A page a proxy answered in the provider's place — Cloudflare's among them —, never the
+/// provider's word on the model.
+static PAGE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype|\bcloudflare\b").ok());
+
+/// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate.
+const PASSING_4XX: [u16; 4] = [408, 409, 425, 429];
 
 /// What the probe's `outcome` came to on `host`.
 pub(crate) fn judged(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Judged {
@@ -75,7 +91,7 @@ pub(crate) fn judged(host: &Host, outcome: &Result<AgentReply, AgentError>) -> J
         return Judged::Refused(login);
     }
     if let AgentError::HostGone(_) = e {
-        return Judged::Refused(e.to_string());
+        return Judged::Gone(e.to_string());
     }
     if let Some(refusal) = refusal_of(host, outcome) {
         return Judged::Said(format!(
@@ -83,29 +99,50 @@ pub(crate) fn judged(host: &Host, outcome: &Result<AgentReply, AgentError>) -> J
             refusal.said
         ));
     }
-    match words(host, e) {
-        Some(w) if PASSING.iter().any(|re| re.is_match(&w)) => {
-            Judged::Noted(format!("its provider's error may pass: {w}"))
-        }
-        Some(w) => Judged::Refused(w),
+    if let Some(line) = own_refusal(e) {
+        return Judged::Refused(line);
+    }
+    match reported(host, e) {
+        Some(w) if refusal(host.kind, &w) => Judged::Refused(w),
+        Some(w) => Judged::Noted(format!(
+            "its provider's error names no refusal of the model: {w}"
+        )),
         None => Judged::Noted(one_line(&e.to_string()).unwrap_or_else(|| "no reply".into())),
     }
 }
 
-/// The error the host reported for the probe, as one line: the one a task's failure would name
-/// ([`reported`]), else its own error line on a failed exit's stderr ([`OWN_ERROR`]).
-fn words(host: &Host, e: &AgentError) -> Option<String> {
-    reported(host, e).or_else(|| {
-        let (AgentError::Quit { stderr, .. } | AgentError::Exit { stderr, .. }) = e else {
-            return None;
-        };
-        let re = OWN_ERROR.as_ref()?;
-        plain::lines(stderr)
-            .rfind(|l| re.is_match(l))
-            .and_then(|l| one_line(&l))
-    })
+/// Whether `words`, what `kind`'s host reported, refuse the request clearly: a 4xx status other
+/// than [`PASSING_4XX`], not on a proxy's page; or an opencode refusal type.
+fn refusal(kind: HostKind, words: &str) -> bool {
+    if REFUSAL_TYPE.as_ref().is_some_and(|re| re.is_match(words)) {
+        return true;
+    }
+    let leading = (kind == HostKind::Pi)
+        .then(|| LEADING_STATUS.as_ref()?.captures(words))
+        .flatten();
+    let status = leading
+        .or_else(|| STATUS.as_ref()?.captures(words))
+        .and_then(|c| c.get(1)?.as_str().parse::<u16>().ok());
+    status.is_some_and(|s| (400..500).contains(&s) && !PASSING_4XX.contains(&s))
+        && !PAGE.as_ref().is_some_and(|re| re.is_match(words))
+}
+
+/// The host's own line refusing the model on a failed exit's stderr ([`OWN_REFUSAL`]), never one of
+/// Codex's own provider lines, which are read by their status.
+fn own_refusal(e: &AgentError) -> Option<String> {
+    let (AgentError::Quit { stderr, .. } | AgentError::Exit { stderr, .. }) = e else {
+        return None;
+    };
+    let re = OWN_REFUSAL.as_ref()?;
+    plain::lines(stderr)
+        .rfind(|l| re.is_match(l) && !codex_own(l))
+        .and_then(|l| one_line(&l))
 }
 
 #[cfg(test)]
 #[path = "judge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "judge_rows_tests.rs"]
+mod rows;

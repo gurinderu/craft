@@ -108,7 +108,9 @@ fn each_account_cap_takes_the_stop_its_real_wording_names() {
             "OpenCode Go weekly usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going. (status 429; provider.go-limit)",
         ),
         balance("Credit limit exceeded (status 429; provider.quota; creditlimitexceeded)"),
-        balance("Your credit balance is too low to access the API (provider.quota; billing_error)"),
+        balance(
+            "Your credit balance is too low to access the API (status 400; provider.quota; billing_error)",
+        ),
         balance("Usage not included in your plan (status 429; provider.quota; usage_not_included)"),
         balance("Your package has expired (status 429; provider.quota)"),
         balance("Your plan does not yet include this model (status 429; provider.quota)"),

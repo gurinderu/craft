@@ -450,3 +450,87 @@ async fn each_host_s_probe_is_told_the_plugin_root_its_tasks_are() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_round_s_probes_run_at_once_so_two_that_hang_cost_one_bound() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.preflight = true;
+    bench.deadline = Some(Duration::from_secs(4));
+    let (host, real, log) = (
+        bench.path("host"),
+        bench.path("host.real"),
+        bench.path("log"),
+    );
+    std::fs::rename(&host, &real).unwrap();
+    // Each model's first call, its probe, marks itself and waits to see the other's in flight, then
+    // hangs: both meet only when the probes run at once.
+    let script = format!(
+        r#"#!/bin/sh
+log='{log}'
+m=$(printf ' %s ' "$*" | sed -n 's/.* -m \([^ ]*\) .*/\1/p')
+if [ ! -f "$log/asked-$m" ]; then
+  touch "$log/asked-$m"
+  if [ "$m" = big ]; then other=small; else other=big; fi
+  n=0; while [ ! -f "$log/asked-$other" ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done
+  if [ -f "$log/asked-$other" ]; then touch "$log/met-$m"; fi
+  exec sleep 30
+fi
+exec '{real}' "$@"
+"#,
+        log = log.display(),
+        real = real.display()
+    );
+    write_executable(&host, &script).unwrap();
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b SONNET", None),
+    ]);
+    let began = std::time::Instant::now();
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    assert!(
+        bench.path("log/met-big").exists() && bench.path("log/met-small").exists(),
+        "both probes were in flight at once"
+    );
+    let notes = &fake.submits.borrow()[0].degraded;
+    assert_eq!(
+        notes
+            .iter()
+            .filter(|n| n.contains("could not be checked"))
+            .count(),
+        2,
+        "{notes:?}"
+    );
+    assert!(
+        began.elapsed() < Duration::from_secs(30),
+        "no probe outlived its bound"
+    );
+}
+
+#[tokio::test]
+async fn a_delegating_process_gone_at_preflight_is_said_so_never_a_refused_model() {
+    let mut bench = Bench::new(HostKind::OpenCode);
+    bench.preflight = true;
+    bench.agents = Some(vec!["review-task".into()]);
+    // Its task events cannot be written: the delegating process is gone.
+    bench.delegate = Some(super::super::delegate::Delegate::new(|_| false, |_| {}));
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert!(
+        answer
+            .text
+            .contains("preflight: the process that runs the tasks stopped answering"),
+        "{}",
+        answer.text
+    );
+    assert!(!answer.text.contains("was refused"), "{}", answer.text);
+    assert!(fake.submits.borrow().is_empty());
+    let filed = fake.filed.borrow();
+    assert!(
+        filed
+            .iter()
+            .any(|f| f.contains("preflight: the process that runs the tasks stopped answering")),
+        "{filed:?}"
+    );
+}

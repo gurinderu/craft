@@ -129,6 +129,12 @@ pub const LIMIT_TYPES: [&str; 4] = [
     "provider.model-budget-limit",
     "provider.go-limit",
 ];
+/// The types opencode 2.4.3 gives a provider's refusal of the request itself, observed: a request
+/// the provider would not take (`provider.invalid-request`, a routing profile's price cap among
+/// them) and a model it has no route to (`provider.no-route`, "Model unavailable: <model>"). Each
+/// is said after the words, which a model's preflight reads a refusal by (realm @nick/craft, node
+/// #923).
+pub const REFUSAL_TYPES: [&str; 2] = ["provider.invalid-request", "provider.no-route"];
 /// The codes a provider's error body names an exhausted balance or an account's cap by, which no
 /// wait cures: openai's `insufficient_quota` (on a 429, beside the words a free tier's per-minute
 /// quota shares) and deepseek's `insufficient_balance_error` (on a 402), both observed; and the
@@ -152,9 +158,9 @@ pub const BALANCE_CODES: [&str; 5] = [
 /// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
 /// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
 /// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
-/// and never the words' own number; [`STATUS_402`] for a 402; `status <n>` for a server's fault, a
-/// 5xx, by which a model's preflight tells an error that may pass from a refusal (node #923);
-/// [`QUOTA`] or a [`LIMIT_TYPES`] for
+/// and never the words' own number; [`STATUS_402`] for a 402; `status <n>` for any other 4xx or
+/// 5xx, by which a model's preflight tells a refusal from an error that may pass (node #923);
+/// [`QUOTA`], a [`LIMIT_TYPES`] or a [`REFUSAL_TYPES`] for
 /// opencode's own quota or usage-limit type and the balance code its body names ([`balance_code_of`]), which a refusal of the account's
 /// balance or quota is read by (node #639); and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
@@ -176,11 +182,13 @@ fn error_of(event: &Value) -> String {
     match status {
         Some(429) => more.push(STATUS_429.to_owned()),
         Some(402) => more.push(STATUS_402.to_owned()),
-        Some(s @ 500..=599) => more.push(format!("status {s}")),
+        Some(s @ 400..=599) => more.push(format!("status {s}")),
         _ => {}
     }
     let kind = str_at(error, "type");
-    if (kind == QUOTA || LIMIT_TYPES.contains(&kind)) && words != kind {
+    if (kind == QUOTA || LIMIT_TYPES.contains(&kind) || REFUSAL_TYPES.contains(&kind))
+        && words != kind
+    {
         more.push(kind.to_owned());
     }
     more.extend(balance_code_of(error, data).map(str::to_owned));
@@ -429,7 +437,8 @@ not json
 {"type":"error","error":{"message":"Model unavailable: nope/none","data":{"message":"said under the data"}}}
 {"type":"error","error":{"data":{"retry_after":3600}}}"#;
         let said = [
-            "Model unavailable: nope/none",
+            // A refusal's own type is said after its words (realm @nick/craft, node #923).
+            "Model unavailable: nope/none (provider.no-route)",
             "unknown",
             // opencode 1.19.6's event for a provider's refusal, its keys as the session store
             // keeps them (realm @nick/craft, nodes #502, #732): the words under `data`.

@@ -10,9 +10,9 @@ use crate::run::HostKind::{self, Codex, OpenCode, Pi};
 /// `opencode run --format json --agent review-task` 2.4.3's error events, as it printed them: the
 /// host's default model, `fluence/deepseek/deepseek-v4-pro`, refused by the routing profile's price
 /// cap, then `fluence/default`, a model the provider has no route for (both observed).
-const REFUSED: &str = include_str!("fixtures/refused-2.4.3.jsonl");
+pub(super) const REFUSED: &str = include_str!("fixtures/refused-2.4.3.jsonl");
 
-fn host(kind: HostKind) -> Host {
+pub(super) fn host(kind: HostKind) -> Host {
     Host {
         kind,
         models: std::iter::empty().collect(),
@@ -23,7 +23,7 @@ fn host(kind: HostKind) -> Host {
     }
 }
 
-fn quit(stderr: &str, errors: &[String]) -> Result<AgentReply, AgentError> {
+pub(super) fn quit(stderr: &str, errors: &[String]) -> Result<AgentReply, AgentError> {
     Err(AgentError::Quit {
         code: Some(1),
         stderr: stderr.into(),
@@ -31,6 +31,11 @@ fn quit(stderr: &str, errors: &[String]) -> Result<AgentReply, AgentError> {
         errors: errors.to_vec(),
         spent: Box::default(),
     })
+}
+
+/// opencode's failed run on the one event `printed`, as its backend reads it.
+pub(super) fn opencode_said(printed: &str) -> Result<AgentReply, AgentError> {
+    quit("", &stream::read(printed).errors)
 }
 
 /// opencode's failed run on each event of `printed`, as its backend reads it.
@@ -87,7 +92,7 @@ fn a_price_cap_and_an_unknown_model_are_refused_in_the_provider_s_words() {
     );
     assert_eq!(
         refused(&judged(&h, route)),
-        "Model unavailable: fluence/default"
+        "Model unavailable: fluence/default (provider.no-route)"
     );
 }
 
@@ -152,14 +157,20 @@ fn a_balance_a_usage_limit_and_a_cap_of_opencode_s_service_stop_as_a_limit_does(
 }
 
 #[test]
-fn a_missing_login_and_a_delegating_process_gone_are_refused() {
+fn a_missing_login_is_refused_and_a_delegating_process_gone_is_said_gone() {
     let login = quit(
         "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: x",
         &[],
     );
     assert!(refused(&judged(&host(Codex), &login)).starts_with("Codex is not logged in"));
     let gone = Err(AgentError::HostGone("its input to craft ended".into()));
-    assert!(refused(&judged(&host(OpenCode), &gone)).contains("stopped answering"));
+    assert_eq!(
+        judged(&host(OpenCode), &gone),
+        Judged::Gone(
+            "the process that runs the tasks stopped answering: its input to craft ended".into()
+        ),
+        "a lost delegating process is no refusal of the model"
+    );
 }
 
 #[test]

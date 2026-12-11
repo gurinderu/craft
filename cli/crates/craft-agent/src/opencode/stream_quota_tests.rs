@@ -66,7 +66,7 @@ fn a_1x_402_and_balance_code_are_marked_from_its_data_and_a_bare_quota_type_is_n
             format!("Payment required ({STATUS_402})"),
             format!("quota ({STATUS_429}; insufficient_quota)"),
             QUOTA.to_owned(),
-            "unauthorized".to_owned(),
+            "unauthorized (status 401)".to_owned(),
         ]
     );
 }
@@ -94,7 +94,7 @@ fn a_usage_cap_is_marked_by_its_type_and_a_balance_cap_by_its_code() {
             "status 429; provider.model-budget-limit",
             "status 429; provider.go-limit",
             "status 429; provider.quota; creditlimitexceeded",
-            "provider.quota; billing_error",
+            "status 400; provider.quota; billing_error",
             "status 429; provider.quota; usage_not_included",
             "status 429; provider.quota",
             "status 429; provider.quota",

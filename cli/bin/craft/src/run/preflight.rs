@@ -48,15 +48,17 @@ impl Preflight {
         if !self.on {
             return Checked::Go(notes);
         }
-        for sent in sent_of(ctx.host, tasks) {
-            if self.checked.contains(&sent) {
-                continue;
-            }
-            self.checked.push(sent.clone());
-            let name = shown(ctx.host, &sent);
-            let Some(outcome) = asked(ctx, sent, &name).await else {
-                return Checked::Go(notes);
-            };
+        let fresh: Vec<Sent> = sent_of(ctx.host, tasks)
+            .into_iter()
+            .filter(|s| !self.checked.contains(s))
+            .collect();
+        self.checked.extend(fresh.iter().cloned());
+        let names: Vec<String> = fresh.iter().map(|s| shown(ctx.host, s)).collect();
+        // All at once: a provider that hangs costs the round one probe's bound.
+        let Some(outcomes) = asked(ctx, &fresh, &names).await else {
+            return Checked::Go(notes);
+        };
+        for (name, outcome) in names.into_iter().zip(outcomes) {
             match judged(ctx.host, &outcome) {
                 Judged::Fine => (ctx.log)(&format!("preflight: {name} answers")),
                 Judged::Said(why) => (ctx.log)(&format!("preflight: {name} — {why}")),
@@ -75,6 +77,12 @@ impl Preflight {
                     ));
                     (ctx.emit)(Event::UsageLimit { text: text.clone() });
                     return Checked::Stop(stopped(notes, Some(text), None), None);
+                }
+                Judged::Gone(why) => {
+                    let line = format!("preflight: {why}");
+                    (ctx.log)(&format!("⛔ {line}; no task is dispatched"));
+                    let stop = format!("{line}; nothing was dispatched");
+                    return Checked::Stop(stopped(notes, None, Some(stop)), Some(line));
                 }
                 Judged::Refused(why) => {
                     let line = format!("preflight: {name} was refused before any task ran: {why}");
