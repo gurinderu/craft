@@ -375,6 +375,7 @@ pub fn submit_with(
     if run.phase == Phase::Done {
         return Err(StepError::Done(dir.to_owned()).into());
     }
+    keep_base(&mut run);
     if said.resume || (run.stopped.is_some() && said.limit.is_none()) {
         crate::resume::unmoved(&run)?;
     }
@@ -411,6 +412,18 @@ pub fn submit_with(
     Ok(next)
 }
 
+/// Keeps a delta's synthetic base as a step takes up the run, before anything of the step reads
+/// it — made again when it is gone, a run stopped past the week; one the run cannot make or keep
+/// is said as degraded, the run reading on from the commit it has (realm @nick/craft, node #923).
+pub(crate) fn keep_base(run: &mut RunState) {
+    let repo = std::path::PathBuf::from(&run.context.repo);
+    if let Err(why) = crate::git::across::touch(&repo, &run.diff)
+        && !run.degraded.contains(&why)
+    {
+        run.degraded.push(why);
+    }
+}
+
 /// Posts a run that finished on its PR when it was asked to, writes the pending tasks and the
 /// state, then moves the answers this submit refused aside (`aside`), and says what comes next:
 /// the stop, when the run stopped.
@@ -438,14 +451,6 @@ fn save_and_next_with(
     run.recovered_stop = None;
     let setup = said.post.cloned().unwrap_or_default();
     crate::prompts::skills::keep_unresolved(run);
-    // Each step keeps a delta's synthetic base, made again when it is gone: a base the run cannot
-    // keep is said, the run reading on from the commit it has (realm @nick/craft, node #923).
-    let repo = std::path::PathBuf::from(&run.context.repo);
-    if let Err(why) = crate::git::across::touch(&repo, &run.diff)
-        && !run.degraded.contains(&why)
-    {
-        run.degraded.push(why);
-    }
     publish::deliver(dir, run, &setup)?;
     handoff::write_pending(dir, run)?;
     save(dir, run)?;

@@ -181,8 +181,8 @@ fn a_delta_after_a_main_merge_is_reviewed_from_a_synthetic_base_with_its_seam() 
         "{report}"
     );
     assert!(report.contains("Seam files"), "{report}");
-    // Aged past the week, the stopped run's base is dated anew when the run goes on.
-    let at = aged_then_resumed(tmp.path(), &code, synthetic);
+    // Stopped past the week, its base let go and pruned: the resume makes it again and keeps it.
+    let at = pruned_then_resumed(tmp.path(), &code, synthetic);
     assert!(at > 1_000_000_000, "dated anew on the resume");
     // A record a segment: the stop, then the resume's, each naming the base.
     let records = filed(&tmp.path().join("home"));
@@ -196,21 +196,24 @@ fn a_delta_after_a_main_merge_is_reviewed_from_a_synthetic_base_with_its_seam() 
     }
 }
 
-/// The keep ref of `synthetic` in `code` dated long ago, then the stopped run under `tmp` resumed:
-/// when the ref was last written.
-fn aged_then_resumed(tmp: &Path, code: &Path, synthetic: &str) -> u64 {
+/// The keep ref of `synthetic` in `code` let go and the commit pruned, then the stopped run under
+/// `tmp` resumed: when the ref was last written, which the resume made the commit again for.
+fn pruned_then_resumed(tmp: &Path, code: &Path, synthetic: &str) -> u64 {
     let keep = format!("refs/craft/delta/{synthetic}");
     git(code, &["update-ref", "-d", &keep]);
-    let aged = Command::new("git")
+    // Stopped past the week: the ref let go, the commit pruned.
+    git(
+        code,
+        &["reflog", "expire", "--expire-unreachable=now", "--all"],
+    );
+    git(code, &["gc", "-q", "--prune=now"]);
+    let gone = Command::new("git")
         .arg("-C")
         .arg(code)
-        .args(["update-ref", "--create-reflog", "-m", "t", &keep, synthetic])
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@t")
-        .env("GIT_COMMITTER_DATE", "@1000000000 +0000")
+        .args(["cat-file", "-e", &format!("{synthetic}^{{commit}}")])
         .output()
         .unwrap();
-    assert!(aged.status.success());
+    assert!(!gone.status.success(), "pruned");
     let run = tmp.join("run");
     let resumed = Command::new(env!("CARGO_BIN_EXE_craft"))
         .args(["review", "run", "--backend", "codex", "--run"])

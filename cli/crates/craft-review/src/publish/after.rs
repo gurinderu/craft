@@ -70,6 +70,7 @@ pub fn comment(dir: &Path, pr: Option<u64>, setup: &PostSetup) -> Result<Value, 
     };
     run.publish.asked = true;
     run.publish.posted = None;
+    crate::step::keep_base(&mut run);
     let found = super::candidates(&run);
     let changed = lines_at_head(&run);
     sort_into(&mut run, &found, changed.as_ref());
