@@ -166,11 +166,14 @@ pub fn keep(cwd: &Path, synthetic: &str) -> Option<String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    for (old, at) in kept(cwd) {
+    for (old, oid, at) in kept(cwd) {
         if old != name && at.is_none_or(|t| now.saturating_sub(t) > KEEP_FOR_SECS) {
-            let _gone = super::git(cwd, &["update-ref", "-d", &old]);
+            let_go(cwd, &old, &oid);
         }
     }
+    // Writing the same commit again leaves its reflog, and so its age, as it was: let it go first,
+    // so the write below dates it now and no other run's cleanup takes a base this run reads.
+    let_go(cwd, &name, synthetic);
     let args = [
         "update-ref",
         "--create-reflog",
@@ -182,19 +185,27 @@ pub fn keep(cwd: &Path, synthetic: &str) -> Option<String> {
     super::git(cwd, &args).ok().map(|_| name)
 }
 
-/// Each keep ref and when it was last written, `None` when its reflog does not say.
-fn kept(cwd: &Path) -> Vec<(String, Option<u64>)> {
-    let listed =
-        super::git(cwd, &["for-each-ref", "--format=%(refname)", KEEP]).unwrap_or_default();
+/// Deletes the keep ref `name` while it still names `old`, as it was read: one another run
+/// rewrote since stays. Whether it was deleted.
+pub(crate) fn let_go(cwd: &Path, name: &str, old: &str) -> bool {
+    super::git(cwd, &["update-ref", "-d", name, old]).is_ok()
+}
+
+/// Each keep ref, the commit it names, and when it was last written, `None` when its reflog does
+/// not say.
+fn kept(cwd: &Path) -> Vec<(String, String, Option<u64>)> {
+    let format = "--format=%(refname) %(objectname)";
+    let listed = super::git(cwd, &["for-each-ref", format, KEEP]).unwrap_or_default();
     listed
         .lines()
-        .map(|r| {
+        .filter_map(|l| l.split_once(' '))
+        .map(|(r, oid)| {
             let args = ["reflog", "show", "-1", "--date=unix", "--format=%gd", r];
             let at = super::git(cwd, &args).ok().and_then(|s| {
                 let t = s.trim().rsplit_once("@{")?.1.strip_suffix('}')?.to_owned();
                 t.parse().ok()
             });
-            (r.to_owned(), at)
+            (r.to_owned(), oid.to_owned(), at)
         })
         .collect()
 }

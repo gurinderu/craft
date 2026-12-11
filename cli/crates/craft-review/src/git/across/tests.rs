@@ -414,3 +414,86 @@ fn a_main_that_merged_the_reviewed_commit_is_still_taken_out() {
     let diff = read(d, plain, None).unwrap();
     assert_eq!(files(&diff), ["lib.rs"]);
 }
+
+/// When `refs/craft/delta/<c>` was last written, by its reflog.
+fn kept_at(d: &Path, c: &str) -> u64 {
+    let at = git(
+        d,
+        &[
+            "reflog",
+            "show",
+            "-1",
+            "--date=unix",
+            "--format=%gd",
+            &format!("refs/craft/delta/{c}"),
+        ],
+    );
+    at.rsplit_once("@{")
+        .unwrap()
+        .1
+        .trim_end_matches('}')
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn keeping_the_same_base_again_dates_it_anew_so_no_cleanup_takes_it() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let synthetic = read(d, plain.clone(), None)
+        .unwrap()
+        .across
+        .unwrap()
+        .synthetic;
+    let name = format!("refs/craft/delta/{synthetic}");
+    // Dated a long time ago, then kept again by a run that makes the same base.
+    git(d, &["update-ref", "-d", &name]);
+    let again = std::process::Command::new("git")
+        .arg("-C")
+        .arg(d)
+        .args([
+            "update-ref",
+            "--create-reflog",
+            "-m",
+            "t",
+            &name,
+            &synthetic,
+        ])
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .env("GIT_COMMITTER_DATE", "@1000000000 +0000")
+        .output()
+        .unwrap();
+    assert!(again.status.success());
+    assert_eq!(kept_at(d, &synthetic), 1_000_000_000);
+    assert_eq!(super::keep(d, &synthetic), Some(name.clone()));
+    assert!(kept_at(d, &synthetic) > 1_000_000_000, "re-kept, dated now");
+    let tree = git(d, &["rev-parse", "HEAD^{tree}"]);
+    let other = git(d, &["commit-tree", &tree, "-m", "other"]);
+    assert!(super::keep(d, &other).is_some());
+    assert_eq!(
+        git(d, &["rev-parse", &name]),
+        synthetic,
+        "another run's cleanup left it"
+    );
+}
+
+#[test]
+fn a_keep_ref_is_let_go_only_while_it_still_names_what_was_read() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    write(d, "a", "a\n");
+    let one = commit(d, "one");
+    write(d, "a", "b\n");
+    let two = commit(d, "two");
+    let name = "refs/craft/delta/x";
+    git(d, &["update-ref", name, &two]);
+    assert!(!super::let_go(d, name, &one), "rewritten since it was read");
+    assert_eq!(git(d, &["rev-parse", name]), two);
+    assert!(super::let_go(d, name, &two));
+    assert!(super::super::git(d, &["rev-parse", "--verify", "--quiet", name]).is_err());
+}
