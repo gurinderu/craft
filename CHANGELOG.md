@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.65.1](https://github.com/gurinderu/craft/compare/v0.65.0...v0.65.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **opencode:** ask nothing for craft's own agents and read a 2.x session's agent at its prompt ([eecf2a9](https://github.com/gurinderu/craft/commit/eecf2a9daae59e5efa06267e3fcc6df5b16a3d8a))
+* **opencode:** forget a deleted session in the work hook ([5e1288c](https://github.com/gurinderu/craft/commit/5e1288cee7fc354089d3269f1867a624ab1c1880))
+* **opencode:** keep the work hook silent for craft's own agents ([bc1ac7f](https://github.com/gurinderu/craft/commit/bc1ac7f9fad553fe29dd17062182e59cee2485bd))
+* **opencode:** keep the work hook silent in craft's own agents' top-level sessions ([0d7cab2](https://github.com/gurinderu/craft/commit/0d7cab2f4e7fe8f668bf42e10bbe3185f107421d))
+* **review:** delta-base prints the merge-base the lenses read from ([4f49be6](https://github.com/gurinderu/craft/commit/4f49be6c60b95de3a4c8d0de3b39f0d907a9f4a1))
+* **review:** read the copy's cargo config when listing a mutants run's targets ([7bcc5d4](https://github.com/gurinderu/craft/commit/7bcc5d491224b6b7c88585c628eb432278991e63))
+* **review:** read the workspace's targets for the mutants with the copy's own cargo config ([7c2163f](https://github.com/gurinderu/craft/commit/7c2163ff5a996f558ccd815e31caef1ed3fb502c))
+* **review:** start the dev shell beside the mutants copy and read the metadata past a hook's words ([9538925](https://github.com/gurinderu/craft/commit/9538925fbf2b3c6e34ff7e1e3a9fdcf1d8af641f))
+
 ## [0.65.0](https://github.com/gurinderu/craft/compare/v0.64.0...v0.65.0) (2026-12-11)
 
 
