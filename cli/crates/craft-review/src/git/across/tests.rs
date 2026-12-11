@@ -329,13 +329,9 @@ fn only_an_object_name_first_is_read_as_the_merged_tree() {
             vec!["a.rs".to_owned(), "b c.rs".to_owned()]
         ))
     );
-    let short = &tree[..39];
-    for text in [
-        "",
-        "usage: git merge-tree",
-        short,
-        &format!("{}g", &tree[..39]),
-    ] {
+    let short = "0123456789abcdef0123456789abcdef0123456";
+    let not_hex = format!("{short}g");
+    for text in ["", "usage: git merge-tree", short, &not_hex] {
         assert_eq!(super::written(text), None, "{text}");
     }
 }

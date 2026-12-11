@@ -7,7 +7,6 @@
 #![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
-    clippy::indexing_slicing,
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 

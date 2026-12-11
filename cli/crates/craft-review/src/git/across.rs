@@ -93,7 +93,7 @@ pub(crate) fn read_with(
         Ok((synthetic, conflicted)) => {
             (diff.files, diff.stat) = super::changed(cwd, Since::Commit(&synthetic), scope)?;
             let log = super::git(cwd, &["log", "--format=%B", &format!("{synthetic}..HEAD")])?;
-            diff.log = log.trim().to_owned();
+            log.trim().clone_into(&mut diff.log);
             across.seams = seams(cwd, &base, &across.parent, &diff.files)?;
             across.keep = keep(cwd, &synthetic).unwrap_or_default();
             across.conflicted = conflicted;
@@ -149,6 +149,7 @@ fn seams(cwd: &Path, base: &str, parent: &str, files: &[String]) -> Result<Vec<S
 
 /// Keeps `synthetic` reachable under `refs/craft/delta/<sha>`, its reflog dating the write, and
 /// lets go of every other such ref written over a week ago; the ref, `None` when git refused it.
+#[must_use]
 pub fn keep(cwd: &Path, synthetic: &str) -> Option<String> {
     let name = format!("{KEEP}{synthetic}");
     let now = std::time::SystemTime::now()

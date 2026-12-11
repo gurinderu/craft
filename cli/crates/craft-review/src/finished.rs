@@ -99,7 +99,9 @@ pub(crate) fn base(run: &RunState) -> &str {
 pub(crate) fn since(run: &RunState) -> crate::git::Since<'_> {
     match run.diff.since() {
         crate::git::Since::Commit(s) if run.chain.base.is_empty() => crate::git::Since::Commit(s),
-        _ => crate::git::Since::MergeBase(base(run)),
+        crate::git::Since::Commit(_) | crate::git::Since::MergeBase(_) => {
+            crate::git::Since::MergeBase(base(run))
+        }
     }
 }
 
