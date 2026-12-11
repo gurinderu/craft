@@ -58,9 +58,14 @@ fn the_wait_is_what_is_left_of_their_budget_however_long_past_two_minutes() {
     // A budget spent long ago leaves nothing to wait for.
     let w = Wait::of(&m(60, at - 600_000), at, None);
     assert_eq!((w.at_most, w.by), (Duration::ZERO, By::Budget));
-    // A state an earlier release wrote kept neither: the bound the join had then.
-    let w = Wait::of(&m(0, 0), at, None);
-    assert_eq!((w.at_most, w.by), (Duration::from_mins(2), By::Legacy));
+    // Where the budget ends just as the submit's bound does, the budget is named.
+    let w = Wait::of(&m(600, at - 255_000), at, Some(STEP));
+    assert_eq!((w.at_most, w.by), (STEP, By::Budget));
+    // A state an earlier release wrote kept neither, or one alone: the bound the join had then.
+    for (budget, launched) in [(0, 0), (600, 0), (0, at - 60_000)] {
+        let w = Wait::of(&m(budget, launched), at, None);
+        assert_eq!((w.at_most, w.by), (Duration::from_mins(2), By::Legacy));
+    }
 }
 
 #[test]
@@ -230,5 +235,44 @@ fn a_worker_that_already_ended_is_read_at_once_and_no_wait_is_said() {
     assert!(
         !run.path().join("mutants").join("waiting").exists(),
         "a finished worker is not waited on"
+    );
+}
+
+#[test]
+fn a_launch_s_budget_and_time_are_kept_across_the_state_s_save_and_unkept_ones_are_not_written() {
+    let m = Mutants {
+        dir: "/r/mutants".into(),
+        budget_secs: 600,
+        launched_ms: 5,
+        ..Mutants::default()
+    };
+    let kept: Mutants = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+    assert_eq!((kept.budget_secs, kept.launched_ms), (600, 5));
+    let unkept = serde_json::to_value(Mutants {
+        dir: "/r/mutants".into(),
+        ..Mutants::default()
+    })
+    .unwrap();
+    assert!(
+        unkept.get("budgetSecs").is_none() && unkept.get("launchedMs").is_none(),
+        "{unkept}"
+    );
+}
+
+#[test]
+fn a_stop_is_asked_only_while_the_join_waits_on_a_worker_that_has_not_answered() {
+    let run = crate::gate::tests::private_tmp::tempdir().unwrap();
+    let dir = run.path().join("mutants");
+    std::fs::create_dir(&dir).unwrap();
+    assert!(!stop_waiting(run.path(), "why"), "no join waits");
+    std::fs::write(dir.join("waiting"), "waiting on the change's mutants").unwrap();
+    std::fs::write(dir.join(worker::RESULT), r#"{"ran":"missing"}"#).unwrap();
+    assert!(!stop_waiting(run.path(), "why"), "the worker answered");
+    assert!(!dir.join(worker::STOP).exists());
+    std::fs::remove_file(dir.join(worker::RESULT)).unwrap();
+    assert!(stop_waiting(run.path(), "why"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join(worker::STOP)).unwrap(),
+        "why"
     );
 }
