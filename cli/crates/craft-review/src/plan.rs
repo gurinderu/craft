@@ -428,6 +428,8 @@ mod light_tests;
 #[cfg(test)]
 mod parity;
 #[cfg(test)]
+mod reads_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_lens_tests;

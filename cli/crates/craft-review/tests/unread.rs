@@ -156,13 +156,13 @@ fn prose_in_a_part_whose_plan_kept_only_per_file_lenses_is_named_and_holds_an_ap
     assert_eq!(done["verdict"], json!("Warning"), "{report}");
     assert!(
         done["capped"].to_string().contains(
-            "general part's files no lens of its plan reads — NOT reviewed by any lens: README.md"
+            "general part's files no lens of its plan reads — NOT reviewed by any lens: README.md (a coverage gap"
         ),
         "{}",
         done["capped"]
     );
     assert!(
-        report.contains("## Not reviewed (no lens read them)\n\n- README.md\n"),
-        "{report}"
+        report.contains("## Not reviewed (no lens read them)\n\n- README.md\n\n"),
+        "the code a per-file lens read is not listed: {report}"
     );
 }
