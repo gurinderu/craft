@@ -96,20 +96,40 @@ pub(crate) fn read_with(
     let made = merge_tree(cwd, &base, &across.parent).and_then(|(tree, conflicted)| {
         Ok((commit_tree(cwd, &tree, &base, &across.parent)?, conflicted))
     });
-    match made {
-        Ok((synthetic, conflicted)) => {
-            (diff.files, diff.stat) = super::changed(cwd, Since::Commit(&synthetic), scope)?;
-            let log = super::git(cwd, &["log", "--format=%B", &format!("{synthetic}..HEAD")])?;
-            log.trim().clone_into(&mut diff.log);
-            across.seams = seams(cwd, &base, &across.parent, &diff.files)?;
+    let read = made.and_then(|(synthetic, conflicted)| {
+        reread(cwd, (&synthetic, &base, &across.parent), scope)
+            .map(|change| (synthetic, conflicted, change))
+    });
+    match read {
+        Ok((synthetic, conflicted, (files, stat, log, seams))) => {
+            (diff.files, diff.stat, diff.log) = (files, stat, log);
+            across.seams = seams;
             across.keep = keep(cwd, &synthetic).unwrap_or_default();
             across.conflicted = conflicted;
             across.synthetic = synthetic;
         }
+        // The delta is then read as before, the merge's commits in it, and says so.
         Err(why) => across.fallback = why,
     }
     diff.across = Some(across);
     Ok(diff)
+}
+
+/// The change from `synthetic` — its files, stat, log and seams over `base` and `parent` — or why
+/// it could not be read.
+fn reread(
+    cwd: &Path,
+    (synthetic, base, parent): (&str, &str, &str),
+    scope: Option<&str>,
+) -> Result<(Vec<String>, String, String, Vec<String>), String> {
+    let why = |e: GitError| {
+        format!("the change could not be read from the synthetic base {synthetic}: {e}")
+    };
+    let (files, stat) = super::changed(cwd, Since::Commit(synthetic), scope).map_err(why)?;
+    let log =
+        super::git(cwd, &["log", "--format=%B", &format!("{synthetic}..HEAD")]).map_err(why)?;
+    let seams = seams(cwd, base, parent, &files).map_err(why)?;
+    Ok((files, stat, log.trim().to_owned(), seams))
 }
 
 /// The last merge from `base` to `head` with a parent beyond the first that brings commits `base`

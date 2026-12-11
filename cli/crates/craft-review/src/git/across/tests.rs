@@ -506,3 +506,32 @@ fn the_merged_sides_change_is_spelled_quoted_for_a_shell() {
         r"git diff 'it'\''s...p' -- 'a b'\''s.rs'"
     );
 }
+
+#[test]
+fn a_change_that_cannot_be_read_from_the_synthetic_base_falls_back_saying_why() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    write(d, "lib.rs", "three\n");
+    commit(d, "fix");
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    // The merge is made, then the index breaks: the change after it cannot be read.
+    let breaks = |cwd: &Path, ours: &str, theirs: &str| {
+        let made = super::merge_tree(cwd, ours, theirs);
+        std::fs::write(cwd.join(".git/index"), "not an index").unwrap();
+        made
+    };
+    let diff = read_with(d, plain.clone(), None, &breaks).unwrap();
+    let across = diff.across.clone().unwrap();
+    assert!(across.synthetic.is_empty() && across.keep.is_empty());
+    assert!(
+        across
+            .fallback
+            .starts_with("the change could not be read from the synthetic base "),
+        "{}",
+        across.fallback
+    );
+    assert_eq!(diff.files, plain.files);
+    assert_eq!(diff.since(), Since::MergeBase(&plain.merge_base));
+}
