@@ -52,7 +52,8 @@ fn case(root: &Path, head_branch: &str, detach: bool) -> Case {
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "init"]);
     git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    std::fs::write(repo.join("CHANGELOG.md"), "## 1.0.0\n").unwrap();
+    // A change no lens reads: the run ends at its start.
+    std::fs::write(repo.join("CHANGELOG.txt"), "## 1.0.0\n").unwrap();
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "chore: release 1.0.0"]);
     if detach {

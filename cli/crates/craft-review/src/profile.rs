@@ -325,8 +325,9 @@ impl Profile {
     }
 
     /// The files of `files` its lens `lens` reads: all of them, but for a per-file lens of a
-    /// profile taking the rest, which reads no data file ([`crate::coverage::is_data`]) — its
-    /// whole-diff lenses and its security lens read them (realm @nick/craft, node #625).
+    /// profile taking the rest, which reads no data file and no prose
+    /// ([`crate::coverage::whole_only`]) — its whole-diff lenses and its security lens read them
+    /// (realm @nick/craft, nodes #625, #934).
     #[must_use]
     pub fn reads(&self, lens: &str, files: &[String]) -> Vec<String> {
         files
@@ -337,14 +338,14 @@ impl Profile {
     }
 
     /// Whether its lens `lens` reads `file`: any file, but for a per-file lens of a profile taking
-    /// the rest, which reads no data file.
-    fn reads_file(&self, lens: &str, file: &str) -> bool {
+    /// the rest, which reads no data file and no prose.
+    pub(crate) fn reads_file(&self, lens: &str, file: &str) -> bool {
         !self.detect.rest
             || lens == SECURITY
             || self
                 .lens(lens)
                 .is_none_or(|l| l.whole_diff || l.metrics || l.unsliced)
-            || !crate::coverage::is_data(file)
+            || !crate::coverage::whole_only(file)
     }
 
     /// Whether its lens `lens` would read nothing of the part `files` holds ([`Self::reads`]): no

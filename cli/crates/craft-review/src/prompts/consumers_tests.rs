@@ -48,6 +48,7 @@ fn ctx() -> PromptContext {
         design: crate::design::Seed::default(),
         scope: None,
         memory: crate::memory::Slot::default(),
+        prose: Vec::new(),
     }
 }
 

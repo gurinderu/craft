@@ -68,8 +68,8 @@ pub fn open(
 /// The normal mode's directory slices of `p`'s part: the mode off or fallen back. A profile that
 /// takes the rest carries no shared rider beyond its own part: project configuration stays out of
 /// every code lens, as coverage keeps it, and another profile's manifest is not its to read; the
-/// Rust and Nix profiles keep their manifests riding on every slice. Nor does it slice over data:
-/// its per-file lenses read no data file (realm @nick/craft, node #625).
+/// Rust and Nix profiles keep their manifests riding on every slice. Nor does it slice over data or
+/// prose: its per-file lenses read neither (realm @nick/craft, nodes #625, #934).
 ///
 /// It is cut into as many slices as the lines of the files it partitions fill, one per unit
 /// batch's budget (realm @nick/craft, nodes #633, #355): a thin edit over many directories is one
@@ -89,7 +89,7 @@ pub(super) fn normal_slices(
     let source: Vec<String> = track
         .files
         .iter()
-        .filter(|f| !crate::coverage::is_data(f))
+        .filter(|f| !crate::coverage::whole_only(f))
         .cloned()
         .collect();
     let riders = if p.detect.rest { &source } else { files };

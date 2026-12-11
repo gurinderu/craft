@@ -309,6 +309,11 @@ pub(super) fn common_vars(
             "memory",
             crate::memory::lens_block(&ctx.memory, at.pathspec, lens)?,
         ),
+        // The prose it reads, as claims about the code (realm @nick/craft, node #934).
+        (
+            "prose",
+            super::prose::block(ctx, profile, lens, at.pathspec)?,
+        ),
     ]))
 }
 

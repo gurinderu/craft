@@ -49,7 +49,7 @@ fn under(file: &str, path: &str) -> bool {
 }
 
 /// Whether `file`, repository-relative, is shown by the pathspec `spec`.
-pub(super) fn shows(spec: &str, file: &str) -> bool {
+pub(crate) fn shows(spec: &str, file: &str) -> bool {
     let words = words(spec);
     words.is_empty()
         || words.iter().any(|w| match w.strip_prefix(":(literal)") {

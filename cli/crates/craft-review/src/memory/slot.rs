@@ -20,6 +20,7 @@ mod pathspec;
 mod tests;
 
 pub use block::{lens_block, lens_shown};
+pub(crate) use pathspec::shows;
 
 /// How the records' histories are read, in the repository their scope check ran in.
 type Histories<'a> = dyn Fn(&Repo<'_>, &[&PriorDecision], &Scope) -> Vec<History> + 'a;

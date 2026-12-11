@@ -71,6 +71,13 @@ pub fn uncovered(files: &[String], covers: impl Fn(&str) -> bool) -> Vec<String>
         .collect()
 }
 
+/// The changed files no lens read because `taken` leaves them out, whatever they hold, in diff
+/// order: each named as not reviewed, and each holding an Approve at Warning (realm @nick/craft,
+/// node #934).
+pub fn unread(files: &[String], taken: impl Fn(&str) -> bool) -> Vec<String> {
+    files.iter().filter(|f| !taken(f)).cloned().collect()
+}
+
 /// Of the uncovered files, those whose absence voids a green verdict.
 #[must_use]
 pub fn gap(uncovered: &[String]) -> Vec<String> {

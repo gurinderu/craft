@@ -163,6 +163,7 @@ const FILES: &[(&str, &str)] = content_files![
     "prompts/lens-negative-space-spec.md",
     "prompts/lens-design-seed.md",
     "prompts/lens-design-crates.md",
+    "prompts/lens-prose.md",
     "prompts/lens-runbook.md",
     "prompts/lens-refinement.md",
     "prompts/already-found.md",
