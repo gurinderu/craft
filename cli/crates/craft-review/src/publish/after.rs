@@ -70,6 +70,7 @@ pub fn comment(dir: &Path, pr: Option<u64>, setup: &PostSetup) -> Result<Value, 
     };
     run.publish.asked = true;
     run.publish.posted = None;
+    crate::step::keep_base(&mut run);
     let found = super::candidates(&run);
     let changed = lines_at_head(&run);
     sort_into(&mut run, &found, changed.as_ref());
@@ -86,8 +87,9 @@ pub fn comment(dir: &Path, pr: Option<u64>, setup: &PostSetup) -> Result<Value, 
 /// The lines the run's diff changed, from its base to the reviewed head — not to the working tree,
 /// which may have moved on since.
 pub(super) fn lines_at_head(run: &RunState) -> Result<Lines, String> {
-    let base = crate::finished::base(run);
-    git::zero_context_between(Path::new(&run.context.repo), base, &run.diff.head, true)
+    let since = crate::finished::since(run);
+    let repo = Path::new(&run.context.repo);
+    git::zero_context_between(repo, since.rev(), &run.diff.head, !since.exact())
         .map(|d| Lines::parse(&d))
         .map_err(|e| e.to_string())
 }

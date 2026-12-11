@@ -106,6 +106,7 @@ fn a_new_directory_of_other_source_marks_the_general_track_and_reads_no_crate_gr
 fn a_change_that_cannot_be_read_marks_none_and_says_so() {
     let t = tempfile::tempdir().unwrap();
     let diff = Diff {
+        across: None,
         base: "origin/main".into(),
         merge_base: "origin/main".into(),
         head: String::new(),

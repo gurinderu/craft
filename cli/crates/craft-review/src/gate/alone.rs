@@ -78,7 +78,7 @@ pub fn alone(
     // The gate runs only the Rust and Nix profiles' tools, so the uncovered files and the runbook
     // signal's notes are the review's to say, which reads them again at its own start.
     let (tracks, _, _) = crate::step::tracks_of(&cwd, &diff, &profiles);
-    let (gate, seeds) = super::run(&cwd, &diff.base, &tracks, setup, dir);
+    let (gate, seeds) = super::run(&cwd, diff.since(), &tracks, setup, dir);
     let kept = Kept {
         head: diff.head.clone(),
         merge_base: diff.merge_base.clone(),

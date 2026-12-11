@@ -280,6 +280,7 @@ fn signals_start_unknown_and_a_change_that_cannot_be_read_leaves_them_unknown() 
     assert_eq!(Track::new("rust", vec!["src/lib.rs".into()]).signals, None);
     let dir = tempfile::tempdir().unwrap();
     let diff = crate::git::Diff {
+        across: None,
         base: "origin/main".into(),
         merge_base: "origin/main".into(),
         head: "HEAD".into(),

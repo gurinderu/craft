@@ -125,6 +125,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let (recall_paths, recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
     let (diff, re_review) = rereview::scope(&cwd, &mut chain, branch_diff)?;
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
+    let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
     let repo = cwd.display().to_string();
     // A top git cannot name leaves `top` empty: the run then reads its paths from `repo`, as it
     // did before it kept the top, and says nothing more of it.
@@ -142,9 +143,11 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         strict: opts.strict,
         graph_project: crate::complexity::project(&cwd.display().to_string()).unwrap_or_default(),
         scope,
+        across: diff.across.clone(),
         ..PromptContext::default()
     };
     let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
+    let fell_back = open::across_note(&diff);
     let (optional, unknown) = crate::optional::request(opts.optional.as_deref(), &profiles);
     let notes =
         crate::optional::unknown_note(opts.optional.as_deref().unwrap_or(""), &unknown, &profiles);
@@ -166,7 +169,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         notes: notes.into_iter().chain(pr_note).collect(),
         not_run: Vec::new(),
         capped: runbooks.unread,
-        degraded: runbooks.notes,
+        degraded: runbooks.notes.into_iter().chain(fell_back).collect(),
         skills_unresolved: Vec::new(),
         verdict: None,
         exit: None,
@@ -254,7 +257,7 @@ pub(crate) fn tracks_of(
         .filter(|f| profiles.iter().any(|p| p.detect.steps && p.covers(f)))
         .cloned()
         .collect();
-    let runbooks = crate::runbook::taken(cwd, &diff.merge_base, &candidates);
+    let runbooks = crate::runbook::taken(cwd, diff.since(), &candidates);
     let tracks: Vec<Track> = coverage::assign(files, profiles, &|f| runbooks.files.contains(f))
         .into_iter()
         .filter_map(|(i, files)| Some(Track::new(&profiles.get(i)?.id, files)))
@@ -372,6 +375,7 @@ pub fn submit_with(
     if run.phase == Phase::Done {
         return Err(StepError::Done(dir.to_owned()).into());
     }
+    keep_base(&mut run);
     if said.resume || (run.stopped.is_some() && said.limit.is_none()) {
         crate::resume::unmoved(&run)?;
     }
@@ -406,6 +410,18 @@ pub fn submit_with(
     let next = save_and_next(dir, &mut run, said, aside)?;
     noted::forget(dir);
     Ok(next)
+}
+
+/// Keeps a delta's synthetic base as a step takes up the run, before anything of the step reads
+/// it — made again when it is gone, a run stopped past the week; one the run cannot make or keep
+/// is said as degraded, the run reading on from the commit it has (realm @nick/craft, node #923).
+pub(crate) fn keep_base(run: &mut RunState) {
+    let repo = std::path::PathBuf::from(&run.context.repo);
+    if let Err(why) = crate::git::across::touch(&repo, &run.diff)
+        && !run.degraded.contains(&why)
+    {
+        run.degraded.push(why);
+    }
 }
 
 /// Posts a run that finished on its PR when it was asked to, writes the pending tasks and the

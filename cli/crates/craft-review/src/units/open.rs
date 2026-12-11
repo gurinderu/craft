@@ -12,13 +12,13 @@ use super::{Slice, UnitTrack, Units, dirs, discover};
 use crate::profile::Profile;
 use crate::state::Track;
 
-/// Unit mode for the run's `tracks` over the changed `files`, measured against `base` in the
+/// Unit mode for the run's `tracks` over the changed `files`, measured since `since` in the
 /// repository at `top`; off unless `asked`, the directory slicing then.
 #[must_use]
 pub fn open(
     asked: bool,
     top: &Path,
-    base: &str,
+    since: crate::git::Since<'_>,
     files: &[String],
     tracks: &[Track],
     profiles: &[Profile],
@@ -29,7 +29,7 @@ pub fn open(
     };
     // Each changed file's lines, which set how many directory slices a part is cut into; `None`
     // when git cannot count them, and the parts keep the cap.
-    let by_file = crate::size::lines_by_file(top, base).ok();
+    let by_file = crate::size::lines_by_file(top, since).ok();
     for (p, track) in profiles
         .iter()
         .filter_map(|p| Some((p, tracks.iter().find(|t| t.profile == p.id)?)))
@@ -47,7 +47,7 @@ pub fn open(
             elsewhere: &elsewhere,
         };
         if asked {
-            match open_track(top, base, files, p, parts) {
+            match open_track(top, since, files, p, parts) {
                 Ok(t) => {
                     units.tracks.push(t);
                     continue;
@@ -122,7 +122,7 @@ fn sliced_lines(
 /// failed discovery, no unit in the change, or a change too small to slice.
 fn open_track(
     top: &Path,
-    base: &str,
+    since: crate::git::Since<'_>,
     files: &[String],
     p: &Profile,
     parts: Parts<'_>,
@@ -142,7 +142,7 @@ fn open_track(
     let packages = discover::cargo(top).map_err(failed)?;
     // The one count of the change's lines, renames followed and paths unquoted (realm @nick/craft,
     // nodes #633, #829).
-    let numstat = crate::size::lines_by_file(top, base).map_err(|e| failed(e.to_string()))?;
+    let numstat = crate::size::lines_by_file(top, since).map_err(|e| failed(e.to_string()))?;
     let roots: Vec<String> = packages.iter().map(|x| x.root.clone()).collect();
     let units = touched_units(files, &roots);
     if units.is_empty() {

@@ -10,6 +10,7 @@ impl PromptContext {
     /// consumers or scope.
     pub(crate) fn fixture(repo: &str, base: &str) -> Self {
         Self {
+            across: None,
             mutants: false,
             composition: crate::composition::Composition::default(),
             allowed: None,

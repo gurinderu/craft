@@ -31,3 +31,19 @@ fn a_record_names_a_pr_alone_and_neither_where_the_step_has_none_or_odd_ones() {
         assert_eq!((r.get("pr"), r.get("release")), (None, None), "{step}");
     }
 }
+
+#[test]
+fn a_delta_read_across_a_merge_keeps_its_base_and_any_other_record_none() {
+    let r = record_of(
+        r#"{"verdict":"Warning","deltaBase":{"merge":"m","parent":"p","synthetic":"s"}}"#,
+    );
+    let kept = r.get("deltaBase").and_then(Js::as_obj).unwrap();
+    assert_eq!(kept.get("synthetic"), Some(&Js::str("s")));
+    for step in [
+        r#"{"verdict":"Warning"}"#,
+        r#"{"verdict":"Warning","deltaBase":"s"}"#,
+        r#"{"verdict":"Warning","deltaBase":null}"#,
+    ] {
+        assert_eq!(record_of(step).get("deltaBase"), None, "{step}");
+    }
+}

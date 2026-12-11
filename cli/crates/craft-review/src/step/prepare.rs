@@ -26,7 +26,7 @@ pub(super) fn choose_units(cwd: &Path, asked: bool, run: &mut RunState, profiles
     }
     let top = git::toplevel(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let d = &run.diff;
-    run.units = units::open(asked, &top, &d.base, &d.files, &run.tracks, profiles);
+    run.units = units::open(asked, &top, d.since(), &d.files, &run.tracks, profiles);
 }
 
 /// The extra lenses the run is asked for, discovered among the session project's agents when it
@@ -103,7 +103,7 @@ pub(super) fn prepare(
     properties(opts, run);
     let taking_part = |p: &&Profile| run.tracks.iter().any(|t| t.profile == p.id);
     let metrics = profiles.iter().filter(taking_part).any(complexity::wanted);
-    let sql = crate::embedded_sql::mark(cwd, &run.diff.merge_base, &mut run.tracks);
+    let sql = crate::embedded_sql::mark(cwd, run.diff.since(), &mut run.tracks);
     run.notes.extend(sql);
     let (seed, design) = crate::design::mark(cwd, &run.diff, &mut run.tracks);
     run.context.design = seed;
@@ -136,7 +136,7 @@ pub(super) fn prepare(
                     cancel: opts.cancel.clone(),
                     ..setup.clone()
                 })
-                .map(|setup| gate::run(cwd, &run.diff.base, &run.tracks, &setup, dir)),
+                .map(|setup| gate::run(cwd, run.diff.since(), &run.tracks, &setup, dir)),
         };
         (sources.join(), gated, consumers.join())
     });
@@ -247,7 +247,7 @@ fn launch_mutants(cwd: &Path, dir: &Path, opts: &StartOptions, run: &mut RunStat
     let (mutants, line) = crate::gate::mutants::launch(&crate::gate::mutants::Launch {
         run_dir: dir,
         top: &top,
-        base: &run.diff.base,
+        since: run.diff.since(),
         rust_files: rust,
         other_profiles: run.tracks.iter().any(|t| t.profile != "rust"),
         gate: &run.gate,

@@ -68,6 +68,11 @@ pub(crate) fn name_chain(step: &mut Value, run: &RunState) {
         if run.chain.release {
             obj.insert("release".into(), json!(true));
         }
+        // A delta read across a merge names its base, which the record keeps (realm @nick/craft,
+        // node #923).
+        if let Some(across) = &run.diff.across {
+            obj.insert("deltaBase".into(), json!(across));
+        }
     }
 }
 
@@ -87,6 +92,24 @@ pub(crate) fn base(run: &RunState) -> &str {
         &run.chain.base
     }
 }
+
+/// Where the lines the branch changed start: a delta's synthetic base when it was read across a
+/// merge ([`crate::git::across`]) and the chain's base is the delta's own — a `--delta` round,
+/// whose chain is measured from the base it was given —; else from where [`base`] and `HEAD`
+/// meet — the base as given, not the merge-base the run recorded, as before it, for a comment may
+/// come long after the run. A re-review of fix commits publishes on its chain's whole branch.
+pub(crate) fn since(run: &RunState) -> crate::git::Since<'_> {
+    let own = run.chain.base.is_empty() || run.chain.base == run.diff.base;
+    match run.diff.since() {
+        crate::git::Since::Commit(s) if own => crate::git::Since::Commit(s),
+        crate::git::Since::Commit(_) | crate::git::Since::MergeBase(_) => {
+            crate::git::Since::MergeBase(base(run))
+        }
+    }
+}
+
+#[cfg(test)]
+mod since_tests;
 
 /// What the record keeps of the round: whether it built on a prior round, which, what its lenses
 /// reviewed, and how the prior findings fared.

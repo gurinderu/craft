@@ -124,11 +124,15 @@ pub(crate) fn in_changed_lines(top: &Path, lines: &Lines, files: &[String]) -> b
 }
 
 /// Marks each of `tracks` whose changed lines hold a query string, the change read from the
-/// zero-context diff of the checkout `cwd` is in against `merge_base`. A change that cannot be read
-/// marks none, and the note it returns says so for the report.
-pub(crate) fn mark(cwd: &Path, merge_base: &str, tracks: &mut [Track]) -> Option<String> {
+/// zero-context diff of the checkout `cwd` is in since `since`. A change that cannot be read marks
+/// none, and the note it returns says so for the report.
+pub(crate) fn mark(
+    cwd: &Path,
+    since: crate::git::Since<'_>,
+    tracks: &mut [Track],
+) -> Option<String> {
     let read = crate::git::toplevel(cwd)
-        .and_then(|top| crate::git::zero_context_diff(cwd, merge_base).map(|diff| (top, diff)));
+        .and_then(|top| crate::git::zero_context_diff(cwd, since).map(|diff| (top, diff)));
     let (top, diff) = match read {
         Ok(got) => got,
         Err(e) => {

@@ -52,7 +52,7 @@ fn files_of(run: &RunState, task: &Task) -> Option<Vec<String>> {
 /// Each changed file's lines, counted by git once per submit; `None` when it could not count.
 fn numstat(run: &RunState) -> Option<BTreeMap<String, u64>> {
     let top = crate::git::toplevel(Path::new(run.context.top())).ok()?;
-    crate::size::lines_by_file(&top, &run.diff.merge_base).ok()
+    crate::size::lines_by_file(&top, run.diff.since()).ok()
 }
 
 /// The size of what `files` are, their lines summed as git counted them.

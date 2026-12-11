@@ -31,7 +31,7 @@ fn a_non_utf8_changed_path_is_named_as_the_gate_s_unread_lines_not_a_clean_gate(
     tool(tools.path(), "deadnix", "exit 0");
     let (gate, seeds) = run(
         repo.path(),
-        "HEAD~2",
+        crate::git::Since::MergeBase("HEAD~2"),
         &nix_track(),
         &setup(tools.path(), Duration::from_secs(30)),
         run_dir.path(),

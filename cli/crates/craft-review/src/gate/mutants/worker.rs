@@ -28,6 +28,9 @@ pub(crate) struct Request {
     pub workspace: String,
     /// What the review's change is against; the diff starts at its merge-base, as the review's.
     pub base: String,
+    /// Whether `base` is a delta's synthetic base, the diff starting at it itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
     /// Whether cargo runs inside the flake's dev shell, as the gate's did.
     pub inside: bool,
     pub budget_secs: u64,
@@ -285,7 +288,11 @@ pub(super) fn exited(code: Option<i32>, dir: &Path) -> Came {
 /// The change from its merge-base with `base`, its paths from the workspace's root, written to
 /// `to`: what the review's own diff holds, printed whatever the user's git config says.
 fn write_diff(req: &Request, to: &Path) -> Result<(), String> {
-    let diff = crate::git::relative_diff(&req.top, &req.base, &req.workspace)
-        .map_err(|e| format!("the change's diff could not be read: {e}"))?;
+    let diff = crate::git::relative_diff(
+        &req.top,
+        crate::git::Since::of(&req.base, req.exact),
+        &req.workspace,
+    )
+    .map_err(|e| format!("the change's diff could not be read: {e}"))?;
     std::fs::write(to, diff).map_err(|e| format!("the diff could not be written: {e}"))
 }

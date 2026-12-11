@@ -51,7 +51,13 @@ fn a_diagnostic_on_a_line_no_change_touched_is_a_seed_of_the_whole_scope_and_of_
     );
     linters(tools.path());
     let at = setup(tools.path(), Duration::from_secs(30));
-    let (reviewed, none) = run(repo.path(), "HEAD~1", &both(), &at, run_dir.path());
+    let (reviewed, none) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &both(),
+        &at,
+        run_dir.path(),
+    );
     assert_eq!(
         (reviewed.tracks[0].status, none.len()),
         (Status::Pass, 0),
@@ -109,7 +115,13 @@ fn a_whole_scopes_gate_speaks_of_the_audit_and_a_reviews_as_it_always_did() {
     std::fs::remove_file(tools.path().join("deadnix")).unwrap();
     let at = setup(tools.path(), Duration::from_secs(30));
     let (whole, _) = run_whole(repo.path(), (&both(), true), &at, run_dir.path());
-    let (change, _) = run(repo.path(), "HEAD~1", &both(), &at, run_dir.path());
+    let (change, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &both(),
+        &at,
+        run_dir.path(),
+    );
     let exit = |g: &super::Gate| g.exit().unwrap().line;
     assert!(exit(&whole).ends_with("Fix the gate and start a new audit: no lens ran over it."));
     assert!(exit(&change).ends_with("Fix the gate before a semantic review is worthwhile."));

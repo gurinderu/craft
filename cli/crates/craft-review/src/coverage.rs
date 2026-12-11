@@ -12,6 +12,7 @@ use crate::git::Diff;
 mod assign;
 mod data;
 mod gap;
+mod merged;
 
 pub use assign::{assign, supported};
 pub use data::is_data;
@@ -131,6 +132,9 @@ pub fn exit(diff: &Diff, covered: usize, lang: &str, explicit_base: bool) -> Opt
         return None;
     }
     let files = &diff.files;
+    if let Some(exit) = merged::only(diff) {
+        return Some(exit);
+    }
     if files.is_empty() {
         let on_trunk = !explicit_base && same_commit(&diff.merge_base, &diff.head);
         let msg = if on_trunk { ON_TRUNK } else { NO_CHANGED_FILES };

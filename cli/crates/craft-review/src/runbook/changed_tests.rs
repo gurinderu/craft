@@ -34,7 +34,11 @@ fn a_change_whose_lines_cannot_be_read_takes_any_file_with_a_step_and_says_so() 
         ],
     );
     let files = ["ops.md".to_owned(), "README.md".to_owned()];
-    let got = taken(d, "0000000000000000000000000000000000000000", &files);
+    let got = taken(
+        d,
+        crate::git::Since::MergeBase("0000000000000000000000000000000000000000"),
+        &files,
+    );
     assert_eq!(got.files.into_iter().collect::<Vec<_>>(), ["ops.md"]);
     assert_eq!(got.notes.len(), 1, "{:?}", got.notes);
     assert!(

@@ -64,7 +64,10 @@ fn joined(m: &Mutants, wait: Duration) -> (Vec<Value>, Option<String>, bool) {
             );
         }
     };
-    let lines = match crate::git::zero_context_diff(Path::new(&m.top), &m.base) {
+    let lines = match crate::git::zero_context_diff(
+        Path::new(&m.top),
+        crate::git::Since::of(&m.base, m.exact),
+    ) {
         Ok(d) => Lines::parse(&d),
         Err(e) => {
             return (

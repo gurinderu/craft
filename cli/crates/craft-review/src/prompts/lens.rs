@@ -78,12 +78,73 @@ pub fn prior_found_summary(pool: &[Value]) -> String {
     kept.join("\n")
 }
 
-pub(super) fn base_label(ctx: &PromptContext) -> String {
-    format!("`{}`", flatten(Some(&Value::String(ctx.base.clone()))))
+/// A delta's synthetic base, when it was read across a merge ([`crate::git::across`]).
+fn synthetic(ctx: &PromptContext) -> Option<&crate::git::across::Across> {
+    ctx.across.as_ref().filter(|a| !a.synthetic.is_empty())
 }
 
+/// The diff's base as the prompts name it: the synthetic commit of a delta read across a merge,
+/// else the base given.
+pub(super) fn shown_base(ctx: &PromptContext) -> String {
+    synthetic(ctx).map_or_else(
+        || flatten(Some(&Value::String(ctx.base.clone()))),
+        |a| a.synthetic.clone(),
+    )
+}
+
+/// The base a lens is told, and, of a synthetic one, what it is, the files that conflicted at it
+/// and the seam files with the command that shows the merged side's change of each.
+///
+/// # Errors
+/// When a content file is missing.
+pub(super) fn base_label(ctx: &PromptContext) -> Result<String, ContentError> {
+    let Some(a) = synthetic(ctx) else {
+        return Ok(format!("`{}`", shown_base(ctx)));
+    };
+    let quoted = |files: &[String]| files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>();
+    let conflicted = if a.conflicted.is_empty() {
+        String::new()
+    } else {
+        let files = quoted(&a.conflicted).join(", ");
+        content::prompt("lens-delta-conflicted", &vars([("files", files)]))?
+    };
+    let seams = if a.seams.is_empty() {
+        String::new()
+    } else {
+        let files: Vec<String> = a
+            .seams
+            .iter()
+            .map(|f| format!("`{f}` (`{}`)", a.main_change(&ctx.base, f)))
+            .collect();
+        content::prompt(
+            "lens-delta-seams",
+            &vars([
+                ("parent", a.parent.clone()),
+                ("synthetic", a.synthetic.clone()),
+                ("files", files.join(", ")),
+            ]),
+        )?
+    };
+    content::prompt(
+        "lens-delta-base",
+        &vars([
+            ("synthetic", a.synthetic.clone()),
+            ("reviewed", flatten(Some(&Value::String(ctx.base.clone())))),
+            ("parent", a.parent.clone()),
+            ("merge", a.merge.clone()),
+            ("conflicted", conflicted),
+            ("seams", seams),
+        ]),
+    )
+}
+
+/// What `git diff` is given for the change: `--merge-base <base>`, or a delta's synthetic base
+/// itself, which is no ancestor of `HEAD`.
 pub(super) fn range(ctx: &PromptContext) -> String {
-    format!("--merge-base {}", shq(&ctx.base))
+    synthetic(ctx).map_or_else(
+        || format!("--merge-base {}", shq(&ctx.base)),
+        |a| shq(&a.synthetic),
+    )
 }
 
 /// The REVIEW RULES block every judging lens carries: where review-rules' files are, and HARM.
@@ -213,7 +274,7 @@ pub(super) fn common_vars(
         ("catalogue", catalogue_line(ctx, spec)?),
         ("rules", rules(ctx)?),
         ("strict", strict_line(ctx, lens)?),
-        ("base", base_label(ctx)),
+        ("base", base_label(ctx)?),
         ("range", range(ctx)),
         ("pathspec", at.pathspec.to_owned()),
         ("reReview", re_review(ctx)?),
@@ -299,7 +360,7 @@ pub(super) fn metrics_body(
     table: String,
 ) -> Result<String, ContentError> {
     let v = vars([
-        ("base", base_label(ctx)),
+        ("base", base_label(ctx)?),
         ("range", range(ctx)),
         ("pathspec", pathspec.to_owned()),
         ("project", ctx.graph_project.clone()),
@@ -366,8 +427,7 @@ pub(super) fn re_review(ctx: &PromptContext) -> Result<String, ContentError> {
         ReScope::Fixes => "lens-re-review-fixes",
         ReScope::Rescan => "lens-re-review-rescan",
     };
-    let base = flatten(Some(&Value::String(ctx.base.clone())));
-    content::prompt(name, &vars([("base", base)]))
+    content::prompt(name, &vars([("base", shown_base(ctx))]))
 }
 
 /// The lens prompt's RULE ID line: cite the catalog of `lens`'s rubric, or, a rubric with none,
@@ -418,7 +478,7 @@ pub(super) fn negative_space_vars(
         ("lang", profile.lang.clone()),
         ("brief", lens.brief_text()?),
         ("navUse", nav_use),
-        ("base", base_label(ctx)),
+        ("base", base_label(ctx)?),
         ("intent", intent_line(&plan.intent)),
         ("spec", spec),
         ("range", range(ctx)),

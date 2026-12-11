@@ -28,7 +28,11 @@ pub fn scout_prompt(
     changed_lines: Option<u64>,
 ) -> Result<String, ContentError> {
     let globs = profile.pathspec(files);
-    let stat_range = format!("{}...HEAD", shq(&ctx.base));
+    // A delta's synthetic base is no ancestor of `HEAD`: its diff to `HEAD` is two-dot.
+    let stat_range = match ctx.across.as_ref().filter(|a| !a.synthetic.is_empty()) {
+        Some(a) => format!("{} HEAD", shq(&a.synthetic)),
+        None => format!("{}...HEAD", shq(&ctx.base)),
+    };
     let size_step = match crate::size::told(&profile.id, changed_lines) {
         Some(n) => content::prompt(
             "scout-size-counted",
@@ -62,7 +66,7 @@ pub fn scout_prompt(
         &vars([
             ("lang", profile.lang.clone()),
             ("scope", scope_line(ctx)?),
-            ("base", format!("`{}`", flatten(Some(&Value::String(ctx.base.clone()))))),
+            ("base", format!("`{}`", super::lens::shown_base(ctx))),
             ("globs", globs),
             ("sizeStep", size_step),
             ("lenses", json(roster.clone().map(|l| l.id.clone()).collect())),

@@ -216,6 +216,10 @@ pub fn cli_record(step: &Obj, stats: Obj, at: &At<'_>) -> Obj {
         .with("lensScope", Js::str(lens_scope))
         .with("reReview", obj_or_null(step.get("reReview")));
     crate::record::copy_pr_mark(step, &mut r);
+    // How a delta read across a merge was read: its synthetic base, or why the merge stayed in.
+    if let Some(o) = is_obj(step.get("deltaBase")) {
+        r.set("deltaBase", Js::Obj(o.clone()));
+    }
     let as_js: Vec<Js> = findings.iter().cloned().map(Js::Obj).collect();
     r.set("findings", summarize(&as_js));
     r.set("ledger", Js::Arr(ledger));

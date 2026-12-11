@@ -111,6 +111,7 @@ const MISSED_BIG: &str = r#"{"outcomes":[{"scenario":"Baseline","summary":"Succe
 
 fn launched(top: &Path, run: &Path) -> Mutants {
     Mutants {
+        exact: false,
         dir: run.join("mutants").display().to_string(),
         top: top.display().to_string(),
         workspace: String::new(),
@@ -127,6 +128,7 @@ fn request(top: &Path, run: &Path, cargo: &str, budget_secs: u64) -> std::path::
     let dir = run.join("mutants");
     std::fs::create_dir_all(&dir).unwrap();
     let req = worker::Request {
+        exact: false,
         top: top.to_owned(),
         workspace: String::new(),
         base: "main".into(),
@@ -665,7 +667,7 @@ fn said(c: &Case<'_>) -> (Mutants, Vec<String>) {
     launch(&Launch {
         run_dir: run.path(),
         top: top.path(),
-        base: "main",
+        since: crate::git::Since::MergeBase("main"),
         rust_files: files,
         other_profiles: other,
         gate,
@@ -800,7 +802,7 @@ fn a_track_a_silent_seed_tool_left_unknown_still_launches_the_mutants() {
     let (m, lines) = launch(&Launch {
         run_dir: run.path(),
         top: top.path(),
-        base: "main",
+        since: crate::git::Since::MergeBase("main"),
         rust_files: &rust,
         other_profiles: false,
         gate: &unknown_for_a_silent_seed_tool(),
@@ -866,7 +868,7 @@ fn a_probe_whose_way_another_account_may_write_launches_nothing_and_asks_no_carg
     let (m, lines) = launch(&Launch {
         run_dir: &run,
         top: top.path(),
-        base: "main",
+        since: crate::git::Since::MergeBase("main"),
         rust_files: &rust,
         other_profiles: false,
         gate: &passed(false),
@@ -911,7 +913,7 @@ fn a_launch_names_the_workspaces_it_leaves_out() {
     let (m, lines) = launch(&Launch {
         run_dir: run.path(),
         top: top.path(),
-        base: "main",
+        since: crate::git::Since::MergeBase("main"),
         rust_files: &files,
         other_profiles: false,
         gate: &passed(false),
@@ -958,7 +960,7 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     let (m, lines) = launch(&Launch {
         run_dir: run.path(),
         top: top.path(),
-        base: "main",
+        since: crate::git::Since::MergeBase("main"),
         rust_files: &files,
         other_profiles: false,
         gate: &passed(true),
@@ -1052,7 +1054,7 @@ fn a_workspace_below_the_top_gets_its_paths_from_its_root_whatever_the_user_git_
     git(d, &["config", "diff.mnemonicPrefix", "true"]);
     git(d, &["config", "diff.noprefix", "true"]);
     std::fs::write(d.join("cli/src/lib.rs"), "pub fn f() { g(); }\n").unwrap();
-    let diff = crate::git::relative_diff(d, "HEAD", "cli").unwrap();
+    let diff = crate::git::relative_diff(d, crate::git::Since::MergeBase("HEAD"), "cli").unwrap();
     assert!(
         diff.contains("--- a/src/lib.rs") && diff.contains("+++ b/src/lib.rs"),
         "{diff}"

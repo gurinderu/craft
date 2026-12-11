@@ -190,7 +190,7 @@ fn complexity(g: &mut Golden, ctx: &PromptContext, plan: &Plan, prior: &str) {
         "source": "complexity", "metrics": {"function": "f", "cognitive": 30}});
     let vars = crate::content::vars([
         ("project", ctx.graph_project.clone()),
-        ("base", super::lens::base_label(ctx)),
+        ("base", super::lens::base_label(ctx).unwrap()),
         ("rows", crate::complexity::rows_of(&ctx.consumers, &f)),
     ]);
     let head = crate::content::prompt("verify-metric", &vars).unwrap();

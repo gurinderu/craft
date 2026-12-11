@@ -19,6 +19,7 @@ fn site(file: &str, line: u32) -> Site {
 
 fn ctx() -> PromptContext {
     PromptContext {
+        across: None,
         mutants: false,
         composition: crate::composition::Composition::default(),
         allowed: None,

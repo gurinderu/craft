@@ -7,6 +7,7 @@ use crate::coverage;
 use crate::state::{RunState, Track};
 
 mod consumer_lines;
+mod delta;
 mod gap_cap;
 #[cfg(test)]
 mod gap_cap_tests;
@@ -239,6 +240,7 @@ fn header(state: &RunState) -> String {
             format!(", {}", taken.join(", "))
         }
     );
+    out.push_str(&delta::paragraph(d));
     for t in &state.tracks {
         plan_lines(state, t, &mut out);
     }

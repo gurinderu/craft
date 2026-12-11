@@ -110,7 +110,7 @@ pub fn verify_prompt(
             "verify-metric",
             &vars([
                 ("project", ctx.graph_project.clone()),
-                ("base", super::lens::base_label(ctx)),
+                ("base", super::lens::base_label(ctx)?),
                 ("rows", crate::complexity::rows_of(&ctx.consumers, f)),
             ]),
         )?

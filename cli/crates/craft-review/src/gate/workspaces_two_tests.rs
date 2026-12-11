@@ -60,7 +60,7 @@ fn the_members_of_each_workspace_go_to_that_workspaces_own_run() {
     let at = setup(tools.path(), Duration::from_secs(30));
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", changed)],
         &at,
         run_dir.path(),
@@ -115,7 +115,7 @@ fn red_run(red: &[(&str, &str, &str)]) -> crate::gate::Track {
     let at = setup(tools.path(), Duration::from_secs(30));
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", changed)],
         &at,
         run_dir.path(),
@@ -202,7 +202,7 @@ fn a_changed_crate_its_workspace_excludes_keeps_its_own_run_beside_the_members_r
     let at = setup(tools.path(), Duration::from_secs(30));
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", changed)],
         &at,
         run_dir.path(),

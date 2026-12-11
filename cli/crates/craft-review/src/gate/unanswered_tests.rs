@@ -51,7 +51,7 @@ fn gated(
     let files: Vec<String> = files.iter().map(|f| (*f).to_owned()).collect();
     run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", files)],
         &setup(tools.path(), budget),
         run_dir.path(),
@@ -86,7 +86,7 @@ pub(crate) fn flake_gate(tools: &[(&str, &str)]) -> Gate {
     }
     run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(dir.path(), BUDGET),
         run_dir.path(),

@@ -16,6 +16,25 @@ a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses the root its ru
 run says on stderr which root it uses. The line a run prints to continue it — in its answer and its report — names the
 command that last ran it with its `--models`, `--thinking`, `--host-bin` and `--concurrency`, so it works copied as is.
 
+## A delta after merging the trunk
+
+A delta round (`--delta --base <the last reviewed commit>`, or a re-review's fix commits) whose range holds a merge
+of `origin/main` — a merged parent origin's default branch holds; a branch of the branch's own stays in the delta —
+is read from a synthetic base: the reviewed commit with the last merged parent merged in by
+`git merge-tree --write-tree`, so the round judges only the branch's own change. A conflict in that merge stays at
+the synthetic base with its markers, so the branch's resolution is reviewed. A file both the branch and the merged
+side changed is a seam: its lenses read the merged side's change as context only. The report's "Delta base" line
+names the synthetic commit, the conflicted files and the seams. A git before 2.38 cannot make it: the round then
+reads the whole delta, main's commits included, and the report says so. A delta whose only change is a clean merge
+ends at Warning (nothing to review): no lens ran, and it is no approval.
+
+`craft review delta-base --base <commit> [--cwd <dir>]` prints where such a delta starts, as one JSON object
+(`base`, `reviewed`, `seams` with the command showing each seam's merged change, and across a merge `merge`,
+`parent` and `keep` or `fallback`), so another reviewer reads the same diff:
+`git diff "$(craft review delta-base --base <commit> | jq -r .base)" HEAD`. The synthetic commit is kept under
+`refs/craft/delta/<sha>`; a run keeps its own again at each step (making it again if it is gone), and a later write
+lets go of such a ref once it is a week old.
+
 ## Concurrency and provider limits
 
 `--concurrency` (4 by default) is a ceiling, not a promise:

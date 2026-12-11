@@ -75,7 +75,12 @@ fn only_an_added_line_of_the_profiles_files_counts() {
 fn a_change_that_cannot_be_read_marks_none_and_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let mut tracks = vec![Track::new("rust", vec!["src/db.rs".into()])];
-    let note = mark(dir.path(), "origin/main", &mut tracks).unwrap();
+    let note = mark(
+        dir.path(),
+        crate::git::Since::MergeBase("origin/main"),
+        &mut tracks,
+    )
+    .unwrap();
     assert!(
         note.contains("embedded-SQL signal could not be read"),
         "{note}"

@@ -43,7 +43,7 @@ fn statix_broken_on_a_later_file_is_only_broken_in_the_provenance() {
     let track = vec![Track::new("nix", vec!["a.nix".into(), "b.nix".into()])];
     let (gate, _) = super::run(
         repo.path(),
-        "HEAD~2",
+        crate::git::Since::MergeBase("HEAD~2"),
         &track,
         &setup(dir.path(), Duration::from_secs(30)),
         run_dir.path(),

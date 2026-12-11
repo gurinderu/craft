@@ -80,7 +80,7 @@ fn build_until(
     (graph, locks, metrics): (Result<CodeGraph, GraphError>, &Path, bool),
     cancel: &Cancel,
 ) -> Consumers {
-    let text = match crate::git::zero_context_diff(top, &diff.merge_base) {
+    let text = match crate::git::zero_context_diff(top, diff.since()) {
         Ok(text) => text,
         Err(e) => return Consumers::failed(format!("the change's diff could not be read: {e}")),
     };

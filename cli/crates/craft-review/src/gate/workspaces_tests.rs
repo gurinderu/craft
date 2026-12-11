@@ -26,7 +26,13 @@ fn change(files: Vec<String>, listed: bool) -> (Gate, Vec<String>) {
     }
     let tracks = [Track::new("rust", files)];
     let at = setup(tools.path(), Duration::from_secs(30));
-    let (gate, _) = run(repo.path(), "HEAD~1", &tracks, &at, run_dir.path());
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &tracks,
+        &at,
+        run_dir.path(),
+    );
     (gate, calls(&log))
 }
 
@@ -211,7 +217,7 @@ fn a_changed_root_package_and_its_members_share_one_run_naming_each() {
     let at = setup(tools.path(), Duration::from_secs(30));
     let (gate, _) = run(
         d,
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", changed)],
         &at,
         run_dir.path(),

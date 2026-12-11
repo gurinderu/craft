@@ -21,7 +21,7 @@ fn a_clean_nix_change_without_a_flake_has_nothing_to_gate() {
     tool(tools.path(), "deadnix", "exit 0");
     let (gate, seeds) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &nix_track(),
         &setup(tools.path(), Duration::from_secs(30)),
         run_dir.path(),
@@ -48,7 +48,7 @@ fn a_rust_file_outside_any_cargo_package_has_nothing_to_gate() {
     tool(tools.path(), "cargo", "exit 9");
     let (gate, _) = run(
         repo.path(),
-        "HEAD~1",
+        crate::git::Since::MergeBase("HEAD~1"),
         &[Track::new("rust", vec!["x.rs".into()])],
         &setup(tools.path(), Duration::from_secs(30)),
         run_dir.path(),
