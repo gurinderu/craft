@@ -50,8 +50,9 @@ pub struct Stream {
 pub struct Marks {
     pub status: Option<u64>,
     pub kind: String,
-    /// The body is a page ([`is_page`]) — a proxy's (Cloudflare's challenge, a gateway's 404) answering in
-    /// the provider's place; 2.4.3 drops such a body from its message and keeps it here alone.
+    /// The body is a page ([`is_page`]) — a proxy's (Cloudflare's challenge, a gateway's 404)
+    /// answering in the provider's place; 2.4.3 drops such a body from its message and keeps it
+    /// here alone.
     pub page: bool,
 }
 
