@@ -443,11 +443,7 @@ fn keeping_the_same_base_again_dates_it_anew_so_no_cleanup_takes_it() {
     let reviewed = reviewed_then_main(d, "base\n");
     merge_main(d);
     let plain = read_diff(d, Some(&reviewed), None).unwrap();
-    let synthetic = read(d, plain.clone(), None)
-        .unwrap()
-        .across
-        .unwrap()
-        .synthetic;
+    let synthetic = read(d, plain, None).unwrap().across.unwrap().synthetic;
     let name = format!("refs/craft/delta/{synthetic}");
     // Dated a long time ago, then kept again by a run that makes the same base.
     git(d, &["update-ref", "-d", &name]);
@@ -495,7 +491,8 @@ fn a_keep_ref_is_let_go_only_while_it_still_names_what_was_read() {
     assert!(!super::let_go(d, name, &one), "rewritten since it was read");
     assert_eq!(git(d, &["rev-parse", name]), two);
     assert!(super::let_go(d, name, &two));
-    assert!(super::super::git(d, &["rev-parse", "--verify", "--quiet", name]).is_err());
+    let gone = super::super::git(d, &["rev-parse", "--verify", "--quiet", name]);
+    assert!(gone.is_err(), "{gone:?}");
 }
 
 #[test]

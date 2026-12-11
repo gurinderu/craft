@@ -140,7 +140,7 @@ fn last_brought(
                 None => !super::holds(cwd, parent, base),
             };
             if lacked && trunks {
-                let named = trunk.clone().unwrap_or_default();
+                let named = trunk.unwrap_or_default();
                 return Ok(Some((merge.to_owned(), parent.to_owned(), named)));
             }
         }
