@@ -255,7 +255,9 @@ Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-
 request; the work hook, on 2.x, adds its block to the system text of the sessions it has told (below).
 When you invoke a lens directly without a rubric path, it tries the project's copy first, then the `--global` skill
 directory.
-The work hook only remembers which sessions are subagents' and notes compactions, and adds two short lines
+The work hook only remembers each session's parent and agent and notes compactions; craft's own agents
+(`review-task` and the four Rust lenses) hear nothing from it, whether a subagent or a review task craft runs as a
+session of its own. It adds two short lines
 to a message asking for review work (findings, PR comments, a review), in a repo that declares its
 own agents or work rules, once per session until a compaction — one text for every kind of request, which speaks
 for the session's later requests too: load the `craft` skill and follow it, and the off switch; a later request in

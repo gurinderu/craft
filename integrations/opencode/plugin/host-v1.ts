@@ -75,7 +75,7 @@ export function v1WorkHooks(work: WorkHook): Required<Pick<Hooks, 'event' | 'cha
     async event({ event }) {
       try {
         if (event.type === 'session.created' && event.properties.info.parentID) {
-          work.childCreated(event.properties.info.id, event.properties.info.parentID)
+          work.sessionCreated(event.properties.info.id, event.properties.info.parentID)
         } else if (event.type === 'session.compacted') {
           await work.compacted(event.properties.sessionID)
         }

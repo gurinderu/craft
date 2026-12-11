@@ -117,7 +117,7 @@ test('each tool spec becomes a 1.x tool that hands its string arguments, the abo
       return Promise.resolve({ title: 't', output: 'out' })
     },
   }
-  const work = { childCreated() {}, compacted: async () => {}, message: async () => {} }
+  const work = { sessionCreated() {}, sessionDeleted() {}, compacted: async () => {}, message: async () => {} }
   const hooks = v1Hooks({ client: fakeClient(null), directory: '/r', worktree: '/r' }, [spec], work)
   const probe = hooks.tool?.['probe']
   assert.ok(probe, 'the tool is registered under its name')
@@ -149,7 +149,7 @@ test('each tool spec becomes a 1.x tool that hands its string arguments, the abo
 test("the 1.x hooks carry the review-task agent's lightening: its system text is cut in place, any other request's passes, and a throw never reaches the host", async () => {
   /** @type {string[]} */
   const said = []
-  const work = { childCreated() {}, compacted: async () => {}, message: async () => {} }
+  const work = { sessionCreated() {}, sessionDeleted() {}, compacted: async () => {}, message: async () => {} }
   const hooks = v1Hooks({ client: fakeClient(null), directory: '/r', worktree: '/r' }, [], work, line => said.push(line))
   const transform = hooks['experimental.chat.system.transform']
   assert.equal(typeof transform, 'function', 'the hook stands under the name the 1.x types give it')
