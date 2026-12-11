@@ -3,10 +3,11 @@
 //! opencode's own service stop the run as a limit does (`provider.rs`, node #639); a refusal for
 //! the request rate is the pace's (`rate.rs`, node #889). The run stops before any task only on a
 //! clear refusal ([`Marked::refuses`]): a missing login, a 4xx the provider answered of the
-//! request, a refusal type opencode gives it — each read from what the host marked, never from
-//! the words ([`marked`]) — or the host's own line refusing the model. Anything else — a lost way
-//! to the provider, a server's fault, an abort, words that name no refusal — leaves the model
-//! unchecked: a degraded note, and the run goes on.
+//! request other than a passing one, or with no status a refusal type opencode gives it — each
+//! read from what the host marked, never from the words ([`marked`]), and never on a proxy's page
+//! — or the host's own line refusing the model. Anything else — a proxy's page, a lost way to the
+//! provider, a server's fault, an abort, words that name no refusal — leaves the model unchecked:
+//! a degraded note, and the run goes on.
 
 use std::sync::LazyLock;
 
