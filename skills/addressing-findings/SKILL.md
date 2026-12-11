@@ -150,14 +150,14 @@ shown not to be this PR's. On trunk or with no branch (a `craft:audit` of trunk)
 the workflow counts it only beside a `base` it differs from, so one with no `base`, one equal to
 `base`, or `HEAD` is absent — and every such finding goes to you as `needs-decision`. `base` keeps
 its meaning — the ref the findings were generated against, the reviewed head, which validation pins to. When the
-findings are in another repository than the session's, add `repo` = its absolute path, as for the review; a `repo` that is not an absolute path (or is
+findings are in another repository than the session's, add `repo` = its absolute path, as for the review. When the same findings are triaged again, `priorLedger` = the earlier run's ledger rows (a list of `{stable_id, verdict, reason}`) makes the re-run idempotent: a finding that ledger settled as `reject`, `defer` or `needs-decision` — judged, not sifted — keeps that verdict, not validated again; the rest are validated anew. A `repo` that is not an absolute path (or is
 blank, or holds a control character), or an argument the workflow does not take, is refused — it files an
 INCOMPLETE run record with only the logger run, no work agent. The workflow sifts by memory itself — it recalls the
 project's records for the findings' paths and merges in what `priorDecisions` (an object argument,
 the step-0 records) adds; its ledger rows with `sifted: true` (their reason opens with `SIFTED
 BEFORE VALIDATION`) were settled by the sift — a repeat or a record's answer — not judged on the
 code. It names the plan file it wrote — read that `plan.json`: `plan_markdown` (the plan), `ledger` and `issues` (title, body)
-for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone). A failed recall in this session (step 0) does not mean the
+for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone, which also files again the record of a finished run whose record did not land). A failed recall in this session (step 0) does not mean the
 workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode, pi or Codex, below).
 
 **Right after it returns, the main session** — not a subagent — writes every disposition to memory

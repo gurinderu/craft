@@ -22,6 +22,42 @@ a subagent.
 | Project memory — decisions, rules, open questions, lessons | `craft:memory` |
 | A retro of craft's reviews in this repository | `craft:retro` |
 
+## The review's arguments
+
+The `craft:review` workflow takes these, all optional; the binary refuses any other, a start
+argument beside `run`, or a value it cannot use, before anything runs. The triage's arguments are
+in `craft:addressing-findings` ("Who triages"), the audit's in the `craft:audit` skill; every
+workflow also takes `craftBin` and `craftRoot`, the absolute paths of a local craft build and
+plugin root, for working on craft itself.
+
+| Argument | What it does |
+|---|---|
+| `repo` | The absolute path of the checkout to review; default this session's. |
+| `base` | Where the diff starts; default its merge-base with origin's default branch. |
+| `depth` | `full` (default) or `light`, the default of a `delta` round: the diff-scoped lenses, one round, Medium and above verified. |
+| `fresh` | `true` starts a new chain of rounds. Without it a run builds on the branch's newest earlier review: it reads only the commits since that review's head and judges again each finding it left open. |
+| `delta` | `true`: only the fix commits since `base`, an earlier review's commit; a clean round is Warning, never Approve. |
+| `fullEvery` | Every N-th round reads the whole diff again; `0` never; default 3. |
+| `path` | Only the change under this directory or file. |
+| `gate` | `false` runs no mechanical gate. The gate builds and runs the branch's code here — clippy with its build scripts, `nix flake check`, cargo-mutants on the tests —, so turn it off for code you do not trust. |
+| `gateOnly` | `true`: the gate alone, no lens and no run; beside it only `repo`, `base`, `craftBin`, `craftRoot` and `_via`. |
+| `gateFrom` | The absolute directory a `gateOnly` run named: its gate is taken instead of running one; refused beside `gate: false`. |
+| `strict` | `true`: a confirmed maintainability finding at Medium or above blocks. |
+| `allLenses` | `true`: every lens runs, whatever the reviewer's profile turns off (`craft:review-init`). |
+| `optional` | `true`, `all` or a list of lens ids: the optional lenses (the Rust api-idioms and api-boundary, every profile's design). |
+| `unitScope` | `true`, experimental: each lens confined to a batch of the Cargo crates the change touches, the seams between them judged after. |
+| `extraLenses` | Object argument only: the repository's own reviewing agents to run as extra lenses; `false` or `[]` none. Absent, a light run finds them under `.claude/agents`. |
+| `priorDecisions` | Object argument only, a list of memory records added to those the run recalls itself (`craft:memory`). |
+| `_recalled`, `_recallDegraded` | `true`: the launcher recalled memory itself and passes it as `priorDecisions`, and the run recalls none; the second names in one line why that recall may be partial. |
+| `comment` | `true`: post the defects on the branch's PR when the run finishes; the doubtful ones stay in the report for the human (`craft:addressing-findings`). Never post findings by hand. Beside `run` (a finished run): publish that run's findings after the fact. |
+| `pr` | The PR under review. A checkout that does not hold its head reviews it in a worktree of its own under `~/.craft/worktrees`; the gate runs the PR's code there. Beside `run`, only with `comment`. |
+| `run` | The absolute path of a run directory, alone: go on with a run the usage limit stopped or that was interrupted, or file again the record of a finished run whose record did not land. |
+| `_via` | Set by a parent engine: the run is filed under it and builds on no earlier round. |
+
+The answer is a `## Verdict` block with the verdict line and the report's path — read the report —,
+the usage-limit stop and how to resume it when there was one, the report's memory part and a
+`## Findings` list. A run that ran weaker than asked says so on its Degraded line.
+
 ## Handing work to subagents
 
 Triage, memory writes, filed issues and the re-review stay in this session. Only two kinds of work
