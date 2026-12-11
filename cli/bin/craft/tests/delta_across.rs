@@ -251,6 +251,26 @@ fn a_git_without_merge_tree_falls_back_and_the_report_says_the_delta_holds_main(
     );
 }
 
+#[test]
+fn a_delta_whose_only_change_is_a_clean_main_merge_has_nothing_to_review() {
+    let tmp = tempfile::tempdir().unwrap();
+    let code = tmp.path().join("repo");
+    let (reviewed, _) = merged_after_review(&code);
+    // Back to the merge itself: nothing of the branch's own after it.
+    git(&code, &["reset", "-q", "--hard", "HEAD~1"]);
+    let out = review(tmp.path(), &code, &reviewed, None);
+    let st = state(tmp.path());
+    assert_eq!(st["verdict"], "Warning (nothing to review)", "{out:?}");
+    assert_eq!(st["diff"]["files"], serde_json::json!([]));
+    let report = std::fs::read_to_string(tmp.path().join("run/report.md")).unwrap();
+    assert!(
+        report.contains("nothing of the branch's own changed since"),
+        "{report}"
+    );
+    assert!(!report.contains("check the base"), "{report}");
+    assert!(!report.contains("INCOMPLETE"), "{report}");
+}
+
 fn delta_base(code: &Path, base: &str) -> Value {
     let out = Command::new(env!("CARGO_BIN_EXE_craft"))
         .args(["review", "delta-base", "--base", base, "--cwd"])
