@@ -75,6 +75,7 @@ fn reviewed(again: Again) -> Refiled {
             unfiled("the binary ended this part of the run itself: its own record stands for it"),
             Vec::new(),
         ),
+        Again::Aside => (unfiled(craft_review::filing::SET_ASIDE), Vec::new()),
         Again::NoRecord => (unfiled("the run files no record"), Vec::new()),
     };
     Refiled { line, lost }

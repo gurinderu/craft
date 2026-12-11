@@ -168,27 +168,46 @@ fn a_resume_files_a_failed_stop_record_once() {
     assert_eq!(stops(at.store.path()).len(), 1, "never twice");
 }
 
-/// A resume refused after it set the stop aside — `resuming` ran, no submit followed — filed the
-/// stop all the same; the refused resume's own stop is filed apart, and the first is not sent again.
+/// A resume refused after it set the stop aside — `resuming` ran, no step followed — files the stop
+/// all the same and nothing of its own: the run stands stopped as it was, so the stop it set aside
+/// is its one INCOMPLETE record (realm @nick/craft, node #883), whether that resume's refile landed
+/// or the next resume's did.
 #[test]
 fn a_refused_resume_files_a_failed_stop_record_once() {
-    let at = stopped_with(Mode::Down);
-    resuming(at.run(), &at.w);
-    let first = stops(at.store.path());
-    assert_eq!(first.len(), 1, "{first:?}");
-    assert_eq!(
-        unfinished(
-            at.run(),
-            &["stopped: the run could not start or resume"],
-            &at.w
-        ),
-        Some(Vec::new())
-    );
-    let both = stops(at.store.path());
-    assert_eq!(both.len(), 2, "{both:?}");
-    assert_ne!(both[0], both[1]);
-    resuming(at.run(), &at.w);
-    assert_one_stop_sent(&at, 2);
+    for up in [true, false] {
+        let at = stopped_with(Mode::Down);
+        at.w.mode.set(if up { Mode::Up } else { Mode::Down });
+        resuming(at.run(), &at.w);
+        at.w.mode.set(Mode::Up);
+        assert_eq!(
+            unfinished(
+                at.run(),
+                &["stopped: the run could not start or resume"],
+                &at.w
+            ),
+            None,
+            "up: {up}"
+        );
+        assert!(super::stands_aside(at.run()), "up: {up}");
+        assert_eq!(
+            unfinished_again(
+                at.run(),
+                &["stopped: the run could not start or resume"],
+                &at.w
+            ),
+            Again::Aside,
+            "up: {up}"
+        );
+        resuming(at.run(), &at.w);
+        let ids = stops(at.store.path());
+        assert_eq!(ids.len(), 1, "up: {up}: {ids:?}");
+        assert_eq!(pending(at.run()), 0, "up: {up}");
+        let sent = at.w.sent.borrow();
+        assert!(
+            sent.iter().all(|r| r["identity"] == sent[0]["identity"]),
+            "up: {up}: only the first stop is ever sent: {sent:?}"
+        );
+    }
 }
 
 #[test]

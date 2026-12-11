@@ -55,14 +55,35 @@ impl StopCause {
 }
 
 /// Files the INCOMPLETE record of the run in `run`, its `notRun` lines saying why it stopped; the
-/// lines of what did not land. `None` when the run files no telemetry, or its segment's record was
-/// attempted already (the binary filed the run's end itself).
+/// lines of what did not land. `None` when the run files no telemetry, its segment's record was
+/// attempted already (the binary filed the run's end itself), or its segment is one a resume set a
+/// stopped part aside for and that took no step ([`set_aside`]).
 pub fn unfinished(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<String>> {
     let mut filing = load(run)?;
-    if filing.finished.is_some() || filing.record != Record::None {
+    if filing.finished.is_some() || filing.record != Record::None || set_aside(&filing) {
         return None;
     }
     Some(file_stop(run, &mut filing, not_run, w).lost)
+}
+
+/// Whether the segment `filing` keeps is one a resume opened by setting the run's stopped part
+/// aside, and that has taken no step since — every other segment keeps the step it opened with. A
+/// resume refused from it changes nothing in the run, which stands stopped as it was: the part it
+/// set aside, filed again by that resume or by the next until it lands, is that stop's one
+/// INCOMPLETE record, and this segment files none of its own, so retro counts the run once (realm
+/// @nick/craft, nodes #883, #875).
+pub(super) fn set_aside(filing: &Filing) -> bool {
+    filing.steps.is_empty()
+}
+
+/// Why a stop [`set_aside`] covers files no record of its own, as a driver is told it.
+pub const SET_ASIDE: &str = "a resume set this stop's stopped part aside, and that part's record is the stop's one record, filed again by a resume until it lands";
+
+/// Whether the run in `run` stands in a segment [`set_aside`] says files no stop of its own, its
+/// record not attempted: what a driver is told when [`unfinished`] files nothing for it.
+#[must_use]
+pub fn stands_aside(run: &Path) -> bool {
+    load(run).is_some_and(|f| f.finished.is_none() && f.record == Record::None && set_aside(&f))
 }
 
 /// What one attempt at a stopped segment's record did.

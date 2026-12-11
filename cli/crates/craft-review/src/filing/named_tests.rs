@@ -90,37 +90,34 @@ fn stops(store: &Path) -> Vec<String> {
         .collect()
 }
 
-fn telemetry(run: &Path) -> Vec<u8> {
-    std::fs::read(super::kept::state_path(run)).unwrap()
-}
-
 fn drop_proofs(store: &Path) {
     std::fs::remove_dir_all(store.join(".finalize-proofs")).unwrap();
 }
 
-/// The binary stops the segment, its record does not land, and the next resume is refused: the
-/// refused resume's stop is filed.
-fn refused_resume(run: &Path, w: &Flaky) -> Vec<u8> {
+/// The binary stops the segment in `round`, its record does not land, and the next resume is
+/// refused: the refused resume files no stop of its own; the stop it set aside is filed again.
+fn refused_resume(run: &Path, w: &Flaky, round: u64) {
     w.mode.set(Mode::Down);
     let resumed = Host {
         resume: true,
         ..Host::default()
     };
-    submitted(run, &stopped(run), &Host::default(), Vec::new(), w).unwrap();
+    let mut stop = stopped(run);
+    stop["round"] = json!(round);
+    submitted(run, &stop, &Host::default(), Vec::new(), w).unwrap();
     w.mode.set(Mode::Up);
     resuming(run, w);
-    let before = telemetry(run);
-    assert_eq!(unfinished(run, &["stopped"], w), Some(Vec::new()));
+    assert_eq!(unfinished(run, &["stopped"], w), None);
+    assert_eq!(unfinished_again(run, &["stopped"], w), Again::Aside);
     // The resume that goes on.
     resuming(run, w);
     submitted(run, &going(run), &resumed, Vec::new(), w).unwrap();
-    before
 }
 
-/// Two resumes of one run refused at different points file two stop records; the second sent
-/// again, as a process that never saw its first attempt sends it, is found, not filed twice.
+/// Two resumes of one run refused at different points each leave the run as it stood: no stop
+/// record of their own, each stopped part filed once (realm @nick/craft, node #883).
 #[test]
-fn refused_resumes_at_different_points_each_file_their_own_stop() {
+fn refused_resumes_at_different_points_file_no_stop_of_their_own() {
     let (run, repo, store) = (
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
@@ -128,18 +125,15 @@ fn refused_resumes_at_different_points_each_file_their_own_stop() {
     );
     let w = Flaky::new(store.path());
     opened(run.path(), repo.path(), &w);
-    refused_resume(run.path(), &w);
-    let before = refused_resume(run.path(), &w);
-    let ids = stops(store.path());
-    assert_eq!(ids.len(), 2, "{ids:?}");
-    assert_ne!(ids[0], ids[1], "{ids:?}");
-    std::fs::write(super::kept::state_path(run.path()), before).unwrap();
-    drop_proofs(store.path());
+    refused_resume(run.path(), &w, 1);
+    refused_resume(run.path(), &w, 2);
+    assert_eq!(stops(store.path()), Vec::<String>::new());
+    let indexed = std::fs::read_to_string(store.path().join("index.jsonl")).unwrap_or_default();
     assert_eq!(
-        unfinished_again(run.path(), &["stopped"], &w),
-        Again::Found(Vec::new())
+        indexed.lines().count(),
+        2,
+        "each stopped part once: {indexed}"
     );
-    assert_eq!(stops(store.path()), ids, "the same stop, found");
 }
 
 /// A segment that moved on past a stop files its next one, whether the first landed or failed,
