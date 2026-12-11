@@ -36,12 +36,12 @@ pub fn roster(profiles: &[Profile]) -> Vec<String> {
 
 /// The profiles of `profiles` some change of `files` may be reviewed by, in their order: whichever
 /// a file is assigned to as a change touching an operator step and as one that does not
-/// ([`coverage::assign`]).
+/// ([`coverage::assign_change`]: its prose goes to the profile taking the rest).
 #[must_use]
 pub fn taken<'a>(files: &[String], profiles: &'a [Profile]) -> Vec<&'a Profile> {
     let mut at: Vec<usize> = [true, false]
         .into_iter()
-        .flat_map(|steps| coverage::assign(files, profiles, &move |_| steps))
+        .flat_map(|steps| coverage::assign_change(files, profiles, &move |_| steps))
         .map(|(i, _)| i)
         .collect();
     at.sort_unstable();

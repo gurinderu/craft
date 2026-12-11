@@ -45,10 +45,11 @@ pub struct Plan {
     /// plan that held none back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub signal_skipped: Vec<String>,
-    /// The per-file lenses held back from a part of nothing but data.
+    /// The per-file lenses held back from a part of nothing but data and prose.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_skipped: Vec<String>,
-    /// The data files of a part with source beside them, which its per-file lenses do not read.
+    /// The data and prose files of a part with source beside them, which its per-file lenses do not
+    /// read ([`crate::coverage::whole_only`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_files: Vec<String>,
     /// The lenses the reviewer's profile turned off ([`crate::composition`]).
@@ -66,6 +67,16 @@ impl Plan {
     #[must_use]
     pub fn left_with_no_lens(&self) -> bool {
         self.allowed.as_ref().is_some_and(|a| a.emptied)
+    }
+
+    /// Whether a lens of this plan reads `file`, of its part: a judging lens `profile` lets read it
+    /// ([`Profile::reads`]); a metrics-only lens reads the graph's numbers, not the file (realm
+    /// @nick/craft, node #934).
+    #[must_use]
+    pub fn reads(&self, profile: &Profile, file: &str) -> bool {
+        self.lenses
+            .iter()
+            .any(|l| !profile.metrics_only(l) && profile.reads_file(l, file))
     }
 
     /// The model its lenses run on, as the engine's `plan.lensModel`: its first lens's in
@@ -157,13 +168,13 @@ fn security_floor(p: &Profile, optional: &[String]) -> Vec<String> {
 }
 
 /// Whether `own`, the files `p` was assigned, change its production code: by its globs, or, a
-/// profile taking the rest with none, any of them that is neither test nor data — what it was
-/// assigned already leaves out prose, project configuration, vendored or generated output and other
-/// profiles' files.
+/// profile taking the rest with none, any of them that is neither test, data nor prose
+/// ([`crate::coverage::whole_only`]; realm @nick/craft, node #934) — what it was assigned already
+/// leaves out project configuration, vendored or generated output and other profiles' files.
 fn production(p: &Profile, own: &[String]) -> bool {
     if p.diff_globs.is_empty() {
         own.iter()
-            .any(|f| !is_test_path(f) && !crate::coverage::is_data(f))
+            .any(|f| !is_test_path(f) && !crate::coverage::whole_only(f))
     } else {
         changes_production_code(own, &p.diff_globs)
     }
@@ -416,6 +427,8 @@ mod light;
 mod light_tests;
 #[cfg(test)]
 mod parity;
+#[cfg(test)]
+mod reads_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

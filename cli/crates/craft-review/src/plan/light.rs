@@ -16,7 +16,8 @@ pub(super) struct Scope {
 
 impl Scope {
     /// The scope of `p`'s light pass over its files `own`: `tests` where they call for it, `intent`
-    /// on production code, `reconciler` and `failure-windows` on controller code (or
+    /// on production code or prose, which no per-file lens reads (realm @nick/craft, node #934),
+    /// `reconciler` and `failure-windows` on controller code (or
     /// `failure-windows` alone where the scout chose it), `compat` on a contract path.
     pub(super) fn of(
         p: &Profile,
@@ -28,7 +29,7 @@ impl Scope {
         if calls_for_tests(p, own) {
             call(&["tests"]);
         }
-        if production(p, own) {
+        if production(p, own) || own.iter().any(|f| crate::coverage::is_prose(f)) {
             call(&["intent"]);
         }
         if controllers {
