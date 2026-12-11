@@ -32,7 +32,8 @@ ends at Warning (nothing to review): no lens ran, and it is no approval.
 (`base`, `reviewed`, `seams` with the command showing each seam's merged change, and across a merge `merge`,
 `parent` and `keep` or `fallback`), so another reviewer reads the same diff:
 `git diff "$(craft review delta-base --base <commit> | jq -r .base)" HEAD`. The synthetic commit is kept under
-`refs/craft/delta/<sha>`; a later write lets go of such a ref once it is a week old.
+`refs/craft/delta/<sha>`; a run keeps its own again at each step (making it again if it is gone), and a later write
+lets go of such a ref once it is a week old.
 
 ## Concurrency and provider limits
 

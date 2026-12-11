@@ -536,6 +536,21 @@ fn a_change_that_cannot_be_read_from_the_synthetic_base_falls_back_saying_why() 
     assert_eq!(diff.since(), Since::MergeBase(&plain.merge_base));
 }
 
+/// Writes `name` naming `commit` with its reflog dated `date`.
+fn kept_dated(d: &Path, name: &str, commit: &str, date: &str) {
+    git(d, &["update-ref", "-d", name]);
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(d)
+        .args(["update-ref", "--create-reflog", "-m", "t", name, commit])
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .env("GIT_COMMITTER_DATE", date)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+}
+
 #[test]
 fn a_ref_kept_again_after_the_cleanup_listed_it_is_not_let_go() {
     let t = tempfile::tempdir().unwrap();
@@ -549,18 +564,63 @@ fn a_ref_kept_again_after_the_cleanup_listed_it_is_not_let_go() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    // Listed by a cleanup a week and a day ahead, then kept again by a run before it lets go.
+    // Over a week old when a cleanup lists it; a run keeps it again before the cleanup lets go.
+    kept_dated(d, &name, &synthetic, "@1000000000 +0000");
     let listed = super::kept(d);
     assert_eq!(listed, [(name.clone(), synthetic.clone())]);
     assert!(super::keep(d, &synthetic).is_some());
+    for (old, oid) in listed {
+        assert!(!super::let_go_stale(d, &old, &oid, now), "kept again since");
+    }
+    assert_eq!(git(d, &["rev-parse", &name]), synthetic);
     let later = now + 8 * 24 * 60 * 60;
-    assert!(
-        !super::let_go_stale(d, &name, &synthetic, now),
-        "kept just now"
-    );
     assert!(
         super::let_go_stale(d, &name, &synthetic, later),
         "a week and a day later"
     );
     assert_eq!(super::kept(d), []);
+}
+
+#[test]
+fn a_resumed_run_makes_its_base_again_when_it_is_gone_and_keeps_it() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let diff = read(d, plain, None).unwrap();
+    let synthetic = diff.across.clone().unwrap().synthetic;
+    let name = format!("refs/craft/delta/{synthetic}");
+    // Stopped past the week: its ref let go and the commit pruned.
+    git(d, &["update-ref", "-d", &name]);
+    git(
+        d,
+        &["reflog", "expire", "--expire-unreachable=now", "--all"],
+    );
+    git(d, &["gc", "-q", "--prune=now"]);
+    assert!(!super::super::has_commit(d, &synthetic), "pruned");
+    assert_eq!(super::touch(d, &diff), Ok(()));
+    assert!(
+        super::super::has_commit(d, &synthetic),
+        "made again, the same commit"
+    );
+    assert_eq!(git(d, &["rev-parse", &name]), synthetic);
+}
+
+#[test]
+fn a_base_that_cannot_be_made_again_says_why() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = reviewed_then_main(d, "base\n");
+    merge_main(d);
+    let plain = read_diff(d, Some(&reviewed), None).unwrap();
+    let mut diff = read(d, plain, None).unwrap();
+    if let Some(a) = diff.across.as_mut() {
+        a.synthetic = "0123456789abcdef0123456789abcdef01234567".into();
+    }
+    let why = super::touch(d, &diff).unwrap_err();
+    assert!(
+        why.contains("0123456789abcdef0123456789abcdef01234567"),
+        "{why}"
+    );
 }

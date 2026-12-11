@@ -246,12 +246,36 @@ fn last_written(cwd: &Path, name: &str) -> Option<u64> {
         .ok()
 }
 
-/// Keeps the run's synthetic base dated now, so no week's cleanup takes a base a run still reads:
-/// each step of a run that reads one keeps it again; nothing for any other run.
-pub fn touch(cwd: &Path, diff: &Diff) {
-    if let Some(a) = diff.across.as_ref().filter(|a| !a.synthetic.is_empty()) {
-        let _kept = keep(cwd, &a.synthetic);
+/// Keeps the run's synthetic base dated now, so no week's cleanup takes a base a running run
+/// reads, and makes it again first when it is gone — a run stopped past the week, its ref let go
+/// and the commit pruned: the merge is the same, and so is the commit. Nothing for any other run.
+///
+/// # Errors
+/// Why the base could not be made again, or kept.
+pub fn touch(cwd: &Path, diff: &Diff) -> Result<(), String> {
+    let Some(a) = diff.across.as_ref().filter(|a| !a.synthetic.is_empty()) else {
+        return Ok(());
+    };
+    if !super::has_commit(cwd, &a.synthetic) {
+        let (base, parent) = (&diff.merge_base, &a.parent);
+        let made = merge_tree(cwd, base, parent)
+            .and_then(|(tree, _)| commit_tree(cwd, &tree, base, parent))
+            .map_err(|e| {
+                format!(
+                    "the delta's synthetic base {} is gone and could not be made again: {e}",
+                    a.synthetic
+                )
+            })?;
+        if made != a.synthetic {
+            return Err(format!(
+                "the delta's synthetic base {} is gone, and merging {parent} into {base} again made {made}: the run reads a base it no longer has",
+                a.synthetic
+            ));
+        }
     }
+    keep(cwd, &a.synthetic).map(|_| ()).ok_or_else(|| {
+        format!("the delta's synthetic base {} could not be kept under {KEEP}: a cleanup may let it go while the run reads it", a.synthetic)
+    })
 }
 
 /// `git merge-tree --write-tree` of `ours` and `theirs`: the tree, conflicts kept with their

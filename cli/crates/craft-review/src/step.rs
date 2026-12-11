@@ -438,6 +438,14 @@ fn save_and_next_with(
     run.recovered_stop = None;
     let setup = said.post.cloned().unwrap_or_default();
     crate::prompts::skills::keep_unresolved(run);
+    // Each step keeps a delta's synthetic base, made again when it is gone: a base the run cannot
+    // keep is said, the run reading on from the commit it has (realm @nick/craft, node #923).
+    let repo = std::path::PathBuf::from(&run.context.repo);
+    if let Err(why) = crate::git::across::touch(&repo, &run.diff)
+        && !run.degraded.contains(&why)
+    {
+        run.degraded.push(why);
+    }
     publish::deliver(dir, run, &setup)?;
     handoff::write_pending(dir, run)?;
     save(dir, run)?;
@@ -486,7 +494,6 @@ fn pending<'a>(run: &'a RunState, id: &str) -> Option<&'a state::Task> {
 /// its run record carries (`finished`). Each names the head the run read, for the host's start
 /// checkpoint.
 fn next(dir: &Path, run: &RunState) -> Result<Value, Error> {
-    crate::git::across::touch(Path::new(&run.context.repo), &run.diff);
     match &run.verdict {
         Some(v) if run.phase == Phase::Done => Ok(finished::step(dir, run, v)),
         Some(_) | None => {
