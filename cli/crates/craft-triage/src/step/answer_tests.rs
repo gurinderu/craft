@@ -35,6 +35,7 @@ fn every_case_is_answered_as_the_workflow_answered_it() {
 fn a_plan_file_is_read_as_the_driver_read_an_absolute_path() {
     for (path, quoted) in [
         ("/r/plan.json", true),
+        ("/r/my plan.json", true),
         ("C:\\r\\plan.json", true),
         ("c:/r/plan.json", true),
         ("C:plan.json", false),
