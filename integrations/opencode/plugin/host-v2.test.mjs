@@ -93,8 +93,11 @@ function fakeCtx(contexts = []) {
           sent.push(['create', input])
           return Promise.resolve({ id: 'ses_1' })
         },
-        get: (/** @type {{ sessionID: string }} */ { sessionID }) =>
-          Promise.resolve(sessionID === 'ses_set' ? { id: sessionID, model: { providerID: 'p', id: 'm', variant: 'default' } } : { id: sessionID }),
+        get: (/** @type {{ sessionID: string }} */ { sessionID }) => {
+          if (sessionID === 'ses_broken') return Promise.reject(new Error('no such session'))
+          if (sessionID === 'ses_task') return Promise.resolve({ id: sessionID, agent: 'review-task' })
+          return Promise.resolve(sessionID === 'ses_set' ? { id: sessionID, model: { providerID: 'p', id: 'm', variant: 'default' } } : { id: sessionID })
+        },
         prompt: (/** @type {unknown} */ input) => {
           sent.push(['prompt', input])
           return Promise.resolve()
@@ -318,8 +321,11 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
   /** @type {unknown[]} */
   const seen = []
   const work = {
-    childCreated: (/** @type {unknown[]} */ ...a) => {
-      seen.push(['child', ...a])
+    sessionCreated: (/** @type {unknown[]} */ ...a) => {
+      seen.push(['created', ...a])
+    },
+    sessionDeleted: (/** @type {string} */ s) => {
+      seen.push(['deleted', s])
     },
     compacted: (/** @type {string} */ s) => {
       seen.push(['compacted', s])
@@ -337,9 +343,10 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
     },
   }
   f.queue.push(
-    { type: 'session.created', data: { sessionID: 'top' } },
+    { type: 'session.created', data: { sessionID: 'top', agent: 'review-task' } },
     { type: 'session.created', data: { sessionID: 'c', parentID: 'p', agent: 'general' } },
     { type: 'session.compaction.ended', data: { sessionID: 'p' } },
+    { type: 'session.deleted', data: { sessionID: 'top' } },
   )
   const spec = { name: 'probe', description: 'd', args: {}, run: () => Promise.resolve('') }
   const dispose = await setup(f.ctx, [spec], work)
@@ -352,8 +359,10 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
   assert.equal(input.prompt.text, 'review it', "the human's message is left as written")
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.deepEqual(seen, [
-    ['child', 'c', 'p', 'general'],
+    ['created', 'top', undefined, 'review-task'],
+    ['created', 'c', 'p', 'general'],
     ['compacted', 'p'],
+    ['deleted', 'top'],
     ['message', 'p', 'review it', undefined, true, true],
   ])
   await dispose()
@@ -362,7 +371,8 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
 
 /** A work hook that says `lines` on every message whose prompt is "review it". @param {string} lines */
 const saying = lines => ({
-  childCreated: () => undefined,
+  sessionCreated: () => undefined,
+  sessionDeleted: () => undefined,
   compacted: () => Promise.resolve(),
   message: (/** @type {string} */ _s, /** @type {string} */ p, /** @type {unknown} */ _a, /** @type {(t: string) => boolean} */ deliver) => {
     if (p === 'review it') deliver(lines)
@@ -406,6 +416,42 @@ test("the lines said on a prompt reach the session's model requests as one trail
   const again = request('s')
   await f.hooks['context']?.(again)
   assert.deepEqual(again.system, first.system, 'said again, it is still there once')
+})
+
+test("craft's own agents' requests carry no line, whatever their session was told: a task the binary runs as its own session (realm @nick/craft, node #940)", async () => {
+  const f = fakeCtx()
+  await setup(f.ctx, [], saying('craft: one'))
+  await prompt(f, 'task', 'review it')
+  for (const agent of ['review-task', 'rust-reviewer', 'rust-miri']) {
+    const req = { ...request('task'), agent }
+    await f.hooks['context']?.(req)
+    assert.deepEqual(req, { ...request('task'), agent }, agent)
+  }
+  const person = request('task')
+  await f.hooks['context']?.(person)
+  assert.deepEqual(person.system.at(-1), { type: 'text', text: 'craft: one' }, "a person's agent is told as before")
+})
+
+test("the prompt hook names the session's agent as 2.x records it, whether or not its creation was heard; an unreadable session names none (realm @nick/craft, node #940)", async () => {
+  const f = fakeCtx()
+  /** @type {unknown[]} */
+  const asked = []
+  const work = {
+    ...saying(''),
+    message: (/** @type {string} */ s, /** @type {string} */ _p, /** @type {unknown} */ a) => {
+      asked.push([s, a])
+      return Promise.resolve()
+    },
+  }
+  await setup(f.ctx, [], work)
+  await prompt(f, 'ses_task', 'review it')
+  await prompt(f, 'ses_broken', 'review it')
+  await prompt(f, 'ses_person', 'review it')
+  assert.deepEqual(asked, [
+    ['ses_task', 'review-task'],
+    ['ses_broken', undefined],
+    ['ses_person', undefined],
+  ])
 })
 
 test('a restarted plugin over the same home still ends a told session’s requests with its block, and the message stays clean', async () => {
@@ -711,7 +757,7 @@ test('a deadline interrupts the session and stops the polling', async () => {
 
 test('the review, the triage and the audit register on the 2.x entry and run on the binary', async () => {
   const f = fakeCtx()
-  await setup(f.ctx, TOOLS, { childCreated: () => {}, compacted: async () => {}, message: async () => {} })
+  await setup(f.ctx, TOOLS, { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} })
   assert.deepEqual(
     f.tools.map(t => t.name),
     ['triage-findings', 'audit', 'review'],
@@ -780,7 +826,7 @@ test("setup carries a tool's progress to the craft.review channel and disposes i
       return { title: 'craft review: Approve', output: 'out' }
     },
   }
-  const work = { childCreated: () => {}, compacted: async () => {}, message: async () => {} }
+  const work = { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} }
   const dispose = await setup(f.ctx, [spec], work)
   const signal = new AbortController().signal
   await f.tools[0].execute({}, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal })
@@ -791,6 +837,47 @@ test("setup carries a tool's progress to the craft.review channel and disposes i
   ])
   await dispose()
   assert.equal(rpcDisposed, 1)
+})
+
+test("setup's own progress channel is released though another release fails, and a shared one is left to its owner", async () => {
+  const withRpc = () => {
+    const f = fakeCtx()
+    let rpcDisposed = 0
+    Object.assign(f.ctx, {
+      rpc: {
+        register: async () => ({
+          dispose: async () => {
+            rpcDisposed++
+          },
+          events: { emit: async () => undefined },
+        }),
+      },
+    })
+    const transform = f.ctx.tool.transform.bind(f.ctx.tool)
+    f.ctx.tool.transform = /** @type {any} */ (
+      async (/** @type {any} */ edit) => {
+        await transform(edit)
+        return { dispose: () => Promise.reject(new Error('stuck')) }
+      }
+    )
+    return { f, rpcDisposed: () => rpcDisposed }
+  }
+  const work = { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} }
+  const own = withRpc()
+  await assert.rejects((await setup(own.f.ctx, [], work))(), /stuck/)
+  assert.equal(own.rpcDisposed(), 1, 'its own channel, after the tools failed to release')
+  const shared = withRpc()
+  let sharedDisposed = 0
+  const channel = {
+    say: () => undefined,
+    dispose: async () => {
+      sharedDisposed++
+    },
+  }
+  const dir = home()
+  const dispose = await v2Setup(shared.f.ctx, [], work, /** @type {any} */ (channel), saidIn(dir))
+  await assert.rejects(dispose(), /stuck/)
+  assert.equal(sharedDisposed, 0, "a shared channel is its owner's to release")
 })
 
 test('a child that broke after its session was made is interrupted before the error reaches the caller', async () => {

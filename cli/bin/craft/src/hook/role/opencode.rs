@@ -2,9 +2,12 @@
 //! and `opencode-compacted`, which the OpenCode plugin (integrations/opencode/plugin/work-hook.ts)
 //! runs on each user message and compaction. The same request classes, repo test, off switch and
 //! hook log as the Claude Code hooks, over what OpenCode's plugin API gives: a message's `prompt`,
-//! `session` and `cwd`; on a subagent session's first message its `parent` and `agent`; and
-//! `placeable`, whether the plugin has somewhere to put the lines. It prints the lines to add, or
-//! nothing, and logs each decision as `chat.message` (a compaction as `session.compacted`).
+//! `session` and `cwd`; its session's `agent` where the plugin knows it; on a subagent session's
+//! first message its `parent`; and `placeable`, whether the plugin has somewhere to put the lines.
+//! It prints the lines to add, or nothing, and logs each decision as `chat.message` (a compaction
+//! as `session.compacted`). craft's own agents hear nothing, unlogged, whether a parent's subagent
+//! or a session of their own, as a task the binary runs in `opencode run` is (realm @nick/craft,
+//! node #940).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -62,12 +65,9 @@ fn main_message(prompt: &str, session: &str, cwd: &Path, ctx: &Ctx) -> Run {
 }
 
 /// A subagent's first message: it speaks in a repo where the start hook would, when the brief asks
-/// for review work or its parent heard the prompt lines, never to craft's own agents (unlogged);
-/// logged under the parent session with the agent. It says the line for the brief (`brief_of`).
+/// for review work or its parent heard the prompt lines; logged under the parent session with the
+/// agent. It says the line for the brief (`brief_of`).
 fn subagent_message(prompt: &str, parent: &str, agent: &str, cwd: &Path, ctx: &Ctx) -> Run {
-    if craft_agent(agent) {
-        return Run::default();
-    }
     let kind = prompt_kind(prompt, None);
     let mut entry = declared::repo_test(cwd, parent, ctx, EVENT, Harness::OpenCode);
     entry.agent = Some(agent.to_owned());
@@ -87,16 +87,21 @@ fn subagent_message(prompt: &str, parent: &str, agent: &str, cwd: &Path, ctx: &C
     }
 }
 
-/// One OpenCode user message; a line said with no part to put it on is logged as `no-part`.
+/// One OpenCode user message, silent and unlogged in a session of craft's own agents; a line said
+/// with no part to put it on is logged as `no-part`.
 pub fn message(input: &str, ctx: &Ctx) -> Run {
     let fields = fields(input);
+    let agent = text_of(&fields, "agent");
+    if craft_agent(agent) {
+        return Run::default();
+    }
     let (prompt, session) = (text_of(&fields, "prompt"), text_of(&fields, "session"));
     let cwd = cwd_of(&fields, ctx);
     let parent = text_of(&fields, "parent");
     let mut run = if parent.is_empty() {
         main_message(prompt, session, &cwd, ctx)
     } else {
-        subagent_message(prompt, parent, text_of(&fields, "agent"), &cwd, ctx)
+        subagent_message(prompt, parent, agent, &cwd, ctx)
     };
     let placeable = fields.get("placeable").and_then(Value::as_bool) != Some(false);
     if !placeable && !run.stdout.is_empty() {
@@ -135,3 +140,7 @@ pub fn compacted(input: &str, ctx: &Ctx) -> Run {
         entry: Some(entry),
     }
 }
+
+#[cfg(test)]
+#[path = "opencode_tests.rs"]
+mod tests;

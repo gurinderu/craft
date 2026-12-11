@@ -47,8 +47,12 @@ struct Target {
 /// The tests each of `packages` runs, by `metadata` (`cargo metadata`'s output, or why it could not
 /// be read).
 pub(crate) fn of(metadata: Result<&str, &str>, packages: &[String]) -> BTreeMap<String, Tests> {
+    // Past whatever a dev shell's hook printed before it.
     let read = metadata.map_err(str::to_owned).and_then(|text| {
-        serde_json::from_str::<Metadata>(text).map_err(|e| format!("its output did not read: {e}"))
+        let object = super::super::whole_rust::meta::object(text)
+            .ok_or("its output did not read: it holds no JSON object")?;
+        serde_json::from_value::<Metadata>(object)
+            .map_err(|e| format!("its output did not read: {e}"))
     });
     packages
         .iter()
@@ -168,6 +172,20 @@ mod tests {
             tests_of(Ok(&text)),
             Tests::Unit {
                 args: vec!["--bin=p".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn a_dev_shell_s_hook_printing_before_the_metadata_does_not_stop_it_reading() {
+        let text = format!(
+            "pre-commit installed at /copy/.git/hooks/pre-commit\n{}\n",
+            meta(&target("p", "lib"))
+        );
+        assert_eq!(
+            tests_of(Ok(&text)),
+            Tests::Unit {
+                args: vec!["--lib".into()]
             }
         );
     }

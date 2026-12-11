@@ -31,7 +31,10 @@ ends at Warning (nothing to review): no lens ran, and it is no approval.
 `craft review delta-base --base <commit> [--cwd <dir>]` prints where such a delta starts, as one JSON object
 (`base`, `reviewed`, `seams` with the command showing each seam's merged change, and across a merge `merge`,
 `parent` and `keep` or `fallback`), so another reviewer reads the same diff:
-`git diff "$(craft review delta-base --base <commit> | jq -r .base)" HEAD`. The synthetic commit is kept under
+`git diff "$(craft review delta-base --base <commit> | jq -r .base)" HEAD`. Its `base` is where the lenses start:
+the synthetic commit, or else where `<commit>` and `HEAD` meet (`git merge-base`), which after a rebase is not
+`<commit>` itself; `reviewed` is `<commit>` as given. It reads the checkout it runs in, so run it in the checkout
+being judged, or name that checkout with `--cwd`. The synthetic commit is kept under
 `refs/craft/delta/<sha>`; a run keeps its own again at each step (making it again if it is gone), and a later write
 lets go of such a ref once it is a week old.
 
