@@ -396,3 +396,38 @@ async fn one_model_sent_at_two_thinking_levels_is_asked_at_each() {
         "{probes:?}"
     );
 }
+
+#[tokio::test]
+async fn a_note_of_a_model_unchecked_reaches_the_stop_a_later_model_of_its_round_meets() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.preflight = true;
+    let (host, real, log) = (
+        bench.path("host"),
+        bench.path("host.real"),
+        bench.path("log"),
+    );
+    std::fs::rename(&host, &real).unwrap();
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{log}/invoked'\ncase \" $* \" in *\" -m big \"*) echo boom >&2; exit 1;; *\" -m small \"*) echo '{CODEX_402}' >&2; exit 1;; esac\nexec '{real}' \"$@\"\n",
+        log = log.display(),
+        real = real.display()
+    );
+    write_executable(&host, &script).unwrap();
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b SONNET", None),
+    ]);
+    bench.drive(&fake).await;
+    assert!(bench.calls().is_empty(), "no task dispatched");
+    let submits = fake.submits.borrow();
+    assert_eq!(submits.len(), 1);
+    assert!(submits[0].limit.is_some(), "{:?}", submits[0]);
+    assert!(
+        submits[0]
+            .degraded
+            .iter()
+            .any(|n| n.starts_with("preflight: big could not be checked")),
+        "{:?}",
+        submits[0].degraded
+    );
+}
