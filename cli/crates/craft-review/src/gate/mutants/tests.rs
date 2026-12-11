@@ -1062,6 +1062,7 @@ fn a_workspace_below_the_top_gets_its_paths_from_its_root_whatever_the_user_git_
     assert!(!diff.contains("cli/"), "{diff}");
 }
 
+mod exact;
 mod probed;
 mod real;
 mod units;

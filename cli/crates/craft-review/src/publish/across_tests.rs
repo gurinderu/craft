@@ -88,3 +88,42 @@ fn a_base_the_branch_left_is_published_from_where_the_two_meet() {
         "read from the base itself it would: {old:?}"
     );
 }
+
+/// A finding on `file:line`, confirmed by its verifier.
+fn on(file: &str, line: u32) -> serde_json::Value {
+    json!({"severity": "High", "title": format!("at {file}:{line}"), "file": file, "line": line,
+        "why": "w", "fix": "x", "source": "errors", "tier": "confirmed"})
+}
+
+#[test]
+fn a_delta_across_a_merge_sorts_its_findings_against_the_branchs_own_lines() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let reviewed = merged(d);
+    let diff = crate::git::read_diff(d, Some(&reviewed), None).unwrap();
+    let diff = crate::git::across::read(d, diff, None).unwrap();
+    assert!(
+        diff.across
+            .as_ref()
+            .is_some_and(|a| !a.synthetic.is_empty()),
+        "{diff:?}"
+    );
+    let mut run = finished(d, &diff);
+    run.settled = vec![on("lib.rs", 3), on("lib.rs", 2), on("main.rs", 1)];
+    run.publish.asked = true;
+    super::settle(&mut run);
+    let sorting = run.publish.sorting.unwrap();
+    assert_eq!(sorting.note, "", "the lines were read");
+    let posted: Vec<(&str, Option<u32>)> = sorting
+        .defects
+        .iter()
+        .map(|d| (d.file.as_str(), d.line))
+        .collect();
+    assert_eq!(posted, [("lib.rs", Some(3))], "{sorting:?}");
+    let doubtful: Vec<&serde_json::Value> =
+        sorting.doubtful.iter().map(|d| &d.0["title"]).collect();
+    assert_eq!(doubtful, [&json!("at lib.rs:2"), &json!("at main.rs:1")]);
+    for (_, why) in &sorting.doubtful {
+        assert_eq!(why, &[super::sort::OUTSIDE_REASON.to_owned()], "{why:?}");
+    }
+}
