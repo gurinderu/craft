@@ -5,7 +5,10 @@
 //! when the gate's cargo ran in it. None of the variables that locate a repository, which a hook
 //! git runs sets to the checkout's own, reaches them, nor so the tests cargo-mutants runs in the
 //! copy. The run's listing of the change's mutants, its reading of the workspace's targets and each
-//! cargo-mutants run alike.
+//! cargo-mutants run alike — save that the reading of the targets starts in the copy's workspace,
+//! as cargo-mutants starts its own cargo calls there: cargo finds its config from where it starts,
+//! not from `--manifest-path`, and the copy's own config (a registry its manifests name) is what
+//! that reading needs, while a built-in `metadata` is no command an alias can stand in for.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -113,5 +116,10 @@ pub(super) fn metadata(req: &Request, tree: &Path) -> (String, Command) {
         &manifest,
     ]
     .map(String::from);
-    cargo(req, tree, &args)
+    let (program, mut cmd) = cargo(req, tree, &args);
+    cmd.current_dir(workspace(req, tree));
+    (program, cmd)
 }
+
+#[cfg(test)]
+mod tests;
