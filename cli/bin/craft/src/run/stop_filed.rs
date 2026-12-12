@@ -85,21 +85,51 @@ pub(crate) fn stop_record<P>(d: &Driver<'_, P>, step: &Value, r: &mut Running) -
 /// The stop on the host's limit a recovery found the run held at, filed again in case the submit
 /// that kept it never filed it — its response lost before or during that filing — and named in
 /// `step` as that submit names it ([`crate::unfinished::stop::FILING`]): the stop's one record,
-/// whichever of the two landed it (realm @nick/craft, node #946).
+/// whichever of the two landed it, decided under the run's lock from the state as it stands then,
+/// so a run another process moved on since files nothing (realm @nick/craft, node #946).
 pub(crate) fn kept_again<P: Protocol>(d: &Driver<'_, P>, run: &Path, step: &mut Value) {
-    let Some(lines) = crate::unfinished::stop::lines(step) else {
+    if crate::unfinished::stop::lines(step).is_none() {
         return;
-    };
-    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let filed = match d.proto.unfinished(run, &lines) {
-        Some(lost) => json!({"filed": lost.is_empty(), "lost": lost}),
-        None => {
-            json!({"filed": false, "lost": [], "why": "the run files no record, or its stop's record was filed already"})
-        }
-    };
+    }
+    let filed = d.proto.kept_stop(run).unwrap_or_else(|| {
+        json!({"filed": false, "lost": [], "why": "the run no longer holds that stop, or files no record"})
+    });
     if let Some(o) = step.as_object_mut() {
         o.insert(crate::unfinished::stop::FILING.into(), filed);
     }
+}
+
+/// The stop on the host's limit the `kind` run in `run` holds now, filed under the run's lock
+/// ([`crate::unfinished::stop::filed_held`]): what that did; `None` when it holds none.
+pub(crate) fn kept_stop(kind: Kind, run: &Path) -> Option<Value> {
+    let w = &crate::filing_worker::BoundedWriter;
+    super::lock::locked(run, || {
+        Ok(crate::unfinished::stop::filed_held(kind, run, w))
+    })
+    .unwrap_or_else(|e| Some(json!({"filed": false, "lost": [format!("the run record — {e:#}")]})))
+}
+
+/// A native submit's `step` on the `kind` run in `run`, under the hold of its lock the caller
+/// took: a `resume` first files the stop on the host's limit the run still holds — the submit that
+/// kept it may have died before it filed it —, then a stop on the limit the step keeps is filed
+/// (realm @nick/craft, node #946); what either lost is said in the step's telemetry.
+///
+/// # Errors
+/// As `step`.
+pub(crate) fn stepped_on(
+    (kind, run, resume): (Kind, &Path, bool),
+    w: &dyn craft_review::filing::Writer,
+    step: impl FnOnce() -> anyhow::Result<Value>,
+) -> anyhow::Result<Value> {
+    let before = resume
+        .then(|| crate::unfinished::stop::filed_held(kind, run, w))
+        .flatten();
+    let mut next = step()?;
+    if let Some(filed) = &before {
+        crate::unfinished::stop::noted(&mut next, filed);
+    }
+    crate::unfinished::stop::filed_on(kind, run, &mut next, w);
+    Ok(next)
 }
 
 /// [`finished_step`], the stop the loop ended the run on filed first ([`stop_filed`]): what that

@@ -48,11 +48,10 @@ async fn a_lost_submit_recovers_a_held_stop_naming_the_lost_step() {
     );
     assert_eq!(f.calls.borrow().len(), 1);
     // The stop on the limit the lost submit kept, filed again in case it never was (node #946).
-    assert_eq!(
-        *f.filed.borrow(),
-        [crate::unfinished::stopped_lines(
-            craft_review::filing::StopCause::Limit
-        )]
+    assert_eq!(*f.kept.borrow(), 1, "filed again under the run's lock");
+    assert!(
+        f.filed.borrow().is_empty(),
+        "never from the status read before"
     );
     assert!(
         a.text

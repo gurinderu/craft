@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use craft_review::filing::{StopCause, Writer};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Kind;
 use super::send::said;
@@ -43,6 +43,52 @@ pub(crate) fn filed_on(kind: Kind, dir: &Path, step: &mut Value, w: &dyn Writer)
         .unwrap_or_else(|e| said(false, "", &[format!("the run record — {e:#}")], ""));
     if let Some(o) = step.as_object_mut() {
         o.insert(FILING.into(), filed);
+    }
+}
+
+/// The `notRun` lines of the stop on the host's limit the `kind` run's state in `dir` holds now;
+/// `None` when it holds none.
+fn held(kind: Kind, dir: &Path) -> Option<Vec<String>> {
+    let stop = match kind {
+        Kind::Triage => craft_triage::state::load(dir).ok()?.stopped,
+        Kind::Audit => craft_audit::state::load(dir).ok()?.stopped,
+        Kind::Review => None,
+    }?;
+    (stop.cause == craft_step::stop::Cause::Limit).then(|| super::stopped_lines(cause(&stop.text)))
+}
+
+/// Files the stop on the host's limit the `kind` run's state in `dir` holds now — read under the
+/// run's lock its caller holds, so a run moved on since files nothing —, through `w`: that stop's
+/// one record whoever filed it before, or in case the submit that kept it died before it filed
+/// it; what that did, `None` when the state holds no such stop (realm @nick/craft, node #946).
+pub(crate) fn filed_held(kind: Kind, dir: &Path, w: &dyn Writer) -> Option<Value> {
+    let lines = held(kind, dir)?;
+    Some(
+        super::run::filed(kind, dir, &lines, None, w)
+            .unwrap_or_else(|e| said(false, "", &[format!("the run record — {e:#}")], "")),
+    )
+}
+
+/// `step` noting in its telemetry what `filed` lost, so it is said with the step's own losses.
+pub(crate) fn noted(step: &mut Value, filed: &Value) {
+    let lost: Vec<Value> = filed
+        .get("lost")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if lost.is_empty() {
+        return;
+    }
+    let Some(o) = step.as_object_mut() else {
+        return;
+    };
+    let filing = o.entry("filing").or_insert_with(|| json!({}));
+    if let Some(kept) = filing
+        .as_object_mut()
+        .map(|f| f.entry("lost").or_insert_with(|| json!([])))
+        .and_then(Value::as_array_mut)
+    {
+        kept.extend(lost);
     }
 }
 

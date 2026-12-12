@@ -49,6 +49,8 @@ mod stepped;
 mod stop_filed;
 mod untaken;
 pub(crate) use stepped::{terminal, unfiled};
+#[cfg(test)]
+pub(crate) use stop_filed::stepped_on;
 mod task;
 mod telemetry;
 #[cfg(test)]

@@ -12,6 +12,8 @@ pub(super) struct Audit {
     pub(super) calls: RefCell<Vec<Said>>,
     /// The `notRun` of each stop the loop filed.
     pub(super) filed: RefCell<Vec<Vec<String>>>,
+    /// How often a kept stop on the limit was filed again.
+    pub(super) kept: RefCell<usize>,
 }
 
 impl Protocol for Audit {
@@ -41,6 +43,10 @@ impl Protocol for Audit {
         self.filed.borrow_mut().push(lines);
         Some(Vec::new())
     }
+    fn kept_stop(&self, _: &Path) -> Option<Value> {
+        *self.kept.borrow_mut() += 1;
+        Some(json!({"filed": true, "lost": []}))
+    }
 }
 
 pub(super) fn audit(b: &Bench) -> Audit {
@@ -50,6 +56,7 @@ pub(super) fn audit(b: &Bench) -> Audit {
         ended: None,
         calls: RefCell::default(),
         filed: RefCell::default(),
+        kept: RefCell::default(),
     }
 }
 

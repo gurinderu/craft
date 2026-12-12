@@ -2,6 +2,9 @@
 //! scratch repository and an isolated run store (realm @nick/craft, nodes #588, #592).
 #[path = "audit_run/boundaries.rs"]
 mod boundaries;
+#[cfg(unix)]
+#[path = "audit_run/busy.rs"]
+mod busy;
 mod common;
 #[path = "audit_run/declined.rs"]
 mod declined;

@@ -103,3 +103,50 @@ fn a_step_with_no_stop_on_the_limit_files_nothing() {
         assert!(rows(store.path()).is_empty(), "{kind:?}");
     }
 }
+
+/// The `kind` run in `dir` held at a stop on the limit whose filing never ran — its submit died
+/// between the save that kept it and its filing.
+fn held_unfiled(kind: Kind, dir: &Path, repo: &Path) {
+    standing(kind, dir, repo);
+    let stop = Some(craft_step::stop::limit("You've hit your usage limit."));
+    if kind == Kind::Triage {
+        let mut s = craft_triage::state::load(dir).unwrap();
+        s.stopped = stop;
+        craft_triage::state::save(dir, &s).unwrap();
+    } else {
+        let mut s = craft_audit::state::load(dir).unwrap();
+        s.stopped = stop;
+        craft_audit::state::save(dir, &s).unwrap();
+    }
+}
+
+#[test]
+fn a_resume_files_the_held_stop_its_submit_never_filed_once_and_a_run_holding_none_files_nothing() {
+    for kind in [Kind::Triage, Kind::Audit] {
+        let (dir, repo, store) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let w = store_of(store.path());
+        standing(kind, dir.path(), repo.path());
+        assert!(
+            super::filed_held(kind, dir.path(), &w).is_none(),
+            "{kind:?}"
+        );
+        held_unfiled(kind, dir.path(), repo.path());
+        let resumed = crate::run::stepped_on((kind, dir.path(), true), &w, || {
+            Ok(json!({"run": dir.path(), "done": false, "tasks": []}))
+        })
+        .unwrap();
+        assert_eq!(
+            not_run(store.path()),
+            [json!([UNFINISHED, StopCause::Limit.note()])],
+            "{kind:?}: {resumed}"
+        );
+        // A plain submit files nothing held; the held stop met again files no second record.
+        crate::run::stepped_on((kind, dir.path(), false), &w, || Ok(json!({}))).unwrap();
+        super::filed_held(kind, dir.path(), &w).unwrap();
+        assert_eq!(rows(store.path()).len(), 1, "{kind:?}");
+    }
+}

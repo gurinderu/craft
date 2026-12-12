@@ -12,6 +12,8 @@ struct Triage {
     recovered: RefCell<Vec<Option<String>>>,
     /// The `notRun` of each stop the loop filed.
     filed: RefCell<Vec<Vec<String>>>,
+    /// How often a kept stop on the limit was filed again.
+    kept: RefCell<usize>,
     first: Option<Value>,
 }
 
@@ -43,6 +45,10 @@ impl Protocol for Triage {
         self.filed.borrow_mut().push(lines);
         Some(Vec::new())
     }
+    fn kept_stop(&self, _: &Path) -> Option<Value> {
+        *self.kept.borrow_mut() += 1;
+        Some(json!({"filed": true, "lost": []}))
+    }
 }
 
 fn fake(b: &Bench, ended: Option<Value>) -> Triage {
@@ -52,6 +58,7 @@ fn fake(b: &Bench, ended: Option<Value>) -> Triage {
         calls: RefCell::default(),
         recovered: RefCell::default(),
         filed: RefCell::default(),
+        kept: RefCell::default(),
         first: None,
     }
 }
@@ -117,11 +124,10 @@ async fn a_lost_submit_s_stop_on_the_limit_is_filed_again_and_said() {
     );
     let a = b.drive(&f).await;
     assert!(!a.finished);
-    assert_eq!(
-        *f.filed.borrow(),
-        [crate::unfinished::stopped_lines(
-            craft_review::filing::StopCause::Limit
-        )]
+    assert_eq!(*f.kept.borrow(), 1, "filed again under the run's lock");
+    assert!(
+        f.filed.borrow().is_empty(),
+        "never from the status read before"
     );
     assert!(
         a.text
