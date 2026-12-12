@@ -94,15 +94,31 @@ fn host_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<Ho
 /// The plugin root the tasks read craft's agents and skills from, and the run is filed through:
 /// the one `given` (`--craft-root`, `CRAFT_ROOT`); else, on a resume, the one the run `saved` at
 /// its start, so a resume needs no flag its start was given; else the one above the executable;
-/// else this version's copy Claude Code installed — a binary run by hand from craft's cache has no
-/// plugin above it (realm @nick/craft, nodes #524, #855).
-pub(super) fn root_of(given: Option<&Path>, saved: Option<&Path>) -> Result<PathBuf, String> {
+/// else the host's own copy of this version (`package`: OpenCode's, which its own agents may read,
+/// node #953); else this version's copy Claude Code installed — a binary run by hand from craft's
+/// cache has no plugin above it (realm @nick/craft, nodes #524, #855).
+pub(super) fn root_of(
+    given: Option<&Path>,
+    saved: Option<&Path>,
+    package: Option<&Path>,
+) -> Result<PathBuf, String> {
+    root_among(given, saved, package, (&find_craft_root, &installed))
+}
+
+/// [`root_of`] with the root above the executable and Claude Code's copy found by `(above, installed)`.
+fn root_among(
+    given: Option<&Path>,
+    saved: Option<&Path>,
+    package: Option<&Path>,
+    (above, installed): (&dyn Fn() -> Option<PathBuf>, &dyn Fn() -> Option<PathBuf>),
+) -> Result<PathBuf, String> {
     let near = match given.map(std::path::absolute) {
         Some(Ok(p)) => plugin_root_at(&p),
         Some(Err(e)) => return Err(format!("--craft-root cannot be resolved: {e}")),
         None => saved
             .and_then(plugin_root_at)
-            .or_else(find_craft_root)
+            .or_else(above)
+            .or_else(|| package.map(Path::to_path_buf))
             .or_else(installed),
     };
     near.ok_or_else(|| "no craft plugin root is known: pass --craft-root <the plugin's directory or a craft checkout>, or set CRAFT_ROOT".into())

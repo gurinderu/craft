@@ -105,6 +105,7 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
                 "review-task".into(),
                 "rust-reviewer".into()
             ]),
+            ..Ready::default()
         }
     );
 }
@@ -118,6 +119,7 @@ fn a_1x_opencode_lists_its_runnable_agents_from_agent_list() {
         got,
         Ready {
             agents: Some(vec!["build".into(), "review-task".into()]),
+            ..Ready::default()
         }
     );
 }
@@ -176,6 +178,7 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
         got,
         Ready {
             agents: Some(vec![TASK_AGENT.to_owned()]),
+            ..Ready::default()
         }
     );
     let list = got.agents.unwrap_or_default();

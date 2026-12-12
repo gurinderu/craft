@@ -40,6 +40,7 @@ mod prepare;
 mod protocol;
 mod provider;
 mod rate;
+mod reads;
 mod recovered;
 mod refiled;
 mod report;
@@ -213,22 +214,29 @@ fn ready(
     repo: &Path,
     sink: &Sink,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
-    let (concurrency, mut host, root) =
-        concurrency_of(args).and_then(|c| Ok((c, host_of(args)?, root_of(root, saved)?)))?;
-    if args.delegate {
+    let (concurrency, mut host) = concurrency_of(args).and_then(|c| Ok((c, host_of(args)?)))?;
+    let given = root;
+    let root = if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
         }
+        let root = root_of(given, saved, None)?;
         host.agents = Some(opencode::delegated(args.agents.as_deref())?);
         let (events, lines) = (sink.clone(), sink.clone());
         host.delegate = Some(delegate::Delegate::on_stdin(
             move |e| events.emitted(e),
             move |l| lines.log(l),
         ));
+        root
     } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
-        host.agents = ready.agents;
-    }
+        let package = reads::package_root(&ready.reads, env!("CARGO_PKG_VERSION"));
+        let root = root_of(given, saved, package.as_deref())?;
+        host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
+        root
+    } else {
+        root_of(given, saved, None)?
+    };
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
     Ok((concurrency, host, root))

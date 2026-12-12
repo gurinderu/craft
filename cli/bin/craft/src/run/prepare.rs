@@ -70,7 +70,7 @@ impl Prepared {
             if agent == RECALL_AGENT {
                 format!("round {round}: the memory recall ran on `{TASK_AGENT}`, which has none of the memory store's tools: this {host} does not list craft's `{RECALL_AGENT}` agent (add the craft package of this release, or rerun integrations/opencode/install.sh), so it cannot read an MCP memory store.")
             } else {
-                format!("round {round}: {n} task(s) named `{agent}`, an agent this {host} does not have, and ran on `{TASK_AGENT}` with its prompt body.")
+                format!("round {round}: {n} task(s) named `{agent}`, an agent this {host} does not have or that may not read craft's skills under this run's plugin root, and ran on `{TASK_AGENT}` with its prompt body.")
             }
         });
         missing.chain(moved).collect()

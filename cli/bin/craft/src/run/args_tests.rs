@@ -90,18 +90,48 @@ fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
         p
     };
     let (given, saved) = (plugin("given"), plugin("saved"));
-    assert_eq!(root_of(Some(&given), Some(&saved)), Ok(given));
-    assert_eq!(root_of(None, Some(&saved)), Ok(saved.clone()));
+    assert_eq!(root_of(Some(&given), Some(&saved), None), Ok(given));
+    assert_eq!(root_of(None, Some(&saved), None), Ok(saved.clone()));
     // A saved root that is gone is passed over, as if none were saved: for the one found above the
     // executable where there is one. A test binary built outside the checkout (a target directory
     // elsewhere, as the review's mutants copy builds) has none above it (realm @nick/craft, #939).
     let gone = d.path().join("gone");
-    let unsaved = root_of(None, None);
-    assert_eq!(root_of(None, Some(&gone)), unsaved);
+    let unsaved = root_of(None, None, None);
+    assert_eq!(root_of(None, Some(&gone), None), unsaved);
     if let Some(above) = find_craft_root() {
         assert_eq!(unsaved, Ok(above));
     }
-    root_of(Some(&d.path().join("none")), None).unwrap_err();
+    root_of(Some(&d.path().join("none")), None, None).unwrap_err();
+}
+
+/// The host's own package of this version comes after a root given, saved or above the
+/// executable, and before Claude Code's copy (realm @nick/craft, node #953).
+#[test]
+fn the_host_s_package_is_taken_only_where_no_root_is_given_saved_or_above() {
+    let d = tempfile::tempdir().unwrap();
+    let plugin = |name: &str| {
+        let p = d.path().join(name);
+        std::fs::create_dir_all(p.join(".claude-plugin")).unwrap();
+        std::fs::write(p.join(".claude-plugin/plugin.json"), "{}").unwrap();
+        p
+    };
+    let (given, saved, package) = (plugin("given"), plugin("saved"), plugin("package"));
+    assert_eq!(
+        root_of(Some(&given), None, Some(&package)),
+        Ok(given.clone())
+    );
+    assert_eq!(
+        root_of(None, Some(&saved), Some(&package)),
+        Ok(saved.clone())
+    );
+    let claude = plugin("claude");
+    let (none, cached) = (|| None, || Some(claude.clone()));
+    let among = |package: Option<&Path>, above: &dyn Fn() -> Option<PathBuf>| {
+        root_among(None, None, package, (above, &cached))
+    };
+    assert_eq!(among(Some(&package), &none), Ok(package.clone()));
+    assert_eq!(among(None, &none), Ok(claude.clone()));
+    assert_eq!(among(Some(&package), &|| Some(given.clone())), Ok(given));
 }
 
 /// What a resume is refused for before any step: `--all-lenses` beside it, or a directory that
