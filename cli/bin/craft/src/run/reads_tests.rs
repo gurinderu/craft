@@ -171,6 +171,55 @@ fn no_directory_inside_the_repository_or_outside_the_package_is_taken_as_root() 
     assert_eq!(package_root(&relative, "1.2.3", &repo), None);
 }
 
+/// The repository is the one holding the directory the run starts in, and a path into it through a
+/// link outside is still inside it.
+#[cfg(unix)]
+#[test]
+fn the_repository_is_bounded_at_its_top_and_through_links() {
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join("sub")).unwrap();
+    let planted = package(&repo.join("vendor/craft"), "1.2.3");
+    let from_sub = reads_of(&listed(&planted));
+    assert_eq!(package_root(&from_sub, "1.2.3", &repo.join("sub")), None);
+    let link = d.path().join("link");
+    std::os::unix::fs::symlink(&planted, &link).unwrap();
+    let linked = reads_of(&listed(&link));
+    assert_eq!(package_root(&linked, "1.2.3", &repo.join("sub")), None);
+    let real = package(&d.path().join("craft-opencode"), "1.2.3");
+    assert_eq!(
+        package_root(&reads_of(&listed(&real)), "1.2.3", &repo.join("sub")),
+        Some(real.join("integrations/claude-code"))
+    );
+}
+
+/// A manifest that is no small regular file is not read: a FIFO would hang the run, a huge file
+/// exhaust it.
+#[cfg(unix)]
+#[test]
+fn a_manifest_that_is_no_small_regular_file_is_not_read() {
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("repo");
+    let fifo = package(&d.path().join("fifo"), "1.2.3");
+    std::fs::remove_file(fifo.join("package.json")).unwrap();
+    nix::unistd::mkfifo(&fifo.join("package.json"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+    assert_eq!(
+        package_root(&reads_of(&listed(&fifo)), "1.2.3", &repo),
+        None
+    );
+    let huge = package(&d.path().join("huge"), "1.2.3");
+    let padded = format!(
+        r#"{{"name": "craft-opencode", "pad": "{}"}}"#,
+        " ".repeat(70_000)
+    );
+    std::fs::write(huge.join("package.json"), padded).unwrap();
+    assert_eq!(
+        package_root(&reads_of(&listed(&huge)), "1.2.3", &repo),
+        None
+    );
+}
+
 #[test]
 fn an_own_agent_that_may_not_read_the_root_s_skills_is_left_out_and_said() {
     let d = tempfile::tempdir().unwrap();

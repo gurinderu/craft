@@ -6,6 +6,7 @@
 //! rule — and a task of an own agent that still may not read the root runs on `review-task`.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use craft_review::prompts::{plugin_path, plugin_root_at};
@@ -95,31 +96,53 @@ fn a_skill(root: &Path) -> String {
         .to_string()
 }
 
+/// The largest manifest read: a package's own are a few hundred bytes.
+const MANIFEST_MAX: u64 = 64 * 1024;
+
+/// The JSON of the regular file `path`, read up to [`MANIFEST_MAX`]; `None` for anything else, or
+/// for a file the cut leaves no JSON of.
+fn manifest(path: &Path) -> Option<Value> {
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MANIFEST_MAX)
+        .read_to_string(&mut text)
+        .ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// The version a plugin root's manifest names.
 fn version_of(root: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(root.join(".claude-plugin/plugin.json")).ok()?;
-    let manifest: Value = serde_json::from_str(&text).ok()?;
+    let manifest = manifest(&root.join(".claude-plugin/plugin.json"))?;
     manifest.get("version")?.as_str().map(str::to_owned)
 }
 
 /// Whether `dir` is craft's OpenCode package: its `package.json` names it.
 fn is_package(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join("package.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    manifest(&dir.join("package.json"))
         .is_some_and(|p| p.get("name").and_then(Value::as_str) == Some(PACKAGE_NAME))
 }
 
-/// Whether `dir` lies outside the repository `repo`, both as they really are.
-fn outside(dir: &Path, repo: &Path) -> bool {
+/// Whether `dir` lies outside the repository that holds `cwd` — the nearest directory at or above
+/// it with a `.git` — both as they really are, links followed.
+fn outside(dir: &Path, cwd: &Path) -> bool {
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    !real(dir).starts_with(real(repo))
+    let cwd = real(cwd);
+    let top = cwd
+        .ancestors()
+        .find(|a| a.join(".git").exists())
+        .unwrap_or(&cwd);
+    !real(dir).starts_with(top)
 }
 
 /// The plugin root of the package OpenCode lets craft's agents read the skills of: a
-/// `<dir>/skills/**` one of them may read whose `<dir>` is craft's OpenCode package of `version`,
-/// outside the repository `repo` under review.
-pub(crate) fn package_root(reads: &Reads, version: &str, repo: &Path) -> Option<PathBuf> {
+/// `<dir>/skills/**` one of them may read whose `<dir>` lies outside the repository the run starts
+/// in (`cwd`) and is craft's OpenCode package of `version`. Outside first: nothing the repository
+/// holds is read.
+pub(crate) fn package_root(reads: &Reads, version: &str, cwd: &Path) -> Option<PathBuf> {
     reads
         .values()
         .flatten()
@@ -129,8 +152,8 @@ pub(crate) fn package_root(reads: &Reads, version: &str, repo: &Path) -> Option<
         .filter(|dir| {
             dir.is_absolute()
                 && !dir.as_os_str().to_string_lossy().contains('*')
+                && outside(dir, cwd)
                 && is_package(dir)
-                && outside(dir, repo)
         })
         .filter_map(plugin_root_at)
         .find(|root| version_of(root).as_deref() == Some(version))
