@@ -1,0 +1,305 @@
+{
+  "about": "An agent file's pattern as OpenCode reads a tool name or a path against it: `*` any run of characters, every other character itself. Held by integrations/opencode/plugin/wildcard.test.mjs and the binary's cli/bin/craft/src/run/reads_tests.rs, so the plugin's matcher and the binary's agree.",
+  "cases": [
+    {
+      "pattern": "read",
+      "name": "read",
+      "match": true
+    },
+    {
+      "pattern": "read",
+      "name": "reads",
+      "match": false
+    },
+    {
+      "pattern": "read",
+      "name": "xread",
+      "match": false
+    },
+    {
+      "pattern": "read",
+      "name": "rea",
+      "match": false
+    },
+    {
+      "pattern": "read",
+      "name": "",
+      "match": false
+    },
+    {
+      "pattern": "read",
+      "name": "READ",
+      "match": false
+    },
+    {
+      "pattern": "",
+      "name": "",
+      "match": true
+    },
+    {
+      "pattern": "",
+      "name": "a",
+      "match": false
+    },
+    {
+      "pattern": "*_search",
+      "name": "iskron_search",
+      "match": true
+    },
+    {
+      "pattern": "*_search",
+      "name": "iskron_search_x",
+      "match": false
+    },
+    {
+      "pattern": "search_*",
+      "name": "search_nodes",
+      "match": true
+    },
+    {
+      "pattern": "search_*",
+      "name": "my_search_nodes",
+      "match": false
+    },
+    {
+      "pattern": "*_search*",
+      "name": "iskron_semantic_search",
+      "match": true
+    },
+    {
+      "pattern": "*_search*",
+      "name": "websearch",
+      "match": false
+    },
+    {
+      "pattern": "*web*",
+      "name": "web",
+      "match": true
+    },
+    {
+      "pattern": "*web*",
+      "name": "brave_web_search",
+      "match": true
+    },
+    {
+      "pattern": "a*b",
+      "name": "ab",
+      "match": true
+    },
+    {
+      "pattern": "a*b",
+      "name": "axxb",
+      "match": true
+    },
+    {
+      "pattern": "a*b",
+      "name": "ba",
+      "match": false
+    },
+    {
+      "pattern": "ab*ba",
+      "name": "aba",
+      "match": false
+    },
+    {
+      "pattern": "ab*ba",
+      "name": "abba",
+      "match": true
+    },
+    {
+      "pattern": "a*bc*c",
+      "name": "abc",
+      "match": false
+    },
+    {
+      "pattern": "a*bc*c",
+      "name": "abcc",
+      "match": true
+    },
+    {
+      "pattern": "*_get_*_list",
+      "name": "jira_get_x_list",
+      "match": true
+    },
+    {
+      "pattern": "*_get_*_list",
+      "name": "jira_list_get_x",
+      "match": false
+    },
+    {
+      "pattern": "*",
+      "name": "",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "name": "a",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "name": "iskron_update",
+      "match": true
+    },
+    {
+      "pattern": "**",
+      "name": "",
+      "match": true
+    },
+    {
+      "pattern": "**",
+      "name": "a",
+      "match": true
+    },
+    {
+      "pattern": "**",
+      "name": "iskron_update",
+      "match": true
+    },
+    {
+      "pattern": "***",
+      "name": "",
+      "match": true
+    },
+    {
+      "pattern": "***",
+      "name": "a",
+      "match": true
+    },
+    {
+      "pattern": "***",
+      "name": "iskron_update",
+      "match": true
+    },
+    {
+      "pattern": "a**b",
+      "name": "ab",
+      "match": true
+    },
+    {
+      "pattern": "a**b",
+      "name": "a",
+      "match": false
+    },
+    {
+      "pattern": "a",
+      "name": "",
+      "match": false
+    },
+    {
+      "pattern": "*a",
+      "name": "",
+      "match": false
+    },
+    {
+      "pattern": "a*",
+      "name": "",
+      "match": false
+    },
+    {
+      "pattern": "*a*",
+      "name": "",
+      "match": false
+    },
+    {
+      "pattern": "*.env",
+      "name": "/repo/.env",
+      "match": true
+    },
+    {
+      "pattern": "*.env",
+      "name": "/repo/xenv",
+      "match": false
+    },
+    {
+      "pattern": "*.env.*",
+      "name": "/repo/.env.local",
+      "match": true
+    },
+    {
+      "pattern": "*.env.*",
+      "name": "/repo/.envXlocal",
+      "match": false
+    },
+    {
+      "pattern": "a+b",
+      "name": "a+b",
+      "match": true
+    },
+    {
+      "pattern": "a+b",
+      "name": "aab",
+      "match": false
+    },
+    {
+      "pattern": "f(x)",
+      "name": "f(x)",
+      "match": true
+    },
+    {
+      "pattern": "f(x)",
+      "name": "fx",
+      "match": false
+    },
+    {
+      "pattern": "[ab]",
+      "name": "a",
+      "match": false
+    },
+    {
+      "pattern": "a?c",
+      "name": "abc",
+      "match": false
+    },
+    {
+      "pattern": "^a$",
+      "name": "^a$",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "name": "/any/thing",
+      "match": true
+    },
+    {
+      "pattern": "/pkg/skills/**",
+      "name": "/pkg/skills/a/SKILL.md",
+      "match": true
+    },
+    {
+      "pattern": "/pkg/skills/**",
+      "name": "/pkg/skillsx/a",
+      "match": false
+    },
+    {
+      "pattern": "/pkg/skills/**",
+      "name": "/other/pkg/skills/a",
+      "match": false
+    },
+    {
+      "pattern": "/a/*/c",
+      "name": "/a/b/c",
+      "match": true
+    },
+    {
+      "pattern": "/a/*/c",
+      "name": "/a/b/d",
+      "match": false
+    },
+    {
+      "pattern": "a*b*c",
+      "name": "abc",
+      "match": true
+    },
+    {
+      "pattern": "exact",
+      "name": "exact",
+      "match": true
+    },
+    {
+      "pattern": "exact",
+      "name": "exactly",
+      "match": false
+    }
+  ]
+}

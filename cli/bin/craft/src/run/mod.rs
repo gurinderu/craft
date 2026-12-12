@@ -34,6 +34,7 @@ mod monitor;
 mod opencode;
 mod outcome;
 mod paced;
+mod package;
 mod pinned;
 mod preflight;
 mod prepare;
@@ -230,7 +231,7 @@ fn ready_among(
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
         }
-        let root = root_among(given, saved, None, found)?;
+        let root = root_among(given, saved, false, found)?;
         host.agents = Some(opencode::delegated(args.agents.as_deref())?);
         let (events, lines) = (sink.clone(), sink.clone());
         host.delegate = Some(delegate::Delegate::on_stdin(
@@ -240,12 +241,11 @@ fn ready_among(
         root
     } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
-        let package = reads::package_root(&ready.reads, env!("CARGO_PKG_VERSION"), repo);
-        let root = root_among(given, saved, package.as_deref(), found)?;
+        let root = root_among(given, saved, true, found)?;
         host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
         root
     } else {
-        root_among(given, saved, None, found)?
+        root_among(given, saved, false, found)?
     };
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
