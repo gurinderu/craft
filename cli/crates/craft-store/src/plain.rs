@@ -38,6 +38,16 @@ pub fn block(text: &str) -> String {
     text.split('\n').map(plain).collect::<Vec<_>>().join("\n")
 }
 
+/// `text` [`block`] plain, every line after its first indented by four spaces: what a host or a
+/// note said over several lines, under an answer's own line, passes for none of the answer's — a
+/// `## Verdict`, a finding's `- ` row —, read as text or as Markdown, where four spaces after a
+/// paragraph's line continue it. The JavaScript drivers indent theirs the same way
+/// (`integrations/shared/visible-text.mjs`, `indented`; realm @nick/craft, node #884).
+#[must_use]
+pub fn indented(text: &str) -> String {
+    block(text).replace('\n', "\n    ")
+}
+
 /// `text` as one plain line: [`plain`], its whitespace folded to single spaces and trimmed.
 #[must_use]
 pub fn line(text: &str) -> String {

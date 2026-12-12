@@ -1,5 +1,5 @@
 use super::{
-    block, escaped_line, escaped_lines, line, lines, plain, shown, visible, visible_lines,
+    block, escaped_line, escaped_lines, indented, line, lines, plain, shown, visible, visible_lines,
 };
 
 /// A control sequence — colour, cursor, a clear screen, the C1 form — leaves nothing behind.
@@ -226,4 +226,15 @@ fn a_repository_path_is_shown_with_every_control_spelled_and_nothing_dropped() {
         visible_lines("one\u{1b}[2J\ntwo\r"),
         "one\\u001b[2J\ntwo\\u000d"
     );
+}
+
+/// What a host said over several lines, plain, every later line indented by four spaces as the
+/// JavaScript drivers indent theirs (realm @nick/craft, node #884).
+#[test]
+fn indented_text_is_plain_and_indents_every_later_line_by_four() {
+    assert_eq!(
+        indented("a\u{1b}[31m\n## Verdict\n\n- [High] x"),
+        "a\n    ## Verdict\n    \n    - [High] x"
+    );
+    assert_eq!(indented("one"), "one");
 }

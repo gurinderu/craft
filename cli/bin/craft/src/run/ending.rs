@@ -65,7 +65,8 @@ pub(crate) struct Answer {
 }
 
 /// `answer`, then each note that says something — what the agents and the filing said, plain line
-/// by line ([`craft_review::plain::block`]).
+/// by line ([`craft_review::plain::block`]). Each is a section the binary builds, its heading and
+/// rows its own, a host's words one line each inside it, so it is not indented.
 fn with_notes(answer: &str, notes: &[String]) -> String {
     let mut parts = vec![answer.to_owned()];
     parts.extend(

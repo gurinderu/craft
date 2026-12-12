@@ -50,10 +50,11 @@ fn block(line: &str, rest: &[String]) -> String {
 }
 
 /// A run that did not finish: INCOMPLETE, and why — often what a host or the binary said, plain
-/// line by line ([`craft_review::plain::block`]).
+/// line by line and every line after its first indented, so none passes for the answer's own
+/// ([`craft_review::plain::indented`], realm @nick/craft, node #884).
 pub(crate) fn stopped_answer(why: &str) -> String {
     block(
-        &format!("INCOMPLETE — {}", craft_review::plain::block(why)),
+        &format!("INCOMPLETE — {}", craft_review::plain::indented(why)),
         &[],
     )
 }
