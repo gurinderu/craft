@@ -100,6 +100,7 @@ fn a_run_with_no_cost_of_its_own_is_priced_from_its_ledger_with_its_hosts_dollar
         text.contains("tokens are not turned into dollars"),
         "{text}"
     );
+    assert!(text.contains("every ledgered process"), "{text}");
 }
 
 #[test]
