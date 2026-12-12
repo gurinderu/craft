@@ -81,23 +81,34 @@ pub(super) fn set_aside(run: &Path, filing: &Filing) -> bool {
         && !filing.segment.is_empty()
         && match crate::state::load(run) {
             Ok(s) => s.aside == filing.segment,
-            // A state this binary cannot read — an earlier format's among them — it never writes
-            // nor moves on: a resume refuses that run, so the segment it opened stands for the
-            // stop it set aside. A newer format's run is that craft's.
-            Err(crate::state::StateError::Version { found, .. }) => {
-                found < crate::state::STATE_VERSION
-            }
-            Err(_) => true,
+            Err(e) => never_moved(&e),
         }
+}
+
+/// Whether a state that would not load is one this binary never writes nor moves on, whenever it
+/// is read: an earlier format's, a state gone or one it cannot parse — a resume refuses that run,
+/// so the segment it opened stands for the stop it set aside. A newer format's run is that
+/// craft's, and a read that failed otherwise may pass the next time: neither stands still.
+fn never_moved(e: &crate::state::StateError) -> bool {
+    use crate::state::StateError;
+    match e {
+        StateError::Version { found, .. } => *found < crate::state::STATE_VERSION,
+        StateError::Unreadable { source, .. } => source.kind() == std::io::ErrorKind::NotFound,
+        StateError::Malformed { .. } | StateError::NoDirty { .. } => true,
+        StateError::Encode(_) | StateError::Unwritable { .. } => false,
+    }
 }
 
 /// Marks the run's state in `run` as standing in `segment`, the one a resume is to open by setting
 /// its stopped part aside ([`set_aside`]): `Ok` when it is marked, or its state is one this binary
-/// cannot read, which [`set_aside`] reads as standing still; why when the mark cannot be written,
+/// never moves ([`never_moved`]), which [`set_aside`] reads as standing still; why when the state
+/// cannot be read now or the mark cannot be written,
 /// so the resume sets nothing aside rather than opening a segment its stop would file apart.
 pub(super) fn mark_aside(run: &Path, segment: &str) -> Result<(), String> {
-    let Ok(mut state) = crate::state::load(run) else {
-        return Ok(());
+    let mut state = match crate::state::load(run) {
+        Ok(s) => s,
+        Err(e) if never_moved(&e) => return Ok(()),
+        Err(e) => return Err(e.to_string()),
     };
     segment.clone_into(&mut state.aside);
     crate::state::save(run, &state).map_err(|e| e.to_string())

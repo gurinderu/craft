@@ -312,15 +312,18 @@ fn a_refused_submit_files_the_set_aside_part_still_waiting() {
 }
 
 /// A resume that cannot keep the mark of the stop it would set aside sets nothing aside: the stop
-/// stays where it stood, a refused resume's stop files nothing apart, and the submit that goes on
-/// files it once.
+/// stays where it stood and is sent again there, under its own identity, by that resume and the
+/// next until it lands; a refused resume's stop files nothing apart, and once it landed nothing
+/// sends it again.
 #[test]
 fn a_resume_that_cannot_mark_the_stop_sets_nothing_aside() {
     let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
     stopped_in(run.path(), "verify", &w);
     let before = super::kept::load(run.path()).unwrap();
     std::fs::create_dir_all(run.path().join("state.json.tmp")).unwrap();
+    w.down.set(true);
     let said = resuming(run.path(), &w);
+    w.down.set(false);
     assert!(said.iter().any(|l| l.contains("not set aside")), "{said:?}");
     let after = super::kept::load(run.path()).unwrap();
     assert_eq!(after.segment, before.segment, "no segment opened");
@@ -330,10 +333,42 @@ fn a_resume_that_cannot_mark_the_stop_sets_nothing_aside() {
         None,
         "nothing filed apart"
     );
-    assert_eq!(stop_sent(&w).len(), 1);
+    let sent = stop_sent(&w);
+    assert_eq!(sent.len(), 2, "sent again where it stood: {sent:?}");
+    assert_eq!(sent[1]["retry"], json!(true));
+    resuming(run.path(), &w);
+    assert_eq!(stop_sent(&w).len(), 3, "and by the next resume");
+    assert_eq!(super::kept::load(run.path()).unwrap().record, Record::Filed);
     std::fs::remove_dir(run.path().join("state.json.tmp")).unwrap();
     submitted(run.path(), &going(run.path()), &resumed(), Vec::new(), &w).unwrap();
-    let sent = stop_sent(&w);
-    assert_eq!(sent.len(), 2, "filed by the submit that goes on: {sent:?}");
-    assert!(super::kept::load(run.path()).unwrap().pending.is_empty());
+    assert_eq!(stop_sent(&w).len(), 3, "never again once it landed");
+}
+
+/// A set-aside segment over a state this binary never moves — gone, or one it cannot parse —
+/// stands for the stop set aside; over one whose read failed otherwise, which may pass the next
+/// time, it does not, and a resume over such a state sets nothing aside.
+#[test]
+fn a_state_this_binary_never_moves_stands_still_and_a_passing_failure_does_not() {
+    for (how, still) in [("gone", true), ("malformed", true), ("unreadable", false)] {
+        let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+        stopped_in(run.path(), "verify", &w);
+        resuming(run.path(), &w);
+        let path = state::state_path(run.path());
+        std::fs::remove_file(&path).unwrap();
+        match how {
+            "malformed" => std::fs::write(&path, "{not json").unwrap(),
+            "unreadable" => std::fs::create_dir(&path).unwrap(),
+            _ => {}
+        }
+        assert_eq!(super::stands_aside(run.path()), still, "{how}");
+    }
+    let (run, w) = (tempfile::tempdir().unwrap(), Store::default());
+    stopped_in(run.path(), "verify", &w);
+    let segment = super::kept::load(run.path()).unwrap().segment;
+    let path = state::state_path(run.path());
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let said = resuming(run.path(), &w);
+    assert!(said.iter().any(|l| l.contains("not set aside")), "{said:?}");
+    assert_eq!(super::kept::load(run.path()).unwrap().segment, segment);
 }

@@ -53,7 +53,10 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
                 filing.pending.push(ended);
                 filing.segment = segment;
             }
-            Err(why) => lost.push(format!("{UNMARKED} — {why}")),
+            Err(why) => {
+                lost.push(format!("{UNMARKED} — {why}"));
+                again_in_place(run, &mut filing, &mut lost, w);
+            }
         }
     }
     if kept_no_copy(&filing) {
@@ -70,6 +73,17 @@ pub fn resuming(run: &Path, w: &dyn Writer) -> Vec<String> {
 
 /// What a resume says when it could not mark the stop it was to set aside.
 const UNMARKED: &str = "the record of a stopped part of this run (not set aside: its mark could not be kept, so it stays where it stood)";
+
+/// The record the segment `filing` keeps that is not in the store, sent again as a retry where it
+/// stands — under the identity its first attempt named, so one that landed is found —, kept as
+/// [`resuming`] keeps its segment; what did not land said in `lost`.
+fn again_in_place(run: &Path, filing: &mut Filing, lost: &mut Vec<String>, w: &dyn Writer) {
+    let Some((step, identity)) = unlanded(filing) else {
+        return;
+    };
+    filing.attempts += 1;
+    write::record(run, filing, (&step, &identity), true, lost, w);
+}
 
 /// What a resume says of a stop an earlier craft attempted and kept no copy of: it goes on without it.
 const EARLIER: &str = "the record of a stopped part of this run — an earlier craft attempted it and kept no copy of it, so it is not filed again";
