@@ -46,7 +46,8 @@ const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 /// `refusal-at-once` for a refusal its first look already finds — no wait it held; a task whose
 /// first look finds the width at or under `cap`, or every task answered or taken, never held. With
 /// a `pause` file in the log a task it took writes `paused` and waits for `go`, a minute at most,
-/// before its first look, so a test can put a refusal between the two.
+/// before its first look, so a test can put a refusal between the two. A GATHER task holds its
+/// answer as long, until a task has seen as many in flight as `gather` says.
 const RATE_HOLD: Duration = Duration::from_secs(5);
 
 /// The tests that settle the stop list take turns: a settle joins every listed grace, another
@@ -114,7 +115,13 @@ impl Fake {
         } else {
             "opus"
         };
-        let mut t = json!({"id": s.0, "label": s.0, "model": tier, "kind": "lens", "promptFile": file("tasks", ".md"), "schemaFile": file("tasks", ".schema.json"), "answerFile": file("answers", ".json")});
+        // One whose prompt says RECALL is the memory recall, every other a lens.
+        let kind = if s.1.contains("RECALL") {
+            "recall"
+        } else {
+            "lens"
+        };
+        let mut t = json!({"id": s.0, "label": s.0, "model": tier, "kind": kind, "promptFile": file("tasks", ".md"), "schemaFile": file("tasks", ".schema.json"), "answerFile": file("answers", ".json")});
         if let (Some(a), Some(o)) = (s.2, t.as_object_mut()) {
             o.insert("agentType".into(), json!(a));
         }
@@ -239,6 +246,8 @@ esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
 case "$input" in *HANG*) sleep 30;; esac
+case "$input" in *GATHER*) ends=$(($(date +%s) + {hold}))
+  until [ "$(sort -n '{log}/alive' | tail -n 1)" -ge "$(cat '{log}/gather')" ] || [ "$(date +%s)" -ge "$ends" ]; do sleep 0.01; done;; esac
 sleep 0.3; rm -f '{log}/live/'$$ '{log}/held/'$$
 case "$input" in *RATE*) mkdir -p '{log}/answered'; touch '{log}/answered/'$$;; esac
 case "$input" in
@@ -277,8 +286,12 @@ const PI_ANSWER: &str = r#"printf 'Done.\n```craft-answer\n{"answer": "ok"}\n```
 const OPENCODE_READ: &str = r#"msg=$(cat); printf '%s' "$msg" > "$0.msg-$$"; file=$(printf '%s' "$msg" | sed -n 's/^Read the file \([^ ]*\) and do.*/\1/p'); if [ -n "$file" ]; then input=$(cat "$file"); else input="$msg"; fi"#;
 /// opencode's reply as `opencode run --format json` prints it: PROSE answers in prose with no
 /// answer block, BLOCKED with one that says it could not look (realm @nick/craft, node #858);
-/// DENIED, REFUSED and INCIDENTAL print a refused read before what they answer.
-const OPENCODE_ANSWER: &str = r#"case "$input" in *PROSE*) printf '%s\n' '{"type":"text","part":{"id":"p","text":"I ran nothing.\n\n2. paste both files here.\n\nThen I will carry out the brief."}}'; exit 0;; esac
+/// DENIED, REFUSED and INCIDENTAL print a refused read before what they answer; on `memory-recall`,
+/// which may read nothing outside the repository, a craft skill file the message names is read and
+/// refused first, as opencode refuses it (realm @nick/craft, node #951).
+const OPENCODE_ANSWER: &str = r#"case "$*" in *"--agent memory-recall"*) skill=$(printf '%s' "$msg" | grep -o '/[^ `]*/root/skills/[^ `]*' | head -n 1)
+  if [ -n "$skill" ]; then printf '%s\n' '{"type":"step_start","part":{}}' "{\"type\":\"tool_use\",\"part\":{\"tool\":\"read\",\"state\":{\"status\":\"error\",\"input\":{\"path\":\"$skill\"},\"error\":\"Permission denied: external_directory\"}}}"; fi;; esac
+case "$input" in *PROSE*) printf '%s\n' '{"type":"text","part":{"id":"p","text":"I ran nothing.\n\n2. paste both files here.\n\nThen I will carry out the brief."}}'; exit 0;; esac
 if [ -n "$blocked" ]; then printf '%s\n' '{"type":"text","part":{"id":"p","text":"```craft-answer\n{\"answer\": \"\", \"blocked\": {\"couldNotLook\": true, \"what\": \"cargo-audit not installed\"}}\n```"}}'; exit 0; fi
 if [ -n "$denied" ]; then printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/run/x"},"error":"Permission denied: external_directory"}}}' '{"type":"text","part":{"id":"p","text":"I could not read it."}}'; exit 0; fi
 if [ -n "$refused$incidental" ]; then printf '%s\n' '{"type":"step_start","part":{}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"path":"src/a.rs"}}}}' '{"type":"tool_use","part":{"tool":"read","state":{"status":"error","input":{"path":"/home/u/.cargo/registry/x.rs"},"error":"Permission denied: external_directory"}}}'; fi

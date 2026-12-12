@@ -963,6 +963,9 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
         nix: nix.display().to_string(),
         // Its own place, not the user's home (realm @nick/craft, node #653).
         scratch: Some(run.path().join("scratch")),
+        // A budget the worker never meets: this test reads what it runs, which a loaded host's
+        // copy and calls would otherwise cut short of the run.
+        budget: Duration::from_secs(600),
         ..setup(cargo.clone())
     };
     let files = ["src/lib.rs".to_owned()];
