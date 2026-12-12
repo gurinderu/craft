@@ -126,6 +126,24 @@ test("the memory recall's agent is craft's own: the hook never speaks to it, by 
   assert.equal(craftAgent(undefined), false)
 })
 
+// The agents the OpenCode delivery ships are exactly the plugin's own (realm @nick/craft, node #940): each of them, and
+// of the binary's list of craft's agents (cli/bin/craft/src/hook/role/work.rs, held to every delivery's agents by its
+// own test), is craft's own to the plugin exactly when this delivery ships it — a Claude Code agent of the same name is
+// a user's here.
+test("the plugin's own agents are the agents its delivery ships, of the binary's list", () => {
+  const shipped = fs
+    .readdirSync(new URL('../agents/', import.meta.url))
+    .filter(f => f.endsWith('.md'))
+    .map(f => f.slice(0, -'.md'.length))
+  assert.ok(shipped.length >= 6, String(shipped))
+  const work = fs.readFileSync(new URL('../../../cli/bin/craft/src/hook/role/work.rs', import.meta.url), 'utf8')
+  const list = work.match(/const CRAFT_AGENTS: \[&str; \d+\] = \[([^\]]*)\]/)?.[1]
+  assert.ok(list != null, 'the binary names its list')
+  const binary = [...list.matchAll(/"([^"]+)"/g)].map(m => String(m[1]))
+  for (const name of shipped) assert.ok(binary.includes(name), `the binary's list holds ${name}`)
+  for (const name of new Set([...shipped, ...binary])) assert.equal(craftAgent(name), shipped.includes(name), name)
+})
+
 test("a subagent session's first message carries its parent and agent, later ones and engine sessions are not asked", async () => {
   const { root, message, event, seen } = setup(undefined, new Set(['engine']))
   await event({ event: { type: 'session.created', properties: { info: { id: 'c', parentID: 'p' } } } })
