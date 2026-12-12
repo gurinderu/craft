@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.66.0](https://github.com/gurinderu/craft/compare/v0.65.1...v0.66.0) (2026-12-12)
+
+
+### Features
+
+* **opencode:** recall a pinned memory store on a read-only agent of its own ([cc71cd8](https://github.com/gurinderu/craft/commit/cc71cd89a94c059af59609664299b918973a3565))
+* **opencode:** recall project memory on a memory-recall agent with the store's tools, refuse a pinned MCP store no task can reach ([cfa2692](https://github.com/gurinderu/craft/commit/cfa2692324e1ce5789882c0f03bbfe3a49bc3671))
+* **run:** check each model with one request before the first task ([1f7f712](https://github.com/gurinderu/craft/commit/1f7f712f94cf6aea4048217ffb34d0bde284ae6f))
+* **triage:** the binary words the triage Workflow's answer ([5423842](https://github.com/gurinderu/craft/commit/5423842ebbe059875145c1b1687e1930ec3a3ff6))
+
+
+### Bug Fixes
+
+* **claude-code:** cut the engines' description and whenToUse to what a caller needs ([6da5047](https://github.com/gurinderu/craft/commit/6da504799ac0240f9ddc864ea5f3c994d4f592e7))
+* **claude-code:** cut the workflow engines' description and whenToUse to what a caller needs ([3440a23](https://github.com/gurinderu/craft/commit/3440a2373e2fff1393afb297bd41e3652576c986))
+* **claude-code:** name priorLedger's use and run= as absolute where the engines point ([8da772c](https://github.com/gurinderu/craft/commit/8da772c700a54d500e1b58830cc5d68cceeecc05))
+* **cli:** indent a host's multi-line reason and notes under the native drivers' answers ([98562c3](https://github.com/gurinderu/craft/commit/98562c3d6a01decf9484e32c0cfc2ee34c69fd6e))
+* **cli:** indent what a host said under the drivers' answers and spell delta-base's paths ([582bd44](https://github.com/gurinderu/craft/commit/582bd446f418b84c02cf9e6e17c0667cced18540))
+* **cli:** spell repository bytes in task labels and in the gaps the verdict names ([8d034c8](https://github.com/gurinderu/craft/commit/8d034c8887652d81944e62ccefbc31634a684cee))
+* **cli:** spell the remaining repository paths a review renders ([1184220](https://github.com/gurinderu/craft/commit/1184220ecc70afe90c42a536d74d5e1701ee9b34))
+* **cli:** spell the reviewed repository's bytes wherever craft renders them ([c73104b](https://github.com/gurinderu/craft/commit/c73104b590eaf09eb548a62886150b41a0de5db0))
+* **cli:** spell the reviewed repository's bytes wherever craft shows them ([bd24790](https://github.com/gurinderu/craft/commit/bd2479050eb715f4138c25132cab010565252f53))
+* end a launch argument's attribution at any other craft:&lt;id&gt; span ([e4f3419](https://github.com/gurinderu/craft/commit/e4f34194c93dfaf1aa18142406e7811978c69f91))
+* hold the skills' launch arguments to the keys the binary takes ([437ae48](https://github.com/gurinderu/craft/commit/437ae484e0f67eb1617093db6c1b03f48958744e))
+* **memory:** memory-recall is offered no grep, and a triage saved before the pin was recorded reads it when loaded ([6522b0e](https://github.com/gurinderu/craft/commit/6522b0ea008abf75658511a07811f127edc0732a))
+* **memory:** the recall prompt names the pinned backend, memory-recall serves only a pinned MCP store, and reads no .env ([8a8c020](https://github.com/gurinderu/craft/commit/8a8c02052ab0872fdbad13cd5e16717f5b5e6f30))
+* **opencode:** match agent-file patterns with a wildcard matcher, not a regular expression ([f9baaa2](https://github.com/gurinderu/craft/commit/f9baaa2e3a01ac8624281990f43c979d48a22650))
+* **opencode:** the memory-recall agent is offered no network-shaped or host-management tool ([db50814](https://github.com/gurinderu/craft/commit/db50814ef63fb3ee5375573c600b1e432a7c73a9))
+* **opencode:** the memory-recall agent is offered only tools whose names read and none of the repository instructions ([c0d073b](https://github.com/gurinderu/craft/commit/c0d073b411ee76a99e32fd1d15f1097444a5495f))
+* **opencode:** the memory-recall agent reads nothing outside the repository but craft's skills, its brief in the message ([14fe9fb](https://github.com/gurinderu/craft/commit/14fe9fbd2fa4675c66c925034a27faa6102a4100))
+* read launch arguments listed as bare names after add or pass ([158cdeb](https://github.com/gurinderu/craft/commit/158cdebed3f3e06f183c91fb848efc1d9d2d3611))
+* read the last name of a serial-comma launch argument list ([cc64708](https://github.com/gurinderu/craft/commit/cc64708abb5ebcec1993b8c8b7f951d0c76890a1))
+* **review:** a refused resume files no stop record of its own ([d12e8d9](https://github.com/gurinderu/craft/commit/d12e8d93627aa0c6a68860098bab877e04f484dc))
+* **review:** answer a resume that finished the run under a signal as finished ([5919789](https://github.com/gurinderu/craft/commit/591978929e8265ebf5e6fa7a0c28f829ec46fca6))
+* **review:** carry past a lost resume save only a stop its identity finds ([6ebab33](https://github.com/gurinderu/craft/commit/6ebab33d456f89cb42a0719adbad219da489a17f))
+* **review:** file a failed stop record once, whatever moves the run on ([a73e2d7](https://github.com/gurinderu/craft/commit/a73e2d7791aed757753c4df94057b986f73ccd05))
+* **review:** file a stopped segment's unfiled record again on resume or a submit past it ([178d849](https://github.com/gurinderu/craft/commit/178d849d43879d9c4d26eb1b0ee85c0db65b710c))
+* **review:** keep a driver's failed stop through every way a run moves on ([85492ca](https://github.com/gurinderu/craft/commit/85492caf25420bc3d09dedcc37864044fb08d556))
+* **review:** keep intent in a light pass over prose, and read the prose check's scope after its instruction ([75ae8a5](https://github.com/gurinderu/craft/commit/75ae8a5751d6b50818ce26db9082767995ec7a76))
+* **review:** mark the segment a resume set aside in the run's state ([21d4cc0](https://github.com/gurinderu/craft/commit/21d4cc02cfd530ceb0a1c57f46729a8bed46fb97))
+* **review:** name every changed file no lens read, and send prose to the general lenses ([35739a8](https://github.com/gurinderu/craft/commit/35739a8d87aa839bdfb6539722b1883c27f3f1f5))
+* **review:** set nothing aside a resume cannot mark; read a state it cannot load as standing still ([48817cc](https://github.com/gurinderu/craft/commit/48817cc238e9726f3eddd0c2d326b7790246067d))
+* **review:** show the mutants wait in the OpenCode and pi progress ([01e7a27](https://github.com/gurinderu/craft/commit/01e7a27ca60765c787d87bbc639da1ddf7887f7a))
+* **review:** tell a refused resume's segment by the run's state, and file what waits ([5154996](https://github.com/gurinderu/craft/commit/5154996e96743276b146564f06f683e4c777dca7))
+* **review:** tell a state never moved from a read that failed, and retry an unmarked stop in place ([df04c56](https://github.com/gurinderu/craft/commit/df04c56cb048700fabec25ac3a26e10d39b3b6e2))
+* **review:** wait for the change's mutants up to their own budget ([95bec79](https://github.com/gurinderu/craft/commit/95bec79acca51a042fcd103ac27e4a1d583311f1))
+* **review:** wait for the change's mutants up to their own budget ([f8a34f6](https://github.com/gurinderu/craft/commit/f8a34f630aa42f43a8dcb480688ef35270599e3d))
+* **review:** watch a resume's submit, end a stopped wait within its grace, fit the Claude Code submit ([aabb5d1](https://github.com/gurinderu/craft/commit/aabb5d1ef988aa89ace7a1590c1b0c21e4de51a5))
+* **run:** count any body opening with markup as a proxy's page ([9faf4a6](https://github.com/gurinderu/craft/commit/9faf4a6c05fb9ceeae9d99d54bd1c9881871abd9))
+* **run:** judge a probe's refusal by the marks its host carried ([3f9d578](https://github.com/gurinderu/craft/commit/3f9d57812be70a0aea2f62e18217ba6938f15c59))
+* **run:** never stop a run at preflight on a proxy's page ([c483efe](https://github.com/gurinderu/craft/commit/c483efe47462a7820e7e3e2ec9f3ef0c4b3a187c))
+* **run:** read a probe's refusal only from the host's own marks ([e8156e8](https://github.com/gurinderu/craft/commit/e8156e8f0e6e9420e0a31a2f51ec387a7903f655))
+* **run:** read a resumed run's pending recall and launcher records from its own kind's state ([acc46e7](https://github.com/gurinderu/craft/commit/acc46e7f59587ee868e1730544354bd920bb64f9))
+* **run:** refuse a resume whose recall is pending on a host that cannot reach the pinned store ([d3a8b41](https://github.com/gurinderu/craft/commit/d3a8b417a96d17f4641d1fc7f1306ac8140e2453))
+* **run:** stop a run at preflight only on a clear refusal ([812ec1c](https://github.com/gurinderu/craft/commit/812ec1c59b6b4c5324d02a40a986f8b42e61d975))
+* **run:** the recall fallback note says what review-task cannot read ([380d75a](https://github.com/gurinderu/craft/commit/380d75aef18ed80e163487d6c180038411c82da8))
+* **skills:** name only arguments the workflows take, and check it ([7ee6184](https://github.com/gurinderu/craft/commit/7ee61845e15f4519d197ab97616cbed2085ddd49))
+
 ## [0.65.1](https://github.com/gurinderu/craft/compare/v0.65.0...v0.65.1) (2026-12-11)
 
 
