@@ -1,9 +1,10 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
 use super::fixture::{Bench, read};
+use super::lines_within::lines_within;
 
 /// `craft audit run --delegate` on opencode over the bench, a new run: each task comes back on the
 /// stream for the test to answer on stdin, and no host runs.
@@ -50,11 +51,10 @@ fn delegated_memory(degraded: bool) {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    let events = BufReader::new(child.stderr.take().unwrap());
     let (mut tasks, mut result) = (0, Value::Null);
     let repo = b.path("repo").canonicalize().unwrap();
-    for line in events.lines() {
-        let event: Value = serde_json::from_str(&line.unwrap()).unwrap();
+    for line in lines_within(&mut child) {
+        let event: Value = serde_json::from_str(&line).unwrap();
         assert!(
             result.is_null(),
             "the result is the last event: after it came {event}"
@@ -150,10 +150,9 @@ fn a_delegated_run_listing_memory_recall_recalls_a_pinned_store_on_it() {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    let events = BufReader::new(child.stderr.take().unwrap());
     let mut recall = None;
-    for line in events.lines() {
-        let event: Value = serde_json::from_str(&line.unwrap()).unwrap();
+    for line in lines_within(&mut child) {
+        let event: Value = serde_json::from_str(&line).unwrap();
         if event["type"] != "task" {
             continue;
         }

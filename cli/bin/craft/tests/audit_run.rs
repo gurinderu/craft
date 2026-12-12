@@ -43,6 +43,8 @@ mod late;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/late_reader.rs"]
 mod late_reader;
+#[path = "../../../test-support/lines_within.rs"]
+mod lines_within;
 #[cfg(unix)]
 #[path = "audit_run/listing.rs"]
 mod listing;
