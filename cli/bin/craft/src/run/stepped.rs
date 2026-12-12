@@ -13,11 +13,21 @@ use super::ending::{Answer, Caught, Ending};
 use super::protocol::{Lifecycle, Protocol};
 use super::recovered::{Recovered, note_lost, recover};
 use super::report::{said_section, text};
+use crate::unfinished::stop::FiledBefore;
 
 const LOST: &str = "the step whose response was lost";
 
 /// What came of a resume the binary refused before its step changed the run's state.
 pub(crate) const DECLINED: &str = "No record of this stop was filed and the run was not marked: the binary refused the resume before its step changed the run's state.";
+
+/// What came of a resume the binary refused, `e`: [`DECLINED`], unless the resume filed the stop
+/// its run held before its step refused it, which it says ([`FiledBefore`]).
+fn declined(e: &anyhow::Error) -> String {
+    super::untaken::as_cause::<FiledBefore>(e).map_or_else(
+        || DECLINED.to_owned(),
+        |filed| format!("{} The run was not marked: the binary refused the resume before its step changed the run's state.", filed.line),
+    )
+}
 
 /// What came of a resume naming no run: nothing to file a record of.
 pub(crate) const NO_RUN: &str = "No record was filed: there is no run to file one of.";
@@ -80,9 +90,8 @@ pub(crate) fn recovered<P: Protocol>(
         }
         // status of a held run says done=false: the stop still wins over every file. The stop on
         // disk need not explain the step that failed, so that failure is named beside it.
-        Recovered::Finished(mut step) if step.get("stopped").is_some_and(Value::is_object) => {
+        Recovered::Finished(step) if step.get("stopped").is_some_and(Value::is_object) => {
             r.lost.note(LOST, error, &log);
-            super::stop_filed::kept_again(d, run, &mut step);
             Ending::Finished(step)
         }
         Recovered::Finished(step) => {
@@ -146,9 +155,9 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
             record: Some(NO_RUN.to_owned()),
             stop: None,
         }),
-        Ending::Declined(why, _) => Err(Short {
+        Ending::Declined(why, e) => Err(Short {
             why,
-            record: Some(DECLINED.to_owned()),
+            record: Some(declined(&e)),
             stop: None,
         }),
         Ending::Refused(why, record) | Ending::Recovered(why, record, _) => Err(Short {
@@ -244,4 +253,25 @@ pub(crate) fn unavailable_why<P: Protocol>(error: &str, state: &str, r: &Running
         reason(error, r),
         P::Life::NAME
     )
+}
+
+#[cfg(test)]
+mod tests {
+    /// A resume declined after it filed the stop its run held says it filed it, never that no
+    /// record was filed; one that filed nothing new says [`super::DECLINED`] (realm @nick/craft,
+    /// node #946).
+    #[test]
+    fn a_declined_resume_says_what_its_filing_of_the_held_stop_did() {
+        let refused = || anyhow::anyhow!("refused");
+        let plain = crate::run::untaken::Untaken(refused()).into();
+        assert_eq!(super::declined(&plain), super::DECLINED);
+        let filed = crate::unfinished::stop::FiledBefore {
+            line: craft_step::unfinished::IN_STORE.to_owned(),
+            lost: Vec::new(),
+        };
+        let after = crate::run::untaken::Untaken(refused().context(filed)).into();
+        let said = super::declined(&after);
+        assert!(said.starts_with(craft_step::unfinished::IN_STORE), "{said}");
+        assert!(!said.contains("No record of this stop was filed"), "{said}");
+    }
 }

@@ -45,11 +45,7 @@ impl std::error::Error for Refusal {}
 pub(crate) const FILED_NOW: &str = "The stop's INCOMPLETE record was filed now.";
 /// The answer's line for a review's stop whose record was in the store already.
 pub(crate) const FILED_ALREADY: &str = "The stop's INCOMPLETE record was filed already.";
-/// The answer's line for a triage's or an audit's stop whose INCOMPLETE record is in the store.
-pub(crate) const IN_STORE: &str = "The stop's INCOMPLETE record is in the run store.";
-/// The answer's line for a stop whose record did not land.
-pub(crate) const NOT_LANDED: &str =
-    "The stop's INCOMPLETE record did not land; what was lost is said below.";
+pub(crate) use craft_step::unfinished::{IN_STORE, NOT_LANDED};
 
 /// The stop of the `kind` run in `run` filed through `w`, under the run's lock the caller holds
 /// (`_held`), for the cause the recovery's mark names.
@@ -88,26 +84,9 @@ fn unfiled(why: &str) -> String {
 }
 
 /// What the filing's answer `{filed, lost, why?}` says — a refused submit's filing again, or a
-/// recovery's of its stop.
+/// recovery's of its stop ([`craft_step::unfinished::stop_said`]).
 pub(crate) fn read(filed: &Value) -> Refiled {
-    let lost: Vec<String> = filed
-        .get("lost")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect();
-    let why = filed.get("why").and_then(Value::as_str).unwrap_or_default();
-    // A filing that says why it filed nothing filed nothing to lose: what its answer lost beside
-    // it (a recovery's stop mark) is said on its own.
-    let line = if filed.get("filed") == Some(&Value::Bool(true)) {
-        IN_STORE.to_owned()
-    } else if why.is_empty() && !lost.is_empty() {
-        NOT_LANDED.to_owned()
-    } else {
-        unfiled(why)
-    };
+    let (line, lost) = craft_step::unfinished::stop_said(filed);
     Refiled { line, lost }
 }
 

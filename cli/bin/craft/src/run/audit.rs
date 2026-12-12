@@ -94,23 +94,20 @@ impl Protocol for InProcess {
         let refile = (crate::unfinished::Kind::Audit, w);
         let told = self.told.as_ref().filter(|_| said.resume);
         super::lock::submitting(run, said.resume, refile, || {
-            let at = (crate::unfinished::Kind::Audit, run, said.resume);
-            super::stop_filed::stepped_on(at, w, || {
-                crate::audit::submit_told(
-                    &crate::audit::SubmitArgs {
-                        run: run.to_owned(),
-                        answers: None,
-                        degraded: said.degraded.clone(),
-                        limit: said.limit.clone(),
-                        resume: said.resume,
-                        abandoned: said.abandoned.clone(),
-                        host_errors: said.host_errors.clone(),
-                        observed: None,
-                        craft_root: Some(self.craft_root.clone()),
-                    },
-                    told,
-                )
-            })
+            crate::audit::submit_told(
+                &crate::audit::SubmitArgs {
+                    run: run.to_owned(),
+                    answers: None,
+                    degraded: said.degraded.clone(),
+                    limit: said.limit.clone(),
+                    resume: said.resume,
+                    abandoned: said.abandoned.clone(),
+                    host_errors: said.host_errors.clone(),
+                    observed: None,
+                    craft_root: Some(self.craft_root.clone()),
+                },
+                told,
+            )
         })
     }
 
@@ -131,10 +128,6 @@ impl Protocol for InProcess {
 
     fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
         super::stop_filed::unfinished(crate::unfinished::Kind::Audit, run, not_run)
-    }
-
-    fn kept_stop(&self, run: &Path) -> Option<Value> {
-        super::stop_filed::kept_stop(crate::unfinished::Kind::Audit, run)
     }
 }
 

@@ -111,13 +111,17 @@ fn submit_abandoning(
         craft_root: root.as_deref(),
         host_errors: &a.host_errors,
     };
-    Ok(step::submit_told(
-        &absolute(&a.run)?,
-        given.as_ref(),
-        &said,
-        told,
-        &BoundedWriter,
-    )?)
+    let run = absolute(&a.run)?;
+    let at = (crate::unfinished::Kind::Audit, run.as_path(), a.resume);
+    crate::unfinished::stop::stepped_on(at, &BoundedWriter, || {
+        Ok(step::submit_told(
+            &run,
+            given.as_ref(),
+            &said,
+            told,
+            &BoundedWriter,
+        )?)
+    })
 }
 
 /// `p` made absolute, so the files a step names are found from wherever its agents run.

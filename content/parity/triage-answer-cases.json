@@ -145,9 +145,14 @@
         ],
         "notes": [
           "n"
-        ]
+        ],
+        "stopFiling": {
+          "filed": true,
+          "file": "/store/2026-12-12T10-00-00Z-workflow-triage-findings.json",
+          "lost": []
+        }
       },
-      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). Resume after the limit resets: `craft triage submit --run '/runs/t-1'`. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes.\n\nn"
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). Resume after the limit resets: `craft triage submit --run '/runs/t-1'`. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nThe stop's INCOMPLETE record is in the run store.\n\nn"
     },
     {
       "name": "a stop with no line",
@@ -158,9 +163,43 @@
         "stopped": {
           "cause": "limit",
           "text": "x"
+        },
+        "stopFiling": {
+          "filed": false,
+          "lost": [
+            "the run record — the index lock stayed taken"
+          ]
         }
       },
-      "answer": "## Triage\n\n⚠️ INCOMPLETE — the run stopped. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes."
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — the run stopped. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nThe stop's INCOMPLETE record did not land; what was lost is said below.\n\n## ⚠️ Telemetry lost\n1 record write(s)/read(s) for this run could not be confirmed, so the run store may be missing or incomplete for it. Read the verdict below — not the store — for what this run actually did.\n- the run record — the index lock stayed taken"
+    },
+    {
+      "name": "a stop whose INCOMPLETE record waits in a conflicting filing intent",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "phase": "validate",
+        "stopped": {
+          "cause": "limit",
+          "text": "weekly limit"
+        },
+        "line": "stopped: usage limit reached (weekly limit). Resume after the limit resets: `craft triage submit --run '/runs/t-1'`",
+        "resume": "craft triage submit --run '/runs/t-1'",
+        "degraded": [
+          "d"
+        ],
+        "notes": [
+          "n"
+        ],
+        "stopFiling": {
+          "filed": false,
+          "file": "/s/.filing/x.json",
+          "lost": [],
+          "why": "this run's INCOMPLETE record waits in a conflicting filing intent at /s/.filing/x.json — the store kept /s/.filing/x.json over /s/r.json: run `jq . /s/.filing/x.json` to compare, then remove one",
+          "pending": "/s/.filing/x.json"
+        }
+      },
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). Resume after the limit resets: `craft triage submit --run '/runs/t-1'`. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nThe stop's INCOMPLETE record waits in a conflicting filing intent; the line below says where it waits and how to let it land.\n\n## ⚠️ Telemetry incomplete\nThis run's record waits in a filing intent retained over a conflicting record, so the store does not list it yet; the line below says where it waits and how to let it land. Read the verdict below for what this run actually did.\n- the run record (it waits in a conflicting filing intent) — this run's INCOMPLETE record waits in a conflicting filing intent at /s/.filing/x.json — the store kept /s/.filing/x.json over /s/r.json: run `jq . /s/.filing/x.json` to compare, then remove one\n\nn"
     },
     {
       "name": "a status held stopped on the usage limit",
@@ -174,7 +213,7 @@
           "text": "weekly limit"
         }
       },
-      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes."
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone."
     },
     {
       "name": "a status held stopped on the request rate",
@@ -188,7 +227,7 @@
           "text": "the provider kept refusing for its request rate (429 x3)"
         }
       },
-      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: the provider kept refusing for its request rate (429 x3). The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes."
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: the provider kept refusing for its request rate (429 x3). The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone."
     },
     {
       "name": "a status held stopped as a round died",
@@ -205,7 +244,7 @@
           "n"
         ]
       },
-      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: every agent of the round died. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes.\n\nn"
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: every agent of the round died. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nn"
     },
     {
       "name": "a status held stopped for a cause it does not name",
@@ -219,7 +258,7 @@
           "text": "t"
         }
       },
-      "answer": "## Triage\n\n⚠️ INCOMPLETE — the run stopped. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes."
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — the run stopped. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone."
     },
     {
       "name": "a finished status",

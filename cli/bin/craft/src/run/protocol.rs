@@ -66,12 +66,6 @@ pub(crate) trait Protocol {
     /// Files the INCOMPLETE record of a run the loop stopped driving, `not_run` saying why: what
     /// did not land; `None` when nothing was filed.
     fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>>;
-    /// Files the stop on the host's limit the run in `run` holds now, under its lock: what that
-    /// did; `None` when it holds none — and for a kind whose step files its own stops, the
-    /// review's ([`super::stop_filed::kept_stop`]).
-    fn kept_stop(&self, _run: &Path) -> Option<Value> {
-        None
-    }
 }
 
 /// What a kind of run does around the shared loop that the loop itself does not decide: the

@@ -70,7 +70,8 @@ fn answer(v: &Value) -> Option<String> {
 }
 
 /// The answer of a run the binary held on the usage limit, `line` saying why: INCOMPLETE, where it
-/// is and how to resume it with the Workflow, filed by no one until the resumed run finishes.
+/// is and how to resume it with the Workflow, and what filing the stop's INCOMPLETE record did
+/// when the step says it (realm @nick/craft, node #946).
 fn stopped_answer(v: &Value, run: &str, line: &str) -> String {
     // One line, whatever a host or the gate put in it, as the drivers' INCOMPLETE line says it.
     let line = craft_store::plain::line(line);
@@ -82,8 +83,12 @@ fn stopped_answer(v: &Value, run: &str, line: &str) -> String {
     let head = format!(
         "## Triage\n\n⚠️ INCOMPLETE — {why}. The run is in {run}. To resume it once agents can answer again: the Workflow `craft:{ENGINE} run={run}` alone."
     );
-    let mut notes = vec!["No run record is filed until the resumed run finishes.".to_owned()];
-    notes.extend(finished_notes(v));
+    let filed = v
+        .get(craft_step::unfinished::STOP_FILING)
+        .map(craft_step::unfinished::stop_said);
+    let (said, lost) = filed.unwrap_or_default();
+    let mut notes = vec![said];
+    notes.extend(notes_losing(v, lost));
     with_notes(&head, &notes)
 }
 
@@ -101,11 +106,17 @@ fn stop_note(s: &Value) -> String {
 
 /// Each write that did not land, as one section, then what the run noted.
 fn finished_notes(v: &Value) -> Vec<String> {
-    let lost = strings(
+    notes_losing(v, Vec::new())
+}
+
+/// [`finished_notes`], `more` lost beside what the step's filing lost.
+fn notes_losing(v: &Value, more: Vec<String>) -> Vec<String> {
+    let mut lost = strings(
         v.get("filing")
             .filter(|f| f.is_object())
             .and_then(|f| f.get("lost")),
     );
+    lost.extend(more);
     let mut out = vec![craft_store::lost::section(&lost).js_trim().to_owned()];
     // Each note's later lines indented, so none passes for a line of the answer's own (realm
     // @nick/craft, node #884).

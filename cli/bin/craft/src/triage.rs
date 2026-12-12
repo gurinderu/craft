@@ -103,13 +103,20 @@ fn submit_abandoning(
         abandoned,
         host_errors: &a.host_errors,
     };
-    Ok(step::submit_told(
-        &absolute(&a.run)?,
-        given.as_ref(),
-        &said,
-        told,
-        &BoundedWriter,
-    )?)
+    let run = absolute(&a.run)?;
+    let at = (crate::unfinished::Kind::Triage, run.as_path(), a.resume);
+    crate::unfinished::stop::stepped_on(at, &BoundedWriter, || {
+        Ok(step::submit_told(
+            &run,
+            given.as_ref(),
+            &said,
+            told,
+            &BoundedWriter,
+        )?)
+    })
+    // Worded again: the Workflow's answer says what filing the stop did (realm @nick/craft, node
+    // #946).
+    .map(step::with_answer)
 }
 
 pub(crate) fn status(run: &Path) -> Result<serde_json::Value> {

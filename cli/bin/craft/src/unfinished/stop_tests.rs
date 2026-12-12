@@ -135,7 +135,7 @@ fn a_resume_files_the_held_stop_its_submit_never_filed_once_and_a_run_holding_no
             "{kind:?}"
         );
         held_unfiled(kind, dir.path(), repo.path());
-        let resumed = crate::run::stepped_on((kind, dir.path(), true), &w, || {
+        let resumed = super::stepped_on((kind, dir.path(), true), &w, || {
             Ok(json!({"run": dir.path(), "done": false, "tasks": []}))
         })
         .unwrap();
@@ -145,8 +145,57 @@ fn a_resume_files_the_held_stop_its_submit_never_filed_once_and_a_run_holding_no
             "{kind:?}: {resumed}"
         );
         // A plain submit files nothing held; the held stop met again files no second record.
-        crate::run::stepped_on((kind, dir.path(), false), &w, || Ok(json!({}))).unwrap();
+        super::stepped_on((kind, dir.path(), false), &w, || Ok(json!({}))).unwrap();
         super::filed_held(kind, dir.path(), &w).unwrap();
+        assert_eq!(rows(store.path()).len(), 1, "{kind:?}");
+    }
+}
+
+/// A store that refuses every write.
+struct Refusing;
+
+impl craft_review::filing::Writer for Refusing {
+    fn write(
+        &self,
+        _: &craft_review::filing::Call<'_>,
+    ) -> Result<Value, craft_review::filing::WriteError> {
+        Err(craft_review::filing::WriteError::Broken(
+            "read-only store".into(),
+        ))
+    }
+}
+
+/// A resume whose step fails after its filing of the held stop said something carries what that
+/// filing did in its error — landed, or what it lost —, never dropping it; one that filed nothing
+/// new carries nothing (realm @nick/craft, node #946).
+#[test]
+fn a_resume_whose_step_fails_carries_what_its_filing_of_the_held_stop_did() {
+    for kind in [Kind::Triage, Kind::Audit] {
+        let (dir, repo, store) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        held_unfiled(kind, dir.path(), repo.path());
+        let failing = || anyhow::bail!("refused");
+        let lost = super::stepped_on((kind, dir.path(), true), &Refusing, failing).unwrap_err();
+        let said = lost.downcast_ref::<super::FiledBefore>().unwrap();
+        assert_eq!(said.line, craft_step::unfinished::NOT_LANDED, "{kind:?}");
+        assert!(
+            format!("{lost:#}").contains("read-only store"),
+            "{kind:?}: {lost:#}"
+        );
+        let w = store_of(store.path());
+        let landed = super::stepped_on((kind, dir.path(), true), &w, failing).unwrap_err();
+        let said = landed.downcast_ref::<super::FiledBefore>().unwrap();
+        assert_eq!(said.line, craft_step::unfinished::IN_STORE, "{kind:?}");
+        assert_eq!(format!("{landed:#}").matches("refused").count(), 1);
+        // The stop's record stands now: a resume refused again carries nothing new.
+        let again = super::stepped_on((kind, dir.path(), true), &w, failing).unwrap_err();
+        assert!(
+            again.downcast_ref::<super::FiledBefore>().is_none(),
+            "{again:#}"
+        );
         assert_eq!(rows(store.path()).len(), 1, "{kind:?}");
     }
 }

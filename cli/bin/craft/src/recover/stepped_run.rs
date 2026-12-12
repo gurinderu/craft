@@ -58,7 +58,15 @@ pub(super) fn ended(
     let (said, report) = (verdict(&status, "verdict"), report_of(&status));
     Ok(
         match by_status(status, k.refiles, crate::run::terminal, || (k.refile)(&run)) {
-            Ended::Finished(step) => {
+            Ended::Finished(mut step) => {
+                // A stop on the limit the run holds, filed again under this hold in case the
+                // submit that kept it died before it filed it: its one record (node #946).
+                if let (Some(filed), Some(o)) = (
+                    crate::unfinished::stop::filed_held(k.kind, &run, w),
+                    step.as_object_mut(),
+                ) {
+                    o.insert(crate::unfinished::stop::FILING.into(), filed);
+                }
                 ending(&run, "finished", json!({ "step": worded(k.kind, step) }))
             }
             Ended::Unrecorded(why) => ending(

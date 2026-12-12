@@ -12,8 +12,10 @@ struct Triage {
     recovered: RefCell<Vec<Option<String>>>,
     /// The `notRun` of each stop the loop filed.
     filed: RefCell<Vec<Vec<String>>>,
-    /// How often a kept stop on the limit was filed again.
-    kept: RefCell<usize>,
+    /// What each such filing lost.
+    filing: Vec<String>,
+    /// A resume the binary refuses after it filed the stop its run held, saying so.
+    declines: RefCell<Option<crate::unfinished::stop::FiledBefore>>,
     first: Option<Value>,
 }
 
@@ -26,6 +28,10 @@ impl Protocol for Triage {
     }
     fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.calls.borrow_mut().push(said.clone());
+        if let Some(filed) = self.declines.take() {
+            let refused = anyhow::anyhow!("refused").context(filed);
+            return Err(anyhow::Error::from(crate::run::untaken::Untaken(refused)).into());
+        }
         Err(anyhow::anyhow!("lost submit response").into())
     }
     fn recover(&self, _: &Path, seen: &Seen<'_>, _: Option<Held>) -> Result<Value> {
@@ -43,11 +49,7 @@ impl Protocol for Triage {
     fn unfinished(&self, _: &Path, not_run: &[&str]) -> Option<Vec<String>> {
         let lines = not_run.iter().map(|l| (*l).to_owned()).collect();
         self.filed.borrow_mut().push(lines);
-        Some(Vec::new())
-    }
-    fn kept_stop(&self, _: &Path) -> Option<Value> {
-        *self.kept.borrow_mut() += 1;
-        Some(json!({"filed": true, "lost": []}))
+        Some(self.filing.clone())
     }
 }
 
@@ -58,7 +60,8 @@ fn fake(b: &Bench, ended: Option<Value>) -> Triage {
         calls: RefCell::default(),
         recovered: RefCell::default(),
         filed: RefCell::default(),
-        kept: RefCell::default(),
+        filing: Vec::new(),
+        declines: RefCell::default(),
         first: None,
     }
 }
@@ -119,16 +122,15 @@ async fn a_lost_submit_s_stop_on_the_limit_is_filed_again_and_said() {
     let f = fake(
         &b,
         Some(finished(
-            &json!({"done": true, "stopped": {"cause": "limit", "text": "wait until tomorrow"}}),
+            &json!({"done": true, "stopped": {"cause": "limit", "text": "wait until tomorrow"},
+                "stopFiling": {"filed": true, "lost": []}}),
         )),
     );
     let a = b.drive(&f).await;
     assert!(!a.finished);
-    assert_eq!(*f.kept.borrow(), 1, "filed again under the run's lock");
-    assert!(
-        f.filed.borrow().is_empty(),
-        "never from the status read before"
-    );
+    // The recovery files the stop on the limit under its hold, the loop nothing of its own (node
+    // #946): what that filing did is said.
+    assert!(f.filed.borrow().is_empty(), "{:?}", f.filed.borrow());
     assert!(
         a.text
             .contains("The stop's INCOMPLETE record is in the run store."),
@@ -261,4 +263,76 @@ async fn a_refiling_that_hands_out_work_leaves_the_triage_unfinished_not_planned
         a.text
     );
     assert!(!a.text.contains("The plan is"), "{}", a.text);
+}
+
+/// A stopping signal while the binary opens the triage, once its start named the run: the stop is
+/// filed INCOMPLETE, saying the signal, as a review's is (realm @nick/craft, node #946).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_signal_while_the_triage_started_files_its_stop_as_the_review_does() {
+    let mut b = Bench::new(HostKind::Codex);
+    b.stop_after = Some((std::time::Duration::from_millis(300), 130));
+    let mut f = fake(&b, None);
+    f.inner.slow_start = Some(std::cell::Cell::new(false));
+    let a = b.drive(&f).await;
+    assert!(!a.finished);
+    assert!(f.calls.borrow().is_empty(), "nothing is submitted");
+    assert_eq!(
+        *f.filed.borrow(),
+        [vec![
+            "triage run was stopped by a signal (exit 130) while it started".to_owned()
+        ]]
+    );
+    assert!(
+        a.text
+            .contains("The stop's INCOMPLETE record is in the run store."),
+        "{}",
+        a.text
+    );
+}
+
+/// A loop stop whose INCOMPLETE record waits in a filing intent retained over a conflict is said
+/// waiting, the store's remedy kept in the telemetry, never as filed already (realm @nick/craft,
+/// node #946).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_loop_stop_whose_record_waits_says_it_waits_and_how_to_let_it_land() {
+    let mut b = Bench::new(HostKind::Codex);
+    b.stop_after = Some((std::time::Duration::from_millis(300), 130));
+    let mut f = fake(&b, None);
+    f.inner.slow_start = Some(std::cell::Cell::new(false));
+    let waits = format!(
+        "{} — waits at /s/x.json: run `jq . /s/x.json`",
+        craft_store::lost::RECORD_WAITS
+    );
+    f.filing = vec![waits];
+    let a = b.drive(&f).await;
+    assert!(a.text.contains(craft_step::unfinished::WAITS), "{}", a.text);
+    assert!(a.text.contains("run `jq . /s/x.json`"), "{}", a.text);
+    assert!(!a.text.contains("filed already"), "{}", a.text);
+}
+
+/// A resume the binary refused after it filed the stop its run held says that filing, never that
+/// no record of the stop was filed (realm @nick/craft, node #946).
+#[tokio::test]
+async fn a_declined_resume_that_filed_the_held_stop_says_it_did() {
+    let b = Bench::new(HostKind::Codex);
+    let f = fake(&b, None);
+    *f.declines.borrow_mut() = Some(crate::unfinished::stop::FiledBefore {
+        line: craft_step::unfinished::IN_STORE.to_owned(),
+        lost: Vec::new(),
+    });
+    let dir = b.path("run");
+    std::fs::create_dir_all(&dir).unwrap();
+    let a = b.drive_from(&f, Some(dir.as_path())).await;
+    assert!(!a.finished);
+    assert!(
+        a.text.contains(craft_step::unfinished::IN_STORE),
+        "{}",
+        a.text
+    );
+    assert!(
+        !a.text.contains("No record of this stop was filed"),
+        "{}",
+        a.text
+    );
+    assert!(f.recovered.borrow().is_empty(), "declined, never recovered");
 }
