@@ -12,8 +12,10 @@ A host's plugin downloads the binary of its own version on first use into `~/.cr
 
 Run by hand, `craft review|triage|audit run` takes craft's agents and skills from a plugin above the binary when there
 is one (a checkout's build); with `--backend opencode`, next from OpenCode's own cached copy of craft's package of the
-binary's version (`$XDG_CACHE_HOME/opencode`, else `~/.cache/opencode`) when you own it and no other user can write it,
-since OpenCode lets craft's agents read the skills only there; then from Claude Code's installed copy of its own
+binary's version (`$XDG_CACHE_HOME/opencode`, else `~/.cache/opencode`) — one OpenCode fetched from craft's own
+repository at that release's tag and still keeps, every file of which you own and no other user can write (a group's
+write bit counts only for your own private group) — since OpenCode lets craft's agents read the skills only there, and
+says on stderr why it passed a copy over; then from Claude Code's installed copy of its own
 version. Otherwise name the plugin with `--craft-root <dir>` (an installed plugin's directory or a craft checkout) or
 `CRAFT_ROOT`. On OpenCode 2.x, a root whose skills `rust-reviewer` may not read moves that agent's tasks to
 `review-task`, and the run says so on stderr. A continuation (`--run`) uses the root its run saved unless named another, and every

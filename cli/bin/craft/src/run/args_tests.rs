@@ -91,23 +91,23 @@ fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
     };
     let (given, saved) = (plugin("given"), plugin("saved"));
     assert_eq!(
-        root_among(Some(&given), Some(&saved), false, FOUND),
+        root_among(Some(&given), Some(&saved), None, FOUND),
         Ok(given)
     );
     assert_eq!(
-        root_among(None, Some(&saved), false, FOUND),
+        root_among(None, Some(&saved), None, FOUND),
         Ok(saved.clone())
     );
     // A saved root that is gone is passed over, as if none were saved: for the one found above the
     // executable where there is one. A test binary built outside the checkout (a target directory
     // elsewhere, as the review's mutants copy builds) has none above it (realm @nick/craft, #939).
     let gone = d.path().join("gone");
-    let unsaved = root_among(None, None, false, FOUND);
-    assert_eq!(root_among(None, Some(&gone), false, FOUND), unsaved);
+    let unsaved = root_among(None, None, None, FOUND);
+    assert_eq!(root_among(None, Some(&gone), None, FOUND), unsaved);
     if let Some(above) = find_craft_root() {
         assert_eq!(unsaved, Ok(above));
     }
-    root_among(Some(&d.path().join("none")), None, false, FOUND).unwrap_err();
+    root_among(Some(&d.path().join("none")), None, None, FOUND).unwrap_err();
 }
 
 /// The host's own package of this version comes after a root given, saved or above the
@@ -128,7 +128,10 @@ fn the_host_s_package_is_taken_only_where_no_root_is_given_saved_or_above() {
         plugin("package"),
         plugin("claude"),
     );
-    let (cached, installed) = (|| Some(package.clone()), || Some(claude.clone()));
+    let (cached, installed) = (
+        |_: &dyn Fn(&str)| Some(package.clone()),
+        || Some(claude.clone()),
+    );
     let found = |above: &'static dyn Fn() -> Option<PathBuf>| Finders {
         above,
         package: &cached,
@@ -136,19 +139,19 @@ fn the_host_s_package_is_taken_only_where_no_root_is_given_saved_or_above() {
     };
     let nothing_above: &'static dyn Fn() -> Option<PathBuf> = &|| None;
     assert_eq!(
-        root_among(Some(&given), None, true, found(nothing_above)),
+        root_among(Some(&given), None, Some(&|_| {}), found(nothing_above)),
         Ok(given.clone())
     );
     assert_eq!(
-        root_among(None, Some(&saved), true, found(nothing_above)),
+        root_among(None, Some(&saved), Some(&|_| {}), found(nothing_above)),
         Ok(saved.clone())
     );
     assert_eq!(
-        root_among(None, None, true, found(nothing_above)),
+        root_among(None, None, Some(&|_| {}), found(nothing_above)),
         Ok(package.clone())
     );
     assert_eq!(
-        root_among(None, None, false, found(nothing_above)),
+        root_among(None, None, None, found(nothing_above)),
         Ok(claude.clone())
     );
     let above = Finders {
@@ -156,7 +159,7 @@ fn the_host_s_package_is_taken_only_where_no_root_is_given_saved_or_above() {
         ..found(nothing_above)
     };
     assert_eq!(
-        root_among(None, None, true, above),
+        root_among(None, None, Some(&|_| {}), above),
         Ok(PathBuf::from("/above"))
     );
 }
@@ -190,4 +193,50 @@ fn a_resume_is_refused_before_any_step_only_for_all_lenses_or_a_directory_with_n
             "--all-lenses goes with a start: a resumed run keeps the lenses it started with".into()
         )
     );
+}
+
+/// OpenCode's cache is `XDG_CACHE_HOME`'s when it names one, an empty one as none, else the
+/// home's `.cache`: the copy found there of this release is the one taken (realm @nick/craft, node
+/// #953).
+#[test]
+fn opencode_s_package_is_looked_for_where_its_cache_is() {
+    let d = tempfile::tempdir().unwrap();
+    let lay = |cache: &Path| {
+        let generation = cache.join("opencode/npm/git-craft-a/1");
+        let package = generation.join("node_modules/craft-opencode");
+        let manifest = package.join("integrations/claude-code/.claude-plugin");
+        std::fs::create_dir_all(&manifest).unwrap();
+        let version = env!("CARGO_PKG_VERSION");
+        std::fs::write(
+            manifest.join("plugin.json"),
+            format!(r#"{{"version": "{version}"}}"#),
+        )
+        .unwrap();
+        std::fs::create_dir_all(package.join("skills")).unwrap();
+        std::fs::write(
+            generation.join("package.json"),
+            format!(r#"{{"dependencies": {{"craft-opencode": "github:gurinderu/craft#opencode-v{version}"}}}}"#),
+        )
+        .unwrap();
+        package
+            .canonicalize()
+            .unwrap()
+            .join("integrations/claude-code")
+    };
+    let (xdg, home) = (d.path().join("xdg"), d.path().join("home"));
+    let (in_xdg, in_home) = (lay(&xdg), lay(&home.join(".cache")));
+    let env_of = |xdg: Option<&Path>| {
+        let home = home.clone();
+        let xdg = xdg.map(Path::to_path_buf);
+        move |k: &str| match k {
+            "XDG_CACHE_HOME" => xdg.clone(),
+            "HOME" => Some(home.clone()),
+            _ => None,
+        }
+    };
+    assert_eq!(package_in(&env_of(Some(&xdg)), &|_| {}), Some(in_xdg));
+    assert_eq!(package_in(&env_of(None), &|_| {}), Some(in_home));
+    assert_eq!(dir_in(Some("".into())), None);
+    assert_eq!(dir_in(Some("/c".into())), Some(PathBuf::from("/c")));
+    assert_eq!(dir_in(None), None);
 }

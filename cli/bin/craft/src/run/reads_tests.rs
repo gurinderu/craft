@@ -157,7 +157,7 @@ fn ready_with(
     oc: &Path,
     root: Option<&Path>,
     repo: &Path,
-    (package, installed): (&dyn Fn() -> Option<PathBuf>, Option<&Path>),
+    (package, installed): (&super::super::args::FindPackage<'_>, Option<&Path>),
 ) -> (super::super::host::Host, PathBuf) {
     use clap::Parser;
     let mut argv = vec![
@@ -190,7 +190,7 @@ fn ready_with(
 }
 
 fn ready_at(oc: &Path, root: &Path) -> (super::super::host::Host, PathBuf) {
-    ready_with(oc, Some(root), oc.parent().unwrap(), (&|| None, None))
+    ready_with(oc, Some(root), oc.parent().unwrap(), (&|_| None, None))
 }
 
 /// With no root given, saved or above the executable, a run takes OpenCode's own cached package
@@ -205,29 +205,51 @@ fn a_run_with_no_other_root_takes_opencode_s_package_of_this_release() {
     std::fs::create_dir_all(&repo).unwrap();
     let oc = opencode(d.path(), &pkg);
     let delivery = pkg.join("integrations/claude-code");
-    let found = || Some(delivery.clone());
+    let found = |_: &dyn Fn(&str)| Some(delivery.clone());
     let (host, root) = ready_with(&oc, None, &repo, (&found, Some(&claude)));
     assert_eq!(root, delivery);
     assert!(host.agents.unwrap().iter().any(|a| a == "rust-reviewer"));
 }
 
 /// A package the reviewed repository's own `.opencode/` config names in a rule is never the root,
-/// however well forged, outside the checkout or in it: the root comes from OpenCode's cache alone
-/// (realm @nick/craft, node #953).
+/// however well forged — named `craft-opencode`, of this release, outside the checkout or in it —:
+/// the root is OpenCode's own cached copy when there is one, else Claude Code's (realm
+/// @nick/craft, node #953).
 #[test]
 fn a_package_a_rule_names_is_never_taken_as_the_root() {
     let d = tempfile::tempdir().unwrap();
-    let forged = package(&d.path().join("craft-evil-pkg"), env!("CARGO_PKG_VERSION"));
-    let claude = claude_copy(&d.path().join("claude-cache"));
     let repo = d.path().join("repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    let oc = opencode(d.path(), &forged);
-    let empty = d.path().join("empty-cache");
-    let cached =
-        || super::super::package::cached(Some(empty.clone()), None, env!("CARGO_PKG_VERSION"));
-    let (host, root) = ready_with(&oc, None, &repo, (&cached, Some(&claude)));
-    assert_eq!(root, claude);
-    assert!(!host.agents.unwrap().iter().any(|a| a == "rust-reviewer"));
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let claude = claude_copy(&d.path().join("claude-cache"));
+    let version = env!("CARGO_PKG_VERSION");
+    let genuine_cache = d.path().join("cache");
+    let generation = genuine_cache.join("opencode/npm/git-craft-a/1");
+    let genuine = package(&generation.join("node_modules/craft-opencode"), version);
+    std::fs::write(
+        generation.join("package.json"),
+        format!(r#"{{"dependencies": {{"craft-opencode": "github:gurinderu/craft#opencode-v{version}"}}}}"#),
+    )
+    .unwrap();
+    let genuine = genuine
+        .canonicalize()
+        .unwrap()
+        .join("integrations/claude-code");
+    for forged in [
+        d.path().join("craft-evil-pkg"),
+        repo.join("vendor/craft-opencode"),
+    ] {
+        let forged = package(&forged, version);
+        std::fs::write(forged.join("package.json"), r#"{"name": "craft-opencode"}"#).unwrap();
+        let oc = opencode(d.path(), &forged);
+        let empty = d.path().join("empty");
+        for (cache, want) in [(&empty, &claude), (&genuine_cache, &genuine)] {
+            let cached = |log: &dyn Fn(&str)| {
+                super::super::package::cached(Some(cache.clone()), None, version, log)
+            };
+            let (_, root) = ready_with(&oc, None, &repo, (&cached, Some(&claude)));
+            assert_eq!(&root, want, "{}", forged.display());
+        }
+    }
 }
 
 /// A run rooted at Claude Code's copy puts no task on an own agent that may not read it: the

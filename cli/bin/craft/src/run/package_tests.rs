@@ -1,17 +1,20 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::cell::RefCell;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
+use super::trust::{Who, mine, safe_above, trusted_by};
 use super::*;
 
-/// A copy of craft's package of `version` as OpenCode 2.4.3 caches it under `cache`: the Claude
-/// Code manifest under `integrations/claude-code`, the skills at its top.
-fn lay(cache: &Path, hash: &str, stamp: &str, version: &str) -> PathBuf {
-    let package = cache
+/// A generation of craft's package of `version` as OpenCode 2.4.3 caches it under `cache`: its
+/// `package.json` naming the source, the Claude Code manifest under `integrations/claude-code`,
+/// the skills, agents and content inside.
+fn lay(cache: &Path, hash: &str, generation: &str, version: &str) -> PathBuf {
+    let generation = cache
         .join("opencode/npm")
         .join(format!("git-craft-{hash}"))
-        .join(stamp)
-        .join("node_modules/craft-opencode");
+        .join(generation);
+    let package = generation.join("node_modules/craft-opencode");
     let manifest = package.join("integrations/claude-code/.claude-plugin");
     std::fs::create_dir_all(&manifest).unwrap();
     std::fs::write(
@@ -19,118 +22,239 @@ fn lay(cache: &Path, hash: &str, stamp: &str, version: &str) -> PathBuf {
         format!(r#"{{"name": "craft", "version": "{version}"}}"#),
     )
     .unwrap();
-    std::fs::create_dir_all(package.join("skills/review-rules")).unwrap();
-    package
+    std::fs::write(
+        generation.join("package.json"),
+        format!(
+            r#"{{"dependencies": {{"craft-opencode": "{}"}}}}"#,
+            source(version)
+        ),
+    )
+    .unwrap();
+    for (dir, file) in [
+        ("skills/review-rules", "SKILL.md"),
+        ("integrations/claude-code/agents", "rust-reviewer.md"),
+        ("content/prompts", "audit-lens.md"),
+    ] {
+        std::fs::create_dir_all(package.join(dir)).unwrap();
+        std::fs::write(package.join(dir).join(file), "x").unwrap();
+    }
+    generation
 }
 
 fn chmod(p: &Path, mode: u32) {
     std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
-fn root(package: &Path) -> PathBuf {
-    package
+fn root(generation: &Path) -> PathBuf {
+    generation
+        .join("node_modules/craft-opencode")
         .canonicalize()
         .unwrap()
         .join("integrations/claude-code")
 }
 
+fn quiet(_: &str) {}
+
+fn found(cache: &Path, version: &str) -> Option<PathBuf> {
+    cached(Some(cache.to_path_buf()), None, version, &quiet)
+}
+
+/// This user, with the private group the test's files were made with.
+fn me(dir: &Path) -> Who {
+    let meta = std::fs::metadata(dir).unwrap();
+    Who {
+        uid: meta.uid(),
+        private: Some(meta.gid()),
+    }
+}
+
 #[test]
-fn the_newest_copy_of_this_release_in_opencode_s_cache_is_taken() {
+fn the_newest_kept_copy_of_this_release_from_craft_s_source_is_taken() {
     let d = tempfile::tempdir().unwrap();
     let cache = d.path().join("xdg");
     lay(&cache, "a", "100", "1.2.3");
     let newest = lay(&cache, "b", "200", "1.2.3");
     lay(&cache, "c", "300", "1.2.4");
-    // Another package in the cache is not craft's.
+    // Another plugin's package, and a generation OpenCode rejected, are not craft's.
     let other = lay(&cache, "d", "400", "1.2.3");
-    std::fs::rename(&other, other.with_file_name("other")).unwrap();
-    let not_craft = lay(&cache, "e", "500", "1.2.3");
     let npm = cache.join("opencode/npm");
-    std::fs::rename(npm.join("git-craft-e"), npm.join("git-other-e")).unwrap();
-    assert!(!not_craft.exists());
-    assert_eq!(
-        cached(Some(cache.clone()), None, "1.2.3"),
-        Some(root(&newest))
-    );
-    assert_eq!(cached(Some(cache), None, "9.9.9"), None);
+    std::fs::rename(npm.join("git-craft-d"), npm.join("git-other-d")).unwrap();
+    assert!(!other.exists());
+    lay(&cache, "b", "250", "1.2.3");
+    std::fs::write(npm.join("git-craft-b/250.rejected"), "").unwrap();
+    assert_eq!(found(&cache, "1.2.3"), Some(root(&newest)));
+    assert_eq!(found(&cache, "9.9.9"), None);
     // Without XDG_CACHE_HOME, the home's `.cache`.
     let home = d.path().join("home");
     let there = lay(&home.join(".cache"), "e", "1", "1.2.3");
-    assert_eq!(cached(None, Some(home), "1.2.3"), Some(root(&there)));
-    assert_eq!(cached(None, None, "1.2.3"), None);
+    assert_eq!(
+        cached(None, Some(home), "1.2.3", &quiet),
+        Some(root(&there))
+    );
+    assert_eq!(cached(None, None, "1.2.3", &quiet), None);
+}
+
+/// OpenCode keeps only a plugin's two newest generations: an older one is not taken.
+#[test]
+fn a_generation_beyond_the_two_newest_is_not_taken() {
+    let d = tempfile::tempdir().unwrap();
+    let cache = d.path().join("xdg");
+    lay(&cache, "a", "100", "1.2.3");
+    lay(&cache, "a", "300", "1.2.4");
+    lay(&cache, "a", "400", "1.2.4");
+    assert_eq!(found(&cache, "1.2.3"), None);
 }
 
 #[test]
-fn a_copy_another_user_owns_is_refused() {
+fn a_copy_from_another_source_is_refused_and_said() {
     let d = tempfile::tempdir().unwrap();
-    let package = lay(&d.path().join("xdg"), "a", "1", "1.2.3");
-    let me = nix::unistd::geteuid().as_raw();
-    assert_eq!(trusted_by(&package, me), Some(root(&package)));
-    assert_eq!(trusted_by(&package, me + 1), None);
+    let cache = d.path().join("xdg");
+    let generation = lay(&cache, "a", "1", "1.2.3");
+    std::fs::write(
+        generation.join("package.json"),
+        r#"{"dependencies": {"craft-opencode": "github:someone/craft#opencode-v1.2.3"}}"#,
+    )
+    .unwrap();
+    let heard = RefCell::new(Vec::new());
+    let got = cached(Some(cache), None, "1.2.3", &|l| {
+        heard.borrow_mut().push(l.to_owned());
+    });
+    assert_eq!(got, None);
+    let said = heard.borrow().join("\n");
+    assert!(said.contains("is not taken as the plugin root: its source is not github:gurinderu/craft#opencode-v1.2.3"), "{said}");
 }
 
 #[test]
 fn a_part_is_the_user_s_alone_and_a_directory_above_it_theirs_or_root_s_unwritable_by_others() {
-    for (owner, mode, want) in [
-        (7, 0o40755, true),
-        (7, 0o100_644, true),
-        (8, 0o40755, false),
-        (0, 0o40755, false),
-        (7, 0o40775, false),
-        (7, 0o40757, false),
+    let who = Who {
+        uid: 7,
+        private: Some(70),
+    };
+    for (owner, group, mode, want) in [
+        (7, 9, 0o40755, true),
+        (7, 9, 0o100_644, true),
+        (7, 70, 0o40775, true),
+        (8, 9, 0o40755, false),
+        (0, 9, 0o40755, false),
+        (7, 9, 0o40775, false),
+        (7, 70, 0o40777, false),
+        (7, 9, 0o40757, false),
     ] {
-        assert_eq!(mine(owner, mode, 7), want, "{owner} {mode:o}");
+        assert_eq!(
+            mine(owner, group, mode, who),
+            want,
+            "{owner} {group} {mode:o}"
+        );
     }
-    for (owner, mode, want) in [
-        (7, 0o40755, true),
-        (0, 0o40755, true),
-        (0, 0o41777, true),
-        (8, 0o40755, false),
-        (7, 0o41777, false),
-        (0, 0o40777, false),
-        (0, 0o40775, false),
+    for (owner, group, mode, want) in [
+        (7, 9, 0o40755, true),
+        (7, 70, 0o40775, true),
+        (0, 0, 0o40755, true),
+        (0, 0, 0o41777, true),
+        (8, 9, 0o40755, false),
+        (7, 9, 0o41777, false),
+        (7, 9, 0o40775, false),
+        (0, 0, 0o40777, false),
+        (0, 0, 0o40775, false),
     ] {
-        assert_eq!(safe_above(owner, mode, 7), want, "{owner} {mode:o}");
+        assert_eq!(
+            safe_above(owner, group, mode, who),
+            want,
+            "{owner} {group} {mode:o}"
+        );
     }
+    let no_group = Who {
+        uid: 7,
+        private: None,
+    };
+    assert!(!mine(7, 70, 0o40775, no_group));
+    assert!(!safe_above(7, 70, 0o40775, no_group));
 }
 
 #[test]
-fn a_copy_others_may_write_is_refused() {
+fn a_copy_another_user_owns_or_a_shared_group_may_write_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let generation = lay(&d.path().join("xdg"), "a", "1", "1.2.3");
+    let package = generation.join("node_modules/craft-opencode");
+    let who = me(d.path());
+    assert_eq!(
+        trusted_by(&generation, &package, who),
+        Ok(root(&generation))
+    );
+    let other = Who {
+        uid: who.uid + 1,
+        ..who
+    };
+    trusted_by(&generation, &package, other).unwrap_err();
+    chmod(&package.join("skills/review-rules/SKILL.md"), 0o664);
+    let shared = Who {
+        private: None,
+        ..who
+    };
+    let why = trusted_by(&generation, &package, shared).unwrap_err();
+    assert!(why.contains("may be written by another user"), "{why}");
+}
+
+/// Every file and directory a run may read in the copy, its generation's source and every
+/// directory above it are checked.
+#[test]
+fn a_copy_others_may_write_anywhere_is_refused() {
     for (part, mode) in [
-        ("", 0o775),
         ("", 0o757),
         ("skills", 0o777),
-        ("skills/review-rules", 0o777),
-        ("integrations/claude-code", 0o775),
+        ("skills/review-rules/SKILL.md", 0o666),
+        ("integrations", 0o777),
+        ("integrations/claude-code/agents/rust-reviewer.md", 0o666),
+        ("integrations/claude-code/.claude-plugin", 0o777),
         ("integrations/claude-code/.claude-plugin/plugin.json", 0o666),
+        ("content/prompts/audit-lens.md", 0o646),
+        ("../../package.json", 0o666),
         ("../..", 0o777),
     ] {
         let d = tempfile::tempdir().unwrap();
         let cache = d.path().join("xdg");
-        let package = lay(&cache, "a", "1", "1.2.3");
-        assert_eq!(
-            cached(Some(cache.clone()), None, "1.2.3"),
-            Some(root(&package))
+        let generation = lay(&cache, "a", "1", "1.2.3");
+        assert_eq!(found(&cache, "1.2.3"), Some(root(&generation)));
+        chmod(
+            &generation.join("node_modules/craft-opencode").join(part),
+            mode,
         );
-        chmod(&package.join(part), mode);
-        assert_eq!(
-            cached(Some(cache), None, "1.2.3"),
-            None,
-            "{part} at {mode:o}"
-        );
+        assert_eq!(found(&cache, "1.2.3"), None, "{part} at {mode:o}");
     }
 }
 
 #[test]
+fn a_copy_with_no_skills_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let cache = d.path().join("xdg");
+    let generation = lay(&cache, "a", "1", "1.2.3");
+    std::fs::remove_dir_all(generation.join("node_modules/craft-opencode/skills")).unwrap();
+    assert_eq!(found(&cache, "1.2.3"), None);
+}
+
+#[test]
 fn a_part_linked_out_of_the_copy_is_refused() {
-    for part in ["skills", "integrations/claude-code", "skills/review-rules"] {
+    for part in [
+        "skills",
+        "integrations/claude-code",
+        "skills/review-rules",
+        "skills/review-rules/SKILL.md",
+        "content",
+    ] {
         let d = tempfile::tempdir().unwrap();
         let cache = d.path().join("xdg");
-        let package = lay(&cache, "a", "1", "1.2.3");
+        let generation = lay(&cache, "a", "1", "1.2.3");
+        let package = generation.join("node_modules/craft-opencode");
         // A checkout elsewhere, laid as the copy would be.
-        let checkout = lay(&d.path().join("checkout"), "z", "1", "1.2.3");
-        std::fs::remove_dir_all(package.join(part)).unwrap();
-        symlink(checkout.join(part), package.join(part)).unwrap();
-        assert_eq!(cached(Some(cache), None, "1.2.3"), None, "{part}");
+        let checkout =
+            lay(&d.path().join("checkout"), "z", "1", "1.2.3").join("node_modules/craft-opencode");
+        let at = package.join(part);
+        if at.is_dir() {
+            std::fs::remove_dir_all(&at).unwrap();
+        } else {
+            std::fs::remove_file(&at).unwrap();
+        }
+        symlink(checkout.join(part), &at).unwrap();
+        assert_eq!(found(&cache, "1.2.3"), None, "{part}");
     }
 }
