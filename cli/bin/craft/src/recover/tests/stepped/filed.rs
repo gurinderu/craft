@@ -183,83 +183,81 @@ fn a_held_stop_that_is_not_the_limit_is_not_filed_by_the_recovery() {
     }
 }
 
-/// A `kind` run held at `stop`, recovered twice: a stop on the limit filed once and said, any
-/// other filed never.
+/// A `kind` run held at `stop` and recovered: a stop on the limit filed and said, then recovered
+/// again and filed no second record; any other stop filed never.
 fn held_stop_recovered(kind: Kind, stop: craft_step::stop::Stop) {
     let audit_refile =
         |run: &std::path::Path| super::super::super::stepped_run::audit_refile(run, None);
     let on_limit = stop.cause == craft_step::stop::Cause::Limit;
-    {
-        let (dir, repo, store) = (
-            tempfile::tempdir().unwrap(),
-            tempfile::tempdir().unwrap(),
-            tempfile::tempdir().unwrap(),
+    let (dir, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let stop = Some(stop);
+    let k = if kind == Kind::Triage {
+        triage(
+            dir.path(),
+            repo.path(),
+            craft_triage::run::Phase::Validate,
+            true,
         );
-        let stop = Some(stop);
-        let k = if kind == Kind::Triage {
-            triage(
-                dir.path(),
-                repo.path(),
-                craft_triage::run::Phase::Validate,
-                true,
-            );
-            let mut s = craft_triage::state::load(dir.path()).unwrap();
-            s.stopped = stop;
-            craft_triage::state::save(dir.path(), &s).unwrap();
-            Steps {
-                kind,
-                status: &crate::triage::status,
-                refiles: crate::run::unfiled,
-                refile: &triage_refile,
-                hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
-            }
-        } else {
-            crate::unfinished::tests::kinds::audit(
-                dir.path(),
-                repo.path(),
-                craft_audit::state::Phase::Lens,
-            );
-            let mut s = craft_audit::state::load(dir.path()).unwrap();
-            s.stopped = stop;
-            craft_audit::state::save(dir.path(), &s).unwrap();
-            Steps {
-                kind,
-                status: &crate::audit::status,
-                refiles: crate::run::audit::refiles,
-                refile: &audit_refile,
-                hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
-            }
-        };
-        let w = store_of(store.path());
-        let a = args(dir.path(), false, None);
-        let first = ended(&a, &k, &w, None).unwrap();
-        assert_eq!(first["ending"], json!("finished"), "{kind:?}: {first}");
-        if !on_limit {
-            assert!(
-                first["step"].get("stopFiling").is_none(),
-                "{kind:?}: {first}"
-            );
-            assert!(rows(store.path()).is_empty(), "{kind:?}");
-            return;
+        let mut s = craft_triage::state::load(dir.path()).unwrap();
+        s.stopped = stop;
+        craft_triage::state::save(dir.path(), &s).unwrap();
+        Steps {
+            kind,
+            status: &crate::triage::status,
+            refiles: crate::run::unfiled,
+            refile: &triage_refile,
+            hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
         }
-        let filed = &first["step"]["stopFiling"];
-        assert_eq!(filed["filed"], json!(true), "{kind:?}: {first}");
-        if kind == Kind::Triage {
-            let answer = first["step"]["answer"].as_str().unwrap();
-            assert!(
-                answer.contains(craft_step::unfinished::IN_STORE),
-                "{answer}"
-            );
-        }
-        let again = ended(&a, &k, &w, None).unwrap();
-        assert_eq!(
-            again["step"]["stopFiling"]["file"], filed["file"],
-            "{again}"
+    } else {
+        crate::unfinished::tests::kinds::audit(
+            dir.path(),
+            repo.path(),
+            craft_audit::state::Phase::Lens,
         );
-        assert_eq!(
-            rows(store.path()).len(),
-            1,
-            "{kind:?}: one record of one stop"
+        let mut s = craft_audit::state::load(dir.path()).unwrap();
+        s.stopped = stop;
+        craft_audit::state::save(dir.path(), &s).unwrap();
+        Steps {
+            kind,
+            status: &crate::audit::status,
+            refiles: crate::run::audit::refiles,
+            refile: &audit_refile,
+            hold: &|run| Ok(craft_step::claude::lock::hold(run)?),
+        }
+    };
+    let w = store_of(store.path());
+    let a = args(dir.path(), false, None);
+    let first = ended(&a, &k, &w, None).unwrap();
+    assert_eq!(first["ending"], json!("finished"), "{kind:?}: {first}");
+    if !on_limit {
+        assert!(
+            first["step"].get("stopFiling").is_none(),
+            "{kind:?}: {first}"
+        );
+        assert!(rows(store.path()).is_empty(), "{kind:?}");
+        return;
+    }
+    let filed = &first["step"]["stopFiling"];
+    assert_eq!(filed["filed"], json!(true), "{kind:?}: {first}");
+    if kind == Kind::Triage {
+        let answer = first["step"]["answer"].as_str().unwrap();
+        assert!(
+            answer.contains(craft_step::unfinished::IN_STORE),
+            "{answer}"
         );
     }
+    let again = ended(&a, &k, &w, None).unwrap();
+    assert_eq!(
+        again["step"]["stopFiling"]["file"], filed["file"],
+        "{again}"
+    );
+    assert_eq!(
+        rows(store.path()).len(),
+        1,
+        "{kind:?}: one record of one stop"
+    );
 }

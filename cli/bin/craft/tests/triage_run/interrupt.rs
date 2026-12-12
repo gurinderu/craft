@@ -211,7 +211,11 @@ fn a_signal_s_stop_whose_record_waits_in_a_retained_intent_says_where_and_how() 
     while !b.path("pid").exists() && Instant::now() < bound {
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(b.path("pid").exists(), "host never started");
+    if !b.path("pid").exists() {
+        let _killed = child.kill();
+        let out = child.wait_with_output().unwrap();
+        panic!("host never started: {out:?}");
+    }
     // The run's own record, attempted by a writer killed after its intent, and a later writer's
     // record laid where it was to land: the store retains the intent.
     let id = read(&b.path("run/state.json"))["args"]["record"]["id"]
