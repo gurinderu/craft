@@ -94,9 +94,9 @@ not one of them: it is the main session's (→ "Who triages").
                they did, chain to that run with
                `{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: [] }` (no `fresh`: it
                scans the fix commits only and checks again every finding that round left open), which
-               is a delta round already. Add `repo` and `intent` as usual; one run per PR. The whole
-               diff only on the human's word, or as the final pass the repo's rules ask for. Never
-               handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
+               is a delta round already; `{ …, repo: <its absolute path> }` for another checkout. One
+               run per PR. The whole diff only on the human's word, or as the final pass the repo's
+               rules ask for. Never handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
                `--fresh --delta --full-every 0 --depth light --extra-lenses off` (chained:
                `--base <trunk>`, without `--fresh --delta`): in OpenCode the `review` tool, the flags
                in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review` tool

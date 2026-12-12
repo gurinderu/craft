@@ -131,7 +131,7 @@ fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
         }
         b.expect(&out, code);
         let hint = format!(
-            "To resume it: `craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '1'`.",
+            "To resume it: `craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '1' --no-preflight`.",
             b.path("run").display(),
             b.path("host").display()
         );
@@ -153,6 +153,8 @@ fn driven_kept(b: &Bench) {
     let flags = serde_json::json!([["--host-bin", b.path("host")], ["--concurrency", "1"]]);
     assert_eq!(
         state.pointer("/args/driven"),
-        Some(&serde_json::json!({"backend": "codex", "flags": flags}))
+        Some(
+            &serde_json::json!({"backend": "codex", "flags": flags, "switches": ["--no-preflight"]})
+        )
     );
 }

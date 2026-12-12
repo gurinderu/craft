@@ -31,6 +31,8 @@ pub struct Stream {
     pub cost_usd: Option<f64>,
     /// Each `error` event's message.
     pub errors: Vec<String>,
+    /// What each `error` event marked apart from its words, beside [`Stream::errors`].
+    pub marks: Vec<Marks>,
     /// Each tool use the host refused, in order.
     pub denials: Vec<Denial>,
     /// How many tool uses went through (`part.state.status` `completed`).
@@ -38,6 +40,29 @@ pub struct Stream {
     /// The session the run made (`sessionID` on its events, 2.x): its own, which its child
     /// sessions hang under. `None` when no event named one.
     pub session_id: Option<String>,
+}
+
+/// What an `error` event carries apart from its words: the provider's status (`error.status`, or
+/// 1.x's `data.statusCode`), opencode's type (`error.type`) and whether the body it answered is a
+/// page ([`is_page`]), read from the event itself, so no number or type its words quote is taken
+/// for them (realm @nick/craft, node #923).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Marks {
+    pub status: Option<u64>,
+    pub kind: String,
+    /// The body is a page ([`is_page`]) — a proxy's (Cloudflare's challenge, a gateway's 404)
+    /// answering in the provider's place; 2.4.3 drops such a body from its message and keeps it
+    /// here alone.
+    pub page: bool,
+}
+
+/// Whether `body`, a provider's answer, is a page: after whitespace and a byte-order mark, its
+/// first character is `<` — any markup, an XML prolog or a comment first among them; a JSON body
+/// never opens so. The opencode plugin's `isPage` reads it the same way.
+#[must_use]
+pub fn is_page(body: &str) -> bool {
+    body.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .starts_with('<')
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
@@ -129,6 +154,12 @@ pub const LIMIT_TYPES: [&str; 4] = [
     "provider.model-budget-limit",
     "provider.go-limit",
 ];
+/// The types opencode 2.4.3 gives a provider's refusal of the request itself, observed: a request
+/// the provider would not take (`provider.invalid-request`, a routing profile's price cap among
+/// them) and a model it has no route to (`provider.no-route`, "Model unavailable: <model>"). Each
+/// is said after the words, which a model's preflight reads a refusal by (realm @nick/craft, node
+/// #923).
+pub const REFUSAL_TYPES: [&str; 2] = ["provider.invalid-request", "provider.no-route"];
 /// The codes a provider's error body names an exhausted balance or an account's cap by, which no
 /// wait cures: openai's `insufficient_quota` (on a 429, beside the words a free tier's per-minute
 /// quota shares) and deepseek's `insufficient_balance_error` (on a 402), both observed; and the
@@ -152,7 +183,9 @@ pub const BALANCE_CODES: [&str; 5] = [
 /// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
 /// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
 /// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
-/// and never the words' own number; [`STATUS_402`] for a 402, [`QUOTA`] or a [`LIMIT_TYPES`] for
+/// and never the words' own number; [`STATUS_402`] for a 402; `status <n>` for any other 4xx or
+/// 5xx, by which a model's preflight tells a refusal from an error that may pass (node #923);
+/// [`QUOTA`], a [`LIMIT_TYPES`] or a [`REFUSAL_TYPES`] for
 /// opencode's own quota or usage-limit type and the balance code its body names ([`balance_code_of`]), which a refusal of the account's
 /// balance or quota is read by (node #639); and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
@@ -166,18 +199,16 @@ fn error_of(event: &Value) -> String {
     .into_iter()
     .find(|s| !s.is_empty())
     .map_or_else(|| event.to_string(), str::to_owned);
-    let status = error
-        .get("status")
-        .and_then(Value::as_u64)
-        .or_else(|| data.get("statusCode").and_then(Value::as_u64));
+    let status = status_of(error, data);
     let mut more = Vec::new();
-    match status {
-        Some(429) => more.push(STATUS_429.to_owned()),
-        Some(402) => more.push(STATUS_402.to_owned()),
-        _ => {}
+    // `status 429` and `status 402` are [`STATUS_429`] and [`STATUS_402`].
+    if let Some(s @ 400..=599) = status {
+        more.push(format!("status {s}"));
     }
     let kind = str_at(error, "type");
-    if (kind == QUOTA || LIMIT_TYPES.contains(&kind)) && words != kind {
+    if (kind == QUOTA || LIMIT_TYPES.contains(&kind) || REFUSAL_TYPES.contains(&kind))
+        && words != kind
+    {
         more.push(kind.to_owned());
     }
     more.extend(balance_code_of(error, data).map(str::to_owned));
@@ -189,17 +220,42 @@ fn error_of(event: &Value) -> String {
     }
 }
 
+/// What `event`, an `error` event, carries apart from its words ([`Marks`]).
+fn marks_of(event: &Value) -> Marks {
+    let error = event.get("error").unwrap_or(&Value::Null);
+    let data = error.get("data").unwrap_or(&Value::Null);
+    Marks {
+        status: status_of(error, data),
+        kind: str_at(error, "type").to_owned(),
+        page: is_page(body_of(error, data)),
+    }
+}
+
+/// The body the provider answered: opencode 2.4.3's `error.response.body`, else a 1.x provider's
+/// `data.responseBody`.
+fn body_of<'a>(error: &'a Value, data: &'a Value) -> &'a str {
+    let printed = error.get("response").map_or("", |r| str_at(r, "body"));
+    if printed.is_empty() {
+        str_at(data, "responseBody")
+    } else {
+        printed
+    }
+}
+
+/// The provider's status an error event carries: `error.status` (2.4.3), else `data.statusCode`
+/// (1.x).
+fn status_of(error: &Value, data: &Value) -> Option<u64> {
+    error
+        .get("status")
+        .and_then(Value::as_u64)
+        .or_else(|| data.get("statusCode").and_then(Value::as_u64))
+}
+
 /// The balance code ([`BALANCE_CODES`]) the provider's error body names as its error's `code` or
 /// `type`: opencode 2.4.3's `error.response.body`, else a 1.x provider's `data.responseBody`, a
 /// JSON object or a list whose first item is one, its error under `error` or at its top.
 fn balance_code_of(error: &Value, data: &Value) -> Option<&'static str> {
-    let printed = error.get("response").map_or("", |r| str_at(r, "body"));
-    let body = if printed.is_empty() {
-        str_at(data, "responseBody")
-    } else {
-        printed
-    };
-    let parsed: Value = serde_json::from_str(body).ok()?;
+    let parsed: Value = serde_json::from_str(body_of(error, data)).ok()?;
     let top = parsed.as_array().and_then(|a| a.first()).unwrap_or(&parsed);
     let inner = top.get("error").filter(|e| e.is_object()).unwrap_or(top);
     ["code", "type"]
@@ -264,7 +320,10 @@ pub fn read(out: &str) -> Stream {
             "step_start" => step = Step::default(),
             "text" => step.add(part),
             "step_finish" => spent(&mut s, &mut tally, part),
-            "error" => s.errors.push(error_of(&event)),
+            "error" => {
+                s.errors.push(error_of(&event));
+                s.marks.push(marks_of(&event));
+            }
             "tool_use" => match denial_of(part) {
                 Some(d) => s.denials.push(d),
                 None if went_through(part) => s.looked += 1,
@@ -426,11 +485,12 @@ not json
 {"type":"error","error":{"message":"Model unavailable: nope/none","data":{"message":"said under the data"}}}
 {"type":"error","error":{"data":{"retry_after":3600}}}"#;
         let said = [
-            "Model unavailable: nope/none",
+            // A refusal's own type is said after its words (realm @nick/craft, node #923).
+            "Model unavailable: nope/none (provider.no-route)",
             "unknown",
             // opencode 1.19.6's event for a provider's refusal, its keys as the session store
             // keeps them (realm @nick/craft, nodes #502, #732): the words under `data`.
-            "Claude Max rate limit reached. Wait a moment and try again.",
+            "Claude Max rate limit reached. Wait a moment and try again. (status 500)",
             // Both said: `error.message` is the one read.
             "Model unavailable: nope/none",
             // Nothing said: the event as printed.
@@ -544,7 +604,7 @@ not json
                 "Provider returned error (status 429)",
                 // The host's own 429 is marked whatever the words say of it.
                 "429 Too Many Requests (status 429)",
-                "Bad gateway",
+                "Bad gateway (status 502)",
                 "overloaded",
                 // A null status leaves the data's to say it.
                 "refused (request 14290) (status 429)",

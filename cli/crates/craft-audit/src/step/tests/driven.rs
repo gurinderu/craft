@@ -13,6 +13,7 @@ fn a_driven_run_names_its_own_resume_in_the_step_the_file_and_the_report() {
     let driven = craft_step::stop::Driven {
         backend: "opencode".into(),
         flags: vec![("--models".into(), "p/m".into())],
+        switches: Vec::new(),
     };
     let step = open(
         &s,

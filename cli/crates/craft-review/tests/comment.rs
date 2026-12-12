@@ -225,6 +225,7 @@ fn an_unfinished_run_is_refused() {
     let driven = craft_step::stop::Driven {
         backend: "pi".into(),
         flags: Vec::new(),
+        switches: Vec::new(),
     };
     let mut state = craft_review::state::load(&run).unwrap();
     state.driven = Some(driven.clone());

@@ -20,6 +20,7 @@ use super::HostKind;
 use super::ending::{Caught, Ending, recovered};
 use super::events::Event;
 use super::lock::{Busy, Failed};
+use super::preflight::{Checked, Preflight};
 use super::protocol::{Lifecycle, Protocol, Said};
 use super::refiled::Refusal;
 use super::round::{RoundCtx, RoundResult, run_round};
@@ -72,6 +73,9 @@ pub(crate) struct Running {
     /// The error of a step that failed while the run still had work it would have handed out: the
     /// answer says why that work was not done.
     pub(crate) failed_step: Option<String>,
+    /// A line the record of a stopped run carries beside its cause: the model the preflight saw
+    /// refused, and why (`preflight.rs`).
+    pub(crate) stop_line: Option<String>,
 }
 
 pub(crate) fn is_done(step: &Value) -> bool {
@@ -239,6 +243,7 @@ async fn rounds<P: Protocol>(
     if let Some(base) = d.round.backoff.or_else(super::paced::backoff_set) {
         pace = pace.backing_off(base);
     }
+    let mut preflight = Preflight::new(d.round.preflight);
     for round in 1.. {
         if P::Life::terminal(&at) {
             return Ending::Finished(at);
@@ -258,21 +263,25 @@ async fn rounds<P: Protocol>(
             // The step went through, its lock let go: the recovery takes the lock itself.
             Err(e) => return recovered(d, run, (&e, None), r),
         };
-        let phase = at.get("phase").and_then(Value::as_str).unwrap_or_default();
-        announce(d, (round, phase), &tasks, &mut last_phase);
-        let before = pace.widths();
-        let res = round_of(&d.round, (&tasks, round), &mut pace).await;
-        if let Some(why) = craft_step::ledger::unwritten(run, &res.attempts) {
-            r.lost.note_line(why, &|l| d.log(l));
-        }
-        if pace.widths() != before
-            && let Err(e) = super::paced::save(run, &pace)
-        {
-            d.log(&format!(
-                "⚠️ the run's pace could not be kept for its resume ({e}); a resume starts at {} at once",
-                pace.ceiling()
-            ));
-        }
+        // Each model the round's tasks name is tried before the first of them is dispatched
+        // (realm @nick/craft, node #923).
+        let res = match preflight.check(&d.round, &tasks).await {
+            Checked::Stop(res, line) => {
+                r.stop_line = line;
+                *res
+            }
+            Checked::Go(notes) => {
+                if let Some(code) = *d.round.stop.borrow() {
+                    keep(d, run, &notes, None);
+                    return Ending::Signalled(code, Caught::Running);
+                }
+                let phase = at.get("phase").and_then(Value::as_str).unwrap_or_default();
+                announce(d, (round, phase), &tasks, &mut last_phase);
+                let mut res = dispatched(d, run, (&tasks, round), &mut pace, r).await;
+                res.degraded.splice(0..0, notes);
+                res
+            }
+        };
         // A stopping signal cut the round short (its tasks' groups stopped): nothing is submitted,
         // and the round's degraded notes wait in the run beside the answers that landed.
         if let Some(code) = *d.round.stop.borrow() {
@@ -320,6 +329,31 @@ async fn rounds<P: Protocol>(
         }
     }
     Ending::Stopped(format!("{name} ran out of rounds"), StopCause::Rounds)
+}
+
+/// A round's tasks dispatched under `pace`: what its processes spent kept in the run's ledger,
+/// and the pace's widths, when they moved, for a resume.
+async fn dispatched<P>(
+    d: &Driver<'_, P>,
+    run: &Path,
+    round: (&[Task], usize),
+    pace: &mut Pace,
+    r: &mut Running,
+) -> RoundResult {
+    let before = pace.widths();
+    let res = round_of(&d.round, round, pace).await;
+    if let Some(why) = craft_step::ledger::unwritten(run, &res.attempts) {
+        r.lost.note_line(why, &|l| d.log(l));
+    }
+    if pace.widths() != before
+        && let Err(e) = super::paced::save(run, pace)
+    {
+        d.log(&format!(
+            "⚠️ the run's pace could not be kept for its resume ({e}); a resume starts at {} at once",
+            pace.ceiling()
+        ));
+    }
+    res
 }
 
 /// A step that could not `doing` because another process held the run's lock past the wait
