@@ -25,6 +25,7 @@ import { hasConsumerAgentFile, RUST_LENSES } from './lens-permissions.ts'
 import type { V2Context, V2ContextHookInput, V2Registration } from './opencode-v2.js'
 import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf, shippedBody, shippedTools } from './light-agent-shared.ts'
 import { RECALL_AGENT, TASK_AGENT } from './review-children.ts'
+import { wildcard } from './wildcard.ts'
 
 /** A section of the instructions part as 2.2.7 names it under `metadata.experimental.instructions` (node #698). */
 type Section = { key: string; text: string }
@@ -159,12 +160,6 @@ function cutList(list: unknown, drop: (item: unknown) => boolean): void {
   for (let i = list.length - 1; i >= 0; i--) if (drop(list[i])) list.splice(i, 1)
 }
 
-/** Whether a tool's name is matched by a pattern of an agent file's `tools`, `*` standing for any run of characters. */
-function matches(pattern: string, name: string): boolean {
-  const escaped = pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-  return new RegExp(`^${escaped.join('.*')}$`).test(name)
-}
-
 /**
  * Whether a light agent is offered the tool `name`: the four for review-task and the lenses; for the memory recall,
  * what its file's `tools` says, the last pattern matching the name deciding, as 2.x decides (observed on 2.4.3) — a
@@ -173,7 +168,7 @@ function matches(pattern: string, name: string): boolean {
 export function offers(agent: string, name: string): boolean {
   if (agent !== RECALL_AGENT) return TOOLS.has(name)
   let on = false
-  for (const [pattern, opens] of shippedTools(agent)) if (matches(pattern, name)) on = opens
+  for (const [pattern, opens] of shippedTools(agent)) if (wildcard(pattern, name)) on = opens
   return on
 }
 

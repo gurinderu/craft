@@ -13,6 +13,7 @@ import { parseMarkdown } from './frontmatter.ts'
 import { lighten, offers } from './light-agent.ts'
 import { lightenSystem } from './light-agent-v1.ts'
 import { permissionsOf } from './plugin-content.ts'
+import { wildcard } from './wildcard.ts'
 
 const AGENT = 'memory-recall'
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'agents', `${AGENT}.md`)
@@ -118,14 +119,7 @@ test('its file denies every read outside the repository; the 2.x registration op
 
 test('on 2.x it reads any file in the repository but no .env file, those rules last for read', () => {
   const rules = permissionsOf(data).filter(r => r.action === 'read')
-  const glob = (/** @type {string} */ p) =>
-    new RegExp(
-      `^${p
-        .split('*')
-        .map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-        .join('.*')}$`,
-    )
-  const effect = (/** @type {string} */ file) => rules.filter(r => glob(r.resource).test(file)).at(-1)?.effect
+  const effect = (/** @type {string} */ file) => rules.filter(r => wildcard(r.resource, file)).at(-1)?.effect
   for (const file of ['/repo/src/a.rs', '/repo/README.md', '/repo/environment.rs']) assert.equal(effect(file), 'allow', file)
   for (const file of ['/repo/.env', '/repo/sub/.env', '/repo/prod.env', '/repo/.env.local', '/repo/.env.production']) assert.equal(effect(file), 'deny', file)
 })
@@ -148,7 +142,7 @@ test('its file closes every tool first and opens only names that read; write ver
 test('on 2.x its rules are the same list in the same order, ending in the denials', () => {
   const rules = permissionsOf(data).filter(r => r.action !== 'external_directory' && r.resource === '*')
   assert.deepEqual(rules[0], { action: '*', resource: '*', effect: 'deny' })
-  const last = (/** @type {string} */ name) => rules.filter(r => new RegExp(`^${r.action.replaceAll('*', '.*')}$`).test(name)).at(-1)?.effect
+  const last = (/** @type {string} */ name) => rules.filter(r => wildcard(r.action, name)).at(-1)?.effect
   for (const name of READ_SET) assert.equal(last(name), 'allow', name)
   for (const name of WRITES.filter(n => !['bash', 'task', 'write'].includes(n))) assert.equal(last(name), 'deny', name)
 })
