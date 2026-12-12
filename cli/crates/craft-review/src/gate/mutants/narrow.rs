@@ -200,6 +200,17 @@ mod tests {
         assert!(whole(tests_of(Ok(&meta(&target("it", "test"))))).contains("no library or binary"));
         assert!(whole(tests_of(Ok(r#"{"packages":[]}"#))).contains("does not name it"));
         assert!(whole(tests_of(Ok("{not json"))).contains("did not read"));
+        // A JSON object, past a hook's words too, that is not cargo's metadata: no package is
+        // taken from it, whatever it names.
+        for wrong in [
+            r#"{"packages":3}"#,
+            r#"{"packages":[{"name":"p"}]}"#,
+            "hook says hi\n{\"packages\":[{\"name\":\"p\",\"targets\":\"lib\"}]}",
+        ] {
+            let why = whole(tests_of(Ok(wrong)));
+            assert!(why.contains("its output did not read: "), "{wrong}: {why}");
+            assert!(!why.contains("holds no JSON object"), "{wrong}: {why}");
+        }
         assert!(whole(tests_of(Err("cargo metadata exited 101"))).contains("exited 101"));
     }
 }

@@ -318,9 +318,14 @@ function healedAcrossASwap(when) {
 }
 
 test('the heal judges and changes the directory it opened, not what the path names after the open', () => {
-  const { aside, now, calls } = healedAcrossASwap('after')
+  const { aside, now, calls, read, said } = healedAcrossASwap('after')
   assert.notEqual(aside, now)
   assert.deepEqual(calls, [{ mode: 0o755, ino: aside }], 'the opened directory, others able to write it, is the one healed')
+  // Healed, the directory is trusted and the record read by its path, which names the private directory swapped in
+  // by then: the record itself is judged again by the descriptor it is read through (owner, mode, no link), so what it
+  // gives is that directory's record, not left alone (`null`) nor taken for one not made yet (`[]`).
+  assert.deepEqual(read, ['craft: swapped in'], 'the record at the path, judged by its own descriptor')
+  assert.deepEqual(said, [], 'nothing said')
 })
 
 test('the heal judges the directory it opened, not what the path named before the open', () => {

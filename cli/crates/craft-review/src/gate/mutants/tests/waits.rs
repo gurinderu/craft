@@ -301,4 +301,40 @@ fn a_stop_asked_of_a_worker_that_is_gone_ends_the_wait_within_its_grace() {
     let line = line.unwrap();
     assert!(start.elapsed() < Duration::from_secs(40), "{line}");
     assert!(line.contains("did not answer a stop"), "{line}");
+    // The join's own stop, past the wait, kept the stop the driver asked and its why.
+    assert_eq!(
+        std::fs::read_to_string(run.path().join("mutants").join(worker::STOP)).unwrap(),
+        "stopped with the run by a signal (exit 130)"
+    );
+}
+
+/// A stop asked with less than the stop's grace left of the wait ends the wait when the wait
+/// would have ended, never later: the grace shortens a wait, it does not stretch one.
+#[test]
+fn a_stop_with_less_than_its_grace_left_ends_the_wait_when_it_would_have_ended() {
+    let (top, run) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
+    std::fs::create_dir_all(run.path().join("mutants")).unwrap();
+    let mut m = launched(top.path(), run.path());
+    let at = run.path().to_owned();
+    // Asks the stop once the join waits, then times the wait from there to its end: the join
+    // stops saying it waits when it no longer does.
+    let stopper = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while waiting(&at).is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(stop_waiting(
+            &at,
+            "stopped with the run by a signal (exit 130)"
+        ));
+        let asked = Instant::now();
+        while waiting(&at).is_some() && asked.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        asked.elapsed()
+    });
+    // One second to wait, of a grace of ten.
+    drop(super::super::join(&mut m, Duration::from_secs(1)));
+    let waited = stopper.join().unwrap();
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
 }

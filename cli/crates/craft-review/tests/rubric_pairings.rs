@@ -11,11 +11,16 @@
 //! - no negator from [`NEGATORS`], nor a fused `n't`/`n’t`, within the span each test reads for
 //!   the claim — its clause, cut where that test says (at a `.`, `;`, `)`, `:`, `—` or `,`, or
 //!   at the next phrase it pins); after MNT-004's correctness finding the span runs on to the
-//!   next `.`, `;`, `:` or `—`, commas included, the paired denial `not a maintainability remark`
-//!   the one `not` allowed there;
+//!   next `.`, `;`, `:` or `—`, commas included, the paired denial `not a maintainability remark`,
+//!   as whole words, the one `not` allowed there;
+//! - no negator in the clause leading into CON-005's first `unsafe impl Send` and first `unsafe
+//!   impl Sync`, nor into footnote ⁶'s data loss (from the `.`, `;`, `:`, `—`, `,` or `)` before
+//!   it);
 //! - each named condition in the same sentence as its claim and governing it: MNT-004's "when the
 //!   code reaches a value it changes" right after the correctness finding, or closing the clause
-//!   that leads into it; CON-002's data loss and CON-005's cap held by their whole phrase;
+//!   that leads into it (only spaces before that clause's `,`, `:` or `—`), with no negator before
+//!   it in its own clause but the denial of maintainability; CON-002's data loss and CON-005's cap
+//!   held by their whole phrase;
 //! - the retired wording, absent.
 //!
 //! A rewording outside those forms is not caught: a negation by a word not in [`NEGATORS`], a
@@ -129,6 +134,19 @@ fn through<'a>(name: &str, text: &'a str, phrase: &str) -> &'a str {
     &text[..at + phrase.len()]
 }
 
+/// The clause of `text` that leads into `phrase`, which it must hold: from the last `.`, `;`, `:`,
+/// `—`, `,` or `)` before it up to it.
+fn leading<'a>(name: &str, text: &'a str, phrase: &str) -> &'a str {
+    let at = text
+        .find(phrase)
+        .unwrap_or_else(|| panic!("{name}: no {phrase}: {text}"));
+    let from = text[..at]
+        .char_indices()
+        .rfind(|&(_, c)| matches!(c, '.' | ';' | ':' | '—' | ',' | ')'))
+        .map_or(0, |(s, c)| s + c.len_utf8());
+    &text[from..at]
+}
+
 #[test]
 fn an_unbounded_send_impl_is_named_unsound_and_the_bounded_one_sound() {
     for (name, text) in con_005_texts() {
@@ -191,6 +209,11 @@ fn the_old_wording_of_con_005_is_gone_everywhere_it_is_stated() {
         // The thread-bound fields make a Send impl unsound, the unsynchronised cells a Sync one:
         // each list follows its impl straight on, as the catalogue's verdict (`unsound when`) or as
         // a case of the checklist's and the brief's list of unproven impls, nothing between.
+        // Nothing turns either impl around before it is named: each is a case the rule takes.
+        for imp in ["`unsafe impl Send`", "`unsafe impl Sync`"] {
+            let lead = leading(name, &text, imp);
+            assert_eq!(negated(lead), None, "{name}: {imp} turned around: {lead}");
+        }
         let (send, sync) = send_and_sync(&text);
         let tied =
             "tied to the thread that made it (`Rc`, a `MutexGuard`, a thread-affine FFI handle)";
@@ -217,6 +240,158 @@ fn the_old_wording_of_con_005_is_gone_everywhere_it_is_stated() {
             "{name}: {mutation}"
         );
     }
+}
+
+/// MNT-004's condition: only where the code reaches a value the cast changes.
+const CONDITION: &str = "when the code reaches a value it changes";
+
+/// `text` with each whole-word `denial` of maintainability cut out: the one `not` each may say.
+fn without(text: &str, denials: &[&str]) -> String {
+    let mut out = text.to_owned();
+    for d in denials {
+        while let Some(at) = word_at(&out, d) {
+            out.replace_range(at..at + d.len(), "");
+        }
+    }
+    out
+}
+
+/// Where MNT-004's correctness finding stands in a sentence already cut at `.` and `;`.
+struct Finding {
+    /// The start of its clause: past the `:`, `—` or `,` before it, or the sentence's start.
+    from: usize,
+    /// Where that boundary starts, when there is one.
+    bound: Option<usize>,
+    /// The end of the phrase `correctness finding`.
+    end: usize,
+    /// The end of its clause after it, at the next `:` or `—`, commas included.
+    to: usize,
+}
+
+impl Finding {
+    /// The finding whose phrase starts at `at` in `sentence`.
+    fn at(sentence: &str, at: usize) -> Self {
+        let bound = sentence[..at]
+            .char_indices()
+            .rfind(|&(_, c)| matches!(c, ':' | '—' | ','));
+        let end = at + "correctness finding".len();
+        let to = sentence[end..]
+            .find([':', '—'])
+            .map_or(sentence.len(), |e| end + e);
+        Self {
+            from: bound.map_or(0, |(s, c)| s + c.len_utf8()),
+            bound: bound.map(|(s, _)| s),
+            end,
+            to,
+        }
+    }
+
+    /// The word after the phrase that takes it back, the paired denial of maintainability, as
+    /// whole words, the one `not` allowed there.
+    fn taken_back(&self, sentence: &str) -> Option<&'static str> {
+        negated(&without(
+            &sentence[self.end..self.to],
+            &["not a maintainability remark"],
+        ))
+    }
+
+    /// The condition governs the finding: right after it, or closing the clause that leads into
+    /// it, only spaces before that clause's boundary — and the clause the condition closes says no
+    /// negator before it but the denial of maintainability ("except when …" would turn it around).
+    fn governed(&self, sentence: &str) -> bool {
+        let Some(cond) = word_at(sentence, CONDITION) else {
+            return false;
+        };
+        if cond == self.end + 1 {
+            return true;
+        }
+        let Some(bound) = self.bound else {
+            return false;
+        };
+        let closes = cond + CONDITION.len() <= bound
+            && sentence[cond + CONDITION.len()..bound].trim().is_empty();
+        let lead = sentence[..cond]
+            .char_indices()
+            .rfind(|&(_, c)| matches!(c, ':' | '—' | ',' | ';'))
+            .map_or(0, |(s, c)| s + c.len_utf8());
+        let into = without(
+            &sentence[lead..cond],
+            &["is **not** this rule", "is not maintainability"],
+        );
+        closes && negated(&into).is_none()
+    }
+}
+
+/// The finding of `sentence`, which holds the phrase.
+fn finding_of(sentence: &str) -> Finding {
+    let at = word_at(sentence, "correctness finding")
+        .unwrap_or_else(|| panic!("no correctness finding: {sentence}"));
+    Finding::at(sentence, at)
+}
+
+#[test]
+fn the_finding_s_clause_runs_past_commas_to_a_colon_or_a_dash_and_keeps_its_one_denial() {
+    let taken = |s: &str| finding_of(s).taken_back(s);
+    // Past a comma the clause goes on: a negator there takes the finding back.
+    assert_eq!(
+        taken("it is a correctness finding, never mind the cast"),
+        Some("never")
+    );
+    assert_eq!(
+        taken("it is a correctness finding, rated by its harm"),
+        None
+    );
+    // A colon or a dash ends it.
+    assert_eq!(taken("it is a correctness finding: not a style note"), None);
+    assert_eq!(
+        taken("it is a correctness finding — not a style note"),
+        None
+    );
+    // The paired denial is allowed as whole words only.
+    assert_eq!(
+        taken("it is a correctness finding, not a maintainability remark"),
+        None
+    );
+    assert_eq!(
+        taken("it is a correctness finding, cannot a maintainability remark"),
+        Some("cannot")
+    );
+    assert_eq!(
+        taken("it is a correctness finding, not a maintainability remarks"),
+        Some("not")
+    );
+}
+
+#[test]
+fn the_condition_governs_the_finding_only_beside_it_and_never_turned_around() {
+    let governed = |s: &str| finding_of(s).governed(s);
+    // Right after the finding, or closing the clause that leads into it, at a `,`, `:` or `—`.
+    assert!(governed(
+        "it is a correctness finding when the code reaches a value it changes"
+    ));
+    assert!(governed(
+        "when the code reaches a value it changes, it is a correctness finding"
+    ));
+    assert!(governed(
+        "when the code reaches a value it changes — it is a correctness finding"
+    ));
+    assert!(governed(
+        "is **not** this rule when the code reaches a value it changes: report it as a correctness finding"
+    ));
+    // Elsewhere in the sentence, or turned around in the clause it closes: not.
+    assert!(!governed(
+        "it is a correctness finding, rated by its harm when the code reaches a value it changes"
+    ));
+    assert!(!governed(
+        "when the code reaches a value it changes, as noted: it is a correctness finding"
+    ));
+    assert!(!governed(
+        "except when the code reaches a value it changes, it is a correctness finding"
+    ));
+    assert!(!governed(
+        "never when the code reaches a value it changes — it is a correctness finding"
+    ));
+    assert!(!governed("it is a correctness finding"));
 }
 
 #[test]
@@ -267,36 +442,22 @@ fn an_as_no_from_covers_is_a_correctness_finding_where_it_is_stated() {
             .any(|d| says(sentence, d)),
             "{name}: it is not said to leave maintainability: {sentence}"
         );
-        // ...but a correctness finding, in a clause that does not take it back.
+        // ...but a correctness finding, in a clause that does not take it back, governed by its
+        // condition.
         let at = word_at(sentence, "correctness finding")
             .unwrap_or_else(|| panic!("{name}: no correctness finding: {sentence}"));
-        let from = sentence[..at]
-            .char_indices()
-            .rfind(|&(_, c)| matches!(c, ':' | '—' | ','))
-            .map_or(0, |(s, c)| s + c.len_utf8());
-        let end = at + "correctness finding".len();
-        // After the phrase, to the end of its clause (the sentence is already cut at `.` and `;`),
-        // commas included: only the paired denial of maintainability may say `not` there.
-        let to = sentence[end..]
-            .find([':', '—'])
-            .map_or(sentence.len(), |e| end + e);
-        let after = sentence[end..to].replace("not a maintainability remark", "");
+        let span = Finding::at(sentence, at);
         assert_eq!(
-            negated(&after),
+            span.taken_back(sentence),
             None,
             "{name}: taken back after the finding: {}",
-            &sentence[from..to]
+            &sentence[span.from..span.to]
         );
-        let finding = &sentence[from..end];
-        // Only where the code reaches a value the cast changes: the condition right after the
-        // finding, or closing the clause that leads into it — not elsewhere in the sentence.
-        let condition = "when the code reaches a value it changes";
-        let cond = word_at(sentence, condition)
-            .unwrap_or_else(|| panic!("{name}: the condition is not said as `when`: {sentence}"));
         assert!(
-            cond == end + 1 || (from > 0 && cond + condition.len() == from - 1),
+            span.governed(sentence),
             "{name}: the condition does not govern the correctness finding: {sentence}"
         );
+        let finding = &sentence[span.from..span.end];
         affirms(
             name,
             finding,
@@ -340,6 +501,16 @@ fn a_growing_channel_loses_data_only_when_its_messages_have_no_durable_source() 
         note.contains(lost),
         "data-loss is held to messages nothing can send again: {note}"
     );
+    // Nothing before it in its clause turns it around.
+    let lead = leading("footnote ⁶", &note, lost);
+    assert_eq!(negated(lead), None, "data-loss turned around: {lead}");
+}
+
+#[test]
+fn the_clause_leading_into_a_phrase_runs_from_the_boundary_before_it() {
+    assert_eq!(leading("t", "a, never `x` here", "`x`"), " never ");
+    assert_eq!(leading("t", "a (b) c `x`", "`x`"), " c ");
+    assert_eq!(leading("t", "`x` first", "`x`"), "");
 }
 
 #[test]

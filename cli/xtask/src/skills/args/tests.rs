@@ -126,3 +126,45 @@ fn bare_names_listed_after_add_or_pass_are_read() {
     );
     assert!(problems("The `craft:review` workflow reads `intent` and `true`.").is_empty());
 }
+
+#[test]
+fn a_listed_run_ends_where_its_separators_end() {
+    // A span past a word that is no separator is not listed.
+    assert!(
+        problems("The `craft:review` workflow: add `repo`, then name `intent` in the brief.")
+            .is_empty()
+    );
+    assert!(
+        problems("The `craft:review` workflow: pass `repo` and read `intent` after it.").is_empty()
+    );
+    // Within the run, each listed name is read up to its last.
+    assert_eq!(
+        flagged("The `craft:review` workflow: add `repo` and `intent`, then name `other`."),
+        one(1, "intent")
+    );
+}
+
+#[test]
+fn add_or_pass_is_read_only_as_a_word_of_its_own() {
+    for verb in ["bypass", "compass", "readd", "Bypass"] {
+        assert!(
+            problems(&format!("The `craft:review` workflow: {verb} `intent`.")).is_empty(),
+            "{verb}"
+        );
+    }
+    assert_eq!(
+        flagged("The `craft:review` workflow, then Pass `intent`."),
+        one(1, "intent")
+    );
+}
+
+#[test]
+fn a_bare_name_opens_with_a_letter_or_an_underscore() {
+    // `_recalled` is taken; another name with a leading underscore is read and held to the keys.
+    assert_eq!(
+        flagged("The `craft:review` workflow: add `_recalled` and `_bogus`."),
+        one(1, "_bogus")
+    );
+    // A span opening with a digit or a sign is no bare name: not read.
+    assert!(problems("The `craft:review` workflow: add `1x`, `-x` or `+x`.").is_empty());
+}

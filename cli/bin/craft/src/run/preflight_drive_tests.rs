@@ -568,3 +568,91 @@ async fn a_proxy_s_page_at_preflight_leaves_a_note_and_the_round_is_dispatched()
         "{notes:?}"
     );
 }
+
+/// Each probe's outcome is said of its own model, whichever ends first: `small` refused at once
+/// while `big` is still on its way, the refusal names `small` and `big` answers.
+#[tokio::test]
+async fn each_probe_s_outcome_is_said_of_its_own_model_whichever_ends_first() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.preflight = true;
+    let (host, real, log) = (
+        bench.path("host"),
+        bench.path("host.real"),
+        bench.path("log"),
+    );
+    std::fs::rename(&host, &real).unwrap();
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{log}/invoked'\ncase \" $* \" in *\" -m small \"*) echo \"{SMALL}\" >&2; exit 1;; *\" -m big \"*) sleep 1;; esac\nexec '{real}' \"$@\"\n",
+        log = log.display(),
+        real = real.display()
+    );
+    write_executable(&host, &script).unwrap();
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b SONNET", None),
+    ]);
+    let (answer, _) = bench.drive_exit_from(&fake, None, false).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert!(
+        answer.text.contains(&format!(
+            "preflight: small was refused before any task ran: {SMALL}"
+        )),
+        "{}",
+        answer.text
+    );
+    let lines = bench.lines.borrow();
+    assert!(
+        lines.iter().any(|l| l == "preflight: big answers"),
+        "{lines:?}"
+    );
+    let invoked = bench.invoked();
+    assert!(
+        invoked.len() == 2 && invoked.iter().all(|c| !c.contains("--output-schema")),
+        "the two probes alone, no task: {invoked:?}"
+    );
+}
+
+/// codex-cli's own line refusing `small`.
+const SMALL: &str =
+    "ERROR: The 'small' model is not supported when using Codex with a ChatGPT account.";
+
+/// A stopping signal while the probes are in flight ends the check at once, the probes stopped,
+/// no task dispatched, and the run stopped as the signal says — never after the probes' bound.
+#[tokio::test]
+async fn a_stopping_signal_while_the_probes_are_in_flight_ends_the_check_at_once() {
+    let _turn = SETTLING.lock().await;
+    let mut bench = preflighted(
+        HostKind::Codex,
+        r#"touch "$(dirname "$0")/log/probing"; exec sleep 30;"#,
+    );
+    bench.deadline = Some(Duration::from_secs(20));
+    bench.stop_after = Some((Duration::from_millis(100), 143));
+    bench.stop_once = Some(bench.path("log/probing"));
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let began = std::time::Instant::now();
+    let answer = bench.drive(&fake).await;
+    tokio::task::spawn_blocking(craft_agent::settle_stops)
+        .await
+        .unwrap();
+    assert!(
+        began.elapsed() < Duration::from_secs(15),
+        "the check outlived the signal: {:?}",
+        began.elapsed()
+    );
+    assert!(!answer.finished, "{}", answer.text);
+    assert!(
+        answer.text.contains("stopped by a signal (exit 143)"),
+        "{}",
+        answer.text
+    );
+    assert!(bench.calls().is_empty(), "no task dispatched");
+    assert!(
+        !bench
+            .lines
+            .borrow()
+            .iter()
+            .any(|l| l.contains("could not be checked")),
+        "no probe was waited out: {:?}",
+        bench.lines.borrow()
+    );
+}

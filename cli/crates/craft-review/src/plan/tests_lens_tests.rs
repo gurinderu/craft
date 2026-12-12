@@ -169,3 +169,24 @@ fn a_light_pass_over_prose_and_tests_keeps_intent() {
     assert!(got.lenses.iter().any(|l| l == "intent"), "{got:?}");
     assert!(tests(&got), "{got:?}");
 }
+
+/// A light pass over tests alone, no prose and no production code beside them, cuts `intent`: only
+/// prose keeps it in a pass of no production code (realm @nick/craft, node #934). Data is another
+/// matter: the data rule puts `intent` back to read it (`gate::data`).
+#[test]
+fn a_light_pass_over_tests_alone_cuts_intent() {
+    for (id, files) in [
+        ("general", &["web/app.test.ts"][..]),
+        ("general", &["web/app.test.ts", "web/app.spec.ts"]),
+        ("rust", &["tests/a.rs"]),
+        ("rust", &["src/a_test.rs", "tests/b.rs"]),
+    ] {
+        let p = Profile::load(id).unwrap();
+        let got = planned(&p, &owned(files), true);
+        assert!(tests(&got), "{id} {files:?}: {got:?}");
+        assert!(
+            !got.lenses.iter().any(|l| l == "intent"),
+            "{id} {files:?}: {got:?}"
+        );
+    }
+}

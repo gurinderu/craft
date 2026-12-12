@@ -79,3 +79,34 @@ fn no_signal_asks_nothing_and_a_step_that_waits_on_nothing_says_nothing() {
     assert_eq!(said.borrow().len(), 1, "nothing waited: nothing said");
     assert!(!idle.path().join("mutants/stop").exists());
 }
+
+/// A signal that came before the join started waiting is handed on once it does: the worker is
+/// asked to stop as soon as there is a wait to stop.
+#[test]
+fn a_signal_before_the_join_waits_asks_the_worker_to_stop_once_it_does() {
+    let run = tempfile::tempdir().unwrap();
+    std::fs::create_dir(run.path().join("mutants")).unwrap();
+    let (stopping, stop) = tokio::sync::watch::channel(None);
+    stopping.send(Some(143)).unwrap();
+    let said = RefCell::new(Vec::new());
+    let watch = Watch {
+        stop: &stop,
+        said: &|l| said.borrow_mut().push(l.to_owned()),
+    };
+    let stopped = watched(run.path(), &watch, || {
+        // The rounds' end first, then the join starts waiting.
+        std::thread::sleep(Duration::from_millis(400));
+        std::fs::write(
+            run.path().join("mutants/waiting"),
+            "waiting on the change's mutants: up to 412s more",
+        )
+        .unwrap();
+        until_stopped(run.path(), Duration::from_secs(10))
+    });
+    assert!(stopped, "the worker was not asked to stop");
+    assert_eq!(
+        std::fs::read_to_string(run.path().join("mutants/stop")).unwrap(),
+        "stopped with the run by a signal (exit 143)"
+    );
+    assert_eq!(said.borrow().len(), 1);
+}
