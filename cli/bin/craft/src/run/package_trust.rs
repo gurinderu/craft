@@ -61,7 +61,7 @@ pub(super) struct Who {
 /// The id of `uid`'s private group: their primary group, named as they are, with no other member
 /// — none listed in it, and no other user in the password file whose primary group it is.
 #[cfg(unix)]
-fn private_gid(uid: u32) -> Option<u32> {
+pub(super) fn private_gid(uid: u32) -> Option<u32> {
     use nix::unistd::{Group, Uid, User};
     let user = User::from_uid(Uid::from_raw(uid)).ok()??;
     let group = Group::from_gid(user.gid).ok()??;

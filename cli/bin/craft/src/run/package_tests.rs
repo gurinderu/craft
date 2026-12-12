@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
-use super::trust::{Named, Who, mine, private, safe_above, trusted_by};
+use super::trust::{Named, Who, mine, private, private_gid, safe_above, trusted_by};
 use super::*;
 
 /// A generation of craft's package of `version` as OpenCode 2.4.3 caches it under `cache`: its
@@ -188,6 +188,29 @@ fn a_private_group_is_named_as_its_user_and_shared_with_no_one() {
     assert!(!private(alice(), ("alice", &["bob".to_owned()]), passwd));
     let shared = format!("{passwd}carol:x:1002:1000::/home/carol:/bin/sh\n");
     assert!(!private(alice(), ("alice", &none), &shared));
+}
+
+/// This user's private group is their primary group when they have one; with one, a copy only it
+/// may write is taken, as OpenCode lays one under umask 002.
+#[test]
+fn a_copy_the_user_s_private_group_may_write_is_taken() {
+    let d = tempfile::tempdir().unwrap();
+    let meta = std::fs::metadata(d.path()).unwrap();
+    let private = private_gid(meta.uid());
+    if meta.uid() != 0 {
+        assert!(
+            private.is_none_or(|g| g == meta.gid() && g != 0),
+            "{private:?}"
+        );
+    }
+    let cache = d.path().join("xdg");
+    let generation = lay(&cache, "a", "1", "1.2.3");
+    chmod(
+        &generation.join("node_modules/craft-opencode/skills"),
+        0o775,
+    );
+    let got = found(&cache, "1.2.3");
+    assert_eq!(got.is_some(), private.is_some(), "{private:?}");
 }
 
 #[test]
