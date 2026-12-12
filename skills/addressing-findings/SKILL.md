@@ -94,14 +94,14 @@ not one of them: it is the main session's (→ "Who triages").
                they did, chain to that run with
                `{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: [] }` (no `fresh`: it
                scans the fix commits only and checks again every finding that round left open), which
-               is a delta round already. Add `repo` and `intent` as usual; one run per PR. The whole
-               diff only on the human's word, or as the final pass the repo's rules ask for. Never
-               handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
+               is a delta round already; `{ …, repo: <its absolute path> }` for another checkout. One
+               run per PR. The whole diff only on the human's word, or as the final pass the repo's
+               rules ask for. Never handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
                `--fresh --delta --full-every 0 --depth light --extra-lenses off` (chained:
                `--base <trunk>`, without `--fresh --delta`): in OpenCode the `review` tool, the flags
                in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review` tool
-               (its `craft-review` skill). Their agents may not reach an MCP memory store (pi's run
-               without MCP): with one, recall for the fix commits' paths, write the records (`[]` if none,
+               (its `craft-review` skill). OpenCode's run recalls a pinned MCP store on its `memory-recall` agent; pi's
+               and Codex's agents cannot: with one there, recall for the fix commits' paths, write the records (`[]` if none,
                `priorDecisions` shape) to a file and add `--no-recall --prior-decisions <file>`, and
                `--recall-degraded=<why>` if that recall failed or was cut short; else no memory flags.
                Only when that run cannot start or fails, say so and review `git diff <that commit>..HEAD`
@@ -150,14 +150,14 @@ shown not to be this PR's. On trunk or with no branch (a `craft:audit` of trunk)
 the workflow counts it only beside a `base` it differs from, so one with no `base`, one equal to
 `base`, or `HEAD` is absent — and every such finding goes to you as `needs-decision`. `base` keeps
 its meaning — the ref the findings were generated against, the reviewed head, which validation pins to. When the
-findings are in another repository than the session's, add `repo` = its absolute path, as for the review; a `repo` that is not an absolute path (or is
+findings are in another repository than the session's, add `repo` = its absolute path, as for the review. When the same findings are triaged again, `priorLedger` = the earlier run's ledger rows (a list of `{stable_id, verdict, reason}`) makes the re-run idempotent: a finding that ledger settled as `reject`, `defer` or `needs-decision` — judged, not sifted — keeps that verdict, not validated again; the rest are validated anew. A `repo` that is not an absolute path (or is
 blank, or holds a control character), or an argument the workflow does not take, is refused — it files an
 INCOMPLETE run record with only the logger run, no work agent. The workflow sifts by memory itself — it recalls the
 project's records for the findings' paths and merges in what `priorDecisions` (an object argument,
 the step-0 records) adds; its ledger rows with `sifted: true` (their reason opens with `SIFTED
 BEFORE VALIDATION`) were settled by the sift — a repeat or a record's answer — not judged on the
 code. It names the plan file it wrote — read that `plan.json`: `plan_markdown` (the plan), `ledger` and `issues` (title, body)
-for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone). A failed recall in this session (step 0) does not mean the
+for the findings that are not this PR's; a run stopped on the usage limit says how to resume it (`run=` alone, which also files again the record of a finished run whose record did not land). A failed recall in this session (step 0) does not mean the
 workflow has no memory: say it in one line and launch the workflow anyway (not in OpenCode, pi or Codex, below).
 
 **Right after it returns, the main session** — not a subagent — writes every disposition to memory
@@ -174,8 +174,8 @@ aside — and steps 5–8 run as usual. A disposition that changes while
 fixing (a planned fix turns out wrong) is re-decided and recorded then, once.
 
 **In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool (`craft triage run --backend opencode`, each task a child session), **in pi** as its `craft_triage` tool
-(`craft triage run --backend pi`, each task its own `pi -p` process): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. Its
-delegated agents (pi's tasks too) cannot read an MCP store, so the session's own recall (step 0) is the triage's memory: write
+(`craft triage run --backend pi`, each task its own `pi -p` process): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. OpenCode's
+triage recalls a pinned MCP store on its `memory-recall` agent; pi's tasks cannot, so there the session's own recall (step 0) is the triage's memory: write
 its records to a JSON file, a list in the `priorDecisions` shape — `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]` — passed as `prior-decisions` with `recall` "false" (`--no-recall`: the run asks no recall of its own); a recall that failed or was cut short there is never "launch anyway" unsaid: pass `recall-degraded` (`--recall-degraded=<why>`) too, and the plan says its memory may be incomplete.
 **In Codex** the main session runs the same triage as the `craft:codex-triage` command (`craft triage run --backend codex`, each task its own `codex exec`), with the same memory flags, but never `--pr`: Codex's agents have no network, so the session fetches the PR's review threads itself into the `--report` file, as that skill says.
 **When no triage engine runs** (the Codex command cannot start or fails) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule

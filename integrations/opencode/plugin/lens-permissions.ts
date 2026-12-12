@@ -1,4 +1,5 @@
-// Installation-scoped rubric reads for the four shipped Rust lenses (realm @nick/craft, node #714).
+// Installation-scoped rubric reads for the four shipped Rust lenses (realm @nick/craft, node #714), and the memory
+// recall's reads of craft's own skills, its only reads outside the repository (#923).
 import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -89,7 +90,7 @@ export function lensRules(directory: string, root: string): Map<string, string> 
   const skills = join(root, 'skills').split(sep).join('/')
   // Both runtimes interpret resources as patterns. Never interpolate a pattern supplied by the install path.
   if (NONLITERAL.test(skills)) return rules
-  const candidates = new Set(RUST_LENSES)
+  const candidates = new Set([...RUST_LENSES, 'memory-recall'])
   try {
     for (const dir of new Set(configDirs(directory))) {
       for (const folder of ['agent', 'agents']) {

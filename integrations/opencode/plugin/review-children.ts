@@ -14,12 +14,15 @@
 //     running beside it: the plugin's own fan-out's mitigation of opencode's concurrent-child bugs (child-run.ts).
 import type { DelegatedTask, Identity, TaskReply } from '../../shared/craft-run-delegation.mjs'
 import type { Kind } from '../../shared/craft-run-events.mjs'
+import { visible } from '../../shared/visible-text.mjs'
 import { runChildSession } from './child-run.ts'
 import { UNKNOWN, sumSpends, type Spend } from './child-spend.ts'
 import { ChildSessionFailed, type Host, type ModelRef } from './host.ts'
 
 /** The read-only agent every review task runs on unless the binary names another. */
 export const TASK_AGENT = 'review-task'
+/** The memory recall's agent, which keeps the memory store's tools review-task cuts (realm @nick/craft, node #923). */
+export const RECALL_AGENT = 'memory-recall'
 
 /** A model as the binary names it — `provider/model`, a `#variant` allowed — or undefined when it names none. */
 export function modelRef(name: string | null): ModelRef | undefined {
@@ -186,7 +189,8 @@ export function childTasks(host: Host, parent: string | undefined, fallback?: Mo
     const run = () => {
       runs++
       return runChildSession(host, {
-        title: `craft ${kind}: ${task.label}`,
+        // The label can name what the reviewed repository chose: spelled in the child's title (realm @nick/craft, node #884).
+        title: `craft ${kind}: ${visible(task.label)}`,
         agent: task.agent || TASK_AGENT,
         prompt: inRepository(task.cwd, task.prompt),
         signal,

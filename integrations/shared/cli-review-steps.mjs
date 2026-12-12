@@ -14,6 +14,7 @@ import { servicePrompt, serveWith, serviceOf } from './cli-step-service.mjs'
 import { asideStep, keptTasks, noteStep } from './cli-step-noted.mjs'
 import { cliRecorder } from './cli-review-record.mjs'
 import { finishedAnswer, resumeHint, stoppedAnswer, unreadAnswer } from './cli-review-verdict.mjs'
+import { visibleLines } from './visible-text.mjs'
 import { runClock } from './cli-review-clock.mjs'
 import { viaName } from './cli-review-keys.mjs'
 import { argsIssued, argsPrompt, argumentRefused, givenOf, withArgs } from './cli-step-args.mjs'
@@ -50,8 +51,11 @@ import { busyOf, busyRead, busyText } from './cli-step-busy.mjs'
 // (cli/crates/craft-review/src/gate.rs): longer than a Bash call's default two minutes allow, and inside this timeout.
 // A submit may file the run's telemetry — a stopped part's record, a checkpoint and the record, each waiting at most 45 s
 // on the store's index lock (cli/crates/craft-store/src/lock.rs) — and post the findings on the PR within 75 s
-// (cli/crates/craft-review/src/publish/gh.rs): past a Bash call's default two minutes, so seven with headroom.
-const SUBMIT_TIMEOUT = "in one Bash call with a timeout of 420000 ms (it may file the run's telemetry and post review comments on the PR)"
+// (cli/crates/craft-review/src/publish/gh.rs), 210 s in all; the one that ends the lens rounds first waits on the
+// change's mutants, at most five minutes in a submit of this driver (cli/crates/craft-review/src/gate/mutants/wait.rs,
+// STEP; realm @nick/craft, node #948): the longest Bash call there is.
+const SUBMIT_TIMEOUT =
+  "in one Bash call with a timeout of 600000 ms (it may wait on the change's mutants, file the run's telemetry and post review comments on the PR)"
 const START_TIMEOUT =
   "in one Bash call with a timeout of 600000 ms (it may fetch the source of each integration point the reviewer's profile names, and may build and lint the branch for the mechanical gate)"
 
@@ -163,6 +167,13 @@ function stoppedAt(standing, read, run, bin) {
  * @param {Sandbox} given @param {string} craftVersion @returns {Promise<string>}
  */
 export async function runCliReview(given, craftVersion) {
+  // Spelled once where it is returned: the paths, refs and notes it carries decode from the binary's JSON as the
+  // reviewed repository wrote them (realm @nick/craft, node #884).
+  return visibleLines(await reviewAnswer(given, craftVersion))
+}
+
+/** {@link runCliReview}'s answer, before it is spelled. @param {Sandbox} given @param {string} craftVersion @returns {Promise<string>} */
+async function reviewAnswer(given, craftVersion) {
   const o = reviewGiven(normalizeArgs(given.args, given.log))
   const sb = o.via ? { ...given, budget: runBudget(undefined) } : given
   const { limit, service } = serviceOf(sb)

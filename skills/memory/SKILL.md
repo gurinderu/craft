@@ -258,15 +258,25 @@ above) on every launch. Passing `priorDecisions` never replaces that recall — 
 are **added** to the recalled ones (one per `id`; on a clash the recalled record wins, being the
 store's current state; a passed record the store withdrew or superseded is held back and named, unless it is dated later), and the report's `memory:` line names both parts. A session recalls for its own work as below; it passes records only when it
 holds some the store may not — rejections just read from PR threads, say — and never relies on
-passing to stand in for the engine's recall. **OpenCode's and pi's triage and audit are the exception:** there the
-engine's recall runs on a delegated read-only agent (pi: a `pi -p` task with no MCP server) that cannot read an MCP
-store (its memory line reads `not read`), so the session recalls itself and always passes what it recalled, as the
-`prior-decisions` file of OpenCode's `triage-findings` and `audit` tools and pi's `craft_triage` and `craft_audit`
-(a JSON list of the records in the shape below, e.g. `[{"kind":"rule","title":"…","scope":".","body":"…","date":"2026-05-01","author":"…","links":[]}]`),
-with `recall` "false" — and `recall-degraded` when that recall failed or was cut short.
-**In Codex, with an MCP store,** the same holds for the review, the triage and the audit: each agent is a `codex exec`
-that cannot reach the store, so the session recalls itself and passes `--no-recall --prior-decisions <file>` (and
-`--recall-degraded=<why>` after a failed recall) to the Codex skills' commands.
+passing to stand in for the engine's recall. Where the recall agent runs, by host — the review, the triage and the
+audit alike:
+- **Claude Code:** on the session's default agent type, with its MCP servers and this skill.
+- **OpenCode:** with an MCP store the project pins (rule 1), on craft's `memory-recall` agent (another backend's
+  recall stays on `review-task`; an MCP store found by capability and not pinned is out of its reach — recall it and
+  pass the records, as for pi below), read-only, offered only tools whose names read (read, glob, skill, a store's search, look, list, get, read and
+  recall tools) and none of the repository's instructions, so it reads
+  an MCP store itself; pass records only to add them, as above. An OpenCode that does not list that agent (an older
+  package or install) runs the recall on `review-task`, which cannot reach an MCP store, and the run says so.
+- **pi and Codex, with an MCP store:** each task is a `pi -p` with no MCP server or a `codex exec` not known to reach
+  one, so the session recalls itself and always passes what it recalled — pi's `craft_review`, `craft_triage` and
+  `craft_audit` take it as the `prior-decisions` file (a JSON list of the records in the shape below, e.g.
+  `[{"kind":"rule","title":"…","scope":".","body":"…","date":"2026-05-01","author":"…","links":[]}]`) with `recall`
+  "false", the Codex skills' commands as `--no-recall --prior-decisions <file>` — and `recall-degraded`
+  (`--recall-degraded=<why>`) when that recall failed or was cut short.
+
+When the project pins an MCP store (rule 1) and the host's recall cannot reach it — pi, Codex, an OpenCode without
+`memory-recall` — the `craft` binary refuses a new run given neither `--prior-decisions` nor `--no-recall` and names
+the fix: it never judges silently without the project's memory.
 
 1. `recall(<no topic>, <each path of the diff>)` — `git diff --name-only <base>...HEAD`. Decisions
    and questions (`kind: decision`, `kind: question`) for those paths, and every project rule

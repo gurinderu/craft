@@ -16,13 +16,16 @@
 //     notices of the `system` role that are only text are dropped; a system message that is not only text, and a
 //     compaction summary, stay — what the summarizer quoted, it quoted.
 //   • `tools`: a record is left the four the agent reads a repository with; a list is not read as one.
+// The memory recall's agent is lightened the same way, its `tools` left what its file opens — the names that read, a
+// memory store's search, look, list, get, read and recall tools among them (realm @nick/craft, node #923).
 // A request the hook cannot read costs the host nothing: its shape is left as it came, and a throw is caught and
 // said once per reason, never to the request (node #697). What this is worth is measured by the REALITY.md row's run
 // on each 2.x bump (node #699).
 import { hasConsumerAgentFile, RUST_LENSES } from './lens-permissions.ts'
 import type { V2Context, V2ContextHookInput, V2Registration } from './opencode-v2.js'
-import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf, shippedBody } from './light-agent-shared.ts'
-import { TASK_AGENT } from './review-children.ts'
+import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf, shippedBody, shippedTools } from './light-agent-shared.ts'
+import { RECALL_AGENT, TASK_AGENT } from './review-children.ts'
+import { wildcard } from './wildcard.ts'
 
 /** A section of the instructions part as 2.2.7 names it under `metadata.experimental.instructions` (node #698). */
 type Section = { key: string; text: string }
@@ -42,7 +45,7 @@ const TOOLS = new Set(['glob', 'grep', 'read', 'shell'])
 /** Package lenses must come from this instance's current editor pass (realm @nick/craft, node #714). */
 function eligible(agent: unknown, packageLenses: ReadonlySet<string> | undefined): agent is string {
   if (typeof agent !== 'string') return false
-  if (agent === TASK_AGENT) return true
+  if (agent === TASK_AGENT || agent === RECALL_AGENT) return true
   return RUST_LENSES.includes(agent) && (packageLenses === undefined || packageLenses.has(agent))
 }
 
@@ -157,10 +160,22 @@ function cutList(list: unknown, drop: (item: unknown) => boolean): void {
   for (let i = list.length - 1; i >= 0; i--) if (drop(list[i])) list.splice(i, 1)
 }
 
-/** Leaves a record of tools the four the light agent is offered; anything else is not read as one. */
-function cutTools(tools: unknown): void {
+/**
+ * Whether a light agent is offered the tool `name`: the four for review-task and the lenses; for the memory recall,
+ * what its file's `tools` says, the last pattern matching the name deciding, as 2.x decides (observed on 2.4.3) — a
+ * name no pattern matches is not offered (realm @nick/craft, node #923).
+ */
+export function offers(agent: string, name: string): boolean {
+  if (agent !== RECALL_AGENT) return TOOLS.has(name)
+  let on = false
+  for (const [pattern, opens] of shippedTools(agent)) if (wildcard(pattern, name)) on = opens
+  return on
+}
+
+/** Leaves a record of tools what the light agent is offered; anything else is not read as one. */
+function cutTools(tools: unknown, agent: string): void {
   if (!isRecord(tools)) return
-  for (const name of Object.keys(tools)) if (!TOOLS.has(name)) Reflect.deleteProperty(tools, name)
+  for (const name of Object.keys(tools)) if (!offers(agent, name)) Reflect.deleteProperty(tools, name)
 }
 
 /**
@@ -174,7 +189,7 @@ export function lighten(input: V2ContextHookInput, directory: string, packageLen
   if (!isRecord(request) || !isLight(request['agent'], request['system'], directory, packageLenses)) return
   cutList(request['system'], part => trimPart(part) === 'removed')
   cutList(request['messages'], isNotice)
-  cutTools(request['tools'])
+  cutTools(request['tools'], String(request['agent']))
 }
 
 /**
@@ -193,7 +208,7 @@ export async function hookLightAgent(
   log: (line: string) => void = console.error,
   packageLenses?: ReadonlySet<string>,
 ): Promise<() => Promise<void>> {
-  const say = oncePerReason(log, `review-task and Rust lens agents'`)
+  const say = oncePerReason(log, `review-task, memory-recall and Rust lens agents'`)
   const registrations: V2Registration[] = []
   for (const name of REQUEST_HOOKS) {
     try {

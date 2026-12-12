@@ -5,6 +5,7 @@
 // decides what that means (the degraded notes, the tasks abandoned, the agents that could not launch).
 import { FLOOR_SKIPPED, abandonedLine, deadlined, deadlineFired, taskCut } from './cli-review-deadline.mjs'
 import { shq } from './plugin-script.mjs'
+import { visible } from './visible-text.mjs'
 
 /** @typedef {import('./cli-review-step.mjs').Task} Task @typedef {import('./cli-review-step.mjs').Plan} Plan @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox */
 /** @typedef {{ label?: string, phase?: string, model?: string, agentType?: string, cut?: import('./cli-review-deadline.mjs').Cut }} TaskOpts  a task dispatch's options, its deadline stripped before agent() */
@@ -113,8 +114,11 @@ export function taskRunner(sb, stopped = () => false, arose = () => {}) {
     observe({ id: t.id, on: 'default', agent: name })
     if (t.plan.fallback === 'default-degraded') arose()
   }
-  /** @param {Task} t */
-  async function run(t) {
+  /** @param {Task} given */
+  async function run(given) {
+    // Its label, which names a directory or a file the reviewed repository chose, spelled before any log or agent
+    // label shows it, as the binary spells it (realm @nick/craft, node #884).
+    const t = { ...given, label: visible(given.label) }
     const cut = taskCut(t.plan)
     try {
       const got = await runOn(t, cut)
