@@ -51,7 +51,7 @@ import { busyOf, busyRead, busyText } from './cli-step-busy.mjs'
 // A submit may file the run's telemetry — a stopped part's record, a checkpoint and the record, each waiting at most 45 s
 // on the store's index lock (cli/crates/craft-store/src/lock.rs) — and post the findings on the PR within 75 s
 // (cli/crates/craft-review/src/publish/gh.rs), 210 s in all; the one that ends the lens rounds first waits on the
-// change's mutants, at most six minutes in a submit of this driver (cli/crates/craft-review/src/gate/mutants/wait.rs,
+// change's mutants, at most five minutes in a submit of this driver (cli/crates/craft-review/src/gate/mutants/wait.rs,
 // STEP; realm @nick/craft, node #948): the longest Bash call there is.
 const SUBMIT_TIMEOUT =
   "in one Bash call with a timeout of 600000 ms (it may wait on the change's mutants, file the run's telemetry and post review comments on the PR)"

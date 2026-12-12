@@ -89,7 +89,9 @@ pub(crate) async fn steps<P: Protocol>(
         name: if resume.is_some() { "resume" } else { "start" }.into(),
     });
     let first = match resume {
-        Some(run) => d.proto.submit(
+        // Watched as any submit is: a resume that ends the rounds joins the mutants.
+        Some(run) => submit(
+            d,
             run,
             &Said {
                 resume: true,

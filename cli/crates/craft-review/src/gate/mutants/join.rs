@@ -112,9 +112,30 @@ fn waited(dir: &Path, wait: Wait) -> Option<Came> {
     let said = dir.join(WAITING);
     // Unsaid, the wait is the same: only the native driver's progress line is lost.
     drop(std::fs::write(&said, wait.said()));
-    let came = wait_for(dir, wait.at_most);
+    let came = answered(dir, wait.at_most);
     drop(std::fs::remove_file(&said));
     came
+}
+
+/// The worker's result within `wait`, or within [`STOP_GRACE`] once a stop was asked of it
+/// ([`super::stop_waiting`]): a worker that is gone does not hold a stopped run for the rest of
+/// its budget.
+fn answered(dir: &Path, wait: Duration) -> Option<Came> {
+    let mut until = Instant::now() + wait;
+    let mut asked = false;
+    loop {
+        if let Ok(text) = std::fs::read_to_string(dir.join(worker::RESULT)) {
+            return serde_json::from_str(&text).ok();
+        }
+        if !asked && dir.join(worker::STOP).exists() {
+            asked = true;
+            until = until.min(Instant::now() + STOP_GRACE);
+        }
+        if Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 /// Why a worker that answered `Stopped` was: the line a stop asked by the driver wrote

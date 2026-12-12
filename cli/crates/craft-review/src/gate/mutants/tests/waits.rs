@@ -59,7 +59,7 @@ fn the_wait_is_what_is_left_of_their_budget_however_long_past_two_minutes() {
     let w = Wait::of(&m(60, at - 600_000), at, None);
     assert_eq!((w.at_most, w.by), (Duration::ZERO, By::Budget));
     // Where the budget ends just as the submit's bound does, the budget is named.
-    let w = Wait::of(&m(600, at - 255_000), at, Some(STEP));
+    let w = Wait::of(&m(600, at - 315_000), at, Some(STEP));
     assert_eq!((w.at_most, w.by), (STEP, By::Budget));
     // A state an earlier release wrote kept neither, or one alone: the bound the join had then.
     for (budget, launched) in [(0, 0), (600, 0), (0, at - 60_000)] {
@@ -70,8 +70,12 @@ fn the_wait_is_what_is_left_of_their_budget_however_long_past_two_minutes() {
 
 #[test]
 fn one_submit_of_the_claude_code_driver_waits_inside_its_bash_call_with_room_to_file() {
-    // The submit's Bash call has 600 s; filing and posting after the join take up to 210 s.
-    assert!(STEP + Duration::from_secs(210) <= Duration::from_secs(600));
+    // The submit's Bash call has 600 s: a worker that does not answer has two stop graces after
+    // the wait, filing and posting after the join take up to 210 s, and a minute is left.
+    assert!(
+        STEP + Duration::from_secs(20) + Duration::from_secs(210) + Duration::from_mins(1)
+            <= Duration::from_secs(600)
+    );
 }
 
 #[test]
@@ -275,4 +279,26 @@ fn a_stop_is_asked_only_while_the_join_waits_on_a_worker_that_has_not_answered()
         std::fs::read_to_string(dir.join(worker::STOP)).unwrap(),
         "why"
     );
+}
+
+#[test]
+fn a_stop_asked_of_a_worker_that_is_gone_ends_the_wait_within_its_grace() {
+    let (top, run) = (repo(), crate::gate::tests::private_tmp::tempdir().unwrap());
+    // Launched with ten minutes to wait, and no worker to answer.
+    std::fs::create_dir_all(run.path().join("mutants")).unwrap();
+    let mut m = kept(top.path(), run.path(), 600, now_ms());
+    let at = run.path().to_owned();
+    let stopper = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while waiting(&at).is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        stop_waiting(&at, "stopped with the run by a signal (exit 130)")
+    });
+    let start = Instant::now();
+    let (_, line) = join_now(&mut m, None);
+    assert!(stopper.join().unwrap(), "the stop was not asked");
+    let line = line.unwrap();
+    assert!(start.elapsed() < Duration::from_secs(40), "{line}");
+    assert!(line.contains("did not answer a stop"), "{line}");
 }

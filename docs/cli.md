@@ -66,7 +66,7 @@ deploy, which CI check runs what, and the lenses held or turned off.
   mutants against the unit tests of its package (not integration tests), beside the lens rounds, for up to 10
   minutes; when they do not all fit, a sample is tested and the report says how many. When the lens rounds end
   first, the review waits for the mutants until they end or that budget is spent — `craft review run` says so
-  (phase `mutants`) and a Ctrl-C stops them; under Claude Code one submit waits at most six minutes of it. The report
+  (phase `mutants`) and a Ctrl-C stops them; under Claude Code one submit waits at most five minutes of it. The report
   says when the budget, not the wait, cut them short. Ask `craft:review-init` to turn
   them off or give them a budget: it writes only the `[mutants]` section. Do not run `craft init --write --mutants off`
   alone — a write rebuilds the whole profile from its flags and drops the rest.
