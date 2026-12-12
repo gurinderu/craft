@@ -242,6 +242,26 @@ fn a_copy_others_may_write_anywhere_is_refused() {
     }
 }
 
+/// A manifest is read up to 64 KiB: a source padded to a few KiB is read whole, a larger one not.
+#[test]
+fn a_manifest_is_read_up_to_its_bound() {
+    for (pad, taken) in [(8_000, true), (70_000, false)] {
+        let d = tempfile::tempdir().unwrap();
+        let cache = d.path().join("xdg");
+        let generation = lay(&cache, "a", "1", "1.2.3");
+        std::fs::write(
+            generation.join("package.json"),
+            format!(
+                r#"{{"dependencies": {{"craft-opencode": "{}"}}, "pad": "{}"}}"#,
+                source("1.2.3"),
+                " ".repeat(pad)
+            ),
+        )
+        .unwrap();
+        assert_eq!(found(&cache, "1.2.3").is_some(), taken, "{pad}");
+    }
+}
+
 #[test]
 fn a_copy_with_no_skills_is_refused() {
     let d = tempfile::tempdir().unwrap();
