@@ -87,3 +87,27 @@ fn every_list_of_the_dimensions_names_each_one() {
         }
     }
 }
+
+/// The audit skill's list of the dimensions names each one the catalogue holds by its own name, in
+/// bold, and none it does not.
+#[test]
+fn the_audit_skill_names_each_dimension_of_the_catalogue() {
+    let skill = file("skills/audit/SKILL.md");
+    let section = skill
+        .split("## The dimensions")
+        .nth(1)
+        .and_then(|s| s.split("- in any language:").nth(1))
+        .and_then(|s| s.split("Each answers with").next())
+        .unwrap_or_default();
+    let mut named: Vec<&str> = section
+        .split("**")
+        .skip(1)
+        .step_by(2)
+        .filter(|w| w.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    let mut catalogue: Vec<&str> = GENERAL.iter().chain(RUST.iter()).copied().collect();
+    catalogue.sort_unstable();
+    assert_eq!(named, catalogue, "{section}");
+}

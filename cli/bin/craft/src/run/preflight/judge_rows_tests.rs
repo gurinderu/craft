@@ -454,6 +454,67 @@ const ROWS: &[(&str, HostKind, Form, &str, Want)] = &[
         "(provider.auth; status 401): invalid x-api-key",
         Refused,
     ),
+    // A provider's line that names the model with a passing status is read by its status, never
+    // its words; a status leading the words is read only where the host leads with it (pi).
+    (
+        "codex 409 names the model",
+        Codex,
+        Stderr,
+        "ERROR: unexpected status 409 Conflict: The model `x` does not exist, url: https://x",
+        Noted,
+    ),
+    (
+        "oc words lead with a status",
+        OpenCode,
+        Event(None),
+        "404 model not found",
+        Noted,
+    ),
+    (
+        "child words lead with a status",
+        OpenCode,
+        Child,
+        "(unknown): 404 model not found",
+        Noted,
+    ),
+    (
+        "codex words lead with a status",
+        Codex,
+        Stderr,
+        "404 model not found",
+        Noted,
+    ),
+    // Codex's own status line, its time first.
+    (
+        "codex timed 404",
+        Codex,
+        Stderr,
+        "[2026-12-12T09:14:03] ERROR: unexpected status 404 Not Found: The model `x` does not exist, url: https://x",
+        Refused,
+    ),
+    // Of several opencode errors, the last is read.
+    (
+        "oc last of two is a fault",
+        OpenCode,
+        Raw,
+        "{\"type\":\"error\",\"error\":{\"type\":\"provider.invalid-request\",\"message\":\"model not found\",\"status\":404}}\n{\"type\":\"error\",\"error\":{\"type\":\"unknown\",\"message\":\"Bad gateway\",\"status\":502}}",
+        Noted,
+    ),
+    (
+        "oc last of two is a refusal",
+        OpenCode,
+        Raw,
+        "{\"type\":\"error\",\"error\":{\"type\":\"unknown\",\"message\":\"Bad gateway\",\"status\":502}}\n{\"type\":\"error\",\"error\":{\"type\":\"provider.invalid-request\",\"message\":\"model not found\",\"status\":404}}",
+        Refused,
+    ),
+    // A page typed a refusal, with no status: still a page.
+    (
+        "oc page typed, no status",
+        OpenCode,
+        Raw,
+        r#"{"type":"error","error":{"type":"provider.no-route","message":"blocked","response":{"body":"<html><body>blocked</body></html>"}}}"#,
+        Noted,
+    ),
     // The account: the stop a limit makes.
     (
         "codex balance",
@@ -529,10 +590,12 @@ fn the_plugin_s_messages_come_to_what_their_cases_name_at_preflight() {
             Some((c["message"].as_str()?.to_owned(), want))
         })
         .collect();
-    assert!(
-        !named.is_empty(),
-        "the cases name what a preflight makes of them"
-    );
+    for arm in [Noted, Refused] {
+        assert!(
+            named.iter().any(|(_, w)| *w == arm),
+            "the cases name a message a preflight makes {arm:?}"
+        );
+    }
     for (message, want) in named {
         let got = judged(
             &host(OpenCode),
