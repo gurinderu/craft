@@ -13,8 +13,9 @@
 //!   at the next phrase it pins); after MNT-004's correctness finding the span runs on to the
 //!   next `.`, `;`, `:` or `—`, commas included, the paired denial `not a maintainability remark`,
 //!   as whole words, the one `not` allowed there;
-//! - no negator in the clause leading into each impl CON-005 names, nor into footnote ⁶'s data
-//!   loss (from the `.`, `;`, `:`, `—`, `,` or `)` before it);
+//! - no negator in the clause leading into CON-005's first `unsafe impl Send` and first `unsafe
+//!   impl Sync`, nor into footnote ⁶'s data loss (from the `.`, `;`, `:`, `—`, `,` or `)` before
+//!   it);
 //! - each named condition in the same sentence as its claim and governing it: MNT-004's "when the
 //!   code reaches a value it changes" right after the correctness finding, or closing the clause
 //!   that leads into it (only spaces before that clause's `,`, `:` or `—`), with no negator before

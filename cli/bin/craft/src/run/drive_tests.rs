@@ -47,8 +47,8 @@ const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 /// first look finds the width at or under `cap`, or every task answered or taken, never held. With
 /// a `pause` file in the log a task it took writes `paused` and waits for `go` — with no `go`,
 /// for 6000 sleeps of 10 ms, at least a minute — before its first look, so a test can put a
-/// refusal between the two. A GATHER task holds its answer as long, until a task has seen as many
-/// in flight as `gather` says.
+/// refusal between the two. A GATHER task holds its answer as long as a RATE task's hold, until a
+/// task has seen as many in flight as `gather` says.
 const RATE_HOLD: Duration = Duration::from_secs(5);
 
 /// The tests that settle the stop list take turns: a settle joins every listed grace, another

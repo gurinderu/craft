@@ -209,6 +209,7 @@ mod tests {
         ] {
             let why = whole(tests_of(Ok(wrong)));
             assert!(why.contains("its output did not read: "), "{wrong}: {why}");
+            assert!(!why.contains("holds no JSON object"), "{wrong}: {why}");
         }
         assert!(whole(tests_of(Err("cargo metadata exited 101"))).contains("exited 101"));
     }

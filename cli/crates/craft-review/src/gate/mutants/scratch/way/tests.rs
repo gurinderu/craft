@@ -152,7 +152,8 @@ fn the_accounts_of_a_primary_group_are_read_from_passwd() {
 fn this_host_says_who_holds_the_user_s_primary_group() {
     let uid = nix::unistd::geteuid();
     let me = nix::unistd::User::from_uid(uid).unwrap().unwrap();
-    let group = nix::unistd::Group::from_gid(me.gid).unwrap();
+    // A lookup that fails is one that says nothing, as the lookup under test takes it.
+    let group = nix::unistd::Group::from_gid(me.gid).ok().flatten();
     let getent = std::process::Command::new("getent")
         .arg("passwd")
         .output()
