@@ -52,7 +52,14 @@ fn review_backing_off(
     let host = tmp.path().join("codex");
     common::write_executable(&host, script).unwrap();
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let mut args = vec!["review", "run", "--backend", "codex", "--no-recall"];
+    let mut args = vec![
+        "review",
+        "run",
+        "--backend",
+        "codex",
+        "--no-preflight",
+        "--no-recall",
+    ];
     args.extend(["--no-gate", "--depth", "light", "--base", "origin/main"]);
     args.extend(["--host-bin", host.to_str().unwrap(), "--cwd"]);
     args.extend([code.to_str().unwrap(), "--craft-root"]);

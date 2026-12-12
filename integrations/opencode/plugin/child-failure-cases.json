@@ -48,5 +48,60 @@
     },
     "message": "the child session failed (APIError; status 500; server_error; internal_error): The server had an error while processing your request.",
     "stop": "none"
+  },
+  {
+    "type": "provider.auth",
+    "detail": "Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "side": {
+      "status": 403,
+      "body": "\n<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>cloudflare</body></html>"
+    },
+    "message": "the child session failed (provider.auth; status 403; page): Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "stop": "none",
+    "preflight": "noted"
+  },
+  {
+    "type": "provider.auth",
+    "detail": "Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "side": {
+      "status": 403,
+      "body": "<?xml version=\"1.0\"?><html><body>Access denied</body></html>"
+    },
+    "message": "the child session failed (provider.auth; status 403; page): Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "stop": "none",
+    "preflight": "noted"
+  },
+  {
+    "type": "provider.auth",
+    "detail": "Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "side": {
+      "status": 403,
+      "body": "<!-- cf --><html><body>blocked</body></html>"
+    },
+    "message": "the child session failed (provider.auth; status 403; page): Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "stop": "none",
+    "preflight": "noted"
+  },
+  {
+    "type": "provider.auth",
+    "detail": "Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "side": {
+      "status": 403,
+      "body": "<head><title>403</title></head><body>Forbidden</body>"
+    },
+    "message": "the child session failed (provider.auth; status 403; page): Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "stop": "none",
+    "preflight": "noted"
+  },
+  {
+    "type": "provider.auth",
+    "detail": "Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "side": {
+      "status": 403,
+      "body": "﻿<html><body>blocked</body></html>"
+    },
+    "message": "the child session failed (provider.auth; status 403; page): Provider request failed with HTTP 403 (POST https://api.example/v1/messages)",
+    "stop": "none",
+    "preflight": "noted"
   }
 ]

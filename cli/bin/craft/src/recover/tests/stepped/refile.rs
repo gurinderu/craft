@@ -55,4 +55,11 @@ fn a_refile_is_read_as_the_host_driver_reads_it() {
         ),
         "{got}"
     );
+    // The Workflow's answer says it too, worded after the refile failed.
+    let answer = got["step"]["answer"].as_str().unwrap_or_default();
+    assert!(
+        answer.contains("## ⚠️ Telemetry lost")
+            && answer.contains("the record's refiling — the store is down"),
+        "{got}"
+    );
 }

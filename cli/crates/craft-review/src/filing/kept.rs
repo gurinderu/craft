@@ -149,6 +149,13 @@ pub struct Filing {
     pub finished: Option<Value>,
     #[serde(default)]
     pub attempts: u32,
+    /// The INCOMPLETE step this segment's stop record was built from ([`super::unfinished`]),
+    /// kept apart from `finished` — the binary did not end the segment — so whatever moves the run
+    /// on files a stop record that did not land again, unchanged, under its `identity` (realm
+    /// @nick/craft, node #875). Cleared, with the rest of the stop's filing, once the segment
+    /// moves on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<Value>,
     /// What this segment's stop record last filed under (`filingId`, [`super::unfinished`]),
     /// derived from the segment and where it stands — the same in any process. A named segment's
     /// is derived again at each attempt from its own id. A segment opened before segments were

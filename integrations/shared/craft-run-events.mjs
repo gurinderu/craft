@@ -14,6 +14,10 @@ export const START = Object.freeze(/** @type {Progress} */ ({ phase: '', round: 
 // (cli/crates/craft-agent/src/runner.rs): the task starts again, so it is retried, not failed.
 export const ASKED_AGAIN = 'refused for its request rate, asked again'
 
+// The phase the binary names while a review's submit waits on the change's mutants, its next log line saying for how long
+// (cli/bin/craft/src/run/drive.rs, realm @nick/craft, node #948): no task runs then, so the line is the progress.
+export const WAITING_PHASE = 'mutants'
+
 /** A task's process that gave no reply: retried when the pace asks it again, else failed. @param {Progress} p @param {ReviewEvent} e @returns {Progress} */
 function taskFailed(p, e) {
   const running = Math.max(0, p.running - 1)
@@ -22,7 +26,7 @@ function taskFailed(p, e) {
 
 /** What each event changes in the progress. @type {Record<string, (p: Progress, e: ReviewEvent) => Progress>} */
 const STEPS = {
-  phase: (p, e) => ({ ...p, phase: String(e['name']) }),
+  phase: (p, e) => ({ ...p, phase: String(e['name']), line: '' }),
   round: (p, e) => ({ ...p, phase: String(e['phase']), round: Number(e['round']) }),
   task_started: p => ({ ...p, running: p.running + 1 }),
   task_finished: p => ({ ...p, running: Math.max(0, p.running - 1), done: p.done + 1 }),
@@ -37,6 +41,7 @@ export const advance = (p, event) => STEPS[event.type]?.(p, event) ?? p
 /** The progress as one line. @param {Progress} p @param {Kind} [kind] */
 export function progressLine(p, kind = 'review') {
   const where = `${p.phase || 'starting'}${p.round ? `, round ${p.round}` : ''}`
+  if (p.phase === WAITING_PHASE && p.line) return `craft ${kind}: ${where} — ${p.line}`
   const tasks = `${p.running} running, ${p.done} done${p.failed ? `, ${p.failed} failed` : ''}${p.retried ? `, ${p.retried} retried` : ''}`
   return `craft ${kind}: ${where} — ${tasks}`
 }

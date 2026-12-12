@@ -366,9 +366,12 @@ fn end_rounds(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<()
 }
 
 /// The mutants that ran beside the rounds into the pool, each survivor a tool's finding (realm
-/// @nick/craft, node #648), and the line the report says of them.
+/// @nick/craft, node #648), and the line the report says of them: waited for up to their own
+/// budget (node #948), and at most what one submit of the Claude Code driver may wait when no
+/// `craft review run` drives the run.
 fn join_mutants(run: &mut RunState) {
-    let (found, line) = crate::gate::mutants::join_now(&mut run.gate.mutants);
+    let step = run.driven.is_none().then_some(crate::gate::mutants::STEP);
+    let (found, line) = crate::gate::mutants::join_now(&mut run.gate.mutants, step);
     run.rounds.pool.extend(
         found
             .into_iter()

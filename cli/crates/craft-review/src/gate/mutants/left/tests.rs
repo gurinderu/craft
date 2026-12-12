@@ -21,6 +21,7 @@ fn launched(dir: &Path, top: &Path) -> Mutants {
         base: "main".into(),
         joined: false,
         short: String::new(),
+        ..Mutants::default()
     }
 }
 

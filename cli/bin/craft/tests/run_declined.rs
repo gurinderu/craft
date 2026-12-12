@@ -147,9 +147,11 @@ fn a_review_resume_that_could_not_write_its_state_is_recovered() {
 }
 
 /// A resume that opened a segment of the run's filing before its step refused — its stopped
-/// part's record had not landed, so the resume files a stop under a segment of its own — took
-/// something of the run: it is recovered, that segment's INCOMPLETE record filed and the run
-/// marked, never answered as a refusal that files nothing, which the next resume would pass over.
+/// part's record had not landed, so the resume set that part aside — took something of the run: it
+/// is recovered and the run marked, never answered as a refusal the next resume would pass over.
+/// The segment it opened took no step, so it files no INCOMPLETE record of its own: the part it
+/// set aside is the stop's one record, still pending here, and the answer names the resume that
+/// files it (realm @nick/craft, nodes #875, #883).
 #[test]
 fn a_review_resume_that_opened_a_segment_before_its_refusal_is_recovered() {
     let tmp = tempfile::tempdir().unwrap();
@@ -182,7 +184,17 @@ fn a_review_resume_that_opened_a_segment_before_its_refusal_is_recovered() {
         "{stdout}"
     );
     assert!(!stdout.contains("review could not resume"), "{stdout}");
-    assert_eq!(incomplete(tmp.path()).len(), 1, "{stdout}");
+    assert!(
+        stdout
+            .contains("1 stopped part(s) of this run still have no record — resume the run again"),
+        "{stdout}"
+    );
+    assert_eq!(incomplete(tmp.path()).len(), 0, "{stdout}");
+    assert_eq!(
+        after["pending"].as_array().map(Vec::len),
+        Some(1),
+        "{after}"
+    );
     assert!(craft_step::recovered::marked(&run), "marked");
 }
 

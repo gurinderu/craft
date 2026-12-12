@@ -118,6 +118,7 @@ fn launched(top: &Path, run: &Path) -> Mutants {
         base: "main".into(),
         joined: false,
         short: String::new(),
+        ..Mutants::default()
     }
 }
 
@@ -921,6 +922,14 @@ fn a_launch_names_the_workspaces_it_leaves_out() {
         cancel: &crate::cancel::Cancel::default(),
     });
     assert!(m.running());
+    // Its budget and launch are kept for the join's wait (realm @nick/craft, node #948).
+    let now = super::wait::now_ms();
+    assert_eq!(m.budget_secs, 1);
+    assert!(
+        m.launched_ms > 0 && m.launched_ms <= now && now - m.launched_ms < 60_000,
+        "{} against {now}",
+        m.launched_ms
+    );
     assert!(
         lines.join(" ").contains("got none") && lines.join(" ").contains("`tool`"),
         "{lines:?}"
@@ -1071,3 +1080,4 @@ mod exact;
 mod probed;
 mod real;
 mod units;
+mod waits;

@@ -147,7 +147,9 @@ pub(super) fn cases() -> Vec<Value> {
         ..Fake::default()
     };
     let lost = ["the run directory (the record itself landed) — disk full"];
-    let triage_done = json!({"run": "/tmp/run-t", "done": true, "planFile": "/tmp/run-t/plan.json", "filing": {"record": "failed"}});
+    let triage_done = craft_triage::step::with_answer(
+        json!({"run": "/tmp/run-t", "done": true, "planFile": "/tmp/run-t/plan.json", "filing": {"record": "failed"}}),
+    );
     vec![
         fully(
             "a review the binary finished",
@@ -184,9 +186,10 @@ pub(super) fn cases() -> Vec<Value> {
         triage(
             "a triage the binary finished",
             Ok(triage_done.clone()),
-            Ok(
+            // As the binary prints it: with the Workflow's answer.
+            Ok(craft_triage::step::with_answer(
                 json!({"run": "/tmp/run-t", "done": true, "planFile": "/tmp/run-t/plan.json", "filing": {"record": "filed"}}),
-            ),
+            )),
         ),
         triage(
             "a triage whose refile handed out work",
@@ -207,9 +210,9 @@ pub(super) fn cases() -> Vec<Value> {
         triage_seen(
             "a triage held stopped on the request rate",
             (false, Some(&rate())),
-            Ok(
+            Ok(craft_triage::step::with_answer(
                 json!({"run": "/tmp/run-t", "done": false, "phase": "validate", "stopped": {"cause": "limit", "text": rate()}}),
-            ),
+            )),
             Err(anyhow!("not asked")),
         ),
         triage(

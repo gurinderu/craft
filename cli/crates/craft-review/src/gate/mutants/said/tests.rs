@@ -59,7 +59,7 @@ fn a_changed_file_none_of_whose_mutants_was_tested_is_named_at_its_repository_pa
     );
     assert!(!line.contains("`cli/src/a.rs`"), "{line}");
     assert!(
-        line.contains("run short: 1 of 4 tested before it was stopped, the rest neither survived nor died (their budget ran out after 600s)"),
+        line.contains("run short: 1 of 4 tested before their budget ran out after 600s, the rest neither survived nor died"),
         "{line}"
     );
     assert!(
@@ -208,7 +208,7 @@ fn a_cut_sample_beside_a_failed_baseline_counts_one_total_without_its_mutants() 
     let (line, short) = line(&plan, &read, &Came::TimedOut { secs: 600 });
     assert!(line.contains("; 4 of 10 tested — a sample"), "{line}");
     assert!(
-        line.contains(" — run short: 4 of 10 tested before it was stopped"),
+        line.contains(" — run short: 4 of 10 tested before their budget ran out"),
         "{line}"
     );
     assert!(!line.contains("of 15"), "{line}");
@@ -240,7 +240,7 @@ fn nothing_tested_names_each_failed_baseline_and_the_cut_beside_it() {
         "{line}"
     );
     assert!(
-        line.contains("run short: 0 of 4 tested before it was stopped, the rest neither survived nor died (their budget ran out after 600s)"),
+        line.contains("run short: 0 of 4 tested before their budget ran out after 600s, the rest neither survived nor died"),
         "{line}"
     );
     assert!(short);

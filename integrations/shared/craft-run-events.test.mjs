@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ASKED_AGAIN, START, advance, progressLine } from './craft-run-events.mjs'
+import { ASKED_AGAIN, START, WAITING_PHASE, advance, progressLine } from './craft-run-events.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -43,4 +43,28 @@ test('any other failure is counted failed', () => {
 test('the re-ask is read in the words the binary says it in', () => {
   const runner = fs.readFileSync(path.join(root, 'cli/crates/craft-agent/src/runner.rs'), 'utf8')
   assert.ok(runner.includes(`format!("${ASKED_AGAIN}: {}", r.said)`), ASKED_AGAIN)
+})
+
+test("while the review waits on the change's mutants, the progress says so and for how long, and stops saying it after", () => {
+  const waiting = "waiting on the change's mutants: up to 266s more, until they end or their budget of 600s, counted from their launch, is spent"
+  const said = lines([
+    { type: 'round', round: 2, phase: 'lenses', tasks: 1 },
+    { type: 'log', line: 'round 2 (lenses): 1 task(s) — lens' },
+    { type: 'task_started', id: 'a' },
+    { type: 'task_finished', id: 'a' },
+    { type: 'phase', name: WAITING_PHASE },
+    { type: 'log', line: waiting },
+    { type: 'round', round: 3, phase: 'verify', tasks: 1 },
+  ])
+  assert.deepEqual(said.slice(3), [
+    'craft review: lenses, round 2 — 0 running, 1 done',
+    'craft review: mutants, round 2 — 0 running, 1 done',
+    `craft review: mutants, round 2 — ${waiting}`,
+    'craft review: verify, round 3 — 0 running, 1 done',
+  ])
+})
+
+test('the waiting phase is the one the binary names', () => {
+  const drive = fs.readFileSync(path.join(root, 'cli/bin/craft/src/run/drive.rs'), 'utf8')
+  assert.ok(drive.includes(`name: "${WAITING_PHASE}".into()`), WAITING_PHASE)
 })

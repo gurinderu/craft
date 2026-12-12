@@ -184,6 +184,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         // request included, in the state's first save (realm @nick/craft, node #856).
         driven: opts.driven.clone().map(|d| d.rooted(&cwd)),
         recovered_stop: None,
+        aside: String::new(),
     };
     run.exit = coverage_exit(
         &run,
@@ -476,8 +477,10 @@ fn save_and_next_with(
     aside: Aside,
     save: Save<'_>,
 ) -> Result<Value, Error> {
-    // The step moves the run on: the save that commits it clears a recovery's stop mark.
+    // The step moves the run on: the save that commits it clears a recovery's stop mark, and the
+    // mark of a segment a resume set aside.
     run.recovered_stop = None;
+    run.aside.clear();
     let setup = said.post.cloned().unwrap_or_default();
     crate::prompts::skills::keep_unresolved(run);
     publish::deliver(dir, run, &setup)?;
