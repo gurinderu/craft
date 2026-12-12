@@ -331,11 +331,11 @@ pub fn settle(
     for (i, (mut d, cost)) in deferred.into_iter().zip(costs).enumerate() {
         let flow = d.flow.take();
         let (cost, price) = kinds::settle(&mut retro.kinds, d, cost, took.remove(&i));
-        retro.prices.push(price);
         if let Some((name, input)) = flow {
             let plan = &mut retro.flows.entry(name).or_default().plan;
-            plan.add(&input, cost.as_ref());
+            plan.add_judged(&input, cost.as_ref(), price.why);
         }
+        retro.prices.push(price);
     }
 }
 

@@ -257,3 +257,34 @@ fn a_run_filed_in_parts_takes_its_ledger_once() {
         "a full-plan run's tokens by part come from its ledger too: {plan:?}"
     );
 }
+
+#[test]
+fn a_ledger_that_measured_nothing_and_said_no_spend_is_partial_never_empty() {
+    let none = Spent {
+        attempts: 2,
+        unknown: 2,
+        parts: [0.0; 4],
+        usd: None,
+    };
+    let r = priced(
+        vec![part("2026-12-11T10-00-00Z", "Warning", "/r/1")],
+        "/r/1",
+        Some(none),
+    );
+    let k = &r.kinds["review (cli)"];
+    let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+    assert_eq!((k.priced, why), (0, vec!["partial"]), "{k:?}");
+    assert_eq!(
+        r.prices[0]
+            .why
+            .map(craft_store::cost::problem::Problem::as_str),
+        Some("partial")
+    );
+    let plan = &r.flows["review (cli)"].plan;
+    let apart: Vec<&str> = plan.apart.keys().map(|p| p.as_str()).collect();
+    assert_eq!(
+        apart,
+        ["partial"],
+        "the full-plan table judges it alike: {plan:?}"
+    );
+}

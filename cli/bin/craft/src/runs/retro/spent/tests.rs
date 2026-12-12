@@ -26,9 +26,13 @@ fn attempt(tokens: Option<[u64; 4]>, usd: Option<f64>) -> Line {
 }
 
 fn settled() -> Line {
+    settled_as("t")
+}
+
+fn settled_as(id: &str) -> Line {
     Line::Settled(Settled {
-        id: "t".into(),
-        label: "t".into(),
+        id: id.into(),
+        label: id.into(),
         task: json!({"kind": "lens"}),
         tier: "opus".into(),
         outcome: Outcome::Answered,
@@ -111,4 +115,15 @@ fn a_line_that_does_not_read_is_an_unknown_spend_and_is_said() {
     let s = of(d.path(), &mut skipped).unwrap();
     assert_eq!((s.attempts, s.unknown, s.usd), (1, 1, None));
     assert_eq!(skipped.records.len(), 1, "{:?}", skipped.records);
+}
+
+#[test]
+fn a_task_settled_with_no_attempt_beside_attempts_is_an_unknown_spend() {
+    let (s, _) = read(&[
+        attempt(Some([1, 2, 3, 4]), Some(0.5)),
+        settled(),
+        settled_as("lost"),
+    ]);
+    let s = s.unwrap();
+    assert_eq!((s.attempts, s.unknown, s.usd), (1, 1, None));
 }

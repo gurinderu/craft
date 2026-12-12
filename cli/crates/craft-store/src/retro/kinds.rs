@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use super::ledger::{By, Price, Spent};
+use super::ledger::{By, Price, Spent, why};
 use crate::cost::problem::{self, Problem};
 use crate::js::{Js, Obj, Utf16Error};
 use crate::parts::Parts;
@@ -182,7 +182,7 @@ fn priced(
         by,
         why: by
             .is_none()
-            .then(|| problem::problem(cost.as_ref()))
+            .then(|| why(cost.as_ref(), took.as_ref()))
             .flatten(),
         usd: took.filter(|_| by.is_some()).and_then(|s| s.usd),
         cost,
@@ -191,7 +191,7 @@ fn priced(
 
 /// Prices `kind` by `cost`, priced from the ledger `took` when it took one; how it was priced.
 fn price(kind: &mut Kind, cost: Option<&Js>, took: Option<Spent>) -> Option<By> {
-    match (problem::problem(cost), cost.and_then(Js::as_obj)) {
+    match (why(cost, took.as_ref()), cost.and_then(Js::as_obj)) {
         (None, Some(c)) => {
             kind.priced += 1;
             kind.cost += problem::total(c);

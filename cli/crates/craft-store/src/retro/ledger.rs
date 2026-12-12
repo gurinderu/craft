@@ -45,6 +45,22 @@ impl Spent {
                 .with("source", Js::str("ledger")),
         )
     }
+
+    /// Why a run priced by this spend is not priced: an unknown spend leaves it a lower bound
+    /// (`partial`) even when nothing was measured, never `empty`; else as [`problem`] judges it.
+    #[must_use]
+    pub fn problem(&self) -> Option<problem::Problem> {
+        if self.unknown > 0 {
+            return Some(problem::Problem::Partial);
+        }
+        problem::problem(Some(&self.cost()))
+    }
+}
+
+/// Why a run priced by `cost`, or by the ledger it `took`, is not priced.
+#[must_use]
+pub fn why(cost: Option<&Js>, took: Option<&Spent>) -> Option<problem::Problem> {
+    took.map_or_else(|| problem::problem(cost), Spent::problem)
 }
 
 /// Where a run's price came from.
