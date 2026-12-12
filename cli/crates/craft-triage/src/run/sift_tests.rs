@@ -102,3 +102,34 @@ fn recall_degraded_without_no_recall_changes_nothing() {
     };
     assert_eq!(phase, Phase::Recall);
 }
+
+/// The recall names the pin the run saved when it started, not the one its repository pins when
+/// the recall is asked: a resume after the line changed still asks the store the run began with
+/// (realm @nick/craft, node #923).
+#[test]
+fn the_recall_names_the_pin_the_run_saved_not_one_read_again() {
+    let repo = tempfile::tempdir().unwrap();
+    std::fs::write(
+        repo.path().join("AGENTS.md"),
+        "craft-memory: mcp iskron @nick/craft\n",
+    )
+    .unwrap();
+    let a = Args {
+        repo: repo.path().display().to_string(),
+        memory_pin: Some(craft_review::memory::pin::Pinned {
+            value: "harness".into(),
+            from: "CRAFT_MEMORY".into(),
+        }),
+        memory_pin_read: true,
+        ..args(false, None)
+    };
+    let Progress::Asks(Phase::Recall, asks) = run(&a, &OneFinding, &none).unwrap() else {
+        panic!("no recall asked")
+    };
+    let prompt = &asks[0].prompt;
+    assert!(
+        prompt.contains("Backend: the project pins `harness` (CRAFT_MEMORY)"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("pins `mcp iskron"), "{prompt}");
+}

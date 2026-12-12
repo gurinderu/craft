@@ -110,6 +110,8 @@ async fn lost_submit_and_lost_resume_recover_a_stop_before_a_stale_plan_even_wit
             f.filed.borrow().is_empty(),
             "a stop naming no limit files none"
         );
+        // Nor does the recovery's step say it filed one: the answer names no stop's record.
+        assert!(!a.text.contains("INCOMPLETE record"), "{}", a.text);
     }
 }
 
@@ -137,6 +139,41 @@ async fn a_lost_submit_s_stop_on_the_limit_is_filed_again_and_said() {
         "{}",
         a.text
     );
+}
+
+/// What the recovery's filing of the stop on the limit did is said as it did it: a write that did
+/// not land names what was lost, one that filed nothing says why — never that the record is in the
+/// store (realm @nick/craft, node #946).
+#[tokio::test]
+async fn a_lost_submit_s_stop_filing_that_did_not_land_says_so() {
+    for (filing, says, lost) in [
+        (
+            json!({"filed": false, "lost": ["the run record — read-only store"]}),
+            craft_step::unfinished::NOT_LANDED,
+            Some("the run record — read-only store"),
+        ),
+        (
+            json!({"filed": false, "lost": [], "why": "the run files no record"}),
+            "No INCOMPLETE record of the stop was filed now: the run files no record.",
+            None,
+        ),
+    ] {
+        let b = Bench::new(HostKind::Codex);
+        let f = fake(
+            &b,
+            Some(finished(&json!({"done": true,
+                "stopped": {"cause": "limit", "text": "wait until tomorrow"},
+                "stopFiling": filing}))),
+        );
+        let a = b.drive(&f).await;
+        assert!(!a.finished);
+        assert!(a.text.contains(says), "{says}: {}", a.text);
+        assert!(!a.text.contains("is in the run store"), "{}", a.text);
+        if let Some(lost) = lost {
+            assert!(a.text.contains(lost), "{lost}: {}", a.text);
+        }
+        assert!(f.filed.borrow().is_empty(), "{:?}", f.filed.borrow());
+    }
 }
 
 #[tokio::test]

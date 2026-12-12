@@ -58,6 +58,27 @@ fn the_pin_is_read_from_the_env_then_agents_md_then_claude_md() {
     assert_eq!(pinned(None, tempfile::tempdir().unwrap().path()), None);
 }
 
+/// An AGENTS.md that pins nothing does not hide the line of a CLAUDE.md beside it: the pin is the
+/// first `craft-memory:` line of the two, not the first file there.
+#[test]
+fn an_agents_md_without_a_pin_leaves_the_pin_to_claude_md() {
+    let repo = repo_with("AGENTS.md", "# Rules\n\nNo memory line here.\n");
+    std::fs::write(repo.path().join("CLAUDE.md"), PINNED).unwrap();
+    let got = pinned(None, repo.path()).expect("CLAUDE.md pins");
+    assert_eq!(
+        (got.value.as_str(), got.from.as_str()),
+        (
+            "mcp iskron @nick/craft",
+            "the craft-memory line in CLAUDE.md"
+        )
+    );
+    let said = refusal(&host(HostKind::Pi), repo.path(), None, false).expect("refused");
+    assert!(
+        said.contains("(the craft-memory line in CLAUDE.md)"),
+        "{said}"
+    );
+}
+
 #[test]
 fn only_mcp_with_at_most_a_server_and_a_store_pins_an_mcp_store() {
     let pin = |v: &str| Pinned {

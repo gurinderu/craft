@@ -135,7 +135,13 @@ fn a_resume_files_the_held_stop_its_submit_never_filed_once_and_a_run_holding_no
             "{kind:?}"
         );
         held_unfiled(kind, dir.path(), repo.path());
+        // The held stop is filed before the step runs: a step that dies leaves it filed.
         let resumed = super::stepped_on((kind, dir.path(), true), &w, || {
+            assert_eq!(
+                rows(store.path()).len(),
+                1,
+                "{kind:?}: filed before the step"
+            );
             Ok(json!({"run": dir.path(), "done": false, "tasks": []}))
         })
         .unwrap();
@@ -218,4 +224,32 @@ fn a_waiting_filing_before_the_step_is_said_in_its_telemetry() {
     let mut landed = json!({"run": "/r", "done": false, "tasks": []});
     super::noted(&mut landed, &json!({"filed": true, "lost": []}));
     assert!(landed.get("filing").is_none(), "{landed}");
+}
+
+/// A filing of the held stop whose write was lost says so in the step's telemetry, after what the
+/// step's own filing lost, never in its place; one that filed nothing with no loss adds nothing
+/// (realm @nick/craft, node #946).
+#[test]
+fn a_lost_write_before_the_step_is_said_beside_the_step_s_own_losses() {
+    let lost = json!({"filed": false, "lost": ["the run record — read-only store"]});
+    let mut bare = json!({"run": "/r", "done": false, "tasks": []});
+    super::noted(&mut bare, &lost);
+    assert_eq!(
+        bare["filing"]["lost"],
+        json!(["the run record — read-only store"])
+    );
+    let mut step = json!({"run": "/r", "done": false, "tasks": [],
+        "filing": {"record": "failed", "lost": ["the step's own — gone"]}});
+    super::noted(&mut step, &lost);
+    assert_eq!(
+        step["filing"],
+        json!({"record": "failed",
+            "lost": ["the step's own — gone", "the run record — read-only store"]})
+    );
+    let mut none = json!({"run": "/r", "done": false, "tasks": []});
+    super::noted(
+        &mut none,
+        &json!({"filed": false, "lost": [], "why": "the run files no record"}),
+    );
+    assert!(none.get("filing").is_none(), "{none}");
 }
