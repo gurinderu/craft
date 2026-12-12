@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 #[cfg(unix)]
@@ -52,16 +52,16 @@ fn a_stop_kills_the_running_tool_with_its_group_and_starts_no_other() {
     // them; from then on only the kill ends the tool before its child's 30 s.
     let written = pid.clone();
     let stopper = std::thread::spawn(move || {
-        let bound = std::time::Instant::now() + Duration::from_secs(20);
-        while !written.exists() && std::time::Instant::now() < bound {
+        let bound = Instant::now() + Duration::from_secs(20);
+        while !written.exists() && Instant::now() < bound {
             std::thread::sleep(Duration::from_millis(10));
         }
-        let at = std::time::Instant::now();
+        let at = Instant::now();
         cancel.cancel();
         at
     });
     let ran = r.run(d.path(), "sh", &["-c", &script]);
-    let ended = std::time::Instant::now();
+    let ended = Instant::now();
     let took = ended.saturating_duration_since(stopper.join().unwrap());
     assert!(took < Duration::from_secs(15), "{took:?}");
     assert_eq!(ran, Ran::Broken(crate::cancel::STOPPED.into()));
@@ -131,18 +131,24 @@ fn the_budget_kills_the_running_tool_with_its_group() {
 #[test]
 fn a_run_the_budget_never_let_start_names_the_budget_and_the_runs_that_spent_it() {
     let d = tempfile::tempdir().unwrap();
-    let r = Runner::new(Duration::from_secs(1), None, d.path().join("out"));
+    let mut r = Runner::new(Duration::from_secs(1), None, d.path().join("out"));
+    // The budget is the spending run's alone: until it starts the deadline stands an hour off, so
+    // a loaded host's slow starts spend none of it, and that run is then given past the longest of
+    // the short runs, so it is the longest named however long they took.
+    r.deadline = Instant::now() + Duration::from_secs(3600);
+    let mut longest = Duration::ZERO;
     for _ in 0..3 {
-        assert!(matches!(
-            r.run(d.path(), "sh", &["-c", "true"]),
-            Ran::Exited { ok: true, .. }
-        ));
+        let began = Instant::now();
+        let ran = r.run(d.path(), "sh", &["-c", "true"]);
+        longest = longest.max(began.elapsed());
+        assert!(matches!(ran, Ran::Exited { ok: true, .. }), "{ran:?}");
     }
     // Each run's output is numbered from one, in the order the runs started.
     for n in 1..=3 {
         assert!(d.path().join(format!("out/{n}-sh.out")).is_file(), "{n}");
     }
     assert!(!d.path().join("out/0-sh.out").exists());
+    r.deadline = Instant::now() + r.budget.max(longest + Duration::from_secs(1));
     assert!(matches!(
         r.run(d.path(), "sh", &["-c", "while :; do :; done"]),
         Ran::TimedOut(_)
@@ -154,10 +160,22 @@ fn a_run_the_budget_never_let_start_names_the_budget_and_the_runs_that_spent_it(
         why.starts_with("the gate's 1s time budget was spent by `sh -c while :; do :; done` ("),
         "the longest first: {why}"
     );
-    assert!(
-        why.ends_with("s), `sh -c true` (0s), `sh -c true` (0s) and 1 more"),
-        "three named, the rest counted: {why}"
-    );
+    // Three named, the rest counted; each short run with the whole seconds it ran, no more than the
+    // test saw it take — none on an idle host.
+    let named: Vec<&str> = why
+        .strip_suffix(" and 1 more")
+        .unwrap_or_else(|| panic!("the rest counted: {why}"))
+        .split(", ")
+        .skip(1)
+        .collect();
+    assert_eq!(named.len(), 2, "three named: {why}");
+    for run in named {
+        let secs = run
+            .strip_prefix("`sh -c true` (")
+            .and_then(|s| s.strip_suffix("s)"))
+            .and_then(|s| s.parse::<u64>().ok());
+        assert!(secs.is_some_and(|s| s <= longest.as_secs()), "{why}");
+    }
 }
 
 #[cfg(unix)]

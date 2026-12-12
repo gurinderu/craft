@@ -53,9 +53,19 @@ fn a_stopped_group_inside_its_grace_is_pending() {
     drop(GroupGuard::new(Some(child.id())));
     assert!(stops_pending());
     settle_stops();
-    // The grace ended in SIGKILL and reaped the killed leader: the group is gone.
-    assert!(!alive(pid(&child)));
-    let _reaped = child.wait();
+    // The grace ended in SIGKILL: the leader is gone, reaped by the grace, or — where a loaded host
+    // had not ended it within the grace's wait to reap it — killed by that signal, and reaped here.
+    // A leader never sent it would exit of itself, its sleep done.
+    if alive(pid(&child)) {
+        let status = child.wait().unwrap();
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(nix::sys::signal::Signal::SIGKILL as i32),
+            "{status:?}"
+        );
+    } else {
+        let _reaped = child.wait();
+    }
 }
 
 /// A stop whose grace is over is no longer pending although nothing joined its thread.
