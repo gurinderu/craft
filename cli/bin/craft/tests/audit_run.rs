@@ -2,6 +2,9 @@
 //! scratch repository and an isolated run store (realm @nick/craft, nodes #588, #592).
 #[path = "audit_run/boundaries.rs"]
 mod boundaries;
+#[cfg(unix)]
+#[path = "audit_run/busy.rs"]
+mod busy;
 mod common;
 #[path = "audit_run/declined.rs"]
 mod declined;
@@ -61,6 +64,9 @@ mod preflight;
 mod rerun;
 #[path = "audit_run/stdin.rs"]
 mod stdin;
+#[cfg(unix)]
+#[path = "audit_run/stopped.rs"]
+mod stopped;
 #[path = "../../../test-support/stream.rs"]
 mod stream;
 #[cfg(target_os = "linux")]
@@ -191,9 +197,10 @@ fn the_usage_limit_stops_then_a_resume_on_another_host_keeps_the_recorded_runtim
         "{event}"
     );
     assert!(!b.path("run/report.md").exists());
-    assert!(b.index().is_empty());
+    // The stop's INCOMPLETE record alone (realm @nick/craft, node #946).
+    assert_eq!(b.index().len(), 1);
     let out = b.resume("pi", "ok");
     b.expect(&out, 0);
     assert_eq!(read(&b.path("run/record.json"))["runtime"], "codex");
-    assert_eq!(b.index().len(), 1);
+    assert_eq!(b.index().len(), 2);
 }

@@ -186,6 +186,7 @@ mod pinned;
 mod recording;
 mod refile;
 mod repo;
+mod told;
 
 fn file(path: &Path) -> String {
     craft_store::js::parse(&std::fs::read_to_string(path).unwrap())

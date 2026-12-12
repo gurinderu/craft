@@ -10,6 +10,8 @@ pub(super) struct Audit {
     pub(super) first: Option<Value>,
     pub(super) ended: Option<Value>,
     pub(super) calls: RefCell<Vec<Said>>,
+    /// The `notRun` of each stop the loop filed.
+    pub(super) filed: RefCell<Vec<Vec<String>>>,
 }
 
 impl Protocol for Audit {
@@ -34,8 +36,10 @@ impl Protocol for Audit {
     fn comment(&self, _: &Path) -> Result<Value> {
         bail!("an audit must not publish a review")
     }
-    fn unfinished(&self, _: &Path, _: &[&str]) -> Option<Vec<String>> {
-        panic!("no review fallback for an audit")
+    fn unfinished(&self, _: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        let lines = not_run.iter().map(|l| (*l).to_owned()).collect();
+        self.filed.borrow_mut().push(lines);
+        Some(Vec::new())
     }
 }
 
@@ -45,6 +49,7 @@ pub(super) fn audit(b: &Bench) -> Audit {
         first: None,
         ended: None,
         calls: RefCell::default(),
+        filed: RefCell::default(),
     }
 }
 

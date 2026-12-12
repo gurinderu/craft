@@ -71,7 +71,7 @@ for (const [name, args, script, tail] of /** @type {[string, Record<string, unkn
     assert.equal(issued(run, 'step:resume'), `/b/craft audit submit --run '/r/run-1' --resume${tail}`)
   })
 
-test('a run the binary stopped on the usage limit says how to resume it and is filed by no one here', async () => {
+test('a run the binary stopped on the usage limit says how to resume it and is filed by no driver here', async () => {
   const stopped = ran({
     run: RUN,
     done: true,
@@ -115,6 +115,39 @@ test('a lost submit whose recovery could not be read stops the run and has the b
   assert.deepEqual([filed?.kind, filed?.['run'], filed?.['lost']], ['audit', RUN, 'step'])
   assert.equal(command(run, 'step:unfinished'), `/b/craft audit unfinished --run '${RUN}' --lost 'step' --output-tokens 6000`)
 })
+
+for (const [name, stopFiling, says, lost] of /** @type {[string, Record<string, unknown>, string, string][]} */ ([
+  ['in the run store', { filed: true, lost: [] }, "The stop's INCOMPLETE record is in the run store.", ''],
+  [
+    'lost',
+    { filed: false, lost: ['the run record — read-only store'] },
+    "The stop's INCOMPLETE record did not land; what was lost is said below.",
+    '- the run record — read-only store',
+  ],
+  [
+    'waiting in a conflicting filing intent',
+    { filed: false, lost: [], why: 'it waits at /s/x.json — run `jq . /s/x.json`', pending: '/s/x.json' },
+    "The stop's INCOMPLETE record waits in a conflicting filing intent; the line below says where it waits and how to let it land.",
+    '- the run record (it waits in a conflicting filing intent) — it waits at /s/x.json — run `jq . /s/x.json`',
+  ],
+  ['filed already', { filed: false, lost: [], why: 'the run files no record' }, 'No INCOMPLETE record of the stop was filed now: the run files no record.', ''],
+]))
+  test(`a stop on the limit the binary filed says what that filing did — ${name} (realm @nick/craft, node #946)`, async () => {
+    const stopped = ran({
+      run: RUN,
+      done: true,
+      phase: 'verify',
+      stopped: { cause: 'limit', text: 'weekly limit' },
+      line: 'stopped: usage limit reached (weekly limit)',
+      resume: 'r',
+      stopFiling,
+    })
+    const run = await runEngine('audit', { args: {}, script: { 'step:resolve': RESOLVED, 'step:start': stopped } })
+    assert.ok(run.report.includes(`alone.\n\n${says}`), run.report)
+    assert.ok(!run.report.includes('No run record is filed until'), run.report)
+    if (lost) assert.ok(run.report.includes(lost), run.report)
+    assert.deepEqual(logged(run), [])
+  })
 
 test('a lost submit of a run the binary stopped on the limit ends stopped, filed by no one here', async () => {
   const run = await lostAfterLens(null, heldStatus(RUN, 'weekly limit'))

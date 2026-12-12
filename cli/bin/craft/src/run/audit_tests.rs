@@ -11,6 +11,7 @@ fn a_native_audit_submit_waits_for_the_run_s_lock() {
     crate::run::locked_tests::waits_for_the_lock(|run| {
         let proto = InProcess {
             start: None,
+            told: None,
             run_dir_given: false,
             craft_root: PathBuf::new(),
         };
@@ -22,6 +23,7 @@ fn a_native_audit_submit_waits_for_the_run_s_lock() {
 fn a_native_audit_submit_refuses_a_run_a_recovery_marked_stopped() {
     let proto = InProcess {
         start: None,
+        told: None,
         run_dir_given: false,
         craft_root: PathBuf::new(),
     };
@@ -36,6 +38,7 @@ fn a_native_audit_submit_refuses_a_run_a_recovery_marked_stopped() {
 fn a_native_audit_files_a_refused_run_s_stop_as_an_audit() {
     let proto = InProcess {
         start: None,
+        told: None,
         run_dir_given: false,
         craft_root: PathBuf::new(),
     };

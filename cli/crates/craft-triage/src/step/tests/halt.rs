@@ -79,7 +79,7 @@ fn the_hosts_limit_stops_the_run_keeping_what_came_in_its_held_tasks_whole() {
         assert_eq!(got, (TaskState::Pending, 0, false), "{id}: held whole");
     }
     let answer = format!(
-        "## Triage\n\n⚠️ INCOMPLETE — {line}. The run is in {}. To resume it once agents can answer again: the Workflow `craft:triage-findings run={}` alone.\n\nNo run record is filed until the resumed run finishes.",
+        "## Triage\n\n⚠️ INCOMPLETE — {line}. The run is in {}. To resume it once agents can answer again: the Workflow `craft:triage-findings run={}` alone.",
         dir.path().display(),
         dir.path().display()
     );

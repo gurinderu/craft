@@ -121,10 +121,11 @@ fn a_resume_the_binary_refused_says_why_and_exits_1_then_converges_once_it_can_s
     );
     assert!(said.contains("state.json.tmp"), "{said}");
     assert!(!said.contains("Telemetry"), "{said}");
-    // Its driver says first that the run could not be told which command drives it now.
+    // What the resume is told is kept by the step's own save, which failed: no save of its own
+    // before the step to say apart (realm @nick/craft, node #947).
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(
-        log.contains("could not be told which command drives it now (writing "),
+        !log.contains("could not be told which command drives it now"),
         "{log}"
     );
     assert_eq!(b.calls().len(), calls, "no agent ran");

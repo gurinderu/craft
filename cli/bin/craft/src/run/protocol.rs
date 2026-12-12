@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::drive::{Driver, Running, is_done};
 use super::ending::{Answer, Ending};
 pub(crate) use super::lock::Stepped;
-use super::lock::{locked, submitting};
+use super::lock::{locked, submitting_told};
 pub(crate) use super::recovered::Seen;
 use super::report::resume_hint;
 use super::waits::Watch;
@@ -144,14 +144,16 @@ pub(crate) fn review_told(
 }
 
 /// The protocol in this process: the commands' own functions.
-pub(crate) struct InProcess {
+pub(crate) struct InProcess<'a> {
     /// The start's arguments, `--record` set.
     pub(crate) start: StartArgs,
     /// The plugin root the run's telemetry is filed through.
     pub(crate) record_root: PathBuf,
+    /// What a resume tells the run before its step, under its lock (realm @nick/craft, node #947).
+    pub(crate) told: Option<super::lock::Told<'a>>,
 }
 
-impl Protocol for InProcess {
+impl Protocol for InProcess<'_> {
     type Life = Review;
 
     fn start(&self, cancel: &Cancel) -> Result<Value> {
@@ -160,7 +162,8 @@ impl Protocol for InProcess {
 
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         let w = &crate::filing_worker::BoundedWriter;
-        submitting(run, said.resume, (Kind::Review, w), || {
+        let told = (said.resume, self.told.as_ref());
+        submitting_told(run, told, (Kind::Review, w), || {
             submit_step(&SubmitArgs {
                 run: run.to_path_buf(),
                 answers: None,

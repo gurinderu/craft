@@ -19,6 +19,7 @@ mod status;
 use std::path::Path;
 
 use craft_review::filing::Writer;
+use craft_step::stop::Told;
 use craft_step::{Aside, Hold, noted, take};
 use serde_json::{Map, Value, json};
 
@@ -51,17 +52,37 @@ pub fn submit(
     said: &Said<'_>,
     w: &dyn Writer,
 ) -> Result<Value, TriageError> {
-    taken(dir, given, said, w).map(answer::with_answer)
+    submit_told(dir, given, said, None, w)
 }
 
-/// [`submit`] before the Workflow's answer is worded on what it prints.
-fn taken(
+/// [`submit`] of a resume `told` which command drives the run now, kept in the save that commits
+/// its step, never by one that takes nothing (realm @nick/craft, node #947).
+///
+/// # Errors
+/// As [`submit`].
+pub fn submit_told(
     dir: &Path,
     given: Option<&Map<String, Value>>,
     said: &Said<'_>,
+    told: Option<&Told>,
+    w: &dyn Writer,
+) -> Result<Value, TriageError> {
+    taken(dir, given, (said, told), w).map(answer::with_answer)
+}
+
+/// [`submit_told`] before the Workflow's answer is worded on what it prints.
+fn taken(
+    dir: &Path,
+    given: Option<&Map<String, Value>>,
+    (said, told): (&Said<'_>, Option<&Told>),
     w: &dyn Writer,
 ) -> Result<Value, TriageError> {
     let mut s = state::load(dir)?;
+    if let Some(told) = told {
+        s.args.driven = Some(told.driven.clone());
+        s.args.craft_root.clone_from(&told.craft_root);
+        take::note(&mut s.notes, told.note.as_slice());
+    }
     if s.phase == Phase::Done {
         return halt::finished_again(dir, &mut s, said, w);
     }

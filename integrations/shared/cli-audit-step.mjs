@@ -10,7 +10,7 @@ import { finishedFields, pathOf } from './cli-step-read.mjs'
 
 /** @typedef {import('./cli-review-step.mjs').Filing} Filing */
 /** @typedef {{ count: number, file: string }} Listed  how many, and the file that lists them ('' none) */
-/** @typedef {{ run: string, done: true, verdict: string, report: string, recordFile: string, unread: Listed, unjudged: number, unverifiedLow: Listed, dimensionsNotRun: string[], stopped: boolean, line: string, resume: string, degraded: string[], notes: string[], filing: Filing | null }} AuditFinished  stopped: the binary held the run on the usage limit — no report, `line` says why; resume: the binary's command that goes on with it, '' when there is nothing to go on with */
+/** @typedef {{ run: string, done: true, verdict: string, report: string, recordFile: string, unread: Listed, unjudged: number, unverifiedLow: Listed, dimensionsNotRun: string[], stopped: boolean, line: string, resume: string, degraded: string[], notes: string[], filing: Filing | null, stopFiling: import('./cli-step-read.mjs').StopFiling | null }} AuditFinished  stopped: the binary held the run on the usage limit — no report, `line` says why; resume: the binary's command that goes on with it, '' when there is nothing to go on with */
 
 /** A count the binary printed, 0 when it printed none. @param {unknown} v @returns {number} */
 const countOf = v => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : 0)

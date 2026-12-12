@@ -35,7 +35,8 @@ async fn a_lost_submit_recovers_a_held_stop_naming_the_lost_step() {
     let mut f = audit(&b);
     f.ended = Some(finished(
         &json!({"run": b.path("run"), "done": false, "phase": "lens",
-        "stopped": {"cause": "limit", "text": "wait"}}),
+        "stopped": {"cause": "limit", "text": "wait"},
+        "stopFiling": {"filed": true, "lost": []}}),
     ));
     let a = b.drive(&f).await;
     assert!(!a.finished);
@@ -47,6 +48,15 @@ async fn a_lost_submit_recovers_a_held_stop_naming_the_lost_step() {
         a.text
     );
     assert_eq!(f.calls.borrow().len(), 1);
+    // The recovery files the stop on the limit under its hold, the loop nothing of its own (node
+    // #946): what that filing did is said.
+    assert!(f.filed.borrow().is_empty(), "{:?}", f.filed.borrow());
+    assert!(
+        a.text
+            .contains("The stop's INCOMPLETE record is in the run store."),
+        "{}",
+        a.text
+    );
 }
 
 #[tokio::test]

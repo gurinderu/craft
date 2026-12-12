@@ -37,6 +37,9 @@ pub(crate) struct RunArgs {
 
 struct InProcess {
     start: Option<StartOptions>,
+    /// What a resume tells the run, kept by the save that commits its step (realm @nick/craft,
+    /// node #947).
+    told: Option<craft_step::stop::Told>,
     /// The start named its run directory (`--run-dir`): a start the gate's cut left there is
     /// started again in another.
     run_dir_given: bool,
@@ -87,22 +90,24 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
-        let refile = (
-            crate::unfinished::Kind::Audit,
-            &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
-        );
+        let w = &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer;
+        let refile = (crate::unfinished::Kind::Audit, w);
+        let told = self.told.as_ref().filter(|_| said.resume);
         super::lock::submitting(run, said.resume, refile, || {
-            crate::audit::submit(&crate::audit::SubmitArgs {
-                run: run.to_owned(),
-                answers: None,
-                degraded: said.degraded.clone(),
-                limit: said.limit.clone(),
-                resume: said.resume,
-                abandoned: said.abandoned.clone(),
-                host_errors: said.host_errors.clone(),
-                observed: None,
-                craft_root: Some(self.craft_root.clone()),
-            })
+            crate::audit::submit_told(
+                &crate::audit::SubmitArgs {
+                    run: run.to_owned(),
+                    answers: None,
+                    degraded: said.degraded.clone(),
+                    limit: said.limit.clone(),
+                    resume: said.resume,
+                    abandoned: said.abandoned.clone(),
+                    host_errors: said.host_errors.clone(),
+                    observed: None,
+                    craft_root: Some(self.craft_root.clone()),
+                },
+                told,
+            )
         })
     }
 
@@ -121,8 +126,8 @@ impl Protocol for InProcess {
         anyhow::bail!("an audit leaves its report for the session; it publishes nothing")
     }
 
-    fn unfinished(&self, _run: &Path, _not_run: &[&str]) -> Option<Vec<String>> {
-        None
+    fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        super::stop_filed::unfinished(crate::unfinished::Kind::Audit, run, not_run)
     }
 }
 
@@ -181,6 +186,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     let emit = |event: Event| sink.emit(event);
     let proto = InProcess {
         start: p.start,
+        told: p.told,
         run_dir_given,
         craft_root: p.root.clone(),
     };
