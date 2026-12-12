@@ -78,6 +78,22 @@ tools:
   "archive_*": false
   "*_execute*": false
   "execute_*": false
+  "*fetch*": false
+  "*http*": false
+  "*url*": false
+  "*browse*": false
+  "*download*": false
+  "*upload*": false
+  "*request*": false
+  "*curl*": false
+  "*send*": false
+  "*post*": false
+  "*email*": false
+  "*slack*": false
+  "*notify*": false
+  "*webhook*": false
+  "opencode_*": false
+  "automation_*": false
 permission:
   external_directory: allow
 ---
