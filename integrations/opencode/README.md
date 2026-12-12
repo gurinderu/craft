@@ -228,7 +228,8 @@ rewritten into the call that does it, the tool again with `run` alone (the revie
 When the project pins an MCP store (`CRAFT_MEMORY` or the `craft-memory:` line), the memory recall of a review, a triage or an audit runs on craft's `memory-recall` agent, not on `review-task` (any other backend's recall stays on `review-task`, as before; an MCP store found by capability and not pinned is out of its reach, so the session recalls it and passes the records):
 read-only too, offered only the tools whose names read — read, glob, skill and a memory store's search, look,
 list, get, read and recall tools, never a network-shaped or host tool — and none of the repository's instructions; it reads
-nothing outside the repository but craft's own skills (on 1.x not even those: it follows the recall's own backend order); it reaches the project's memory store itself and
+nothing outside the repository, not even craft's own skills: the memory skill's recall for the store is written into its task,
+wherever the binary found craft; it reaches the project's memory store itself and
 the session passes no memory arguments. A session that already recalled may pass its records as
 `prior-decisions` (a JSON list in the `priorDecisions` shape) with `recall` "false" (the review's
 `--prior-decisions <file> --no-recall`), and `recall-degraded` when that recall failed or was cut short;
