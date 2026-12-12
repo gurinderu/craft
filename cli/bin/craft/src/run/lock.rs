@@ -62,9 +62,30 @@ pub(crate) type Stepped<T> = std::result::Result<T, Failed>;
 /// # Errors
 /// When the run's lock cannot be had, [`Refusal`] on a marked run, or as `step`: a [`Failed`]
 /// still holding the lock when it was had.
+#[cfg(test)]
 pub(crate) fn submitting<T>(
     run: &Path,
     resume: bool,
+    refile: (Kind, &dyn Writer),
+    step: impl FnOnce() -> Result<T>,
+) -> Stepped<T> {
+    submitting_told(run, (resume, None), refile, step)
+}
+
+/// What a resume tells the run in its directory before its step: which command drives it now
+/// ([`submitting_told`]).
+pub(crate) type Told<'a> = Box<dyn Fn(&Path) + Send + Sync + 'a>;
+
+/// [`submitting`], a `resume` first `told` which command drives the run now — saved in its state
+/// —, under the run's lock and only once it is had, before the step and before what the step takes
+/// is measured ([`super::untaken`]): a resume another process held the run from leaves the resume
+/// line that process relies on as it was (realm @nick/craft, node #947).
+///
+/// # Errors
+/// As [`submitting`].
+pub(crate) fn submitting_told<T>(
+    run: &Path,
+    (resume, told): (bool, Option<&Told<'_>>),
     (kind, w): (Kind, &dyn Writer),
     step: impl FnOnce() -> Result<T>,
 ) -> Stepped<T> {
@@ -76,12 +97,14 @@ pub(crate) fn submitting<T>(
         // The step's one snapshot of the notes and observations set aside: one landing later waits
         // for the next step.
         craft_step::noted::snapshot(run);
-        // A resume that fails having taken nothing is told apart from one whose step went on.
-        if resume {
-            super::untaken::resumed(run, step)
-        } else {
-            step()
+        if !resume {
+            return step();
         }
+        if let Some(told) = told {
+            told(run);
+        }
+        // A resume that fails having taken nothing is told apart from one whose step went on.
+        super::untaken::resumed(run, step)
     })
 }
 
@@ -184,3 +207,7 @@ fn holding<T>(run: &Path, step: impl FnOnce(&Held) -> Result<T>) -> Stepped<T> {
         held: Some(held),
     })
 }
+
+#[cfg(test)]
+#[path = "told_tests.rs"]
+mod told_tests;

@@ -1,6 +1,8 @@
 //! `craft triage start | submit | status | note`: the triage of review findings on the step protocol
 //! (`craft_triage::step`; realm @nick/craft, node #616), each step printed as one JSON line; a
-//! run started with `--record` files its record in the run store itself when it ends.
+//! run started with `--record` files its record in the run store itself when it ends, and the
+//! INCOMPLETE record of a stop on the host's limit when a submit holds it there (realm @nick/craft,
+//! node #946).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -90,12 +92,15 @@ fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json:
         abandoned,
         host_errors: &a.host_errors,
     };
-    Ok(step::submit(
-        &absolute(&a.run)?,
-        given.as_ref(),
-        &said,
+    let run = absolute(&a.run)?;
+    let mut next = step::submit(&run, given.as_ref(), &said, &BoundedWriter)?;
+    crate::unfinished::stop::filed_on(
+        crate::unfinished::Kind::Triage,
+        &run,
+        &mut next,
         &BoundedWriter,
-    )?)
+    );
+    Ok(next)
 }
 
 pub(crate) fn status(run: &Path) -> Result<serde_json::Value> {

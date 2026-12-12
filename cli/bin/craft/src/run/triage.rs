@@ -34,11 +34,13 @@ pub(crate) struct RunArgs {
     pub(crate) craft_root: Option<PathBuf>,
 }
 
-struct InProcess {
+struct InProcess<'a> {
     start: Option<StartOptions>,
+    /// What a resume tells the run before its step, under its lock (realm @nick/craft, node #947).
+    told: Option<super::lock::Told<'a>>,
 }
 
-impl Protocol for InProcess {
+impl Protocol for InProcess<'_> {
     type Life = Triage;
 
     fn start(&self, _cancel: &Cancel) -> Result<Value> {
@@ -57,7 +59,8 @@ impl Protocol for InProcess {
             crate::unfinished::Kind::Triage,
             &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
         );
-        super::lock::submitting(run, said.resume, refile, || {
+        let told = (said.resume, self.told.as_ref());
+        super::lock::submitting_told(run, told, refile, || {
             crate::triage::submit(&crate::triage::SubmitArgs {
                 run: run.to_owned(),
                 answers: None,
@@ -79,8 +82,8 @@ impl Protocol for InProcess {
         anyhow::bail!("triage returns a plan for the main session; it publishes nothing")
     }
 
-    fn unfinished(&self, _run: &Path, _not_run: &[&str]) -> Option<Vec<String>> {
-        None
+    fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        super::stop_filed::unfinished(crate::unfinished::Kind::Triage, run, not_run)
     }
 }
 
@@ -129,7 +132,14 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
-    let proto = InProcess { start: p.start };
+    let said = &sink;
+    let told = p.told.map(|t| -> super::lock::Told<'_> {
+        Box::new(move |dir: &Path| t.tell(dir, &|line| said.log(line)))
+    });
+    let proto = InProcess {
+        start: p.start,
+        told,
+    };
     let driver = Driver {
         proto: &proto,
         round: RoundCtx {

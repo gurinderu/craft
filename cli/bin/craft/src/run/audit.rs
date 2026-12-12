@@ -35,8 +35,10 @@ pub(crate) struct RunArgs {
     pub(crate) run: Option<PathBuf>,
 }
 
-struct InProcess {
+struct InProcess<'a> {
     start: Option<StartOptions>,
+    /// What a resume tells the run before its step, under its lock (realm @nick/craft, node #947).
+    told: Option<super::lock::Told<'a>>,
     /// The start named its run directory (`--run-dir`): a start the gate's cut left there is
     /// started again in another.
     run_dir_given: bool,
@@ -44,7 +46,7 @@ struct InProcess {
     craft_root: PathBuf,
 }
 
-impl InProcess {
+impl InProcess<'_> {
     /// How to start again after a start a stop cut short during its gate, which left its run
     /// directory holding the cut run.
     fn again(&self, dir: &Path) -> String {
@@ -59,7 +61,7 @@ impl InProcess {
     }
 }
 
-impl Protocol for InProcess {
+impl Protocol for InProcess<'_> {
     type Life = Audit;
 
     fn start(&self, cancel: &Cancel) -> Result<Value> {
@@ -91,7 +93,8 @@ impl Protocol for InProcess {
             crate::unfinished::Kind::Audit,
             &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
         );
-        super::lock::submitting(run, said.resume, refile, || {
+        let told = (said.resume, self.told.as_ref());
+        super::lock::submitting_told(run, told, refile, || {
             crate::audit::submit(&crate::audit::SubmitArgs {
                 run: run.to_owned(),
                 answers: None,
@@ -121,8 +124,8 @@ impl Protocol for InProcess {
         anyhow::bail!("an audit leaves its report for the session; it publishes nothing")
     }
 
-    fn unfinished(&self, _run: &Path, _not_run: &[&str]) -> Option<Vec<String>> {
-        None
+    fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        super::stop_filed::unfinished(crate::unfinished::Kind::Audit, run, not_run)
     }
 }
 
@@ -179,8 +182,13 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     let again = |dir: &str| format!("`{}`", p.driven.command("audit", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
+    let said = &sink;
+    let told = p.told.map(|t| -> super::lock::Told<'_> {
+        Box::new(move |dir: &Path| t.tell(dir, &|line| said.log(line)))
+    });
     let proto = InProcess {
         start: p.start,
+        told,
         run_dir_given,
         craft_root: p.root.clone(),
     };

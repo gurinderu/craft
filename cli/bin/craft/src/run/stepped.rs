@@ -103,15 +103,30 @@ pub(crate) fn recovered<P: Protocol>(
 
 /// Why the loop ended short of a finished run's step, and — for a submit refused on a run a
 /// recovery marked stopped — what filing that stop again did.
+#[derive(Default)]
 pub(crate) struct Short {
     pub(crate) why: String,
     pub(crate) record: Option<String>,
+    /// What filing the stop the loop ended the run on did ([`super::stop_filed`]), said after what
+    /// the run established.
+    pub(crate) stop: Option<String>,
 }
 
 impl From<String> for Short {
     fn from(why: String) -> Self {
-        Self { why, record: None }
+        Self {
+            why,
+            ..Self::default()
+        }
     }
+}
+
+/// How a stopping signal ended a run of the kind `P`, `where_at` where it caught it.
+pub(super) fn signalled<P: Protocol>(code: u8, where_at: &str) -> String {
+    format!(
+        "{} run was stopped by a signal (exit {code}){where_at}",
+        P::Life::NAME
+    )
 }
 
 /// A finished run's step, or why the loop ended short of it — a stop, a lost step, a refused
@@ -123,18 +138,22 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
         Ending::Busy(why) => Err(Short {
             why,
             record: Some(BUSY.to_owned()),
+            stop: None,
         }),
         Ending::NoRun(why) => Err(Short {
             why,
             record: Some(NO_RUN.to_owned()),
+            stop: None,
         }),
         Ending::Declined(why, _) => Err(Short {
             why,
             record: Some(DECLINED.to_owned()),
+            stop: None,
         }),
         Ending::Refused(why, record) | Ending::Recovered(why, record, _) => Err(Short {
             why,
             record: Some(record),
+            stop: None,
         }),
         Ending::Signalled(code, caught) => {
             let where_at = if matches!(caught, Caught::Starting(_)) {
@@ -142,11 +161,7 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
             } else {
                 ""
             };
-            Err(format!(
-                "{} run was stopped by a signal (exit {code}){where_at}",
-                P::Life::NAME
-            )
-            .into())
+            Err(signalled::<P>(code, where_at).into())
         }
     }
 }
@@ -164,6 +179,11 @@ pub(crate) fn incomplete<P: Protocol>(
     // What the binary or a host said, its later lines indented under the answer's own.
     let why = &craft_review::plain::indented(&short.why);
     let none = short.record.as_deref().unwrap_or(none);
+    let stop = short
+        .stop
+        .as_deref()
+        .map(|line| format!("\n{line}"))
+        .unwrap_or_default();
     let run = r.run.as_ref().map(|p| p.display().to_string());
     // A run never named has no resume to say.
     let hint = r
@@ -179,7 +199,7 @@ pub(crate) fn incomplete<P: Protocol>(
     // Why is what the binary or a host said: the answer is plain line by line.
     Answer {
         text: craft_review::plain::block(&format!(
-            "{title} incomplete: {why}.\n\n{hint}{none}\n{}{}",
+            "{title} incomplete: {why}.\n\n{hint}{none}{stop}\n{}{}",
             said_section(&r.said, &r.blocked),
             r.lost.section()
         )),

@@ -1,6 +1,8 @@
 //! `craft audit start | submit | status | note`: the audit of a whole project on the step protocol
 //! (`craft_audit::step`; realm @nick/craft, node #588), each step printed as one JSON line; a run
-//! started with `--record` files its record in the run store itself when a pass ends. Its start
+//! started with `--record` files its record in the run store itself when a pass ends, and the
+//! INCOMPLETE record of a stop on the host's limit when a submit holds it there (realm
+//! @nick/craft, node #946). Its start
 //! runs the mechanical gate once over the whole scope, as `craft review start` runs it over a
 //! change, unless `--no-gate`, and reads the code graph for its dimensions beside it, unless
 //! `--no-dimensions`.
@@ -98,12 +100,15 @@ fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json:
         craft_root: root.as_deref(),
         host_errors: &a.host_errors,
     };
-    Ok(step::submit(
-        &absolute(&a.run)?,
-        given.as_ref(),
-        &said,
+    let run = absolute(&a.run)?;
+    let mut next = step::submit(&run, given.as_ref(), &said, &BoundedWriter)?;
+    crate::unfinished::stop::filed_on(
+        crate::unfinished::Kind::Audit,
+        &run,
+        &mut next,
         &BoundedWriter,
-    )?)
+    );
+    Ok(next)
 }
 
 /// `p` made absolute, so the files a step names are found from wherever its agents run.

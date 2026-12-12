@@ -1,0 +1,105 @@
+//! A triage's and an audit's stop on the host's limit filed INCOMPLETE by the submit that kept it,
+//! for its cause, once however often that stop is met again; a step with no such stop files
+//! nothing (realm @nick/craft, node #946).
+
+use std::path::Path;
+
+use craft_review::filing::{StopCause, UNFINISHED};
+use serde_json::{Value, json};
+
+use super::{FILING, filed_on};
+use crate::unfinished::Kind;
+use crate::unfinished::tests::{rows, store_of, triage};
+
+/// A `kind` run in `dir` short of its end that files a record: a triage's, else an audit's.
+fn standing(kind: Kind, dir: &Path, repo: &Path) {
+    if kind == Kind::Triage {
+        triage(dir, repo, craft_triage::run::Phase::Validate, true);
+    } else {
+        crate::unfinished::tests::kinds::audit(dir, repo, craft_audit::state::Phase::Lens);
+    }
+}
+
+fn stopped(dir: &Path, text: &str) -> Value {
+    json!({"run": dir, "done": true, "stopped": {"cause": "limit", "text": text}})
+}
+
+/// The `notRun` of each INCOMPLETE record in `store`.
+fn not_run(store: &Path) -> Vec<Value> {
+    let mut found = Vec::new();
+    let mut left = vec![store.to_path_buf()];
+    while let Some(d) = left.pop() {
+        for path in std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().path()) {
+            if path.is_dir() {
+                left.push(path);
+            } else if path.extension().is_some_and(|e| e == "json") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let rec: Value = serde_json::from_str(&text).unwrap_or_default();
+                if rec["verdict"] == json!("INCOMPLETE") {
+                    found.push(rec["notRun"].clone());
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_stop_on_the_limit_is_filed_once_for_its_cause_however_often_it_is_met() {
+    for kind in [Kind::Triage, Kind::Audit] {
+        for (text, cause) in [
+            ("You've hit your usage limit.", StopCause::Limit),
+            (
+                &format!("{}: 429", craft_step::stop::RATE_GIVE_UP) as &str,
+                StopCause::Rate,
+            ),
+        ] {
+            let (dir, repo, store) = (
+                tempfile::tempdir().unwrap(),
+                tempfile::tempdir().unwrap(),
+                tempfile::tempdir().unwrap(),
+            );
+            standing(kind, dir.path(), repo.path());
+            let w = store_of(store.path());
+            let mut step = stopped(dir.path(), text);
+            filed_on(kind, dir.path(), &mut step, &w);
+            assert_eq!(step[FILING]["filed"], json!(true), "{kind:?}: {step}");
+            assert_eq!(
+                not_run(store.path()),
+                [json!([UNFINISHED, cause.note()])],
+                "{kind:?} {cause:?}"
+            );
+            // The same stop met again — the limit said again on the run it holds — files none.
+            let mut again = stopped(dir.path(), text);
+            filed_on(kind, dir.path(), &mut again, &w);
+            assert_eq!(rows(store.path()).len(), 1, "{kind:?}: {again}");
+            assert_eq!(
+                again[FILING]["file"], step[FILING]["file"],
+                "{kind:?}: {again}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_step_with_no_stop_on_the_limit_files_nothing() {
+    for kind in [Kind::Triage, Kind::Audit] {
+        let (dir, repo, store) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        standing(kind, dir.path(), repo.path());
+        let w = store_of(store.path());
+        for step in [
+            json!({"run": dir.path(), "done": false, "tasks": []}),
+            json!({"run": dir.path(), "done": true, "stopped": {"cause": "deaths", "text": "x"}}),
+        ] {
+            let mut step = step;
+            let before = step.clone();
+            filed_on(kind, dir.path(), &mut step, &w);
+            assert_eq!(step, before, "{kind:?}");
+        }
+        assert!(rows(store.path()).is_empty(), "{kind:?}");
+    }
+}

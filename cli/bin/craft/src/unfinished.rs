@@ -19,6 +19,7 @@ use crate::steps::print;
 pub(crate) mod cause;
 pub(crate) mod run;
 pub(crate) mod send;
+pub(crate) mod stop;
 
 pub(crate) use cause::cause_of;
 pub use cause::{Cause, Lost};

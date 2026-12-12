@@ -45,6 +45,8 @@ impl std::error::Error for Refusal {}
 pub(crate) const FILED_NOW: &str = "The stop's INCOMPLETE record was filed now.";
 /// The answer's line for a review's stop whose record was in the store already.
 pub(crate) const FILED_ALREADY: &str = "The stop's INCOMPLETE record was filed already.";
+/// The answer's line for a triage's or an audit's stop whose INCOMPLETE record is in the store.
+pub(crate) const IN_STORE: &str = "The stop's INCOMPLETE record is in the run store.";
 /// The answer's line for a stop whose record did not land.
 pub(crate) const NOT_LANDED: &str =
     "The stop's INCOMPLETE record did not land; what was lost is said below.";
@@ -100,7 +102,7 @@ pub(crate) fn read(filed: &Value) -> Refiled {
     // A filing that says why it filed nothing filed nothing to lose: what its answer lost beside
     // it (a recovery's stop mark) is said on its own.
     let line = if filed.get("filed") == Some(&Value::Bool(true)) {
-        "The stop's INCOMPLETE record is in the run store.".to_owned()
+        IN_STORE.to_owned()
     } else if why.is_empty() && !lost.is_empty() {
         NOT_LANDED.to_owned()
     } else {
