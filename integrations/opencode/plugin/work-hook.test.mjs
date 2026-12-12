@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { v1WorkHooks } from './host-v1.ts'
-import { workHook } from './work-hook.ts'
+import { craftAgent, workHook } from './work-hook.ts'
 import { writeExecutable } from '../../shared/write-executable.mjs'
 
 /** @type {string[]} */
@@ -87,10 +87,12 @@ test("craft's own agents are never asked, a top-level session's as a subagent's;
   const work = workHook(root, new Set(), home, { CRAFT_BIN: bin, CALLS: calls, PATH: process.env['PATH'] })
   work.sessionCreated('lens', undefined, 'rust-reviewer')
   work.sessionCreated('child', 'p', 'rust-miri')
+  work.sessionCreated('recall', undefined, 'memory-recall')
   work.sessionCreated('top', undefined, 'build')
   work.sessionCreated('plain', undefined, undefined)
   await work.message('lens', 'review it', undefined, () => true)
   await work.message('child', 'review it', undefined, () => true)
+  await work.message('recall', 'recall the memory', undefined, () => true)
   await work.message('top', 'review it', undefined, () => true)
   await work.message('top', 'review it', 'plan', () => true)
   await work.message('plain', 'review it', undefined, () => true)
@@ -116,6 +118,12 @@ test("craft's own agents are never asked, a top-level session's as a subagent's;
       ['gone', undefined, undefined],
     ],
   )
+})
+
+test("the memory recall's agent is craft's own: the hook never speaks to it, by name only", () => {
+  assert.equal(craftAgent('memory-recall'), true)
+  for (const near of ['memory-recall-2', 'memory', 'Memory-Recall', '']) assert.equal(craftAgent(near), false, near)
+  assert.equal(craftAgent(undefined), false)
 })
 
 test("a subagent session's first message carries its parent and agent, later ones and engine sessions are not asked", async () => {

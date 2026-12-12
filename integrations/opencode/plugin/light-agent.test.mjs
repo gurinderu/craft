@@ -46,7 +46,7 @@ const RULES_OF_THE_REPOSITORY = /PROBE-PROJECT-RULES-MARKER|PROBE-SUB-RULES-MARK
 const LENSES = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
 const FOUR = ['glob', 'grep', 'read', 'shell']
 /** What the hooks say of a request they could not lighten: once per reason, for the review-task agent and the lenses alike. */
-const SAID = "craft: could not lighten the review-task and Rust lens agents' context on this OpenCode: "
+const SAID = "craft: could not lighten the review-task, memory-recall and Rust lens agents' context on this OpenCode: "
 /** A rule file the host loaded on the way, from a subdirectory with rules of its own. */
 const RULES_OF_SUB = 'Instructions from: /probe/proj/sub/AGENTS.md\n# Sub project rules\n\nPROBE-SUB-RULES-MARKER-9c1d'
 
@@ -764,13 +764,14 @@ test('a transient failure reading the shipped prompt leaves one request intact a
   }
 })
 
-test('the agents the hooks lighten are the review-task agent and exactly the files that carry its closure', () => {
+test('the agents the hooks lighten are the review-task agent, exactly the files that carry its closure, and the memory recall', () => {
   const closure = JSON.stringify(FILES[TASK_AGENT]?.data['tools'])
   const closed = Object.keys(FILES)
     .filter(id => JSON.stringify(FILES[id]?.data['tools']) === closure)
     .sort()
   assert.deepEqual(closed, [...LENSES, TASK_AGENT].sort())
-  for (const id of Object.keys(FILES)) assert.equal(changedByLighten(request(id)), closed.includes(id), id)
+  const lightened = [...closed, 'memory-recall']
+  for (const id of Object.keys(FILES)) assert.equal(changedByLighten(request(id)), lightened.includes(id), id)
 })
 
 test('a 2.x that refuses one of the hooks keeps the other two, and says the refusal once', async () => {

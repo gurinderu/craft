@@ -68,3 +68,122 @@ fn a_resume_refuses_memory_options_before_spawning_a_host() {
         assert!(b.calls().is_empty());
     }
 }
+
+/// A repository pinning an MCP store, on a host whose recall cannot reach it, with no memory given:
+/// refused before any task, the fix named (realm @nick/craft, node #923).
+#[test]
+fn a_pinned_mcp_store_no_host_task_can_reach_refuses_a_start_given_no_memory() {
+    let b = Bench::new();
+    std::fs::write(
+        b.path("repo/AGENTS.md"),
+        "craft-memory: mcp iskron @nick/craft\n",
+    )
+    .unwrap();
+    let out = b.start_with("codex", "ok", &["--no-gate", "--no-dimensions"]);
+    b.expect(&out, 2);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.contains("pinned to `mcp iskron @nick/craft`")
+            && said.contains("--prior-decisions <file> --no-recall"),
+        "{said}"
+    );
+    assert!(b.calls().is_empty(), "no task ran");
+    let given = b.start_with(
+        "codex",
+        "ok",
+        &["--no-gate", "--no-dimensions", "--no-recall"],
+    );
+    b.expect(&given, 0);
+}
+
+/// An audit stopped with its recall pending, resumed on a host that cannot reach the store the
+/// repository now pins: refused before any task; one whose launcher gave records — which the audit
+/// keeps in its memory, not its arguments — goes on (realm @nick/craft, node #923).
+#[test]
+fn a_resume_whose_recall_is_still_to_run_is_refused_unless_the_launcher_gave_records() {
+    for gave in [false, true] {
+        let b = Bench::new();
+        let prior = b.path("prior records.json");
+        std::fs::write(
+            &prior,
+            r#"[{"kind":"decision","title":"known","scope":"tool.py","body":"accepted"}]"#,
+        )
+        .unwrap();
+        let mut flags = vec!["--no-gate", "--no-dimensions"];
+        if gave {
+            flags.extend(["--prior-decisions", prior.to_str().unwrap()]);
+        }
+        b.expect(&b.start_with("codex", "limit", &flags), 1);
+        std::fs::write(
+            b.path("repo/AGENTS.md"),
+            "craft-memory: mcp iskron @nick/craft\n",
+        )
+        .unwrap();
+        let before = b.calls().len();
+        let out = b.resume("codex", "ok");
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        if gave {
+            b.expect(&out, 0);
+        } else {
+            b.expect(&out, 2);
+            assert!(
+                said.contains("recall has not run yet but cannot reach it here"),
+                "{said}"
+            );
+            assert_eq!(b.calls().len(), before, "no task ran");
+        }
+    }
+}
+
+/// On OpenCode the recall runs on `memory-recall` only for a pinned MCP store; `CRAFT_MEMORY`
+/// pinning the harness over an AGENTS.md MCP pin keeps it on `review-task`, as before, and its
+/// records are read either way (realm @nick/craft, node #923).
+#[test]
+fn the_recall_runs_on_memory_recall_only_for_a_pinned_mcp_store() {
+    for (env, agent) in [(None, "memory-recall"), (Some("harness"), "review-task")] {
+        let b = Bench::new();
+        std::fs::write(
+            b.path("repo/AGENTS.md"),
+            "craft-memory: mcp iskron @nick/craft\n",
+        )
+        .unwrap();
+        let mut c = b.new_run("opencode", "ok");
+        c.args(["--no-gate", "--no-dimensions"]);
+        if let Some(v) = env {
+            c.env("CRAFT_MEMORY", v);
+        }
+        b.expect(&c.output().unwrap(), 0);
+        let calls = b.calls();
+        let recall: Vec<_> = calls.iter().filter(|c| c["kind"] == "recall").collect();
+        assert_eq!(recall.len(), 1, "{env:?}");
+        let argv = recall[0]["args"].to_string();
+        assert!(
+            argv.contains(&format!("\"--agent\",\"{agent}\"")),
+            "{env:?}: {argv}"
+        );
+        let record = read(&b.path("run/record.json"));
+        assert_eq!(record["memory"]["backend"], "fixture", "{env:?}");
+    }
+}
+
+/// The recall's prompt names the backend `CRAFT_MEMORY` alone pins (realm @nick/craft, node #923).
+#[test]
+fn the_recall_prompt_names_the_backend_the_environment_pins() {
+    let b = Bench::new();
+    let mut c = b.new_run("codex", "ok");
+    c.args(["--no-gate", "--no-dimensions"])
+        .env("CRAFT_MEMORY", "repo");
+    b.expect(&c.output().unwrap(), 0);
+    let state = read(&b.path("run/state.json"));
+    let recall = state["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "recall")
+        .expect("a recall task");
+    let prompt = recall["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains("Backend: the project pins `repo` (CRAFT_MEMORY)"),
+        "{prompt}"
+    );
+}

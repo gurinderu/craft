@@ -21,6 +21,8 @@ import { ChildSessionFailed, type Host, type ModelRef } from './host.ts'
 
 /** The read-only agent every review task runs on unless the binary names another. */
 export const TASK_AGENT = 'review-task'
+/** The memory recall's agent, which keeps the memory store's tools review-task cuts (realm @nick/craft, node #923). */
+export const RECALL_AGENT = 'memory-recall'
 
 /** A model as the binary names it — `provider/model`, a `#variant` allowed — or undefined when it names none. */
 export function modelRef(name: string | null): ModelRef | undefined {

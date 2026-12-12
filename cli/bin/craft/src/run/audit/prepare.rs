@@ -61,6 +61,17 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     let (concurrency, host, root) =
         crate::run::ready(&a.host, (given, saved.as_deref()), &repo, sink)
             .map_err(anyhow::Error::msg)?;
+    let gave = a.start.no_recall || a.start.prior_decisions.is_some();
+    let unreachable = match &resumed {
+        None => crate::run::pinned::refusal_in(&host, &repo, gave),
+        Some(s) => {
+            let saved = crate::run::pinned::resumed::audit(s);
+            crate::run::pinned::resumed::resume_refusal_in(&host, &repo, saved)
+        }
+    };
+    if let Some(why) = unreachable {
+        bail!("{why}");
+    }
     if let (Some(dir), Some(mut s)) = (&resume, resumed) {
         // Before any step, this command drives the run: its resume lines name it (node #856).
         let note = crate::run::rerun::root_note(&root, saved.as_deref(), given.is_some());

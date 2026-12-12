@@ -52,7 +52,7 @@ fn recalled_run(
         &prompt_of(&s["tasks"][1]),
         &[
             "WORKING DIRECTORY: this review targets the repository at",
-            "Invoke the craft:memory skill",
+            "Invoke the memory skill with the Skill tool — `craft:memory` on Claude Code",
             "Scope: these changed paths of the diff:\n- src/lib.rs\n",
         ],
     );

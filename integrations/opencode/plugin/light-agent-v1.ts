@@ -1,4 +1,5 @@
-// The light review-task agent's system text on OpenCode 1.x (realm @nick/craft, node #707). The 1.x host calls one
+// The light review-task agent's system text on OpenCode 1.x (realm @nick/craft, node #707), and the memory recall's
+// agent's the same way (#923). The 1.x host calls one
 // hook, `experimental.chat.system.transform` (node #294), on every request of a session — the session title's among
 // them — and names no agent in its input; a request is the agent's when its system text opens with the whole prompt of
 // the agent's file (opencode 1.19.5), ending there or at a line break — its first sentence alone is a consumer's
@@ -8,15 +9,17 @@
 // leaves the array. Every other request passes as it came. The request's tools are not this hook's to change: what the
 // agent is offered is closed by its file (node #691).
 import { LOADED_RULES, isList, shippedBody } from './light-agent-shared.ts'
-import { TASK_AGENT } from './review-children.ts'
+import { RECALL_AGENT, TASK_AGENT } from './review-children.ts'
 
 /** A line that opens as a rule file the host loaded: `LOADED_RULES` has no character a pattern reads. */
 const RULE_FILE_LINE = new RegExp(`^${LOADED_RULES}`, 'm')
 
-/** Whether a system text opens with the agent file's whole prompt, as its session's does. */
+/** Whether a system text opens with the whole prompt of review-task's or the memory recall's file, as its session's does. */
 function isShipped(text: string): boolean {
-  const prompt = shippedBody(TASK_AGENT)
-  return prompt !== '' && (text === prompt || text.startsWith(`${prompt}\n`))
+  return [TASK_AGENT, RECALL_AGENT].some(id => {
+    const prompt = shippedBody(id)
+    return prompt !== '' && (text === prompt || text.startsWith(`${prompt}\n`))
+  })
 }
 
 /**

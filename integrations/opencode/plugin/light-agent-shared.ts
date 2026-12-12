@@ -1,7 +1,8 @@
 // What the light agents' lightenings share: 2.x's (light-agent.ts), the review-task agent's and the four Rust lens
-// agents' alike (realm @nick/craft, node #714), and 1.x's (light-agent-v1.ts), the review-task agent's alone.
+// agents' and the memory recall's alike (realm @nick/craft, nodes #714, #923), and 1.x's (light-agent-v1.ts), the
+// review-task agent's and the memory recall's.
 import { readFileSync } from 'node:fs'
-import { parseMarkdown } from './frontmatter.ts'
+import { parseMarkdown, type Markdown } from './frontmatter.ts'
 
 /** How a rule file the host loaded on the way begins (realm @nick/craft, nodes #695, #698). */
 export const LOADED_RULES = 'Instructions from: '
@@ -32,13 +33,24 @@ export function oncePerReason(log: (line: string) => void, whose: string): (reas
   }
 }
 
-const bodies = new Map<string, string>()
+const files = new Map<string, Markdown>()
 
-/** The prompt of the plugin's own agent file, read once per id — never the consumer's config file. */
-export function shippedBody(id: string): string {
-  const cached = bodies.get(id)
+/** The plugin's own agent file, read once per id — never the consumer's config file. */
+function shipped(id: string): Markdown {
+  const cached = files.get(id)
   if (cached !== undefined) return cached
-  const { body } = parseMarkdown(readFileSync(new URL(`../agents/${id}.md`, import.meta.url), 'utf8'))
-  bodies.set(id, body)
-  return body
+  const file = parseMarkdown(readFileSync(new URL(`../agents/${id}.md`, import.meta.url), 'utf8'))
+  files.set(id, file)
+  return file
+}
+
+/** The prompt of the plugin's own agent file. */
+export function shippedBody(id: string): string {
+  return shipped(id).body
+}
+
+/** The `tools` of the plugin's own agent file, each pattern with whether it opens or closes, in the file's order. */
+export function shippedTools(id: string): [string, boolean][] {
+  const tools = shipped(id).data['tools']
+  return typeof tools === 'object' ? Object.entries(tools).map(([pattern, on]) => [pattern, on === true]) : []
 }

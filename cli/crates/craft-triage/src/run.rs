@@ -52,6 +52,13 @@ pub struct Args {
     /// meaningful only with `no_recall`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recall_degraded: Option<String>,
+    /// The memory backend the repository pinned when the run started, which the recall's prompt
+    /// names (realm @nick/craft, node #923); none, no explicit setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_pin: Option<craft_review::memory::pin::Pinned>,
+    /// Whether `memory_pin` was read when the run started; a run saved before reads it when loaded.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub memory_pin_read: bool,
     /// The craft release that runs it, for its record.
     pub craft_version: String,
     /// Where the binary files its record (`start --record`); none, and nothing is filed.

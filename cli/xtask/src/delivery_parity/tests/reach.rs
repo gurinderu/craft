@@ -5,9 +5,11 @@ use std::path::Path;
 use super::super::agents::Agents;
 use super::super::compare::describe;
 use super::super::reach::{reported, strip_frontmatter};
-use super::super::tables::{EVIDENCE, OUTCOMES, REAL, REQUIREMENTS, UNPAIRED_BY_DESIGN};
+use super::super::tables::{
+    EVIDENCE, OUTCOMES, PORT_ONLY_BY_DESIGN, REAL, REQUIREMENTS, Tables, UNPAIRED_BY_DESIGN,
+};
 use super::super::{NAME, run};
-use super::{MACHINE_LINE, parity, real};
+use super::{MACHINE_LINE, VERDICT, parity, real, tables};
 use crate::scratch;
 
 fn outcomes(body: &str) -> Vec<&'static str> {
@@ -115,7 +117,11 @@ fn the_repository_is_in_parity_and_its_registry_is_the_outcome_run_widened() {
         "OUTCOMES is the registry's verdict group"
     );
     assert!(REAL.exemptions.is_empty());
-    assert!(parity(&root, &port, UNPAIRED_BY_DESIGN).is_empty());
+    let verdict = Tables {
+        port_only: PORT_ONLY_BY_DESIGN,
+        ..tables(UNPAIRED_BY_DESIGN, VERDICT, &[])
+    };
+    assert!(describe(&root, &port, &verdict).problems.is_empty());
     let full = describe(&root, &port, &REAL);
     assert!(
         full.problems.is_empty() && !full.malformed,

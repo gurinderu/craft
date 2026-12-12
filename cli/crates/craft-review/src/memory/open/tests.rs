@@ -148,7 +148,7 @@ fn a_run_that_asked_no_recall_says_why_and_keeps_the_launchers_count() {
 #[test]
 fn the_recall_ask_carries_no_repository_directive_and_its_cut() {
     let paths = vec!["src/lib.rs".to_owned()];
-    let (ask, cut) = Memory::recall_ask(&paths, "v1").unwrap();
+    let (ask, cut) = Memory::recall_ask(&paths, "v1", None).unwrap();
     assert_eq!(ask.id, "memory-recall");
     assert!(ask.prompt.contains("src/lib.rs"), "{}", ask.prompt);
     assert_eq!((cut.cut, cut.grouped), (0, 0));

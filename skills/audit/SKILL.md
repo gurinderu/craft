@@ -82,7 +82,13 @@ rule policy: applied decisions, deferrals, rule coverage, re-raised findings and
 stay visible in the report and record. A resume reuses the saved recall and pending judge work.
 Runs saved before memory was introduced continue without adding a recall.
 
-**OpenCode and pi:** delegated agents and `pi -p` tasks cannot read an MCP store. Before a new audit, use `craft:memory`
+**OpenCode:** with an MCP store the project pins, the audit's recall runs on craft's `memory-recall` agent, offered
+the session's tools whose names read, so it reads that store itself; pass records as below only to add them. With
+a backend that is not MCP it recalls on `review-task` as before; an MCP store found by capability and not pinned is
+out of its reach, so recall it in the calling session as for pi below. Where the OpenCode does not list
+that agent and the project pins an MCP store, the binary refuses a new audit given no memory.
+
+**pi:** `pi -p` tasks cannot read an MCP store. Before a new audit, use `craft:memory`
 in the calling session to recall records for the whole audited scope. Write the records as a JSON
 list in the session's scratch directory and pass its absolute path as `prior-decisions`, with
 `recall="false"`. Preserve the memory record fields, including scope, date, author, `decidedBy`,
@@ -93,8 +99,9 @@ only the run directory; do not recall again.
 
 The direct native CLI accepts the same input as `--no-recall --prior-decisions <file>` and
 `--recall-degraded=<reason>`. Without `--no-recall` it asks the selected host to recall: access to
-the configured store depends on that host. In particular, direct OpenCode uses its lean
-`review-task` route too, so use caller-prepared memory for an MCP store there.
+the configured store depends on that host — OpenCode's `memory-recall` agent reaches it, pi's and
+Codex's tasks do not. With a pinned MCP store, a host that cannot reach it and neither flag given, it
+refuses to start and names the fix.
 
 ## When to use
 

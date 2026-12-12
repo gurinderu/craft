@@ -67,8 +67,9 @@ Flags:
   to tell), recall for the changed paths in this session first, write the records (`[]` if none,
   in the `priorDecisions` shape) to a file and add `--no-recall --prior-decisions <file>`, and
   `'--recall-degraded=<why>'` (quoted, one word with its `=`) if that recall failed or was cut
-  short; otherwise pass no memory flags: the run recalls for itself. On a resume (`--run`) pass
-  none.
+  short; otherwise pass no memory flags: the run recalls for itself. With a pinned MCP store
+  (`CRAFT_MEMORY` or the `craft-memory:` line) and neither flag, the run refuses to start and says
+  so. On a resume (`--run`) pass none.
 - `--pr <number>` from a checkout that lacks the PR's head (the trunk, say): craft fetches the
   head and reviews it in its own detached worktree, one per head and never moved,
   `~/.craft/worktrees/<repo>/pr-<number>-<head>` (runs on that head at once share it), and the

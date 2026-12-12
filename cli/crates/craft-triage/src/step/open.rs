@@ -35,10 +35,13 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, TriageError> 
         path: dir.clone(),
         source,
     })?;
+    let mut args = identified(&opts.args, dir);
+    args.memory_pin = craft_review::memory::pin::pinned_in(&cwd);
+    args.memory_pin_read = true;
     let mut s = TriageState {
         version: STATE_VERSION,
         cwd,
-        args: identified(&opts.args, dir),
+        args,
         phase: Phase::Gather,
         tasks: Vec::new(),
         seen: state::Seen::default(),

@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::HostKind;
 use super::models::{ModelTable, ThinkingTable, carries_level};
-use super::opencode::placement;
+use super::opencode::{mcp_recall, placement};
 use super::task::{Task, headed, skill_line, spell_root};
 
 /// What Codex says with no account logged in (observed with codex-cli 0.167.0).
@@ -108,7 +108,8 @@ impl Host {
                 (pi_message(body, task, &file, root), None, None)
             }
             HostKind::OpenCode => {
-                let place = placement(task, self.agents.as_deref());
+                let mcp = mcp_recall(task, repo);
+                let place = placement(task, self.agents.as_deref(), mcp);
                 let message = if place.own {
                     own_message(&prompt, &read(&task.schema_file)?, root, &nonce())
                 } else {

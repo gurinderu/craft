@@ -81,6 +81,7 @@ impl Bench {
             .env_remove("CRAFT_RUNS_DIR")
             .env_remove("CRAFT_ROOT")
             .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CRAFT_MEMORY")
             .current_dir(self.path("caller"));
     }
 

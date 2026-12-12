@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use craft_agent::AgentRequest;
 
 use super::HostKind;
-use super::opencode::{TASK_AGENT, placement};
+use super::opencode::{RECALL_AGENT, TASK_AGENT, mcp_recall, placement};
 use super::outcome::Outcome;
 use super::round::RoundCtx;
 use super::task::{Task, rubric_of};
@@ -37,7 +37,8 @@ pub(crate) fn prepare(tasks: &[Task], ctx: &RoundCtx<'_>) -> Prepared {
             *p.missing.entry(rubric.missing().to_owned()).or_default() += 1;
         }
         if ctx.host.kind == HostKind::OpenCode
-            && let Some(agent) = placement(task, ctx.host.agents.as_deref()).degraded
+            && let Some(agent) =
+                placement(task, ctx.host.agents.as_deref(), mcp_recall(task, ctx.repo)).degraded
         {
             *p.moved.entry(agent).or_default() += 1;
         }
@@ -65,7 +66,13 @@ impl Prepared {
     /// The degraded notes of round `round`.
     pub(crate) fn notes(&self, round: usize, host: &str) -> Vec<String> {
         let missing = self.missing.iter().map(|(agent, n)| format!("round {round}: {n} task(s) named `{agent}`, whose prompt body the {host} driver did not find, and ran on the bare task prompt — this run is weaker than a normal one, not broken."));
-        let moved = self.moved.iter().map(|(agent, n)| format!("round {round}: {n} task(s) named `{agent}`, an agent this {host} does not have, and ran on `{TASK_AGENT}` with its prompt body."));
+        let moved = self.moved.iter().map(|(agent, n)| {
+            if agent == RECALL_AGENT {
+                format!("round {round}: the memory recall ran on `{TASK_AGENT}`, which has none of the memory store's tools: this {host} does not list craft's `{RECALL_AGENT}` agent (add the craft package of this release, or rerun integrations/opencode/install.sh), so it cannot read an MCP memory store.")
+            } else {
+                format!("round {round}: {n} task(s) named `{agent}`, an agent this {host} does not have, and ran on `{TASK_AGENT}` with its prompt body.")
+            }
+        });
         missing.chain(moved).collect()
     }
 }

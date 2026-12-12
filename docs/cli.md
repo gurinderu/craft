@@ -129,6 +129,13 @@ stdout names the plan file (`plan.json`) and summarizes it; the calling session 
 `--pr` gathers nothing (each task is a `codex exec -s read-only`, with no network), so fetch the PR's review threads
 into the `--report` file yourself. When the host's agents cannot reach the project's memory store, recall in the
 calling session and pass `--no-recall --prior-decisions <file>`, plus `--recall-degraded=<why>` if that recall failed.
+On OpenCode the recall of a pinned MCP store runs on craft's `memory-recall` agent (any other backend's on
+`review-task`), offered only the session's tools whose names read
+(a memory store's search, look, list, get, read and recall tools among them); pi's and
+Codex's tasks have none. When the repository pins an MCP store (`CRAFT_MEMORY`, or a `craft-memory: mcp …` line in
+its `AGENTS.md` or `CLAUDE.md`) and the host's recall cannot reach it, `craft review|triage|audit run` refuses a new
+run given neither `--prior-decisions` nor `--no-recall` (exit 2, nothing run) and names the fix; a resume whose recall
+has not run yet is refused the same way on such a host, and told to resume where the recall reaches the store.
 Continue a stopped run with `--run <dir>`; it keeps the recorded repository and sources. An unfinished or stopped run
 exits nonzero.
 

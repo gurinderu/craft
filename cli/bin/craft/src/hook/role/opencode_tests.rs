@@ -35,7 +35,12 @@ fn asked(agent: Option<&str>) -> String {
 #[test]
 fn a_main_session_of_crafts_own_agent_is_silent_and_unlogged() {
     let (_root, _home, ctx) = repo();
-    for agent in ["review-task", "rust-reviewer", "craft:engine-service"] {
+    for agent in [
+        "review-task",
+        "memory-recall",
+        "rust-reviewer",
+        "craft:engine-service",
+    ] {
         let run = message(&asked(Some(agent)), &ctx);
         assert_eq!(run.stdout, "", "{agent}");
         assert!(run.entry.is_none(), "{agent}");

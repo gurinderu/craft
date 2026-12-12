@@ -29,6 +29,7 @@ mod open;
 mod oppose;
 #[cfg(test)]
 mod parity;
+pub mod pin;
 #[cfg(test)]
 mod pinned_tests;
 #[cfg(test)]
@@ -159,12 +160,13 @@ impl Memory {
         self
     }
 
-    /// The recall agent's task over the change's `paths`.
+    /// The recall agent's task over the change's `paths`, naming the backend `repo` pins.
     ///
     /// # Errors
     /// When its prompt or schema is missing.
     pub fn recall_task(repo: &str, paths: &[String], base: &str) -> Result<Task, ContentError> {
-        let (mut ask, RecallCut { cut, grouped }) = Self::recall_ask(paths, base)?;
+        let pin = pin::pinned_in(std::path::Path::new(repo));
+        let (mut ask, RecallCut { cut, grouped }) = Self::recall_ask(paths, base, pin.as_ref())?;
         ask.prompt = format!("{}{}", crate::prompts::repo_directive(repo), ask.prompt);
         Ok(ask.task(TaskKind::Recall { cut, grouped }))
     }

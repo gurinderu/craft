@@ -54,7 +54,7 @@ fn recalled(
         memory.not_recalled(NOT_RECALLED);
         return Ok(Ready::Got(memory));
     }
-    let (ask, cut) = Memory::recall_ask(&paths, &args.base)?;
+    let (ask, cut) = Memory::recall_ask(&paths, &args.base, args.memory_pin.as_ref())?;
     let kind = TriageKind::Recall {
         cut: cut.cut,
         grouped: cut.grouped,

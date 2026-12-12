@@ -1,5 +1,5 @@
 ---
-description: craft's audit of the whole project as it stands — recall project memory in this session first, then the craft binary runs it on read-only agents; the answer is its verdict and report path.
+description: craft's audit of the whole project as it stands — the craft binary runs it on read-only agents, its memory recalled by craft's own recall agent; the answer is its verdict and report path.
 ---
 
 Run craft's audit of the whole project by invoking the `audit` tool. Load the `audit` skill first for what
@@ -12,11 +12,15 @@ the whole scope at once) — exactly as written:
 
 `$ARGUMENTS`
 
-Without scope arguments, audit the whole project. Before a new audit, follow the audit skill's
-Decision memory section: recall with the `memory` skill in this session, write the records as a
-JSON list and pass `prior-decisions=<absolute file path>` and `recall="false"`. If the pinned store
-could not be read, pass `recall-degraded=<reason>` too; an unread store is not an empty successful
-recall. A resume takes `run` alone and reuses the saved memory.
+Without scope arguments, audit the whole project. An MCP store the project pins (`CRAFT_MEMORY` or the
+`craft-memory:` line) the run recalls itself, on craft's `memory-recall` agent, which is offered this session's
+memory-store tools whose names read; a backend that is not MCP (harness, repo files or none) it recalls for itself
+as before: pass no memory arguments. An MCP store found by capability and not pinned is out of its reach: recall it
+in this session and pass the records as below.
+Follow the audit skill's Decision memory section only to add records (`prior-decisions=<absolute file
+path>`, with `recall="false"` when you already recalled in this session, and `recall-degraded=<reason>`
+when that recall failed); where this OpenCode lacks the `memory-recall` agent and the project pins an MCP
+store, the run refuses to start without them. A resume takes `run` alone and reuses the saved memory.
 Return the tool's answer verbatim — the verdict and the absolute path of `report.md`, what it left unread
 or unjudged, or what stopped it and how to go on: the `audit` tool called again with `run` alone, as the
 answer says. An answer headed INCOMPLETE is not a clean audit: say so.

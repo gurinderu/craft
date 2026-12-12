@@ -52,7 +52,10 @@ pub const UNPAIRED_BY_DESIGN: Excuses<'static> = &[
 ];
 
 /// Agents shipped for OpenCode only, the mirror of [`UNPAIRED_BY_DESIGN`].
-pub const PORT_ONLY_BY_DESIGN: Excuses<'static> = &[];
+pub const PORT_ONLY_BY_DESIGN: Excuses<'static> = &[(
+    "memory-recall",
+    "the memory recall's OpenCode agent, read-only with the memory store's tools that review-task cuts — Claude Code runs the recall on its default agent, which has them, so it ships no agent for it",
+)];
 
 /// (agent, group) exemptions; one goes stale once the pair reaches the group's content identically.
 pub const REQUIREMENT_EXEMPTIONS: Exemptions<'static> = &[];

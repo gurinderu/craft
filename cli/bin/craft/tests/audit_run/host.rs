@@ -10,13 +10,14 @@ const mode = process.env.MODE;
 const codex = args.includes('exec');
 const opencode = args[0] === 'run';
 if (args[0] === '--version') { console.log('opencode v2.2.7'); process.exit(0); }
-if (args[0] === 'debug') { console.log('[{"id":"review-task"}]'); process.exit(0); }
+if (args[0] === 'debug') { console.log('[{"id":"review-task"},{"id":"memory-recall"}]'); process.exit(0); }
 if (args[0] === 'agent' && args[1] === 'list') { console.log('review-task (primary)'); process.exit(0); }
 if (args[0] === 'run' && args[1] === '--help') { console.log('--agent --format --title --model --variant'); process.exit(0); }
 const message = codex || opencode ? fs.readFileSync(0, 'utf8') : args.at(-1);
 const state = JSON.parse(fs.readFileSync(process.env.RUN_DIR + '/state.json', 'utf8'));
 const file = /^Read the file (.+?) and do/ms.exec(message);
-const prompt = codex ? message : fs.readFileSync(file[1], 'utf8');
+// A task on craft's own agent (the memory recall's) carries its prompt in the message, not a file.
+const prompt = codex || !file ? message : fs.readFileSync(file[1], 'utf8');
 // The pending task whose prompt lines (those naming no plugin root, which the host spells) the
 // prompt holds, the most of them winning.
 const lines = t => t.prompt.split('\n').filter(l => l.trim() && !l.includes('${'));
