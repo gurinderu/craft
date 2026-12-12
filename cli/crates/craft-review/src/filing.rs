@@ -4,10 +4,11 @@
 //! for byte as the retired JavaScript writer did (`content/parity/store-cases.json`). What it needs between steps is kept in `filing.json` ([`Filing`]). A write that
 //! does not land never fails a step: it is said in the step's `filing`, and a finished run whose
 //! record failed files it again on `--resume` ([`refile`]), marked a retry so the store answers
-//! `already filed` for an attempt that did land. A stopped segment whose record did not land is
-//! kept whole among the run's pending ones; every `--resume`, before anything else it does — even
-//! one refused for a moved checkout — files each pending record again the same way ([`resuming`]),
-//! and the step names any still pending.
+//! `already filed` for an attempt that did land. A stopped segment whose record did not land —
+//! the binary's own end or its driver's stop — is kept whole among the run's pending ones; every
+//! `--resume`, before anything else it does — even one refused for a moved checkout —, and a plain
+//! submit that goes on past a driver's stop, files each pending record again the same way
+//! ([`resuming`]), and the step names any still pending.
 
 mod again;
 #[cfg(test)]
@@ -24,6 +25,12 @@ mod root;
 #[cfg(test)]
 mod root_tests;
 mod said;
+#[cfg(test)]
+mod state_fixture;
+#[cfg(test)]
+mod stop_edge_tests;
+#[cfg(test)]
+mod stop_kept_tests;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -46,7 +53,7 @@ pub use root::{adopt, found_root};
 use said::outcome;
 pub use said::{brief, summary, with_filing};
 pub use store::StoreWriter;
-pub use unfinished::{StopCause, UNFINISHED, unfinished};
+pub use unfinished::{SET_ASIDE, StopCause, UNFINISHED, stands_aside, unfinished};
 pub use wire::{Call, WriteError, Writer};
 
 /// Opens the run's telemetry after `start` printed `step`: the start checkpoint, and the record when
@@ -68,20 +75,38 @@ pub fn submitted(
     run: &Path,
     step: &Value,
     host: &Host,
-    earlier: Vec<String>,
+    mut earlier: Vec<String>,
     w: &dyn Writer,
 ) -> Option<Value> {
     let mut filing = load(run)?;
     if host.resume {
+        let mut pending = std::mem::take(&mut filing.pending);
+        // A stopped segment [`resuming`] set aside but could not keep, its save lost, is set aside
+        // here rather than dropped with the segment it ended, and filed again at once: an attempt
+        // of that resume's that landed is found by the store's proof of a retry seconds old, so
+        // the binary's own end, filed under no identity, is not filed twice (realm @nick/craft,
+        // node #883).
+        let unsaved = resume::unlanded(&filing).is_some();
+        if unsaved {
+            pending.push(filing.clone());
+        }
         filing = Filing {
             ctx: filing.ctx,
             session: host.session.clone(),
-            pending: filing.pending,
+            pending,
             segment: craft_store::identity::new_run_id(run),
             ..Filing::default()
         };
+        if unsaved {
+            resume::file_pending(run, &mut filing, &mut earlier, w);
+            // Kept at once, as a refile keeps what it filed, before anything else of the step.
+            save(run, &filing, &mut earlier);
+        }
     } else if filing.finished.is_some() {
         return Some(outcome(run, &filing, &earlier, true));
+    } else {
+        // Before this submit's figures are kept: the stop it goes on past is sent as it was.
+        resume::passing(run, &mut filing, &mut earlier, w);
     }
     // A nested run's figure would be its parent's and siblings' shared pool: the parent's record covers it.
     if host.output_tokens.is_some() && filing.ctx.via.is_empty() {
@@ -187,11 +212,12 @@ fn record_step(
     outcome(run, &filing, &lost, done)
 }
 
-/// The segment moved on past any stop it filed: that stop's record, landed or failed, is not this
-/// segment's from here, so its next stop or finished record is filed anew, as a first attempt
-/// (a failed one is dropped, as a resume drops it: realm @nick/craft, node #875); a segment opened
-/// before segments were named names one now, so that next stop is named by it.
+/// The segment moved on past any stop it filed: that stop's record is not this segment's from
+/// here — one that did not land was set aside among the pending ones before
+/// ([`resume::passing`]) —, so its next stop or finished record is filed anew, as a first attempt;
+/// a segment opened before segments were named names one now, so that next stop is named by it.
 fn moved_on(run: &Path, filing: &mut Filing) {
+    filing.stop = None;
     filing.identity.clear();
     filing.record = Record::None;
     filing.record_file.clear();

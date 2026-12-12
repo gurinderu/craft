@@ -78,7 +78,21 @@ fn the_hosts_limit_stops_the_run_keeping_what_came_in_its_held_tasks_whole() {
         let got = task_state(dir.path(), id);
         assert_eq!(got, (TaskState::Pending, 0, false), "{id}: held whole");
     }
-    assert_eq!(status(dir.path()).unwrap()["stopped"], cause);
+    let answer = format!(
+        "## Triage\n\n⚠️ INCOMPLETE — {line}. The run is in {}. To resume it once agents can answer again: the Workflow `craft:triage-findings run={}` alone.\n\nNo run record is filed until the resumed run finishes.",
+        dir.path().display(),
+        dir.path().display()
+    );
+    assert_eq!(step["answer"], answer.as_str(), "{step}");
+    let st = status(dir.path()).unwrap();
+    assert_eq!(st["stopped"], cause);
+    assert!(
+        st["answer"]
+            .as_str()
+            .unwrap()
+            .starts_with("## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (Claude Max rate limit). The run is in "),
+        "{st}"
+    );
     let again = submit(dir.path(), None, &limit, &Unused).unwrap();
     assert_eq!(again, step, "still stopped");
     goes_on_uncounted(dir.path(), &held);
@@ -90,6 +104,10 @@ fn goes_on_uncounted(dir: &std::path::Path, held: &[&String]) {
     let go = submit(dir, None, &Said::default(), &Unused).unwrap();
     assert_eq!(go["done"], false, "{go}");
     assert!(go.get("stopped").is_none(), "{go}");
+    assert!(
+        go.get("answer").is_none(),
+        "a run going on is not answered: {go}"
+    );
     let out = ids_of(&go);
     for id in held {
         assert!(out.contains(id), "{id} handed out again: {out:?}");

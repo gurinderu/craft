@@ -229,3 +229,27 @@ fn a_comment_on_a_run_a_newer_craft_wrote_leaves_its_telemetry_untouched() {
     let (run, home, path) = landed_kept_failed(tmp.path(), true);
     untouched_as_newer(&run, &home, |root| comment(&run, &home, &path, root));
 }
+
+/// A resume refused for its earlier format, after it set aside the stop whose record never
+/// landed, files that stop; the driver's filing of the refusal files nothing of its own: one
+/// record for one stop (realm @nick/craft, node #883).
+#[test]
+fn a_refused_resume_of_an_earlier_format_files_no_stop_of_its_own() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (run, home, path) = stopped_lost(tmp.path());
+    refused_as_earlier(&run, &home, &path, &["--resume"]);
+    assert_eq!(records(&home).len(), 1, "the lost record, filed once");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(["review", "unfinished", "--cause", "start", "--run"])
+        .arg(&run)
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("CRAFT_ROOT")
+        .env_remove("CLAUDE_PLUGIN_ROOT")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .output()
+        .unwrap();
+    let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(said["filed"], json!(false), "{said}");
+    assert_eq!(records(&home).len(), 1, "no second record of the stop");
+}

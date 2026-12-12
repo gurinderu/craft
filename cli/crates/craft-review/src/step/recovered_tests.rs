@@ -82,3 +82,33 @@ fn the_save_that_commits_a_step_clears_the_mark() {
     );
     assert!(!craft_step::recovered::marked(d.path()));
 }
+
+/// The mark of a segment a resume set aside goes with it: the step that moves the run commits
+/// without it, and a state that never had one keeps its shape (realm @nick/craft, node #883).
+#[test]
+fn the_save_that_commits_a_step_clears_a_resume_s_set_aside_mark() {
+    let d = tempfile::tempdir().unwrap();
+    let mut run = marked();
+    run.recovered_stop = None;
+    assert!(!serde_json::to_string(&run).unwrap().contains("\"aside\""));
+    run.aside = "segment".into();
+    state::save(d.path(), &run).unwrap();
+    let saved = RefCell::new(Vec::new());
+    let save = |dir: &Path, s: &RunState| -> Result<(), StateError> {
+        saved.borrow_mut().push(s.aside.clone());
+        state::save(dir, s)
+    };
+    drop(save_and_next_with(
+        d.path(),
+        &mut run,
+        &Said::default(),
+        Aside::default(),
+        &save,
+    ));
+    assert_eq!(
+        *saved.borrow(),
+        [String::new()],
+        "committed without the mark"
+    );
+    assert!(state::load(d.path()).unwrap().aside.is_empty());
+}

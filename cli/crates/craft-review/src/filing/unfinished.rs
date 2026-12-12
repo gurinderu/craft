@@ -55,14 +55,87 @@ impl StopCause {
 }
 
 /// Files the INCOMPLETE record of the run in `run`, its `notRun` lines saying why it stopped; the
-/// lines of what did not land. `None` when the run files no telemetry, or its segment's record was
-/// attempted already (the binary filed the run's end itself).
+/// lines of what did not land. `None` when the run files no telemetry, its segment's record was
+/// attempted already (the binary filed the run's end itself), or its segment is one a resume set a
+/// stopped part aside for and that took no step ([`set_aside`]).
 pub fn unfinished(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<String>> {
     let mut filing = load(run)?;
     if filing.finished.is_some() || filing.record != Record::None {
         return None;
     }
+    if set_aside(run, &filing) {
+        return file_aside(run, &mut filing, w);
+    }
     Some(file_stop(run, &mut filing, not_run, w).lost)
+}
+
+/// Whether the segment `filing` keeps in `run` is one a resume opened by setting the run's
+/// stopped part aside, and the run has not moved since: the segment took no step and the run's
+/// state still names it (`RunState::aside`), which the save committing any step that moves the run
+/// clears — an accepted resume whose own telemetry save was lost among them. A resume refused from
+/// it changes nothing in the run, which stands stopped as it was: the part it set aside, filed
+/// again until it lands, is that stop's one INCOMPLETE record, and this segment files none of its
+/// own, so retro counts the run once (realm @nick/craft, nodes #883, #875).
+pub(super) fn set_aside(run: &Path, filing: &Filing) -> bool {
+    filing.steps.is_empty()
+        && !filing.segment.is_empty()
+        && match crate::state::load(run) {
+            Ok(s) => s.aside == filing.segment,
+            Err(e) => never_moved(&e),
+        }
+}
+
+/// Whether a state that would not load is one this binary never writes nor moves on, whenever it
+/// is read: an earlier format's, a state gone or one it cannot parse — a resume refuses that run,
+/// so the segment it opened stands for the stop it set aside. A newer format's run is that
+/// craft's, and a read that failed otherwise may pass the next time: neither stands still.
+fn never_moved(e: &crate::state::StateError) -> bool {
+    use crate::state::StateError;
+    match e {
+        StateError::Version { found, .. } => *found < crate::state::STATE_VERSION,
+        StateError::Unreadable { source, .. } => source.kind() == std::io::ErrorKind::NotFound,
+        StateError::Malformed { .. } | StateError::NoDirty { .. } => true,
+        StateError::Encode(_) | StateError::Unwritable { .. } => false,
+    }
+}
+
+/// Marks the run's state in `run` as standing in `segment`, the one a resume is to open by setting
+/// its stopped part aside ([`set_aside`]): `Ok` when it is marked, or its state is one this binary
+/// never moves ([`never_moved`]), which [`set_aside`] reads as standing still; why when the state
+/// cannot be read now or the mark cannot be written,
+/// so the resume sets nothing aside rather than opening a segment its stop would file apart.
+pub(super) fn mark_aside(run: &Path, segment: &str) -> Result<(), String> {
+    let mut state = match crate::state::load(run) {
+        Ok(s) => s,
+        Err(e) if never_moved(&e) => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    segment.clone_into(&mut state.aside);
+    crate::state::save(run, &state).map_err(|e| e.to_string())
+}
+
+/// The stop a resume set aside, filed again now when it still waits — the stop's one record, so
+/// a stop of the segment that set it aside has it on this pass: what did not land; `None` when
+/// nothing waits, it landed already.
+pub(super) fn file_aside(run: &Path, filing: &mut Filing, w: &dyn Writer) -> Option<Vec<String>> {
+    if filing.pending.is_empty() {
+        return None;
+    }
+    let mut lost = Vec::new();
+    super::resume::file_pending(run, filing, &mut lost, w);
+    keep(run, filing, &mut lost);
+    Some(lost)
+}
+
+/// Why a stop [`set_aside`] covers files no record of its own, as a driver is told it.
+pub const SET_ASIDE: &str = "a resume set this stop's stopped part aside, and that part's record is the stop's one record, filed again by a resume until it lands";
+
+/// Whether the run in `run` stands in a segment [`set_aside`] says files no stop of its own, its
+/// record not attempted: what a driver is told when [`unfinished`] files nothing for it.
+#[must_use]
+pub fn stands_aside(run: &Path) -> bool {
+    load(run)
+        .is_some_and(|f| f.finished.is_none() && f.record == Record::None && set_aside(run, &f))
 }
 
 /// What one attempt at a stopped segment's record did.
@@ -99,6 +172,7 @@ pub(super) fn file_stop(
     if let Ok(state) = crate::state::load(run) {
         crate::finished::name_chain(&mut step, &state);
     }
+    filing.stop = Some(step.clone());
     let mut lost = Vec::new();
     let found = file_record(run, filing, (&step, &identity), &mut lost, w);
     keep(run, filing, &mut lost);
