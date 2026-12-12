@@ -1,13 +1,14 @@
 //! What a run directory's task ledger says its processes spent ([`craft_step::ledger`]), for the
 //! retro to price a run whose record carries no cost (realm @nick/craft, nodes #923, #892): the
 //! tokens by part of every attempt whose host said them, an attempt that said none — or a line
-//! that does not read — an unknown spend, never zero; so is a task settled with no attempt in a
-//! ledger whose host driver writes them (its round's lines never reached the ledger); the host's
-//! dollars only when every attempt said a price, and a price of nothing on tokens spent is a host
-//! that knew no price. A process killed after it spent and before its round's lines were written
-//! leaves no trace here: its task is asked again and settled by the attempt that answered.
+//! that does not read — an unknown spend, never zero; so is each process a task was asked for and
+//! the ledger holds no attempt of — fewer answers than its retries and first ask, in a ledger whose
+//! host driver writes them (its round's lines never reached the ledger); the host's dollars only
+//! when every attempt said a price, and a price of nothing on tokens spent is a host that knew no
+//! price. A process killed after it spent and before its round's lines were written, whose task is
+//! asked again, leaves no trace here (realm @nick/craft, node #954).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use craft_step::ledger::{self, Attempt, Line};
@@ -54,21 +55,21 @@ pub(super) fn of(dir: &Path, skipped: &mut Skipped) -> Option<Spent> {
         usd: Some(0.0),
         ..Spent::default()
     };
-    let (mut tried, mut settled) = (BTreeSet::new(), BTreeSet::new());
+    let mut asked: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
     for line in &read.lines {
         match line {
             Line::Attempt(a) => {
-                tried.insert(a.id.as_str());
+                asked.entry(&a.id).or_default().0 += u64::from(a.got != "refused");
                 add(&mut s, a);
             }
-            Line::Settled(x) => {
-                settled.insert(x.id.as_str());
-            }
+            Line::Settled(x) => asked.entry(&x.id).or_default().1 = u64::from(x.retries) + 1,
             Line::Verified(_) => {}
         }
     }
-    let untried = settled.difference(&tried).count();
-    s.unknown += u64::try_from(untried).unwrap_or(u64::MAX);
+    s.unknown += asked
+        .values()
+        .map(|(answered, wanted)| wanted.saturating_sub(*answered))
+        .sum::<u64>();
     if read.skipped > 0 {
         s.unknown += u64::try_from(read.skipped).unwrap_or(u64::MAX);
         let why = format!("{} line(s) of its task ledger do not read", read.skipped);

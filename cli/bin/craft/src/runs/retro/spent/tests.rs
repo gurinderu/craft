@@ -5,6 +5,10 @@ use serde_json::json;
 use super::of;
 
 fn attempt(tokens: Option<[u64; 4]>, usd: Option<f64>) -> Line {
+    attempt_got(tokens, usd, "answered")
+}
+
+fn attempt_got(tokens: Option<[u64; 4]>, usd: Option<f64>, got: &str) -> Line {
     Line::Attempt(Attempt {
         id: "t".into(),
         label: "t".into(),
@@ -20,7 +24,7 @@ fn attempt(tokens: Option<[u64; 4]>, usd: Option<f64>) -> Line {
             total: input + output + cache_read + cache_write,
         }),
         cost_usd: usd,
-        got: "answered".into(),
+        got: got.into(),
         at_ms: None,
     })
 }
@@ -30,13 +34,17 @@ fn settled() -> Line {
 }
 
 fn settled_as(id: &str) -> Line {
+    retried(id, 0)
+}
+
+fn retried(id: &str, retries: u32) -> Line {
     Line::Settled(Settled {
         id: id.into(),
         label: id.into(),
         task: json!({"kind": "lens"}),
         tier: "opus".into(),
         outcome: Outcome::Answered,
-        retries: 0,
+        retries,
         prompt_bytes: 1,
         size: None,
         findings: None,
@@ -126,4 +134,33 @@ fn a_task_settled_with_no_attempt_beside_attempts_is_an_unknown_spend() {
     ]);
     let s = s.unwrap();
     assert_eq!((s.attempts, s.unknown, s.usd), (1, 1, None));
+}
+
+/// An attempt of task "t" its host refused for its request rate, asked again.
+fn refused_attempt() -> Line {
+    attempt_got(Some([1, 0, 0, 0]), Some(0.1), "refused")
+}
+
+#[test]
+fn a_retried_task_with_fewer_attempts_than_it_was_asked_is_an_unknown_spend() {
+    let (s, _) = read(&[attempt(Some([1, 2, 3, 4]), Some(0.5)), retried("t", 1)]);
+    let s = s.unwrap();
+    assert_eq!((s.attempts, s.unknown, s.usd), (1, 1, None));
+}
+
+#[test]
+fn a_rate_refusal_is_no_answer_the_task_was_asked_for() {
+    let (s, _) = read(&[
+        refused_attempt(),
+        attempt(Some([1, 2, 3, 4]), Some(0.5)),
+        retried("t", 1),
+    ]);
+    assert_eq!(s.unwrap().unknown, 1);
+    let (s, _) = read(&[
+        refused_attempt(),
+        attempt(Some([1, 2, 3, 4]), Some(0.5)),
+        attempt(Some([1, 2, 3, 4]), Some(0.5)),
+        retried("t", 1),
+    ]);
+    assert_eq!(s.unwrap().unknown, 0);
 }
