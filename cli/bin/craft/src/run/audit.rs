@@ -35,10 +35,11 @@ pub(crate) struct RunArgs {
     pub(crate) run: Option<PathBuf>,
 }
 
-struct InProcess<'a> {
+struct InProcess {
     start: Option<StartOptions>,
-    /// What a resume tells the run before its step, under its lock (realm @nick/craft, node #947).
-    told: Option<super::lock::Told<'a>>,
+    /// What a resume tells the run, kept by the save that commits its step (realm @nick/craft,
+    /// node #947).
+    told: Option<craft_step::stop::Told>,
     /// The start named its run directory (`--run-dir`): a start the gate's cut left there is
     /// started again in another.
     run_dir_given: bool,
@@ -46,7 +47,7 @@ struct InProcess<'a> {
     craft_root: PathBuf,
 }
 
-impl InProcess<'_> {
+impl InProcess {
     /// How to start again after a start a stop cut short during its gate, which left its run
     /// directory holding the cut run.
     fn again(&self, dir: &Path) -> String {
@@ -61,7 +62,7 @@ impl InProcess<'_> {
     }
 }
 
-impl Protocol for InProcess<'_> {
+impl Protocol for InProcess {
     type Life = Audit;
 
     fn start(&self, cancel: &Cancel) -> Result<Value> {
@@ -89,23 +90,27 @@ impl Protocol for InProcess<'_> {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
-        let refile = (
-            crate::unfinished::Kind::Audit,
-            &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
-        );
-        let told = (said.resume, self.told.as_ref());
-        super::lock::submitting_told(run, told, refile, || {
-            crate::audit::submit(&crate::audit::SubmitArgs {
-                run: run.to_owned(),
-                answers: None,
-                degraded: said.degraded.clone(),
-                limit: said.limit.clone(),
-                resume: said.resume,
-                abandoned: said.abandoned.clone(),
-                host_errors: said.host_errors.clone(),
-                observed: None,
-                craft_root: Some(self.craft_root.clone()),
-            })
+        let w = &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer;
+        let refile = (crate::unfinished::Kind::Audit, w);
+        let told = self.told.as_ref().filter(|_| said.resume);
+        super::lock::submitting(run, said.resume, refile, || {
+            let mut next = crate::audit::submit_told(
+                &crate::audit::SubmitArgs {
+                    run: run.to_owned(),
+                    answers: None,
+                    degraded: said.degraded.clone(),
+                    limit: said.limit.clone(),
+                    resume: said.resume,
+                    abandoned: said.abandoned.clone(),
+                    host_errors: said.host_errors.clone(),
+                    observed: None,
+                    craft_root: Some(self.craft_root.clone()),
+                },
+                told,
+            )?;
+            // The stop the step kept on the host's limit, filed under the same hold (node #946).
+            crate::unfinished::stop::filed_on(crate::unfinished::Kind::Audit, run, &mut next, w);
+            Ok(next)
         })
     }
 
@@ -182,13 +187,9 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     let again = |dir: &str| format!("`{}`", p.driven.command("audit", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
-    let said = &sink;
-    let told = p.told.map(|t| -> super::lock::Told<'_> {
-        Box::new(move |dir: &Path| t.tell(dir, &|line| said.log(line)))
-    });
     let proto = InProcess {
         start: p.start,
-        told,
+        told: p.told,
         run_dir_given,
         craft_root: p.root.clone(),
     };

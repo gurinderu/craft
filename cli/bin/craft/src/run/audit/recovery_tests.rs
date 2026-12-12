@@ -47,6 +47,19 @@ async fn a_lost_submit_recovers_a_held_stop_naming_the_lost_step() {
         a.text
     );
     assert_eq!(f.calls.borrow().len(), 1);
+    // The stop on the limit the lost submit kept, filed again in case it never was (node #946).
+    assert_eq!(
+        *f.filed.borrow(),
+        [crate::unfinished::stopped_lines(
+            craft_review::filing::StopCause::Limit
+        )]
+    );
+    assert!(
+        a.text
+            .contains("The stop's INCOMPLETE record is in the run store."),
+        "{}",
+        a.text
+    );
 }
 
 #[tokio::test]

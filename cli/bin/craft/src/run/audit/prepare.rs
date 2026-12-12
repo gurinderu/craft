@@ -1,7 +1,7 @@
 //! Refuse a start-only argument on resume, stdin read under `--delegate` and a start the audit
 //! would refuse before asking the host; run agents in the recorded repository.
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::ValueEnum;
@@ -14,7 +14,7 @@ use crate::run::host::Host;
 pub(super) struct Prepared {
     pub(super) start: Option<StartOptions>,
     /// What a resume tells its run before its step.
-    pub(super) told: Option<Told>,
+    pub(super) told: Option<craft_step::stop::Told>,
     pub(super) resume: Option<PathBuf>,
     pub(super) repo: PathBuf,
     pub(super) root: PathBuf,
@@ -76,9 +76,11 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     }
     // Before any step, this command drives the run: its resume lines name it (node #856) — told
     // by the resume's step, under the run's lock (node #947).
-    let told = resume.as_ref().map(|_| Told {
+    let told = resume.as_ref().map(|_| craft_step::stop::Told {
         note: crate::run::rerun::root_note(&root, saved.as_deref(), given.is_some()),
         driven: driven.clone(),
+        // The submit binds a moved installation itself, from the root it is given.
+        craft_root: None,
     });
     if let Some(s) = start.as_mut() {
         s.args.driven = Some(driven.clone());
@@ -100,25 +102,4 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         concurrency,
         driven,
     })
-}
-
-/// What a resume tells the audit it resumes: the command that drives it now, and why its tasks run
-/// in another plugin root than the one its start saved.
-pub(super) struct Told {
-    note: Option<String>,
-    driven: craft_step::stop::Driven,
-}
-
-impl Told {
-    /// Tells the run in `dir`, under its lock; a state that cannot be read or saved said by `log`.
-    pub(super) fn tell(&self, dir: &Path, log: &dyn Fn(&str)) {
-        let told = craft_audit::state::load(dir).and_then(|mut s| {
-            craft_step::take::note(&mut s.notes, self.note.as_slice());
-            s.args.driven = Some(self.driven.clone());
-            craft_audit::state::save(dir, &s)
-        });
-        if let Err(e) = told {
-            log(&crate::run::rerun::unsaid(&e));
-        }
-    }
 }

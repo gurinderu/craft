@@ -80,8 +80,9 @@ pub(crate) fn recovered<P: Protocol>(
         }
         // status of a held run says done=false: the stop still wins over every file. The stop on
         // disk need not explain the step that failed, so that failure is named beside it.
-        Recovered::Finished(step) if step.get("stopped").is_some_and(Value::is_object) => {
+        Recovered::Finished(mut step) if step.get("stopped").is_some_and(Value::is_object) => {
             r.lost.note(LOST, error, &log);
+            super::stop_filed::kept_again(d, run, &mut step);
             Ending::Finished(step)
         }
         Recovered::Finished(step) => {

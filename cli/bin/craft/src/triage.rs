@@ -1,8 +1,6 @@
 //! `craft triage start | submit | status | note`: the triage of review findings on the step protocol
 //! (`craft_triage::step`; realm @nick/craft, node #616), each step printed as one JSON line; a
-//! run started with `--record` files its record in the run store itself when it ends, and the
-//! INCOMPLETE record of a stop on the host's limit when a submit holds it there (realm @nick/craft,
-//! node #946).
+//! run started with `--record` files its record in the run store itself when it ends.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -70,7 +68,16 @@ pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
 }
 
 pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
-    submit_abandoning(a, &a.abandoned)
+    submit_abandoning(a, &a.abandoned, None)
+}
+
+/// [`submit`] of a resume `told` which command drives the run now, kept by the step that moves
+/// it on (`craft_step::stop::Told`; realm @nick/craft, node #947).
+pub(crate) fn submit_told(
+    a: &SubmitArgs,
+    told: Option<&craft_step::stop::Told>,
+) -> Result<serde_json::Value> {
+    submit_abandoning(a, &a.abandoned, told)
 }
 
 /// The submit the Claude Code driver runs: what it saw of the round taken first
@@ -78,12 +85,16 @@ pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
 pub(crate) fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
     let run = absolute(&a.run)?;
     crate::observed::submit(&run, "triage", a.observed.as_deref(), a.resume, |late| {
-        submit_abandoning(a, &[a.abandoned.as_slice(), late].concat())
+        submit_abandoning(a, &[a.abandoned.as_slice(), late].concat(), None)
     })
 }
 
-/// [`submit`] with `abandoned` the tasks abandoned at their deadline.
-fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json::Value> {
+/// [`submit_told`] with `abandoned` the tasks abandoned at their deadline.
+fn submit_abandoning(
+    a: &SubmitArgs,
+    abandoned: &[String],
+    told: Option<&craft_step::stop::Told>,
+) -> Result<serde_json::Value> {
     let given = a.answers.as_deref().map(given_answers).transpose()?;
     let said = step::Said {
         degraded: &a.degraded,
@@ -92,15 +103,13 @@ fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json:
         abandoned,
         host_errors: &a.host_errors,
     };
-    let run = absolute(&a.run)?;
-    let mut next = step::submit(&run, given.as_ref(), &said, &BoundedWriter)?;
-    crate::unfinished::stop::filed_on(
-        crate::unfinished::Kind::Triage,
-        &run,
-        &mut next,
+    Ok(step::submit_told(
+        &absolute(&a.run)?,
+        given.as_ref(),
+        &said,
+        told,
         &BoundedWriter,
-    );
-    Ok(next)
+    )?)
 }
 
 pub(crate) fn status(run: &Path) -> Result<serde_json::Value> {

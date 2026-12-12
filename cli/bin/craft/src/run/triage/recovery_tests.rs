@@ -10,6 +10,8 @@ struct Triage {
     calls: RefCell<Vec<Said>>,
     /// What each recovery was told of the usage limit the loop saw.
     recovered: RefCell<Vec<Option<String>>>,
+    /// The `notRun` of each stop the loop filed.
+    filed: RefCell<Vec<Vec<String>>>,
     first: Option<Value>,
 }
 
@@ -36,8 +38,10 @@ impl Protocol for Triage {
     fn comment(&self, _: &Path) -> Result<Value> {
         bail!("triage must not publish a review")
     }
-    fn unfinished(&self, _: &Path, _: &[&str]) -> Option<Vec<String>> {
-        panic!("no review fallback for triage")
+    fn unfinished(&self, _: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        let lines = not_run.iter().map(|l| (*l).to_owned()).collect();
+        self.filed.borrow_mut().push(lines);
+        Some(Vec::new())
     }
 }
 
@@ -47,6 +51,7 @@ fn fake(b: &Bench, ended: Option<Value>) -> Triage {
         ended,
         calls: RefCell::default(),
         recovered: RefCell::default(),
+        filed: RefCell::default(),
         first: None,
     }
 }
@@ -91,7 +96,39 @@ async fn lost_submit_and_lost_resume_recover_a_stop_before_a_stale_plan_even_wit
         assert!(a.step.as_ref().unwrap().get("planFile").is_none());
         assert_eq!(f.calls.borrow().len(), 1);
         assert_eq!(f.recovered.borrow().len(), 1);
+        assert!(
+            f.filed.borrow().is_empty(),
+            "a stop naming no limit files none"
+        );
     }
+}
+
+/// A stop on the host's limit the lost submit kept is filed again — in case that submit never
+/// filed it, its one record whichever landed it — and said in the answer (realm @nick/craft, node
+/// #946).
+#[tokio::test]
+async fn a_lost_submit_s_stop_on_the_limit_is_filed_again_and_said() {
+    let b = Bench::new(HostKind::Codex);
+    let f = fake(
+        &b,
+        Some(finished(
+            &json!({"done": true, "stopped": {"cause": "limit", "text": "wait until tomorrow"}}),
+        )),
+    );
+    let a = b.drive(&f).await;
+    assert!(!a.finished);
+    assert_eq!(
+        *f.filed.borrow(),
+        [crate::unfinished::stopped_lines(
+            craft_review::filing::StopCause::Limit
+        )]
+    );
+    assert!(
+        a.text
+            .contains("The stop's INCOMPLETE record is in the run store."),
+        "{}",
+        a.text
+    );
 }
 
 #[tokio::test]

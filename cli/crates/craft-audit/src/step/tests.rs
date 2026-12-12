@@ -15,6 +15,7 @@ mod passes;
 mod plain;
 mod refile;
 mod rubric;
+mod told;
 mod unjudged;
 
 use std::cell::RefCell;

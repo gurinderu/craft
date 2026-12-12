@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::drive::{Driver, Running};
 use super::ending::{Caught, Ending};
@@ -80,6 +80,26 @@ pub(crate) fn stop_record<P>(d: &Driver<'_, P>, step: &Value, r: &mut Running) -
         r.lost.note_line(lost, &|l| d.log(l));
     }
     filed.line
+}
+
+/// The stop on the host's limit a recovery found the run held at, filed again in case the submit
+/// that kept it never filed it — its response lost before or during that filing — and named in
+/// `step` as that submit names it ([`crate::unfinished::stop::FILING`]): the stop's one record,
+/// whichever of the two landed it (realm @nick/craft, node #946).
+pub(crate) fn kept_again<P: Protocol>(d: &Driver<'_, P>, run: &Path, step: &mut Value) {
+    let Some(lines) = crate::unfinished::stop::lines(step) else {
+        return;
+    };
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let filed = match d.proto.unfinished(run, &lines) {
+        Some(lost) => json!({"filed": lost.is_empty(), "lost": lost}),
+        None => {
+            json!({"filed": false, "lost": [], "why": "the run files no record, or its stop's record was filed already"})
+        }
+    };
+    if let Some(o) = step.as_object_mut() {
+        o.insert(crate::unfinished::stop::FILING.into(), filed);
+    }
 }
 
 /// [`finished_step`], the stop the loop ended the run on filed first ([`stop_filed`]): what that
