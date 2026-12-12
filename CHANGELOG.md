@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.66.1](https://github.com/gurinderu/craft/compare/v0.66.0...v0.66.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **cli:** a resume files a limit stop its submit never filed, and a lost submit's stop is filed again from the state under the run's lock ([ce49bdf](https://github.com/gurinderu/craft/commit/ce49bdf67e0ee193cdf929bb4df457e4305c3982))
+* **cli:** a resume says a held stop's record waiting in a conflicting intent ([0ebbfa2](https://github.com/gurinderu/craft/commit/0ebbfa2de8707eda52c5611042938ea24ee9ce83))
+* **cli:** a stopped triage or audit files one INCOMPLETE record, and a busy resume keeps its saved line ([8490061](https://github.com/gurinderu/craft/commit/8490061cd9d2d00d5389963eec06bd6396e77d3a))
+* **cli:** file a stopped triage's or audit's INCOMPLETE record once, and tell a resume's line under the run's lock ([e1cb8d7](https://github.com/gurinderu/craft/commit/e1cb8d7130f3f1160b52196f77ac39a116efaf7f))
+* **cli:** file a triage's or audit's limit stop from every driver's submit and say what that filing did ([aa297ec](https://github.com/gurinderu/craft/commit/aa297ec8cd4b86ae1fb00692df719c2bbe853dd1))
+* **cli:** file a triage's or audit's limit stop from the native driver alone and keep a resume's line in its step's own save ([d1f7835](https://github.com/gurinderu/craft/commit/d1f78357f64cf3a30146665b22e0f8d48b71ec13))
+* **cli:** the OpenCode memory recall reads no craft skill outside the repository ([87342a6](https://github.com/gurinderu/craft/commit/87342a63d356aa81ca0ac054ea278fcbcdf6d7e0))
+* **opencode:** the memory-recall agent's message names no skill file outside the repository ([9c3efb1](https://github.com/gurinderu/craft/commit/9c3efb1e5fc66f05a6441f8c54f568b828a24d1b))
+* **opencode:** the recall makes step 1's calls without the memory skill, not past them ([8daf4b9](https://github.com/gurinderu/craft/commit/8daf4b9e877d6e4105fe551d80c5493be597ab6b))
+
 ## [0.66.0](https://github.com/gurinderu/craft/compare/v0.65.1...v0.66.0) (2026-12-12)
 
 
