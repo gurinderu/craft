@@ -1,6 +1,7 @@
 // An engine's `whenToUse` names the arguments that matter and the skill that says how to set each: every argument it
-// names is one that skill names in code (`key` or `key=`), so a reworded meta cannot name an argument the skill — held to
-// the binary's own lists by `check-skills` — does not take (realm @nick/craft, node #945).
+// names is one that skill names as an argument (a table row, `key` = or `key=`, an object argument), so a reworded
+// meta cannot name an argument the skill — held to the binary's own lists by `check-skills` — does not take (realm
+// @nick/craft, node #945).
 import fs from 'node:fs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
@@ -43,6 +44,27 @@ function argsOf(text) {
   return [...keys]
 }
 
+/**
+ * Whether `said` names `key` as an argument, not merely mentions it: the first cell of an `| Argument |` table's row,
+ * `` `key` = …`` or `` `key=…` `` in prose, or `` `key` (an object argument``.
+ * @param {string} said @param {string} key
+ */
+function namesArgument(said, key) {
+  const k = `\`${key}\``
+  return new RegExp(`^\\| ${k}[ ,|]`, 'm').test(said) || said.includes(`${k} = `) || said.includes(`\`${key}=`) || said.includes(`${k} (an object argument`)
+}
+
+test('an argument is named only as an argument: a table row, key = or key=, an object argument — not a word in prose', () => {
+  assert.ok(namesArgument('| `repo` | The checkout. |', 'repo'))
+  assert.ok(namesArgument('| `_recalled`, `_recallDegraded` | x |', '_recalled'))
+  assert.ok(namesArgument('add `repo` = its absolute path', 'repo'))
+  assert.ok(namesArgument('(`run=` alone)', 'run'))
+  assert.ok(namesArgument('what `priorDecisions` (an object argument, a list)', 'priorDecisions'))
+  assert.ok(!namesArgument('the binary takes `cwd` and `path`', 'cwd'))
+  assert.ok(!namesArgument('a row | `repo` | in the middle', 'repo'))
+  assert.ok(!namesArgument('| `repository` | x |', 'repo'))
+})
+
 test('the arguments of a whenToUse are read: each key= and each item first word', () => {
   assert.deepEqual(argsOf('A diff. Args (optional): repo=<a, b>; depth=light|full; fresh=true (x, y). Every argument: s.').sort(), ['depth', 'fresh', 'repo'])
   assert.deepEqual(argsOf('Args: path, batchBytes, gate=false; run=<dir> alone goes on. Each: s.').sort(), ['batchBytes', 'gate', 'path', 'run'])
@@ -57,6 +79,6 @@ for (const { engine, skill, file } of ENGINES) {
     const args = argsOf(text)
     assert.ok(args.length >= 5, `${engine}: ${String(args)}`)
     const said = fs.readFileSync(file, 'utf8')
-    for (const key of args) assert.ok(said.includes(`\`${key}\``) || said.includes(`\`${key}=`), `${engine}: ${key} is not in ${file}`)
+    for (const key of args) assert.ok(namesArgument(said, key), `${engine}: ${key} is not named as an argument in ${file}`)
   })
 }

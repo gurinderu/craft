@@ -147,10 +147,8 @@ fn a_listed_run_ends_where_its_separators_end() {
 #[test]
 fn add_or_pass_is_read_only_as_a_word_of_its_own() {
     for verb in ["bypass", "compass", "readd", "Bypass"] {
-        assert!(
-            problems(&format!("The `craft:review` workflow: {verb} `intent`.")).is_empty(),
-            "{verb}"
-        );
+        let found = problems(&format!("The `craft:review` workflow: {verb} `intent`."));
+        assert!(found.is_empty(), "{verb}: {found:?}");
     }
     assert_eq!(
         flagged("The `craft:review` workflow, then Pass `intent`."),

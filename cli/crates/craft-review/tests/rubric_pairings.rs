@@ -58,15 +58,17 @@ fn says(text: &str, phrase: &str) -> bool {
     word_at(text, phrase).is_some()
 }
 
-/// The first word of `span` that turns a claim around, if any.
+/// The first word of `span` that turns a claim around, if any, whatever its case: a sentence or a
+/// clause may open with one ("Never …", "No …").
 fn negated(span: &str) -> Option<&'static str> {
+    let span = span.to_lowercase();
     // The ASCII apostrophe and the typographic one (U+2019).
     for fused in ["n't", "n\u{2019}t"] {
         if span.contains(fused) {
             return Some(fused);
         }
     }
-    NEGATORS.into_iter().find(|n| says(span, n))
+    NEGATORS.into_iter().find(|n| says(&span, n))
 }
 
 /// `span` holds one of `phrases` as whole words and nothing that turns it around.
@@ -523,4 +525,15 @@ fn a_fused_negator_is_caught_with_either_apostrophe_and_a_word_holding_one_is_no
     assert_eq!(negated("a notable cast, a nonce"), None, "whole words only");
     assert_eq!(negated("it changes nothing"), Some("nothing"));
     assert_eq!(negated("is a correctness finding"), None);
+}
+
+#[test]
+fn a_capitalised_negator_opening_a_clause_is_caught() {
+    assert_eq!(
+        negated(" Never a manual `unsafe impl Send` "),
+        Some("never")
+    );
+    assert_eq!(negated("No manual "), Some("no"));
+    assert_eq!(negated("It CAN'T be sent"), Some("n't"));
+    assert_eq!(negated("Notable, a Nonce"), None, "whole words only");
 }

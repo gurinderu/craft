@@ -623,7 +623,7 @@ async fn a_stopping_signal_while_the_probes_are_in_flight_ends_the_check_at_once
     let _turn = SETTLING.lock().await;
     let mut bench = preflighted(
         HostKind::Codex,
-        r#"touch "$(dirname "$0")/log/probing"; exec sleep 30;"#,
+        r#"echo $$ >> "$(dirname "$0")/log/probes"; touch "$(dirname "$0")/log/probing"; exec sleep 30;"#,
     );
     bench.deadline = Some(Duration::from_secs(20));
     bench.stop_after = Some((Duration::from_millis(100), 143));
@@ -655,4 +655,21 @@ async fn a_stopping_signal_while_the_probes_are_in_flight_ends_the_check_at_once
         "no probe was waited out: {:?}",
         bench.lines.borrow()
     );
+    // The probes in flight were stopped with the check, none left running past it.
+    let probes = std::fs::read_to_string(bench.path("log/probes")).unwrap();
+    assert!(!probes.trim().is_empty(), "no probe started");
+    for pid in probes.lines() {
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
+        let gone = stat.map_or(true, |s| {
+            s.rsplit(')')
+                .next()
+                .is_some_and(|t| t.trim_start().starts_with('Z'))
+        });
+        if !gone {
+            let _killed = std::process::Command::new("kill")
+                .args(["-KILL", pid.trim()])
+                .status();
+        }
+        assert!(gone, "probe {pid} outlived the check");
+    }
 }
