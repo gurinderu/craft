@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::fixture::{Bench, read};
+use super::ours;
 use super::sigint::default_sigint;
 
 #[test]
@@ -84,7 +85,8 @@ fn a_signal_stops_the_host_group_filing_its_stop_not_a_review_then_resumes() {
     for (signal, code) in [("-TERM", 143), ("-INT", 130)] {
         let b = Bench::new();
         let script = std::fs::read(b.path("host")).unwrap();
-        crate::common::write_executable(&b.path("host"), "#!/bin/sh\ncat > /dev/null\nsleep 300 &\necho $! > \"$FIXTURE/grandchild\"\necho $$ > \"$FIXTURE/pid.tmp\"\nmv \"$FIXTURE/pid.tmp\" \"$FIXTURE/pid\"\nwait\n").unwrap();
+        let mark = ours::fresh();
+        crate::common::write_executable(&b.path("host"), &ours::marked(&mark, "cat > /dev/null\nsleep 300 &\necho $! > \"$FIXTURE/grandchild\"\necho $$ > \"$FIXTURE/pid.tmp\"\nmv \"$FIXTURE/pid.tmp\" \"$FIXTURE/pid\"\nwait\n")).unwrap();
         let mut child = b
             .command("codex", "ok")
             .arg("--repo")
@@ -118,17 +120,14 @@ fn a_signal_stops_the_host_group_filing_its_stop_not_a_review_then_resumes() {
         }
         let out = child.wait_with_output().unwrap();
         assert!(ready, "host never started");
-        for file in ["pid", "grandchild"] {
-            let pid = std::fs::read_to_string(b.path(file)).unwrap();
-            let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
-            let gone = stat.map_or(true, |s| {
-                s.rsplit(')').next().unwrap().trim_start().starts_with('Z')
-            });
-            if !gone {
-                let _killed = Command::new("kill").args(["-KILL", pid.trim()]).status();
-            }
-            assert!(gone, "{file} outlived craft");
-        }
+        // Craft stopped its host and the host's child: neither of the test's own runs now, and
+        // nothing is signalled that `/proc` does not show as the test's.
+        let pids: Vec<i32> = ["pid", "grandchild"]
+            .iter()
+            .map(|f| pid_in(&b, f))
+            .collect();
+        let outlived = ours::outliving(&pids, &mark);
+        assert!(outlived.is_empty(), "outlived craft: {outlived:?}");
         b.expect(&out, code);
         let hint = format!(
             "To resume it: `craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '1' --no-preflight`.",
@@ -200,7 +199,8 @@ fn stop_filed(b: &Bench, stdout: &str, code: i32) {
 #[test]
 fn a_signal_s_stop_whose_record_waits_in_a_retained_intent_says_where_and_how() {
     let b = Bench::new();
-    crate::common::write_executable(&b.path("host"), "#!/bin/sh\ncat > /dev/null\necho $$ > \"$FIXTURE/pid.tmp\"\nmv \"$FIXTURE/pid.tmp\" \"$FIXTURE/pid\"\nexec sleep 300\n").unwrap();
+    let mark = ours::fresh();
+    crate::common::write_executable(&b.path("host"), &ours::marked(&mark, "cat > /dev/null\necho $$ > \"$FIXTURE/pid.tmp\"\nmv \"$FIXTURE/pid.tmp\" \"$FIXTURE/pid\"\nexec sleep 300\n")).unwrap();
     let mut child = b
         .new_run("codex", "ok")
         .stdout(Stdio::piped())
@@ -253,8 +253,8 @@ fn a_signal_s_stop_whose_record_waits_in_a_retained_intent_says_where_and_how() 
         child.kill().unwrap();
     }
     let out = child.wait_with_output().unwrap();
-    let pid = std::fs::read_to_string(b.path("pid")).unwrap();
-    let _killed = Command::new("kill").args(["-KILL", pid.trim()]).status();
+    let outlived = ours::outliving(&[pid_in(&b, "pid")], &mark);
+    assert!(outlived.is_empty(), "the host outlived craft: {outlived:?}");
     b.expect(&out, 143);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains(WAITS), "{stdout}");
@@ -273,3 +273,16 @@ fn a_signal_s_stop_whose_record_waits_in_a_retained_intent_says_where_and_how() 
 /// The answer's line for a stop's record waiting in a conflicting filing intent
 /// (`craft_step::unfinished::WAITS`).
 const WAITS: &str = "The stop's INCOMPLETE record waits in a conflicting filing intent";
+
+/// The pid a host wrote into the bench's `file`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a fixture failure fails the test it serves"
+)]
+fn pid_in(b: &Bench, file: &str) -> i32 {
+    std::fs::read_to_string(b.path(file))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}

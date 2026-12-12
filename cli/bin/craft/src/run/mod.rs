@@ -63,6 +63,10 @@ mod watch;
 #[cfg(test)]
 #[path = "../../../../test-support/exe.rs"]
 pub(crate) mod exe;
+// A test's own processes, told apart from a pid reused by another.
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../../../../test-support/ours.rs"]
+pub(crate) mod ours;
 // The workspace's one CPU clock for a test that bounds a timing of its work.
 #[cfg(test)]
 #[path = "../../../../test-support/cpu.rs"]

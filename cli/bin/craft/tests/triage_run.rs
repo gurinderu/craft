@@ -30,6 +30,8 @@ mod late;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/late_reader.rs"]
 mod late_reader;
+#[path = "../../../test-support/lines_within.rs"]
+mod lines_within;
 #[cfg(unix)]
 #[path = "triage_run/lost.rs"]
 mod lost;
@@ -37,6 +39,10 @@ mod lost;
 mod memory;
 #[path = "triage_run/nonempty.rs"]
 mod nonempty;
+// A test's own processes, told apart from a pid reused by another.
+#[cfg(target_os = "linux")]
+#[path = "../../../test-support/ours.rs"]
+mod ours;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;

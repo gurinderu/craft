@@ -618,22 +618,36 @@ const SMALL: &str =
 
 /// A stopping signal while the probes are in flight ends the check at once, the probes stopped,
 /// no task dispatched, and the run stopped as the signal says — never after the probes' bound.
+/// Linux only: a probe of the test's is told apart from a reused pid in `/proc`.
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_stopping_signal_while_the_probes_are_in_flight_ends_the_check_at_once() {
     let _turn = SETTLING.lock().await;
-    let mut bench = preflighted(
-        HostKind::Codex,
-        r#"echo $$ >> "$(dirname "$0")/log/probes"; touch "$(dirname "$0")/log/probing"; exec sleep 30;"#,
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.preflight = true;
+    // Every call keeps its pid, under a mark of this test's own (`ours`): the first — a probe —
+    // waits to be stopped, the others go on to the stand-in.
+    let mark = crate::run::ours::fresh();
+    let (host, real, log) = (
+        bench.path("host"),
+        bench.path("host.real"),
+        bench.path("log"),
     );
+    std::fs::rename(&host, &real).unwrap();
+    let body = format!(
+        "echo $$ >> '{log}/probes'\necho \"$@\" >> '{log}/invoked'\nif [ ! -f '{log}/probed' ]; then touch '{log}/probed' '{log}/probing'; exec sleep 30; fi\nexec '{real}' \"$@\"\n",
+        log = log.display(),
+        real = real.display()
+    );
+    write_executable(&host, &crate::run::ours::marked(&mark, &body)).unwrap();
     bench.deadline = Some(Duration::from_secs(20));
     bench.stop_after = Some((Duration::from_millis(100), 143));
     bench.stop_once = Some(bench.path("log/probing"));
     let fake = bench.fake(vec![Spec("a", "do a", None)]);
     let began = std::time::Instant::now();
     let answer = bench.drive(&fake).await;
-    tokio::task::spawn_blocking(craft_agent::settle_stops)
-        .await
-        .unwrap();
+    let outlived = probes_settled(&bench, &mark).await;
+    assert!(outlived.is_empty(), "outlived the check: {outlived:?}");
     assert!(
         began.elapsed() < Duration::from_secs(15),
         "the check outlived the signal: {:?}",
@@ -655,21 +669,33 @@ async fn a_stopping_signal_while_the_probes_are_in_flight_ends_the_check_at_once
         "no probe was waited out: {:?}",
         bench.lines.borrow()
     );
-    // The probes in flight were stopped with the check, none left running past it.
-    let probes = std::fs::read_to_string(bench.path("log/probes")).unwrap();
-    assert!(!probes.trim().is_empty(), "no probe started");
-    for pid in probes.lines() {
-        let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
-        let gone = stat.map_or(true, |s| {
-            s.rsplit(')')
-                .next()
-                .is_some_and(|t| t.trim_start().starts_with('Z'))
+}
+
+/// The stops of the probes the drive dropped, settled, and what of the test's own (`mark`) still
+/// ran past them — each killed — or could not be told. The probes' tasks are aborted when the
+/// drive returns, but each drops its guard, which starts its stop, only once the runtime gets to
+/// it: so each settle comes after yielding to the runtime, and is taken again while a probe of the
+/// test's still runs, up to a bound, never before the guards it settles were dropped.
+#[cfg(target_os = "linux")]
+async fn probes_settled(bench: &Bench, mark: &str) -> Vec<String> {
+    let probes: Vec<i32> = std::fs::read_to_string(bench.path("log/probes"))
+        .unwrap()
+        .lines()
+        .map(|l| l.trim().parse().unwrap())
+        .collect();
+    assert!(!probes.is_empty(), "no probe started");
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        tokio::task::yield_now().await;
+        tokio::task::spawn_blocking(craft_agent::settle_stops)
+            .await
+            .unwrap();
+        let running = probes.iter().any(|&p| {
+            crate::run::ours::seen(p, mark).map_or(true, |s| s == crate::run::ours::Seen::Ours)
         });
-        if !gone {
-            let _killed = std::process::Command::new("kill")
-                .args(["-KILL", pid.trim()])
-                .status();
+        if !running || std::time::Instant::now() >= until {
+            return crate::run::ours::outliving(&probes, mark);
         }
-        assert!(gone, "probe {pid} outlived the check");
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
