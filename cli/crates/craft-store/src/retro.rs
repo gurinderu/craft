@@ -19,6 +19,7 @@ pub mod depth;
 pub mod develop;
 pub mod flow;
 mod kinds;
+pub mod ledger;
 pub mod memory;
 pub mod pairs;
 pub mod plan;
@@ -108,8 +109,10 @@ pub struct Retro {
     pub workflows: BTreeMap<String, Tally>,
     /// The runs by kind: the workflow, a review's depth and lens scope ([`kinds`]).
     pub kinds: BTreeMap<String, Kind>,
-    /// The runs filed in parts whose cost waits for [`settle`].
+    /// The runs filed in parts, or waiting for their ledger, whose cost waits for [`settle`].
     pub deferred: Vec<Deferred>,
+    /// Each run as it was priced, in the order it was ([`ledger::Price`]).
+    pub prices: Vec<ledger::Price>,
     pub engines: BTreeMap<String, u64>,
     pub lenses: BTreeMap<String, Lens>,
     pub not_run: BTreeMap<String, u64>,
@@ -311,15 +314,28 @@ fn finished_of(
     Ok((folded, parts))
 }
 
-/// Prices the runs filed in parts once every record is read, by their parts' shares summed once.
-pub fn settle(retro: &mut Retro, parts: &crate::parts::Parts) {
-    for mut d in std::mem::take(&mut retro.deferred) {
+/// Prices the deferred runs once every record is read: a run filed in parts by its parts' shares
+/// summed once, and a run whose record cost is not usable by the ledger `ledger` reads of the run
+/// directory it names ([`ledger::takers`]).
+pub fn settle(
+    retro: &mut Retro,
+    parts: &crate::parts::Parts,
+    ledger: &mut dyn FnMut(&str) -> Option<ledger::Spent>,
+) {
+    let deferred = std::mem::take(&mut retro.deferred);
+    let costs: Vec<Option<Js>> = deferred
+        .iter()
+        .map(|d| kinds::record_cost(d, parts))
+        .collect();
+    let mut took = ledger::takers(&deferred, &costs, ledger);
+    for (i, (mut d, cost)) in deferred.into_iter().zip(costs).enumerate() {
         let flow = d.flow.take();
-        let cost = kinds::settle(&mut retro.kinds, d, parts);
+        let (cost, price) = kinds::settle(&mut retro.kinds, d, cost, took.remove(&i));
         if let Some((name, input)) = flow {
             let plan = &mut retro.flows.entry(name).or_default().plan;
-            plan.add(&input, cost.as_ref());
+            plan.add_judged(&input, cost.as_ref(), price.why);
         }
+        retro.prices.push(price);
     }
 }
 
@@ -327,12 +343,24 @@ pub fn settle(retro: &mut Retro, parts: &crate::parts::Parts) {
 /// # Errors
 /// When a report field cannot be represented as Unicode.
 pub fn retro(version: &str, records: impl IntoIterator<Item = Obj>) -> Result<Retro, Utf16Error> {
+    retro_with(version, records, &mut |_| None)
+}
+
+/// [`retro`], a run whose record carries no usable cost priced from the ledger `ledger` reads of
+/// the run directory it names.
+/// # Errors
+/// When a report field cannot be represented as Unicode.
+pub fn retro_with(
+    version: &str,
+    records: impl IntoIterator<Item = Obj>,
+    ledger: &mut dyn FnMut(&str) -> Option<ledger::Spent>,
+) -> Result<Retro, Utf16Error> {
     let mut out = Retro::default();
     let (finished, parts) = finished_of(version, records, &mut out)?;
     for (id, r) in &finished {
         add_record(&mut out, id, r)?;
     }
-    settle(&mut out, &parts);
+    settle(&mut out, &parts, ledger);
     let ledger = |id: &str| {
         finished
             .iter()
@@ -368,7 +396,12 @@ pub fn add_record(out: &mut Retro, id: &str, r: &Obj) -> Result<(), Utf16Error> 
         name
     };
     let waiting = out.deferred.len();
-    kinds::add((id, r), &name, &mut out.kinds, &mut out.deferred)?;
+    out.prices.extend(kinds::add(
+        (id, r),
+        &name,
+        &mut out.kinds,
+        &mut out.deferred,
+    )?);
     beside::flow(out, &name, r, waiting)?;
     let w = out.workflows.entry(name).or_default();
     w.add(r);

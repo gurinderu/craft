@@ -224,7 +224,10 @@ fn a_kind_prices_its_usable_costs_and_counts_the_others_in_text_and_json() {
             "3.5",
             "6",
             "2",
+            "0",
             "2000",
+            "0",
+            "-",
             "missing 1, partial 1"
         ],
         "{text}"
