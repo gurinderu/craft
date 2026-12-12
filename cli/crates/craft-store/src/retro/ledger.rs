@@ -1,10 +1,12 @@
 //! A run priced from its task ledger when its record carries no usable cost: the tokens each
 //! process's host said it spent, summed over the run directory the record names (`cliRun`) — an
 //! OpenCode or pi run files no cost of its own (realm @nick/craft, nodes #923, #904). The ledger
-//! is the run directory's, so it prices that directory once, by the newest record naming it; an
-//! attempt whose host said no tokens leaves the run a lower bound, unpriced (`partial`), never
-//! priced as zero; dollars only as the host said them — tokens are not turned into money here
-//! (#892).
+//! is the run directory's, so it prices that directory once, by the newest record naming it — an
+//! older record naming the same directory stays unpriced, `missing` when it carries no cost of its
+//! own; a spend the ledger says is unknown leaves the run a lower bound, unpriced (`partial`),
+//! never priced as zero; dollars only as the host said them for every ledgered process — tokens
+//! are not turned into money here (#892). A spend the ledger never recorded is not seen, so even a
+//! priced total is at least what was spent (#954).
 
 use std::collections::BTreeMap;
 
@@ -19,11 +21,12 @@ use crate::js::{Js, Obj};
 pub struct Spent {
     /// The processes its host drivers wrote of.
     pub attempts: u64,
-    /// Of them, those whose host said no tokens, and the ledger's lines that did not read.
+    /// Of them, those whose host said no tokens; the ledger's lines that did not read; and the asks
+    /// of a settled task it holds no attempt of.
     pub unknown: u64,
     /// [`PARTS`] summed over the attempts whose host said them.
     pub parts: [f64; 4],
-    /// The host's own dollars: `None` unless every attempt said a price.
+    /// The host's own dollars: `None` unless every ledgered attempt said a price.
     pub usd: Option<f64>,
 }
 

@@ -50,11 +50,15 @@ An exported `CRAFT_BIN` selects a local build. None of the three writes anything
   `minutesPerRun` and `agentsPerRun` over the runs that recorded them (`timed`, `counted`),
   `priced` runs with a usable cost, their `cost` and `costPerRun` in tokens — `ledger` of them
   priced from the run's task ledger, the tokens its host said, where the record carries no cost —,
-  `dollars` the runs whose host said its own dollars for every process, with their `usd` and
-  `usdPerRun`, and `unpriced` by why. `missing` on every run means neither the records nor a task
-  ledger hold a cost (a Claude Code Workflow run never enriched): say so and read minutes and
-  agents instead; `partial` means a process's spend is unknown, so the total is only a lower
-  bound. Tokens are never turned into dollars: quote dollars only from `usd`.
+  `dollars` the runs whose host said its own dollars for every process its ledger holds (a model
+  preflight is not ledgered), with their `usd` and `usdPerRun`, and `unpriced` by why. `missing`
+  on every run means neither the records nor a task ledger hold a cost (a Claude Code Workflow run
+  never enriched): say so and read minutes and agents instead. A ledger prices its run directory
+  once, by the newest record naming it, so an older record of the same directory reads `missing`
+  though its spend is counted in the newer one's. `partial` means a process's spend is unknown,
+  so the total is only a lower bound; a ledger can also miss a spend it never recorded (a round
+  killed before its lines were written), so even a priced total is a floor. Tokens are never
+  turned into dollars: quote dollars only from `usd`.
 - `price` — one line per run: `by` (`record`, `ledger`, or `null` with `why`), the `tokens` by
   part it was priced by, and its host's own `usd` (`null` where the host said none).
 - `workflow` — verdicts, findings by severity, the verified share; `engine` — which host and

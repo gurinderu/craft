@@ -1,12 +1,14 @@
 //! What a run directory's task ledger says its processes spent ([`craft_step::ledger`]), for the
 //! retro to price a run whose record carries no cost (realm @nick/craft, nodes #923, #892): the
 //! tokens by part of every attempt whose host said them, an attempt that said none — or a line
-//! that does not read — an unknown spend, never zero; so is each process a task was asked for and
-//! the ledger holds no attempt of — fewer answers than its retries and first ask, in a ledger whose
-//! host driver writes them (its round's lines never reached the ledger); the host's dollars only
-//! when every attempt said a price, and a price of nothing on tokens spent is a host that knew no
-//! price. A process killed after it spent and before its round's lines were written, whose task is
-//! asked again, leaves no trace here (realm @nick/craft, node #954).
+//! that does not read — an unknown spend, never zero; the host's dollars only when every ledgered
+//! attempt said a price, and a price of nothing on tokens spent is a host that knew no price.
+//! Each settling of a task counts the asks since its retry count was last reset, its retries and
+//! its first; in a ledger whose host driver writes attempts, each of those asks with no attempt
+//! line — an attempt append that failed, a part that wrote none — is an unknown spend too. That
+//! sum is a lower bound: asks before a stop cleared the retry count, asks of a task that never
+//! settles and a round killed before its lines were written are not seen here (realm
+//! @nick/craft, #954).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -62,7 +64,7 @@ pub(super) fn of(dir: &Path, skipped: &mut Skipped) -> Option<Spent> {
                 asked.entry(&a.id).or_default().0 += u64::from(a.got != "refused");
                 add(&mut s, a);
             }
-            Line::Settled(x) => asked.entry(&x.id).or_default().1 = u64::from(x.retries) + 1,
+            Line::Settled(x) => asked.entry(&x.id).or_default().1 += u64::from(x.retries) + 1,
             Line::Verified(_) => {}
         }
     }

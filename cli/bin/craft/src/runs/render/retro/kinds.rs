@@ -65,7 +65,7 @@ pub fn text(out: &mut dyn Write, r: &Retro) -> io::Result<()> {
 }
 
 /// What the ledger's columns mean, said under the table when a run was priced from its ledger.
-const LEDGER_SAID: &str = "COST/RUN is tokens. LEDGER: the priced runs whose record carries no cost, priced from the tokens their host said in the run's task ledger. HOST-$: the runs whose host said its own dollars for every process; tokens are not turned into dollars here.";
+const LEDGER_SAID: &str = "COST/RUN is tokens. LEDGER: the priced runs whose record carries no cost, priced from the tokens their host said in the run's task ledger. HOST-$: the runs whose host said its own dollars for every ledgered process (preflight probes are not ledgered); tokens are not turned into dollars here.";
 
 /// The kinds as NDJSON lines, `section: "kind"`.
 pub fn json(out: &mut dyn Write, r: &Retro) -> io::Result<()> {

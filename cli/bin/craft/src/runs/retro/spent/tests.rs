@@ -164,3 +164,13 @@ fn a_rate_refusal_is_no_answer_the_task_was_asked_for() {
     ]);
     assert_eq!(s.unwrap().unknown, 0);
 }
+
+/// A task that failed after its retries, put back to pending by a stop and settled again by the
+/// resume: each settling counts its own asks, so the first life's lost attempts stay unknown.
+#[test]
+fn a_task_settled_twice_expects_the_asks_of_both_lives() {
+    let life = || attempt(Some([1, 2, 3, 4]), Some(0.5));
+    let (s, _) = read(&[retried("t", 2), life(), life(), life(), retried("t", 2)]);
+    let s = s.unwrap();
+    assert_eq!((s.attempts, s.unknown, s.usd), (3, 3, None));
+}
