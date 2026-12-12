@@ -325,6 +325,18 @@ fn a_resume_that_cannot_mark_the_stop_sets_nothing_aside() {
     let said = resuming(run.path(), &w);
     w.down.set(false);
     assert!(said.iter().any(|l| l.contains("not set aside")), "{said:?}");
+    // Its retry in place failed too, and says so: the record is lost for now, and the run's note
+    // names the resume that files it.
+    assert!(
+        said.iter()
+            .any(|l| l.starts_with("the run record — ") && l.contains("the store is down")),
+        "{said:?}"
+    );
+    assert!(
+        note_of(run.path()).is_some_and(|n| n.contains("--resume")),
+        "{:?}",
+        note_of(run.path())
+    );
     let after = super::kept::load(run.path()).unwrap();
     assert_eq!(after.segment, before.segment, "no segment opened");
     assert!(after.pending.is_empty());
