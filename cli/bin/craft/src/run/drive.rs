@@ -159,7 +159,11 @@ pub(crate) async fn steps<P: Protocol>(
     if let Some(line) = step.get("worktree").and_then(Value::as_str) {
         d.log(line);
     }
-    if let Some(code) = signalled {
+    // A step that already finished the run (a resume whose join the signal cut short) is answered
+    // finished, as the rounds answer one.
+    if let Some(code) = signalled
+        && !P::Life::terminal(&step)
+    {
         return ending(code, None);
     }
     // The tasks run where the run reviews: craft's own worktree of the PR given, or on a resume
