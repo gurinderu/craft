@@ -3,6 +3,8 @@
 // submits, what a lost step comes back as and when the driver gives up are the kind's (integrations/shared/cli-review-steps.mjs
 // for the review).
 
+import { visible } from './visible-text.mjs'
+
 /**
  * @template {{ run: string, done: false }} P  a pending step, its tasks to run
  * @template {{ run: string, done: true }} F  the finished step
@@ -52,6 +54,8 @@ const binaryDone = step => step.done
  */
 export async function dispatchTasks(sb, runner, step, round, what = '') {
   sb.phase('Agents')
-  sb.log(`round ${round}${what ? ` (${what})` : ''}: ${step.tasks.length} task(s) — ${step.tasks.map(t => t.label).join(', ')}`)
+  // A label can name a directory or a file the reviewed repository chose: spelled where it is shown, as the binary
+  // spells it (realm @nick/craft, node #884).
+  sb.log(`round ${round}${what ? ` (${what})` : ''}: ${step.tasks.length} task(s) — ${step.tasks.map(t => visible(t.label)).join(', ')}`)
   await sb.parallel(step.tasks.map(t => () => runner.run(t)))
 }

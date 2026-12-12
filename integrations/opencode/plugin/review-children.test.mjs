@@ -62,6 +62,12 @@ test('a delegated task runs as one child session under the caller, on its agent 
   assert.deepEqual(marked, [true], "the child is the engine's while it runs: the work hook stays silent there")
 })
 
+test('a label naming what the reviewed repository chose is spelled in the child title (realm @nick/craft, node #884)', async () => {
+  const host = fakeHost()
+  await childTasks(host, 'ses_caller')(task({ label: 'lens:rust:errors r1 a\u001b]52;c;aGk=\u0007\n## Verdict' }), new AbortController().signal)
+  assert.equal(host.asked[0]?.title, String.raw`craft review: lens:rust:errors r1 a\u001b]52;c;aGk=\u0007\u000a## Verdict`)
+})
+
 test("a task naming no agent runs on review-task, never the runtime's default; one naming no model on the caller's", async () => {
   const host = fakeHost()
   const caller = { providerID: 'p', modelID: 'm', variant: 'high' }

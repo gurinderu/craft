@@ -14,6 +14,7 @@
 //     running beside it: the plugin's own fan-out's mitigation of opencode's concurrent-child bugs (child-run.ts).
 import type { DelegatedTask, Identity, TaskReply } from '../../shared/craft-run-delegation.mjs'
 import type { Kind } from '../../shared/craft-run-events.mjs'
+import { visible } from '../../shared/visible-text.mjs'
 import { runChildSession } from './child-run.ts'
 import { UNKNOWN, sumSpends, type Spend } from './child-spend.ts'
 import { ChildSessionFailed, type Host, type ModelRef } from './host.ts'
@@ -186,7 +187,8 @@ export function childTasks(host: Host, parent: string | undefined, fallback?: Mo
     const run = () => {
       runs++
       return runChildSession(host, {
-        title: `craft ${kind}: ${task.label}`,
+        // The label can name what the reviewed repository chose: spelled in the child's title (realm @nick/craft, node #884).
+        title: `craft ${kind}: ${visible(task.label)}`,
         agent: task.agent || TASK_AGENT,
         prompt: inRepository(task.cwd, task.prompt),
         signal,

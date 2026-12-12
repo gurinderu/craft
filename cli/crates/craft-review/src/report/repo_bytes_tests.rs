@@ -199,3 +199,45 @@ fn a_unit_slice_key_and_root_are_spelled() {
         "{out}"
     );
 }
+
+/// The gaps "Not run" and the verdict line carry spell the paths they name, so two paths that
+/// differ by a control read apart; an ordinary path reads as before.
+#[test]
+fn a_gap_spells_the_paths_it_names_and_leaves_an_ordinary_one_as_it_was() {
+    let gap = crate::gaps::unread(&[OSC.into(), "src/lib.rs".into()]);
+    assert!(
+        gap.contains(&format!(
+            "NOT reviewed by any lens: {}, src/lib.rs",
+            shown()[0]
+        )),
+        "{gap}"
+    );
+    let runbook = crate::gaps::runbook_unread(FORGED, "unreadable");
+    assert!(
+        runbook.contains(&format!("{} could not be read (unreadable)", shown()[3])),
+        "{runbook}"
+    );
+    for g in [&gap, &runbook] {
+        assert!(!g.chars().any(char::is_control), "{g:?}");
+    }
+    assert!(
+        crate::gaps::unread(&["src/lib.rs".into()])
+            .ends_with("NOT reviewed by any lens: src/lib.rs")
+    );
+}
+
+/// A sliced lens that never returned names its directory spelled in "Not run".
+#[test]
+fn a_sliced_lens_that_never_returned_spells_its_directory() {
+    let rounds: crate::rounds::Rounds = serde_json::from_value(json!({
+        "round": 1, "pool": [], "yields": [], "returned": [], "failures": {},
+        "expected": [format!("rust:errors :: {FORGED}")]
+    }))
+    .unwrap();
+    let holes = rounds.holes("rust");
+    let hole = holes.first().unwrap();
+    assert!(
+        hole.starts_with(&format!("errors :: {}: returned no result", shown()[3])),
+        "{hole}"
+    );
+}

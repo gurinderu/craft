@@ -41,7 +41,11 @@ pub fn tasks(
         let rubric = rubric_for(&p.row.file, &p.row.source, profiles);
         out.push(Task::new(
             format!("adjudicate-{i}"),
-            format!("adjudicate:{}:{}", p.row.file, p.row.line),
+            format!(
+                "adjudicate:{}:{}",
+                crate::plain::visible(&p.row.file),
+                p.row.line
+            ),
             prompts::adjudicate_prompt(ctx, &p.row, &rubric)?,
             Model::Opus,
             content::schema("adjudicate")?,
