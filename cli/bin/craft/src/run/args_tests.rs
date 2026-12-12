@@ -90,18 +90,24 @@ fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
         p
     };
     let (given, saved) = (plugin("given"), plugin("saved"));
-    assert_eq!(root_of(Some(&given), Some(&saved), None), Ok(given));
-    assert_eq!(root_of(None, Some(&saved), None), Ok(saved.clone()));
+    assert_eq!(
+        root_among(Some(&given), Some(&saved), None, FOUND),
+        Ok(given)
+    );
+    assert_eq!(
+        root_among(None, Some(&saved), None, FOUND),
+        Ok(saved.clone())
+    );
     // A saved root that is gone is passed over, as if none were saved: for the one found above the
     // executable where there is one. A test binary built outside the checkout (a target directory
     // elsewhere, as the review's mutants copy builds) has none above it (realm @nick/craft, #939).
     let gone = d.path().join("gone");
-    let unsaved = root_of(None, None, None);
-    assert_eq!(root_of(None, Some(&gone), None), unsaved);
+    let unsaved = root_among(None, None, None, FOUND);
+    assert_eq!(root_among(None, Some(&gone), None, FOUND), unsaved);
     if let Some(above) = find_craft_root() {
         assert_eq!(unsaved, Ok(above));
     }
-    root_of(Some(&d.path().join("none")), None, None).unwrap_err();
+    root_among(Some(&d.path().join("none")), None, None, FOUND).unwrap_err();
 }
 
 /// The host's own package of this version comes after a root given, saved or above the
@@ -117,11 +123,11 @@ fn the_host_s_package_is_taken_only_where_no_root_is_given_saved_or_above() {
     };
     let (given, saved, package) = (plugin("given"), plugin("saved"), plugin("package"));
     assert_eq!(
-        root_of(Some(&given), None, Some(&package)),
+        root_among(Some(&given), None, Some(&package), FOUND),
         Ok(given.clone())
     );
     assert_eq!(
-        root_of(None, Some(&saved), Some(&package)),
+        root_among(None, Some(&saved), Some(&package), FOUND),
         Ok(saved.clone())
     );
     let claude = plugin("claude");

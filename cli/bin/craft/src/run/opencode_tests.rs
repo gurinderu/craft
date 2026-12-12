@@ -210,3 +210,19 @@ fn what_a_failed_opencode_command_wrote_is_said_plain() {
         "{line:?}"
     );
 }
+
+/// A 2.x list that is not JSON is unread, never taken for 1.x's lines (realm @nick/craft, node #953).
+#[test]
+fn a_2x_list_that_is_not_json_is_not_read_as_1x_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("opencode");
+    write_executable(
+        &path,
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; *) printf 'review-task (all)\\nrust-reviewer (primary)\\n';; esac\n",
+    )
+    .unwrap();
+    assert_eq!(
+        preflight(&path, dir.path(), &|_| {}).unwrap(),
+        Ready::default()
+    );
+}

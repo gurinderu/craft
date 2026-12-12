@@ -1,8 +1,9 @@
 //! What craft's own OpenCode agents may read outside the repository, as `opencode debug agents`
 //! (2.x) lists their `external_directory` rules: a task on such an agent whose prompt names craft's
 //! skills under a root it may not read is refused the read (realm @nick/craft, node #953). The run
-//! takes OpenCode's own package of this release as its root when the root is not otherwise known,
-//! and a task of an own agent that still may not read the root runs on `review-task`.
+//! takes OpenCode's own package of this release as its root when the root is not otherwise known —
+//! never a directory inside the repository under review, whose `.opencode/` config can write such a
+//! rule — and a task of an own agent that still may not read the root runs on `review-task`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,7 @@ use std::path::{Path, PathBuf};
 use craft_review::prompts::{plugin_path, plugin_root_at};
 use serde_json::Value;
 
-use super::opencode::OWN_AGENTS;
+use super::opencode::{OWN_AGENTS, RECALL_AGENT};
 
 /// One `external_directory` rule of an agent, in the order OpenCode lists them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,11 +20,14 @@ pub(crate) struct Rule {
     pub(crate) allow: bool,
 }
 
-/// The rules of each own agent whose rules OpenCode listed.
+/// The rules of each of craft's agents whose rules OpenCode listed: the own agents' and the recall's.
 pub(crate) type Reads = BTreeMap<String, Vec<Rule>>;
 
-/// The `external_directory` rules of each own agent in `debug agents`' list; an agent listed with
-/// no `permissions` at all is left out, its reads unknown.
+/// The package's `package.json` name, as `cargo xtask materialize-opencode` writes it.
+const PACKAGE_NAME: &str = "craft-opencode";
+
+/// The `external_directory` rules of each own agent and of the recall's in `debug agents`' list; an
+/// agent listed with no `permissions` at all is left out, its reads unknown.
 pub(crate) fn reads_of(list: &Value) -> Reads {
     let agents = list.as_array().map(Vec::as_slice).unwrap_or_default();
     agents
@@ -31,8 +35,7 @@ pub(crate) fn reads_of(list: &Value) -> Reads {
         .filter_map(|a| {
             let id = a.get("id").and_then(Value::as_str)?;
             let rules = a.get("permissions").and_then(Value::as_array)?;
-            OWN_AGENTS
-                .contains(&id)
+            (OWN_AGENTS.contains(&id) || id == RECALL_AGENT)
                 .then(|| (id.to_owned(), rules_of(rules)))
         })
         .collect()
@@ -99,22 +102,38 @@ fn version_of(root: &Path) -> Option<String> {
     manifest.get("version")?.as_str().map(str::to_owned)
 }
 
-/// The plugin root of the package OpenCode lets craft's own agents read the skills of: a
-/// `<dir>/skills/**` they may read whose `<dir>` is a plugin root of `version`.
-pub(crate) fn package_root(reads: &Reads, version: &str) -> Option<PathBuf> {
+/// Whether `dir` is craft's OpenCode package: its `package.json` names it.
+fn is_package(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|p| p.get("name").and_then(Value::as_str) == Some(PACKAGE_NAME))
+}
+
+/// Whether `dir` lies outside the repository `repo`, both as they really are.
+fn outside(dir: &Path, repo: &Path) -> bool {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    !real(dir).starts_with(real(repo))
+}
+
+/// The plugin root of the package OpenCode lets craft's agents read the skills of: a
+/// `<dir>/skills/**` one of them may read whose `<dir>` is craft's OpenCode package of `version`,
+/// outside the repository `repo` under review.
+pub(crate) fn package_root(reads: &Reads, version: &str, repo: &Path) -> Option<PathBuf> {
     reads
         .values()
         .flatten()
         .filter(|r| r.allow)
         .filter_map(|r| r.resource.strip_suffix("/skills/**"))
-        .filter(|dir| !dir.contains('*'))
-        .filter_map(|dir| plugin_root_at(Path::new(dir)))
-        .find(|root| version_of(root).as_deref() == Some(version) && reads_all(reads, root))
-}
-
-fn reads_all(reads: &Reads, root: &Path) -> bool {
-    let skill = a_skill(root);
-    reads.values().all(|rules| may_read(rules, &skill))
+        .map(Path::new)
+        .filter(|dir| {
+            dir.is_absolute()
+                && !dir.as_os_str().to_string_lossy().contains('*')
+                && is_package(dir)
+                && outside(dir, repo)
+        })
+        .filter_map(plugin_root_at)
+        .find(|root| version_of(root).as_deref() == Some(version))
 }
 
 /// The agents a run's tasks may be placed on under `root`: an own agent OpenCode lists that may
@@ -128,7 +147,7 @@ pub(crate) fn readable(
     let skill = a_skill(root);
     let blind: Vec<&String> = reads
         .iter()
-        .filter(|(_, rules)| !may_read(rules, &skill))
+        .filter(|(id, rules)| OWN_AGENTS.contains(&id.as_str()) && !may_read(rules, &skill))
         .map(|(id, _)| id)
         .collect();
     for id in &blind {

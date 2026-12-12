@@ -19,6 +19,7 @@ fn package(dir: &Path, version: &str) -> PathBuf {
     .unwrap();
     std::fs::create_dir_all(dir.join("skills/review-rules")).unwrap();
     std::fs::write(dir.join("skills/review-rules/SKILL.md"), "rules").unwrap();
+    std::fs::write(dir.join("package.json"), r#"{"name": "craft-opencode"}"#).unwrap();
     dir.to_path_buf()
 }
 
@@ -54,14 +55,20 @@ fn rule(resource: &str, allow: bool) -> Rule {
 }
 
 #[test]
-fn only_the_own_agents_external_directory_rules_are_read() {
+fn only_craft_s_own_agents_and_the_recall_s_external_directory_rules_are_read() {
     let reads = reads_of(&listed(Path::new("/pkg")));
     assert_eq!(
         reads,
-        Reads::from([(
-            "rust-reviewer".to_owned(),
-            vec![rule("/pkg/skills/**", true)]
-        )])
+        Reads::from([
+            (
+                "memory-recall".to_owned(),
+                vec![rule("*", false), rule("/pkg/skills/**", true)]
+            ),
+            (
+                "rust-reviewer".to_owned(),
+                vec![rule("/pkg/skills/**", true)]
+            ),
+        ])
     );
     assert!(reads_of(&json!([{"id": "rust-reviewer"}])).is_empty());
     assert!(reads_of(&json!({"id": "rust-reviewer"})).is_empty());
@@ -106,8 +113,19 @@ fn opencode_s_package_of_this_version_is_the_root_its_agents_may_read() {
     let pkg = package(&d.path().join("craft-opencode"), "1.2.3");
     let reads = reads_of(&listed(&pkg));
     let delivery = pkg.join("integrations/claude-code");
-    assert_eq!(package_root(&reads, "1.2.3"), Some(delivery.clone()));
-    assert_eq!(package_root(&reads, "1.2.4"), None, "another release");
+    let repo = d.path().join("repo");
+    assert_eq!(package_root(&reads, "1.2.3", &repo), Some(delivery.clone()));
+    assert_eq!(
+        package_root(&reads, "1.2.4", &repo),
+        None,
+        "another release"
+    );
+    // A user's own `rust-reviewer` carries no such rule; the recall's still names the package.
+    let recall = Reads::from([("memory-recall".to_owned(), reads["memory-recall"].clone())]);
+    assert_eq!(
+        package_root(&recall, "1.2.3", &repo),
+        Some(delivery.clone())
+    );
     // Read against that root, a task's skills lie where its agent may read them.
     assert_eq!(
         readable(
@@ -125,8 +143,32 @@ fn opencode_s_package_of_this_version_is_the_root_its_agents_may_read() {
             rule("*", false),
         ],
     )]);
-    assert_eq!(package_root(&denied, "1.2.3"), None, "a later deny wins");
-    assert_eq!(package_root(&Reads::new(), "1.2.3"), None);
+    assert_eq!(package_root(&denied, "1.2.3", &repo), Some(delivery));
+    assert_eq!(package_root(&Reads::new(), "1.2.3", &repo), None);
+}
+
+/// A rule the reviewed repository's own `.opencode/` config wrote names no root: not a directory
+/// inside that repository, nor one that is not craft's OpenCode package.
+#[test]
+fn no_directory_inside_the_repository_or_outside_the_package_is_taken_as_root() {
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("repo");
+    let planted = package(&repo.join("vendor/craft"), "1.2.3");
+    assert_eq!(
+        package_root(&reads_of(&listed(&planted)), "1.2.3", &repo),
+        None
+    );
+    let other = package(&d.path().join("other"), "1.2.3");
+    std::fs::write(other.join("package.json"), r#"{"name": "not-craft"}"#).unwrap();
+    assert_eq!(
+        package_root(&reads_of(&listed(&other)), "1.2.3", &repo),
+        None
+    );
+    let relative = Reads::from([(
+        "rust-reviewer".to_owned(),
+        vec![rule("craft-opencode/skills/**", true)],
+    )]);
+    assert_eq!(package_root(&relative, "1.2.3", &repo), None);
 }
 
 #[test]
@@ -136,13 +178,22 @@ fn an_own_agent_that_may_not_read_the_root_s_skills_is_left_out_and_said() {
     let claude = claude_copy(&d.path().join("claude-cache"));
     let reads = reads_of(&listed(&pkg));
     let heard = RefCell::new(Vec::new());
-    let agents = vec!["review-task".to_owned(), "rust-reviewer".to_owned()];
+    let agents = vec![
+        "memory-recall".to_owned(),
+        "review-task".to_owned(),
+        "rust-reviewer".to_owned(),
+    ];
     let got = readable(Some(agents.clone()), &reads, &claude, &|l| {
         heard.borrow_mut().push(l.to_owned());
     });
-    assert_eq!(got, Some(vec!["review-task".to_owned()]));
+    // The recall names no skill file (node #951): its agent stays whatever it may read.
+    assert_eq!(
+        got,
+        Some(vec!["memory-recall".to_owned(), "review-task".to_owned()])
+    );
     let said = heard.borrow().join("\n");
     assert!(said.contains("`rust-reviewer` may not read"), "{said}");
+    assert!(!said.contains("memory-recall"), "{said}");
     assert!(
         said.contains(&claude.join("skills").display().to_string()),
         "{said}"
@@ -172,27 +223,49 @@ fn opencode(dir: &Path, pkg: &Path) -> PathBuf {
     path
 }
 
-/// The host and root `review run --backend opencode` takes with `--craft-root root`.
-fn ready_at(oc: &Path, root: &Path) -> (super::super::host::Host, PathBuf) {
+/// The host and root `review run --backend opencode` takes with `--craft-root root`, or with none
+/// and no root above the executable or in Claude Code's cache, in the repository `repo`.
+fn ready_in(oc: &Path, root: Option<&Path>, repo: &Path) -> (super::super::host::Host, PathBuf) {
     use clap::Parser;
-    let argv = [
+    let mut argv = vec![
         "craft",
         "--backend",
         "opencode",
         "--host-bin",
         oc.to_str().unwrap(),
-        "--craft-root",
-        root.to_str().unwrap(),
     ];
+    if let Some(r) = root {
+        argv.extend(["--craft-root", r.to_str().unwrap()]);
+    }
     let cli = Cli::try_parse_from(argv).unwrap();
-    let (_, host, root) = super::super::ready(
+    let nowhere = || None;
+    let (_, host, root) = super::super::ready_among(
         &cli.run.host,
         (cli.run.start.craft_root.as_deref(), None),
-        oc.parent().unwrap(),
+        repo,
         &Sink::new(false),
+        (&nowhere, &nowhere),
     )
     .unwrap();
     (host, root)
+}
+
+fn ready_at(oc: &Path, root: &Path) -> (super::super::host::Host, PathBuf) {
+    ready_in(oc, Some(root), oc.parent().unwrap())
+}
+
+/// With no root given, saved or found elsewhere, a run takes OpenCode's own package of this
+/// release, and keeps its own agents on it (realm @nick/craft, node #953).
+#[test]
+fn a_run_with_no_other_root_takes_opencode_s_package_of_this_release() {
+    let d = tempfile::tempdir().unwrap();
+    let pkg = package(&d.path().join("craft-opencode"), env!("CARGO_PKG_VERSION"));
+    let repo = d.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let oc = opencode(d.path(), &pkg);
+    let (host, root) = ready_in(&oc, None, &repo);
+    assert_eq!(root, pkg.join("integrations/claude-code"));
+    assert!(host.agents.unwrap().iter().any(|a| a == "rust-reviewer"));
 }
 
 /// A run rooted at Claude Code's copy puts no task on an own agent that may not read it: the

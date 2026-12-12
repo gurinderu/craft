@@ -75,7 +75,7 @@ use std::process::ExitCode;
 
 use crate::steps::StartArgs;
 use anyhow::Result;
-use args::{concurrency_of, host_of, root_of};
+use args::{concurrency_of, host_of, root_among};
 use clap::ValueEnum;
 use drive::Driver;
 use events::{Event, Sink};
@@ -207,20 +207,30 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
 
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
-/// The root is the one given, else the one a resumed run `saved` ([`root_of`]).
+/// The root is the one given, else the one a resumed run `saved` ([`root_among`]).
 fn ready(
     args: &HostArgs,
-    (root, saved): (Option<&Path>, Option<&Path>),
+    roots: (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
+    ready_among(args, roots, repo, sink, args::FOUND)
+}
+
+/// [`ready`] with the roots above the executable and in Claude Code's cache found by `found`.
+fn ready_among(
+    args: &HostArgs,
+    (given, saved): (Option<&Path>, Option<&Path>),
+    repo: &Path,
+    sink: &Sink,
+    found: args::Finders<'_>,
+) -> Result<(NonZeroUsize, Host, PathBuf), String> {
     let (concurrency, mut host) = concurrency_of(args).and_then(|c| Ok((c, host_of(args)?)))?;
-    let given = root;
     let root = if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
         }
-        let root = root_of(given, saved, None)?;
+        let root = root_among(given, saved, None, found)?;
         host.agents = Some(opencode::delegated(args.agents.as_deref())?);
         let (events, lines) = (sink.clone(), sink.clone());
         host.delegate = Some(delegate::Delegate::on_stdin(
@@ -230,12 +240,12 @@ fn ready(
         root
     } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
-        let package = reads::package_root(&ready.reads, env!("CARGO_PKG_VERSION"));
-        let root = root_of(given, saved, package.as_deref())?;
+        let package = reads::package_root(&ready.reads, env!("CARGO_PKG_VERSION"), repo);
+        let root = root_among(given, saved, package.as_deref(), found)?;
         host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
         root
     } else {
-        root_of(given, saved, None)?
+        root_among(given, saved, None, found)?
     };
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
