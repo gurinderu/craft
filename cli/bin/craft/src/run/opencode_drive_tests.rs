@@ -183,6 +183,37 @@ async fn an_answer_despite_a_refused_read_is_kept_and_said_degraded() {
     );
 }
 
+/// The recall of a pinned MCP store runs on `memory-recall`, which reads nothing outside the
+/// repository: whatever root the run's craft is read from — Claude Code's plugin cache, say — its
+/// message names no file there, so no read of it is refused and the recall is not said degraded
+/// (realm @nick/craft, node #951).
+#[tokio::test]
+async fn a_pinned_recall_on_memory_recall_reads_no_skill_outside_the_repository() {
+    let mut bench = Bench::new(HostKind::OpenCode);
+    bench.agents = Some(vec!["review-task".into(), "memory-recall".into()]);
+    std::fs::write(
+        bench.path("repo/AGENTS.md"),
+        "craft-memory: mcp iskron @nick/craft\n",
+    )
+    .unwrap();
+    let fake = bench.fake(vec![Spec("m", "RECALL the project's memory", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    assert_eq!(
+        argvs(&bench),
+        ["run --format json --agent memory-recall --model big"]
+    );
+    assert_eq!(bench.answer("m"), json!({"answer": "ok"}));
+    let submits = fake.submits.borrow();
+    assert!(submits[0].degraded.is_empty(), "{:?}", submits[0].degraded);
+    let root = bench.path("root").display().to_string();
+    assert!(
+        bench.calls().iter().all(|c| !c.contains(&root)),
+        "{:?}",
+        bench.calls()
+    );
+}
+
 #[tokio::test]
 async fn a_usage_limit_stops_the_round_and_is_an_event() {
     let mut bench = Bench::new(HostKind::OpenCode);

@@ -36,6 +36,9 @@ pub(crate) struct RunArgs {
 
 struct InProcess {
     start: Option<StartOptions>,
+    /// What a resume tells the run, kept by the save that commits its step (realm @nick/craft,
+    /// node #947).
+    told: Option<craft_step::stop::Told>,
 }
 
 impl Protocol for InProcess {
@@ -53,21 +56,23 @@ impl Protocol for InProcess {
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
-        let refile = (
-            crate::unfinished::Kind::Triage,
-            &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer,
-        );
+        let w = &crate::filing_worker::BoundedWriter as &dyn craft_review::filing::Writer;
+        let refile = (crate::unfinished::Kind::Triage, w);
+        let told = self.told.as_ref().filter(|_| said.resume);
         super::lock::submitting(run, said.resume, refile, || {
-            crate::triage::submit(&crate::triage::SubmitArgs {
-                run: run.to_owned(),
-                answers: None,
-                degraded: said.degraded.clone(),
-                limit: said.limit.clone(),
-                resume: said.resume,
-                abandoned: said.abandoned.clone(),
-                host_errors: said.host_errors.clone(),
-                observed: None,
-            })
+            crate::triage::submit_told(
+                &crate::triage::SubmitArgs {
+                    run: run.to_owned(),
+                    answers: None,
+                    degraded: said.degraded.clone(),
+                    limit: said.limit.clone(),
+                    resume: said.resume,
+                    abandoned: said.abandoned.clone(),
+                    host_errors: said.host_errors.clone(),
+                    observed: None,
+                },
+                told,
+            )
         })
     }
 
@@ -79,8 +84,8 @@ impl Protocol for InProcess {
         anyhow::bail!("triage returns a plan for the main session; it publishes nothing")
     }
 
-    fn unfinished(&self, _run: &Path, _not_run: &[&str]) -> Option<Vec<String>> {
-        None
+    fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        super::stop_filed::unfinished(crate::unfinished::Kind::Triage, run, not_run)
     }
 }
 
@@ -129,7 +134,10 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
-    let proto = InProcess { start: p.start };
+    let proto = InProcess {
+        start: p.start,
+        told: p.told,
+    };
     let driver = Driver {
         proto: &proto,
         round: RoundCtx {

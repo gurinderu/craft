@@ -48,6 +48,9 @@ mod rerun;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/sigint.rs"]
 mod sigint;
+#[cfg(unix)]
+#[path = "triage_run/stopped.rs"]
+mod stopped;
 #[path = "../../../test-support/stream.rs"]
 mod stream;
 #[cfg(target_os = "linux")]
@@ -129,11 +132,12 @@ fn usage_limit_stops_then_resumes_without_changing_the_recorded_host() {
     b.expect(&stopped, 1);
     assert!(String::from_utf8_lossy(&stopped.stdout).contains("usage limit"));
     assert!(!b.path("run/plan.json").exists());
-    assert!(b.index().is_empty());
+    // The stop's INCOMPLETE record alone (realm @nick/craft, node #946).
+    assert_eq!(b.index().len(), 1);
     let out = b.resume("pi", "ok");
     b.expect(&out, 0);
     assert_eq!(read(&b.path("run/record.json"))["runtime"], "codex");
-    assert_eq!(b.index().len(), 1);
+    assert_eq!(b.index().len(), 2);
     assert!(b.calls().iter().all(|c| c["cwd"] == json!(b.path("repo"))));
 }
 

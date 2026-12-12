@@ -1,5 +1,5 @@
 //! A record sent to the run store's `record` write, and what the write did as the driver reads it:
-//! `{filed, file?, lost, why?, pending?}`, a write that did not land one line of `lost`, one held
+//! `{filed, file?, lost, why?, pending?, already?}`, a write that did not land one line of `lost`, one held
 //! back by the run's own record waiting in a conflicting intent naming that intent in `pending`.
 
 use std::path::Path;
@@ -115,5 +115,13 @@ fn answered(got: Result<Value, WriteError>) -> Value {
             "the run directory (the record itself landed) — {reason}"
         )]
     };
-    said(true, &file, &lost, "")
+    let mut filed = said(true, &file, &lost, "");
+    // A record found filed already under its identity, not filed now (craft-store's `already`).
+    if let (Some(true), Some(o)) = (
+        a.get("already").and_then(Value::as_bool),
+        filed.as_object_mut(),
+    ) {
+        o.insert("already".into(), json!(true));
+    }
+    filed
 }

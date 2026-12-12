@@ -12,6 +12,8 @@ use crate::run::host::Host;
 
 pub(super) struct Prepared {
     pub(super) start: Option<StartOptions>,
+    /// What a resume tells its run before its step.
+    pub(super) told: Option<craft_step::stop::Told>,
     pub(super) resume: Option<PathBuf>,
     pub(super) repo: PathBuf,
     pub(super) root: PathBuf,
@@ -72,16 +74,14 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         bail!("{why}");
     }
     let here = Some(root.display().to_string());
-    if let (Some(dir), Some(mut s)) = (&resume, resumed) {
-        // Before any step, this command drives the run: its resume lines name it (node #856).
-        let note = crate::run::rerun::root_note(&root, saved.as_deref(), given.is_some());
-        craft_step::take::note(&mut s.notes, note.as_slice());
-        s.args.driven = Some(driven.clone());
-        s.args.craft_root = here;
-        if let Err(e) = craft_triage::state::save(dir, &s) {
-            sink.log(&crate::run::rerun::unsaid(&e));
-        }
-    } else if let Some(s) = start.as_mut() {
+    // Before any step, this command drives the run: its resume lines name it (node #856) — told
+    // by the resume's step, under the run's lock (node #947).
+    let told = resume.as_ref().map(|_| craft_step::stop::Told {
+        note: crate::run::rerun::root_note(&root, saved.as_deref(), given.is_some()),
+        driven: driven.clone(),
+        craft_root: here.clone(),
+    });
+    if let Some(s) = start.as_mut() {
         s.args.driven = Some(driven.clone());
         s.args.craft_root = here;
         if let Some(record) = s.args.record.as_mut()
@@ -92,6 +92,7 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     }
     Ok(Prepared {
         start,
+        told,
         resume,
         repo,
         root,

@@ -46,6 +46,11 @@ fn filed(req: &Obj, env: &Env) -> Result<Obj, Utf16Error> {
     if said.held {
         answer.set("held", Js::Bool(true));
     }
+    // A filing under an identity is told whether it found its record filed rather than filed it,
+    // as `finalize`'s is (realm @nick/craft, node #946).
+    if !identity.is_empty() && said.found && answer.get("ok") == Some(&Js::Bool(true)) {
+        answer.set("already", Js::Bool(true));
+    }
     if let Some((intent, conflict)) = &said.pending {
         // The record waits in an intent retained over a conflict: neither landed nor lost.
         answer.set("file", Js::str(intent.display().to_string()));
@@ -130,6 +135,8 @@ mod tests {
         let again = record(&named(&at, "Warning", "run-1#1"), &later);
         assert_eq!(again.get("ok"), Some(&Js::Bool(true)), "{again:?}");
         assert_eq!(again.text("file").unwrap(), filed, "the record filed first");
+        assert_eq!(first.get("already"), None, "{first:?}");
+        assert_eq!(again.get("already"), Some(&Js::Bool(true)), "{again:?}");
         let other = record(&named(&at, "Warning", "run-1#2"), &later);
         assert_ne!(
             other.text("file").unwrap(),

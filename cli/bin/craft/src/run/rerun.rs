@@ -91,6 +91,25 @@ pub(super) fn resumed(
         .map(|why| unsaid(&why))
 }
 
+/// What a review's resume (`resume`) tells its run before its step, under the run's lock
+/// ([`super::lock::submitting_told`]; realm @nick/craft, node #947): [`resumed`], its warning said
+/// to `sink`; `None` for a start.
+pub(super) fn told<'a>(
+    resume: bool,
+    comment: bool,
+    (driven, root): (&'a Driven, &'a Path),
+    saved: (Option<&'a Path>, bool),
+    sink: &'a super::events::Sink,
+) -> Option<super::lock::Told<'a>> {
+    resume.then(|| -> super::lock::Told<'a> {
+        Box::new(move |dir: &Path| {
+            if let Some(warning) = resumed(Some(dir), comment, (driven, root), saved) {
+                sink.log(&warning);
+            }
+        })
+    })
+}
+
 /// How a run this command drives is resumed: its backend and each flag shaping how its tasks run
 /// that the resume reads from its arguments alone, its host binary rooted in `repo`, the absolute
 /// directory the run's tasks are started in ([`Driven::rooted`]; realm @nick/craft, nodes #855,

@@ -80,7 +80,7 @@ fn interrupt_stdin(flag: &str, signal: &str, number: i32) {
 }
 
 #[test]
-fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
+fn a_signal_stops_the_host_group_filing_its_stop_not_a_review_then_resumes() {
     for (signal, code) in [("-TERM", 143), ("-INT", 130)] {
         let b = Bench::new();
         let script = std::fs::read(b.path("host")).unwrap();
@@ -138,12 +138,11 @@ fn a_signal_stops_the_host_group_without_filing_a_review_then_resumes() {
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains(&hint), "{stdout}");
         driven_kept(&b);
-        assert!(b.index().is_empty());
-        assert!(!b.path("run/record.json").exists());
+        stop_filed(&b, &stdout);
         assert_eq!(read(&b.path("run/state.json"))["tasks"][0]["retries"], 0);
         std::fs::write(b.path("host"), script).unwrap();
         b.expect(&b.resume("codex", "ok"), 0);
-        assert_eq!(b.index().len(), 1);
+        assert_eq!(b.index().len(), 2);
     }
 }
 
@@ -157,4 +156,15 @@ fn driven_kept(b: &Bench) {
             &serde_json::json!({"backend": "codex", "flags": flags, "switches": ["--no-preflight"]})
         )
     );
+}
+
+/// The stop's INCOMPLETE record alone, as a stopped review's (realm @nick/craft, node #946): said
+/// in the answer, one record, no finished one.
+fn stop_filed(b: &Bench, stdout: &str) {
+    assert!(
+        stdout.contains("The stop's INCOMPLETE record is in the run store."),
+        "{stdout}"
+    );
+    assert_eq!(b.index().len(), 1);
+    assert!(!b.path("run/record.json").exists());
 }

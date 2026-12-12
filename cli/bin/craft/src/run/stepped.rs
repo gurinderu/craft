@@ -13,11 +13,21 @@ use super::ending::{Answer, Caught, Ending};
 use super::protocol::{Lifecycle, Protocol};
 use super::recovered::{Recovered, note_lost, recover};
 use super::report::{said_section, text};
+use crate::unfinished::stop::FiledBefore;
 
 const LOST: &str = "the step whose response was lost";
 
 /// What came of a resume the binary refused before its step changed the run's state.
 pub(crate) const DECLINED: &str = "No record of this stop was filed and the run was not marked: the binary refused the resume before its step changed the run's state.";
+
+/// What came of a resume the binary refused, `e`: [`DECLINED`], unless the resume filed the stop
+/// its run held before its step refused it, which it says ([`FiledBefore`]).
+fn declined(e: &anyhow::Error) -> String {
+    super::untaken::as_cause::<FiledBefore>(e).map_or_else(
+        || DECLINED.to_owned(),
+        |filed| format!("{} The run was not marked: the binary refused the resume before its step changed the run's state.", filed.line),
+    )
+}
 
 /// What came of a resume naming no run: nothing to file a record of.
 pub(crate) const NO_RUN: &str = "No record was filed: there is no run to file one of.";
@@ -103,15 +113,30 @@ pub(crate) fn recovered<P: Protocol>(
 
 /// Why the loop ended short of a finished run's step, and — for a submit refused on a run a
 /// recovery marked stopped — what filing that stop again did.
+#[derive(Default)]
 pub(crate) struct Short {
     pub(crate) why: String,
     pub(crate) record: Option<String>,
+    /// What filing the stop the loop ended the run on did ([`super::stop_filed`]), said after what
+    /// the run established.
+    pub(crate) stop: Option<String>,
 }
 
 impl From<String> for Short {
     fn from(why: String) -> Self {
-        Self { why, record: None }
+        Self {
+            why,
+            ..Self::default()
+        }
     }
+}
+
+/// How a stopping signal ended a run of the kind `P`, `where_at` where it caught it.
+pub(super) fn signalled<P: Protocol>(code: u8, where_at: &str) -> String {
+    format!(
+        "{} run was stopped by a signal (exit {code}){where_at}",
+        P::Life::NAME
+    )
 }
 
 /// A finished run's step, or why the loop ended short of it — a stop, a lost step, a refused
@@ -123,18 +148,22 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
         Ending::Busy(why) => Err(Short {
             why,
             record: Some(BUSY.to_owned()),
+            stop: None,
         }),
         Ending::NoRun(why) => Err(Short {
             why,
             record: Some(NO_RUN.to_owned()),
+            stop: None,
         }),
-        Ending::Declined(why, _) => Err(Short {
+        Ending::Declined(why, e) => Err(Short {
             why,
-            record: Some(DECLINED.to_owned()),
+            record: Some(declined(&e)),
+            stop: None,
         }),
         Ending::Refused(why, record) | Ending::Recovered(why, record, _) => Err(Short {
             why,
             record: Some(record),
+            stop: None,
         }),
         Ending::Signalled(code, caught) => {
             let where_at = if matches!(caught, Caught::Starting(_)) {
@@ -142,11 +171,7 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
             } else {
                 ""
             };
-            Err(format!(
-                "{} run was stopped by a signal (exit {code}){where_at}",
-                P::Life::NAME
-            )
-            .into())
+            Err(signalled::<P>(code, where_at).into())
         }
     }
 }
@@ -164,6 +189,11 @@ pub(crate) fn incomplete<P: Protocol>(
     // What the binary or a host said, its later lines indented under the answer's own.
     let why = &craft_review::plain::indented(&short.why);
     let none = short.record.as_deref().unwrap_or(none);
+    let stop = short
+        .stop
+        .as_deref()
+        .map(|line| format!("\n{line}"))
+        .unwrap_or_default();
     let run = r.run.as_ref().map(|p| p.display().to_string());
     // A run never named has no resume to say.
     let hint = r
@@ -179,7 +209,7 @@ pub(crate) fn incomplete<P: Protocol>(
     // Why is what the binary or a host said: the answer is plain line by line.
     Answer {
         text: craft_review::plain::block(&format!(
-            "{title} incomplete: {why}.\n\n{hint}{none}\n{}{}",
+            "{title} incomplete: {why}.\n\n{hint}{none}{stop}\n{}{}",
             said_section(&r.said, &r.blocked),
             r.lost.section()
         )),
@@ -223,4 +253,25 @@ pub(crate) fn unavailable_why<P: Protocol>(error: &str, state: &str, r: &Running
         reason(error, r),
         P::Life::NAME
     )
+}
+
+#[cfg(test)]
+mod tests {
+    /// A resume declined after it filed the stop its run held says it filed it, never that no
+    /// record was filed; one that filed nothing new says [`super::DECLINED`] (realm @nick/craft,
+    /// node #946).
+    #[test]
+    fn a_declined_resume_says_what_its_filing_of_the_held_stop_did() {
+        let refused = || anyhow::anyhow!("refused");
+        let plain = crate::run::untaken::Untaken(refused()).into();
+        assert_eq!(super::declined(&plain), super::DECLINED);
+        let filed = crate::unfinished::stop::FiledBefore {
+            line: craft_step::unfinished::IN_STORE.to_owned(),
+            lost: Vec::new(),
+        };
+        let after = crate::run::untaken::Untaken(refused().context(filed)).into();
+        let said = super::declined(&after);
+        assert!(said.starts_with(craft_step::unfinished::IN_STORE), "{said}");
+        assert!(!said.contains("No record of this stop was filed"), "{said}");
+    }
 }

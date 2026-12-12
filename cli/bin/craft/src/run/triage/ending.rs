@@ -5,10 +5,10 @@ use crate::run::drive::{Driver, Running, is_done};
 use crate::run::ending::{Answer, Ending};
 use crate::run::protocol::Protocol;
 use crate::run::report::text;
-use crate::run::stepped;
+use crate::run::{stepped, stop_filed};
 
 pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {
-    match stepped::finished_step::<P>(ending) {
+    match stop_filed::ended_step(d, ending, r) {
         Ok(step) => {
             let run = r.run.as_ref().map(|p| p.display().to_string());
             finished(d, step, r, run)
@@ -30,12 +30,14 @@ fn finished<P: Protocol>(
         Ok(craft_triage::step::Outcome::Stopped(reason)) => {
             // A stale file named alongside a stop cannot become a plan result event.
             clear_plan(&mut step);
+            let record = stop_filed::stop_record(d, &step, r);
             (
                 false,
                 format!(
-                    "Triage stopped: {}.\n\n{}",
+                    "Triage stopped: {}.\n\n{}{}",
                     craft_review::plain::indented(&reason),
-                    r.run.as_deref().map(|p| d.hint(p)).unwrap_or_default()
+                    r.run.as_deref().map(|p| d.hint(p)).unwrap_or_default(),
+                    stop_filed::said_after(&record)
                 ),
             )
         }

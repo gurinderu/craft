@@ -8,7 +8,7 @@ mod driven;
 use craft_store::js::JsStr;
 use serde::{Deserialize, Serialize};
 
-pub use driven::{Driven, HOST_BIN, resume_of};
+pub use driven::{Driven, HOST_BIN, Told, resume_of};
 
 use crate::kind::Kind;
 use crate::task::{Task, TaskState};

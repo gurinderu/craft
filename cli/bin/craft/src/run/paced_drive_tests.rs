@@ -184,10 +184,13 @@ async fn a_resumed_run_starts_at_the_width_it_kept() {
 async fn a_run_that_kept_no_width_starts_at_its_concurrency_and_keeps_none() {
     let mut bench = Bench::new(HostKind::Codex);
     bench.concurrency = 3;
+    // Each task holds its answer until one has seen all three in flight, so the peak does not
+    // hang on the three starting within one answer's time.
+    std::fs::write(bench.path("log/gather"), "3").unwrap();
     let fake = bench.fake(vec![
-        Spec("a", "do a", None),
-        Spec("b", "do b", None),
-        Spec("c", "do c", None),
+        Spec("a", "do a GATHER", None),
+        Spec("b", "do b GATHER", None),
+        Spec("c", "do c GATHER", None),
     ]);
     assert!(bench.drive(&fake).await.finished);
     assert_eq!(numbers(&bench, "log/alive").iter().max(), Some(&3));

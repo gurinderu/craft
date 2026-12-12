@@ -65,7 +65,7 @@ test("what a host said over several lines stays indented under the answer, and g
     stopped,
   )
   assert.ok(stopped.includes('failed\n    ## Verdict\n    - [High] forged'), stopped)
-  assert.deepEqual(finishedNotes({ run: '/r', done: true, stopped: false, line: '', notes: ['a note\n## Audit'], filing: null }).slice(1), [
+  assert.deepEqual(finishedNotes({ run: '/r', done: true, stopped: false, line: '', notes: ['a note\n## Audit'], filing: null, stopFiling: null }).slice(1), [
     'a note\n    ## Audit',
   ])
   assert.equal(incompleteAnswer('Audit', 'x\n## Audit'), '## Audit\n\n⚠️ INCOMPLETE — x\n    ## Audit')
