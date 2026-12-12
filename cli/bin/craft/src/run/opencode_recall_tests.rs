@@ -86,6 +86,56 @@ fn the_recall_on_memory_recall_is_given_its_prompt_and_schema_in_the_message() {
     );
 }
 
+/// Wherever the binary found craft — Claude Code's plugin cache, which `memory-recall` may not
+/// read — the recall's message names no file under that root and sends it to no skill: the memory
+/// skill's recall for an MCP store travels in the task itself (realm @nick/craft, node #951).
+#[test]
+fn the_recall_on_memory_recall_names_no_skill_file_under_the_craft_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut task = recall();
+    task.prompt_file = dir.path().join("memory-recall.md");
+    task.schema_file = dir.path().join("memory-recall.schema.json");
+    std::fs::write(
+        &task.prompt_file,
+        "1. Invoke the memory skill.\n2. Else do it yourself.",
+    )
+    .unwrap();
+    std::fs::write(&task.schema_file, "{}").unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let root = cache
+        .path()
+        .join(".claude/plugins/cache/craft/craft/0.66.0");
+    let repo = pinned_repo("mcp iskron @nick/craft");
+    let r = opencode(&["review-task", "memory-recall"])
+        .request(&task, "", (&root, repo.path()))
+        .unwrap();
+    assert_eq!(r.agent.as_deref(), Some("memory-recall"));
+    assert!(
+        !r.prompt.contains(&cache.path().display().to_string()),
+        "{}",
+        r.prompt
+    );
+    assert!(!r.prompt.contains("SKILL.md"), "{}", r.prompt);
+    assert!(
+        r.prompt.contains("load and read none of craft's skills")
+            && r.prompt.contains("Make step 1's calls without it")
+            && r.prompt
+                .contains("the superseded or withdrawn records, never lessons")
+            && r.prompt.contains("`craft_date`"),
+        "{}",
+        r.prompt
+    );
+    // Another task on an agent of craft's own still names where craft's skills are.
+    let mut lens = task;
+    lens.kind = Some("lens".into());
+    lens.agent_type = Some("rust-reviewer".into());
+    let r = opencode(&["review-task", "memory-recall", "rust-reviewer"])
+        .request(&lens, "", (&root, repo.path()))
+        .unwrap();
+    assert_eq!(r.agent.as_deref(), Some("rust-reviewer"));
+    assert!(r.prompt.contains("SKILL.md"), "{}", r.prompt);
+}
+
 #[test]
 fn the_recall_falls_back_to_review_task_said_degraded_when_memory_recall_is_not_listed() {
     let place = placement(
