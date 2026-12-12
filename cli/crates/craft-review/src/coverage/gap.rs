@@ -88,13 +88,14 @@ pub fn gap(uncovered: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// What the verdict says of a gap: how many files went unreviewed, the first few by name.
+/// What the verdict says of a gap: how many files went unreviewed, the first few by name, each as
+/// the repository spells it, every control shown (realm @nick/craft, node #884).
 #[must_use]
 pub fn note(gap: &[String]) -> String {
     let shown = gap
         .iter()
         .take(SHOWN)
-        .cloned()
+        .map(|f| crate::plain::visible(f))
         .collect::<Vec<_>>()
         .join(", ");
     let more = gap

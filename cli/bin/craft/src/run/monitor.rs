@@ -81,9 +81,12 @@ impl Drop for Recorder {
 /// A publication refusal must not enter the queue whose losses it is independent of.
 pub(super) fn warn(json: bool, why: &str) {
     use std::io::Write;
-    let line = format!("⚠️ live run snapshot could not be saved: {why}");
+    let line = format!(
+        "⚠️ live run snapshot could not be saved: {}",
+        craft_review::plain::escaped_line(why)
+    );
     let text = if json {
-        serde_json::to_string(&Event::Log { line }).unwrap_or_default()
+        crate::printed::json(&Event::Log { line }).unwrap_or_default()
     } else {
         line
     };

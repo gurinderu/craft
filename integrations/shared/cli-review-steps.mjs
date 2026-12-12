@@ -14,6 +14,7 @@ import { servicePrompt, serveWith, serviceOf } from './cli-step-service.mjs'
 import { asideStep, keptTasks, noteStep } from './cli-step-noted.mjs'
 import { cliRecorder } from './cli-review-record.mjs'
 import { finishedAnswer, resumeHint, stoppedAnswer, unreadAnswer } from './cli-review-verdict.mjs'
+import { visibleLines } from './visible-text.mjs'
 import { runClock } from './cli-review-clock.mjs'
 import { viaName } from './cli-review-keys.mjs'
 import { argsIssued, argsPrompt, argumentRefused, givenOf, withArgs } from './cli-step-args.mjs'
@@ -166,6 +167,13 @@ function stoppedAt(standing, read, run, bin) {
  * @param {Sandbox} given @param {string} craftVersion @returns {Promise<string>}
  */
 export async function runCliReview(given, craftVersion) {
+  // Spelled once where it is returned: the paths, refs and notes it carries decode from the binary's JSON as the
+  // reviewed repository wrote them (realm @nick/craft, node #884).
+  return visibleLines(await reviewAnswer(given, craftVersion))
+}
+
+/** {@link runCliReview}'s answer, before it is spelled. @param {Sandbox} given @param {string} craftVersion @returns {Promise<string>} */
+async function reviewAnswer(given, craftVersion) {
   const o = reviewGiven(normalizeArgs(given.args, given.log))
   const sb = o.via ? { ...given, budget: runBudget(undefined) } : given
   const { limit, service } = serviceOf(sb)

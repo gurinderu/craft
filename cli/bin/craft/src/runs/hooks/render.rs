@@ -32,14 +32,22 @@ pub(super) fn render(
                 .with("spoke", count(r.spoke))
                 .with("silent", count(r.runs - r.spoke))
                 .with("silentBy", Js::Obj(by));
-            writeln!(out, "{}", Js::Obj(o).compact())?;
+            writeln!(
+                out,
+                "{}",
+                craft_review::plain::visible(&Js::Obj(o).compact())
+            )?;
         }
         let o = Obj::new()
             .with("section", Js::str("hookJoin"))
             .with("joined", count(joined))
             .with("workflowRuns", count(runs))
             .with("repos", count(repos as u64));
-        return writeln!(out, "{}", Js::Obj(o).compact());
+        return writeln!(
+            out,
+            "{}",
+            craft_review::plain::visible(&Js::Obj(o).compact())
+        );
     }
     for r in rows {
         let why: Vec<String> = r.silent.iter().map(|(w, n)| format!("{w} {n}")).collect();

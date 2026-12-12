@@ -35,8 +35,9 @@ pub fn runbook_unread(named: &str, why: &str) -> String {
     entry(
         "runbook signal could not read a changed Markdown file",
         &format!(
-            "{named} could not be read ({why}): whether its change touches a runbook step is \
-             unknown, and it was NOT reviewed by the runbook lens"
+            "{} could not be read ({why}): whether its change touches a runbook step is \
+             unknown, and it was NOT reviewed by the runbook lens",
+            crate::plain::visible(named)
         ),
     )
 }
@@ -84,12 +85,14 @@ pub fn unplanned(profile: &str, files: &[String]) -> String {
     )
 }
 
-/// The first [`FILES_NAMED`] of `files`, the rest counted.
+/// The first [`FILES_NAMED`] of `files`, the rest counted; each as the repository spells it, every
+/// control shown, so two paths that differ by one read apart in "Not run" and the verdict line
+/// (realm @nick/craft, node #884).
 fn named(files: &[String]) -> String {
     let mut named = files
         .iter()
         .take(FILES_NAMED)
-        .cloned()
+        .map(|f| crate::plain::visible(f))
         .collect::<Vec<_>>()
         .join(", ");
     if files.len() > FILES_NAMED {

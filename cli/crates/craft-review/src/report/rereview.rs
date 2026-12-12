@@ -56,7 +56,7 @@ fn entry(p: &PriorFinding) -> String {
         "- {}: **{}** `{}:{}` — {}\n",
         label(p.fate),
         r.severity,
-        super::one_line(&r.file),
+        super::shown(&r.file),
         r.line,
         super::one_line(&r.title)
     );
@@ -95,7 +95,7 @@ mod tests {
     use crate::ledger::LedgerRow;
 
     /// A prior round's finding is listed plain: what its lens wrote reaches no terminal as an
-    /// escape (realm @nick/craft, node #858).
+    /// escape (realm @nick/craft, node #858), its file spelled as a new entry's is (node #884).
     #[test]
     fn a_prior_finding_is_listed_plain() {
         let esc = |t: &str| format!("\u{1b}]0;pwned\u{7}{t}\u{1b}[2J");
@@ -114,7 +114,9 @@ mod tests {
         };
         let e = entry(&p);
         assert!(
-            e.ends_with("**Medium** `src/lib.rs:3` — a bug\n  - Why: it breaks\n"),
+            e.ends_with(
+                "**Medium** `\\u001b]0;pwned\\u0007src/lib.rs\\u001b[2J:3` — a bug\n  - Why: it breaks\n"
+            ),
             "{e}"
         );
     }

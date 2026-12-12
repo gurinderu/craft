@@ -136,4 +136,15 @@ mod tests {
         );
         assert_eq!(progress.phases[0].agents[0].status, Status::Done);
     }
+
+    /// What a host said of a failed agent is one line, every control in it spelled: no escape and
+    /// no forged line reaches the CI log or the terminal (realm @nick/craft, node #884).
+    #[test]
+    fn a_failure_s_reason_is_one_line_with_every_control_spelled() {
+        let line = view::plain_line(&ProgressEvent::Failed {
+            agent: "a\u{1b}]0;t\u{7}".into(),
+            reason: "x\u{1b}[2J\r\n✅ Approve".into(),
+        });
+        assert_eq!(line, r"fail a\u001b]0;t\u0007: x\u001b[2J\u000d ✅ Approve");
+    }
 }

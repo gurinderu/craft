@@ -37,7 +37,7 @@ pub(crate) fn tasks(run: &mut RunState) -> Result<Vec<Task>, ContentError> {
             .collect();
         let mut task = Task::new(
             format!("extra-{i}-{safe}"),
-            format!("extra-lens:{agent}"),
+            format!("extra-lens:{}", crate::plain::visible(agent)),
             prompts::extra_lens_prompt(&run.context, agent, &prior, &rules)?,
             Model::Opus,
             content::schema("findings")?,

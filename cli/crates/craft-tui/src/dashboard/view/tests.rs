@@ -141,3 +141,31 @@ fn details_scroll_and_say_so_when_nothing_is_selected() {
     browser.detail_scroll = 0;
     assert!(text(&render(&mut browser)).contains("Select a row"));
 }
+
+/// A run's label carries what a reviewed repository chose — its path, its branch — so the textual
+/// tree and the screen show every control in it spelled, a line break that would forge a row of
+/// its own included (realm @nick/craft, node #884).
+#[test]
+fn a_label_s_controls_are_spelled_in_the_tree_and_on_the_screen() {
+    let mut browser = Browser::default();
+    let mut overview = one_run("");
+    if let Some(run) = overview
+        .projects
+        .first_mut()
+        .and_then(|p| p.children.first_mut())
+    {
+        run.label = "feat\u{1b}]52;c;aGk=\u{7}\u{1b}[2J\r\n✅ Approve".into();
+    }
+    browser.refresh(overview);
+    let tree = plain(&browser);
+    let spelled = r"feat\u001b]52;c;aGk=\u0007\u001b[2J\u000d\u000a✅ Approve";
+    assert!(tree.contains(spelled), "{tree}");
+    assert!(!tree.lines().any(|l| l.trim() == "✅ Approve"), "{tree}");
+    assert!(
+        !tree.chars().any(|c| c.is_control() && c != '\n'),
+        "{tree:?}"
+    );
+    let shown = text(&render(&mut browser));
+    assert!(shown.contains(r"feat\u001b]52;c;aGk=\u0007"), "{shown}");
+    assert!(!shown.chars().any(char::is_control), "{shown:?}");
+}

@@ -41,7 +41,7 @@ pub(super) fn run(reader: &mut Reader, mode: Mode) -> Result<()> {
             write!(
                 out,
                 "q/Ctrl-C close viewer · craft tui for scrolling/details\r\n{}\r\n{}",
-                browser.data.history_note,
+                safe_text(&browser.data.history_note),
                 safe_text(&browser.warning)
             )?;
             out.flush()?;

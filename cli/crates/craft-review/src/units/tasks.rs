@@ -38,7 +38,12 @@ pub fn contract_tasks(
         let slice = format!("unit:{unit}");
         let mut task = Task::new(
             format!("lens-{}-contract-r{round}-u{i}", profile.id),
-            format!("lens:{}:contract r{round} {slice}", profile.id),
+            // The label spells the unit's root; the raw one stays the task's slice.
+            format!(
+                "lens:{}:contract r{round} unit:{}",
+                profile.id,
+                crate::plain::visible(unit)
+            ),
             prompts::contract_prompt(ctx, profile, words, unit, prior, &plan.repo_rules)?,
             plan.lens_model(profile),
             content::schema("unit-findings")?,
@@ -77,3 +82,7 @@ pub fn keep_questions(run: &mut RunState) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tasks_tests.rs"]
+mod tests;

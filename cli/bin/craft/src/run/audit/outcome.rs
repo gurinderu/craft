@@ -80,6 +80,11 @@ pub(super) fn outcome(step: &Value) -> Result<Outcome, String> {
             .filter_map(Value::as_str)
             .collect();
         if !said.is_empty() {
+            // Each note's later lines indented under its bullet (realm @nick/craft, node #884).
+            let said: Vec<String> = said
+                .iter()
+                .map(|n| craft_review::plain::indented(n))
+                .collect();
             lines.push(format!("{head}\n- {}", said.join("\n- ")));
         }
     }

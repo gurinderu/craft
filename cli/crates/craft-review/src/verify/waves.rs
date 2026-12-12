@@ -68,7 +68,11 @@ pub(crate) fn tasks(run: &RunState) -> Result<Vec<Task>, ContentError> {
         let file = first.get("file").and_then(Value::as_str);
         tasks.push(Task::new(
             format!("verify-batch-{k}"),
-            format!("verify-batch:{}({})", file.unwrap_or("?"), group.len()),
+            format!(
+                "verify-batch:{}({})",
+                crate::plain::visible(file.unwrap_or("?")),
+                group.len()
+            ),
             prompts::batch_verify_prompt(&run.context, &profile_of(run, first)?, &findings)?,
             CULL_MODEL,
             content::schema("batch-verdict")?,
@@ -147,7 +151,7 @@ fn vote(run: &RunState, i: usize, f: &Value, k: u32) -> Result<Task, ContentErro
     };
     let task = Task::new(
         format!("verify-{i}-v{k}"),
-        format!("verify:{file}:{line}#{tag}"),
+        format!("verify:{}:{line}#{tag}", crate::plain::visible(file)),
         prompts::verify_prompt(
             &run.context,
             &profile_of(run, f)?,

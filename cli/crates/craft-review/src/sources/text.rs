@@ -73,14 +73,25 @@ pub fn verify_block(prepared: &[Prepared]) -> String {
 /// systems findings leaned on that the profile does not name; empty when none of it applies.
 #[must_use]
 pub fn section(s: &Sources, findings: &[Value]) -> String {
-    let all = s.systems.join(", ");
+    // A system's name, revision and directory come from the review profile, which `craft init`
+    // fills from the reviewed repository's manifests: every control spelled (realm @nick/craft,
+    // node #884).
+    let v = crate::plain::visible;
+    let all = s
+        .systems
+        .iter()
+        .map(|n| v(n))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut lines: Vec<String> = s
         .prepared
         .iter()
         .map(|p| {
             format!(
                 "- {} @ {} (the review profile's revision): `{}`",
-                p.system, p.rev, p.dir
+                v(&p.system),
+                v(&p.rev),
+                v(&p.dir)
             )
         })
         .collect();
@@ -99,14 +110,19 @@ pub fn section(s: &Sources, findings: &[Value]) -> String {
     if !s.out_of_budget.is_empty() {
         lines.push(format!(
             "- ⚠️ {}: not prepared — {} — reviewed without external context",
-            s.out_of_budget.join(", "),
+            s.out_of_budget
+                .iter()
+                .map(|n| v(n))
+                .collect::<Vec<_>>()
+                .join(", "),
             super::runner::OUT_OF_BUDGET
         ));
     }
     lines.extend(s.failed.iter().map(|f| {
         format!(
             "- ⚠️ {}: {} — reviewed without external context",
-            f.system, f.error
+            v(&f.system),
+            crate::plain::line(&f.error)
         )
     }));
     let mut named: Vec<&str> = Vec::new();

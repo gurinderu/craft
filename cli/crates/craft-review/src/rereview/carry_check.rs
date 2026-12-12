@@ -30,7 +30,11 @@ pub(super) fn tasks(ctx: &PromptContext, chain: &Chain) -> Result<Vec<Task>, Con
         }
         out.push(Task::new(
             format!("carry-{i}"),
-            format!("carry:{}:{}", p.row.file, p.row.line),
+            format!(
+                "carry:{}:{}",
+                crate::plain::visible(&p.row.file),
+                p.row.line
+            ),
             prompts::carry_prompt(ctx, &p.row, &prior.head)?,
             Model::Sonnet,
             content::schema("changed")?,

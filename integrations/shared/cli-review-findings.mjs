@@ -4,6 +4,8 @@
 // (cli/bin/craft/src/run/findings.rs); a reader of the list (the hosts' review summary) reads that
 // sentence back by HELD_APART.
 
+import { visible } from './visible-text.mjs'
+
 /** @typedef {import('./cli-review-record.mjs').Finding} Finding */
 
 /** @param {unknown} v @returns {string} */
@@ -18,9 +20,9 @@ export const HELD_APART = /^(\d+) Low or Info finding\(s\) no verifier checked a
 /** Whether `f` is a finding the binary holds apart: unverified, at Low or Info severity. @param {Finding} f */
 const isHeld = f => f.tier === 'unverified' && (f.severity === 'Low' || f.severity === 'Info')
 
-/** @param {Finding} f @returns {string} */
+/** A finding's row, its file the repository's own path with every control spelled, as the binary's driver writes it (realm @nick/craft, node #884). @param {Finding} f @returns {string} */
 const row = f =>
-  `- [${oneLine(f.severity) || 'unrated'}] ${oneLine(f.file)}${f.line ? `:${f.line}` : ''} — ${oneLine(f.title)}${f.tier ? ` (${oneLine(f.tier)})` : ''}`
+  `- [${oneLine(f.severity) || 'unrated'}] ${visible(f.file)}${f.line ? `:${f.line}` : ''} — ${oneLine(f.title)}${f.tier ? ` (${oneLine(f.tier)})` : ''}`
 
 /**
  * The list over a finished step's findings and what it held apart (`held`, null when nothing).

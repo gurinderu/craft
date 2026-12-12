@@ -30,7 +30,10 @@ pub fn section(c: &Consumers) -> String {
     }
     out.push_str(&gaps);
     if !c.file.is_empty() {
-        out.push_str(&format!("- The whole list: `{}`\n", c.file));
+        out.push_str(&format!(
+            "- The whole list: `{}`\n",
+            crate::plain::visible(&c.file)
+        ));
     }
     out
 }

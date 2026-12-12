@@ -158,7 +158,7 @@ pub fn sources_setup() -> Option<SourcesSetup> {
 
 fn print(value: &Value) -> Result<ExitCode> {
     let mut out = std::io::stdout().lock();
-    writeln!(out, "{}", serde_json::to_string(value)?)?;
+    writeln!(out, "{}", crate::printed::json(value)?)?;
     Ok(ExitCode::SUCCESS)
 }
 

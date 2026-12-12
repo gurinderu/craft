@@ -57,7 +57,11 @@ pub fn tasks(
         }
         out.push(Task::new(
             format!("red-team-{prior}"),
-            format!("redteam:{}:{}", p.row.file, p.row.line),
+            format!(
+                "redteam:{}:{}",
+                crate::plain::visible(&p.row.file),
+                p.row.line
+            ),
             prompts::red_team_prompt(ctx, &p.row, field(a, "invariant"))?,
             model,
             content::schema("attack")?,
