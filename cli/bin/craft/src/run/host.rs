@@ -191,10 +191,11 @@ const PRINT_ANSWER: &str = "When done, print your answer as one JSON object at t
 
 /// What ends the message of the memory recall on `memory-recall` in place of where craft's skills
 /// are: that agent may read none of them outside the repository, and the task already carries the
-/// memory skill's recall for an MCP store (`content/prompts/memory-recall.md`, steps 2 to 5), so it
-/// is sent straight there, with the one rule of the skill's MCP backend those steps leave out
-/// (`skills/memory/backends.md`, "Recall returns the record shape"; realm @nick/craft, node #951).
-const RECALL_SKILL: &str = "Craft's memory skill, which step 1 of the task names, is not loaded for you and its files lie outside your reach: load no skill and read no file outside the repository for it — what its recall does on this store is written into the task's steps 2 to 5, so go straight to step 2. One more of its rules holds for every record you hand back: an active record's `date` is the date it carries as `craft_date` (or a bare `date`), never the store's own modified time; an inactive record's `date` is the store's last write of it.";
+/// memory skill's recall for an MCP store (`content/prompts/memory-recall.md`: the calls of step 1,
+/// made as steps 2 to 5 say), so step 1's calls are made without the skill, with the one rule of
+/// the skill's MCP backend the task leaves out (`skills/memory/backends.md`, "Recall returns the
+/// record shape"; realm @nick/craft, node #951). A store's own skill stays the store's to offer.
+const RECALL_SKILL: &str = "Craft's memory skill, which step 1 of the task names, is not loaded for you and its files lie outside your reach: load and read none of craft's skills. Make step 1's calls without it — each kind it lists, the external records again with no path filter, the superseded or withdrawn records, never lessons — on the backend step 2 chooses and as steps 3 to 5 say: together they are that skill's recall for this store. One more of its rules holds for every record you hand back: an active record's `date` is the date it carries as `craft_date` (or a bare `date`), never the store's own modified time; an inactive record's `date` is the store's last write of it.";
 
 /// The message an opencode task on craft's own agent is given: its prompt (its root already
 /// written in) and schema written in, not named as files — the run lies outside the reviewed

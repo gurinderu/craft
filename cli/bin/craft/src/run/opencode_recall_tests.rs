@@ -117,19 +117,22 @@ fn the_recall_on_memory_recall_names_no_skill_file_under_the_craft_root() {
     );
     assert!(!r.prompt.contains("SKILL.md"), "{}", r.prompt);
     assert!(
-        r.prompt
-            .contains("load no skill and read no file outside the repository")
-            && r.prompt.contains("go straight to step 2")
+        r.prompt.contains("load and read none of craft's skills")
+            && r.prompt.contains("Make step 1's calls without it")
+            && r.prompt
+                .contains("the superseded or withdrawn records, never lessons")
             && r.prompt.contains("`craft_date`"),
         "{}",
         r.prompt
     );
-    // Any other task still names where craft's skills are.
+    // Another task on an agent of craft's own still names where craft's skills are.
     let mut lens = task;
     lens.kind = Some("lens".into());
-    let r = opencode(&["review-task", "memory-recall"])
+    lens.agent_type = Some("rust-reviewer".into());
+    let r = opencode(&["review-task", "memory-recall", "rust-reviewer"])
         .request(&lens, "", (&root, repo.path()))
         .unwrap();
+    assert_eq!(r.agent.as_deref(), Some("rust-reviewer"));
     assert!(r.prompt.contains("SKILL.md"), "{}", r.prompt);
 }
 
