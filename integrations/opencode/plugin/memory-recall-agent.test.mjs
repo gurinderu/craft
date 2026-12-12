@@ -161,6 +161,13 @@ test("network-shaped and host tools are closed last in its file, even where a re
   for (const name of READ_SET) assert.equal(offers(AGENT, name), true, name)
 })
 
+test('on 2.x its permission rules deny the network-shaped and host tools last too, the read set allowed', () => {
+  const rules = permissionsOf(data).filter(r => r.action !== 'external_directory' && r.resource === '*')
+  const last = (/** @type {string} */ name) => rules.filter(r => wildcard(r.action, name)).at(-1)?.effect
+  for (const name of NETWORK) assert.equal(last(name), 'deny', name)
+  for (const name of READ_SET) assert.equal(last(name), 'allow', name)
+})
+
 test('a store whose tools have no reading name is offered none of them, so the recall finds no store to read', () => {
   const input = request(['read', 'glob', 'mem_put', 'open_nodes', 'mem_store'])
   lighten(/** @type {any} */ (input), directory)
