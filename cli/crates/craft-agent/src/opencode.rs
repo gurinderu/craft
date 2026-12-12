@@ -90,6 +90,28 @@ fn said(errors: &[String], stdout: &[u8]) -> String {
 
 impl AgentBackend for OpenCode {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
+        self.run_read(request).await.0
+    }
+}
+
+impl OpenCode {
+    /// [`AgentBackend::run`], with what each error event the run printed marked apart from its
+    /// words ([`stream::Marks`]), for a caller that judges a refusal by them (realm @nick/craft,
+    /// node #923); none when the run printed no event to read.
+    pub async fn run_read(
+        &self,
+        request: &AgentRequest,
+    ) -> (Result<AgentReply, AgentError>, Vec<stream::Marks>) {
+        let mut marks = Vec::new();
+        let ran = self.read_run(request, &mut marks).await;
+        (ran, marks)
+    }
+
+    async fn read_run(
+        &self,
+        request: &AgentRequest,
+        marks: &mut Vec<stream::Marks>,
+    ) -> Result<AgentReply, AgentError> {
         let argv = Self::argv(request);
         let spawn = subprocess::Spawn {
             program: &self.command,
@@ -105,6 +127,7 @@ impl AgentBackend for OpenCode {
             Err(_elapsed) => return Err(AgentError::TimedOut(self.timeout)),
         };
         let read = stream::read(&String::from_utf8_lossy(&output.stdout));
+        marks.clone_from(&read.marks);
         // The session is a by-product of the run: its answer, its spend and its refusals are read
         // already, and craft's record of the task keeps those, so the session goes with its child
         // sessions — whatever the run came back with.

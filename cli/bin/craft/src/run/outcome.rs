@@ -131,9 +131,9 @@ fn quit_words(errors: &[String], stderr: &str) -> Option<String> {
 
 /// How the opencode plugin opens a failed child session's error (`integrations/opencode/plugin/
 /// host.ts`, `ChildSessionFailed`): `the child session failed (<kind>)`, then `: <message>` when
-/// the runtime gave one — the kind its type, then `; status <n>` and `; <code>` for each code the
-/// provider's body names, when the runtime kept them (`child-failure.ts`; realm @nick/craft, node
-/// #639).
+/// the runtime gave one — the kind its type, then `; status <n>`, `; page` when the provider's body
+/// was a page, markup first (node #923), and `; <code>` for each code the provider's body names, when the
+/// runtime kept them (`child-failure.ts`; realm @nick/craft, node #639).
 const CHILD_FAILED: &str = "the child session failed (";
 /// How the plugin names the failure of a child tried once more alone (`review-children.ts`).
 const RETRIED: &str = "(tried once more alone: ";
@@ -146,14 +146,7 @@ const RETRIED: &str = "(tried once more alone: ";
 /// way (`outcome …`), one stopped at its deadline, a type-less error with no message — and the
 /// binary's own are craft's, so `None`.
 pub(crate) fn runtime_words(subtype: &str) -> Option<String> {
-    let at = subtype.rfind(CHILD_FAILED)?;
-    let rest = subtype.get(at + CHILD_FAILED.len()..)?;
-    let rest = match subtype.get(..at) {
-        Some(before) if before.ends_with(RETRIED) => rest.strip_suffix(')').unwrap_or(rest),
-        _ => rest,
-    };
-    let (kind, message) = rest.split_once(')')?;
-    let message = message.strip_prefix(": ").unwrap_or(message).trim();
+    let (kind, message) = child_failure(subtype)?;
     let words = match kind {
         k if k.starts_with("outcome ") => return None,
         "unknown" => message.to_owned(),
@@ -161,6 +154,21 @@ pub(crate) fn runtime_words(subtype: &str) -> Option<String> {
         k => format!("{k}: {message}"),
     };
     one_line(&words)
+}
+
+/// A delegated task's last failure as the opencode plugin words it ([`CHILD_FAILED`]): its kind —
+/// the runtime's type, then `status <n>` and the body's codes, as the plugin put them, never the
+/// message's — and its message; a child tried once more alone by its last failure. `None` for any
+/// other words.
+pub(crate) fn child_failure(subtype: &str) -> Option<(&str, &str)> {
+    let at = subtype.rfind(CHILD_FAILED)?;
+    let rest = subtype.get(at + CHILD_FAILED.len()..)?;
+    let rest = match subtype.get(..at) {
+        Some(before) if before.ends_with(RETRIED) => rest.strip_suffix(')').unwrap_or(rest),
+        _ => rest,
+    };
+    let (kind, message) = rest.split_once(')')?;
+    Some((kind, message.strip_prefix(": ").unwrap_or(message).trim()))
 }
 
 /// The last line the agent's process wrote in a failure `e` that is neither a quit nor a clean exit

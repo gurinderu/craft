@@ -220,6 +220,7 @@
         "ending": "finished",
         "run": "/tmp/run-t",
         "step": {
+          "answer": "## Triage\n\nThe plan is /tmp/run-t/plan.json — read that file for the plan (`plan_markdown`), the triage ledger (`ledger`) and the issues to file (`issues`) (run /tmp/run-t).",
           "done": true,
           "filing": {
             "record": "filed"
@@ -283,6 +284,7 @@
         "ending": "finished",
         "run": "/tmp/run-t",
         "step": {
+          "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: the provider kept refusing for its request rate: ERROR: exceeded retry limit, last status: 429 Too Many Requests. The run is in /tmp/run-t. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/tmp/run-t` alone.\n\nNo run record is filed until the resumed run finishes.",
           "done": false,
           "phase": "validate",
           "run": "/tmp/run-t",

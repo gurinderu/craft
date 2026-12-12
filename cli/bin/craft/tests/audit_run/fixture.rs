@@ -50,11 +50,21 @@ impl Bench {
     }
 
     pub fn command(&self, backend: &str, mode: &str) -> Command {
+        let mut c = self.command_at(Path::new(env!("CARGO_BIN_EXE_craft")), backend, mode);
+        c.arg("--no-preflight");
+        Self::rooted(c)
+    }
+
+    /// [`Self::command`] with each model tried before its first task, as a run is by default.
+    pub fn preflighted(&self, backend: &str, mode: &str) -> Command {
+        Self::rooted(self.command_at(Path::new(env!("CARGO_BIN_EXE_craft")), backend, mode))
+    }
+
+    fn rooted(mut c: Command) -> Command {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../..")
             .canonicalize()
             .unwrap();
-        let mut c = self.command_at(Path::new(env!("CARGO_BIN_EXE_craft")), backend, mode);
         c.arg("--craft-root").arg(root);
         c
     }
@@ -137,7 +147,7 @@ impl Bench {
     /// gives that a resume reads from its arguments alone (realm @nick/craft, node #855).
     pub fn hint(&self, backend: &str) -> String {
         format!(
-            "`craft audit run --backend {backend} --run '{}' --host-bin '{}' --concurrency '1'`",
+            "`craft audit run --backend {backend} --run '{}' --host-bin '{}' --concurrency '1' --no-preflight`",
             self.path("run").display(),
             self.path("host").display()
         )

@@ -123,6 +123,7 @@ fn review(tmp: &Path, root: &Path) -> (String, String, PathBuf) {
             "run",
             "--backend",
             "codex",
+            "--no-preflight",
             "--base",
             "origin/main",
         ])

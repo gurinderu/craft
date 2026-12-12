@@ -2,7 +2,8 @@
 //! telemetry's lost lines (realm @nick/craft, node #524): one note among how the run ran weaker
 //! than asked — in its state, so its report, its finished step and its brief status carry it, and a
 //! parent reads the run as degraded — with the command that files the record again. The note
-//! follows the record: said while the last attempt failed, taken back once the record is filed.
+//! follows the record: said while the last attempt failed or a stopped part still waits for its
+//! own, taken back once they are filed.
 
 use std::path::Path;
 
@@ -15,7 +16,8 @@ use crate::state::{self, Phase};
 const UNFILED: &str = "the run record is not filed";
 
 /// The note the run's telemetry calls for now, `None` when its record is filed or not yet
-/// attempted. `lost` is what its last writes lost, read before what the filing kept.
+/// attempted and no stopped part waits for its own. `lost` is what its last writes lost, read
+/// before what the filing kept.
 pub(super) fn note(run: &Path, filing: &Filing, lost: &[String]) -> Option<String> {
     if filing.record == Record::Failed {
         let why = lost
@@ -23,16 +25,24 @@ pub(super) fn note(run: &Path, filing: &Filing, lost: &[String]) -> Option<Strin
             .chain(&filing.lost)
             .find_map(|l| l.strip_prefix("the run record — "))
             .unwrap_or("its write failed");
-        // A stopped part's record is not filed again by a resume (realm @nick/craft, node #875);
-        // a finished run's is, by the command that drives it (node #856).
-        let how = if filing.finished.is_some() {
+        // A record kept whole is filed again by the command that drives the run (realm
+        // @nick/craft, node #856), a stopped part's by a resume too (node #875); a stop an earlier
+        // craft attempted kept no copy of its record to send again.
+        let how = if filing.finished.is_some() || filing.stop.is_some() {
             format!("file it again with `{}`", crate::stop::resume_in(run))
         } else {
-            "a resume does not file a stopped part's record again".to_owned()
+            "an earlier craft kept no copy of this stop's record, so no resume files it again"
+                .to_owned()
         };
         Some(format!("{UNFILED} — {why}: {how}"))
-    } else {
+    } else if filing.pending.is_empty() {
         None
+    } else {
+        Some(format!(
+            "{UNFILED} — {} stopped part(s) of this run have no record in the store: file them with `{}`",
+            filing.pending.len(),
+            crate::stop::resume_in(run)
+        ))
     }
 }
 

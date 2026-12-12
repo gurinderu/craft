@@ -37,8 +37,22 @@ function codesOf(body: string | undefined, type: string): string[] {
   return [...new Set(codes)]
 }
 
-/** The kind a failed child is said by: its runtime type, then `status <n>` and the body's codes, joined by `; `. */
+/**
+ * Whether `body` is a page — a proxy's (Cloudflare's challenge, a gateway's 404) answering in the provider's place: after
+ * whitespace and a byte-order mark its first character is `<`; JSON never opens so. The binary's `stream::is_page`
+ * reads it the same way.
+ */
+export function isPage(body: string | undefined): boolean {
+  return /^[\s\uFEFF]*</.test(body ?? '')
+}
+
+/**
+ * The kind a failed child is said by: its runtime type, then `status <n>`, `page` when the body was a proxy's page —
+ * no word of the provider on the model, which a model's preflight reads it by (realm @nick/craft, node #923) — and
+ * the body's codes, joined by `; `.
+ */
 export function failureKind(type: string, side: ProviderSide = {}): string {
   const status = Number.isInteger(side.status) && (side.status ?? 0) > 0 ? [`status ${String(side.status)}`] : []
-  return [type, ...status, ...codesOf(side.body, type)].join('; ')
+  const page = isPage(side.body) ? ['page'] : []
+  return [type, ...status, ...page, ...codesOf(side.body, type)].join('; ')
 }

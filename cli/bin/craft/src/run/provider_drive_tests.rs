@@ -85,7 +85,11 @@ async fn the_same_words_in_the_agent_s_own_output_are_an_ordinary_failure() {
 async fn another_provider_error_reaches_the_binary_by_its_task() {
     for (kind, word, line) in [
         (HostKind::Codex, "PROVIDER", CODEX_500),
-        (HostKind::OpenCode, "PROVIDER-EVENT", "upstream exploded"),
+        (
+            HostKind::OpenCode,
+            "PROVIDER-EVENT",
+            "upstream exploded (status 500)",
+        ),
     ] {
         let (_bench, said) = first_submit(kind, word).await;
         assert_eq!(said.limit, None, "{kind:?}");

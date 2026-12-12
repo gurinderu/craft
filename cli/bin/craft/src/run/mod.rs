@@ -34,6 +34,7 @@ mod monitor;
 mod opencode;
 mod outcome;
 mod paced;
+mod preflight;
 mod prepare;
 mod protocol;
 mod provider;
@@ -150,6 +151,11 @@ pub struct HostArgs {
     /// `review-task`, said degraded.
     #[arg(long, requires = "delegate")]
     pub agents: Option<String>,
+    /// Dispatch the first task of each model without trying that model first: by default each
+    /// model the tasks name is asked for one word before its first task, and a model its provider
+    /// refuses stops the run there.
+    #[arg(long)]
+    pub no_preflight: bool,
 }
 
 /// The answer of a run, review, triage or audit, on `out`. The backstop of every part of it: what
@@ -286,6 +292,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     let told = rerun::given(&args.host);
     let rerun = told.clone().rooted(&here);
     let comment = args.start.comment;
+    let preflight_off = args.host.no_preflight;
     let saved = (saved.as_deref(), given.is_some());
     if let Some(warning) = rerun::resumed(args.run.as_deref(), comment, (&rerun, &root), saved) {
         sink.log(&warning);
@@ -324,6 +331,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
             concurrency,
             deadline: None,
             backoff: None,
+            preflight: !preflight_off,
             log: &log,
             emit: &emit,
             stop: stop.clone(),
