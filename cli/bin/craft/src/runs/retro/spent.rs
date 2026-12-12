@@ -4,11 +4,13 @@
 //! that does not read — an unknown spend, never zero; the host's dollars only when every ledgered
 //! attempt said a price, and a price of nothing on tokens spent is a host that knew no price.
 //! Each settling of a task counts the asks since its retry count was last reset, its retries and
-//! its first; in a ledger whose host driver writes attempts, each of those asks with no attempt
-//! line — an attempt append that failed, a part that wrote none — is an unknown spend too. That
-//! sum is a lower bound: asks before a stop cleared the retry count, asks of a task that never
-//! settles and a round killed before its lines were written are not seen here (realm
-//! @nick/craft, #954).
+//! its first; in a ledger whose host driver writes attempts, a task whose settlings asked more
+//! times than it has attempt lines — an attempt append that failed, a part that wrote none — has
+//! that many unknown spends too. The count is a task's, not a life's, so it only bounds what is
+//! missing from below: the asks of a life a stop put back unsettled are counted nowhere, and its
+//! attempt lines can stand in for a later life's lost ones; a task that never settles and a round
+//! killed before its lines were written are not seen at all. The ledger marks no such stop, so
+//! these stay unseen here (realm @nick/craft, #954).
 
 use std::collections::BTreeMap;
 use std::path::Path;

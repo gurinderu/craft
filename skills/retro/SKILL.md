@@ -57,7 +57,8 @@ An exported `CRAFT_BIN` selects a local build. None of the three writes anything
   once, by the newest record naming it, so an older record of the same directory reads `missing`
   though its spend is counted in the newer one's. `partial` means a process's spend is unknown,
   so the total is only a lower bound; a ledger can also miss a spend it never recorded (a round
-  killed before its lines were written), so even a priced total is a floor. Tokens are never
+  killed before its lines were written, or lost lines of a task a stop put back and a resume
+  asked again), so even a priced total is a floor. Tokens are never
   turned into dollars: quote dollars only from `usd`.
 - `price` — one line per run: `by` (`record`, `ledger`, or `null` with `why`), the `tokens` by
   part it was priced by, and its host's own `usd` (`null` where the host said none).
