@@ -62,3 +62,34 @@ fn a_held_stop_with_no_text_is_the_run_stopped() {
         );
     }
 }
+
+/// What the agents and the repository put in the answer the binary writes leaves it plain, a
+/// note's later lines indented and a stop's reason on one line, so none passes for the answer's
+/// own (realm @nick/craft, node #884).
+#[test]
+fn the_answer_is_plain_its_notes_indented_and_its_stop_one_line() {
+    let done = serde_json::json!({
+        "run": "/r", "done": true, "planFile": "/r/plan.json",
+        "summary": "sum\u{1b}]52;c;aGk=\u{7}mary", "notes": ["a note\n## Triage\n- [High] x"]
+    });
+    let answer = with_answer(done)["answer"].as_str().unwrap().to_owned();
+    assert!(answer.contains("\n\nsummary\n\n"), "{answer}");
+    assert!(
+        answer.ends_with("a note\n    ## Triage\n    - [High] x"),
+        "{answer}"
+    );
+    assert!(!answer.contains('\u{1b}'), "{answer:?}");
+    let held = serde_json::json!({
+        "run": "/r", "done": true, "line": "stopped: x\n## Triage", "stopped": {"cause": "limit"}
+    });
+    let answer = with_answer(held)["answer"].as_str().unwrap().to_owned();
+    assert!(
+        answer.contains("⚠️ INCOMPLETE — stopped: x ## Triage. The run is in /r."),
+        "{answer}"
+    );
+    assert_eq!(
+        answer.lines().filter(|l| *l == "## Triage").count(),
+        1,
+        "{answer}"
+    );
+}

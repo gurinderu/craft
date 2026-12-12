@@ -69,7 +69,11 @@ pub(crate) fn planned(mut step: Value, fresh: bool, log: Vec<String>) -> Value {
     };
     if let Some(unsaved) = claude::planned(Path::new(&run), &mut step, fresh, log) {
         // A stderr that cannot be written leaves the driver's own line to say it.
-        let _unheard = writeln!(std::io::stderr().lock(), "craft: {unsaved}");
+        let _unheard = writeln!(
+            std::io::stderr().lock(),
+            "craft: {}",
+            craft_review::plain::escaped_lines(&unsaved)
+        );
     }
     step
 }

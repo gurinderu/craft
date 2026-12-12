@@ -82,14 +82,20 @@ fn plugin_dir(given: &Path) -> PathBuf {
     prompts::plugin_root_at(&given).unwrap_or_else(|| {
         #[expect(clippy::print_stderr, reason = "a one-line warning to the CLI's user")]
         {
-            eprintln!(
-                "craft: warning: --craft-root {} is neither a plugin root nor a checkout root \
-             (no .claude-plugin/plugin.json there or under integrations/claude-code); passed to claude as given",
-                given.display()
-            );
+            eprintln!("{}", not_a_root(&given));
         }
         given
     })
+}
+
+/// The warning on a `--craft-root` that names no plugin root: the path as given, every control
+/// spelled (realm @nick/craft, node #884).
+fn not_a_root(given: &Path) -> String {
+    format!(
+        "craft: warning: --craft-root {} is neither a plugin root nor a checkout root \
+             (no .claude-plugin/plugin.json there or under integrations/claude-code); passed to claude as given",
+        craft_review::plain::visible(&given.display().to_string())
+    )
 }
 
 async fn run_one<B: AgentBackend + 'static>(
@@ -169,7 +175,12 @@ async fn run_one<B: AgentBackend + 'static>(
                         let result = serde_json::json!({ "agent": spec.id, "reply": reply });
                         write_result(args.out.as_deref(), &result)?;
                     }
-                    Err(e) => writeln!(std::io::stderr(), "craft: agent {}: {e}", spec.id)?,
+                    Err(e) => writeln!(
+                        std::io::stderr(),
+                        "craft: agent {}: {}",
+                        spec.id,
+                        craft_review::plain::escaped_lines(&e.to_string())
+                    )?,
                 }
             }
             Ok(ExitCode::from(stopped_with.get()))
@@ -290,7 +301,7 @@ async fn view(
 }
 
 fn write_result(out: Option<&Path>, result: &serde_json::Value) -> Result<()> {
-    let text = serde_json::to_string_pretty(result)?;
+    let text = crate::printed::json_pretty(result)?;
     if let Some(path) = out {
         std::fs::write(path, format!("{text}\n"))
             .with_context(|| format!("writing the result to {}", path.display()))
@@ -348,6 +359,30 @@ mod tests {
         let opencode = tmp.path().join("integrations/opencode");
         std::fs::create_dir_all(&opencode).unwrap();
         assert_eq!(plugin_dir(&opencode), opencode);
+    }
+
+    /// The result written to `--out` is the reply as JSON, what JSON leaves raw spelled, reading
+    /// back the same (realm @nick/craft, node #884).
+    #[test]
+    fn a_result_is_written_to_its_file_spelled_and_reads_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("r.json");
+        let result = serde_json::json!({"agent": "a", "reply": "x\u{9b}2J\u{202e}"});
+        write_result(Some(&out), &result).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.contains(r#""reply": "x\u009b2J\u202e""#), "{text}");
+        let back: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, result);
+    }
+
+    #[test]
+    fn the_warning_spells_every_control_of_the_root_it_names() {
+        let said = not_a_root(Path::new("/x\u{1b}]52;c;aGk=\u{7}\n✅ Approve"));
+        assert!(
+            said.contains(r"--craft-root /x\u001b]52;c;aGk=\u0007\u000a✅ Approve is neither"),
+            "{said}"
+        );
+        assert!(!said.chars().any(char::is_control), "{said:?}");
     }
 
     #[test]

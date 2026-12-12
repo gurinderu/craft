@@ -163,9 +163,9 @@ fn the_memory_part_keeps_what_the_records_did_under_its_line_plain() {
     clean(&out);
 }
 
-/// The report the run writes is plain whatever part carried an escape — a changed file's path and
-/// a gate tool's verbatim title, which no field-level cleaning reaches — and so is the file of the
-/// findings held apart.
+/// The report the run writes is plain whatever part carried an escape — a changed file's path,
+/// shown with every control spelled (realm @nick/craft, node #884), and a gate tool's verbatim
+/// title, which no field-level cleaning reaches — and so is the file of the findings held apart.
 #[test]
 fn the_report_and_the_held_findings_are_written_plain() {
     let dir = tempfile::tempdir().unwrap();
@@ -180,7 +180,8 @@ fn the_report_and_the_held_findings_are_written_plain() {
     ];
     super::write(dir.path(), &s, "Approve").unwrap();
     let report = std::fs::read_to_string(crate::state::report_path(dir.path())).unwrap();
-    assert!(report.contains("\n- Makefile\n"), "{report}");
+    let shown = r"\u001b]52;c;cHduZWQ=\u0007Makefile\u001b[2J\u001b]0;x\u0007";
+    assert!(report.contains(&format!("\n- {shown}\n")), "{report}");
     clean(&report);
     let held = std::fs::read_to_string(super::unverified::path(dir.path())).unwrap();
     assert!(held.contains("`b.rs:2` — nit (intent)"), "{held}");

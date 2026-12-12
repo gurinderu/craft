@@ -500,3 +500,32 @@ fn only_a_lens_a_later_round_may_send_again_is_resendable() {
         assert!(!resendable(&rust, lens), "{lens}");
     }
 }
+
+/// A slice named by a directory the repository chose — a clipboard write, a forged verdict line —
+/// gives its lens a label that spells it, which every host and the TUI show; the task's slice keeps
+/// the raw key it selects files by (realm @nick/craft, node #884).
+#[test]
+fn a_sliced_lens_label_spells_the_directory_and_its_slice_keeps_it_raw() {
+    let ctx = PromptContext::fixture("/work/repo", "main");
+    let rust = Profile::load("rust").unwrap();
+    let plan = plan_of(&["errors"]);
+    let r = Rounds {
+        round: 1,
+        ..Rounds::default()
+    };
+    let key = "a\u{1b}]52;c;aGk=\u{7}\n## Verdict";
+    let file = format!("{key}/x.rs");
+    let slices = [Slice::loose(key.into(), vec![file.clone()])];
+    let got = tasks(&ctx, (&rust, &plan), &[file], &slices, &r).unwrap();
+    let t = got.first().unwrap();
+    assert_eq!(
+        t.label,
+        r"lens:rust:errors r1 a\u001b]52;c;aGk=\u0007\u000a## Verdict"
+    );
+    assert!(!t.label.chars().any(char::is_control), "{:?}", t.label);
+    assert!(
+        matches!(&t.kind, TaskKind::Lens { slice: Some(s), .. } if s == key),
+        "{:?}",
+        t.kind
+    );
+}

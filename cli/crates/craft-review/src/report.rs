@@ -20,6 +20,8 @@ mod plain_tests;
 mod reduced_cap;
 #[cfg(test)]
 mod reduced_cap_tests;
+#[cfg(test)]
+mod repo_bytes_tests;
 mod rereview;
 #[cfg(test)]
 mod seam_tests;
@@ -187,6 +189,12 @@ fn one_line(s: &str) -> String {
     crate::plain::plain(s)
 }
 
+/// A path or a ref the reviewed repository chose, as the report shows it: every control spelled,
+/// nothing dropped ([`crate::plain::visible`], realm @nick/craft, node #884).
+fn shown(s: &str) -> String {
+    crate::plain::visible(s)
+}
+
 /// One finding as a report entry.
 fn entry(f: &Value) -> String {
     let line = f.get("line").and_then(Value::as_i64).unwrap_or(0);
@@ -204,7 +212,7 @@ fn entry(f: &Value) -> String {
     let mut e = format!(
         "- **{}** `{}:{line}`{corrected} — {} ({})\n  - Why: {}\n",
         one_line(field(f, "severity")),
-        one_line(field(f, "file")),
+        shown(field(f, "file")),
         one_line(field(f, "title")),
         one_line(&by),
         one_line(field(f, "why")),
@@ -233,11 +241,11 @@ fn header(state: &RunState) -> String {
         .context
         .scope
         .as_deref()
-        .map_or_else(String::new, |s| format!(" under `{s}`"));
+        .map_or_else(String::new, |s| format!(" under `{}`", shown(s)));
     let mut out = format!(
         "Head `{}`{tree}; base `{}` (merge-base `{}`), {} changed file(s){scope}{}.\n\n",
-        d.head,
-        d.base,
+        shown(&d.head),
+        shown(&d.base),
         short(&d.merge_base),
         d.files.len(),
         if taken.is_empty() {
@@ -335,6 +343,8 @@ fn held_back(plan: &crate::plan::Plan, (whose, prose): (&str, bool), out: &mut S
         (&plan.data_files, kept),
     ];
     for (names, why) in lines.into_iter().filter(|(n, _)| !n.is_empty()) {
+        // The data and prose files are the repository's paths; a lens name reads the same spelled.
+        let names: Vec<String> = names.iter().map(|n| shown(n)).collect();
         out.push_str(&format!("{why}{whose}: {}.\n", names.join(", ")));
     }
     // What the plan would have run that the reviewer's allowed list cut (realm @nick/craft, node
@@ -488,7 +498,7 @@ fn listed(heading: Option<&str>, files: &[String], out: &mut String) {
     };
     out.push_str(&format!("## {heading}\n\n"));
     for f in files {
-        out.push_str(&format!("- {f}\n"));
+        out.push_str(&format!("- {}\n", shown(f)));
     }
     out.push('\n');
 }

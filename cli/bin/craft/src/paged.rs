@@ -65,7 +65,7 @@ fn step_to(
     let (true, Some(run)) = (paging.paged, run) else {
         return crate::printed::write_line(out, value);
     };
-    let text = serde_json::to_string(&crate::printed::for_host(value.clone()))?;
+    let text = crate::printed::json(&crate::printed::for_host(value.clone()))?;
     let file = Path::new(run).join(FILE);
     if let Err(e) = write(&file, &text) {
         // The note is best effort: failing to say it must not lose the step.

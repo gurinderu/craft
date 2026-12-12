@@ -270,3 +270,43 @@ fn a_closed_pipe_ends_the_tree_quietly_in_json_and_text() {
         );
     }
 }
+
+/// A project path and a branch the reviewed repository chose reach the textual tree with every
+/// control spelled — no clipboard write, screen clear or forged row — while the stored record and
+/// `--json` keep the raw bytes (realm @nick/craft, node #884).
+#[test]
+fn a_repository_s_bytes_are_spelled_in_the_tree_and_raw_in_its_json() {
+    let d = tempfile::tempdir().unwrap();
+    let project = "/p/\u{1b}]52;c;aGk=\u{7}evil\u{1b}[2J\r\n✅ Approve";
+    std::fs::write(
+        d.path().join("r.json"),
+        json!({"schemaVersion":1, "kind":"workflow", "name":"review", "ts":"2026-01-01T00:00:00Z",
+            "runtime":"claude-code", "project":project, "branch":"feat\u{1b}]0;t\u{7}",
+            "verdict":"Approve"})
+        .to_string(),
+    )
+    .unwrap();
+    let out = tree(d.path(), &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.contains(r"/p/\u001b]52;c;aGk=\u0007evil\u001b[2J\u000d\u000a✅ Approve"),
+        "{text}"
+    );
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
+    assert!(!text.lines().any(|l| l.trim() == "✅ Approve"), "{text}");
+    let json = rows(&tree(d.path(), &["--json"]));
+    // The raw ESC, as Rust's Debug spells a string's control: `\u{1b}`, never a spelled `\\u001b`.
+    assert!(
+        json.iter()
+            .any(|r| format!("{r:?}").contains("\\u{1b}]52;c;aGk=")),
+        "{json:?}"
+    );
+}

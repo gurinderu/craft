@@ -76,7 +76,12 @@ fn bounded(s: &str) -> String {
 /// `items` joined by `sep`, at most [`FILES_SHOWN`] of them, [`bounded`], then how many more —
 /// outside the cut, so the count survives it.
 fn listed(items: &[String], sep: &str) -> String {
-    let shown = items.iter().take(FILES_SHOWN).map(String::as_str);
+    // Each a file the repository named, every control spelled before the line is bounded, so two
+    // files read apart (realm @nick/craft, node #884).
+    let shown = items
+        .iter()
+        .take(FILES_SHOWN)
+        .map(|i| crate::plain::visible(i));
     let mut text = bounded(&shown.collect::<Vec<_>>().join(sep));
     if items.len() > FILES_SHOWN {
         text.push_str(&format!(" +{} more", items.len() - FILES_SHOWN));
@@ -119,6 +124,13 @@ pub fn gap(look: &Look) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{TEXT_MAX, bounded, listed};
+
+    /// A file the repository named with a control reads spelled, not blanked, in the note.
+    #[test]
+    fn a_file_with_a_control_is_spelled_in_the_list() {
+        let files = ["a\u{1b}[2J.rs".to_owned(), "b\n.rs".to_owned()];
+        assert_eq!(listed(&files, " · "), r"a\u001b[2J.rs · b\u000a.rs");
+    }
 
     #[test]
     fn a_gap_names_a_few_files_and_counts_the_rest_on_one_bounded_line() {

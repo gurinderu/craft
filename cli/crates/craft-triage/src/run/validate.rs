@@ -53,7 +53,12 @@ fn ask(args: &Args, n: usize, s: &Sifted) -> Result<Ask, TriageError> {
             finding: s.stable_id.to_utf8_lossy(),
         },
         id: format!("validate-{n}"),
-        label: format!("validate:{}", head(&field::js_text(o, site))),
+        // The site a finding names, spelled for the hosts that show the label (realm
+        // @nick/craft, node #884).
+        label: format!(
+            "validate:{}",
+            craft_store::plain::visible(&head(&field::js_text(o, site)))
+        ),
         prompt: format!("{}{}", directive(&args.repo), prompts::validate(o, &at)?),
         schema: Schema::Validation.value()?,
         model: Model::Opus,

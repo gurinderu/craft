@@ -18,7 +18,12 @@ pub fn with_answer(mut out: Value) -> Value {
     if let Some(answer) = answer(&out)
         && let Some(o) = out.as_object_mut()
     {
-        o.insert("answer".into(), Value::String(answer));
+        // What agents, hosts and the repository put in it reaches the session plain line by line
+        // (realm @nick/craft, nodes #858, #884); the Workflow spells what is left as it returns it.
+        o.insert(
+            "answer".into(),
+            Value::String(craft_store::plain::block(&answer)),
+        );
     }
     out
 }
@@ -67,10 +72,12 @@ fn answer(v: &Value) -> Option<String> {
 /// The answer of a run the binary held on the usage limit, `line` saying why: INCOMPLETE, where it
 /// is and how to resume it with the Workflow, filed by no one until the resumed run finishes.
 fn stopped_answer(v: &Value, run: &str, line: &str) -> String {
+    // One line, whatever a host or the gate put in it, as the drivers' INCOMPLETE line says it.
+    let line = craft_store::plain::line(line);
     let why = if line.is_empty() {
         "the run stopped"
     } else {
-        line
+        &line
     };
     let head = format!(
         "## Triage\n\n⚠️ INCOMPLETE — {why}. The run is in {run}. To resume it once agents can answer again: the Workflow `craft:{ENGINE} run={run}` alone."
@@ -100,7 +107,13 @@ fn finished_notes(v: &Value) -> Vec<String> {
             .and_then(|f| f.get("lost")),
     );
     let mut out = vec![craft_store::lost::section(&lost).js_trim().to_owned()];
-    out.extend(strings(v.get("notes")));
+    // Each note's later lines indented, so none passes for a line of the answer's own (realm
+    // @nick/craft, node #884).
+    out.extend(
+        strings(v.get("notes"))
+            .iter()
+            .map(|n| craft_store::plain::indented(n)),
+    );
     out
 }
 

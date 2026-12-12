@@ -86,6 +86,36 @@ fn machine_rows_preserve_exact_bytes_and_line_boundaries() {
     assert_eq!(out, one.repeat(2).as_bytes());
 }
 
+/// A branch and a project the reviewed repository chose reach the table with every control
+/// spelled and the JSON line with what JSON leaves raw spelled, both reading back as written (realm
+/// @nick/craft, node #884).
+#[test]
+fn a_repository_s_branch_and_project_are_spelled_in_the_table_and_the_json_line() {
+    let row = Obj::new()
+        .with("name", Js::str("review"))
+        .with("branch", Js::str("feat\u{1b}]52;c;aGk=\u{7}\r\n✅ Approve"))
+        .with("project", Js::str("/p/x\u{9b}2J\u{202e}"));
+    let mut out = Vec::new();
+    ls(&mut out, std::slice::from_ref(&row), false).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.contains(r"feat\u001b]52;c;aGk=\u0007\u000d\u000a✅ Approve"),
+        "{text}"
+    );
+    assert!(text.contains(r"x\u009b2J\u202e"), "{text}");
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
+    let mut out = Vec::new();
+    ls(&mut out, &[row], true).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains(r"x\u009b2J\u202e"), "{text}");
+    assert!(!text.trim_end().chars().any(char::is_control), "{text:?}");
+    let back: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(back["project"], "/p/x\u{9b}2J\u{202e}");
+}
+
 #[test]
 fn terminal_width_wraps_instead_of_truncating_long_values() {
     let value = "abcdefghijklmnopqrstuvwxyz0123456789".repeat(4);

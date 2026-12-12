@@ -33,7 +33,8 @@ fn finished<P: Protocol>(
             (
                 false,
                 format!(
-                    "Triage stopped: {reason}.\n\n{}",
+                    "Triage stopped: {}.\n\n{}",
+                    craft_review::plain::indented(&reason),
                     r.run.as_deref().map(|p| d.hint(p)).unwrap_or_default()
                 ),
             )
@@ -51,7 +52,11 @@ fn finished<P: Protocol>(
                 format!(
                     "The plan is {}.\n\n{summary}\n\n{}",
                     text(&step, "planFile"),
-                    notes.join("\n")
+                    notes
+                        .iter()
+                        .map(|n| craft_review::plain::indented(n))
+                        .collect::<Vec<_>>()
+                        .join("\n")
                 ),
             )
         }

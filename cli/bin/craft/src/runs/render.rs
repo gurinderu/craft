@@ -59,8 +59,14 @@ fn table_with_width(
     writeln!(out, "{rendered}")
 }
 
+/// `o` as one JSON line, DEL, the C1 controls and the invisible format characters JSON leaves
+/// raw spelled as `\uXXXX`, which reads back the same (realm @nick/craft, node #884).
 pub(super) fn line(out: &mut dyn Write, o: Obj) -> io::Result<()> {
-    writeln!(out, "{}", Js::Obj(o).compact())
+    writeln!(
+        out,
+        "{}",
+        craft_review::plain::visible(&Js::Obj(o).compact())
+    )
 }
 
 pub fn ls(out: &mut dyn Write, rows: &[Obj], json: bool) -> io::Result<()> {
@@ -83,7 +89,9 @@ pub fn ls(out: &mut dyn Write, rows: &[Obj], json: bool) -> io::Result<()> {
             "" => text("name")?.to_owned(),
             d => format!("{} ({d})", text("name")?),
         };
-        let project = text("project")?.rsplit('/').next().unwrap_or("").to_owned();
+        // The repository's own bytes, every control spelled (realm @nick/craft, node #884).
+        let project =
+            craft_review::plain::visible(text("project")?.rsplit('/').next().unwrap_or(""));
         let findings = r
             .get("findingsTotal")
             .map(Js::to_js_string)
@@ -96,7 +104,7 @@ pub fn ls(out: &mut dyn Write, rows: &[Obj], json: bool) -> io::Result<()> {
             text("craftVersion")?.to_owned(),
             text("verdict")?.to_owned(),
             findings,
-            text("branch")?.to_owned(),
+            craft_review::plain::visible(text("branch")?),
             project,
         ]);
     }

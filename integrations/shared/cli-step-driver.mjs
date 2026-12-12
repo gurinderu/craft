@@ -19,6 +19,7 @@ import { stepRounds } from './cli-step-loop.mjs'
 import { keptTasks, noteStep } from './cli-step-noted.mjs'
 import { hostLogOf } from './cli-review-step.mjs'
 import { UNKNOWN_COMPLETION, seenOf } from './cli-review-stop.mjs'
+import { visibleLines } from './visible-text.mjs'
 
 /** @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox @typedef {import('./cli-step-service.mjs').Serve} Serve */
 /** @typedef {import('./cli-step-read.mjs').KindPending} KindPending @typedef {import('./cli-step-read.mjs').KindFinished} KindFinished */
@@ -38,7 +39,9 @@ export async function runCliSteps(sb, craftVersion, k) {
   const serve = serveWith(service, limit)
   const at = { craftRoot: o.craftRoot, repo: o.repo, bin: '', run: o.run }
   const recorder = stepRecorder(sb, k.kind, craftVersion, serve, () => ({ ...at, root: at.craftRoot }))
-  return endedAnswer(k, sb, recorder, await drive(k, sb, o, craftVersion, at, { limit, serve }))
+  // Spelled once where it is returned: what it carries decodes from the binary's JSON as the reviewed repository and
+  // the agents wrote it (realm @nick/craft, node #884).
+  return visibleLines(await endedAnswer(k, sb, recorder, await drive(k, sb, o, craftVersion, at, { limit, serve })))
 }
 
 /**

@@ -161,7 +161,8 @@ pub(crate) fn incomplete<P: Protocol>(
     r: &Running,
     none: &str,
 ) -> Answer {
-    let why = &short.why;
+    // What the binary or a host said, its later lines indented under the answer's own.
+    let why = &craft_review::plain::indented(&short.why);
     let none = short.record.as_deref().unwrap_or(none);
     let run = r.run.as_ref().map(|p| p.display().to_string());
     // A run never named has no resume to say.

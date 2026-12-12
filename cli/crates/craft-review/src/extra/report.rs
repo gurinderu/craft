@@ -33,6 +33,8 @@ fn ran_line(ran: &[String], rubric: &str) -> String {
             " Their findings were verified under the {rubric} profile's rubric, whatever file they cite."
         )
     };
+    // Each agent's name as the run or the repository's profile gave it, every control spelled.
+    let ran: Vec<String> = ran.iter().map(|a| crate::plain::visible(a)).collect();
     format!("Ran: {}.{verified}", ran.join(", "))
 }
 
@@ -127,4 +129,18 @@ pub fn section(run: &RunState) -> String {
         }
     }));
     format!("\n\n## Extra lenses\n{}\n", lines.join("\n"))
+}
+
+#[cfg(test)]
+mod spelled_tests {
+    /// An extra lens's agent name, as the run or the repository's profile gave it, is spelled in
+    /// the line naming what ran (realm @nick/craft, node #884).
+    #[test]
+    fn the_agents_that_ran_are_spelled() {
+        let ran = ["sec\u{1b}]0;t\u{7}".to_owned(), "perf".to_owned()];
+        assert_eq!(
+            super::ran_line(&ran, ""),
+            r"Ran: sec\u001b]0;t\u0007, perf."
+        );
+    }
 }

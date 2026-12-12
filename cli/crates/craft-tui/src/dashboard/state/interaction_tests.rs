@@ -64,7 +64,11 @@ fn search_reads_labels_details_and_children_and_preserves_multiline_text() {
         b.query = query.into();
         assert_eq!(b.rows().len(), 3);
     }
-    assert_eq!(safe_text("normal\nnext\ttab\x1b"), "normal\nnext\ttab�");
+    assert_eq!(
+        safe_text("normal\nnext\ttab\x1b]52;c;aGk=\x07\r\u{202e}"),
+        r"normal
+next\u0009tab\u001b]52;c;aGk=\u0007\u000d\u202e"
+    );
     assert!(!press(&mut b, KeyCode::Char('c')), "plain c does not quit");
 }
 

@@ -321,7 +321,12 @@ fn lens_task(
     );
     let (id, label) = match &first.slice {
         None => (String::new(), String::new()),
-        Some((i, s)) => (format!("-s{i}"), format!(" {}", s.key)),
+        // The label shown to hosts and the TUI spells the directory the repository named; the
+        // raw key stays the slice's data (realm @nick/craft, node #884).
+        Some((i, s)) => (
+            format!("-s{i}"),
+            format!(" {}", crate::plain::visible(&s.key)),
+        ),
     };
     let names: Vec<&str> = check.iter().map(|d| d.profile.id.as_str()).collect();
     let shown = prompts::merged_memory_shown(ctx, &members, slices.as_deref())?;
@@ -581,7 +586,12 @@ impl Rounds {
                     String::as_str,
                 );
                 let id = lens.split(SLICE_SEP).next().unwrap_or(lens);
-                Some((id.to_owned(), format!("{lens}: {why}")))
+                // A sliced lens names the directory the repository chose: spelled in the line
+                // "Not run" and the gaps show (realm @nick/craft, node #884).
+                Some((
+                    id.to_owned(),
+                    format!("{}: {why}", crate::plain::visible(lens)),
+                ))
             })
             .collect()
     }

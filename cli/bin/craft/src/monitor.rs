@@ -99,16 +99,20 @@ pub fn tree(args: &TreeArgs, store: &Path, json: bool) -> Result<ExitCode> {
         for run in data.runs.iter().filter(|r| r.keeps(mode)) {
             // Serialized first: a broken pipe then reaches `runs` as the io::Error it ends quietly on,
             // not wrapped in serde_json's error.
-            writeln!(out, "{}", serde_json::to_string(run)?)?;
+            writeln!(out, "{}", crate::printed::json(run)?)?;
         }
     } else {
         let mut browser = Browser::new(mode);
         browser.refresh(data.overview());
         write!(out, "{}", dashboard::plain(&browser))?;
-        writeln!(out, "{}", data.note)?;
+        writeln!(out, "{}", dashboard::safe_text(&data.note))?;
     }
     for warning in &data.warnings {
-        writeln!(std::io::stderr().lock(), "craft runs tree: {warning}")?;
+        writeln!(
+            std::io::stderr().lock(),
+            "craft runs tree: {}",
+            craft_review::plain::escaped_line(warning)
+        )?;
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -1,11 +1,18 @@
-//! What an agent wrote, as a terminal may show it: its escape sequences and other control
-//! characters dropped, a whitespace control read as a space, a carriage return starting the line
-//! over — what it wrote reaches a run's answer, log and report (realm @nick/craft, node #858).
+//! craft's one cleaner of what it renders. What an agent wrote, as a terminal may show it: its
+//! escape sequences and other control characters dropped, a whitespace control read as a space, a
+//! carriage return starting the line over — what it wrote reaches a run's answer, log and report
+//! (realm @nick/craft, node #858). What the reviewed repository wrote — a path, a ref — with every
+//! control spelled instead ([`visible`], node #884). Kept in the run store's crate, the one every
+//! renderer depends on: the progress view, the run store's readers and the binary.
 
 use std::iter::Peekable;
 use std::str::Chars;
 
-use craft_store::js::JsStr;
+use crate::js::JsStr;
+
+mod visible;
+
+pub use visible::{visible, visible_lines};
 
 /// The lines of `text`, each plain and trimmed: a carriage return ends a line as a newline does,
 /// so a line rewritten in place is read as it was left.
@@ -31,6 +38,16 @@ pub fn block(text: &str) -> String {
     text.split('\n').map(plain).collect::<Vec<_>>().join("\n")
 }
 
+/// `text` [`block`] plain, every line after its first indented by four spaces: what a host or a
+/// note said over several lines, under an answer's own line, passes for none of the answer's — a
+/// `## Verdict`, a finding's `- ` row —, read as text or as Markdown, where four spaces after a
+/// paragraph's line continue it. The JavaScript drivers indent theirs the same way
+/// (`integrations/shared/visible-text.mjs`, `indented`; realm @nick/craft, node #884).
+#[must_use]
+pub fn indented(text: &str) -> String {
+    block(text).replace('\n', "\n    ")
+}
+
 /// `text` as one plain line: [`plain`], its whitespace folded to single spaces and trimmed.
 #[must_use]
 pub fn line(text: &str) -> String {
@@ -54,10 +71,8 @@ pub fn escaped_line(text: &str) -> String {
     for c in text.chars() {
         if c == '\n' || c == '\t' {
             out.push(' ');
-        } else if c.is_control() || invisible(c) {
-            for unit in c.encode_utf16(&mut [0; 2]) {
-                out.push_str(&format!("\\u{unit:04x}"));
-            }
+        } else if visible::hidden(c) {
+            visible::spell(c, &mut out);
         } else {
             out.push(c);
         }

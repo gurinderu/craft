@@ -2,6 +2,9 @@
 //! what it ran for each one it was, and what its coordinator set aside (`seamSetAsideSection`).
 
 use super::{UnitTrack, Units, seam};
+// A slice's key and a unit's root are the repository's own paths: every control spelled (realm
+// @nick/craft, node #884).
+use crate::plain::visible;
 
 /// What a run that asked for unit mode leaves out of the engine's, by construction.
 pub const NOT_RUN: &str = "unit mode's choice among batch partitions by cost estimate (its batches are cut at one volume budget of 1500 lines) and the live coordinator a confined lens waits on mid-round (its questions reach the coordinator after the round instead)";
@@ -11,7 +14,7 @@ fn line(t: &UnitTrack) -> String {
     let slices: Vec<String> = t
         .slices
         .iter()
-        .map(|s| format!("`{}` ({} file(s))", s.key, s.files.len()))
+        .map(|s| format!("`{}` ({} file(s))", visible(&s.key), s.files.len()))
         .collect();
     let coordinator = match &t.seam {
         Some(s) => format!(
@@ -30,7 +33,11 @@ fn line(t: &UnitTrack) -> String {
         t.profile,
         t.slices.len(),
         slices.join(" · "),
-        t.units.join(", ")
+        t.units
+            .iter()
+            .map(|u| visible(u))
+            .collect::<Vec<_>>()
+            .join(", ")
     )
 }
 

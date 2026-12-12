@@ -237,7 +237,7 @@ impl Queue {
 /// this returns: every later offer is then refused.
 fn drain(taken: &Receiver<Event>, told: &Told, mut write: impl FnMut(&str) -> bool) {
     while let Ok(event) = taken.recv() {
-        let line = serde_json::to_string(&event).map(|mut line| {
+        let line = crate::printed::json(&event).map(|mut line| {
             line.push('\n');
             line
         });

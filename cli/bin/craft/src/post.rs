@@ -85,18 +85,24 @@ fn stop(e: PostError, file: &std::path::Path) -> Stop {
 pub fn post(args: &PostArgs) -> Result<ExitCode> {
     match posted(args) {
         Ok(out) => {
-            writeln!(std::io::stdout().lock(), "{}", serde_json::to_string(&out)?)?;
+            writeln!(std::io::stdout().lock(), "{}", crate::printed::json(&out)?)?;
             Ok(ExitCode::SUCCESS)
         }
         Err(Stop::Refused(why)) => {
-            drop(writeln!(
-                std::io::stderr().lock(),
-                "craft review post: {why}"
-            ));
+            drop(writeln!(std::io::stderr().lock(), "{}", refused(&why)));
             Ok(ExitCode::from(2))
         }
         Err(Stop::Failed(e)) => Err(e),
     }
+}
+
+/// The line a refused post says: what gh, the PR or the record said, every control spelled
+/// (realm @nick/craft, node #884).
+fn refused(why: &str) -> String {
+    format!(
+        "craft review post: {}",
+        craft_review::plain::escaped_lines(why)
+    )
 }
 
 /// What `post` prints: the posting, the choice recorded (null when its write failed, said on
@@ -158,7 +164,18 @@ mod tests {
     use craft_review::publish::PostError;
     use craft_store::sorting::posting::{MarkError, Refusal};
 
-    use super::{Stop, stop};
+    use super::{Stop, refused, stop};
+
+    /// What gh or the PR said reaches stderr with every control spelled, a line it holds indented
+    /// so it passes for none of craft's own (realm @nick/craft, node #884).
+    #[test]
+    fn a_refusal_spells_every_control() {
+        let said = refused("no PR \u{1b}]0;t\u{7}x\ncraft: ✅ Approve");
+        assert_eq!(
+            said,
+            "craft review post: no PR \\u001b]0;t\\u0007x\n  craft: ✅ Approve"
+        );
+    }
 
     #[test]
     fn a_record_refusing_the_mark_is_refused_and_a_failed_write_fails() {
