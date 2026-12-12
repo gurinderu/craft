@@ -55,8 +55,13 @@ if (process.env.ABANDON === 'yes') {
   assert.equal(task.state, 'failed');
   assert.equal(task.abandoned, true);
 }
-// A real storage failure, repaired before resuming the finished run.
+// The stop on the limit filed its one INCOMPLETE record (realm @nick/craft, node #946), set aside
+// here so the store counts the finished run's record alone.
 const store = path.join(process.env.HOME, '.craft', 'runs');
+assert.equal(limited.stopFiling.filed, true, JSON.stringify(limited));
+assert.equal(read(limited.stopFiling.file).verdict, 'INCOMPLETE');
+fs.rmSync(store, {recursive: true});
+// A real storage failure, repaired before resuming the finished run.
 fs.mkdirSync(path.dirname(store), {recursive: true});
 fs.writeFileSync(store, 'not a directory');
 const kinds = [];

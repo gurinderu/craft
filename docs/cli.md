@@ -137,7 +137,8 @@ its `AGENTS.md` or `CLAUDE.md`) and the host's recall cannot reach it, `craft re
 run given neither `--prior-decisions` nor `--no-recall` (exit 2, nothing run) and names the fix; a resume whose recall
 has not run yet is refused the same way on such a host, and told to resume where the recall reaches the store.
 Continue a stopped run with `--run <dir>`; it keeps the recorded repository and sources. An unfinished or stopped run
-exits nonzero.
+exits nonzero. A stopped triage or audit — a usage limit, a model the preflight refused, a signal — files one
+INCOMPLETE record in the run store naming why, as a stopped review does.
 
 ## Audit with the binary
 
