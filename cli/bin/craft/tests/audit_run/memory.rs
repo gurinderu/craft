@@ -94,6 +94,29 @@ fn a_pinned_mcp_store_no_host_task_can_reach_refuses_a_start_given_no_memory() {
         &["--no-gate", "--no-dimensions", "--no-recall"],
     );
     b.expect(&given, 0);
+    // Records the launcher gave are memory given too, with no `--no-recall` beside them.
+    let b = Bench::new();
+    std::fs::write(
+        b.path("repo/AGENTS.md"),
+        "craft-memory: mcp iskron @nick/craft\n",
+    )
+    .unwrap();
+    let prior = b.path("prior records.json");
+    std::fs::write(
+        &prior,
+        r#"[{"kind":"decision","title":"known","scope":"tool.py","body":"accepted"}]"#,
+    )
+    .unwrap();
+    let flags = [
+        "--no-gate",
+        "--no-dimensions",
+        "--prior-decisions",
+        prior.to_str().unwrap(),
+    ];
+    let out = b.start_with("codex", "ok", &flags);
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(!said.contains("memory is pinned"), "{said}");
+    b.expect(&out, 0);
 }
 
 /// An audit stopped with its recall pending, resumed on a host that cannot reach the store the
