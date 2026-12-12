@@ -51,7 +51,9 @@ function argsOf(text) {
  */
 function namesArgument(said, key) {
   const k = `\`${key}\``
-  return new RegExp(`^\\| ${k}[ ,|]`, 'm').test(said) || said.includes(`${k} = `) || said.includes(`\`${key}=`) || said.includes(`${k} (an object argument`)
+  const row = `| ${k}`
+  const inTable = said.split('\n').some(l => l.startsWith(row) && [' ', ',', '|'].includes(l.charAt(row.length)))
+  return inTable || said.includes(`${k} = `) || said.includes(`\`${key}=`) || said.includes(`${k} (an object argument`)
 }
 
 test('an argument is named only as an argument: a table row, key = or key=, an object argument — not a word in prose', () => {
