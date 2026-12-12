@@ -68,13 +68,15 @@ pub(crate) fn filed_held(kind: Kind, dir: &Path, w: &dyn Writer) -> Option<Value
     )
 }
 
-/// `step` noting in its telemetry what `filed` lost, so it is said with the step's own losses.
+/// `step` noting in its telemetry what `filed` lost — a record waiting in a filing intent retained
+/// over a conflict among it, with the store's remedy ([`craft_step::unfinished::stop_said`]) —, so
+/// it is said with the step's own losses.
 pub(crate) fn noted(step: &mut Value, filed: &Value) {
-    let lost: Vec<Value> = filed
-        .get("lost")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let lost: Vec<Value> = craft_step::unfinished::stop_said(filed)
+        .1
+        .into_iter()
+        .map(Value::String)
+        .collect();
     if lost.is_empty() {
         return;
     }

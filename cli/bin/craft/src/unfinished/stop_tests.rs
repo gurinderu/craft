@@ -199,3 +199,23 @@ fn a_resume_whose_step_fails_carries_what_its_filing_of_the_held_stop_did() {
         assert_eq!(rows(store.path()).len(), 1, "{kind:?}");
     }
 }
+
+/// A resume that goes on after its filing of the held stop came back waiting in a conflicting
+/// filing intent says it waits, with the store's remedy, in the step's telemetry; one that landed
+/// adds nothing (realm @nick/craft, node #946).
+#[test]
+fn a_waiting_filing_before_the_step_is_said_in_its_telemetry() {
+    let waiting = json!({"filed": false, "lost": [], "why": "waits at /s/x.json: run `jq . /s/x.json`", "pending": "/s/x.json"});
+    let mut step = json!({"run": "/r", "done": false, "tasks": []});
+    super::noted(&mut step, &waiting);
+    assert_eq!(
+        step["filing"]["lost"],
+        json!([format!(
+            "{} — waits at /s/x.json: run `jq . /s/x.json`",
+            craft_store::lost::RECORD_WAITS
+        )])
+    );
+    let mut landed = json!({"run": "/r", "done": false, "tasks": []});
+    super::noted(&mut landed, &json!({"filed": true, "lost": []}));
+    assert!(landed.get("filing").is_none(), "{landed}");
+}
