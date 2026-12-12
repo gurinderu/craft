@@ -10,7 +10,7 @@ export const meta = {
     { title: 'Record', detail: 'only for a run the binary never finished or an argument its start refused: an INCOMPLETE record the binary files itself (`craft audit unfinished`)', model: 'haiku' },
   ],
 }
-const CRAFT_VERSION = '0.66.0' // x-release-please-version
+const CRAFT_VERSION = '0.66.1' // x-release-please-version
 function shq(s){return`'${String(s??"").replace(/'/g,"'\\''")}'`}var shellWord=s=>/^[A-Za-z0-9_./+-][A-Za-z0-9_./~+-]*$/.test(s)?s:shq(s);function pluginScriptPrelude(craftRoot,version,repo,script,varName,accepts){let preamble=`${usablePredicate(repo)}${varName}=""
 ${varName}_WHY=""
 `,noteWhy=(label,why)=>`${varName}_WHY="\${${varName}_WHY}"${shq(label)}": ${why}; "

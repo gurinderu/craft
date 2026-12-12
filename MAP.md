@@ -684,6 +684,6 @@ The pi package installs at the release tag:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.66.0
+pi install git:github.com/gurinderu/craft@v0.66.1
 ```
 <!-- x-release-please-end -->
