@@ -18,9 +18,9 @@ const LEGACY: Duration = Duration::from_mins(2);
 /// budget is counted from its own start, a moment after its launch.
 const PAST_BUDGET: Duration = Duration::from_secs(15);
 /// The most one submit of the Claude Code driver waits: its Bash call has 600 s
-/// (integrations/shared/cli-review-steps.mjs); a worker that does not answer then has up to 20 s
-/// more to stop, and the submit that joins may go on to file the run's telemetry and post on the
-/// PR, which take up to 210 s — a minute left for the rest.
+/// (integrations/shared/cli-review-steps.mjs); the submit may first wait 45 s for the run's lock,
+/// a worker that does not answer then has up to 20 s more to stop, and the submit that joins may
+/// go on to file the run's telemetry and post on the PR, which take up to 210 s — about 25 s left.
 pub(crate) const STEP: Duration = Duration::from_mins(5);
 /// The join's line while it waits.
 pub(super) const WAITING: &str = "waiting";

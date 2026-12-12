@@ -70,10 +70,10 @@ fn the_wait_is_what_is_left_of_their_budget_however_long_past_two_minutes() {
 
 #[test]
 fn one_submit_of_the_claude_code_driver_waits_inside_its_bash_call_with_room_to_file() {
-    // The submit's Bash call has 600 s: a worker that does not answer has two stop graces after
-    // the wait, filing and posting after the join take up to 210 s, and a minute is left.
+    // The submit's Bash call has 600 s: the run's lock may take 45 s first, a worker that does not
+    // answer has two stop graces after the wait, and filing and posting after it take up to 210 s.
     assert!(
-        STEP + Duration::from_secs(20) + Duration::from_secs(210) + Duration::from_mins(1)
+        Duration::from_secs(45) + STEP + Duration::from_secs(20) + Duration::from_secs(210)
             <= Duration::from_secs(600)
     );
 }
