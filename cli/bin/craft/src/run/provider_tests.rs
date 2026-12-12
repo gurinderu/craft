@@ -228,7 +228,11 @@ fn the_usage_limit_and_a_missing_login_are_read_before_it() {
 #[test]
 fn another_provider_error_is_named_as_the_host_reported_it() {
     for (kind, e, line) in [
-        (OpenCode, opencode_quit(OPENCODE_500), "upstream exploded"),
+        (
+            OpenCode,
+            opencode_quit(OPENCODE_500),
+            "upstream exploded (status 500)",
+        ),
         (
             OpenCode,
             failed("the child session failed (provider.internal): upstream exploded"),

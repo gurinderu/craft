@@ -58,6 +58,36 @@ fn each_defect_planted_in_a_clean_copy_is_named_at_its_place() {
 }
 
 #[test]
+fn a_launch_argument_the_binary_refuses_is_named_in_a_skill_file_and_an_agent() {
+    let root = copy_of(&SHIPPED);
+    put(
+        root.path(),
+        "skills/debugging/reference/x.md",
+        "Run the `craft:review` workflow. Add `repo` and `intent` as usual.\n",
+    );
+    let agent = "integrations/claude-code/agents/rust-miri.md";
+    append(
+        root.path(),
+        agent,
+        "\nLaunch the `craft:triage-findings` workflow with `depth=light`.\n",
+    );
+    let line = fs::read_to_string(root.path().join(agent))
+        .unwrap()
+        .lines()
+        .count();
+    let r = check(run, root.path(), &[]);
+    assert_eq!(r.code, FAILED);
+    let got: Vec<&str> = r.err.lines().collect();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got.iter().any(|l| l.starts_with(&format!(
+        "FAIL  integrations/claude-code/agents/rust-miri :: line {line}: `depth` is not an argument the `craft:triage-findings` workflow takes"
+    ))), "{got:?}");
+    assert!(got.iter().any(|l| l.starts_with(
+        "FAIL  skills/debugging/reference/x.md :: line 1: `intent` is not an argument the `craft:review` workflow takes"
+    )), "{got:?}");
+}
+
+#[test]
 fn an_agent_without_the_skill_tool_and_a_manifest_that_is_no_json_fail() {
     let root = dir();
     let p = root.path();

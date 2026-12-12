@@ -114,6 +114,7 @@ pub(super) fn run(top: &Path, run: &Path, cargo: &str) -> (Came, Vec<serde_json:
         base: "main".into(),
         joined: false,
         short: String::new(),
+        ..Mutants::default()
     };
     let (found, line) = join(&mut m, Duration::ZERO);
     (came, found, line.unwrap())

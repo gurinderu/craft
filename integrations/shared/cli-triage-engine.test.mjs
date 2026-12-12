@@ -2,9 +2,10 @@
 // end with scripted agents: the service agent's command output stands in for the `craft` binary, each scripted task
 // agent writes its answer file as a real one would. What is pinned is the driver's loop — the binary got, the start
 // with the engine's arguments, the step's tasks told where their files are, submit, done — and its answer: where the
-// plan is, never the plan copied; a stop and how to resume; a lost step read back from the binary's status; a run the
-// binary never finished filed INCOMPLETE, and one it finished or stopped not filed by the driver (realm @nick/craft,
-// node #616).
+// plan is, never the plan copied, as the binary words it; a stop and how to resume; a lost step read back from the
+// binary's status; a run the binary never finished filed INCOMPLETE, and one it finished or stopped not filed by the
+// driver (realm @nick/craft, nodes #616, #562). What the binary words is held to the answer this driver once worded by
+// content/parity/triage-answer-cases.json (cli/crates/craft-triage/src/step/answer.rs).
 import { afterEach, beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -37,6 +38,11 @@ const ran = (value, exitCode = 0, stderr = '') => ({ exitCode, stdout: typeof va
 const RESOLVED = ran('root=/p/craft\nbin=/b/craft\n')
 const pending = (/** @type {object[]} */ tasks) => ran({ run: RUN, done: false, phase: 'gather', tasks })
 const PLAN_FILE = () => `${RUN}/plan.json`
+/** The answer the binary words for a plan: not the driver's old wording of the same step, so a driver that words its own fails. */
+const PLAN_ANSWER = () => `## Triage\n\nThe plan is ${PLAN_FILE()} [as the binary words it].`
+/** The answer the binary words for a run it holds stopped on the usage limit. @param {string} run */
+const STOP_ANSWER = run =>
+  `## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). The run is in ${run}. Resume with \`craft:triage-findings run=${run}\` [as the binary words it].`
 const done = (/** @type {Record<string, unknown>} */ more = {}) =>
   ran({
     run: RUN,
@@ -45,6 +51,7 @@ const done = (/** @type {Record<string, unknown>} */ more = {}) =>
     recordFile: `${RUN}/record.json`,
     summary: 'Two accepted, one deferred.',
     filing: { runDir: '', rejoin: false, lost: [], record: 'filed' },
+    answer: PLAN_ANSWER(),
     ...more,
   })
 /** A task agent that writes `answer` to the answer file its prompt names. @param {unknown} answer */
@@ -107,8 +114,7 @@ test('a run gets the binary, starts with the engine’s arguments, runs each ste
   assert.deepEqual(engineArgsOf(run, 'step:start'), args, 'the arguments whole, for the binary to judge and take')
   assert.equal(command(run, 'step:submit:2'), `/b/craft triage submit --run '${RUN}'`)
   assert.equal(run.calls.find(c => c.label === 'plan')?.opts.model, 'opus', 'the task runs on the model the binary named')
-  assert.match(run.report, new RegExp(`^## Triage\\n\\nThe plan is ${PLAN_FILE()} — read that file for the plan`))
-  assert.ok(run.report.includes('Two accepted, one deferred.'), run.report)
+  assert.equal(run.report, PLAN_ANSWER(), 'the binary’s answer, as it is')
   assert.ok(!run.report.includes('BODY'), 'the plan is read from its file, never copied into the answer')
   assert.deepEqual(logged(run), [], 'the binary files a finished run’s record itself')
 })
@@ -127,7 +133,7 @@ test('run= resumes the run with the binary’s submit --resume, never a start', 
   assert.equal(issued(run, 'step:resume'), "/b/craft triage submit --run '/r/run-1' --resume")
   assert.deepEqual(engineArgsOf(run, 'step:resume'), { run: '/r/run-1', repo: '/work/repo' })
   assert.ok(!run.calls.some(c => c.label === 'step:start'))
-  assert.match(run.report, /^## Triage\n\nThe plan is /)
+  assert.equal(run.report, PLAN_ANSWER())
 })
 
 test('a run the binary stopped on the usage limit says how to resume it and is filed by no one here', async () => {
@@ -138,19 +144,26 @@ test('a run the binary stopped on the usage limit says how to resume it and is f
     stopped: { cause: 'limit', text: 'weekly limit' },
     line: 'stopped: usage limit reached (weekly limit)',
     resume: 'r',
+    answer: STOP_ANSWER(RUN),
   })
   const run = await runEngine('triage-findings', { args: { report: '/r.md' }, script: { 'step:resolve': RESOLVED, 'step:start': stopped } })
-  assert.match(run.report, /^## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached \(weekly limit\)\. The run is in /)
-  assert.ok(run.report.includes(`craft:triage-findings run=${RUN}`), run.report)
+  assert.equal(run.report, STOP_ANSWER(RUN))
   assert.deepEqual(logged(run), [])
 })
 
 test('a plan that failed is said in the binary’s words', async () => {
   const run = await runEngine('triage-findings', {
     args: { report: '/r.md' },
-    script: { 'step:resolve': RESOLVED, 'step:start': done({ summary: undefined, failed: 'Triage failed: the Plan-phase agent returned no result.' }) },
+    script: {
+      'step:resolve': RESOLVED,
+      'step:start': done({
+        summary: undefined,
+        failed: 'Triage failed: the Plan-phase agent returned no result.',
+        answer: '## Triage\n\nTriage failed: the Plan-phase agent returned no result. [as the binary words it]',
+      }),
+    },
   })
-  assert.match(run.report, /^## Triage\n\nTriage failed: the Plan-phase agent returned no result\.\n\nThe plan file .+plan\.json holds the same/)
+  assert.equal(run.report, '## Triage\n\nTriage failed: the Plan-phase agent returned no result. [as the binary words it]')
 })
 
 test('a lost submit is recovered by the binary: a run it ended ends as it says', async () => {
@@ -159,7 +172,7 @@ test('a lost submit is recovered by the binary: a run it ended ends as it says',
     script: { 'step:resolve': RESOLVED, 'step:start': pending([PLAN()]), plan: writes({}), 'step:submit:1': null, 'step:recover': ended() },
   })
   assert.match(command(run, 'step:recover'), new RegExp(`^/b/craft triage recover --run '${RUN}' --output-tokens \\d+$`))
-  assert.match(run.report, /^## Triage\n\nThe plan is /)
+  assert.equal(run.report, PLAN_ANSWER())
   assert.deepEqual(logged(run), [])
 })
 
@@ -258,15 +271,23 @@ test('an argument the binary refuses at the start is filed as a refusal, in the 
   assert.equal(filedUnfinished(run)?.['refused'], 'an argument value triage cannot use was refused, nothing ran')
 })
 
-test('a write the binary could not land is said in the answer', async () => {
+test('a finished step carrying no answer is a lost step, recovered, never worded by the driver', async () => {
   const run = await runEngine('triage-findings', {
     args: { report: '/r.md' },
     script: {
       'step:resolve': RESOLVED,
-      'step:start': done({ filing: { runDir: '', rejoin: false, lost: ['the run record — the index lock stayed taken'], record: 'failed' } }),
+      'step:start': pending([PLAN()]),
+      plan: writes({}),
+      'step:submit:1': done({ answer: undefined }),
+      'step:recover': ended(),
+      'step:unfinished': FILED,
     },
   })
-  assert.match(run.report, /Telemetry lost[\s\S]*the run record — the index lock stayed taken/)
+  assert.ok(
+    run.calls.some(c => c.label === 'step:recover'),
+    'recovered',
+  )
+  assert.equal(run.report, PLAN_ANSWER(), 'the recovered step’s answer')
 })
 
 test('a resumed run with no repository named that stops is filed from its directory, which names its repository', async () => {
@@ -281,7 +302,7 @@ test('a resumed run with no repository named that stops is filed from its direct
 test('a lost submit of a run the binary stopped on the limit ends stopped, filed by no one here', async () => {
   const status = recovers({
     ending: 'finished',
-    step: { run: RUN, phase: 'validate', done: false, tasks: [], stopped: { cause: 'limit', text: 'weekly limit' } },
+    step: { run: RUN, phase: 'validate', done: false, tasks: [], stopped: { cause: 'limit', text: 'weekly limit' }, answer: STOP_ANSWER(RUN) },
   })
   const run = await runEngine('triage-findings', {
     args: { report: '/r.md' },
@@ -294,7 +315,7 @@ test('a lost submit of a run the binary stopped on the limit ends stopped, filed
       'step:unfinished': FILED,
     },
   })
-  assert.match(run.report, /^## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached \(weekly limit\)\. The run is in /)
+  assert.equal(run.report, STOP_ANSWER(RUN))
   assert.deepEqual(logged(run), [], 'the binary files it when the resumed run finishes')
 })
 
@@ -342,7 +363,7 @@ for (const [name, reply] of Object.entries({
       script: { 'step:resolve': RESOLVED, 'step:resume': reply, 'step:recover': ended(), 'step:unfinished': FILED },
     })
     assert.match(command(run, 'step:recover'), /triage recover --run/)
-    assert.match(run.report, /^## Triage\n\nThe plan is /)
+    assert.equal(run.report, PLAN_ANSWER())
     assert.deepEqual(logged(run), [])
   })
 }
@@ -353,11 +374,14 @@ test('a failed resume ends on a stop the binary holds, without driver filing', a
     script: {
       'step:resolve': RESOLVED,
       'step:resume': null,
-      'step:recover': recovers({ ending: 'finished', step: { run: RUN, done: false, phase: 'validate', stopped: { cause: 'limit', text: 'weekly limit' } } }),
+      'step:recover': recovers({
+        ending: 'finished',
+        step: { run: RUN, done: false, phase: 'validate', stopped: { cause: 'limit', text: 'weekly limit' }, answer: STOP_ANSWER(RUN) },
+      }),
       'step:unfinished': FILED,
     },
   })
-  assert.match(run.report, /stopped: usage limit reached \(weekly limit\)/)
+  assert.equal(run.report, STOP_ANSWER(RUN))
   assert.deepEqual(logged(run), [])
 })
 
@@ -397,17 +421,17 @@ test('a recovered triage plan takes precedence over the limit the driver saw, wh
     },
   })
   assert.equal(askedRecover(run)?.['limit'], "You've hit your limit")
-  assert.match(run.report, /^## Triage\n\nThe plan is /)
+  assert.equal(run.report, PLAN_ANSWER())
   assert.deepEqual(logged(run), [], 'no driver record over the binary’s plan')
 })
 
-test('a plan whose record the binary could not file again says so', async () => {
+test('a plan whose record the binary could not file again ends on the binary’s answer, which says so', async () => {
+  const answer = `${PLAN_ANSWER()}\n\n[the binary says the refile failed: transient failure]`
   const run = await runEngine('triage-findings', {
     args: { run: RUN, repo: '/work/repo' },
-    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:recover': ended({ filing: { record: 'failed', lost: ['transient failure'] } }) },
+    script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:recover': ended({ filing: { record: 'failed', lost: ['transient failure'] }, answer }) },
   })
-  assert.match(run.report, /^## Triage\n\nThe plan is /)
-  assert.match(run.report, /Telemetry lost[\s\S]*transient failure/)
+  assert.equal(run.report, answer)
   assert.deepEqual(logged(run), [])
 })
 

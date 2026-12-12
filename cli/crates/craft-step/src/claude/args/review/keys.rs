@@ -8,7 +8,7 @@ use super::super::common::unknown_of;
 use super::super::value::{get, string_of};
 
 /// Every argument the review takes.
-const TAKEN: [&str; 24] = [
+pub(super) const TAKEN: [&str; 24] = [
     "repo",
     "base",
     "depth",

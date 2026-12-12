@@ -3,14 +3,13 @@
 //! filed when no attempt was made, sent again as a retry when the last one failed, under the stop's
 //! identity, so the store answers `already filed` for an attempt that did land however late, and
 //! left alone once it is filed. Unlike [`super::unfinished`], which files a segment's stop once,
-//! it says which of these it found. A resume does not file a failed stop record again: it opens a
-//! new segment and the failed one is dropped (realm @nick/craft, node #875) — this filing, before
-//! any resume, is the only one that sends it again.
+//! it says which of these it found. A resume, or a submit that goes on past the stop, files a
+//! failed stop record again too, from the stop it kept (realm @nick/craft, node #875).
 
 use std::path::Path;
 
 use super::kept::load;
-use super::unfinished::file_stop;
+use super::unfinished::{file_aside, file_stop, set_aside};
 use super::{Record, Writer};
 
 /// What filing a stopped segment's record again did.
@@ -28,6 +27,10 @@ pub enum Again {
     /// The binary ended the segment itself, so its own record is the segment's, not an
     /// INCOMPLETE one: nothing was sent.
     Ended,
+    /// The run stands in a segment a resume set its stopped part aside for and has not moved: that
+    /// part's record is the stop's, and it landed already; nothing was sent (realm @nick/craft,
+    /// node #883). One still waiting is filed now, said as any other attempt.
+    Aside,
     /// The run files no telemetry.
     NoRecord,
 }
@@ -43,6 +46,13 @@ pub fn unfinished_again(run: &Path, not_run: &[&str], w: &dyn Writer) -> Again {
     }
     if filing.record == Record::Filed {
         return Again::FiledAlready;
+    }
+    if set_aside(run, &filing) {
+        return match file_aside(run, &mut filing, w) {
+            None => Again::Aside,
+            Some(lost) if filing.pending.is_empty() => Again::Landed(lost),
+            Some(lost) => Again::Failed(lost),
+        };
     }
     let stopped = file_stop(run, &mut filing, not_run, w);
     if filing.record != Record::Filed {

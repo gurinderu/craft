@@ -225,6 +225,14 @@ fn every_case_run_on_the_protocol_ends_with_the_engines_plan_and_record() {
             ("failed", plan.clone())
         };
         assert_eq!(st[gist.0], gist.1, "{name}: the status's {}", gist.0);
+        // The Workflow's answer, the same on the status as on the step it lost.
+        let answer = st["answer"].as_str().unwrap_or_default();
+        assert!(answer.starts_with("## Triage\n\n"), "{name}: {st}");
+        if gist.0 == "failed" {
+            assert!(answer.contains("holds the same"), "{name}: {answer}");
+        } else {
+            assert!(answer.contains("The plan is "), "{name}: {answer}");
+        }
         assert!(matches!(
             submit(dir.path(), None, &Said::default(), &Unused),
             Err(TriageError::Done(_))

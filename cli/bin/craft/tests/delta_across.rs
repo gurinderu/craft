@@ -114,6 +114,7 @@ fn review(tmp: &Path, code: &Path, reviewed: &str, path: Option<&str>) -> Output
         "run",
         "--backend",
         "codex",
+        "--no-preflight",
         "--no-recall",
         "--no-gate",
     ])
@@ -218,7 +219,14 @@ fn pruned_then_resumed(tmp: &Path, code: &Path, synthetic: &str) -> u64 {
     assert!(!gone.status.success(), "pruned");
     let run = tmp.join("run");
     let resumed = Command::new(env!("CARGO_BIN_EXE_craft"))
-        .args(["review", "run", "--backend", "codex", "--run"])
+        .args([
+            "review",
+            "run",
+            "--backend",
+            "codex",
+            "--no-preflight",
+            "--run",
+        ])
         .arg(&run)
         .arg("--host-bin")
         .arg(tmp.join("codex"))

@@ -14,7 +14,8 @@ Run by hand, `craft review|triage|audit run` takes craft's agents and skills fro
 own version when there is one; otherwise name the plugin with `--craft-root <dir>` (an installed plugin's directory or
 a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses the root its run saved unless named another, and every
 run says on stderr which root it uses. The line a run prints to continue it — in its answer and its report — names the
-command that last ran it with its `--models`, `--thinking`, `--host-bin` and `--concurrency`, so it works copied as is.
+command that last ran it with its `--models`, `--thinking`, `--host-bin`, `--concurrency` and `--no-preflight`, so it
+works copied as is.
 
 ## A delta after merging the trunk
 
@@ -56,6 +57,36 @@ lets go of such a ref once it is a week old.
   came back; its host reported: <line>`), and the task is retried. The sign is read only from what the host itself
   reported, never from the agent's text or a tool's output.
 
+## The model preflight
+
+Before the first task of each model a `review|triage|audit run` uses — each model `--models` maps a task's tier to,
+or the host's own when it maps none — the run asks that model for one word, once, through the same host the tasks run
+in, with the model and thinking level its tasks are sent: `codex exec` and `pi -p` as the tasks run, `opencode run`
+on craft's light `review-task` agent, and with `--delegate` a child session of the delegating OpenCode. A round's
+models are asked at once, each within two minutes, so a provider that hangs costs one wait, not one per model. A
+progress line says what came of each:
+
+- **Refused** — only a clear refusal: a missing login; a 4xx the provider answered, typed or not (but 408, 409, 425,
+  429 and 499); with no status, OpenCode's `provider.no-route` (a model it has no route to) or
+  `provider.invalid-request` (a price cap among them); the host's own line saying the model is not found or not
+  supported. Never on a proxy's page: a body that opens with markup, `<` (Cloudflare's challenge, a gateway's 404) — OpenCode 2.4.3
+  keeps it only under the error's body, and the OpenCode plugin marks it `page` on a delegated child — is no word of
+  the provider on the model, whatever status or type it carries. The run stops there, INCOMPLETE, with nothing
+  dispatched; its answer — and a review's record — names the model and the provider's reason
+  (`preflight: <model> was refused before any task ran: <reason>`). Choose another model with `--models` and
+  continue the run, or start again. OpenCode also says `provider.no-route` when it could not install the provider's
+  package, which a rerun may cure; the preflight cannot tell that apart from a model with no route.
+- **Balance, quota or usage limit**: the run stops as on that limit (above), with no task dispatched.
+- **Request rate**: not a refusal of the model; the run goes on and its pace handles the rate.
+- **The delegating OpenCode stopped answering** (`--delegate`): the run stops at start, saying so; no model is named
+  refused.
+- **Cannot tell** — anything else: a lost connection, a 5xx or overload, an abort, no reply within two minutes, or
+  words that name no refusal. The run goes on, and the report carries a degraded note that the model went unchecked.
+
+`--no-preflight` dispatches the tasks without it, and the line to continue such a run carries it. A continuation
+(`--run`) without it checks its models again. What a probe spends — one word's reply — is not kept in the run's task
+ledger or its cost.
+
 ## The repository profile: `craft init`
 
 `craft init` (the `craft:review-init` skill) writes your own profile of a repository to
@@ -64,7 +95,10 @@ deploy, which CI check runs what, and the lenses held or turned off.
 
 - **Mutants.** On a Rust change whose gate passed, with `cargo mutants` installed, the review runs each changed line's
   mutants against the unit tests of its package (not integration tests), beside the lens rounds, for up to 10
-  minutes; when they do not all fit, a sample is tested and the report says how many. Ask `craft:review-init` to turn
+  minutes; when they do not all fit, a sample is tested and the report says how many. When the lens rounds end
+  first, the review waits for the mutants until they end or that budget is spent — `craft review run` says so
+  (phase `mutants`) and a Ctrl-C stops them; under Claude Code one submit waits at most five minutes of it. The report
+  says when the budget, not the wait, cut them short. Ask `craft:review-init` to turn
   them off or give them a budget: it writes only the `[mutants]` section. Do not run `craft init --write --mutants off`
   alone — a write rebuilds the whole profile from its flags and drops the rest.
 - **Allowed lenses.** `craft init --write --allow-current` writes every lens the review runs on the repository today as

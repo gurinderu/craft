@@ -72,6 +72,19 @@ impl Host {
         ))
     }
 
+    /// The model and the thinking level a task of `tier` is sent with: the host's own model where
+    /// the run maps none; only pi is given a level, and a model the run names with its own
+    /// `:<level>` keeps it (realm `@nick/craft`, node #518).
+    pub(crate) fn sent(&self, tier: &str) -> (Option<String>, Option<String>) {
+        let model = self.models.get(tier).cloned();
+        let thinking = match &model {
+            _ if self.kind != HostKind::Pi => None,
+            Some(m) if carries_level(m) => None,
+            _ => self.thinking.get(tier).cloned(),
+        };
+        (model, thinking)
+    }
+
     /// The request `task` runs as, with the agent's `body` first; or why it cannot be read.
     pub(crate) fn request(
         &self,
@@ -106,14 +119,7 @@ impl Host {
                 (message, None, Some(place.agent))
             }
         };
-        let model = self.models.get(&task.model).cloned();
-        // Only pi is given a level, and a model the run names with its own `:<level>` keeps it
-        // (realm `@nick/craft`, node #518).
-        let thinking = match &model {
-            _ if self.kind != HostKind::Pi => None,
-            Some(m) if carries_level(m) => None,
-            _ => self.thinking.get(&task.model).cloned(),
-        };
+        let (model, thinking) = self.sent(&task.model);
         Ok(AgentRequest {
             label: task.id.clone(),
             agent,

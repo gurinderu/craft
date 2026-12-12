@@ -22,7 +22,8 @@ fn plugin() -> PathBuf {
 /// `craft triage run` by `exe` on codex with `flags`, under the bench's HOME and no `CRAFT_ROOT`.
 fn triage(b: &Bench, exe: &Path, mode: &str, flags: &[String]) -> Output {
     Command::new(exe)
-        .args(["triage", "run", "--backend", "codex", "--events", "json"])
+        .args(["triage", "run", "--backend", "codex", "--no-preflight"])
+        .args(["--events", "json"])
         .arg("--host-bin")
         .arg(b.path("host"))
         .args(flags)
@@ -51,7 +52,7 @@ fn started(b: &Bench) -> Vec<String> {
 /// The resume of the bench's run with `concurrency`.
 fn resume_with(b: &Bench, concurrency: &str) -> String {
     format!(
-        "craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '{concurrency}'",
+        "craft triage run --backend codex --run '{}' --host-bin '{}' --concurrency '{concurrency}' --no-preflight",
         b.path("run").display(),
         b.path("host").display()
     )
@@ -72,7 +73,7 @@ fn stopped_naming(b: &Bench, out: &Output, concurrency: &str) {
     assert_eq!(
         state.pointer("/args/driven"),
         Some(
-            &json!({"backend": "codex", "flags": [["--host-bin", b.path("host")], ["--concurrency", concurrency]]})
+            &json!({"backend": "codex", "flags": [["--host-bin", b.path("host")], ["--concurrency", concurrency]], "switches": ["--no-preflight"]})
         )
     );
 }

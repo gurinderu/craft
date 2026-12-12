@@ -5,6 +5,7 @@
 //! record in the store did.
 
 mod advance;
+mod answer;
 mod answers;
 mod aside;
 mod filing;
@@ -28,6 +29,7 @@ use crate::state::{self, Task, TriageState};
 use advance::advance;
 use aside::set_aside;
 
+pub use answer::with_answer;
 pub use filing::{landed, own_identity};
 pub use halt::Said;
 pub use open::{StartOptions, check_start, start};
@@ -44,6 +46,16 @@ pub use status::status;
 /// When the run is done, a given answer names no pending task, or the state or a file cannot be
 /// read or written.
 pub fn submit(
+    dir: &Path,
+    given: Option<&Map<String, Value>>,
+    said: &Said<'_>,
+    w: &dyn Writer,
+) -> Result<Value, TriageError> {
+    taken(dir, given, said, w).map(answer::with_answer)
+}
+
+/// [`submit`] before the Workflow's answer is worded on what it prints.
+fn taken(
     dir: &Path,
     given: Option<&Map<String, Value>>,
     said: &Said<'_>,

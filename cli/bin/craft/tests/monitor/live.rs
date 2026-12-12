@@ -110,7 +110,14 @@ fn quiet_audit_gate_is_registered_before_agents_too() {
     )
     .unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_craft"))
-        .args(["audit", "run", "--backend", "codex", "--cwd"])
+        .args([
+            "audit",
+            "run",
+            "--backend",
+            "codex",
+            "--no-preflight",
+            "--cwd",
+        ])
         .arg(&b.repo)
         .arg("--craft-root")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))

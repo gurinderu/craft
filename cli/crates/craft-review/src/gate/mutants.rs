@@ -4,8 +4,8 @@
 //! cargo-mutants answers where the gate's cargo ran ([`launch`]), as a process of its own that
 //! bounds itself ([`worker`]): the driver gives `start` 600 s, most of which the gate and the
 //! sources already take, so the mutants run beside the lens rounds. When the rounds end the binary
-//! joins it ([`join`]) and each mutant that survived in a function the change touched is pooled as
-//! a tool's finding ([`findings`]). Every run says what came of them: run, run short, or not run
+//! joins it ([`join`]), waiting until it ends or its budget is spent ([`wait`]), and each mutant
+//! that survived in a function the change touched is pooled as a tool's finding ([`findings`]). Every run says what came of them: run, run short, or not run
 //! and why. Unix only: elsewhere the run says they did not run.
 
 use std::path::PathBuf;
@@ -29,12 +29,15 @@ mod sample;
 mod scratch;
 mod spawn;
 mod tree;
+mod wait;
 mod worker;
 
 #[cfg(test)]
 use join::join;
 pub(crate) use join::{abandon, join_now};
 pub(crate) use launch::{Launch, launch};
+pub(crate) use wait::STEP;
+pub use wait::{stop_waiting, waiting};
 pub use worker::work;
 
 /// How long the mutants may run by default: beside the lens rounds, which take longer on most
@@ -81,6 +84,12 @@ pub struct Mutants {
     /// ([`crate::git::Since`]); a state written before it reads as not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exact: bool,
+    /// Its budget, and when it was launched (milliseconds since the epoch): the join waits until
+    /// that budget is spent ([`wait`]); 0 in a state written before they were kept.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub budget_secs: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub launched_ms: u64,
     /// Whether it was joined.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub joined: bool,
@@ -114,6 +123,14 @@ impl Mutants {
             )
         })
     }
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Why the worker could not do what it was asked.

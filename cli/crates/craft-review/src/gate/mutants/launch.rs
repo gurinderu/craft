@@ -257,6 +257,8 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
     crate::cancel::detached(&mut cmd);
     cmd.spawn().map_err(io("starting the worker"))?;
     Ok(Mutants {
+        budget_secs: p.setup.budget.as_secs(),
+        launched_ms: super::wait::now_ms(),
         dir: dir.display().to_string(),
         top: at.top.display().to_string(),
         workspace: p.workspace.clone(),

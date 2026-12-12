@@ -57,6 +57,7 @@ fn a_driven_run_is_resumed_by_its_own_command() {
             ("--craft-root".into(), "/p/it's".into()),
             ("--models".into(), "a/b c".into()),
         ],
+        switches: Vec::new(),
     };
     assert_eq!(
         resume_of("audit", dir, Some(&driven)),
@@ -65,6 +66,7 @@ fn a_driven_run_is_resumed_by_its_own_command() {
     let bare = Driven {
         backend: "codex".into(),
         flags: Vec::new(),
+        switches: Vec::new(),
     };
     assert_eq!(
         resume_of("review", dir, Some(&bare)),
@@ -74,6 +76,27 @@ fn a_driven_run_is_resumed_by_its_own_command() {
     assert_eq!(
         serde_json::to_value(&bare).unwrap(),
         serde_json::json!({"backend": "codex"})
+    );
+    // A switch is given bare, after the valued flags; a valued flag given empty stays quoted
+    // (realm @nick/craft, node #923).
+    let switch = Driven {
+        backend: "pi".into(),
+        flags: vec![("--models".into(), String::new())],
+        switches: vec!["--no-preflight".into()],
+    };
+    assert_eq!(
+        resume_of("triage", dir, Some(&switch)),
+        r"craft triage run --backend pi --run '/r/it'\''s' --models '' --no-preflight"
+    );
+    // A state an older binary wrote reads with no switch, and one naming a switch is read by a
+    // binary that knows none as its flags alone.
+    let old: Driven =
+        serde_json::from_value(serde_json::json!({"backend": "pi", "flags": [["--models", ""]]}))
+            .unwrap();
+    assert!(old.switches.is_empty());
+    assert_eq!(
+        serde_json::to_value(&switch).unwrap(),
+        serde_json::json!({"backend": "pi", "flags": [["--models", ""]], "switches": ["--no-preflight"]})
     );
 }
 
@@ -87,6 +110,7 @@ fn a_backend_or_flag_holding_more_than_a_word_is_quoted() {
             ("--a$(b)".into(), "v".into()),
             ("--concurrency".into(), "2".into()),
         ],
+        switches: Vec::new(),
     };
     assert_eq!(
         odd.command("triage", std::path::Path::new("/r")),
@@ -149,6 +173,7 @@ fn a_host_bin_path_is_rooted_where_the_tasks_start_it() {
             ("--models".into(), "a/b".into()),
             (super::HOST_BIN.into(), bin.into()),
         ],
+        switches: Vec::new(),
     };
     let rooted = driven("bin/pi").rooted(repo);
     let found = if cfg!(windows) {

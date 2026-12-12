@@ -1,11 +1,10 @@
 // The Claude Code driver of the triage on the CLI's step protocol (integrations/claude-code/src/triage-findings.js; realm
 // @nick/craft, node #616): the `craft` binary decides what a triage needs — the gatherers, the memory's recall and
 // judges, the validators, the plan — and the shared driver (integrations/shared/cli-step-driver.mjs) runs the agents each
-// step hands out and hands their answers back. What is the triage's own: its start, its finished step
-// and its answer, where the plan is.
+// step hands out and hands their answers back. What is the triage's own: its start and its finished step, whose answer
+// — where the plan is — the binary words (integrations/shared/cli-triage-step.mjs).
 import { triageStart, triageStartTimeout } from './cli-triage-commands.mjs'
 import { triageFinished } from './cli-triage-step.mjs'
-import { finishedTriageAnswer } from './cli-triage-answer.mjs'
 import { runCliSteps } from './cli-step-driver.mjs'
 
 /** @typedef {import('./cli-review-steps.mjs').Sandbox} Sandbox */
@@ -20,7 +19,7 @@ const TRIAGE = {
   start: triageStart,
   startTimeout: triageStartTimeout,
   finished: triageFinished,
-  answer: finishedTriageAnswer,
+  answer: step => step.answer,
 }
 
 /**

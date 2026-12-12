@@ -445,6 +445,7 @@ fn a_host_binary_given_relative_is_saved_as_the_worktree_finds_it() {
             ("--host-bin".into(), bin.into()),
             ("--models".into(), "gpt/x".into()),
         ],
+        switches: Vec::new(),
     };
     step::start(&StartOptions {
         run_dir: runs.path().join("r1"),

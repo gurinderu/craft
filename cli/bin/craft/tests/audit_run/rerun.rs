@@ -18,7 +18,7 @@ fn audit(b: &Bench, mode: &str, extra: &[&str]) -> Output {
 /// The resume of the bench's run with `model`.
 fn resume_with(b: &Bench, model: &str) -> String {
     format!(
-        "craft audit run --backend codex --run '{}' --models '{model}' --host-bin '{}' --concurrency '1'",
+        "craft audit run --backend codex --run '{}' --models '{model}' --host-bin '{}' --concurrency '1' --no-preflight",
         b.path("run").display(),
         b.path("host").display()
     )

@@ -76,6 +76,9 @@ pub(crate) fn filed(
         let lines: Vec<&str> = not_run.iter().map(String::as_str).collect();
         return Ok(match craft_review::filing::unfinished(dir, &lines, w) {
             Some(lost) => said(lost.is_empty(), "", &lost, ""),
+            None if craft_review::filing::stands_aside(dir) => {
+                said(false, "", &[], craft_review::filing::SET_ASIDE)
+            }
             None => said(
                 false,
                 "",
