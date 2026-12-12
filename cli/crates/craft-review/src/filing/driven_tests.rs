@@ -15,6 +15,7 @@ fn driven() -> Driven {
     Driven {
         backend: "codex".into(),
         flags: vec![("--concurrency".into(), "2".into())],
+        switches: Vec::new(),
     }
 }
 

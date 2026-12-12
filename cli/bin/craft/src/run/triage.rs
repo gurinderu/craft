@@ -118,6 +118,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         repo,
         args.run.as_deref().or(args.start.run_dir.as_deref()),
     );
+    let preflight = !args.host.no_preflight;
     let prepared = match prepare::prepare(args, &sink) {
         Ok(p) => p,
         Err(e) => return refused(&sink, &e),
@@ -138,6 +139,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
             concurrency: p.concurrency,
             deadline: None,
             backoff: None,
+            preflight,
             log: &log,
             emit: &emit,
             stop: stop.clone(),

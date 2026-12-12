@@ -27,7 +27,7 @@ fn a_402_a_quota_type_and_a_balance_code_are_said_after_the_words() {
             format!(
                 "You exceeded your current quota, please check your plan and billing details. ({STATUS_429}; {QUOTA}; insufficient_quota)"
             ),
-            "upstream exploded".to_owned(),
+            "upstream exploded (status 500)".to_owned(),
         ]
     );
     assert_eq!(
@@ -66,7 +66,7 @@ fn a_1x_402_and_balance_code_are_marked_from_its_data_and_a_bare_quota_type_is_n
             format!("Payment required ({STATUS_402})"),
             format!("quota ({STATUS_429}; insufficient_quota)"),
             QUOTA.to_owned(),
-            "unauthorized".to_owned(),
+            "unauthorized (status 401)".to_owned(),
         ]
     );
 }
@@ -94,7 +94,7 @@ fn a_usage_cap_is_marked_by_its_type_and_a_balance_cap_by_its_code() {
             "status 429; provider.model-budget-limit",
             "status 429; provider.go-limit",
             "status 429; provider.quota; creditlimitexceeded",
-            "provider.quota; billing_error",
+            "status 400; provider.quota; billing_error",
             "status 429; provider.quota; usage_not_included",
             "status 429; provider.quota",
             "status 429; provider.quota",
@@ -126,4 +126,65 @@ fn a_balance_code_is_read_from_a_listed_body_and_from_one_at_its_top() {
             format!("m ({STATUS_429}; {QUOTA}; usage_not_included)"),
         ]
     );
+}
+
+/// Each error event's status and type are kept beside its words, read from the event itself, never
+/// from a number or type its words quote (realm @nick/craft, node #923).
+#[test]
+fn an_error_s_status_and_type_are_kept_from_the_event_not_its_words() {
+    let out = concat!(
+        r#"{"type":"error","error":{"type":"provider.no-route","message":"upstream said status 404 (provider.invalid-request)","status":502}}"#,
+        "\n",
+        r#"{"type":"error","error":{"name":"APIError","data":{"message":"m","statusCode":403}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"message":"Upstream error (status 404)"}}"#,
+    );
+    let marks = read(out).marks;
+    assert_eq!(
+        marks,
+        [
+            Marks {
+                status: Some(502),
+                kind: "provider.no-route".into(),
+                page: false,
+            },
+            Marks {
+                status: Some(403),
+                kind: String::new(),
+                page: false,
+            },
+            Marks::default(),
+        ]
+    );
+}
+
+/// A page under the body — 2.4.3's `error.response.body` or 1.x's `data.responseBody` — is marked
+/// whatever its case and the whitespace before it; a JSON or text body is not.
+#[test]
+fn a_page_the_provider_s_body_holds_is_marked() {
+    let out = concat!(
+        r#"{"type":"error","error":{"type":"provider.auth","message":"Provider request failed with HTTP 403 (POST u)","status":403,"response":{"body":"\n  <!DOCTYPE html><html></html>"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"name":"APIError","data":{"message":"Forbidden","statusCode":403,"responseBody":"<HTML><BODY>x</BODY></HTML>"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"type":"provider.auth","message":"m","status":401,"response":{"body":"{\"error\":\"<html> in a JSON string\"}"}}}"#,
+        "\n",
+        r#"{"type":"error","error":{"message":"m","status":404,"response":{"body":"not found: <html>"}}}"#,
+    );
+    let pages: Vec<bool> = read(out).marks.iter().map(|m| m.page).collect();
+    assert_eq!(pages, [true, true, false, false]);
+    // Any markup first is a page — an XML prolog, a comment, a bare `<head>`, a byte-order mark
+    // before it —; a JSON body never opens with `<`.
+    for body in [
+        "<?xml version=\"1.0\"?><html></html>",
+        "<!-- cf --><html></html>",
+        " <head><title>403</title></head>",
+        "\u{feff}<html></html>",
+        "\u{feff} \n<p>x</p>",
+    ] {
+        assert!(is_page(body), "{body:?}");
+    }
+    for body in ["", "  ", "\u{feff}{\"a\":1}", "text <html>"] {
+        assert!(!is_page(body), "{body:?}");
+    }
 }

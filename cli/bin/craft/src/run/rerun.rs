@@ -111,7 +111,7 @@ pub(super) fn given(args: &HostArgs) -> Driven {
     if args.delegate {
         return Driven {
             backend,
-            flags: Vec::new(),
+            ..Driven::default()
         };
     }
     let flags = [
@@ -126,7 +126,16 @@ pub(super) fn given(args: &HostArgs) -> Driven {
     .into_iter()
     .filter_map(|(flag, value)| Some((flag.to_owned(), value?)))
     .collect();
-    Driven { backend, flags }
+    let switches = args
+        .no_preflight
+        .then(|| "--no-preflight".to_owned())
+        .into_iter()
+        .collect();
+    Driven {
+        backend,
+        flags,
+        switches,
+    }
 }
 
 /// How a stop says to resume the review in `run`: this command again, `given` ([`given`]) rooted in

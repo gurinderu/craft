@@ -126,6 +126,7 @@ fn a_driven_run_s_stop_names_its_own_resume() {
     let driven = craft_step::stop::Driven {
         backend: "pi".into(),
         flags: vec![("--models".into(), "m".into())],
+        switches: Vec::new(),
     };
     let mut opts = common::opts(repo.path(), out.path());
     opts.driven = Some(driven.clone());

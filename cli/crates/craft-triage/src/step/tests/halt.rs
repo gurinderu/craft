@@ -250,6 +250,7 @@ fn a_driven_run_s_stop_names_its_own_resume() {
     let driven = craft_step::stop::Driven {
         backend: "codex".into(),
         flags: Vec::new(),
+        switches: Vec::new(),
     };
     opts.args.driven = Some(driven);
     start(&opts, &Unused).unwrap();
