@@ -58,14 +58,48 @@ pub(super) struct Who {
     pub(super) private: Option<u32>,
 }
 
-/// The id of `uid`'s private group: their primary group, named as they are, with no other member.
+/// The id of `uid`'s private group: their primary group, named as they are, with no other member
+/// — none listed in it, and no other user in the password file whose primary group it is.
 #[cfg(unix)]
 fn private_gid(uid: u32) -> Option<u32> {
     use nix::unistd::{Group, Uid, User};
     let user = User::from_uid(Uid::from_raw(uid)).ok()??;
     let group = Group::from_gid(user.gid).ok()??;
-    (group.name == user.name && group.mem.iter().all(|m| *m == user.name))
-        .then(|| user.gid.as_raw())
+    let passwd = std::fs::read_to_string("/etc/passwd").ok()?;
+    let gid = user.gid.as_raw();
+    private(
+        Named {
+            uid,
+            name: &user.name,
+            gid,
+        },
+        (&group.name, &group.mem),
+        &passwd,
+    )
+    .then_some(gid)
+}
+
+/// A user by their id, name and primary group.
+#[derive(Clone, Copy)]
+pub(super) struct Named<'a> {
+    pub(super) uid: u32,
+    pub(super) name: &'a str,
+    pub(super) gid: u32,
+}
+
+/// Whether `user`'s primary group, named `group` with the `members` it lists, is theirs alone given
+/// the password file's text `passwd`: named as they are, listing no one else, and the primary group
+/// of no other user there.
+pub(super) fn private(user: Named<'_>, (group, members): (&str, &[String]), passwd: &str) -> bool {
+    let shared = passwd.lines().any(|l| {
+        let mut f = l.split(':').skip(2);
+        let (u, g) = (
+            f.next().and_then(|u| u.parse::<u32>().ok()),
+            f.next().and_then(|g| g.parse::<u32>().ok()),
+        );
+        u.is_some_and(|u| u != user.uid) && g == Some(user.gid)
+    });
+    group == user.name && members.iter().all(|m| m == user.name) && !shared
 }
 
 /// Whether a group's write bit in `mode` lets no other user write: none, or `who`'s private group.

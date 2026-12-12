@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
-use super::trust::{Who, mine, safe_above, trusted_by};
+use super::trust::{Named, Who, mine, private, safe_above, trusted_by};
 use super::*;
 
 /// A generation of craft's package of `version` as OpenCode 2.4.3 caches it under `cache`: its
@@ -169,6 +169,25 @@ fn a_part_is_the_user_s_alone_and_a_directory_above_it_theirs_or_root_s_unwritab
     };
     assert!(!mine(7, 70, 0o40775, no_group));
     assert!(!safe_above(7, 70, 0o40775, no_group));
+}
+
+/// A group is the user's own only when named as they are, listing no one else, and the primary
+/// group of no other user.
+#[test]
+fn a_private_group_is_named_as_its_user_and_shared_with_no_one() {
+    let passwd = "root:x:0:0::/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\n";
+    let alice = || Named {
+        uid: 1000,
+        name: "alice",
+        gid: 1000,
+    };
+    let none: Vec<String> = Vec::new();
+    assert!(private(alice(), ("alice", &none), passwd));
+    assert!(private(alice(), ("alice", &["alice".to_owned()]), passwd));
+    assert!(!private(alice(), ("staff", &none), passwd));
+    assert!(!private(alice(), ("alice", &["bob".to_owned()]), passwd));
+    let shared = format!("{passwd}carol:x:1002:1000::/home/carol:/bin/sh\n");
+    assert!(!private(alice(), ("alice", &none), &shared));
 }
 
 #[test]
