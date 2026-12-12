@@ -73,9 +73,10 @@ pub(super) fn said(
     }
     if !r.complete || stopped {
         line.push_str(&format!(
-            " — run short: {} of {} tested before it was stopped, the rest neither survived nor died{}",
+            " — run short: {} of {} tested {}, the rest neither survived nor died{}",
             r.tested,
             not_failed(plan, r),
+            before(came),
             cut(came)
         ));
     }
@@ -183,10 +184,17 @@ fn untested(plan: &Plan, r: &Read, workspace: &str) -> String {
     format!("; no mutant of {} was tested", left.join(", "))
 }
 
+/// What a run cut short was tested before: their budget, or a stop.
+fn before(came: Option<&Came>) -> String {
+    match came {
+        Some(Came::TimedOut { secs }) => format!("before their budget ran out after {secs}s"),
+        _ => "before it was stopped".into(),
+    }
+}
+
 /// What cut a run short, beyond a stop or the budget.
 fn cut(came: Option<&Came>) -> String {
     match came {
-        Some(Came::TimedOut { secs }) => format!(" (their budget ran out after {secs}s)"),
         Some(Came::Broken { message }) => format!(" ({message})"),
         Some(Came::Missing) => " (cargo-mutants was no longer there)".into(),
         _ => String::new(),

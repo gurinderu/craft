@@ -93,7 +93,9 @@ pub(crate) async fn steps<P: Protocol>(
         name: if resume.is_some() { "resume" } else { "start" }.into(),
     });
     let first = match resume {
-        Some(run) => d.proto.submit(
+        // Watched as any submit is: a resume that ends the rounds joins the mutants.
+        Some(run) => submit(
+            d,
             run,
             &Said {
                 resume: true,
@@ -161,7 +163,11 @@ pub(crate) async fn steps<P: Protocol>(
     if let Some(line) = step.get("worktree").and_then(Value::as_str) {
         d.log(line);
     }
-    if let Some(code) = signalled {
+    // A step that already finished the run (a resume whose join the signal cut short) is answered
+    // finished, as the rounds answer one.
+    if let Some(code) = signalled
+        && !P::Life::terminal(&step)
+    {
         return ending(code, None);
     }
     // The tasks run where the run reviews: craft's own worktree of the PR given, or on a resume
@@ -218,6 +224,25 @@ fn start<P: Protocol>(d: &Driver<'_, P>) -> anyhow::Result<Value> {
     };
     stopping.abort();
     first
+}
+
+/// A round's answers handed in, the loop saying what the step waits on meanwhile and handing a
+/// stopping signal on to it ([`super::waits`]); off the worker's queue like the start.
+fn submit<P: Protocol>(d: &Driver<'_, P>, run: &Path, said: &Said) -> super::lock::Stepped<Value> {
+    let heard = |line: &str| {
+        d.emit(Event::Phase {
+            name: "mutants".into(),
+        });
+        d.log(line);
+    };
+    let watch = super::waits::Watch {
+        stop: &d.round.stop,
+        said: &heard,
+    };
+    match Handle::current().runtime_flavor() {
+        RuntimeFlavor::MultiThread => block_in_place(|| d.proto.submit_watched(run, said, &watch)),
+        RuntimeFlavor::CurrentThread | _ => d.proto.submit_watched(run, said, &watch),
+    }
 }
 
 /// Whether `a` and `b` are one directory: compared resolved, so a symlinked path (macOS's `/var`)
@@ -299,7 +324,7 @@ async fn rounds<P: Protocol>(
                 StopCause::Host,
             );
         }
-        match d.proto.submit(run, &said.0) {
+        match submit(d, run, &said.0) {
             Ok(step) => {
                 r.lost.heard(&step, &|l| d.log(l));
                 at = step;

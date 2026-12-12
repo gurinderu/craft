@@ -887,6 +887,9 @@ mod provider;
 #[path = "triage/recovery_tests.rs"]
 mod triage;
 
+#[path = "watched_drive_tests.rs"]
+mod watched;
+
 #[tokio::test]
 async fn the_tasks_run_in_the_worktree_the_step_names_and_the_answer_names_it() {
     let bench = Bench::new(HostKind::Pi);

@@ -50,8 +50,11 @@ import { busyOf, busyRead, busyText } from './cli-step-busy.mjs'
 // (cli/crates/craft-review/src/gate.rs): longer than a Bash call's default two minutes allow, and inside this timeout.
 // A submit may file the run's telemetry — a stopped part's record, a checkpoint and the record, each waiting at most 45 s
 // on the store's index lock (cli/crates/craft-store/src/lock.rs) — and post the findings on the PR within 75 s
-// (cli/crates/craft-review/src/publish/gh.rs): past a Bash call's default two minutes, so seven with headroom.
-const SUBMIT_TIMEOUT = "in one Bash call with a timeout of 420000 ms (it may file the run's telemetry and post review comments on the PR)"
+// (cli/crates/craft-review/src/publish/gh.rs), 210 s in all; the one that ends the lens rounds first waits on the
+// change's mutants, at most five minutes in a submit of this driver (cli/crates/craft-review/src/gate/mutants/wait.rs,
+// STEP; realm @nick/craft, node #948): the longest Bash call there is.
+const SUBMIT_TIMEOUT =
+  "in one Bash call with a timeout of 600000 ms (it may wait on the change's mutants, file the run's telemetry and post review comments on the PR)"
 const START_TIMEOUT =
   "in one Bash call with a timeout of 600000 ms (it may fetch the source of each integration point the reviewer's profile names, and may build and lint the branch for the mechanical gate)"
 
