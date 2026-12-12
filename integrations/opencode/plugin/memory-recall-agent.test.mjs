@@ -112,7 +112,21 @@ function request(tools) {
 
 test('its file denies every read outside the repository; the 2.x registration opens only the skills tree after it', () => {
   const permission = /** @type {Record<string, unknown>} */ (data['permission'])
-  assert.deepEqual(permission, { external_directory: 'deny' })
+  assert.deepEqual(permission, { external_directory: 'deny', read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny' } })
+})
+
+test('on 2.x it reads any file in the repository but no .env file, those rules last for read', () => {
+  const rules = permissionsOf(data).filter(r => r.action === 'read')
+  const glob = (/** @type {string} */ p) =>
+    new RegExp(
+      `^${p
+        .split('*')
+        .map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('.*')}$`,
+    )
+  const effect = (/** @type {string} */ file) => rules.filter(r => glob(r.resource).test(file)).at(-1)?.effect
+  for (const file of ['/repo/src/a.rs', '/repo/README.md', '/repo/environment.rs']) assert.equal(effect(file), 'allow', file)
+  for (const file of ['/repo/.env', '/repo/sub/.env', '/repo/prod.env', '/repo/.env.local', '/repo/.env.production']) assert.equal(effect(file), 'deny', file)
 })
 
 test('it is a hidden agent `opencode run --agent` runs as named, with no model of its own', () => {
@@ -131,7 +145,7 @@ test('its file closes every tool first and opens only names that read; write ver
 })
 
 test('on 2.x its rules are the same list in the same order, ending in the denials', () => {
-  const rules = permissionsOf(data).filter(r => r.action !== 'external_directory')
+  const rules = permissionsOf(data).filter(r => r.action !== 'external_directory' && r.resource === '*')
   assert.deepEqual(rules[0], { action: '*', resource: '*', effect: 'deny' })
   const last = (/** @type {string} */ name) => rules.filter(r => new RegExp(`^${r.action.replaceAll('*', '.*')}$`).test(name)).at(-1)?.effect
   for (const name of READ_SET) assert.equal(last(name), 'allow', name)

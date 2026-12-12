@@ -4,7 +4,8 @@
 // these files are ours (plugin-content.test.mjs reads every shipped file through it).
 
 export type Scalar = string | boolean
-export type FrontValue = Scalar | Record<string, Scalar>
+export type Nested = Record<string, Scalar | Record<string, Scalar>>
+export type FrontValue = Scalar | Nested
 export interface Markdown {
   data: Record<string, FrontValue>
   body: string
@@ -31,13 +32,31 @@ function block(lines: string[], style: string): string {
     .trim()
 }
 
-function nested(lines: string[]): Record<string, Scalar> {
-  const out: Record<string, Scalar> = {}
-  for (const line of lines) {
-    // A quoted key is a key (`"*_*"`: bare, YAML would read an alias); a line dropped here would leave an agent
-    // without the rule it spells (realm @nick/craft, node #694).
-    const m = /^\s+(['"]?)([\w.*-]+)\1:\s*(.*)$/.exec(line)
-    if (m?.[2] !== undefined) out[m[2]] = scalar(m[3] ?? '')
+const NESTED_KEY = /^(\s+)(['"]?)([\w.*-]+)\2:\s*(.*)$/
+
+/** One indented `key: value` line: its indent, key and value, or undefined when it is not one. */
+function entry(line: string): { indent: number; key: string; rest: string } | undefined {
+  const m = NESTED_KEY.exec(line)
+  if (m?.[1] === undefined || m[3] === undefined) return undefined
+  return { indent: m[1].length, key: m[3], rest: (m[4] ?? '').trim() }
+}
+
+function nested(lines: string[]): Nested {
+  const out: Nested = {}
+  // A quoted key is a key (`"*_*"`: bare, YAML would read an alias); a line dropped here would leave an agent
+  // without the rule it spells (realm @nick/craft, node #694). A key with nothing after its colon holds the
+  // more indented keys below it, one level more (a permission's patterns, node #923).
+  let under: Record<string, Scalar> | undefined
+  let depth = -1
+  for (const e of lines.map(entry)) {
+    if (e === undefined) continue
+    if (under !== undefined && e.indent > depth) {
+      under[e.key] = scalar(e.rest)
+      continue
+    }
+    depth = e.indent
+    under = e.rest === '' ? {} : undefined
+    out[e.key] = under ?? scalar(e.rest)
   }
   return out
 }

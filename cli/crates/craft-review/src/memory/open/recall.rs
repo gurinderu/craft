@@ -16,16 +16,21 @@ pub struct RecallCut {
 }
 
 impl Memory {
-    /// The recall agent's ask over `paths` at `base`, and how its prompt cut them.
+    /// The recall agent's ask over `paths` at `base`, naming the pinned backend `pin`, and how its
+    /// prompt cut them.
     ///
     /// # Errors
     /// When its prompt or schema is missing.
-    pub fn recall_ask(paths: &[String], base: &str) -> Result<(Ask, RecallCut), ContentError> {
+    pub fn recall_ask(
+        paths: &[String],
+        base: &str,
+        pin: Option<&crate::memory::pin::Pinned>,
+    ) -> Result<(Ask, RecallCut), ContentError> {
         let (_, grouped, cut) = recall::entries(paths);
         let ask = Ask {
             id: "memory-recall".into(),
             label: "memory-recall".into(),
-            prompt: recall::prompt(paths, base)?,
+            prompt: recall::prompt(paths, base, pin)?,
             schema: content::schema("memory-recall")?,
         };
         Ok((ask, RecallCut { cut, grouped }))

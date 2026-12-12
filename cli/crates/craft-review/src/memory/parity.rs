@@ -29,7 +29,7 @@ fn the_recall_prompt_renders_as_the_engines_render_it() {
     let base = input["base"].as_str().unwrap();
     let paths: Vec<String> = serde_json::from_value(input["recallPaths"].clone()).unwrap();
     for (case, paths) in [("paths", paths), ("none", Vec::new())] {
-        let got = recall::prompt(&paths, base).unwrap();
+        let got = recall::prompt(&paths, base, None).unwrap();
         assert_eq!(
             got,
             want["memoryRecall"][case].as_str().unwrap(),

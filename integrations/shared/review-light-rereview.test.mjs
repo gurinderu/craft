@@ -85,13 +85,13 @@ test("every host's entry body routes a re-review of fix commits to step 7, which
   assert.doesNotMatch(step7, /Without the Workflow\s+tool \(Codex, OpenCode\) the re-review is this session's own review pass/)
 })
 
-// OpenCode's run recalls an MCP store on its memory-recall agent; Codex's and pi's agents cannot reach one (pi starts
+// OpenCode's run recalls a pinned MCP store on its memory-recall agent; Codex's and pi's agents cannot reach one (pi starts
 // them with --no-mcp): step 7 passes what the session recalled there, as their skills say.
 test("step 7 passes the recalled records to Codex's and pi's re-review when the memory store is MCP", () => {
   const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
   const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
   const others = step7.slice(step7.indexOf('On the other hosts'))
-  assert.match(others, /OpenCode's run recalls an MCP store on its `memory-recall` agent; pi's\s+and Codex's agents cannot/)
+  assert.match(others, /OpenCode's run recalls a pinned MCP store on its `memory-recall` agent; pi's\s+and Codex's agents cannot/)
   assert.match(others, /`--no-recall --prior-decisions <file>`/)
   assert.match(others, /`--recall-degraded=<why>`/)
   assert.ok(others.indexOf('--no-recall') < others.indexOf('Only when that run cannot start or fails'))

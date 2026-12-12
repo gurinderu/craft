@@ -22,11 +22,16 @@ pub(super) fn entries(paths: &[String]) -> (Vec<String>, usize, usize) {
     super::bounds::path_entries(paths, RECALL_PATHS_MAX)
 }
 
-/// The recall agent's prompt for the changed `paths` (`memoryRecallPrompt`).
+/// The recall agent's prompt for the changed `paths` (`memoryRecallPrompt`), naming the backend
+/// the repository pins (`pin`), which the binary read (realm @nick/craft, node #923).
 ///
 /// # Errors
 /// When the template is missing.
-pub(super) fn prompt(paths: &[String], base: &str) -> Result<String, ContentError> {
+pub(super) fn prompt(
+    paths: &[String],
+    base: &str,
+    pin: Option<&super::pin::Pinned>,
+) -> Result<String, ContentError> {
     let (listed, grouped, cut) = entries(paths);
     let scope = if listed.is_empty() {
         let base = if base.is_empty() {
@@ -57,7 +62,10 @@ pub(super) fn prompt(paths: &[String], base: &str) -> Result<String, ContentErro
             lines.join("\n")
         )
     };
-    content::prompt("memory-recall", &vars([("scope", scope)]))
+    content::prompt(
+        "memory-recall",
+        &vars([("scope", scope), ("pin", super::pin::prompt_line(pin))]),
+    )
 }
 
 /// What the recall returned: its records, each id set as the skill sets it, and the source.

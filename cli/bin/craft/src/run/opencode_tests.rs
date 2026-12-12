@@ -20,14 +20,14 @@ fn task(agent: Option<&str>, consumer: Option<&str>) -> Task {
 #[test]
 fn a_task_runs_on_its_own_agent_when_listed_else_on_review_task() {
     let both = ["review-task".to_owned(), "rust-reviewer".to_owned()];
-    let own = placement(&task(Some("rust-reviewer"), None), Some(&both));
+    let own = placement(&task(Some("rust-reviewer"), None), Some(&both), false);
     assert_eq!(
         (own.agent.as_str(), own.own, own.degraded),
         ("rust-reviewer", true, None)
     );
-    let unknown = placement(&task(Some("rust-reviewer"), None), None);
+    let unknown = placement(&task(Some("rust-reviewer"), None), None, false);
     assert!(unknown.own);
-    let lacking = placement(&task(Some("rust-reviewer"), None), Some(&both[..1]));
+    let lacking = placement(&task(Some("rust-reviewer"), None), Some(&both[..1]), false);
     assert_eq!(
         (
             lacking.agent.as_str(),
@@ -36,12 +36,16 @@ fn a_task_runs_on_its_own_agent_when_listed_else_on_review_task() {
         ),
         ("review-task", false, Some("rust-reviewer"))
     );
-    let other = placement(&task(Some("nix-reviewer"), None), Some(&both));
+    let other = placement(&task(Some("nix-reviewer"), None), Some(&both), false);
     assert_eq!(
         (other.agent.as_str(), other.degraded),
         ("review-task", None)
     );
-    let consumer = placement(&task(Some("rust-reviewer"), Some("mine")), Some(&both));
+    let consumer = placement(
+        &task(Some("rust-reviewer"), Some("mine")),
+        Some(&both),
+        false,
+    );
     assert_eq!(
         (consumer.agent.as_str(), consumer.degraded),
         ("review-task", None)
@@ -175,7 +179,7 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
         }
     );
     let list = got.agents.unwrap_or_default();
-    let placed = placement(&task(Some("rust-reviewer"), None), Some(&list));
+    let placed = placement(&task(Some("rust-reviewer"), None), Some(&list), false);
     assert_eq!(placed.agent, TASK_AGENT, "never the subagent itself");
     assert_eq!(placed.degraded.as_deref(), Some("rust-reviewer"));
 }

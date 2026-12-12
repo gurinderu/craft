@@ -190,3 +190,36 @@ fn a_resume_on_a_host_without_the_store_while_the_recall_is_pending_is_refused()
     );
     assert!(!tmp.join("ran").exists(), "no task ran");
 }
+
+/// A review's recall prompt names the backend `CRAFT_MEMORY` alone pins, which wins over the
+/// repository's own line (realm @nick/craft, node #923).
+#[test]
+fn the_review_recall_prompt_names_the_backend_the_environment_pins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmp.path();
+    let (repo, run) = (pinned_repo(tmp), tmp.join("run"));
+    let out = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args([
+            "review",
+            "start",
+            "--base",
+            "origin/main",
+            "--no-gate",
+            "--run-dir",
+        ])
+        .arg(&run)
+        .arg("--cwd")
+        .arg(&repo)
+        .env("HOME", tmp)
+        .env("CRAFT_CODE_GRAPH", "")
+        .env("CRAFT_MEMORY", "harness")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let prompt = std::fs::read_to_string(run.join("tasks/memory-recall.md")).unwrap();
+    assert!(
+        prompt.contains("Backend: the project pins `harness` (CRAFT_MEMORY)"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("pins `mcp iskron"), "{prompt}");
+}

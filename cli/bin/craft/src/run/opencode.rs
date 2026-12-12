@@ -33,10 +33,21 @@ pub(crate) fn recall_agent_listed(agents: Option<&[String]>) -> bool {
     agents.is_none_or(|list| list.iter().any(|a| a == RECALL_AGENT))
 }
 
+/// Whether `task` is the memory recall of the repository at `repo` and that repository pins an MCP
+/// store: only such a recall runs on [`RECALL_AGENT`]; one of a harness, repository or no store
+/// runs on `review-task` as any task does, with its shell and its reads outside the repository
+/// (realm @nick/craft, node #923).
+pub(crate) fn mcp_recall(task: &Task, repo: &Path) -> bool {
+    task.consumer_agent.is_none()
+        && task.kind.as_deref() == Some(RECALL_KIND)
+        && craft_review::memory::pin::pinned_in(repo).is_some_and(|p| p.mcp())
+}
+
 /// Where `task` runs, given the agents opencode lists (`None`: unknown, so each is taken as there):
-/// the memory recall on [`RECALL_AGENT`], else on `review-task` said degraded.
-pub(crate) fn placement(task: &Task, agents: Option<&[String]>) -> Placement {
-    if task.consumer_agent.is_none() && task.kind.as_deref() == Some(RECALL_KIND) {
+/// the memory recall of a pinned MCP store (`mcp_recall`, [`mcp_recall`]) on [`RECALL_AGENT`], else
+/// on `review-task` said degraded.
+pub(crate) fn placement(task: &Task, agents: Option<&[String]>, mcp_recall: bool) -> Placement {
+    if mcp_recall {
         let listed = recall_agent_listed(agents);
         // Its own agent reads nothing outside the repository, the run's files included: the
         // prompt and schema go in the message, as for craft's own lens agents.

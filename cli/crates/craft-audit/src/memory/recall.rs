@@ -33,7 +33,9 @@ pub(crate) fn open(s: &mut AuditState) -> Result<(), AuditError> {
         ..AuditMemory::default()
     });
     if !s.args.no_recall && s.gate.exit().is_none() {
-        let (mut ask, RecallCut { cut, grouped }) = Memory::recall_ask(&paths(s), "HEAD")?;
+        let pin = craft_review::memory::pin::pinned_in(&s.cwd);
+        let (mut ask, RecallCut { cut, grouped }) =
+            Memory::recall_ask(&paths(s), "HEAD", pin.as_ref())?;
         ask.prompt = format!(
             "This is a whole-project audit: the paths below are audited files, not a diff. Recall for all listed paths, including unchanged files.\n\n{}",
             ask.prompt

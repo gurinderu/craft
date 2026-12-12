@@ -104,11 +104,11 @@ test("the triage's description carries the memory rule the memory skill states f
   const d = triage().description
   assert.match(
     d,
-    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\), so pass no memory arguments\./,
+    /an MCP store the project pins \(`CRAFT_MEMORY` or the `craft-memory:` line\) the run recalls itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\); a backend that is not MCP \(harness, repo files or none\) it recalls for itself as before: in both cases pass no memory arguments\./,
   )
   assert.match(d, /`recall` "false" beside it only when you already recalled in this session, and `recall-degraded` \(why, in a few words\)/)
   assert.match(d, /the run refuses to start unless given `prior-decisions` or `recall` "false"\./)
-  assert.doesNotMatch(d, /cannot read an MCP store/)
+  assert.match(d, /An MCP store found by capability and not pinned is out of the run's own agents' reach/)
   assert.match(d, /On a resume \(`run`\) pass no memory arguments\./)
 })
 

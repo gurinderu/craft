@@ -225,7 +225,7 @@ tools' arguments are the binary's flags by name: the audit's `path` (space-separ
 path, the triage's plan file — and a run that did not finish is titled `stopped` or `INCOMPLETE` and
 headed INCOMPLETE; the binary's line for going on (`craft … run --backend opencode --run '<dir>'`) is
 rewritten into the call that does it, the tool again with `run` alone (the review's: `args` = `--run '<dir>'`).
-The memory recall of a review, a triage or an audit runs on craft's `memory-recall` agent, not on `review-task`:
+When the project pins an MCP store (`CRAFT_MEMORY` or the `craft-memory:` line), the memory recall of a review, a triage or an audit runs on craft's `memory-recall` agent, not on `review-task` (any other backend's recall stays on `review-task`, as before; an MCP store found by capability and not pinned is out of its reach, so the session recalls it and passes the records):
 read-only too, offered only the tools whose names read — read, glob, grep, skill and a memory store's search, look,
 list, get, read and recall tools, never a network-shaped or host tool — and none of the repository's instructions; it reads
 nothing outside the repository but craft's own skills (on 1.x not even those: it follows the recall's own backend order); it reaches the project's memory store itself and

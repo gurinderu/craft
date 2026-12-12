@@ -134,3 +134,56 @@ fn a_resume_whose_recall_is_still_to_run_is_refused_unless_the_launcher_gave_rec
         }
     }
 }
+
+/// On OpenCode the recall runs on `memory-recall` only for a pinned MCP store; `CRAFT_MEMORY`
+/// pinning the harness over an AGENTS.md MCP pin keeps it on `review-task`, as before, and its
+/// records are read either way (realm @nick/craft, node #923).
+#[test]
+fn the_recall_runs_on_memory_recall_only_for_a_pinned_mcp_store() {
+    for (env, agent) in [(None, "memory-recall"), (Some("harness"), "review-task")] {
+        let b = Bench::new();
+        std::fs::write(
+            b.path("repo/AGENTS.md"),
+            "craft-memory: mcp iskron @nick/craft\n",
+        )
+        .unwrap();
+        let mut c = b.new_run("opencode", "ok");
+        c.args(["--no-gate", "--no-dimensions"]);
+        if let Some(v) = env {
+            c.env("CRAFT_MEMORY", v);
+        }
+        b.expect(&c.output().unwrap(), 0);
+        let calls = b.calls();
+        let recall: Vec<_> = calls.iter().filter(|c| c["kind"] == "recall").collect();
+        assert_eq!(recall.len(), 1, "{env:?}");
+        let argv = recall[0]["args"].to_string();
+        assert!(
+            argv.contains(&format!("\"--agent\",\"{agent}\"")),
+            "{env:?}: {argv}"
+        );
+        let record = read(&b.path("run/record.json"));
+        assert_eq!(record["memory"]["backend"], "fixture", "{env:?}");
+    }
+}
+
+/// The recall's prompt names the backend `CRAFT_MEMORY` alone pins (realm @nick/craft, node #923).
+#[test]
+fn the_recall_prompt_names_the_backend_the_environment_pins() {
+    let b = Bench::new();
+    let mut c = b.new_run("codex", "ok");
+    c.args(["--no-gate", "--no-dimensions"])
+        .env("CRAFT_MEMORY", "repo");
+    b.expect(&c.output().unwrap(), 0);
+    let state = read(&b.path("run/state.json"));
+    let recall = state["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "recall")
+        .expect("a recall task");
+    let prompt = recall["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains("Backend: the project pins `repo` (CRAFT_MEMORY)"),
+        "{prompt}"
+    );
+}

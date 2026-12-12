@@ -100,7 +100,7 @@ not one of them: it is the main session's (→ "Who triages").
                `--fresh --delta --full-every 0 --depth light --extra-lenses off` (chained:
                `--base <trunk>`, without `--fresh --delta`): in OpenCode the `review` tool, the flags
                in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review` tool
-               (its `craft-review` skill). OpenCode's run recalls an MCP store on its `memory-recall` agent; pi's
+               (its `craft-review` skill). OpenCode's run recalls a pinned MCP store on its `memory-recall` agent; pi's
                and Codex's agents cannot: with one there, recall for the fix commits' paths, write the records (`[]` if none,
                `priorDecisions` shape) to a file and add `--no-recall --prior-decisions <file>`, and
                `--recall-degraded=<why>` if that recall failed or was cut short; else no memory flags.
@@ -175,7 +175,7 @@ fixing (a planned fix turns out wrong) is re-decided and recorded then, once.
 
 **In OpenCode** the main session runs the same triage, sift included, as its `triage-findings` tool (`craft triage run --backend opencode`, each task a child session), **in pi** as its `craft_triage` tool
 (`craft triage run --backend pi`, each task its own `pi -p` process): the arguments above by the binary's flag names (`pr-base`, `prior-decisions`), its answer the `plan.json` to read; INCOMPLETE is unfinished. OpenCode's
-triage recalls an MCP store on its `memory-recall` agent; pi's tasks cannot, so there the session's own recall (step 0) is the triage's memory: write
+triage recalls a pinned MCP store on its `memory-recall` agent; pi's tasks cannot, so there the session's own recall (step 0) is the triage's memory: write
 its records to a JSON file, a list in the `priorDecisions` shape — `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]` — passed as `prior-decisions` with `recall` "false" (`--no-recall`: the run asks no recall of its own); a recall that failed or was cut short there is never "launch anyway" unsaid: pass `recall-degraded` (`--recall-degraded=<why>`) too, and the plan says its memory may be incomplete.
 **In Codex** the main session runs the same triage as the `craft:codex-triage` command (`craft triage run --backend codex`, each task its own `codex exec`), with the same memory flags, but never `--pr`: Codex's agents have no network, so the session fetches the PR's review threads itself into the `--report` file, as that skill says.
 **When no triage engine runs** (the Codex command cannot start or fails) the main session — never a subagent — sifts itself from this text first: recall for every touched path (step 0); set aside a finding an active decision, deferred question or project rule

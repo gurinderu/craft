@@ -10,8 +10,10 @@ resume) — at least one of `report`, `pr` and `run`:
 
 `$ARGUMENTS`
 
-The run recalls the project's memory itself, on craft's `memory-recall` agent, which has this session's MCP
-and plugin tools: pass no memory arguments. Pass `prior-decisions` only to add records the store may not hold
+An MCP store the project pins (`CRAFT_MEMORY` or the `craft-memory:` line) the run recalls itself, on craft's
+`memory-recall` agent, which is offered this session's memory-store tools whose names read; a backend that is not
+MCP (harness, repo files or none) it recalls for itself as before: pass no memory arguments. An MCP store found by
+capability and not pinned is out of the run's reach: recall it with the `memory` skill and pass the records as below. Pass `prior-decisions` only to add records the store may not hold
 yet — a JSON file, a list of the records in the `priorDecisions` shape, for example
 `[{"kind":"decision","title":"…","scope":"src/a.rs","body":"…","date":"2026-05-01","author":"…","decidedBy":"human","commit":"<sha>","links":["…"]}]`
 —, with `recall="false"` only when you already recalled in this session (the `memory` skill), and

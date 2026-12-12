@@ -386,3 +386,14 @@ test("the memory recall reads nothing outside the repository but the package's o
   ])
   assert.deepEqual(f.agents.get('memory-recall').permissions.at(-1), outside.at(-1))
 })
+
+test("the memory recall's .env denial reaches its 2.x rules after its read allowance", async () => {
+  const f = fakeCtx()
+  assert.equal((await registerOrSay(f.ctx, packageRoot())).failed, undefined)
+  const read = f.agents.get('memory-recall').permissions.filter((/** @type {any} */ r) => r.action === 'read')
+  assert.deepEqual(read.slice(-3), [
+    { action: 'read', resource: '*', effect: 'allow' },
+    { action: 'read', resource: '*.env', effect: 'deny' },
+    { action: 'read', resource: '*.env.*', effect: 'deny' },
+  ])
+})

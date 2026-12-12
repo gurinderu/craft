@@ -42,7 +42,11 @@ const rule = (name: string, resource: string, effect: unknown): V2PermissionRule
 export function permissionsOf(data: Record<string, FrontValue>): V2PermissionRule[] {
   const tools = typeof data['tools'] === 'object' ? Object.entries(data['tools']) : []
   const asked = typeof data['permission'] === 'object' ? Object.entries(data['permission']) : []
-  return [...tools.flatMap(([name, on]) => rule(name, '*', on ? 'allow' : 'deny')), ...asked.flatMap(([name, effect]) => rule(name, '*', effect))]
+  const toolRules = tools.flatMap(([name, on]) => (typeof on === 'object' ? [] : rule(name, '*', on ? 'allow' : 'deny')))
+  const askedRules = asked.flatMap(([name, effect]) =>
+    typeof effect === 'object' ? Object.entries(effect).flatMap(([pattern, e]) => rule(name, pattern, e)) : rule(name, '*', effect),
+  )
+  return [...toolRules, ...askedRules]
 }
 
 const MODES = new Set(['subagent', 'primary', 'all'])

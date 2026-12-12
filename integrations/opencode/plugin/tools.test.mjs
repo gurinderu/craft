@@ -198,7 +198,7 @@ test("the review's description says the run recalls on memory-recall, when flags
   const d = review.description
   assert.match(
     d,
-    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\), so pass no memory flags\./,
+    /an MCP store the project pins \(`CRAFT_MEMORY` or the `craft-memory:` line\) the run recalls itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\); a backend that is not MCP \(harness, repo files or none\) it recalls for itself as before: in both cases pass no memory flags\./,
   )
   assert.match(d, /Pass `--prior-decisions <file>` \(a JSON list of records in the `priorDecisions` shape\) only to add records the store may not hold yet/)
   assert.match(d, /`--recall-degraded=<why>`, quoted as one word, e\.g\. `'--recall-degraded=iskron_search refused'`, when that recall failed or was cut short/)
@@ -206,7 +206,10 @@ test("the review's description says the run recalls on memory-recall, when flags
     d,
     /lacks the `memory-recall` agent and the project pins an MCP store .* the run refuses to start unless given `--prior-decisions <file>` or `--no-recall`\./,
   )
-  assert.doesNotMatch(d, /cannot reach it, so always pass/)
+  assert.match(
+    d,
+    /An MCP store found by capability and not pinned is out of the run's own agents' reach: recall with the `memory` skill and pass what you recalled .* with `--no-recall --prior-decisions <file>`/,
+  )
   assert.match(d, /On a resume \(`--run <dir>`\) pass no memory flags\./)
 })
 
@@ -216,12 +219,12 @@ test("the audit's description says the run recalls on memory-recall, in its argu
   const d = audit.description
   assert.match(
     d,
-    /the run recalls the project's memory itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\), so pass no memory arguments\./,
+    /an MCP store the project pins \(`CRAFT_MEMORY` or the `craft-memory:` line\) the run recalls itself, on craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read \(search, look, list, get, read, recall\); a backend that is not MCP \(harness, repo files or none\) it recalls for itself as before: in both cases pass no memory arguments\./,
   )
   assert.match(d, /Pass `prior-decisions` \(a JSON file, never `-`: a list of records in the `priorDecisions` shape\) only to add records/)
   assert.match(d, /`recall` "false" beside it only when you already recalled in this session, and `recall-degraded` \(why, in a few words\)/)
   assert.match(d, /the run refuses to start unless given `prior-decisions` or `recall` "false"\./)
-  assert.doesNotMatch(d, /cannot read an MCP store/)
+  assert.match(d, /An MCP store found by capability and not pinned is out of the run's own agents' reach/)
   assert.match(d, /On a resume \(`run`\) pass no memory arguments\./)
 })
 

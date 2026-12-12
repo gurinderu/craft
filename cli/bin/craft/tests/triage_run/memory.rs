@@ -214,3 +214,28 @@ fn a_resume_whose_recall_is_still_to_run_is_refused_unless_the_launcher_gave_rec
         }
     }
 }
+
+/// The recall's prompt names the backend `CRAFT_MEMORY` alone pins, read when the run started
+/// (realm @nick/craft, node #923).
+#[test]
+fn the_recall_prompt_names_the_backend_the_environment_pins() {
+    let b = Bench::new();
+    let out = b
+        .new_run("pi", "nonempty")
+        .env("CRAFT_MEMORY", "repo")
+        .output()
+        .unwrap();
+    b.expect(&out, 0);
+    let state = read(&b.path("run/state.json"));
+    let recall = state["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "recall")
+        .expect("a recall task");
+    let prompt = recall["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains("Backend: the project pins `repo` (CRAFT_MEMORY)"),
+        "{prompt}"
+    );
+}

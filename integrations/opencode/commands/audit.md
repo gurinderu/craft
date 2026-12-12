@@ -12,8 +12,11 @@ the whole scope at once) — exactly as written:
 
 `$ARGUMENTS`
 
-Without scope arguments, audit the whole project. The run recalls the project's memory itself, on
-craft's `memory-recall` agent, which is offered this session's memory-store tools whose names read (search, look, list, get, read, recall): pass no memory arguments.
+Without scope arguments, audit the whole project. An MCP store the project pins (`CRAFT_MEMORY` or the
+`craft-memory:` line) the run recalls itself, on craft's `memory-recall` agent, which is offered this session's
+memory-store tools whose names read; a backend that is not MCP (harness, repo files or none) it recalls for itself
+as before: pass no memory arguments. An MCP store found by capability and not pinned is out of its reach: recall it
+in this session and pass the records as below.
 Follow the audit skill's Decision memory section only to add records (`prior-decisions=<absolute file
 path>`, with `recall="false"` when you already recalled in this session, and `recall-degraded=<reason>`
 when that recall failed); where this OpenCode lacks the `memory-recall` agent and the project pins an MCP

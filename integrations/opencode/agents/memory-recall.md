@@ -96,6 +96,10 @@ tools:
   "automation_*": false
 permission:
   external_directory: deny
+  read:
+    "*": allow
+    "*.env": deny
+    "*.env.*": deny
 ---
 
 You run exactly one task of a craft run, handed to you by its driver: the recall of the project's memory. The task
