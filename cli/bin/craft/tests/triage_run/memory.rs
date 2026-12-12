@@ -176,3 +176,41 @@ fn a_pinned_mcp_store_no_host_task_can_reach_refuses_a_start_given_no_memory() {
         b.expect(&out, 0);
     }
 }
+
+/// A triage stopped while gathering has handed out no recall yet: resumed on a host that cannot
+/// reach the store the repository now pins, it is refused before any task; one whose launcher gave
+/// records goes on (realm @nick/craft, node #923).
+#[test]
+fn a_resume_whose_recall_is_still_to_run_is_refused_unless_the_launcher_gave_records() {
+    for gave in [false, true] {
+        let b = Bench::new();
+        let prior = prior(&b);
+        let mut start = b.new_run("pi", "limit");
+        if gave {
+            start.args(["--prior-decisions", &prior]);
+        }
+        b.expect(&start.output().unwrap(), 1);
+        assert!(
+            !kinds(&b).iter().any(|k| k == "recall"),
+            "stopped before its recall"
+        );
+        std::fs::write(
+            b.path("repo/AGENTS.md"),
+            "craft-memory: mcp iskron @nick/craft\n",
+        )
+        .unwrap();
+        let before = b.calls().len();
+        let out = b.resume("pi", "nonempty");
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        if gave {
+            b.expect(&out, 0);
+        } else {
+            b.expect(&out, 2);
+            assert!(
+                said.contains("recall has not run yet but cannot reach it here"),
+                "{said}"
+            );
+            assert_eq!(b.calls().len(), before, "no task ran");
+        }
+    }
+}

@@ -286,7 +286,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     let gave = args.start.no_recall || args.start.prior_decisions.is_some();
     let unreachable = match args.run.as_deref() {
         None => pinned::refusal_in(&host, &repo, gave),
-        Some(dir) => pinned::resume_refusal_in(&host, &here, dir),
+        Some(dir) => pinned::resumed::resume_refusal_in(&host, &here, pinned::resumed::review(dir)),
     };
     if let Some(why) = unreachable {
         return refused(&sink, &why);

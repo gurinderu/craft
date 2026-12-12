@@ -95,3 +95,42 @@ fn a_pinned_mcp_store_no_host_task_can_reach_refuses_a_start_given_no_memory() {
     );
     b.expect(&given, 0);
 }
+
+/// An audit stopped with its recall pending, resumed on a host that cannot reach the store the
+/// repository now pins: refused before any task; one whose launcher gave records — which the audit
+/// keeps in its memory, not its arguments — goes on (realm @nick/craft, node #923).
+#[test]
+fn a_resume_whose_recall_is_still_to_run_is_refused_unless_the_launcher_gave_records() {
+    for gave in [false, true] {
+        let b = Bench::new();
+        let prior = b.path("prior records.json");
+        std::fs::write(
+            &prior,
+            r#"[{"kind":"decision","title":"known","scope":"tool.py","body":"accepted"}]"#,
+        )
+        .unwrap();
+        let mut flags = vec!["--no-gate", "--no-dimensions"];
+        if gave {
+            flags.extend(["--prior-decisions", prior.to_str().unwrap()]);
+        }
+        b.expect(&b.start_with("codex", "limit", &flags), 1);
+        std::fs::write(
+            b.path("repo/AGENTS.md"),
+            "craft-memory: mcp iskron @nick/craft\n",
+        )
+        .unwrap();
+        let before = b.calls().len();
+        let out = b.resume("codex", "ok");
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        if gave {
+            b.expect(&out, 0);
+        } else {
+            b.expect(&out, 2);
+            assert!(
+                said.contains("recall has not run yet but cannot reach it here"),
+                "{said}"
+            );
+            assert_eq!(b.calls().len(), before, "no task ran");
+        }
+    }
+}

@@ -106,10 +106,7 @@ pub(crate) fn refusal_in(host: &Host, repo: &Path, gave: bool) -> Option<String>
     refusal(host, &top(repo), std::env::var(ENV).ok().as_deref(), gave)
 }
 
-mod resumed;
-pub(crate) use resumed::resume_refusal_in;
-#[cfg(test)]
-pub(crate) use resumed::{resume_refusal, saved};
+pub(crate) mod resumed;
 
 #[cfg(test)]
 #[path = "pinned_tests.rs"]

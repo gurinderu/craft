@@ -62,9 +62,12 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         crate::run::ready(&a.host, (given, saved.as_deref()), &repo, sink)
             .map_err(anyhow::Error::msg)?;
     let gave = a.start.no_recall || a.start.prior_decisions.is_some();
-    let unreachable = match &resume {
+    let unreachable = match &resumed {
         None => crate::run::pinned::refusal_in(&host, &repo, gave),
-        Some(dir) => crate::run::pinned::resume_refusal_in(&host, &repo, dir),
+        Some(s) => {
+            let saved = crate::run::pinned::resumed::audit(s);
+            crate::run::pinned::resumed::resume_refusal_in(&host, &repo, saved)
+        }
     };
     if let Some(why) = unreachable {
         bail!("{why}");
