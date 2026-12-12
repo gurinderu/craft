@@ -155,6 +155,25 @@ test('a lost submit of a run the binary stopped on the limit ends stopped, filed
   assert.deepEqual(logged(run), [])
 })
 
+for (const [name, stopFiling, says, lost] of /** @type {[string, Record<string, unknown>, string, string][]} */ ([
+  ['in the run store', { filed: true, lost: [] }, "The stop's INCOMPLETE record is in the run store.", ''],
+  [
+    'lost',
+    { filed: false, lost: ['the run record — read-only store'] },
+    "The stop's INCOMPLETE record did not land; what was lost is said below.",
+    '- the run record — read-only store',
+  ],
+]))
+  test(`a lost submit's recovery that filed the held stop says what that filing did — ${name} (realm @nick/craft, node #946)`, async () => {
+    const held = { run: RUN, phase: 'lens', pass: 1, done: false, tasks: [], stopped: { cause: 'limit', text: 'weekly limit' }, stopFiling }
+    const run = await lostAfterLens(null, ran({ run: RUN, ending: 'finished', step: held }))
+    assert.match(run.report, /^## Audit\n\n⚠️ INCOMPLETE — stopped: usage limit reached \(weekly limit\)\. The run is in /)
+    assert.ok(run.report.includes(says), run.report)
+    if (lost) assert.ok(run.report.includes(lost), run.report)
+    else assert.ok(!run.report.includes('did not land'), run.report)
+    assert.deepEqual(logged(run), [], 'the recovery filed it, no driver here')
+  })
+
 test('a resumed run with no repository named that stops is filed from its directory, which names its repository', async () => {
   const run = await runEngine('audit', { args: { run: '/r/run-1' }, script: { 'step:resolve': RESOLVED, 'step:resume': null, 'step:unfinished': FILED } })
   assert.match(run.report, /^## Audit\n\n⚠️ INCOMPLETE — audit stopped: .+\. The run is in \/r\/run-1\./)

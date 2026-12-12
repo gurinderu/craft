@@ -168,15 +168,34 @@ fn a_triage_a_driver_of_the_binary_s_own_moved_on_is_no_longer_marked() {
 /// says so — the triage's answer too (realm @nick/craft, node #946).
 #[test]
 fn a_held_limit_stop_its_submit_never_filed_is_filed_once_by_the_recovery() {
+    for kind in [Kind::Triage, Kind::Audit] {
+        held_stop_recovered(kind, craft_step::stop::limit("weekly"));
+    }
+}
+
+/// A triage or an audit held at a stop that is not the host's limit — its agents died — is not
+/// filed by its recovery: no stop's record, and the ending's step says none (realm @nick/craft,
+/// node #946).
+#[test]
+fn a_held_stop_that_is_not_the_limit_is_not_filed_by_the_recovery() {
+    for kind in [Kind::Triage, Kind::Audit] {
+        held_stop_recovered(kind, craft_step::stop::deaths("every agent died".into()));
+    }
+}
+
+/// A `kind` run held at `stop`, recovered twice: a stop on the limit filed once and said, any
+/// other filed never.
+fn held_stop_recovered(kind: Kind, stop: craft_step::stop::Stop) {
     let audit_refile =
         |run: &std::path::Path| super::super::super::stepped_run::audit_refile(run, None);
-    for kind in [Kind::Triage, Kind::Audit] {
+    let on_limit = stop.cause == craft_step::stop::Cause::Limit;
+    {
         let (dir, repo, store) = (
             tempfile::tempdir().unwrap(),
             tempfile::tempdir().unwrap(),
             tempfile::tempdir().unwrap(),
         );
-        let stop = Some(craft_step::stop::limit("weekly"));
+        let stop = Some(stop);
         let k = if kind == Kind::Triage {
             triage(
                 dir.path(),
@@ -215,6 +234,14 @@ fn a_held_limit_stop_its_submit_never_filed_is_filed_once_by_the_recovery() {
         let a = args(dir.path(), false, None);
         let first = ended(&a, &k, &w, None).unwrap();
         assert_eq!(first["ending"], json!("finished"), "{kind:?}: {first}");
+        if !on_limit {
+            assert!(
+                first["step"].get("stopFiling").is_none(),
+                "{kind:?}: {first}"
+            );
+            assert!(rows(store.path()).is_empty(), "{kind:?}");
+            return;
+        }
         let filed = &first["step"]["stopFiling"];
         assert_eq!(filed["filed"], json!(true), "{kind:?}: {first}");
         if kind == Kind::Triage {

@@ -6,7 +6,8 @@
 use std::path::Path;
 use std::process::Command;
 
-const PROTOCOL: &str = r"
+/// The driver's commands, a fresh audit started in `$HOME/run`: what every script below runs first.
+const SETUP: &str = r"
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +42,10 @@ const root = process.env.ROOT;
 const args = JSON.stringify({repo, gate: false, dimensions: false, priorDecisions: []});
 const first = ok(withArgs(auditStart(bin, '9.9.9', root, root) + ' --run-dir ' + shq(run), args));
 assert.equal(first.done, false, JSON.stringify(first));
+";
+
+/// A submit stopping on the limit files its stop once; the submits after it none more.
+const LIMITED: &str = r"
 const limited = submit({limit: 'weekly limit'});
 assert.ok(limited.stopped, JSON.stringify(limited));
 assert.equal(limited.stopFiling.filed, true, JSON.stringify(limited));
@@ -58,15 +63,47 @@ assert.equal(incomplete().length, 1, JSON.stringify(incomplete()));
 assert.equal(fs.readFileSync(path.join(store, 'index.jsonl'), 'utf8').trim().split('\n').length, 1);
 ";
 
+/// A run held at a stop on the limit whose submit died before filing it — the state saved, no
+/// record —: the resume files that stop before its step, once, and a resume after it none more
+/// (realm @nick/craft, node #946).
+const DIED_BEFORE_FILING: &str = r"
+const state = path.join(run, 'state.json');
+const held = read(state);
+held.stopped = {cause: 'limit', text: 'weekly limit'};
+fs.writeFileSync(state, JSON.stringify(held));
+assert.ok(!fs.existsSync(store) || incomplete().length === 0);
+const resumed = submit({resume: true});
+assert.equal(resumed.done, false, JSON.stringify(resumed));
+const filed = incomplete();
+assert.equal(filed.length, 1, JSON.stringify(filed));
+assert.ok(filed[0].notRun.some(l => l.includes('usage limit')), JSON.stringify(filed[0]));
+submit({resume: true});
+assert.equal(incomplete().length, 1, JSON.stringify(incomplete()));
+";
+
 #[test]
 fn an_audit_its_submit_stops_on_the_limit_files_one_incomplete_record() {
+    driven(LIMITED);
+}
+
+#[test]
+fn a_resume_files_the_held_stop_its_submit_died_before_filing() {
+    driven(DIED_BEFORE_FILING);
+}
+
+/// [`SETUP`] then `script`, through Node, against the freshly built binary and an isolated store.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a fixture failure fails the test it serves"
+)]
+fn driven(script: &str) {
     let home = tempfile::tempdir().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
         .unwrap();
     let out = Command::new("node")
-        .args(["--input-type=module", "-e", PROTOCOL])
+        .args(["--input-type=module", "-e", &format!("{SETUP}{script}")])
         .env("ROOT", root)
         .env("CRAFT_BIN", env!("CARGO_BIN_EXE_craft"))
         .env("HOME", home.path())

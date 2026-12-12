@@ -138,7 +138,7 @@ fn a_signal_stops_the_host_group_filing_its_stop_not_a_review_then_resumes() {
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains(&hint), "{stdout}");
         driven_kept(&b);
-        stop_filed(&b, &stdout);
+        stop_filed(&b, &stdout, code);
         assert_eq!(read(&b.path("run/state.json"))["tasks"][0]["retries"], 0);
         std::fs::write(b.path("host"), script).unwrap();
         b.expect(&b.resume("codex", "ok"), 0);
@@ -159,12 +159,113 @@ fn driven_kept(b: &Bench) {
 }
 
 /// The stop's INCOMPLETE record alone, as a stopped review's (realm @nick/craft, node #946): said
-/// in the answer, one record, no finished one.
-fn stop_filed(b: &Bench, stdout: &str) {
+/// in the answer, one record, no finished one, naming the signal (exit `code`) that stopped it.
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a fixture failure fails the test it serves"
+)]
+fn stop_filed(b: &Bench, stdout: &str, code: i32) {
     assert!(
         stdout.contains("The stop's INCOMPLETE record is in the run store."),
         "{stdout}"
     );
     assert_eq!(b.index().len(), 1);
     assert!(!b.path("run/record.json").exists());
+    let store = b.path("home/.craft/runs");
+    let records: Vec<serde_json::Value> = std::fs::read_dir(&store)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .map(|p| read(&p))
+        .filter(|r| r["verdict"] == "INCOMPLETE")
+        .collect();
+    assert_eq!(records.len(), 1, "{records:?}");
+    let said = format!("triage run was stopped by a signal (exit {code})");
+    assert!(
+        records[0]["notRun"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_str().is_some_and(|l| l.contains(&said))),
+        "{said}: {}",
+        records[0]
+    );
 }
+
+/// A signal's stop whose INCOMPLETE record the store holds back — the run's own record waits in a
+/// filing intent retained over a conflicting record — is said waiting, with where it waits and the
+/// store's remedy, through the real filing: never as filed, filed already or lost (realm
+/// @nick/craft, node #946).
+#[test]
+fn a_signal_s_stop_whose_record_waits_in_a_retained_intent_says_where_and_how() {
+    let b = Bench::new();
+    crate::common::write_executable(&b.path("host"), "#!/bin/sh\ncat > /dev/null\necho $$ > \"$FIXTURE/pid.tmp\"\nmv \"$FIXTURE/pid.tmp\" \"$FIXTURE/pid\"\nexec sleep 300\n").unwrap();
+    let mut child = b
+        .new_run("codex", "ok")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let bound = Instant::now() + Duration::from_secs(15);
+    while !b.path("pid").exists() && Instant::now() < bound {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(b.path("pid").exists(), "host never started");
+    // The run's own record, attempted by a writer killed after its intent, and a later writer's
+    // record laid where it was to land: the store retains the intent.
+    let id = read(&b.path("run/state.json"))["args"]["record"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    std::fs::write(
+        b.path("run/filing.json"),
+        r#"{"record": "attempted", "file": "", "lost": []}"#,
+    )
+    .unwrap();
+    let store = b.path("home/.craft/runs");
+    let name = "2026-12-01T10-00-00Z-workflow-triage-findings.json";
+    let record = serde_json::json!({"ts": "2026-12-01T10-00-00Z", "kind": "workflow",
+        "name": "triage-findings", "verdict": "Approve", "filingId": id});
+    let text = serde_json::to_string_pretty(&record).unwrap();
+    let intents = store.join(".filing-intents");
+    std::fs::create_dir_all(&intents).unwrap();
+    let intent = serde_json::json!({"file": name, "before": null, "proofs": [],
+        "finalizing": "", "record": text});
+    std::fs::write(intents.join(name), intent.to_string()).unwrap();
+    std::fs::write(store.join(name), r#"{"a":"a later writer"}"#).unwrap();
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let bound = Instant::now() + Duration::from_secs(15);
+    while child.try_wait().unwrap().is_none() && Instant::now() < bound {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if child.try_wait().unwrap().is_none() {
+        child.kill().unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    let pid = std::fs::read_to_string(b.path("pid")).unwrap();
+    let _killed = Command::new("kill").args(["-KILL", pid.trim()]).status();
+    b.expect(&out, 143);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(WAITS), "{stdout}");
+    assert!(
+        stdout.contains(&intents.join(name).display().to_string())
+            && stdout.contains("jq -j .record <intent> > <detail>"),
+        "{stdout}"
+    );
+    assert!(
+        !stdout.contains("filed already") && !stdout.contains("is in the run store"),
+        "{stdout}"
+    );
+    assert!(b.index().is_empty(), "{:?}", b.index());
+}
+
+/// The answer's line for a stop's record waiting in a conflicting filing intent
+/// (`craft_step::unfinished::WAITS`).
+const WAITS: &str = "The stop's INCOMPLETE record waits in a conflicting filing intent";
