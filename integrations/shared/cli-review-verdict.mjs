@@ -8,6 +8,7 @@
 // lists — and the count of those it holds apart — without any model copying the report; and a
 // run the binary held on the usage limit says `stopped: usage limit reached (<text>)`.
 import { findingsList, oneLine } from './cli-review-findings.mjs'
+import { indented } from './visible-text.mjs'
 
 /** @typedef {import('./cli-review-record.mjs').Finding} Finding */
 /** @typedef {{ run: string, report: string, verdict: string, line: string, degraded: boolean, degradedNotes?: string[], memorySections?: string, stopped?: boolean, stopNote?: string, worktree?: string, findings?: Finding[], unverifiedLow?: { count: number, file: string } | null, sorting?: Record<string, unknown> | null, prComments?: Record<string, unknown> | null }} Finished  stopNote: the binary's stop as a parent reads it, '' when none; worktree: the line naming craft's own worktree of the PR given the run reviewed in (realm @nick/craft, node #517) */
@@ -49,10 +50,12 @@ function publication(step) {
 
 /** The posting's outcome, marked when gh failed or not every defect is on the PR. @param {Record<string, unknown>} p @returns {string} */
 function postedLine(p) {
-  const error = typeof p['error'] === 'string' && p['error'] ? p['error'] : ''
+  // gh's words, one line each, as the binary's own driver says them.
+  const error = typeof p['error'] === 'string' ? oneLine(p['error']) : ''
+  const reason = oneLine(p['reason'])
   const short = tally(p['posted']) + tally(p['already']) < tally(p['requested'])
-  const gh = error && error !== p['reason'] ? ` (gh: ${error})` : ''
-  return `${error || short ? '⚠️ ' : ''}PR comments: ${tally(p['posted'])} of ${tally(p['requested'])} defect(s) posted, ${tally(p['already'])} already on the PR — ${String(p['reason'] ?? '')}${gh}.`
+  const gh = error && error !== reason ? ` (gh: ${error})` : ''
+  return `${error || short ? '⚠️ ' : ''}PR comments: ${tally(p['posted'])} of ${tally(p['requested'])} defect(s) posted, ${tally(p['already'])} already on the PR — ${reason}${gh}.`
 }
 
 /** @typedef {{ run: string, stopped?: boolean, stopNote?: string, worktree?: string, degraded?: boolean, degradedNotes?: string[], prComments?: Record<string, unknown> | null, sorting?: Record<string, unknown> | null }} Ended  what an ended run's answer says beside its verdict line, whether its finished step was read whole or only its brief status */
@@ -75,7 +78,8 @@ const endedParts = (step, line, driver) => [
  * @param {Finished} step @param {string} [driver]  how a stopped run is resumed with the driver (resumeHint) @returns {string}
  */
 export function finishedAnswer(step, driver) {
-  const line = step.line || step.verdict
+  // One line, whatever the gate's tools or a coverage gap's paths put in it: no line of it forges one of the answer's.
+  const line = oneLine(step.line || step.verdict)
   const verdict = block(line, [`The report is ${step.report} — read that file for the findings (run ${step.run}).`, ...endedParts(step, line, driver)])
   // The report's memory part, verbatim and before the findings list, so a parent lifts what memory set aside and the
   // nested memory line as it lifts a review's (realm @nick/craft, node #196).
@@ -114,13 +118,13 @@ export const UNREAD_FINDINGS = 'Not read back'
  * @param {import('./cli-review-ended.mjs').Brief} b @returns {string}
  */
 export function unreadAnswer(b) {
-  const verdict = block(b.line, [
+  const verdict = block(oneLine(b.line), [
     `The report is ${b.report} — read that file for the findings (run ${b.run}).`,
     "⚠️ The run's finished step could not be read back whole (too large for the service agent to copy), so this answer lists no findings and no memory part: the report has them.",
-    ...endedParts({ ...b, degraded: b.degradedNotes.length > 0 }, b.line),
+    ...endedParts({ ...b, degraded: b.degradedNotes.length > 0 }, oneLine(b.line)),
   ])
   return `${verdict}\n\n## Findings\n\n${UNREAD_FINDINGS} — the report ${b.report} lists them.`
 }
 
 /** A run that did not finish: INCOMPLETE, and why. @param {string} why @returns {string} */
-export const stoppedAnswer = why => block(`INCOMPLETE — ${why}`, [])
+export const stoppedAnswer = why => block(`INCOMPLETE — ${indented(why)}`, [])

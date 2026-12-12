@@ -38,7 +38,14 @@ const TF_SCRIPT = {
   gatherReport: 'done',
   'step:submit:1': ran({ run: '/r', done: false, tasks: [tfTask('plan')] }),
   plan: 'done',
-  'step:submit:2': ran({ run: '/r', done: true, planFile: '/r/plan.json', recordFile: '/r/record.json', summary: 'PLAN-SUMMARY' }),
+  'step:submit:2': ran({
+    run: '/r',
+    done: true,
+    planFile: '/r/plan.json',
+    recordFile: '/r/record.json',
+    summary: 'PLAN-SUMMARY',
+    answer: 'The plan is /r/plan.json, as the binary words it: PLAN-SUMMARY',
+  }),
   'log-run': { ok: true },
   '*': null,
 }
@@ -47,7 +54,7 @@ test('triage-findings: budget exhausted at the Plan task fails the run closed â€
   const control = await runEngine('triage-findings', { args: { report: '/store/r.md' }, script: TF_SCRIPT })
   assert.match(
     control.report,
-    /The plan is \/r\/plan\.json[\s\S]*PLAN-SUMMARY/,
+    /^The plan is \/r\/plan\.json, as the binary words it: PLAN-SUMMARY$/,
     'the control must complete and name the plan, or the abort below proves nothing',
   )
   assert.ok(!control.calls.some(c => c.threw), 'and nothing is refused under an unlimited budget')

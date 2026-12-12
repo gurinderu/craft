@@ -1,0 +1,273 @@
+{
+  "cases": [
+    {
+      "name": "a finished plan",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "planFile": "/runs/t-1/plan.json",
+        "recordFile": "/runs/t-1/record.json",
+        "summary": "Two accepted, one deferred.",
+        "filing": {
+          "runDir": "/store/d",
+          "rejoin": false,
+          "lost": [],
+          "record": "filed"
+        }
+      },
+      "answer": "## Triage\n\nThe plan is /runs/t-1/plan.json — read that file for the plan (`plan_markdown`), the triage ledger (`ledger`) and the issues to file (`issues`) (run /runs/t-1).\n\nTwo accepted, one deferred."
+    },
+    {
+      "name": "a finished plan with what the run noted and the host degraded",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "planFile": "/runs/t-1/plan.json",
+        "recordFile": "/runs/t-1/record.json",
+        "summary": "  DEGRADED: one lens\n\nTwo accepted.\n",
+        "filing": {
+          "runDir": "/store/d",
+          "rejoin": false,
+          "lost": [],
+          "record": "filed"
+        },
+        "notes": [
+          "a task ran on the default agent",
+          "a refused answer was set aside"
+        ],
+        "degraded": [
+          "one lens"
+        ]
+      },
+      "answer": "## Triage\n\nThe plan is /runs/t-1/plan.json — read that file for the plan (`plan_markdown`), the triage ledger (`ledger`) and the issues to file (`issues`) (run /runs/t-1).\n\nDEGRADED: one lens\n\nTwo accepted.\n\na task ran on the default agent\n\na refused answer was set aside"
+    },
+    {
+      "name": "a finished plan whose summary is missing",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "planFile": "/runs/t-1/plan.json",
+        "recordFile": "/runs/t-1/record.json",
+        "filing": {
+          "runDir": "/store/d",
+          "rejoin": false,
+          "lost": [],
+          "record": "filed"
+        }
+      },
+      "answer": "## Triage\n\nThe plan is /runs/t-1/plan.json — read that file for the plan (`plan_markdown`), the triage ledger (`ledger`) and the issues to file (`issues`) (run /runs/t-1)."
+    },
+    {
+      "name": "a finished plan whose record did not land",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "planFile": "/runs/t-1/plan.json",
+        "recordFile": "/runs/t-1/record.json",
+        "summary": "Two accepted, one deferred.",
+        "filing": {
+          "runDir": "",
+          "rejoin": false,
+          "lost": [
+            "the run record — the index lock stayed taken"
+          ],
+          "record": "failed"
+        }
+      },
+      "answer": "## Triage\n\nThe plan is /runs/t-1/plan.json — read that file for the plan (`plan_markdown`), the triage ledger (`ledger`) and the issues to file (`issues`) (run /runs/t-1).\n\nTwo accepted, one deferred.\n\n## ⚠️ Telemetry lost\n1 record write(s)/read(s) for this run could not be confirmed, so the run store may be missing or incomplete for it. Read the verdict below — not the store — for what this run actually did.\n- the run record — the index lock stayed taken"
+    },
+    {
+      "name": "a finished plan whose writes are told apart",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "planFile": "/runs/t-1/plan.json",
+        "recordFile": "/runs/t-1/record.json",
+        "summary": "Two accepted, one deferred.",
+        "filing": {
+          "runDir": "",
+          "rejoin": true,
+          "lost": [
+            "the run directory (the record itself landed) — refused",
+            "the run record (it waits in a conflicting filing intent) — the store kept /s/.filing/x.json over /s/r.json: run `jq . /s/.filing/x.json` to compare, then remove one",
+            "  "
+          ],
+          "record": "filed"
+        }
+      },
+      "answer": "## Triage\n\nThe plan is /runs/t-1/plan.json — read that file for the plan (`plan_markdown`), the triage ledger (`ledger`) and the issues to file (`issues`) (run /runs/t-1).\n\nTwo accepted, one deferred.\n\n## ⚠️ Telemetry incomplete\nThis run's record waits in a filing intent retained over a conflicting record, so the store does not list it yet; the line below says where it waits and how to let it land. Read the verdict below for what this run actually did.\n- the run directory (the record itself landed) — refused\n- the run record (it waits in a conflicting filing intent) — the store kept /s/.filing/x.json over /s/r.json: run `jq . /s/.filing/x.json` to compare, then remove one"
+    },
+    {
+      "name": "a finished plan that never filed",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "planFile": "/runs/t-1/plan.json",
+        "recordFile": "/runs/t-1/record.json",
+        "summary": "Two accepted, one deferred."
+      },
+      "answer": "## Triage\n\nThe plan is /runs/t-1/plan.json — read that file for the plan (`plan_markdown`), the triage ledger (`ledger`) and the issues to file (`issues`) (run /runs/t-1).\n\nTwo accepted, one deferred."
+    },
+    {
+      "name": "a plan that failed",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "planFile": "/runs/t-1/plan.json",
+        "recordFile": "/runs/t-1/record.json",
+        "filing": {
+          "runDir": "/store/d",
+          "rejoin": false,
+          "lost": [],
+          "record": "filed"
+        },
+        "failed": "Triage failed: the Plan-phase agent returned no result.",
+        "notes": [
+          "n1"
+        ]
+      },
+      "answer": "## Triage\n\nTriage failed: the Plan-phase agent returned no result.\n\nThe plan file /runs/t-1/plan.json holds the same (run /runs/t-1).\n\nn1"
+    },
+    {
+      "name": "a run stopped on the usage limit",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "phase": "validate",
+        "stopped": {
+          "cause": "limit",
+          "text": "weekly limit"
+        },
+        "line": "stopped: usage limit reached (weekly limit). Resume after the limit resets: `craft triage submit --run '/runs/t-1'`",
+        "resume": "craft triage submit --run '/runs/t-1'",
+        "degraded": [
+          "d"
+        ],
+        "notes": [
+          "n"
+        ]
+      },
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). Resume after the limit resets: `craft triage submit --run '/runs/t-1'`. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes.\n\nn"
+    },
+    {
+      "name": "a stop with no line",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "phase": "plan",
+        "stopped": {
+          "cause": "limit",
+          "text": "x"
+        }
+      },
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — the run stopped. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes."
+    },
+    {
+      "name": "a status held stopped on the usage limit",
+      "step": {
+        "run": "/runs/t-1",
+        "phase": "validate",
+        "done": false,
+        "tasks": [],
+        "stopped": {
+          "cause": "limit",
+          "text": "weekly limit"
+        }
+      },
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: usage limit reached (weekly limit). The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes."
+    },
+    {
+      "name": "a status held stopped on the request rate",
+      "step": {
+        "run": "/runs/t-1",
+        "phase": "validate",
+        "done": false,
+        "tasks": [],
+        "stopped": {
+          "cause": "limit",
+          "text": "the provider kept refusing for its request rate (429 x3)"
+        }
+      },
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: the provider kept refusing for its request rate (429 x3). The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes."
+    },
+    {
+      "name": "a status held stopped as a round died",
+      "step": {
+        "run": "/runs/t-1",
+        "phase": "gather",
+        "done": false,
+        "tasks": [],
+        "stopped": {
+          "cause": "deaths",
+          "text": "every agent of the round died"
+        },
+        "notes": [
+          "n"
+        ]
+      },
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — stopped: every agent of the round died. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes.\n\nn"
+    },
+    {
+      "name": "a status held stopped for a cause it does not name",
+      "step": {
+        "run": "/runs/t-1",
+        "phase": "gather",
+        "done": false,
+        "tasks": [],
+        "stopped": {
+          "cause": "other",
+          "text": "t"
+        }
+      },
+      "answer": "## Triage\n\n⚠️ INCOMPLETE — the run stopped. The run is in /runs/t-1. To resume it once agents can answer again: the Workflow `craft:triage-findings run=/runs/t-1` alone.\n\nNo run record is filed until the resumed run finishes."
+    },
+    {
+      "name": "a finished status",
+      "step": {
+        "run": "/runs/t-1",
+        "phase": "done",
+        "done": true,
+        "tasks": [],
+        "summary": "S",
+        "planFile": "/runs/t-1/plan.json",
+        "recordFile": "/runs/t-1/record.json",
+        "filing": {
+          "runDir": "/store/d",
+          "rejoin": false,
+          "lost": [],
+          "record": "filed"
+        }
+      },
+      "answer": "## Triage\n\nThe plan is /runs/t-1/plan.json — read that file for the plan (`plan_markdown`), the triage ledger (`ledger`) and the issues to file (`issues`) (run /runs/t-1).\n\nS"
+    },
+    {
+      "name": "a finished step that names no plan file",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "summary": "S"
+      },
+      "answer": null
+    },
+    {
+      "name": "a finished step whose plan file is not absolute",
+      "step": {
+        "run": "/runs/t-1",
+        "done": true,
+        "planFile": "plan.json",
+        "summary": "S"
+      },
+      "answer": null
+    },
+    {
+      "name": "a pending step",
+      "step": {
+        "run": "/runs/t-1",
+        "done": false,
+        "phase": "gather",
+        "tasks": []
+      },
+      "answer": null
+    }
+  ]
+}
