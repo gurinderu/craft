@@ -46,7 +46,8 @@ const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 /// `refusal-at-once` for a refusal its first look already finds — no wait it held; a task whose
 /// first look finds the width at or under `cap`, or every task answered or taken, never held. With
 /// a `pause` file in the log a task it took writes `paused` and waits for `go`, a minute at most,
-/// before its first look, so a test can put a refusal between the two.
+/// before its first look, so a test can put a refusal between the two. A GATHER task holds its
+/// answer as long, until a task has seen as many in flight as `gather` says.
 const RATE_HOLD: Duration = Duration::from_secs(5);
 
 /// The tests that settle the stop list take turns: a settle joins every listed grace, another
@@ -245,6 +246,8 @@ esac
 printf '%s' "$input" > '{log}/call-'$$; echo "$@" > '{log}/argv-'$$; echo "$CLAUDE_PLUGIN_ROOT" > '{log}/root'; pwd -P > '{log}/cwd'
 if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
 case "$input" in *HANG*) sleep 30;; esac
+case "$input" in *GATHER*) ends=$(($(date +%s) + {hold}))
+  until [ "$(sort -n '{log}/alive' | tail -n 1)" -ge "$(cat '{log}/gather')" ] || [ "$(date +%s)" -ge "$ends" ]; do sleep 0.01; done;; esac
 sleep 0.3; rm -f '{log}/live/'$$ '{log}/held/'$$
 case "$input" in *RATE*) mkdir -p '{log}/answered'; touch '{log}/answered/'$$;; esac
 case "$input" in
