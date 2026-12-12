@@ -1,5 +1,5 @@
 ---
-description: Recalls the project's memory (decisions, open questions, project rules) for one craft run, read-only, offered only tools whose names read — read, glob, grep, skill and a memory store's search, look, list, get, read and recall tools. Not for direct use — the review, triage and audit launch it.
+description: Recalls the project's memory (decisions, open questions, project rules) for one craft run, read-only, offered only tools whose names read — read, glob, skill and a memory store's search, look, list, get, read and recall tools. Not for direct use — the review, triage and audit launch it.
 mode: all
 hidden: true
 tools:
@@ -8,7 +8,7 @@ tools:
   edit: false
   read: true
   glob: true
-  grep: true
+  grep: false
   skill: true
   "*_search*": true
   "search_*": true
@@ -109,7 +109,7 @@ JSON object at the end of your reply.
 You are READ ONLY. Find and read records; never create, update, delete or record anything — no file, no memory
 record, no MCP or plugin call that writes. If the brief cannot be done without a write, say so in your answer.
 
-You are offered only tools whose names read: read, glob, grep, skill, and a memory store's search, look, list, get,
+You are offered only tools whose names read: read, glob, skill, and a memory store's search, look, list, get,
 read and recall tools — an MCP server's or a plugin's, offered to you directly, with no tool search in front of them.
 Pick the store's search and listing tools by what they do. When the store the project pins has no tool whose name
 reads among yours, or is not among them at all, say so in your answer as the brief asks (`pinned backend unavailable: `

@@ -263,7 +263,7 @@ audit alike:
 - **Claude Code:** on the session's default agent type, with its MCP servers and this skill.
 - **OpenCode:** with an MCP store the project pins (rule 1), on craft's `memory-recall` agent (another backend's
   recall stays on `review-task`; an MCP store found by capability and not pinned is out of its reach — recall it and
-  pass the records, as for pi below), read-only, offered only tools whose names read (read, glob, grep, skill, a store's search, look, list, get, read and
+  pass the records, as for pi below), read-only, offered only tools whose names read (read, glob, skill, a store's search, look, list, get, read and
   recall tools) and none of the repository's instructions, so it reads
   an MCP store itself; pass records only to add them, as above. An OpenCode that does not list that agent (an older
   package or install) runs the recall on `review-task`, which cannot reach an MCP store, and the run says so.

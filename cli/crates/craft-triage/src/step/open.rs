@@ -37,6 +37,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, TriageError> 
     })?;
     let mut args = identified(&opts.args, dir);
     args.memory_pin = craft_review::memory::pin::pinned_in(&cwd);
+    args.memory_pin_read = true;
     let mut s = TriageState {
         version: STATE_VERSION,
         cwd,

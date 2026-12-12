@@ -50,6 +50,7 @@ pub(crate) fn args_of(case: &Js) -> Args {
         driven: None,
         craft_root: None,
         memory_pin: None,
+        memory_pin_read: true,
     }
 }
 

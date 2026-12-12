@@ -111,7 +111,14 @@ pub fn load(dir: &Path) -> Result<TriageState, StateError> {
     if found != STATE_VERSION {
         return Err(StateError::Version { path, found });
     }
-    serde_json::from_str(&text).map_err(malformed)
+    let mut state: TriageState = serde_json::from_str(&text).map_err(malformed)?;
+    // A run saved before its arguments recorded the memory pin reads it now, so its recall's prompt
+    // names the backend the repository pins (realm @nick/craft, node #923).
+    if !state.args.memory_pin_read {
+        state.args.memory_pin = craft_review::memory::pin::pinned_in(&state.cwd);
+        state.args.memory_pin_read = true;
+    }
+    Ok(state)
 }
 
 /// Writes the run's state into `dir`, whole or not at all.
@@ -129,5 +136,8 @@ pub fn save(dir: &Path, state: &TriageState) -> Result<(), StateError> {
     std::fs::rename(&tmp, &path).map_err(|source| StateError::Unwritable { path, source })
 }
 
+#[cfg(test)]
+#[path = "state/pin_tests.rs"]
+mod pin_tests;
 #[cfg(test)]
 mod tests;
