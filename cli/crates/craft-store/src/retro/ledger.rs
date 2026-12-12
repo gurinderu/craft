@@ -1,0 +1,109 @@
+//! A run priced from its task ledger when its record carries no usable cost: the tokens each
+//! process's host said it spent, summed over the run directory the record names (`cliRun`) — an
+//! OpenCode or pi run files no cost of its own (realm @nick/craft, nodes #923, #904). The ledger
+//! is the run directory's, so it prices that directory once, by the newest record naming it; an
+//! attempt whose host said no tokens leaves the run a lower bound, unpriced (`partial`), never
+//! priced as zero; dollars only as the host said them — tokens are not turned into money here
+//! (#892).
+
+use std::collections::BTreeMap;
+
+use super::kinds::Deferred;
+use super::plan::PARTS;
+use crate::cost::COST_RULE;
+use crate::cost::problem;
+use crate::js::{Js, Obj};
+
+/// What a run directory's ledger says its processes spent.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Spent {
+    /// The processes its host drivers wrote of.
+    pub attempts: u64,
+    /// Of them, those whose host said no tokens, and the ledger's lines that did not read.
+    pub unknown: u64,
+    /// [`PARTS`] summed over the attempts whose host said them.
+    pub parts: [f64; 4],
+    /// The host's own dollars: `None` unless every attempt said a price.
+    pub usd: Option<f64>,
+}
+
+impl Spent {
+    /// As a record's cost, for [`problem`] to judge: a lower bound while any spend is unknown.
+    #[must_use]
+    pub fn cost(&self) -> Js {
+        let mut c = Obj::new();
+        for (k, v) in PARTS.iter().zip(self.parts) {
+            c.set(*k, Js::Num(v));
+        }
+        c.set("total", Js::Num(self.parts.iter().sum()));
+        #[expect(clippy::cast_precision_loss, reason = "a count far below 2^52")]
+        let n = |c: u64| Js::Num(c as f64);
+        Js::Obj(
+            c.with("agents", n(self.attempts))
+                .with("skipped", n(self.unknown))
+                .with("rule", Js::str(COST_RULE))
+                .with("source", Js::str("ledger")),
+        )
+    }
+}
+
+/// Where a run's price came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    /// Its record's own cost.
+    Record,
+    /// Its run directory's task ledger.
+    Ledger,
+}
+
+impl By {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Record => "record",
+            Self::Ledger => "ledger",
+        }
+    }
+}
+
+/// One run as the retro priced it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Price {
+    /// The record standing for the run, by the id it was read under.
+    pub run: String,
+    pub kind: String,
+    /// `None`: not priced.
+    pub by: Option<By>,
+    /// Why it is not priced.
+    pub why: Option<problem::Problem>,
+    /// The cost it was judged by.
+    pub cost: Option<Js>,
+    /// The host's own dollars, on a price from the ledger alone.
+    pub usd: Option<f64>,
+}
+
+/// The ledgers the deferred runs take, by their place in `deferred`: of the runs whose record cost
+/// `costs` is not usable, the newest naming each run directory, its ledger read once by `ledger`;
+/// a directory whose ledger holds no attempt prices nothing.
+pub(super) fn takers(
+    deferred: &[Deferred],
+    costs: &[Option<Js>],
+    ledger: &mut dyn FnMut(&str) -> Option<Spent>,
+) -> BTreeMap<usize, Spent> {
+    let mut newest: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
+    for (i, (d, cost)) in deferred.iter().zip(costs).enumerate() {
+        if d.run.is_empty() || problem::problem(cost.as_ref()).is_none() {
+            continue;
+        }
+        match newest.get(d.run.as_str()) {
+            Some((ts, _)) if *ts >= d.ts.as_str() => {}
+            _ => {
+                newest.insert(&d.run, (&d.ts, i));
+            }
+        }
+    }
+    newest
+        .into_iter()
+        .filter_map(|(run, (_, i))| Some((i, ledger(run).filter(|s| s.attempts > 0)?)))
+        .collect()
+}

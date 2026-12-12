@@ -1,0 +1,168 @@
+//! A run whose record carries no usable cost is priced from its task ledger — the tokens its
+//! hosts said they spent — once per run directory, never with an unknown spend read as zero, and
+//! dollars only as the host said them (realm @nick/craft, nodes #923, #892).
+#![expect(
+    clippy::unwrap_used,
+    reason = "the fixture fails the test loudly, like the tests it serves"
+)]
+
+use craft_store::js::{Obj, parse};
+use craft_store::retro::ledger::{By, Spent};
+use craft_store::retro::{Retro, retro_with};
+
+fn rec(text: &str) -> Obj {
+    parse(text).unwrap().as_obj().unwrap().clone()
+}
+
+/// A triage record (no CLI driver: not filed in parts) naming `run`, at `ts`, with `cost`.
+fn triage(ts: &str, run: &str, cost: &str) -> Obj {
+    rec(&format!(
+        r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"triage-findings","craftVersion":"1.0.0","project":"/p","cliRun":"{run}","cost":{cost}}}"#
+    ))
+}
+
+/// A review part the CLI drove, naming `run`, with no cost of its own.
+fn part(ts: &str, verdict: &str, run: &str) -> Obj {
+    rec(&format!(
+        r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","cliRun":"{run}","verdict":"{verdict}"}}"#
+    ))
+}
+
+/// 100 tokens in four parts over two attempts, and the dollars the host said.
+fn spent(usd: Option<f64>) -> Spent {
+    Spent {
+        attempts: 2,
+        unknown: 0,
+        parts: [40.0, 10.0, 30.0, 20.0],
+        usd,
+    }
+}
+
+fn priced(records: Vec<Obj>, at: &str, s: Option<Spent>) -> Retro {
+    let mut ledger = |run: &str| (run == at).then_some(s).flatten();
+    retro_with("1.0.0", records, &mut ledger).unwrap()
+}
+
+#[test]
+fn a_run_whose_record_has_no_cost_is_priced_from_its_ledger() {
+    let r = priced(
+        vec![triage("2026-12-11T10-00-00Z", "/r/1", "null")],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["triage-findings"];
+    assert_eq!((k.priced, k.ledger, k.cost), (1, 1, 100.0), "{k:?}");
+    assert_eq!((k.dollars, k.usd), (1, 1.5), "{k:?}");
+    assert!(k.unpriced.is_empty(), "{k:?}");
+    assert_eq!(r.prices.len(), 1);
+    assert_eq!(r.prices[0].by, Some(By::Ledger));
+    assert_eq!(r.prices[0].usd, Some(1.5));
+}
+
+#[test]
+fn a_usable_record_cost_stands_over_the_ledger() {
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![triage("2026-12-11T10-00-00Z", "/r/1", cost)],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["triage-findings"];
+    assert_eq!(
+        (k.priced, k.ledger, k.cost, k.dollars),
+        (1, 0, 7.0, 0),
+        "{k:?}"
+    );
+    assert_eq!(r.prices[0].by, Some(By::Record));
+    assert_eq!(r.prices[0].usd, None);
+}
+
+#[test]
+fn a_ledger_with_an_unknown_spend_leaves_the_run_unpriced_never_priced_as_zero() {
+    let mut s = spent(Some(1.5));
+    s.unknown = 1;
+    let r = priced(
+        vec![triage("2026-12-11T10-00-00Z", "/r/1", "null")],
+        "/r/1",
+        Some(s),
+    );
+    let k = &r.kinds["triage-findings"];
+    assert_eq!(
+        (k.priced, k.ledger, k.cost, k.dollars),
+        (0, 0, 0.0, 0),
+        "{k:?}"
+    );
+    let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+    assert_eq!(why, ["partial"]);
+    assert_eq!(r.prices[0].by, None);
+}
+
+#[test]
+fn a_run_with_no_ledger_stays_missing() {
+    let r = priced(
+        vec![triage("2026-12-11T10-00-00Z", "/r/1", "null")],
+        "/r/other",
+        Some(spent(None)),
+    );
+    let k = &r.kinds["triage-findings"];
+    assert_eq!((k.priced, k.ledger), (0, 0), "{k:?}");
+    let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+    assert_eq!(why, ["missing"]);
+}
+
+#[test]
+fn tokens_without_the_hosts_dollars_price_the_run_but_no_dollars() {
+    let r = priced(
+        vec![triage("2026-12-11T10-00-00Z", "/r/1", "null")],
+        "/r/1",
+        Some(spent(None)),
+    );
+    let k = &r.kinds["triage-findings"];
+    assert_eq!((k.priced, k.ledger, k.dollars), (1, 1, 0), "{k:?}");
+    assert_eq!(k.usd_per_run(), None);
+    assert_eq!(r.prices[0].usd, None);
+}
+
+#[test]
+fn two_records_of_one_run_directory_take_its_ledger_once_by_the_newest() {
+    let r = priced(
+        vec![
+            triage("2026-12-11T11-00-00Z", "/r/1", "null"),
+            triage("2026-12-11T10-00-00Z", "/r/1", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["triage-findings"];
+    assert_eq!(
+        (k.runs, k.priced, k.cost, k.dollars),
+        (2, 1, 100.0, 1),
+        "{k:?}"
+    );
+    let newest = r.prices.iter().find(|p| p.by == Some(By::Ledger));
+    assert_eq!(newest.map(|p| p.run.as_str()), Some("0"), "{:?}", r.prices);
+}
+
+#[test]
+fn a_run_filed_in_parts_takes_its_ledger_once() {
+    let r = priced(
+        vec![
+            part("2026-12-11T10-00-00Z", "INCOMPLETE", "/r/1"),
+            part("2026-12-11T11-00-00Z", "Warning", "/r/1"),
+        ],
+        "/r/1",
+        Some(spent(Some(2.0))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.runs, k.priced, k.cost, k.usd),
+        (1, 1, 100.0, 2.0),
+        "{k:?}"
+    );
+    let plan = &r.flows["review (cli)"].plan;
+    assert_eq!(
+        (plan.priced, plan.parts, plan.total),
+        (1, [40.0, 10.0, 30.0, 20.0], 100.0),
+        "a full-plan run's tokens by part come from its ledger too: {plan:?}"
+    );
+}
