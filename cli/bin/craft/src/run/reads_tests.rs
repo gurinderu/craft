@@ -218,6 +218,17 @@ fn a_manifest_that_is_no_small_regular_file_is_not_read() {
         package_root(&reads_of(&listed(&huge)), "1.2.3", &repo),
         None
     );
+    // A manifest of a few KiB is read whole: the release's own `plugin.json` is over one.
+    let sized = package(&d.path().join("sized"), "1.2.3");
+    let padded = format!(
+        r#"{{"name": "craft-opencode", "pad": "{}"}}"#,
+        " ".repeat(8_000)
+    );
+    std::fs::write(sized.join("package.json"), padded).unwrap();
+    assert_eq!(
+        package_root(&reads_of(&listed(&sized)), "1.2.3", &repo),
+        Some(sized.join("integrations/claude-code"))
+    );
 }
 
 #[test]
