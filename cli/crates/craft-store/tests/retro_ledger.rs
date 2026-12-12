@@ -52,7 +52,11 @@ fn a_run_whose_record_has_no_cost_is_priced_from_its_ledger() {
     );
     let k = &r.kinds["triage-findings"];
     assert_eq!((k.priced, k.ledger, k.cost), (1, 1, 100.0), "{k:?}");
-    assert_eq!((k.dollars, k.usd), (1, 1.5), "{k:?}");
+    assert_eq!(
+        (k.dollars, k.usd, k.usd_per_run()),
+        (1, 1.5, Some(1.5)),
+        "{k:?}"
+    );
     assert!(k.unpriced.is_empty(), "{k:?}");
     assert_eq!(r.prices.len(), 1);
     assert_eq!(r.prices[0].by, Some(By::Ledger));
@@ -141,6 +145,93 @@ fn two_records_of_one_run_directory_take_its_ledger_once_by_the_newest() {
     );
     let newest = r.prices.iter().find(|p| p.by == Some(By::Ledger));
     assert_eq!(newest.map(|p| p.run.as_str()), Some("0"), "{:?}", r.prices);
+}
+
+#[test]
+fn the_newest_record_of_a_run_directory_takes_its_ledger_whatever_order_they_are_read_in() {
+    let r = priced(
+        vec![
+            triage("2026-12-11T10-00-00Z", "/r/1", "null"),
+            triage("2026-12-11T11-00-00Z", "/r/1", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let newest = r.prices.iter().find(|p| p.by == Some(By::Ledger));
+    assert_eq!(newest.map(|p| p.run.as_str()), Some("1"), "{:?}", r.prices);
+}
+
+#[test]
+fn a_ledger_that_says_no_process_prices_nothing() {
+    let none = Spent {
+        attempts: 0,
+        unknown: 0,
+        parts: [0.0; 4],
+        usd: Some(0.0),
+    };
+    let r = priced(
+        vec![triage("2026-12-11T10-00-00Z", "/r/1", "null")],
+        "/r/1",
+        Some(none),
+    );
+    let k = &r.kinds["triage-findings"];
+    assert_eq!((k.priced, k.ledger), (0, 0), "{k:?}");
+    let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+    assert_eq!(why, ["missing"]);
+}
+
+/// A part priced by its own Workflow run's share, `source`.
+fn costed(ts: &str, verdict: &str, total: u64, source: &str) -> Obj {
+    let mut r = part(ts, verdict, "/r/1");
+    let cost = format!(
+        r#"{{"total":{total},"output":{total},"agents":1,"rule":"per-message","source":"{source}"}}"#
+    );
+    r.set("cost", parse(&cost).unwrap());
+    r
+}
+
+#[test]
+fn a_run_filed_in_parts_with_a_usable_cost_keeps_it_over_its_ledger() {
+    let r = priced(
+        vec![
+            costed("2026-12-11T10-00-00Z", "INCOMPLETE", 3, "wf_a"),
+            costed("2026-12-11T11-00-00Z", "Warning", 7, "wf_b"),
+        ],
+        "/r/1",
+        Some(spent(Some(2.0))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.priced, k.ledger, k.cost, k.dollars),
+        (1, 0, 10.0, 0),
+        "{k:?}"
+    );
+}
+
+#[test]
+fn a_run_whose_stopped_part_measured_nothing_is_priced_by_its_whole_ledger() {
+    let r = priced(
+        vec![
+            part("2026-12-11T10-00-00Z", "INCOMPLETE", "/r/1"),
+            costed("2026-12-11T11-00-00Z", "Warning", 7, "wf_b"),
+        ],
+        "/r/1",
+        Some(spent(Some(2.0))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.priced, k.ledger, k.cost, k.usd),
+        (1, 1, 100.0, 2.0),
+        "{k:?}"
+    );
+}
+
+#[test]
+fn a_price_says_where_it_came_from_in_words() {
+    assert_eq!(
+        (By::Record.as_str(), By::Ledger.as_str()),
+        ("record", "ledger")
+    );
 }
 
 #[test]

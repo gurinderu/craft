@@ -49,11 +49,12 @@ fn read(lines: &[Line]) -> (Option<craft_store::retro::ledger::Spent>, Skipped) 
 
 #[test]
 fn every_attempt_s_tokens_and_dollars_are_summed_by_part() {
-    let (s, _) = read(&[
+    let (s, skipped) = read(&[
         attempt(Some([1, 2, 3, 4]), Some(0.5)),
         settled(),
         attempt(Some([10, 20, 30, 40]), Some(1.0)),
     ]);
+    assert!(skipped.records.is_empty(), "{:?}", skipped.records);
     let s = s.unwrap();
     assert_eq!((s.attempts, s.unknown), (2, 0));
     assert_eq!(s.parts, [11.0, 22.0, 33.0, 44.0]);

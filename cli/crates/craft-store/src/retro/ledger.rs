@@ -92,7 +92,7 @@ pub(super) fn takers(
 ) -> BTreeMap<usize, Spent> {
     let mut newest: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
     for (i, (d, cost)) in deferred.iter().zip(costs).enumerate() {
-        if d.run.is_empty() || problem::problem(cost.as_ref()).is_none() {
+        if problem::problem(cost.as_ref()).is_none() {
             continue;
         }
         match newest.get(d.run.as_str()) {
