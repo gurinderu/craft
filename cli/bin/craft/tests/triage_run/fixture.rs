@@ -165,7 +165,9 @@ const codex = args.includes('exec');
 const opencode = args[0] === 'run';
 const output = codex ? args[args.indexOf('-o') + 1] : '';
 const message = codex || opencode ? fs.readFileSync(0, 'utf8') : args.at(-1);
-const prompt = codex ? message : fs.readFileSync(/^Read the file (.+?) and do/s.exec(message)[1], 'utf8');
+// A task on craft's own agent (the memory recall's) carries its prompt in the message, not a file.
+const file = /^Read the file (.+?) and do/s.exec(message);
+const prompt = codex || !file ? message : fs.readFileSync(file[1], 'utf8');
 const state = JSON.parse(fs.readFileSync(at + '/run/state.json', 'utf8'));
 const task = state.tasks.find(t => t.state === 'pending');
 const plan = task.kind === 'plan';
