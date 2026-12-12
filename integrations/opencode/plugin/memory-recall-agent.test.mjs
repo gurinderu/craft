@@ -110,6 +110,11 @@ function request(tools) {
   }
 }
 
+test('its file denies every read outside the repository; the 2.x registration opens only the skills tree after it', () => {
+  const permission = /** @type {Record<string, unknown>} */ (data['permission'])
+  assert.deepEqual(permission, { external_directory: 'deny' })
+})
+
 test('it is a hidden agent `opencode run --agent` runs as named, with no model of its own', () => {
   assert.equal(data['mode'], 'all')
   assert.equal(data['hidden'], true)

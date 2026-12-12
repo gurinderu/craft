@@ -38,9 +38,11 @@ pub(crate) fn recall_agent_listed(agents: Option<&[String]>) -> bool {
 pub(crate) fn placement(task: &Task, agents: Option<&[String]>) -> Placement {
     if task.consumer_agent.is_none() && task.kind.as_deref() == Some(RECALL_KIND) {
         let listed = recall_agent_listed(agents);
+        // Its own agent reads nothing outside the repository, the run's files included: the
+        // prompt and schema go in the message, as for craft's own lens agents.
         return Placement {
             agent: if listed { RECALL_AGENT } else { TASK_AGENT }.to_owned(),
-            own: false,
+            own: listed,
             degraded: (!listed).then(|| RECALL_AGENT.to_owned()),
         };
     }

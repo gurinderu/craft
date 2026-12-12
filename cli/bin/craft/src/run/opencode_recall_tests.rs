@@ -29,10 +29,43 @@ fn the_recall_runs_on_memory_recall_when_listed_or_the_list_is_unknown() {
         let place = placement(&recall(), agents.as_deref());
         assert_eq!(
             (place.agent.as_str(), place.own, place.degraded),
-            ("memory-recall", false, None),
+            ("memory-recall", true, None),
             "{agents:?}"
         );
     }
+}
+
+/// The recall's agent reads nothing outside the repository: its request carries the prompt and
+/// schema in the message, never as files under the run directory.
+#[test]
+fn the_recall_on_memory_recall_is_given_its_prompt_and_schema_in_the_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut task = recall();
+    task.prompt_file = dir.path().join("memory-recall.md");
+    task.schema_file = dir.path().join("memory-recall.schema.json");
+    std::fs::write(&task.prompt_file, "RECALL-PROMPT-7c1e").unwrap();
+    std::fs::write(&task.schema_file, r#"{"title":"RECALL-SCHEMA-2b9d"}"#).unwrap();
+    let host = crate::run::host::Host {
+        kind: crate::run::HostKind::OpenCode,
+        models: std::iter::empty().collect(),
+        thinking: crate::run::models::thinking_table("", "--thinking").unwrap(),
+        command: PathBuf::from("opencode"),
+        agents: Some(listed(&["review-task", "memory-recall"])),
+        delegate: None,
+    };
+    let (root, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let r = host.request(&task, "", (root.path(), repo.path())).unwrap();
+    assert_eq!(r.agent.as_deref(), Some("memory-recall"));
+    assert!(
+        r.prompt.contains("RECALL-PROMPT-7c1e") && r.prompt.contains("RECALL-SCHEMA-2b9d"),
+        "{}",
+        r.prompt
+    );
+    assert!(
+        !r.prompt.contains(&dir.path().display().to_string()),
+        "{}",
+        r.prompt
+    );
 }
 
 #[test]

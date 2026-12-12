@@ -374,3 +374,15 @@ test('an editor that refuses leaves nothing registered, and its reason is logged
   await outcome.dispose()
   assert.equal(f.disposed(), 2)
 })
+
+test("the memory recall reads nothing outside the repository but the package's own skills tree, the allowance last", async () => {
+  const root = packageRoot()
+  const f = fakeCtx()
+  assert.equal((await registerOrSay(f.ctx, root)).failed, undefined)
+  const outside = f.agents.get('memory-recall').permissions.filter((/** @type {any} */ r) => r.action === 'external_directory')
+  assert.deepEqual(outside, [
+    { action: 'external_directory', resource: '*', effect: 'deny' },
+    { action: 'external_directory', resource: `${root}/skills/**`, effect: 'allow' },
+  ])
+  assert.deepEqual(f.agents.get('memory-recall').permissions.at(-1), outside.at(-1))
+})
