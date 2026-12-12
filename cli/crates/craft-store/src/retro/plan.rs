@@ -68,7 +68,11 @@ pub fn avg(sum: f64, n: u64) -> Option<f64> {
 impl Plan {
     /// Adds one full-plan run priced by `cost`.
     pub fn add(&mut self, input: &Input, cost: Option<&Js>) {
-        let why = problem::problem(cost);
+        self.add_judged(input, cost, problem::problem(cost));
+    }
+
+    /// Adds one full-plan run priced by `cost`, judged not usable for `why` (`None`, usable).
+    pub fn add_judged(&mut self, input: &Input, cost: Option<&Js>, why: Option<Problem>) {
         if input.turn_delta
             && why.is_some()
             && let Some(tokens) = input.tokens
