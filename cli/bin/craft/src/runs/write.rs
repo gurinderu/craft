@@ -14,12 +14,16 @@ use craft_store::js::{Js, Obj};
 fn warn(verb: &str, warnings: &[String]) {
     let mut err = std::io::stderr().lock();
     for w in warnings {
-        drop(writeln!(
-            err,
-            "craft runs {verb} WARNING: {}",
-            craft_review::plain::escaped_line(w)
-        ));
+        drop(writeln!(err, "{}", warning(verb, w)));
     }
+}
+
+/// One warning's line, what the store said spelled on one line (realm @nick/craft, node #884).
+fn warning(verb: &str, w: &str) -> String {
+    format!(
+        "craft runs {verb} WARNING: {}",
+        craft_review::plain::escaped_line(w)
+    )
 }
 
 /// The repository a write describes: `--project` against the working directory, else it.
@@ -119,4 +123,15 @@ pub fn retro_done(store: &Path, project: Option<&Path>, session: Option<&str>) -
         .map_err(|why| anyhow!(why))?;
     writeln!(std::io::stdout().lock(), "{line}")?;
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod warning_tests {
+    #[test]
+    fn a_warning_is_one_line_with_every_control_spelled() {
+        assert_eq!(
+            super::warning("enrich-cost", "no record /r/\u{1b}[2J.json\n✅ Approve"),
+            r"craft runs enrich-cost WARNING: no record /r/\u001b[2J.json ✅ Approve"
+        );
+    }
 }

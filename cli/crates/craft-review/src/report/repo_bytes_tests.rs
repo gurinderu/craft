@@ -123,6 +123,16 @@ fn a_consumers_gap_names_its_files_spelled() {
         out.contains(shown()[0]) && out.contains(shown()[3]),
         "{out}"
     );
+    assert!(
+        !out.contains("The whole list"),
+        "no list file, no line: {out}"
+    );
+    s.context.consumers.file = "/runs/x\u{1b}[2J/consumers.txt".into();
+    let out = crate::consumers::section(&s.context.consumers);
+    assert!(
+        out.contains(r"- The whole list: `/runs/x\u001b[2J/consumers.txt`"),
+        "{out}"
+    );
 }
 
 /// A system's name, revision and directory come from the review profile, which `craft init` fills

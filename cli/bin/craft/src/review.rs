@@ -361,6 +361,20 @@ mod tests {
         assert_eq!(plugin_dir(&opencode), opencode);
     }
 
+    /// The result written to `--out` is the reply as JSON, what JSON leaves raw spelled, reading
+    /// back the same (realm @nick/craft, node #884).
+    #[test]
+    fn a_result_is_written_to_its_file_spelled_and_reads_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("r.json");
+        let result = serde_json::json!({"agent": "a", "reply": "x\u{9b}2J\u{202e}"});
+        write_result(Some(&out), &result).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.contains(r#""reply": "x\u009b2J\u202e""#), "{text}");
+        let back: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, result);
+    }
+
     #[test]
     fn the_warning_spells_every_control_of_the_root_it_names() {
         let said = not_a_root(Path::new("/x\u{1b}]52;c;aGk=\u{7}\n✅ Approve"));
