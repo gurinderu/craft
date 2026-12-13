@@ -31,13 +31,17 @@ pub(super) fn manifest(path: &Path) -> Option<Value> {
     serde_json::from_str(&text).ok()
 }
 
-/// The plugin root of `package`, fetched into `generation`, when this user may trust it; else why.
+/// The plugin root of `package`, fetched into `generation`, when this user may trust it and its real
+/// place is `expected`, the way to it with no link below the cache; else why.
 #[cfg(unix)]
-pub(super) fn trusted(generation: &Path, package: &Path) -> Result<PathBuf, String> {
+pub(super) fn trusted(
+    generation: &Path,
+    package: &Path,
+    expected: &Path,
+) -> Result<PathBuf, String> {
     let uid = nix::unistd::geteuid().as_raw();
     trusted_by(
-        generation,
-        package,
+        (generation, package, expected),
         Who {
             uid,
             private: private_gid(uid),
@@ -47,7 +51,11 @@ pub(super) fn trusted(generation: &Path, package: &Path) -> Result<PathBuf, Stri
 
 /// No owner to check off Unix: no copy is taken.
 #[cfg(not(unix))]
-pub(super) fn trusted(_generation: &Path, _package: &Path) -> Result<PathBuf, String> {
+pub(super) fn trusted(
+    _generation: &Path,
+    _package: &Path,
+    _expected: &Path,
+) -> Result<PathBuf, String> {
     Err("its owner cannot be checked on this system".into())
 }
 
@@ -123,12 +131,21 @@ pub(super) fn safe_above(owner: u32, group: u32, mode: u32, who: Who) -> bool {
 
 /// [`trusted`] for `who`.
 #[cfg(unix)]
-pub(super) fn trusted_by(generation: &Path, package: &Path, who: Who) -> Result<PathBuf, String> {
+pub(super) fn trusted_by(
+    (generation, package, expected): (&Path, &Path, &Path),
+    who: Who,
+) -> Result<PathBuf, String> {
     use std::os::unix::fs::MetadataExt;
     let meta = |p: &Path| std::fs::metadata(p).map(|m| (m.uid(), m.gid(), m.mode()));
     let real = package
         .canonicalize()
         .map_err(|e| format!("it cannot be read: {e}"))?;
+    if real != expected {
+        return Err(format!(
+            "a symbolic link on its way leads to {}",
+            real.display()
+        ));
+    }
     let above = real
         .ancestors()
         .skip(1)

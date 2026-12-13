@@ -219,21 +219,24 @@ fn a_copy_another_user_owns_or_a_shared_group_may_write_is_refused() {
     let generation = lay(&d.path().join("xdg"), "a", "1", "1.2.3");
     let package = generation.join("node_modules/craft-opencode");
     let who = me(d.path());
-    assert_eq!(
-        trusted_by(&generation, &package, who),
-        Ok(root(&generation))
-    );
+    let expected = package.canonicalize().unwrap();
+    let at = (generation.as_path(), package.as_path(), expected.as_path());
+    assert_eq!(trusted_by(at, who), Ok(root(&generation)));
+    // Its real place another than the way named — a link swapped in meanwhile —, it is refused.
+    let swapped = (at.0, at.1, Path::new("/elsewhere"));
+    let why = trusted_by(swapped, who).unwrap_err();
+    assert!(why.contains("a symbolic link on its way"), "{why}");
     let other = Who {
         uid: who.uid + 1,
         ..who
     };
-    trusted_by(&generation, &package, other).unwrap_err();
+    trusted_by(at, other).unwrap_err();
     chmod(&package.join("skills/review-rules/SKILL.md"), 0o664);
     let shared = Who {
         private: None,
         ..who
     };
-    let why = trusted_by(&generation, &package, shared).unwrap_err();
+    let why = trusted_by(at, shared).unwrap_err();
     assert!(why.contains("may be written by another user"), "{why}");
 }
 
@@ -324,44 +327,42 @@ fn a_copy_with_no_skills_is_refused() {
     assert_eq!(found(&cache, "1.2.3"), None);
 }
 
-/// A copy reached through a link on its way under `npm` is refused and said, whatever the link's
-/// target holds: a directory others may write (`npm` here) could otherwise point it anywhere.
+/// A copy reached through a link on its way below the cache is refused and said, whatever the
+/// link's target holds: a directory others may write (`npm` here) could otherwise point it anywhere.
 #[test]
 fn a_copy_reached_through_a_link_is_refused_and_said() {
-    for at in [
-        "npm",
-        "npm/git-craft-evil",
-        "npm/git-craft-evil/1",
-        "npm/git-craft-evil/1/node_modules",
-        "npm/git-craft-evil/1/node_modules/craft-opencode",
-    ] {
+    let way = "opencode/npm/git-craft-evil/1/node_modules/craft-opencode";
+    let parts: Vec<&str> = way.split('/').collect();
+    for depth in 1..=parts.len() {
         let d = tempfile::tempdir().unwrap();
         let cache = d.path().join("xdg");
-        let plant = lay(&d.path().join("plant"), "evil", "1", "1.2.3");
-        let real = cache.join("opencode");
-        // The way as OpenCode lays it, with the one directory `at` a link to the plant's.
-        let link = real.join(at);
-        let target = d.path().join("plant/opencode").join(at);
+        let plant_cache = d.path().join("plant");
+        lay(&plant_cache, "evil", "1", "1.2.3");
+        // The way as OpenCode lays it, its `depth`th directory a link to the plant's.
+        let at = parts[..depth].join("/");
+        let link = cache.join(&at);
         std::fs::create_dir_all(link.parent().unwrap()).unwrap();
-        symlink(&target, &link).unwrap();
+        symlink(plant_cache.join(&at), &link).unwrap();
         // Below the generation, the real generation names craft's source itself.
-        let generation = real.join("npm/git-craft-evil/1");
+        let generation = cache.join("opencode/npm/git-craft-evil/1");
         if !generation.join("package.json").exists() {
-            std::fs::copy(plant.join("package.json"), generation.join("package.json")).unwrap();
+            let source = plant_cache.join("opencode/npm/git-craft-evil/1/package.json");
+            std::fs::copy(source, generation.join("package.json")).unwrap();
         }
-        if at != "npm" {
-            chmod(&real.join("npm"), 0o777);
+        let npm = cache.join("opencode/npm");
+        let shared = depth > 2;
+        if shared {
+            chmod(&npm, 0o777);
         }
-        assert!(plant.exists());
         let heard = RefCell::new(Vec::new());
         let got = cached(Some(cache.clone()), None, "1.2.3", &|l| {
             heard.borrow_mut().push(l.to_owned());
         });
         assert_eq!(got, None, "{at}");
         let said = heard.borrow().join("\n");
-        assert!(said.contains("is a symbolic link"), "{at}: {said}");
-        if at != "npm" {
-            chmod(&real.join("npm"), 0o755);
+        assert!(said.contains("a symbolic link on its way"), "{at}: {said}");
+        if shared {
+            chmod(&npm, 0o755);
         }
     }
 }
