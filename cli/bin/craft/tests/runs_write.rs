@@ -241,3 +241,49 @@ fn the_retired_develop_cycle_is_an_unknown_command_that_files_nothing() {
     assert!(out.stdout.is_empty(), "{}", text(&out.stdout));
     assert!(!store.path().join("index.jsonl").exists());
 }
+
+/// What the store warns of while it enriches reaches stderr one line each: every control a
+/// transcript's name holds spelled, a line break folded to a space (realm @nick/craft, node #884).
+#[test]
+fn an_enrichment_warning_reaches_stderr_with_every_control_spelled() {
+    let (home, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let store_dir = std::fs::canonicalize(store.path()).unwrap();
+    let record = store_dir.join("2026-11-01T10-00-00Z-workflow-review.json");
+    std::fs::write(&record, r#"{"schemaVersion":1,"name":"review"}"#).unwrap();
+    let run = home
+        .path()
+        .join("projects/-repo/s1/subagents/workflows/wf_warn");
+    std::fs::create_dir_all(&run).unwrap();
+    let usage = json!({"type": "assistant", "timestamp": "2026-11-01T09:00:00Z", "message": {"id": "m1",
+        "usage": {"input_tokens": 1, "output_tokens": 5, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}});
+    let filed = json!({"type": "user", "timestamp": "2026-11-01T09:01:00Z", "message": {"content": [
+        {"type": "tool_result", "content": format!("wrote {}", record.display())}]}});
+    std::fs::write(run.join("agent-a.jsonl"), format!("{usage}\n{filed}\n")).unwrap();
+    std::fs::write(
+        run.join("agent-a.meta.json"),
+        r#"{"description":"log-run"}"#,
+    )
+    .unwrap();
+    // A transcript that cannot be read — a directory — under a name that clears the screen.
+    std::fs::create_dir_all(run.join("agent-\u{1b}[2J\n✅.jsonl")).unwrap();
+    let out = craft(
+        &store_dir,
+        &[
+            "enrich-cost",
+            "--run-id",
+            "wf_warn",
+            "--claude-home",
+            home.path().to_str().unwrap(),
+        ],
+        "",
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let err = text(&out.stderr);
+    assert!(
+        err.lines().any(|l| l.starts_with(
+            r"craft runs enrich-cost WARNING: skipped unreadable transcript agent-\u001b[2J ✅.jsonl: "
+        )),
+        "{err}"
+    );
+    assert!(!err.chars().any(|c| c.is_control() && c != '\n'), "{err:?}");
+}
