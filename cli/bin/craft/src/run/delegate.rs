@@ -8,10 +8,11 @@
 //! ([`answer_of`]); an error as the agent's failed turn, whose words are read for a usage limit as
 //! a failed exit's are, so it stops the run as there. A dispatch dropped before its reply — past
 //! its deadline, or its round stopped — is said with a `task_cancelled` event, for the plugin to
-//! stop that child. A dispatch whose event the stream's queue did not take, or made once the input
-//! closed, stops the run, resumable: no later task could answer either.
+//! stop that child. A dispatch whose event the stream's queue did not take, or whose event it took
+//! and the breaking stream never wrote ([`Delegate::lost`]; realm @nick/craft, node #729), or made
+//! once the input closed, stops the run, resumable: no later task could answer either.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -47,6 +48,8 @@ struct Shared {
     pending: Mutex<Pending>,
     /// Set once the input closed: no reply can come any more.
     closed: AtomicBool,
+    /// The dispatches whose event the stream's queue took and never wrote.
+    lost: Mutex<HashSet<u64>>,
     /// Each task's label by its id, for the event.
     labels: Mutex<HashMap<String, String>>,
     /// Offers an event to the event stream; whether its queue took it.
@@ -68,6 +71,9 @@ impl std::fmt::Debug for Delegate {
 const CLOSED: &str = "its input to craft ended";
 /// Why a dispatch failed before any reply could come: its event was not queued.
 const UNSENT: &str = "a task could not be handed to it";
+/// Why a dispatch failed before any reply could come: its event was queued, and the event stream
+/// broke before it was written.
+const UNWRITTEN: &str = "a task's event was lost as the event stream to it broke";
 
 /// The run stops on either: no later task could answer (`AgentError::HostGone`, outcome.rs).
 fn gone(why: &str) -> AgentError {
@@ -86,6 +92,7 @@ impl Delegate {
             next: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
+            lost: Mutex::new(HashSet::new()),
             labels: Mutex::new(HashMap::new()),
             emit: Box::new(emit),
             log: Box::new(log),
@@ -118,6 +125,32 @@ impl Delegate {
         let mut labels = self.0.labels.lock().unwrap_or_else(PoisonError::into_inner);
         for t in tasks {
             labels.insert(t.id.clone(), t.label.clone());
+        }
+    }
+
+    /// What hears the events the stream's queue took and never wrote ([`super::events::Sink::on_lost`])
+    /// for this delegate ([`Delegate::lost`]), holding it weakly: the sink it is given to is the one
+    /// this delegate's own events go to, and neither keeps the other alive.
+    pub(crate) fn hearing_losses(&self) -> impl Fn(&Event) + Send + Sync + 'static {
+        let shared = Arc::downgrade(&self.0);
+        move |event| {
+            if let Some(shared) = shared.upgrade() {
+                Self(shared).lost(event);
+            }
+        }
+    }
+
+    /// `event`, which the stream's queue took and never wrote ([`super::events::Sink::on_lost`]):
+    /// the dispatch whose task it was fails at once, as one whose event was not queued — no reply
+    /// can come to a task never handed out.
+    fn lost(&self, event: &Event) {
+        if let Event::Task { key, .. } = event {
+            self.0
+                .lost
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(*key);
+            self.pending().remove(key);
         }
     }
 
@@ -208,7 +241,15 @@ impl AgentBackend for Delegate {
         }
         let said = rx.await;
         drop(waiting);
-        said.map_err(|_closed| gone(CLOSED)).and_then(reply_of)
+        said.map_err(|_closed| {
+            let lost = self.0.lost.lock().unwrap_or_else(PoisonError::into_inner);
+            gone(if lost.contains(&key) {
+                UNWRITTEN
+            } else {
+                CLOSED
+            })
+        })
+        .and_then(reply_of)
     }
 }
 

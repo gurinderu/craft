@@ -5,8 +5,11 @@
 //! One thread of the sink's own writes the stream (realm @nick/craft, node #690). An event is
 //! offered to a bounded queue and never waited for: one the queue has no room for is lost, and a
 //! delegated task whose event is lost is not handed out (`delegate.rs`). A line the stream did not
-//! take whole is the last — nothing is written after it. The run waits for what it offered only as
-//! it ends, and no longer than its exit wait.
+//! take whole is the last — nothing is written after it: from then on every offer is refused, and
+//! each event the queue took that was not written — that line's and those behind it, one offered
+//! while it was being written among them — is said to the hooks [`Sink::on_lost`] names, so a
+//! dispatch whose task it was fails at once rather than at its deadline (realm @nick/craft, node
+//! #729). The run waits for what it offered only as it ends, and no longer than its exit wait.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -154,8 +157,11 @@ const CAPACITY: usize = 1024;
 /// How long a run waits, as it ends, for the events it offered and the writer has not written.
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 
+/// Who is told of each event the queue took and the writer did not write.
+type LostHook = Box<dyn Fn(&Event) + Send + Sync>;
+
 /// What the writer has told, read by whoever offers an event or waits for one.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Told {
     /// How many events the writer took off the queue, written or lost.
     handled: Mutex<u64>,
@@ -163,6 +169,32 @@ struct Told {
     broken: AtomicBool,
     /// Woken as each event is taken off the queue.
     advanced: Condvar,
+    /// Held by each offer across its look at `broken` and its send, and by the writer as it sets
+    /// `broken` and takes what is left in the queue: no event is queued after the break unseen.
+    offering: Mutex<()>,
+    /// Told of each event the queue took that was never written.
+    lost: Mutex<Vec<LostHook>>,
+}
+
+impl std::fmt::Debug for Told {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Told")
+            .field("handled", &self.handled)
+            .field("broken", &self.broken)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Told {
+    /// Each of `events`, which the queue took and the writer never wrote, said to every hook.
+    fn lose(&self, events: &[Event]) {
+        let hooks = self.lost.lock().unwrap_or_else(PoisonError::into_inner);
+        for event in events {
+            for hook in hooks.iter() {
+                hook(event);
+            }
+        }
+    }
 }
 
 /// The event stream's queue and its one writer.
@@ -201,6 +233,11 @@ impl Queue {
 
     /// Offers an event: whether the queue took it. It never waits.
     fn offer(&self, event: Event) -> bool {
+        let _offering = self
+            .told
+            .offering
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if self.told.broken.load(Ordering::SeqCst) {
             return false;
         }
@@ -233,8 +270,8 @@ impl Queue {
 }
 
 /// The writer's whole work: each event as one line, in the order offered, until one is not taken
-/// whole — nothing is written after it. The caller holds the queue's other end and drops it once
-/// this returns: every later offer is then refused.
+/// whole — nothing is written after it: every later offer is refused, and that event and every one
+/// still in the queue are said lost ([`Told::lose`]).
 fn drain(taken: &Receiver<Event>, told: &Told, mut write: impl FnMut(&str) -> bool) {
     while let Ok(event) = taken.recv() {
         let line = crate::printed::json(&event).map(|mut line| {
@@ -242,13 +279,20 @@ fn drain(taken: &Receiver<Event>, told: &Told, mut write: impl FnMut(&str) -> bo
             line
         });
         let whole = line.is_ok_and(|line| write(&line));
+        let mut lost = Vec::new();
         if !whole {
+            // Under the offers' lock: an offer made while this line was written is in the queue
+            // now, and none comes after the break is set.
+            let _offering = told.offering.lock().unwrap_or_else(PoisonError::into_inner);
             told.broken.store(true, Ordering::SeqCst);
+            lost.push(event);
+            lost.extend(taken.try_iter());
         }
         // Said before the waking, so whoever wakes reads the break with the count.
         *told.handled.lock().unwrap_or_else(PoisonError::into_inner) += 1;
         told.advanced.notify_all();
         if !whole {
+            told.lose(&lost);
             return;
         }
     }
@@ -361,6 +405,19 @@ impl Sink {
         }
     }
 
+    /// Has `hook` told of each event the queue took that the stream never wrote — once a line was
+    /// not taken whole, that event's and every one behind it.
+    pub(crate) fn on_lost(&self, hook: impl Fn(&Event) + Send + Sync + 'static) {
+        if let Mode::Events(queue) = &self.0 {
+            queue
+                .told
+                .lost
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(Box::new(hook));
+        }
+    }
+
     /// Waits, no longer than its exit wait, for the events offered to be written.
     pub(crate) fn finish(&self) {
         if let Mode::Events(queue) = &self.0 {
@@ -381,3 +438,7 @@ mod tests;
 #[cfg(test)]
 #[path = "events_shape_tests.rs"]
 mod shape;
+
+#[cfg(test)]
+#[path = "events_lost_tests.rs"]
+mod lost;

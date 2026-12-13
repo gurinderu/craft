@@ -1069,3 +1069,58 @@ async fn the_plugin_s_reply_lines_read_as_their_cases_say() {
         }
     }
 }
+
+/// A sink whose first line is taken and whose second, held at `gate` until opened, is not taken
+/// whole, as a stream that broke; a delegate wired to it as `review run` wires it, told of the
+/// events its queue took and never wrote.
+fn breaking_on_the_second(gate: &Arc<stream::Gate>) -> (Sink, Delegate) {
+    let (held, lines) = (Arc::clone(gate), std::sync::atomic::AtomicUsize::new(0));
+    let sink = Sink::with(true, 8, Duration::from_secs(5), move |_| {
+        if lines.fetch_add(1, Ordering::SeqCst) == 0 {
+            return true;
+        }
+        held.reach();
+        false
+    });
+    let d = wired(&sink);
+    sink.on_lost(d.hearing_losses());
+    (sink, d)
+}
+
+/// A dispatch whose `task` event the queue took and the breaking stream never wrote fails at once,
+/// the run stopped, never waiting to its deadline; one whose event was written still waits for its
+/// reply (realm @nick/craft, node #729).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_the_breaking_stream_never_wrote_fails_at_once_and_a_written_one_still_waits() {
+    let gate = Arc::new(stream::Gate::default());
+    let (_sink, d) = breaking_on_the_second(&gate);
+    let spawn = |id: &'static str| {
+        let d = d.clone();
+        tokio::spawn(async move { d.run(&request(id)).await })
+    };
+    let written = spawn("t1");
+    assert!(stream::waited_until(|| d.pending().len() == 1));
+    let unwritten = spawn("t2");
+    assert!(
+        stream::waited_until(|| gate.arrived()),
+        "the writer is writing the second task's line"
+    );
+    gate.open();
+    let error = bounded(unwritten).await.unwrap().unwrap_err();
+    assert!(
+        matches!(&error, AgentError::HostGone(why) if why.contains("event stream to it broke")),
+        "{error}"
+    );
+    assert!(
+        !written.is_finished(),
+        "a task handed out still awaits its reply"
+    );
+    let key = *d
+        .pending()
+        .keys()
+        .next()
+        .expect("the written task still waits");
+    d.deliver(&json!({"key": key, "text": "```craft-answer\n{\"n\":1}\n```"}).to_string())
+        .unwrap();
+    bounded(written).await.unwrap().unwrap();
+}
