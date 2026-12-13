@@ -54,7 +54,8 @@ pub(crate) fn walk(
     each: &mut Each<'_>,
 ) -> Result<(Counts, Parts)> {
     let mut counts = Counts::default();
-    let mut newest = std::collections::BTreeMap::<String, (String, String)>::new();
+    // The copy each re-filed run the filter keeps is counted by: the store's one fold rule.
+    let mut newest = craft_store::refiled::Refiled::<String>::default();
     let mut parts = Parts::default();
     let mut failure = None;
     read::records(store, skipped, |name, r| {
@@ -85,24 +86,11 @@ pub(crate) fn walk(
         } else if died {
             counts.unfinished += 1;
         } else if let Some(key) = craft_store::retro::run_key(&r) {
-            let ts = match r.try_text("ts") {
-                Ok(ts) => ts.to_owned(),
-                Err(e) => {
-                    failure = Some(e);
-                    return;
-                }
-            };
-            match newest.entry(key) {
-                std::collections::btree_map::Entry::Vacant(e) => {
-                    e.insert((ts, name.to_owned()));
-                }
-                std::collections::btree_map::Entry::Occupied(mut e) => {
-                    counts.folded += 1;
-                    if ts > e.get().0 {
-                        e.insert((ts, name.to_owned()));
-                    }
-                }
+            if let Err(e) = r.try_text("ts") {
+                failure = Some(e);
+                return;
             }
+            counts.folded += u64::from(newest.offer(key, r.text_units("ts"), name.to_owned()));
         } else if let Err(e) = each(Seen::Standing(name, &r)) {
             failure = Some(e);
         }
@@ -111,7 +99,7 @@ pub(crate) fn walk(
     if let Some(e) = failure {
         return Err(e.into());
     }
-    for (key, (ts, name)) in newest {
+    for (key, ts, name) in newest.into_kept() {
         match read::record(store, &name) {
             Ok(r)
                 if r.text_units("ts") == ts

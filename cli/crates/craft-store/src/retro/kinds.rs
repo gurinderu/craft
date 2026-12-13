@@ -85,7 +85,7 @@ pub struct Deferred {
     kind: String,
     /// Its run's key when it was filed in parts ([`crate::parts::part_key`]).
     key: Option<String>,
-    id: String,
+    pub(super) id: String,
     cost: Option<Js>,
     /// The run directory its record names (`cliRun`), and its time.
     pub(super) run: String,

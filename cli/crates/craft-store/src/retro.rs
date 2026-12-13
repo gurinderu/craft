@@ -111,6 +111,9 @@ pub struct Retro {
     pub kinds: BTreeMap<String, Kind>,
     /// The runs filed in parts, or waiting for their ledger, whose cost waits for [`settle`].
     pub deferred: Vec<Deferred>,
+    /// The run directories a record this view counts names and was priced by its own cost as it
+    /// was read: their ledger prices no record of the view ([`ledger::takers`]).
+    pub claimed: std::collections::BTreeSet<String>,
     /// Each run as it was priced, in the order it was ([`ledger::Price`]).
     pub prices: Vec<ledger::Price>,
     pub engines: BTreeMap<String, u64>,
@@ -252,22 +255,20 @@ pub fn fold_runs(records: Vec<Obj>) -> Vec<Obj> {
     fold_named(named).into_iter().map(|(_, r)| r).collect()
 }
 
-/// [`fold_runs`] over records each with its id, which the newest keeps.
+/// [`fold_runs`] over records each with its id, which the newest keeps ([`crate::refiled`]).
 fn fold_named(records: Vec<(String, Obj)>) -> Vec<(String, Obj)> {
     let mut kept = Vec::new();
-    let mut newest: Vec<(String, (String, Obj))> = Vec::new();
+    let mut refiled = crate::refiled::Refiled::default();
     for (id, r) in records {
-        let Some(key) = run_key(&r) else {
-            kept.push((id, r));
-            continue;
-        };
-        match newest.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, seen)) if r.text_units("ts") > seen.1.text_units("ts") => *seen = (id, r),
-            Some(_) => {}
-            None => newest.push((key, (id, r))),
+        match run_key(&r) {
+            Some(key) => {
+                let ts = r.text_units("ts");
+                refiled.offer(key, ts, (id, r));
+            }
+            None => kept.push((id, r)),
         }
     }
-    kept.extend(newest.into_iter().map(|(_, r)| r));
+    kept.extend(refiled.into_first_met());
     kept
 }
 
@@ -301,16 +302,18 @@ fn finished_of(
             kept.push((i.to_string(), r));
         }
     }
-    let (standing, folded) = parts.standing();
-    retro.folded += folded;
-    kept.extend(
+    let before = kept.len();
+    let mut folded = fold_named(kept);
+    retro.folded += u64::try_from(before - folded.len()).unwrap_or(u64::MAX);
+    // A run whose every part stopped stands as its newest part, folded by no fold key: as the
+    // store's walk reads it back (realm @nick/craft, node #966).
+    let (standing, parts_folded) = parts.standing();
+    retro.folded += parts_folded;
+    folded.extend(
         standing
             .iter()
             .filter_map(|(_, _, name)| held.remove(name).map(|r| (name.clone(), r))),
     );
-    let before = kept.len();
-    let folded = fold_named(kept);
-    retro.folded += u64::try_from(before - folded.len()).unwrap_or(u64::MAX);
     Ok((folded, parts))
 }
 
@@ -327,7 +330,7 @@ pub fn settle(
         .iter()
         .map(|d| kinds::record_cost(d, parts))
         .collect();
-    let mut took = ledger::takers(&deferred, &costs, parts, ledger);
+    let mut took = ledger::takers(&deferred, &costs, (parts, &retro.claimed), ledger);
     for (i, (mut d, cost)) in deferred.into_iter().zip(costs).enumerate() {
         let flow = d.flow.take();
         let (cost, price) = kinds::settle(&mut retro.kinds, d, cost, took.remove(&i));
@@ -402,6 +405,12 @@ pub fn add_record(out: &mut Retro, id: &str, r: &Obj) -> Result<(), Utf16Error> 
         &mut out.kinds,
         &mut out.deferred,
     )?);
+    // Priced at once by its own cost, it holds the directory it names in this view (realm
+    // @nick/craft, node #966).
+    let run = r.text_units("cliRun").to_utf8_lossy();
+    if out.deferred.len() == waiting && !run.is_empty() {
+        out.claimed.insert(run);
+    }
     beside::flow(out, &name, r, waiting)?;
     let w = out.workflows.entry(name).or_default();
     w.add(r);

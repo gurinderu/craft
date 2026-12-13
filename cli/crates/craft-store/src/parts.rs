@@ -16,8 +16,6 @@ use crate::js::{Js, Obj, Utf16Error};
 mod cost;
 mod dirs;
 
-pub use dirs::Owner;
-
 /// The run a CLI record is a part of — its workflow, project and the binary's run directory —
 /// `None` when it names no run directory.
 #[must_use]
@@ -58,10 +56,8 @@ pub struct Parts {
     held: BTreeMap<String, Held>,
     /// Every part of each run noted, in the order noted.
     costs: BTreeMap<String, Vec<cost::Noted>>,
-    /// Every record naming each run directory, for whose its ledger is ([`Owner`]).
-    dirs: BTreeMap<String, Vec<dirs::Naming>>,
-    /// The copy each re-filed run is counted by, by its fold key: its time and id.
-    refiled: BTreeMap<String, (String, String)>,
+    /// Every record read, for whose each run directory's ledger is ([`Parts::owner`]).
+    dirs: dirs::Dirs,
 }
 
 impl Parts {

@@ -36,15 +36,6 @@ fn standing(parts: &[Noted]) -> Option<usize> {
 }
 
 impl Parts {
-    /// Whether the record noted as `id` stands for its run `key`: a stopped part folded into
-    /// another does not.
-    pub(super) fn stands(&self, key: &str, id: &str) -> bool {
-        self.costs
-            .get(key)
-            .and_then(|parts| standing(parts).and_then(|s| parts.get(s)))
-            .is_none_or(|p| p.id == id)
-    }
-
     /// The cost to price `r`, noted as `id`, by ([`Self::cost_for`]).
     #[must_use]
     pub fn cost_of(&self, id: &str, r: &Obj) -> Option<Js> {

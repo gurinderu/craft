@@ -5,6 +5,9 @@
 
 mod spent;
 
+#[cfg(test)]
+mod owner_tests;
+
 use std::io::Write;
 use std::path::Path;
 

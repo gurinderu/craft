@@ -443,3 +443,24 @@ fn an_older_copy_of_a_refiled_run_holds_no_directory() {
         "{k:?}"
     );
 }
+
+/// The library counts a run whose every part stopped as the store's walk does: standing as its
+/// newest part, folded by no fold key — beside a finished run of the same key in another directory
+/// that it does not fold into (realm @nick/craft, node #966).
+#[test]
+fn a_run_whose_every_part_stopped_is_folded_by_no_fold_key() {
+    let cli = |ts: &str, run: &str, verdict: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","branch":"b","head":"h","filesDigest":"d","findings":{{"total":1}},"cliRun":"{run}","verdict":"{verdict}","cost":null}}"#
+        ))
+    };
+    let r = priced(
+        vec![
+            cli("2026-12-11T10-00-00Z", "/r/1", "Warning"),
+            cli("2026-12-11T11-00-00Z", "/r/2", "INCOMPLETE"),
+        ],
+        "/r/1",
+        Some(spent(None)),
+    );
+    assert_eq!((r.runs, r.folded), (2, 0));
+}
