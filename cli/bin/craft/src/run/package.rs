@@ -4,8 +4,8 @@
 //! root a shell-launched OpenCode run takes, where craft's own agents may read the skills (realm
 //! @nick/craft, node #953). Never from an agent's rules, which the reviewed repository's own
 //! `.opencode/` config can write: only a copy fetched from craft's own repository at this release's
-//! tag, one of the two newest generations OpenCode has not rejected, that this user alone may write
-//! ([`trust`]), is taken.
+//! tag, one of the two newest generations OpenCode has not rejected, reached from `npm` through no
+//! symbolic link, that this user alone may write ([`trust`]), is taken.
 
 use std::path::{Path, PathBuf};
 
@@ -28,10 +28,11 @@ pub(crate) fn cached(
     log: &dyn Fn(&str),
 ) -> Option<PathBuf> {
     let base = cache.or_else(|| home.map(|h| h.join(".cache")))?;
-    let mut copies = copies(&base.join("opencode").join("npm"));
+    let npm = base.join("opencode").join("npm");
+    let mut copies = copies(&npm);
     copies.sort_by_key(|c| std::cmp::Reverse(c.0));
     copies.into_iter().find_map(|(_, generation)| {
-        taken(&generation, version)
+        taken(&npm, &generation, version)
             .map_err(|why| {
                 let Some(why) = why else { return };
                 log(&format!(
@@ -43,10 +44,10 @@ pub(crate) fn cached(
     })
 }
 
-/// The plugin root of the copy in `generation` when it is craft's package of `version`, fetched
-/// from craft's repository and trusted; else why not. A copy of another version is passed over
-/// unsaid: OpenCode keeps older ones.
-fn taken(generation: &Path, version: &str) -> Result<PathBuf, Option<String>> {
+/// The plugin root of the copy in `generation` under `npm` when it is craft's package of `version`,
+/// fetched from craft's repository, reached through no link and trusted; else why not. A copy of
+/// another version is passed over unsaid: OpenCode keeps older ones.
+fn taken(npm: &Path, generation: &Path, version: &str) -> Result<PathBuf, Option<String>> {
     let named = trust::manifest(&generation.join("package.json")).and_then(|p| {
         p.get("dependencies")?
             .get("craft-opencode")?
@@ -63,7 +64,30 @@ fn taken(generation: &Path, version: &str) -> Result<PathBuf, Option<String>> {
     if named != Some(source(version)) {
         return Err(Some(format!("its source is not {}", source(version))));
     }
+    if let Some(link) = linked(npm, &package) {
+        return Err(Some(format!(
+            "{} on its way is a symbolic link",
+            link.display()
+        )));
+    }
     trust::trusted(generation, &package).map_err(Some)
+}
+
+/// The first directory from `npm` down to `package` that is a symbolic link: a link there would
+/// let the copy's real place escape the checks of the directories above it.
+fn linked(npm: &Path, package: &Path) -> Option<PathBuf> {
+    let below = package.strip_prefix(npm).ok()?;
+    let mut at = npm.to_path_buf();
+    std::iter::once(None)
+        .chain(below.components().map(Some))
+        .find_map(|c| {
+            if let Some(c) = c {
+                at.push(c);
+            }
+            std::fs::symlink_metadata(&at)
+                .is_ok_and(|m| m.file_type().is_symlink())
+                .then(|| at.clone())
+        })
 }
 
 /// Each generation under `npm` of a `git-craft-*` plugin, by its number: the two newest of each

@@ -324,6 +324,48 @@ fn a_copy_with_no_skills_is_refused() {
     assert_eq!(found(&cache, "1.2.3"), None);
 }
 
+/// A copy reached through a link on its way under `npm` is refused and said, whatever the link's
+/// target holds: a directory others may write (`npm` here) could otherwise point it anywhere.
+#[test]
+fn a_copy_reached_through_a_link_is_refused_and_said() {
+    for at in [
+        "npm",
+        "npm/git-craft-evil",
+        "npm/git-craft-evil/1",
+        "npm/git-craft-evil/1/node_modules",
+        "npm/git-craft-evil/1/node_modules/craft-opencode",
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let cache = d.path().join("xdg");
+        let plant = lay(&d.path().join("plant"), "evil", "1", "1.2.3");
+        let real = cache.join("opencode");
+        // The way as OpenCode lays it, with the one directory `at` a link to the plant's.
+        let link = real.join(at);
+        let target = d.path().join("plant/opencode").join(at);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&target, &link).unwrap();
+        // Below the generation, the real generation names craft's source itself.
+        let generation = real.join("npm/git-craft-evil/1");
+        if !generation.join("package.json").exists() {
+            std::fs::copy(plant.join("package.json"), generation.join("package.json")).unwrap();
+        }
+        if at != "npm" {
+            chmod(&real.join("npm"), 0o777);
+        }
+        assert!(plant.exists());
+        let heard = RefCell::new(Vec::new());
+        let got = cached(Some(cache.clone()), None, "1.2.3", &|l| {
+            heard.borrow_mut().push(l.to_owned());
+        });
+        assert_eq!(got, None, "{at}");
+        let said = heard.borrow().join("\n");
+        assert!(said.contains("is a symbolic link"), "{at}: {said}");
+        if at != "npm" {
+            chmod(&real.join("npm"), 0o755);
+        }
+    }
+}
+
 #[test]
 fn a_part_linked_out_of_the_copy_is_refused() {
     for part in [
