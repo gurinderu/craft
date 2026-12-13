@@ -136,5 +136,6 @@ fn a_string_names_a_skill_as_an_agent_body_does_by_its_prefix_or_backticked_in_a
         named_in_string("the domain skills (`specs`)", &all),
         ["specs"]
     );
+    assert_eq!(named_in_string("`see \\`specs\\` first`", &all), ["specs"]);
     assert!(named_in_string("the craft:rust-webs skill", &all).is_empty());
 }

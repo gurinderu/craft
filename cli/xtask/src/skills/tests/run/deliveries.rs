@@ -144,15 +144,19 @@ fn a_string_of_the_binary_naming_a_developer_skill_by_its_prefix_or_backticked_i
     append(
         p,
         text,
-        "\npub const WEB: &str = \"load the craft:rust-web skill with the Skill tool\";\npub const ML: &str = \"load the `rust-ml` skill\";\npub const CLI: &str = \"then craft-developer:rust-cli\";\npub const SPECS: &str = \"see `specs`\";\n",
+        "\npub const WEB: &str = \"load the craft:rust-web skill with the Skill tool\";\npub const ML: &str = \"load the `rust-ml` skill\";\npub const SPECS: &str = \"see `specs`\";\n",
+    );
+    // A file holding no "skill" at all, read for its prefix alone.
+    let plain = "cli/crates/craft-review/src/planted.rs";
+    put(
+        p,
+        plain,
+        "pub const CLI: &str = \"then craft-developer:rust-cli\";\n",
     );
     let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
     assert_eq!(
         problems(p),
         [
-            format!(
-                "FAIL  {text} (the binary's non-test code) :: names the skill `rust-cli`, {tail}"
-            ),
             format!(
                 "FAIL  {text} (the binary's non-test code) :: names the skill `rust-ml`, {tail}"
             ),
@@ -160,6 +164,9 @@ fn a_string_of_the_binary_naming_a_developer_skill_by_its_prefix_or_backticked_i
                 "FAIL  {text} (the binary's non-test code) :: names the skill `rust-web`, {tail}"
             ),
             format!("FAIL  {text} (the binary's non-test code) :: names the skill `specs`, {tail}"),
+            format!(
+                "FAIL  {plain} (the binary's non-test code) :: names the skill `rust-cli`, {tail}"
+            ),
         ]
     );
 }
@@ -177,7 +184,7 @@ fn a_host_script_naming_a_developer_skill_is_refused_and_a_test_or_a_built_engin
     put(
         p,
         "integrations/pi/planted.mjs",
-        "export const P = 'then craft-review:debugging';\n",
+        "export const P = 'then craft-review:debugging';\nexport const Q = `see \\`nixos\\` first`;\n",
     );
     append(
         p,
@@ -196,6 +203,9 @@ fn a_host_script_naming_a_developer_skill_is_refused_and_a_test_or_a_built_engin
             format!("FAIL  {tools} (shipped host code) :: names the skill `rust-web`, {tail}"),
             format!(
                 "FAIL  integrations/pi/planted.mjs (shipped host code) :: names the skill `debugging`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/pi/planted.mjs (shipped host code) :: names the skill `nixos`, {tail}"
             ),
         ]
     );

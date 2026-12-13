@@ -147,9 +147,11 @@ fn joined(mut first: Vec<String>, more: impl IntoIterator<Item = String>) -> Vec
 
 /// The skills a string of the binary names: each directory by path, and each skill of `skills` its prose names, in
 /// any case, as the prompts read one ("the rust-review skill") or as [`access::named_skills`] reads an agent body
-/// (`craft:<name>`, a backticked `<name>`); a word naming no skill ("the owning skill") is prose.
+/// (`craft:<name>`, a backticked `<name>`, its backticks escaped as a template literal writes them or not); a word
+/// naming no skill ("the owning skill") is prose.
 pub fn named_in_string(text: &str, skills: &[String]) -> Vec<String> {
-    let lower = text.to_ascii_lowercase();
+    // A JavaScript template literal writes a backtick escaped, which its string holds as a bare one.
+    let lower = text.to_ascii_lowercase().replace("\\`", "`");
     let prose = mentioned(text).into_iter().filter(|n| skills.contains(n));
     joined(
         joined(paths_in(text), prose),
