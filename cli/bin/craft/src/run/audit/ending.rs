@@ -93,7 +93,13 @@ fn finished<P: Protocol>(
             clear(&mut step);
             let record = stop_filed::stop_record(d, &step, r);
             let record = stop_filed::said_after(&record);
-            (false, format!("Audit stopped: {why}.\n\n{hint}{record}"))
+            (
+                false,
+                format!(
+                    "Audit stopped: {}\n\n{hint}{record}",
+                    stepped::sentence(&why)
+                ),
+            )
         }
         Ok(Outcome::Pass { complete, lines }) => {
             let mut body = lines.join("\n\n");
@@ -111,7 +117,13 @@ fn finished<P: Protocol>(
         }
         Err(e) => {
             clear(&mut step);
-            (false, format!("Audit incomplete: {e}.\n\n{hint}"))
+            (
+                false,
+                format!(
+                    "Audit incomplete: {}\n\n{hint}",
+                    stepped::sentence(&e.to_string())
+                ),
+            )
         }
     };
     // Whatever the step says, a failed step that left the work undone is said beside it.
