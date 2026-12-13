@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.67.0](https://github.com/gurinderu/craft/compare/v0.66.0...v0.67.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** retro prices a run with no cost of its own from its task ledger ([5029612](https://github.com/gurinderu/craft/commit/5029612488f0399283ebe5ebf900fa5d9b79c094))
+* **retro:** price a run with no cost of its own from its task ledger ([7878f2e](https://github.com/gurinderu/craft/commit/7878f2e166933b883dec3cb9bbd44f3d6334173d))
+
+
+### Bug Fixes
+
+* **cli:** a resume files a limit stop its submit never filed, and a lost submit's stop is filed again from the state under the run's lock ([ce49bdf](https://github.com/gurinderu/craft/commit/ce49bdf67e0ee193cdf929bb4df457e4305c3982))
+* **cli:** a resume says a held stop's record waiting in a conflicting intent ([0ebbfa2](https://github.com/gurinderu/craft/commit/0ebbfa2de8707eda52c5611042938ea24ee9ce83))
+* **cli:** a stopped triage or audit files one INCOMPLETE record, and a busy resume keeps its saved line ([8490061](https://github.com/gurinderu/craft/commit/8490061cd9d2d00d5389963eec06bd6396e77d3a))
+* **cli:** an OpenCode run takes craft's root from OpenCode's own trusted copy, never from a repository's rules ([74b1ed7](https://github.com/gurinderu/craft/commit/74b1ed7a2aa25731e5b1a926fe9dc0f7ae86f071))
+* **cli:** file a stopped triage's or audit's INCOMPLETE record once, and tell a resume's line under the run's lock ([e1cb8d7](https://github.com/gurinderu/craft/commit/e1cb8d7130f3f1160b52196f77ac39a116efaf7f))
+* **cli:** file a triage's or audit's limit stop from every driver's submit and say what that filing did ([aa297ec](https://github.com/gurinderu/craft/commit/aa297ec8cd4b86ae1fb00692df719c2bbe853dd1))
+* **cli:** file a triage's or audit's limit stop from the native driver alone and keep a resume's line in its step's own save ([d1f7835](https://github.com/gurinderu/craft/commit/d1f78357f64cf3a30146665b22e0f8d48b71ec13))
+* **cli:** the OpenCode memory recall reads no craft skill outside the repository ([87342a6](https://github.com/gurinderu/craft/commit/87342a63d356aa81ca0ac054ea278fcbcdf6d7e0))
+* **opencode:** a cached copy's real place is its way from the cache, no link below the cache, checked once it is resolved ([74a8929](https://github.com/gurinderu/craft/commit/74a8929e2d05c980a98f5386925b15d8b66b3665))
+* **opencode:** a private group is no other user's primary group either ([28daaef](https://github.com/gurinderu/craft/commit/28daaef1db63978aa8a705286c5899b4a5defa7f))
+* **opencode:** a shell-launched run takes OpenCode's own package as its root, and no task goes to an agent that may not read the root's skills ([7813aca](https://github.com/gurinderu/craft/commit/7813acaba7168d1b80eb01376e93a3f198bd18cc))
+* **opencode:** bound the package probe at the repository's top, through links, and to regular manifests read outside it first ([fad3931](https://github.com/gurinderu/craft/commit/fad3931508d784ef5b79e6cc0d14807761431c23))
+* **opencode:** refuse a cached copy reached through a symbolic link under npm ([db65a5e](https://github.com/gurinderu/craft/commit/db65a5e2a44424636e4e49819785dfaa1cf4c533))
+* **opencode:** take no repository-written rule as the package root, find the package through the recall's rule too, and test the root where ready() wires it ([5ea7db7](https://github.com/gurinderu/craft/commit/5ea7db71d4295d60d07581a6173bbb0b288932c5))
+* **opencode:** take only a copy fetched from craft's own source that OpenCode keeps, check every file in it, accept a private group's write bit, and say why a copy is passed over ([4d56203](https://github.com/gurinderu/craft/commit/4d562036e038304e43ad5a5cb06ff42d5322fe7c))
+* **opencode:** take OpenCode's cached package of this release as the root only when the user alone owns and may write it, never from an agent's rule; hold the two wildcard matchers to one case file ([25ddc5e](https://github.com/gurinderu/craft/commit/25ddc5e7225ef8361c99428ebb5611b7605b6a1b))
+* **opencode:** the memory-recall agent's message names no skill file outside the repository ([9c3efb1](https://github.com/gurinderu/craft/commit/9c3efb1e5fc66f05a6441f8c54f568b828a24d1b))
+* **opencode:** the recall makes step 1's calls without the memory skill, not past them ([8daf4b9](https://github.com/gurinderu/craft/commit/8daf4b9e877d6e4105fe551d80c5493be597ab6b))
+* **retro:** a ledger with an unknown spend is partial, never empty ([f895eb6](https://github.com/gurinderu/craft/commit/f895eb6fe562b5829011788faa51adf181d8b208))
+* **retro:** a process a task was asked for and the ledger lacks is unknown ([8a50e98](https://github.com/gurinderu/craft/commit/8a50e98ffe1093cc21d8ada8f3f14fa73988c531))
+* **retro:** sum a task's asks over every settling and say only what the ledger sees ([ff5476f](https://github.com/gurinderu/craft/commit/ff5476fb21d1b608a5b0696dae09a3da0d2062ef))
+
 ## [0.66.0](https://github.com/gurinderu/craft/compare/v0.65.1...v0.66.0) (2026-12-12)
 
 
