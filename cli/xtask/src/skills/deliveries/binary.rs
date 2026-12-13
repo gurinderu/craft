@@ -11,6 +11,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use tree_sitter::{Node, Parser, Tree};
 
+use super::super::access::may_name;
+
 mod modules;
 use modules::{test_files, under_any};
 
@@ -55,7 +57,7 @@ fn top_level(terms: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Every string literal of the binary's non-test code that holds `skill` in any case, by file and in source order.
+/// Every string literal of the binary's non-test code that may name a skill ([`may_name`]), by file and in source order.
 pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
     // A root spelled with `..` would never equal a declaration's target, which `normal` resolves.
     let root = &root
@@ -73,7 +75,7 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
     let only_tests = test_files(&texts);
     let mut out = Vec::new();
     for (file, text) in &texts {
-        if !holds_skill(text) || under_any(file, &only_tests) {
+        if !may_name(text) || under_any(file, &only_tests) {
             continue;
         }
         let rel = file
@@ -84,22 +86,12 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
         let tree = parse(text).ok_or_else(|| format!("{rel}: cannot be parsed"))?;
         let mut found = Vec::new();
         strings(tree.root_node(), text, &mut found);
-        out.extend(
-            found
-                .into_iter()
-                .filter(|s| holds_skill(s))
-                .map(|s| Literal {
-                    file: rel.clone(),
-                    text: s,
-                }),
-        );
+        out.extend(found.into_iter().filter(|s| may_name(s)).map(|s| Literal {
+            file: rel.clone(),
+            text: s,
+        }));
     }
     Ok(out)
-}
-
-/// Whether `text` holds the word the prompts read a skill by, in any case: "the X Skill" names one as "the X skill" does.
-fn holds_skill(text: &str) -> bool {
-    text.to_ascii_lowercase().contains("skill")
 }
 
 /// Every `.rs` file of each crate's `src/`, sorted; a root that holds no crate is a misconfiguration, not a pass.

@@ -89,6 +89,15 @@ pub fn named_skills(body: &str, skills: &[String]) -> Vec<String> {
     out
 }
 
+/// Whether `text` may name a skill in any form [`named_skills`] or a path reads, in any case: it holds `skill`, a
+/// backtick or a plugin's prefix. A text that holds none of them names no skill, so a reader may pass it over unread.
+pub fn may_name(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("skill")
+        || lower.contains('`')
+        || PLUGINS.iter().any(|p| lower.contains(&format!("{p}:")))
+}
+
 fn is_name_byte(c: Option<&u8>) -> bool {
     c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }

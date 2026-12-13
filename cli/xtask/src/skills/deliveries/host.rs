@@ -1,4 +1,4 @@
-//! The hosts' shipped JavaScript and TypeScript: every script under each of [`ROOTS`] that holds `skill` in any case,
+//! The hosts' shipped JavaScript and TypeScript: every script under each of [`ROOTS`] that may name a skill,
 //! a test (`*.test.*`), a fixture, a tool configuration and an installed package left out. The built engines
 //! (`integrations/claude-code/workflows/`) are read as their sources in `integrations/claude-code/src/` and the
 //! `integrations/shared/` modules they bundle, never twice; a symbolic link is not followed, so the delivery's nested
@@ -7,6 +7,7 @@
 use std::fs;
 use std::path::Path;
 
+use super::super::access::may_name;
 use crate::js_boundary::is_script;
 
 /// Where each host's shipped scripts are, relative to the checkout.
@@ -26,7 +27,7 @@ pub struct Script {
     pub text: String,
 }
 
-/// Every shipped script under [`ROOTS`] that holds `skill` in any case, sorted by path; a root that holds no script is
+/// Every shipped script under [`ROOTS`] that may name a skill ([`may_name`]), sorted by path; a root that holds no script is
 /// a misconfiguration, not a pass.
 pub fn scripts(root: &Path) -> Result<Vec<Script>, String> {
     let mut out = Vec::new();
@@ -40,7 +41,7 @@ pub fn scripts(root: &Path) -> Result<Vec<Script>, String> {
         }
         out.extend(found);
     }
-    out.retain(|s: &Script| s.text.to_ascii_lowercase().contains("skill"));
+    out.retain(|s: &Script| may_name(&s.text));
     out.sort_by(|a, b| a.file.cmp(&b.file));
     Ok(out)
 }

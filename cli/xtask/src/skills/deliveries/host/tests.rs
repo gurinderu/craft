@@ -28,6 +28,12 @@ fn a_shipped_script_is_read_and_a_test_a_fixture_a_config_a_package_or_a_link_is
     let skill = "const s = 'the rust-web Skill';\n";
     put(p, "integrations/shared/deep/b.mjs", skill);
     put(p, "integrations/shared/no-name.mjs", "const s = 'x';\n");
+    put(
+        p,
+        "integrations/shared/prefixed.mjs",
+        "const s = 'craft-developer:x';\n",
+    );
+    put(p, "integrations/shared/quoted.ts", "const s = '`x`';\n");
     put(p, "integrations/shared/b.test.mjs", skill);
     put(p, "integrations/shared/fixtures/c.mjs", skill);
     put(p, "integrations/shared/config/d.mjs", skill);
@@ -51,6 +57,8 @@ fn a_shipped_script_is_read_and_a_test_a_fixture_a_config_a_package_or_a_link_is
             "integrations/pi/a.ts",
             "integrations/shared/a.ts",
             "integrations/shared/deep/b.mjs",
+            "integrations/shared/prefixed.mjs",
+            "integrations/shared/quoted.ts",
         ]
     );
 }
