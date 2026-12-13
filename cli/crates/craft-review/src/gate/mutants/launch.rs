@@ -118,8 +118,15 @@ fn plan<'a>(at: &Launch<'a>) -> Result<Plan<'a>, Option<String>> {
 fn unquoted(at: &Launch<'_>, setup: &MutantsSetup) -> Result<(), String> {
     let mut starts = vec![at.run_dir.join(DIR)];
     starts.extend(super::worker::place(setup.scratch.as_deref(), craft_store::read::home()).ok());
-    for dir in starts {
-        let dir = std::path::absolute(&dir).unwrap_or(dir);
+    // As named, and as resolved where it stands: a link's own way may be plain while what it
+    // points at is not.
+    let ways = starts.into_iter().flat_map(|dir| {
+        let resolved = resolved(&dir);
+        [std::path::absolute(&dir).unwrap_or(dir)]
+            .into_iter()
+            .chain(resolved)
+    });
+    for dir in ways {
         if dir.as_os_str().as_encoded_bytes().contains(&b'\'') {
             return Err(format!(
                 "their dev shell would start under {}, whose path holds a single quote, which `nix develop` cannot start in",
@@ -128,6 +135,20 @@ fn unquoted(at: &Launch<'_>, setup: &MutantsSetup) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// `dir` resolved through its nearest ancestor that stands, the rest of it as named: `None` when
+/// none stands.
+fn resolved(dir: &Path) -> Option<std::path::PathBuf> {
+    let mut rest = Vec::new();
+    let mut at = dir;
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return Some(rest.iter().rev().fold(real, |p, part| p.join(part)));
+        }
+        rest.push(at.file_name()?);
+        at = at.parent()?;
+    }
 }
 
 /// The setup, when the run may launch them at all.

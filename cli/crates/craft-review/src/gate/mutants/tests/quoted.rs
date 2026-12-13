@@ -21,13 +21,23 @@ fn private(at: &Path, name: &str) -> std::path::PathBuf {
 #[test]
 fn a_dev_shell_under_a_quoted_path_is_never_started_and_the_mutants_say_why() {
     let quoted = "it's`touch pwned`";
-    for (in_run, in_scratch) in [(true, false), (false, true)] {
+    for (in_run, in_scratch, linked) in [
+        (true, false, false),
+        (false, true, false),
+        (true, false, true),
+    ] {
         let (top, tmp, bin) = (
             repo(),
             crate::gate::tests::private_tmp::tempdir().unwrap(),
             crate::gate::tests::private_tmp::tempdir().unwrap(),
         );
-        let run = private(tmp.path(), if in_run { quoted } else { "run" });
+        let mut run = private(tmp.path(), if in_run { quoted } else { "run" });
+        // Named by a plain link: the way the shell starts in is still the quoted one.
+        if linked {
+            let link = tmp.path().join("plain");
+            std::os::unix::fs::symlink(&run, &link).unwrap();
+            run = link;
+        }
         let scratch = tmp.path().join(if in_scratch { quoted } else { "scratch" });
         let log = bin.path().join("nix.log");
         let nix = bin.path().join("nix");
@@ -51,14 +61,14 @@ fn a_dev_shell_under_a_quoted_path_is_never_started_and_the_mutants_say_why() {
             cancel: &crate::cancel::Cancel::default(),
         });
         let line = lines.join(" | ");
-        assert!(!m.running(), "{in_run}/{in_scratch}: {line}");
+        assert!(!m.running(), "{in_run}/{in_scratch}/{linked}: {line}");
         assert!(
             line.contains("did not run") && line.contains("single quote"),
-            "{in_run}/{in_scratch}: {line}"
+            "{in_run}/{in_scratch}/{linked}: {line}"
         );
         assert!(
             !log.exists(),
-            "{in_run}/{in_scratch}: no dev shell was started: {:?}",
+            "{in_run}/{in_scratch}/{linked}: no dev shell was started: {:?}",
             std::fs::read_to_string(&log)
         );
     }
