@@ -197,6 +197,7 @@ fn a_write_the_store_refused_is_said_lost() {
     );
 }
 
+mod cli_run;
 mod held;
 pub(crate) mod kinds;
 mod landed;
