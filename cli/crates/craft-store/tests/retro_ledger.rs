@@ -361,3 +361,57 @@ fn a_folded_part_s_own_cost_does_not_hold_its_run_s_directory() {
     let k = &r.kinds["review (cli)"];
     assert_eq!((k.runs, k.ledger), (1, 1), "{k:?}");
 }
+
+/// An older finished record of a run directory — its verdict INCOMPLETE only in brackets, so no
+/// stopped part — priced by its own cost holds the directory: the newer cost-less record beside it
+/// does not take the whole ledger, the older run's spend counted twice (realm @nick/craft, node
+/// #966).
+#[test]
+fn an_older_finished_record_with_its_own_cost_holds_the_directory() {
+    let cli = |ts: &str, verdict: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","cliRun":"/r/1","verdict":"{verdict}","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![
+            cli("2026-12-11T10-00-00Z", "Block (INCOMPLETE)", cost),
+            cli("2026-12-11T11-00-00Z", "Warning", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.runs, k.priced, k.ledger, k.cost, k.dollars),
+        (2, 1, 0, 7.0, 0),
+        "{k:?}"
+    );
+    let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+    assert_eq!(why, ["missing"], "{k:?}");
+}
+
+/// A run whose every part stopped stands as its newest part, which its parts' summed cost prices:
+/// that run holds the directory, so another record naming it does not take its ledger (realm
+/// @nick/craft, node #966).
+#[test]
+fn a_run_whose_every_part_stopped_holds_the_directory_by_its_standing_part() {
+    let cli = |ts: &str, project: &str, verdict: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"{project}","cliRun":"/r/1","verdict":"{verdict}","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![
+            cli("2026-12-11T10-00-00Z", "/p", "INCOMPLETE", cost),
+            cli("2026-12-11T11-00-00Z", "/p", "INCOMPLETE", cost),
+            cli("2026-12-11T12-00-00Z", "/q", "Warning", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!((k.runs, k.ledger, k.dollars), (2, 0, 0), "{k:?}");
+}

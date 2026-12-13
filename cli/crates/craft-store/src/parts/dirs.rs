@@ -5,7 +5,7 @@
 //! that cost covers part of what it holds. Any other goes to the newest record naming it. A stopped
 //! part that folds into its run's standing record is that record's, never a claimant of its own.
 
-use super::{Parts, part_key};
+use super::{Parts, part_key, stopped};
 use crate::cost::problem;
 use crate::js::{Js, Obj};
 
@@ -15,6 +15,8 @@ pub(super) struct Naming {
     id: String,
     ts: String,
     key: Option<String>,
+    /// A stopped part: it folds into its run's standing record unless it is that record.
+    stopped: bool,
     cost: Option<Js>,
 }
 
@@ -38,6 +40,7 @@ impl Parts {
             id: id.to_owned(),
             ts: r.text_units("ts").to_utf8_lossy(),
             key: part_key(r),
+            stopped: stopped(r),
             cost: r.get("cost").cloned(),
         });
     }
@@ -48,8 +51,10 @@ impl Parts {
     pub fn owner(&self, run: &str) -> Option<Owner> {
         let mut owner: Option<Owner> = None;
         for n in self.dirs.get(run)? {
-            // A folded part is its standing record's: its cost is summed there.
-            if n.key.as_deref().is_some_and(|k| !self.stands(k, &n.id)) {
+            // A stopped part folded into another is its standing record's: its cost is summed
+            // there. Any other record — an older finished one of the same run among them — is
+            // judged by its own.
+            if n.stopped && n.key.as_deref().is_some_and(|k| !self.stands(k, &n.id)) {
                 continue;
             }
             let cost = self.cost_for(n.key.as_deref(), &n.id, n.cost.clone());
