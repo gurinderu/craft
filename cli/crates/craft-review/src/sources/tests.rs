@@ -419,3 +419,23 @@ fn the_lenses_judging_another_system_read_the_sources_in_each_profile() {
         assert!(!super::reads(profile, lens), "{profile}:{lens}");
     }
 }
+
+/// The systems the budget left no time for come from the review profile, which `craft init` fills
+/// from the reviewed repository's manifests: each is named with every control spelled (realm
+/// @nick/craft, node #884).
+#[test]
+fn the_systems_left_out_of_the_budget_are_named_spelled() {
+    let s = Sources {
+        out_of_budget: vec!["a\u{1b}]0;t\u{7}".into(), "b\u{9b}2J\nforged".into()],
+        ..Sources::default()
+    };
+    let text = section(&s, &[]);
+    assert!(
+        text.contains(r"- ⚠️ a\u001b]0;t\u0007, b\u009b2J\u000aforged: not prepared"),
+        "{text}"
+    );
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
+}
