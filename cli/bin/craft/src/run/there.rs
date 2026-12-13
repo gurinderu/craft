@@ -10,13 +10,20 @@ use std::path::Path;
 use super::HostKind;
 use super::host::Host;
 use super::opencode;
+use super::reads::readable;
 
-/// `host` as it runs in `repo`: opencode's agents listed there; another host as it is, and so is
-/// opencode whose tasks are delegated, which runs no `opencode` of its own.
+/// `host` as it runs in `repo`: opencode's agents listed there, less an own agent that may not
+/// read craft's skills under `root` (node #953); another host as it is, and so is opencode whose
+/// tasks are delegated, which runs no `opencode` of its own.
 ///
 /// # Errors
 /// Why opencode cannot run the review's tasks in `repo`, naming the worktree.
-pub(crate) fn host_in(host: &Host, repo: &Path, log: &dyn Fn(&str)) -> Result<Host, String> {
+pub(crate) fn host_in(
+    host: &Host,
+    repo: &Path,
+    root: &Path,
+    log: &dyn Fn(&str),
+) -> Result<Host, String> {
     if host.kind != HostKind::OpenCode || host.delegate.is_some() {
         return Ok(host.clone());
     }
@@ -27,7 +34,7 @@ pub(crate) fn host_in(host: &Host, repo: &Path, log: &dyn Fn(&str)) -> Result<Ho
         )
     })?;
     Ok(Host {
-        agents: ready.agents,
+        agents: readable(ready.agents, &ready.reads, root, log),
         ..host.clone()
     })
 }
@@ -67,12 +74,12 @@ esac
         std::fs::create_dir_all(checkout.join(".opencode")).unwrap();
         std::fs::create_dir_all(&worktree).unwrap();
         let host = project_scoped(dir.path());
-        let there = host_in(&host, &checkout, &|_| {}).unwrap();
+        let there = host_in(&host, &checkout, Path::new("/craft"), &|_| {}).unwrap();
         assert_eq!(
             there.agents,
             Some(vec!["build".into(), "review-task".into()])
         );
-        let why = host_in(&host, &worktree, &|_| {}).unwrap_err();
+        let why = host_in(&host, &worktree, Path::new("/craft"), &|_| {}).unwrap_err();
         for want in [
             worktree.display().to_string().as_str(),
             "review-task",
@@ -92,7 +99,13 @@ esac
             delegate: Some(super::super::delegate::Delegate::new(|_| true, |_| {})),
             ..project_scoped(dir.path())
         };
-        let there = host_in(&host, &dir.path().join("worktree"), &|_| {}).unwrap();
+        let there = host_in(
+            &host,
+            &dir.path().join("worktree"),
+            Path::new("/craft"),
+            &|_| {},
+        )
+        .unwrap();
         assert_eq!(there.agents, host.agents);
         assert!(there.delegate.is_some());
     }
@@ -107,7 +120,7 @@ esac
             agents: None,
             delegate: None,
         };
-        let there = host_in(&host, Path::new("/nowhere"), &|_| {}).unwrap();
+        let there = host_in(&host, Path::new("/nowhere"), Path::new("/craft"), &|_| {}).unwrap();
         assert_eq!(there.command, host.command);
     }
 }

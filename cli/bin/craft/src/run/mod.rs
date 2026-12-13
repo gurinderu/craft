@@ -34,12 +34,14 @@ mod monitor;
 mod opencode;
 mod outcome;
 mod paced;
+mod package;
 mod pinned;
 mod preflight;
 mod prepare;
 mod protocol;
 mod provider;
 mod rate;
+mod reads;
 mod recovered;
 mod refiled;
 mod report;
@@ -79,7 +81,7 @@ use std::process::ExitCode;
 
 use crate::steps::StartArgs;
 use anyhow::Result;
-use args::{concurrency_of, host_of, root_of};
+use args::{concurrency_of, host_of, root_among};
 use clap::ValueEnum;
 use drive::Driver;
 use events::{Event, Sink};
@@ -211,29 +213,45 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
 
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
-/// The root is the one given, else the one a resumed run `saved` ([`root_of`]).
+/// The root is the one given, else the one a resumed run `saved` ([`root_among`]).
 fn ready(
     args: &HostArgs,
-    (root, saved): (Option<&Path>, Option<&Path>),
+    roots: (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
-    let (concurrency, mut host, root) =
-        concurrency_of(args).and_then(|c| Ok((c, host_of(args)?, root_of(root, saved)?)))?;
-    if args.delegate {
+    ready_among(args, roots, repo, sink, args::FOUND)
+}
+
+/// [`ready`] with the roots above the executable and in Claude Code's cache found by `found`.
+fn ready_among(
+    args: &HostArgs,
+    (given, saved): (Option<&Path>, Option<&Path>),
+    repo: &Path,
+    sink: &Sink,
+    found: args::Finders<'_>,
+) -> Result<(NonZeroUsize, Host, PathBuf), String> {
+    let (concurrency, mut host) = concurrency_of(args).and_then(|c| Ok((c, host_of(args)?)))?;
+    let root = if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
         }
+        let root = root_among(given, saved, None, found)?;
         host.agents = Some(opencode::delegated(args.agents.as_deref())?);
         let (events, lines) = (sink.clone(), sink.clone());
         host.delegate = Some(delegate::Delegate::on_stdin(
             move |e| events.emitted(e),
             move |l| lines.log(l),
         ));
+        root
     } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
-        host.agents = ready.agents;
-    }
+        let root = root_among(given, saved, Some(&|l| sink.log(l)), found)?;
+        host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
+        root
+    } else {
+        root_among(given, saved, None, found)?
+    };
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
     Ok((concurrency, host, root))

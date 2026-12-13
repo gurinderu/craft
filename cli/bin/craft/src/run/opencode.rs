@@ -7,6 +7,7 @@
 use std::path::Path;
 use std::process::Command;
 
+use super::reads::{Reads, reads_of};
 use super::task::Task;
 
 /// The read-only agent every task without one of its own runs on.
@@ -17,7 +18,7 @@ pub(crate) const RECALL_AGENT: &str = "memory-recall";
 /// The task kind the memory recall is.
 const RECALL_KIND: &str = "recall";
 /// The binary's agent kinds that run on an opencode agent of the same name.
-const OWN_AGENTS: [&str; 1] = ["rust-reviewer"];
+pub(crate) const OWN_AGENTS: [&str; 1] = ["rust-reviewer"];
 
 /// The agent a task runs as, and why it runs weaker than asked when it does.
 #[derive(Debug, PartialEq, Eq)]
@@ -112,8 +113,7 @@ fn major_of(said: &str) -> Option<u64> {
 }
 
 /// The agents `opencode debug agents` lists (2.x), by id; `None` when the list cannot be read.
-fn agents_of(said: &str) -> Option<Vec<String>> {
-    let list: serde_json::Value = serde_json::from_str(said).ok()?;
+fn agents_of(list: &serde_json::Value) -> Option<Vec<String>> {
     let ids = list
         .as_array()?
         .iter()
@@ -137,10 +137,11 @@ fn agents_listed(said: &str) -> Option<Vec<String>> {
 }
 
 /// What a review runs on in this opencode: the agents it lists (`None` when the list cannot be
-/// read).
-#[derive(Debug, PartialEq, Eq)]
+/// read), and what craft's own among them may read outside the repository, where 2.x lists it.
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Ready {
     pub(crate) agents: Option<Vec<String>>,
+    pub(crate) reads: Reads,
 }
 
 /// Why a review cannot run on an opencode without `review-task`.
@@ -187,10 +188,21 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
     } else {
         &["agent", "list"]
     };
-    let agents = stdout_of(command, list, repo)
+    let said = stdout_of(command, list, repo)
         .map_err(|e| log(&format!("⚠️ opencode's agents could not be listed ({e}); each task runs on its agent unchecked")))
-        .ok()
-        .and_then(|said| if major >= 2 { agents_of(&said) } else { agents_listed(&said) });
+        .ok();
+    let json = said
+        .as_deref()
+        .filter(|_| major >= 2)
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    let reads = json.as_ref().map(reads_of).unwrap_or_default();
+    let agents = match &json {
+        Some(list) => agents_of(list),
+        None => said
+            .as_deref()
+            .filter(|_| major < 2)
+            .and_then(agents_listed),
+    };
     if let Some(list) = &agents
         && !list.iter().any(|a| a == TASK_AGENT)
     {
@@ -199,7 +211,7 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
     // A 1.x list that could not be read is taken as `review-task` alone: a subagent named to its
     // `run` would run as the writable default agent, so none is ever named there.
     let agents = agents.or_else(|| (major < 2).then(|| vec![TASK_AGENT.to_owned()]));
-    Ok(Ready { agents })
+    Ok(Ready { agents, reads })
 }
 
 #[cfg(test)]

@@ -112,7 +112,7 @@ async fn a_rust_reviewer_task_without_its_agent_runs_on_review_task_said_degrade
     assert_eq!(
         degraded.as_slice(),
         [
-            "round 1: 1 task(s) named `rust-reviewer`, an agent this OpenCode does not have, and ran on `review-task` with its prompt body."
+            "round 1: 1 task(s) named `rust-reviewer`, an agent this OpenCode does not have or that may not read craft's skills under this run's plugin root, and ran on `review-task` with its prompt body."
         ]
     );
     assert!(bench.events.borrow().contains(&Event::Degraded {

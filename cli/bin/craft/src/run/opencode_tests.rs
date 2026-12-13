@@ -105,6 +105,7 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
                 "review-task".into(),
                 "rust-reviewer".into()
             ]),
+            ..Ready::default()
         }
     );
 }
@@ -118,6 +119,7 @@ fn a_1x_opencode_lists_its_runnable_agents_from_agent_list() {
         got,
         Ready {
             agents: Some(vec!["build".into(), "review-task".into()]),
+            ..Ready::default()
         }
     );
 }
@@ -176,6 +178,7 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
         got,
         Ready {
             agents: Some(vec![TASK_AGENT.to_owned()]),
+            ..Ready::default()
         }
     );
     let list = got.agents.unwrap_or_default();
@@ -205,5 +208,21 @@ fn what_a_failed_opencode_command_wrote_is_said_plain() {
     assert!(
         !line.contains('\u{1b}') && !line.contains('\u{7}'),
         "{line:?}"
+    );
+}
+
+/// A 2.x list that is not JSON is unread, never taken for 1.x's lines (realm @nick/craft, node #953).
+#[test]
+fn a_2x_list_that_is_not_json_is_not_read_as_1x_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("opencode");
+    write_executable(
+        &path,
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; *) printf 'review-task (all)\\nrust-reviewer (primary)\\n';; esac\n",
+    )
+    .unwrap();
+    assert_eq!(
+        preflight(&path, dir.path(), &|_| {}).unwrap(),
+        Ready::default()
     );
 }

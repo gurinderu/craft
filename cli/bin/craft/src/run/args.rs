@@ -91,31 +91,79 @@ fn host_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<Ho
     })
 }
 
+/// What finds the host's own copy, each copy it passes over said in the log it is given.
+pub(super) type FindPackage<'a> = dyn Fn(&dyn Fn(&str)) -> Option<PathBuf> + 'a;
+
+/// What finds a root when none is given or saved, in the order a run asks them: the one above the
+/// executable, the host's own copy of this version, and Claude Code's.
+#[derive(Clone, Copy)]
+pub(super) struct Finders<'a> {
+    pub(super) above: &'a dyn Fn() -> Option<PathBuf>,
+    /// The host's own copy, each copy it passes over said in the log it is given.
+    pub(super) package: &'a FindPackage<'a>,
+    pub(super) installed: &'a dyn Fn() -> Option<PathBuf>,
+}
+
+/// The finders a run uses: the root above this executable, OpenCode's cached package of this
+/// version, and this version's copy Claude Code installed.
+pub(super) const FOUND: Finders<'static> = Finders {
+    above: &find_craft_root,
+    package: &opencode_package,
+    installed: &installed,
+};
+
 /// The plugin root the tasks read craft's agents and skills from, and the run is filed through:
 /// the one `given` (`--craft-root`, `CRAFT_ROOT`); else, on a resume, the one the run `saved` at
 /// its start, so a resume needs no flag its start was given; else the one above the executable;
-/// else this version's copy Claude Code installed — a binary run by hand from craft's cache has no
-/// plugin above it (realm @nick/craft, nodes #524, #855).
-pub(super) fn root_of(given: Option<&Path>, saved: Option<&Path>) -> Result<PathBuf, String> {
+/// else, for an OpenCode run (`opencode`, the log a copy passed over is said in), OpenCode's own
+/// copy of this version, which its own agents may read (node #953); else this version's copy Claude Code installed — a binary run by
+/// hand from craft's cache has no plugin above it (realm @nick/craft, nodes #524, #855).
+pub(super) fn root_among(
+    given: Option<&Path>,
+    saved: Option<&Path>,
+    opencode: Option<&dyn Fn(&str)>,
+    found: Finders<'_>,
+) -> Result<PathBuf, String> {
     let near = match given.map(std::path::absolute) {
         Some(Ok(p)) => plugin_root_at(&p),
         Some(Err(e)) => return Err(format!("--craft-root cannot be resolved: {e}")),
         None => saved
             .and_then(plugin_root_at)
-            .or_else(find_craft_root)
-            .or_else(installed),
+            .or_else(found.above)
+            .or_else(|| opencode.and_then(|log| (found.package)(log)))
+            .or_else(found.installed),
     };
     near.ok_or_else(|| "no craft plugin root is known: pass --craft-root <the plugin's directory or a craft checkout>, or set CRAFT_ROOT".into())
 }
 
+/// The directory the environment variable `k` names, `None` when unset or empty.
+fn env_dir(k: &str) -> Option<PathBuf> {
+    dir_in(std::env::var_os(k))
+}
+
+/// A directory a variable's `value` names: `None` when unset or empty.
+fn dir_in(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value.filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// OpenCode's cached copy of craft's package of this version, when this user may trust it.
+fn opencode_package(log: &dyn Fn(&str)) -> Option<PathBuf> {
+    package_in(&env_dir, log)
+}
+
+/// [`opencode_package`] with the environment's directories read by `env`.
+fn package_in(env: &dyn Fn(&str) -> Option<PathBuf>, log: &dyn Fn(&str)) -> Option<PathBuf> {
+    super::package::cached(
+        env("XDG_CACHE_HOME"),
+        env("HOME"),
+        env!("CARGO_PKG_VERSION"),
+        log,
+    )
+}
+
 /// This version's copy Claude Code installed, when it is a plugin root.
 fn installed() -> Option<PathBuf> {
-    let env = |k| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    crate::steps::installed_copy(env("CLAUDE_CONFIG_DIR"), env("HOME"))
+    crate::steps::installed_copy(env_dir("CLAUDE_CONFIG_DIR"), env_dir("HOME"))
         .as_deref()
         .and_then(plugin_root_at)
 }

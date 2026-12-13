@@ -10,9 +10,15 @@ The reference for running the `craft` binary yourself. Installing craft and runn
 A host's plugin downloads the binary of its own version on first use into `~/.craft/bin/<version>/` (with `curl` or
 `wget`); `~/.craft/current` links to the newest one run here (not on Windows). `CRAFT_BIN=<path>` runs a local build.
 
-Run by hand, `craft review|triage|audit run` takes craft's agents and skills from Claude Code's installed copy of its
-own version when there is one; otherwise name the plugin with `--craft-root <dir>` (an installed plugin's directory or
-a craft checkout) or `CRAFT_ROOT`. A continuation (`--run`) uses the root its run saved unless named another, and every
+Run by hand, `craft review|triage|audit run` takes craft's agents and skills from a plugin above the binary when there
+is one (a checkout's build); with `--backend opencode`, next from OpenCode's own cached copy of craft's package of the
+binary's version (`$XDG_CACHE_HOME/opencode`, else `~/.cache/opencode`) — one OpenCode fetched from craft's own
+repository at that release's tag and still keeps, every file of which you own and no other user can write (a group's
+write bit counts only for your own private group) — since OpenCode lets craft's agents read the skills only there, and
+says on stderr why it passed a copy over; then from Claude Code's installed copy of its own
+version. Otherwise name the plugin with `--craft-root <dir>` (an installed plugin's directory or a craft checkout) or
+`CRAFT_ROOT`. On OpenCode 2.x, a root whose skills `rust-reviewer` may not read moves that agent's tasks to
+`review-task`, and the run says so on stderr. A continuation (`--run`) uses the root its run saved unless named another, and every
 run says on stderr which root it uses. The line a run prints to continue it — in its answer and its report — names the
 command that last ran it with its `--models`, `--thinking`, `--host-bin`, `--concurrency` and `--no-preflight`, so it
 works copied as is.

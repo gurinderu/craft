@@ -175,7 +175,7 @@ pub(crate) async fn steps<P: Protocol>(
     let repo = step.get("repo").and_then(Value::as_str).map(PathBuf::from);
     match repo.filter(|p| !same_dir(p, d.round.repo)) {
         Some(repo) => {
-            let host = match super::there::host_in(d.round.host, &repo, d.round.log) {
+            let host = match super::there::host_in(d.round.host, &repo, d.round.root, d.round.log) {
                 Ok(host) => host,
                 Err(why) => {
                     let hint = d.hint(&run);
