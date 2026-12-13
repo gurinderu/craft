@@ -201,3 +201,21 @@ fn a_catalogue_names_the_skill_its_file_lies_in() {
     assert_eq!(super::catalogue_skill("skills/catalogue.md"), None);
     assert_eq!(super::catalogue_skill("content/catalogue.md"), None);
 }
+
+#[test]
+fn a_floor_lens_s_own_rubric_and_catalogue_are_named_as_a_roster_lens_s_are() {
+    let mut p = Profile::rust().expect("rust profile");
+    let mut floor = p.lenses[0].clone();
+    floor.id = "floor-only".into();
+    floor.rubric = Some("floor-rubric".into());
+    floor.catalogue = Some(crate::profile::Catalogue {
+        label: "FLOOR CATALOGUE".into(),
+        file: "skills/floor-catalogue/catalogue.md".into(),
+        fallback: "F1".into(),
+    });
+    p.floor_lenses.push(floor);
+    let named = super::known(&[p]);
+    for skill in ["floor-rubric", "floor-catalogue"] {
+        assert!(named.iter().any(|n| n == skill), "{skill}: {named:?}");
+    }
+}

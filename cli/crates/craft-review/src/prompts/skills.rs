@@ -27,10 +27,12 @@ fn known(profiles: &[crate::profile::Profile]) -> Vec<String> {
     let mut out: Vec<String> = crate::content::prompt_texts().flat_map(mentioned).collect();
     for p in profiles {
         out.push(p.rubric_skill.clone());
-        out.extend(p.roster().iter().map(|l| p.rubric_of(l).to_owned()));
         out.push(p.nav_skill.clone());
-        let catalogues = p.lenses.iter().filter_map(|l| l.catalogue.as_ref());
-        out.extend(catalogues.filter_map(|c| catalogue_skill(&c.file)));
+        // The roster and the floor alike: a floor lens is dispatched as a roster lens is.
+        for l in p.lenses.iter().chain(&p.floor_lenses) {
+            out.push(p.rubric_of(&l.id).to_owned());
+            out.extend(l.catalogue.as_ref().and_then(|c| catalogue_skill(&c.file)));
+        }
     }
     out.retain(|n| !n.is_empty());
     out.sort();
@@ -44,10 +46,11 @@ fn catalogue_skill(file: &str) -> Option<String> {
     Some(skill.to_owned())
 }
 
-/// Every skill the review and the audit load by name from craft's own content — a prompt template's
-/// "the X skill", a profile's rubric and navigation skill, a lens's own rubric and catalogue — the
-/// one list the prompts resolve names against, for the gate that holds each in the review's
-/// delivery.
+/// Every skill the review loads by name from its own content — a prompt template this crate
+/// carries naming "the X skill", a profile's rubric and navigation skill, a lens's own rubric and
+/// catalogue, the roster's and the floor's — the one list the review's prompts resolve names
+/// against, for the gate that holds each in the review's delivery. The audit's and the triage's
+/// templates, which their own crates carry, are not in it.
 ///
 /// # Errors
 /// When a profile does not load.

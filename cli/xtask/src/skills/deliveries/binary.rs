@@ -1,8 +1,8 @@
 //! The strings of the binary's non-test code: every string literal in each crate's `src/` under `cli/bin` and
 //! `cli/crates`, outside a file a `#[cfg(test)]` module declaration brings in (and its module's own files) and outside
-//! an item under `#[cfg(test)]`. Module declarations are read by line, so one inside an inline module block resolves
-//! as if at the file's top: a test file it brings in that way is read as non-test code — a stricter check, never a
-//! looser one.
+//! an item under `#[cfg(test)]`. Module declarations are read at a file's top level only, unindented as rustfmt writes
+//! them: one inside an inline module block is not read, so a test file it brings in is read as non-test code — a
+//! stricter check, never a looser one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,9 +17,8 @@ use modules::{test_files, under_any};
 /// The workspace directories whose crates make up the binary.
 pub const ROOTS: [&str; 2] = ["cli/bin", "cli/crates"];
 
-/// `cfg(test)`, or `cfg(all(…))` with `test` among its terms, spaces removed: code only a test build compiles.
-static TEST_CFG: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^#!?\[cfg\((?:test|all\((?:.*,)?test(?:,.*)?\))\)\]$").ok());
+/// A `cfg` attribute, spaces removed, with what it holds.
+static CFG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^#!?\[cfg\((.*)\)\]$").ok());
 
 /// One string literal, as written, with the file it is in, relative to the checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,10 +27,32 @@ pub struct Literal {
     pub text: String,
 }
 
-/// Whether the attribute `attr` compiles what it stands on only in a test build.
+/// Whether the attribute `attr` compiles what it stands on only in a test build: `cfg(test)`, or `cfg(all(…))` with
+/// `test` among its own terms.
 pub fn test_only(attr: &str) -> bool {
     let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
-    TEST_CFG.as_ref().is_some_and(|re| re.is_match(&compact))
+    let Some(pred) = CFG.as_ref().and_then(|re| re.captures(&compact)) else {
+        return false;
+    };
+    let pred = pred.get(1).map_or("", |m| m.as_str());
+    pred == "test"
+        || pred
+            .strip_prefix("all(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .is_some_and(|terms| top_level(terms).any(|t| t == "test"))
+}
+
+/// The comma-separated terms of `terms` outside any parenthesis.
+fn top_level(terms: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0_i32;
+    terms.split(move |c: char| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        c == ',' && depth == 0
+    })
 }
 
 /// Every string literal of the binary's non-test code that holds `skill`, by file and in source order.
@@ -52,7 +73,7 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
     let only_tests = test_files(&texts);
     let mut out = Vec::new();
     for (file, text) in &texts {
-        if !text.contains("skill") || under_any(file, &only_tests) {
+        if !holds_skill(text) || under_any(file, &only_tests) {
             continue;
         }
         let rel = file
@@ -66,7 +87,7 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
         out.extend(
             found
                 .into_iter()
-                .filter(|s| s.contains("skill"))
+                .filter(|s| holds_skill(s))
                 .map(|s| Literal {
                     file: rel.clone(),
                     text: s,
@@ -74,6 +95,11 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
         );
     }
     Ok(out)
+}
+
+/// Whether `text` holds the word the prompts read a skill by, in any case: "the X Skill" names one as "the X skill" does.
+fn holds_skill(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("skill")
 }
 
 /// Every `.rs` file of each crate's `src/`, sorted; a root that holds no crate is a misconfiguration, not a pass.

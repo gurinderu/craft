@@ -9,10 +9,11 @@ use regex::Regex;
 
 use super::test_only;
 
-/// A `mod <name>;` declaration with the attribute lines above it.
+/// A `mod <name>;` declaration at a file's top level, unindented as rustfmt writes it, with the attribute lines above
+/// it: one inside an inline module block is indented and not read.
 static DECL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?m)((?:^[ \t]*#\[[^\n]*\][ \t]*\r?\n)*)^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?mod[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*;",
+        r"(?m)((?:^#\[[^\n]*\][ \t]*\r?\n)*)^(?:pub(?:\([^)\n]*\))?[ \t]+)?mod[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*;",
     )
     .ok()
 });

@@ -11,6 +11,7 @@ fn only_a_test_build_compiles_what_cfg_test_or_cfg_all_with_test_stands_on() {
         "#![cfg(test)]",
         "#[cfg(all(test, target_os = \"linux\"))]",
         "#[cfg(all(unix, test))]",
+        "#[cfg(all(any(unix, windows), test))]",
     ] {
         assert!(test_only(attr), "{attr}");
     }
@@ -20,6 +21,9 @@ fn only_a_test_build_compiles_what_cfg_test_or_cfg_all_with_test_stands_on() {
         "#[cfg(unix)]",
         "#[test]",
         "#[cfg(all(unix, tests))]",
+        "#[cfg(all(unix, any(windows, test, miri)))]",
+        "#[cfg(all(unix, not(any(windows, test, miri))))]",
+        "#[cfg_attr(test, allow(dead_code))]",
     ] {
         assert!(!test_only(attr), "{attr}");
     }
@@ -70,7 +74,13 @@ fn checkout() -> tempfile::TempDir {
     put(
         p,
         "cli/crates/one/src/lib.rs",
-        "pub const R: &str = \"skills/review-rules\";\n",
+        "pub const R: &str = \"skills/review-rules\";\nmod kept;\nmod a {\n    #[cfg(test)]\n    mod kept;\n}\n",
+    );
+    // Not the inline module's test file, which would be a/kept.rs: a production module of its own name.
+    put(
+        p,
+        "cli/crates/one/src/kept.rs",
+        "pub const K: &str = \"Load the rust-review Skill.\";\n",
     );
     put(
         p,
@@ -98,6 +108,10 @@ fn the_strings_are_the_non_test_code_of_each_crate_and_no_test_code_or_comment()
             (
                 "cli/bin/craft/src/run.rs".to_owned(),
                 "\"skills/{}/the rust-review skill\"".to_owned()
+            ),
+            (
+                "cli/crates/one/src/kept.rs".to_owned(),
+                "\"Load the rust-review Skill.\"".to_owned()
             ),
             (
                 "cli/crates/one/src/lib.rs".to_owned(),
