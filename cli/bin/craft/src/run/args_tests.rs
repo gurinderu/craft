@@ -181,8 +181,11 @@ fn a_gone_saved_root_is_passed_over_for_an_installed_copy() {
             "the probe runs outside any checkout"
         );
         let gone = tempfile::tempdir().unwrap().path().join("gone");
-        let unsaved = root_of(None, None).expect("an installed copy is a root");
-        assert_eq!(root_of(None, Some(&gone)), Ok(unsaved.clone()));
+        let unsaved = root_among(None, None, None, FOUND).expect("an installed copy is a root");
+        assert_eq!(
+            root_among(None, Some(&gone), None, FOUND),
+            Ok(unsaved.clone())
+        );
         let config = std::env::var_os("CLAUDE_CONFIG_DIR").unwrap();
         assert!(unsaved.starts_with(config), "{unsaved:?}");
         return;
