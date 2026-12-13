@@ -226,11 +226,22 @@ fn a_copy_another_user_owns_or_a_shared_group_may_write_is_refused() {
     let swapped = (at.0, at.1, Path::new("/elsewhere"));
     let why = trusted_by(swapped, who).unwrap_err();
     assert!(why.contains("a symbolic link on its way"), "{why}");
+    // Another user is refused at the directories above the copy, which are this user's (run as
+    // anyone but root); an entry
+    // inside it another user owns cannot be laid without root, and `mine` is held to the owner
+    // in its own table above.
     let other = Who {
         uid: who.uid + 1,
         ..who
     };
-    trusted_by(at, other).unwrap_err();
+    let why = trusted_by(at, other).unwrap_err();
+    // Run as root, the directories above are root's, which any user's copy may sit under.
+    if who.uid != 0 {
+        assert!(
+            why.contains("above it may be written by another user"),
+            "{why}"
+        );
+    }
     chmod(&package.join("skills/review-rules/SKILL.md"), 0o664);
     let shared = Who {
         private: None,
@@ -372,7 +383,10 @@ fn a_copy_reached_through_a_link_is_refused_and_said() {
         });
         assert_eq!(got, None, "{at}");
         let said = heard.borrow().join("\n");
-        assert!(said.contains("a symbolic link on its way"), "{at}: {said}");
+        // It names where the link leads, the plant's copy, not the way it was reached by.
+        let real = plant_cache.join(way).canonicalize().unwrap();
+        let leads = format!("a symbolic link on its way leads to {}", real.display());
+        assert!(said.contains(&leads), "{at}: {said}");
         if shared {
             chmod(&npm, 0o755);
         }
@@ -404,4 +418,26 @@ fn a_part_linked_out_of_the_copy_is_refused() {
         symlink(checkout.join(part), &at).unwrap();
         assert_eq!(found(&cache, "1.2.3"), None, "{part}");
     }
+}
+
+/// A newer copy refused is passed over for an older one this user may trust, of the same release.
+#[test]
+fn a_newer_copy_refused_falls_back_to_an_older_trusted_one() {
+    let d = tempfile::tempdir().unwrap();
+    let cache = d.path().join("xdg");
+    let older = lay(&cache, "a", "100", "1.2.3");
+    let newer = lay(&cache, "a", "200", "1.2.3");
+    assert_eq!(found(&cache, "1.2.3"), Some(root(&newer)));
+    chmod(&newer.join("node_modules/craft-opencode/skills"), 0o777);
+    let heard = RefCell::new(Vec::new());
+    let got = cached(Some(cache), None, "1.2.3", &|l| {
+        heard.borrow_mut().push(l.to_owned());
+    });
+    assert_eq!(got, Some(root(&older)));
+    let said = heard.borrow().join("\n");
+    assert!(said.contains(&newer.display().to_string()), "{said}");
+    assert!(
+        said.contains("skills may be written by another user"),
+        "{said}"
+    );
 }
