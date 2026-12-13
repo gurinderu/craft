@@ -119,10 +119,7 @@ fn finished<P: Protocol>(
             clear(&mut step);
             (
                 false,
-                format!(
-                    "Audit incomplete: {}\n\n{hint}",
-                    stepped::sentence(&e.to_string())
-                ),
+                format!("Audit incomplete: {}\n\n{hint}", stepped::sentence(&e)),
             )
         }
     };
