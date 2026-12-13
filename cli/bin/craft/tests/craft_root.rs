@@ -286,6 +286,7 @@ fn filing_roots_in(
         cmd.args(args)
             .env_remove("CRAFT_ROOT")
             .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("XDG_CACHE_HOME")
             .env("HOME", home);
         match harness {
             Some(h) => cmd.env("CLAUDE_PLUGIN_ROOT", h),
@@ -377,6 +378,44 @@ fn a_binary_under_no_plugin_stamps_its_own_versions_installed_copy() {
         Value::Null,
         "the prompts keep the binary's own root"
     );
+}
+
+/// OpenCode's cached copy of craft's package of this version, as OpenCode 2.x lays it under
+/// `home`'s `.cache`, writable by this user alone: one an OpenCode run would take (realm
+/// @nick/craft, node #953).
+fn opencode_copy(home: &Path) -> PathBuf {
+    let version = env!("CARGO_PKG_VERSION");
+    let generation = home.join(".cache/opencode/npm/git-craft-a/1");
+    let package = generation.join("node_modules/craft-opencode");
+    plugin(&package.join("integrations/claude-code"), version);
+    std::fs::create_dir_all(package.join("skills/review-rules")).unwrap();
+    std::fs::write(package.join("skills/review-rules/SKILL.md"), "rules").unwrap();
+    std::fs::write(
+        generation.join("package.json"),
+        format!(
+            r#"{{"dependencies": {{"craft-opencode": "github:gurinderu/craft#opencode-v{version}"}}}}"#
+        ),
+    )
+    .unwrap();
+    let ok = Command::new("chmod")
+        .args(["-R", "go-w"])
+        .arg(home)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    package.join("integrations/claude-code")
+}
+
+/// A Claude Code run — `review start` and `submit`, which the Workflow drives — never takes
+/// OpenCode's cached copy, laid as an OpenCode run would take it: under no plugin and with no
+/// Claude Code copy, it stamps no root and its prompts name none.
+#[test]
+fn a_claude_code_run_never_takes_opencode_s_cached_copy() {
+    let home = tempfile::tempdir().unwrap();
+    let copy = opencode_copy(home.path());
+    assert!(copy.join(".claude-plugin/plugin.json").is_file());
+    let roots = filing_roots_in(home.path(), None, None, None);
+    assert_eq!(roots, (Value::Null, Value::Null, Value::Null));
 }
 
 #[test]

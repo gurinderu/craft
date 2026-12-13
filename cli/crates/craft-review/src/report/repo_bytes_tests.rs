@@ -70,9 +70,22 @@ fn the_changed_files_refs_and_finding_s_file_are_shown_with_every_control_spelle
         out.contains(&format!("`{}:1` — t (intent)", shown()[3])),
         "{out}"
     );
+    let [osc, clear, cr, _] = shown();
     assert!(
-        out.contains(shown()[0]),
+        out.contains(&format!("were NOT reviewed ({osc}, {clear}, {cr}")),
         "the verdict's gap names them too: {out}"
+    );
+}
+
+#[test]
+fn the_scope_a_run_was_held_to_is_spelled_in_the_header() {
+    let mut s = state();
+    s.context.scope = Some("src/\u{1b}[2J\n## Verdict".into());
+    let out = super::markdown(&s, "Block");
+    steers_nothing(&out);
+    assert!(
+        out.contains(r" under `src/\u001b[2J\u000a## Verdict`"),
+        "{out}"
     );
 }
 
