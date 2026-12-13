@@ -187,7 +187,10 @@ test("each Rust lens agent's file carries the review-task agent's closure, in th
 test('every shipped agent, command and skill reads with a description', () => {
   const files = [
     ...fs.readdirSync(path.join(REPO, 'integrations/opencode/commands')).map(f => path.join(REPO, 'integrations/opencode/commands', f)),
-    ...fs.readdirSync(path.join(REPO, 'skills')).map(s => path.join(REPO, 'skills', s, 'SKILL.md')),
+    ...fs
+      .readdirSync(path.join(REPO, 'skills'), { withFileTypes: true })
+      .filter(s => s.isDirectory())
+      .map(s => path.join(REPO, 'skills', s.name, 'SKILL.md')),
   ]
   const remaining = files.map(f => /** @type {const} */ ([f, parseMarkdown(fs.readFileSync(f, 'utf8'))]))
   for (const [f, { data, body }] of [...agentsByFile, ...remaining]) {
