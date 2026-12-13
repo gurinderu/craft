@@ -80,6 +80,40 @@ fn a_settled_lens_task_is_kept_once_with_its_slice_s_files_brief_and_model() {
 }
 
 #[test]
+fn a_task_a_stop_put_back_and_a_resume_answered_is_read_as_it_ended() {
+    let mut r = run();
+    r.tasks = vec![lens("a", None, TaskState::Failed)];
+    let before = vec!["a".to_owned()];
+    keep(&mut r, &before);
+    assert!(!r.read.entries[0].complete);
+    r.tasks[0].state = TaskState::Answered;
+    keep(&mut r, &before);
+    assert_eq!(r.read.entries.len(), 1, "{:?}", r.read.entries);
+    assert!(r.read.entries[0].complete, "the resume's answer stands");
+}
+
+#[test]
+fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
+    let mut r = run();
+    r.context.memory = serde_json::from_value(json!({"records": [
+        {"id": "m1", "kind": "decision", "title": "t", "reason": "r", "scope": "b.rs", "files": ["b.rs"]}
+    ]}))
+    .unwrap();
+    r.tasks = vec![lens("a", None, TaskState::Answered)];
+    keep(&mut r, &["a".to_owned()]);
+    let memory: Vec<(&str, bool)> = r.read.entries[0]
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.memory.is_empty()))
+        .collect();
+    assert_eq!(memory, [("a.rs", true), ("b.rs", false), ("c.rs", true)]);
+    assert_eq!(
+        r.read.entries[0].files[1].memory,
+        memory_digest(&r.context.memory, "b.rs")
+    );
+}
+
+#[test]
 fn the_brief_digest_moves_with_craft_s_version_and_the_lens() {
     let p = crate::profile::Profile::load("rust").unwrap();
     let d = |lens: &str, v: &str| super::brief_digest(&p, lens, v);

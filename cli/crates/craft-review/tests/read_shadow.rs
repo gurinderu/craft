@@ -78,6 +78,47 @@ fn a_round_files_its_reads_with_their_blobs() {
 }
 
 #[test]
+fn a_lens_that_read_no_rubric_is_filed_as_an_incomplete_read() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    let dir = runs.path().join("r1");
+    let mut s = step::start(&StartOptions {
+        run_dir: dir.clone(),
+        ..opts(repo.path(), runs.path())
+    })
+    .unwrap();
+    while s["done"] == json!(false) {
+        let mut answers = serde_json::Map::new();
+        for id in ids(&s) {
+            let a = if id.starts_with("scout-") {
+                scout("small", &["errors"])
+            } else if id == "lens-rust-errors-r1" {
+                json!({"lens": "errors", "findings": [], "setAside": [], "rubricRead": []})
+            } else {
+                let name = id.strip_prefix("lens-rust-").unwrap();
+                lens(name.split('-').next().unwrap(), &[])
+            };
+            answers.insert(id, a);
+        }
+        s = submit(&dir, Value::Object(answers));
+    }
+    let read = &round_json(runs.path(), "r1")["read"];
+    let complete = |lens: &str| {
+        read["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["lens"] == lens)
+            .unwrap()["complete"]
+            .clone()
+    };
+    assert_eq!(
+        (complete("errors"), complete("tests")),
+        (json!(false), json!(true))
+    );
+}
+
+#[test]
 fn a_same_head_repeat_says_what_it_would_skip_and_runs_every_lens() {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();

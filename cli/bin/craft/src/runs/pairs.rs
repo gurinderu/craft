@@ -128,15 +128,13 @@ pub(super) fn report(
     skipped: &mut Skipped,
 ) -> Result<()> {
     let mut rounds: Vec<(String, Obj)> = Vec::new();
-    let mut chained: BTreeMap<String, Obj> = BTreeMap::new();
+    let mut seen_rounds = siblings::Seen::default();
     let mut excluded: BTreeMap<&'static str, u64> = BTreeMap::new();
     let (counts, parts) = visit::walk(store, &|_| true, skipped, &mut |seen| {
         let r = match seen {
             Seen::Standing(name, r) if pairs::is_round(r) => {
                 rounds.push((name.to_owned(), pairs::kept(r)));
-                if siblings::chained(r) {
-                    chained.insert(name.to_owned(), r.clone());
-                }
+                seen_rounds.see(name, r);
                 return Ok(());
             }
             Seen::Legacy(r) | Seen::Died(r) | Seen::Standing(_, r) => r,
@@ -157,7 +155,11 @@ pub(super) fn report(
             (id, r)
         })
         .collect();
-    let sibs = siblings::of_rounds(&rounds, &chained);
+    let costs: BTreeMap<&str, Option<f64>> = rounds
+        .iter()
+        .map(|(id, r)| (id.as_str(), siblings::total(r.get("cost"))))
+        .collect();
+    let sibs = siblings::siblings(seen_rounds, &|id| costs.get(id).copied().flatten());
     let rounds: Vec<Obj> = rounds.into_iter().map(|(_, r)| r).collect();
     let found = pairs::pairs(&rounds);
     if json {

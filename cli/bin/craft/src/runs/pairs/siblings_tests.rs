@@ -1,11 +1,11 @@
-use craft_store::js::{Js, Obj, parse};
+use craft_store::js::{Obj, parse};
 use serde_json::json;
 
-use super::{candidate, compare, siblings, text};
+use super::{Seen, Sibling, compare, siblings, text};
 
-fn record(ts: &str, head: &str, prior: &str, ledger: &serde_json::Value) -> Obj {
-    let r = json!({"project": "/p", "branch": "b", "head": head, "ts": ts,
-                   "reReview": {"chained": true, "priorRun": prior, "priorRound": 1},
+fn record(run: &str, ts: &str, head: &str, prior: &str, ledger: &serde_json::Value) -> Obj {
+    let r = json!({"project": "/p", "branch": "b", "head": head, "ts": ts, "cliRun": run,
+                   "reReview": {"chained": !prior.is_empty(), "priorRun": prior, "priorRound": 1},
                    "ledger": ledger});
     parse(&r.to_string()).unwrap().as_obj().unwrap().clone()
 }
@@ -14,60 +14,103 @@ fn row(file: &str, rule: &str, title: &str) -> serde_json::Value {
     json!({"file": file, "ruleId": rule, "title": title, "disposition": "open", "line": 1})
 }
 
+fn pairs_of(records: &[(&str, &Obj)]) -> Vec<Sibling> {
+    let mut seen = Seen::default();
+    for (id, r) in records {
+        seen.see(id, r);
+    }
+    siblings(seen, &|id| (id == "r2").then_some(2.5))
+}
+
 #[test]
-fn two_rounds_on_one_head_from_one_prior_compare_by_ledger_identity_not_wording() {
+fn two_rounds_on_one_head_from_one_prior_compare_their_own_findings_by_ledger_identity() {
+    let carried = row("p.rs", "R0", "carried from round one");
+    let prior = record("/runs/r1", "0", "h0", "", &json!([carried]));
     let a = record(
+        "/runs/r2",
         "1",
         "h",
         "/runs/r1",
         &json!([
+            carried,
             row("a.rs", "R1", "unwrap on a user path panics"),
             row("b.rs", "R2", "leaks the handle"),
             {"file": "c.rs", "ruleId": "R3", "title": "gone", "disposition": "closed"}
         ]),
     );
-    // The same defect worded otherwise is the same finding; a closed row is no finding.
+    // The same defect worded otherwise is the same finding; a closed row is no finding; the row
+    // both carry from round one is counted apart.
     let b = record(
+        "/runs/r3",
         "2",
         "h",
         "/runs/r1",
         &json!([
+            carried,
             row("a.rs", "R1", "a panic where the input is the user's"),
             row("d.rs", "R4", "new")
         ]),
     );
-    let other_head = record("3", "h2", "/runs/r1", &json!([]));
-    let other_prior = record("4", "h", "/runs/r9", &json!([]));
-    let cands = [&a, &b, &other_head, &other_prior]
-        .into_iter()
-        .filter_map(|r| candidate(r, &Obj::new()))
-        .collect();
-    let s = siblings(cands);
+    let other_head = record("/runs/r4", "3", "h2", "/runs/r1", &json!([]));
+    let other_prior = record("/runs/r5", "4", "h", "/runs/r9", &json!([]));
+    let s = pairs_of(&[
+        ("r1", &prior),
+        ("r2", &a),
+        ("r3", &b),
+        ("r4", &other_head),
+        ("r5", &other_prior),
+    ]);
     assert_eq!(s.len(), 1, "{s:?}");
     assert_eq!((s[0].both, s[0].only_first, s[0].only_second), (1, 1, 1));
+    assert_eq!(s[0].carried, Some((1, 1)));
     assert_eq!(
         (s[0].from_cost, s[0].to_cost),
-        (None, None),
-        "no cost is unknown"
+        (Some(2.5), None),
+        "the earlier first; no cost is unknown"
     );
     let said = text(&s[0]);
     assert!(
         said.starts_with("b (/p) siblings on h from round 1: findings in both 1"),
         "{said}"
     );
+    assert!(
+        said.contains("carried from the prior round 1 and 1"),
+        "{said}"
+    );
+}
+
+#[test]
+fn without_the_prior_round_s_record_every_row_is_compared_and_said_so() {
+    let a = record(
+        "/runs/r2",
+        "1",
+        "h",
+        "/runs/gone",
+        &json!([row("a.rs", "R1", "x")]),
+    );
+    let b = record(
+        "/runs/r3",
+        "2",
+        "h",
+        "/runs/gone",
+        &json!([row("a.rs", "R1", "x")]),
+    );
+    let s = pairs_of(&[("r2", &a), ("r3", &b)]);
+    assert_eq!((s[0].both, s[0].carried), (1, None));
+    assert!(text(&s[0]).contains("not in the store"));
 }
 
 #[test]
 fn an_unchained_round_or_one_with_no_ledger_is_no_sibling() {
-    let mut r = record("1", "h", "/runs/r1", &json!([]));
-    r.set(
+    let mut unchained = record("/runs/r2", "1", "h", "/runs/r1", &json!([]));
+    unchained.set(
         "reReview",
-        Js::Obj(Obj::new().with("chained", Js::Bool(false))),
+        parse(r#"{"chained": false, "priorRun": "/runs/r1"}"#).unwrap(),
     );
-    assert!(candidate(&r, &Obj::new()).is_none());
-    let mut r = record("1", "h", "/runs/r1", &json!([]));
-    drop(r.remove("ledger"));
-    assert!(candidate(&r, &Obj::new()).is_none());
+    let mut bare = record("/runs/r3", "2", "h", "/runs/r1", &json!([]));
+    drop(bare.remove("ledger"));
+    let c = record("/runs/r4", "3", "h", "/runs/r1", &json!([]));
+    assert!(pairs_of(&[("r2", &unchained), ("r3", &bare), ("r4", &c)]).is_empty());
 }
 
 #[test]

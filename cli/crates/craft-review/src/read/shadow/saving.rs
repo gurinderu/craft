@@ -22,6 +22,11 @@ pub fn estimate(dir: &Path, pairs: &[Pair], entries: &[ReadEntry]) -> (Option<f6
     let Ok(read) = ledger::read(dir) else {
         return (None, "the task ledger could not be read".into());
     };
+    // A line that does not read may be an attempt whose price would go uncounted.
+    if read.skipped > 0 {
+        let why = format!("{} task ledger line(s) do not read", read.skipped);
+        return (None, why);
+    }
     let prices = prices(&read.lines);
     let mut total = 0.0;
     let mut unpriced = Vec::new();

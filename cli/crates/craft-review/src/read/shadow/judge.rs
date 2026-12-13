@@ -9,21 +9,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{Found, Pair, PriorRead};
-use crate::profile::{Profile, SECURITY};
-use crate::read::{Read, ReadEntry, ReadFile};
+use crate::profile::Profile;
+use crate::read::{Read, ReadEntry};
 use crate::rereview::Fate;
 use crate::state::RunState;
 
 /// What the judgement of one file read knows of the round.
-struct Ground<'a> {
-    prior: &'a PriorRead,
-    before: &'a Read,
-    now: &'a Read,
-    delta: &'a [String],
-    profiles: &'a [Profile],
-    reopened: BTreeSet<&'a str>,
-    /// The files of the callers the code graph named; `None`, no graph built the list.
-    callers: Option<BTreeSet<String>>,
+pub(super) struct Ground<'a> {
+    pub prior: &'a PriorRead,
+    pub before: &'a Read,
+    pub now: &'a Read,
+    pub delta: &'a [String],
+    pub profiles: &'a [Profile],
+    pub reopened: BTreeSet<&'a str>,
+    /// The files of the callers the code graph named; `None`, no whole list of them.
+    pub callers: Option<BTreeSet<String>>,
 }
 
 /// Judges the finished `run`'s reads `now` against its prior round's, and prices what would have
@@ -49,7 +49,7 @@ pub fn judge(dir: &Path, run: &mut RunState, now: &Read) {
                 .filter(|p| matches!(p.fate, Fate::Regressed | Fate::Reverify))
                 .map(|p| p.row.file.as_str())
                 .collect(),
-            callers: graph_callers(run),
+            callers: super::callers::of(&run.context.consumers),
         };
         for e in &now.entries {
             judge_entry(&ground, e, &mut found);
@@ -61,24 +61,10 @@ pub fn judge(dir: &Path, run: &mut RunState, now: &Read) {
     run.read.shadow.found = Some(found);
 }
 
-/// The files of the callers in the consumers list, when the code graph was one of its sources.
-fn graph_callers(run: &RunState) -> Option<BTreeSet<String>> {
-    let c = &run.context.consumers;
-    c.sources
-        .iter()
-        .any(|s| s == crate::consumers::GRAPH)
-        .then(|| {
-            c.symbols
-                .iter()
-                .flat_map(|s| s.sites.iter().map(|x| x.file.clone()))
-                .collect()
-        })
-}
-
 fn judge_entry(g: &Ground<'_>, e: &ReadEntry, found: &mut Found) {
     let mut skipped = Vec::new();
     for f in &e.files {
-        match verdict(g, e, f) {
+        match super::zone::verdict(g, e, f) {
             Some(Ok(())) => skipped.push(f.path.clone()),
             Some(Err(why)) => *found.kept.entry(why.to_owned()).or_default() += 1,
             None => {}
@@ -109,66 +95,6 @@ fn reason(g: &Ground<'_>) -> String {
         format!("same head as round {n}, read completely there")
     } else {
         format!("no file changed since round {n}'s head, read completely there")
-    }
-}
-
-/// `Ok` when the read of `f` by `e` would have been skipped, `Err` with why it would still run,
-/// `None` when the prior round's lens never read the file — a read of its own, not a narrowing.
-fn verdict(g: &Ground<'_>, e: &ReadEntry, f: &ReadFile) -> Option<Result<(), &'static str>> {
-    let same_lens = |p: &&ReadEntry| p.profile == e.profile && p.lens == e.lens;
-    let held: Vec<(&ReadEntry, &ReadFile)> = g
-        .before
-        .entries
-        .iter()
-        .filter(same_lens)
-        .filter_map(|p| Some((p, p.files.iter().find(|x| x.path == f.path)?)))
-        .collect();
-    let (p, pf) = *held.iter().find(|(p, _)| p.complete).or(held.first())?;
-    Some(never(g, e, f).map_or_else(|| matches(e, f, p, pf), Err))
-}
-
-/// Why a read is in the zone never narrowed, whatever the prior round read.
-fn never(g: &Ground<'_>, e: &ReadEntry, f: &ReadFile) -> Option<&'static str> {
-    let moved = !g.delta.is_empty() || g.before.merge_base != g.now.merge_base;
-    let whole = g
-        .profiles
-        .iter()
-        .find(|p| p.id == e.profile)
-        .and_then(|p| p.lens(&e.lens))
-        .is_some_and(|l| l.whole_diff || e.profile == "runbook");
-    if e.lens == SECURITY {
-        Some("the security lens is never narrowed")
-    } else if whole && moved {
-        Some("a whole-change lens once the change moved")
-    } else if g.reopened.contains(f.path.as_str()) {
-        Some("a prior finding there regressed or was reopened")
-    } else if g.delta.is_empty() {
-        None
-    } else if g.callers.is_none() || e.profile != crate::consumers::PROFILE {
-        Some("fix commits since the prior head and no code graph named their callers")
-    } else if g.callers.as_ref().is_some_and(|c| c.contains(&f.path)) {
-        Some("a caller of a changed symbol")
-    } else {
-        None
-    }
-}
-
-/// Whether this round's read of `f` by `e` repeats the prior round's `p` of `pf` completely.
-fn matches(e: &ReadEntry, f: &ReadFile, p: &ReadEntry, pf: &ReadFile) -> Result<(), &'static str> {
-    if pf.blob.is_empty() {
-        Err("a new file")
-    } else if f.blob != pf.blob {
-        Err("changed since the prior read")
-    } else if f.memory != pf.memory {
-        Err("the memory records over it changed")
-    } else if !p.complete {
-        Err("the prior read was incomplete")
-    } else if p.brief.is_empty() || p.brief != e.brief {
-        Err("the lens's brief or craft's version changed")
-    } else if p.model != e.model {
-        Err("the lens's model changed")
-    } else {
-        Ok(())
     }
 }
 

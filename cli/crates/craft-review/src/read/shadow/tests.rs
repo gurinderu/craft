@@ -285,6 +285,46 @@ fn fix_commits_narrow_only_where_a_code_graph_named_the_callers() {
 }
 
 #[test]
+fn fix_commits_keep_every_read_of_a_profile_no_graph_names_callers_for() {
+    let mut nix = entry("errors", vec![file("a.nix", "1")]);
+    nix.profile = "nix".into();
+    let before = read("h1", vec![nix.clone()]);
+    let now = read("h2", vec![nix]);
+    let mut r = run(begin(
+        Some(prior(before)),
+        &Start {
+            delta: &["c.rs".to_owned()],
+            ..Start::default()
+        },
+    ));
+    r.context.consumers =
+        serde_json::from_value(json!({"sources": [crate::consumers::GRAPH]})).unwrap();
+    judge(tempfile::tempdir().unwrap().path(), &mut r, &now);
+    let f = r.read.shadow.found.unwrap();
+    assert!(f.pairs.is_empty(), "{:?}", f.pairs);
+    let why = "fix commits since the prior head and no code graph named their callers";
+    assert_eq!(f.kept.get(why), Some(&1));
+}
+
+#[test]
+fn a_prior_round_that_read_another_range_of_the_change_is_no_complete_read() {
+    // A fix round read only the fixes, from the head before it; this round reads the branch.
+    let mut before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
+    before.merge_base = "h0".into();
+    let f = found(
+        before,
+        &read("h", vec![entry("errors", vec![file("a.rs", "1")])]),
+        &[],
+    );
+    assert!(f.pairs.is_empty(), "{:?}", f.pairs);
+    assert_eq!(
+        f.kept
+            .get("the prior round read another range of the change"),
+        Some(&1)
+    );
+}
+
+#[test]
 fn a_held_shadow_finds_nothing_and_says_why() {
     let before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
     let mut r = run(begin(
@@ -320,6 +360,8 @@ fn the_saving_is_shared_out_from_the_ledger_and_unknown_is_never_zero() {
         attempt("t1", "answered", Some(1.0)),
         attempt("t1", "refused", None),
         attempt("t1", "answered", Some(1.0)),
+        attempt("t3", "answered", Some(1.0)),
+        attempt("t3", "answered", None),
     ];
     let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
     std::fs::write(craft_step::ledger::file(dir.path()), text).unwrap();
@@ -340,9 +382,24 @@ fn the_saving_is_shared_out_from_the_ledger_and_unknown_is_never_zero() {
     };
     let (usd, why) = super::saving::estimate(dir.path(), &[pair("t1")], std::slice::from_ref(&e));
     assert_eq!((usd, why.as_str()), (Some(0.5), ""));
-    let (usd, why) = super::saving::estimate(dir.path(), &[pair("t2")], &[e]);
+    let (usd, why) = super::saving::estimate(dir.path(), &[pair("t2")], std::slice::from_ref(&e));
     assert_eq!(usd, None);
     assert!(why.contains("t2"), "{why}");
+    // An answered attempt the host priced nothing for leaves its task unknown, not cheaper.
+    let mut e3 = e.clone();
+    e3.task = "t3".into();
+    let (usd, why) = super::saving::estimate(dir.path(), &[pair("t3")], &[e3]);
+    assert_eq!(usd, None);
+    assert!(why.contains("t3"), "{why}");
+    // A line that does not read may be a price: unknown.
+    let torn = format!(
+        "{}{{\"type\": \"attempt\", \"id\n",
+        std::fs::read_to_string(craft_step::ledger::file(dir.path())).unwrap()
+    );
+    std::fs::write(craft_step::ledger::file(dir.path()), torn).unwrap();
+    let (usd, why) = super::saving::estimate(dir.path(), &[pair("t1")], &[e]);
+    assert_eq!(usd, None);
+    assert!(why.contains("1 task ledger line(s) do not read"), "{why}");
     assert_eq!(
         super::saving::estimate(dir.path(), &[], &[]),
         (None, String::new())
