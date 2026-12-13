@@ -132,4 +132,36 @@ mod tests {
             assert!(screen.contains(want), "{want} missing from {screen:?}");
         }
     }
+
+    /// A phase, an agent and a failure's reason can carry what a reviewed repository chose: the
+    /// screen shows each with every control spelled, a reason's line break folded to a space
+    /// (realm @nick/craft, node #884).
+    #[test]
+    fn the_tree_spells_a_phase_an_agent_and_a_reason() {
+        let mut p = Progress::default();
+        p.apply(ProgressEvent::Agent {
+            phase: "s\u{1b}]0;t\u{7}".into(),
+            agent: "a\u{9b}2J".into(),
+        });
+        p.apply(ProgressEvent::Failed {
+            agent: "a\u{9b}2J".into(),
+            reason: "x\u{1b}[2J\r\nforged".into(),
+        });
+        let mut terminal = Terminal::new(TestBackend::new(100, 5)).unwrap();
+        terminal.draw(|f| render(f, &p)).unwrap();
+        let screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        for want in [
+            r"s\u001b]0;t\u0007",
+            r"a\u009b2J",
+            r"x\u001b[2J\u000d forged",
+        ] {
+            assert!(screen.contains(want), "{want} missing from {screen:?}");
+        }
+    }
 }
