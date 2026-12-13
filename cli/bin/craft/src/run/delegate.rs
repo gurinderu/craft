@@ -22,7 +22,7 @@ use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest, Identity, 
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::events::Event;
+use super::events::{Event, Sink};
 use super::task::Task;
 
 #[path = "delegate_read.rs"]
@@ -112,12 +112,18 @@ impl Delegate {
         delegate
     }
 
-    /// A delegate whose replies are read from this process's stdin ([`Delegate::reading`]).
-    pub(crate) fn on_stdin(
-        emit: impl Fn(Event) -> bool + Send + Sync + 'static,
-        log: impl Fn(&str) + Send + Sync + 'static,
+    /// A delegate wired to `sink` as `review run --delegate` wires it: its events and its
+    /// passed-over reply lines offered to the sink's stream, told of each event the stream's queue
+    /// took and never wrote ([`Delegate::lost`]; realm @nick/craft, node #729), its replies read
+    /// from the input `input` opens ([`Delegate::reading`]).
+    pub(crate) fn wired<I: BufRead + 'static>(
+        sink: &Sink,
+        input: impl FnOnce() -> I + Send + 'static,
     ) -> Self {
-        Self::reading(|| std::io::stdin().lock(), emit, log)
+        let (events, lines) = (sink.clone(), sink.clone());
+        let delegate = Self::reading(input, move |e| events.emitted(e), move |l| lines.log(l));
+        sink.on_lost(delegate.hearing_losses());
+        delegate
     }
 
     /// Names the round's tasks, so each `task` event carries its label.
@@ -132,7 +138,7 @@ impl Delegate {
     /// for this delegate ([`Delegate::lost`]), holding it weakly: the sink it is given to is the one
     /// this delegate's own events go to, which the delegate holds, so the sink must not hold the
     /// delegate back — no cycle keeps either alive.
-    pub(crate) fn hearing_losses(&self) -> impl Fn(&Event) + Send + Sync + 'static {
+    fn hearing_losses(&self) -> impl Fn(&Event) + Send + Sync + 'static {
         let shared = Arc::downgrade(&self.0);
         move |event| {
             if let Some(shared) = shared.upgrade() {

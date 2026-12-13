@@ -293,8 +293,10 @@ fn drain(taken: &Receiver<Event>, told: &Told, mut write: impl FnMut(&str) -> bo
             lost.push(event);
             lost.extend(taken.try_iter());
         }
-        // Said before the waking, so whoever wakes reads the break with the count.
-        *told.handled.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        // Said before the waking, so whoever wakes reads the break with the count: every event
+        // taken off the queue, the ones lost at the break among them.
+        *told.handled.lock().unwrap_or_else(PoisonError::into_inner) +=
+            if whole { 1 } else { lost.len() as u64 };
         told.advanced.notify_all();
         if !whole {
             told.lose(&lost);

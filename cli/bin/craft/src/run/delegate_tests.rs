@@ -419,7 +419,7 @@ async fn once_the_input_ends_every_waiting_dispatch_fails_and_every_later_one_at
         async move { d.run(&request("t1")).await }
     });
     key_of(&events, 1).await;
-    // The reader at the input's end, as `on_stdin`'s thread reaches it.
+    // The reader at the input's end, as the thread `Delegate::reading` starts reaches it.
     d.read_replies(std::io::Cursor::new(Vec::new()));
     let error = bounded(running).await.unwrap().unwrap_err();
     assert!(
@@ -904,7 +904,11 @@ fn reads_stdin() {
             .unwrap();
     }
     let (events, lines) = nothing_kept();
-    let d = Delegate::on_stdin(emit_into(&events), log_into(&lines));
+    let d = Delegate::reading(
+        || std::io::stdin().lock(),
+        emit_into(&events),
+        log_into(&lines),
+    );
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1071,9 +1075,10 @@ async fn the_plugin_s_reply_lines_read_as_their_cases_say() {
 }
 
 /// A sink whose first line is taken and whose second, held at `gate` until opened, is not taken
-/// whole, as a stream that broke; a delegate wired to it as `review run` wires it, told of the
-/// events its queue took and never wrote.
-fn breaking_on_the_second(gate: &Arc<stream::Gate>) -> (Sink, Delegate) {
+/// whole, as a stream that broke; a delegate wired to it by the constructor `review run` wires it
+/// with ([`Delegate::wired`]), its replies read from a pipe the test holds open (the writer
+/// returned), or handed it directly.
+fn breaking_on_the_second(gate: &Arc<stream::Gate>) -> (Sink, Delegate, std::io::PipeWriter) {
     let (held, lines) = (Arc::clone(gate), std::sync::atomic::AtomicUsize::new(0));
     let sink = Sink::with(true, 8, Duration::from_secs(5), move |_| {
         if lines.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -1082,9 +1087,9 @@ fn breaking_on_the_second(gate: &Arc<stream::Gate>) -> (Sink, Delegate) {
         held.reach();
         false
     });
-    let d = wired(&sink);
-    sink.on_lost(d.hearing_losses());
-    (sink, d)
+    let (reader, writer) = std::io::pipe().unwrap();
+    let d = Delegate::wired(&sink, move || std::io::BufReader::new(reader));
+    (sink, d, writer)
 }
 
 /// A dispatch whose `task` event the queue took and the breaking stream never wrote fails at once,
@@ -1093,7 +1098,7 @@ fn breaking_on_the_second(gate: &Arc<stream::Gate>) -> (Sink, Delegate) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_task_the_breaking_stream_never_wrote_fails_at_once_and_a_written_one_still_waits() {
     let gate = Arc::new(stream::Gate::default());
-    let (_sink, d) = breaking_on_the_second(&gate);
+    let (_sink, d, _input) = breaking_on_the_second(&gate);
     let spawn = |id: &'static str| {
         let d = d.clone();
         tokio::spawn(async move { d.run(&request(id)).await })

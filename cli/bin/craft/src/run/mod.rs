@@ -238,11 +238,7 @@ fn ready_among(
         }
         let root = root_among(given, saved, None, found)?;
         host.agents = Some(opencode::delegated(args.agents.as_deref())?);
-        let (events, lines) = (sink.clone(), sink.clone());
-        let delegate =
-            delegate::Delegate::on_stdin(move |e| events.emitted(e), move |l| lines.log(l));
-        sink.on_lost(delegate.hearing_losses());
-        host.delegate = Some(delegate);
+        host.delegate = Some(delegate::Delegate::wired(sink, || std::io::stdin().lock()));
         root
     } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
