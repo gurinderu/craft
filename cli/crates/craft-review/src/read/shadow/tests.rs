@@ -214,33 +214,40 @@ fn a_whole_change_lens_is_kept_once_the_change_moved_and_skipped_when_not() {
     );
 }
 
+/// The shadow of a same-head repeat of `a.rs` whose prior finding there fared `fate`, its row
+/// dispositioned `disposition`.
+fn with_prior_finding(fate: crate::rereview::Fate, disposition: &str) -> Found {
+    let before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
+    let mut r = run(begin(Some(prior(before.clone())), &Start::default()));
+    r.chain.priors.push(crate::rereview::PriorFinding {
+        row: crate::ledger::LedgerRow {
+            file: "a.rs".into(),
+            disposition: disposition.into(),
+            ..crate::ledger::LedgerRow::default()
+        },
+        fate,
+        located: false,
+        contradicts: None,
+    });
+    judge(tempfile::tempdir().unwrap().path(), &mut r, &before);
+    r.read.shadow.found.unwrap()
+}
+
 #[test]
 fn a_regressed_or_reopened_prior_finding_keeps_its_file() {
-    let before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
-    let now = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
-    for fate in [
-        crate::rereview::Fate::Regressed,
-        crate::rereview::Fate::Reverify,
+    use crate::rereview::Fate;
+    let why = "a prior finding there regressed or was reopened";
+    for (fate, disposition) in [
+        (Fate::Regressed, "open"),
+        (Fate::Reverify, "open"),
+        (Fate::StillOpen, "rejected"),
     ] {
-        let mut r = run(begin(Some(prior(before.clone())), &Start::default()));
-        r.chain.priors.push(crate::rereview::PriorFinding {
-            row: crate::ledger::LedgerRow {
-                file: "a.rs".into(),
-                ..crate::ledger::LedgerRow::default()
-            },
-            fate,
-            located: false,
-            contradicts: None,
-        });
-        judge(tempfile::tempdir().unwrap().path(), &mut r, &now);
-        let f = r.read.shadow.found.unwrap();
+        let f = with_prior_finding(fate, disposition);
         assert!(f.pairs.is_empty(), "{fate:?}");
-        assert_eq!(
-            f.kept
-                .get("a prior finding there regressed or was reopened"),
-            Some(&1)
-        );
+        assert_eq!(f.kept.get(why), Some(&1), "{fate:?}");
     }
+    // A finding merely still open, never dismissed, leaves its file's read a repeat.
+    assert_eq!(with_prior_finding(Fate::StillOpen, "open").pairs.len(), 1);
 }
 
 #[test]

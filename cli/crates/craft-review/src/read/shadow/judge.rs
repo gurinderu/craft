@@ -46,7 +46,7 @@ pub fn judge(dir: &Path, run: &mut RunState, now: &Read) {
                 .chain
                 .priors
                 .iter()
-                .filter(|p| matches!(p.fate, Fate::Regressed | Fate::Reverify))
+                .filter(|p| reopened(p))
                 .map(|p| p.row.file.as_str())
                 .collect(),
             callers: super::callers::of(&run.context.consumers),
@@ -59,6 +59,14 @@ pub fn judge(dir: &Path, run: &mut RunState, now: &Read) {
         found.saving_unknown = unknown;
     }
     run.read.shadow.found = Some(found);
+}
+
+/// Whether a prior finding regressed or was reopened: its site changed into another defect, set
+/// aside and handed to this round's verifiers, or set aside by its author and reopened by its
+/// carry-check.
+fn reopened(p: &crate::rereview::PriorFinding) -> bool {
+    let dismissed = matches!(p.row.disposition.as_str(), "rejected" | "justified");
+    matches!(p.fate, Fate::Regressed | Fate::Reverify) || (p.fate == Fate::StillOpen && dismissed)
 }
 
 fn judge_entry(g: &Ground<'_>, e: &ReadEntry, found: &mut Found) {

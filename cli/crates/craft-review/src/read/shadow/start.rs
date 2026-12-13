@@ -27,7 +27,7 @@ pub fn begin(prior: Option<PriorRead>, at: &Start<'_>) -> Shadow {
     let mut held = Vec::new();
     match &prior.read {
         None => held.push(format!(
-            "round {n} filed no read ledger (an earlier craft), so nothing it read is known"
+            "round {n} filed no read ledger (an earlier craft, or it ended before any lens), so nothing it read is known"
         )),
         Some(r) if r.dirty => held.push(format!(
             "round {n} read uncommitted changes, so its blobs do not name what its lenses read"
