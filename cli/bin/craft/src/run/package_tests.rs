@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
-use super::trust::{Named, Who, mine, private, private_gid, safe_above, trusted_by};
+use super::trust::{ENTRIES_MAX, Named, Who, mine, private, private_gid, safe_above, trusted_by};
 use super::*;
 
 /// A generation of craft's package of `version` as OpenCode 2.4.3 caches it under `cache`: its
@@ -283,6 +283,36 @@ fn a_manifest_is_read_up_to_its_bound() {
         .unwrap();
         assert_eq!(found(&cache, "1.2.3").is_some(), taken, "{pad}");
     }
+}
+
+/// Every entry under `dir`, `dir` itself left out.
+fn entries(dir: &Path) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let p = e.unwrap().path();
+            1 + if p.is_dir() { entries(&p) } else { 0 }
+        })
+        .sum()
+}
+
+/// A copy holding more entries than craft's package ever could is not walked to its end.
+#[test]
+fn a_copy_of_more_entries_than_the_bound_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let cache = d.path().join("xdg");
+    let generation = lay(&cache, "a", "1", "1.2.3");
+    let package = generation.join("node_modules/craft-opencode");
+    let filler = package.join("content/filler");
+    std::fs::create_dir_all(&filler).unwrap();
+    let have = entries(&package);
+    for i in 0..ENTRIES_MAX - have {
+        std::fs::write(filler.join(i.to_string()), "").unwrap();
+    }
+    assert_eq!(entries(&package), ENTRIES_MAX);
+    assert!(found(&cache, "1.2.3").is_some(), "at the bound");
+    std::fs::write(filler.join("one-more"), "").unwrap();
+    assert_eq!(found(&cache, "1.2.3"), None, "over the bound");
 }
 
 #[test]

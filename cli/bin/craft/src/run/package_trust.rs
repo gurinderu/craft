@@ -15,7 +15,7 @@ use serde_json::Value;
 /// The largest manifest read: a package's own are a few hundred bytes.
 const MANIFEST_MAX: u64 = 64 * 1024;
 /// The most entries a copy may hold: craft's package holds some hundreds.
-const ENTRIES_MAX: usize = 20_000;
+pub(super) const ENTRIES_MAX: usize = 20_000;
 
 /// The JSON of the regular file `path`, read up to [`MANIFEST_MAX`]; `None` for anything else.
 pub(super) fn manifest(path: &Path) -> Option<Value> {
