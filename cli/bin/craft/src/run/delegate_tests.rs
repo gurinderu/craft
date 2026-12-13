@@ -440,7 +440,9 @@ async fn a_task_event_a_broken_stream_refuses_fails_its_dispatch_at_once() {
     let sink = Sink::with(true, 8, Duration::from_secs(5), |_| false);
     sink.log("a line the stream could not take");
     sink.finish();
-    let error = bounded(wired(&sink).run(&request("t1"))).await.unwrap_err();
+    let error = bounded(offering_to(&sink).run(&request("t1")))
+        .await
+        .unwrap_err();
     assert!(
         matches!(&error, AgentError::HostGone(why) if why == "a task could not be handed to it"),
         "{error}"
@@ -452,7 +454,7 @@ async fn a_task_event_a_full_stream_refuses_fails_its_dispatch_at_once() {
     let gate = Arc::new(stream::Gate::default());
     let kept = Arc::new(stream::Kept::at(&gate));
     let sink = Sink::with(true, 1, Duration::from_secs(5), stream::writing(&kept));
-    let d = wired(&sink);
+    let d = offering_to(&sink);
     sink.log("first");
     assert!(
         stream::waited_until(|| gate.arrived()),
@@ -480,7 +482,7 @@ async fn a_task_event_a_full_stream_refuses_fails_its_dispatch_at_once() {
 async fn a_cancelled_dispatch_is_said_behind_its_task_on_the_same_stream() {
     let kept = Arc::new(stream::Kept::new());
     let sink = Sink::with(true, 8, Duration::from_secs(5), stream::writing(&kept));
-    let d = wired(&sink);
+    let d = offering_to(&sink);
     let ran = tokio::time::timeout(Duration::from_secs(5), d.run(&request("t1"))).await;
     assert!(ran.is_err(), "the deadline dropped it");
     sink.finish();
@@ -509,9 +511,10 @@ async fn a_task_event_that_could_not_be_written_fails_its_dispatch_at_once() {
     );
 }
 
-/// A delegate wired as `review run` wires it under `--delegate`: its events and its passed-over
-/// lines offered to `sink`'s stream.
-fn wired(sink: &Sink) -> Delegate {
+/// A delegate whose events and passed-over lines are offered to `sink`'s stream, its replies
+/// handed it directly; unlike [`Delegate::wired`], which `review run` wires it with, it hears
+/// nothing of the events the stream lost.
+fn offering_to(sink: &Sink) -> Delegate {
     let (events, lines) = (sink.clone(), sink.clone());
     Delegate::new(move |e| events.emitted(e), move |l| lines.log(l))
 }
