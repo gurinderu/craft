@@ -96,6 +96,9 @@ fn plan<'a>(at: &Launch<'a>) -> Result<Plan<'a>, Option<String>> {
     let workspace = roots
         .next()
         .ok_or_else(|| Some("no Cargo package holds the changed Rust files".to_owned()))?;
+    if track.dev_shell {
+        unquoted(at, setup).map_err(Some)?;
+    }
     probe(at, setup, (track.dev_shell, &workspace)).map_err(Some)?;
     if at.cancel.is_cancelled() {
         return Err(Some("the run was stopped before they started".into()));
@@ -106,6 +109,25 @@ fn plan<'a>(at: &Launch<'a>) -> Result<Plan<'a>, Option<String>> {
         inside: track.dev_shell,
         setup,
     })
+}
+
+/// `Err` why the dev shell may not start where the mutants would start it — the probe in the run's
+/// mutants directory, the worker beside its copy, under the copies' root: nix develop fails in a
+/// directory whose path holds a single quote, and a backtick in that path then runs as a command
+/// (realm @nick/craft, node #942). The copies' own names are craft's and plain.
+fn unquoted(at: &Launch<'_>, setup: &MutantsSetup) -> Result<(), String> {
+    let mut starts = vec![at.run_dir.join(DIR)];
+    starts.extend(super::worker::place(setup.scratch.as_deref(), craft_store::read::home()).ok());
+    for dir in starts {
+        let dir = std::path::absolute(&dir).unwrap_or(dir);
+        if dir.as_os_str().as_encoded_bytes().contains(&b'\'') {
+            return Err(format!(
+                "their dev shell would start under {}, whose path holds a single quote, which `nix develop` cannot start in",
+                crate::plain::visible(&dir.display().to_string())
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The setup, when the run may launch them at all.
