@@ -55,7 +55,7 @@ fn top_level(terms: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Every string literal of the binary's non-test code that holds `skill`, by file and in source order.
+/// Every string literal of the binary's non-test code that holds `skill` in any case, by file and in source order.
 pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
     // A root spelled with `..` would never equal a declaration's target, which `normal` resolves.
     let root = &root
