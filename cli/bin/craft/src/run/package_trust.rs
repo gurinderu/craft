@@ -1,4 +1,5 @@
-//! Whether this user may trust a cached copy of craft's package: every file and directory in it,
+//! Whether this user may trust a cached copy of craft's package: its real place is its way from
+//! the cache, no symbolic link below the cache; every file and directory in it,
 //! and the generation's own `package.json`, links resolved, lies within the copy, is owned by this
 //! user and writable by no other; every directory above it is this user's or root's and writable by
 //! no other, a root-owned sticky one (`/tmp`) aside. A group's write bit counts as no other's only
