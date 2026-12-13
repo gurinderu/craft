@@ -104,18 +104,25 @@ pub struct Price {
 
 /// The ledgers the deferred runs take, by their place in `deferred`: of the runs whose record cost
 /// `costs` is not usable, the newest naming each run directory, its ledger read once by `ledger`;
-/// a directory whose ledger holds no attempt prices nothing, nor does one `claimed` — a record
-/// naming it was priced by its own cost, which covers part of what its ledger holds (realm
-/// @nick/craft, node #966).
+/// a directory whose ledger holds no attempt prices nothing, nor does one a record naming it was
+/// priced by its own cost — at once (`claimed`) or here, filed in parts —, which covers part of
+/// what its ledger holds (realm @nick/craft, node #966).
 pub(super) fn takers(
     deferred: &[Deferred],
     costs: &[Option<Js>],
     claimed: &std::collections::BTreeSet<String>,
     ledger: &mut dyn FnMut(&str) -> Option<Spent>,
 ) -> BTreeMap<usize, Spent> {
+    // A deferred record priced by its own cost — or its parts' — holds its directory as well.
+    let held: std::collections::BTreeSet<&str> = deferred
+        .iter()
+        .zip(costs)
+        .filter(|(d, cost)| !d.run.is_empty() && problem::problem(cost.as_ref()).is_none())
+        .map(|(d, _)| d.run.as_str())
+        .collect();
     let mut newest: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
-    for (i, (d, cost)) in deferred.iter().zip(costs).enumerate() {
-        if problem::problem(cost.as_ref()).is_none() || claimed.contains(&d.run) {
+    for (i, d) in deferred.iter().enumerate() {
+        if held.contains(d.run.as_str()) || claimed.contains(&d.run) {
             continue;
         }
         match newest.get(d.run.as_str()) {

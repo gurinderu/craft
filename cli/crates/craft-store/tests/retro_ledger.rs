@@ -315,3 +315,26 @@ fn a_directory_a_record_prices_by_its_own_cost_lends_its_ledger_to_none() {
         assert_eq!(why, ["missing"], "{stop}: {k:?}");
     }
 }
+
+/// So too a directory a record the CLI drove names and its own cost prices once every record is
+/// read — a record filed in parts, priced at the end (realm @nick/craft, node #966).
+#[test]
+fn a_directory_a_cli_record_prices_by_its_own_cost_at_the_end_lends_its_ledger_to_none() {
+    let cli = |project: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"2026-12-11T10-00-00Z","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"{project}","cliRun":"/r/1","verdict":"Approve","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![cli("/p", cost), cli("/q", "null")],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.runs, k.priced, k.ledger, k.cost, k.dollars),
+        (2, 1, 0, 7.0, 0),
+        "{k:?}"
+    );
+}
