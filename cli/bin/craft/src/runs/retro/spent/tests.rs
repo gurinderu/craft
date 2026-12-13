@@ -38,12 +38,16 @@ fn settled_as(id: &str) -> Line {
 }
 
 fn retried(id: &str, retries: u32) -> Line {
+    settled_with(id, retries, Outcome::Answered)
+}
+
+fn settled_with(id: &str, retries: u32, outcome: Outcome) -> Line {
     Line::Settled(Settled {
         id: id.into(),
         label: id.into(),
         task: json!({"kind": "lens"}),
         tier: "opus".into(),
-        outcome: Outcome::Answered,
+        outcome,
         retries,
         prompt_bytes: 1,
         size: None,
@@ -105,10 +109,28 @@ fn no_dollars_on_tokens_spent_is_no_price_not_a_free_run() {
 
 #[test]
 fn a_ledger_with_no_attempt_or_no_ledger_prices_nothing() {
-    let (s, _) = read(&[settled()]);
+    let (s, skipped) = read(&[settled()]);
     assert_eq!(s, None);
+    assert!(skipped.records.is_empty(), "{:?}", skipped.records);
     let d = tempfile::tempdir().unwrap();
-    assert_eq!(of(d.path(), &mut Skipped::default()), None);
+    let mut skipped = Skipped::default();
+    assert_eq!(of(d.path(), &mut skipped), None);
+    assert!(
+        skipped.records.is_empty(),
+        "no ledger is nothing to say: {:?}",
+        skipped.records
+    );
+}
+
+#[test]
+fn a_ledger_that_exists_but_does_not_read_prices_nothing_and_is_said() {
+    let d = tempfile::tempdir().unwrap();
+    let file = craft_step::ledger::file(d.path());
+    std::fs::write(&file, b"\xff\xfe not utf-8\n").unwrap();
+    let mut skipped = Skipped::default();
+    assert_eq!(of(d.path(), &mut skipped), None);
+    assert_eq!(skipped.records.len(), 1, "{:?}", skipped.records);
+    assert_eq!(skipped.records[0].0, file.display().to_string());
 }
 
 #[test]
@@ -170,7 +192,25 @@ fn a_rate_refusal_is_no_answer_the_task_was_asked_for() {
 #[test]
 fn a_task_settled_twice_expects_the_asks_of_both_lives() {
     let life = || attempt(Some([1, 2, 3, 4]), Some(0.5));
-    let (s, _) = read(&[retried("t", 2), life(), life(), life(), retried("t", 2)]);
+    let died = settled_with("t", 2, Outcome::Died);
+    let resumed = settled_with("t", 2, Outcome::Retried);
+    let (s, _) = read(&[died, life(), life(), life(), resumed]);
     let s = s.unwrap();
     assert_eq!((s.attempts, s.unknown, s.usd), (3, 3, None));
+}
+
+/// A task settled twice with an attempt line for every ask of both lives is fully known: its
+/// tokens and its host's dollars of both lives stand.
+#[test]
+fn a_task_settled_twice_with_every_attempt_keeps_its_dollars() {
+    let life = || attempt(Some([1, 2, 3, 4]), Some(0.5));
+    let (s, _) = read(&[
+        life(),
+        settled_with("t", 0, Outcome::Died),
+        life(),
+        settled(),
+    ]);
+    let s = s.unwrap();
+    assert_eq!((s.attempts, s.unknown, s.usd), (2, 0, Some(1.0)));
+    assert_eq!(s.parts, [2.0, 4.0, 6.0, 8.0]);
 }
