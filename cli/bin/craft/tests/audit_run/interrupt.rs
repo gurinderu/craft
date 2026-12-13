@@ -65,7 +65,9 @@ fn a_signal_stops_the_host_filing_its_stop_then_a_resume_finishes() {
             said.contains(&format!("To resume it: {}.", b.hint("codex"))),
             "{said}"
         );
-        assert!(said.contains("No finished pass was established"), "{said}");
+        // The stop's record is named once: no word denying a record beside it (realm
+        // @nick/craft, node #758).
+        assert!(!said.contains("No finished pass was established"), "{said}");
         assert_eq!(result(&out)["exit_code"], code);
         // The stop's INCOMPLETE record, naming the signal, as a stopped review's (realm
         // @nick/craft, node #946); no finished record.
