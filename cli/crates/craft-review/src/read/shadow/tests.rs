@@ -29,7 +29,7 @@ fn entry(lens: &str, files: Vec<ReadFile>) -> ReadEntry {
 fn read(head: &str, entries: Vec<ReadEntry>) -> Read {
     Read {
         head: head.into(),
-        merge_base: "mb".into(),
+        since: "mb".into(),
         entries,
         ..Read::default()
     }
@@ -205,7 +205,7 @@ fn a_whole_change_lens_is_kept_once_the_change_moved_and_skipped_when_not() {
     );
     assert_eq!(same.pairs.len(), 1, "an unmoved change: {:?}", same.kept);
     let mut moved = read("h", vec![entry("intent", vec![file("a.rs", "1")])]);
-    moved.merge_base = "other".into();
+    moved.since = "other".into();
     let f = found(before, &moved, &[]);
     assert!(f.pairs.is_empty());
     assert_eq!(
@@ -214,21 +214,24 @@ fn a_whole_change_lens_is_kept_once_the_change_moved_and_skipped_when_not() {
     );
 }
 
-/// The shadow of a same-head repeat of `a.rs` whose prior finding there fared `fate`, its row
-/// dispositioned `disposition`.
-fn with_prior_finding(fate: crate::rereview::Fate, disposition: &str) -> Found {
+/// The shadow of a same-head repeat of `a.rs` whose prior finding there fared `fate`, reopened
+/// this round or not.
+fn with_prior_finding(fate: crate::rereview::Fate, reopened: bool) -> Found {
     let before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
     let mut r = run(begin(Some(prior(before.clone())), &Start::default()));
     r.chain.priors.push(crate::rereview::PriorFinding {
         row: crate::ledger::LedgerRow {
             file: "a.rs".into(),
-            disposition: disposition.into(),
+            disposition: "open".into(),
             ..crate::ledger::LedgerRow::default()
         },
         fate,
         located: false,
         contradicts: None,
     });
+    if reopened {
+        r.chain.reopened.push(0);
+    }
     judge(tempfile::tempdir().unwrap().path(), &mut r, &before);
     r.read.shadow.found.unwrap()
 }
@@ -237,19 +240,22 @@ fn with_prior_finding(fate: crate::rereview::Fate, disposition: &str) -> Found {
 fn a_regressed_or_reopened_prior_finding_keeps_its_file() {
     use crate::rereview::Fate;
     let why = "a prior finding there regressed or was reopened";
-    for (fate, disposition) in [
-        (Fate::Regressed, "open"),
-        (Fate::Reverify, "open"),
-        (Fate::StillOpen, "rejected"),
+    for (fate, reopened) in [
+        (Fate::Regressed, false),
+        (Fate::Reverify, false),
+        (Fate::StillOpen, true),
     ] {
-        let f = with_prior_finding(fate, disposition);
+        let f = with_prior_finding(fate, reopened);
         assert!(f.pairs.is_empty(), "{fate:?}");
         assert_eq!(f.kept.get(why), Some(&1), "{fate:?}");
     }
-    // A finding merely still open, never dismissed, leaves its file's read a repeat.
-    assert_eq!(with_prior_finding(Fate::StillOpen, "open").pairs.len(), 1);
+    // A finding merely still open, never reopened, leaves its file's read a repeat.
+    assert_eq!(with_prior_finding(Fate::StillOpen, false).pairs.len(), 1);
 }
 
+/// A whole-branch round after fix commits — the same range as the prior round's, files changed
+/// since its head: no round reads so today (a fix round reads from the prior head, another range;
+/// a scheduled rescan is held full), the shape a narrowing round after fixes will take.
 #[test]
 fn fix_commits_narrow_only_where_a_code_graph_named_the_callers() {
     let before = read(
@@ -317,7 +323,7 @@ fn fix_commits_keep_every_read_of_a_profile_no_graph_names_callers_for() {
 fn a_prior_round_that_read_another_range_of_the_change_is_no_complete_read() {
     // A fix round read only the fixes, from the head before it; this round reads the branch.
     let mut before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
-    before.merge_base = "h0".into();
+    before.since = "h0".into();
     let f = found(
         before,
         &read("h", vec![entry("errors", vec![file("a.rs", "1")])]),
@@ -369,6 +375,8 @@ fn the_saving_is_shared_out_from_the_ledger_and_unknown_is_never_zero() {
         attempt("t1", "answered", Some(1.0)),
         attempt("t3", "answered", Some(1.0)),
         attempt("t3", "answered", None),
+        attempt("t4", "answered", None),
+        attempt("t4", "answered", Some(1.0)),
     ];
     let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
     std::fs::write(craft_step::ledger::file(dir.path()), text).unwrap();
@@ -398,6 +406,11 @@ fn the_saving_is_shared_out_from_the_ledger_and_unknown_is_never_zero() {
     let (usd, why) = super::saving::estimate(dir.path(), &[pair("t3")], &[e3]);
     assert_eq!(usd, None);
     assert!(why.contains("t3"), "{why}");
+    // Unpriced before priced: still unknown, not the later price alone.
+    let mut e4 = e.clone();
+    e4.task = "t4".into();
+    let (usd, _) = super::saving::estimate(dir.path(), &[pair("t4")], &[e4]);
+    assert_eq!(usd, None);
     // A line that does not read may be a price: unknown.
     let torn = format!(
         "{}{{\"type\": \"attempt\", \"id\n",

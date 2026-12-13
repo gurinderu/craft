@@ -1,16 +1,20 @@
 //! The callers of the changed symbols a narrowing round may trust: the consumers list's, only when
 //! the code graph built it and nothing cut it short — a symbol past the limit, a question not
 //! asked or failed, callers cut at a cap, a caller file unread, a name not searched, a line no item
-//! held, or the list's own failure. A list missing callers would let one of them be skipped.
+//! held, or the list's own failure — and only when every file the fix commits changed is Rust code
+//! the list reads symbols from: it reads no test file and no other language, so the callers of
+//! what changed there are named by nothing. A list missing callers would let one be skipped.
 
 use std::collections::BTreeSet;
 
 use crate::consumers::{Consumers, GRAPH};
 
-/// The files of the callers in `c`, when the code graph built it whole; `None` otherwise.
+/// The files of the callers in `c` of the changes to `delta`, when the code graph built it whole
+/// over Rust code alone; `None` otherwise.
 #[must_use]
-pub fn of(c: &Consumers) -> Option<BTreeSet<String>> {
-    let graph = c.sources.iter().any(|s| s == GRAPH);
+pub fn of(c: &Consumers, delta: &[String]) -> Option<BTreeSet<String>> {
+    let listed = |f: &String| f.ends_with(".rs") && !crate::paths::is_test_path(f);
+    let graph = c.sources.iter().any(|s| s == GRAPH) && delta.iter().all(listed);
     let cut = !c.failed.is_empty()
         || !c.unlisted.is_empty()
         || !c.graph_unasked.is_empty()
@@ -48,15 +52,16 @@ mod tests {
 
     #[test]
     fn a_whole_graph_list_names_its_caller_files_and_any_cut_names_none() {
+        let delta = vec!["src/c.rs".to_owned()];
         assert_eq!(
-            of(&list(&json!({})))
+            of(&list(&json!({})), &delta)
                 .unwrap()
                 .into_iter()
                 .collect::<Vec<_>>(),
             ["b.rs"]
         );
         assert!(
-            of(&list(&json!({"sources": ["name search"]}))).is_none(),
+            of(&list(&json!({"sources": ["name search"]})), &delta).is_none(),
             "no graph"
         );
         for cut in [
@@ -71,7 +76,12 @@ mod tests {
             json!({"graphUnlocated": 1}),
             json!({"capped": 2}),
         ] {
-            assert!(of(&list(&cut)).is_none(), "{cut}");
+            assert!(of(&list(&cut), &delta).is_none(), "{cut}");
+        }
+        // A change the list reads no symbols from: a test, or another language.
+        for file in ["tests/common/mod.rs", "src/lib_tests.rs", "content/x.json"] {
+            let delta = vec!["c.rs".to_owned(), file.to_owned()];
+            assert!(of(&list(&json!({})), &delta).is_none(), "{file}");
         }
     }
 }

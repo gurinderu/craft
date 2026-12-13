@@ -30,7 +30,9 @@ pub fn filed(run: &RunState) -> Read {
     }
     Read {
         head: run.diff.head.clone(),
-        merge_base: run.diff.merge_base.clone(),
+        since: match run.diff.since() {
+            crate::git::Since::Commit(c) | crate::git::Since::MergeBase(c) => c.to_owned(),
+        },
         dirty: run.diff.dirty,
         entries,
         holes: run

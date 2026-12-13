@@ -23,6 +23,13 @@ fn row(file: &str, rule: &str) -> Value {
     json!({"fp": file, "file": file, "ruleId": rule, "title": "t", "disposition": "open", "line": 1})
 }
 
+/// `r` with a usable cost of 1000 tokens, counted per message.
+fn priced(mut r: Value) -> Value {
+    let cost = json!({"total": 1000, "rule": "per-message", "source": "/runs/b"});
+    r.as_object_mut().unwrap().insert("cost".into(), cost);
+    r
+}
+
 fn store() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     let records = [
@@ -33,13 +40,13 @@ fn store() -> tempfile::TempDir {
             None,
             &json!([row("p.rs", "R0")]),
         ),
-        round(
+        priced(round(
             2,
             "2026-10-02T00-00-00Z",
             "/runs/b",
             Some("/runs/a"),
             &json!([row("p.rs", "R0"), row("a.rs", "R1"), row("b.rs", "R2")]),
-        ),
+        )),
         round(
             2,
             "2026-10-03T00-00-00Z",
@@ -99,10 +106,15 @@ fn sibling_runs_are_paired_and_compared_on_their_own_findings() {
         ),
         "{s}"
     );
-    assert_eq!((&s["fromCost"], &s["toCost"]), (&Value::Null, &Value::Null));
+    assert_eq!(
+        (&s["fromCost"], &s["toCost"]),
+        (&json!(1000), &Value::Null),
+        "{s}"
+    );
     let text = run(d.path(), false);
     assert!(
         text.contains("feat/x (/p) siblings on bbb from round 1: findings in both 1, only the first 1, only the second 0"),
         "{text}"
     );
+    assert!(text.contains("cost 1000 → unknown"), "{text}");
 }

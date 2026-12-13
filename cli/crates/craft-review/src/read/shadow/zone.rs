@@ -22,7 +22,7 @@ pub(super) fn verdict(
         .filter_map(|p| Some((p, p.files.iter().find(|x| x.path == f.path)?)))
         .collect();
     let (p, pf) = *held.iter().find(|(p, _)| p.complete).or(held.first())?;
-    let range = (g.before.merge_base != g.now.merge_base)
+    let range = (g.before.since != g.now.since)
         .then_some("the prior round read another range of the change");
     Some(
         never(g, e, f)
@@ -33,7 +33,7 @@ pub(super) fn verdict(
 
 /// Why a read is in the zone never narrowed, whatever the prior round read.
 fn never(g: &Ground<'_>, e: &ReadEntry, f: &ReadFile) -> Option<&'static str> {
-    let moved = !g.delta.is_empty() || g.before.merge_base != g.now.merge_base;
+    let moved = !g.delta.is_empty() || g.before.since != g.now.since;
     let whole = g
         .profiles
         .iter()

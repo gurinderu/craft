@@ -169,7 +169,7 @@ fn a_filed_read_clears_complete_for_a_hole_and_names_the_round_s_gaps() {
         (read.not_run.as_slice(), read.capped.as_slice()),
         (&["x".to_owned()][..], &["y".to_owned()][..])
     );
-    assert_eq!(read.merge_base, "abc");
+    assert_eq!(read.since, "abc");
 }
 
 /// The round record's shape before the read.

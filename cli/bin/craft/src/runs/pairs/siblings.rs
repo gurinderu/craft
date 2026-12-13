@@ -7,12 +7,17 @@
 use std::collections::BTreeMap;
 
 use craft_store::cost::problem::{self, Problem};
-use craft_store::js::{Js, Obj};
+use craft_store::js::Js;
 use serde_json::Value;
 
+mod compare;
 mod said;
+mod seen;
 
+pub(super) use compare::compare;
+use compare::own;
 pub(super) use said::{json, text};
+pub(super) use seen::Seen;
 
 /// One round as a sibling: its group's key, its time and its live ledger rows.
 struct Candidate {
@@ -42,93 +47,12 @@ pub(super) struct Sibling {
     pub carried: Option<(usize, usize)>,
 }
 
-/// The rounds the store walk saw, kept for pairing siblings: the chained ones as candidates, and
-/// every round's live ledger rows by its run directory, which a sibling names as its prior.
-#[derive(Default)]
-pub(super) struct Seen {
-    cands: Vec<Candidate>,
-    by_run: BTreeMap<String, Vec<Value>>,
-}
-
-fn field(r: &Obj, k: &str) -> String {
-    r.text_units(k).to_utf8_lossy()
-}
-
-/// `r`'s ledger rows that are no tombstone; `None` when it has no ledger that reads.
-fn live_rows(r: &Obj) -> Option<Vec<Value>> {
-    let ledger: Value = serde_json::from_str(&r.get("ledger")?.compact()).ok()?;
-    let rows = ledger.as_array()?.iter();
-    Some(
-        rows.filter(|row| row.get("disposition").and_then(Value::as_str) != Some("closed"))
-            .cloned()
-            .collect(),
-    )
-}
-
-impl Seen {
-    /// Keeps the round record `r`, filed as `id`.
-    pub(super) fn see(&mut self, id: &str, r: &Obj) {
-        let Some(rows) = live_rows(r) else { return };
-        let run = field(r, "cliRun");
-        if !run.is_empty() {
-            self.by_run.insert(run, rows.clone());
-        }
-        let Some(re) = r.get("reReview").and_then(Js::as_obj) else {
-            return;
-        };
-        let prior = re.get("priorRun").and_then(Js::as_str).unwrap_or_default();
-        let head = field(r, "head");
-        if prior.is_empty() || head.is_empty() || !re.get("chained").is_some_and(Js::truthy) {
-            return;
-        }
-        let project = r
-            .get("project")
-            .map_or_else(String::new, |p| p.to_js_text().to_utf8_lossy());
-        self.cands.push(Candidate {
-            id: id.to_owned(),
-            key: (project, field(r, "branch"), head, prior.to_owned()),
-            prior_round: re.get("priorRound").cloned().unwrap_or(Js::Null),
-            ts: r.get("ts").cloned().unwrap_or(Js::Null),
-            rows,
-        });
-    }
-}
-
 /// The usable total of a round's `cost`, `None` when it has none or one that is no cost.
 pub(super) fn total(cost: Option<&Js>) -> Option<f64> {
     let usable = matches!(problem::problem(cost), None | Some(Problem::Partial));
     cost.and_then(Js::as_obj)
         .filter(|_| usable)
         .map(problem::total)
-}
-
-/// `rows` less those repeating one of `prior`'s.
-fn own(rows: &[Value], prior: &[Value]) -> Vec<Value> {
-    let carried = |f: &Value| {
-        prior
-            .iter()
-            .any(|p| craft_review::ledger::repeats(f, p, false))
-    };
-    rows.iter().filter(|f| !carried(f)).cloned().collect()
-}
-
-/// How many of `a`'s rows `b` holds again, each of `b`'s matched at most once, and how many each
-/// holds alone.
-pub(super) fn compare(a: &[Value], b: &[Value]) -> (usize, usize, usize) {
-    let mut taken = vec![false; b.len()];
-    let mut both = 0;
-    for f in a {
-        let hit = b.iter().enumerate().find(|(i, host)| {
-            !taken.get(*i).copied().unwrap_or(true) && craft_review::ledger::repeats(f, host, false)
-        });
-        if let Some((i, _)) = hit {
-            if let Some(t) = taken.get_mut(i) {
-                *t = true;
-            }
-            both += 1;
-        }
-    }
-    (both, a.len() - both, b.len() - both)
 }
 
 fn pair(

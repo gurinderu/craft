@@ -114,6 +114,33 @@ fn an_unchained_round_or_one_with_no_ledger_is_no_sibling() {
 }
 
 #[test]
+fn a_prior_named_by_a_relative_runs_directory_is_still_found() {
+    let prior = record(
+        "/home/u/.craft/runs/cli/r1",
+        "0",
+        "h0",
+        "",
+        &json!([row("p.rs", "R0", "c")]),
+    );
+    let a = record(
+        "/x/r2",
+        "1",
+        "h",
+        "runs/r1",
+        &json!([row("p.rs", "R0", "c")]),
+    );
+    let b = record(
+        "/x/r3",
+        "2",
+        "h",
+        "runs/r1/",
+        &json!([row("p.rs", "R0", "c")]),
+    );
+    let s = pairs_of(&[("r1", &prior), ("r2", &a), ("r3", &b)]);
+    assert_eq!((s[0].both, s[0].carried), (0, Some((1, 1))), "{s:?}");
+}
+
+#[test]
 fn one_host_answers_one_repeat_only() {
     let a = [row("a.rs", "R1", "x"), row("a.rs", "R1", "y")];
     let b = [row("a.rs", "R1", "z")];

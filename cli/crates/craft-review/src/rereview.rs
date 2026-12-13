@@ -154,6 +154,11 @@ pub struct Chain {
     /// When the run started, in milliseconds since the epoch: the round record's place in its
     /// chain ([`crate::chain::RoundRecord::started_at_ms`]). 0 in a state written before it.
     pub started_at_ms: u64,
+    /// The priors, by their place in `priors`, reopened this round: by their carry-check, the code
+    /// around a dismissed one changed, or by a red team that defeated a resolved one's fix. Optional,
+    /// so a state written before it reads as a run that reopened none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reopened: Vec<usize>,
     /// What the prior round read, as its record filed it, handed from [`begin`] to the run's
     /// shadow ([`crate::read::shadow`]) and never kept in the state.
     #[serde(skip)]

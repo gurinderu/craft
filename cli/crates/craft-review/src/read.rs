@@ -86,9 +86,11 @@ impl Reads {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Read {
-    /// The head the round read and where its change started.
+    /// The head the round read, and the commit its lenses' diff started from: the merge-base of
+    /// its base, the prior head of a re-review of fixes, or a delta's synthetic base
+    /// ([`crate::git::Diff::since`]). Reads from different starts read different ranges.
     pub head: String,
-    pub merge_base: String,
+    pub since: String,
     /// Tracked files differed from the head: the blobs do not name what the lenses read.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dirty: bool,

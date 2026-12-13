@@ -42,14 +42,8 @@ pub fn judge(dir: &Path, run: &mut RunState, now: &Read) {
             now,
             delta: &run.read.shadow.delta,
             profiles: &profiles,
-            reopened: run
-                .chain
-                .priors
-                .iter()
-                .filter(|p| reopened(p))
-                .map(|p| p.row.file.as_str())
-                .collect(),
-            callers: super::callers::of(&run.context.consumers),
+            reopened: reopened_files(&run.chain),
+            callers: super::callers::of(&run.context.consumers, &run.read.shadow.delta),
         };
         for e in &now.entries {
             judge_entry(&ground, e, &mut found);
@@ -61,12 +55,18 @@ pub fn judge(dir: &Path, run: &mut RunState, now: &Read) {
     run.read.shadow.found = Some(found);
 }
 
-/// Whether a prior finding regressed or was reopened: its site changed into another defect, set
-/// aside and handed to this round's verifiers, or set aside by its author and reopened by its
-/// carry-check.
-fn reopened(p: &crate::rereview::PriorFinding) -> bool {
-    let dismissed = matches!(p.row.disposition.as_str(), "rejected" | "justified");
-    matches!(p.fate, Fate::Regressed | Fate::Reverify) || (p.fate == Fate::StillOpen && dismissed)
+/// The files of the prior findings that regressed or were reopened this round: their site changed
+/// into another defect, they were handed to this round's verifiers, or their carry-check or red
+/// team reopened them.
+fn reopened_files(chain: &crate::rereview::Chain) -> BTreeSet<&str> {
+    let reopened = chain.reopened.iter().filter_map(|i| chain.priors.get(*i));
+    chain
+        .priors
+        .iter()
+        .filter(|p| matches!(p.fate, Fate::Regressed | Fate::Reverify))
+        .chain(reopened)
+        .map(|p| p.row.file.as_str())
+        .collect()
 }
 
 fn judge_entry(g: &Ground<'_>, e: &ReadEntry, found: &mut Found) {
