@@ -122,9 +122,7 @@ fn unquoted(at: &Launch<'_>, setup: &MutantsSetup) -> Result<(), String> {
     // points at is not.
     let ways = starts.into_iter().flat_map(|dir| {
         let resolved = resolved(&dir);
-        [std::path::absolute(&dir).unwrap_or(dir)]
-            .into_iter()
-            .chain(resolved)
+        std::iter::once(std::path::absolute(&dir).unwrap_or(dir)).chain(resolved)
     });
     for dir in ways {
         if dir.as_os_str().as_encoded_bytes().contains(&b'\'') {

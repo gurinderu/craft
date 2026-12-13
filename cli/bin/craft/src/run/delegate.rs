@@ -130,7 +130,8 @@ impl Delegate {
 
     /// What hears the events the stream's queue took and never wrote ([`super::events::Sink::on_lost`])
     /// for this delegate ([`Delegate::lost`]), holding it weakly: the sink it is given to is the one
-    /// this delegate's own events go to, and neither keeps the other alive.
+    /// this delegate's own events go to, which the delegate holds, so the sink must not hold the
+    /// delegate back — no cycle keeps either alive.
     pub(crate) fn hearing_losses(&self) -> impl Fn(&Event) + Send + Sync + 'static {
         let shared = Arc::downgrade(&self.0);
         move |event| {

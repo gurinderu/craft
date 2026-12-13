@@ -158,7 +158,7 @@ const CAPACITY: usize = 1024;
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// Who is told of each event the queue took and the writer did not write.
-type LostHook = Box<dyn Fn(&Event) + Send + Sync>;
+type LostHook = Arc<dyn Fn(&Event) + Send + Sync>;
 
 /// What the writer has told, read by whoever offers an event or waits for one.
 #[derive(Default)]
@@ -188,9 +188,14 @@ impl std::fmt::Debug for Told {
 impl Told {
     /// Each of `events`, which the queue took and the writer never wrote, said to every hook.
     fn lose(&self, events: &[Event]) {
-        let hooks = self.lost.lock().unwrap_or_else(PoisonError::into_inner);
+        // Called with the hooks' lock let go: a hook may name another.
+        let hooks = self
+            .lost
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         for event in events {
-            for hook in hooks.iter() {
+            for hook in &hooks {
                 hook(event);
             }
         }
@@ -414,7 +419,7 @@ impl Sink {
                 .lost
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .push(Box::new(hook));
+                .push(Arc::new(hook));
         }
     }
 
