@@ -164,6 +164,70 @@ fn the_host_s_package_is_taken_only_where_no_root_is_given_saved_or_above() {
     );
 }
 
+/// Set in the test binary run again by [`a_gone_saved_root_is_passed_over_for_an_installed_copy`]:
+/// that run is the probe, with Claude Code's installed copy of this version where the variable says.
+const INSTALLED_PROBE: &str = "CRAFT_ROOT_INSTALLED_PROBE";
+
+/// A gone saved root is passed over for the root a run with none saved takes, whatever the build's
+/// layout: the probe, run from a copy of this test binary outside any checkout with an installed
+/// copy of this version, finds no root above its binary and takes that copy — the two answers are
+/// that copy, never two refusals (realm @nick/craft, #939).
+#[test]
+fn a_gone_saved_root_is_passed_over_for_an_installed_copy() {
+    if std::env::var_os(INSTALLED_PROBE).is_some() {
+        assert_eq!(
+            find_craft_root(),
+            None,
+            "the probe runs outside any checkout"
+        );
+        let gone = tempfile::tempdir().unwrap().path().join("gone");
+        let unsaved = root_of(None, None).expect("an installed copy is a root");
+        assert_eq!(root_of(None, Some(&gone)), Ok(unsaved.clone()));
+        let config = std::env::var_os("CLAUDE_CONFIG_DIR").unwrap();
+        assert!(unsaved.starts_with(config), "{unsaved:?}");
+        return;
+    }
+    let config = tempfile::tempdir().unwrap();
+    let copy = config
+        .path()
+        .join("plugins/cache/craft/craft")
+        .join(env!("CARGO_PKG_VERSION"));
+    std::fs::create_dir_all(copy.join(".claude-plugin")).unwrap();
+    std::fs::write(copy.join(".claude-plugin/plugin.json"), "{}").unwrap();
+    // This binary copied where no plugin root lies above it, as a build outside the checkout is.
+    let outside = tempfile::tempdir().unwrap();
+    let probe = outside.path().join("probe");
+    std::fs::copy(std::env::current_exe().unwrap(), &probe).unwrap();
+    let run = || {
+        std::process::Command::new(&probe)
+            .args([
+                "run::args::tests::a_gone_saved_root_is_passed_over_for_an_installed_copy",
+                "--exact",
+                "--test-threads=1",
+            ])
+            .env(INSTALLED_PROBE, "1")
+            .env("CLAUDE_CONFIG_DIR", config.path())
+            .output()
+    };
+    // A fork of another test's thread may hold the fresh copy open for writing a moment.
+    let out = (0..20)
+        .find_map(|_| match run() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                None
+            }
+            other => Some(other),
+        })
+        .expect("the copy stayed busy")
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && said.contains("1 passed"),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 /// What a resume is refused for before any step: `--all-lenses` beside it, or a directory that
 /// exists and holds no run; a start, a run's directory, and one that does not exist are not.
 #[test]

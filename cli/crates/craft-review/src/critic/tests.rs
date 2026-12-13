@@ -241,6 +241,39 @@ fn the_critic_never_admits_a_lens_with_nothing_to_read() {
     );
 }
 
+/// The same over a general part of nothing but prose, which no per-file lens reads either (realm
+/// @nick/craft, node #934): the lens the critic names is refused with its note, a whole-diff one
+/// admitted over the prose.
+#[test]
+fn the_critic_never_admits_a_per_file_lens_over_a_part_of_prose_alone() {
+    let profiles = vec![Profile::load("general").unwrap()];
+    let mut run = run_with(&plan("large", true, &["intent", "security"], &[]));
+    run.tracks[0].profile = "general".into();
+    run.tracks[0].files = vec!["README.md".into(), "docs/cli.md".into()];
+    let mut critic = Task::new(
+        "critic-general".into(),
+        "critic:general".into(),
+        String::new(),
+        crate::agent::Model::Opus,
+        json!({}),
+        TaskKind::Critic {
+            profile: "general".into(),
+        },
+    );
+    critic.state = TaskState::Answered;
+    critic.answer = Some(json!({"missingLenses": ["money", "compat"], "notes": "n"}));
+    run.tasks = vec![critic];
+    let lenses = followups(&mut run, &profiles).unwrap();
+    let ids: Vec<&str> = lenses.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["critic-lens-general-compat"]);
+    assert!(lenses[0].prompt.contains("README.md"));
+    let refused = |n: &&String| n.contains("which reads nothing of this part");
+    assert_eq!(
+        run.notes.iter().filter(refused).collect::<Vec<_>>(),
+        [&"[general] the completeness critic named the lens money, which reads nothing of this part (data and prose only, read by the whole-diff lenses and security) — NOT dispatched".to_owned()],
+    );
+}
+
 #[test]
 fn a_lens_the_reviewers_profile_turned_off_is_no_candidate_for_the_critic() {
     use crate::composition::{Composition, State, hold};

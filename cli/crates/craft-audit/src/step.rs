@@ -44,7 +44,26 @@ pub fn submit(
     said: &Said<'_>,
     w: &dyn Writer,
 ) -> Result<Value, AuditError> {
+    submit_told(dir, given, said, None, w)
+}
+
+/// [`submit`] of a resume `told` which command drives the run now, kept in the save that commits
+/// its step, never by one that takes nothing (realm @nick/craft, node #947).
+///
+/// # Errors
+/// As [`submit`].
+pub fn submit_told(
+    dir: &Path,
+    given: Option<&Map<String, Value>>,
+    said: &Said<'_>,
+    told: Option<&craft_step::stop::Told>,
+    w: &dyn Writer,
+) -> Result<Value, AuditError> {
     let mut s = state::load(dir)?;
+    if let Some(told) = told {
+        s.args.driven = Some(told.driven.clone());
+        take::note(&mut s.notes, told.note.as_slice());
+    }
     // The installation moved since the start: what is handed out from now on is bound to the one
     // this invocation runs (realm @nick/craft, #714).
     let moved = crate::prompts::root::rehome(&mut s, said.craft_root);

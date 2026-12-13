@@ -11,6 +11,52 @@ pub const INCOMPLETE: &str = "INCOMPLETE";
 /// The verdict of a run whose start refused an argument, nothing run.
 pub const REFUSED: &str = "INCOMPLETE (argument refused)";
 
+/// Where a step names what filing the stop it holds the run at did: `{filed, file?, lost, why?}`.
+pub const STOP_FILING: &str = "stopFiling";
+/// The line for a stop whose INCOMPLETE record is in the run store.
+pub const IN_STORE: &str = "The stop's INCOMPLETE record is in the run store.";
+/// The line for a stop whose INCOMPLETE record did not land; what was lost follows it.
+pub const NOT_LANDED: &str =
+    "The stop's INCOMPLETE record did not land; what was lost is said below.";
+
+/// The line for a stop whose INCOMPLETE record waits in a filing intent retained over a conflict.
+pub const WAITS: &str = "The stop's INCOMPLETE record waits in a conflicting filing intent; the line below says where it waits and how to let it land.";
+
+/// What the filing of a stop's INCOMPLETE record `{filed, lost, why?}` said: one line, and what did
+/// not land — a filing that says why it filed nothing filed nothing to lose, so what its answer
+/// lost beside it (a recovery's stop mark) is said on its own (realm @nick/craft, node #946).
+#[must_use]
+pub fn stop_said(filed: &Value) -> (String, Vec<String>) {
+    let lost: Vec<String> = filed
+        .get("lost")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    let why = filed.get("why").and_then(Value::as_str).unwrap_or_default();
+    // A record held in a filing intent retained over a conflict: neither landed nor lost, said as
+    // the drivers' telemetry says a run's own waiting record, the store's remedy kept whole.
+    if filed
+        .get("pending")
+        .and_then(Value::as_str)
+        .is_some_and(|p| !p.is_empty())
+    {
+        let mut lost = lost;
+        lost.push(format!("{} — {why}", craft_store::lost::RECORD_WAITS));
+        return (WAITS.to_owned(), lost);
+    }
+    let line = if filed.get("filed") == Some(&Value::Bool(true)) {
+        IN_STORE.to_owned()
+    } else if why.is_empty() && !lost.is_empty() {
+        NOT_LANDED.to_owned()
+    } else {
+        format!("No INCOMPLETE record of the stop was filed now: {why}.")
+    };
+    (line, lost)
+}
+
 /// What says what a [`record`] files.
 #[derive(Debug, Clone, Copy)]
 pub struct Unfinished<'a> {
@@ -113,6 +159,37 @@ mod tests {
         assert_eq!(
             (&r["driver"], &r["verdict"]),
             (&json!("cli"), &json!(REFUSED))
+        );
+    }
+
+    /// What a stop's filing did, said in one line: in the store, lost, waiting in a conflicting
+    /// filing intent with the store's remedy kept as a waiting line, or why nothing was filed
+    /// (realm @nick/craft, node #946).
+    #[test]
+    fn a_stop_s_filing_is_said_by_what_it_did() {
+        use super::{IN_STORE, NOT_LANDED, WAITS, stop_said};
+        let lost = || vec!["the run record — read-only".to_owned()];
+        assert_eq!(
+            stop_said(&json!({"filed": true, "lost": [], "already": true})),
+            (IN_STORE.to_owned(), Vec::new())
+        );
+        assert_eq!(
+            stop_said(&json!({"filed": false, "lost": lost()})),
+            (NOT_LANDED.to_owned(), lost())
+        );
+        let waits = stop_said(
+            &json!({"filed": false, "lost": [], "why": "w — run jq", "pending": "/s/x.json"}),
+        );
+        assert_eq!(
+            waits,
+            (
+                WAITS.to_owned(),
+                vec![format!("{} — w — run jq", craft_store::lost::RECORD_WAITS)]
+            )
+        );
+        assert_eq!(
+            stop_said(&json!({"filed": false, "lost": [], "why": "the run files no record"})).0,
+            "No INCOMPLETE record of the stop was filed now: the run files no record."
         );
     }
 }

@@ -568,3 +568,134 @@ async fn a_proxy_s_page_at_preflight_leaves_a_note_and_the_round_is_dispatched()
         "{notes:?}"
     );
 }
+
+/// Each probe's outcome is said of its own model, whichever ends first: `small` refused at once
+/// while `big` is still on its way, the refusal names `small` and `big` answers.
+#[tokio::test]
+async fn each_probe_s_outcome_is_said_of_its_own_model_whichever_ends_first() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.preflight = true;
+    let (host, real, log) = (
+        bench.path("host"),
+        bench.path("host.real"),
+        bench.path("log"),
+    );
+    std::fs::rename(&host, &real).unwrap();
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{log}/invoked'\ncase \" $* \" in *\" -m small \"*) echo \"{SMALL}\" >&2; exit 1;; *\" -m big \"*) sleep 1;; esac\nexec '{real}' \"$@\"\n",
+        log = log.display(),
+        real = real.display()
+    );
+    write_executable(&host, &script).unwrap();
+    let fake = bench.fake(vec![
+        Spec("a", "do a", None),
+        Spec("b", "do b SONNET", None),
+    ]);
+    let (answer, _) = bench.drive_exit_from(&fake, None, false).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert!(
+        answer.text.contains(&format!(
+            "preflight: small was refused before any task ran: {SMALL}"
+        )),
+        "{}",
+        answer.text
+    );
+    let lines = bench.lines.borrow();
+    assert!(
+        lines.iter().any(|l| l == "preflight: big answers"),
+        "{lines:?}"
+    );
+    let invoked = bench.invoked();
+    assert!(
+        invoked.len() == 2 && invoked.iter().all(|c| !c.contains("--output-schema")),
+        "the two probes alone, no task: {invoked:?}"
+    );
+}
+
+/// codex-cli's own line refusing `small`.
+const SMALL: &str =
+    "ERROR: The 'small' model is not supported when using Codex with a ChatGPT account.";
+
+/// A stopping signal while the probes are in flight ends the check at once, the probes stopped,
+/// no task dispatched, and the run stopped as the signal says — never after the probes' bound.
+/// Linux only: a probe of the test's is told apart from a reused pid in `/proc`.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_stopping_signal_while_the_probes_are_in_flight_ends_the_check_at_once() {
+    let _turn = SETTLING.lock().await;
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.preflight = true;
+    // Every call keeps its pid, under a mark of this test's own (`ours`): the first — a probe —
+    // waits to be stopped, the others go on to the stand-in.
+    let mark = crate::run::ours::fresh();
+    let (host, real, log) = (
+        bench.path("host"),
+        bench.path("host.real"),
+        bench.path("log"),
+    );
+    std::fs::rename(&host, &real).unwrap();
+    let body = format!(
+        "echo $$ >> '{log}/probes'\necho \"$@\" >> '{log}/invoked'\nif [ ! -f '{log}/probed' ]; then touch '{log}/probed' '{log}/probing'; exec sleep 30; fi\nexec '{real}' \"$@\"\n",
+        log = log.display(),
+        real = real.display()
+    );
+    write_executable(&host, &crate::run::ours::marked(&mark, &body)).unwrap();
+    bench.deadline = Some(Duration::from_secs(20));
+    bench.stop_after = Some((Duration::from_millis(100), 143));
+    bench.stop_once = Some(bench.path("log/probing"));
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let began = std::time::Instant::now();
+    let answer = bench.drive(&fake).await;
+    let outlived = probes_settled(&bench, &mark).await;
+    assert!(outlived.is_empty(), "outlived the check: {outlived:?}");
+    assert!(
+        began.elapsed() < Duration::from_secs(15),
+        "the check outlived the signal: {:?}",
+        began.elapsed()
+    );
+    assert!(!answer.finished, "{}", answer.text);
+    assert!(
+        answer.text.contains("stopped by a signal (exit 143)"),
+        "{}",
+        answer.text
+    );
+    assert!(bench.calls().is_empty(), "no task dispatched");
+    assert!(
+        !bench
+            .lines
+            .borrow()
+            .iter()
+            .any(|l| l.contains("could not be checked")),
+        "no probe was waited out: {:?}",
+        bench.lines.borrow()
+    );
+}
+
+/// The stops of the probes the drive dropped, settled, and what of the test's own (`mark`) still
+/// ran past them — each killed — or could not be told. The probes' tasks are aborted when the
+/// drive returns, but each drops its guard, which starts its stop, only once the runtime gets to
+/// it: so each settle comes after yielding to the runtime, and is taken again while a probe of the
+/// test's still runs, up to a bound, never before the guards it settles were dropped.
+#[cfg(target_os = "linux")]
+async fn probes_settled(bench: &Bench, mark: &str) -> Vec<String> {
+    let probes: Vec<i32> = std::fs::read_to_string(bench.path("log/probes"))
+        .unwrap()
+        .lines()
+        .map(|l| l.trim().parse().unwrap())
+        .collect();
+    assert!(!probes.is_empty(), "no probe started");
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        tokio::task::yield_now().await;
+        tokio::task::spawn_blocking(craft_agent::settle_stops)
+            .await
+            .unwrap();
+        let running = probes.iter().any(|&p| {
+            crate::run::ours::seen(p, mark).map_or(true, |s| s == crate::run::ours::Seen::Ours)
+        });
+        if !running || std::time::Instant::now() >= until {
+            return crate::run::ours::outliving(&probes, mark);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

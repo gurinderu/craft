@@ -20,13 +20,14 @@ fn request(top: &Path) -> Request {
 }
 
 /// A copy whose workspace `ws/` depends on a crate of the registry `private`, named only in the
-/// cargo config at the copy's top, above the workspace.
+/// workspace's own cargo config: cargo started at the copy's top, or beside it, finds no such
+/// registry, so only a cargo started in the workspace reads it.
 fn copy(at: &Path) -> std::path::PathBuf {
     let tree = at.join("copy-1/tree");
-    std::fs::create_dir_all(tree.join(".cargo")).unwrap();
+    std::fs::create_dir_all(tree.join("ws/.cargo")).unwrap();
     std::fs::create_dir_all(tree.join("ws/src")).unwrap();
     std::fs::write(
-        tree.join(".cargo/config.toml"),
+        tree.join("ws/.cargo/config.toml"),
         "[registries.private]\nindex = \"sparse+https://registry.invalid/api/v1/crates/\"\n",
     )
     .unwrap();

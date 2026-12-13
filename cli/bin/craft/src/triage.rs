@@ -68,7 +68,16 @@ pub async fn triage(cmd: TriageCommand) -> Result<ExitCode> {
 }
 
 pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
-    submit_abandoning(a, &a.abandoned)
+    submit_abandoning(a, &a.abandoned, None)
+}
+
+/// [`submit`] of a resume `told` which command drives the run now, kept by the step that moves
+/// it on (`craft_step::stop::Told`; realm @nick/craft, node #947).
+pub(crate) fn submit_told(
+    a: &SubmitArgs,
+    told: Option<&craft_step::stop::Told>,
+) -> Result<serde_json::Value> {
+    submit_abandoning(a, &a.abandoned, told)
 }
 
 /// The submit the Claude Code driver runs: what it saw of the round taken first
@@ -76,12 +85,16 @@ pub(crate) fn submit(a: &SubmitArgs) -> Result<serde_json::Value> {
 pub(crate) fn submit_observed(a: &SubmitArgs) -> Result<serde_json::Value> {
     let run = absolute(&a.run)?;
     crate::observed::submit(&run, "triage", a.observed.as_deref(), a.resume, |late| {
-        submit_abandoning(a, &[a.abandoned.as_slice(), late].concat())
+        submit_abandoning(a, &[a.abandoned.as_slice(), late].concat(), None)
     })
 }
 
-/// [`submit`] with `abandoned` the tasks abandoned at their deadline.
-fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json::Value> {
+/// [`submit_told`] with `abandoned` the tasks abandoned at their deadline.
+fn submit_abandoning(
+    a: &SubmitArgs,
+    abandoned: &[String],
+    told: Option<&craft_step::stop::Told>,
+) -> Result<serde_json::Value> {
     let given = a.answers.as_deref().map(given_answers).transpose()?;
     let said = step::Said {
         degraded: &a.degraded,
@@ -90,12 +103,20 @@ fn submit_abandoning(a: &SubmitArgs, abandoned: &[String]) -> Result<serde_json:
         abandoned,
         host_errors: &a.host_errors,
     };
-    Ok(step::submit(
-        &absolute(&a.run)?,
-        given.as_ref(),
-        &said,
-        &BoundedWriter,
-    )?)
+    let run = absolute(&a.run)?;
+    let at = (crate::unfinished::Kind::Triage, run.as_path(), a.resume);
+    crate::unfinished::stop::stepped_on(at, &BoundedWriter, || {
+        Ok(step::submit_told(
+            &run,
+            given.as_ref(),
+            &said,
+            told,
+            &BoundedWriter,
+        )?)
+    })
+    // Worded again: the Workflow's answer says what filing the stop did (realm @nick/craft, node
+    // #946).
+    .map(step::with_answer)
 }
 
 pub(crate) fn status(run: &Path) -> Result<serde_json::Value> {

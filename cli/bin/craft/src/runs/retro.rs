@@ -1,6 +1,9 @@
 //! `craft runs retro`: the finished runs the filters keep summed ([`craft_store::retro`]), with
 //! `--engine` one engine's — `latest` the newest run's — and the runs that did not finish listed
-//! by the same slice.
+//! by the same slice; a run whose record carries no cost priced from its task ledger
+//! ([`spent`]).
+
+mod spent;
 
 use std::io::Write;
 use std::path::Path;
@@ -55,7 +58,9 @@ fn retro_walk(
     out.unfinished += counts.unfinished;
     out.folded += counts.folded;
     out.legacy += counts.legacy;
-    craft_store::retro::settle(&mut out, &parts);
+    craft_store::retro::settle(&mut out, &parts, &mut |run| {
+        spent::of(Path::new(run), skipped)
+    });
     out.chains = out
         .contradictions
         .settle(|name| read::record(store, name).ok()?.get("ledger").cloned());

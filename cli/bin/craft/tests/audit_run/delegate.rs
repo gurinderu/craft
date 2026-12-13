@@ -1,9 +1,10 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
 use super::fixture::{Bench, read};
+use super::lines_within::lines_within;
 
 /// `craft audit run --delegate` on opencode over the bench, a new run: each task comes back on the
 /// stream for the test to answer on stdin, and no host runs.
@@ -50,11 +51,10 @@ fn delegated_memory(degraded: bool) {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    let events = BufReader::new(child.stderr.take().unwrap());
     let (mut tasks, mut result) = (0, Value::Null);
     let repo = b.path("repo").canonicalize().unwrap();
-    for line in events.lines() {
-        let event: Value = serde_json::from_str(&line.unwrap()).unwrap();
+    for line in lines_within(&mut child) {
+        let event: Value = serde_json::from_str(&line).unwrap();
         assert!(
             result.is_null(),
             "the result is the last event: after it came {event}"
@@ -127,4 +127,57 @@ fn answer(event: &Value) -> Value {
     } else {
         json!({"lens": "l", "findings": []})
     }
+}
+
+/// A delegating OpenCode that lists `memory-recall` has a repository's pinned MCP store recalled
+/// on it: the recall's task comes back naming that agent, every other task `review-task` (realm
+/// @nick/craft, node #923).
+#[test]
+fn a_delegated_run_listing_memory_recall_recalls_a_pinned_store_on_it() {
+    let b = Bench::new();
+    std::fs::write(
+        b.path("repo/AGENTS.md"),
+        "craft-memory: mcp iskron @nick/craft\n",
+    )
+    .unwrap();
+    let mut child = b
+        .new_run("opencode", "ok")
+        .args(["--delegate", "--agents", "review-task,memory-recall"])
+        .args(["--no-gate", "--no-dimensions"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut recall = None;
+    for line in lines_within(&mut child) {
+        let event: Value = serde_json::from_str(&line).unwrap();
+        if event["type"] != "task" {
+            continue;
+        }
+        if event["id"].as_str().unwrap().contains("recall") {
+            recall = Some(event);
+            break;
+        }
+        assert_eq!(event["agent"], "review-task", "{event}");
+        let answer = answer(&event);
+        writeln!(
+            input,
+            "{}",
+            json!({"key":event["key"],"text":format!("```craft-answer\n{answer}\n```")})
+        )
+        .unwrap();
+        input.flush().unwrap();
+    }
+    drop(input);
+    let _killed = child.kill();
+    let out = child.wait_with_output().unwrap();
+    let recall = recall.unwrap_or_else(|| {
+        panic!(
+            "no recall task came back: {}",
+            String::from_utf8_lossy(&out.stdout)
+        )
+    });
+    assert_eq!(recall["agent"], "memory-recall", "{recall}");
 }

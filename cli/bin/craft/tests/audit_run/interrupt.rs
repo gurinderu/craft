@@ -53,7 +53,7 @@ fn host_gone(b: &Bench) -> bool {
 }
 
 #[test]
-fn a_signal_stops_the_host_without_filing_a_record_then_a_resume_finishes() {
+fn a_signal_stops_the_host_filing_its_stop_then_a_resume_finishes() {
     for (signal, code) in [("-TERM", 143), ("-INT", 130)] {
         let b = Bench::new();
         let (out, ready) = signalled(&b, signal);
@@ -67,10 +67,16 @@ fn a_signal_stops_the_host_without_filing_a_record_then_a_resume_finishes() {
         );
         assert!(said.contains("No finished pass was established"), "{said}");
         assert_eq!(result(&out)["exit_code"], code);
-        assert!(b.index().is_empty());
+        // The stop's INCOMPLETE record, naming the signal, as a stopped review's (realm
+        // @nick/craft, node #946); no finished record.
+        assert!(
+            said.contains("The stop's INCOMPLETE record is in the run store."),
+            "{said}"
+        );
+        assert_eq!(b.index().len(), 1);
         assert!(!b.path("run/record.json").exists());
         assert_eq!(read(&b.path("run/state.json"))["tasks"][0]["retries"], 0);
         b.expect(&b.resume("codex", "ok"), 0);
-        assert_eq!(b.index().len(), 1);
+        assert_eq!(b.index().len(), 2);
     }
 }

@@ -64,12 +64,15 @@ fn a_resume_is_given_the_flags_that_shape_how_tasks_run() {
             "--events",
             "json",
             "--delegate",
+            "--no-preflight",
             "--models",
             "a/b",
         ]),
         Path::new(REPO),
     );
+    // Its tool gives its own, `--no-preflight` among them: the binary's line names none.
     assert!(delegated.flags.is_empty(), "{delegated:?}");
+    assert!(delegated.switches.is_empty(), "{delegated:?}");
     assert_eq!(delegated.backend, "opencode", "{delegated:?}");
 }
 

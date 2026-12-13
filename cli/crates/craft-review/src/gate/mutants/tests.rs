@@ -59,12 +59,12 @@ const LIST_BIG: &str = r#"[{"name":"src/lib.rs:2:32: replace >= with < in big","
 
 /// The lines of a stand-in cargo that answer `mutants --version`, `metadata` with
 /// `<bin>/metadata.json` and `mutants --list` with `<bin>/list.json`, each logging its arguments
-/// to `<bin>/calls`.
+/// to `<bin>/calls`, and `metadata` the directory it was started in to `<bin>/metadata.pwd`.
 pub(super) fn answers(bin: &Path, list: &str, metadata: &str) -> String {
     std::fs::write(bin.join("list.json"), list).unwrap();
     std::fs::write(bin.join("metadata.json"), metadata).unwrap();
     format!(
-        "[ \"$2\" = --version ] && {{ echo 'cargo-mutants 27.1.0'; exit 0; }}\necho \"$*\" >> '{bin}/calls'\n[ \"$1\" = metadata ] && {{ cat '{bin}/metadata.json'; exit 0; }}\ncase \" $* \" in *' --list '*) cat '{bin}/list.json'; exit 0;; esac\n",
+        "[ \"$2\" = --version ] && {{ echo 'cargo-mutants 27.1.0'; exit 0; }}\necho \"$*\" >> '{bin}/calls'\n[ \"$1\" = metadata ] && {{ pwd > '{bin}/metadata.pwd'; cat '{bin}/metadata.json'; exit 0; }}\ncase \" $* \" in *' --list '*) cat '{bin}/list.json'; exit 0;; esac\n",
         bin = bin.display()
     )
 }
@@ -950,10 +950,12 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
     )
     .unwrap();
     let (log, nix) = (bin.path().join("nix.log"), bin.path().join("nix"));
-    // A stand-in nix: logs its arguments and runs what follows `-c`.
+    // A stand-in nix: logs its arguments, and the directory it was started in for the metadata,
+    // and runs what follows `-c`.
     let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\nwhile [ \"$1\" != -c ]; do shift; done; shift; exec \"$@\"\n",
-        log.display()
+        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *' metadata '*) pwd > '{}';; esac\nwhile [ \"$1\" != -c ]; do shift; done; shift; exec \"$@\"\n",
+        log.display(),
+        bin.path().join("nix.pwd").display()
     );
     exe::write_executable(&nix, &script).unwrap();
     let worker = bin.path().join("worker");
@@ -963,6 +965,9 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
         nix: nix.display().to_string(),
         // Its own place, not the user's home (realm @nick/craft, node #653).
         scratch: Some(run.path().join("scratch")),
+        // A budget the worker never meets: this test reads what it runs, which a loaded host's
+        // copy and calls would otherwise cut short of the run.
+        budget: Duration::from_secs(600),
         ..setup(cargo.clone())
     };
     let files = ["src/lib.rs".to_owned()];
@@ -1028,6 +1033,17 @@ fn the_probe_and_the_worker_run_inside_the_dev_shell_when_the_gate_did() {
             "{what}: {calls}"
         );
     }
+    // Where the metadata's two start: its dev shell beside the copy, cargo inside the copy's
+    // workspace (the copy itself, the fixture's workspace being its top).
+    let cargo_at = std::fs::read_to_string(bin.path().join("metadata.pwd")).unwrap();
+    let cargo_at = Path::new(cargo_at.trim());
+    assert_eq!(cargo_at.file_name(), Some("tree".as_ref()), "{cargo_at:?}");
+    let shell_at = std::fs::read_to_string(bin.path().join("nix.pwd")).unwrap();
+    assert_eq!(
+        Some(Path::new(shell_at.trim())),
+        cargo_at.parent(),
+        "the metadata's dev shell beside the copy {cargo_at:?}"
+    );
 }
 
 #[test]

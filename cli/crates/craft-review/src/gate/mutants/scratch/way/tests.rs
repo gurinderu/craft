@@ -145,25 +145,39 @@ fn the_accounts_of_a_primary_group_are_read_from_passwd() {
     );
 }
 
+/// What this host's own lookup says of the user's primary group: its holders where the host
+/// answers — Linux, `getent passwd`, the group known, every account source listing whole — and
+/// nothing, by the same reading, where it does not.
 #[test]
 fn this_host_says_who_holds_the_user_s_primary_group() {
     let uid = nix::unistd::geteuid();
     let me = nix::unistd::User::from_uid(uid).unwrap().unwrap();
+    // A lookup that fails is one that says nothing, as the lookup under test takes it.
+    let group = nix::unistd::Group::from_gid(me.gid).ok().flatten();
     let getent = std::process::Command::new("getent")
         .arg("passwd")
         .output()
         .is_ok_and(|o| o.status.success());
-    if !getent {
+    let whole = super::nss_text(std::fs::read_to_string("/etc/nsswitch.conf"))
+        .as_deref()
+        .is_some_and(lists_every_account);
+    let answers = cfg!(target_os = "linux") && getent && group.is_some() && whole;
+    let facts = super::group_facts(me.gid.as_raw());
+    let Some(group) = group.filter(|_| answers) else {
         // Written to the process's stderr, which a passing test's output keeps: why it says nothing.
         drop(std::io::Write::write_all(
             &mut std::io::stderr(),
-            b"skipped: `getent passwd` does not answer on this host\n",
+            format!(
+                "this host's own lookup says nothing: linux {}, getent {getent}, every source whole {whole}\n",
+                cfg!(target_os = "linux")
+            )
+            .as_bytes(),
         ));
+        assert!(facts.is_none(), "{facts:?}");
         return;
-    }
-    let facts = super::group_facts(me.gid.as_raw()).expect("the host answers its own lookup");
+    };
+    let facts = facts.expect("the host answers its own lookup");
     assert!(facts.primaries.contains(&me.name), "{facts:?}");
-    let group = nix::unistd::Group::from_gid(me.gid).unwrap().unwrap();
     assert_eq!(facts.members, group.mem);
 }
 

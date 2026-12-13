@@ -92,3 +92,16 @@ impl Driven {
 pub fn resume_of(kind: &str, dir: &Path, driven: Option<&Driven>) -> String {
     driven.map_or_else(|| super::resume(kind, dir), |d| d.command(kind, dir))
 }
+
+/// What a resume of a run the binary drives tells it before going on (realm @nick/craft, nodes
+/// #856, #947): the command that drives it now, the plugin root its tasks run in when its kind
+/// keeps that beside the command, and why that is not the one its start saved. The kind's step
+/// applies it in the save that commits the step, so a resume that takes nothing, or another
+/// process held the run from, leaves the run's resume line — and the stop a record names — as
+/// it stood.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Told {
+    pub driven: Driven,
+    pub craft_root: Option<String>,
+    pub note: Option<String>,
+}

@@ -1,9 +1,10 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::process::Stdio;
 
 use serde_json::{Value, json};
 
 use super::fixture::{Bench, read};
+use super::lines_within::lines_within;
 
 #[test]
 fn delegated_tasks_use_the_same_answer_loop_and_never_spawn_the_host() {
@@ -16,11 +17,9 @@ fn delegated_tasks_use_the_same_answer_loop_and_never_spawn_the_host() {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    let events = BufReader::new(child.stderr.take().unwrap());
     let mut tasks = Vec::new();
     let mut result = Value::Null;
-    for line in events.lines() {
-        let line = line.unwrap();
+    for line in lines_within(&mut child) {
         let event: Value = serde_json::from_str(&line).unwrap();
         assert!(
             result.is_null(),
@@ -110,8 +109,8 @@ fn a_delegated_reply_with_no_answer_keeps_its_spend_on_its_attempt() {
         .unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut asked_plan = 0;
-    for line in BufReader::new(child.stderr.take().unwrap()).lines() {
-        let event: Value = serde_json::from_str(&line.unwrap()).unwrap();
+    for line in lines_within(&mut child) {
+        let event: Value = serde_json::from_str(&line).unwrap();
         if event["type"] != "task" {
             continue;
         }

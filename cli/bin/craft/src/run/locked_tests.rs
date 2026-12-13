@@ -65,7 +65,7 @@ pub(crate) fn waits_for_the_lock<T: Send + 'static>(
     );
 }
 
-fn review() -> InProcess {
+fn review() -> InProcess<'static> {
     #[derive(clap::Parser)]
     struct Started {
         #[command(flatten)]
@@ -75,6 +75,7 @@ fn review() -> InProcess {
     InProcess {
         start: start.start,
         record_root: std::path::PathBuf::new(),
+        told: None,
     }
 }
 

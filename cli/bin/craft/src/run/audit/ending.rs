@@ -9,7 +9,7 @@ use crate::run::drive::{Driver, Running, is_done};
 use crate::run::ending::{Answer, Caught, Ending};
 use crate::run::protocol::Protocol;
 use crate::run::report::{said_section, text};
-use crate::run::stepped;
+use crate::run::{stepped, stop_filed};
 
 use super::outcome::{Outcome, outcome};
 
@@ -72,7 +72,7 @@ pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Runn
     if let Some((run, record)) = cut_of(&ending, r) {
         return cut_answer(&run, r, record);
     }
-    match stepped::finished_step::<P>(ending) {
+    match stop_filed::ended_step(d, ending, r) {
         Ok(step) => {
             let run = r.run.as_ref().map(|p| p.display().to_string());
             finished(d, step, r, run)
@@ -87,11 +87,13 @@ fn finished<P: Protocol>(
     r: &mut Running,
     run: Option<String>,
 ) -> Answer {
-    let hint = || r.run.as_deref().map(|p| d.hint(p)).unwrap_or_default();
+    let hint = r.run.as_deref().map(|p| d.hint(p)).unwrap_or_default();
     let (complete, body) = match outcome(&step) {
         Ok(Outcome::Stopped(why)) => {
             clear(&mut step);
-            (false, format!("Audit stopped: {why}.\n\n{}", hint()))
+            let record = stop_filed::stop_record(d, &step, r);
+            let record = stop_filed::said_after(&record);
+            (false, format!("Audit stopped: {why}.\n\n{hint}{record}"))
         }
         Ok(Outcome::Pass { complete, lines }) => {
             let mut body = lines.join("\n\n");
@@ -109,7 +111,7 @@ fn finished<P: Protocol>(
         }
         Err(e) => {
             clear(&mut step);
-            (false, format!("Audit incomplete: {e}.\n\n{}", hint()))
+            (false, format!("Audit incomplete: {e}.\n\n{hint}"))
         }
     };
     // Whatever the step says, a failed step that left the work undone is said beside it.

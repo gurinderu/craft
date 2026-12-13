@@ -48,6 +48,7 @@ mod report;
 mod rerun;
 mod round;
 mod stepped;
+mod stop_filed;
 mod untaken;
 pub(crate) use stepped::{terminal, unfiled};
 mod task;
@@ -64,6 +65,10 @@ mod watch;
 #[cfg(test)]
 #[path = "../../../../test-support/exe.rs"]
 pub(crate) mod exe;
+// A test's own processes, told apart from a pid reused by another.
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../../../../test-support/ours.rs"]
+pub(crate) mod ours;
 // The workspace's one CPU clock for a test that bounds a timing of its work.
 #[cfg(test)]
 #[path = "../../../../test-support/cpu.rs"]
@@ -321,9 +326,6 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     let comment = args.start.comment;
     let preflight_off = args.host.no_preflight;
     let saved = (saved.as_deref(), given.is_some());
-    if let Some(warning) = rerun::resumed(args.run.as_deref(), comment, (&rerun, &root), saved) {
-        sink.log(&warning);
-    }
     let mut start = args.start;
     start
         .record
@@ -348,6 +350,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     let proto = InProcess {
         start,
         record_root: root.clone(),
+        told: rerun::told(args.run.is_some(), comment, (&rerun, &root), saved, &sink),
     };
     let driver = Driver {
         proto: &proto,

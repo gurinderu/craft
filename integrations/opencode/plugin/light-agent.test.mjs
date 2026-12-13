@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { parseMarkdown } from './frontmatter.ts'
 import { hookLightAgent, lighten as lightenRequest } from './light-agent.ts'
 import { hasConsumerAgentFile, lensRules } from './lens-permissions.ts'
-import { TASK_AGENT } from './review-children.ts'
+import { RECALL_AGENT, TASK_AGENT } from './review-children.ts'
 
 /** @typedef {import('./opencode-v2.js').V2ContextHookInput} Request */
 /** @typedef {import('./opencode-v2.js').V2SystemPart} SystemPart */
@@ -45,6 +45,8 @@ const RULES_OF_THE_REPOSITORY = /PROBE-PROJECT-RULES-MARKER|PROBE-SUB-RULES-MARK
 /** The four Rust lens agents, closed as the review-task agent is (realm @nick/craft, node #714), by agent name. */
 const LENSES = ['rust-architecture-reviewer', 'rust-miri', 'rust-reviewer', 'rust-security-scanner']
 const FOUR = ['glob', 'grep', 'read', 'shell']
+/** Every agent the hooks lighten, each of which a consumer's agent file of its name overrides: the recall's too. */
+const OVERRIDABLE = [TASK_AGENT, RECALL_AGENT, ...LENSES]
 /** What the hooks say of a request they could not lighten: once per reason, for the review-task agent and the lenses alike. */
 const SAID = "craft: could not lighten the review-task, memory-recall and Rust lens agents' context on this OpenCode: "
 /** A rule file the host loaded on the way, from a subdirectory with rules of its own. */
@@ -478,14 +480,14 @@ for (const hook of /** @type {const} */ (['context', 'compaction', 'generate']))
     const folder = path.join(directory, '.opencode', 'agents')
     fs.mkdirSync(folder, { recursive: true })
     const f = fakeHooks()
-    for (const id of [TASK_AGENT, ...LENSES]) {
+    for (const id of OVERRIDABLE) {
       const shipped = fs.readFileSync(new URL(`../agents/${id}.md`, import.meta.url), 'utf8')
       fs.writeFileSync(path.join(folder, `${id}.md`), shipped.replace(/^description:.*$/m, 'description: My agent'))
     }
     const dispose = await hookLightAgent(f.ctx)
     const fire = f.callbacks[hook]
     assert.ok(fire)
-    for (const id of [TASK_AGENT, ...LENSES]) {
+    for (const id of OVERRIDABLE) {
       const input = hook === 'context' ? request(id) : offStep(id, hook)
       const before = structuredClone(input)
       fire(input)
@@ -499,7 +501,7 @@ for (const hook of /** @type {const} */ (['context', 'compaction', 'generate']))
     const dispose = await hookLightAgent(f.ctx)
     const fire = f.callbacks[hook]
     assert.ok(fire)
-    for (const id of [TASK_AGENT, ...LENSES]) {
+    for (const id of OVERRIDABLE) {
       const input = hook === 'context' ? request(id) : offStep(id, hook)
       const prompt = input.system?.[0]
       assert.ok(prompt)
