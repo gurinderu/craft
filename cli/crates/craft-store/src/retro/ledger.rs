@@ -4,8 +4,8 @@
 //! is the run directory's, so it prices that directory once, by the newest record naming it — an
 //! older record naming the same directory stays unpriced, `missing` when it carries no cost of its
 //! own; a spend the ledger says is unknown leaves the run a lower bound, unpriced (`partial`),
-//! never priced as zero; a directory a record naming it was priced by its own cost lends its ledger
-//! to no other record (#966); dollars only as the host said them for every ledgered process — tokens
+//! never priced as zero; a directory a record naming it is priced by its own cost lends its ledger
+//! to no other record, both decided over every record read before any filter (#966); dollars only as the host said them for every ledgered process — tokens
 //! are not turned into money here (#892). A spend the ledger never recorded is not seen, so even a
 //! priced total is at least what was spent (#954).
 
@@ -16,6 +16,7 @@ use super::plan::PARTS;
 use crate::cost::COST_RULE;
 use crate::cost::problem;
 use crate::js::{Js, Obj};
+use crate::parts::Parts;
 
 /// What a run directory's ledger says its processes spent.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -103,26 +104,28 @@ pub struct Price {
 }
 
 /// The ledgers the deferred runs take, by their place in `deferred`: of the runs whose record cost
-/// `costs` is not usable, the newest naming each run directory, its ledger read once by `ledger`;
-/// a directory whose ledger holds no attempt prices nothing, nor does one a record naming it was
-/// priced by its own cost — at once (`claimed`) or here, filed in parts —, which covers part of
-/// what its ledger holds (realm @nick/craft, node #966).
+/// `costs` is not usable, the one naming each run directory that is the newest of every record read
+/// naming it ([`Parts::owner`]), its ledger read once by `ledger`; a directory whose ledger holds no
+/// attempt prices nothing, nor does one a record naming it is priced by its own cost — whether or
+/// not the filter keeps that record —, which covers part of what its ledger holds (realm
+/// @nick/craft, node #966).
 pub(super) fn takers(
     deferred: &[Deferred],
     costs: &[Option<Js>],
-    claimed: &std::collections::BTreeSet<String>,
+    parts: &Parts,
     ledger: &mut dyn FnMut(&str) -> Option<Spent>,
 ) -> BTreeMap<usize, Spent> {
-    // A deferred record priced by its own cost — or its parts' — holds its directory as well.
-    let held: std::collections::BTreeSet<&str> = deferred
-        .iter()
-        .zip(costs)
-        .filter(|(d, cost)| !d.run.is_empty() && problem::problem(cost.as_ref()).is_none())
-        .map(|(d, _)| d.run.as_str())
-        .collect();
     let mut newest: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
-    for (i, d) in deferred.iter().enumerate() {
-        if held.contains(d.run.as_str()) || claimed.contains(&d.run) {
+    for (i, (d, cost)) in deferred.iter().zip(costs).enumerate() {
+        if problem::problem(cost.as_ref()).is_none() {
+            continue;
+        }
+        // The owner is decided over every record read, before the filter: one kept record never
+        // takes a ledger a record the filter drops owns or holds.
+        if parts
+            .owner(&d.run)
+            .is_some_and(|o| o.held || o.newest != d.ts)
+        {
             continue;
         }
         match newest.get(d.run.as_str()) {

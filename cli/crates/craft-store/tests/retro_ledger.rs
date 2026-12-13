@@ -338,3 +338,26 @@ fn a_directory_a_cli_record_prices_by_its_own_cost_at_the_end_lends_its_ledger_t
         "{k:?}"
     );
 }
+
+/// A stopped part that folds into its run's finished record claims nothing of its own: its cost
+/// is summed into the record standing for the run, which alone is judged for the directory's
+/// ledger (realm @nick/craft, node #966).
+#[test]
+fn a_folded_part_s_own_cost_does_not_hold_its_run_s_directory() {
+    let cli = |ts: &str, verdict: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","cliRun":"/r/1","verdict":"{verdict}","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![
+            cli("2026-12-11T10-00-00Z", "INCOMPLETE", cost),
+            cli("2026-12-11T11-00-00Z", "Approve", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!((k.runs, k.ledger), (1, 1), "{k:?}");
+}

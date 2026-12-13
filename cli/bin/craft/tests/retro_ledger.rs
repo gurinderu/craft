@@ -125,3 +125,80 @@ fn a_run_whose_ledger_holds_an_unknown_spend_stays_unpriced() {
         (&Value::Null, &json!("partial"), &Value::Null, &Value::Null)
     );
 }
+
+/// A store whose run directory `cli/1-3` — its ledger one process the host said spent 110 tokens —
+/// two triage records name: the stop's INCOMPLETE record on 2026-12-10 under 1.0.0, and the
+/// resumed run's finished record a day later under 2.0.0, carrying `cost`.
+fn stopped_and_finished(cost: &str) -> tempfile::TempDir {
+    let d = laid("1-3", &[attempt(Some([40, 10, 30, 20]), Some(0.25))]);
+    let store = d.path().join("runs");
+    let dir = store.join("cli/1-3").display().to_string();
+    std::fs::remove_file(store.join("2026-12-11T10-00-00Z-workflow-triage-findings.json")).unwrap();
+    for (ts, version, verdict, cost) in [
+        ("2026-12-10T10-00-00Z", "1.0.0", "INCOMPLETE", "null"),
+        ("2026-12-11T10-00-00Z", "2.0.0", "", cost),
+    ] {
+        let record = json!({"schemaVersion": 1, "ts": ts, "kind": "workflow",
+            "name": "triage-findings", "craftVersion": version, "project": "/p",
+            "runtime": "opencode", "verdict": verdict, "cliRun": dir,
+            "cost": serde_json::from_str::<Value>(cost).unwrap()});
+        std::fs::write(
+            store.join(format!("{ts}-workflow-triage-findings.json")),
+            record.to_string(),
+        )
+        .unwrap();
+    }
+    d
+}
+
+/// `craft runs retro --json` over `d`'s store with `args`.
+fn retro_with(d: &Path, args: &[&str]) -> Vec<Value> {
+    let out = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(["runs", "retro", "--json", "--store"])
+        .arg(d.join("runs"))
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    lines(&String::from_utf8(out.stdout).unwrap())
+}
+
+/// A filter that keeps the stop's record and drops its run's finished one never hands the stop
+/// the ledger: whose the ledger is — the newest record naming its directory, or none where a
+/// record's own cost holds it — is decided over the whole store before any filter (realm
+/// @nick/craft, node #966).
+#[test]
+fn a_filter_that_drops_the_finished_record_never_hands_the_stop_its_ledger() {
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    for finished in ["null", cost] {
+        let d = stopped_and_finished(finished);
+        for filter in [
+            &["--verdict", "incomplete"][..],
+            &["--until", "2026-12-11"],
+            &["--engine", "opencode 1.0.0 r?"],
+        ] {
+            let all = retro_with(d.path(), filter);
+            let kind = section(&all, "kind");
+            assert_eq!(kind.len(), 1, "{filter:?} {finished}: {all:?}");
+            let k = kind[0];
+            assert_eq!(
+                (&k["runs"], &k["priced"], &k["ledger"], &k["unpriced"]),
+                (&json!(1), &json!(0), &json!(0), &json!({"missing": 1})),
+                "{filter:?} {finished}: {k}"
+            );
+        }
+        // Unfiltered: the finished record is priced once, by its cost or the ledger, the stop by
+        // neither.
+        let all = retro_with(d.path(), &[]);
+        let k = section(&all, "kind")[0];
+        assert_eq!(
+            (&k["runs"], &k["priced"], &k["unpriced"]),
+            (&json!(2), &json!(1), &json!({"missing": 1})),
+            "{finished}: {k}"
+        );
+    }
+}

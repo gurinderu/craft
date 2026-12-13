@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::js::{Js, Obj, Utf16Error};
 
 mod cost;
+mod dirs;
+
+pub use dirs::Owner;
 
 /// The run a CLI record is a part of — its workflow, project and the binary's run directory —
 /// `None` when it names no run directory.
@@ -55,6 +58,8 @@ pub struct Parts {
     held: BTreeMap<String, Held>,
     /// Every part of each run noted, in the order noted.
     costs: BTreeMap<String, Vec<cost::Noted>>,
+    /// Every record naming each run directory, for whose its ledger is ([`Owner`]).
+    dirs: BTreeMap<String, Vec<dirs::Naming>>,
 }
 
 impl Parts {
@@ -63,6 +68,7 @@ impl Parts {
     /// (its file name, its place): a reader that prices cost passes the same `id` to
     /// [`crate::retro::add_record`], or the record is priced by its own cost alone.
     pub fn note(&mut self, id: &str, r: &Obj) {
+        self.note_dir(id, r);
         let Some(key) = part_key(r) else {
             return;
         };
