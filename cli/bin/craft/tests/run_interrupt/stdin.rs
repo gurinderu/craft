@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use super::HANGING_CODEX;
 use super::blocked::reading_stdin;
 use super::common;
-use super::fixture::{Bench, all_gone, signal, wait_until};
+use super::fixture::{Bench, all_gone, marked_running, signal, wait_until};
 use super::sigint::default_sigint;
 
 #[test]
@@ -84,9 +84,10 @@ fn a_list_closed_on_stdin_still_reaches_the_run() {
     wait_until("a task started", Duration::from_secs(30), || {
         bench.bin.join("pid").exists()
     });
+    marked_running(&bench, &["pid", "grandchild"]);
     signal(&craft, "-TERM");
     let out = craft.wait_with_output().unwrap();
-    all_gone(&bench.bin, &["pid", "grandchild"]);
+    all_gone(&bench, &["pid", "grandchild"]);
     let runs = bench.home.join(".craft/runs/cli");
     let dir = std::fs::read_dir(&runs).unwrap().next().unwrap().unwrap();
     let state = std::fs::read_to_string(dir.path().join("state.json")).unwrap();

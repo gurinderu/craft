@@ -9,6 +9,7 @@ use std::process::{Command, Output};
 
 use super::fixture::{Bench, stdout};
 use super::gate::{nix, tool};
+use crate::ours;
 
 /// `craft audit run` over the bench, its gate's `nix` waiting until craft is sent SIGTERM, with
 /// `--run-dir` as given: its output, once the tool is gone.
@@ -28,8 +29,13 @@ fn cut(b: &Bench, run_dir: Option<&str>) -> Output {
         b.path("tools").display(),
         std::env::var("PATH").unwrap_or_default()
     );
+    // Its processes carry the test's mark: only one `/proc` shows it on is ever signalled.
+    let mark = ours::fresh();
     let mut c = b.command("codex", "ok");
-    c.env("PATH", path).arg("--cwd").arg(b.path("repo"));
+    c.env("PATH", path)
+        .env(ours::MARK, &mark)
+        .arg("--cwd")
+        .arg(b.path("repo"));
     if let Some(dir) = run_dir {
         c.arg("--run-dir").arg(b.path(dir));
     }
@@ -43,18 +49,29 @@ fn cut(b: &Bench, run_dir: Option<&str>) -> Output {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert!(pid.exists(), "the gate never ran nix");
+    let seen = ours::seen(
+        std::fs::read_to_string(&pid)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap(),
+        &mark,
+    );
+    assert!(
+        matches!(seen, Ok(ours::Seen::Ours)),
+        "the gate's tool carries the test's mark: {seen:?}"
+    );
     let kill = |sig: &str, who: &str| Command::new("kill").args([sig, who]).status().unwrap();
     assert!(kill("-TERM", &child.id().to_string()).success());
     let out = child.wait_with_output().unwrap();
     let tool_pid = std::fs::read_to_string(&pid).unwrap();
-    let stat = std::fs::read_to_string(format!("/proc/{}/stat", tool_pid.trim()));
-    let gone = stat.map_or(true, |s| {
-        s.rsplit(')').next().unwrap().trim_start().starts_with('Z')
-    });
-    if !gone {
-        kill("-KILL", tool_pid.trim());
-    }
-    assert!(gone, "the gate's tool outlived the stop");
+    // Gone (or a zombie); one still running killed only while `/proc` shows it the test's own,
+    // never a pid another process took since (realm @nick/craft, node #959).
+    let left = ours::outliving(&[tool_pid.trim().parse().unwrap()], &mark);
+    assert!(
+        left.is_empty(),
+        "the gate's tool outlived the stop: {left:?}"
+    );
     b.expect(&out, 143);
     assert!(b.calls().is_empty(), "no lens task over a cut gate");
     out

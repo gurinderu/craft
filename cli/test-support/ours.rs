@@ -128,6 +128,67 @@ pub fn outliving(pids: &[i32], mark: &str) -> Vec<String> {
         .collect()
 }
 
+/// [`outliving`], each of the test's processes `pids` names first given up to `bound` to go — a
+/// loaded host may take that long to run a dying process's exit; a pid that reads gone, another's
+/// or unknown is not waited on.
+#[must_use]
+pub fn outliving_after(pids: &[i32], mark: &str, bound: std::time::Duration) -> Vec<String> {
+    let until = std::time::Instant::now() + bound;
+    for &pid in pids {
+        while matches!(seen(pid, mark), Ok(Seen::Ours)) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    outliving(pids, mark)
+}
+
+/// A process of the test's that ends within the bound is not outliving, nor is another's, which
+/// is never signalled however long it runs; one of the test's still running past it is killed.
+#[test]
+fn only_the_test_s_process_still_running_past_the_bound_is_outliving() {
+    let mark = fresh();
+    let mut ending = Command::new("sleep")
+        .arg("0.3")
+        .env(MARK, &mark)
+        .spawn()
+        .expect("sh starts");
+    let mut other = Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("sleep starts");
+    let mut staying = Command::new("sleep")
+        .arg("30")
+        .env(MARK, &mark)
+        .spawn()
+        .expect("sleep starts");
+    let (e, o, s) = (
+        ending.id().cast_signed(),
+        other.id().cast_signed(),
+        staying.id().cast_signed(),
+    );
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let execed = |pid: i32, name: &str| {
+        std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.trim() == name)
+    };
+    while !(execed(e, "sleep") && execed(o, "sleep") && execed(s, "sleep"))
+        && std::time::Instant::now() < until
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    // The ending one is reaped as it ends, as a host's parent reaps it.
+    let reaper = std::thread::spawn(move || ending.wait());
+    let outlived = outliving_after(&[e, o], &mark, std::time::Duration::from_secs(10));
+    let late = outliving_after(&[s], &mark, std::time::Duration::from_millis(200));
+    let other_ran = other.try_wait().expect("waitable").is_none();
+    let _killed = other.kill();
+    let _reaped = (other.wait(), reaper.join());
+    let staying_ended = staying.wait().expect("reaped");
+    assert!(outlived.is_empty(), "{outlived:?}");
+    assert!(other_ran, "a process without the mark was signalled");
+    assert_eq!(late, [format!("{s} still ran (killed)")]);
+    assert!(!staying_ended.success(), "the marked process was killed");
+}
+
 /// A process without the mark is never signalled, one with it is, and one reaped reads as gone.
 #[test]
 fn only_a_process_carrying_the_mark_is_signalled() {

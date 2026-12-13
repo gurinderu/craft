@@ -3,12 +3,14 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use super::fixture::{Bench, read, result, stdout};
+use crate::ours;
 
-/// The audit started with a host that hangs, sent `signal` once the host runs: its output, and
-/// whether the host was ever running.
-fn signalled(b: &Bench, signal: &str) -> (Output, bool) {
+/// The audit started with a host that hangs, its processes carrying `mark`, sent `signal` once the
+/// host runs: its output, and whether the host was ever running.
+fn signalled(b: &Bench, signal: &str, mark: &str) -> (Output, bool) {
     let mut child = b
         .command("codex", "hang")
+        .env(ours::MARK, mark)
         .arg("--cwd")
         .arg(b.path("repo"))
         .arg("--run-dir")
@@ -22,6 +24,12 @@ fn signalled(b: &Bench, signal: &str) -> (Output, bool) {
         std::thread::sleep(Duration::from_millis(20));
     }
     let ready = b.path("pid").exists();
+    if ready {
+        // The host carries the test's mark: the test's own, which it may signal later.
+        let pid = std::fs::read_to_string(b.path("pid")).unwrap();
+        let seen = ours::seen(pid.trim().parse().unwrap(), mark);
+        assert!(matches!(seen, Ok(ours::Seen::Ours)), "{seen:?}");
+    }
     assert!(
         Command::new("kill")
             .args([signal, &child.id().to_string()])
@@ -39,26 +47,23 @@ fn signalled(b: &Bench, signal: &str) -> (Output, bool) {
     (child.wait_with_output().unwrap(), ready)
 }
 
-/// Whether the host process is gone (or a zombie), killed when it is not.
-fn host_gone(b: &Bench) -> bool {
+/// What of the host still ran: nothing when it is gone (or a zombie); one still running is killed
+/// only while `/proc` shows it the test's own (`mark`), never a pid another process took since
+/// (realm @nick/craft, node #959).
+fn host_left(b: &Bench, mark: &str) -> Vec<String> {
     let pid = std::fs::read_to_string(b.path("pid")).unwrap();
-    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
-    let gone = stat.map_or(true, |s| {
-        s.rsplit(')').next().unwrap().trim_start().starts_with('Z')
-    });
-    if !gone {
-        let _killed = Command::new("kill").args(["-KILL", pid.trim()]).status();
-    }
-    gone
+    ours::outliving(&[pid.trim().parse().unwrap()], mark)
 }
 
 #[test]
 fn a_signal_stops_the_host_filing_its_stop_then_a_resume_finishes() {
     for (signal, code) in [("-TERM", 143), ("-INT", 130)] {
         let b = Bench::new();
-        let (out, ready) = signalled(&b, signal);
+        let mark = ours::fresh();
+        let (out, ready) = signalled(&b, signal, &mark);
         assert!(ready, "host never started");
-        assert!(host_gone(&b), "the host outlived craft");
+        let left = host_left(&b, &mark);
+        assert!(left.is_empty(), "the host outlived craft: {left:?}");
         b.expect(&out, code);
         let said = stdout(&out);
         assert!(
