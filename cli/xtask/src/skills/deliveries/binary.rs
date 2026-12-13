@@ -1,0 +1,150 @@
+//! The strings of the binary's non-test code: every string literal in each crate's `src/` under `cli/bin` and
+//! `cli/crates`, outside a file a `#[cfg(test)]` module declaration brings in (and its module's own files) and outside
+//! an item under `#[cfg(test)]`. Module declarations are read by line, so one inside an inline module block resolves
+//! as if at the file's top: a test file it brings in that way is read as non-test code — a stricter check, never a
+//! looser one.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use regex::Regex;
+use tree_sitter::{Node, Parser, Tree};
+
+mod modules;
+use modules::{test_files, under_any};
+
+/// The workspace directories whose crates make up the binary.
+pub const ROOTS: [&str; 2] = ["cli/bin", "cli/crates"];
+
+/// `cfg(test)`, or `cfg(all(…))` with `test` among its terms, spaces removed: code only a test build compiles.
+static TEST_CFG: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^#!?\[cfg\((?:test|all\((?:.*,)?test(?:,.*)?\))\)\]$").ok());
+
+/// One string literal, as written, with the file it is in, relative to the checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Literal {
+    pub file: String,
+    pub text: String,
+}
+
+/// Whether the attribute `attr` compiles what it stands on only in a test build.
+pub fn test_only(attr: &str) -> bool {
+    let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
+    TEST_CFG.as_ref().is_some_and(|re| re.is_match(&compact))
+}
+
+/// Every string literal of the binary's non-test code that holds `skill`, by file and in source order.
+pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
+    // A root spelled with `..` would never equal a declaration's target, which `normal` resolves.
+    let root = &root
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", root.display()))?;
+    let files = sources(root)?;
+    let texts: Vec<(PathBuf, String)> = files
+        .into_iter()
+        .map(|f| {
+            fs::read_to_string(&f)
+                .map(|t| (f.clone(), t))
+                .map_err(|e| format!("{}: {e}", f.display()))
+        })
+        .collect::<Result<_, _>>()?;
+    let only_tests = test_files(&texts);
+    let mut out = Vec::new();
+    for (file, text) in &texts {
+        if !text.contains("skill") || under_any(file, &only_tests) {
+            continue;
+        }
+        let rel = file
+            .strip_prefix(root)
+            .unwrap_or(file)
+            .display()
+            .to_string();
+        let tree = parse(text).ok_or_else(|| format!("{rel}: cannot be parsed"))?;
+        let mut found = Vec::new();
+        strings(tree.root_node(), text, &mut found);
+        out.extend(
+            found
+                .into_iter()
+                .filter(|s| s.contains("skill"))
+                .map(|s| Literal {
+                    file: rel.clone(),
+                    text: s,
+                }),
+        );
+    }
+    Ok(out)
+}
+
+/// Every `.rs` file of each crate's `src/`, sorted; a root that holds no crate is a misconfiguration, not a pass.
+fn sources(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut out = Vec::new();
+    for dir in ROOTS {
+        let crates =
+            fs::read_dir(root.join(dir)).map_err(|e| format!("{dir}/: cannot be read: {e}"))?;
+        let before = out.len();
+        for entry in crates {
+            let src = entry
+                .map_err(|e| format!("{dir}/: {e}"))?
+                .path()
+                .join("src");
+            if src.is_dir() {
+                walk(&src, &mut out)?;
+            }
+        }
+        if out.len() == before {
+            return Err(format!(
+                "{dir}/: no crate sources found — nothing was checked (this is a misconfiguration, not a pass)"
+            ));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+        if path.is_dir() {
+            walk(&path, out)?;
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn parse(text: &str) -> Option<Tree> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_rust::LANGUAGE.into())
+        .ok()?;
+    parser.parse(text, None)
+}
+
+/// Every string literal under `node`, an item under a test-only attribute left out, and all of them when an inner
+/// attribute makes `node`'s whole body test-only.
+fn strings(node: Node<'_>, src: &str, out: &mut Vec<String>) {
+    let text = |n: Node<'_>| src.get(n.byte_range()).unwrap_or_default();
+    let mut cursor = node.walk();
+    let children: Vec<Node<'_>> = node.children(&mut cursor).collect();
+    if children
+        .iter()
+        .any(|c| c.kind() == "inner_attribute_item" && test_only(text(*c)))
+    {
+        return;
+    }
+    let mut skip = false;
+    for child in children {
+        match child.kind() {
+            "attribute_item" => skip |= test_only(text(child)),
+            "line_comment" | "block_comment" => {}
+            _ if std::mem::take(&mut skip) => {}
+            "string_literal" | "raw_string_literal" => out.push(text(child).to_owned()),
+            _ => strings(child, src, out),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

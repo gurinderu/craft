@@ -1,0 +1,52 @@
+{
+  "review": [
+    "addressing-findings",
+    "audit",
+    "codex-audit",
+    "codex-review",
+    "codex-triage",
+    "compatibility",
+    "craft",
+    "distributed-races",
+    "memory",
+    "nix-review",
+    "retro",
+    "review-init",
+    "review-rules",
+    "rust-architecture-review",
+    "rust-review",
+    "rust-security",
+    "sql-review"
+  ],
+  "both": [
+    "refactoring",
+    "rust-architecture",
+    "rust-concurrency",
+    "rust-ecosystem",
+    "rust-errors",
+    "rust-idioms",
+    "rust-navigation",
+    "rust-performance",
+    "rust-testing",
+    "rust-traits",
+    "rust-unsafe"
+  ],
+  "developer": [
+    "codebase-onboarding",
+    "debugging",
+    "nix-dev-env",
+    "nix-flakes",
+    "nix-packaging",
+    "nixos",
+    "rust-cli",
+    "rust-cloud-native",
+    "rust-embedded",
+    "rust-fintech",
+    "rust-macros",
+    "rust-ml",
+    "rust-ownership",
+    "rust-plugins",
+    "rust-web",
+    "specs"
+  ]
+}

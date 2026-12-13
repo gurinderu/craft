@@ -169,3 +169,35 @@ fn a_profiles_rubric_or_navigation_skill_the_root_lacks_is_missing_not_prose() {
         );
     }
 }
+
+#[test]
+fn the_named_skills_are_the_templates_the_profiles_rubrics_and_the_catalogues_skills() {
+    let named = super::named_skills().expect("profiles load");
+    // A template's prose, a profile's rubric, its navigation skill, a lens's own rubric and a lens
+    // catalogue's skill: one of each way a task comes to load a skill by name.
+    for skill in [
+        "rust-performance",
+        "nix-review",
+        "rust-navigation",
+        "sql-review",
+        "compatibility",
+        "distributed-races",
+    ] {
+        assert!(named.iter().any(|n| n == skill), "{skill}: {named:?}");
+    }
+    let mut sorted = named.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(named, sorted);
+    assert!(!named.iter().any(String::is_empty), "{named:?}");
+}
+
+#[test]
+fn a_catalogue_names_the_skill_its_file_lies_in() {
+    assert_eq!(
+        super::catalogue_skill("skills/compatibility/catalogue.md").as_deref(),
+        Some("compatibility")
+    );
+    assert_eq!(super::catalogue_skill("skills/catalogue.md"), None);
+    assert_eq!(super::catalogue_skill("content/catalogue.md"), None);
+}

@@ -11,6 +11,7 @@ use tempfile::TempDir;
 
 use super::super::run;
 
+mod deliveries;
 mod entry;
 mod planted;
 mod routes;
@@ -34,8 +35,12 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 11] = [
+pub(super) const SHIPPED: [&str; 15] = [
     "skills",
+    "content/prompts",
+    "cli/bin",
+    "cli/crates",
+    "integrations/opencode/agents",
     "integrations/opencode/skills",
     "integrations/opencode/commands",
     "integrations/opencode/plugin/tools.ts",
@@ -47,6 +52,35 @@ pub(super) const SHIPPED: [&str; 11] = [
     "integrations/claude-code/.claude-plugin",
     ".claude-plugin",
 ];
+
+/// What the delivery marks read in a scratch checkout, each skill marked review: `skills` and every skill the review's
+/// own content names (`named_skills`, compiled in whatever the root), the latter laid out as skills too, one crate
+/// under each of the binary's roots, one prompt template and one OpenCode agent. Returns how many skills it laid out.
+pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
+    let named = craft_review::prompts::skills::named_skills().unwrap();
+    let mut all: Vec<String> = skills.iter().map(|s| (*s).to_owned()).collect();
+    for n in &named {
+        put(
+            root,
+            &format!("skills/{n}/SKILL.md"),
+            &format!("---\nname: {n}\ndescription: d\n---\n"),
+        );
+        all.push(n.clone());
+    }
+    all.sort();
+    all.dedup();
+    let listed: Vec<String> = all.iter().map(|s| format!("\"{s}\"")).collect();
+    let marks = format!(
+        "{{\"review\": [{}], \"both\": [], \"developer\": []}}\n",
+        listed.join(", ")
+    );
+    put(root, "skills/deliveries.json", &marks);
+    put(root, "cli/bin/craft/src/main.rs", "fn main() {}\n");
+    put(root, "cli/crates/one/src/lib.rs", "\n");
+    put(root, "content/prompts/lens.md", "Judge the change.\n");
+    put(root, "integrations/opencode/agents/a.md", "An agent.\n");
+    named.len()
+}
 
 pub(super) fn append(root: &Path, rel: &str, text: &str) {
     let mut f = OpenOptions::new()
@@ -106,11 +140,12 @@ fn directories_that_yield_nothing_fail_as_a_misconfiguration() {
         "FAIL  skills/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  integrations/claude-code/agents/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  integrations/claude-code/workflows/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
-         FAIL  integrations/claude-code/.claude-plugin/plugin.json :: no plugin name — launch names in bodies cannot be checked (this is a misconfiguration, not a pass)\n"
+         FAIL  integrations/claude-code/.claude-plugin/plugin.json :: no plugin name — launch names in bodies cannot be checked (this is a misconfiguration, not a pass)\n\
+         FAIL  skills/deliveries.json :: cannot be read: No such file or directory (os error 2)\n"
     );
     assert_eq!(
         r.out,
-        "checked 0 skills, 0 agents, 0 workflows\n\n4 problem(s)\n"
+        "checked 0 skills, 0 agents, 0 workflows\n\n5 problem(s)\n"
     );
     let gone = check(run, &root.path().join("nowhere"), &[]);
     assert_eq!(gone.code, FAILED);
@@ -145,6 +180,7 @@ fn a_bare_launch_name_in_a_skill_body_and_in_an_agent_fails_and_passes_once_pref
         "integrations/claude-code/agents/a.md",
         "---\nname: a\ndescription: d\ntools: [\"Read\"]\nmodel: opus\n---\nThe `a` agent.\n",
     );
+    let laid = deliveries_for(p, &["s"]);
     let red = check(run, p, &[]);
     assert_eq!(red.code, FAILED);
     assert!(
@@ -175,7 +211,10 @@ fn a_bare_launch_name_in_a_skill_body_and_in_an_agent_fails_and_passes_once_pref
     assert_eq!((green.code, green.err.as_str()), (PASSED, ""));
     assert_eq!(
         green.out,
-        "checked 1 skills, 1 agents, 1 workflows\n\nall clean\n"
+        format!(
+            "checked {} skills, 1 agents, 1 workflows\n\nall clean\n",
+            1 + laid
+        )
     );
 }
 
