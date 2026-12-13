@@ -1,8 +1,9 @@
 //! Where the binary loads a skill by name: the review's prompts and profiles
 //! (`craft_review::prompts::skills::named_skills`, the list the review's prompts resolve against), "the <name> skill"
 //! in any prompt template under `content/prompts` (the audit's and the triage's too, which their own crates embed), a
-//! `skills/<name>` or "the <name> skill" in a string of its non-test code ([`super::binary`]), and a skill a shipped
-//! agent body names.
+//! skill a string of its non-test code names ([`super::binary`]) — by `skills/<name>`, "the <name> skill", or as an
+//! agent body names one —, a skill a host's shipped script names the same way ([`super::host`]), and a skill a
+//! shipped agent body names.
 
 use std::io;
 use std::path::Path;
@@ -15,7 +16,7 @@ use super::super::Report;
 use super::super::access;
 use super::super::inventory::names;
 use super::super::scan::{Scan, md_files};
-use super::binary;
+use super::{binary, host};
 
 /// The shipped agents of every host, whose bodies name skills.
 const AGENT_DIRS: [&str; 2] = [
@@ -29,6 +30,8 @@ const CONTENT: &str =
     "the review's prompts and profiles (craft_review::prompts::skills::named_skills)";
 /// Where the binary's non-test strings are taken from.
 const BINARY: &str = "the binary's non-test code";
+/// Where the hosts' shipped scripts are taken from.
+const HOST: &str = "shipped host code";
 
 /// A skill directory a string names: `skills/<name>`, a template (`skills/{name}`) naming none.
 static PATH: LazyLock<Option<Regex>> =
@@ -69,6 +72,15 @@ pub fn all(scan: &Scan<'_>, report: &mut Report) -> Vec<Named> {
             }
         }
         Err(e) => report.fail(BINARY, [e]),
+    }
+    match host::scripts(scan.root) {
+        Ok(found) => {
+            for script in found {
+                let place = format!("{} ({HOST})", script.file);
+                out.extend(at(&place, named_in_string(&script.text, scan.skills)));
+            }
+        }
+        Err(e) => report.fail(HOST, [e]),
     }
     for dir in AGENT_DIRS {
         let list = |d: &Path| names(d, ".md", false);
@@ -133,11 +145,16 @@ fn joined(mut first: Vec<String>, more: impl IntoIterator<Item = String>) -> Vec
     first
 }
 
-/// The skills a string of the binary names: each directory by path, and each skill of `skills` its prose names as
-/// the prompts read one ("the rust-review skill"); a word naming no skill ("the owning skill") is prose.
+/// The skills a string of the binary names: each directory by path, and each skill of `skills` its prose names, in
+/// any case, as the prompts read one ("the rust-review skill") or as [`access::named_skills`] reads an agent body
+/// (`craft:<name>`, a backticked `<name>`); a word naming no skill ("the owning skill") is prose.
 pub fn named_in_string(text: &str, skills: &[String]) -> Vec<String> {
+    let lower = text.to_ascii_lowercase();
     let prose = mentioned(text).into_iter().filter(|n| skills.contains(n));
-    joined(paths_in(text), prose)
+    joined(
+        joined(paths_in(text), prose),
+        access::named_skills(&lower, skills),
+    )
 }
 
 /// The skills an agent body names: by a path, or as `access` reads a skill named in its prose.

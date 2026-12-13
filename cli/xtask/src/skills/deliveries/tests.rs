@@ -113,5 +113,28 @@ fn a_string_names_a_skill_by_its_path_or_as_the_prompts_read_prose() {
         ),
         ["memory", "rust-review"]
     );
-    assert!(named_in_string("Craft's memory skill", &all).is_empty());
+    assert!(named_in_string("Craft's owning skill", &all).is_empty());
+}
+
+#[test]
+fn a_string_names_a_skill_as_an_agent_body_does_by_its_prefix_or_backticked_in_any_case() {
+    let all = skills(&["rust-web", "rust-ml", "memory", "specs"]);
+    assert_eq!(
+        named_in_string("load the craft:rust-web skill with the Skill tool", &all),
+        ["rust-web"]
+    );
+    assert_eq!(
+        named_in_string("load the `rust-ml` skill", &all),
+        ["rust-ml"]
+    );
+    assert_eq!(
+        named_in_string("then the craft-review:memory one", &all),
+        ["memory"]
+    );
+    assert_eq!(named_in_string("Craft's Memory Skill", &all), ["memory"]);
+    assert_eq!(
+        named_in_string("the domain skills (`specs`)", &all),
+        ["specs"]
+    );
+    assert!(named_in_string("the craft:rust-webs skill", &all).is_empty());
 }

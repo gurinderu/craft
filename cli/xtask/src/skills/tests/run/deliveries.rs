@@ -136,6 +136,60 @@ fn an_agent_body_or_a_string_of_the_binary_naming_a_developer_skill_is_refused_a
 }
 
 #[test]
+fn a_string_of_the_binary_naming_a_developer_skill_by_its_prefix_or_backticked_is_refused_at_its_file()
+ {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let text = "cli/bin/craft/src/hook/role/text.rs";
+    append(
+        p,
+        text,
+        "\npub const WEB: &str = \"load the craft:rust-web skill with the Skill tool\";\npub const ML: &str = \"load the `rust-ml` skill\";\n",
+    );
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  {text} (the binary's non-test code) :: names the skill `rust-ml`, {tail}"
+            ),
+            format!(
+                "FAIL  {text} (the binary's non-test code) :: names the skill `rust-web`, {tail}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_host_script_naming_a_developer_skill_is_refused_and_a_test_or_a_built_engine_is_not() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let tools = "integrations/opencode/plugin/tools.ts";
+    append(
+        p,
+        tools,
+        "\nexport const PLANTED = 'set it up with the craft:rust-web skill';\n",
+    );
+    append(
+        p,
+        "integrations/claude-code/workflows/review.js",
+        "\nconst PLANTED = 'the rust-cli skill';\n",
+    );
+    put(
+        p,
+        "integrations/shared/planted.test.mjs",
+        "const s = 'the rust-cli skill';\n",
+    );
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [format!(
+            "FAIL  {tools} (shipped host code) :: names the skill `rust-web`, {tail}"
+        )]
+    );
+}
+
+#[test]
 fn a_marks_file_that_is_gone_is_refused() {
     let root = copy_of(&SHIPPED);
     fs::remove_file(root.path().join(MARKS)).unwrap();

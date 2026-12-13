@@ -13,8 +13,11 @@ use super::Report;
 use super::scan::Scan;
 
 mod binary;
+mod host;
 mod named;
 
+#[cfg(test)]
+pub use host::ROOTS as HOST_ROOTS;
 pub use named::Named;
 
 pub const MARKS: &str = "skills/deliveries.json";

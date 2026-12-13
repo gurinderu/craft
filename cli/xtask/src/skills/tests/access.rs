@@ -54,6 +54,18 @@ fn a_skill_is_named_by_craft_or_by_skill_after_it_and_a_longer_name_does_not_cou
 }
 
 #[test]
+fn a_skill_is_named_by_either_plugin_prefix_the_split_gives_it() {
+    let s = skills(&["rust-review", "review"]);
+    assert_eq!(named_skills("load craft-review:review", &s), ["review"]);
+    assert_eq!(
+        named_skills("then craft-developer:rust-review", &s),
+        ["rust-review"]
+    );
+    assert!(named_skills("see craft-review:reviewer", &s).is_empty());
+    assert!(named_skills("see craft-reviews:review", &s).is_empty());
+}
+
+#[test]
 fn a_backticked_skill_name_alone_counts_as_the_bodies_listed_them() {
     let s = skills(&[
         "nix-flakes",

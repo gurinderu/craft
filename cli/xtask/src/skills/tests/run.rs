@@ -44,9 +44,9 @@ pub(super) const SHIPPED: [&str; 15] = [
     "integrations/opencode/skills",
     "integrations/opencode/commands",
     "integrations/opencode/plugin/tools.ts",
-    "integrations/pi/skills",
-    "integrations/pi/pi-extension.mjs",
+    "integrations/pi",
     "integrations/claude-code/agents",
+    "integrations/shared",
     "integrations/claude-code/src",
     "integrations/claude-code/workflows",
     "integrations/claude-code/.claude-plugin",
@@ -55,7 +55,8 @@ pub(super) const SHIPPED: [&str; 15] = [
 
 /// What the delivery marks read in a scratch checkout, each skill marked review: `skills` and every skill the review's
 /// own content names (`named_skills`, compiled in whatever the root), the latter laid out as skills too, one crate
-/// under each of the binary's roots, one prompt template and one OpenCode agent. Returns how many skills it laid out.
+/// under each of the binary's roots, one script under each host's, one prompt template and one OpenCode agent. Returns
+/// how many skills it laid out.
 pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     let named = craft_review::prompts::skills::named_skills().unwrap();
     let mut all: Vec<String> = skills.iter().map(|s| (*s).to_owned()).collect();
@@ -77,6 +78,9 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     put(root, "skills/deliveries.json", &marks);
     put(root, "cli/bin/craft/src/main.rs", "fn main() {}\n");
     put(root, "cli/crates/one/src/lib.rs", "\n");
+    for host in super::super::deliveries::HOST_ROOTS {
+        put(root, &format!("{host}/a.mjs"), "\n");
+    }
     put(root, "content/prompts/lens.md", "Judge the change.\n");
     put(root, "integrations/opencode/agents/a.md", "An agent.\n");
     named.len()

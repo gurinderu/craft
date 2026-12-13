@@ -686,7 +686,8 @@ Each skill under `skills/` carries one delivery mark in `skills/deliveries.json`
 naming which of the two plugins craft is to ship from this one directory carries it, the review's or the developer's; no
 delivery is laid out by the marks yet. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once and every skill the review loads by name marked `review` or `both`: the
-review's prompts and profiles, any prompt template, a string of the binary's non-test code and a shipped agent body.
+review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script and a
+shipped agent body.
 
 The pi package installs at the release tag:
 
