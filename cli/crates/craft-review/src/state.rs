@@ -383,6 +383,11 @@ pub struct RunState {
     /// it reads as one no resume set aside.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub aside: String,
+    /// What each settled lens task read, which the round record files for the round after it, and
+    /// what a narrowing round would have skipped ([`crate::read`]). Optional, so a state written
+    /// before it reads as a run that kept none, chained onto no round.
+    #[serde(default, skip_serializing_if = "crate::read::Reads::is_empty")]
+    pub read: crate::read::Reads,
 }
 
 impl RunState {

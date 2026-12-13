@@ -154,6 +154,10 @@ pub struct Chain {
     /// When the run started, in milliseconds since the epoch: the round record's place in its
     /// chain ([`crate::chain::RoundRecord::started_at_ms`]). 0 in a state written before it.
     pub started_at_ms: u64,
+    /// What the prior round read, as its record filed it, handed from [`begin`] to the run's
+    /// shadow ([`crate::read::shadow`]) and never kept in the state.
+    #[serde(skip)]
+    pub prior_read: Option<crate::read::Read>,
 }
 
 impl Chain {

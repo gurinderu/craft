@@ -1,0 +1,384 @@
+use serde_json::json;
+
+use super::{Found, Pair, PriorRead, Shadow, Start, begin, judge, section, step_field};
+use crate::read::{Read, ReadEntry, ReadFile};
+use crate::state::{RunState, STATE_VERSION};
+
+fn file(path: &str, blob: &str) -> ReadFile {
+    ReadFile {
+        path: path.into(),
+        blob: blob.into(),
+        memory: String::new(),
+    }
+}
+
+fn entry(lens: &str, files: Vec<ReadFile>) -> ReadEntry {
+    ReadEntry {
+        profile: "rust".into(),
+        lens: lens.into(),
+        task: format!("lens-rust-{lens}-r1"),
+        round: 1,
+        files,
+        brief: "b".into(),
+        model: "opus".into(),
+        complete: true,
+        ..ReadEntry::default()
+    }
+}
+
+fn read(head: &str, entries: Vec<ReadEntry>) -> Read {
+    Read {
+        head: head.into(),
+        merge_base: "mb".into(),
+        entries,
+        ..Read::default()
+    }
+}
+
+fn prior(r: Read) -> PriorRead {
+    PriorRead {
+        round: 1,
+        head: r.head.clone(),
+        read: Some(r),
+    }
+}
+
+fn run(shadow: Shadow) -> RunState {
+    let mut r: RunState = serde_json::from_value(json!({
+        "version": STATE_VERSION,
+        "context": {"repo": "/nowhere", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "mb", "head": "h", "dirty": false,
+                 "files": [], "stat": "", "log": ""},
+        "tracks": [], "uncovered": [], "light": false, "phase": "done", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": []
+    }))
+    .unwrap();
+    r.read.shadow = shadow;
+    r
+}
+
+/// The shadow of `now` against `before`, with `delta` changed since the prior head.
+fn found(before: Read, now: &Read, delta: &[&str]) -> Found {
+    let delta: Vec<String> = delta.iter().map(|s| (*s).to_owned()).collect();
+    let mut r = run(begin(
+        Some(prior(before)),
+        &Start {
+            delta: &delta,
+            ..Start::default()
+        },
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    judge(dir.path(), &mut r, now);
+    r.read.shadow.found.unwrap()
+}
+
+fn skipped(f: &Found) -> Vec<(String, Vec<String>)> {
+    f.pairs
+        .iter()
+        .map(|p| (p.lens.clone(), p.files.clone()))
+        .collect()
+}
+
+#[test]
+fn nothing_to_compare_with_is_no_shadow_and_each_hold_is_said() {
+    assert!(begin(None, &Start::default()).is_empty());
+    let none = PriorRead {
+        round: 3,
+        head: "h".into(),
+        read: None,
+    };
+    let s = begin(
+        Some(none),
+        &Start {
+            release: true,
+            periodic: true,
+            dirty: true,
+            delta: &[],
+        },
+    );
+    let held = s.held.join(" | ");
+    for want in [
+        "round 3 filed no read",
+        "release",
+        "fullEvery",
+        "uncommitted",
+    ] {
+        assert!(held.contains(want), "{want}: {held}");
+    }
+    let mut dirty = read("h", Vec::new());
+    dirty.dirty = true;
+    let s = begin(Some(prior(dirty)), &Start::default());
+    assert!(
+        s.held[0].contains("read uncommitted changes"),
+        "{:?}",
+        s.held
+    );
+}
+
+#[test]
+fn a_same_head_repeat_skips_what_was_read_completely_and_never_security() {
+    let before = read(
+        "h",
+        vec![
+            entry("errors", vec![file("a.rs", "1"), file("b.rs", "2")]),
+            entry("security", vec![file("a.rs", "1")]),
+        ],
+    );
+    let now = read(
+        "h",
+        vec![
+            entry(
+                "errors",
+                vec![file("a.rs", "1"), file("b.rs", "2"), file("c.rs", "3")],
+            ),
+            entry("security", vec![file("a.rs", "1")]),
+        ],
+    );
+    let f = found(before, &now, &[]);
+    assert_eq!(
+        skipped(&f),
+        [(
+            "errors".to_owned(),
+            vec!["a.rs".to_owned(), "b.rs".to_owned()]
+        )]
+    );
+    assert_eq!(
+        f.pairs[0].reason,
+        "same head as round 1, read completely there"
+    );
+    assert_eq!(f.kept.get("the security lens is never narrowed"), Some(&1));
+    assert_eq!(f.saving_usd, None);
+}
+
+/// A change made to this round's read of one file.
+type Change<'a> = &'a dyn Fn(&mut ReadEntry);
+
+#[test]
+fn each_difference_from_the_prior_read_keeps_the_read() {
+    let base = |change: &dyn Fn(&mut ReadEntry)| {
+        let mut e = entry("errors", vec![file("a.rs", "1")]);
+        change(&mut e);
+        e
+    };
+    let cases: [(&str, Change<'_>); 6] = [
+        ("changed since the prior read", &|e| {
+            e.files[0].blob = "9".into();
+        }),
+        ("the memory records over it changed", &|e| {
+            e.files[0].memory = "m".into();
+        }),
+        ("the lens's brief or craft's version changed", &|e| {
+            e.brief = "other".into();
+        }),
+        ("the lens's model changed", &|e| {
+            e.model = "haiku".into();
+        }),
+        ("the prior read was incomplete", &|_| {}),
+        ("a new file", &|_| {}),
+    ];
+    for (why, change) in cases {
+        let mut prior_entry = entry("errors", vec![file("a.rs", "1")]);
+        if why == "the prior read was incomplete" {
+            prior_entry.complete = false;
+        }
+        if why == "a new file" {
+            prior_entry.files[0].blob = String::new();
+        }
+        let f = found(
+            read("h", vec![prior_entry]),
+            &read("h", vec![base(change)]),
+            &[],
+        );
+        assert!(f.pairs.is_empty(), "{why}: {:?}", f.pairs);
+        assert_eq!(f.kept.get(why), Some(&1), "{why}: {:?}", f.kept);
+    }
+}
+
+#[test]
+fn a_whole_change_lens_is_kept_once_the_change_moved_and_skipped_when_not() {
+    let before = read("h", vec![entry("intent", vec![file("a.rs", "1")])]);
+    let same = found(
+        before.clone(),
+        &read("h", vec![entry("intent", vec![file("a.rs", "1")])]),
+        &[],
+    );
+    assert_eq!(same.pairs.len(), 1, "an unmoved change: {:?}", same.kept);
+    let mut moved = read("h", vec![entry("intent", vec![file("a.rs", "1")])]);
+    moved.merge_base = "other".into();
+    let f = found(before, &moved, &[]);
+    assert!(f.pairs.is_empty());
+    assert_eq!(
+        f.kept.get("a whole-change lens once the change moved"),
+        Some(&1)
+    );
+}
+
+#[test]
+fn a_regressed_or_reopened_prior_finding_keeps_its_file() {
+    let before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
+    let now = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
+    for fate in [
+        crate::rereview::Fate::Regressed,
+        crate::rereview::Fate::Reverify,
+    ] {
+        let mut r = run(begin(Some(prior(before.clone())), &Start::default()));
+        r.chain.priors.push(crate::rereview::PriorFinding {
+            row: crate::ledger::LedgerRow {
+                file: "a.rs".into(),
+                ..crate::ledger::LedgerRow::default()
+            },
+            fate,
+            located: false,
+            contradicts: None,
+        });
+        judge(tempfile::tempdir().unwrap().path(), &mut r, &now);
+        let f = r.read.shadow.found.unwrap();
+        assert!(f.pairs.is_empty(), "{fate:?}");
+        assert_eq!(
+            f.kept
+                .get("a prior finding there regressed or was reopened"),
+            Some(&1)
+        );
+    }
+}
+
+#[test]
+fn fix_commits_narrow_only_where_a_code_graph_named_the_callers() {
+    let before = read(
+        "h1",
+        vec![entry("errors", vec![file("a.rs", "1"), file("b.rs", "2")])],
+    );
+    let now = read(
+        "h2",
+        vec![entry("errors", vec![file("a.rs", "1"), file("b.rs", "2")])],
+    );
+    let f = found(before.clone(), &now, &["c.rs"]);
+    assert!(f.pairs.is_empty());
+    let why = "fix commits since the prior head and no code graph named their callers";
+    assert_eq!(f.kept.get(why), Some(&2));
+    let mut r = run(begin(
+        Some(prior(before)),
+        &Start {
+            delta: &["c.rs".to_owned()],
+            ..Start::default()
+        },
+    ));
+    r.context.consumers = serde_json::from_value(json!({
+        "sources": [crate::consumers::GRAPH],
+        "symbols": [{"name": "f", "file": "c.rs", "line": 1,
+                     "sites": [{"file": "b.rs", "line": 3, "text": "f()", "from": []}]}]
+    }))
+    .unwrap();
+    judge(tempfile::tempdir().unwrap().path(), &mut r, &now);
+    let f = r.read.shadow.found.unwrap();
+    assert_eq!(
+        skipped(&f),
+        [("errors".to_owned(), vec!["a.rs".to_owned()])]
+    );
+    assert!(
+        f.pairs[0]
+            .reason
+            .starts_with("unchanged since round 1's head")
+    );
+    assert_eq!(f.kept.get("a caller of a changed symbol"), Some(&1));
+}
+
+#[test]
+fn a_held_shadow_finds_nothing_and_says_why() {
+    let before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
+    let mut r = run(begin(
+        Some(prior(before.clone())),
+        &Start {
+            release: true,
+            ..Start::default()
+        },
+    ));
+    judge(tempfile::tempdir().unwrap().path(), &mut r, &before);
+    let f = r.read.shadow.found.as_ref().unwrap();
+    assert!(f.pairs.is_empty() && f.kept.is_empty());
+    let text = section(&r.read.shadow);
+    assert!(
+        text.contains("Nothing would narrow against round 1: a release review"),
+        "{text}"
+    );
+    let field = step_field(&r.read.shadow).unwrap();
+    assert_eq!(
+        (field["pairs"].clone(), field["savingUsd"].clone()),
+        (json!(0), json!(null))
+    );
+}
+
+#[test]
+fn the_saving_is_shared_out_from_the_ledger_and_unknown_is_never_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let attempt = |id: &str, got: &str, cost: Option<f64>| {
+        json!({"type": "attempt", "id": id, "label": id, "backend": "opencode", "tier": "opus",
+               "got": got, "costUsd": cost})
+    };
+    let lines = [
+        attempt("t1", "answered", Some(1.0)),
+        attempt("t1", "refused", None),
+        attempt("t1", "answered", Some(1.0)),
+    ];
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(craft_step::ledger::file(dir.path()), text).unwrap();
+    let mut e = entry(
+        "errors",
+        vec![
+            file("a.rs", "1"),
+            file("b.rs", "2"),
+            file("c.rs", "3"),
+            file("d.rs", "4"),
+        ],
+    );
+    e.task = "t1".into();
+    let pair = |task: &str| Pair {
+        task: task.into(),
+        files: vec!["a.rs".into()],
+        ..Pair::default()
+    };
+    let (usd, why) = super::saving::estimate(dir.path(), &[pair("t1")], std::slice::from_ref(&e));
+    assert_eq!((usd, why.as_str()), (Some(0.5), ""));
+    let (usd, why) = super::saving::estimate(dir.path(), &[pair("t2")], &[e]);
+    assert_eq!(usd, None);
+    assert!(why.contains("t2"), "{why}");
+    assert_eq!(
+        super::saving::estimate(dir.path(), &[], &[]),
+        (None, String::new())
+    );
+}
+
+#[test]
+fn the_section_and_the_field_name_each_pair_and_a_run_chained_onto_nothing_says_neither() {
+    assert!(section(&Shadow::default()).is_empty());
+    assert!(step_field(&Shadow::default()).is_none());
+    let before = read(
+        "0123456789abcdef",
+        vec![entry("errors", vec![file("a.rs", "1")])],
+    );
+    let mut r = run(begin(Some(prior(before.clone())), &Start::default()));
+    judge(tempfile::tempdir().unwrap().path(), &mut r, &before);
+    let text = section(&r.read.shadow);
+    assert!(
+        text.contains(
+            "- `rust:errors` — `a.rs` — read in round 1 at `0123456789ab` — same head as round 1"
+        ),
+        "{text}"
+    );
+    let field = step_field(&r.read.shadow).unwrap();
+    assert_eq!(field["pairs"], 1);
+    assert_eq!(field["files"], 1);
+    assert_eq!(
+        field["reasons"]["same head as round 1, read completely there"],
+        1
+    );
+    assert_eq!(field["savingUsd"], json!(null));
+    assert!(
+        field["savingUnknown"]
+            .as_str()
+            .unwrap()
+            .contains("no price"),
+        "{field}"
+    );
+}

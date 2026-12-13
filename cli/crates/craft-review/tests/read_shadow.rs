@@ -1,0 +1,167 @@
+//! A round files what its lenses read in `round.json`, and a later round of the branch says what a
+//! narrowing round would have skipped — and still runs every lens (realm @nick/craft, node #89).
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "the helpers of these tests fail loudly, like the tests they serve"
+)]
+
+mod common;
+
+use std::path::Path;
+
+use common::{fixture, ids, lens, opts, scout, submit};
+use craft_review::step::{self, StartOptions};
+use serde_json::{Value, json};
+
+/// Answers every task until the run is done: a small plan picking `errors`, no lens finding; the
+/// lens tasks it ran, by id.
+fn drive(run: &Path, mut s: Value) -> (Value, Vec<String>) {
+    let mut lenses = Vec::new();
+    while s["done"] == json!(false) {
+        let mut answers = serde_json::Map::new();
+        for id in ids(&s) {
+            let a = if id.starts_with("scout-") {
+                scout("small", &["errors"])
+            } else if id.starts_with("dedup-") {
+                json!({"groups": []})
+            } else {
+                lenses.push(id.clone());
+                let name = id.strip_prefix("lens-rust-").unwrap();
+                lens(name.split('-').next().unwrap(), &[])
+            };
+            answers.insert(id, a);
+        }
+        s = submit(run, Value::Object(answers));
+    }
+    (s, lenses)
+}
+
+fn run(repo: &Path, runs: &Path, name: &str, full_every: u32) -> (Value, Vec<String>) {
+    let dir = runs.join(name);
+    let s = step::start(&StartOptions {
+        run_dir: dir.clone(),
+        full_every,
+        ..opts(repo, runs)
+    })
+    .unwrap();
+    drive(&dir, s)
+}
+
+fn round_json(runs: &Path, name: &str) -> Value {
+    let text = std::fs::read_to_string(runs.join(name).join("round.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+fn report(runs: &Path, name: &str) -> String {
+    std::fs::read_to_string(runs.join(name).join("report.md")).unwrap()
+}
+
+#[test]
+fn a_round_files_its_reads_with_their_blobs() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    run(repo.path(), runs.path(), "r1", 0);
+    let read = &round_json(runs.path(), "r1")["read"];
+    let entries = read["entries"].as_array().unwrap();
+    let errors = entries.iter().find(|e| e["lens"] == "errors").unwrap();
+    assert_eq!(errors["profile"], "rust");
+    assert_eq!(errors["complete"], true, "{errors}");
+    assert_eq!(errors["model"], "opus");
+    assert_eq!(errors["files"][0]["path"], "src/lib.rs");
+    let blob = errors["files"][0]["blob"].as_str().unwrap();
+    assert_eq!(blob.len(), 40, "the blob at the head read: {errors}");
+    assert_eq!(errors["brief"].as_str().unwrap().len(), 64);
+    assert!(!read["head"].as_str().unwrap().is_empty());
+    // Not a first-round record of the shadow: a first round chains onto nothing.
+    assert!(report(runs.path(), "r1").find("Would narrow").is_none());
+}
+
+#[test]
+fn a_same_head_repeat_says_what_it_would_skip_and_runs_every_lens() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    let (_, first) = run(repo.path(), runs.path(), "r1", 0);
+    let (done, second) = run(repo.path(), runs.path(), "r2", 0);
+    assert_eq!(first.len(), second.len(), "no lens skipped: {second:?}");
+    let shadow = &done["narrowedShadow"];
+    assert_eq!(shadow["priorRound"], 1, "{done}");
+    let pairs = shadow["pairs"].as_u64().unwrap();
+    assert!(pairs >= 2, "{shadow}");
+    assert_eq!(
+        shadow["reasons"]["same head as round 1, read completely there"],
+        json!(pairs)
+    );
+    // No host priced the tasks: unknown, never zero.
+    assert_eq!(shadow["savingUsd"], Value::Null, "{shadow}");
+    assert!(
+        shadow["savingUnknown"]
+            .as_str()
+            .unwrap()
+            .contains("no price")
+    );
+    let text = report(runs.path(), "r2");
+    assert!(text.contains("## Would narrow (shadow)"), "{text}");
+    assert!(
+        text.contains("- `rust:errors` — `src/lib.rs` — read in round 1 at `"),
+        "{text}"
+    );
+    // Security is never narrowed.
+    assert!(!text.contains("`rust:security`"), "{text}");
+}
+
+#[test]
+fn a_prior_round_without_a_read_holds_the_shadow_full() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    run(repo.path(), runs.path(), "r1", 0);
+    let path = runs.path().join("r1/round.json");
+    let mut old = round_json(runs.path(), "r1");
+    old.as_object_mut().unwrap().remove("read");
+    std::fs::write(&path, old.to_string()).unwrap();
+    let (done, _) = run(repo.path(), runs.path(), "r2", 0);
+    let shadow = &done["narrowedShadow"];
+    assert_eq!(
+        done["reReview"]["chained"], true,
+        "an old record still chains: {done}"
+    );
+    assert_eq!(shadow["pairs"], 0, "{shadow}");
+    assert!(
+        shadow["held"][0]
+            .as_str()
+            .unwrap()
+            .contains("filed no read ledger")
+    );
+}
+
+#[test]
+fn a_scheduled_rescan_stays_full() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    run(repo.path(), runs.path(), "r1", 2);
+    let (done, _) = run(repo.path(), runs.path(), "r2", 2);
+    let shadow = &done["narrowedShadow"];
+    assert_eq!(shadow["pairs"], 0, "{shadow}");
+    assert!(
+        shadow["held"][0].as_str().unwrap().contains("fullEvery"),
+        "{shadow}"
+    );
+    assert!(report(runs.path(), "r2").contains("Nothing would narrow against round 1"));
+}
+
+#[test]
+fn a_file_changed_since_the_prior_head_is_never_skipped() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    run(repo.path(), runs.path(), "r1", 0);
+    std::fs::write(repo.path().join("src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
+    common::git(repo.path(), &["commit", "-qam", "fix: f"]);
+    let (done, _) = run(repo.path(), runs.path(), "r2", 0);
+    let shadow = &done["narrowedShadow"];
+    assert_eq!(shadow["pairs"], 0, "{shadow}");
+    let kept = shadow["kept"].as_object().unwrap();
+    assert!(
+        kept.contains_key("fix commits since the prior head and no code graph named their callers"),
+        "{shadow}"
+    );
+}

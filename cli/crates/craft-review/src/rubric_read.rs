@@ -27,27 +27,35 @@ fn read_one(answer: &Value) -> bool {
         })
 }
 
+/// Whether the answered lens `task` was shown a skill file and named none it read whole; false for
+/// a task of another kind, unanswered, or a metrics lens, which is not asked.
+#[must_use]
+pub fn judged_without(ctx: &PromptContext, task: &Task, profiles: &[Profile]) -> bool {
+    if task.state != TaskState::Answered {
+        return false;
+    }
+    let (TaskKind::Lens { profile, lens, .. } | TaskKind::CriticLens { profile, lens, .. }) =
+        &task.kind
+    else {
+        return false;
+    };
+    let metrics = profiles
+        .iter()
+        .any(|p| &p.id == profile && p.metrics_only(lens));
+    !metrics
+        && crate::prompts::skills::names_found_skill(ctx, &task.prompt)
+        && !task.answer.as_ref().is_some_and(read_one)
+}
+
 /// The degraded note naming the answered lenses among `tasks` that read no rubric file whole;
 /// `None` when each did.
 #[must_use]
 pub fn unread(ctx: &PromptContext, tasks: &[Task], profiles: &[Profile]) -> Option<String> {
-    let mut names = Vec::new();
-    for t in tasks.iter().filter(|t| t.state == TaskState::Answered) {
-        let (TaskKind::Lens { profile, lens, .. } | TaskKind::CriticLens { profile, lens, .. }) =
-            &t.kind
-        else {
-            continue;
-        };
-        let metrics = profiles
-            .iter()
-            .any(|p| &p.id == profile && p.metrics_only(lens));
-        if metrics || !crate::prompts::skills::names_found_skill(ctx, &t.prompt) {
-            continue;
-        }
-        if !t.answer.as_ref().is_some_and(read_one) {
-            names.push(t.label.clone());
-        }
-    }
+    let names: Vec<String> = tasks
+        .iter()
+        .filter(|t| judged_without(ctx, t, profiles))
+        .map(|t| t.label.clone())
+        .collect();
     (!names.is_empty()).then(|| {
         format!(
             "{} lens task(s) named no rubric file they read whole (`{FIELD}`), so they may have \

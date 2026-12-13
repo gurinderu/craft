@@ -47,3 +47,21 @@ fn a_delta_read_across_a_merge_keeps_its_base_and_any_other_record_none() {
         assert_eq!(record_of(step).get("deltaBase"), None, "{step}");
     }
 }
+
+#[test]
+fn a_record_keeps_the_shadow_of_narrowing_and_any_other_record_none() {
+    let r = record_of(r#"{"verdict":"Warning","narrowedShadow":{"pairs":2,"savingUsd":null}}"#);
+    let kept = r.get("narrowedShadow").and_then(Js::as_obj).unwrap();
+    assert_eq!(kept.get("pairs"), Some(&Js::Num(2.0)));
+    assert_eq!(
+        kept.get("savingUsd"),
+        Some(&Js::Null),
+        "unknown stays unknown"
+    );
+    for step in [
+        r#"{"verdict":"Warning"}"#,
+        r#"{"verdict":"Warning","narrowedShadow":3}"#,
+    ] {
+        assert_eq!(record_of(step).get("narrowedShadow"), None, "{step}");
+    }
+}

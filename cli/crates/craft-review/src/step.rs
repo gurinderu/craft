@@ -124,6 +124,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     // The memory is recalled for the branch's paths, not only those a re-review's fix commits touch.
     let (recall_paths, recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
     let (diff, re_review) = rereview::scope(&cwd, &mut chain, branch_diff)?;
+    let shadow = crate::read::shadow::of_chain(&mut chain, opts.full_every, &diff, re_review);
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
     let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
     let repo = cwd.display().to_string();
@@ -185,6 +186,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         driven: opts.driven.clone().map(|d| d.rooted(&cwd)),
         recovered_stop: None,
         aside: String::new(),
+        read: crate::read::Reads::new(shadow),
     };
     run.exit = coverage_exit(
         &run,
@@ -196,16 +198,34 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     prepare_or_end(&cwd, (dir, &profiles), opts, &mut run);
     choose_units(&cwd, opts.unit_scope, &mut run, &profiles);
     choose_extra(&cwd, opts, &mut run);
-    if run.exit.is_none() {
-        run.tasks = scouts(&run, &profiles)?;
-        let recall = opts.recall && !recall_paths.is_empty();
-        if recall {
-            let task = Memory::recall_task(&run.context.repo, &recall_paths, &recall_base)?;
-            run.tasks.push(task);
-        }
-    }
+    scouts_and_recall(
+        &mut run,
+        &profiles,
+        opts.recall,
+        (&recall_paths, &recall_base),
+    )?;
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
+}
+
+/// The scouts of a run going on to its lenses — none for one that ends at once —, and the recall
+/// of the project's memory for the branch's `paths` from `base` when asked (`recall`) and there
+/// are any.
+fn scouts_and_recall(
+    run: &mut RunState,
+    profiles: &[Profile],
+    recall: bool,
+    (paths, base): (&[String], &str),
+) -> Result<(), Error> {
+    if run.exit.is_some() {
+        return Ok(());
+    }
+    run.tasks = scouts(run, profiles)?;
+    if recall && !paths.is_empty() {
+        let task = Memory::recall_task(&run.context.repo, paths, base)?;
+        run.tasks.push(task);
+    }
+    Ok(())
 }
 
 /// What a run going on to its lenses prepares, or what a run ending at its coverage exit did not
@@ -435,6 +455,7 @@ pub fn submit_with(
     run.watch.live |= take::take_pending(dir, &mut run.tasks, given, hold, &mut aside)?;
     take::name_host_errors(&mut run.tasks, said.host_errors);
     crate::task_ledger::settle(dir, &mut run, &before);
+    crate::read::keep(&mut run, &before);
     move_on(dir, &mut run, said)?;
     crate::task_ledger::verified(dir, &mut run);
     let next = save_and_next(dir, &mut run, said, aside)?;

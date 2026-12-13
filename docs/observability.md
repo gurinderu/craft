@@ -462,6 +462,20 @@ To take the measurement: on a clean working tree, run a review on a branch; then
 or editing anything**, run it again with `fullEvery=1` so the second round scans the full diff too;
 enrich both records with `enrich-cost --run-id <each run's wf_ id>`; and run `craft runs round-pairs`.
 
+Sibling runs: two rounds of one branch on the same `head` that chained from the same prior round
+(`reReview.priorRun`) — a full repeat beside a narrowed one — are listed apart (`siblingPair` in
+NDJSON), their findings compared by the ledger's identity of a finding (file and rule, the exact
+matcher without a rule), never by wording: how many both found and how many each found alone, beside
+each one's cost where it is usable.
+
+A round chained onto a prior round that filed its read carries `narrowedShadow`: what a round reading
+only what the prior round did not read completely would have skipped — `pairs` (lens tasks), `files`,
+`reasons` by count, `kept` (file reads it would still run, by why), `held` (why nothing narrows at
+all: a release, a scheduled full rescan, a dirty tree, a prior round with no read), and `savingUsd`,
+each task's price from its task ledger shared out over its files — `null` with `savingUnknown` when
+any task carries no price, never zero. The report says the same in "Would narrow (shadow)". Nothing
+is skipped: every lens still runs.
+
 Known gap: `enrich-cost` sums `agent-*.jsonl` transcripts in the workflow run directory. Claude Code
 2.1.286 on Linux was observed to write only `agent-*.meta.json` and `journal.jsonl` there, so no record
 can be enriched on that harness yet, and every pair reads `no real cost`.
