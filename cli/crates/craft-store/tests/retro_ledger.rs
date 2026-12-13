@@ -288,3 +288,30 @@ fn a_ledger_that_measured_nothing_and_said_no_spend_is_partial_never_empty() {
         "the full-plan table judges it alike: {plan:?}"
     );
 }
+
+/// A run directory one of whose records is priced by its own cost lends its ledger to none: the
+/// ledger is the whole directory's spend, which that cost covers in part, so a stopped part's
+/// record naming the same directory beside it — older or newer — stays unpriced, never priced again
+/// from the whole ledger (realm @nick/craft, node #966).
+#[test]
+fn a_directory_a_record_prices_by_its_own_cost_lends_its_ledger_to_none() {
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    for (stop, finished) in [
+        ("2026-12-11T10-00-00Z", "2026-12-11T11-00-00Z"),
+        ("2026-12-11T12-00-00Z", "2026-12-11T11-00-00Z"),
+    ] {
+        let r = priced(
+            vec![triage(stop, "/r/1", "null"), triage(finished, "/r/1", cost)],
+            "/r/1",
+            Some(spent(Some(1.5))),
+        );
+        let k = &r.kinds["triage-findings"];
+        assert_eq!(
+            (k.runs, k.priced, k.ledger, k.cost, k.dollars),
+            (2, 1, 0, 7.0, 0),
+            "{stop}: {k:?}"
+        );
+        let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+        assert_eq!(why, ["missing"], "{stop}: {k:?}");
+    }
+}

@@ -111,6 +111,9 @@ pub struct Retro {
     pub kinds: BTreeMap<String, Kind>,
     /// The runs filed in parts, or waiting for their ledger, whose cost waits for [`settle`].
     pub deferred: Vec<Deferred>,
+    /// The run directories a record naming them was priced by its own cost: their ledger prices
+    /// no other record ([`ledger::takers`]).
+    pub claimed: std::collections::BTreeSet<String>,
     /// Each run as it was priced, in the order it was ([`ledger::Price`]).
     pub prices: Vec<ledger::Price>,
     pub engines: BTreeMap<String, u64>,
@@ -327,7 +330,7 @@ pub fn settle(
         .iter()
         .map(|d| kinds::record_cost(d, parts))
         .collect();
-    let mut took = ledger::takers(&deferred, &costs, ledger);
+    let mut took = ledger::takers(&deferred, &costs, &retro.claimed, ledger);
     for (i, (mut d, cost)) in deferred.into_iter().zip(costs).enumerate() {
         let flow = d.flow.take();
         let (cost, price) = kinds::settle(&mut retro.kinds, d, cost, took.remove(&i));
@@ -402,6 +405,12 @@ pub fn add_record(out: &mut Retro, id: &str, r: &Obj) -> Result<(), Utf16Error> 
         &mut out.kinds,
         &mut out.deferred,
     )?);
+    // Priced at once by its own cost, it holds the run directory it names: that directory's ledger
+    // prices no other record of it (realm @nick/craft, node #966).
+    let run = r.text_units("cliRun").to_utf8_lossy();
+    if out.deferred.len() == waiting && !run.is_empty() {
+        out.claimed.insert(run);
+    }
     beside::flow(out, &name, r, waiting)?;
     let w = out.workflows.entry(name).or_default();
     w.add(r);

@@ -4,7 +4,8 @@
 //! is the run directory's, so it prices that directory once, by the newest record naming it — an
 //! older record naming the same directory stays unpriced, `missing` when it carries no cost of its
 //! own; a spend the ledger says is unknown leaves the run a lower bound, unpriced (`partial`),
-//! never priced as zero; dollars only as the host said them for every ledgered process — tokens
+//! never priced as zero; a directory a record naming it was priced by its own cost lends its ledger
+//! to no other record (#966); dollars only as the host said them for every ledgered process — tokens
 //! are not turned into money here (#892). A spend the ledger never recorded is not seen, so even a
 //! priced total is at least what was spent (#954).
 
@@ -103,15 +104,18 @@ pub struct Price {
 
 /// The ledgers the deferred runs take, by their place in `deferred`: of the runs whose record cost
 /// `costs` is not usable, the newest naming each run directory, its ledger read once by `ledger`;
-/// a directory whose ledger holds no attempt prices nothing.
+/// a directory whose ledger holds no attempt prices nothing, nor does one `claimed` — a record
+/// naming it was priced by its own cost, which covers part of what its ledger holds (realm
+/// @nick/craft, node #966).
 pub(super) fn takers(
     deferred: &[Deferred],
     costs: &[Option<Js>],
+    claimed: &std::collections::BTreeSet<String>,
     ledger: &mut dyn FnMut(&str) -> Option<Spent>,
 ) -> BTreeMap<usize, Spent> {
     let mut newest: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
     for (i, (d, cost)) in deferred.iter().zip(costs).enumerate() {
-        if problem::problem(cost.as_ref()).is_none() {
+        if problem::problem(cost.as_ref()).is_none() || claimed.contains(&d.run) {
             continue;
         }
         match newest.get(d.run.as_str()) {
