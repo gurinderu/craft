@@ -327,6 +327,18 @@ fn a_copy_with_no_skills_is_refused() {
     assert_eq!(found(&cache, "1.2.3"), None);
 }
 
+/// The cache itself may be reached through a link — a home's `.cache` laid as one —: the copy below
+/// it is still taken, at its real place.
+#[test]
+fn a_copy_under_a_linked_cache_is_taken() {
+    let d = tempfile::tempdir().unwrap();
+    let cache = d.path().join("xdg");
+    let generation = lay(&cache, "a", "1", "1.2.3");
+    let linked = d.path().join("linked-cache");
+    symlink(&cache, &linked).unwrap();
+    assert_eq!(found(&linked, "1.2.3"), Some(root(&generation)));
+}
+
 /// A copy reached through a link on its way below the cache is refused and said, whatever the
 /// link's target holds: a directory others may write (`npm` here) could otherwise point it anywhere.
 #[test]
