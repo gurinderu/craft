@@ -7,7 +7,8 @@ import { stepText, stopNoteOf, strings } from './cli-review-step-fields.mjs'
 
 /** @typedef {import('./cli-review-step.mjs').Task} Task @typedef {import('./cli-review-step.mjs').Filing} Filing */
 /** @typedef {{ run: string, done: false, tasks: Task[], phase: string, repo: string }} KindPending  repo: the repository the binary audits or triages, '' when it names none */
-/** @typedef {{ run: string, done: true, stopped: boolean, line: string, notes: string[], filing: Filing | null }} KindFinished  stopped: the binary held the run on the usage limit, `line` says why */
+/** @typedef {{ filed: boolean, lost: string[], why: string, pending: string }} StopFiling  what the binary's filing of the stop it holds the run at did (`stopFiling`) */
+/** @typedef {{ run: string, done: true, stopped: boolean, line: string, notes: string[], filing: Filing | null, stopFiling: StopFiling | null }} KindFinished  stopped: the binary held the run on the usage limit, `line` says why; stopFiling: what filing that stop's INCOMPLETE record did, null when the step says nothing of it */
 /** @typedef {{ error: string, harness?: string, busy?: import('./cli-step-busy.mjs').Busy }} Unread  busy: another process held the run, nothing taken (integrations/shared/cli-step-busy.mjs) */
 
 /**
@@ -47,7 +48,12 @@ export const finishedFields = v => ({
   degraded: strings(v['degraded']),
   notes: strings(v['notes']),
   filing: filingOf(v['filing']),
+  stopFiling: stopFilingOf(v['stopFiling']),
 })
+
+/** What the binary's filing of a stop did, null when it says nothing. @param {unknown} v @returns {StopFiling | null} */
+const stopFilingOf = v =>
+  isObject(v) ? { filed: v['filed'] === true, lost: strings(v['lost']), why: stepText(v['why']), pending: stepText(v['pending']) } : null
 
 /**
  * The JSON object a command printed, or why there is none. @param {unknown} got @param {string} what  what printed it

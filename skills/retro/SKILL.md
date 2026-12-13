@@ -48,9 +48,20 @@ An exported `CRAFT_BIN` selects a local build. None of the three writes anything
   or were folded into a newer record of the same run, and the filters it kept.
 - `kind` — per kind of run (the workflow, a review's depth and lens scope): `runs`,
   `minutesPerRun` and `agentsPerRun` over the runs that recorded them (`timed`, `counted`),
-  `priced` runs with a usable cost, their `cost` and `costPerRun` in tokens, and `unpriced` by
-  why. `missing` on every run means the host records no cost (outside Claude Code): say so and
-  read minutes and agents instead.
+  `priced` runs with a usable cost, their `cost` and `costPerRun` in tokens — `ledger` of them
+  priced from the run's task ledger, the tokens its host said, where the record carries no cost —,
+  `dollars` the runs whose host said its own dollars for every process its ledger holds (a model
+  preflight is not ledgered), with their `usd` and `usdPerRun`, and `unpriced` by why. `missing`
+  on every run means neither the records nor a task ledger hold a cost (a Claude Code Workflow run
+  never enriched): say so and read minutes and agents instead. A ledger prices its run directory
+  once, by the newest record naming it, so an older record of the same directory reads `missing`
+  though its spend is counted in the newer one's. `partial` means a process's spend is unknown,
+  so the total is only a lower bound; a ledger can also miss a spend it never recorded (a round
+  killed before its lines were written, or lost lines of a task a stop put back and a resume
+  asked again), so even a priced total is a floor. Tokens are never
+  turned into dollars: quote dollars only from `usd`.
+- `price` — one line per run: `by` (`record`, `ledger`, or `null` with `why`), the `tokens` by
+  part it was priced by, and its host's own `usd` (`null` where the host said none).
 - `workflow` — verdicts, findings by severity, the verified share; `engine` — which host and
   craft version ran them; `notRun` — what did not run, and coverage gaps, by how often.
 - `lens` — per lens: `runs`, `dead` (it did not run), `findings` and their `bySeverity`,
