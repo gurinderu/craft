@@ -146,3 +146,23 @@ fn a_marks_file_that_is_gone_is_refused() {
         "{got:?}"
     );
 }
+
+#[test]
+fn a_source_of_names_that_is_gone_or_holds_nothing_is_a_misconfiguration_not_a_pass() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    fs::remove_dir_all(p.join("content/prompts")).unwrap();
+    let agents = p.join("integrations/opencode/agents");
+    fs::remove_dir_all(&agents).unwrap();
+    fs::create_dir_all(&agents).unwrap();
+    let got = problems(p);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(
+        got[0].starts_with("FAIL  content/prompts/ :: cannot be read: "),
+        "{got:?}"
+    );
+    assert_eq!(
+        got[1],
+        "FAIL  integrations/opencode/agents/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
+    );
+}

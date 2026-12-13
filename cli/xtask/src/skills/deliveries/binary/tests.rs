@@ -60,7 +60,7 @@ fn checkout() -> tempfile::TempDir {
     put(
         p,
         "cli/bin/craft/src/run.rs",
-        "#[cfg(test)]\n#[path = \"run_tests.rs\"]\nmod tests;\n#[cfg(all(test, unix))]\nfn t() { \"skills/test-fn\"; }\n#[cfg(test)]\nmod inline { const B: &str = r\"skills/inline\"; }\npub fn f() -> String { format!(\"skills/{}/the rust-review skill\", 1) }\n",
+        "#[cfg(test)]\n#[path = \"run_tests.rs\"]\nmod tests;\n#[cfg(all(test, unix))]\nfn t() { \"skills/test-fn\"; }\n#[cfg(test)]\n/// A doc line between the attribute and its item.\n// and a comment\nfn d() { \"skills/after-doc\"; }\n#[cfg(test)]\nmod inline { const B: &str = r\"skills/inline\"; }\npub fn f() -> String { format!(\"skills/{}/the rust-review skill\", 1) }\n",
     );
     put(
         p,
