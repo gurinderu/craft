@@ -415,3 +415,31 @@ fn a_run_whose_every_part_stopped_holds_the_directory_by_its_standing_part() {
     let k = &r.kinds["review (cli)"];
     assert_eq!((k.runs, k.ledger, k.dollars), (2, 0, 0), "{k:?}");
 }
+
+/// An older copy of a re-filed run is priced by nothing — the retro counts its newest copy — so
+/// its own cost holds no directory: the newest copy, cost-less, still takes the ledger once (realm
+/// @nick/craft, node #966).
+#[test]
+fn an_older_copy_of_a_refiled_run_holds_no_directory() {
+    let copy = |ts: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","branch":"b","head":"abc","filesDigest":"d","findings":{{"total":1}},"cliRun":"/r/1","verdict":"Warning","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![
+            copy("2026-12-11T10-00-00Z", cost),
+            copy("2026-12-11T11-00-00Z", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    assert_eq!(r.folded, 1, "the older copy folds into the newest");
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.runs, k.priced, k.ledger, k.cost),
+        (1, 1, 1, 100.0),
+        "{k:?}"
+    );
+}

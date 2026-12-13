@@ -60,6 +60,8 @@ pub struct Parts {
     costs: BTreeMap<String, Vec<cost::Noted>>,
     /// Every record naming each run directory, for whose its ledger is ([`Owner`]).
     dirs: BTreeMap<String, Vec<dirs::Naming>>,
+    /// The copy each re-filed run is counted by, by its fold key: its time and id.
+    refiled: BTreeMap<String, (String, String)>,
 }
 
 impl Parts {
