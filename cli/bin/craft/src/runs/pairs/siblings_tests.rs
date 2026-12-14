@@ -160,6 +160,23 @@ fn a_chained_round_naming_no_head_is_no_sibling() {
 }
 
 #[test]
+fn only_the_prior_s_own_row_is_carried_and_a_new_defect_of_its_rule_is_found() {
+    let carried = row("p.rs", "R0", "carried from round one");
+    let prior = record("/runs/r1", "0", "h0", "", &json!([carried]));
+    // Each sibling carries the prior's row once and finds another of its rule there.
+    let rows = json!([
+        carried.clone(),
+        carried,
+        row("p.rs", "R0", "a second site of R0")
+    ]);
+    let a = record("/runs/r2", "1", "h", "/runs/r1", &rows);
+    let b = record("/runs/r3", "2", "h", "/runs/r1", &rows);
+    let s = pairs_of(&[("r1", &prior), ("r2", &a), ("r3", &b)]);
+    assert_eq!(s[0].carried, Some((1, 1)), "{s:?}");
+    assert_eq!((s[0].both, s[0].only_first, s[0].only_second), (2, 0, 0));
+}
+
+#[test]
 fn one_host_answers_one_repeat_only() {
     let a = [row("a.rs", "R1", "x"), row("a.rs", "R1", "y")];
     let b = [row("a.rs", "R1", "z")];
