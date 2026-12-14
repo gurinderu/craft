@@ -2,7 +2,13 @@
 //! would have skipped had it read only what that round did not read completely — measured, never
 //! acted on: every lens still runs. What holds the whole round full is said at its start ([`begin`]);
 //! the lens reads it would have skipped are judged once it is done ([`judge`]), from its own reads
-//! against the prior round's, and priced from its task ledger ([`saving`]). A round after fix
+//! against the prior round's, and priced from its task ledger ([`saving`]). A read repeats one only
+//! under the same instructions: the lens's brief as its sources give it — craft's content and
+//! version, the profile, strict mode, the change's spec, the repository rules by their files'
+//! blobs ([`crate::read::brief_digest`]). The re-review framing is left out, as it frames the same
+//! read rather than asking another, and so is the scout's model-written text — its intent, hot
+//! files and wording of the rules — which a run writes afresh each time and which would otherwise
+//! keep every read of every round. A round after fix
 //! commits keeps every read: narrowing by the callers of what they changed comes with narrowing a
 //! scheduled full rescan (`fullEvery`), if ever.
 

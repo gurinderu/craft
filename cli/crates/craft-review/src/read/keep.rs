@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{ReadEntry, ReadFile, brief_digest, memory_digest};
+use super::{ReadEntry, ReadFile, brief_digest, memory_digest, rule_sources};
 use crate::profile::Profile;
 use crate::state::{RunState, Task, TaskKind, TaskState};
 
@@ -37,7 +37,9 @@ fn entries_of(run: &RunState, task: &Task, profiles: &[Profile]) -> Vec<ReadEntr
                 .zip(run.plan_of(p))
                 .map_or_else(String::new, |(pr, plan)| {
                     let pathspec = run.context.pathspec(pr, &files);
-                    brief_digest(&run.context, (pr, lens), plan, &pathspec)
+                    let top = std::path::Path::new(run.context.top());
+                    let rules = rule_sources(top, &run.diff.head, &plan.repo_rules);
+                    brief_digest(&run.context, (pr, lens), plan, &pathspec, &rules)
                 });
             ReadEntry {
                 profile: p.to_owned(),

@@ -1,6 +1,8 @@
 //! The digests a read entry carries: what its lens was briefed by, and the memory records over each
 //! file it read.
 
+use std::path::Path;
+
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -13,17 +15,19 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// The digest of what `lens` of `profile` is briefed by under `plan`, over the part `pathspec`
-/// names: the template its prompt is rendered from, its brief with its refinements, its rubric
-/// skill and craft's version; whether the run is strict, its re-review framing, the plan's intent
-/// and spec, whatever of them the lens's own prompt carries; and every other input of its prompt
-/// ([`crate::prompts::briefing`]). Empty when the lens is not the profile's or a content file is
-/// missing.
+/// names, as its source gives it rather than as this run's models worded it: the template its
+/// prompt is rendered from, its brief with its refinements, its rubric skill, craft's version, its
+/// profile, whether the run is strict, the change's spec, the repository rules by `rules` — each
+/// file's path and blob ([`rule_sources`]) — and every other input of its prompt the repository or
+/// craft's content gives ([`crate::prompts::briefing`]). Empty when the lens is not the profile's
+/// or a content file is missing.
 #[must_use]
 pub fn brief_digest(
     ctx: &PromptContext,
     (profile, lens): (&Profile, &str),
     plan: &Plan,
     pathspec: &str,
+    rules: &[(String, String)],
 ) -> String {
     let Some(spec) = profile.lens(lens) else {
         return String::new();
@@ -40,16 +44,39 @@ pub fn brief_digest(
         return String::new();
     };
     let version = ctx.craft_version.as_deref().unwrap_or_default();
-    let framing = (ctx.strict, ctx.re_review, &plan.intent, &plan.spec);
+    let exact = (&profile.id, ctx.strict, &plan.spec, rules);
     let briefed = json!([
         template,
         brief,
         profile.rubric_of(lens),
         version,
-        framing,
+        exact,
         inputs
     ]);
     hex(&Sha256::digest(briefed.to_string().as_bytes()))
+}
+
+/// Each of `paths`, the repository rules a plan names (repository-relative), with its blob at
+/// `head` in the repository at `top`; one git has no blob for, with the digest of its content in
+/// the working tree (`file:<sha256>`), or nothing when it cannot be read.
+#[must_use]
+pub fn rule_sources(top: &Path, head: &str, paths: &[String]) -> Vec<(String, String)> {
+    let names: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let blobs = super::blobs::at(top, head, &names);
+    let mut out: Vec<(String, String)> = paths
+        .iter()
+        .map(|p| {
+            let source = blobs.by_path.get(p).cloned().unwrap_or_else(|| {
+                std::fs::read(top.join(p))
+                    .map(|b| format!("file:{}", hex(&Sha256::digest(&b))))
+                    .unwrap_or_default()
+            });
+            (p.clone(), source)
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The digest of the memory records over `file` among those the lenses were handed; empty when

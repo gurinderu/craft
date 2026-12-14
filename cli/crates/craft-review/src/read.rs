@@ -15,7 +15,7 @@ pub mod shadow;
 #[cfg(test)]
 mod tests;
 
-pub use digest::{brief_digest, memory_digest};
+pub use digest::{brief_digest, memory_digest, rule_sources};
 pub use filed::filed;
 pub(crate) use keep::keep;
 pub use shadow::Shadow;

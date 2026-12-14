@@ -476,10 +476,11 @@ only what the prior round did not read completely would have skipped — `pairs`
 all: a release, a scheduled full rescan, a dirty tree, a prior round with no read), and `savingUsd`,
 each task's price from its task ledger shared out over its files — `null` with `savingUnknown` when
 any task carries no price, never zero. The report says the same in "Would narrow (shadow)". Nothing
-is skipped: every lens still runs. A read repeats only under the same brief — craft's version,
-strict mode, the re-review framing, the plan's intent and spec and every other input of the lens's
-prompt — so a re-review's round 2 never repeats a first review's reads, and a round after fix
-commits keeps every read.
+is skipped: every lens still runs. A read repeats only under the same instructions as their
+sources give them — craft's content and version, the profile, strict mode, the change's spec, the
+repository rules by each file's blob, and every other prompt input the repository gives — never
+by this run's model text (the scout's intent, hot files and wording of the rules) nor by the
+re-review framing, which frames the same read. A round after fix commits keeps every read.
 
 Known gap: `enrich-cost` sums `agent-*.jsonl` transcripts in the workflow run directory. Claude Code
 2.1.286 on Linux was observed to write only `agent-*.meta.json` and `journal.jsonl` there, so no record

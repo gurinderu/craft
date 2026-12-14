@@ -80,13 +80,12 @@ fn run_as(repo: &Path, runs: &Path, name: &str, asked: Asked<'_>) -> (Value, Vec
     drive(&dir, s, asked.intent)
 }
 
-/// The shadow of the third of three rounds on one head, the third asked `third`.
-fn third_round(third: Asked<'_>) -> Value {
+/// The shadow of the second of two rounds on one head, the second asked `second`.
+fn second_round(second: Asked<'_>) -> Value {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     run(repo.path(), runs.path(), "r1", 0);
-    run(repo.path(), runs.path(), "r2", 0);
-    let (done, _) = run_as(repo.path(), runs.path(), "r3", third);
+    let (done, _) = run_as(repo.path(), runs.path(), "r2", second);
     done["narrowedShadow"].clone()
 }
 
@@ -173,17 +172,15 @@ fn a_same_head_repeat_says_what_it_would_skip_and_runs_every_lens() {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     let (_, first) = run(repo.path(), runs.path(), "r1", 0);
-    // A first review's lenses are framed otherwise than a re-review's: round 2 keeps every read.
-    let (done, _) = run(repo.path(), runs.path(), "r2", 0);
-    assert!(kept_for_the_brief(&done["narrowedShadow"]), "{done}");
-    let (done, third) = run(repo.path(), runs.path(), "r3", 0);
-    assert_eq!(first.len(), third.len(), "no lens skipped: {third:?}");
+    // A re-review's framing differs from a first review's, and frames the same read.
+    let (done, second) = run(repo.path(), runs.path(), "r2", 0);
+    assert_eq!(first.len(), second.len(), "no lens skipped: {second:?}");
     let shadow = &done["narrowedShadow"];
-    assert_eq!(shadow["priorRound"], 2, "{done}");
+    assert_eq!(shadow["priorRound"], 1, "{done}");
     let pairs = shadow["pairs"].as_u64().unwrap();
     assert!(pairs >= 2, "{shadow}");
     assert_eq!(
-        shadow["reasons"]["same head as round 2, read completely there"],
+        shadow["reasons"]["same head as round 1, read completely there"],
         json!(pairs)
     );
     // No host priced the tasks: unknown, never zero.
@@ -194,10 +191,10 @@ fn a_same_head_repeat_says_what_it_would_skip_and_runs_every_lens() {
             .unwrap()
             .contains("no price")
     );
-    let text = report(runs.path(), "r3");
+    let text = report(runs.path(), "r2");
     assert!(text.contains("## Would narrow (shadow)"), "{text}");
     assert!(
-        text.contains("- `rust:errors` — `src/lib.rs` — read in round 2 at `"),
+        text.contains("- `rust:errors` — `src/lib.rs` — read in round 1 at `"),
         "{text}"
     );
     // Security is never narrowed.
@@ -206,7 +203,7 @@ fn a_same_head_repeat_says_what_it_would_skip_and_runs_every_lens() {
 
 #[test]
 fn a_strict_round_after_a_plain_one_on_the_same_head_keeps_every_read() {
-    let shadow = third_round(Asked {
+    let shadow = second_round(Asked {
         strict: true,
         ..PLAIN
     });
@@ -214,18 +211,14 @@ fn a_strict_round_after_a_plain_one_on_the_same_head_keeps_every_read() {
 }
 
 #[test]
-fn a_round_whose_scout_says_another_intent_keeps_every_read() {
-    let shadow = third_round(Asked {
+fn a_round_whose_scout_says_another_intent_still_narrows() {
+    let plain = second_round(PLAIN);
+    let shadow = second_round(Asked {
         intent: "add f, which may fail",
         ..PLAIN
     });
-    assert!(kept_for_the_brief(&shadow), "{shadow}");
-}
-
-#[test]
-fn a_third_round_asked_as_the_second_narrows() {
-    let shadow = third_round(PLAIN);
     assert!(shadow["pairs"].as_u64() >= Some(2), "{shadow}");
+    assert_eq!(shadow["pairs"], plain["pairs"], "{shadow} against {plain}");
 }
 
 #[test]
