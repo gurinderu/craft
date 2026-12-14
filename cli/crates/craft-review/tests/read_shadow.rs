@@ -14,15 +14,34 @@ use common::{fixture, ids, lens, opts, scout, submit};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
-/// Answers every task until the run is done: a small plan picking `errors`, no lens finding; the
-/// lens tasks it ran, by id.
-fn drive(run: &Path, mut s: Value) -> (Value, Vec<String>) {
+/// Why a read is kept when its lens was briefed otherwise.
+const BRIEF: &str = "the lens's brief changed: craft's version or an input of its prompt";
+
+/// What a round is asked: strict or not, and the intent its scout says.
+#[derive(Clone, Copy)]
+struct Asked<'a> {
+    full_every: u32,
+    strict: bool,
+    intent: &'a str,
+}
+
+const PLAIN: Asked<'static> = Asked {
+    full_every: 0,
+    strict: false,
+    intent: "add f, which never fails",
+};
+
+/// Answers every task until the run is done: a small plan picking `errors` for `intent`, no lens
+/// finding; the lens tasks it ran, by id.
+fn drive(run: &Path, mut s: Value, intent: &str) -> (Value, Vec<String>) {
     let mut lenses = Vec::new();
     while s["done"] == json!(false) {
         let mut answers = serde_json::Map::new();
         for id in ids(&s) {
             let a = if id.starts_with("scout-") {
-                scout("small", &["errors"])
+                let mut a = scout("small", &["errors"]);
+                a["intent"] = json!(intent);
+                a
             } else if id.starts_with("dedup-") {
                 json!({"groups": []})
             } else {
@@ -38,14 +57,45 @@ fn drive(run: &Path, mut s: Value) -> (Value, Vec<String>) {
 }
 
 fn run(repo: &Path, runs: &Path, name: &str, full_every: u32) -> (Value, Vec<String>) {
+    run_as(
+        repo,
+        runs,
+        name,
+        Asked {
+            full_every,
+            ..PLAIN
+        },
+    )
+}
+
+fn run_as(repo: &Path, runs: &Path, name: &str, asked: Asked<'_>) -> (Value, Vec<String>) {
     let dir = runs.join(name);
     let s = step::start(&StartOptions {
         run_dir: dir.clone(),
-        full_every,
+        full_every: asked.full_every,
+        strict: asked.strict,
         ..opts(repo, runs)
     })
     .unwrap();
-    drive(&dir, s)
+    drive(&dir, s, asked.intent)
+}
+
+/// The shadow of the third of three rounds on one head, the third asked `third`.
+fn third_round(third: Asked<'_>) -> Value {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    run(repo.path(), runs.path(), "r1", 0);
+    run(repo.path(), runs.path(), "r2", 0);
+    let (done, _) = run_as(repo.path(), runs.path(), "r3", third);
+    done["narrowedShadow"].clone()
+}
+
+/// Whether `shadow` would skip nothing and kept every read it compared for its brief alone.
+fn kept_for_the_brief(shadow: &Value) -> bool {
+    let kept = shadow["kept"].as_object().unwrap();
+    shadow["pairs"] == 0
+        && kept.len() == 1
+        && kept.get(BRIEF).is_some_and(|n| n.as_u64() >= Some(2))
 }
 
 fn round_json(runs: &Path, name: &str) -> Value {
@@ -123,14 +173,17 @@ fn a_same_head_repeat_says_what_it_would_skip_and_runs_every_lens() {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     let (_, first) = run(repo.path(), runs.path(), "r1", 0);
-    let (done, second) = run(repo.path(), runs.path(), "r2", 0);
-    assert_eq!(first.len(), second.len(), "no lens skipped: {second:?}");
+    // A first review's lenses are framed otherwise than a re-review's: round 2 keeps every read.
+    let (done, _) = run(repo.path(), runs.path(), "r2", 0);
+    assert!(kept_for_the_brief(&done["narrowedShadow"]), "{done}");
+    let (done, third) = run(repo.path(), runs.path(), "r3", 0);
+    assert_eq!(first.len(), third.len(), "no lens skipped: {third:?}");
     let shadow = &done["narrowedShadow"];
-    assert_eq!(shadow["priorRound"], 1, "{done}");
+    assert_eq!(shadow["priorRound"], 2, "{done}");
     let pairs = shadow["pairs"].as_u64().unwrap();
     assert!(pairs >= 2, "{shadow}");
     assert_eq!(
-        shadow["reasons"]["same head as round 1, read completely there"],
+        shadow["reasons"]["same head as round 2, read completely there"],
         json!(pairs)
     );
     // No host priced the tasks: unknown, never zero.
@@ -141,14 +194,38 @@ fn a_same_head_repeat_says_what_it_would_skip_and_runs_every_lens() {
             .unwrap()
             .contains("no price")
     );
-    let text = report(runs.path(), "r2");
+    let text = report(runs.path(), "r3");
     assert!(text.contains("## Would narrow (shadow)"), "{text}");
     assert!(
-        text.contains("- `rust:errors` — `src/lib.rs` — read in round 1 at `"),
+        text.contains("- `rust:errors` — `src/lib.rs` — read in round 2 at `"),
         "{text}"
     );
     // Security is never narrowed.
     assert!(!text.contains("`rust:security`"), "{text}");
+}
+
+#[test]
+fn a_strict_round_after_a_plain_one_on_the_same_head_keeps_every_read() {
+    let shadow = third_round(Asked {
+        strict: true,
+        ..PLAIN
+    });
+    assert!(kept_for_the_brief(&shadow), "{shadow}");
+}
+
+#[test]
+fn a_round_whose_scout_says_another_intent_keeps_every_read() {
+    let shadow = third_round(Asked {
+        intent: "add f, which may fail",
+        ..PLAIN
+    });
+    assert!(kept_for_the_brief(&shadow), "{shadow}");
+}
+
+#[test]
+fn a_third_round_asked_as_the_second_narrows() {
+    let shadow = third_round(PLAIN);
+    assert!(shadow["pairs"].as_u64() >= Some(2), "{shadow}");
 }
 
 #[test]
@@ -202,7 +279,7 @@ fn a_file_changed_since_the_prior_head_is_never_skipped() {
     assert_eq!(shadow["pairs"], 0, "{shadow}");
     let kept = shadow["kept"].as_object().unwrap();
     assert!(
-        kept.contains_key("fix commits since the prior head and no code graph named their callers"),
+        kept.contains_key("fix commits since the prior head"),
         "{shadow}"
     );
 }

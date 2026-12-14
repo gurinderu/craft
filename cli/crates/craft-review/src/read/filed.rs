@@ -8,9 +8,10 @@ use std::path::Path;
 use super::{Read, ReadEntry, blobs};
 use crate::state::RunState;
 
-/// The read of the finished `run`.
+/// The read of the finished `run`, and the degraded note of the files git named no blob for, when
+/// it failed to.
 #[must_use]
-pub fn filed(run: &RunState) -> Read {
+pub fn filed(run: &RunState) -> (Read, Option<String>) {
     let mut entries = run.read.entries.clone();
     let paths: Vec<&str> = {
         let mut p: Vec<&str> = entries
@@ -25,10 +26,11 @@ pub fn filed(run: &RunState) -> Read {
     for e in &mut entries {
         e.complete &= !hole(run, e);
         for f in &mut e.files {
-            f.blob = blobs.get(&f.path).cloned().unwrap_or_default();
+            f.blob = blobs.by_path.get(&f.path).cloned().unwrap_or_default();
         }
     }
-    Read {
+    let note = blobs.note();
+    let read = Read {
         head: run.diff.head.clone(),
         since: match run.diff.since() {
             crate::git::Since::Commit(c) | crate::git::Since::MergeBase(c) => c.to_owned(),
@@ -60,7 +62,8 @@ pub fn filed(run: &RunState) -> Read {
                     .map(move |l| format!("{p}:{l}"))
             })
             .collect(),
-    }
+    };
+    (read, note)
 }
 
 /// Whether `e`'s dispatch never returned.

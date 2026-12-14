@@ -48,19 +48,17 @@ fn never(g: &Ground<'_>, e: &ReadEntry, f: &ReadFile) -> Option<&'static str> {
         Some("a prior finding there regressed or was reopened")
     } else if g.delta.is_empty() {
         None
-    } else if g.callers.is_none() || e.profile != crate::consumers::PROFILE {
-        Some("fix commits since the prior head and no code graph named their callers")
-    } else if g.callers.as_ref().is_some_and(|c| c.contains(&f.path)) {
-        Some("a caller of a changed symbol")
     } else {
-        None
+        Some("fix commits since the prior head")
     }
 }
 
 /// Whether this round's read of `f` by `e` repeats the prior round's `p` of `pf` completely.
 fn matches(e: &ReadEntry, f: &ReadFile, p: &ReadEntry, pf: &ReadFile) -> Result<(), &'static str> {
     if pf.blob.is_empty() {
-        Err("a new file")
+        Err("no blob at the prior head: a new file, or git named none")
+    } else if f.blob.is_empty() {
+        Err("no blob at this head: a deleted file, or git named none")
     } else if f.blob != pf.blob {
         Err("changed since the prior read")
     } else if f.memory != pf.memory {
@@ -68,7 +66,7 @@ fn matches(e: &ReadEntry, f: &ReadFile, p: &ReadEntry, pf: &ReadFile) -> Result<
     } else if !p.complete {
         Err("the prior read was incomplete")
     } else if p.brief.is_empty() || p.brief != e.brief {
-        Err("the lens's brief or craft's version changed")
+        Err("the lens's brief changed: craft's version or an input of its prompt")
     } else if p.model != e.model {
         Err("the lens's model changed")
     } else {

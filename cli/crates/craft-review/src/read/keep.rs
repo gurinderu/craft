@@ -33,6 +33,12 @@ fn entries_of(run: &RunState, task: &Task, profiles: &[Profile]) -> Vec<ReadEntr
             let part = Some(slice.as_str()).filter(|s| !s.is_empty());
             let files = crate::task_ledger::own_files(run, p, part);
             let profile = profiles.iter().find(|x| x.id == p);
+            let brief = profile
+                .zip(run.plan_of(p))
+                .map_or_else(String::new, |(pr, plan)| {
+                    let pathspec = run.context.pathspec(pr, &files);
+                    brief_digest(&run.context, (pr, lens), plan, &pathspec)
+                });
             ReadEntry {
                 profile: p.to_owned(),
                 lens: lens.to_owned(),
@@ -47,9 +53,7 @@ fn entries_of(run: &RunState, task: &Task, profiles: &[Profile]) -> Vec<ReadEntr
                         blob: String::new(),
                     })
                     .collect(),
-                brief: profile.map_or_else(String::new, |pr| {
-                    brief_digest(pr, lens, run.context.craft_version.as_deref().unwrap_or(""))
-                }),
+                brief,
                 model: model_of(task),
                 complete: answered && rubric,
             }

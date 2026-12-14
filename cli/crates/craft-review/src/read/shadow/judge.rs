@@ -2,8 +2,9 @@
 //! of this round read that the same lens of the prior round read completely, at the same blob,
 //! under the same memory records, brief and model — unless it is in the zone never narrowed: the
 //! security lens, a whole-change lens once the change moved, a new file, a file of a prior finding
-//! that regressed or was reopened, and, with fix commits since the prior head, any file whose
-//! callers of the changed symbols no code graph named, or one of those callers.
+//! that regressed or was reopened, and every read once fix commits came since the prior head.
+//! Narrowing past fix commits by the callers of what they changed comes with the narrowing of a
+//! scheduled full rescan (`fullEvery`), if ever (realm @nick/craft, node #89).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -22,8 +23,6 @@ pub(super) struct Ground<'a> {
     pub delta: &'a [String],
     pub profiles: &'a [Profile],
     pub reopened: BTreeSet<&'a str>,
-    /// The files of the callers the code graph named; `None`, no whole list of them.
-    pub callers: Option<BTreeSet<String>>,
 }
 
 /// Judges the finished `run`'s reads `now` against its prior round's, and prices what would have
@@ -43,7 +42,6 @@ pub fn judge(dir: &Path, run: &mut RunState, now: &Read) {
             delta: &run.read.shadow.delta,
             profiles: &profiles,
             reopened: reopened_files(&run.chain),
-            callers: super::callers::of(&run.context.consumers, &run.read.shadow.delta),
         };
         for e in &now.entries {
             judge_entry(&ground, e, &mut found);
@@ -95,11 +93,7 @@ fn judge_entry(g: &Ground<'_>, e: &ReadEntry, found: &mut Found) {
 /// Why a skipped read would have been skipped.
 fn reason(g: &Ground<'_>) -> String {
     let n = g.prior.round;
-    if !g.delta.is_empty() {
-        format!(
-            "unchanged since round {n}'s head and no caller of a changed symbol, read completely there"
-        )
-    } else if g.now.head == g.prior.head {
+    if g.now.head == g.prior.head {
         format!("same head as round {n}, read completely there")
     } else {
         format!("no file changed since round {n}'s head, read completely there")

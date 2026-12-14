@@ -151,6 +151,9 @@ fn a_same_head_repeat_skips_what_was_read_completely_and_never_security() {
     assert_eq!(f.saving_usd, None);
 }
 
+/// Why a file the prior round's head held no blob of is kept.
+const NEW: &str = "no blob at the prior head: a new file, or git named none";
+
 /// A change made to this round's read of one file.
 type Change<'a> = &'a dyn Fn(&mut ReadEntry);
 
@@ -161,28 +164,37 @@ fn each_difference_from_the_prior_read_keeps_the_read() {
         change(&mut e);
         e
     };
-    let cases: [(&str, Change<'_>); 6] = [
+    let cases: [(&str, Change<'_>); 7] = [
         ("changed since the prior read", &|e| {
             e.files[0].blob = "9".into();
         }),
         ("the memory records over it changed", &|e| {
             e.files[0].memory = "m".into();
         }),
-        ("the lens's brief or craft's version changed", &|e| {
-            e.brief = "other".into();
-        }),
+        (
+            "the lens's brief changed: craft's version or an input of its prompt",
+            &|e| {
+                e.brief = "other".into();
+            },
+        ),
         ("the lens's model changed", &|e| {
             e.model = "haiku".into();
         }),
         ("the prior read was incomplete", &|_| {}),
-        ("a new file", &|_| {}),
+        (NEW, &|_| {}),
+        (
+            "no blob at this head: a deleted file, or git named none",
+            &|e| {
+                e.files[0].blob = String::new();
+            },
+        ),
     ];
     for (why, change) in cases {
         let mut prior_entry = entry("errors", vec![file("a.rs", "1")]);
         if why == "the prior read was incomplete" {
             prior_entry.complete = false;
         }
-        if why == "a new file" {
+        if why == NEW {
             prior_entry.files[0].blob = String::new();
         }
         let f = found(
@@ -277,11 +289,10 @@ fn a_regressed_or_reopened_prior_finding_keeps_its_file() {
     assert_eq!(with_prior_finding(Fate::StillOpen, false).pairs.len(), 1);
 }
 
-/// A whole-branch round after fix commits — the same range as the prior round's, files changed
-/// since its head: no round reads so today (a fix round reads from the prior head, another range;
-/// a scheduled rescan is held full), the shape a narrowing round after fixes will take.
+/// A whole-branch round after fix commits, in the prior round's range: every read kept, a code
+/// graph naming the callers or not.
 #[test]
-fn fix_commits_narrow_only_where_a_code_graph_named_the_callers() {
+fn fix_commits_keep_every_read() {
     let before = read(
         "h1",
         vec![entry("errors", vec![file("a.rs", "1"), file("b.rs", "2")])],
@@ -290,10 +301,6 @@ fn fix_commits_narrow_only_where_a_code_graph_named_the_callers() {
         "h2",
         vec![entry("errors", vec![file("a.rs", "1"), file("b.rs", "2")])],
     );
-    let f = found(before.clone(), &now, &["c.rs"]);
-    assert!(f.pairs.is_empty());
-    let why = "fix commits since the prior head and no code graph named their callers";
-    assert_eq!(f.kept.get(why), Some(&2));
     let mut r = run(begin(
         Some(prior(before)),
         &Start {
@@ -309,38 +316,8 @@ fn fix_commits_narrow_only_where_a_code_graph_named_the_callers() {
     .unwrap();
     judge(tempfile::tempdir().unwrap().path(), &mut r, &now);
     let f = r.read.shadow.found.unwrap();
-    assert_eq!(
-        skipped(&f),
-        [("errors".to_owned(), vec!["a.rs".to_owned()])]
-    );
-    assert!(
-        f.pairs[0]
-            .reason
-            .starts_with("unchanged since round 1's head")
-    );
-    assert_eq!(f.kept.get("a caller of a changed symbol"), Some(&1));
-}
-
-#[test]
-fn fix_commits_keep_every_read_of_a_profile_no_graph_names_callers_for() {
-    let mut nix = entry("errors", vec![file("a.nix", "1")]);
-    nix.profile = "nix".into();
-    let before = read("h1", vec![nix.clone()]);
-    let now = read("h2", vec![nix]);
-    let mut r = run(begin(
-        Some(prior(before)),
-        &Start {
-            delta: &["c.rs".to_owned()],
-            ..Start::default()
-        },
-    ));
-    r.context.consumers =
-        serde_json::from_value(json!({"sources": [crate::consumers::GRAPH]})).unwrap();
-    judge(tempfile::tempdir().unwrap().path(), &mut r, &now);
-    let f = r.read.shadow.found.unwrap();
     assert!(f.pairs.is_empty(), "{:?}", f.pairs);
-    let why = "fix commits since the prior head and no code graph named their callers";
-    assert_eq!(f.kept.get(why), Some(&1));
+    assert_eq!(f.kept.get("fix commits since the prior head"), Some(&2));
 }
 
 #[test]

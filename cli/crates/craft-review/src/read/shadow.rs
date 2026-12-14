@@ -2,13 +2,14 @@
 //! would have skipped had it read only what that round did not read completely — measured, never
 //! acted on: every lens still runs. What holds the whole round full is said at its start ([`begin`]);
 //! the lens reads it would have skipped are judged once it is done ([`judge`]), from its own reads
-//! against the prior round's, and priced from its task ledger ([`saving`]).
+//! against the prior round's, and priced from its task ledger ([`saving`]). A round after fix
+//! commits keeps every read: narrowing by the callers of what they changed comes with narrowing a
+//! scheduled full rescan (`fullEvery`), if ever.
 
 use serde::{Deserialize, Serialize};
 
 use super::Read;
 
-mod callers;
 mod judge;
 mod said;
 mod saving;

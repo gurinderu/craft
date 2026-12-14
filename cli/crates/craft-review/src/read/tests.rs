@@ -114,40 +114,6 @@ fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
 }
 
 #[test]
-fn the_brief_digest_moves_with_craft_s_version_and_the_lens() {
-    let p = crate::profile::Profile::load("rust").unwrap();
-    let d = |lens: &str, v: &str| super::brief_digest(&p, lens, v);
-    assert_eq!(d("errors", "1"), d("errors", "1"));
-    assert_ne!(d("errors", "1"), d("errors", "2"));
-    assert_ne!(d("errors", "1"), d("tests", "1"));
-    assert_eq!(d("no-such-lens", "1"), "");
-}
-
-#[test]
-fn a_judging_lens_is_briefed_by_its_template_and_negative_space_by_its_own() {
-    use sha2::{Digest, Sha256};
-    let p = crate::profile::Profile::load("general").unwrap();
-    let want = |lens: &str, template: &str| {
-        let spec = p.lens(lens).unwrap();
-        let t = crate::content::text(template).unwrap();
-        let briefed = json!([t, spec.brief_text().unwrap(), p.rubric_of(lens), "1"]);
-        let digest = Sha256::digest(briefed.to_string().as_bytes());
-        digest
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    };
-    assert_eq!(
-        super::brief_digest(&p, "errors", "1"),
-        want("errors", "lens")
-    );
-    assert_eq!(
-        super::brief_digest(&p, "negative-space", "1"),
-        want("negative-space", "lens-negative-space")
-    );
-}
-
-#[test]
 fn the_memory_digest_names_only_the_records_over_the_file() {
     let slot: crate::memory::Slot = serde_json::from_value(json!({"records": [
         {"id": "m1", "kind": "decision", "title": "t", "reason": "r", "scope": "src", "files": ["src/a.rs"]}
@@ -184,7 +150,11 @@ fn a_filed_read_clears_complete_for_a_hole_and_names_the_round_s_gaps() {
             ..ReadEntry::default()
         },
     ];
-    let read = filed(&r);
+    let (read, note) = filed(&r);
+    assert!(
+        note.is_some_and(|n| n.contains("names no head")),
+        "a run with no head names no blob"
+    );
     assert!(!read.entries[0].complete, "its dispatch never returned");
     assert!(read.entries[1].complete);
     assert_eq!(read.holes.len(), 1, "{:?}", read.holes);
