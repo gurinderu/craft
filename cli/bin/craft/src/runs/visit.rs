@@ -86,10 +86,6 @@ pub(crate) fn walk(
         } else if died {
             counts.unfinished += 1;
         } else if let Some(key) = craft_store::retro::run_key(&r) {
-            if let Err(e) = r.try_text("ts") {
-                failure = Some(e);
-                return;
-            }
             counts.folded += u64::from(newest.offer(key, r.text_units("ts"), name.to_owned()));
         } else if let Err(e) = each(Seen::Standing(name, &r)) {
             failure = Some(e);

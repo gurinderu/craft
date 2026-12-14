@@ -1,8 +1,10 @@
 //! Which copy of a re-filed run the retro counts (realm @nick/craft, node #966): of the copies
 //! sharing a fold key ([`crate::retro::run_key`]), the newest by its time, compared as the store's
-//! text is — UTF-16 code units —, the one read first on a tie. The one rule the store's walk, the
-//! library's fold and the parts' ledger owners ([`crate::parts::Parts::owner`]) share, so a view and
-//! the whole store never disagree on which copy stands for a run.
+//! text is — UTF-16 code units —, the one read first on a tie.
+//!
+//! The one rule the store's walk, `craft runs stats`, the library's fold and the parts' ledger
+//! owners ([`crate::parts::Parts::owner`]) share: offered the same copies, each picks the same one.
+//! A filtered view offers only the copies it keeps.
 
 use std::collections::BTreeMap;
 
@@ -94,6 +96,10 @@ mod tests {
         assert!(!r.offer("b".into(), ts("1"), "b1"));
         assert_eq!(r.kept("a").map(|(_, v)| *v), Some("a3"));
         assert_eq!(r.clone().into_first_met(), ["a3", "b1"]);
+        // A run first met before another keeps its place when a newer copy replaces its first.
+        assert!(r.offer("b".into(), ts("2"), "b2"));
+        assert!(r.offer("a".into(), ts("4"), "a4"));
+        assert_eq!(r.clone().into_first_met(), ["a4", "b2"]);
         let keys: Vec<String> = r.into_kept().map(|(k, _, _)| k).collect();
         assert_eq!(keys, ["a", "b"]);
     }

@@ -130,7 +130,8 @@ struct Priced {
 }
 
 /// `craft runs retro --json` over `store` with `filter` and `engine`, as the command reads it;
-/// `None` when the command refuses the view (an engine no record the filter keeps runs).
+/// `None` when the command refuses the view — only an engine no record the filter keeps runs is
+/// refused, which the engine views allow.
 fn view(
     store: &Path,
     dirs: &BTreeMap<String, String>,
@@ -296,9 +297,10 @@ fn check(seed: u64) {
         );
     }
     for f in filters(&laid) {
-        if let Some(v) = view(&store, &dirs, &f, None) {
-            holds(&v, &all, &said(&format!("{f:?}")));
-        }
+        let said = said(&format!("{f:?}"));
+        // Only an engine no kept record runs is refused; any filter of the store's own reads.
+        let v = view(&store, &dirs, &f, None).unwrap_or_else(|| panic!("refused: {said}"));
+        holds(&v, &all, &said);
     }
     for e in engines(&laid) {
         if let Some(v) = view(&store, &dirs, &whole(), Some(&e)) {

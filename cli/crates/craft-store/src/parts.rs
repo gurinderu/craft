@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::js::{Js, Obj, Utf16Error};
+use crate::js::{Js, JsString, Obj, Utf16Error};
 
 mod cost;
 mod dirs;
@@ -42,7 +42,7 @@ pub fn stopped(r: &Obj) -> bool {
 /// reader counts (its version, its filter), and how many held parts are inside.
 #[derive(Debug)]
 struct Held {
-    ts: String,
+    ts: JsString,
     name: String,
     inside: bool,
     inside_n: u64,
@@ -93,7 +93,9 @@ impl Parts {
         let Some(key) = part_key(r).filter(|_| stopped(r)) else {
             return Ok(false);
         };
-        let ts = r.try_text("ts")?.to_owned();
+        r.try_text("ts")?;
+        // Compared as the fold compares times: UTF-16 code units ([`crate::refiled`]).
+        let ts = r.text_units("ts");
         let seen = self.held.entry(key).or_insert_with(|| Held {
             ts: ts.clone(),
             name: name.to_owned(),
@@ -120,7 +122,7 @@ impl Parts {
             } else {
                 folded += h.inside_n - u64::from(h.inside);
                 if h.inside {
-                    out.push((key.clone(), h.ts.clone(), h.name.clone()));
+                    out.push((key.clone(), h.ts.to_utf8_lossy(), h.name.clone()));
                 }
             }
         }

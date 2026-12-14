@@ -493,8 +493,8 @@ fn stats(
     skipped: &mut Skipped,
 ) -> Result<Vec<(String, Tally)>> {
     let mut groups: std::collections::BTreeMap<String, Tally> = std::collections::BTreeMap::new();
-    let mut newest: std::collections::BTreeMap<String, (String, String)> =
-        std::collections::BTreeMap::new();
+    // The copy each re-filed run is counted by: the store's one fold rule.
+    let mut newest = craft_store::refiled::Refiled::<String>::default();
     let mut parts = Parts::default();
     let mut failure = None;
     read::records(store, skipped, |name, r| {
@@ -511,19 +511,7 @@ fn stats(
             return;
         }
         if let Some(key) = craft_store::retro::run_key(&r) {
-            let ts = match r.try_text("ts") {
-                Ok(ts) => ts.to_owned(),
-                Err(e) => {
-                    failure = Some(e);
-                    return;
-                }
-            };
-            let entry = newest
-                .entry(key)
-                .or_insert_with(|| (ts.clone(), name.to_owned()));
-            if ts > entry.0 {
-                *entry = (ts, name.to_owned());
-            }
+            newest.offer(key, r.text_units("ts"), name.to_owned());
         } else if let Err(e) = tally_record(&mut groups, by, &r) {
             failure = Some(e);
         }
@@ -532,7 +520,7 @@ fn stats(
     if let Some(e) = failure {
         return Err(e.into());
     }
-    for (key, (ts, name)) in newest {
+    for (key, ts, name) in newest.into_kept() {
         match read::record(store, &name) {
             Ok(r)
                 if r.text_units("ts") == ts
