@@ -11,6 +11,9 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
+#[path = "retro_ledger/mixed.rs"]
+mod mixed;
+
 fn attempt(tokens: Option<[u64; 4]>, usd: Option<f64>) -> Value {
     let tokens = tokens.map(|[r, w, i, o]| {
         json!({"input": i, "output": o, "cacheRead": r, "cacheWrite": w, "total": r + w + i + o})

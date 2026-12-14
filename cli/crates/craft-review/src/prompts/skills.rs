@@ -16,20 +16,47 @@ use crate::state::Task;
 static NAMED: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)\bthe ([a-z][a-z0-9-]*) skill\b").ok());
 
-/// The skills craft's own content names: in a prompt template's prose, or as a profile's rubric or
-/// navigation skill. One a task names that the plugin root lacks is a rubric the task cannot read,
-/// said as missing; any other word ("the owning skill") is prose.
-static KNOWN: LazyLock<Vec<String>> = LazyLock::new(|| {
+/// The skills craft's own content names: in a prompt template's prose, or as a profile's rubric,
+/// navigation skill or a lens catalogue's skill. One a task names that the plugin root lacks is a
+/// rubric the task cannot read, said as missing; any other word ("the owning skill") is prose.
+static KNOWN: LazyLock<Vec<String>> =
+    LazyLock::new(|| known(&crate::profile::Profile::all().unwrap_or_default()));
+
+/// [`KNOWN`] over `profiles`, sorted, each once.
+fn known(profiles: &[crate::profile::Profile]) -> Vec<String> {
     let mut out: Vec<String> = crate::content::prompt_texts().flat_map(mentioned).collect();
-    for p in crate::profile::Profile::all().unwrap_or_default() {
-        out.extend(p.roster().iter().map(|l| p.rubric_of(l).to_owned()));
+    for p in profiles {
+        out.push(p.rubric_skill.clone());
         out.push(p.nav_skill.clone());
+        // The roster and the floor alike: a floor lens is dispatched as a roster lens is.
+        for l in p.lenses.iter().chain(&p.floor_lenses) {
+            out.push(p.rubric_of(&l.id).to_owned());
+            out.extend(l.catalogue.as_ref().and_then(|c| catalogue_skill(&c.file)));
+        }
     }
     out.retain(|n| !n.is_empty());
     out.sort();
     out.dedup();
     out
-});
+}
+
+/// The skill a catalogue file lies in: `compatibility` for `skills/compatibility/catalogue.md`.
+fn catalogue_skill(file: &str) -> Option<String> {
+    let (skill, _) = file.strip_prefix("skills/")?.split_once('/')?;
+    Some(skill.to_owned())
+}
+
+/// Every skill the review loads by name from its own content — a prompt template this crate
+/// carries naming "the X skill", a profile's rubric and navigation skill, a lens's own rubric and
+/// catalogue, the roster's and the floor's — the one list the review's prompts resolve names
+/// against, for the gate that holds each in the review's delivery. The audit's and the triage's
+/// templates, which their own crates carry, are not in it.
+///
+/// # Errors
+/// When a profile does not load.
+pub fn named_skills() -> Result<Vec<String>, crate::content::ContentError> {
+    Ok(known(&crate::profile::Profile::all()?))
+}
 
 /// The skill names `prompt` mentions, each once, in the order they first appear.
 #[must_use]

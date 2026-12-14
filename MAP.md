@@ -634,6 +634,7 @@ craft/
 ├── cli/                   # the craft Rust CLI; cli/xtask, the repository's own checks (`cargo xtask`), never shipped
 ├── justfile               # the gate: `just gate` runs its gate group through `cargo xtask gate`
 └── skills/                # (abbreviated)
+    ├── deliveries.json    # each skill's delivery mark: review, both or developer
     ├── craft/             # the entry skill: SKILL.md switches between claude-code.md and codex.md beside it
     ├── rust-review/
     ├── rust-testing/
@@ -680,6 +681,14 @@ run `bin/craft review|triage|audit run --backend pi --events json` (`integration
 the binary's flags by `integrations/shared/craft-run-flags.mjs`, as OpenCode's are), stream their progress and draw the
 end — the review's verdict, findings and report, the triage's or the audit's end and answer — new: the review seen
 running end to end from a checkout, none yet as an installed pi package.
+
+Each skill under `skills/` carries one delivery mark in `skills/deliveries.json` — `review`, `both` or `developer` —
+naming which of the two plugins craft is to ship from this one directory carries it, the review's or the developer's; no
+delivery is laid out by the marks yet. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
+`deliveries/`) holds every skill marked once and every skill the review loads by name marked `review` or `both`: the
+review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script and a
+shipped agent body.
+
 The pi package installs at the release tag:
 
 <!-- x-release-please-start-version -->

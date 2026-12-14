@@ -1,0 +1,244 @@
+//! The delivery marks over a copy of this checkout: each defect planted is refused at its place, naming the skill.
+#![cfg(unix)]
+
+use std::fs;
+use std::path::Path;
+
+use super::super::super::run;
+use super::{SHIPPED, append, copy_of};
+use crate::cli::FAILED;
+use crate::scratch::{put, run as check};
+
+const MARKS: &str = "skills/deliveries.json";
+
+/// The marks file with `edit` applied to its text.
+fn edit_marks(root: &Path, edit: impl Fn(String) -> String) {
+    let text = fs::read_to_string(root.join(MARKS)).unwrap();
+    put(root, MARKS, &edit(text));
+}
+
+/// The check's problem lines, sorted.
+fn problems(root: &Path) -> Vec<String> {
+    let r = check(run, root, &[]);
+    assert_eq!(r.code, FAILED, "{}", r.out);
+    let mut got: Vec<String> = r.err.lines().map(str::to_owned).collect();
+    got.sort_unstable();
+    got
+}
+
+#[test]
+fn a_skill_unmarked_marked_twice_or_marked_without_its_directory_is_refused() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    edit_marks(p, |t| {
+        t.replacen("    \"specs\"\n", "    \"zzz\"\n", 1).replacen(
+            "\"debugging\",",
+            "\"debugging\",\n    \"debugging\",",
+            1,
+        )
+    });
+    assert_eq!(
+        problems(p),
+        [
+            "FAIL  skills/deliveries.json :: `zzz` is marked, but skills/zzz holds no SKILL.md",
+            "FAIL  skills/deliveries.json :: skill `debugging` is marked 2 times (developer, developer) — each skill is marked once",
+            "FAIL  skills/deliveries.json :: skill `specs` carries no delivery mark — list it under review, both or developer",
+        ]
+    );
+}
+
+#[test]
+fn a_skill_a_prompt_a_profile_or_an_agent_loads_marked_developer_only_is_refused_naming_it() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    // The audit's rust-contracts dimension loads the rust-errors skill by name; the Rust profile's navigation skill is
+    // rust-navigation, which the rust-reviewer agent names too.
+    edit_marks(p, |t| {
+        t.replacen("    \"rust-errors\",\n", "", 1)
+            .replacen("    \"rust-navigation\",\n", "", 1)
+            .replacen(
+                "\"rust-embedded\",",
+                "\"rust-embedded\",\n    \"rust-errors\",",
+                1,
+            )
+            .replacen("\"rust-ml\",", "\"rust-ml\",\n    \"rust-navigation\",", 1)
+    });
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  content/prompts/audit-dimension-rust-contracts.md :: names the skill `rust-errors`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/claude-code/agents/rust-reviewer.md :: names the skill `rust-navigation`, {tail}"
+            ),
+            format!(
+                "FAIL  the review's prompts and profiles (craft_review::prompts::skills::named_skills) :: names the skill `rust-navigation`, {tail}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_prompt_naming_a_skill_no_delivery_marks_is_refused_at_its_file() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    append(
+        p,
+        "content/prompts/lens-briefs/rust-safety.md",
+        "\nLoad the owning skill.\n",
+    );
+    assert_eq!(
+        problems(p),
+        [
+            "FAIL  content/prompts/lens-briefs/rust-safety.md :: names the skill `owning`, which no delivery marks — a skill the review loads by name is marked review or both in skills/deliveries.json"
+        ]
+    );
+}
+
+#[test]
+fn an_agent_body_or_a_string_of_the_binary_naming_a_developer_skill_is_refused_and_test_code_is_not()
+ {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    append(
+        p,
+        "integrations/claude-code/agents/rust-miri.md",
+        "\nSee `${CLAUDE_PLUGIN_ROOT}/skills/rust-web/SKILL.md`.\n",
+    );
+    append(
+        p,
+        "integrations/opencode/agents/memory-recall.md",
+        "\nLoad the `debugging` skill.\n",
+    );
+    let lib = "cli/crates/craft-review/src/lib.rs";
+    append(
+        p,
+        lib,
+        "\npub const PLANTED: &str = \"skills/rust-ml/SKILL.md\";\n#[cfg(test)]\nconst IN_TEST: &str = \"skills/rust-cli\";\n",
+    );
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  cli/crates/craft-review/src/lib.rs (the binary's non-test code) :: names the skill `rust-ml`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/claude-code/agents/rust-miri.md :: names the skill `rust-web`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/opencode/agents/memory-recall.md :: names the skill `debugging`, {tail}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_string_of_the_binary_naming_a_developer_skill_by_its_prefix_or_backticked_is_refused_at_its_file()
+ {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let text = "cli/bin/craft/src/hook/role/text.rs";
+    append(
+        p,
+        text,
+        "\npub const WEB: &str = \"load the craft:rust-web skill with the Skill tool\";\npub const ML: &str = \"load the `rust-ml` skill\";\npub const SPECS: &str = \"see `specs`\";\n",
+    );
+    // A file holding no "skill" at all, read for its prefix alone.
+    let plain = "cli/crates/craft-review/src/planted.rs";
+    put(
+        p,
+        plain,
+        "pub const CLI: &str = \"then craft-developer:rust-cli\";\n",
+    );
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  {text} (the binary's non-test code) :: names the skill `rust-ml`, {tail}"
+            ),
+            format!(
+                "FAIL  {text} (the binary's non-test code) :: names the skill `rust-web`, {tail}"
+            ),
+            format!("FAIL  {text} (the binary's non-test code) :: names the skill `specs`, {tail}"),
+            format!(
+                "FAIL  {plain} (the binary's non-test code) :: names the skill `rust-cli`, {tail}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_host_script_naming_a_developer_skill_is_refused_and_a_test_or_a_built_engine_is_not() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let tools = "integrations/opencode/plugin/tools.ts";
+    append(
+        p,
+        tools,
+        "\nexport const PLANTED = 'set it up with the craft:rust-web skill';\n",
+    );
+    put(
+        p,
+        "integrations/pi/planted.mjs",
+        "export const P = 'then craft-review:debugging';\nexport const Q = `see \\`nixos\\` first`;\n",
+    );
+    append(
+        p,
+        "integrations/claude-code/workflows/review.js",
+        "\nconst PLANTED = 'the rust-cli skill';\n",
+    );
+    put(
+        p,
+        "integrations/shared/planted.test.mjs",
+        "const s = 'the rust-cli skill';\n",
+    );
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!("FAIL  {tools} (shipped host code) :: names the skill `rust-web`, {tail}"),
+            format!(
+                "FAIL  integrations/pi/planted.mjs (shipped host code) :: names the skill `debugging`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/pi/planted.mjs (shipped host code) :: names the skill `nixos`, {tail}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_marks_file_that_is_gone_is_refused() {
+    let root = copy_of(&SHIPPED);
+    fs::remove_file(root.path().join(MARKS)).unwrap();
+    let got = problems(root.path());
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        got[0].starts_with("FAIL  skills/deliveries.json :: cannot be read: "),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn a_source_of_names_that_is_gone_or_holds_nothing_is_a_misconfiguration_not_a_pass() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    fs::remove_dir_all(p.join("content/prompts")).unwrap();
+    let agents = p.join("integrations/opencode/agents");
+    fs::remove_dir_all(&agents).unwrap();
+    fs::create_dir_all(&agents).unwrap();
+    let got = problems(p);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(
+        got[0].starts_with("FAIL  content/prompts/ :: cannot be read: "),
+        "{got:?}"
+    );
+    assert_eq!(
+        got[1],
+        "FAIL  integrations/opencode/agents/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
+    );
+}

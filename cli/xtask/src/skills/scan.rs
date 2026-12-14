@@ -52,6 +52,7 @@ impl Scan<'_> {
         self.engines(report);
         super::docs::check(self, report);
         super::entry::check(self, report);
+        super::deliveries::check(self, report);
     }
 
     /// `rel`'s text, or `None` with the reason it could not be read reported at `place`.

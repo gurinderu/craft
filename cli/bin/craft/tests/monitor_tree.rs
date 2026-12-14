@@ -310,3 +310,63 @@ fn a_repository_s_bytes_are_spelled_in_the_tree_and_raw_in_its_json() {
         "{json:?}"
     );
 }
+
+/// What JSON leaves raw — DEL, a C1 control, an invisible format character — is spelled in the
+/// `--json` lines too, which read back as the bytes the record holds (realm @nick/craft, node #884).
+#[test]
+fn json_lines_spell_what_json_leaves_raw_and_read_back_the_same() {
+    let d = tempfile::tempdir().unwrap();
+    let project = "/p/a\u{7f}b\u{9b}2Jc\u{202e}d";
+    std::fs::write(
+        d.path().join("r.json"),
+        json!({"schemaVersion":1, "kind":"workflow", "name":"review", "ts":"2026-01-01T00:00:00Z",
+            "runtime":"claude-code", "project":project, "verdict":"Approve"})
+        .to_string(),
+    )
+    .unwrap();
+    let out = tree(d.path(), &["--json"]);
+    let text = String::from_utf8(out.stdout.clone()).unwrap();
+    assert!(text.contains(r"/p/a\u007fb\u009b2Jc\u202ed"), "{text}");
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
+    assert!(
+        !text.contains('\u{202e}'),
+        "a format character reaches the terminal: {text:?}"
+    );
+    let rows = rows(&out);
+    assert!(
+        rows.iter()
+            .any(|r| r.to_string().contains("/p/a\u{7f}b\u{9b}2Jc\u{202e}d")),
+        "{rows:?}"
+    );
+}
+
+/// A snapshot file the reviewed repository could name is warned of on stderr one line each: every
+/// control in its name spelled, a line break folded to a space (realm @nick/craft, node #884).
+#[test]
+fn a_warning_naming_a_snapshot_file_spells_its_controls_on_one_line() {
+    let d = tempfile::tempdir().unwrap();
+    let executions = d.path().join("executions");
+    std::fs::create_dir_all(&executions).unwrap();
+    std::fs::write(
+        executions.join("x\u{1b}]0;t\u{7}\n✅ Approve.json"),
+        "not json",
+    )
+    .unwrap();
+    let out = tree(d.path(), &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let err = String::from_utf8(out.stderr).unwrap();
+    let line = err
+        .lines()
+        .find(|l| l.starts_with("craft runs tree: "))
+        .unwrap_or_default();
+    assert!(line.contains(r"x\u001b]0;t\u0007 ✅ Approve.json"), "{err}");
+    assert!(!err.chars().any(|c| c.is_control() && c != '\n'), "{err:?}");
+    assert!(!err.lines().any(|l| l.starts_with("✅ Approve")), "{err}");
+}

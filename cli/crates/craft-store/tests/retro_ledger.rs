@@ -6,6 +6,7 @@
     reason = "the fixture fails the test loudly, like the tests it serves"
 )]
 
+use craft_store::cost::problem::Problem;
 use craft_store::js::{Obj, parse};
 use craft_store::retro::ledger::{By, Spent};
 use craft_store::retro::{Retro, retro_with};
@@ -99,6 +100,49 @@ fn a_ledger_with_an_unknown_spend_leaves_the_run_unpriced_never_priced_as_zero()
     let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
     assert_eq!(why, ["partial"]);
     assert_eq!(r.prices[0].by, None);
+    assert_eq!(
+        r.prices[0].usd, None,
+        "an unpriced run carries none of the dollars its ledger said: {:?}",
+        r.prices
+    );
+}
+
+#[test]
+fn a_present_but_unusable_record_cost_is_replaced_by_the_ledger() {
+    let partial = r#"{"total":7,"output":7,"agents":1,"skipped":1,"rule":"per-message"}"#;
+    let overcounted = r#"{"total":7,"output":7,"agents":1}"#;
+    for cost in [partial, overcounted] {
+        let r = priced(
+            vec![triage("2026-12-11T10-00-00Z", "/r/1", cost)],
+            "/r/1",
+            Some(spent(Some(1.5))),
+        );
+        let k = &r.kinds["triage-findings"];
+        assert_eq!(
+            (k.priced, k.ledger, k.cost, k.dollars),
+            (1, 1, 100.0, 1),
+            "{cost}: {k:?}"
+        );
+        assert!(k.unpriced.is_empty(), "{cost}: {k:?}");
+        assert_eq!(r.prices[0].by, Some(By::Ledger), "{cost}");
+    }
+}
+
+#[test]
+fn a_record_naming_no_run_directory_is_never_sent_to_a_ledger() {
+    let rec = rec(
+        r#"{"schemaVersion":1,"ts":"2026-12-11T10-00-00Z","kind":"workflow","name":"triage-findings","craftVersion":"1.0.0","project":"/p","cost":null}"#,
+    );
+    let mut asked = Vec::new();
+    let mut ledger = |run: &str| {
+        asked.push(run.to_owned());
+        Some(spent(Some(1.5)))
+    };
+    let r = retro_with("1.0.0", vec![rec], &mut ledger).unwrap();
+    assert!(asked.is_empty(), "read the ledger of {asked:?}");
+    let k = &r.kinds["triage-findings"];
+    let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+    assert_eq!((k.priced, why), (0, vec!["missing"]), "{k:?}");
 }
 
 #[test]
@@ -145,6 +189,15 @@ fn two_records_of_one_run_directory_take_its_ledger_once_by_the_newest() {
     );
     let newest = r.prices.iter().find(|p| p.by == Some(By::Ledger));
     assert_eq!(newest.map(|p| p.run.as_str()), Some("0"), "{:?}", r.prices);
+    let older = r.prices.iter().find(|p| p.run == "1").unwrap();
+    assert_eq!(
+        (older.by, older.why.map(Problem::as_str)),
+        (None, Some("missing")),
+        "the older record carries no cost of its own: {:?}",
+        r.prices
+    );
+    let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+    assert_eq!(why, ["missing"], "{k:?}");
 }
 
 #[test]

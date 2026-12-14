@@ -11,6 +11,8 @@ use regex::Regex;
 use crate::js;
 
 const ROOT_VAR: &str = "${CLAUDE_PLUGIN_ROOT}/";
+/// The plugins whose prefix names a skill: today's `craft`, and the two it splits into (realm @nick/craft, node #924).
+const PLUGINS: [&str; 3] = ["craft", "craft-review", "craft-developer"];
 
 pub struct Access {
     skill_tool: Regex,
@@ -75,7 +77,7 @@ impl Access {
     }
 }
 
-/// The skills of `skills` a body names, sorted: `craft:<s>`, `<s>` (backticked or bare) followed by "skill", or a
+/// The skills of `skills` a body names, sorted: `<plugin>:<s>` for each of [`PLUGINS`], `<s>` (backticked or bare) followed by "skill", or a
 /// backticked `<s>` alone — a list of skills ("the domain skills (`nix-flakes`, `nixos`)") names each.
 pub fn named_skills(body: &str, skills: &[String]) -> Vec<String> {
     let mut out: Vec<String> = skills
@@ -85,6 +87,15 @@ pub fn named_skills(body: &str, skills: &[String]) -> Vec<String> {
         .collect();
     out.sort();
     out
+}
+
+/// Whether `text` may name a skill in any form [`named_skills`] or a path reads, in any case: it holds `skill`, a
+/// backtick or a plugin's prefix. A text that holds none of them names no skill, so a reader may pass it over unread.
+pub fn may_name(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("skill")
+        || lower.contains('`')
+        || PLUGINS.iter().any(|p| lower.contains(&format!("{p}:")))
 }
 
 fn is_name_byte(c: Option<&u8>) -> bool {
@@ -101,9 +112,11 @@ fn names_skill(body: &[u8], s: &[u8]) -> bool {
     if indexes_of(body, &quoted).next().is_some() {
         return true;
     }
-    let prefixed = [b"craft:", s].concat();
-    if indexes_of(body, &prefixed).any(|i| !is_name_byte(body.get(i + prefixed.len()))) {
-        return true;
+    for plugin in PLUGINS {
+        let prefixed = [plugin.as_bytes(), b":", s].concat();
+        if indexes_of(body, &prefixed).any(|i| !is_name_byte(body.get(i + prefixed.len()))) {
+            return true;
+        }
     }
     indexes_of(body, s).any(|i| skill_word_at(body, s, i))
 }

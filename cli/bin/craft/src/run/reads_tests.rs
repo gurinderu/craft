@@ -290,3 +290,51 @@ fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_are_re
     let there = super::super::there::host_in(&host, d.path(), &claude, &|_| {}).unwrap();
     assert!(!there.agents.unwrap().iter().any(|a| a == "rust-reviewer"));
 }
+
+/// Only an OpenCode run that runs opencode itself looks for OpenCode's cached package: a Codex or
+/// pi run, and a run whose tasks a delegating OpenCode runs, never ask for it and take Claude
+/// Code's copy (realm @nick/craft, node #953).
+#[test]
+fn a_codex_pi_or_delegated_run_never_asks_for_opencode_s_package() {
+    use clap::Parser;
+    let d = tempfile::tempdir().unwrap();
+    let claude = claude_copy(&d.path().join("claude-cache"));
+    let asked = std::cell::Cell::new(0);
+    let package = |_: &dyn Fn(&str)| {
+        asked.set(asked.get() + 1);
+        Some(PathBuf::from("/opencode-package"))
+    };
+    let nowhere = || None;
+    let installed = || Some(claude.clone());
+    let delegated = [
+        "--backend",
+        "opencode",
+        "--delegate",
+        "--agents",
+        "review-task",
+        "--host-bin",
+        "/no/opencode",
+    ];
+    for (argv, json) in [
+        (&["--backend", "codex"][..], false),
+        (&["--backend", "pi"][..], false),
+        (&delegated[..], true),
+    ] {
+        let cli = Cli::try_parse_from([&["craft"][..], argv].concat()).unwrap();
+        let found = super::super::args::Finders {
+            above: &nowhere,
+            package: &package,
+            installed: &installed,
+        };
+        let (_, _, root) = super::super::ready_among(
+            &cli.run.host,
+            (None, None),
+            d.path(),
+            &Sink::new(json),
+            found,
+        )
+        .unwrap();
+        assert_eq!(root, claude, "{argv:?}");
+    }
+    assert_eq!(asked.get(), 0);
+}

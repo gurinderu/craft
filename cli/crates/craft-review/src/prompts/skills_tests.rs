@@ -169,3 +169,53 @@ fn a_profiles_rubric_or_navigation_skill_the_root_lacks_is_missing_not_prose() {
         );
     }
 }
+
+#[test]
+fn the_named_skills_are_the_templates_the_profiles_rubrics_and_the_catalogues_skills() {
+    let named = super::named_skills().expect("profiles load");
+    // A template's prose, a profile's rubric, its navigation skill, a lens's own rubric and a lens
+    // catalogue's skill: one of each way a task comes to load a skill by name.
+    for skill in [
+        "rust-performance",
+        "nix-review",
+        "rust-navigation",
+        "sql-review",
+        "compatibility",
+        "distributed-races",
+    ] {
+        assert!(named.iter().any(|n| n == skill), "{skill}: {named:?}");
+    }
+    let mut sorted = named.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(named, sorted);
+    assert!(!named.iter().any(String::is_empty), "{named:?}");
+}
+
+#[test]
+fn a_catalogue_names_the_skill_its_file_lies_in() {
+    assert_eq!(
+        super::catalogue_skill("skills/compatibility/catalogue.md").as_deref(),
+        Some("compatibility")
+    );
+    assert_eq!(super::catalogue_skill("skills/catalogue.md"), None);
+    assert_eq!(super::catalogue_skill("content/catalogue.md"), None);
+}
+
+#[test]
+fn a_floor_lens_s_own_rubric_and_catalogue_are_named_as_a_roster_lens_s_are() {
+    let mut p = Profile::rust().expect("rust profile");
+    let mut floor = p.lenses[0].clone();
+    floor.id = "floor-only".into();
+    floor.rubric = Some("floor-rubric".into());
+    floor.catalogue = Some(crate::profile::Catalogue {
+        label: "FLOOR CATALOGUE".into(),
+        file: "skills/floor-catalogue/catalogue.md".into(),
+        fallback: "F1".into(),
+    });
+    p.floor_lenses.push(floor);
+    let named = super::known(&[p]);
+    for skill in ["floor-rubric", "floor-catalogue"] {
+        assert!(named.iter().any(|n| n == skill), "{skill}: {named:?}");
+    }
+}
