@@ -85,11 +85,10 @@ pub struct Deferred {
     kind: String,
     /// Its run's key when it was filed in parts ([`crate::parts::part_key`]).
     key: Option<String>,
-    id: String,
+    pub(super) id: String,
     cost: Option<Js>,
-    /// The run directory its record names (`cliRun`), and its time.
+    /// The run directory its record names (`cliRun`).
     pub(super) run: String,
-    pub(super) ts: String,
     /// The workflow whose full-plan sums ([`super::plan`]) wait for the same cost.
     pub(super) flow: Option<(String, super::plan::Input)>,
 }
@@ -136,7 +135,6 @@ pub fn add(
         id: id.to_owned(),
         cost,
         run,
-        ts: r.text_units("ts").to_utf8_lossy(),
         flow: None,
     });
     Ok(None)

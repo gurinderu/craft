@@ -9,6 +9,9 @@
 
 #[path = "run_interrupt/fixture.rs"]
 mod fixture;
+#[expect(dead_code, reason = "each test crate uses its own part of it")]
+#[path = "../../../test-support/ours.rs"]
+mod ours;
 #[path = "../../../test-support/pipes.rs"]
 mod pipes;
 #[path = "../../../test-support/stream.rs"]

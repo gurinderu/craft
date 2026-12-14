@@ -11,9 +11,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::js::{Js, Obj, Utf16Error};
+use crate::js::{Js, JsString, Obj, Utf16Error};
 
 mod cost;
+mod dirs;
 
 /// The run a CLI record is a part of — its workflow, project and the binary's run directory —
 /// `None` when it names no run directory.
@@ -41,7 +42,7 @@ pub fn stopped(r: &Obj) -> bool {
 /// reader counts (its version, its filter), and how many held parts are inside.
 #[derive(Debug)]
 struct Held {
-    ts: String,
+    ts: JsString,
     name: String,
     inside: bool,
     inside_n: u64,
@@ -55,6 +56,8 @@ pub struct Parts {
     held: BTreeMap<String, Held>,
     /// Every part of each run noted, in the order noted.
     costs: BTreeMap<String, Vec<cost::Noted>>,
+    /// Every record read, for whose each run directory's ledger is ([`Parts::owner`]).
+    dirs: dirs::Dirs,
 }
 
 impl Parts {
@@ -63,6 +66,7 @@ impl Parts {
     /// (its file name, its place): a reader that prices cost passes the same `id` to
     /// [`crate::retro::add_record`], or the record is priced by its own cost alone.
     pub fn note(&mut self, id: &str, r: &Obj) {
+        self.note_dir(id, r);
         let Some(key) = part_key(r) else {
             return;
         };
@@ -89,7 +93,9 @@ impl Parts {
         let Some(key) = part_key(r).filter(|_| stopped(r)) else {
             return Ok(false);
         };
-        let ts = r.try_text("ts")?.to_owned();
+        r.try_text("ts")?;
+        // Compared as the fold compares times: UTF-16 code units ([`crate::refiled`]).
+        let ts = r.text_units("ts");
         let seen = self.held.entry(key).or_insert_with(|| Held {
             ts: ts.clone(),
             name: name.to_owned(),
@@ -116,7 +122,7 @@ impl Parts {
             } else {
                 folded += h.inside_n - u64::from(h.inside);
                 if h.inside {
-                    out.push((key.clone(), h.ts.clone(), h.name.clone()));
+                    out.push((key.clone(), h.ts.to_utf8_lossy(), h.name.clone()));
                 }
             }
         }
@@ -152,6 +158,21 @@ mod tests {
         let (standing, n) = parts.standing();
         counted.extend(standing.into_iter().map(|(_, _, name)| name));
         (counted, n)
+    }
+
+    /// A run whose every part stopped stands as its newest part, times compared as UTF-16 code
+    /// units — the fold's order, which UTF-8 bytes reverse past the Basic Multilingual Plane —,
+    /// whichever part is read first (realm @nick/craft, node #966).
+    #[test]
+    fn the_newest_stopped_part_is_judged_by_utf16_code_units() {
+        let (bmp, astral) = ("1\u{ff01}", "1\u{1f600}");
+        for order in [[bmp, astral], [astral, bmp]] {
+            let records: Vec<(Obj, bool)> = order
+                .iter()
+                .map(|ts| (rec(ts, "/r/u", "INCOMPLETE"), true))
+                .collect();
+            assert_eq!(folded(&records), (vec![bmp.to_owned()], 1), "{order:?}");
+        }
     }
 
     #[test]

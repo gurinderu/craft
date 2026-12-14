@@ -1,27 +1,19 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use crate::run::ours;
+
 use super::output;
 
-/// Whether `pid` is gone (or a zombie), looked for a little while: reparented and reaped once
-/// killed. One still alive is killed, not left behind by the test.
-fn gone(pid: &str) -> bool {
-    let gone = (0..100).any(|_| {
-        let alive = std::path::Path::new(&format!("/proc/{pid}")).exists()
-            && !std::fs::read_to_string(format!("/proc/{pid}/stat"))
-                .unwrap_or_default()
-                .rsplit(')')
-                .next()
-                .is_some_and(|r| r.trim_start().starts_with('Z'));
-        if alive {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        !alive
-    });
-    if !gone {
-        let _killed = Command::new("kill").args(["-KILL", pid]).status();
-    }
-    gone
+/// Whether `pid`, a process carrying `mark`, is gone (or a zombie) within a few seconds:
+/// reparented and reaped once killed. One of the test's still running is killed — only while
+/// `/proc` shows it the test's own, never a pid another process took since (realm @nick/craft,
+/// node #959).
+#[cfg(target_os = "linux")]
+fn gone(pid: &str, mark: &str) -> bool {
+    let pid = pid.parse().unwrap();
+    crate::run::ours::outliving_after(&[pid], mark, Duration::from_secs(2)).is_empty()
 }
 
 #[test]
@@ -73,12 +65,14 @@ fn a_command_whose_child_holds_its_output_past_the_limit_is_said() {
     assert!(why.contains("did not answer within"), "{why}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_detached_command_past_its_limit_is_stopped_with_its_group() {
     let d = tempfile::tempdir().unwrap();
     let pid = d.path().join("pid");
+    let mark = ours::fresh();
     let mut c = Command::new("sh");
-    c.args([
+    c.env(ours::MARK, &mark).args([
         "-c",
         &format!("sleep 30 & echo $! > '{}'; wait", pid.display()),
     ]);
@@ -87,17 +81,19 @@ fn a_detached_command_past_its_limit_is_stopped_with_its_group() {
     assert!(why.contains("did not answer within"), "{why}");
     let child = std::fs::read_to_string(&pid).unwrap();
     assert!(
-        gone(child.trim()),
+        gone(child.trim(), &mark),
         "the command's child {child} outlived its limit"
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_detached_command_whose_child_holds_its_output_past_the_limit_is_stopped_with_its_group() {
     let d = tempfile::tempdir().unwrap();
     let pid = d.path().join("pid");
+    let mark = ours::fresh();
     let mut c = Command::new("sh");
-    c.args([
+    c.env(ours::MARK, &mark).args([
         "-c",
         &format!("sleep 30 & echo $! > '{}'; echo out", pid.display()),
     ]);
@@ -106,7 +102,7 @@ fn a_detached_command_whose_child_holds_its_output_past_the_limit_is_stopped_wit
     assert!(why.contains("did not answer within"), "{why}");
     let child = std::fs::read_to_string(&pid).unwrap();
     assert!(
-        gone(child.trim()),
+        gone(child.trim(), &mark),
         "the command's child {child} outlived its limit"
     );
 }

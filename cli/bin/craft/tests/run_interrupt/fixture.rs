@@ -41,12 +41,14 @@ fn reviewed(dir: &Path) {
     git(dir, &["commit", "-qam", "feat: index"]);
 }
 
-/// A review run's place: its repository, home, and the directory of stand-in tools.
+/// A review run's place: its repository, home, the directory of stand-in tools, and the mark its
+/// processes carry in their environment ([`crate::ours`]).
 pub struct Bench {
     _tmp: tempfile::TempDir,
     pub repo: PathBuf,
     pub home: PathBuf,
     pub bin: PathBuf,
+    pub mark: String,
 }
 
 impl Bench {
@@ -65,6 +67,7 @@ impl Bench {
             repo,
             home,
             bin,
+            mark: crate::ours::fresh(),
         }
     }
 
@@ -107,6 +110,7 @@ impl Bench {
             .arg(&checkout)
             .env("HOME", &self.home)
             .env("PATH", path)
+            .env(crate::ours::MARK, &self.mark)
             .env_remove("CLAUDE_PLUGIN_ROOT")
             .env_remove("CRAFT_ROOT")
             .stdout(Stdio::piped())
@@ -133,15 +137,6 @@ pub fn pid_in(dir: &Path, name: &str) -> u32 {
         .unwrap()
 }
 
-/// Gone, or a zombie (killed, not yet reaped).
-pub fn gone(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| {
-        s.rsplit(')')
-            .next()
-            .is_some_and(|rest| rest.trim_start().starts_with('Z'))
-    })
-}
-
 pub fn wait_until(what: &str, within: Duration, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + within;
     while !done() {
@@ -150,23 +145,29 @@ pub fn wait_until(what: &str, within: Duration, mut done: impl FnMut() -> bool) 
     }
 }
 
-/// Each process `bin/<name>` names gone within a few seconds; one left is killed, then failed on.
-pub fn all_gone(bin: &Path, names: &[&str]) {
+/// Each process `bin/<name>` names runs carrying the bench's mark: the test's own, which
+/// [`all_gone`] may signal, never read as another's and passed over.
+pub fn marked_running(bench: &Bench, names: &[&str]) {
     for name in names {
-        let pid = pid_in(bin, name);
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !gone(pid) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let left = !gone(pid);
-        if left {
-            // Not left behind by the test, whatever its verdict.
-            let _killed = Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status();
-        }
-        assert!(!left, "{name} {pid} outlived the stop");
+        let pid = pid_in(&bench.bin, name).cast_signed();
+        let seen = crate::ours::seen(pid, &bench.mark);
+        assert!(
+            matches!(seen, Ok(crate::ours::Seen::Ours)),
+            "{name} {pid}: {seen:?}"
+        );
     }
+}
+
+/// Each of the bench's processes `bin/<name>` names gone within a few seconds; one of them left is
+/// killed, then failed on — killed only while `/proc` shows it the bench's own, never a pid another
+/// process took since (realm @nick/craft, node #959).
+pub fn all_gone(bench: &Bench, names: &[&str]) {
+    let pids: Vec<i32> = names
+        .iter()
+        .map(|name| pid_in(&bench.bin, name).cast_signed())
+        .collect();
+    let left = crate::ours::outliving_after(&pids, &bench.mark, Duration::from_secs(3));
+    assert!(left.is_empty(), "{names:?} outlived the stop: {left:?}");
 }
 
 /// Sends `signal` to `child`.

@@ -117,3 +117,21 @@ async fn what_the_pass_said_is_answered_plain() {
         a.text
     );
 }
+
+/// A stop whose words end with a period is said with that one period (realm @nick/craft, node
+/// #758).
+#[tokio::test]
+async fn a_stop_ending_with_a_period_is_said_with_one() {
+    let b = Bench::new(HostKind::Codex);
+    let mut f = audit(&b);
+    f.first = Some(json!({"run": b.path("run"), "done": true, "phase": "lens",
+        "stopped": {"cause": "deaths", "text": "the agents went away.", "told": true}}));
+    let a = b.drive(&f).await;
+    assert!(
+        a.text
+            .starts_with("Audit stopped: stopped: the agents went away.\n\nTo resume it: "),
+        "{}",
+        a.text
+    );
+    assert!(!a.text.contains(".."), "{}", a.text);
+}

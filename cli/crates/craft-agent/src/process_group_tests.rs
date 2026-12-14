@@ -102,10 +102,35 @@ fn a_refused_grace_thread_runs_the_grace_in_the_stop() {
         started.elapsed() >= Duration::from_millis(1900),
         "killed before its grace"
     );
-    assert!(!alive(pid(&child)), "left alive after its grace");
+    killed_within(&mut child, Duration::from_secs(5));
     assert!(!stops_pending());
     assert_eq!(unix::listed(), 0);
-    let _reaped = child.wait();
+}
+
+/// The deaf group's leader ended by SIGKILL within `bound` (realm @nick/craft, node #952): reaped
+/// by the grace — its wait to reap it met in time —, or killed and reaped here, however long a
+/// loaded host took to end it. A leader never sent SIGKILL outlives the bound, its sleep not done.
+fn killed_within(child: &mut Child, bound: Duration) {
+    let deadline = Instant::now() + bound;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                assert_eq!(
+                    std::os::unix::process::ExitStatusExt::signal(&status),
+                    Some(nix::sys::signal::Signal::SIGKILL as i32),
+                    "{status:?}"
+                );
+                return;
+            }
+            // Reaped by the grace (ECHILD): it ended within the grace's wait, which only SIGKILL
+            // ends a deaf leader's sleep that soon.
+            Err(_) => return,
+            Ok(None) => {
+                assert!(Instant::now() < deadline, "left alive after its grace");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
 }
 
 /// A new stop prunes the graces that finished: the list keeps only what still waits.

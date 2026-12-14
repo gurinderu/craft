@@ -583,3 +583,37 @@ fn retro_counts_the_unfinished_runs_by_their_cause() {
         (Some(json!(3)), Some(json!(2)), Some(json!(1)))
     );
 }
+
+/// `craft runs stats` counts a re-filed run by its newest copy, whatever order the files are read
+/// in, and by the first read of two filed at the same second: the store's one fold rule (realm
+/// @nick/craft, node #966).
+#[test]
+fn stats_count_a_resumed_run_by_its_newest_copy_the_first_read_on_a_tie() {
+    let copy = |ts: &str, verdict: &str| {
+        let mut r = review("0.9.0", verdict, 2);
+        r["filesDigest"] = json!("same-files");
+        r["ts"] = json!(ts);
+        r
+    };
+    let verdicts = |files: &[(&str, Value)]| {
+        let d = tempfile::tempdir().unwrap();
+        for (name, r) in files {
+            std::fs::write(d.path().join(name), r.to_string()).unwrap();
+        }
+        let rows = ndjson(&craft(d.path(), &["stats", "--by", "version", "--json"]));
+        assert_eq!(rows[0]["tally"]["runs"], json!(1), "{rows:?}");
+        rows[0]["tally"]["verdicts"].clone()
+    };
+    // The newer copy read first.
+    let v = verdicts(&[
+        ("a.json", copy("2026-11-01T10-01-00Z", "Warning")),
+        ("b.json", copy("2026-11-01T10-00-00Z", "Block")),
+    ]);
+    assert_eq!((&v["warning"], &v["block"]), (&json!(1), &json!(0)), "{v}");
+    // A tie: the copy read first.
+    let v = verdicts(&[
+        ("a.json", copy("2026-11-01T10-00-00Z", "Block")),
+        ("b.json", copy("2026-11-01T10-00-00Z", "Warning")),
+    ]);
+    assert_eq!((&v["warning"], &v["block"]), (&json!(0), &json!(1)), "{v}");
+}

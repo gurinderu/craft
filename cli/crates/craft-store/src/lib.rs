@@ -31,6 +31,7 @@ mod publication;
 pub mod read;
 mod ready;
 pub mod record;
+pub mod refiled;
 pub mod retro;
 pub mod sorting;
 pub mod tally;

@@ -341,3 +341,179 @@ fn a_ledger_that_measured_nothing_and_said_no_spend_is_partial_never_empty() {
         "the full-plan table judges it alike: {plan:?}"
     );
 }
+
+/// A run directory one of whose records is priced by its own cost lends its ledger to none: the
+/// ledger is the whole directory's spend, which that cost covers in part, so a stopped part's
+/// record naming the same directory beside it — older or newer — stays unpriced, never priced again
+/// from the whole ledger (realm @nick/craft, node #966).
+#[test]
+fn a_directory_a_record_prices_by_its_own_cost_lends_its_ledger_to_none() {
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    for (stop, finished) in [
+        ("2026-12-11T10-00-00Z", "2026-12-11T11-00-00Z"),
+        ("2026-12-11T12-00-00Z", "2026-12-11T11-00-00Z"),
+    ] {
+        let r = priced(
+            vec![triage(stop, "/r/1", "null"), triage(finished, "/r/1", cost)],
+            "/r/1",
+            Some(spent(Some(1.5))),
+        );
+        let k = &r.kinds["triage-findings"];
+        assert_eq!(
+            (k.runs, k.priced, k.ledger, k.cost, k.dollars),
+            (2, 1, 0, 7.0, 0),
+            "{stop}: {k:?}"
+        );
+        let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+        assert_eq!(why, ["missing"], "{stop}: {k:?}");
+    }
+}
+
+/// So too a directory a record the CLI drove names and its own cost prices once every record is
+/// read — a record filed in parts, priced at the end (realm @nick/craft, node #966).
+#[test]
+fn a_directory_a_cli_record_prices_by_its_own_cost_at_the_end_lends_its_ledger_to_none() {
+    let cli = |project: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"2026-12-11T10-00-00Z","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"{project}","cliRun":"/r/1","verdict":"Approve","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![cli("/p", cost), cli("/q", "null")],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.runs, k.priced, k.ledger, k.cost, k.dollars),
+        (2, 1, 0, 7.0, 0),
+        "{k:?}"
+    );
+}
+
+/// A stopped part that folds into its run's finished record claims nothing of its own: its cost
+/// is summed into the record standing for the run, which alone is judged for the directory's
+/// ledger (realm @nick/craft, node #966).
+#[test]
+fn a_folded_part_s_own_cost_does_not_hold_its_run_s_directory() {
+    let cli = |ts: &str, verdict: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","cliRun":"/r/1","verdict":"{verdict}","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![
+            cli("2026-12-11T10-00-00Z", "INCOMPLETE", cost),
+            cli("2026-12-11T11-00-00Z", "Approve", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!((k.runs, k.ledger), (1, 1), "{k:?}");
+}
+
+/// An older finished record of a run directory — its verdict INCOMPLETE only in brackets, so no
+/// stopped part — priced by its own cost holds the directory: the newer cost-less record beside it
+/// does not take the whole ledger, the older run's spend counted twice (realm @nick/craft, node
+/// #966).
+#[test]
+fn an_older_finished_record_with_its_own_cost_holds_the_directory() {
+    let cli = |ts: &str, verdict: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","cliRun":"/r/1","verdict":"{verdict}","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![
+            cli("2026-12-11T10-00-00Z", "Block (INCOMPLETE)", cost),
+            cli("2026-12-11T11-00-00Z", "Warning", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.runs, k.priced, k.ledger, k.cost, k.dollars),
+        (2, 1, 0, 7.0, 0),
+        "{k:?}"
+    );
+    let why: Vec<&str> = k.unpriced.keys().map(|p| p.as_str()).collect();
+    assert_eq!(why, ["missing"], "{k:?}");
+}
+
+/// A run whose every part stopped stands as its newest part, which its parts' summed cost prices:
+/// that run holds the directory, so another record naming it does not take its ledger (realm
+/// @nick/craft, node #966).
+#[test]
+fn a_run_whose_every_part_stopped_holds_the_directory_by_its_standing_part() {
+    let cli = |ts: &str, project: &str, verdict: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"{project}","cliRun":"/r/1","verdict":"{verdict}","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![
+            cli("2026-12-11T10-00-00Z", "/p", "INCOMPLETE", cost),
+            cli("2026-12-11T11-00-00Z", "/p", "INCOMPLETE", cost),
+            cli("2026-12-11T12-00-00Z", "/q", "Warning", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    let k = &r.kinds["review (cli)"];
+    assert_eq!((k.runs, k.ledger, k.dollars), (2, 0, 0), "{k:?}");
+}
+
+/// An older copy of a re-filed run is priced by nothing — the retro counts its newest copy — so
+/// its own cost holds no directory: the newest copy, cost-less, still takes the ledger once (realm
+/// @nick/craft, node #966).
+#[test]
+fn an_older_copy_of_a_refiled_run_holds_no_directory() {
+    let copy = |ts: &str, cost: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","branch":"b","head":"abc","filesDigest":"d","findings":{{"total":1}},"cliRun":"/r/1","verdict":"Warning","cost":{cost}}}"#
+        ))
+    };
+    let cost = r#"{"total":7,"output":7,"agents":1,"rule":"per-message"}"#;
+    let r = priced(
+        vec![
+            copy("2026-12-11T10-00-00Z", cost),
+            copy("2026-12-11T11-00-00Z", "null"),
+        ],
+        "/r/1",
+        Some(spent(Some(1.5))),
+    );
+    assert_eq!(r.folded, 1, "the older copy folds into the newest");
+    let k = &r.kinds["review (cli)"];
+    assert_eq!(
+        (k.runs, k.priced, k.ledger, k.cost),
+        (1, 1, 1, 100.0),
+        "{k:?}"
+    );
+}
+
+/// The library counts a run whose every part stopped as the store's walk does: standing as its
+/// newest part, folded by no fold key — beside a finished run of the same key in another directory
+/// that it does not fold into (realm @nick/craft, node #966).
+#[test]
+fn a_run_whose_every_part_stopped_is_folded_by_no_fold_key() {
+    let cli = |ts: &str, run: &str, verdict: &str| {
+        rec(&format!(
+            r#"{{"schemaVersion":1,"ts":"{ts}","kind":"workflow","name":"review","driver":"cli","craftVersion":"1.0.0","project":"/p","branch":"b","head":"h","filesDigest":"d","findings":{{"total":1}},"cliRun":"{run}","verdict":"{verdict}","cost":null}}"#
+        ))
+    };
+    let r = priced(
+        vec![
+            cli("2026-12-11T10-00-00Z", "/r/1", "Warning"),
+            cli("2026-12-11T11-00-00Z", "/r/2", "INCOMPLETE"),
+        ],
+        "/r/1",
+        Some(spent(None)),
+    );
+    assert_eq!((r.runs, r.folded), (2, 0));
+}
