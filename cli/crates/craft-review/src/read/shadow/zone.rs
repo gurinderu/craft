@@ -39,7 +39,7 @@ fn never(g: &Ground<'_>, e: &ReadEntry, f: &ReadFile) -> Option<&'static str> {
         .iter()
         .find(|p| p.id == e.profile)
         .and_then(|p| p.lens(&e.lens))
-        .is_some_and(|l| l.whole_diff || e.profile == "runbook");
+        .is_some_and(|l| l.whole_diff || l.unsliced);
     if e.lens == SECURITY {
         Some("the security lens is never narrowed")
     } else if whole && moved {

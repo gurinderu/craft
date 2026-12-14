@@ -141,6 +141,25 @@ fn a_prior_named_by_a_relative_runs_directory_is_still_found() {
 }
 
 #[test]
+fn a_chained_round_naming_no_head_is_no_sibling() {
+    let a = record(
+        "/x/r2",
+        "1",
+        "",
+        "/runs/r1",
+        &json!([row("a.rs", "R1", "x")]),
+    );
+    let b = record(
+        "/x/r3",
+        "2",
+        "",
+        "/runs/r1",
+        &json!([row("a.rs", "R1", "x")]),
+    );
+    assert!(pairs_of(&[("r2", &a), ("r3", &b)]).is_empty());
+}
+
+#[test]
 fn one_host_answers_one_repeat_only() {
     let a = [row("a.rs", "R1", "x"), row("a.rs", "R1", "y")];
     let b = [row("a.rs", "R1", "z")];

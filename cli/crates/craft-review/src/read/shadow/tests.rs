@@ -214,6 +214,30 @@ fn a_whole_change_lens_is_kept_once_the_change_moved_and_skipped_when_not() {
     );
 }
 
+#[test]
+fn the_runbook_lens_is_a_whole_change_lens_once_the_change_moved() {
+    let runbook = |e: ReadEntry| ReadEntry {
+        profile: "runbook".into(),
+        lens: "runbook".into(),
+        ..e
+    };
+    let before = read(
+        "h",
+        vec![runbook(entry("runbook", vec![file("a.md", "1")]))],
+    );
+    let mut moved = read(
+        "h",
+        vec![runbook(entry("runbook", vec![file("a.md", "1")]))],
+    );
+    moved.since = "other".into();
+    let f = found(before, &moved, &[]);
+    assert!(f.pairs.is_empty(), "{:?}", f.pairs);
+    assert_eq!(
+        f.kept.get("a whole-change lens once the change moved"),
+        Some(&1)
+    );
+}
+
 /// The shadow of a same-head repeat of `a.rs` whose prior finding there fared `fate`, reopened
 /// this round or not.
 fn with_prior_finding(fate: crate::rereview::Fate, reopened: bool) -> Found {
@@ -423,6 +447,82 @@ fn the_saving_is_shared_out_from_the_ledger_and_unknown_is_never_zero() {
     assert_eq!(
         super::saving::estimate(dir.path(), &[], &[]),
         (None, String::new())
+    );
+}
+
+#[test]
+fn a_priced_task_given_no_file_is_no_share_of_its_price() {
+    let dir = tempfile::tempdir().unwrap();
+    let line = json!({"type": "attempt", "id": "t1", "label": "t1", "backend": "opencode",
+                      "tier": "opus", "got": "answered", "costUsd": 1.0});
+    std::fs::write(craft_step::ledger::file(dir.path()), format!("{line}\n")).unwrap();
+    let mut e = entry("errors", Vec::new());
+    e.task = "t1".into();
+    let pair = Pair {
+        task: "t1".into(),
+        files: vec!["a.rs".into()],
+        ..Pair::default()
+    };
+    let (usd, why) = super::saving::estimate(dir.path(), &[pair], &[e]);
+    assert_eq!(usd, None);
+    assert!(why.contains("t1"), "{why}");
+}
+
+/// A shadow against round 1 that found `found`.
+fn said(found: Found) -> Shadow {
+    Shadow {
+        prior: Some(PriorRead {
+            round: 1,
+            head: "h".into(),
+            read: Some(Read::default()),
+        }),
+        found: Some(found),
+        ..Shadow::default()
+    }
+}
+
+#[test]
+fn the_section_counts_files_past_its_list_and_says_what_it_kept_and_saved() {
+    let files = |n: usize| (0..n).map(|i| format!("f{i}.rs")).collect::<Vec<_>>();
+    let pair = |n: usize| Pair {
+        profile: "rust".into(),
+        lens: "errors".into(),
+        files: files(n),
+        round: 1,
+        head: "h".into(),
+        reason: "r".into(),
+        ..Pair::default()
+    };
+    let text = section(&said(Found {
+        pairs: vec![pair(9)],
+        kept: [("a new file".to_owned(), 2)].into_iter().collect(),
+        saving_usd: Some(1.25),
+        ..Found::default()
+    }));
+    assert!(text.contains("`f7.rs` … and 1 more —"), "{text}");
+    assert!(
+        text.contains("File reads it would still run: 2 a new file."),
+        "{text}"
+    );
+    assert!(text.contains("Estimated saving: $1.25"), "{text}");
+    let text = section(&said(Found {
+        pairs: vec![pair(8)],
+        saving_unknown: "1 task(s) carry no price".into(),
+        ..Found::default()
+    }));
+    assert!(!text.contains("more"), "{text}");
+    assert!(!text.contains("File reads it would still run"), "{text}");
+    assert!(
+        text.contains("Saving unknown: 1 task(s) carry no price."),
+        "{text}"
+    );
+    let text = section(&said(Found {
+        pairs: vec![pair(1)],
+        ..Found::default()
+    }));
+    assert!(
+        !text.contains("saving") && !text.contains("Saving"),
+        "{text}"
     );
 }
 

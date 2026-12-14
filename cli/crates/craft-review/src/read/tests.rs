@@ -124,6 +124,30 @@ fn the_brief_digest_moves_with_craft_s_version_and_the_lens() {
 }
 
 #[test]
+fn a_judging_lens_is_briefed_by_its_template_and_negative_space_by_its_own() {
+    use sha2::{Digest, Sha256};
+    let p = crate::profile::Profile::load("general").unwrap();
+    let want = |lens: &str, template: &str| {
+        let spec = p.lens(lens).unwrap();
+        let t = crate::content::text(template).unwrap();
+        let briefed = json!([t, spec.brief_text().unwrap(), p.rubric_of(lens), "1"]);
+        let digest = Sha256::digest(briefed.to_string().as_bytes());
+        digest
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    assert_eq!(
+        super::brief_digest(&p, "errors", "1"),
+        want("errors", "lens")
+    );
+    assert_eq!(
+        super::brief_digest(&p, "negative-space", "1"),
+        want("negative-space", "lens-negative-space")
+    );
+}
+
+#[test]
 fn the_memory_digest_names_only_the_records_over_the_file() {
     let slot: crate::memory::Slot = serde_json::from_value(json!({"records": [
         {"id": "m1", "kind": "decision", "title": "t", "reason": "r", "scope": "src", "files": ["src/a.rs"]}
