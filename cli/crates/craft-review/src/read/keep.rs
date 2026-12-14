@@ -1,6 +1,9 @@
 //! The read entries a submit keeps as its lens tasks settle.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use craft_step::ledger::{self, Line};
 
 use super::{ReadEntry, ReadFile, brief_digest, memory_digest, rule_sources};
 use crate::profile::Profile;
@@ -14,9 +17,26 @@ fn model_of(task: &Task) -> String {
         .unwrap_or_default()
 }
 
-/// The entries of one settled lens `task`: one per profile it carries, each with the files of that
-/// profile's part it was given; none for a task of another kind.
-fn entries_of(run: &RunState, task: &Task, profiles: &[Profile]) -> Vec<ReadEntry> {
+/// The models the host said answered each task, by its id, from the last answered attempt the
+/// task ledger in `dir` holds of it; a task with none, or a ledger that does not read, is absent.
+fn answered_by(dir: &Path) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for line in ledger::read(dir).map(|r| r.lines).unwrap_or_default() {
+        if let Line::Attempt(a) = line
+            && a.got == "answered"
+        {
+            let mut models = a.models;
+            models.sort();
+            models.dedup();
+            out.insert(a.id, models);
+        }
+    }
+    out
+}
+
+/// The entries of one settled lens `task`, which the models `by` answered: one per profile it carries,
+/// each with the files of that profile's part it was given; none for a task of another kind.
+fn entries_of(run: &RunState, task: &Task, profiles: &[Profile], by: &[String]) -> Vec<ReadEntry> {
     let Some((lens, members)) = task.kind.lens_members() else {
         return Vec::new();
     };
@@ -57,6 +77,7 @@ fn entries_of(run: &RunState, task: &Task, profiles: &[Profile]) -> Vec<ReadEntr
                     .collect(),
                 brief,
                 model: model_of(task),
+                answered_by: by.to_vec(),
                 complete: answered && rubric,
             }
         })
@@ -65,8 +86,9 @@ fn entries_of(run: &RunState, task: &Task, profiles: &[Profile]) -> Vec<ReadEntr
 
 /// Keeps an entry for each lens task this submit settled (`before`, the ids pending before it),
 /// in place of any an earlier settling of the same task left: a task a stop put back to pending
-/// and a resume answered is read as it ended.
-pub(crate) fn keep(run: &mut RunState, before: &[String]) {
+/// and a resume answered is read as it ended. The models that answered are read from the task
+/// ledger of the run in `dir`.
+pub(crate) fn keep(dir: &Path, run: &mut RunState, before: &[String]) {
     let settled: Vec<Task> = craft_step::ledger::newly_settled(before, &run.tasks)
         .into_iter()
         .filter(|t| t.kind.lens_members().is_some())
@@ -78,10 +100,12 @@ pub(crate) fn keep(run: &mut RunState, before: &[String]) {
     let Ok(profiles) = Profile::all() else {
         return;
     };
+    let answered = answered_by(dir);
     let ids: BTreeSet<&str> = settled.iter().map(|t| t.id.as_str()).collect();
     run.read.entries.retain(|e| !ids.contains(e.task.as_str()));
     for t in &settled {
-        let entries = entries_of(run, t, &profiles);
+        let by = answered.get(&t.id).map_or(&[][..], Vec::as_slice);
+        let entries = entries_of(run, t, &profiles, by);
         run.read.entries.extend(entries);
     }
 }

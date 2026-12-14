@@ -51,9 +51,22 @@ fn drive(run: &Path, mut s: Value, intent: &str) -> (Value, Vec<String>) {
             };
             answers.insert(id, a);
         }
+        answered_by(run, answers.keys(), "m1");
         s = submit(run, Value::Object(answers));
     }
     (s, lenses)
+}
+
+/// Each of `ids` answered by `model`, as a host driver writes it in the run's task ledger.
+fn answered_by<'a>(run: &Path, ids: impl Iterator<Item = &'a String>, model: &str) {
+    let lines: Vec<craft_step::ledger::Line> = ids
+        .map(|id| {
+            serde_json::from_value(json!({"type": "attempt", "id": id, "label": id,
+                "backend": "opencode", "tier": "opus", "models": [model], "got": "answered"}))
+            .unwrap()
+        })
+        .collect();
+    craft_step::ledger::append(run, &lines).unwrap();
 }
 
 fn run(repo: &Path, runs: &Path, name: &str, full_every: u32) -> (Value, Vec<String>) {

@@ -455,7 +455,7 @@ pub fn submit_with(
     run.watch.live |= take::take_pending(dir, &mut run.tasks, given, hold, &mut aside)?;
     take::name_host_errors(&mut run.tasks, said.host_errors);
     crate::task_ledger::settle(dir, &mut run, &before);
-    crate::read::keep(&mut run, &before);
+    crate::read::keep(dir, &mut run, &before);
     move_on(dir, &mut run, said)?;
     crate::task_ledger::verified(dir, &mut run);
     let next = save_and_next(dir, &mut run, said, aside)?;

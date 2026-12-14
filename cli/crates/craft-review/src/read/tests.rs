@@ -56,8 +56,8 @@ fn a_settled_lens_task_is_kept_once_with_its_slice_s_files_brief_and_model() {
         lens("c", None, TaskState::Pending),
     ];
     let before = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
-    keep(&mut r, &before);
-    keep(&mut r, &before);
+    keep(std::path::Path::new("/nowhere"), &mut r, &before);
+    keep(std::path::Path::new("/nowhere"), &mut r, &before);
     assert_eq!(
         r.read.entries.len(),
         2,
@@ -84,10 +84,10 @@ fn a_task_a_stop_put_back_and_a_resume_answered_is_read_as_it_ended() {
     let mut r = run();
     r.tasks = vec![lens("a", None, TaskState::Failed)];
     let before = vec!["a".to_owned()];
-    keep(&mut r, &before);
+    keep(std::path::Path::new("/nowhere"), &mut r, &before);
     assert!(!r.read.entries[0].complete);
     r.tasks[0].state = TaskState::Answered;
-    keep(&mut r, &before);
+    keep(std::path::Path::new("/nowhere"), &mut r, &before);
     assert_eq!(r.read.entries.len(), 1, "{:?}", r.read.entries);
     assert!(r.read.entries[0].complete, "the resume's answer stands");
 }
@@ -100,7 +100,7 @@ fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
     ]}))
     .unwrap();
     r.tasks = vec![lens("a", None, TaskState::Answered)];
-    keep(&mut r, &["a".to_owned()]);
+    keep(std::path::Path::new("/nowhere"), &mut r, &["a".to_owned()]);
     let memory: Vec<(&str, bool)> = r.read.entries[0]
         .files
         .iter()
@@ -194,4 +194,33 @@ fn a_round_record_with_a_read_loads_old_and_new_and_one_without_loads_with_none(
     v.as_object_mut().unwrap().remove("read");
     let without: RoundRecord = serde_json::from_value(v).unwrap();
     assert_eq!(without.read, None);
+}
+
+#[test]
+fn a_read_names_the_models_its_last_answered_attempt_said_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let attempt = |id: &str, got: &str, models: &[&str]| {
+        serde_json::from_value::<craft_step::ledger::Line>(json!({"type": "attempt", "id": id,
+            "label": id, "backend": "opencode", "tier": "sonnet", "models": models, "got": got}))
+        .unwrap()
+    };
+    let lines = [
+        attempt("a", "answered", &["m2", "m1", "m1"]),
+        attempt("a", "gone", &["m9"]),
+        attempt("b", "unanswered", &["m3"]),
+    ];
+    craft_step::ledger::append(dir.path(), &lines).unwrap();
+    let mut r = run();
+    r.tasks = vec![
+        lens("a", None, TaskState::Answered),
+        lens("b", None, TaskState::Answered),
+    ];
+    keep(dir.path(), &mut r, &["a".to_owned(), "b".to_owned()]);
+    let by: Vec<&[String]> = r
+        .read
+        .entries
+        .iter()
+        .map(|e| e.answered_by.as_slice())
+        .collect();
+    assert_eq!(by, [&["m1".to_owned(), "m2".to_owned()][..], &[][..]]);
 }

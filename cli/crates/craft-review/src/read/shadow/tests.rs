@@ -21,6 +21,7 @@ fn entry(lens: &str, files: Vec<ReadFile>) -> ReadEntry {
         files,
         brief: "b".into(),
         model: "opus".into(),
+        answered_by: vec!["m1".into()],
         complete: true,
         ..ReadEntry::default()
     }
@@ -147,7 +148,11 @@ fn a_same_head_repeat_skips_what_was_read_completely_and_never_security() {
         f.pairs[0].reason,
         "same head as round 1, read completely there"
     );
-    assert_eq!(f.kept.get("the security lens is never narrowed"), Some(&1));
+    assert_eq!(
+        f.kept
+            .get("the security floor (security and the profile's safety lens) is never narrowed"),
+        Some(&1)
+    );
     assert_eq!(f.saving_usd, None);
 }
 
@@ -164,7 +169,7 @@ fn each_difference_from_the_prior_read_keeps_the_read() {
         change(&mut e);
         e
     };
-    let cases: [(&str, Change<'_>); 7] = [
+    let cases: [(&str, Change<'_>); 9] = [
         ("changed since the prior read", &|e| {
             e.files[0].blob = "9".into();
         }),
@@ -179,6 +184,12 @@ fn each_difference_from_the_prior_read_keeps_the_read() {
         ),
         ("the lens's model changed", &|e| {
             e.model = "haiku".into();
+        }),
+        ("another model answered", &|e| {
+            e.answered_by = vec!["m2".into()];
+        }),
+        ("the model that answered is not known", &|e| {
+            e.answered_by = Vec::new();
         }),
         ("the prior read was incomplete", &|_| {}),
         (NEW, &|_| {}),
@@ -220,30 +231,6 @@ fn a_whole_change_lens_is_kept_once_the_change_moved_and_skipped_when_not() {
     moved.since = "other".into();
     let f = found(before, &moved, &[]);
     assert!(f.pairs.is_empty());
-    assert_eq!(
-        f.kept.get("a whole-change lens once the change moved"),
-        Some(&1)
-    );
-}
-
-#[test]
-fn the_runbook_lens_is_a_whole_change_lens_once_the_change_moved() {
-    let runbook = |e: ReadEntry| ReadEntry {
-        profile: "runbook".into(),
-        lens: "runbook".into(),
-        ..e
-    };
-    let before = read(
-        "h",
-        vec![runbook(entry("runbook", vec![file("a.md", "1")]))],
-    );
-    let mut moved = read(
-        "h",
-        vec![runbook(entry("runbook", vec![file("a.md", "1")]))],
-    );
-    moved.since = "other".into();
-    let f = found(before, &moved, &[]);
-    assert!(f.pairs.is_empty(), "{:?}", f.pairs);
     assert_eq!(
         f.kept.get("a whole-change lens once the change moved"),
         Some(&1)
@@ -318,6 +305,67 @@ fn fix_commits_keep_every_read() {
     let f = r.read.shadow.found.unwrap();
     assert!(f.pairs.is_empty(), "{:?}", f.pairs);
     assert_eq!(f.kept.get("fix commits since the prior head"), Some(&2));
+}
+
+#[test]
+fn the_security_floor_of_every_profile_is_never_narrowed_nor_a_lens_of_no_known_profile() {
+    let floor = "the security floor (security and the profile's safety lens) is never narrowed";
+    for (profile, lens, why) in [
+        ("general", "security", floor),
+        ("rust", "security", floor),
+        ("rust", "safety", floor),
+        ("nix", "injection", floor),
+        ("sql", "sql-queries", floor),
+        ("runbook", "runbook", floor),
+        ("cobol", "errors", "its profile is not one craft knows"),
+    ] {
+        let at = |e: ReadEntry| ReadEntry {
+            profile: profile.into(),
+            lens: lens.into(),
+            ..e
+        };
+        let before = read("h", vec![at(entry(lens, vec![file("a", "1")]))]);
+        let f = found(before.clone(), &before, &[]);
+        assert!(f.pairs.is_empty(), "{profile}:{lens}: {:?}", f.pairs);
+        assert_eq!(f.kept.get(why), Some(&1), "{profile}:{lens}: {:?}", f.kept);
+    }
+    // A lens of no floor at the same head repeats.
+    let before = read("h", vec![entry("errors", vec![file("a", "1")])]);
+    assert_eq!(found(before.clone(), &before, &[]).pairs.len(), 1);
+}
+
+#[test]
+fn a_prior_round_at_another_head_is_no_complete_read() {
+    let before = read("h0", vec![entry("errors", vec![file("a.rs", "1")])]);
+    let f = found(
+        before,
+        &read("h", vec![entry("errors", vec![file("a.rs", "1")])]),
+        &[],
+    );
+    assert!(f.pairs.is_empty(), "{:?}", f.pairs);
+    assert_eq!(f.kept.get("the prior round read another head"), Some(&1));
+}
+
+#[test]
+fn profiles_that_do_not_load_hold_the_round_full_and_say_so() {
+    let before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);
+    let mut r = run(begin(Some(prior(before.clone())), &Start::default()));
+    let failed = Err(crate::content::ContentError::UnknownFile(
+        "profiles/x.json".into(),
+    ));
+    super::judge::judge_with(tempfile::tempdir().unwrap().path(), &mut r, &before, failed);
+    let f = r.read.shadow.found.as_ref().unwrap();
+    assert!(f.pairs.is_empty() && f.kept.is_empty(), "{f:?}");
+    assert!(
+        r.read.shadow.held[0].contains("profiles did not load"),
+        "{:?}",
+        r.read.shadow.held
+    );
+    assert!(
+        r.degraded.iter().any(|d| d.contains("holds every read")),
+        "{:?}",
+        r.degraded
+    );
 }
 
 #[test]

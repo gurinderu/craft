@@ -29,12 +29,37 @@ pub(super) struct Ground<'a> {
 /// been skipped from the task ledger in `dir`; nothing when the run chains onto no round, or
 /// something held it full.
 pub fn judge(dir: &Path, run: &mut RunState, now: &Read) {
+    judge_with(dir, run, now, Profile::all());
+}
+
+/// [`judge`] over `profiles` as they loaded: when they did not, the round is held full — nothing
+/// it read is known to be in or out of the zone never narrowed — and the run says so, degraded.
+pub(super) fn judge_with(
+    dir: &Path,
+    run: &mut RunState,
+    now: &Read,
+    profiles: Result<Vec<Profile>, crate::content::ContentError>,
+) {
+    if run.read.shadow.prior.is_none() {
+        return;
+    }
+    let profiles = match profiles {
+        Ok(p) => p,
+        Err(e) => {
+            let why = format!("craft's profiles did not load ({e}), so no read is judged");
+            craft_step::take::note(
+                &mut run.degraded,
+                &[format!("the shadow of narrowing holds every read: {why}")],
+            );
+            run.read.shadow.held.push(why);
+            Vec::new()
+        }
+    };
     let Some(prior) = run.read.shadow.prior.as_ref() else {
         return;
     };
     let mut found = Found::default();
     if let (Some(before), true) = (prior.read.as_ref(), run.read.shadow.held.is_empty()) {
-        let profiles = Profile::all().unwrap_or_default();
         let ground = Ground {
             prior,
             before,
@@ -92,12 +117,10 @@ fn judge_entry(g: &Ground<'_>, e: &ReadEntry, found: &mut Found) {
 
 /// Why a skipped read would have been skipped.
 fn reason(g: &Ground<'_>) -> String {
-    let n = g.prior.round;
-    if g.now.head == g.prior.head {
-        format!("same head as round {n}, read completely there")
-    } else {
-        format!("no file changed since round {n}'s head, read completely there")
-    }
+    format!(
+        "same head as round {}, read completely there",
+        g.prior.round
+    )
 }
 
 /// The skipped files of each of this round's tasks, by its id.

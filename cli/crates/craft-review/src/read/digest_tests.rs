@@ -32,15 +32,15 @@ fn digest(c: &PromptContext, lens: &str, p: &Plan, r: &[(String, String)]) -> St
     super::brief_digest(c, (&rust, lens), p, "src", r)
 }
 
-/// A judging lens, whose rendered prompt carries the plan, and a metrics lens, whose prompt
-/// carries none of it: an exact input moves the digest of both.
-const LENSES: [&str; 2] = ["errors", "complexity"];
+/// A judging lens; a metrics lens, whose prompt carries its graph's numbers; negative-space, whose
+/// prompt carries the spec; and a lens that reads the external systems' sources.
+const LENSES: [&str; 4] = ["errors", "complexity", "negative-space", "concurrency"];
 
 /// A change made to a first review's context, plan or rules.
 type Change = fn(&mut PromptContext, &mut Plan, &mut Vec<(String, String)>);
 
 /// Each lens's digest after `change`.
-fn after(change: Change) -> [String; 2] {
+fn after(change: Change) -> [String; 4] {
     let (mut c, mut p, mut r) = (ctx(), plan("i"), rules("b1"));
     change(&mut c, &mut p, &mut r);
     LENSES.map(|l| digest(&c, l, &p, &r))
@@ -62,7 +62,9 @@ fn an_input_its_source_gives_moves_the_brief() {
             c.craft_version = Some("2".into());
         }),
         ("strict", |c, _, _| c.strict = true),
-        ("spec", |_, p, _| p.spec = "s".into()),
+        ("an external system", |c, _, _| {
+            c.sources.prepared = vec![system("v2", "/run/a/sources/k")];
+        }),
         ("a rule file's blob", |_, _, r| *r = rules("b2")),
         ("another rule file", |_, _, r| {
             r.push(("CLAUDE.md".into(), "b3".into()));
@@ -74,12 +76,75 @@ fn an_input_its_source_gives_moves_the_brief() {
             assert_ne!(a, b, "{what}: {l}");
         }
     }
+    let at = |rev: &str| {
+        let mut c = ctx();
+        c.sources.prepared = vec![system(rev, "/run/a/sources/k")];
+        LENSES.map(|l| digest(&c, l, &plan("i"), &rules("b1")))
+    };
+    assert_ne!(at("v1"), at("v2"), "an external system's revision");
+    let mut mutants = ctx();
+    mutants.mutants = true;
+    let tests = |c: &PromptContext| digest(c, "tests", &plan("i"), &rules("b1"));
+    assert_ne!(
+        tests(&mutants),
+        tests(&ctx()),
+        "the mutants run, a run option"
+    );
+}
+
+/// An external system `k` at `rev`, prepared in `dir`.
+fn system(rev: &str, dir: &str) -> crate::sources::Prepared {
+    crate::sources::Prepared {
+        system: "k".into(),
+        rev: rev.into(),
+        dir: dir.into(),
+    }
+}
+
+/// A consumers list cut past its budget — forty lines of one symbol —, kept at `file` and missing
+/// the callers `gap` names.
+fn cut_list(file: &str, gap: &str) -> crate::consumers::Consumers {
+    let sites: Vec<_> = (1..=40)
+        .map(|i| json!({"file": format!("src/c{i}.rs"), "line": i, "text": "f()", "from": ["name search"]}))
+        .collect();
+    serde_json::from_value(json!({"sources": ["name search"], "file": file,
+        "symbols": [{"name": "f", "file": "src/a.rs", "line": 1, "sites": sites}],
+        "graphUnasked": [gap], "metricsUnread": [format!("src/a.rs ({gap})")]}))
+    .unwrap()
+}
+
+#[test]
+fn what_follows_from_the_head_and_this_run_s_own_paths_leave_the_brief_as_it_was() {
+    let with = |list: crate::consumers::Consumers, dir: &str| {
+        let mut c = ctx();
+        c.consumers = list;
+        c.sources.prepared = vec![system("v1", dir)];
+        LENSES.map(|l| digest(&c, l, &plan("i"), &rules("b1")))
+    };
+    let one = cut_list("/runs/r1/consumers.json", "g (not asked: the time bound)");
+    let block = crate::consumers::lens_block(&one).unwrap();
+    assert!(
+        block.contains("/runs/r1/consumers.json"),
+        "the cut block names its run's file: {block}"
+    );
+    let rust = crate::profile::Profile::load("rust").unwrap();
+    let table = crate::complexity::lens_table(&one, &rust, "src");
+    assert!(
+        table.contains("time bound"),
+        "the metrics table says what its run did not read: {table}"
+    );
+    let two = cut_list("/runs/r2/consumers.json", "h (not asked: the time bound)");
+    assert_eq!(
+        with(one, "/runs/r1/sources/k"),
+        with(two, "/runs/r2/sources/k"),
+        "the same head and range, read by two runs"
+    );
 }
 
 #[test]
 fn the_framing_and_the_scout_s_own_words_leave_the_brief_as_it_was() {
     let base = after(|_, _, _| {});
-    let kept: [(&str, Change); 5] = [
+    let kept: [(&str, Change); 7] = [
         ("a rescan's framing", |c, _, _| {
             c.re_review = ReScope::Rescan;
         }),
@@ -87,10 +152,14 @@ fn the_framing_and_the_scout_s_own_words_leave_the_brief_as_it_was() {
             c.re_review = ReScope::Fixes;
         }),
         ("intent", |_, p, _| p.intent = "j".into()),
+        ("spec, which follows from the head", |_, p, _| {
+            p.spec = "s".into();
+        }),
         ("hot files", |_, p, _| p.churn = vec!["src/a.rs".into()]),
         ("the scout's naming of the rules", |_, p, _| {
             p.repo_rules = vec!["docs/RULES.md".into()];
         }),
+        ("the base as named", |c, _, _| c.base = "main".into()),
     ];
     for (what, change) in kept {
         assert_eq!(after(change), base, "{what}");
@@ -106,7 +175,7 @@ fn a_judging_lens_is_briefed_by_its_template_and_negative_space_by_its_own() {
         let spec = p.lens(lens).unwrap();
         let t = crate::content::text(template).unwrap();
         let inputs = crate::prompts::briefing(&c, (&p, lens), &plan, "src").unwrap();
-        let exact = ("general", false, "", &r);
+        let exact = ("general", false, &r, Vec::<(&str, &str)>::new());
         let rubric = p.rubric_of(lens);
         let briefed = json!([t, spec.brief_text().unwrap(), rubric, "1", exact, inputs]);
         let digest = Sha256::digest(briefed.to_string().as_bytes());
@@ -165,7 +234,7 @@ fn a_rule_file_is_named_by_its_blob_at_the_head_else_by_its_content() {
     // A lens's read at each head is briefed by the rule file's blob there.
     let read_at = |h: &str, intent: &str| {
         let mut r = kept_run(d, h, intent);
-        crate::read::keep(&mut r, &["t".to_owned()]);
+        crate::read::keep(d, &mut r, &["t".to_owned()]);
         r.read.entries[0].brief.clone()
     };
     assert_ne!(read_at(&h1, "i"), read_at(&h2, "i"), "a changed rule file");

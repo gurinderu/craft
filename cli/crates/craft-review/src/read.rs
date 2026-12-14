@@ -50,7 +50,12 @@ pub struct ReadEntry {
     /// The digest of what it was briefed by: its template, its brief, its rubric and craft's
     /// version ([`brief_digest`]).
     pub brief: String,
+    /// The model tier the task asked for.
     pub model: String,
+    /// The models the host said answered it, from the run's task ledger; empty, unknown — a
+    /// read whose answering model is unknown never repeats another.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub answered_by: Vec<String>,
     /// Its answer came and it read its rubric; [`filed`] clears it for a dispatch left a hole.
     pub complete: bool,
 }

@@ -15,12 +15,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// The digest of what `lens` of `profile` is briefed by under `plan`, over the part `pathspec`
-/// names, as its source gives it rather than as this run's models worded it: the template its
-/// prompt is rendered from, its brief with its refinements, its rubric skill, craft's version, its
-/// profile, whether the run is strict, the change's spec, the repository rules by `rules` — each
-/// file's path and blob ([`rule_sources`]) — and every other input of its prompt the repository or
-/// craft's content gives ([`crate::prompts::briefing`]). Empty when the lens is not the profile's
-/// or a content file is missing.
+/// names, by what does not follow from the head and range it read: the template its prompt is
+/// rendered from, its brief with its refinements, its rubric skill, craft's version, its profile,
+/// whether the run is strict, each external system at its revision, the repository rules by
+/// `rules` — each file's path and blob ([`rule_sources`]) — and the rest of its prompt's inputs
+/// that craft's content or the run's options give ([`crate::prompts::briefing`]). Empty when the
+/// lens is not the profile's or a content file is missing.
 #[must_use]
 pub fn brief_digest(
     ctx: &PromptContext,
@@ -44,7 +44,13 @@ pub fn brief_digest(
         return String::new();
     };
     let version = ctx.craft_version.as_deref().unwrap_or_default();
-    let exact = (&profile.id, ctx.strict, &plan.spec, rules);
+    let systems: Vec<(&str, &str)> = ctx
+        .sources
+        .prepared
+        .iter()
+        .map(|p| (p.system.as_str(), p.rev.as_str()))
+        .collect();
+    let exact = (&profile.id, ctx.strict, rules, systems);
     let briefed = json!([
         template,
         brief,
