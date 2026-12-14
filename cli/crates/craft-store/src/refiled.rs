@@ -103,4 +103,25 @@ mod tests {
         let keys: Vec<String> = r.into_kept().map(|(k, _, _)| k).collect();
         assert_eq!(keys, ["a", "b"]);
     }
+
+    /// Times are compared as UTF-16 code units, where a character past the Basic Multilingual Plane
+    /// sorts below U+FF01 — the order UTF-8 bytes reverse —, whichever copy is offered first.
+    #[test]
+    fn times_compare_as_utf16_code_units() {
+        let (bmp, astral) = (
+            "2026-12-10T10-00-00Z\u{ff01}",
+            "2026-12-10T10-00-00Z\u{1f600}",
+        );
+        assert!(
+            astral.as_bytes() > bmp.as_bytes(),
+            "UTF-8 orders them the other way"
+        );
+        for order in [[bmp, astral], [astral, bmp]] {
+            let mut r = Refiled::default();
+            for ts in order {
+                r.offer("a".into(), JsString::from(ts), ts);
+            }
+            assert_eq!(r.kept("a").map(|(_, v)| *v), Some(bmp), "{order:?}");
+        }
+    }
 }

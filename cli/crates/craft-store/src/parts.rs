@@ -160,6 +160,21 @@ mod tests {
         (counted, n)
     }
 
+    /// A run whose every part stopped stands as its newest part, times compared as UTF-16 code
+    /// units — the fold's order, which UTF-8 bytes reverse past the Basic Multilingual Plane —,
+    /// whichever part is read first (realm @nick/craft, node #966).
+    #[test]
+    fn the_newest_stopped_part_is_judged_by_utf16_code_units() {
+        let (bmp, astral) = ("1\u{ff01}", "1\u{1f600}");
+        for order in [[bmp, astral], [astral, bmp]] {
+            let records: Vec<(Obj, bool)> = order
+                .iter()
+                .map(|ts| (rec(ts, "/r/u", "INCOMPLETE"), true))
+                .collect();
+            assert_eq!(folded(&records), (vec![bmp.to_owned()], 1), "{order:?}");
+        }
+    }
+
     #[test]
     fn a_stopped_part_folds_into_its_runs_finished_record_whatever_version_filed_it() {
         let stopped = rec("1", "/r/a", "INCOMPLETE");
