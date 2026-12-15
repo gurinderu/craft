@@ -33,7 +33,7 @@ pub(super) fn answered_by(dir: &Path) -> Option<BTreeMap<String, Vec<Vec<String>
 pub(super) const UNKNOWN: usize = usize::MAX;
 
 /// The models that gave `task` the answer it settled with: those of the one answered attempt the
-/// ledger gained since the last submit that left the task pending (`asked`, the count it held
+/// ledger gained since the last submit that left the task unanswered (`asked`, the count it held
 /// then). A task asked again — an answer refused, a stop that held it — keeps its earlier
 /// attempts' lines, and the line of the attempt whose answer was taken may never have landed (a
 /// driver killed before writing it): unless exactly one answered line came since, its models are

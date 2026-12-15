@@ -88,8 +88,8 @@ pub(crate) fn keep(dir: &Path, run: &mut RunState, before: &[String]) {
             run.read.entries.extend(entries);
         }
     }
-    // What each lens task not answered has been answered so far — pending, or failed and held back
-    // to pending by a stop this submit may yet make —, for the submit that settles it.
+    // What each lens task not answered has been answered so far — pending, or failed and possibly
+    // held back to pending by a stop this submit may yet make —, for the submit that settles it.
     let open = run
         .tasks
         .iter()
