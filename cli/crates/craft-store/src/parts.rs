@@ -278,6 +278,17 @@ mod tests {
             cli_run(&rec("1", "/r/x/../1-1/", "Block")).as_str(),
             Some("/r/x/../1-1")
         );
+        // A relative name, which no directory of the reader's resolves: its dots dropped, its `..` kept.
+        for (run, read) in [
+            ("./runs/./1-1/", "runs/1-1"),
+            ("../runs/1-1", "../runs/1-1"),
+        ] {
+            assert_eq!(
+                cli_run(&rec("1", run, "Block")).as_str(),
+                Some(read),
+                "{run}"
+            );
+        }
         let odd = cli_run(&rec("1", r"/r/\ud800/", "Block"));
         assert_eq!(odd, rec("1", r"/r/\ud800/", "Block").text_units("cliRun"));
         assert!(cli_run(&rec("1", "", "Block")).is_empty());
