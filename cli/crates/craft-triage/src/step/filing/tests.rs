@@ -147,3 +147,18 @@ fn each_answer_of_the_writer_is_read_into_what_the_run_lost() {
 }
 
 mod landed;
+
+/// A run reached through a link and `..` files the directory the system reaches, never the one a
+/// lexical fold of `..` would (realm @nick/craft, node #984).
+#[cfg(unix)]
+#[test]
+fn a_run_reached_through_a_link_and_dot_dot_files_where_it_leads() {
+    let d = tempfile::tempdir().unwrap();
+    let (via, real, _, _) = crate::linked_run::lay(d.path()).unwrap();
+    let w = Asked(RefCell::new(Vec::new()));
+    file(&via, &run(Some(Recording::default())), &rec(), &w).unwrap();
+    assert_eq!(
+        w.0.borrow()[0]["record"]["cliRun"],
+        json!(real.display().to_string())
+    );
+}

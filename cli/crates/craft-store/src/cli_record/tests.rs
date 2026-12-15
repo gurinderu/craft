@@ -76,3 +76,17 @@ fn a_record_names_its_run_directory_resolved_however_the_step_spells_it() {
         assert_eq!(record_of(step).get("cliRun"), Some(&Js::str("")), "{step}");
     }
 }
+
+/// A step's run reached through a link and `..` names the directory the system reaches, never the
+/// one a lexical fold of `..` would (realm @nick/craft, node #984).
+#[cfg(unix)]
+#[test]
+fn a_record_names_a_run_reached_through_a_link_and_dot_dot_by_where_it_leads() {
+    let d = tempfile::tempdir().unwrap();
+    let (via, real, _, _) = crate::linked_run::lay(d.path()).unwrap();
+    let step = Obj::new()
+        .with("verdict", Js::str("Approve"))
+        .with("run", Js::str(via.display().to_string()));
+    let r = cli_record(&step, Obj::new(), &At::default());
+    assert_eq!(r.get("cliRun"), Some(&Js::str(real.display().to_string())));
+}

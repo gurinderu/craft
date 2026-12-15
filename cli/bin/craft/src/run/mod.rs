@@ -73,6 +73,10 @@ pub(crate) mod ours;
 #[cfg(test)]
 #[path = "../../../../test-support/cpu.rs"]
 pub(crate) mod cpu;
+// A run directory reached through a symbolic link and `..`.
+#[cfg(all(test, unix))]
+#[path = "../../../../test-support/linked_run.rs"]
+pub(crate) mod linked_run;
 
 use std::io::Write;
 use std::num::NonZeroUsize;

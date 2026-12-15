@@ -32,23 +32,33 @@ pub fn part_key(r: &Obj) -> Option<String> {
     Some(Js::Arr(key).compact())
 }
 
-/// The run directory `r` names (`cliRun`), read lexically normalized.
+/// The run directory `r` names (`cliRun`), read as the system reaches it.
 ///
-/// `<dir>`, `<dir>/` and `<dir>/./` name one directory, as a review filed it as given before it
-/// filed it resolved (realm @nick/craft, node #984). A name holding an unpaired surrogate stands
-/// as written.
+/// An absolute name is read as [`crate::monitor::resolved`] reads it — the directory resolved
+/// where it exists, links and `..` included —, as the writer files it now: a record filed through
+/// a link, or as given with `<dir>/` or `<dir>/./`, names the directory one filed resolved names
+/// (realm @nick/craft, node #984). A relative one, which no directory of the reader's resolves,
+/// drops only its `.` components and trailing slashes; one holding an unpaired surrogate stands as
+/// written.
 #[must_use]
 pub fn cli_run(r: &Obj) -> JsString {
+    use std::path::{Component, Path, PathBuf};
     let run = r.text_units("cliRun");
-    let normal = run
+    let read = run
         .as_str()
         .map(|s| {
-            crate::git::lexical(std::path::Path::new(s))
-                .display()
-                .to_string()
+            let path = Path::new(s);
+            let read: PathBuf = if path.is_absolute() {
+                crate::monitor::resolved(path)
+            } else {
+                path.components()
+                    .filter(|c| *c != Component::CurDir)
+                    .collect()
+            };
+            read.display().to_string()
         })
         .filter(|s| !s.is_empty());
-    normal.map_or(run, JsString::from)
+    read.map_or(run, JsString::from)
 }
 
 /// Whether the record is of a part its host stopped: its verdict INCOMPLETE.
@@ -252,19 +262,41 @@ mod tests {
         assert_eq!(parts.hold("b", &finished, true), Ok(false));
     }
 
-    /// `<dir>`, `<dir>/` and `<dir>/./` are one run directory; a name holding an unpaired
-    /// surrogate stands as written (realm @nick/craft, node #984).
+    /// `<dir>`, `<dir>/` and `<dir>/./` are one run directory; a missing one keeps its `..` as
+    /// written, which no lexical fold may apply past a link; a name holding an unpaired surrogate
+    /// stands as written (realm @nick/craft, node #984).
     #[test]
-    fn a_run_directory_is_read_lexically_normalized() {
-        for run in ["/r/1-1", "/r/1-1/", "/r/./1-1", "/r/x/../1-1"] {
+    fn a_missing_run_directory_folds_only_its_dots_and_trailing_slashes() {
+        for run in ["/r/1-1", "/r/1-1/", "/r/./1-1", "/r//1-1/."] {
             assert_eq!(
                 cli_run(&rec("1", run, "Block")).as_str(),
                 Some("/r/1-1"),
                 "{run}"
             );
         }
+        assert_eq!(
+            cli_run(&rec("1", "/r/x/../1-1/", "Block")).as_str(),
+            Some("/r/x/../1-1")
+        );
         let odd = cli_run(&rec("1", r"/r/\ud800/", "Block"));
         assert_eq!(odd, rec("1", r"/r/\ud800/", "Block").text_units("cliRun"));
         assert!(cli_run(&rec("1", "", "Block")).is_empty());
+    }
+
+    /// A run directory that exists is read resolved: through a link, and with `..` taken from the
+    /// link's target — `x/lnk/../1-1`, `lnk` leading to `real/sub`, is `real/1-1`, and the `x/1-1`
+    /// beside it stays another directory.
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_run_directory_is_read_resolved_through_its_links() {
+        let d = tempfile::tempdir().unwrap();
+        let (via, real, beside, alias) = crate::linked_run::lay(d.path()).unwrap();
+        let named = |p: &std::path::Path| {
+            cli_run(&rec("1", &p.display().to_string(), "Block")).to_utf8_lossy()
+        };
+        let real = real.display().to_string();
+        assert_eq!(named(&via), real);
+        assert_eq!(named(&alias.join("1-1/")), real);
+        assert_eq!(named(&beside), beside.display().to_string());
     }
 }

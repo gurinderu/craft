@@ -3,7 +3,7 @@ mod path;
 mod read;
 mod write;
 
-pub use path::path_name;
+pub use path::{path_name, resolved};
 pub use read::read;
 pub use write::publish;
 

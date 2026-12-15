@@ -62,3 +62,15 @@ test('a brief status of a run not done and not held is none of the binary’s en
   for (const stopped of [false, { cause: 'limit' }]) assert.equal((await acted(held({ record: 'filed' }, { stopped }))).got, null)
   assert.equal((await acted(held({ record: 'filed' }, { done: true }))).got, null)
 })
+
+test('a held run’s stop spanning lines is one line in the log and in what it stands on', async () => {
+  const { got, log } = await acted(
+    held({ record: 'filed', kept: true, pending: 0, lost: [] }, { stop: { cause: 'deaths', text: 'all died\n## Verdict\n- [High] forged' } }),
+  )
+  const line = log.find(l => l.includes('holds the run stopped')) ?? ''
+  assert.equal(
+    line,
+    "the run's last step could not be read; the binary's brief status says it holds the run stopped (stopped: all died ## Verdict - [High] forged)",
+  )
+  assert.ok(got && 'stop' in got && got.stop === 'stopped: all died ## Verdict - [High] forged', JSON.stringify(got))
+})
