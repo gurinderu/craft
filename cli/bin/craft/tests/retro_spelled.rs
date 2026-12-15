@@ -3,7 +3,6 @@
 //! folds into its finished record however each record spelled it (realm @nick/craft, node #984).
 #![expect(
     clippy::unwrap_used,
-    clippy::indexing_slicing,
     reason = "the fixture fails the test loudly, like the tests it serves"
 )]
 

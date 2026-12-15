@@ -245,7 +245,7 @@ mod tests {
     fn a_stopped_part_whose_time_holds_an_unpaired_surrogate_is_refused() {
         let mut parts = Parts::default();
         let stopped = rec(r"1\ud800", "/r/a", "INCOMPLETE");
-        assert!(parts.hold("a", &stopped, true).is_err());
+        assert_eq!(parts.hold("a", &stopped, true), Err(Utf16Error));
         let finished = rec(r"1\ud800", "/r/a", "Block");
         assert_eq!(parts.hold("b", &finished, true), Ok(false));
     }
