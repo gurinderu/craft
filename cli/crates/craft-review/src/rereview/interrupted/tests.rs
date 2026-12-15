@@ -31,6 +31,7 @@ fn an_incomplete_round_closes_no_prior_and_keeps_what_it_settled() {
             prior("pending", "open", Fate::Pending),
             prior("set aside", "rejected", Fate::Retired),
             prior("absorbed", "open", Fate::SetAside),
+            prior("deferral gone", "deferred", Fate::Pending),
         ],
         tombstones: vec![LedgerRow {
             title: "old".into(),
@@ -53,6 +54,7 @@ fn an_incomplete_round_closes_no_prior_and_keeps_what_it_settled() {
         ("pending", "open"),
         ("set aside", "rejected"),
         ("absorbed", "open"),
+        ("deferral gone", "open"),
         ("old", "closed"),
     ]
     .map(|(t, d)| (t.to_owned(), d.to_owned()));

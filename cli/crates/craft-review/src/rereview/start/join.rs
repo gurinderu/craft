@@ -11,27 +11,33 @@ use crate::rereview::{Chain, PriorRun};
 /// Why the whole diff is read again after an incomplete round that read the whole branch.
 const INCOMPLETE_WHOLE: &str =
     "the prior round ended INCOMPLETE over the whole branch, so the whole diff is read again";
+/// Why the whole diff is read again when the two starts share no merge-base git could find.
+const NO_MEETING: &str = "git found no merge-base of where the prior INCOMPLETE round started and the base this delta asked for, so the whole diff is read again rather than leave either range out";
 
 /// Where this run's lenses start when not at the prior round's head: an incomplete prior's own
 /// start, so what it never finished is read again, and the base a `fresh` delta asked for, so
-/// nothing it asked to read is left out — the earlier of the two when both stand. Empty when
-/// neither does; `None` when an incomplete prior read the whole branch, so this run reads it whole.
-fn since(cwd: &Path, record: &RoundRecord, asked_from: Option<&str>) -> Option<String> {
-    let on = |c: &str| !c.is_empty() && git::is_ancestor(cwd, c);
+/// nothing it asked to read is left out — where the two meet when both stand. `Ok("")` when
+/// neither does; why the whole diff is read again when no start can be trusted.
+fn since(
+    cwd: &Path,
+    record: &RoundRecord,
+    asked_from: Option<&str>,
+) -> Result<String, &'static str> {
+    let on = |c: &str| git::is_ancestor(cwd, c);
     let unfinished = if record.incomplete {
         if !on(&record.from) {
-            return None;
+            return Err(INCOMPLETE_WHOLE);
         }
         Some(record.from.as_str())
     } else {
         None
     };
     let asked = asked_from.filter(|a| on(a));
-    Some(match (unfinished, asked) {
-        (Some(a), Some(b)) => git::merge_base(cwd, a, b).unwrap_or_else(|_| a.to_owned()),
-        (Some(c), None) | (None, Some(c)) => c.to_owned(),
-        (None, None) => String::new(),
-    })
+    match (unfinished, asked) {
+        (Some(a), Some(b)) => git::merge_base(cwd, a, b).or(Err(NO_MEETING)),
+        (Some(c), None) | (None, Some(c)) => Ok(c.to_owned()),
+        (None, None) => Ok(String::new()),
+    }
 }
 
 /// Builds `chain` on `prior`.
@@ -48,8 +54,8 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
             "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
         ));
     }
-    let since = since(cwd, &record, asked_from.as_deref()).unwrap_or_else(|| {
-        chain.rescan.get_or_insert_with(|| INCOMPLETE_WHOLE.into());
+    let since = since(cwd, &record, asked_from.as_deref()).unwrap_or_else(|why| {
+        chain.rescan.get_or_insert_with(|| why.into());
         String::new()
     });
     let mut quiet = quiet_deferrals(cwd, &record.ledger);

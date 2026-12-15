@@ -147,3 +147,31 @@ fn a_fresh_delta_from_an_older_rounds_head_continues_the_newest_round() {
         "{rr}"
     );
 }
+
+/// A fresh delta from a round's head continues that round's chain even when a red-gated fresh run
+/// left a restart marker after it: the marker read nothing, so its round's findings are judged.
+#[test]
+fn a_fresh_delta_from_a_rounds_head_steps_past_a_newer_restart_marker() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let r1 = round_one(repo.path(), runs.path());
+    let head = commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let one = runs.path().join("r1/round.json");
+    let mut marker: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&one).unwrap()).unwrap();
+    let later = marker["startedAtMs"].as_u64().unwrap() + 1000;
+    marker["startedAtMs"] = json!(later);
+    marker["head"] = json!(head);
+    marker["ledger"] = json!([]);
+    marker["restart"] = json!(true);
+    std::fs::create_dir(runs.path().join("marker")).unwrap();
+    std::fs::write(runs.path().join("marker/round.json"), marker.to_string()).unwrap();
+    let s = step::start(&StartOptions {
+        base: Some(r1),
+        fresh: true,
+        delta: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    assert_eq!(adjudicators(&s), 2, "{:?}", ids(&s));
+}

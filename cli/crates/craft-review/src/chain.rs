@@ -216,7 +216,9 @@ pub fn locate(
         };
         let anchored = |r: &RoundRecord| r.head == from && !r.restart;
         newest_where(runs, cwd, key(branch), anchored).ok_or(Unchained::Fresh)?;
-        let newest = newest(runs, cwd, key(branch)).filter(|p| !p.record.restart);
+        // The newest round that reviewed, past any marker a red-gated fresh run left after it:
+        // the anchored round is one, so there always is one to continue.
+        let newest = newest_where(runs, cwd, key(branch), |r| !r.restart);
         let newest = newest.ok_or(Unchained::Fresh)?;
         let asked_from = Some(from.to_owned()).filter(|f| *f != newest.record.head);
         return Ok(Prior {

@@ -221,3 +221,41 @@ fn a_link_that_cannot_be_left_is_said_with_no_record_to_file() {
         "{lost:?}"
     );
 }
+
+/// A finished round's link stands: a stop filed after it leaves no incomplete one over it.
+#[test]
+fn a_finished_rounds_link_is_never_replaced_by_an_incomplete_one() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    let r1 = runs.path().join("r1");
+    let w = craft_review::filing::StoreWriter::default();
+    craft_review::filing::unfinished(&r1, &["stopped"], &w);
+    let link = link_of(&r1);
+    assert_eq!(link.get("incomplete"), None, "{link}");
+    assert_eq!(titles(&r1).len(), 3, "{link}");
+}
+
+/// An incomplete round whose start is no longer on the branch's history (a rebase) leaves the next
+/// round nothing to start from but the branch's base: it reads the whole diff again.
+#[test]
+fn a_round_after_an_incomplete_one_whose_start_left_the_history_reads_it_whole() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let r1 = round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let r2 = runs.path().join("r2");
+    step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    let w = craft_review::filing::StoreWriter::default();
+    craft_review::filing::unfinished(&r2, &["stopped"], &w);
+    let mut link = link_of(&r2);
+    assert_eq!(link["from"], json!(r1));
+    link["from"] = json!("0123456789abcdef0123456789abcdef01234567");
+    std::fs::write(r2.join("round.json"), link.to_string()).unwrap();
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let s = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_contains_all(
+        &prompt_of(&s["tasks"][0]),
+        &["git diff --stat 'origin/main'...HEAD"],
+    );
+}

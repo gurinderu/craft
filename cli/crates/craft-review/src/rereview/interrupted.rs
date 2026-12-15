@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::absorb::LEDGER_DUP;
 use super::{Chain, Fate};
-use crate::chain::{self, RoundRecord};
+use crate::chain;
 use crate::git;
 use crate::ledger::LedgerRow;
 use crate::prompts::ReScope;
@@ -21,7 +21,8 @@ use crate::report::Tier;
 use crate::state::{Phase, RunState};
 
 /// The ledger an incomplete round leaves: each prior as it came in, open unless its author's word
-/// set it aside, the carried tombstones, and the findings its verifiers settled.
+/// set it aside, the carried tombstones, and the findings its verifiers settled; [`file`] adds what
+/// its memory set aside.
 fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
     let mut rows: Vec<LedgerRow> = settled
         .iter()
@@ -60,18 +61,9 @@ fn read_from(run: &RunState) -> String {
         .unwrap_or_default()
 }
 
-/// Whether the run's own link in `dir` is a finished round's, which an incomplete one never
-/// replaces.
-fn finished_there(dir: &Path) -> bool {
-    std::fs::read_to_string(chain::record_path(dir))
-        .ok()
-        .and_then(|t| serde_json::from_str::<RoundRecord>(&t).ok())
-        .is_some_and(|r| !r.incomplete)
-}
-
 /// Files the incomplete round link of the run `run` in `dir`; nothing for a run on no branch, a
-/// nested one, a finished one, one its red gate ended (no lens read its head), or one whose
-/// finished link stands there already.
+/// nested one or a finished one — whose own link, if it files one, stands (a run its red gate ended
+/// is finished at its start). Every caller holds the run's lock, so a finish cannot land between.
 ///
 /// # Errors
 /// When the link cannot be written.
@@ -80,20 +72,18 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
     let Some(branch) = c.branch.as_ref().filter(|_| !c.nested) else {
         return Ok(());
     };
-    if run.phase == Phase::Done || run.gate.exit().is_some() || finished_there(dir) {
+    if run.phase == Phase::Done {
         return Ok(());
     }
     // The findings as the INCOMPLETE report shows them: what its verifiers judged and what its
     // lenses found that none judged yet, as a stopped run's report settles them.
     let mut shown = run.clone();
     crate::verify::stood(&mut shown);
-    let mut record = chain::record(
-        &c.repo,
-        branch,
-        &run.diff.head,
-        c.round,
-        ledger(c, &shown.settled),
-    );
+    // And what its memory set aside — a finding it settled and a record then took out of
+    // `settled` —, as a finished round's ledger carries it.
+    let mut rows = ledger(c, &shown.settled);
+    rows.extend(shown.memory.ledger_rows());
+    let mut record = chain::record(&c.repo, branch, &run.diff.head, c.round, rows);
     record.scope.clone_from(&c.scope);
     record.started_at_ms = c.started_at_ms;
     record.incomplete = true;
