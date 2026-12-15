@@ -92,6 +92,25 @@ test('an agent that answers nothing falls back once on the default agent, on the
   )
 })
 
+test("a fallback's agent is told its time limit counts from the first run, so less of it is left", async () => {
+  const s = sandbox(c => (c.opts['agentType'] ? null : 'done'))
+  await s.runner.run(task({ ...TYPED, deadlineMs: 5400000 }))
+  const [first, second] = s.calls.map(c => c.prompt)
+  assert.doesNotMatch(String(first), /second run/)
+  assert.match(String(second), /^Read the file \/r\/tasks\/a\.md and do exactly what it says/)
+  assert.match(
+    String(second),
+    /You are this task's second run, after its first agent gave no answer: its time limit of 90 minutes counts from that first run's start, so less than 90 minutes are left to you\.$/,
+  )
+  // Whole minutes cut down, as the binary's TIME LIMIT line counts them (craft_step::limit).
+  const odd = sandbox(c => (c.opts['agentType'] ? null : 'done'))
+  await odd.runner.run(task({ ...TYPED, deadlineMs: 5430000 }))
+  assert.match(String(odd.calls[1]?.prompt), /its time limit of 90 minutes/)
+  const standIn = sandbox(() => 'done')
+  await standIn.runner.run(task({ agent: null, fallback: 'default-degraded', insteadOf: 'craft:rust-reviewer' }))
+  assert.doesNotMatch(String(standIn.calls[0]?.prompt), /second run/, 'a plan on the default agent from the start runs its first run')
+})
+
 test('the fallback run is said before it runs, with no outcome yet', async () => {
   /** @type {unknown[]} */
   let atFallback = []

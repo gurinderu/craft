@@ -331,6 +331,18 @@ fn an_answer_for_no_pending_task_is_refused() {
 }
 
 #[test]
+fn a_task_s_prompt_file_ends_with_its_time_limit() {
+    let c = case("repeats collapsed");
+    let (repo, dir) = (git_repo(), tempfile::tempdir().unwrap());
+    let step = start(&opts_of(&c, repo.path(), dir.path()), &Unused).unwrap();
+    let task = &step["tasks"][0];
+    let prompt = std::fs::read_to_string(task["promptFile"].as_str().unwrap()).unwrap();
+    let kind = task["kind"].as_str().unwrap();
+    assert!(prompt.ends_with(&craft_step::limit::line(kind)), "{prompt}");
+    assert!(prompt.contains("TIME LIMIT: 30 minutes"), "{prompt}");
+}
+
+#[test]
 fn a_refused_answer_file_is_moved_aside_and_its_task_asked_again() {
     let c = case("repeats collapsed");
     let (repo, dir) = (git_repo(), tempfile::tempdir().unwrap());

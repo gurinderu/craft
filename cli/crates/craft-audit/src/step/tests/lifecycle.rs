@@ -32,6 +32,10 @@ fn start_hands_out_one_lens_agent_per_lens_and_batch_with_its_files_written() {
         prompt.contains("- `src/a.rs` (6 bytes)") && !prompt.contains("src/b.rs"),
         "{prompt}"
     );
+    assert!(
+        prompt.ends_with(&craft_step::limit::line("lens")),
+        "{prompt}"
+    );
     assert!(std::path::Path::new(first["schemaFile"].as_str().unwrap()).is_file());
     let repo = s.repo.canonicalize().unwrap();
     assert_eq!(step["repo"], repo.display().to_string());

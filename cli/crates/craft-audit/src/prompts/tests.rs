@@ -147,6 +147,43 @@ fn a_written_task_points_at_the_skill_files_it_names_and_at_saying_it_could_not_
         "{w}"
     );
     assert!(w.contains("couldNotLook"), "{w}");
+    assert!(
+        w.contains("RUBRIC SCOPE: ") && w.contains("Run no such gate"),
+        "{w}"
+    );
+}
+
+/// A dimension runs the tools its prompt names and a verifier re-runs one on its cited file: neither
+/// is told the lens's note on the rubric's gate.
+#[test]
+fn only_a_lens_is_told_its_rubrics_gate_is_not_its_own() {
+    let c = ctx(Some(checkout()));
+    for kind in [
+        AuditKind::Verify {
+            profile: "rust".into(),
+            findings: vec![0],
+        },
+        AuditKind::Dimension {
+            name: "rust-security".into(),
+        },
+        AuditKind::Dimension {
+            name: "rust-miri".into(),
+        },
+    ] {
+        let prompt = "Load the rust-security skill for its rubric.";
+        let mut task = Task::new(
+            "d".into(),
+            "d".into(),
+            prompt.into(),
+            Model::Opus,
+            lens_schema().unwrap(),
+            kind,
+        );
+        super::rubric::bind(&c, &mut task, prompt);
+        let w = written(&c, &task).unwrap();
+        assert!(w.contains("SKILL FILES:"), "{w}");
+        assert!(!w.contains("RUBRIC SCOPE") && !w.contains("gate"), "{w}");
+    }
 }
 
 #[test]

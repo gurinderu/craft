@@ -125,6 +125,34 @@ fn without_a_root_the_prompt_says_so_and_the_run_is_named_degraded() {
     assert_eq!(block(&ctx(None), "No skill here."), "");
 }
 
+/// The block every task naming a skill gets says nothing of the gate: a verifier re-runs a tool on
+/// its cited file. What a lens is told of its rubric's session sections is its own note.
+#[test]
+fn the_block_leaves_the_gate_alone_and_the_lens_note_says_no_gate_runs() {
+    let text = "Load the rust-review skill for the rubric.";
+    for ctx in [ctx(Some(&delivery())), ctx(None)] {
+        let block = block(&ctx, text);
+        assert!(
+            !block.contains("gate") && !block.contains("RUBRIC SCOPE"),
+            "{block}"
+        );
+    }
+    let note = super::lens_scope().unwrap();
+    assert!(note.starts_with("\n\nRUBRIC SCOPE: "), "{note}");
+    assert!(
+        !note.contains("cargo"),
+        "it names no tool the engine may not run: {note}"
+    );
+    for want in [
+        "has already run the project's mechanical gate or read it from CI",
+        "are not this lens's",
+        "Run no such gate",
+        "verifies the findings",
+    ] {
+        assert!(note.contains(want), "{want}: {note}");
+    }
+}
+
 #[test]
 fn named_keeps_the_plugins_skills_and_drops_a_word_naming_none() {
     let text = "As the owning skill says, load the rust-review skill and the sql-review skill.";
