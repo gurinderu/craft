@@ -23,6 +23,8 @@ pub(super) use seen::Seen;
 struct Candidate {
     id: String,
     key: (String, String, String, String),
+    /// The prior run as it names it.
+    prior: String,
     prior_round: Js,
     ts: Js,
     rows: Vec<Value>,
@@ -87,17 +89,17 @@ fn pair(
 
 /// Each two consecutive siblings `seen` holds, by time, ordered by the later one's time; each
 /// round's cost by its record's id from `cost`.
-pub(super) fn siblings(seen: Seen, cost: &dyn Fn(&str) -> Option<f64>) -> Vec<Sibling> {
+pub(super) fn siblings(mut seen: Seen, cost: &dyn Fn(&str) -> Option<f64>) -> Vec<Sibling> {
     let mut groups: BTreeMap<(String, String, String, String), Vec<Candidate>> = BTreeMap::new();
-    for c in seen.cands {
+    for c in std::mem::take(&mut seen.cands) {
         groups.entry(c.key.clone()).or_default().push(c);
     }
     let mut out = Vec::new();
     for (key, mut rs) in groups {
         rs.sort_by_key(|c| c.ts.to_js_text());
-        let prior = seen
-            .by_run
-            .get(&(key.0.clone(), key.1.clone(), key.3.clone()));
+        let prior = rs
+            .first()
+            .and_then(|c| seen.prior_rows(&key.0, &key.1, &c.prior));
         for w in rs.windows(2) {
             if let [a, b] = w {
                 out.push(pair(a, b, prior, cost));

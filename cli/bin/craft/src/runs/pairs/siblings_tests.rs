@@ -220,3 +220,40 @@ fn a_partial_cost_is_no_sibling_s_cost() {
     assert_eq!(super::total(Some(&whole)), Some(1000.0));
     assert_eq!(super::total(Some(&partial)), None);
 }
+
+#[test]
+fn rounds_chained_from_different_directories_of_one_name_are_no_siblings_and_find_their_own_prior()
+{
+    let rows = json!([row("p.rs", "R0", "c")]);
+    let here = record("/runs/a/r1", "0", "h0", "", &rows);
+    let there = record(
+        "/runs/b/r1",
+        "0",
+        "h0",
+        "",
+        &json!([row("q.rs", "R1", "d")]),
+    );
+    let a = record("/x/r2", "1", "h", "/runs/a/r1", &rows);
+    let b = record("/x/r3", "2", "h", "/runs/b/r1", &rows);
+    let s = pairs_of(&[("r1", &here), ("r1b", &there), ("r2", &a), ("r3", &b)]);
+    assert!(s.is_empty(), "different priors: {s:?}");
+    let c = record("/x/r4", "3", "h", "/runs/a/r1/", &rows);
+    let s = pairs_of(&[("r1", &here), ("r1b", &there), ("r2", &a), ("r4", &c)]);
+    assert_eq!(
+        (s.len(), s[0].carried),
+        (1, Some((1, 1))),
+        "its own prior: {s:?}"
+    );
+    let named = |dir: &str, ts: &str| record(dir, ts, "h", "runs/r1", &rows);
+    let s = pairs_of(&[
+        ("r1", &here),
+        ("r1b", &there),
+        ("r5", &named("/x/r5", "4")),
+        ("r6", &named("/x/r6", "5")),
+    ]);
+    assert_eq!(
+        (s.len(), s[0].carried),
+        (1, None),
+        "a name two runs share: {s:?}"
+    );
+}

@@ -45,7 +45,7 @@ fn repo(tmp: &Path) -> PathBuf {
 fn host(tmp: &Path) -> PathBuf {
     let path = tmp.join("host");
     let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in --version*) echo 'opencode v2.5.1';; 'debug agents') echo '[{{\"id\":\"review-task\"}}]';; '--standalone debug') echo '[{{\"type\":\"document\",\"info\":{{\"model\":\"p/m\"}}}}]';; *) exit 1;; esac\n",
+        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in --version*) echo 'opencode v2.5.1';; 'debug agents') echo '[{{\"id\":\"review-task\",\"model\":{{\"providerID\":\"q\",\"id\":\"own\"}}}}]';; '--standalone debug') echo '[{{\"type\":\"document\",\"info\":{{\"model\":\"p/m\"}}}}]';; *) exit 1;; esac\n",
         tmp.join("calls").display()
     );
     common::write_executable(&path, &script).unwrap();
@@ -117,4 +117,25 @@ fn an_open_run_asks_opencode_its_configuration_on_a_private_server_before_its_fi
         1,
         "{calls:?}"
     );
+}
+
+#[test]
+fn each_attempt_line_names_the_model_its_agent_runs_on_as_the_preflight_listed_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = review(tmp.path(), "origin/main");
+    let ledger = std::fs::read_to_string(tmp.path().join("run/tasks.jsonl"))
+        .unwrap_or_else(|e| panic!("{e}: {out:?}"));
+    let attempts: Vec<serde_json::Value> = ledger
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter(|l: &serde_json::Value| l["kind"] == "attempt" || l.get("got").is_some())
+        .collect();
+    assert!(!attempts.is_empty(), "{ledger}");
+    for a in &attempts {
+        assert_eq!(
+            (a["hostVersion"].as_str(), a["defaultModel"].as_str()),
+            (Some("opencode v2.5.1"), Some("q/own")),
+            "{a}"
+        );
+    }
 }

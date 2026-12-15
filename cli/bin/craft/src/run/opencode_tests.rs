@@ -125,7 +125,8 @@ fn a_2x_list_names_each_agent_s_own_model_as_it_resolves_it() {
     // As 2.5.1 lists an agent configured with a `model` of its own (observed), and one naming it
     // as a string.
     let list = r#"[{"id":"build","model":{"id":"claude-sonnet-5-5","providerID":"meridian"}},
-        {"id":"review-task"},{"id":"rust-reviewer","model":"p/r"},{"model":"no/id"}]"#;
+        {"id":"review-task"},{"id":"rust-reviewer","model":"p/r"},{"model":"no/id"},
+        {"id":"odd","model":{"provider":"p","modelID":"x"}},{"id":"blank","model":""}]"#;
     let script = format!(
         "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.5.1';; debug) cat <<'EOF'\n{list}\nEOF\n;; *) exit 9;; esac\n"
     );

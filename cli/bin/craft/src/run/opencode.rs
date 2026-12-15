@@ -125,10 +125,10 @@ fn agents_of(list: &serde_json::Value) -> Option<Vec<String>> {
 
 /// Each agent `opencode debug agents` lists (2.x) by the model it names of its own — `{providerID,
 /// id}`, as 2.5.1 resolves an agent's `model` (observed), or a `provider/model` string —, `None`
-/// for one naming none, which runs on the configuration's; `None` when the list cannot be read.
+/// for one naming none (no `model`, or `null`), which runs on the configuration's; an agent whose
+/// `model` reads as neither is left out, its model unknown; `None` when the list cannot be read.
 fn models_of(list: &serde_json::Value) -> Option<super::identity::AgentModels> {
-    let own = |a: &serde_json::Value| -> Option<String> {
-        let m = a.get("model")?;
+    let own = |m: &serde_json::Value| -> Option<String> {
         if let Some(named) = m.as_str() {
             return Some(named.to_owned()).filter(|n| !n.is_empty());
         }
@@ -139,7 +139,13 @@ fn models_of(list: &serde_json::Value) -> Option<super::identity::AgentModels> {
     let models = list
         .as_array()?
         .iter()
-        .filter_map(|a| Some((a.get("id")?.as_str()?.to_owned(), own(a))))
+        .filter_map(|a| {
+            let id = a.get("id")?.as_str()?.to_owned();
+            match a.get("model").filter(|m| !m.is_null()) {
+                None => Some((id, None)),
+                Some(m) => Some((id, Some(own(m)?))),
+            }
+        })
         .collect();
     Some(models)
 }
