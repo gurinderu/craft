@@ -159,6 +159,10 @@ fn a_written_task_points_at_the_skill_files_it_names_and_at_saying_it_could_not_
 fn only_a_lens_is_told_its_rubrics_gate_is_not_its_own() {
     let c = ctx(Some(checkout()));
     for kind in [
+        AuditKind::Verify {
+            profile: "rust".into(),
+            findings: vec![0],
+        },
         AuditKind::Dimension {
             name: "rust-security".into(),
         },
