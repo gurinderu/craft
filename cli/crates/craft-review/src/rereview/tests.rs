@@ -26,6 +26,7 @@ fn chained(rows: Vec<LedgerRow>) -> Chain {
             dir: "/r1".into(),
             round: 1,
             head: "abc".into(),
+            ..PriorRun::default()
         }),
         ..Chain::default()
     };
@@ -375,7 +376,8 @@ fn the_ledger_carries_the_open_the_settled_and_the_tombstones() {
             ("a", "closed")
         ]
     );
-    assert_eq!(rows[4].why, "resolved in round 2");
+    // The adjudicator's note rides the tombstone (realm @nick/craft, node #982).
+    assert_eq!(rows[4].why, "resolved in round 2: n");
     c.tombstones = vec![row("t", "R", "closed", "confirmed"); TOMBSTONES_MAX + 5];
     let capped = ledger(&c, &[]);
     assert_eq!(

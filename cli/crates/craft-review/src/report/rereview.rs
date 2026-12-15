@@ -2,7 +2,7 @@
 //! what its lenses reviewed, and what became of each finding the prior round left.
 
 use crate::prompts::ReScope;
-use crate::rereview::{Fate, PriorFinding};
+use crate::rereview::{Fate, NotCarried, PriorFinding, Unread, resolved_note};
 use crate::state::RunState;
 
 /// One line on the round: its number and what it built on and reviewed.
@@ -21,15 +21,58 @@ fn round_line(state: &RunState) -> String {
         let why = c.unchained.as_deref().unwrap_or("no chain was read");
         return format!("round {}, a first review ({why})", c.round.max(1));
     };
-    let head = prior.head.get(..12).unwrap_or(&prior.head);
+    let short = |sha: &str| sha.get(..12).unwrap_or(sha).to_owned();
+    let head = short(&prior.head);
+    let from = short(prior.read_from());
     let scope = match (&state.context.re_review, &c.rescan) {
-        (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{head}`"),
+        (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{from}`"),
         (_, Some(why)) => format!("its lenses reviewed the whole diff again: {why}"),
         (_, None) => "its lenses reviewed the whole diff again".into(),
     };
-    format!(
+    let mut line = format!(
         "round {} of this branch, building on round {} at `{head}` (run {}); {scope}",
         c.round, prior.round, prior.dir
+    );
+    if prior.incomplete {
+        line.push_str(&format!(
+            "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them",
+            prior.round
+        ));
+    }
+    if prior.joined {
+        line.push_str(&format!(
+            "; `fresh` was asked, but this delta starts at round {}'s head, so it continues that round's chain and judges again what it left open",
+            prior.round
+        ));
+    }
+    line
+}
+
+/// The paragraph naming the open findings of the branch's newest round a `fresh` run did not
+/// carry: none of them was judged here (realm @nick/craft, node #982).
+fn not_carried(n: &NotCarried) -> String {
+    let head = n.head.get(..12).unwrap_or(&n.head);
+    let mut out = format!(
+        "\nNot carried: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {}); this run started a new chain, so none of them was judged here.\n",
+        n.open,
+        n.severe.len(),
+        n.round,
+        n.run
+    );
+    for u in &n.severe {
+        out.push_str(&unread_line(u));
+    }
+    out
+}
+
+/// One finding named without having been judged.
+pub(super) fn unread_line(u: &Unread) -> String {
+    format!(
+        "- **{}** `{}:{}` — {}\n",
+        u.severity,
+        super::shown(&u.file),
+        u.line,
+        super::one_line(&u.title)
     )
 }
 
@@ -62,6 +105,8 @@ fn entry(p: &PriorFinding) -> String {
     );
     if p.fate != Fate::Resolved {
         e.push_str(&format!("  - Why: {}\n", super::one_line(&r.why)));
+    } else if let Some(note) = resolved_note(&r.why) {
+        e.push_str(&format!("  - Adjudicator: {}\n", super::one_line(note)));
     }
     e
 }
@@ -72,6 +117,9 @@ pub(crate) fn section(state: &RunState) -> String {
     let c = &state.chain;
     let mut out = format!("## Re-review\n\nThis is {}.\n", rereview_line(state));
     if c.prior.is_none() {
+        if let Some(n) = &c.not_carried {
+            out.push_str(&not_carried(n));
+        }
         out.push('\n');
         return out;
     }
@@ -86,6 +134,7 @@ pub(crate) fn section(state: &RunState) -> String {
     if !c.priors.is_empty() {
         out.push('\n');
     }
+    out.push_str(&super::delta::outside(state));
     out
 }
 

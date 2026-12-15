@@ -58,5 +58,32 @@ pub(super) fn paragraph(d: &crate::git::Diff) -> String {
     out
 }
 
+/// The paragraph naming the prior findings still standing in files a round over the fix commits did
+/// not read: its lenses never looked at them again, only their adjudicators did, if any (realm
+/// @nick/craft, node #982). Empty for any other round, and when there are none.
+pub(super) fn outside(state: &crate::state::RunState) -> String {
+    use crate::rereview::{Fate, Unread};
+    if state.context.re_review != crate::prompts::ReScope::Fixes {
+        return String::new();
+    }
+    let files = &state.diff.files;
+    let lines: Vec<String> = state
+        .chain
+        .priors
+        .iter()
+        .filter(|p| !matches!(p.fate, Fate::Resolved | Fate::Retired | Fate::SetAside))
+        .filter(|p| !p.row.file.is_empty() && !files.contains(&p.row.file))
+        .map(|p| super::rereview::unread_line(&Unread::of(&p.row)))
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Earlier findings outside this delta, not re-read by its lenses ({}):\n{}\n",
+        lines.len(),
+        lines.concat()
+    )
+}
+
 #[cfg(test)]
 mod tests;

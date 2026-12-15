@@ -227,6 +227,12 @@ pub(crate) fn step(dir: &Path, run: &RunState) -> Result<Value, Error> {
     crate::verify::stood(&mut shown);
     let verdict = report::verdict(&shown);
     report::write(dir, &shown, &verdict)?;
+    // The branch's next round builds on this one, not on an older round (realm @nick/craft, node
+    // #982).
+    crate::rereview::interrupted::file(dir, run).map_err(|source| {
+        let path = crate::chain::record_path(dir);
+        crate::step::StepError::NoReport { path, source }
+    })?;
     let mut done = finished::step(dir, &shown, &verdict);
     if let Some(obj) = done.as_object_mut() {
         obj.insert("line".into(), json!(format!("{verdict} — {line}")));

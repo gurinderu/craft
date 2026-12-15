@@ -19,18 +19,21 @@ pub mod branch;
 mod carry;
 mod carry_check;
 mod covered;
+mod dropped;
+pub mod interrupted;
 mod judge;
 mod red_team;
 mod reverify;
 mod start;
 
 pub use absorb::absorb;
-pub use carry::ledger;
+pub use carry::{ledger, resolved_note};
 pub(crate) use covered::live_repeat;
+pub use dropped::{NotCarried, Unread};
 pub use judge::{hold_deferrals, judge, tasks};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
 pub(crate) use reverify::take as reverify;
-pub use start::{begin, scope};
+pub use start::{Asked, begin, scope};
 #[cfg(test)]
 use {carry::TOMBSTONES_MAX, start::take_ledger};
 
@@ -93,12 +96,34 @@ impl PriorFinding {
 }
 
 /// The prior run a re-review builds on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PriorRun {
     pub dir: String,
     pub round: u32,
     pub head: String,
+    /// A `fresh` delta whose base is this round's head continues its chain ([`crate::chain::locate`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
+    /// That round ended INCOMPLETE and left its link with what it had (realm @nick/craft, node #982).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
+    /// Where this run's fix commits are read from when not that round's head: the commit an
+    /// incomplete round's lenses read from, so what it never finished is read again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub since: String,
+}
+
+impl PriorRun {
+    /// The commit this run's fix commits start at.
+    #[must_use]
+    pub fn read_from(&self) -> &str {
+        if self.since.is_empty() {
+            &self.head
+        } else {
+            &self.since
+        }
+    }
 }
 
 /// Where a run stands in its branch's chain of rounds, and what it made of the prior round.
@@ -154,6 +179,10 @@ pub struct Chain {
     /// When the run started, in milliseconds since the epoch: the round record's place in its
     /// chain ([`crate::chain::RoundRecord::started_at_ms`]). 0 in a state written before it.
     pub started_at_ms: u64,
+    /// The open findings of the branch's newest round a `fresh` run did not carry, named so the
+    /// report does not read as though they were judged (realm @nick/craft, node #982).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_carried: Option<NotCarried>,
 }
 
 impl Chain {

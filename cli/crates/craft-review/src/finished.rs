@@ -123,13 +123,27 @@ fn re_review(run: &RunState) -> Value {
         unverified,
         retired,
     ] = c.tally();
-    json!({
+    let mut out = json!({
         "chained": c.prior.is_some(), "reason": c.unchained,
         "priorRun": c.prior.as_ref().map(|p| &p.dir), "priorRound": c.prior.as_ref().map(|p| p.round),
         "priorHead": c.prior.as_ref().map(|p| &p.head), "scope": run.context.re_review, "rescan": c.rescan,
         "resolved": resolved, "stillOpen": still_open, "regressed": regressed, "carried": carried,
         "unverified": unverified, "retired": retired, "absorbed": c.absorbed, "regressions": c.regressions,
-    })
+    });
+    // What the round did with a chain it did not simply continue, only where there is something
+    // to say, so a plain round's record keeps its shape (realm @nick/craft, node #982).
+    if let Some(obj) = out.as_object_mut() {
+        if let Some(n) = &c.not_carried {
+            obj.insert("notCarried".into(), json!(n));
+        }
+        if c.prior.as_ref().is_some_and(|p| p.joined) {
+            obj.insert("joined".into(), json!(true));
+        }
+        if c.prior.as_ref().is_some_and(|p| p.incomplete) {
+            obj.insert("priorIncomplete".into(), json!(true));
+        }
+    }
+    out
 }
 
 /// The reported findings, each as the record's ledger keys it.

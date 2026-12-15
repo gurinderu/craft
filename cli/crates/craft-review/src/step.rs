@@ -112,7 +112,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let (mut chain, pr_note) = rereview::begin(
         &cwd,
         runs.as_deref().unwrap_or(dir),
-        (opts.fresh, opts.nested),
+        opts.asked(),
         opts.full_every,
         &branch_diff.base,
         scope.as_deref(),

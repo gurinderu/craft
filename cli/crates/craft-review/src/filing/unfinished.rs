@@ -59,14 +59,20 @@ impl StopCause {
 /// attempted already (the binary filed the run's end itself), or its segment is one a resume set a
 /// stopped part aside for and that took no step ([`set_aside`]).
 pub fn unfinished(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<String>> {
+    // The round link of what it has, so the branch's next round builds on this one, telemetry
+    // or not (realm @nick/craft, node #982).
+    let unlinked = crate::rereview::interrupted::file_saved(run);
     let mut filing = load(run)?;
     if filing.finished.is_some() || filing.record != Record::None {
         return None;
     }
-    if set_aside(run, &filing) {
-        return file_aside(run, &mut filing, w);
-    }
-    Some(file_stop(run, &mut filing, not_run, w).lost)
+    let mut lost = if set_aside(run, &filing) {
+        file_aside(run, &mut filing, w)?
+    } else {
+        file_stop(run, &mut filing, not_run, w).lost
+    };
+    lost.extend(unlinked);
+    Some(lost)
 }
 
 /// Whether the segment `filing` keeps in `run` is one a resume opened by setting the run's

@@ -10,12 +10,17 @@ use serde_json::Value;
 use crate::prompts::sanitize;
 
 /// The markers a re-review appends to a prior's rationale, the latest one replacing the last.
-const SUFFIXES: [&str; 4] = [
+const SUFFIXES: [&str; 5] = [
     " — fix incomplete",
     " — REGRESSED after fix",
     " — UNVERIFIED (adjudicator could not tell)",
     " — still-open (adjudicator did not run",
+    RESOLVED,
 ];
+
+/// The mark before the adjudicator's note on a prior it judged resolved (realm @nick/craft, node
+/// #982).
+pub(crate) const RESOLVED: &str = " — resolved: ";
 
 /// The opening of the mark a round puts after a prior's rationale when it reopens it.
 pub(crate) const REOPENED: &str = " (reopened: ";

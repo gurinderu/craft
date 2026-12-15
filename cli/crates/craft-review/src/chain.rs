@@ -44,6 +44,15 @@ pub struct RoundRecord {
     /// change, as a record written before it reads.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scope: String,
+    /// The run ended INCOMPLETE — stopped before its verdict — and left this link with what it had,
+    /// so the next round builds on it rather than on an older one (realm @nick/craft, node #982).
+    /// Absent, false, in a finished run's record and one written before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
+    /// In an incomplete round's record, the commit its lenses read from: the next round reads
+    /// again from here. Empty when it read the whole branch, or in a finished run's record.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
 }
 
 #[expect(
@@ -87,6 +96,9 @@ pub fn now_ms() -> u64 {
 pub struct Prior {
     pub dir: PathBuf,
     pub record: RoundRecord,
+    /// Found by a `fresh` delta whose base is this round's head: the run continues this round's
+    /// chain rather than start its own.
+    pub joined: bool,
 }
 
 /// Why a run starts a chain of its own instead of building on a prior round.
@@ -147,37 +159,63 @@ pub struct Key<'a> {
 /// `HEAD`; a rebase or a force-push leaves an older chain behind.
 #[must_use]
 pub fn newest(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Prior> {
+    newest_where(runs, cwd, key, |_| true)
+}
+
+/// The newest round of the chain `key` on `HEAD`'s history that `keep` keeps.
+fn newest_where(
+    runs: &Path,
+    cwd: &Path,
+    key: Key<'_>,
+    keep: impl Fn(&RoundRecord) -> bool,
+) -> Option<Prior> {
     let entries = std::fs::read_dir(runs).ok()?;
     entries
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter_map(|dir| Some((read_record(&dir)?, dir)))
         .filter(|(r, _)| r.repo == key.repo && r.branch == key.branch && r.scope == key.scope)
+        .filter(|(r, _)| keep(r))
         .filter(|(r, _)| git::is_ancestor(cwd, &r.head))
         .max_by_key(|(r, _)| r.order())
-        .map(|(record, dir)| Prior { dir, record })
+        .map(|(record, dir)| Prior {
+            dir,
+            record,
+            joined: false,
+        })
 }
 
-/// The prior round of `cwd`'s branch under `runs`, or why there is none.
+/// The prior round of `cwd`'s branch under `runs`, or why there is none. A `fresh` run starts a
+/// chain of its own — unless it is a delta whose base is the head of a round of this branch
+/// (`delta_from`, that base as a commit): its round continues that round's chain, so the findings
+/// that round left open are judged again rather than dropped (realm @nick/craft, node #982).
 ///
 /// # Errors
-/// [`Unchained`] when `fresh`, on a detached `HEAD`, or when no round qualifies.
+/// [`Unchained`] when `fresh` (and no round of the branch has the delta's base for its head), on a
+/// detached `HEAD`, or when no round qualifies.
 pub fn locate(
     runs: &Path,
     cwd: &Path,
     (repo, branch, scope): (&str, Option<&str>, &str),
     fresh: bool,
+    delta_from: Option<&str>,
 ) -> Result<Prior, Unchained> {
-    if fresh {
-        return Err(Unchained::Fresh);
-    }
-    let branch = branch.ok_or(Unchained::NoBranch)?;
-    let key = Key {
+    let key = |branch| Key {
         repo,
         branch,
         scope,
     };
-    let prior = newest(runs, cwd, key).ok_or(Unchained::NoPriorRound)?;
+    if fresh {
+        let (Some(branch), Some(from)) = (branch, delta_from.filter(|f| !f.is_empty())) else {
+            return Err(Unchained::Fresh);
+        };
+        let found = newest_where(runs, cwd, key(branch), |r| r.head == from && !r.restart);
+        return found
+            .map(|p| Prior { joined: true, ..p })
+            .ok_or(Unchained::Fresh);
+    }
+    let branch = branch.ok_or(Unchained::NoBranch)?;
+    let prior = newest(runs, cwd, key(branch)).ok_or(Unchained::NoPriorRound)?;
     if prior.record.restart {
         return Err(Unchained::Restarted);
     }
@@ -220,6 +258,8 @@ pub fn record(
         ledger,
         restart: false,
         scope: String::new(),
+        incomplete: false,
+        from: String::new(),
     }
 }
 

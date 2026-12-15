@@ -131,6 +131,15 @@ pub struct StartOptions {
 }
 
 impl StartOptions {
+    /// How the run asks to join its branch's chain of rounds.
+    pub(super) const fn asked(&self) -> crate::rereview::Asked {
+        crate::rereview::Asked {
+            fresh: self.fresh,
+            delta: self.delta,
+            nested: self.nested,
+        }
+    }
+
     /// The memory the run starts with: the launcher's decisions, recalled as it asked.
     pub(super) fn memory(&self) -> Memory {
         Memory::open(self.prior_decisions.clone())

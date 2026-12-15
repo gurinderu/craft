@@ -59,8 +59,9 @@ fn unreviewed_fixes_are_refused_with_the_step_and_the_waiver() {
     for part in [
         "the head hhhhhhhhhhhh of https://github.com/o/r/pull/7",
         "after the review made on nnnnnnnnnnnn",
-        &format!("base: \"{NEWER}\", delta: true, fresh: true, depth: \"light\""),
-        &format!("--base {NEWER} --delta --fresh --depth light"),
+        &format!("base: \"{NEWER}\", delta: true, fullEvery: 0, depth: \"light\""),
+        &format!("--base {NEWER} --delta --full-every 0 --depth light"),
+        "(no `fresh`)",
         "on a clean tree (commit or stash first: a run over uncommitted changes does not count)",
         "CRAFT_REREVIEW_WAIVED=1",
     ] {
