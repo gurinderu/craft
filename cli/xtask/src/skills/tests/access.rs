@@ -73,6 +73,8 @@ fn a_plugin_prefix_counts_only_where_no_name_runs_into_it() {
         "see xcraft-review:review",
         "see my-craft:review",
         "see 2craft-developer:review",
+        "see Xcraft:review",
+        "see my_craft:review",
     ] {
         assert!(named_skills(text, &s).is_empty(), "{text}");
     }

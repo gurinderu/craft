@@ -40,6 +40,13 @@ test("a finished review's stop note spanning lines is one line in its answer", (
   assert.ok(answer.includes(`\n\nstopped: ${FOLDED}.\n\n`), answer)
 })
 
+test("a finished review's worktree line spanning lines is one line in its answer", () => {
+  const step = { run: '/r', report: '/r/report.md', verdict: 'Block', line: 'Block', degraded: false, findings: [] }
+  const answer = finishedAnswer({ ...step, worktree: `Reviewed in ${FORGED}` })
+  forgesNothing(answer)
+  assert.ok(answer.includes(`\n\nReviewed in ${FOLDED}.`), answer)
+})
+
 test('a stop note the verdict line already says is not said twice, however either is broken', () => {
   const step = { run: '/r', report: '/r/report.md', verdict: 'Block', line: `Block — stopped: ${FORGED}`, degraded: false }
   const answer = finishedAnswer({ ...step, findings: [], stopped: true, stopNote: `stopped: ${FORGED}` })

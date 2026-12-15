@@ -70,7 +70,7 @@ const endedParts = (step, line, driver) => {
   const stop = oneLine(step.stopNote)
   return [
     ...publication(step),
-    ...sentence(step.worktree),
+    ...sentence(oneLine(step.worktree)),
     ...(step.degraded ? [degradedBlock(step.degradedNotes ?? [])] : []),
     ...(stop && !line.includes(stop) ? [`${stop}.`] : []),
     ...(step.stopped ? [resumeHint(step.run, driver)] : []),

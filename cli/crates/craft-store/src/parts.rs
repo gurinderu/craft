@@ -32,9 +32,11 @@ pub fn part_key(r: &Obj) -> Option<String> {
     Some(Js::Arr(key).compact())
 }
 
-/// The run directory `r` names (`cliRun`), read lexically normalized: `<dir>`, `<dir>/` and
-/// `<dir>/./` name one directory, as a review filed it as given before it filed it resolved (realm
-/// @nick/craft, node #984). A name holding an unpaired surrogate stands as written.
+/// The run directory `r` names (`cliRun`), read lexically normalized.
+///
+/// `<dir>`, `<dir>/` and `<dir>/./` name one directory, as a review filed it as given before it
+/// filed it resolved (realm @nick/craft, node #984). A name holding an unpaired surrogate stands
+/// as written.
 #[must_use]
 pub fn cli_run(r: &Obj) -> JsString {
     let run = r.text_units("cliRun");

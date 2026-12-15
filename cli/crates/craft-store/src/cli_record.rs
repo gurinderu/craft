@@ -18,14 +18,17 @@ fn text(v: Option<&Js>) -> Js {
         .unwrap_or_else(|| Js::str(""))
 }
 
-/// The run directory as the triage and the audit file theirs, resolved: `<dir>/` and `<dir>/./`
-/// name the one directory `<dir>` does (realm @nick/craft, node #984); none, or a name holding an
-/// unpaired surrogate, as given.
+/// The run directory resolved, as the triage and the audit file theirs.
+///
+/// `<dir>/` and `<dir>/./` name the one directory `<dir>` does (realm @nick/craft, node #984);
+/// none, or a name holding an unpaired surrogate, as given.
 fn run_dir(v: Option<&Js>) -> Js {
-    match v.and_then(Js::as_str).filter(|s| !s.is_empty()) {
-        Some(run) => Js::str(crate::monitor::path_name(std::path::Path::new(run))),
-        None => text(v),
-    }
+    v.and_then(Js::as_str)
+        .filter(|s| !s.is_empty())
+        .map_or_else(
+            || text(v),
+            |run| Js::str(crate::monitor::path_name(std::path::Path::new(run))),
+        )
 }
 
 fn strings(v: Option<&Js>) -> Js {

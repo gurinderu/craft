@@ -114,8 +114,10 @@ fn names_skill(body: &[u8], s: &[u8]) -> bool {
     }
     for plugin in PLUGINS {
         let prefixed = [plugin.as_bytes(), b":", s].concat();
+        // Before it, no letter of any case, digit, `-` or `_`: `Xcraft:` and `my_craft:` are other names.
+        let word = |c: &u8| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_';
         let bounded = |i: usize| {
-            (i == 0 || !is_name_byte(body.get(i - 1)))
+            (i == 0 || !body.get(i - 1).is_some_and(word))
                 && !is_name_byte(body.get(i + prefixed.len()))
         };
         if indexes_of(body, &prefixed).any(bounded) {
