@@ -29,11 +29,12 @@ A review of a branch builds on the branch's newest earlier round whose head is o
 read the commits since that round's head, and every finding that round left open is judged again. A re-review of
 fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
 `--fresh` starts a new chain — unless it comes with `--delta` and the base is the head of a round of the branch:
-then the run continues that round's chain, and its report says so. A run that does start a new chain names, in
+then the run continues the branch's chain from its newest round, reading from that base, and its report says so. A run that does start a new chain names, in
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it
 did not carry, those at Medium and above by title and file. A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has: the next
-round builds on it, judges again every finding it carried, and reads again from where its lenses started.
+round builds on it, judges again every finding it carried and every finding its own lenses had found, and reads
+again from where its lenses started.
 
 ## A delta after merging the trunk
 

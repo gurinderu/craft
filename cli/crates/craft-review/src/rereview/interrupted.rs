@@ -47,12 +47,13 @@ fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
     rows
 }
 
-/// The commit the run's lenses read from, as a commit: the fix commits' start of a re-review, the
-/// base of a first `delta` round; empty when they read the whole branch.
+/// The commit the run's lenses read from, as the run recorded it when it started: the fix commits'
+/// start of a re-review, the merge-base of a first `delta` round; empty when they read the whole
+/// branch. Never a ref resolved again now, which may have moved since.
 fn read_from(run: &RunState) -> String {
     let from = match run.context.re_review {
         ReScope::Fixes => run.chain.prior.as_ref().map(|p| p.read_from().to_owned()),
-        ReScope::First if run.delta => Some(run.diff.base.clone()),
+        ReScope::First if run.delta => Some(run.diff.merge_base.clone()),
         ReScope::First | ReScope::Rescan => None,
     };
     from.and_then(|f| git::commit_of(Path::new(&run.context.repo), &f))
@@ -82,12 +83,16 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
     if run.phase == Phase::Done || run.gate.exit().is_some() || finished_there(dir) {
         return Ok(());
     }
+    // The findings as the INCOMPLETE report shows them: what its verifiers judged and what its
+    // lenses found that none judged yet, as a stopped run's report settles them.
+    let mut shown = run.clone();
+    crate::verify::stood(&mut shown);
     let mut record = chain::record(
         &c.repo,
         branch,
         &run.diff.head,
         c.round,
-        ledger(c, &run.settled),
+        ledger(c, &shown.settled),
     );
     record.scope.clone_from(&c.scope);
     record.started_at_ms = c.started_at_ms;

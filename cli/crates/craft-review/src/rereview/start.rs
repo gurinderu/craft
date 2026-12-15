@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::branch::{self, Lookup};
-use super::{Chain, Fate, PriorFinding, PriorRun};
-use crate::chain::{self, Prior};
+use super::{Chain, Fate, PriorFinding};
+use crate::chain;
 use crate::error::Error;
 use crate::git::{self, Diff, GitError};
 use crate::ledger::LedgerRow;
@@ -98,52 +98,15 @@ pub struct Asked {
     pub nested: bool,
 }
 
-/// Builds `chain` on the prior round found: its number, whether it re-scans, its findings, and
-/// what an incomplete prior left unread.
-fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32) {
-    let Prior {
-        dir,
-        record,
-        joined,
-    } = prior;
-    chain.round = record.round.saturating_add(1);
-    if chain::periodic_rescan(chain.round, full_every) {
-        chain.rescan = Some(format!(
-            "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
-        ));
-    }
-    let mut since = String::new();
-    if record.incomplete {
-        if !record.from.is_empty() && git::is_ancestor(cwd, &record.from) {
-            since.clone_from(&record.from);
-        } else {
-            chain.rescan.get_or_insert_with(|| {
-                "the prior round ended INCOMPLETE over the whole branch, so the whole diff is read again".into()
-            });
-        }
-    }
-    let mut quiet = quiet_deferrals(cwd, &record.ledger);
-    quiet.extend(super::covered::quiet(cwd, &record.head, &record.ledger));
-    chain.prior = Some(PriorRun {
-        dir: dir.display().to_string(),
-        round: record.round,
-        head: record.head,
-        joined,
-        incomplete: record.incomplete,
-        since,
-    });
-    take_ledger(chain, record.ledger, &quiet);
-}
-
 /// The chain of the run about to start in `cwd`: its key, its round and the prior round it builds
 /// on under `runs`, unless `fresh` asks for a new chain or the run is `nested` (a parent engine
 /// launched it, so it stays out of the chain). `base` is the branch's own base, `scope` the
 /// directory of the change the run reviews (`None`, the whole change); on a detached `HEAD`,
 /// `lookup` asks gh for the pull request whose branch keys the chain ([`branch::resolve`]). With
 /// the chain comes a note for the report when a given pull request's head went unchecked. A
-/// `fresh` delta whose base is a round's head continues that round's chain, and a `fresh` run that
-/// starts its own names the open findings of the newest round it leaves behind (realm
-/// @nick/craft, node #982).
+/// `fresh` delta whose base is a round's head continues the branch's chain from its newest round,
+/// and a `fresh` run that starts its own names the open findings of the newest round it leaves
+/// behind (realm @nick/craft, node #982).
 ///
 /// # Errors
 /// When `cwd`'s git directory cannot be read, or a given pull request's head is not `HEAD`
@@ -201,7 +164,7 @@ pub fn begin(
             }
             chain.unchained = Some(branch::unchained(why, &resolved));
         }
-        Ok(prior) => join(cwd, &mut chain, prior, full_every),
+        Ok(prior) => join::join(cwd, &mut chain, prior, full_every),
     }
     Ok((chain, resolved.note.take()))
 }
@@ -226,6 +189,8 @@ pub fn scope(cwd: &Path, chain: &mut Chain, branch: Diff) -> Result<(Diff, ReSco
     }
     Ok((delta, ReScope::Fixes))
 }
+
+mod join;
 
 #[cfg(test)]
 mod tests;

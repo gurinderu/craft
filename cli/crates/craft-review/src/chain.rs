@@ -96,9 +96,12 @@ pub fn now_ms() -> u64 {
 pub struct Prior {
     pub dir: PathBuf,
     pub record: RoundRecord,
-    /// Found by a `fresh` delta whose base is this round's head: the run continues this round's
-    /// chain rather than start its own.
+    /// Found by a `fresh` delta whose base is the head of a round of this branch: the run continues
+    /// the branch's chain from this, its newest round, rather than start its own.
     pub joined: bool,
+    /// That delta's base, when it is not this round's head: an earlier round's, from which the run
+    /// reads, so nothing it asked to read is left out.
+    pub asked_from: Option<String>,
 }
 
 /// Why a run starts a chain of its own instead of building on a prior round.
@@ -182,13 +185,15 @@ fn newest_where(
             dir,
             record,
             joined: false,
+            asked_from: None,
         })
 }
 
 /// The prior round of `cwd`'s branch under `runs`, or why there is none. A `fresh` run starts a
 /// chain of its own — unless it is a delta whose base is the head of a round of this branch
-/// (`delta_from`, that base as a commit): its round continues that round's chain, so the findings
-/// that round left open are judged again rather than dropped (realm @nick/craft, node #982).
+/// (`delta_from`, that base as a commit): it continues the branch's chain from its newest round,
+/// so the findings the chain left open are judged again rather than dropped, and reads from that
+/// base when it is an earlier round's (realm @nick/craft, node #982).
 ///
 /// # Errors
 /// [`Unchained`] when `fresh` (and no round of the branch has the delta's base for its head), on a
@@ -209,10 +214,16 @@ pub fn locate(
         let (Some(branch), Some(from)) = (branch, delta_from.filter(|f| !f.is_empty())) else {
             return Err(Unchained::Fresh);
         };
-        let found = newest_where(runs, cwd, key(branch), |r| r.head == from && !r.restart);
-        return found
-            .map(|p| Prior { joined: true, ..p })
-            .ok_or(Unchained::Fresh);
+        let anchored = |r: &RoundRecord| r.head == from && !r.restart;
+        newest_where(runs, cwd, key(branch), anchored).ok_or(Unchained::Fresh)?;
+        let newest = newest(runs, cwd, key(branch)).filter(|p| !p.record.restart);
+        let newest = newest.ok_or(Unchained::Fresh)?;
+        let asked_from = Some(from.to_owned()).filter(|f| *f != newest.record.head);
+        return Ok(Prior {
+            joined: true,
+            asked_from,
+            ..newest
+        });
     }
     let branch = branch.ok_or(Unchained::NoBranch)?;
     let prior = newest(runs, cwd, key(branch)).ok_or(Unchained::NoPriorRound)?;

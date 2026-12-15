@@ -8,6 +8,7 @@ use crate::state::{RunState, Track};
 
 mod consumer_lines;
 mod delta;
+mod dropped;
 mod gap_cap;
 #[cfg(test)]
 mod gap_cap_tests;

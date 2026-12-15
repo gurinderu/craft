@@ -1,8 +1,9 @@
 //! What a report says about the round it was in its branch's chain: which round, what it built on,
 //! what its lenses reviewed, and what became of each finding the prior round left.
 
+use super::dropped::not_carried;
 use crate::prompts::ReScope;
-use crate::rereview::{Fate, NotCarried, PriorFinding, Unread, resolved_note};
+use crate::rereview::{Fate, PriorFinding, resolved_note};
 use crate::state::RunState;
 
 /// One line on the round: its number and what it built on and reviewed.
@@ -41,39 +42,11 @@ fn round_line(state: &RunState) -> String {
     }
     if prior.joined {
         line.push_str(&format!(
-            "; `fresh` was asked, but this delta starts at round {}'s head, so it continues that round's chain and judges again what it left open",
+            "; `fresh` was asked, but this delta starts at the head of a round of this branch, so it continues the branch's chain from its newest round, round {}, and judges again what the chain left open",
             prior.round
         ));
     }
     line
-}
-
-/// The paragraph naming the open findings of the branch's newest round a `fresh` run did not
-/// carry: none of them was judged here (realm @nick/craft, node #982).
-fn not_carried(n: &NotCarried) -> String {
-    let head = n.head.get(..12).unwrap_or(&n.head);
-    let mut out = format!(
-        "\nNot carried: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {}); this run started a new chain, so none of them was judged here.\n",
-        n.open,
-        n.severe.len(),
-        n.round,
-        n.run
-    );
-    for u in &n.severe {
-        out.push_str(&unread_line(u));
-    }
-    out
-}
-
-/// One finding named without having been judged.
-pub(super) fn unread_line(u: &Unread) -> String {
-    format!(
-        "- **{}** `{}:{}` — {}\n",
-        u.severity,
-        super::shown(&u.file),
-        u.line,
-        super::one_line(&u.title)
-    )
 }
 
 fn label(fate: Fate) -> &'static str {
@@ -134,7 +107,7 @@ pub(crate) fn section(state: &RunState) -> String {
     if !c.priors.is_empty() {
         out.push('\n');
     }
-    out.push_str(&super::delta::outside(state));
+    out.push_str(&super::dropped::outside(state));
     out
 }
 
