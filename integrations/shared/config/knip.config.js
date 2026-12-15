@@ -13,7 +13,7 @@ const PLUGIN = 'integrations/opencode/plugin/'
 export default {
   // An export also used in its own module is surplus `export`, not dead code: not worth a red gate.
   ignoreExportsUsedInFile: true,
-  // `npm run gate` calls just, the gate's runner: a system tool (the dev shell, CI's setup-just), never an npm package.
+  // CI calls just, the gate's runner: a system tool (the dev shell, CI's setup-just), never an npm package.
   ignoreBinaries: ['just'],
   eslint: { config: ['integrations/shared/config/eslint.config.mjs'] },
   vitest: { config: ['integrations/shared/config/vitest.config.mjs'] },

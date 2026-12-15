@@ -190,10 +190,6 @@ The `rust-tests-cov` and `rust-contracts` briefs live in
 `content/prompts/audit-dimension-rust-{tests-cov,contracts}.md`; their prompt and protocol
 regressions are `cli/crates/craft-audit/src/{prompts/tests/dimension,step/tests/dimensions}/rust_completeness.rs`.
 
-`integrations/claude-code/workflows/rust-audit.js` is a one-release stub of the retired Rust crate audit (its answer in
-`integrations/shared/retired-rust-audit.mjs`): it runs nothing, files no record and names `craft:audit`; dropped after one
-release.
-
 `integrations/claude-code/workflows/triage-findings.js` drives the craft binary's triage (`integrations/shared/cli-triage-*.mjs`) and returns the answer the binary words on the step it ended with (`cli/crates/craft-triage/src/step/answer.rs`): the
 binary gathers findings (craft agents + GitHub PR comments), sifts out what
 the project's memory already settled, validates the rest, dedups and conflict-checks them, and
@@ -349,8 +345,6 @@ from `plugin/tui/`, the directory `install.sh` links as `plugins/craft-review-fo
 a symlink `install.sh` that also installs the plugin's locked dependencies; on 2.x the package `opencode plugin add`
 installs, from the `opencode-plugin` branch's `opencode-v<version>` tag, whose plugin registers the agents, commands
 (`/craft-review`, `/audit`, `/triage-findings`) and skills itself through `plugin-content.ts` and `frontmatter.ts`).
-`commands/rust-audit.md` is a one-release stub of the retired `/rust-audit`: it runs nothing and names `/audit`; dropped
-after one release.
 Single source of truth: the skills are not duplicated. The design spec
 that shaped this layer has been removed.
 
@@ -588,7 +582,7 @@ task names (`integrations/claude-code/agents/`) before the task's prompt.
 ## Gate
 
 `just gate` runs the root `justfile`'s `gate` group, every step in order, a failed one included, and exits non-zero
-when any failed (`npm run gate` is its alias for one release). Its runner is `cargo xtask gate` (`cli/xtask`, a
+when any failed. Its runner is `cargo xtask gate` (`cli/xtask`, a
 workspace member the release never builds: it builds `-p craft`); `cargo xtask gate-steps`, a step of its own, fails
 when a check `package.json`, `integrations/shared/check-*.mjs`, CI's `test` job, AGENTS.md "Commands" or the justfile
 names is neither a step nor excluded with its reason. Each step is `npm run --silent <package.json script>` or
