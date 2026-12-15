@@ -1,10 +1,9 @@
 //! The read entries a submit keeps as its lens tasks settle.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use craft_step::ledger::{self, Line};
-
+use super::answered::{UNKNOWN, answered, answered_by};
 use super::{ReadEntry, ReadFile, brief_digest, memory_digest, rule_sources};
 use crate::profile::Profile;
 use crate::state::{RunState, Task, TaskKind, TaskState};
@@ -15,42 +14,6 @@ fn model_of(task: &Task) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default()
-}
-
-/// The models the host said answered each attempt of each task that answered, by its id, as the
-/// task ledger in `dir` holds them; a task with none, or a ledger that does not read, is absent.
-fn answered_by(dir: &Path) -> BTreeMap<String, Vec<Vec<String>>> {
-    let mut out: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
-    for line in ledger::read(dir).map(|r| r.lines).unwrap_or_default() {
-        if let Line::Attempt(a) = line
-            && a.got == "answered"
-        {
-            let mut models = a.models;
-            models.sort();
-            models.dedup();
-            out.entry(a.id).or_default().push(models);
-        }
-    }
-    out
-}
-
-/// The models that gave `task` the answer it settled with: those of the one answered attempt the
-/// ledger gained since the last submit that left the task pending (`asked`, the count it held
-/// then). A task asked again — an answer refused, a stop that held it — keeps its earlier
-/// attempts' lines, and the line of the attempt whose answer was taken may never have landed (a
-/// driver killed before writing it): unless exactly one answered line came since, its models are
-/// unknown, never another attempt's.
-fn answered<'a>(
-    task: &Task,
-    by: &'a BTreeMap<String, Vec<Vec<String>>>,
-    asked: &BTreeMap<String, usize>,
-) -> &'a [String] {
-    let lines = by.get(&task.id).map_or(&[][..], Vec::as_slice);
-    let seen = asked.get(&task.id).copied().unwrap_or_default();
-    match lines.get(seen..) {
-        Some([one]) => one,
-        _ => &[],
-    }
 }
 
 /// The entries of one settled lens `task`, which the models `by` answered: one per profile it carries,
@@ -113,25 +76,31 @@ pub(crate) fn keep(dir: &Path, run: &mut RunState, before: &[String]) {
         .filter(|t| t.kind.lens_members().is_some())
         .cloned()
         .collect();
-    let answered = answered_by(dir);
+    let ledger = answered_by(dir);
     if !settled.is_empty()
         && let Ok(profiles) = Profile::all()
     {
         let ids: BTreeSet<&str> = settled.iter().map(|t| t.id.as_str()).collect();
         run.read.entries.retain(|e| !ids.contains(e.task.as_str()));
         for t in &settled {
-            let by = self::answered(t, &answered, &run.read.asked);
+            let by = answered(t, ledger.as_ref(), &run.read.asked);
             let entries = entries_of(run, t, &profiles, by);
             run.read.entries.extend(entries);
         }
     }
-    // What each lens task still pending has been answered so far, for the submit that settles it.
-    let pending = run
+    // What each lens task not answered has been answered so far — pending, or failed and held back
+    // to pending by a stop this submit may yet make —, for the submit that settles it.
+    let open = run
         .tasks
         .iter()
-        .filter(|t| t.pending() && t.kind.lens_members().is_some());
-    run.read.asked = pending
-        .map(|t| (t.id.clone(), answered.get(&t.id).map_or(0, Vec::len)))
+        .filter(|t| t.state != TaskState::Answered && t.kind.lens_members().is_some());
+    run.read.asked = open
+        .map(|t| {
+            let n = ledger
+                .as_ref()
+                .map_or(UNKNOWN, |by| by.get(&t.id).map_or(0, Vec::len));
+            (t.id.clone(), n)
+        })
         .filter(|(_, n)| *n > 0)
         .collect();
 }

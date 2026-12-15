@@ -270,3 +270,40 @@ fn a_task_asked_again_is_answered_only_by_an_attempt_since_its_last_ask() {
         r.read.asked
     );
 }
+
+#[test]
+fn a_failed_task_a_stop_may_hold_and_an_unread_ledger_leave_no_attempt_to_credit() {
+    let dir = tempfile::tempdir().unwrap();
+    craft_step::ledger::append(dir.path(), &[attempt("f", "answered", &["m1"])]).unwrap();
+    let mut r = run();
+    r.tasks = vec![
+        lens("f", None, TaskState::Failed),
+        lens("g", None, TaskState::Pending),
+    ];
+    let ids: Vec<String> = ["f", "g"].map(str::to_owned).into();
+    keep(dir.path(), &mut r, &ids);
+    assert_eq!(
+        r.read.asked.get("f"),
+        Some(&1),
+        "a failed task is counted: {:?}",
+        r.read.asked
+    );
+    // The stop holds it; the resume's answer is taken but its line never lands.
+    r.tasks[0].state = TaskState::Answered;
+    keep(dir.path(), &mut r, &["f".to_owned()]);
+    let f = r.read.entries.iter().rfind(|e| e.task == "f").unwrap();
+    assert!(f.answered_by.is_empty(), "{f:?}");
+    // A line that does not read: nothing is known, and what is left open is never credited.
+    let torn = format!(
+        "{}{{\"type\": \"attempt\", \"id\n",
+        std::fs::read_to_string(craft_step::ledger::file(dir.path())).unwrap()
+    );
+    std::fs::write(craft_step::ledger::file(dir.path()), torn).unwrap();
+    keep(dir.path(), &mut r, &["g".to_owned()]);
+    assert_eq!(
+        r.read.asked.get("g"),
+        Some(&usize::MAX),
+        "{:?}",
+        r.read.asked
+    );
+}
