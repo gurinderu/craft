@@ -267,16 +267,19 @@ mod tests {
     /// stands as written (realm @nick/craft, node #984).
     #[test]
     fn a_missing_run_directory_folds_only_its_dots_and_trailing_slashes() {
-        for run in ["/r/1-1", "/r/1-1/", "/r/./1-1", "/r//1-1/."] {
+        let d = tempfile::tempdir().unwrap();
+        let gone = d.path().canonicalize().unwrap().join("gone");
+        let at = |rel: &str| format!("{}/{rel}", gone.display());
+        for run in ["1-1", "1-1/", "./1-1", "/1-1/."] {
             assert_eq!(
-                cli_run(&rec("1", run, "Block")).as_str(),
-                Some("/r/1-1"),
+                cli_run(&rec("1", &at(run), "Block")).to_utf8_lossy(),
+                at("1-1"),
                 "{run}"
             );
         }
         assert_eq!(
-            cli_run(&rec("1", "/r/x/../1-1/", "Block")).as_str(),
-            Some("/r/x/../1-1")
+            cli_run(&rec("1", &at("x/../1-1/"), "Block")).to_utf8_lossy(),
+            at("x/../1-1")
         );
         // A relative name, which no directory of the reader's resolves: its dots dropped, its `..` kept.
         for (run, read) in [

@@ -8,20 +8,30 @@ pub fn path_name(path: &Path) -> String {
     resolved(&absolute).display().to_string()
 }
 
-/// `path` as the system reaches it: canonical where it exists; else its deepest existing ancestor
-/// canonical and the rest as written, `.` components and trailing slashes dropped and `..` kept.
-/// No `..` is folded lexically: after a symbolic link it leaves the link's target, not the link,
-/// and after a missing directory the system cannot apply it either (realm @nick/craft, node #984).
+/// `path` as the system reaches it, canonical where it exists.
+///
+/// Else its deepest existing ancestor canonical and the rest as written, `.` components and
+/// trailing slashes dropped and `..` kept. No `..` is folded lexically: after a symbolic link it
+/// leaves the link's target, not the link, and after a missing directory the system cannot apply
+/// it either (realm @nick/craft, node #984). A loop, not a recursion: a name read from a stored
+/// record may hold any number of components.
 #[must_use]
 pub fn resolved(path: &Path) -> PathBuf {
-    if let Ok(canonical) = path.canonicalize() {
-        return canonical;
-    }
-    let mut parts = path.components();
-    match parts.next_back() {
-        Some(last @ (Component::Normal(_) | Component::ParentDir)) => {
-            resolved(parts.as_path()).join(last)
+    let mut rest: Vec<Component<'_>> = Vec::new();
+    let mut head = path.components();
+    loop {
+        if let Ok(canonical) = head.as_path().canonicalize() {
+            return rest.iter().rev().fold(canonical, |p, c| p.join(c));
         }
-        _ => path.to_owned(),
+        match head.clone().next_back() {
+            Some(last @ (Component::Normal(_) | Component::ParentDir)) => {
+                head.next_back();
+                rest.push(last);
+            }
+            _ => {
+                let at = head.as_path().to_path_buf();
+                return rest.iter().rev().fold(at, |p, c| p.join(c));
+            }
+        }
     }
 }
