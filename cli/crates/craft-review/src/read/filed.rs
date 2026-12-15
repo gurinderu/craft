@@ -35,6 +35,7 @@ pub fn filed(run: &RunState) -> (Read, Option<String>) {
         since: match run.diff.since() {
             crate::git::Since::Commit(c) | crate::git::Since::MergeBase(c) => c.to_owned(),
         },
+        at: day_of(run.chain.started_at_ms),
         dirty: run.diff.dirty,
         entries,
         holes: run
@@ -70,4 +71,18 @@ pub fn filed(run: &RunState) -> (Read, Option<String>) {
 fn hole(run: &RunState, e: &ReadEntry) -> bool {
     let slice = Some(e.slice.as_str()).filter(|s| !s.is_empty());
     run.rounds.left_hole(&e.profile, &e.lens, slice)
+}
+
+/// The UTC day of `ms` since the epoch, `YYYY-MM-DD`; empty for 0, a run that kept no start.
+fn day_of(ms: u64) -> String {
+    let Ok(ms) = i64::try_from(ms) else {
+        return String::new();
+    };
+    if ms == 0 {
+        return String::new();
+    }
+    craft_store::time::iso(ms)
+        .get(..10)
+        .unwrap_or_default()
+        .to_owned()
 }

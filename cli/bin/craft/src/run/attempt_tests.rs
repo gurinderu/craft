@@ -16,6 +16,7 @@ fn host(kind: HostKind) -> Host {
         command: PathBuf::from("x"),
         agents: None,
         delegate: None,
+        identity: crate::run::identity::Identity::default(),
     }
 }
 
@@ -253,4 +254,35 @@ fn counts_whose_total_is_past_a_count_leave_the_attempt_s_tokens_unknown() {
     ));
     assert_eq!(a.tokens, None, "never a clamped total");
     assert_eq!(a.cost_usd, Some(0.25));
+}
+
+#[test]
+fn a_line_names_the_host_s_version_and_its_default_only_when_the_request_named_no_model() {
+    let mut oc = host(HostKind::OpenCode);
+    oc.identity = crate::run::identity::Identity {
+        version: Some("opencode v2.5.1".into()),
+        default_model: Some("p/m".into()),
+    };
+    let said = Said::of(&Ok(reply(None, None)));
+    let by_default = of(attempt(&task(), (&oc, None), &said, &Outcome::Answered));
+    assert_eq!(
+        (
+            by_default.host_version.as_deref(),
+            by_default.default_model.as_deref()
+        ),
+        (Some("opencode v2.5.1"), Some("p/m"))
+    );
+    let named = of(attempt(
+        &task(),
+        (&oc, Some("q/n")),
+        &said,
+        &Outcome::Answered,
+    ));
+    assert_eq!(
+        (
+            named.host_version.as_deref(),
+            named.default_model.as_deref()
+        ),
+        (Some("opencode v2.5.1"), None)
+    );
 }

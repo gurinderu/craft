@@ -16,14 +16,15 @@ pub mod shadow;
 #[cfg(test)]
 mod tests;
 
+pub use answered::{Answered, Asked};
 pub use digest::{brief_digest, memory_digest, rule_sources};
 pub use filed::filed;
 pub(crate) use keep::keep;
 pub use shadow::Shadow;
 
 /// One file a lens read: its path, its blob at the head read (empty: none there, a file the change
-/// deleted, or git could not say) and the digest of the memory records over it the lens was
-/// handed (empty: none).
+/// deleted, or git could not say), the digest of the memory records over it the lens was handed
+/// (empty: none) and those records by id and date, which the shadow judges by.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReadFile {
@@ -32,6 +33,17 @@ pub struct ReadFile {
     pub blob: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub memory: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub records: Vec<Held>,
+}
+
+/// A memory record over a file a lens read: its id and the date it names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Held {
+    pub id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub when: String,
 }
 
 /// What one profile's lens read in one task.
@@ -53,10 +65,10 @@ pub struct ReadEntry {
     pub brief: String,
     /// The model tier the task asked for.
     pub model: String,
-    /// The models the host said answered it, from the run's task ledger; empty, unknown — a
-    /// read whose answering model is unknown never repeats another.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub answered_by: Vec<String>,
+    /// What answered it, from the run's task ledger ([`Answered`]); `None`, unknown — a read
+    /// whose answering is unknown never repeats another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered: Option<Answered>,
     /// Its answer came and it read its rubric; [`filed`] clears it for a dispatch left a hole.
     pub complete: bool,
 }
@@ -70,11 +82,11 @@ pub struct Reads {
     pub entries: Vec<ReadEntry>,
     #[serde(skip_serializing_if = "Shadow::is_empty")]
     pub shadow: Shadow,
-    /// How many answered attempts the task ledger held of each lens task not answered at the last
-    /// submit — pending, failed or abandoned —, `usize::MAX` when the ledger could not be read
-    /// then: its answer, when it settles, is the one attempt answered since ([`keep`]).
+    /// What the task ledger held of each lens task not answered at the last submit — pending,
+    /// failed or abandoned —: its answer, when it settles, is the one attempt answered since
+    /// ([`keep`]).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub asked: std::collections::BTreeMap<String, usize>,
+    pub asked: std::collections::BTreeMap<String, Asked>,
 }
 
 impl Reads {
@@ -103,6 +115,10 @@ pub struct Read {
     /// ([`crate::git::Diff::since`]). Reads from different starts read different ranges.
     pub head: String,
     pub since: String,
+    /// The UTC day the round started, `YYYY-MM-DD`: a memory record dated on or after it may be
+    /// one the round did not have. Empty in a read filed before it was kept.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub at: String,
     /// Tracked files differed from the head: the blobs do not name what the lenses read.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dirty: bool,

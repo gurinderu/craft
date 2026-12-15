@@ -402,6 +402,7 @@ impl Bench {
             command: self.path("host"),
             agents: self.agents.clone(),
             delegate: self.delegate.clone(),
+            identity: crate::run::identity::Identity::default(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));
         // The kind's own command, as each kind's run names it.

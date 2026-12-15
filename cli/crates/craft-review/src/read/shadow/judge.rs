@@ -23,6 +23,8 @@ pub(super) struct Ground<'a> {
     pub delta: &'a [String],
     pub profiles: &'a [Profile],
     pub reopened: BTreeSet<&'a str>,
+    /// The ids this round's recall holds, its records' and those their stores know them by.
+    pub recalled: BTreeSet<&'a str>,
 }
 
 /// Judges the finished `run`'s reads `now` against its prior round's, and prices what would have
@@ -67,6 +69,14 @@ pub(super) fn judge_with(
             delta: &run.read.shadow.delta,
             profiles: &profiles,
             reopened: reopened_files(&run.chain),
+            recalled: run
+                .memory
+                .decisions
+                .iter()
+                .flat_map(|d| {
+                    std::iter::once(d.id.as_str()).chain(d.stores.iter().map(String::as_str))
+                })
+                .collect(),
         };
         for e in &now.entries {
             judge_entry(&ground, e, &mut found);
@@ -97,7 +107,7 @@ fn judge_entry(g: &Ground<'_>, e: &ReadEntry, found: &mut Found) {
     for f in &e.files {
         match super::zone::verdict(g, e, f) {
             Some(Ok(())) => skipped.push(f.path.clone()),
-            Some(Err(why)) => *found.kept.entry(why.to_owned()).or_default() += 1,
+            Some(Err(why)) => *found.kept.entry(why).or_default() += 1,
             None => {}
         }
     }

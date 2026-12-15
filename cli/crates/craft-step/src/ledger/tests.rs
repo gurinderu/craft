@@ -32,6 +32,8 @@ fn every_line_reads_back_as_written_and_unknown_stays_null() {
             backend: "codex".into(),
             tier: "opus".into(),
             model: None,
+            host_version: None,
+            default_model: None,
             models: Vec::new(),
             tokens,
             cost_usd: None,

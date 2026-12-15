@@ -477,16 +477,23 @@ all: a release, a scheduled full rescan, a dirty tree, a prior round with no rea
 each task's price from its task ledger shared out over its files — `null` with `savingUnknown` when
 any task carries no price, never zero. The report says the same in "Would narrow (shadow)". Nothing
 is skipped: every lens still runs. A read repeats one only at the same head and range, by the same
-model tier and the same answering models the task ledger names (unknown on either side keeps it:
-the Claude Code workflow writes no attempt lines and Codex names no model, so there every read is
-kept and the shadow measures nothing; a task asked again is known only by the one attempt answered
-since it was last asked),
-and under the same instructions: craft's content and version, the run's options, the profile, the
-repository rules by each file's blob and each external system at its revision. What follows from
-the head and range (the consumers list, metrics, design seed, prose, spec), this run's model text
-(the scout's intent, hot files and wording of the rules) and the re-review framing are not
-compared. The security floor — security and each profile's safety lens — is never narrowed, and a
-round after fix commits keeps every read.
+model tier, asked of the same host in the same way: no host says which model answered, so the
+attempt line whose answer was taken (the one answered since the task was last asked) names the
+host, its version, the model the request named or, naming none, the default the host says it
+answers with, and the models a host says answered where one does; any of them unknown keeps the
+read. Only OpenCode is asked: its version as its preflight reads it, and its default once per run by
+`opencode debug config`, run where its tasks run and bounded in time, a failure noted once. Codex
+and pi are asked nothing beyond their tasks, and the Claude Code workflow writes no attempt lines,
+so there every read is kept and the shadow measures nothing. The instructions must match too:
+craft's content and version, the run's options, the profile, the repository rules by each file's
+blob and each external system at its revision. What follows from the head and range (the consumers
+list, metrics, design seed, prose, spec), this run's model text (the scout's intent, hot files and
+wording of the rules) and the re-review framing are not compared. Memory keeps a read only when a
+record over its file is new since the prior read (one it did not hold, dated on or after the day it
+started) or one it held is in this round's recall yet superseded or no longer in force; a record the
+recall simply missed in one round, or dated otherwise in its copy, is recall noise. The security
+floor — security and each profile's safety lens — is never narrowed, and a round after fix commits
+keeps every read.
 
 Known gap: `enrich-cost` sums `agent-*.jsonl` transcripts in the workflow run directory. Claude Code
 2.1.286 on Linux was observed to write only `agent-*.meta.json` and `journal.jsonl` there, so no record

@@ -39,6 +39,13 @@ pub struct Attempt {
     /// The model the request named; `None`, the host's default.
     #[serde(default)]
     pub model: Option<String>,
+    /// The host's version, as it said it once for the run; `None` when it said none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_version: Option<String>,
+    /// The host's default model, as it said it once for the run, when the request named none
+    /// (`model` `None`); `None` when it cannot say or the request named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
     /// The models the host said answered; empty, it said none.
     #[serde(default)]
     pub models: Vec<String>,

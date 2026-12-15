@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::answered::{UNKNOWN, answered, answered_by};
-use super::{ReadEntry, ReadFile, brief_digest, memory_digest, rule_sources};
+use super::answered::{Answered, Asked, answered, answered_by};
+use super::{Held, ReadEntry, ReadFile, brief_digest, memory_digest, rule_sources};
 use crate::profile::Profile;
 use crate::state::{RunState, Task, TaskKind, TaskState};
 
@@ -16,9 +16,29 @@ fn model_of(task: &Task) -> String {
         .unwrap_or_default()
 }
 
-/// The entries of one settled lens `task`, which the models `by` answered: one per profile it carries,
+/// The memory records over `file` among those the lenses were handed, by id and date.
+fn held_over(slot: &crate::memory::Slot, file: &str) -> Vec<Held> {
+    let mut held: Vec<Held> = slot
+        .records
+        .iter()
+        .filter(|r| r.files.iter().any(|f| f == file))
+        .map(|r| Held {
+            id: r.id.clone(),
+            when: r.when.clone(),
+        })
+        .collect();
+    held.sort_by(|a, b| a.id.cmp(&b.id));
+    held
+}
+
+/// The entries of one settled lens `task`, which `by` answered: one per profile it carries,
 /// each with the files of that profile's part it was given; none for a task of another kind.
-fn entries_of(run: &RunState, task: &Task, profiles: &[Profile], by: &[String]) -> Vec<ReadEntry> {
+fn entries_of(
+    run: &RunState,
+    task: &Task,
+    profiles: &[Profile],
+    by: Option<&Answered>,
+) -> Vec<ReadEntry> {
     let Some((lens, members)) = task.kind.lens_members() else {
         return Vec::new();
     };
@@ -53,13 +73,14 @@ fn entries_of(run: &RunState, task: &Task, profiles: &[Profile], by: &[String]) 
                     .into_iter()
                     .map(|path| ReadFile {
                         memory: memory_digest(&run.context.memory, &path),
+                        records: held_over(&run.context.memory, &path),
                         path,
                         blob: String::new(),
                     })
                     .collect(),
                 brief,
                 model: model_of(task),
-                answered_by: by.to_vec(),
+                answered: by.cloned(),
                 complete: answered && rubric,
             }
         })
@@ -84,7 +105,7 @@ pub(crate) fn keep(dir: &Path, run: &mut RunState, before: &[String]) {
         run.read.entries.retain(|e| !ids.contains(e.task.as_str()));
         for t in &settled {
             let by = answered(t, ledger.as_ref(), &run.read.asked);
-            let entries = entries_of(run, t, &profiles, by);
+            let entries = entries_of(run, t, &profiles, by.as_ref());
             run.read.entries.extend(entries);
         }
     }
@@ -96,11 +117,11 @@ pub(crate) fn keep(dir: &Path, run: &mut RunState, before: &[String]) {
         .filter(|t| t.state != TaskState::Answered && t.kind.lens_members().is_some());
     run.read.asked = open
         .map(|t| {
-            let n = ledger
-                .as_ref()
-                .map_or(UNKNOWN, |by| by.get(&t.id).map_or(0, Vec::len));
-            (t.id.clone(), n)
+            let held = ledger.as_ref().map_or(Asked::Unknown, |by| {
+                Asked::Answered(by.get(&t.id).map_or(0, Vec::len))
+            });
+            (t.id.clone(), held)
         })
-        .filter(|(_, n)| *n > 0)
+        .filter(|(_, held)| *held != Asked::Answered(0))
         .collect();
 }

@@ -20,6 +20,7 @@ mod ending;
 mod events;
 mod findings;
 mod host;
+mod identity;
 mod limit;
 mod lock;
 #[cfg(test)]
@@ -232,6 +233,7 @@ fn ready_among(
     found: args::Finders<'_>,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
     let (concurrency, mut host) = concurrency_of(args).and_then(|c| Ok((c, host_of(args)?)))?;
+    let mut known = None;
     let root = if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
@@ -248,10 +250,15 @@ fn ready_among(
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
         let root = root_among(given, saved, Some(&|l| sink.log(l)), found)?;
         host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
+        known = Some(ready.version);
         root
     } else {
         root_among(given, saved, None, found)?
     };
+    host.identity = identity::of(&host, (repo, &root), known);
+    if let Some(note) = host.identity.note(&host) {
+        sink.log(&format!("⚠️ {note}"));
+    }
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
     Ok((concurrency, host, root))

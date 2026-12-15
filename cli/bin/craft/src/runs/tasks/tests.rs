@@ -26,6 +26,8 @@ fn spent(id: &str, tokens: Option<Tokens>) -> Attempt {
         backend: "opencode".into(),
         tier: "opus".into(),
         model: Some("m/asked".into()),
+        host_version: None,
+        default_model: None,
         models: vec!["m/said".into()],
         tokens,
         cost_usd: None,

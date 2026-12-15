@@ -96,7 +96,9 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
         "opencode v2.2.7",
         "build,review-task,rust-reviewer",
     );
-    let got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    let mut got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    assert!(!got.version.is_empty(), "what --version said is kept");
+    got.version = String::new();
     assert_eq!(
         got,
         Ready {
@@ -114,7 +116,9 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
 fn a_1x_opencode_lists_its_runnable_agents_from_agent_list() {
     let dir = tempfile::tempdir().unwrap();
     let oc = fake(dir.path(), "1.19.5", "build,review-task,rust-reviewer");
-    let got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    let mut got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    assert!(!got.version.is_empty(), "what --version said is kept");
+    got.version = String::new();
     assert_eq!(
         got,
         Ready {
@@ -178,6 +182,7 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
         got,
         Ready {
             agents: Some(vec![TASK_AGENT.to_owned()]),
+            version: "1.19.5\n".into(),
             ..Ready::default()
         }
     );

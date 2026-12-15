@@ -7,11 +7,7 @@ use crate::read::{ReadEntry, ReadFile};
 
 /// `Ok` when the read of `f` by `e` would have been skipped, `Err` with why it would still run,
 /// `None` when the prior round's lens never read the file — a read of its own, not a narrowing.
-pub(super) fn verdict(
-    g: &Ground<'_>,
-    e: &ReadEntry,
-    f: &ReadFile,
-) -> Option<Result<(), &'static str>> {
+pub(super) fn verdict(g: &Ground<'_>, e: &ReadEntry, f: &ReadFile) -> Option<Result<(), String>> {
     let same_lens = |p: &&ReadEntry| p.profile == e.profile && p.lens == e.lens;
     let held: Vec<(&ReadEntry, &ReadFile)> = g
         .before
@@ -27,11 +23,8 @@ pub(super) fn verdict(
     } else {
         Some("the prior round read another head")
     };
-    Some(
-        never(g, e, f)
-            .or(range)
-            .map_or_else(|| matches(e, f, p, pf), Err),
-    )
+    let kept = never(g, e, f).or(range).map(str::to_owned);
+    Some(kept.map_or_else(|| matches(g, (e, f), (p, pf)), Err))
 }
 
 /// Why a read is in the zone never narrowed, whatever the prior round read.
@@ -55,26 +48,36 @@ fn never(g: &Ground<'_>, e: &ReadEntry, f: &ReadFile) -> Option<&'static str> {
 }
 
 /// Whether this round's read of `f` by `e` repeats the prior round's `p` of `pf` completely.
-fn matches(e: &ReadEntry, f: &ReadFile, p: &ReadEntry, pf: &ReadFile) -> Result<(), &'static str> {
-    if pf.blob.is_empty() {
-        Err("no blob at the prior head: a new file, or git named none")
+fn matches(
+    g: &Ground<'_>,
+    (e, f): (&ReadEntry, &ReadFile),
+    (p, pf): (&ReadEntry, &ReadFile),
+) -> Result<(), String> {
+    let why = if pf.blob.is_empty() {
+        "no blob at the prior head: a new file, or git named none"
     } else if f.blob.is_empty() {
-        Err("no blob at this head: a deleted file, or git named none")
+        "no blob at this head: a deleted file, or git named none"
     } else if f.blob != pf.blob {
-        Err("changed since the prior read")
-    } else if f.memory != pf.memory {
-        Err("the memory records over it changed")
+        "changed since the prior read"
     } else if !p.complete {
-        Err("the prior read was incomplete")
+        "the prior read was incomplete"
     } else if p.brief.is_empty() || p.brief != e.brief {
-        Err("the lens's brief changed: craft's version or an input of its prompt")
+        "the lens's brief changed: craft's version or an input of its prompt"
     } else if p.model != e.model {
-        Err("the lens's model changed")
-    } else if p.answered_by.is_empty() || e.answered_by.is_empty() {
-        Err("the model that answered is not known")
-    } else if p.answered_by != e.answered_by {
-        Err("another model answered")
+        "the lens's model changed"
     } else {
-        Ok(())
+        return answered(e, p).map_or_else(
+            || super::memory::moved(f, pf, &g.before.at, &g.recalled).map_or(Ok(()), Err),
+            |why| Err(why.to_owned()),
+        );
+    };
+    Err(why.to_owned())
+}
+
+/// Why `e` was not answered as `p` was; `None` when it was.
+fn answered(e: &ReadEntry, p: &ReadEntry) -> Option<&'static str> {
+    match (&e.answered, &p.answered) {
+        (Some(now), Some(prior)) => now.differs(prior),
+        _ => Some("what answered it is not known"),
     }
 }

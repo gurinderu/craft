@@ -94,6 +94,12 @@ fn line(task: &Task, (host, model): (&Host, Option<&str>), said: &Said, got: &st
         backend: backend(host).to_owned(),
         tier: task.model.clone(),
         model: model.map(str::to_owned),
+        host_version: host.identity.version.clone(),
+        default_model: host
+            .identity
+            .default_model
+            .clone()
+            .filter(|_| model.is_none()),
         models: said.models.clone(),
         // A total past what a count holds is unknown, never a clamped number (#892).
         tokens: said.spent.usage.and_then(|u| {

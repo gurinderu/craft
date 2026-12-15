@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::Read;
 
 mod judge;
+mod memory;
 mod said;
 mod saving;
 mod start;

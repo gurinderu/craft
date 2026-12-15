@@ -57,12 +57,14 @@ fn drive(run: &Path, mut s: Value, intent: &str) -> (Value, Vec<String>) {
     (s, lenses)
 }
 
-/// Each of `ids` answered by `model`, as a host driver writes it in the run's task ledger.
+/// Each of `ids` answered by OpenCode's default `model`, as a host driver writes it in the run's
+/// task ledger.
 fn answered_by<'a>(run: &Path, ids: impl Iterator<Item = &'a String>, model: &str) {
     let lines: Vec<craft_step::ledger::Line> = ids
         .map(|id| {
             serde_json::from_value(json!({"type": "attempt", "id": id, "label": id,
-                "backend": "opencode", "tier": "opus", "models": [model], "got": "answered"}))
+                "backend": "opencode", "tier": "opus", "hostVersion": "opencode v2.5.1",
+                "defaultModel": model, "got": "answered"}))
             .unwrap()
         })
         .collect();

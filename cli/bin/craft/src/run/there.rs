@@ -64,6 +64,7 @@ esac
             command,
             agents: Some(vec!["build".into(), "review-task".into()]),
             delegate: None,
+            identity: crate::run::identity::Identity::default(),
         }
     }
 
@@ -97,6 +98,7 @@ esac
             command: "/no/opencode".into(),
             agents: Some(vec!["review-task".into()]),
             delegate: Some(super::super::delegate::Delegate::new(|_| true, |_| {})),
+            identity: crate::run::identity::Identity::default(),
             ..project_scoped(dir.path())
         };
         let there = host_in(
@@ -119,6 +121,7 @@ esac
             command: "/no/pi".into(),
             agents: None,
             delegate: None,
+            identity: crate::run::identity::Identity::default(),
         };
         let there = host_in(&host, Path::new("/nowhere"), Path::new("/craft"), &|_| {}).unwrap();
         assert_eq!(there.command, host.command);

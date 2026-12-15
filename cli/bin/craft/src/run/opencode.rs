@@ -142,6 +142,8 @@ fn agents_listed(said: &str) -> Option<Vec<String>> {
 pub(crate) struct Ready {
     pub(crate) agents: Option<Vec<String>>,
     pub(crate) reads: Reads,
+    /// What `opencode --version` said.
+    pub(crate) version: String,
 }
 
 /// Why a review cannot run on an opencode without `review-task`.
@@ -211,7 +213,11 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
     // A 1.x list that could not be read is taken as `review-task` alone: a subagent named to its
     // `run` would run as the writable default agent, so none is ever named there.
     let agents = agents.or_else(|| (major < 2).then(|| vec![TASK_AGENT.to_owned()]));
-    Ok(Ready { agents, reads })
+    Ok(Ready {
+        agents,
+        reads,
+        version,
+    })
 }
 
 #[cfg(test)]

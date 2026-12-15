@@ -9,6 +9,7 @@ fn file(path: &str, blob: &str) -> ReadFile {
         path: path.into(),
         blob: blob.into(),
         memory: String::new(),
+        records: Vec::new(),
     }
 }
 
@@ -21,9 +22,19 @@ fn entry(lens: &str, files: Vec<ReadFile>) -> ReadEntry {
         files,
         brief: "b".into(),
         model: "opus".into(),
-        answered_by: vec!["m1".into()],
+        answered: Some(by("m1")),
         complete: true,
         ..ReadEntry::default()
+    }
+}
+
+/// Answered by OpenCode 2.5.1 at its default `m`, asked for no model.
+fn by(m: &str) -> crate::read::Answered {
+    crate::read::Answered {
+        backend: "opencode".into(),
+        host_version: "opencode v2.5.1".into(),
+        default_model: m.into(),
+        ..crate::read::Answered::default()
     }
 }
 
@@ -169,7 +180,7 @@ fn each_difference_from_the_prior_read_keeps_the_read() {
         change(&mut e);
         e
     };
-    let cases: [(&str, Change<'_>); 9] = [
+    let cases: [(&str, Change<'_>); 8] = [
         ("changed since the prior read", &|e| {
             e.files[0].blob = "9".into();
         }),
@@ -185,11 +196,8 @@ fn each_difference_from_the_prior_read_keeps_the_read() {
         ("the lens's model changed", &|e| {
             e.model = "haiku".into();
         }),
-        ("another model answered", &|e| {
-            e.answered_by = vec!["m2".into()];
-        }),
-        ("the model that answered is not known", &|e| {
-            e.answered_by = Vec::new();
+        ("what answered it is not known", &|e| {
+            e.answered = None;
         }),
         ("the prior read was incomplete", &|_| {}),
         (NEW, &|_| {}),
@@ -332,6 +340,159 @@ fn the_security_floor_of_every_profile_is_never_narrowed_nor_a_lens_of_no_known_
     // A lens of no floor at the same head repeats.
     let before = read("h", vec![entry("errors", vec![file("a", "1")])]);
     assert_eq!(found(before.clone(), &before, &[]).pairs.len(), 1);
+}
+
+/// A change made to what answered this round's read.
+type Answer = fn(&mut crate::read::Answered);
+
+#[test]
+fn a_read_repeats_only_what_was_asked_of_the_same_host() {
+    let cases: [(&str, Answer); 7] = [
+        ("another host ran it", |a| {
+            a.backend = "pi".into();
+        }),
+        ("another version of the host ran it", |a| {
+            a.host_version = "opencode v2.6.0".into();
+        }),
+        ("the host's version is not known", |a| {
+            a.host_version = String::new();
+        }),
+        ("another model was asked for", |a| {
+            a.model = "p/explicit".into();
+        }),
+        ("the host's default model changed", |a| {
+            a.default_model = "m2".into();
+        }),
+        ("the host's default model is not known", |a| {
+            a.default_model = String::new();
+        }),
+        ("another model answered", |a| {
+            a.models = vec!["m9".into()];
+        }),
+    ];
+    for (why, change) in cases {
+        let mut e = entry("errors", vec![file("a.rs", "1")]);
+        let mut a = by("m1");
+        change(&mut a);
+        e.answered = Some(a);
+        let f = found(
+            read("h", vec![entry("errors", vec![file("a.rs", "1")])]),
+            &read("h", vec![e]),
+            &[],
+        );
+        assert!(f.pairs.is_empty(), "{why}: {:?}", f.pairs);
+        assert_eq!(f.kept.get(why), Some(&1), "{why}: {:?}", f.kept);
+    }
+    // The same host, version and request — an explicit model too — repeats.
+    let explicit = |e: &mut ReadEntry| {
+        e.answered = Some(crate::read::Answered {
+            model: "p/explicit".into(),
+            default_model: String::new(),
+            ..by("")
+        });
+    };
+    let (mut before, mut now) = (
+        entry("errors", vec![file("a.rs", "1")]),
+        entry("errors", vec![file("a.rs", "1")]),
+    );
+    explicit(&mut before);
+    explicit(&mut now);
+    assert_eq!(
+        found(read("h", vec![before]), &read("h", vec![now]), &[])
+            .pairs
+            .len(),
+        1
+    );
+}
+
+/// A read of `a.rs` holding the memory records `held` (`id`, `when`), its round started on 2026-12-10.
+fn holding(held: &[(&str, &str)]) -> Read {
+    let mut e = entry("errors", vec![file("a.rs", "1")]);
+    e.files[0].records = held
+        .iter()
+        .map(|(id, when)| crate::read::Held {
+            id: (*id).into(),
+            when: (*when).into(),
+        })
+        .collect();
+    if !held.is_empty() {
+        e.files[0].memory = format!("{held:?}");
+    }
+    let mut r = read("h", vec![e]);
+    r.at = "2026-12-10".into();
+    r
+}
+
+/// The shadow of `now` against `before`, this round's recall holding the record ids `recalled`.
+fn recalled(before: Read, now: &Read, recalled: &[&str]) -> Found {
+    let mut r = run(begin(Some(prior(before)), &Start::default()));
+    r.memory.decisions = recalled
+        .iter()
+        .map(|id| crate::memory::PriorDecision {
+            id: (*id).into(),
+            ..crate::memory::PriorDecision::default()
+        })
+        .collect();
+    judge(tempfile::tempdir().unwrap().path(), &mut r, now);
+    r.read.shadow.found.unwrap()
+}
+
+#[test]
+fn memory_keeps_a_read_only_for_a_record_new_since_it_or_one_no_longer_in_force() {
+    let narrowed = |before: &[(&str, &str)], now: &[(&str, &str)], recall: &[&str]| {
+        recalled(holding(before), &holding(now), recall)
+    };
+    // Recall noise: an old record recalled only now, one recalled only before, a date copied
+    // otherwise.
+    for (what, f) in [
+        (
+            "an extra old record",
+            narrowed(
+                &[("r1", "2026-01-01")],
+                &[("r1", "2026-01-01"), ("r2", "2025-06-01")],
+                &["r1", "r2"],
+            ),
+        ),
+        (
+            "a record missing from this recall",
+            narrowed(&[("r1", "2026-01-01")], &[], &[]),
+        ),
+        (
+            "a date copied otherwise",
+            narrowed(&[("q1", "2026-11-25")], &[("q1", "2025-11-25")], &["q1"]),
+        ),
+        (
+            "a record the prior read held, dated its day",
+            narrowed(&[("r5", "2026-12-10")], &[("r5", "2026-12-10")], &["r5"]),
+        ),
+    ] {
+        assert_eq!(f.pairs.len(), 1, "{what}: {:?}", f.kept);
+    }
+    for (what, f, why) in [
+        (
+            "a new record dated after",
+            narrowed(&[], &[("r3", "2026-12-11")], &["r3"]),
+            "memory record r3 over it is dated 2026-12-11, not before the prior read",
+        ),
+        (
+            "a new record dated the same day",
+            narrowed(&[], &[("r3", "2026-12-10")], &["r3"]),
+            "memory record r3 over it is dated 2026-12-10, not before the prior read",
+        ),
+        (
+            "a new record with no date",
+            narrowed(&[], &[("r4", "")], &["r4"]),
+            "memory record r4 over it names no date",
+        ),
+        (
+            "a record turned inactive",
+            narrowed(&[("r1", "2026-01-01")], &[], &["r1"]),
+            "memory record r1 over it is superseded or no longer in force",
+        ),
+    ] {
+        assert!(f.pairs.is_empty(), "{what}: {:?}", f.pairs);
+        assert_eq!(f.kept.get(why), Some(&1), "{what}: {:?}", f.kept);
+    }
 }
 
 #[test]

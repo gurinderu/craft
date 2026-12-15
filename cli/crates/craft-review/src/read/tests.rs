@@ -96,7 +96,7 @@ fn a_task_a_stop_put_back_and_a_resume_answered_is_read_as_it_ended() {
 fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
     let mut r = run();
     r.context.memory = serde_json::from_value(json!({"records": [
-        {"id": "m1", "kind": "decision", "title": "t", "reason": "r", "scope": "b.rs", "files": ["b.rs"]}
+        {"id": "m1", "kind": "decision", "title": "t", "reason": "r", "scope": "b.rs", "when": "2026-12-01", "files": ["b.rs"]}
     ]}))
     .unwrap();
     r.tasks = vec![lens("a", None, TaskState::Answered)];
@@ -111,6 +111,12 @@ fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
         r.read.entries[0].files[1].memory,
         memory_digest(&r.context.memory, "b.rs")
     );
+    let held = &r.read.entries[0].files[1].records;
+    assert_eq!(
+        (held.len(), held[0].id.as_str(), held[0].when.as_str()),
+        (1, "m1", "2026-12-01")
+    );
+    assert!(r.read.entries[0].files[0].records.is_empty());
 }
 
 #[test]
@@ -150,7 +156,9 @@ fn a_filed_read_clears_complete_for_a_hole_and_names_the_round_s_gaps() {
             ..ReadEntry::default()
         },
     ];
+    r.chain.started_at_ms = 1_797_206_400_000;
     let (read, note) = filed(&r);
+    assert_eq!(read.at, "2026-12-14", "the day the round started");
     assert!(
         note.is_some_and(|n| n.contains("names no head")),
         "a run with no head names no blob"
@@ -225,7 +233,7 @@ fn a_read_names_the_models_only_of_the_one_attempt_whose_answer_it_took() {
         .read
         .entries
         .iter()
-        .map(|e| e.answered_by.as_slice())
+        .map(|e| e.answered.as_ref().map_or(&[][..], |a| a.models.as_slice()))
         .collect();
     let none: &[String] = &[];
     assert_eq!(by, [&["m1".to_owned(), "m2".to_owned()][..], none, none]);
@@ -249,7 +257,12 @@ fn a_task_asked_again_is_answered_only_by_an_attempt_since_its_last_ask() {
         .into();
     let ids: Vec<String> = ["d", "e"].map(str::to_owned).into();
     keep(dir.path(), &mut r, &ids);
-    assert_eq!(r.read.asked.get("d"), Some(&1), "{:?}", r.read.asked);
+    assert_eq!(
+        r.read.asked.get("d"),
+        Some(&crate::read::Asked::Answered(1)),
+        "{:?}",
+        r.read.asked
+    );
     // A stop held them, their retries cleared; on the resume e's attempt line lands, d's never.
     craft_step::ledger::append(dir.path(), &[attempt("e", "answered", &["m2"])]).unwrap();
     for t in &mut r.tasks {
@@ -261,7 +274,12 @@ fn a_task_asked_again_is_answered_only_by_an_attempt_since_its_last_ask() {
         .read
         .entries
         .iter()
-        .map(|e| (e.task.as_str(), e.answered_by.as_slice()))
+        .map(|e| {
+            (
+                e.task.as_str(),
+                e.answered.as_ref().map_or(&[][..], |a| a.models.as_slice()),
+            )
+        })
         .collect();
     assert_eq!(by, [("d", &[][..]), ("e", &["m2".to_owned()][..])]);
     assert!(
@@ -284,7 +302,7 @@ fn a_failed_task_a_stop_may_hold_and_an_unread_ledger_leave_no_attempt_to_credit
     keep(dir.path(), &mut r, &ids);
     assert_eq!(
         r.read.asked.get("f"),
-        Some(&1),
+        Some(&crate::read::Asked::Answered(1)),
         "a failed task is counted: {:?}",
         r.read.asked
     );
@@ -292,7 +310,7 @@ fn a_failed_task_a_stop_may_hold_and_an_unread_ledger_leave_no_attempt_to_credit
     r.tasks[0].state = TaskState::Answered;
     keep(dir.path(), &mut r, &["f".to_owned()]);
     let f = r.read.entries.iter().rfind(|e| e.task == "f").unwrap();
-    assert!(f.answered_by.is_empty(), "{f:?}");
+    assert!(f.answered.is_none(), "{f:?}");
     // A line that does not read: nothing is known, and what is left open is never credited.
     let torn = format!(
         "{}{{\"type\": \"attempt\", \"id\n",
@@ -302,8 +320,20 @@ fn a_failed_task_a_stop_may_hold_and_an_unread_ledger_leave_no_attempt_to_credit
     keep(dir.path(), &mut r, &["g".to_owned()]);
     assert_eq!(
         r.read.asked.get("g"),
-        Some(&usize::MAX),
+        Some(&crate::read::Asked::Unknown),
         "{:?}",
         r.read.asked
     );
+    // Read whole again, the ledger holds one answered line of g: what it held before is unknown,
+    // so that line is not taken to be the answer g settles with.
+    let whole = [
+        attempt("f", "answered", &["m1"]),
+        attempt("g", "answered", &["m2"]),
+    ];
+    std::fs::remove_file(craft_step::ledger::file(dir.path())).unwrap();
+    craft_step::ledger::append(dir.path(), &whole).unwrap();
+    r.tasks[1].state = TaskState::Answered;
+    keep(dir.path(), &mut r, &["g".to_owned()]);
+    let g = r.read.entries.iter().rfind(|e| e.task == "g").unwrap();
+    assert!(g.answered.is_none(), "{g:?}");
 }
