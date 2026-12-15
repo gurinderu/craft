@@ -39,11 +39,17 @@ fn a_fresh_delta_from_a_rounds_head_continues_its_chain() {
         json!("Block"),
         "the still-open High holds it"
     );
+    let text = report(&done);
     assert_contains_all(
-        &report(&done),
+        &text,
         &[
             "`fresh` was asked, but this delta starts at the head of a round of this branch, so it continues the branch's chain from its newest round, round 1,",
         ],
+    );
+    // Its delta read `src/lib.rs`, where every earlier finding sits: none is named outside it.
+    assert!(
+        !text.contains("Earlier findings outside this delta"),
+        "{text}"
     );
 }
 
