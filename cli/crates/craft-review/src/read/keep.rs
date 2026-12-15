@@ -34,14 +34,21 @@ fn answered_by(dir: &Path) -> BTreeMap<String, Vec<Vec<String>>> {
     out
 }
 
-/// The models that gave `task` the answer it settled with: known only when it was answered on its
-/// first ask and the ledger holds that one answered attempt. A task asked again — an answer
-/// refused, its id the same — may hold an earlier attempt's line while the line of the attempt
-/// whose answer was taken never landed (a driver killed before writing it), so its models are
+/// The models that gave `task` the answer it settled with: those of the one answered attempt the
+/// ledger gained since the last submit that left the task pending (`asked`, the count it held
+/// then). A task asked again — an answer refused, a stop that held it — keeps its earlier
+/// attempts' lines, and the line of the attempt whose answer was taken may never have landed (a
+/// driver killed before writing it): unless exactly one answered line came since, its models are
 /// unknown, never another attempt's.
-fn answered<'a>(task: &Task, by: &'a BTreeMap<String, Vec<Vec<String>>>) -> &'a [String] {
-    match by.get(&task.id).map(Vec::as_slice) {
-        Some([one]) if task.retries == 0 => one,
+fn answered<'a>(
+    task: &Task,
+    by: &'a BTreeMap<String, Vec<Vec<String>>>,
+    asked: &BTreeMap<String, usize>,
+) -> &'a [String] {
+    let lines = by.get(&task.id).map_or(&[][..], Vec::as_slice);
+    let seen = asked.get(&task.id).copied().unwrap_or_default();
+    match lines.get(seen..) {
+        Some([one]) => one,
         _ => &[],
     }
 }
@@ -106,18 +113,25 @@ pub(crate) fn keep(dir: &Path, run: &mut RunState, before: &[String]) {
         .filter(|t| t.kind.lens_members().is_some())
         .cloned()
         .collect();
-    if settled.is_empty() {
-        return;
-    }
-    let Ok(profiles) = Profile::all() else {
-        return;
-    };
     let answered = answered_by(dir);
-    let ids: BTreeSet<&str> = settled.iter().map(|t| t.id.as_str()).collect();
-    run.read.entries.retain(|e| !ids.contains(e.task.as_str()));
-    for t in &settled {
-        let by = self::answered(t, &answered);
-        let entries = entries_of(run, t, &profiles, by);
-        run.read.entries.extend(entries);
+    if !settled.is_empty()
+        && let Ok(profiles) = Profile::all()
+    {
+        let ids: BTreeSet<&str> = settled.iter().map(|t| t.id.as_str()).collect();
+        run.read.entries.retain(|e| !ids.contains(e.task.as_str()));
+        for t in &settled {
+            let by = self::answered(t, &answered, &run.read.asked);
+            let entries = entries_of(run, t, &profiles, by);
+            run.read.entries.extend(entries);
+        }
     }
+    // What each lens task still pending has been answered so far, for the submit that settles it.
+    let pending = run
+        .tasks
+        .iter()
+        .filter(|t| t.pending() && t.kind.lens_members().is_some());
+    run.read.asked = pending
+        .map(|t| (t.id.clone(), answered.get(&t.id).map_or(0, Vec::len)))
+        .filter(|(_, n)| *n > 0)
+        .collect();
 }

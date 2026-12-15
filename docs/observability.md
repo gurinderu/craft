@@ -479,7 +479,8 @@ any task carries no price, never zero. The report says the same in "Would narrow
 is skipped: every lens still runs. A read repeats one only at the same head and range, by the same
 model tier and the same answering models the task ledger names (unknown on either side keeps it:
 the Claude Code workflow writes no attempt lines and Codex names no model, so there every read is
-kept and the shadow measures nothing; a task asked again is unknown too),
+kept and the shadow measures nothing; a task asked again is known only by the one attempt answered
+since it was last asked),
 and under the same instructions: craft's content and version, the run's options, the profile, the
 repository rules by each file's blob and each external system at its revision. What follows from
 the head and range (the consumers list, metrics, design seed, prose, spec), this run's model text

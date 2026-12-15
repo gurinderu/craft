@@ -69,6 +69,10 @@ pub struct Reads {
     pub entries: Vec<ReadEntry>,
     #[serde(skip_serializing_if = "Shadow::is_empty")]
     pub shadow: Shadow,
+    /// How many answered attempts the task ledger held of each lens task still pending at the last
+    /// submit: its answer, when it settles, is the one attempt answered since ([`keep`]).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub asked: std::collections::BTreeMap<String, usize>,
 }
 
 impl Reads {
@@ -78,12 +82,13 @@ impl Reads {
         Self {
             entries: Vec::new(),
             shadow,
+            asked: std::collections::BTreeMap::new(),
         }
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.shadow.is_empty()
+        self.entries.is_empty() && self.shadow.is_empty() && self.asked.is_empty()
     }
 }
 

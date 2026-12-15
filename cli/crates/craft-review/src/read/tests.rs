@@ -196,31 +196,30 @@ fn a_round_record_with_a_read_loads_old_and_new_and_one_without_loads_with_none(
     assert_eq!(without.read, None);
 }
 
+/// An attempt line of task `id` that came back `got`, said answered by `models`.
+fn attempt(id: &str, got: &str, models: &[&str]) -> craft_step::ledger::Line {
+    serde_json::from_value(json!({"type": "attempt", "id": id, "label": id,
+        "backend": "opencode", "tier": "sonnet", "models": models, "got": got}))
+    .unwrap()
+}
+
 #[test]
 fn a_read_names_the_models_only_of_the_one_attempt_whose_answer_it_took() {
     let dir = tempfile::tempdir().unwrap();
-    let attempt = |id: &str, got: &str, models: &[&str]| {
-        serde_json::from_value::<craft_step::ledger::Line>(json!({"type": "attempt", "id": id,
-            "label": id, "backend": "opencode", "tier": "sonnet", "models": models, "got": got}))
-        .unwrap()
-    };
     let lines = [
         attempt("a", "answered", &["m2", "m1", "m1"]),
         attempt("a", "gone", &["m9"]),
         attempt("b", "unanswered", &["m3"]),
-        // Answered twice: which answer was taken is not known.
+        // Answered twice before it settled: which answer was taken is not known.
         attempt("c", "answered", &["m1"]),
         attempt("c", "answered", &["m2"]),
-        // Answered once in the ledger, but asked again: the taken attempt's line may be lost.
-        attempt("d", "answered", &["m1"]),
     ];
     craft_step::ledger::append(dir.path(), &lines).unwrap();
     let mut r = run();
-    r.tasks = ["a", "b", "c", "d"]
+    r.tasks = ["a", "b", "c"]
         .map(|id| lens(id, None, TaskState::Answered))
         .into();
-    r.tasks[3].retries = 1;
-    let ids: Vec<String> = ["a", "b", "c", "d"].map(str::to_owned).into();
+    let ids: Vec<String> = ["a", "b", "c"].map(str::to_owned).into();
     keep(dir.path(), &mut r, &ids);
     let by: Vec<&[String]> = r
         .read
@@ -229,8 +228,45 @@ fn a_read_names_the_models_only_of_the_one_attempt_whose_answer_it_took() {
         .map(|e| e.answered_by.as_slice())
         .collect();
     let none: &[String] = &[];
-    assert_eq!(
-        by,
-        [&["m1".to_owned(), "m2".to_owned()][..], none, none, none]
+    assert_eq!(by, [&["m1".to_owned(), "m2".to_owned()][..], none, none]);
+}
+
+#[test]
+fn a_task_asked_again_is_answered_only_by_an_attempt_since_its_last_ask() {
+    let dir = tempfile::tempdir().unwrap();
+    // A first submit refuses both answers, each a line the ledger holds: both asked again.
+    craft_step::ledger::append(
+        dir.path(),
+        &[
+            attempt("d", "answered", &["m1"]),
+            attempt("e", "answered", &["m1"]),
+        ],
+    )
+    .unwrap();
+    let mut r = run();
+    r.tasks = ["d", "e"]
+        .map(|id| lens(id, None, TaskState::Pending))
+        .into();
+    let ids: Vec<String> = ["d", "e"].map(str::to_owned).into();
+    keep(dir.path(), &mut r, &ids);
+    assert_eq!(r.read.asked.get("d"), Some(&1), "{:?}", r.read.asked);
+    // A stop held them, their retries cleared; on the resume e's attempt line lands, d's never.
+    craft_step::ledger::append(dir.path(), &[attempt("e", "answered", &["m2"])]).unwrap();
+    for t in &mut r.tasks {
+        t.state = TaskState::Answered;
+        t.retries = 0;
+    }
+    keep(dir.path(), &mut r, &ids);
+    let by: Vec<(&str, &[String])> = r
+        .read
+        .entries
+        .iter()
+        .map(|e| (e.task.as_str(), e.answered_by.as_slice()))
+        .collect();
+    assert_eq!(by, [("d", &[][..]), ("e", &["m2".to_owned()][..])]);
+    assert!(
+        r.read.asked.is_empty(),
+        "nothing left pending: {:?}",
+        r.read.asked
     );
 }
