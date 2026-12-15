@@ -139,8 +139,12 @@ fn the_block_leaves_the_gate_alone_and_the_lens_note_says_no_gate_runs() {
     }
     let note = super::lens_scope().unwrap();
     assert!(note.starts_with("\n\nRUBRIC SCOPE: "), "{note}");
+    assert!(
+        !note.contains("cargo"),
+        "it names no tool the engine may not run: {note}"
+    );
     for want in [
-        "`cargo clippy`",
+        "has already run the project's mechanical gate or read it from CI",
         "are not this lens's",
         "Run no such gate",
         "verifies the findings",
