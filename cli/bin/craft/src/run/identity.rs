@@ -32,41 +32,82 @@ fn said(command: &Path, args: &[&str], at: (&Path, &Path)) -> Option<String> {
     said_within(command, args, at, SAY_WITHIN)
 }
 
-/// [`said`] within `limit`.
+/// [`said`] within `limit`. The command runs in a process group of its own: OpenCode
+/// `--standalone` starts a private server, and an installation that wraps its binary in another
+/// process (npm's) leaves the client a grandchild; past the limit the whole group is killed, and a
+/// member still holding the output once the command exited is killed too, so nothing it started
+/// outlives the ask.
 fn said_within(
     command: &Path,
     args: &[&str],
     (cwd, root): (&Path, &Path),
     limit: Duration,
 ) -> Option<String> {
-    let mut child = Command::new(command)
-        .args(args)
+    let mut cmd = Command::new(command);
+    cmd.args(args)
         .current_dir(cwd)
         .env("CLAUDE_PLUGIN_ROOT", root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    isolate(&mut cmd);
+    let mut child = cmd.spawn().ok()?;
     let mut out = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
+    let (send, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut text = String::new();
-        out.read_to_string(&mut text).ok().map(|_| text)
+        let _gone = send.send(out.read_to_string(&mut text).ok().map(|_| text));
     });
     let deadline = Instant::now() + limit;
     let status = loop {
-        if let Some(status) = child.try_wait().ok()? {
-            break status;
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            // Past the limit, or not to be waited on: the group, its leader not yet reaped.
+            Ok(None) | Err(_) => {
+                kill_group(&mut child);
+                let _reaped = child.wait();
+                return None;
+            }
         }
-        if Instant::now() >= deadline {
-            let _killed = child.kill();
-            let _reaped = child.wait();
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(25));
     };
-    let text = reader.join().ok()??;
-    status.success().then_some(text)
+    let left = deadline.saturating_duration_since(Instant::now());
+    if let Ok(text) = read.recv_timeout(left.max(Duration::from_millis(200))) {
+        return text.filter(|_| status.success());
+    }
+    // A member of the group still holds the output, which pins the group's id: killed.
+    kill_group(&mut child);
+    None
+}
+
+/// Puts the command in a process group of its own.
+#[cfg(unix)]
+fn isolate(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    cmd.process_group(0);
+}
+
+#[cfg(not(unix))]
+fn isolate(_cmd: &mut Command) {}
+
+/// Kills `child`'s process group, every process it started with it.
+#[cfg(unix)]
+fn kill_group(child: &mut std::process::Child) {
+    use nix::sys::signal::{Signal, killpg};
+    use nix::unistd::Pid;
+    match i32::try_from(child.id()) {
+        Ok(pid) => {
+            let _gone = killpg(Pid::from_raw(pid), Signal::SIGKILL);
+        }
+        Err(_) => {
+            let _killed = child.kill();
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_group(child: &mut std::process::Child) {
+    let _killed = child.kill();
 }
 
 /// The identity of `host` as it runs in `repo` under the plugin root `root`, its version `known`

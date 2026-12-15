@@ -466,7 +466,7 @@ Sibling runs: two rounds of one branch on the same `head` that chained from the 
 (`reReview.priorRun`) — a full repeat beside a narrowed one — are listed apart (`siblingPair` in
 NDJSON), their findings compared by the ledger's identity of a finding (file and rule, the exact
 matcher without a rule), never by wording: how many both found and how many each found alone, beside
-each one's cost where it is usable. A row the shared prior round's record already held is carried by
+each one's cost where it is usable (a partial cost, a lower bound only, is unknown). A row the shared prior round's record already held is carried by
 both whatever they read, so it is counted apart (`carried`), `null` when that record is not in the
 store and every row was compared.
 

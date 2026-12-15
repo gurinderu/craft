@@ -140,6 +140,61 @@ fn a_host_that_does_not_answer_within_its_bound_is_killed_and_said_nothing() {
 }
 
 #[test]
+fn what_the_ask_started_is_killed_with_it_past_its_bound_or_left_holding_its_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid = dir.path().join("pid");
+    // A client that starts a server holding its output, then waits on it past the bound.
+    let slow = dir.path().join("slow");
+    let script = format!(
+        "#!/bin/sh\nsleep 60 &\necho $! > '{}'\nwait\n",
+        pid.display()
+    );
+    write_executable(&slow, &script).unwrap();
+    let began = Instant::now();
+    let got = said_within(
+        &slow,
+        &[],
+        (dir.path(), dir.path()),
+        Duration::from_millis(500),
+    );
+    assert_eq!(got, None);
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        began.elapsed()
+    );
+    let server = std::fs::read_to_string(&pid).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        !Path::new(&format!("/proc/{}", server.trim())).exists(),
+        "the server it started is gone"
+    );
+    // A client that answers and exits, its server still holding the output.
+    let quick = dir.path().join("quick");
+    let script = format!(
+        "#!/bin/sh\necho said\nsleep 60 &\necho $! > '{}'\n",
+        pid.display()
+    );
+    write_executable(&quick, &script).unwrap();
+    let began = Instant::now();
+    let got = said_within(
+        &quick,
+        &[],
+        (dir.path(), dir.path()),
+        Duration::from_secs(2),
+    );
+    assert_eq!(got, None, "an answer whose end never came is no answer");
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        began.elapsed()
+    );
+    let server = std::fs::read_to_string(&pid).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!Path::new(&format!("/proc/{}", server.trim())).exists());
+}
+
+#[test]
 fn the_last_layer_naming_a_model_is_the_default_in_either_spelling() {
     let two = r#"[{"type":"document","info":{"model":{"providerID":"p","model":"m1"}}},
         {"type":"document","info":{"model":"q/m2"}},{"type":"directory"},{"type":"document","info":{}}]"#;

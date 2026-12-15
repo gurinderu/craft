@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use craft_store::cost::problem::{self, Problem};
+use craft_store::cost::problem;
 use craft_store::js::Js;
 use serde_json::Value;
 
@@ -47,9 +47,11 @@ pub(super) struct Sibling {
     pub carried: Option<(usize, usize)>,
 }
 
-/// The usable total of a round's `cost`, `None` when it has none or one that is no cost.
+/// The usable total of a round's `cost`, `None` when it has none, one that is no cost, or a lower
+/// bound only.
 pub(super) fn total(cost: Option<&Js>) -> Option<f64> {
-    let usable = matches!(problem::problem(cost), None | Some(Problem::Partial));
+    // A partial cost is a lower bound, as a round pair's confound says: no sibling's cost.
+    let usable = problem::problem(cost).is_none();
     cost.and_then(Js::as_obj)
         .filter(|_| usable)
         .map(problem::total)
@@ -93,7 +95,9 @@ pub(super) fn siblings(seen: Seen, cost: &dyn Fn(&str) -> Option<f64>) -> Vec<Si
     let mut out = Vec::new();
     for (key, mut rs) in groups {
         rs.sort_by_key(|c| c.ts.to_js_text());
-        let prior = seen.by_run.get(&key.3);
+        let prior = seen
+            .by_run
+            .get(&(key.0.clone(), key.1.clone(), key.3.clone()));
         for w in rs.windows(2) {
             if let [a, b] = w {
                 out.push(pair(a, b, prior, cost));

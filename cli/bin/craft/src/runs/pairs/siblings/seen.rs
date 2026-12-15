@@ -8,11 +8,12 @@ use serde_json::Value;
 use super::Candidate;
 
 /// The rounds the store walk saw, kept for pairing siblings: the chained ones as candidates, and
-/// every round's live ledger rows by its run directory, which a sibling names as its prior.
+/// every round's live ledger rows by its project, branch and run directory's name, which a sibling
+/// names as its prior — the name alone may be another project's run.
 #[derive(Default)]
 pub(in crate::runs::pairs) struct Seen {
     pub(super) cands: Vec<Candidate>,
-    pub(super) by_run: BTreeMap<String, Vec<Value>>,
+    pub(super) by_run: BTreeMap<(String, String, String), Vec<Value>>,
 }
 
 /// A run directory by its own name: the record's `cliRun` and a later round's `priorRun` name one
@@ -44,9 +45,13 @@ impl Seen {
     /// Keeps the round record `r`, filed as `id`.
     pub(in crate::runs::pairs) fn see(&mut self, id: &str, r: &Obj) {
         let Some(rows) = live_rows(r) else { return };
+        let project = r
+            .get("project")
+            .map_or_else(String::new, |p| p.to_js_text().to_utf8_lossy());
         let run = run_name(&field(r, "cliRun"));
         if !run.is_empty() {
-            self.by_run.insert(run, rows.clone());
+            let at = (project.clone(), field(r, "branch"), run);
+            self.by_run.insert(at, rows.clone());
         }
         let Some(re) = r.get("reReview").and_then(Js::as_obj) else {
             return;
@@ -56,9 +61,6 @@ impl Seen {
         if prior.is_empty() || head.is_empty() || !re.get("chained").is_some_and(Js::truthy) {
             return;
         }
-        let project = r
-            .get("project")
-            .map_or_else(String::new, |p| p.to_js_text().to_utf8_lossy());
         self.cands.push(Candidate {
             id: id.to_owned(),
             key: (project, field(r, "branch"), head, run_name(prior)),

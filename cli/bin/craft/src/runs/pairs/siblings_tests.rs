@@ -182,3 +182,41 @@ fn one_host_answers_one_repeat_only() {
     let b = [row("a.rs", "R1", "z")];
     assert_eq!(compare(&a, &b), (1, 1, 0));
 }
+
+#[test]
+fn another_project_s_run_of_the_same_name_is_no_sibling_s_prior() {
+    let mut other = record(
+        "/elsewhere/r1",
+        "0",
+        "h0",
+        "",
+        &json!([row("p.rs", "R0", "c")]),
+    );
+    other.set("project", craft_store::js::Js::str("/q"));
+    let a = record(
+        "/x/r2",
+        "1",
+        "h",
+        "/runs/r1",
+        &json!([row("p.rs", "R0", "c")]),
+    );
+    let b = record(
+        "/x/r3",
+        "2",
+        "h",
+        "/runs/r1",
+        &json!([row("p.rs", "R0", "c")]),
+    );
+    let s = pairs_of(&[("r1", &other), ("r2", &a), ("r3", &b)]);
+    assert_eq!((s[0].both, s[0].carried), (1, None), "{s:?}");
+}
+
+#[test]
+fn a_partial_cost_is_no_sibling_s_cost() {
+    let whole = parse(r#"{"total": 1000, "rule": "per-message", "source": "/runs/b"}"#).unwrap();
+    let partial =
+        parse(r#"{"total": 1000, "rule": "per-message", "source": "/runs/b", "skipped": 2}"#)
+            .unwrap();
+    assert_eq!(super::total(Some(&whole)), Some(1000.0));
+    assert_eq!(super::total(Some(&partial)), None);
+}
